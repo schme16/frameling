@@ -153,6 +153,8 @@ describe('the report', () => {
 });
 
 describe('the command and the start-up check', () => {
+  // A crash from just now: the start-up check only brings up crashes from the last FRESH_DAYS.
+  const fresh = (): CrashNotes => ({ ...notes, startedAt: Date.now() });
   const app = (last: unknown) => ({ getLastCrash: vi.fn(async () => last), crashOffered: vi.fn() });
   const setBridge = (a: ReturnType<typeof app> | undefined) => ((window as unknown as { frameling?: unknown }).frameling = a ? { app: a, platform: 'linux', versions: { app: '1.4.0', electron: '45', chrome: '140' } } : undefined);
   beforeEach(() => {
@@ -168,7 +170,7 @@ describe('the command and the start-up check', () => {
   it('after a crash in a build that can send, the dialog opens and the desktop side hears that it was offered', async () => {
     const m = await load(true);
     m.prefs.setPrefs({ betaReports: true });
-    const a = app({ notes, offered: false });
+    const a = app({ notes: fresh(), offered: false });
     setBridge(a);
     await m.considerCrash();
     expect(m.crashDialog.get()?.mode).toBe('ask');
@@ -177,7 +179,7 @@ describe('the command and the start-up check', () => {
 
   it('in a build that cannot send, he only tells', async () => {
     const m = await load(false);
-    setBridge(app({ notes, offered: false }));
+    setBridge(app({ notes: fresh(), offered: false }));
     await m.considerCrash();
     expect(m.crashDialog.get()?.mode).toBe('tell');
   });
@@ -185,7 +187,7 @@ describe('the command and the start-up check', () => {
   it('after a clean quit, or when already offered, or in a web page, nothing opens', async () => {
     const m = await load(true);
     m.prefs.setPrefs({ betaReports: true });
-    for (const last of [null, { notes, offered: true }]) {
+    for (const last of [null, { notes: fresh(), offered: true }]) {
       setBridge(app(last));
       await m.considerCrash();
       expect(m.crashDialog.get()).toBeNull();
@@ -200,7 +202,7 @@ describe('the command and the start-up check', () => {
     m.prefs.setPrefs({ betaReports: true });
     m.registerCrashChoice();
     m.choices.setChoice(m.CRASH_CHOICE, 'no');
-    setBridge(app({ notes, offered: false }));
+    setBridge(app({ notes: fresh(), offered: false }));
     await m.considerCrash();
     expect(m.crashDialog.get()).toBeNull();
     await m.considerCrash({ force: true });
