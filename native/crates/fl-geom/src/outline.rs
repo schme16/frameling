@@ -5,6 +5,7 @@
 //! Numbers follow JavaScript's own (`Math.hypot`, `Math.min`, `Math.sin`) so the polygons come out vertex for vertex.
 
 use crate::js::{hypot, max, min, truthy};
+use crate::jsmath::{cos, sin};
 use crate::trim::{trim_active, trim_stroke_points};
 use fl_format::types::{BrushSettings, Points, StrokePoint, StrokeShape};
 
@@ -123,15 +124,6 @@ fn rot_around(a: Pt, c: Pt, r: f64) -> Pt {
     let (s, co) = (sin(r), cos(r));
     let (px, py) = (a[0] - c[0], a[1] - c[1]);
     [(px * co - py * s) + c[0], (px * s + py * co) + c[1]]
-}
-
-/// `Math.sin` as V8 gives it (fdlibm), which is not always libm's last digit.
-fn sin(x: f64) -> f64 {
-    libm::sin(x)
-}
-/// `Math.cos` as V8 gives it.
-fn cos(x: f64) -> f64 {
-    libm::cos(x)
 }
 
 // ---- getStrokePoints

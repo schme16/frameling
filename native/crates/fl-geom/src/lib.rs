@@ -15,3 +15,7 @@ pub mod trace;
 pub mod pixel_fill;
 pub mod clip;
 pub mod outline;
+pub mod curve_fit;
+pub mod jsmath;
+pub mod color;
+pub mod tip;

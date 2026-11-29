@@ -6,46 +6,10 @@
  */
 import { describe, it } from 'vitest';
 import { getStroke, getStrokePoints } from 'perfect-freehand';
-import type { BrushSettings, StrokePoint, StrokeShape, Trim } from '../../src/core/format';
+import type { BrushSettings, StrokeShape, Trim } from '../../src/core/format';
 import { strokeOutline, strokeOutlineWhole } from '../../src/core/render';
 import { runGoldens, seeded, writeGolden } from './geomShared';
-
-type Rnd = () => number;
-
-/** A hand-drawn looking line: a wandering walk, sometimes with sharp turns, sometimes dead straight, sometimes a loop. */
-export function wander(rnd: Rnd, n: number, kind: number, pressure: 'mid' | 'varied' | 'ramp'): StrokePoint[] {
-  const pts: StrokePoint[] = [];
-  let x = 20 + rnd() * 160;
-  let y = 20 + rnd() * 160;
-  let a = rnd() * Math.PI * 2;
-  const step = 1 + rnd() * 9;
-  for (let i = 0; i < n; i++) {
-    const p = pressure === 'mid' ? 0.5 : pressure === 'ramp' ? Math.min(1, 0.1 + (i / Math.max(1, n - 1)) * 0.9) : Math.round(rnd() * 100) / 100;
-    pts.push({ x, y, p });
-    if (kind === 0) a += (rnd() - 0.5) * 0.4;
-    else if (kind === 1) a += (rnd() - 0.5) * 2.6;
-    else if (kind === 2) a += 0.25;
-    else if (kind === 3) a += rnd() < 0.15 ? Math.PI * (0.6 + rnd() * 0.8) : (rnd() - 0.5) * 0.2;
-    const s = step * (0.3 + rnd() * 1.4);
-    x += Math.cos(a) * s;
-    y += Math.sin(a) * s;
-  }
-  return pts;
-}
-
-export function randomBrush(rnd: Rnd): BrushSettings {
-  const pick = <T,>(xs: T[]) => xs[Math.floor(rnd() * xs.length)];
-  return {
-    size: pick([1, 2, 4, 6, 8, 12, 20, 36, 0.5 + rnd() * 30]),
-    thinning: pick([0, 0, 0.5, 0.6, -0.4, 1, -1, rnd() * 2 - 1]),
-    smoothing: pick([0.5, 0.5, 0, 1, rnd()]),
-    streamline: pick([0.5, 0.5, 0, 1, rnd()]),
-    taperStart: pick([0, 0, 0, 5, 12, rnd() * 40]),
-    taperEnd: pick([0, 0, 0, 5, 12, rnd() * 40]),
-    capStart: rnd() < 0.7,
-    capEnd: rnd() < 0.7,
-  };
-}
+import { randomBrush, strokeOf as stroke, wander } from './outlineInputs';
 
 function stroke(points: StrokePoint[], brush: BrushSettings, extra: Partial<StrokeShape> = {}): StrokeShape {
   return { id: 's', type: 'stroke', points, brush, color: '#000000', opacity: 1, ...extra } as StrokeShape;
