@@ -1129,6 +1129,8 @@ name = "fl-geom"
 version = "0.1.0"
 dependencies = [
  "fl-format",
+ "flate2",
+ "serde_json",
 ]
 
 [[package]]
