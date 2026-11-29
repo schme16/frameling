@@ -53,9 +53,16 @@ fn turning_strokes_matches() {
         // Hands back what the TypeScript's own sampler and fitter gave for exactly these arguments.
         let sample = |o: &[Pt], step: f64| -> Vec<Pt> {
             assert_eq!(step, 0.75);
-            calls.iter().find(|k| same(&k.0, o)).unwrap_or_else(|| panic!("case {i}: sampler asked for an outline the golden did not record")).1.clone()
+            let want = calls.iter().find(|k| same(&k.0, o)).unwrap_or_else(|| panic!("case {i}: sampler asked for an outline the golden did not record")).1.clone();
+            assert!(same(&fl_geom::curve_fit::sample_midpoint_spline(o, step, 60.0), &want), "case {i}: the real sampler differs from the recorded one");
+            want
         };
-        let fit = |p: &[Pt], tol: f64| -> Vec<Cubic> { calls.iter().find(|k| same(&k.1, p) && close(k.2, tol, TOL)).unwrap_or_else(|| panic!("case {i}: fitter asked for points or a tolerance the golden did not record")).3.clone() };
+        let fit = |p: &[Pt], tol: f64| -> Vec<Cubic> {
+            let want = calls.iter().find(|k| same(&k.1, p) && close(k.2, tol, TOL)).unwrap_or_else(|| panic!("case {i}: fitter asked for points or a tolerance the golden did not record")).3.clone();
+            let got = fl_geom::curve_fit::fit_closed(p, tol);
+            assert!(got.len() == want.len() && got.iter().zip(&want).all(|(g, w)| (0..4).all(|n| close(g[n][0], w[n][0], TOL) && close(g[n][1], w[n][1], TOL))), "case {i}: the real fitter differs from the recorded one");
+            want
+        };
         let cf = CurveFit { sample_midpoint_spline: &sample, fit_closed: &fit };
 
         if !c["single"].is_null() || list.iter().any(|s| matches!(s.shape, Shape::Stroke(_))) {

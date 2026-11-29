@@ -95,3 +95,13 @@ pub fn rmat(j: &Value) -> [f64; 6] {
     let a = j.as_array().unwrap();
     std::array::from_fn(|i| a[i].as_f64().unwrap())
 }
+
+/// The wiring check: the outline a golden recorded for a stroke is also what fl-geom's own outline gives for the very
+/// stroke the geometry asked about, so these tests prove the real outline gives the same results, not just the lookup.
+pub fn check_real_outline(s: &fl_format::types::StrokeShape, want: &[[f64; 2]]) {
+    let got = fl_geom::outline::stroke_outline_whole(s);
+    assert_eq!(got.len(), want.len(), "stroke {}: real outline has {} points, recorded {}", s.id, got.len(), want.len());
+    for (k, (g, w)) in got.iter().zip(want).enumerate() {
+        assert!(close(g[0], w[0], 1e-9) && close(g[1], w[1], 1e-9), "stroke {} point {k}: real {g:?}, recorded {w:?}", s.id);
+    }
+}

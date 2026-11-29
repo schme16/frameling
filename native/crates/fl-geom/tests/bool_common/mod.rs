@@ -59,7 +59,9 @@ impl Outlines {
         Outlines(m)
     }
     pub fn get(&self, s: &StrokeShape) -> Outline {
-        self.0.get(&s.id).cloned().unwrap_or_else(|| panic!("no recorded outline for stroke {}", s.id))
+        let want = self.0.get(&s.id).cloned().unwrap_or_else(|| panic!("no recorded outline for stroke {}", s.id));
+        crate::common::check_real_outline(s, &want);
+        want
     }
 }
 

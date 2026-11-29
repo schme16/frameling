@@ -77,7 +77,7 @@ fn shapes_to_barrier_matches() {
             floor_strokes: o["floorStrokes"].as_bool().unwrap_or(false),
         };
         let ol = outlines(&c["outlines"]);
-        let outline = |s: &StrokeShape| ol[&s.id].clone();
+        let outline = |s: &StrokeShape| { let want = ol[&s.id].clone(); check_real_outline(s, &want); want };
         let got = shapes_to_barrier(&shapes(&c["shapes"]), &opts, &outline);
         parts += got.len();
         assert_close(&j_parts(&got), &c["out"], TOL, &format!("shapes_to_barrier case {i}"));
@@ -100,7 +100,7 @@ fn rasterise_barrier_matches() {
     let mut set = 0;
     for (i, c) in cs.iter().enumerate() {
         let ol = outlines(&c["outlines"]);
-        let outline = |s: &StrokeShape| ol[&s.id].clone();
+        let outline = |s: &StrokeShape| { let want = ol[&s.id].clone(); check_real_outline(s, &want); want };
         let click = if c["click"].is_null() { None } else { Some((c["click"]["x"].as_f64().unwrap(), c["click"]["y"].as_f64().unwrap())) };
         let r = rasterise_barrier(&shapes(&c["shapes"]), rect(&c["bounds"]), c["scale"].as_f64().unwrap(), c["includeFills"].as_bool().unwrap(), click, &outline);
         assert_eq!((r.w, r.h), (c["w"].as_u64().unwrap() as usize, c["h"].as_u64().unwrap() as usize), "size of case {i}");
@@ -126,7 +126,7 @@ fn fill_region_matches() {
             fit: LoopOverride { simplify: f["simplify"].as_f64(), tolerance: f["tolerance"].as_f64(), corner_angle: f["cornerAngle"].as_f64(), dense: f["dense"].as_bool(), span: f["span"].as_f64() },
         };
         let ol = outlines(&c["outlines"]);
-        let outline = |s: &StrokeShape| ol[&s.id].clone();
+        let outline = |s: &StrokeShape| { let want = ol[&s.id].clone(); check_real_outline(s, &want); want };
         let click = V { x: c["click"]["x"].as_f64().unwrap(), y: c["click"]["y"].as_f64().unwrap() };
         let r = fill_region(&shapes(&c["shapes"]), click, &opts, &outline);
         *kinds.entry(r.kind()).or_default() += 1;
