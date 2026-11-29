@@ -11,10 +11,6 @@ import { strokeOutline, strokeOutlineWhole } from '../../src/core/render';
 import { runGoldens, seeded, writeGolden } from './geomShared';
 import { randomBrush, strokeOf as stroke, wander } from './outlineInputs';
 
-function stroke(points: StrokePoint[], brush: BrushSettings, extra: Partial<StrokeShape> = {}): StrokeShape {
-  return { id: 's', type: 'stroke', points, brush, color: '#000000', opacity: 1, ...extra } as StrokeShape;
-}
-
 describe.skipIf(!runGoldens)('geom outline goldens', () => {
   it('writes them', () => {
     const rnd = seeded(77);

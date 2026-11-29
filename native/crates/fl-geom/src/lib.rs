@@ -19,3 +19,6 @@ pub mod curve_fit;
 pub mod jsmath;
 pub mod color;
 pub mod tip;
+pub mod tip_shapes;
+pub mod tip_ribbon;
+pub mod tips;

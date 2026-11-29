@@ -102,3 +102,49 @@ fn colours_match() {
         }
     }
 }
+
+// ---- the shapes
+
+use fl_format::types::{Shape, StrokeShape};
+use fl_geom::outline::compute_outline_with;
+use fl_geom::tip_shapes::tip_shapes;
+use fl_geom::tips::{stroke_parts, with_tips};
+
+fn shapes(v: Option<Vec<Shape>>) -> Value {
+    v.map_or(Value::Null, |v| j!(v))
+}
+
+#[test]
+fn tip_shapes_match() {
+    let cs = cases("tip", "tip_shapes");
+    assert!(cs.len() >= 240);
+    let outline_of = |s: &StrokeShape, b: &BrushSettings| compute_outline_with(s, b, false);
+    let mut by_kind = std::collections::BTreeMap::<String, (usize, usize)>::new();
+    for (i, c) in cs.iter().enumerate() {
+        let s: StrokeShape = serde_json::from_value(c["stroke"].clone()).unwrap();
+        let got = shapes(tip_shapes(&s, &outline_of));
+        let e = by_kind.entry(s.brush.tip.as_ref().unwrap().kind.as_str().to_owned()).or_default();
+        e.0 += 1;
+        if !got.is_null() {
+            e.1 += 1;
+        }
+        assert_close(&got, &c["out"], TOL, &format!("shapes case {i} ({})", s.brush.tip.as_ref().unwrap().kind.as_str()));
+    }
+    eprintln!("(cases, with shapes) by kind: {by_kind:?}");
+    assert!(by_kind.values().all(|v| v.1 >= 5));
+}
+
+#[test]
+fn tips_core_matches() {
+    let cs = cases("tip", "tips_core");
+    assert!(cs.len() >= 40);
+    let outline_of = |s: &StrokeShape, b: &BrushSettings| compute_outline_with(s, b, false);
+    for (i, c) in cs.iter().enumerate() {
+        let s: StrokeShape = serde_json::from_value(c["stroke"].clone()).unwrap();
+        assert_close(&shapes(stroke_parts(&s, &outline_of)), &c["parts"], TOL, &format!("parts case {i}"));
+        let drawing: Vec<Shape> = serde_json::from_value(c["drawing"].clone()).unwrap();
+        let got = with_tips(&drawing, &outline_of);
+        assert_eq!(json!(got.is_none()), c["same"], "same case {i}");
+        assert_close(&got.map_or_else(|| j!(drawing), |v| j!(v)), &c["withTips"], TOL, &format!("withTips case {i}"));
+    }
+}
