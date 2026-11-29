@@ -201,6 +201,16 @@ pub struct Before<'a> {
     made: std::cell::OnceCell<Value>,
 }
 
+impl Before<'static> {
+    /// A document before a change that is already known (for a settler run on its own, as the tests do).
+    pub fn given(doc: Value) -> Before<'static> {
+        static NOTHING: Value = Value::Null;
+        let made = std::cell::OnceCell::new();
+        let _ = made.set(doc);
+        Before { now: &NOTHING, inverse: &[], made }
+    }
+}
+
 impl<'a> Before<'a> {
     pub fn get(&self) -> &Value {
         self.made.get_or_init(|| {
@@ -216,6 +226,8 @@ pub struct SettleContext<'a> {
     /// The patches of the change itself (not of earlier settlers).
     pub patches: &'a [Patch],
     pub before: &'a Before<'a>,
+    /// Byte arrays the settler's fix needs made (a pixel drawing it copies or adds). The store makes them if the fix lands.
+    pub blob_copies: &'a std::cell::RefCell<Vec<crate::doc::BlobCopy>>,
 }
 
 /// Keeps the document consistent after a change: returns what else to change, or None. Joins the same step.
@@ -368,18 +380,26 @@ impl Store {
         }
         let own_len = patches.len();
         let mut settled = false;
+        let copies = std::cell::RefCell::new(Vec::new());
         for s in &self.settlers {
             // Every inverse so far, newest first, takes the document as it is now back to before the change.
             let fix = {
                 let before = Before { now: &self.doc, inverse: &inverse, made: Default::default() };
-                let ctx = SettleContext { patches: &patches[..own_len], before: &before };
+                let ctx = SettleContext { patches: &patches[..own_len], before: &before, blob_copies: &copies };
                 s(&self.doc, &ctx)
             };
-            let Some(fix) = fix else { continue };
+            let Some(fix) = fix else {
+                copies.borrow_mut().clear();
+                continue;
+            };
             {
                 let (p2, i2) = produce(&mut self.doc, fix);
                 if p2.is_empty() {
+                    copies.borrow_mut().clear();
                     continue;
+                }
+                for c in copies.borrow_mut().drain(..) {
+                    c.apply(&mut self.blobs);
                 }
                 settled = true;
                 patches.extend(p2);

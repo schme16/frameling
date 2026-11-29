@@ -31,6 +31,7 @@ original rather than by eye. Regenerate after changing the TypeScript side:
 
 ```bash
 NATIVE_GOLDENS=1 npx vitest run test/native/goldens.gen.test.ts
+NATIVE_GOLDENS=1 npx vitest run test/native/settle.gen.test.ts   # the store's settlers (pairs, animation, text on a path)
 ```
 
 ## House rules

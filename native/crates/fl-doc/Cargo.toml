@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 fl-format = { path = "../fl-format" }
+fl-geom = { path = "../fl-geom" }
 serde_json.workspace = true
 
 [dev-dependencies]
