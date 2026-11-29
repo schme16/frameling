@@ -14,3 +14,4 @@ pub mod raster;
 pub mod trace;
 pub mod pixel_fill;
 pub mod clip;
+pub mod outline;
