@@ -6,10 +6,8 @@
 //! [`offset_matrix`].
 
 use fl_format::types::{FORMAT_VERSION, OFFSET_FORMAT_VERSION};
+pub use fl_format::types::OFFSET_LIMIT;
 use serde_json::Value;
-
-/// How far a key can be moved, in document pixels. Far past any stage, so a typo can't fling a part into space.
-pub const OFFSET_LIMIT: f64 = 16384.0;
 
 /// A key's offset, in document pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]

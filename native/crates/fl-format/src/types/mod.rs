@@ -49,6 +49,9 @@ pub use tiles::*;
 pub const FORMAT_VERSION: u32 = 3;
 /// What a file that uses a key's `offset` is saved as, so an older Frameling refuses it.
 pub const OFFSET_FORMAT_VERSION: u32 = 4;
+/// How far a key can be moved, in document pixels (`OFFSET_LIMIT` in `src/core/offset.ts`). Far past any stage, so a
+/// typo can't fling a part into space.
+pub const OFFSET_LIMIT: f64 = 16384.0;
 /// What a file whose points are packed is saved as.
 pub const PACKED_POINTS_FORMAT_VERSION: u32 = 5;
 /// The newest version this build can open.

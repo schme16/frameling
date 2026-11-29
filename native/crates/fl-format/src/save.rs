@@ -440,7 +440,7 @@ fn uses_packed_points(doc: &Obj) -> bool {
 
 /// `cleanOffset` then `isMoved`: the offset moves something once clamped and rounded to a thousandth.
 fn offset_moves(v: &Value) -> bool {
-    const OFFSET_LIMIT: f64 = 100000.0;
+    use crate::types::OFFSET_LIMIT;
     let Some(o) = v.as_object() else { return false };
     let fix = |k: &str| fin(o.get(k)).map(|f| (f.clamp(-OFFSET_LIMIT, OFFSET_LIMIT) * 1000.0).round_ties_even_js() / 1000.0).unwrap_or(0.0);
     fix("x") != 0.0 || fix("y") != 0.0
