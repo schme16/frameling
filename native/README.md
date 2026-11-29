@@ -12,6 +12,10 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
 - `fl-format`: the document types (`src/core/format.ts`) and the `.frameling` reader and writer (`src/io/file.ts`).
 - `fl-doc`: the document while it's edited: the store with Undo and Redo (`src/core/store.ts`), the recipe draft that
   records what a change did (immer's job), and the selection following shapes across keys, and the artboard variations settler and guard (`variations.rs`; `variations::install(&mut store)`).
+  Also here, the three registries every feature plugs into: `owners.rs` (who registered what, `src/core/owners.ts`), `registry.rs`
+  (commands, help topics, panels and tools as data plus their registries, `src/core/registry.ts`; the screen's parts, a panel's
+  component and a tool's options and overlay, are left out) and `choices.rs` (ask once then remember, `src/core/choices.ts`; promises
+  become continuations, answers load from and save to the same JSON localStorage holds).
 - `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
 - `fl-render`: the single renderer (`src/core/render.ts`), CPU first, then wgpu.
 - `fl-app`: the eframe app, built as the `frameling` binary.
@@ -33,6 +37,7 @@ original rather than by eye. Regenerate after changing the TypeScript side:
 NATIVE_GOLDENS=1 npx vitest run test/native/goldens.gen.test.ts
 NATIVE_GOLDENS=1 npx vitest run test/native/settle.gen.test.ts   # the store's settlers (pairs, animation, text on a path)
 NATIVE_GOLDENS=1 npx vitest run test/native/settle-variations.gen.test.ts   # the variations settler, gzipped
+NATIVE_GOLDENS=1 npx vitest run test/native/registry.gen.test.ts   # registry, owners and choices: the whole app's catalogue and scripted runs, gzipped
 ```
 
 ## House rules
