@@ -1,0 +1,194 @@
+{
+ "undo": [
+  {
+   "label": "Add layer",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "add",
+     "path": [
+      "layers",
+      1
+     ],
+     "value": {
+      "id": "L2",
+      "name": "Hat",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.5,
+      "cels": [
+       {
+        "id": "c2",
+        "start": 0,
+        "length": 3,
+        "drawingId": "d2"
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "path": [
+      "drawings",
+      "d2"
+     ],
+     "value": {
+      "id": "d2",
+      "kind": "vector",
+      "shapes": [
+       {
+        "id": "s5",
+        "type": "path",
+        "paths": [
+         {
+          "closed": true,
+          "points": [
+           {
+            "x": 0,
+            "y": 0
+           },
+           {
+            "x": 10,
+            "y": 0
+           },
+           {
+            "x": 10,
+            "y": 10
+           },
+           {
+            "x": 0,
+            "y": 10
+           }
+          ]
+         }
+        ],
+        "fill": "#abcdef",
+        "stroke": null,
+        "opacity": 1
+       }
+      ]
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "remove",
+     "path": [
+      "layers",
+      1
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "d2"
+     ]
+    }
+   ]
+  }
+ ],
+ "redo": [
+  {
+   "label": "Move layer",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      0
+     ],
+     "value": {
+      "id": "L2",
+      "name": "Hat",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.5,
+      "cels": [
+       {
+        "id": "c2",
+        "start": 0,
+        "length": 3,
+        "drawingId": "d2"
+       }
+      ]
+     }
+    },
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      1
+     ],
+     "value": {
+      "id": "L1",
+      "name": "Body",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c1",
+        "start": 0,
+        "length": 8,
+        "drawingId": "d1"
+       }
+      ]
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      0
+     ],
+     "value": {
+      "id": "L1",
+      "name": "Body",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c1",
+        "start": 0,
+        "length": 8,
+        "drawingId": "d1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      1
+     ],
+     "value": {
+      "id": "L2",
+      "name": "Hat",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.5,
+      "cels": [
+       {
+        "id": "c2",
+        "start": 0,
+        "length": 3,
+        "drawingId": "d2"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

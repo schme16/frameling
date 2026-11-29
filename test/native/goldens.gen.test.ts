@@ -12,6 +12,8 @@ import { describe, it, vi } from 'vitest';
 import { kitchenSinkDoc } from '../../src/export/kitchenSink';
 import { loadFile, saveFile } from '../../src/io/file';
 import { TEMPLATES } from '../../src/templates';
+import { resetStore } from '../../src/core/store';
+import { historyCases } from './historyCases';
 import { variationCases } from './variationCases';
 
 const OUT = join(__dirname, '../../native/goldens/file');
@@ -109,6 +111,8 @@ describe.skipIf(!run)('native goldens', () => {
 
     // Artboard variations: only the changes are stored, and worked out again on opening.
     for (const c of variationCases(make)) add(c.name, c.bytes);
+    // Undo and redo steps kept in the file.
+    for (const c of historyCases(make)) add(c.name, c.bytes);
 
     const index: string[] = [];
     for (const c of cases) {
@@ -117,6 +121,8 @@ describe.skipIf(!run)('native goldens', () => {
       try {
         const loaded = loadFile(c.bytes);
         result = plain({ doc: loaded.doc, manifest: loaded.manifest, warnings: loaded.warnings, history: loaded.history ? true : undefined });
+        // The steps as they came back: what they do and how to take them back.
+        if (loaded.history) writeFileSync(join(OUT, `${c.name}.history.json`), JSON.stringify(plain(loaded.history), null, 1));
       } catch (e) {
         result = { error: String((e as Error).message) };
       }
@@ -124,8 +130,18 @@ describe.skipIf(!run)('native goldens', () => {
       index.push(c.name);
       // What today's Frameling writes when it saves that document again: doc.json as text, the manifest, and the entries.
       try {
-        const again = unzipSync(saveFile(loadFile(c.bytes).doc, 'goldens', when));
-        const saved = { docJson: strFromU8(again['doc.json']), manifest: JSON.parse(strFromU8(again['manifest.json'])), entries: Object.keys(again) };
+        // A file with steps is saved again with them, the way the app does once they are back in the store.
+        const loaded = loadFile(c.bytes);
+        let history;
+        if (loaded.history) {
+          const s = resetStore();
+          s.load(loaded.doc, null, loaded.history);
+          history = s.historyForSave() ?? undefined;
+        }
+        const again = unzipSync(saveFile(loaded.doc, 'goldens', when, history ? { history } : {}));
+        const steps = again['history/steps.json'];
+        const data = again['history/data.bin'];
+        const saved = { docJson: strFromU8(again['doc.json']), manifest: JSON.parse(strFromU8(again['manifest.json'])), entries: Object.keys(again), ...(steps ? { historySteps: strFromU8(steps) } : {}), ...(data ? { historyData: { bytes: data.length, fnv: fnv(data) } } : {}) };
         writeFileSync(join(OUT, `${c.name}.saved.json`), JSON.stringify(saved, null, 1));
       } catch {
         // A file that doesn't open has nothing to save again.

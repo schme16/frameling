@@ -8,7 +8,6 @@
 //! text today's Frameling would write for the same document.
 //!
 //! Not ported yet (TODO):
-//! - Undo and redo steps (`encodeHistory`): a saved file carries none.
 //! - The PNG and drawing-text caches: everything is written out afresh every time (what Save and Save As do anyway).
 
 use serde_json::Value;
@@ -32,6 +31,8 @@ const ZIP_LEVEL: i64 = 6;
 pub struct SaveOptions<'a> {
     /// A small PNG of the drawing, kept as `preview.png` for lists of files.
     pub preview: Option<&'a [u8]>,
+    /// The undo and redo steps to keep in the file, so whoever opens it can step back through them.
+    pub history: Option<&'a crate::history::HistorySource<'a>>,
 }
 
 /// One entry of the zip, in the order the TypeScript adds them. `stored`: written as it is (PNGs and sounds are
@@ -169,6 +170,12 @@ pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts
     }
     if let Some(v) = reopen {
         out.insert("variationOpen".into(), v.into());
+    }
+    if let Some(h) = opts.history.and_then(|h| crate::history::encode_history(h, blobs, crate::history::FILE_HISTORY_BYTES)) {
+        for (name, bytes) in h.files {
+            add(&mut files, name, bytes, false);
+        }
+        out.insert("history".into(), h.note);
     }
     add(&mut files, "doc.json".into(), json::to_vec(&Value::Object(out)).map_err(|_| not_saved())?, false);
     Ok(files)

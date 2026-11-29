@@ -56,12 +56,24 @@ fn every_golden_loads_the_same() {
     for name in &index {
         let bytes = std::fs::read(d.join(format!("{name}.frameling"))).unwrap();
         let golden: Value = serde_json::from_slice(&std::fs::read(d.join(format!("{name}.loaded.json"))).unwrap()).unwrap();
-        let ours = match load_file(&bytes) {
+        let loaded = load_file(&bytes);
+        // The undo and redo steps the file carried, as they came back.
+        let steps_golden = std::fs::read(d.join(format!("{name}.history.json"))).ok().map(|b| serde_json::from_slice::<Value>(&b).unwrap());
+        let steps_ours = loaded.as_ref().ok().and_then(|l| l.history.as_ref().map(|h| {
+            let list = |v: &[fl_format::history::Step]| Value::Array(v.iter().map(|s| fl_format::history::step_to_plain(s, &l.blobs)).collect());
+            serde_json::json!({ "undo": list(&h.undo), "redo": list(&h.redo) })
+        }));
+        let steps_diff = match (&steps_ours, &steps_golden) {
+            (Some(a), Some(b)) => first_diff(a, b, "/history"),
+            (None, None) => None,
+            (a, _) => Some(format!("/history: rust {} steps, golden {}", if a.is_some() { "has" } else { "has no" }, if a.is_some() { "has none" } else { "has some" })),
+        };
+        let ours = match loaded {
             Ok(l) => l.to_plain(),
             Err(e) => serde_json::json!({ "error": e.message }),
         };
         // A refusal case that loads fine in the reference is written as { "error": null }.
-        match first_diff(&ours, &golden, "") {
+        match first_diff(&ours, &golden, "").or(steps_diff) {
             None => eprintln!("ok   {name}"),
             Some(diff) => {
                 eprintln!("FAIL {name}: {diff}");
@@ -106,7 +118,11 @@ fn every_golden_saves_the_same() {
         cases += 1;
         let golden: Value = serde_json::from_slice(&saved).unwrap();
         let loaded = load_file(&std::fs::read(d.join(format!("{name}.frameling"))).unwrap()).unwrap();
-        let files = match files_to_save(&loaded.doc, &loaded.blobs, "goldens", WHEN, &SaveOptions::default()) {
+        // Steps go back in the way the store holds them.
+        let stacks = loaded.history.as_ref().map(|h| h.as_stacks(fl_format::history::DEFAULT_HISTORY_STEPS));
+        let source = stacks.as_ref().map(|(undo, redo)| fl_format::history::HistorySource { doc: &loaded.doc, undo, redo });
+        let opts = SaveOptions { history: source.as_ref(), ..SaveOptions::default() };
+        let files = match files_to_save(&loaded.doc, &loaded.blobs, "goldens", WHEN, &opts) {
             Ok(f) => f,
             Err(e) => {
                 failures.push(format!("{name}: refused: {}", e.message));
@@ -136,6 +152,18 @@ fn every_golden_saves_the_same() {
         b.sort();
         if a != b {
             failures.push(format!("{name}: entries rust {a:?} vs golden {b:?}"));
+            continue;
+        }
+        let steps = files.iter().find(|e| e.name == "history/steps.json").map(|e| String::from_utf8(e.bytes.clone()).unwrap());
+        if steps.as_deref() != golden["historySteps"].as_str() {
+            let (a, b) = (steps.unwrap_or_default(), golden["historySteps"].as_str().unwrap_or("").to_string());
+            let at = a.bytes().zip(b.bytes()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+            failures.push(format!("{name}: history/steps.json differs at byte {at}: rust …{}… vs golden …{}…", &a[at.saturating_sub(40)..(at + 60).min(a.len())], &b[at.saturating_sub(40)..(at + 60).min(b.len())]));
+            continue;
+        }
+        let data = files.iter().find(|e| e.name == "history/data.bin").map(|e| serde_json::json!({ "bytes": e.bytes.len(), "fnv": fl_format::load::fnv1a(&e.bytes) }));
+        if data.as_ref() != golden.get("historyData") {
+            failures.push(format!("{name}: history/data.bin rust {data:?} vs golden {:?}", golden.get("historyData")));
             continue;
         }
         // Open what we wrote: the same document comes back.

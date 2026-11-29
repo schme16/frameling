@@ -1,0 +1,487 @@
+{
+ "undo": [
+  {
+   "label": "Rename",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "name"
+     ],
+     "value": "Steps, renamed é😀"
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "name"
+     ],
+     "value": "Steps"
+    }
+   ],
+   "view": true
+  },
+  {
+   "label": "Recolour",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      0,
+      "fill"
+     ],
+     "value": "#ff00ff"
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      0,
+      "fill"
+     ],
+     "value": "#ff0000"
+    }
+   ]
+  },
+  {
+   "label": "Delete",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      1
+     ],
+     "value": {
+      "id": "s3",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 40,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 10
+         },
+         {
+          "x": 40,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#0000ff",
+      "stroke": null,
+      "opacity": 1
+     }
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      2
+     ]
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      1
+     ],
+     "value": {
+      "id": "s2",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 20,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 10
+         },
+         {
+          "x": 20,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#00ff00",
+      "stroke": null,
+      "opacity": 1
+     }
+    },
+    {
+     "op": "add",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      2
+     ],
+     "value": {
+      "id": "s3",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 40,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 10
+         },
+         {
+          "x": 40,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#0000ff",
+      "stroke": null,
+      "opacity": 1
+     }
+    }
+   ]
+  },
+  {
+   "label": "Add shape",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "add",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      2
+     ],
+     "value": {
+      "id": "s4",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 60,
+          "y": 0
+         },
+         {
+          "x": 70,
+          "y": 0
+         },
+         {
+          "x": 70,
+          "y": 10
+         },
+         {
+          "x": 60,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#123456",
+      "stroke": null,
+      "opacity": 1
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "d1",
+      "shapes",
+      2
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Add note",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "add",
+     "path": [
+      "notes",
+      0
+     ],
+     "value": {
+      "id": "n1",
+      "x": 5,
+      "y": 6,
+      "text": "look here"
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "remove",
+     "path": [
+      "notes",
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "label": "Add layer",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "add",
+     "path": [
+      "layers",
+      1
+     ],
+     "value": {
+      "id": "L2",
+      "name": "Hat",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.5,
+      "cels": [
+       {
+        "id": "c2",
+        "start": 0,
+        "length": 3,
+        "drawingId": "d2"
+       }
+      ]
+     }
+    },
+    {
+     "op": "add",
+     "path": [
+      "drawings",
+      "d2"
+     ],
+     "value": {
+      "id": "d2",
+      "kind": "vector",
+      "shapes": [
+       {
+        "id": "s5",
+        "type": "path",
+        "paths": [
+         {
+          "closed": true,
+          "points": [
+           {
+            "x": 0,
+            "y": 0
+           },
+           {
+            "x": 10,
+            "y": 0
+           },
+           {
+            "x": 10,
+            "y": 10
+           },
+           {
+            "x": 0,
+            "y": 10
+           }
+          ]
+         }
+        ],
+        "fill": "#abcdef",
+        "stroke": null,
+        "opacity": 1
+       }
+      ]
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "remove",
+     "path": [
+      "layers",
+      1
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "d2"
+     ]
+    }
+   ]
+  }
+ ],
+ "redo": [
+  {
+   "label": "Move layer",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      0
+     ],
+     "value": {
+      "id": "L2",
+      "name": "Hat",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.5,
+      "cels": [
+       {
+        "id": "c2",
+        "start": 0,
+        "length": 3,
+        "drawingId": "d2"
+       }
+      ]
+     }
+    },
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      1
+     ],
+     "value": {
+      "id": "L1",
+      "name": "Body",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c1",
+        "start": 0,
+        "length": 8,
+        "drawingId": "d1"
+       }
+      ]
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      0
+     ],
+     "value": {
+      "id": "L1",
+      "name": "Body",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c1",
+        "start": 0,
+        "length": 8,
+        "drawingId": "d1"
+       }
+      ]
+     }
+    },
+    {
+     "op": "replace",
+     "path": [
+      "layers",
+      1
+     ],
+     "value": {
+      "id": "L2",
+      "name": "Hat",
+      "kind": "vector",
+      "visible": true,
+      "locked": false,
+      "opacity": 0.5,
+      "cels": [
+       {
+        "id": "c2",
+        "start": 0,
+        "length": 3,
+        "drawingId": "d2"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "label": "Longer",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "length"
+     ],
+     "value": 12.5
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "length"
+     ],
+     "value": 8
+    }
+   ]
+  }
+ ]
+}

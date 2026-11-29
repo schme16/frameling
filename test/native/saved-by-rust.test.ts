@@ -1,6 +1,7 @@
 /**
  * The other half of the native writer's proof: today's loader opens every file the Rust writer saved
- * (native/target/saved-by-rust, written by `cargo test -p fl-format`) and reads the same document as from the original.
+ * (native/target/saved-by-rust, written by `cargo test -p fl-format`) and reads the same document as from the original,
+ * with the same undo and redo steps.
  * Skipped when the Rust tests haven't been run on this machine.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -37,5 +38,9 @@ describe.skipIf(!files.length)('files the native writer saved', () => {
     const golden = JSON.parse(readFileSync(join(GOLDENS, f.replace(/\.frameling$/, '.loaded.json')), 'utf8'));
     expect(plain(loaded.doc)).toEqual(golden.doc);
     expect(loaded.warnings).toEqual([]);
+    // Undo steps the Rust writer kept come back as the same steps.
+    const steps = join(GOLDENS, f.replace(/\.frameling$/, '.history.json'));
+    if (existsSync(steps)) expect(plain(loaded.history)).toEqual(JSON.parse(readFileSync(steps, 'utf8')));
+    else expect(loaded.history).toBeUndefined();
   });
 });

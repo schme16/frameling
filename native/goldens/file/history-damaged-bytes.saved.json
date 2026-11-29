@@ -1,0 +1,23 @@
+{
+ "docJson": "{\"format\":\"frameling\",\"version\":3,\"lineage\":true,\"id\":\"d12olc001jwv0fn\",\"name\":\"Untitled\",\"width\":32,\"height\":24,\"fps\":12,\"length\":4,\"background\":\"#ffffff\",\"layers\":[{\"id\":\"l12olc001k7fkqk\",\"name\":\"Layer 1\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[],\"kind\":\"vector\"},{\"id\":\"l12olc001k8v7fd\",\"name\":\"Pixels\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[{\"id\":\"c1\",\"start\":0,\"length\":2,\"drawingId\":\"p12olc001k9qcc3\"},{\"id\":\"c2\",\"start\":2,\"length\":2,\"drawingId\":\"p12olc001kasjpc\"}],\"kind\":\"pixel\",\"pixelSize\":1}],\"drawings\":{\"p12olc001k9qcc3\":{\"id\":\"p12olc001k9qcc3\",\"kind\":\"pixel\",\"x\":10,\"y\":1,\"width\":20,\"height\":20,\"pixels\":\"pixels/p12olc001k9qcc3.png\"},\"p12olc001kasjpc\":{\"id\":\"p12olc001kasjpc\",\"kind\":\"pixel\",\"x\":6,\"y\":7,\"width\":4,\"height\":3,\"pixels\":\"pixels/p12olc001kasjpc.png\"}},\"clips\":[],\"markers\":[],\"swatches\":[{\"id\":\"s12olc001jxvdg5\",\"name\":\"Ink\",\"color\":\"#1d1b26\"},{\"id\":\"s12olc001jyfgob\",\"name\":\"Paper\",\"color\":\"#fffaf0\"},{\"id\":\"s12olc001jz6jj5\",\"name\":\"Sunny\",\"color\":\"#ffc94a\"},{\"id\":\"s12olc001k05pob\",\"name\":\"Peach\",\"color\":\"#ff9e6d\"},{\"id\":\"s12olc001k1fmq9\",\"name\":\"Rose\",\"color\":\"#ff6f91\"},{\"id\":\"s12olc001k2vbaq\",\"name\":\"Grape\",\"color\":\"#9b7bff\"},{\"id\":\"s12olc001k3fxta\",\"name\":\"Sky\",\"color\":\"#5ab8ff\"},{\"id\":\"s12olc001k4x800\",\"name\":\"Mint\",\"color\":\"#4fd1a5\"},{\"id\":\"s12olc001k5dami\",\"name\":\"Leaf\",\"color\":\"#6abf4b\"},{\"id\":\"s12olc001k6tpix\",\"name\":\"Stone\",\"color\":\"#8a8598\"}],\"history\":{\"v\":1,\"undo\":1,\"redo\":0}}",
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Untitled"
+ },
+ "entries": [
+  "pixels/p12olc001k9qcc3.png",
+  "pixels/p12olc001kasjpc.png",
+  "manifest.json",
+  "history/steps.json",
+  "history/data.bin",
+  "doc.json"
+ ],
+ "historySteps": "{\"v\":1,\"undo\":[{\"l\":\"New frame\",\"at\":1795910400000,\"p\":[{\"op\":\"add\",\"path\":[\"layers\",1,\"cels\",1],\"value\":{\"id\":\"c2\",\"start\":2,\"length\":2,\"drawingId\":\"p12olc001kasjpc\"}},{\"op\":\"add\",\"path\":[\"drawings\",\"p12olc001kasjpc\"],\"value\":{\"id\":\"p12olc001kasjpc\",\"kind\":\"pixel\",\"width\":4,\"height\":3,\"pixels\":{\"$bin\":[0,48,\"u8c\"]},\"x\":6,\"y\":7}}],\"i\":[{\"op\":\"remove\",\"path\":[\"layers\",1,\"cels\",1]},{\"op\":\"remove\",\"path\":[\"drawings\",\"p12olc001kasjpc\"]}],\"o\":0,\"n\":48}],\"redo\":[]}",
+ "historyData": {
+  "bytes": 48,
+  "fnv": "6d3a7b35"
+ }
+}

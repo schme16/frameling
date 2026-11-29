@@ -1,0 +1,574 @@
+{
+ "undo": [
+  {
+   "label": "Draw",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 32
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 24
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ]
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 3072,
+      "fnv": "ed02866d"
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 32
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 24
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ]
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 3072,
+      "fnv": "56da19c5"
+     }
+    }
+   ]
+  },
+  {
+   "label": "Draw",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 0
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 0
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ]
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 0,
+      "fnv": "811c9dc5"
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 32
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 24
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ]
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 3072,
+      "fnv": "ed02866d"
+     }
+    }
+   ]
+  },
+  {
+   "label": "Draw",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 3
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 2
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ],
+     "value": 10
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ],
+     "value": 10
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 24,
+      "fnv": "75a663a5"
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 0
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 0
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ]
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 0,
+      "fnv": "811c9dc5"
+     }
+    }
+   ]
+  },
+  {
+   "label": "Draw",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 20
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 20
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ],
+     "value": 10
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ],
+     "value": 1
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 1600,
+      "fnv": "0bee6cb1"
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 3
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 2
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ],
+     "value": 10
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ],
+     "value": 10
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 24,
+      "fnv": "75a663a5"
+     }
+    }
+   ]
+  },
+  {
+   "label": "New frame",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "add",
+     "path": [
+      "layers",
+      1,
+      "cels",
+      1
+     ],
+     "value": {
+      "id": "c2",
+      "start": 2,
+      "length": 2,
+      "drawingId": "p12olc001kasjpc"
+     }
+    },
+    {
+     "op": "add",
+     "path": [
+      "drawings",
+      "p12olc001kasjpc"
+     ],
+     "value": {
+      "id": "p12olc001kasjpc",
+      "kind": "pixel",
+      "width": 4,
+      "height": 3,
+      "pixels": {
+       "bytes": 48,
+       "fnv": "6d3a7b35"
+      },
+      "x": 6,
+      "y": 7
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "remove",
+     "path": [
+      "layers",
+      1,
+      "cels",
+      1
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001kasjpc"
+     ]
+    }
+   ]
+  }
+ ],
+ "redo": [
+  {
+   "label": "Draw",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 29
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 20
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ],
+     "value": 1
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ],
+     "value": 1
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 2320,
+      "fnv": "01dde371"
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "width"
+     ],
+     "value": 20
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "height"
+     ],
+     "value": 20
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "x"
+     ],
+     "value": 10
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "y"
+     ],
+     "value": 1
+    },
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "p12olc001k9qcc3",
+      "pixels"
+     ],
+     "value": {
+      "bytes": 1600,
+      "fnv": "0bee6cb1"
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,125 @@
+{
+ "undo": [
+  {
+   "label": "Place tiles",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "t12olc001kof6q2",
+      "cells"
+     ],
+     "value": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      2147483650,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "t12olc001kof6q2",
+      "cells"
+     ],
+     "value": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  },
+  {
+   "label": "More tiles",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "t12olc001kof6q2",
+      "cells"
+     ],
+     "value": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      2147483650,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      3
+     ]
+    }
+   ],
+   "inverse": [
+    {
+     "op": "replace",
+     "path": [
+      "drawings",
+      "t12olc001kof6q2",
+      "cells"
+     ],
+     "value": [
+      1,
+      0,
+      0,
+      0,
+      0,
+      2147483650,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+     ]
+    }
+   ]
+  }
+ ],
+ "redo": []
+}

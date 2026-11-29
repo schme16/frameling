@@ -1,0 +1,21 @@
+{
+ "docJson": "{\"format\":\"frameling\",\"version\":3,\"lineage\":true,\"id\":\"d12olc001kbo78s\",\"name\":\"Untitled\",\"width\":64,\"height\":64,\"fps\":12,\"length\":2,\"background\":\"#ffffff\",\"layers\":[{\"id\":\"l12olc001kmqae0\",\"name\":\"Layer 1\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[],\"kind\":\"vector\"},{\"id\":\"l12olc001knkm7f\",\"name\":\"Tiles\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[{\"id\":\"c1\",\"start\":0,\"length\":2,\"drawingId\":\"t12olc001kof6q2\"}],\"kind\":\"tilemap\",\"pixelSize\":1}],\"drawings\":{\"t12olc001kof6q2\":{\"id\":\"t12olc001kof6q2\",\"kind\":\"tilemap\",\"columns\":4,\"rows\":4,\"cells\":[1,0,0,0,0,2147483650,0,0,0,0,0,0,0,0,0,3]}},\"clips\":[],\"markers\":[],\"swatches\":[{\"id\":\"s12olc001kcu3dw\",\"name\":\"Ink\",\"color\":\"#1d1b26\"},{\"id\":\"s12olc001kdqzk5\",\"name\":\"Paper\",\"color\":\"#fffaf0\"},{\"id\":\"s12olc001ke1rea\",\"name\":\"Sunny\",\"color\":\"#ffc94a\"},{\"id\":\"s12olc001kff03e\",\"name\":\"Peach\",\"color\":\"#ff9e6d\"},{\"id\":\"s12olc001kgcfxl\",\"name\":\"Rose\",\"color\":\"#ff6f91\"},{\"id\":\"s12olc001kh2piy\",\"name\":\"Grape\",\"color\":\"#9b7bff\"},{\"id\":\"s12olc001kixj9y\",\"name\":\"Sky\",\"color\":\"#5ab8ff\"},{\"id\":\"s12olc001kjt8yo\",\"name\":\"Mint\",\"color\":\"#4fd1a5\"},{\"id\":\"s12olc001kknvzn\",\"name\":\"Leaf\",\"color\":\"#6abf4b\"},{\"id\":\"s12olc001klbj9p\",\"name\":\"Stone\",\"color\":\"#8a8598\"}],\"history\":{\"v\":1,\"undo\":2,\"redo\":0}}",
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Untitled"
+ },
+ "entries": [
+  "manifest.json",
+  "history/steps.json",
+  "history/data.bin",
+  "doc.json"
+ ],
+ "historySteps": "{\"v\":1,\"undo\":[{\"l\":\"Place tiles\",\"at\":1795910400000,\"p\":[{\"op\":\"replace\",\"path\":[\"drawings\",\"t12olc001kof6q2\",\"cells\"],\"value\":{\"$bin\":[0,64,\"u32\"]}}],\"i\":[{\"op\":\"replace\",\"path\":[\"drawings\",\"t12olc001kof6q2\",\"cells\"],\"value\":{\"$bin\":[64,64,\"u32\"]}}],\"o\":0,\"n\":128},{\"l\":\"More tiles\",\"at\":1795910400000,\"p\":[{\"op\":\"replace\",\"path\":[\"drawings\",\"t12olc001kof6q2\",\"cells\"],\"value\":{\"$bin\":[0,64,\"u32\"]}}],\"i\":[{\"op\":\"replace\",\"path\":[\"drawings\",\"t12olc001kof6q2\",\"cells\"],\"value\":{\"$bin\":[64,64,\"u32\"]}}],\"o\":128,\"n\":128}],\"redo\":[]}",
+ "historyData": {
+  "bytes": 256,
+  "fnv": "b70684f5"
+ }
+}

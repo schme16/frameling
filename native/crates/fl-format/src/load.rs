@@ -4,8 +4,7 @@
 //! later step can deserialise it into the typed model. Byte arrays (pixels, sounds, reference pictures) are not in the
 //! Value: a placeholder `{"$blob": key}` stands in, and the bytes sit in `Loaded::blobs` under that key.
 //!
-//! Not ported yet (TODO):
-//! - Restoring undo and redo steps (`readHistory`): `has_history` only says the file carries some, and the history is dropped.
+//! The undo and redo steps a file carries come back in `Loaded::history` (`readHistory`, see [`crate::history`]).
 
 mod build;
 pub(crate) mod img;
@@ -63,8 +62,8 @@ pub struct Loaded {
     /// Small repairs made while opening, in plain words.
     pub warnings: Vec<String>,
     pub blobs: Blobs,
-    /// The file carries undo and redo steps (they are not read: see the TODO above).
-    pub has_history: bool,
+    /// The undo and redo steps the file carried, put back against the document. Their pixels are in `blobs` too.
+    pub history: Option<crate::history::RestoredHistory>,
 }
 
 /// FNV-1a, 32 bits, as eight hex digits.
@@ -86,14 +85,14 @@ impl Loaded {
         out.insert("doc".into(), doc);
         out.insert("manifest".into(), self.manifest.clone());
         out.insert("warnings".into(), Value::Array(self.warnings.iter().map(|w| Value::String(w.clone())).collect()));
-        if self.has_history {
+        if self.history.is_some() {
             out.insert("history".into(), Value::Bool(true));
         }
         Value::Object(out)
     }
 }
 
-fn fill_blobs(v: &mut Value, blobs: &Blobs) {
+pub(crate) fn fill_blobs(v: &mut Value, blobs: &Blobs) {
     match v {
         Value::Object(o) => {
             if o.len() == 1 {
@@ -139,7 +138,7 @@ fn unzip_file(bytes: &[u8]) -> Result<Entries, FileProblem> {
 }
 
 /// `strFromU8` then `JSON.parse`: a leading byte order mark is dropped, bad UTF-8 becomes U+FFFD.
-fn parse_json(bytes: &[u8]) -> Result<Value, ()> {
+pub(crate) fn parse_json(bytes: &[u8]) -> Result<Value, ()> {
     let text = String::from_utf8_lossy(bytes);
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let mut v: Value = serde_json::from_str(text).map_err(|_| ())?;
@@ -195,20 +194,9 @@ fn migrate(raw: &mut Obj, from: f64) {
     }
 }
 
-/// Does `readHistory` find steps? (It also restores them, which is not ported: this only checks the cheap parts.)
-fn carries_history(raw: &Obj, entries: &Entries) -> bool {
-    let Some(note) = raw.get("history") else { return false };
-    if !matches!(obj(Some(note)).and_then(|n| n.get("v")), Some(v) if fin(Some(v)) == Some(1.0)) {
-        return false;
-    }
-    let Some(steps) = entries.get("history/steps.json") else { return false };
-    let Ok(file) = parse_json(steps) else { return false };
-    let Some(f) = file.as_object() else { return false };
-    if fin(f.get("v")) != Some(1.0) {
-        return false;
-    }
-    let (Some(undo), Some(redo)) = (arr(f.get("undo")), arr(f.get("redo"))) else { return false };
-    undo.len() <= 5000 && redo.len() <= 5000 && (!undo.is_empty() || !redo.is_empty())
+/// The placeholder that stands in for a byte array in the document.
+pub fn blob_value(key: &str) -> Value {
+    build::blob(key)
 }
 
 /// Opens a `.frameling` file. The document is repaired the way `loadFile` repairs it; `Err` carries the message to show.
@@ -233,8 +221,12 @@ pub fn load_file(bytes: &[u8]) -> Result<Loaded, FileProblem> {
         return Err(FileProblem::new(format!("This file was made with a newer Frameling (file version {}). Update Frameling and try again.", num_str(version))));
     }
     migrate(&mut raw, version);
-    let has_history = carries_history(&raw, &entries);
+    let note = raw.get("history").cloned();
     let mut ctx = build::Ctx::new(&entries);
-    let doc = ctx.build_doc(raw)?;
-    Ok(Loaded { doc: Value::Object(doc), manifest, warnings: ctx.warnings, blobs: ctx.blobs, has_history })
+    let doc = Value::Object(ctx.build_doc(raw)?);
+    let mut blobs = ctx.blobs;
+    let steps = entries.get(crate::history::HISTORY_STEPS_ENTRY).map(|b| b.as_slice());
+    let data = entries.get(crate::history::HISTORY_DATA_ENTRY).map(|b| b.as_slice());
+    let history = note.and_then(|note| crate::history::read_history(&doc, &note, steps, data, crate::history::DEFAULT_HISTORY_STEPS, &mut blobs));
+    Ok(Loaded { doc, manifest, warnings: ctx.warnings, blobs, history })
 }
