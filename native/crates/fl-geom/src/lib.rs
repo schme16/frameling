@@ -1,1 +1,15 @@
 //! fl-geom: see native/README.md.
+
+pub mod js;
+pub mod matrix;
+pub mod bezier;
+pub mod hit;
+pub mod pen;
+pub mod morph;
+pub mod quickshape;
+pub mod trim;
+pub mod repeat;
+pub mod flood;
+pub mod raster;
+pub mod trace;
+pub mod pixel_fill;
