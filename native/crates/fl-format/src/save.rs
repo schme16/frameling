@@ -1,0 +1,741 @@
+//! Saving a `.frameling` file: a port of `saveFile` in `src/io/file.ts` (and the helpers it calls: `rootDoc`,
+//! `trimmedDrawing`, `shapesForSave`, `packShapes`, `versionFor`, `usesPackedPoints`, `packAudio`, `packPictures`,
+//! `packArtboards`).
+//!
+//! It takes the document the way [`crate::load::load_file`] gives it out: a `serde_json::Value` whose byte arrays are
+//! `{"$blob": key}` placeholders, with the bytes in a [`Blobs`] map. Pixel drawings are RGBA under `drawing:<id>`, sounds
+//! and pictures are their file bytes. Every step keeps the TypeScript's key order, so `doc.json` comes out as the same
+//! text today's Frameling would write for the same document.
+//!
+//! Not ported yet (TODO):
+//! - Undo and redo steps (`encodeHistory`): a saved file carries none.
+//! - Artboard variations (`closedForSave`, `variationDiffs`, `variationForSave`): a document with one is refused, as
+//!   the loader refuses a file with one.
+//! - The PNG and drawing-text caches: everything is written out afresh every time (what Save and Save As do anyway).
+
+use serde_json::Value;
+use std::collections::HashSet;
+use std::io::Write;
+
+use crate::json;
+use crate::load::js::*;
+use crate::load::{Blobs, FileProblem};
+
+/// `FORMAT_VERSION`, `OFFSET_FORMAT_VERSION`, `PACKED_POINTS_FORMAT_VERSION` in `src/core/format.ts`.
+pub const FORMAT_VERSION: f64 = 3.0;
+pub const OFFSET_FORMAT_VERSION: f64 = 4.0;
+pub const PACKED_POINTS_FORMAT_VERSION: f64 = 5.0;
+
+/// The deflate level for everything that is squeezed (`zipSync(..., { level: 6 })`).
+const ZIP_LEVEL: i64 = 6;
+
+#[derive(Default, Clone)]
+pub struct SaveOptions<'a> {
+    /// A small PNG of the drawing, kept as `preview.png` for lists of files.
+    pub preview: Option<&'a [u8]>,
+}
+
+/// One entry of the zip, in the order the TypeScript adds them. `stored`: written as it is (PNGs and sounds are
+/// already packed), otherwise squeezed.
+pub struct SavedEntry {
+    pub name: String,
+    pub bytes: Vec<u8>,
+    pub stored: bool,
+}
+
+/// The `.frameling` bytes for `doc`. `created` is the ISO time for the manifest (`now.toISOString()`), also used as
+/// every entry's modified time.
+pub fn save_file(doc: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<Vec<u8>, FileProblem> {
+    let entries = files_to_save(doc, blobs, app, created, opts)?;
+    zip_entries(&entries, created)
+}
+
+fn not_saved() -> FileProblem {
+    FileProblem::new("The drawing could not be saved.")
+}
+
+/// Everything that goes in the file, by entry name (the part of saving that has to look at the document).
+pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<Vec<SavedEntry>, FileProblem> {
+    let Some(open) = open.as_object() else { return Err(not_saved()) };
+    // Saved as if no symbol were open for editing.
+    let doc = root_doc(open);
+    if list(doc.get("artboards")).iter().any(|a| obj(Some(a)).is_some_and(|a| a.contains_key("variationOf"))) {
+        return Err(FileProblem::new("Saving artboard variations isn't ready in this build yet."));
+    }
+    let mut files: Vec<SavedEntry> = Vec::new();
+    let add = |files: &mut Vec<SavedEntry>, name: String, bytes: Vec<u8>, stored: bool| {
+        // A later entry of the same name replaces the earlier one, in its place (an object key set twice).
+        match files.iter_mut().find(|e| e.name == name) {
+            Some(e) => {
+                e.bytes = bytes;
+                e.stored = stored;
+            }
+            None => files.push(SavedEntry { name, bytes, stored }),
+        }
+    };
+
+    let tile_frames: HashSet<String> = tile_frame_ids(&doc);
+    let mut used: HashSet<String> = HashSet::new();
+    let mut drawings = Obj::new();
+    if let Some(ds) = obj(doc.get("drawings")) {
+        for (id, d) in ds {
+            let Some(d) = d.as_object() else {
+                drawings.insert(id.clone(), d.clone());
+                continue;
+            };
+            match string(d.get("kind")) {
+                Some("pixel") => {
+                    let whole = tile_frames.contains(id);
+                    let pixels = blob_of(d.get("pixels"), blobs).unwrap_or(&[]);
+                    let t = if whole { (d.clone(), pixels.to_vec()) } else { trimmed_drawing(d, pixels) };
+                    let (mut t, px) = t;
+                    if num(t.get("width"), 0.0) < 1.0 || num(t.get("height"), 0.0) < 1.0 {
+                        // Nothing painted: no picture entry at all.
+                        t.insert("width".into(), n(0.0));
+                        t.insert("height".into(), n(0.0));
+                        t.insert("pixels".into(), Value::String(String::new()));
+                        drawings.insert(id.clone(), Value::Object(t));
+                        continue;
+                    }
+                    let mut name = format!("pixels/{}.png", safe_name(id));
+                    while used.contains(&name) {
+                        name = format!("{}_.png", &name[..name.len() - 4]);
+                    }
+                    used.insert(name.clone());
+                    let (w, h) = (num(t.get("width"), 0.0) as u32, num(t.get("height"), 0.0) as u32);
+                    add(&mut files, name.clone(), encode_png(w, h, &px)?, true);
+                    t.insert("pixels".into(), Value::String(name));
+                    drawings.insert(id.clone(), Value::Object(t));
+                }
+                Some("vector") => {
+                    // Points go in as flat numbers, with any shapes of a kind this build does not know put back where they were.
+                    let mut rest = d.clone();
+                    rest.shift_remove("kept");
+                    let shapes = shapes_for_save(d);
+                    rest.insert("shapes".into(), Value::Array(shapes.iter().map(pack_shape).collect()));
+                    drawings.insert(id.clone(), Value::Object(rest));
+                }
+                _ => {
+                    drawings.insert(id.clone(), Value::Object(d.clone()));
+                }
+            }
+        }
+    }
+
+    // The usual version, or a later one when the file holds something an older Frameling would read wrongly rather than refuse.
+    let version = version_for(&doc).max(if uses_packed_points(&doc) { PACKED_POINTS_FORMAT_VERSION } else { 0.0 });
+    let mut manifest = Obj::new();
+    manifest.insert("format".into(), "frameling".into());
+    manifest.insert("version".into(), n(version));
+    manifest.insert("app".into(), app.into());
+    manifest.insert("created".into(), created.into());
+    if let Some(name) = doc.get("name") {
+        manifest.insert("name".into(), name.clone());
+    }
+    add(&mut files, "manifest.json".into(), json::to_vec_pretty(&Value::Object(manifest)).map_err(|_| not_saved())?, false);
+    if let Some(p) = opts.preview.filter(|p| !p.is_empty()) {
+        add(&mut files, "preview.png".into(), p.to_vec(), true);
+    }
+
+    let mut packed: Vec<(String, Vec<u8>)> = Vec::new();
+    let audio = pack_audio(doc.get("audio"), blobs, &mut packed);
+    for (name, bytes) in packed.drain(..) {
+        add(&mut files, name, bytes, true);
+    }
+    let pictures = pack_pictures(&doc, blobs, &mut packed);
+    for (name, bytes) in packed.drain(..) {
+        add(&mut files, name, bytes, true);
+    }
+    let boards = pack_artboards(&doc, blobs, &mut packed);
+    for (name, bytes) in packed.drain(..) {
+        add(&mut files, name, bytes, true);
+    }
+
+    // `{ ...doc, version, drawings, audio, pictures, ...packArtboards(...) }`: a key the document has keeps its place,
+    // a new one goes on the end, and an undefined one is left out.
+    let mut out = doc.clone();
+    out.insert("version".into(), n(version));
+    out.insert("drawings".into(), Value::Object(drawings));
+    set_or_drop(&mut out, "audio", audio);
+    set_or_drop(&mut out, "pictures", pictures);
+    if let Some((boards, active)) = boards {
+        out.insert("artboards".into(), Value::Array(boards));
+        if let Some(a) = active {
+            out.insert("activeArtboard".into(), a);
+        }
+    }
+    add(&mut files, "doc.json".into(), json::to_vec(&Value::Object(out)).map_err(|_| not_saved())?, false);
+    Ok(files)
+}
+
+fn set_or_drop(o: &mut Obj, key: &str, v: Option<Value>) {
+    match v {
+        Some(v) => {
+            o.insert(key.into(), v);
+        }
+        None => {
+            o.shift_remove(key);
+        }
+    }
+}
+
+/// `id.replace(/[^A-Za-z0-9_-]/g, '_')`, per UTF-16 unit as JavaScript counts them.
+fn safe_name(id: &str) -> String {
+    let mut s = String::with_capacity(id.len());
+    for c in id.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+            s.push(c);
+        } else {
+            for _ in 0..c.len_utf16() {
+                s.push('_');
+            }
+        }
+    }
+    s
+}
+
+fn blob_of<'a>(v: Option<&Value>, blobs: &'a Blobs) -> Option<&'a [u8]> {
+    let key = string(obj(v)?.get("$blob"))?;
+    blobs.get(key).map(|b| b.as_slice())
+}
+
+// ---------------------------------------------------------------- the document as saved
+
+/// `rootDoc`: the document with every symbol open for editing closed again (innermost first).
+fn root_doc(doc: &Obj) -> Obj {
+    let editing = list(doc.get("editing"));
+    if editing.is_empty() {
+        return doc.clone();
+    }
+    let mut layers = doc.get("layers").cloned();
+    let mut length = doc.get("length").cloned();
+    let mut symbols = obj(doc.get("symbols")).cloned().unwrap_or_default();
+    for f in editing.iter().rev() {
+        let f = obj(Some(f));
+        let sid = f.and_then(|f| string(f.get("symbolId")));
+        if let Some(def) = sid.and_then(|s| symbols.get(s)).and_then(|d| d.as_object()) {
+            let mut def = def.clone();
+            put(&mut def, "layers", layers.clone());
+            put(&mut def, "length", length.clone());
+            symbols.insert(sid.unwrap().to_string(), Value::Object(def));
+        }
+        layers = f.and_then(|f| f.get("layers").cloned());
+        length = f.and_then(|f| f.get("length").cloned());
+    }
+    let mut r = doc.clone();
+    put(&mut r, "layers", layers);
+    put(&mut r, "length", length);
+    r.insert("symbols".into(), Value::Object(symbols));
+    r.shift_remove("editing");
+    r
+}
+
+/// `o[key] = v`, where an undefined `v` keeps the key's place but is not written (so here: left out).
+fn put(o: &mut Obj, key: &str, v: Option<Value>) {
+    set_or_drop(o, key, v);
+}
+
+/// The drawing ids that tile frames use: always saved as whole tiles.
+fn tile_frame_ids(doc: &Obj) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let tiles = obj(doc.get("tileset")).map(|t| list(t.get("tiles"))).unwrap_or_default();
+    for t in tiles {
+        for f in obj(Some(t)).map(|t| list(t.get("frames"))).unwrap_or_default() {
+            if let Some(id) = obj(Some(f)).and_then(|f| string(f.get("drawingId"))) {
+                out.insert(id.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// `trimmedDrawing`: the drawing cut down to its painted part, with its pixels.
+fn trimmed_drawing(d: &Obj, pixels: &[u8]) -> (Obj, Vec<u8>) {
+    let (w, h) = (num(d.get("width"), 0.0), num(d.get("height"), 0.0));
+    let (ox, oy) = (num(d.get("x"), 0.0), num(d.get("y"), 0.0));
+    if w < 0.0 || h < 0.0 || w.fract() != 0.0 || h.fract() != 0.0 || pixels.len() as f64 != w * h * 4.0 {
+        return (d.clone(), pixels.to_vec());
+    }
+    let (tx, ty, tw, th, px) = crate::load::img::trim_pixels(pixels, w as usize, h as usize, ox as i64, oy as i64);
+    if tw as f64 == w && th as f64 == h && tx as f64 == ox && ty as f64 == oy {
+        return (d.clone(), pixels.to_vec());
+    }
+    let mut out = d.clone();
+    out.insert("width".into(), n(tw as f64));
+    out.insert("height".into(), n(th as f64));
+    out.insert("pixels".into(), Value::Null);
+    put(&mut out, "x", (tx != 0).then(|| n(tx as f64)));
+    put(&mut out, "y", (ty != 0).then(|| n(ty as f64)));
+    (out, px)
+}
+
+fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>, FileProblem> {
+    if rgba.len() as u64 != w as u64 * h as u64 * 4 {
+        return Err(not_saved());
+    }
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.set_compression(png::Compression::Balanced);
+        let mut wr = enc.write_header().map_err(|_| not_saved())?;
+        wr.write_image_data(rgba).map_err(|_| not_saved())?;
+    }
+    Ok(out)
+}
+
+// ---------------------------------------------------------------- shapes and points
+
+/// `shapesForSave`: the drawing's shapes with the kept ones (kinds this build does not know) put back where they were.
+fn shapes_for_save(d: &Obj) -> Vec<Value> {
+    let mut out: Vec<Value> = list(d.get("shapes")).to_vec();
+    let kept = list(d.get("kept"));
+    if kept.is_empty() {
+        return out;
+    }
+    let at = |k: &Value| num(obj(Some(k)).and_then(|k| k.get("at")), f64::NAN);
+    let mut order: Vec<(usize, &Value)> = kept.iter().enumerate().collect();
+    // `a.k.at - b.k.at || a.i - b.i`: a NaN difference counts as equal, so the stable sort keeps the list's order.
+    order.sort_by(|a, b| {
+        let d = at(a.1) - at(b.1);
+        if d < 0.0 { std::cmp::Ordering::Less } else if d > 0.0 { std::cmp::Ordering::Greater } else { a.0.cmp(&b.0) }
+    });
+    for (added, (_, k)) in order.into_iter().enumerate() {
+        let a = at(k);
+        // `Math.min(out.length, Math.max(0, k.at) + added)`, then splice's own rounding (towards zero, NaN as 0).
+        let mut i = (if a.is_nan() { f64::NAN } else { a.max(0.0) }) + added as f64;
+        i = i.min(out.len() as f64);
+        let i = if i.is_nan() { 0 } else { i.trunc().max(0.0) as usize };
+        out.insert(i.min(out.len()), obj(Some(k)).and_then(|k| k.get("shape")).cloned().unwrap_or(Value::Null));
+    }
+    out
+}
+
+/// `packable`: a list of point objects with something in it.
+fn packable(v: Option<&Value>) -> bool {
+    matches!(v, Some(Value::Array(a)) if matches!(a.first(), Some(Value::Object(_))))
+}
+
+fn curve_of(s: &Obj) -> Option<&Obj> {
+    obj(obj(s.get("onPath"))?.get("curve"))
+}
+
+/// `shapeHasPoints`: saving this shape would write packed points.
+fn shape_has_points(s: &Obj) -> bool {
+    if packable(s.get("points")) {
+        return true;
+    }
+    if list(s.get("paths")).iter().any(|p| obj(Some(p)).is_some_and(|p| packable(p.get("points")))) {
+        return true;
+    }
+    curve_of(s).is_some_and(|c| packable(c.get("points")))
+}
+
+/// `+v` for what a point holds: a number stays, anything else turns into what JavaScript would make of it.
+fn pt(p: &Obj, k: &str) -> Value {
+    p.get(k).cloned().unwrap_or(Value::Null)
+}
+
+fn pack_stroke(points: &[Value]) -> Vec<Value> {
+    let mut out = Vec::with_capacity(points.len() * 3);
+    for p in points {
+        let p = obj(Some(p)).cloned().unwrap_or_default();
+        out.push(pt(&p, "x"));
+        out.push(pt(&p, "y"));
+        // `p.p ?? 0.5`
+        out.push(match p.get("p") {
+            None | Some(Value::Null) => n(0.5),
+            Some(v) => v.clone(),
+        });
+    }
+    out
+}
+
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Number(x)) => x.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+fn pack_path(points: &[Value]) -> Vec<Value> {
+    let mut out = Vec::new();
+    for p in points {
+        let p = obj(Some(p)).cloned().unwrap_or_default();
+        let (c1, c2) = (truthy(p.get("c1")), truthy(p.get("c2")));
+        out.push(n((c1 as u8 | (c2 as u8) << 1) as f64));
+        out.push(pt(&p, "x"));
+        out.push(pt(&p, "y"));
+        for (has, k) in [(c1, "c1"), (c2, "c2")] {
+            if has {
+                let c = obj(p.get(k)).cloned().unwrap_or_default();
+                out.push(pt(&c, "x"));
+                out.push(pt(&c, "y"));
+            }
+        }
+    }
+    out
+}
+
+/// `packShapes` for one entry: a shape with its point lists packed; anything that is not a shape goes through as it is.
+fn pack_shape(v: &Value) -> Value {
+    let Some(s) = v.as_object() else { return v.clone() };
+    if string(s.get("type")).is_none() || !shape_has_points(s) {
+        return v.clone();
+    }
+    let mut out = s.clone();
+    if packable(s.get("points")) {
+        let pts = list(s.get("points"));
+        let packed = if string(s.get("type")) == Some("stroke") { pack_stroke(pts) } else { pack_path(pts) };
+        out.insert("points".into(), Value::Array(packed));
+    }
+    if let Some(Value::Array(paths)) = s.get("paths") {
+        let paths = paths
+            .iter()
+            .map(|p| match p.as_object() {
+                Some(po) if packable(po.get("points")) => {
+                    let mut q = po.clone();
+                    q.insert("points".into(), Value::Array(pack_path(list(po.get("points")))));
+                    Value::Object(q)
+                }
+                _ => p.clone(),
+            })
+            .collect();
+        out.insert("paths".into(), Value::Array(paths));
+    }
+    if let Some(c) = curve_of(s).filter(|c| packable(c.get("points"))) {
+        let mut c = c.clone();
+        let pts = pack_path(list(c.get("points")));
+        c.insert("points".into(), Value::Array(pts));
+        let mut on = obj(s.get("onPath")).cloned().unwrap_or_default();
+        on.insert("curve".into(), Value::Object(c));
+        out.insert("onPath".into(), Value::Object(on));
+    }
+    Value::Object(out)
+}
+
+/// `usesPackedPoints`: any vector drawing's shape has points to pack (kept shapes don't count).
+fn uses_packed_points(doc: &Obj) -> bool {
+    let Some(ds) = obj(doc.get("drawings")) else { return false };
+    ds.values().filter_map(|d| d.as_object()).filter(|d| string(d.get("kind")) == Some("vector")).any(|d| list(d.get("shapes")).iter().any(|s| obj(Some(s)).is_some_and(shape_has_points)))
+}
+
+// ---------------------------------------------------------------- versions
+
+/// `cleanOffset` then `isMoved`: the offset moves something once clamped and rounded to a thousandth.
+fn offset_moves(v: &Value) -> bool {
+    const OFFSET_LIMIT: f64 = 100000.0;
+    let Some(o) = v.as_object() else { return false };
+    let fix = |k: &str| fin(o.get(k)).map(|f| (f.clamp(-OFFSET_LIMIT, OFFSET_LIMIT) * 1000.0).round_ties_even_js() / 1000.0).unwrap_or(0.0);
+    fix("x") != 0.0 || fix("y") != 0.0
+}
+
+trait JsRound {
+    fn round_ties_even_js(self) -> f64;
+}
+impl JsRound for f64 {
+    /// `Math.round`: halves go up.
+    fn round_ties_even_js(self) -> f64 {
+        (self + 0.5).floor()
+    }
+}
+
+/// `anyOffset`: a key anywhere in this part of the document (not in drawings or pixels) has an offset.
+fn any_offset(v: Option<&Value>, depth: u32) -> bool {
+    if depth > 24 {
+        return false;
+    }
+    match v {
+        Some(Value::Array(a)) => a.iter().any(|x| any_offset(Some(x), depth + 1)),
+        Some(Value::Object(o)) => {
+            if o.contains_key("$blob") && o.len() == 1 {
+                return false;
+            }
+            if o.get("offset").is_some_and(offset_moves) {
+                return true;
+            }
+            o.iter().any(|(k, x)| k != "drawings" && k != "pixels" && any_offset(Some(x), depth + 1))
+        }
+        _ => false,
+    }
+}
+
+/// `versionFor`: the usual version, or the next when a key has an offset.
+fn version_for(doc: &Obj) -> f64 {
+    if any_offset(doc.get("layers"), 0) || any_offset(doc.get("symbols"), 0) || any_offset(doc.get("artboards"), 0) { OFFSET_FORMAT_VERSION } else { FORMAT_VERSION }
+}
+
+// ---------------------------------------------------------------- sounds, pictures, artboards
+
+/// `audioExt`.
+fn audio_ext(mime: &str) -> &'static str {
+    match mime.to_lowercase().as_str() {
+        "audio/wav" | "audio/x-wav" | "audio/wave" => "wav",
+        "audio/mpeg" | "audio/mp3" => "mp3",
+        "audio/ogg" => "ogg",
+        "audio/mp4" | "audio/x-m4a" => "m4a",
+        "audio/aac" => "aac",
+        "audio/flac" => "flac",
+        "audio/webm" => "webm",
+        _ => "bin",
+    }
+}
+
+/// Swaps the ending (`/\.[a-z0-9]+$/` or `/\.[a-z]+$/`) for `_.<ext>`.
+fn bump(name: &str, ext: &str, digits: bool) -> String {
+    let dot = name.rfind('.').filter(|&i| {
+        let tail = &name[i + 1..];
+        !tail.is_empty() && tail.chars().all(|c| c.is_ascii_lowercase() || (digits && c.is_ascii_digit()))
+    });
+    match dot {
+        Some(i) => format!("{}_.{ext}", &name[..i]),
+        None => name.to_string(),
+    }
+}
+
+/// `packAudio`: each clip's bytes go in `files`, and the clips for doc.json name them. None when there are none.
+fn pack_audio(audio: Option<&Value>, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>) -> Option<Value> {
+    let clips = list(audio);
+    if clips.is_empty() {
+        return None;
+    }
+    let mut used = HashSet::new();
+    let out = clips
+        .iter()
+        .map(|c| {
+            let Some(c) = c.as_object() else { return c.clone() };
+            let ext = audio_ext(string(c.get("mime")).unwrap_or(""));
+            let mut name = format!("audio/{}.{ext}", safe_name(string(c.get("id")).unwrap_or("undefined")));
+            while used.contains(&name) {
+                name = bump(&name, ext, true);
+            }
+            used.insert(name.clone());
+            put_entry(files, &name, blob_of(c.get("data"), blobs).unwrap_or(&[]).to_vec());
+            let mut c = c.clone();
+            c.insert("data".into(), Value::String(name));
+            Value::Object(c)
+        })
+        .collect();
+    Some(Value::Array(out))
+}
+
+fn put_entry(files: &mut Vec<(String, Vec<u8>)>, name: &str, bytes: Vec<u8>) {
+    match files.iter_mut().find(|e| e.0 == name) {
+        Some(e) => e.1 = bytes,
+        None => files.push((name.to_string(), bytes)),
+    }
+}
+
+/// `picturesInUse`: the picture ids any layer shows, wherever it sits.
+fn pictures_in_use(doc: &Obj) -> HashSet<String> {
+    fn walk(v: &Value, depth: u32, used: &mut HashSet<String>) {
+        if depth > 40 {
+            return;
+        }
+        match v {
+            Value::Array(a) => a.iter().for_each(|x| walk(x, depth + 1, used)),
+            Value::Object(o) => {
+                if let Some(Value::Array(shots)) = o.get("shots") {
+                    for s in shots {
+                        if let Some(p) = obj(Some(s)).and_then(|s| string(s.get("picture"))) {
+                            used.insert(p.to_string());
+                        }
+                    }
+                }
+                for (k, x) in o {
+                    if k != "drawings" && k != "pictures" && k != "audio" {
+                        walk(x, depth + 1, used);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut used = HashSet::new();
+    for (k, x) in doc {
+        // The document itself is depth 0, its keys depth 1.
+        if k != "drawings" && k != "pictures" && k != "audio" {
+            walk(x, 1, &mut used);
+        }
+    }
+    if let Some(Value::Array(shots)) = doc.get("shots") {
+        for s in shots {
+            if let Some(p) = obj(Some(s)).and_then(|s| string(s.get("picture"))) {
+                used.insert(p.to_string());
+            }
+        }
+    }
+    used
+}
+
+/// `packPictures`: the pictures some layer still shows, their bytes in `files`. None when there are none.
+fn pack_pictures(doc: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>) -> Option<Value> {
+    let pics = list(doc.get("pictures"));
+    if pics.is_empty() {
+        return None;
+    }
+    let used = pictures_in_use(doc);
+    let mut names = HashSet::new();
+    let mut out = Vec::new();
+    for p in pics {
+        let Some(p) = p.as_object() else { continue };
+        let id = string(p.get("id")).unwrap_or("");
+        if !used.contains(id) {
+            continue;
+        }
+        let ext = if string(p.get("mime")) == Some("image/png") { "png" } else { "jpg" };
+        let mut name = format!("pictures/{}.{ext}", safe_name(id));
+        while names.contains(&name) {
+            name = bump(&name, ext, false);
+        }
+        names.insert(name.clone());
+        put_entry(files, &name, blob_of(p.get("data"), blobs).unwrap_or(&[]).to_vec());
+        let mut o = Obj::new();
+        for k in ["id", "name", "mime", "width", "height"] {
+            if let Some(v) = p.get(k) {
+                o.insert(k.into(), v.clone());
+            }
+        }
+        o.insert("data".into(), Value::String(name));
+        out.push(Value::Object(o));
+    }
+    if out.is_empty() { None } else { Some(Value::Array(out)) }
+}
+
+/// `packArtboards`: the artboards with each set-aside one's sounds in `files`, and the open one's id. None when there are none.
+fn pack_artboards(doc: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>) -> Option<(Vec<Value>, Option<Value>)> {
+    let boards = list(doc.get("artboards"));
+    if boards.is_empty() {
+        return None;
+    }
+    let out = boards
+        .iter()
+        .map(|a| {
+            let Some(ao) = a.as_object() else { return a.clone() };
+            let Some(content) = obj(ao.get("content")) else { return a.clone() };
+            if list(content.get("audio")).is_empty() {
+                return a.clone();
+            }
+            let mut content = content.clone();
+            let audio = pack_audio(content.get("audio"), blobs, files);
+            set_or_drop(&mut content, "audio", audio);
+            let mut ao = ao.clone();
+            ao.insert("content".into(), Value::Object(content));
+            Value::Object(ao)
+        })
+        .collect();
+    let active = doc.get("activeArtboard").filter(|v| truthy(Some(v))).cloned();
+    Some((out, active))
+}
+
+// ---------------------------------------------------------------- the zip
+
+/// The DOS time for an ISO time like `2026-11-29T00:00:00.000Z` (1980 if it can't be read).
+fn zip_time(iso: &str) -> zip::DateTime {
+    let part = |a: usize, b: usize| iso.get(a..b).and_then(|s| s.parse::<u16>().ok());
+    (|| zip::DateTime::from_date_and_time(part(0, 4)?, part(5, 7)? as u8, part(8, 10)? as u8, part(11, 13)? as u8, part(14, 16)? as u8, part(17, 19)? as u8).ok())().unwrap_or_default()
+}
+
+pub fn zip_entries(entries: &[SavedEntry], created: &str) -> Result<Vec<u8>, FileProblem> {
+    use zip::write::SimpleFileOptions;
+    let when = zip_time(created);
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for e in entries {
+        let opts = if e.stored {
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored)
+        } else {
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated).compression_level(Some(ZIP_LEVEL))
+        };
+        let opts = opts.last_modified_time(when).large_file(e.bytes.len() as u64 >= u32::MAX as u64);
+        z.start_file(e.name.as_str(), opts).map_err(|_| not_saved())?;
+        z.write_all(&e.bytes).map_err(|_| not_saved())?;
+    }
+    Ok(z.finish().map_err(|_| not_saved())?.into_inner())
+}
+
+/// The array at `v`, or an empty one.
+fn list(v: Option<&Value>) -> &[Value] {
+    arr(v).map(|a| a.as_slice()).unwrap_or(&[])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::load::load_file;
+    use serde_json::json;
+
+    const WHEN: &str = "2026-11-29T00:00:00.000Z";
+
+    fn doc_with(drawings: Value, extra: Value) -> Value {
+        let mut d = json!({"format": "frameling", "version": 3, "id": "d1", "name": "T", "width": 8, "height": 8, "fps": 12, "length": 1, "background": null,
+            "layers": [{"id": "l1", "name": "L", "visible": true, "locked": false, "opacity": 1, "kind": "pixel", "cels": [{"id": "c1", "start": 0, "length": 1, "drawingId": "p1"}]}],
+            "drawings": drawings, "clips": [], "markers": [], "swatches": []});
+        for (k, v) in extra.as_object().unwrap() {
+            d[k] = v.clone();
+        }
+        d
+    }
+
+    /// A 4x4 picture with one painted pixel at (2, 1).
+    fn one_dot() -> Vec<u8> {
+        let mut px = vec![0u8; 4 * 4 * 4];
+        px[(1 * 4 + 2) * 4..(1 * 4 + 2) * 4 + 4].copy_from_slice(&[255, 0, 0, 255]);
+        px
+    }
+
+    #[test]
+    fn a_pixel_drawing_is_saved_as_its_painted_part() {
+        let doc = doc_with(json!({"p1": {"id": "p1", "kind": "pixel", "x": 3, "width": 4, "height": 4, "pixels": {"$blob": "drawing:p1"}}}), json!({}));
+        let blobs = Blobs::from([("drawing:p1".to_string(), one_dot())]);
+        let files = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let saved: Value = serde_json::from_slice(&files.iter().find(|e| e.name == "doc.json").unwrap().bytes).unwrap();
+        assert_eq!(saved["drawings"]["p1"], json!({"id": "p1", "kind": "pixel", "x": 5, "width": 1, "height": 1, "pixels": "pixels/p1.png", "y": 1}));
+        let back = load_file(&zip_entries(&files, WHEN).unwrap()).unwrap();
+        assert_eq!(back.blobs["drawing:p1"], vec![255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_blank_drawing_has_no_picture_and_a_tile_frame_stays_whole() {
+        let doc = doc_with(
+            json!({"p1": {"id": "p1", "kind": "pixel", "width": 4, "height": 4, "pixels": {"$blob": "drawing:p1"}}, "p2": {"id": "p2", "kind": "pixel", "width": 4, "height": 4, "pixels": {"$blob": "drawing:p2"}}}),
+            json!({"tileset": {"tiles": [{"frames": [{"drawingId": "p2"}]}]}}),
+        );
+        let blobs = Blobs::from([("drawing:p1".to_string(), vec![0u8; 64]), ("drawing:p2".to_string(), one_dot())]);
+        let files = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let saved: Value = serde_json::from_slice(&files.iter().find(|e| e.name == "doc.json").unwrap().bytes).unwrap();
+        assert_eq!(saved["drawings"]["p1"], json!({"id": "p1", "kind": "pixel", "width": 0, "height": 0, "pixels": ""}));
+        assert_eq!(saved["drawings"]["p2"]["width"], json!(4));
+        assert!(files.iter().all(|e| e.name != "pixels/p1.png"));
+    }
+
+    #[test]
+    fn an_open_symbol_is_closed_for_saving() {
+        let doc = doc_with(
+            json!({}),
+            json!({"layers": [{"id": "inner"}], "length": 4, "symbols": {"s1": {"id": "s1", "name": "S", "layers": [], "length": 1}},
+                   "editing": [{"symbolId": "s1", "layers": [{"id": "stage"}], "length": 9}]}),
+        );
+        let r = root_doc(doc.as_object().unwrap());
+        assert_eq!(r.get("layers"), Some(&json!([{"id": "stage"}])));
+        assert_eq!(r.get("length"), Some(&json!(9)));
+        assert_eq!(r["symbols"]["s1"]["layers"], json!([{"id": "inner"}]));
+        assert_eq!(r["symbols"]["s1"]["length"], json!(4));
+        assert!(!r.contains_key("editing"));
+    }
+
+    #[test]
+    fn kept_shapes_go_back_in_their_places() {
+        let d = json!({"shapes": [{"id": "a"}, {"id": "b"}], "kept": [{"at": 5, "shape": {"id": "z"}}, {"at": 1, "shape": {"id": "k"}}]});
+        let ids: Vec<Value> = shapes_for_save(d.as_object().unwrap()).iter().map(|s| s["id"].clone()).collect();
+        assert_eq!(ids, vec![json!("a"), json!("k"), json!("b"), json!("z")]);
+    }
+
+    #[test]
+    fn safe_names_count_as_javascript_does() {
+        assert_eq!(safe_name("a b/c"), "a_b_c");
+        assert_eq!(safe_name("x😀"), "x__");
+    }
+}

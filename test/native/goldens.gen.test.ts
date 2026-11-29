@@ -73,6 +73,8 @@ describe.skipIf(!run)('native goldens', () => {
     let seed = 1;
     const make = (fn: () => any) => {
       vi.spyOn(Math, 'random').mockImplementation(seeded(seed++));
+      // Ids carry the time too: pinned, so the files only change when the code does.
+      vi.spyOn(Date, 'now').mockReturnValue(when.getTime());
       try {
         return fn();
       } finally {
@@ -116,6 +118,14 @@ describe.skipIf(!run)('native goldens', () => {
       }
       writeFileSync(join(OUT, `${c.name}.loaded.json`), JSON.stringify(result, null, 1));
       index.push(c.name);
+      // What today's Frameling writes when it saves that document again: doc.json as text, the manifest, and the entries.
+      try {
+        const again = unzipSync(saveFile(loadFile(c.bytes).doc, 'goldens', when));
+        const saved = { docJson: strFromU8(again['doc.json']), manifest: JSON.parse(strFromU8(again['manifest.json'])), entries: Object.keys(again) };
+        writeFileSync(join(OUT, `${c.name}.saved.json`), JSON.stringify(saved, null, 1));
+      } catch {
+        // A file that doesn't open has nothing to save again.
+      }
     }
     // Refusals: not a zip, no doc.json, a version from the future.
     const refuse = (name: string, bytes: Uint8Array) => {

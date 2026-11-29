@@ -1,0 +1,14 @@
+{
+ "docJson": "{\"format\":\"frameling\",\"version\":3,\"lineage\":true,\"id\":\"d12olc001a2r3ds\",\"name\":\"Untitled pixel art\",\"width\":256,\"height\":256,\"fps\":12,\"length\":4,\"animated\":true,\"background\":null,\"layers\":[{\"id\":\"l12olc001aea0r5\",\"name\":\"Sprite\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[{\"id\":\"c12olc001ag7rq8\",\"start\":0,\"length\":1,\"drawingId\":\"p12olc001afk3sh\"}],\"kind\":\"pixel\",\"pixelSize\":8}],\"drawings\":{\"p12olc001afk3sh\":{\"id\":\"p12olc001afk3sh\",\"kind\":\"pixel\",\"width\":0,\"height\":0,\"pixels\":\"\"}},\"clips\":[],\"markers\":[],\"swatches\":[{\"id\":\"s12olc001a3duyp\",\"name\":\"Ink\",\"color\":\"#1d1b26\"},{\"id\":\"s12olc001a4lihy\",\"name\":\"Paper\",\"color\":\"#fffaf0\"},{\"id\":\"s12olc001a5ac3p\",\"name\":\"Sunny\",\"color\":\"#ffc94a\"},{\"id\":\"s12olc001a6fdxz\",\"name\":\"Peach\",\"color\":\"#ff9e6d\"},{\"id\":\"s12olc001a76wke\",\"name\":\"Rose\",\"color\":\"#ff6f91\"},{\"id\":\"s12olc001a8q70i\",\"name\":\"Grape\",\"color\":\"#9b7bff\"},{\"id\":\"s12olc001a9uvda\",\"name\":\"Sky\",\"color\":\"#5ab8ff\"},{\"id\":\"s12olc001aaez3k\",\"name\":\"Mint\",\"color\":\"#4fd1a5\"},{\"id\":\"s12olc001abykwd\",\"name\":\"Leaf\",\"color\":\"#6abf4b\"},{\"id\":\"s12olc001ac8wdv\",\"name\":\"Stone\",\"color\":\"#8a8598\"}]}",
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Untitled pixel art"
+ },
+ "entries": [
+  "manifest.json",
+  "doc.json"
+ ]
+}

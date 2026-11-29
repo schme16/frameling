@@ -3,7 +3,7 @@
   "format": "frameling",
   "version": 3,
   "lineage": true,
-  "id": "d1d9zye00l05mk3",
+  "id": "d12olc000l05mk3",
   "name": "Camera and parallax",
   "width": 800,
   "height": 450,
@@ -13,7 +13,7 @@
   "background": "#bfe6ff",
   "layers": [
    {
-    "id": "l1d9zye00lcki0h",
+    "id": "l12olc000lcki0h",
     "name": "Far hills",
     "visible": true,
     "locked": false,
@@ -21,16 +21,16 @@
     "depth": 3,
     "cels": [
      {
-      "id": "c1d9zye00ld7xl3",
+      "id": "c12olc000ld7xl3",
       "start": 0,
       "length": 72,
-      "drawingId": "v1d9zye00lgoyoo"
+      "drawingId": "v12olc000lgoyoo"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zye00lh39xi",
+    "id": "l12olc000lh39xi",
     "name": "Near hills",
     "visible": true,
     "locked": false,
@@ -38,32 +38,32 @@
     "depth": 1,
     "cels": [
      {
-      "id": "c1d9zye00li4lmz",
+      "id": "c12olc000li4lmz",
       "start": 0,
       "length": 72,
-      "drawingId": "v1d9zye00lkk0k3"
+      "drawingId": "v12olc000lkk0k3"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zye00llfzjq",
+    "id": "l12olc000llfzjq",
     "name": "Ground",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "cels": [
      {
-      "id": "c1d9zye00mcset7",
+      "id": "c12olc000mcset7",
       "start": 0,
       "length": 72,
-      "drawingId": "v1d9zye00me8zy7"
+      "drawingId": "v12olc000me8zy7"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zye00mfuz7b",
+    "id": "l12olc000mfuz7b",
     "name": "Camera",
     "visible": true,
     "locked": false,
@@ -71,40 +71,40 @@
     "onion": false,
     "cels": [
      {
-      "id": "c1d9zyf00mhjoqs",
+      "id": "c12olc000mhjoqs",
       "start": 0,
       "length": 36,
-      "drawingId": "k1d9zye00mg2mxu",
+      "drawingId": "k12olc000mg2mxu",
       "tween": {
        "ease": "easeInOut"
       }
      },
      {
-      "id": "c1d9zyf00mj6f5m",
+      "id": "c12olc000mj6f5m",
       "start": 36,
       "length": 24,
-      "drawingId": "k1d9zyf00mijam2",
+      "drawingId": "k12olc000mijam2",
       "tween": {
        "ease": "easeInOut"
       }
      },
      {
-      "id": "c1d9zyf00ml4599",
+      "id": "c12olc000ml4599",
       "start": 60,
       "length": 12,
-      "drawingId": "k1d9zyf00mkeldn"
+      "drawingId": "k12olc000mkeldn"
      }
     ],
     "kind": "camera"
    }
   ],
   "drawings": {
-   "v1d9zye00lgoyoo": {
-    "id": "v1d9zye00lgoyoo",
+   "v12olc000lgoyoo": {
+    "id": "v12olc000lgoyoo",
     "kind": "vector",
     "shapes": [
      {
-      "id": "f1d9zye00le5s2i",
+      "id": "f12olc000le5s2i",
       "type": "fill",
       "paths": [
        {
@@ -165,7 +165,7 @@
       "opacity": 1
      },
      {
-      "id": "f1d9zye00lfydc0",
+      "id": "f12olc000lfydc0",
       "type": "fill",
       "paths": [
        {
@@ -635,12 +635,12 @@
      }
     ]
    },
-   "v1d9zye00lkk0k3": {
-    "id": "v1d9zye00lkk0k3",
+   "v12olc000lkk0k3": {
+    "id": "v12olc000lkk0k3",
     "kind": "vector",
     "shapes": [
      {
-      "id": "f1d9zye00lj1f1h",
+      "id": "f12olc000lj1f1h",
       "type": "fill",
       "paths": [
        {
@@ -1314,12 +1314,12 @@
      }
     ]
    },
-   "v1d9zye00me8zy7": {
-    "id": "v1d9zye00me8zy7",
+   "v12olc000me8zy7": {
+    "id": "v12olc000me8zy7",
     "kind": "vector",
     "shapes": [
      {
-      "id": "f1d9zye00mdzx6k",
+      "id": "f12olc000mdzx6k",
       "type": "fill",
       "paths": [
        {
@@ -1348,7 +1348,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lmr3iu",
+      "id": "s12olc000lmr3iu",
       "type": "path",
       "paths": [
        {
@@ -1378,7 +1378,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lnrvce",
+      "id": "s12olc000lnrvce",
       "type": "path",
       "paths": [
        {
@@ -1445,7 +1445,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lo1few",
+      "id": "s12olc000lo1few",
       "type": "path",
       "paths": [
        {
@@ -1475,7 +1475,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lpgcbf",
+      "id": "s12olc000lpgcbf",
       "type": "path",
       "paths": [
        {
@@ -1542,7 +1542,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lqcwri",
+      "id": "s12olc000lqcwri",
       "type": "path",
       "paths": [
        {
@@ -1572,7 +1572,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lri0ja",
+      "id": "s12olc000lri0ja",
       "type": "path",
       "paths": [
        {
@@ -1639,7 +1639,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lsbk1e",
+      "id": "s12olc000lsbk1e",
       "type": "path",
       "paths": [
        {
@@ -1669,7 +1669,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00ltio1r",
+      "id": "s12olc000ltio1r",
       "type": "path",
       "paths": [
        {
@@ -1736,7 +1736,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lu4his",
+      "id": "s12olc000lu4his",
       "type": "path",
       "paths": [
        {
@@ -1766,7 +1766,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lvuzqk",
+      "id": "s12olc000lvuzqk",
       "type": "path",
       "paths": [
        {
@@ -1833,7 +1833,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lwbnwc",
+      "id": "s12olc000lwbnwc",
       "type": "path",
       "paths": [
        {
@@ -1863,7 +1863,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lxqe46",
+      "id": "s12olc000lxqe46",
       "type": "path",
       "paths": [
        {
@@ -1930,7 +1930,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lywdz1",
+      "id": "s12olc000lywdz1",
       "type": "path",
       "paths": [
        {
@@ -1960,7 +1960,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00lzierz",
+      "id": "s12olc000lzierz",
       "type": "path",
       "paths": [
        {
@@ -2027,7 +2027,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m0onon",
+      "id": "s12olc000m0onon",
       "type": "path",
       "paths": [
        {
@@ -2057,7 +2057,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m1r5qb",
+      "id": "s12olc000m1r5qb",
       "type": "path",
       "paths": [
        {
@@ -2124,7 +2124,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m2ndeu",
+      "id": "s12olc000m2ndeu",
       "type": "path",
       "paths": [
        {
@@ -2154,7 +2154,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m3b2w1",
+      "id": "s12olc000m3b2w1",
       "type": "path",
       "paths": [
        {
@@ -2221,7 +2221,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m49yki",
+      "id": "s12olc000m49yki",
       "type": "path",
       "paths": [
        {
@@ -2251,7 +2251,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m53qwd",
+      "id": "s12olc000m53qwd",
       "type": "path",
       "paths": [
        {
@@ -2318,7 +2318,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m6b5y7",
+      "id": "s12olc000m6b5y7",
       "type": "path",
       "paths": [
        {
@@ -2348,7 +2348,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m7zzts",
+      "id": "s12olc000m7zzts",
       "type": "path",
       "paths": [
        {
@@ -2415,7 +2415,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m8kgei",
+      "id": "s12olc000m8kgei",
       "type": "path",
       "paths": [
        {
@@ -2450,7 +2450,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00m9eiu8",
+      "id": "s12olc000m9eiu8",
       "type": "path",
       "paths": [
        {
@@ -2481,7 +2481,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00ma1q34",
+      "id": "s12olc000ma1q34",
       "type": "path",
       "paths": [
        {
@@ -2516,7 +2516,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zye00mbfxat",
+      "id": "s12olc000mbfxat",
       "type": "path",
       "paths": [
        {
@@ -2552,8 +2552,8 @@
      }
     ]
    },
-   "k1d9zye00mg2mxu": {
-    "id": "k1d9zye00mg2mxu",
+   "k12olc000mg2mxu": {
+    "id": "k12olc000mg2mxu",
     "kind": "camera",
     "view": {
      "x": 300,
@@ -2562,8 +2562,8 @@
      "rotation": 0
     }
    },
-   "k1d9zyf00mijam2": {
-    "id": "k1d9zyf00mijam2",
+   "k12olc000mijam2": {
+    "id": "k12olc000mijam2",
     "kind": "camera",
     "view": {
      "x": 1100,
@@ -2572,8 +2572,8 @@
      "rotation": 0
     }
    },
-   "k1d9zyf00mkeldn": {
-    "id": "k1d9zyf00mkeldn",
+   "k12olc000mkeldn": {
+    "id": "k12olc000mkeldn",
     "kind": "camera",
     "view": {
      "x": 1255,
@@ -2587,52 +2587,52 @@
   "markers": [],
   "swatches": [
    {
-    "id": "s1d9zye00l1mi8y",
+    "id": "s12olc000l1mi8y",
     "name": "Ink",
     "color": "#1d1b26"
    },
    {
-    "id": "s1d9zye00l2atnt",
+    "id": "s12olc000l2atnt",
     "name": "Paper",
     "color": "#fffaf0"
    },
    {
-    "id": "s1d9zye00l3p1yf",
+    "id": "s12olc000l3p1yf",
     "name": "Sunny",
     "color": "#ffc94a"
    },
    {
-    "id": "s1d9zye00l4l266",
+    "id": "s12olc000l4l266",
     "name": "Peach",
     "color": "#ff9e6d"
    },
    {
-    "id": "s1d9zye00l5g6f5",
+    "id": "s12olc000l5g6f5",
     "name": "Rose",
     "color": "#ff6f91"
    },
    {
-    "id": "s1d9zye00l6th41",
+    "id": "s12olc000l6th41",
     "name": "Grape",
     "color": "#9b7bff"
    },
    {
-    "id": "s1d9zye00l78li4",
+    "id": "s12olc000l78li4",
     "name": "Sky",
     "color": "#5ab8ff"
    },
    {
-    "id": "s1d9zye00l8i8kr",
+    "id": "s12olc000l8i8kr",
     "name": "Mint",
     "color": "#4fd1a5"
    },
    {
-    "id": "s1d9zye00l925xs",
+    "id": "s12olc000l925xs",
     "name": "Leaf",
     "color": "#6abf4b"
    },
    {
-    "id": "s1d9zye00laiidr",
+    "id": "s12olc000laiidr",
     "name": "Stone",
     "color": "#8a8598"
    }

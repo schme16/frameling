@@ -9,7 +9,7 @@
 //! - Artboard variations (`readOverrides`, `resolveAfterLoad`, `switchOpenVariation`): a file with one is refused.
 
 mod build;
-mod img;
+pub(crate) mod img;
 pub mod js;
 mod read;
 mod shapes;

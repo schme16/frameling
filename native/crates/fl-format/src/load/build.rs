@@ -695,6 +695,10 @@ impl<'a> Ctx<'a> {
             doc.insert("animated".into(), Value::Bool(*a));
         }
         doc.insert("background".into(), match string(raw.get("background")) { Some(b) => b.into(), None => Value::Null });
+        // The layers and drawings are read further down, but sit here in the TypeScript's key order, so a saved
+        // doc.json comes out as the same text.
+        doc.insert("layers".into(), Value::Null);
+        doc.insert("drawings".into(), Value::Null);
         let clips: Vec<Value> = arr(raw.get("clips")).map(|a| a.iter().filter_map(|c| obj(Some(c)).filter(|o| string(o.get("id")).is_some()).map(|o| Value::Object(read_clip(o)))).collect()).unwrap_or_default();
         let clip_ids: HashSet<String> = clips.iter().filter_map(|c| string(c.get("id")).map(|s| s.to_string())).collect();
         doc.insert("clips".into(), Value::Array(clips));

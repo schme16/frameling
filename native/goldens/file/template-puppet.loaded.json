@@ -3,7 +3,7 @@
   "format": "frameling",
   "version": 3,
   "lineage": true,
-  "id": "d1d9zyg00mm75jw",
+  "id": "d12olc000mm75jw",
   "name": "Paper doll puppet",
   "width": 720,
   "height": 540,
@@ -13,299 +13,299 @@
   "background": "#fff4e0",
   "layers": [
    {
-    "id": "l1d9zyg00mya7bp",
+    "id": "l12olc000mya7bp",
     "name": "Ground",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "cels": [
      {
-      "id": "c1d9zyg00n4ja2g",
+      "id": "c12olc000n4ja2g",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyg00n3d7js"
+      "drawingId": "v12olc000n3d7js"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyg00n5wb2v",
+    "id": "l12olc000n5wb2v",
     "name": "Shadow",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "cels": [
      {
-      "id": "c1d9zyg00n8vgar",
+      "id": "c12olc000n8vgar",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyg00n7ge3s"
+      "drawingId": "v12olc000n7ge3s"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyg00naodr9",
+    "id": "l12olc000naodr9",
     "name": "Right upper arm",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p4thy4"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p4thy4"
     },
     "cels": [
      {
-      "id": "c1d9zyg00nc1qbw",
+      "id": "c12olc000nc1qbw",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyg00nbc0al"
+      "drawingId": "v12olc000nbc0al"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyg00nfiy5o",
+    "id": "l12olc000nfiy5o",
     "name": "Right lower arm",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p5oxkg"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p5oxkg"
     },
     "cels": [
      {
-      "id": "c1d9zyg00nh2ouw",
+      "id": "c12olc000nh2ouw",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyg00nghsca"
+      "drawingId": "v12olc000nghsca"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyg00njpc0z",
+    "id": "l12olc000njpc0z",
     "name": "Right thigh",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p91928"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p91928"
     },
     "cels": [
      {
-      "id": "c1d9zyg00nl2gk2",
+      "id": "c12olc000nl2gk2",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyg00nk731s"
+      "drawingId": "v12olc000nk731s"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyg00nnb5dd",
+    "id": "l12olc000nnb5dd",
     "name": "Right shin",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00pa7qol"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000pa7qol"
     },
     "cels": [
      {
-      "id": "c1d9zyg00npaimm",
+      "id": "c12olc000npaimm",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyg00nonppo"
+      "drawingId": "v12olc000nonppo"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00nrygd0",
+    "id": "l12olc000nrygd0",
     "name": "Right foot",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00pblg44"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000pblg44"
     },
     "cels": [
      {
-      "id": "c1d9zyh00nt5ris",
+      "id": "c12olc000nt5ris",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00nskfza"
+      "drawingId": "v12olc000nskfza"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00nvbpmn",
+    "id": "l12olc000nvbpmn",
     "name": "Hips",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00ozbiy6"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000ozbiy6"
     },
     "cels": [
      {
-      "id": "c1d9zyh00nxssh0",
+      "id": "c12olc000nxssh0",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00nwjbn3"
+      "drawingId": "v12olc000nwjbn3"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00o1nmy8",
+    "id": "l12olc000o1nmy8",
     "name": "Body",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p0j8n5"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p0j8n5"
     },
     "cels": [
      {
-      "id": "c1d9zyh00o36gyh",
+      "id": "c12olc000o36gyh",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00o2hvwc"
+      "drawingId": "v12olc000o2hvwc"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00ob0rrz",
+    "id": "l12olc000ob0rrz",
     "name": "Head",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p1a7p0"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p1a7p0"
     },
     "cels": [
      {
-      "id": "c1d9zyh00od3f69",
+      "id": "c12olc000od3f69",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00ocqccl"
+      "drawingId": "v12olc000ocqccl"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00ofn1kh",
+    "id": "l12olc000ofn1kh",
     "name": "Left thigh",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p6kkhv"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p6kkhv"
     },
     "cels": [
      {
-      "id": "c1d9zyh00ohqfxl",
+      "id": "c12olc000ohqfxl",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00ogz3e2"
+      "drawingId": "v12olc000ogz3e2"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00ojslp8",
+    "id": "l12olc000ojslp8",
     "name": "Left shin",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p7xymj"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p7xymj"
     },
     "cels": [
      {
-      "id": "c1d9zyh00olop7n",
+      "id": "c12olc000olop7n",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00ok8d0m"
+      "drawingId": "v12olc000ok8d0m"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00on4f19",
+    "id": "l12olc000on4f19",
     "name": "Left foot",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p8ua9x"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p8ua9x"
     },
     "cels": [
      {
-      "id": "c1d9zyh00opooa2",
+      "id": "c12olc000opooa2",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00ooxwat"
+      "drawingId": "v12olc000ooxwat"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00orcgc3",
+    "id": "l12olc000orcgc3",
     "name": "Left upper arm",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p2hkef"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p2hkef"
     },
     "cels": [
      {
-      "id": "c1d9zyh00otbmb5",
+      "id": "c12olc000otbmb5",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00osrorz"
+      "drawingId": "v12olc000osrorz"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00ow2hyn",
+    "id": "l12olc000ow2hyn",
     "name": "Left lower arm",
     "visible": true,
     "locked": false,
     "opacity": 1,
     "bind": {
-     "rig": "l1d9zyh00pfw6zd",
-     "bone": "b1d9zyh00p36p80"
+     "rig": "l12olc000pfw6zd",
+     "bone": "b12olc000p36p80"
     },
     "cels": [
      {
-      "id": "c1d9zyh00oyk1p1",
+      "id": "c12olc000oyk1p1",
       "start": 0,
       "length": 24,
-      "drawingId": "v1d9zyh00oxl0a8"
+      "drawingId": "v12olc000oxl0a8"
      }
     ],
     "kind": "vector"
    },
    {
-    "id": "l1d9zyh00pfw6zd",
+    "id": "l12olc000pfw6zd",
     "name": "Bones",
     "visible": true,
     "locked": false,
@@ -313,53 +313,53 @@
     "onion": false,
     "cels": [
      {
-      "id": "c1d9zyi00ph03fr",
+      "id": "c12olc000ph03fr",
       "start": 0,
       "length": 6,
-      "drawingId": "v1d9zyi00pgn4og",
+      "drawingId": "v12olc000pgn4og",
       "tween": {
        "ease": "linear"
       }
      },
      {
-      "id": "c1d9zyi00pj39vs",
+      "id": "c12olc000pj39vs",
       "start": 6,
       "length": 6,
-      "drawingId": "v1d9zyi00piglea",
+      "drawingId": "v12olc000piglea",
       "tween": {
        "ease": "linear"
       }
      },
      {
-      "id": "c1d9zyi00pl40uf",
+      "id": "c12olc000pl40uf",
       "start": 12,
       "length": 6,
-      "drawingId": "v1d9zyi00pk6wj8",
+      "drawingId": "v12olc000pk6wj8",
       "tween": {
        "ease": "linear"
       }
      },
      {
-      "id": "c1d9zyi00pn6wdo",
+      "id": "c12olc000pn6wdo",
       "start": 18,
       "length": 5,
-      "drawingId": "v1d9zyi00pm6cvb",
+      "drawingId": "v12olc000pm6cvb",
       "tween": {
        "ease": "linear"
       }
      },
      {
-      "id": "c1d9zyi00pptqqq",
+      "id": "c12olc000pptqqq",
       "start": 23,
       "length": 1,
-      "drawingId": "v1d9zyi00poae2n"
+      "drawingId": "v12olc000poae2n"
      }
     ],
     "kind": "vector",
     "rig": {
      "bones": [
       {
-       "id": "b1d9zyh00ozbiy6",
+       "id": "b12olc000ozbiy6",
        "name": "Hips",
        "parent": null,
        "x": 360,
@@ -368,108 +368,108 @@
        "length": 42
       },
       {
-       "id": "b1d9zyh00p0j8n5",
+       "id": "b12olc000p0j8n5",
        "name": "Chest",
-       "parent": "b1d9zyh00ozbiy6",
+       "parent": "b12olc000ozbiy6",
        "x": 360,
        "y": 262,
        "angle": -90,
        "length": 48
       },
       {
-       "id": "b1d9zyh00p1a7p0",
+       "id": "b12olc000p1a7p0",
        "name": "Head",
-       "parent": "b1d9zyh00p0j8n5",
+       "parent": "b12olc000p0j8n5",
        "x": 360,
        "y": 214,
        "angle": -90,
        "length": 94
       },
       {
-       "id": "b1d9zyh00p2hkef",
+       "id": "b12olc000p2hkef",
        "name": "Left upper arm",
-       "parent": "b1d9zyh00p0j8n5",
+       "parent": "b12olc000p0j8n5",
        "x": 360,
        "y": 222,
        "angle": 93.17983011986425,
        "length": 54.08326913195984
       },
       {
-       "id": "b1d9zyh00p36p80",
+       "id": "b12olc000p36p80",
        "name": "Left lower arm",
-       "parent": "b1d9zyh00p2hkef",
+       "parent": "b12olc000p2hkef",
        "x": 357,
        "y": 276,
        "angle": 87.31622484053102,
        "length": 64.07027391856539
       },
       {
-       "id": "b1d9zyh00p4thy4",
+       "id": "b12olc000p4thy4",
        "name": "Right upper arm",
-       "parent": "b1d9zyh00p0j8n5",
+       "parent": "b12olc000p0j8n5",
        "x": 360,
        "y": 222,
        "angle": 93.17983011986425,
        "length": 54.08326913195984
       },
       {
-       "id": "b1d9zyh00p5oxkg",
+       "id": "b12olc000p5oxkg",
        "name": "Right lower arm",
-       "parent": "b1d9zyh00p4thy4",
+       "parent": "b12olc000p4thy4",
        "x": 357,
        "y": 276,
        "angle": 87.31622484053102,
        "length": 64.07027391856539
       },
       {
-       "id": "b1d9zyh00p6kkhv",
+       "id": "b12olc000p6kkhv",
        "name": "Left thigh",
-       "parent": "b1d9zyh00ozbiy6",
+       "parent": "b12olc000ozbiy6",
        "x": 360,
        "y": 304,
        "angle": 86.63353933657021,
        "length": 68.11754546370561
       },
       {
-       "id": "b1d9zyh00p7xymj",
+       "id": "b12olc000p7xymj",
        "name": "Left shin",
-       "parent": "b1d9zyh00p6kkhv",
+       "parent": "b12olc000p6kkhv",
        "x": 364,
        "y": 372,
        "angle": 93.57633437499736,
        "length": 64.1248781675256
       },
       {
-       "id": "b1d9zyh00p8ua9x",
+       "id": "b12olc000p8ua9x",
        "name": "Left foot",
-       "parent": "b1d9zyh00p7xymj",
+       "parent": "b12olc000p7xymj",
        "x": 360,
        "y": 436,
        "angle": 0,
        "length": 25
       },
       {
-       "id": "b1d9zyh00p91928",
+       "id": "b12olc000p91928",
        "name": "Right thigh",
-       "parent": "b1d9zyh00ozbiy6",
+       "parent": "b12olc000ozbiy6",
        "x": 360,
        "y": 304,
        "angle": 86.63353933657021,
        "length": 68.11754546370561
       },
       {
-       "id": "b1d9zyh00pa7qol",
+       "id": "b12olc000pa7qol",
        "name": "Right shin",
-       "parent": "b1d9zyh00p91928",
+       "parent": "b12olc000p91928",
        "x": 364,
        "y": 372,
        "angle": 93.57633437499736,
        "length": 64.1248781675256
       },
       {
-       "id": "b1d9zyh00pblg44",
+       "id": "b12olc000pblg44",
        "name": "Right foot",
-       "parent": "b1d9zyh00pa7qol",
+       "parent": "b12olc000pa7qol",
        "x": 360,
        "y": 436,
        "angle": 0,
@@ -478,114 +478,114 @@
      ],
      "poses": [
       {
-       "id": "o1d9zyh00pcoo5q",
+       "id": "o12olc000pcoo5q",
        "name": "Contact",
        "pose": {
-        "b1d9zyh00ozbiy6": {
+        "b12olc000ozbiy6": {
          "r": 0,
          "y": 12
         },
-        "b1d9zyh00p0j8n5": {
+        "b12olc000p0j8n5": {
          "r": 4
         },
-        "b1d9zyh00p1a7p0": {
+        "b12olc000p1a7p0": {
          "r": -3
         },
-        "b1d9zyh00p6kkhv": {
+        "b12olc000p6kkhv": {
          "r": -28
         },
-        "b1d9zyh00p7xymj": {
+        "b12olc000p7xymj": {
          "r": 8
         },
-        "b1d9zyh00p8ua9x": {
+        "b12olc000p8ua9x": {
          "r": -16
         },
-        "b1d9zyh00p91928": {
+        "b12olc000p91928": {
          "r": 24
         },
-        "b1d9zyh00pa7qol": {
+        "b12olc000pa7qol": {
          "r": 14
         },
-        "b1d9zyh00pblg44": {
+        "b12olc000pblg44": {
          "r": 34
         },
-        "b1d9zyh00p2hkef": {
+        "b12olc000p2hkef": {
          "r": 26
         },
-        "b1d9zyh00p36p80": {
+        "b12olc000p36p80": {
          "r": -14
         },
-        "b1d9zyh00p4thy4": {
+        "b12olc000p4thy4": {
          "r": -26
         },
-        "b1d9zyh00p5oxkg": {
+        "b12olc000p5oxkg": {
          "r": -30
         }
        }
       },
       {
-       "id": "o1d9zyh00pd74aw",
+       "id": "o12olc000pd74aw",
        "name": "Passing",
        "pose": {
-        "b1d9zyh00ozbiy6": {
+        "b12olc000ozbiy6": {
          "r": 0,
          "y": -1
         },
-        "b1d9zyh00p0j8n5": {
+        "b12olc000p0j8n5": {
          "r": 2
         },
-        "b1d9zyh00p1a7p0": {
+        "b12olc000p1a7p0": {
          "r": 1
         },
-        "b1d9zyh00p6kkhv": {
+        "b12olc000p6kkhv": {
          "r": 2
         },
-        "b1d9zyh00p7xymj": {
+        "b12olc000p7xymj": {
          "r": 3
         },
-        "b1d9zyh00p8ua9x": {
+        "b12olc000p8ua9x": {
          "r": -2
         },
-        "b1d9zyh00p91928": {
+        "b12olc000p91928": {
          "r": -20
         },
-        "b1d9zyh00pa7qol": {
+        "b12olc000pa7qol": {
          "r": 62
         },
-        "b1d9zyh00pblg44": {
+        "b12olc000pblg44": {
          "r": 14
         },
-        "b1d9zyh00p2hkef": {
+        "b12olc000p2hkef": {
          "r": 4
         },
-        "b1d9zyh00p36p80": {
+        "b12olc000p36p80": {
          "r": -12
         },
-        "b1d9zyh00p4thy4": {
+        "b12olc000p4thy4": {
          "r": -6
         },
-        "b1d9zyh00p5oxkg": {
+        "b12olc000p5oxkg": {
          "r": -18
         }
        }
       },
       {
-       "id": "o1d9zyh00pe9gh9",
+       "id": "o12olc000pe9gh9",
        "name": "Wave",
        "pose": {
-        "b1d9zyh00p0j8n5": {
+        "b12olc000p0j8n5": {
          "r": -3
         },
-        "b1d9zyh00p1a7p0": {
+        "b12olc000p1a7p0": {
          "r": -8
         },
-        "b1d9zyh00p2hkef": {
+        "b12olc000p2hkef": {
          "r": -150
         },
-        "b1d9zyh00p36p80": {
+        "b12olc000p36p80": {
          "r": -30
         },
-        "b1d9zyh00p4thy4": {
+        "b12olc000p4thy4": {
          "r": 8
         }
        }
@@ -595,12 +595,12 @@
    }
   ],
   "drawings": {
-   "v1d9zyg00n3d7js": {
-    "id": "v1d9zyg00n3d7js",
+   "v12olc000n3d7js": {
+    "id": "v12olc000n3d7js",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyg00mzxrer",
+      "id": "s12olc000mzxrer",
       "type": "path",
       "paths": [
        {
@@ -630,7 +630,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyg00n0abzb",
+      "id": "s12olc000n0abzb",
       "type": "path",
       "paths": [
        {
@@ -657,7 +657,7 @@
       "opacity": 1
      },
      {
-      "id": "k1d9zyg00n1qafj",
+      "id": "k12olc000n1qafj",
       "type": "stroke",
       "points": [
        {
@@ -735,7 +735,7 @@
       "opacity": 0.6
      },
      {
-      "id": "k1d9zyg00n2n3zx",
+      "id": "k12olc000n2n3zx",
       "type": "stroke",
       "points": [
        {
@@ -829,12 +829,12 @@
      }
     ]
    },
-   "v1d9zyg00n7ge3s": {
-    "id": "v1d9zyg00n7ge3s",
+   "v12olc000n7ge3s": {
+    "id": "v12olc000n7ge3s",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyg00n6v5ri",
+      "id": "s12olc000n6v5ri",
       "type": "path",
       "paths": [
        {
@@ -897,12 +897,12 @@
      }
     ]
    },
-   "v1d9zyg00nbc0al": {
-    "id": "v1d9zyg00nbc0al",
+   "v12olc000nbc0al": {
+    "id": "v12olc000nbc0al",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyg00n96u01",
+      "id": "s12olc000n96u01",
       "type": "path",
       "paths": [
        {
@@ -1010,12 +1010,12 @@
      }
     ]
    },
-   "v1d9zyg00nghsca": {
-    "id": "v1d9zyg00nghsca",
+   "v12olc000nghsca": {
+    "id": "v12olc000nghsca",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyg00ndvjp7",
+      "id": "s12olc000ndvjp7",
       "type": "path",
       "paths": [
        {
@@ -1122,7 +1122,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyg00ne7d2u",
+      "id": "s12olc000ne7d2u",
       "type": "path",
       "paths": [
        {
@@ -1190,12 +1190,12 @@
      }
     ]
    },
-   "v1d9zyg00nk731s": {
-    "id": "v1d9zyg00nk731s",
+   "v12olc000nk731s": {
+    "id": "v12olc000nk731s",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyg00niu15n",
+      "id": "s12olc000niu15n",
       "type": "path",
       "paths": [
        {
@@ -1303,12 +1303,12 @@
      }
     ]
    },
-   "v1d9zyg00nonppo": {
-    "id": "v1d9zyg00nonppo",
+   "v12olc000nonppo": {
+    "id": "v12olc000nonppo",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyg00nmhlhf",
+      "id": "s12olc000nmhlhf",
       "type": "path",
       "paths": [
        {
@@ -1416,12 +1416,12 @@
      }
     ]
    },
-   "v1d9zyh00nskfza": {
-    "id": "v1d9zyh00nskfza",
+   "v12olc000nskfza": {
+    "id": "v12olc000nskfza",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00nqjx54",
+      "id": "s12olc000nqjx54",
       "type": "path",
       "paths": [
        {
@@ -1529,12 +1529,12 @@
      }
     ]
    },
-   "v1d9zyh00nwjbn3": {
-    "id": "v1d9zyh00nwjbn3",
+   "v12olc000nwjbn3": {
+    "id": "v12olc000nwjbn3",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00nuimqb",
+      "id": "s12olc000nuimqb",
       "type": "path",
       "paths": [
        {
@@ -1642,12 +1642,12 @@
      }
     ]
    },
-   "v1d9zyh00o2hvwc": {
-    "id": "v1d9zyh00o2hvwc",
+   "v12olc000o2hvwc": {
+    "id": "v12olc000o2hvwc",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00nykrvm",
+      "id": "s12olc000nykrvm",
       "type": "path",
       "paths": [
        {
@@ -1754,7 +1754,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00nzm3ch",
+      "id": "s12olc000nzm3ch",
       "type": "path",
       "paths": [
        {
@@ -1784,7 +1784,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00o0j7gf",
+      "id": "s12olc000o0j7gf",
       "type": "path",
       "paths": [
        {
@@ -1825,12 +1825,12 @@
      }
     ]
    },
-   "v1d9zyh00ocqccl": {
-    "id": "v1d9zyh00ocqccl",
+   "v12olc000ocqccl": {
+    "id": "v12olc000ocqccl",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00o4xgvf",
+      "id": "s12olc000o4xgvf",
       "type": "path",
       "paths": [
        {
@@ -1937,7 +1937,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00o5lhlk",
+      "id": "s12olc000o5lhlk",
       "type": "path",
       "paths": [
        {
@@ -2004,7 +2004,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00o6n2xv",
+      "id": "s12olc000o6n2xv",
       "type": "path",
       "paths": [
        {
@@ -2071,7 +2071,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00o7jwoz",
+      "id": "s12olc000o7jwoz",
       "type": "path",
       "paths": [
        {
@@ -2133,7 +2133,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00o8nn6v",
+      "id": "s12olc000o8nn6v",
       "type": "path",
       "paths": [
        {
@@ -2195,7 +2195,7 @@
       "opacity": 0.6
      },
      {
-      "id": "k1d9zyh00o9zdcv",
+      "id": "k12olc000o9zdcv",
       "type": "stroke",
       "points": [
        {
@@ -2238,7 +2238,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00oax11q",
+      "id": "s12olc000oax11q",
       "type": "path",
       "paths": [
        {
@@ -2294,12 +2294,12 @@
      }
     ]
    },
-   "v1d9zyh00ogz3e2": {
-    "id": "v1d9zyh00ogz3e2",
+   "v12olc000ogz3e2": {
+    "id": "v12olc000ogz3e2",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00oenyy0",
+      "id": "s12olc000oenyy0",
       "type": "path",
       "paths": [
        {
@@ -2407,12 +2407,12 @@
      }
     ]
    },
-   "v1d9zyh00ok8d0m": {
-    "id": "v1d9zyh00ok8d0m",
+   "v12olc000ok8d0m": {
+    "id": "v12olc000ok8d0m",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00oiwkoq",
+      "id": "s12olc000oiwkoq",
       "type": "path",
       "paths": [
        {
@@ -2520,12 +2520,12 @@
      }
     ]
    },
-   "v1d9zyh00ooxwat": {
-    "id": "v1d9zyh00ooxwat",
+   "v12olc000ooxwat": {
+    "id": "v12olc000ooxwat",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00omyghm",
+      "id": "s12olc000omyghm",
       "type": "path",
       "paths": [
        {
@@ -2633,12 +2633,12 @@
      }
     ]
    },
-   "v1d9zyh00osrorz": {
-    "id": "v1d9zyh00osrorz",
+   "v12olc000osrorz": {
+    "id": "v12olc000osrorz",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00oqsjyc",
+      "id": "s12olc000oqsjyc",
       "type": "path",
       "paths": [
        {
@@ -2746,12 +2746,12 @@
      }
     ]
    },
-   "v1d9zyh00oxl0a8": {
-    "id": "v1d9zyh00oxl0a8",
+   "v12olc000oxl0a8": {
+    "id": "v12olc000oxl0a8",
     "kind": "vector",
     "shapes": [
      {
-      "id": "s1d9zyh00oupqoj",
+      "id": "s12olc000oupqoj",
       "type": "path",
       "paths": [
        {
@@ -2858,7 +2858,7 @@
       "opacity": 1
      },
      {
-      "id": "s1d9zyh00ovuv5z",
+      "id": "s12olc000ovuv5z",
       "type": "path",
       "paths": [
        {
@@ -2926,237 +2926,237 @@
      }
     ]
    },
-   "v1d9zyi00pgn4og": {
-    "id": "v1d9zyi00pgn4og",
+   "v12olc000pgn4og": {
+    "id": "v12olc000pgn4og",
     "kind": "vector",
     "shapes": [],
     "pose": {
-     "b1d9zyh00ozbiy6": {
+     "b12olc000ozbiy6": {
       "r": 0,
       "y": 12
      },
-     "b1d9zyh00p0j8n5": {
+     "b12olc000p0j8n5": {
       "r": 4
      },
-     "b1d9zyh00p1a7p0": {
+     "b12olc000p1a7p0": {
       "r": -3
      },
-     "b1d9zyh00p6kkhv": {
+     "b12olc000p6kkhv": {
       "r": -28
      },
-     "b1d9zyh00p7xymj": {
+     "b12olc000p7xymj": {
       "r": 8
      },
-     "b1d9zyh00p8ua9x": {
+     "b12olc000p8ua9x": {
       "r": -16
      },
-     "b1d9zyh00p91928": {
+     "b12olc000p91928": {
       "r": 24
      },
-     "b1d9zyh00pa7qol": {
+     "b12olc000pa7qol": {
       "r": 14
      },
-     "b1d9zyh00pblg44": {
+     "b12olc000pblg44": {
       "r": 34
      },
-     "b1d9zyh00p2hkef": {
+     "b12olc000p2hkef": {
       "r": 26
      },
-     "b1d9zyh00p36p80": {
+     "b12olc000p36p80": {
       "r": -14
      },
-     "b1d9zyh00p4thy4": {
+     "b12olc000p4thy4": {
       "r": -26
      },
-     "b1d9zyh00p5oxkg": {
+     "b12olc000p5oxkg": {
       "r": -30
      }
     }
    },
-   "v1d9zyi00piglea": {
-    "id": "v1d9zyi00piglea",
+   "v12olc000piglea": {
+    "id": "v12olc000piglea",
     "kind": "vector",
     "shapes": [],
     "pose": {
-     "b1d9zyh00ozbiy6": {
+     "b12olc000ozbiy6": {
       "r": 0,
       "y": -1
      },
-     "b1d9zyh00p0j8n5": {
+     "b12olc000p0j8n5": {
       "r": 2
      },
-     "b1d9zyh00p1a7p0": {
+     "b12olc000p1a7p0": {
       "r": 1
      },
-     "b1d9zyh00p6kkhv": {
+     "b12olc000p6kkhv": {
       "r": 2
      },
-     "b1d9zyh00p7xymj": {
+     "b12olc000p7xymj": {
       "r": 3
      },
-     "b1d9zyh00p8ua9x": {
+     "b12olc000p8ua9x": {
       "r": -2
      },
-     "b1d9zyh00p91928": {
+     "b12olc000p91928": {
       "r": -20
      },
-     "b1d9zyh00pa7qol": {
+     "b12olc000pa7qol": {
       "r": 62
      },
-     "b1d9zyh00pblg44": {
+     "b12olc000pblg44": {
       "r": 14
      },
-     "b1d9zyh00p2hkef": {
+     "b12olc000p2hkef": {
       "r": 4
      },
-     "b1d9zyh00p36p80": {
+     "b12olc000p36p80": {
       "r": -12
      },
-     "b1d9zyh00p4thy4": {
+     "b12olc000p4thy4": {
       "r": -6
      },
-     "b1d9zyh00p5oxkg": {
+     "b12olc000p5oxkg": {
       "r": -18
      }
     }
    },
-   "v1d9zyi00pk6wj8": {
-    "id": "v1d9zyi00pk6wj8",
+   "v12olc000pk6wj8": {
+    "id": "v12olc000pk6wj8",
     "kind": "vector",
     "shapes": [],
     "pose": {
-     "b1d9zyh00ozbiy6": {
+     "b12olc000ozbiy6": {
       "r": 0,
       "y": 12
      },
-     "b1d9zyh00p0j8n5": {
+     "b12olc000p0j8n5": {
       "r": 4
      },
-     "b1d9zyh00p1a7p0": {
+     "b12olc000p1a7p0": {
       "r": -3
      },
-     "b1d9zyh00p2hkef": {
+     "b12olc000p2hkef": {
       "r": -26
      },
-     "b1d9zyh00p36p80": {
+     "b12olc000p36p80": {
       "r": -30
      },
-     "b1d9zyh00p4thy4": {
+     "b12olc000p4thy4": {
       "r": 26
      },
-     "b1d9zyh00p5oxkg": {
+     "b12olc000p5oxkg": {
       "r": -14
      },
-     "b1d9zyh00p6kkhv": {
+     "b12olc000p6kkhv": {
       "r": 24
      },
-     "b1d9zyh00p7xymj": {
+     "b12olc000p7xymj": {
       "r": 14
      },
-     "b1d9zyh00p8ua9x": {
+     "b12olc000p8ua9x": {
       "r": 34
      },
-     "b1d9zyh00p91928": {
+     "b12olc000p91928": {
       "r": -28
      },
-     "b1d9zyh00pa7qol": {
+     "b12olc000pa7qol": {
       "r": 8
      },
-     "b1d9zyh00pblg44": {
+     "b12olc000pblg44": {
       "r": -16
      }
     }
    },
-   "v1d9zyi00pm6cvb": {
-    "id": "v1d9zyi00pm6cvb",
+   "v12olc000pm6cvb": {
+    "id": "v12olc000pm6cvb",
     "kind": "vector",
     "shapes": [],
     "pose": {
-     "b1d9zyh00ozbiy6": {
+     "b12olc000ozbiy6": {
       "r": 0,
       "y": -1
      },
-     "b1d9zyh00p0j8n5": {
+     "b12olc000p0j8n5": {
       "r": 2
      },
-     "b1d9zyh00p1a7p0": {
+     "b12olc000p1a7p0": {
       "r": 1
      },
-     "b1d9zyh00p2hkef": {
+     "b12olc000p2hkef": {
       "r": -6
      },
-     "b1d9zyh00p36p80": {
+     "b12olc000p36p80": {
       "r": -18
      },
-     "b1d9zyh00p4thy4": {
+     "b12olc000p4thy4": {
       "r": 4
      },
-     "b1d9zyh00p5oxkg": {
+     "b12olc000p5oxkg": {
       "r": -12
      },
-     "b1d9zyh00p6kkhv": {
+     "b12olc000p6kkhv": {
       "r": -20
      },
-     "b1d9zyh00p7xymj": {
+     "b12olc000p7xymj": {
       "r": 62
      },
-     "b1d9zyh00p8ua9x": {
+     "b12olc000p8ua9x": {
       "r": 14
      },
-     "b1d9zyh00p91928": {
+     "b12olc000p91928": {
       "r": 2
      },
-     "b1d9zyh00pa7qol": {
+     "b12olc000pa7qol": {
       "r": 3
      },
-     "b1d9zyh00pblg44": {
+     "b12olc000pblg44": {
       "r": -2
      }
     }
    },
-   "v1d9zyi00poae2n": {
-    "id": "v1d9zyi00poae2n",
+   "v12olc000poae2n": {
+    "id": "v12olc000poae2n",
     "kind": "vector",
     "shapes": [],
     "pose": {
-     "b1d9zyh00ozbiy6": {
+     "b12olc000ozbiy6": {
       "r": 0,
       "y": 9.833333333333334
      },
-     "b1d9zyh00p0j8n5": {
+     "b12olc000p0j8n5": {
       "r": 3.666666666666667
      },
-     "b1d9zyh00p1a7p0": {
+     "b12olc000p1a7p0": {
       "r": -2.3333333333333335
      },
-     "b1d9zyh00p2hkef": {
+     "b12olc000p2hkef": {
       "r": 20.666666666666668
      },
-     "b1d9zyh00p36p80": {
+     "b12olc000p36p80": {
       "r": -14.666666666666666
      },
-     "b1d9zyh00p4thy4": {
+     "b12olc000p4thy4": {
       "r": -21
      },
-     "b1d9zyh00p5oxkg": {
+     "b12olc000p5oxkg": {
       "r": -27
      },
-     "b1d9zyh00p6kkhv": {
+     "b12olc000p6kkhv": {
       "r": -26.666666666666668
      },
-     "b1d9zyh00p7xymj": {
+     "b12olc000p7xymj": {
       "r": 17
      },
-     "b1d9zyh00p8ua9x": {
+     "b12olc000p8ua9x": {
       "r": -11
      },
-     "b1d9zyh00p91928": {
+     "b12olc000p91928": {
       "r": 20.333333333333336
      },
-     "b1d9zyh00pa7qol": {
+     "b12olc000pa7qol": {
       "r": 12.166666666666668
      },
-     "b1d9zyh00pblg44": {
+     "b12olc000pblg44": {
       "r": 28
      }
     }
@@ -3164,7 +3164,7 @@
   },
   "clips": [
    {
-    "id": "q1d9zyi00pq5a2e",
+    "id": "q12olc000pq5a2e",
     "name": "walk",
     "start": 0,
     "end": 23,
@@ -3173,64 +3173,64 @@
   ],
   "markers": [
    {
-    "id": "m1d9zyi00prushc",
+    "id": "m12olc000prushc",
     "name": "step",
     "frame": 0
    },
    {
-    "id": "m1d9zyi00psotv2",
+    "id": "m12olc000psotv2",
     "name": "step",
     "frame": 12
    }
   ],
   "swatches": [
    {
-    "id": "s1d9zyg00mnun63",
+    "id": "s12olc000mnun63",
     "name": "Ink",
     "color": "#1d1b26"
    },
    {
-    "id": "s1d9zyg00mo53q8",
+    "id": "s12olc000mo53q8",
     "name": "Paper",
     "color": "#fffaf0"
    },
    {
-    "id": "s1d9zyg00mptkvw",
+    "id": "s12olc000mptkvw",
     "name": "Sunny",
     "color": "#ffc94a"
    },
    {
-    "id": "s1d9zyg00mqq21t",
+    "id": "s12olc000mqq21t",
     "name": "Peach",
     "color": "#ff9e6d"
    },
    {
-    "id": "s1d9zyg00mrosri",
+    "id": "s12olc000mrosri",
     "name": "Rose",
     "color": "#ff6f91"
    },
    {
-    "id": "s1d9zyg00ms9ghe",
+    "id": "s12olc000ms9ghe",
     "name": "Grape",
     "color": "#9b7bff"
    },
    {
-    "id": "s1d9zyg00mtx3m2",
+    "id": "s12olc000mtx3m2",
     "name": "Sky",
     "color": "#5ab8ff"
    },
    {
-    "id": "s1d9zyg00mu4plh",
+    "id": "s12olc000mu4plh",
     "name": "Mint",
     "color": "#4fd1a5"
    },
    {
-    "id": "s1d9zyg00mvmrg5",
+    "id": "s12olc000mvmrg5",
     "name": "Leaf",
     "color": "#6abf4b"
    },
    {
-    "id": "s1d9zyg00mwp4mm",
+    "id": "s12olc000mwp4mm",
     "name": "Stone",
     "color": "#8a8598"
    }

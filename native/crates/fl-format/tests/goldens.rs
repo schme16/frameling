@@ -83,3 +83,72 @@ fn comparison_notices_differences() {
     c["doc"]["layers"][0]["cels"][0]["start"] = serde_json::json!(41);
     assert_eq!(first_diff(&a, &c, "").unwrap().split(':').next().unwrap(), "/doc/layers/0/cels/0/start");
 }
+
+const WHEN: &str = "2026-11-29T00:00:00.000Z";
+
+/// Where the files the Rust writer saves go, for the TypeScript side to open (test/native/saved-by-rust.test.ts).
+fn saved_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/saved-by-rust")
+}
+
+/// Saving a loaded document writes what today's Frameling writes for it (doc.json, the manifest, the same entries),
+/// and opening the result gives back the document that was saved.
+#[test]
+fn every_golden_saves_the_same() {
+    use fl_format::save::{files_to_save, zip_entries, SaveOptions};
+    let d = dir();
+    let out = saved_dir();
+    std::fs::create_dir_all(&out).unwrap();
+    let index: Vec<String> = serde_json::from_slice(&std::fs::read(d.join("index.json")).unwrap()).unwrap();
+    let (mut failures, mut cases, mut exact) = (Vec::new(), 0, 0);
+    for name in &index {
+        let Ok(saved) = std::fs::read(d.join(format!("{name}.saved.json"))) else { continue };
+        cases += 1;
+        let golden: Value = serde_json::from_slice(&saved).unwrap();
+        let loaded = load_file(&std::fs::read(d.join(format!("{name}.frameling"))).unwrap()).unwrap();
+        let files = match files_to_save(&loaded.doc, &loaded.blobs, "goldens", WHEN, &SaveOptions::default()) {
+            Ok(f) => f,
+            Err(e) => {
+                failures.push(format!("{name}: refused: {}", e.message));
+                continue;
+            }
+        };
+        let get = |n: &str| files.iter().find(|e| e.name == n).map(|e| e.bytes.clone()).unwrap_or_default();
+        let doc_json = get("doc.json");
+        let want = golden["docJson"].as_str().unwrap();
+        if doc_json == want.as_bytes() {
+            exact += 1;
+        }
+        let ours: Value = serde_json::from_slice(&doc_json).unwrap();
+        let theirs: Value = serde_json::from_str(want).unwrap();
+        if let Some(diff) = first_diff(&ours, &theirs, "/doc.json") {
+            failures.push(format!("{name}: {diff}"));
+            continue;
+        }
+        let manifest: Value = serde_json::from_slice(&get("manifest.json")).unwrap();
+        if let Some(diff) = first_diff(&manifest, &golden["manifest"], "/manifest") {
+            failures.push(format!("{name}: {diff}"));
+            continue;
+        }
+        let mut a: Vec<String> = files.iter().map(|e| e.name.clone()).collect();
+        let mut b: Vec<String> = golden["entries"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+        a.sort();
+        b.sort();
+        if a != b {
+            failures.push(format!("{name}: entries rust {a:?} vs golden {b:?}"));
+            continue;
+        }
+        // Open what we wrote: the same document comes back.
+        let bytes = zip_entries(&files, WHEN).unwrap();
+        std::fs::write(out.join(format!("{name}.frameling")), &bytes).unwrap();
+        let again = load_file(&bytes).map(|l| l.to_plain()).unwrap_or_else(|e| serde_json::json!({ "error": e.message }));
+        let first: Value = serde_json::from_slice(&std::fs::read(d.join(format!("{name}.loaded.json"))).unwrap()).unwrap();
+        if let Some(diff) = first_diff(&again["doc"], &first["doc"], "/reloaded") {
+            failures.push(format!("{name}: {diff}"));
+        }
+    }
+    eprintln!("{exact} of {cases} doc.json files are byte for byte the same as today's");
+    assert!(cases >= 30, "only {cases} save cases");
+    assert_eq!(exact, cases, "doc.json text differs from today's (key order?) in {} cases", cases - exact);
+    assert!(failures.is_empty(), "{} of {cases} cases differ:\n{}", failures.len(), failures.join("\n"));
+}
