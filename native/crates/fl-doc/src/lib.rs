@@ -3,8 +3,11 @@
 
 pub mod doc;
 pub mod draft;
+pub mod edit_core;
 pub mod offset;
+pub mod on_path;
 pub mod select;
+pub mod settle;
 pub mod store;
 
 pub use draft::{Draft, produce};

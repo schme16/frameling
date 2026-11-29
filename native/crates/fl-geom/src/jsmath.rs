@@ -31,3 +31,7 @@ pub fn to_i32(x: f64) -> i32 {
 pub fn sign(x: f64) -> f64 {
     if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { x }
 }
+/// `Math.tan`.
+pub fn tan(x: f64) -> f64 {
+    libm::tan(x)
+}
