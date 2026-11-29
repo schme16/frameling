@@ -3,6 +3,7 @@
 
 pub mod doc;
 pub mod draft;
+pub mod offset;
 pub mod select;
 pub mod store;
 
