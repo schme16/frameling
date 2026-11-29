@@ -5,8 +5,14 @@ import type { BrushSettings, Cel, Doc, Drawing, Id, Layer, PixelDrawing, PixelLa
 import { FORMAT_VERSION } from './format';
 
 let counter = 0;
+let uidSource: ((prefix: string) => Id) | null = null;
+/** Hands out ids from `source` instead (steady ids for the native goldens); null goes back to the real ones. */
+export function setUidSource(source: ((prefix: string) => Id) | null): void {
+  uidSource = source;
+}
 /** A short unique id. */
 export function uid(prefix = ''): Id {
+  if (uidSource) return uidSource(prefix);
   counter = (counter + 1) % 1679616;
   return prefix + Date.now().toString(36).slice(-6) + counter.toString(36).padStart(4, '0') + Math.random().toString(36).slice(2, 6);
 }

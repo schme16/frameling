@@ -364,6 +364,9 @@ struct PolyOut {
 }
 
 struct Ctx {
+    /// How deep the ring-enclosing recursion is. The JS recurses without end on some degenerate input and throws a
+    /// RangeError (which Frameling's merge.ts catches and retries on a coarser grid); this stands in for that.
+    depth: usize,
     pts: Vec<Pt>,
     ses: Vec<Se>,
     segs: Vec<Seg>,
@@ -388,6 +391,7 @@ fn invalid() -> ! {
 impl Ctx {
     fn new(op: Op) -> Self {
         Ctx {
+            depth: 0,
             pts: Vec::new(),
             ses: Vec::new(),
             segs: Vec::new(),
@@ -1295,14 +1299,24 @@ impl Ctx {
         Some(ordered)
     }
 
+    /// One level deeper; past what a JS stack holds it throws like JS does.
+    fn enter(&mut self) {
+        self.depth += 1;
+        if self.depth > 4000 {
+            fail("RangeError: Maximum call stack size exceeded");
+        }
+    }
+
     fn is_exterior_ring(&mut self, ring: usize) -> bool {
         if let Some(v) = self.rings_out[ring].is_exterior {
             return v;
         }
+        self.enter();
         let v = match self.enclosing_ring(ring) {
             Some(e) => !self.is_exterior_ring(e),
             None => true,
         };
+        self.depth -= 1;
         self.rings_out[ring].is_exterior = Some(v);
         v
     }
@@ -1311,7 +1325,9 @@ impl Ctx {
         if let Some(v) = self.rings_out[ring].enclosing {
             return v;
         }
+        self.enter();
         let v = self.calc_enclosing_ring(ring);
+        self.depth -= 1;
         self.rings_out[ring].enclosing = Some(v);
         v
     }
