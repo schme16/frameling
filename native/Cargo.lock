@@ -1118,6 +1118,7 @@ dependencies = [
  "fl-format",
  "fl-geom",
  "flate2",
+ "regex",
  "serde_json",
 ]
 
