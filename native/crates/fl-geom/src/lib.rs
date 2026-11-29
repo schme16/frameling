@@ -22,3 +22,5 @@ pub mod tip;
 pub mod tip_shapes;
 pub mod tip_ribbon;
 pub mod tips;
+pub mod barrier;
+pub mod fill;
