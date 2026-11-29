@@ -11,7 +11,7 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
 
 - `fl-format`: the document types (`src/core/format.ts`) and the `.frameling` reader and writer (`src/io/file.ts`).
 - `fl-doc`: the document while it's edited: the store with Undo and Redo (`src/core/store.ts`), the recipe draft that
-  records what a change did (immer's job), and the selection following shapes across keys.
+  records what a change did (immer's job), and the selection following shapes across keys, and the artboard variations settler and guard (`variations.rs`; `variations::install(&mut store)`).
 - `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
 - `fl-render`: the single renderer (`src/core/render.ts`), CPU first, then wgpu.
 - `fl-app`: the eframe app, built as the `frameling` binary.
@@ -31,6 +31,7 @@ original rather than by eye. Regenerate after changing the TypeScript side:
 
 ```bash
 NATIVE_GOLDENS=1 npx vitest run test/native/goldens.gen.test.ts
+NATIVE_GOLDENS=1 npx vitest run test/native/settle-variations.gen.test.ts   # the variations settler, gzipped
 ```
 
 ## House rules

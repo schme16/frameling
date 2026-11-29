@@ -172,7 +172,7 @@ pub fn changes_value(list: &[Change]) -> Value {
 }
 
 /// The first starter palette's colours: what `basePalette` falls back on for a document without a palette.
-const COSY_16: [&str; 16] = ["#1d1b26", "#4a4557", "#8a8598", "#e8e3ee", "#5a1f33", "#b33a4c", "#ff6f91", "#ffc2cf", "#a8501f", "#ff9e3d", "#ffe066", "#1f4d3a", "#4f9a45", "#a8e070", "#2b4a9e", "#6fb8ff"];
+pub const COSY_16: [&str; 16] = ["#1d1b26", "#4a4557", "#8a8598", "#e8e3ee", "#5a1f33", "#b33a4c", "#ff6f91", "#ffc2cf", "#a8501f", "#ff9e3d", "#ffe066", "#1f4d3a", "#4f9a45", "#a8e070", "#2b4a9e", "#6fb8ff"];
 
 /// `migrateLegacy(basePalette(doc), legacy)`: an older file's whole palette as changes, place by place.
 pub fn migrate_legacy(doc: &Obj, legacy: &Value) -> Vec<Change> {
@@ -490,7 +490,7 @@ fn apply_drawing(b: &Obj, o: &Obj) -> Obj {
 }
 
 /// `aliasDrawing`: a variation's own object for one of its original's drawings (the redrawn copy when it has one).
-fn alias_drawing(base_drawings: &Obj, ov: &Obj, orig: &str, alias: &str, have: &Obj, blobs: &mut Blobs) -> Option<Obj> {
+pub fn alias_drawing(base_drawings: &Obj, ov: &Obj, orig: &str, alias: &str, have: &Obj, blobs: &mut Blobs) -> Option<Obj> {
     let b0 = obj(base_drawings.get(orig))?;
     let changes = changes_of(ov.get("palette"));
     let key = format!("drawing:{alias}");

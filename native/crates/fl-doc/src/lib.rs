@@ -6,6 +6,7 @@ pub mod draft;
 pub mod offset;
 pub mod select;
 pub mod store;
+pub mod variations;
 
 pub use draft::{Draft, produce};
 pub use store::{Store, UiPatch, UiState, UpdateOpts};
