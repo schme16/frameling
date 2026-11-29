@@ -59,11 +59,13 @@ pub struct Draft<'a> {
     doc: &'a mut Value,
     /// Places the recipe asked to change, each with its value from before. Never one inside another.
     saved: Vec<(Vec<Seg>, Value)>,
+    /// Keys put in or taken out by [`Draft::put_key`], each with what it held before (None: it was not there).
+    keyed: Vec<(Vec<Seg>, Option<Value>)>,
 }
 
 impl<'a> Draft<'a> {
     pub fn new(doc: &'a mut Value) -> Self {
-        Draft { doc, saved: Vec::new() }
+        Draft { doc, saved: Vec::new(), keyed: Vec::new() }
     }
 
     /// The document as the recipe has left it so far.
@@ -92,6 +94,26 @@ impl<'a> Draft<'a> {
                     i += 1;
                 }
             }
+            // Keys put in or taken out inside this place: what they held before goes back into the copy.
+            let mut i = 0;
+            while i < self.keyed.len() {
+                if starts_with(&self.keyed[i].0, path) && self.keyed[i].0.len() > path.len() {
+                    let (p, v) = self.keyed.remove(i);
+                    let (last, parent) = p[path.len()..].split_last().expect("a key below the place");
+                    if let Some(Value::Object(o)) = get_mut(&mut old, parent) {
+                        match v {
+                            Some(v) => {
+                                o.insert(last.as_key(), v);
+                            }
+                            None => {
+                                o.shift_remove(&last.as_key());
+                            }
+                        }
+                    }
+                } else {
+                    i += 1;
+                }
+            }
             self.saved.push((path.to_vec(), old));
         }
         get_mut(self.doc, path)
@@ -113,10 +135,48 @@ impl<'a> Draft<'a> {
         }
     }
 
+    /// Puts `value` at `key` of the object at `parent` (None takes the key away), without putting the rest of that
+    /// object aside: the way to add or drop one entry of a big table (the drawings) for the price of the entry. False
+    /// when there is no object at `parent`.
+    pub fn put_key(&mut self, parent: &[Seg], key: &str, value: Option<Value>) -> bool {
+        let mut path = parent.to_vec();
+        path.push(Seg::Key(key.to_string()));
+        let inside_saved = self.saved.iter().any(|(p, _)| starts_with(&path, p));
+        let Some(Value::Object(o)) = get_mut(self.doc, parent) else { return false };
+        let old = o.get(key).cloned();
+        match value {
+            Some(v) => {
+                o.insert(key.to_string(), v);
+            }
+            None => {
+                o.shift_remove(key);
+            }
+        }
+        if !inside_saved && !self.keyed.iter().any(|(p, _)| *p == path) {
+            self.keyed.push((path, old));
+        }
+        true
+    }
+
     /// The patches the recipe made, and the ones that take them back.
     pub fn finish(self) -> (Vec<Patch>, Vec<Patch>) {
         let mut patches = Vec::new();
         let mut inverse = Vec::new();
+        for (path, old) in self.keyed {
+            let mut p = path.clone();
+            match (old, get(self.doc, &path)) {
+                (None, Some(new)) => {
+                    add(&mut patches, &p, new);
+                    inverse.push(Patch::remove(path));
+                }
+                (Some(old), None) => {
+                    patches.push(Patch::remove(path.clone()));
+                    add(&mut inverse, &p, &old);
+                }
+                (Some(old), Some(new)) => diff(&mut p, &old, new, &mut patches, &mut inverse),
+                (None, None) => {}
+            }
+        }
         for (path, old) in self.saved {
             if let Some(new) = get(self.doc, &path) {
                 let mut p = path.clone();
@@ -315,6 +375,43 @@ mod tests {
             d.at(&path!["pts"]).unwrap().as_array_mut().unwrap().extend([json!(3), json!(4)]);
         }, json!({"pts": [1, 2, 3, 4]}));
         assert_eq!(p.len(), 2, "growing at the end adds only the new ones");
+    }
+
+    #[test]
+    fn keys_put_in_and_taken_out_cost_only_the_key() {
+        let start = json!({"t": {"a": {"x": [1, 2]}, "b": {"y": 1}}, "o": 1});
+        let mut doc = start.clone();
+        let (p, inv) = produce(&mut doc, |d| {
+            assert!(d.put_key(&path!["t"], "c", Some(json!({"z": 3}))));
+            assert!(d.put_key(&path!["t"], "a", None));
+            assert!(d.put_key(&path!["t"], "b", Some(json!({"y": 2}))));
+            assert!(!d.put_key(&path!["nowhere"], "k", Some(json!(1))));
+        });
+        assert_eq!(doc, json!({"t": {"b": {"y": 2}, "c": {"z": 3}}, "o": 1}));
+        assert_eq!(p.len(), 3);
+        let mut fwd = start.clone();
+        apply_patches(&mut fwd, &p).unwrap();
+        assert_eq!(fwd, doc, "patches take the start to the result");
+        let mut back = doc.clone();
+        apply_patches(&mut back, &inv).unwrap();
+        assert_eq!(back, start, "the inverse takes it back");
+    }
+
+    #[test]
+    fn a_key_put_in_then_its_place_asked_for() {
+        let start = json!({"t": {"a": 1}});
+        let mut doc = start.clone();
+        let (p, inv) = produce(&mut doc, |d| {
+            d.put_key(&path!["t"], "b", Some(json!(2)));
+            d.at(&path!["t"]).unwrap()["a"] = json!(5);
+        });
+        assert_eq!(doc, json!({"t": {"a": 5, "b": 2}}));
+        let mut fwd = start.clone();
+        apply_patches(&mut fwd, &p).unwrap();
+        assert_eq!(fwd, doc);
+        let mut back = doc.clone();
+        apply_patches(&mut back, &inv).unwrap();
+        assert_eq!(back, start);
     }
 
     #[test]

@@ -11,9 +11,10 @@ pub mod path_text;
 
 use crate::store::Store;
 
-/// Adds every settler the app has, in the order today's app runs them.
+/// Adds every settler the app has, in the order today's app runs them, and the variations guard.
 pub fn add_app_settlers(store: &mut Store) {
-    // 1. Variations (src/artboards/variations.ts, settleVariations): not ported yet. It belongs here, first.
+    // 1. Variations (src/artboards/variations.ts, settleVariations), with its guard.
+    crate::variations::install(store);
     // 2. Pairs (src/timeline/pairs.ts).
     store.add_settler(Box::new(pairs::settle_pairs));
     // 3. A still that gains frames turns animation on (src/animation/settle.ts).

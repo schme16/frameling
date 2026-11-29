@@ -9,6 +9,7 @@ pub mod on_path;
 pub mod select;
 pub mod settle;
 pub mod store;
+pub mod variations;
 
 pub use draft::{Draft, produce};
 pub use store::{Store, UiPatch, UiState, UpdateOpts};

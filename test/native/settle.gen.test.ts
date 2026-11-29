@@ -1,8 +1,8 @@
 /**
  * Reference runs for the native (Rust) settlers: pairs (src/timeline/pairs.ts), a still gaining frames
  * (src/animation/settle.ts) and text on a path (src/text/onPathSettle.ts). Scripts of edits run through today's Store with
- * all three registered, in the order the app runs them (pairs, then animation, then text on a path: the variations
- * settler comes first in the app and has its own port), with what the store holds after every action written beside
+ * all four registered, in the order the app runs them (variations, pairs, animation, then text on a path; variations
+ * has its own goldens too), with what the store holds after every action written beside
  * them. The pure functions (stillGainedFrames, mirrorCels, the two recipes, the curve helpers) are also called directly.
  *
  * Ids are made by a counter, so the Rust side makes the same ones in the same order. A pixel drawing's bytes are written
@@ -30,6 +30,8 @@ async function fresh() {
   vi.resetModules();
   const store = await import('../../src/core/store');
   const docm = await import('../../src/core/doc');
+  // Variations first, as in the app, so the scripts run the whole line-up (native: add_app_settlers).
+  await import('../../src/artboards/variations');
   const pairs = await import('../../src/timeline/pairs');
   const anim = await import('../../src/animation/settle');
   const text = await import('../../src/text/onPathSettle');
