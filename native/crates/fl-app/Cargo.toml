@@ -1,0 +1,18 @@
+[package]
+name = "fl-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "frameling"
+path = "src/main.rs"
+
+[dependencies]
+fl-format = { path = "../fl-format" }
+fl-render = { path = "../fl-render" }
+anyhow.workspace = true
+eframe.workspace = true
+egui.workspace = true
+log.workspace = true
+env_logger.workspace = true

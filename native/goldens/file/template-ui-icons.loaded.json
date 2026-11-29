@@ -1,0 +1,377 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d1d9zzh014bmqad",
+  "name": "UI icon set",
+  "width": 256,
+  "height": 256,
+  "fps": 4,
+  "length": 12,
+  "animated": true,
+  "background": null,
+  "layers": [
+   {
+    "id": "l1d9zzh0150i1xj",
+    "name": "Icons",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c1d9zzh0152spoj",
+      "start": 0,
+      "length": 1,
+      "drawingId": "p1d9zzh0151t787"
+     },
+     {
+      "id": "c1d9zzh0155v9r1",
+      "start": 1,
+      "length": 1,
+      "drawingId": "p1d9zzh01540uot"
+     },
+     {
+      "id": "c1d9zzh0158m9kt",
+      "start": 2,
+      "length": 1,
+      "drawingId": "p1d9zzh0157wv5m"
+     },
+     {
+      "id": "c1d9zzh015bjrjs",
+      "start": 3,
+      "length": 1,
+      "drawingId": "p1d9zzh015ahfcf"
+     },
+     {
+      "id": "c1d9zzh015ee0oy",
+      "start": 4,
+      "length": 1,
+      "drawingId": "p1d9zzh015dseew"
+     },
+     {
+      "id": "c1d9zzh015hpmec",
+      "start": 5,
+      "length": 1,
+      "drawingId": "p1d9zzh015gtip3"
+     },
+     {
+      "id": "c1d9zzh015k7onm",
+      "start": 6,
+      "length": 1,
+      "drawingId": "p1d9zzh015j6vlc"
+     },
+     {
+      "id": "c1d9zzi015n3nl7",
+      "start": 7,
+      "length": 1,
+      "drawingId": "p1d9zzh015mvoyk"
+     },
+     {
+      "id": "c1d9zzi015qbq2w",
+      "start": 8,
+      "length": 1,
+      "drawingId": "p1d9zzi015p9ddh"
+     },
+     {
+      "id": "c1d9zzi015tk1r2",
+      "start": 9,
+      "length": 1,
+      "drawingId": "p1d9zzi015s7d70"
+     },
+     {
+      "id": "c1d9zzi015whutu",
+      "start": 10,
+      "length": 1,
+      "drawingId": "p1d9zzi015vahna"
+     },
+     {
+      "id": "c1d9zzi015zyhvy",
+      "start": 11,
+      "length": 1,
+      "drawingId": "p1d9zzi015ym8lj"
+     }
+    ],
+    "kind": "pixel",
+    "pixelSize": 16
+   }
+  ],
+  "drawings": {
+   "p1d9zzh0151t787": {
+    "id": "p1d9zzh0151t787",
+    "kind": "pixel",
+    "y": 2,
+    "width": 16,
+    "height": 13,
+    "pixels": {
+     "bytes": 832,
+     "fnv": "f187c99b"
+    }
+   },
+   "p1d9zzh01540uot": {
+    "id": "p1d9zzh01540uot",
+    "kind": "pixel",
+    "width": 16,
+    "height": 15,
+    "pixels": {
+     "bytes": 960,
+     "fnv": "bcfbcfb9"
+    }
+   },
+   "p1d9zzh0157wv5m": {
+    "id": "p1d9zzh0157wv5m",
+    "kind": "pixel",
+    "x": 1,
+    "y": 1,
+    "width": 14,
+    "height": 14,
+    "pixels": {
+     "bytes": 784,
+     "fnv": "90afe7c6"
+    }
+   },
+   "p1d9zzh015ahfcf": {
+    "id": "p1d9zzh015ahfcf",
+    "kind": "pixel",
+    "x": 1,
+    "y": 1,
+    "width": 15,
+    "height": 12,
+    "pixels": {
+     "bytes": 720,
+     "fnv": "08a543ba"
+    }
+   },
+   "p1d9zzh015dseew": {
+    "id": "p1d9zzh015dseew",
+    "kind": "pixel",
+    "x": 2,
+    "y": 1,
+    "width": 12,
+    "height": 14,
+    "pixels": {
+     "bytes": 672,
+     "fnv": "c7ae42fb"
+    }
+   },
+   "p1d9zzh015gtip3": {
+    "id": "p1d9zzh015gtip3",
+    "kind": "pixel",
+    "width": 16,
+    "height": 15,
+    "pixels": {
+     "bytes": 960,
+     "fnv": "601db27b"
+    }
+   },
+   "p1d9zzh015j6vlc": {
+    "id": "p1d9zzh015j6vlc",
+    "kind": "pixel",
+    "y": 1,
+    "width": 16,
+    "height": 14,
+    "pixels": {
+     "bytes": 896,
+     "fnv": "f307a1a5"
+    }
+   },
+   "p1d9zzh015mvoyk": {
+    "id": "p1d9zzh015mvoyk",
+    "kind": "pixel",
+    "x": 3,
+    "y": 1,
+    "width": 12,
+    "height": 14,
+    "pixels": {
+     "bytes": 672,
+     "fnv": "a6b402f3"
+    }
+   },
+   "p1d9zzi015p9ddh": {
+    "id": "p1d9zzi015p9ddh",
+    "kind": "pixel",
+    "x": 3,
+    "y": 1,
+    "width": 10,
+    "height": 14,
+    "pixels": {
+     "bytes": 560,
+     "fnv": "ca822829"
+    }
+   },
+   "p1d9zzi015s7d70": {
+    "id": "p1d9zzi015s7d70",
+    "kind": "pixel",
+    "x": 1,
+    "y": 1,
+    "width": 14,
+    "height": 14,
+    "pixels": {
+     "bytes": 784,
+     "fnv": "3803368e"
+    }
+   },
+   "p1d9zzi015vahna": {
+    "id": "p1d9zzi015vahna",
+    "kind": "pixel",
+    "y": 1,
+    "width": 16,
+    "height": 13,
+    "pixels": {
+     "bytes": 832,
+     "fnv": "2bbf7949"
+    }
+   },
+   "p1d9zzi015ym8lj": {
+    "id": "p1d9zzi015ym8lj",
+    "kind": "pixel",
+    "x": 1,
+    "y": 1,
+    "width": 14,
+    "height": 14,
+    "pixels": {
+     "bytes": 784,
+     "fnv": "f3f3d4fd"
+    }
+   }
+  },
+  "clips": [],
+  "markers": [
+   {
+    "id": "m1d9zzh01535yft",
+    "name": "heart",
+    "frame": 0
+   },
+   {
+    "id": "m1d9zzh01565692",
+    "name": "star",
+    "frame": 1
+   },
+   {
+    "id": "m1d9zzh0159px2s",
+    "name": "coin",
+    "frame": 2
+   },
+   {
+    "id": "m1d9zzh015cnxdo",
+    "name": "key",
+    "frame": 3
+   },
+   {
+    "id": "m1d9zzh015fwt5y",
+    "name": "lock",
+    "frame": 4
+   },
+   {
+    "id": "m1d9zzh015iijsb",
+    "name": "home",
+    "frame": 5
+   },
+   {
+    "id": "m1d9zzh015ltaau",
+    "name": "gear",
+    "frame": 6
+   },
+   {
+    "id": "m1d9zzi015oa7if",
+    "name": "play",
+    "frame": 7
+   },
+   {
+    "id": "m1d9zzi015rovje",
+    "name": "pause",
+    "frame": 8
+   },
+   {
+    "id": "m1d9zzi015u252b",
+    "name": "music",
+    "frame": 9
+   },
+   {
+    "id": "m1d9zzi015xatt0",
+    "name": "check",
+    "frame": 10
+   },
+   {
+    "id": "m1d9zzi01607gp7",
+    "name": "close",
+    "frame": 11
+   }
+  ],
+  "swatches": [
+   {
+    "id": "s1d9zzh014n9u36",
+    "name": "Outline",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s1d9zzh014of1ey",
+    "name": "Shine",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s1d9zzh014pkupc",
+    "name": "Gold",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s1d9zzh014qugpa",
+    "name": "Gold shade",
+    "color": "#e8892c"
+   },
+   {
+    "id": "s1d9zzh014rc9ri",
+    "name": "Red",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s1d9zzh014seyt7",
+    "name": "Red shade",
+    "color": "#b8355a"
+   },
+   {
+    "id": "s1d9zzh014tujlw",
+    "name": "Blue",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s1d9zzh014u5tgy",
+    "name": "Blue shade",
+    "color": "#2f6fb0"
+   },
+   {
+    "id": "s1d9zzh014vp8ek",
+    "name": "Green",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s1d9zzh014wbgrf",
+    "name": "Green shade",
+    "color": "#23876a"
+   },
+   {
+    "id": "s1d9zzh014xnh7g",
+    "name": "Steel",
+    "color": "#b9b4c8"
+   },
+   {
+    "id": "s1d9zzh014yrb88",
+    "name": "Steel shade",
+    "color": "#6e6886"
+   },
+   {
+    "id": "s1d9zzh014zhb5j",
+    "name": "Wood",
+    "color": "#a8653a"
+   }
+  ]
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "UI icon set"
+ },
+ "warnings": []
+}

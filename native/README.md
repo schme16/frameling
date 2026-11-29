@@ -1,0 +1,37 @@
+# Frameling, native
+
+Frameling rebuilt as a native app on the same engine as Umber and Barro: Rust, eframe and egui for the window and the
+panels, wgpu for the canvas. When it's done it looks, feels and acts the same as the Electron Frameling, opens every
+file any Frameling saved, and saves files the Electron one opens. Until then the Electron app in `src/` is the product,
+and the reference this one is checked against.
+
+The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
+
+## Crates
+
+- `fl-format`: the document types (`src/core/format.ts`) and the `.frameling` reader and writer (`src/io/file.ts`).
+- `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
+- `fl-render`: the single renderer (`src/core/render.ts`), CPU first, then wgpu.
+- `fl-app`: the eframe app, built as the `frameling` binary.
+
+## Commands
+
+```bash
+cd native
+cargo test                      # everything, including the goldens
+cargo run -p fl-app             # the app (an empty window for now)
+```
+
+## Goldens
+
+`goldens/` holds what today's TypeScript produces for a set of inputs, so every ported piece is proven against the
+original rather than by eye. Regenerate after changing the TypeScript side:
+
+```bash
+NATIVE_GOLDENS=1 npx vitest run test/native/goldens.gen.test.ts
+```
+
+## House rules
+
+Barro's: long hand-formatted lines, so no `cargo fmt`; British spelling; no em dashes. Before anything that runs every
+frame, uses the GPU or holds memory, read `/mnt/109313D2109313D2/projects/barro/docs/LESSONS.md`.

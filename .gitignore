@@ -8,3 +8,4 @@ CLAUDE.md
 .claude/
 brand/dialogue/quill-dialogue.board.html
 .vitest-cache/
+native/target/

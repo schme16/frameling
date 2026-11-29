@@ -1,0 +1,32 @@
+[workspace]
+resolver = "3"
+members = ["crates/fl-format", "crates/fl-geom", "crates/fl-render", "crates/fl-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/schme16/frameling"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2"] }
+png = "0.18"
+ryu-js = "1"
+glam = { version = "0.30", features = ["bytemuck"] }
+bytemuck = { version = "1.25", features = ["derive"] }
+eframe = { version = "0.37", default-features = false, features = ["wgpu", "x11", "wayland", "default_fonts", "accesskit"] }
+egui = "0.37"
+log = "0.4"
+env_logger = "0.11"
+rfd = "0.18"
+pollster = "1"
+
+# Dependencies run optimised even in debug builds, and our own code gets some too: a brush over a big canvas is
+# unusable at opt-level 0 (Barro's lesson).
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 2

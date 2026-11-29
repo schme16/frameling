@@ -1,0 +1,108 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d1d9zzn01a2r3ds",
+  "name": "Untitled pixel art",
+  "width": 256,
+  "height": 256,
+  "fps": 12,
+  "length": 4,
+  "animated": true,
+  "background": null,
+  "layers": [
+   {
+    "id": "l1d9zzn01aea0r5",
+    "name": "Sprite",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c1d9zzn01ag7rq8",
+      "start": 0,
+      "length": 1,
+      "drawingId": "p1d9zzn01afk3sh"
+     }
+    ],
+    "kind": "pixel",
+    "pixelSize": 8
+   }
+  ],
+  "drawings": {
+   "p1d9zzn01afk3sh": {
+    "id": "p1d9zzn01afk3sh",
+    "kind": "pixel",
+    "width": 0,
+    "height": 0,
+    "pixels": {
+     "bytes": 0,
+     "fnv": "811c9dc5"
+    }
+   }
+  },
+  "clips": [],
+  "markers": [],
+  "swatches": [
+   {
+    "id": "s1d9zzn01a3duyp",
+    "name": "Ink",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s1d9zzn01a4lihy",
+    "name": "Paper",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s1d9zzn01a5ac3p",
+    "name": "Sunny",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s1d9zzn01a6fdxz",
+    "name": "Peach",
+    "color": "#ff9e6d"
+   },
+   {
+    "id": "s1d9zzn01a76wke",
+    "name": "Rose",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s1d9zzn01a8q70i",
+    "name": "Grape",
+    "color": "#9b7bff"
+   },
+   {
+    "id": "s1d9zzn01a9uvda",
+    "name": "Sky",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s1d9zzn01aaez3k",
+    "name": "Mint",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s1d9zzn01abykwd",
+    "name": "Leaf",
+    "color": "#6abf4b"
+   },
+   {
+    "id": "s1d9zzn01ac8wdv",
+    "name": "Stone",
+    "color": "#8a8598"
+   }
+  ]
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Untitled pixel art"
+ },
+ "warnings": []
+}
