@@ -10,6 +10,7 @@ import { readCpu } from '../gpu/cpu';
 import { startLine } from '../gpu/describe';
 import { activeIndex, bestName, pciIdsName } from '../gpu/identify';
 import { relaunchPlan } from './restart';
+import { needsOwnRelaunch, relaunchOwnFile } from './relaunchOwnFile';
 import { cardAsk, hasDrawingDriver, STEERING_KEYS, isDiscrete, libInstalled, readCards, readPciIds, steering, type Steering } from './gpuPick';
 
 type Handle = (channel: string, fn: (e: unknown, ...args: any[]) => unknown) => void;
@@ -80,7 +81,8 @@ function askForDiscreteCard(): boolean {
     }
     for (const [k, v] of Object.entries(steered.env)) process.env[k] = v;
     process.env.FRAMELING_STEERED = '1';
-    app.relaunch(plan.execPath ? { execPath: plan.execPath } : undefined);
+    if (needsOwnRelaunch(process.platform, plan.execPath)) relaunchOwnFile(plan.execPath, process.argv.slice(1));
+    else app.relaunch(plan.execPath ? { execPath: plan.execPath } : undefined);
     app.exit(0);
     return true;
   } catch {

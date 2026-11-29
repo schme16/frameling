@@ -1,5 +1,5 @@
 // Builds the Linux AppImage and installs it as
-// /mnt/109313D2109313D2/lutris-applications/frameling/frameling.AppImage
+// /mnt/109313D2109313D2/applications/frameling/frameling.AppImage
 // (override with FRAMELING_INSTALL_DIR). If FRAMELING_INGEST_KEY is in the environment it also builds the beta copy, the
 // same app with that key compiled in so it can send reports, as frameling.beta.AppImage next to it. The ordinary copy
 // is always built without the key. The beta copy has its own launcher, icon and data folder, and is only installed
@@ -11,7 +11,7 @@ import path from 'node:path';
 import { installIntegration } from './linux-integration.mjs';
 import { betaEnv, betaSkipReason, installPaths, ordinaryEnv } from './install-plan.mjs';
 
-const dir = process.env.FRAMELING_INSTALL_DIR ?? '/mnt/109313D2109313D2/lutris-applications/frameling';
+const dir = process.env.FRAMELING_INSTALL_DIR ?? '/mnt/109313D2109313D2/applications/frameling';
 const where = installPaths(dir);
 const skipBuild = process.argv.includes('--no-build');
 

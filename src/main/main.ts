@@ -21,6 +21,7 @@ import { addFeatures, applyGpuOff, logDrawingPath } from './gpu';
 import { colourSwitches } from './gpuFlags';
 import { makePopout } from './popoutWindow';
 import { makeStreamboard } from './streamboardWindow';
+import { needsOwnRelaunch, relaunchOwnFile } from './relaunchOwnFile';
 import { createRestarter, fitWindow, readState, relaunchPlan, type RestartState, type WindowPlace } from './restart';
 
 // The colour profile is pinned to sRGB before the engine starts (see gpuFlags.ts for what that means on a wide-gamut screen).
@@ -71,7 +72,8 @@ const restarter = createRestarter({
     return { at: Date.now(), file: docState.filePath, view, window: lastPlace };
   },
   writeState: (s) => writeFileAtomic(restartFile(), JSON.stringify(s)),
-  relaunch: (execPath) => app.relaunch(execPath ? { execPath } : undefined),
+  relaunch: (execPath) =>
+    needsOwnRelaunch(process.platform, execPath) ? relaunchOwnFile(execPath, process.argv.slice(1)) : app.relaunch(execPath ? { execPath } : undefined),
 });
 // What the last restart left for this start, read once and taken away.
 let restoring: RestartState | null = null;

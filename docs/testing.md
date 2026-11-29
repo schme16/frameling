@@ -1878,7 +1878,7 @@ npm run install-local                 # npm run dist:linux, then copy the AppIma
 npm run install-local -- --no-build   # copy the last builds
 ```
 
-Copies the newest `release/*.AppImage` to `/mnt/109313D2109313D2/lutris-applications/frameling/frameling.AppImage`
+Copies the newest `release/*.AppImage` to `/mnt/109313D2109313D2/applications/frameling/frameling.AppImage`
 (`FRAMELING_INSTALL_DIR` overrides), closing a running copy first if the file is busy. Linux only. The ordinary build
 runs with `FRAMELING_INGEST_KEY`, `FRAMELING_INGEST_URL`, `FRAMELING_BETA` and `FRAMELING_PROFILE` removed from its
 environment, and `beta-check --expect-no-key` looks inside its packed `app.asar` before it is copied.
