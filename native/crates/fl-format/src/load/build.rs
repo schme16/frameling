@@ -4,6 +4,7 @@ use super::img::{decode_png, trim_pixels};
 use super::js::*;
 use super::read::*;
 use super::shapes::*;
+use super::variations::{read_overrides, resolve_after_load, Diffs};
 use super::{Blobs, Entries, FileProblem};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -43,11 +44,13 @@ pub struct Ctx<'a> {
     pub blobs: Blobs,
     drawing_kinds: HashMap<String, String>,
     picture_ids: HashSet<String>,
+    /// Redrawn drawings' stored changes, read with the variations and used once the originals are known.
+    diffs: Diffs,
 }
 
 impl<'a> Ctx<'a> {
     pub fn new(entries: &'a Entries) -> Self {
-        Ctx { entries, warnings: Vec::new(), blobs: Blobs::new(), drawing_kinds: HashMap::new(), picture_ids: HashSet::new() }
+        Ctx { entries, warnings: Vec::new(), blobs: Blobs::new(), drawing_kinds: HashMap::new(), picture_ids: HashSet::new(), diffs: Diffs::new() }
     }
 
     fn warn(&mut self, s: &str) {
@@ -567,6 +570,7 @@ impl<'a> Ctx<'a> {
         let mut ids: HashSet<String> = HashSet::new();
         let mut active: Option<String> = None;
         let wanted = string(raw.get("activeArtboard")).map(|s| s.to_string());
+        let mut pending: Vec<(String, String, Option<Value>)> = Vec::new();
         for a in list {
             let ao = obj(Some(a));
             let aid = ao.and_then(|a| string(a.get("id"))).filter(|i| !i.is_empty());
@@ -583,10 +587,21 @@ impl<'a> Ctx<'a> {
             if let Some(en) = string(a.get("exportName")).map(trim).filter(|e| !e.is_empty()) {
                 base.insert("exportName".into(), Value::String(slice(en, 120)));
             }
-            if string(a.get("variationOf")).map(|v| !v.is_empty() && v != aid).unwrap_or(false) {
-                // TODO: variations (readOverrides, resolveAfterLoad, switchOpenVariation) are not ported yet. Refuse
-                // loudly rather than drop the overrides and lose them on the next save.
-                return Err(FileProblem::new("This file holds artboard variations, which this version of the loader cannot open yet."));
+            if let Some(of) = string(a.get("variationOf")).filter(|v| !v.is_empty() && *v != aid) {
+                // A variation: only its changes are stored. They are read once every original has been.
+                ids.insert(aid.to_string());
+                base.insert("variationOf".into(), of.into());
+                base.insert("overrides".into(), Value::Object(Obj::new()));
+                if let Some(fr) = obj(a.get("framing")) {
+                    if let (Some(mode @ ("bars" | "fill")), Some(sig)) = (string(fr.get("mode")), string(fr.get("sig"))) {
+                        if utf16_len(sig) < 20000 {
+                            base.insert("framing".into(), Value::Object(make(vec![("mode", mode.into()), ("sig", sig.into())])));
+                        }
+                    }
+                }
+                pending.push((aid.to_string(), of.to_string(), a.get("overrides").cloned()));
+                out.push(base);
+                continue;
             }
             let is_active = !matches!(a.get("content"), Some(Value::Object(_))) && active.is_none() && wanted.as_deref().map(|w| w == aid).unwrap_or(true);
             if is_active {
@@ -617,6 +632,20 @@ impl<'a> Ctx<'a> {
                 id
             }
         };
+        let mut diffs = Diffs::new();
+        for (vid, of, raw_ov) in pending {
+            let src = out.iter().find(|x| string(x.get("id")) == Some(of.as_str()) && !x.contains_key("variationOf"));
+            let layers: Vec<Value> = match src {
+                Some(s) => obj(s.get("content")).and_then(|c| arr(c.get("layers"))).cloned().unwrap_or_else(|| top.to_vec()),
+                None => Vec::new(),
+            };
+            let kind = |id: &str| layers.iter().find(|l| string(l.get("id")) == Some(id)).and_then(|l| string(l.get("kind"))).map(|k| k.to_string());
+            let ov = read_overrides(raw_ov.as_ref(), self, &kind, &vid, &mut diffs);
+            if let Some(v) = out.iter_mut().find(|x| string(x.get("id")) == Some(vid.as_str())) {
+                v.insert("overrides".into(), Value::Object(ov));
+            }
+        }
+        self.diffs = diffs;
         Ok(Some((out.into_iter().map(Value::Object).collect(), active)))
     }
 
@@ -770,7 +799,12 @@ impl<'a> Ctx<'a> {
         }
         doc.insert("layers".into(), Value::Array(layer_values));
         doc.insert("drawings".into(), Value::Object(drawings));
+        let mut diffs = std::mem::take(&mut self.diffs);
+        resolve_after_load(&mut doc, &mut self.warnings, &mut self.blobs, &mut diffs);
         upgrade_lineage(&mut doc);
+        if let Some(open) = string(raw.get("variationOpen")) {
+            crate::variations::switch_open_variation(&mut doc, open, &mut self.blobs);
+        }
         Ok(doc)
     }
 }

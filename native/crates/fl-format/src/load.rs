@@ -6,13 +6,13 @@
 //!
 //! Not ported yet (TODO):
 //! - Restoring undo and redo steps (`readHistory`): `has_history` only says the file carries some, and the history is dropped.
-//! - Artboard variations (`readOverrides`, `resolveAfterLoad`, `switchOpenVariation`): a file with one is refused.
 
 mod build;
 pub(crate) mod img;
 pub mod js;
 mod read;
 mod shapes;
+pub mod variations;
 
 use serde_json::Value;
 use std::collections::HashMap;

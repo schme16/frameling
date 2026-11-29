@@ -9,17 +9,16 @@
 //!
 //! Not ported yet (TODO):
 //! - Undo and redo steps (`encodeHistory`): a saved file carries none.
-//! - Artboard variations (`closedForSave`, `variationDiffs`, `variationForSave`): a document with one is refused, as
-//!   the loader refuses a file with one.
 //! - The PNG and drawing-text caches: everything is written out afresh every time (what Save and Save As do anyway).
 
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
 use crate::json;
 use crate::load::js::*;
 use crate::load::{Blobs, FileProblem};
+use crate::variations::{alias_id, changed_rects, changes_of, closed_for_save, is_derived_drawing, recolour_pixels, union_rect, Block, MAX_DIFF_RECTS};
 
 /// `FORMAT_VERSION`, `OFFSET_FORMAT_VERSION`, `PACKED_POINTS_FORMAT_VERSION` in `src/core/format.ts`.
 pub const FORMAT_VERSION: f64 = 3.0;
@@ -58,10 +57,8 @@ fn not_saved() -> FileProblem {
 pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<Vec<SavedEntry>, FileProblem> {
     let Some(open) = open.as_object() else { return Err(not_saved()) };
     // Saved as if no symbol were open for editing.
-    let doc = root_doc(open);
-    if list(doc.get("artboards")).iter().any(|a| obj(Some(a)).is_some_and(|a| a.contains_key("variationOf"))) {
-        return Err(FileProblem::new("Saving artboard variations isn't ready in this build yet."));
-    }
+    // And with a variation that is open closed, so the file's own fields are a real artboard.
+    let (doc, reopen) = closed_for_save(&root_doc(open));
     let mut files: Vec<SavedEntry> = Vec::new();
     let add = |files: &mut Vec<SavedEntry>, name: String, bytes: Vec<u8>, stored: bool| {
         // A later entry of the same name replaces the earlier one, in its place (an object key set twice).
@@ -77,8 +74,14 @@ pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts
     let tile_frames: HashSet<String> = tile_frame_ids(&doc);
     let mut used: HashSet<String> = HashSet::new();
     let mut drawings = Obj::new();
+    // A drawing a variation redrew is stored as what differs from its original's, when that is smaller.
+    let diffs = variation_diffs(&doc, blobs, &mut files)?;
     if let Some(ds) = obj(doc.get("drawings")) {
         for (id, d) in ds {
+            // A variation's drawings that are worked out from its original are not stored.
+            if is_derived_drawing(&doc, id) || diffs.contains_key(id) {
+                continue;
+            }
             let Some(d) = d.as_object() else {
                 drawings.insert(id.clone(), d.clone());
                 continue;
@@ -146,7 +149,7 @@ pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts
     for (name, bytes) in packed.drain(..) {
         add(&mut files, name, bytes, true);
     }
-    let boards = pack_artboards(&doc, blobs, &mut packed);
+    let boards = pack_artboards(&doc, blobs, &mut packed, &diffs);
     for (name, bytes) in packed.drain(..) {
         add(&mut files, name, bytes, true);
     }
@@ -163,6 +166,9 @@ pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts
         if let Some(a) = active {
             out.insert("activeArtboard".into(), a);
         }
+    }
+    if let Some(v) = reopen {
+        out.insert("variationOpen".into(), v.into());
     }
     add(&mut files, "doc.json".into(), json::to_vec(&Value::Object(out)).map_err(|_| not_saved())?, false);
     Ok(files)
@@ -606,7 +612,7 @@ fn pack_pictures(doc: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>) -
 }
 
 /// `packArtboards`: the artboards with each set-aside one's sounds in `files`, and the open one's id. None when there are none.
-fn pack_artboards(doc: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>) -> Option<(Vec<Value>, Option<Value>)> {
+fn pack_artboards(doc: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>, diffs: &HashMap<String, Value>) -> Option<(Vec<Value>, Option<Value>)> {
     let boards = list(doc.get("artboards"));
     if boards.is_empty() {
         return None;
@@ -615,6 +621,9 @@ fn pack_artboards(doc: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>) 
         .iter()
         .map(|a| {
             let Some(ao) = a.as_object() else { return a.clone() };
+            if ao.contains_key("variationOf") {
+                return variation_for_save(ao, blobs, files, diffs);
+            }
             let Some(content) = obj(ao.get("content")) else { return a.clone() };
             if list(content.get("audio")).is_empty() {
                 return a.clone();
@@ -629,6 +638,125 @@ fn pack_artboards(doc: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>) 
         .collect();
     let active = doc.get("activeArtboard").filter(|v| truthy(Some(v))).cloned();
     Some((out, active))
+}
+
+/// `variationForSave`: a variation as doc.json has it, without its content; its redrawn drawings' stored changes put in,
+/// and the bytes of sounds it added in the zip like any sound.
+fn variation_for_save(a: &Obj, blobs: &Blobs, files: &mut Vec<(String, Vec<u8>)>, diffs: &HashMap<String, Value>) -> Value {
+    if string(a.get("variationOf")).is_none_or(|v| v.is_empty()) {
+        return Value::Object(a.clone());
+    }
+    let vid = string(a.get("id")).unwrap_or("").to_string();
+    let mut rest = a.clone();
+    rest.shift_remove("content");
+    let mut ov = obj(a.get("overrides")).cloned().unwrap_or_default();
+    if let Some(Value::Object(p)) = ov.get("palette") {
+        if p.get("legacy").is_some_and(|l| !l.is_null()) {
+            let changes = p.get("changes").cloned().unwrap_or(Value::Null);
+            ov.insert("palette".into(), Value::Object(make(vec![("changes", changes)])));
+        }
+    }
+    if !diffs.is_empty() {
+        if let Some(Value::Object(ds)) = ov.get_mut("drawings") {
+            for (orig, o) in ds.iter_mut() {
+                if let (Some(diff), Value::Object(o)) = (diffs.get(&alias_id(orig, &vid)), o) {
+                    o.insert("diff".into(), diff.clone());
+                }
+            }
+        }
+    }
+    if let Some(Value::Object(au)) = ov.get_mut("audio") {
+        if !list(au.get("added")).is_empty() {
+            let added = pack_audio(au.get("added"), blobs, files);
+            set_or_drop(au, "added", added);
+        }
+    }
+    rest.insert("overrides".into(), Value::Object(ov));
+    Value::Object(rest)
+}
+
+/// `variationDiffs`: the drawings variations redrew (pixels, tiles) that are cheaper to store as what changed, by the
+/// drawing's own id, with what to write in the override instead. Their PNG rectangles go in `files`. Drawings that
+/// changed nearly everywhere are left to be stored whole.
+fn variation_diffs(doc: &Obj, blobs: &Blobs, files: &mut Vec<SavedEntry>) -> Result<HashMap<String, Value>, FileProblem> {
+    let mut out = HashMap::new();
+    let mut used: HashSet<String> = HashSet::new();
+    let empty = Obj::new();
+    let all = obj(doc.get("drawings")).unwrap_or(&empty);
+    for a in list(doc.get("artboards")) {
+        let Some(a) = a.as_object() else { continue };
+        if string(a.get("variationOf")).is_none_or(|v| v.is_empty()) {
+            continue;
+        }
+        let vid = string(a.get("id")).unwrap_or("");
+        let ov = obj(a.get("overrides")).unwrap_or(&empty);
+        let changes = changes_of(ov.get("palette"));
+        for (orig, o) in obj(ov.get("drawings")).into_iter().flatten() {
+            if !is_true(o.get("replaced")) {
+                continue;
+            }
+            let alias = alias_id(orig, vid);
+            let (Some(mine), Some(base)) = (obj(all.get(&alias)), obj(all.get(orig))) else { continue };
+            if mine.get("kind") != base.get("kind") {
+                continue;
+            }
+            match string(base.get("kind")) {
+                Some("pixel") => {
+                    let block = |d: &Obj| (num(d.get("x"), 0.0) as i64, num(d.get("y"), 0.0) as i64, num(d.get("width"), 0.0) as usize, num(d.get("height"), 0.0) as usize);
+                    let own = blob_of(base.get("pixels"), blobs).unwrap_or(&[]);
+                    let recoloured = recolour_pixels(own, &changes);
+                    let bp = recoloured.as_deref().unwrap_or(own);
+                    let mp = blob_of(mine.get("pixels"), blobs).unwrap_or(&[]);
+                    let (bx, by, bw, bh) = block(base);
+                    let (mx, my, mw, mh) = block(mine);
+                    let b = Block { x: bx, y: by, w: bw, h: bh, px: bp };
+                    let m = Block { x: mx, y: my, w: mw, h: mh, px: mp };
+                    let rs = changed_rects(&b, &m, MAX_DIFF_RECTS);
+                    if let Some((_, _, uw, uh)) = union_rect(&b, &m) {
+                        if rs.iter().map(|r| r.2 * r.3).sum::<usize>() as f64 > (uw * uh) as f64 * 0.8 {
+                            continue;
+                        }
+                    }
+                    if rs.is_empty() {
+                        let rect = make(vec![("x", n(0.0)), ("y", n(0.0)), ("w", n(0.0)), ("h", n(0.0)), ("pixels", "".into())]);
+                        out.insert(alias, Value::Object(make(vec![("rect", Value::Object(rect))])));
+                        continue;
+                    }
+                    let mut stored = Vec::new();
+                    for (x, y, w, h) in rs {
+                        let crop = crate::load::variations::pixels_over(mp, mx, my, mw, mh, x, y, w, h);
+                        let mut name = format!("pixels/diff_{}.png", safe_name(&alias));
+                        while used.contains(&name) || files.iter().any(|e| e.name == name) {
+                            name = format!("{}_.png", &name[..name.len() - 4]);
+                        }
+                        used.insert(name.clone());
+                        files.push(SavedEntry { name: name.clone(), bytes: encode_png(w as u32, h as u32, &crop)?, stored: true });
+                        stored.push(Value::Object(make(vec![("x", n(x as f64)), ("y", n(y as f64)), ("w", n(w as f64)), ("h", n(h as f64)), ("pixels", name.into())])));
+                    }
+                    let diff = if stored.len() == 1 { make(vec![("rect", stored.pop().unwrap())]) } else { make(vec![("rects", Value::Array(stored))]) };
+                    out.insert(alias, Value::Object(diff));
+                }
+                Some("tilemap") => {
+                    let (mc, bc) = (list(mine.get("cells")), list(base.get("cells")));
+                    if mc.len() != bc.len() {
+                        continue;
+                    }
+                    let mut cells = Vec::new();
+                    for (i, (m, b)) in mc.iter().zip(bc).enumerate() {
+                        if num(Some(m), 0.0) != num(Some(b), 0.0) {
+                            cells.push(n(i as f64));
+                            cells.push(m.clone());
+                        }
+                    }
+                    if cells.len() <= mc.len() {
+                        out.insert(alias, Value::Object(make(vec![("cells", Value::Array(cells))])));
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(out)
 }
 
 // ---------------------------------------------------------------- the zip

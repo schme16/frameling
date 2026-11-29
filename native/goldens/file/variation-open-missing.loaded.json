@@ -1,0 +1,817 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d12olc001hmbyaq",
+  "name": "Hero",
+  "width": 200,
+  "height": 100,
+  "fps": 12,
+  "length": 8,
+  "background": "#ffffff",
+  "layers": [
+   {
+    "id": "L2",
+    "name": "Sky",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c3",
+      "start": 0,
+      "length": 8,
+      "drawingId": "d3"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "L1",
+    "name": "Body",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c1",
+      "start": 0,
+      "length": 4,
+      "drawingId": "d1"
+     },
+     {
+      "id": "c2",
+      "start": 4,
+      "length": 4,
+      "drawingId": "d2"
+     }
+    ],
+    "kind": "vector"
+   }
+  ],
+  "drawings": {
+   "d1": {
+    "id": "d1",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s1",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#ff0000",
+      "stroke": null,
+      "opacity": 1
+     },
+     {
+      "id": "s2",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 20,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 10
+         },
+         {
+          "x": 20,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#00ff00",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "d2": {
+    "id": "d2",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s3",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#0000ff",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "d3": {
+    "id": "d3",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s4",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#cccccc",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "dw": {
+    "id": "dw",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s5",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#abcdef",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "dk": {
+    "id": "dk",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s6",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#fedcba",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "d1~ab12olc001hy38yt": {
+    "id": "d1~ab12olc001hy38yt",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s1",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#ff00ff",
+      "stroke": null,
+      "opacity": 1
+     },
+     {
+      "id": "s2",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 20,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 10
+         },
+         {
+          "x": 20,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#00ff00",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "d2~ab12olc001hy38yt": {
+    "id": "d2~ab12olc001hy38yt",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s3",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#0000ff",
+      "stroke": null,
+      "opacity": 1
+     },
+     {
+      "id": "s9",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 40,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 10
+         },
+         {
+          "x": 40,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#123456",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   }
+  },
+  "clips": [],
+  "markers": [],
+  "swatches": [
+   {
+    "id": "s12olc001hnyp5b",
+    "name": "Ink",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s12olc001hoakwo",
+    "name": "Paper",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s12olc001hp35oz",
+    "name": "Sunny",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s12olc001hqiwln",
+    "name": "Peach",
+    "color": "#ff9e6d"
+   },
+   {
+    "id": "s12olc001hr47jt",
+    "name": "Rose",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s12olc001hs9qvg",
+    "name": "Grape",
+    "color": "#9b7bff"
+   },
+   {
+    "id": "s12olc001htgjg1",
+    "name": "Sky",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s12olc001huvl7l",
+    "name": "Mint",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s12olc001hvs6yr",
+    "name": "Leaf",
+    "color": "#6abf4b"
+   },
+   {
+    "id": "s12olc001hwn6hc",
+    "name": "Stone",
+    "color": "#8a8598"
+   }
+  ],
+  "audio": [
+   {
+    "id": "a1",
+    "name": "Sound a1",
+    "start": 0,
+    "data": {
+     "bytes": 4,
+     "fnv": "51349f0b"
+    },
+    "mime": "audio/wav"
+   },
+   {
+    "id": "a2",
+    "name": "Sound a2",
+    "start": 4,
+    "data": {
+     "bytes": 4,
+     "fnv": "51349f0b"
+    },
+    "mime": "audio/wav"
+   }
+  ],
+  "artboards": [
+   {
+    "id": "artboard-1",
+    "name": "Artboard 1",
+    "x": 0,
+    "y": 0
+   },
+   {
+    "id": "ab12olc001hy38yt",
+    "name": "Artboard 1, variation 1",
+    "x": 232,
+    "y": 0,
+    "variationOf": "artboard-1",
+    "overrides": {
+     "stage": {
+      "set": {
+       "background": "#203040",
+       "length": 10
+      }
+     },
+     "layers": {
+      "items": {
+       "L2": {
+        "sub": {
+         "items": {
+          "c3": {
+           "patch": {
+            "set": {
+             "length": 6
+            }
+           }
+          }
+         }
+        }
+       },
+       "L1": {
+        "patch": {
+         "set": {
+          "opacity": 0.5
+         }
+        }
+       }
+      }
+     },
+     "drawings": {
+      "d1": {
+       "shapes": {
+        "items": {
+         "s1": {
+          "patch": {
+           "set": {
+            "fill": "#ff00ff"
+           }
+          }
+         }
+        }
+       }
+      },
+      "d2": {
+       "shapes": {
+        "added": [
+         {
+          "id": "s9",
+          "type": "path",
+          "paths": [
+           {
+            "closed": true,
+            "points": [
+             {
+              "x": 40,
+              "y": 0
+             },
+             {
+              "x": 50,
+              "y": 0
+             },
+             {
+              "x": 50,
+              "y": 10
+             },
+             {
+              "x": 40,
+              "y": 10
+             }
+            ]
+           }
+          ],
+          "fill": "#123456",
+          "stroke": null,
+          "opacity": 1
+         }
+        ]
+       }
+      }
+     },
+     "audio": {
+      "items": {
+       "a1": {
+        "patch": {
+         "set": {
+          "volume": 0.3
+         }
+        }
+       },
+       "a2": {
+        "patch": {
+         "set": {
+          "muted": true
+         }
+        }
+       }
+      }
+     }
+    },
+    "content": {
+     "width": 200,
+     "height": 100,
+     "background": "#203040",
+     "length": 10,
+     "layers": [
+      {
+       "id": "L2",
+       "name": "Sky",
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c3",
+         "start": 0,
+         "length": 6,
+         "drawingId": "d3"
+        }
+       ],
+       "kind": "vector"
+      },
+      {
+       "id": "L1",
+       "name": "Body",
+       "visible": true,
+       "locked": false,
+       "opacity": 0.5,
+       "cels": [
+        {
+         "id": "c1",
+         "start": 0,
+         "length": 4,
+         "drawingId": "d1~ab12olc001hy38yt"
+        },
+        {
+         "id": "c2",
+         "start": 4,
+         "length": 4,
+         "drawingId": "d2~ab12olc001hy38yt"
+        }
+       ],
+       "kind": "vector"
+      }
+     ],
+     "clips": [],
+     "markers": [],
+     "fps": 12,
+     "audio": [
+      {
+       "id": "a1",
+       "name": "Sound a1",
+       "start": 0,
+       "data": {
+        "bytes": 4,
+        "fnv": "51349f0b"
+       },
+       "mime": "audio/wav",
+       "volume": 0.3
+      },
+      {
+       "id": "a2",
+       "name": "Sound a2",
+       "start": 4,
+       "data": {
+        "bytes": 4,
+        "fnv": "51349f0b"
+       },
+       "mime": "audio/wav",
+       "muted": true
+      }
+     ]
+    }
+   },
+   {
+    "id": "ab12olc001hzfrul",
+    "name": "Artboard 1, variation 2",
+    "x": 464,
+    "y": 0,
+    "variationOf": "artboard-1",
+    "overrides": {
+     "layers": {
+      "items": {
+       "L2": {
+        "sub": {
+         "items": {
+          "c3": {
+           "patch": {
+            "set": {
+             "length": 4
+            }
+           }
+          }
+         },
+         "added": [
+          {
+           "id": "c8",
+           "start": 4,
+           "length": 4,
+           "drawingId": "dk"
+          }
+         ]
+        }
+       }
+      },
+      "added": [
+       {
+        "id": "L3",
+        "name": "Hat",
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c9",
+          "start": 0,
+          "length": 3,
+          "drawingId": "dw"
+         }
+        ],
+        "kind": "vector"
+       }
+      ]
+     }
+    },
+    "content": {
+     "width": 200,
+     "height": 100,
+     "background": "#ffffff",
+     "length": 8,
+     "layers": [
+      {
+       "id": "L2",
+       "name": "Sky",
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c3",
+         "start": 0,
+         "length": 4,
+         "drawingId": "d3"
+        },
+        {
+         "id": "c8",
+         "start": 4,
+         "length": 4,
+         "drawingId": "dk"
+        }
+       ],
+       "kind": "vector"
+      },
+      {
+       "id": "L1",
+       "name": "Body",
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c1",
+         "start": 0,
+         "length": 4,
+         "drawingId": "d1"
+        },
+        {
+         "id": "c2",
+         "start": 4,
+         "length": 4,
+         "drawingId": "d2"
+        }
+       ],
+       "kind": "vector"
+      },
+      {
+       "id": "L3",
+       "name": "Hat",
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c9",
+         "start": 0,
+         "length": 3,
+         "drawingId": "dw"
+        }
+       ],
+       "kind": "vector"
+      }
+     ],
+     "clips": [],
+     "markers": [],
+     "fps": 12,
+     "audio": [
+      {
+       "id": "a1",
+       "name": "Sound a1",
+       "start": 0,
+       "data": {
+        "bytes": 4,
+        "fnv": "51349f0b"
+       },
+       "mime": "audio/wav"
+      },
+      {
+       "id": "a2",
+       "name": "Sound a2",
+       "start": 4,
+       "data": {
+        "bytes": 4,
+        "fnv": "51349f0b"
+       },
+       "mime": "audio/wav"
+      }
+     ]
+    }
+   }
+  ],
+  "activeArtboard": "artboard-1"
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 5,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Hero"
+ },
+ "warnings": []
+}

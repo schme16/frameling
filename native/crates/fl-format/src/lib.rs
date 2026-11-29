@@ -8,3 +8,4 @@ pub mod strenum;
 pub mod types;
 pub mod load;
 pub mod save;
+pub mod variations;

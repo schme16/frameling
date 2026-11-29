@@ -12,6 +12,7 @@ import { describe, it, vi } from 'vitest';
 import { kitchenSinkDoc } from '../../src/export/kitchenSink';
 import { loadFile, saveFile } from '../../src/io/file';
 import { TEMPLATES } from '../../src/templates';
+import { variationCases } from './variationCases';
 
 const OUT = join(__dirname, '../../native/goldens/file');
 const run = process.env.NATIVE_GOLDENS === '1';
@@ -105,6 +106,9 @@ describe.skipIf(!run)('native goldens', () => {
             s.points = o;
           }
     }));
+
+    // Artboard variations: only the changes are stored, and worked out again on opening.
+    for (const c of variationCases(make)) add(c.name, c.bytes);
 
     const index: string[] = [];
     for (const c of cases) {
