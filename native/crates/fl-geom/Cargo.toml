@@ -6,7 +6,8 @@ license.workspace = true
 
 [dependencies]
 fl-format = { path = "../fl-format" }
+serde_json.workspace = true
+ryu-js.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 flate2 = "1"
