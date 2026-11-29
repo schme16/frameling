@@ -33,12 +33,43 @@ impl Seg {
         }
     }
     /// The array index this names, the way JavaScript reads `arr[seg]`.
-    fn index(&self) -> Option<usize> {
+    pub fn index(&self) -> Option<usize> {
         match self {
             Seg::Index(i) if *i >= 0 => Some(*i as usize),
             Seg::Key(k) if !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()) && (k == "0" || !k.starts_with('0')) => k.parse().ok(),
             _ => None,
         }
+    }
+}
+
+impl From<&str> for Seg {
+    fn from(k: &str) -> Self {
+        Seg::Key(k.to_string())
+    }
+}
+impl From<String> for Seg {
+    fn from(k: String) -> Self {
+        Seg::Key(k)
+    }
+}
+impl From<&String> for Seg {
+    fn from(k: &String) -> Self {
+        Seg::Key(k.clone())
+    }
+}
+impl From<usize> for Seg {
+    fn from(i: usize) -> Self {
+        Seg::Index(i as i64)
+    }
+}
+impl From<i64> for Seg {
+    fn from(i: i64) -> Self {
+        Seg::Index(i)
+    }
+}
+impl From<&Seg> for Seg {
+    fn from(s: &Seg) -> Self {
+        s.clone()
     }
 }
 

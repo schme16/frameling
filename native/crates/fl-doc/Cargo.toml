@@ -1,0 +1,9 @@
+[package]
+name = "fl-doc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-format = { path = "../fl-format" }
+serde_json.workspace = true

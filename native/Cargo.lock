@@ -1112,6 +1112,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fl-doc"
+version = "0.1.0"
+dependencies = [
+ "fl-format",
+ "serde_json",
+]
+
+[[package]]
 name = "fl-format"
 version = "0.1.0"
 dependencies = [

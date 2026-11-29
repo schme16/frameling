@@ -486,7 +486,9 @@ export class Store {
       doc = r.doc;
       patches.push(...r.patches);
     }
-    this.redoStack = mark.redo;
+    // Redo goes back to what it held when the group started, less any step redone since (it is done now, not undone).
+    const done = new Set(this.undoStack.map((e) => e.id));
+    this.redoStack = mark.redo.filter((e) => !done.has(e.id));
     this.afterHistory(doc, patches);
     return steps.length;
   }

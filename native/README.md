@@ -10,6 +10,8 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
 ## Crates
 
 - `fl-format`: the document types (`src/core/format.ts`) and the `.frameling` reader and writer (`src/io/file.ts`).
+- `fl-doc`: the document while it's edited: the store with Undo and Redo (`src/core/store.ts`), the recipe draft that
+  records what a change did (immer's job), and the selection following shapes across keys.
 - `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
 - `fl-render`: the single renderer (`src/core/render.ts`), CPU first, then wgpu.
 - `fl-app`: the eframe app, built as the `frameling` binary.
