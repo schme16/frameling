@@ -16,6 +16,7 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
   (commands, help topics, panels and tools as data plus their registries, `src/core/registry.ts`; the screen's parts, a panel's
   component and a tool's options and overlay, are left out) and `choices.rs` (ask once then remember, `src/core/choices.ts`; promises
   become continuations, answers load from and save to the same JSON localStorage holds).
+  Also the shortcut code: combos, labels, overrides and conflicts (`keys.rs`, from `src/ui/keys.ts`) and the shortcut sets (`keymap_sets.rs`). The keys code takes the picked set, the command list and the person's changes (`Overrides`, the prefs `keymap` field) as arguments; a command only has to give an id, keys and layers (`KeyedCommand`).
 - `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
 - `fl-render`: the single renderer (`src/core/render.ts`), CPU first, then wgpu.
 - `fl-app`: the eframe app, built as the `frameling` binary.
@@ -38,6 +39,7 @@ NATIVE_GOLDENS=1 npx vitest run test/native/goldens.gen.test.ts
 NATIVE_GOLDENS=1 npx vitest run test/native/settle.gen.test.ts   # the store's settlers (pairs, animation, text on a path)
 NATIVE_GOLDENS=1 npx vitest run test/native/settle-variations.gen.test.ts   # the variations settler, gzipped
 NATIVE_GOLDENS=1 npx vitest run test/native/registry.gen.test.ts   # registry, owners and choices: the whole app's catalogue and scripted runs, gzipped
+NATIVE_GOLDENS=1 npx vitest run test/native/keys.gen.test.ts   # shortcuts: combos, labels, text, the real commands per set, binding changes (gzipped)
 ```
 
 ## House rules
