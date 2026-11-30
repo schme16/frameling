@@ -36,6 +36,23 @@ pub fn build_scene_blobs(doc: &Value, blobs: &Blobs, frame: f64, opts: &RenderOp
     b.scene
 }
 
+/// Some of a frame's layers drawn plain, one after another and in the order given: the ghosts of the onion skin, the empty frame
+/// ghost and the light table. The drawings are posed at `frame`, and moved by the camera as it is at `camera_frame` (the frame on
+/// screen), at full strength: no layer opacity, blend, clipping, mask or effects (the canvas shows ghosts as plain shapes).
+pub fn build_ghost_scene(doc: &Value, blobs: &Blobs, frame: f64, camera_frame: f64, layer_ids: &[&str], opts: &RenderOptions, view: &View) -> Scene {
+    let mut b = Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams };
+    let cam = if opts.camera { camera_view_at(doc, camera_frame) } else { None };
+    for id in layer_ids {
+        if let Some(l) = list(doc, "layers").iter().find(|l| s(l, "id") == Some(id)) {
+            b.layer_content(l, Affine::new(view.transform), cam.as_ref());
+        }
+    }
+    if opts.dither {
+        crate::dither::dither_gradients(&mut b.scene);
+    }
+    b.scene
+}
+
 pub(crate) struct Builder<'a> {
     pub(crate) doc: &'a Value,
     blobs: &'a Blobs,

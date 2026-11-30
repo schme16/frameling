@@ -24,14 +24,17 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
   What text, particles and the rig register (a kind's box, move, pose, and the layer binder) is a hook here: `shape_kinds.rs` and `layer_kinds.rs` hold the registries, and `pose::Kinds` is what the pose functions take. The renderer's own kinds (drawing, hit tests, reading) are left to the renderer. Nothing is cached: the TypeScript's pose cache gives the same object for the same frame, which a Rust value has no use for.
 - `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
 - `fl-render`: the single renderer (`src/core/render.ts`), on Vello. `build` turns a posed document, a frame and a view into draw ops with every matrix composed in f64 (`scene`); `cpu` (vello_cpu: tests, exports) and `gpu` (Vello on wgpu) draw the same ops. The vector picture is in (fills, brush strokes, line styles, trims, tips, gradients, symbols, tweens, repeats, camera, folders, layer opacity, pixel layers and tilemaps as nearest-neighbour `Op::Image`s from `pixels.rs`, cut to the part in view; pixel bytes live outside the document, so `build_scene_blobs` takes `Loaded::blobs`); `Scene::unsupported` names what a frame has that is not drawn yet (blend modes, masks, effects, text, particles). `tolerance` holds the per-case limits against `goldens/render`; `golden` the comparison. `cargo run --release -p fl-render --example render-goldens` writes golden | vello_cpu | Vello | difference sheets to `target/render-sheets`; `--example frame-times` times a frame; `--example curve-cut` times and checks the builder's curve cutting (5,000 strokes at 4K, 8x supersampled truth, every golden at each cut).
-- `fl-app`: the eframe app, built as the `frameling` binary.
+- `fl-app`: the eframe app, built as the `frameling` binary, one folder per part under `src/app/`. `app/canvas/` is the canvas (phase 4): `load.rs` opens a file on a worker thread (the command line, the Open dialog, a file dropped on the window), `compose.rs` makes one frame of it into ops (`backdrop.rs`: the canvas colour, the page's shadow and the checkerboard; the ghosts under the picture; the picture, cut to the page), `surface.rs` draws those on the card with Vello into a texture on egui's own device and gives egui the texture (no readback; drawn again only when something changed), and `mod.rs` (`CanvasView`) is the part that sits in a window: the wheel, the pointer, Space, Alt and the keys, the view kept in the store (`ui.zoom`, `panX`, `panY`), playing, and the turn chip. The pure parts are ported from `src/canvas` and held to goldens: `view.rs` (`view.ts`: zoom about a point, steps, fit, clamp), `turn.rs` (`turn.ts`), `ctl.rs` (`controller.ts`: set, pan, zoom, fit, centre, 100%), `wheel.rs` (`input.ts`, `wheelStream.ts`, `wheelNotch.ts`, `altPress.ts`), `onion.rs` (`onion.ts`, `ghost.ts`, `lightTable.ts`, `clipScope.ts`) and `playback.rs` (`clipPlay.ts`, `playback.ts`, `inout.ts`). `commands.rs` has the canvas's commands as data (ids, labels, keys and words as the catalogue has them) and `keys.rs` turns an egui key press into the event the shortcut code reads; `host.rs` is a window with only the canvas in it, which the dock and the rest replace as they arrive.
 
 ## Commands
 
 ```bash
 cd native
 cargo test                      # everything, including the goldens
-cargo run -p fl-app             # the app (an empty window for now)
+cargo run -p fl-app -- drawing.frameling   # the app: the canvas, with a drawing open (Ctrl+O opens one)
+# for a picture of the window, inside xvfb and never on the desktop:
+xvfb-run -a -s "-screen 0 1600x1000x24" target/debug/frameling drawing.frameling --shot out.png --size 1400x900 [--frame 7] [--onion] [--turn 30] [--flip] [--zoom 2] [--play 1000] [--stats]
+python3 ../scripts/native/canvas-compare.py   # the canvas next to the Electron app's, same file, same size: target/canvas-compare/
 ```
 
 ## Goldens
@@ -44,6 +47,7 @@ NATIVE_GOLDENS=1 npx vitest run test/native/goldens.gen.test.ts
 NATIVE_GOLDENS=1 npx vitest run test/native/settle.gen.test.ts   # the store's settlers (pairs, animation, text on a path)
 NATIVE_GOLDENS=1 npx vitest run test/native/settle-variations.gen.test.ts   # the variations settler, gzipped
 NATIVE_GOLDENS=1 npx vitest run test/native/registry.gen.test.ts   # registry, owners and choices: the whole app's catalogue and scripted runs, gzipped
+NATIVE_GOLDENS=1 npx vitest run test/native/canvas.gen.test.ts   # the canvas: view, turn and wheel maths, the controller replayed through the real store, onion skin, ghosts and the light table, playback ticks against a manual clock (gzipped, in goldens/canvas; sin, cos and exp are held to 1e-9 and 1e-12 because V8's last digit differs, everything else exactly)
 NATIVE_GOLDENS=1 npx vitest run test/native/keys.gen.test.ts   # shortcuts: combos, labels, text, the real commands per set, binding changes (gzipped)
 npm run build && NATIVE_GOLDENS=1 npx vitest run test/native/render.gen.test.ts   # pictures from today's renderer: needs the build, draws in Electron under xvfb
 NATIVE_GOLDENS=1 npx vitest run test/native/pose.gen.test.ts   # posing, symbols, camera, folders, shape tweens, repeats, slicer: 33 documents at every layer and frame, and 8,429 calls to 95 functions (gzipped, in goldens/pose; sin, cos and pow are held to 1e-12 because V8's last digit differs from fdlibm's, everything else exactly)
