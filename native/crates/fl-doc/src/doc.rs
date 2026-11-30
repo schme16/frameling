@@ -129,7 +129,7 @@ pub fn new_pixel_layer(name: &str, pixel_size: f64) -> Value {
 pub const DEFAULT_TILE_SIZE: f64 = 16.0;
 
 /// `tileOrigin`.
-fn tile_origin(doc: &Value, pixel_size: f64) -> (f64, f64) {
+pub fn tile_origin(doc: &Value, pixel_size: f64) -> (f64, f64) {
     let Some(ts) = doc.get("tileset").filter(|t| t.is_object()) else { return (0.0, 0.0) };
     let (gx, gy) = (num(ts, "gridX"), num(ts, "gridY"));
     ((if gx > 0.0 { gx - num(ts, "tileWidth") } else { 0.0 }) * pixel_size, (if gy > 0.0 { gy - num(ts, "tileHeight") } else { 0.0 }) * pixel_size)

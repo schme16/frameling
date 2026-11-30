@@ -17,6 +17,11 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
   component and a tool's options and overlay, are left out) and `choices.rs` (ask once then remember, `src/core/choices.ts`; promises
   become continuations, answers load from and save to the same JSON localStorage holds).
   Also the shortcut code: combos, labels, overrides and conflicts (`keys.rs`, from `src/ui/keys.ts`) and the shortcut sets (`keymap_sets.rs`). The keys code takes the picked set, the command list and the person's changes (`Overrides`, the prefs `keymap` field) as arguments; a command only has to give an id, keys and layers (`KeyedCommand`).
+  Also the pure logic the renderer leans on, so `fl-render` only has to draw. It works on the plain document (`serde_json::Value`, as the store and the settlers do) and gives back plain values, with pixel bytes left as they are:
+  `symbols.rs` (`src/core/symbols.ts`: matrices, finding what a symbol holds, editing in place, pairing and tweening instances, `symbol_frame` for the play modes), `pose.rs` (`poseAt`, `poseAtPlain`, `poseInstance`, `poseLive`, `instanceAt`, `shownDrawing`, `celOffsetAt`, the key offset wrapper and `sceneOf`; a posed instance is the instance plus a `posed` field, plain drawings come back as a borrow),
+  `camera.rs` (`cameraViewAt`, `layerCameraMatrix`, `setCameraKey`, the parallax and fit maths), `tween_cut.rs` (cutting a tween at a frame), `ease.rs`, `motion_path.rs`, `folders.rs` (chains, levels, the layer tree), `shared_layers.rs`,
+  `shape_tween.rs` (`morphShapes` with hints, strokes, text and emitters) with `gradient.rs` and `trim_tween.rs`, `repeats.rs` (`withRepeats`, with `repeatMove.ts`) on `shape_geom.rs` (bounds and `transformShape` from `src/canvas/geometry.ts`), and `slice.rs` (`unitBegin`/`unitEnd` and the time slicer, given a clock).
+  What text, particles and the rig register (a kind's box, move, pose, and the layer binder) is a hook here: `shape_kinds.rs` and `layer_kinds.rs` hold the registries, and `pose::Kinds` is what the pose functions take. The renderer's own kinds (drawing, hit tests, reading) are left to the renderer. Nothing is cached: the TypeScript's pose cache gives the same object for the same frame, which a Rust value has no use for.
 - `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
 - `fl-render`: the single renderer (`src/core/render.ts`), CPU first, then wgpu.
 - `fl-app`: the eframe app, built as the `frameling` binary.
@@ -41,6 +46,7 @@ NATIVE_GOLDENS=1 npx vitest run test/native/settle-variations.gen.test.ts   # th
 NATIVE_GOLDENS=1 npx vitest run test/native/registry.gen.test.ts   # registry, owners and choices: the whole app's catalogue and scripted runs, gzipped
 NATIVE_GOLDENS=1 npx vitest run test/native/keys.gen.test.ts   # shortcuts: combos, labels, text, the real commands per set, binding changes (gzipped)
 npm run build && NATIVE_GOLDENS=1 npx vitest run test/native/render.gen.test.ts   # pictures from today's renderer: needs the build, draws in Electron under xvfb
+NATIVE_GOLDENS=1 npx vitest run test/native/pose.gen.test.ts   # posing, symbols, camera, folders, shape tweens, repeats, slicer: 33 documents at every layer and frame, and 8,429 calls to 95 functions (gzipped, in goldens/pose; sin, cos and pow are held to 1e-12 because V8's last digit differs from fdlibm's, everything else exactly)
 ```
 
 ### Render goldens (`goldens/render`)
