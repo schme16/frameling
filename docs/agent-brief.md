@@ -29,7 +29,8 @@ scripts/shoot.cjs (screenshots: off-screen window, `?debug` exposes window.__fra
   the node_modules link, and never run `npm install` in the main checkout (tell the coordinator about new packages).
 - Commit to your `wip/<name>` branch in the worktree as you reach working milestones (plain messages, NO
   Co-Authored-By or any Claude attribution lines, don't change git user config). Never push, never touch
-  `development` or the main checkout, never run gh auth.
+  `development` or the main checkout, never run gh auth. A hook blocks `git commit` unless the right GitHub account is
+  active: if it blocks you, leave the work staged, say so in your report, and the coordinator commits it.
 - Before your final commit: `npx tsc --noEmit` clean, `npm test` all passing (it includes the help audit and the shortcut-clash test), `npm run build` works.
   Add tests for your logic (pure functions where possible).
 - Format changes: keep files backward compatible (old documents still open); bump nothing destructive. If you add
