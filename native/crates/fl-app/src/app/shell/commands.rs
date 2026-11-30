@@ -1,0 +1,129 @@
+//! The command handler table. The registry says what commands exist (all of today's, as data); this table says which of them
+//! the native app can do yet, and how. Later waves register theirs here (`shell.commands.register("edit.undo", ...)`), and
+//! until one does, its command still shows in the palette and the menus, greyed, with a note saying so.
+//!
+//! A handler is plain closures with no arguments, as a registry command's `run` is: whoever registers one keeps hold of what it
+//! needs (`Rc<RefCell<..>>` for the canvas, say). They run between frames, never while the screen is being drawn, so a handler
+//! may change anything.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// What a greyed-out command with no handler says where its description would be.
+pub const NOT_YET: &str = "Not in the native app yet";
+
+#[derive(Clone)]
+pub struct Handler {
+    pub run: Rc<dyn Fn()>,
+    /// Grey out when this says no (the way `Command.enabled` does).
+    pub enabled: Option<Rc<dyn Fn() -> bool>>,
+    /// Shows a tick in menus when this says yes.
+    pub checked: Option<Rc<dyn Fn() -> bool>>,
+    /// What would turn it on, asked only while `enabled` says no.
+    pub reason: Option<Rc<dyn Fn() -> Option<String>>>,
+}
+
+impl Handler {
+    pub fn new(run: impl Fn() + 'static) -> Handler {
+        Handler { run: Rc::new(run), enabled: None, checked: None, reason: None }
+    }
+    pub fn enabled(mut self, f: impl Fn() -> bool + 'static) -> Handler {
+        self.enabled = Some(Rc::new(f));
+        self
+    }
+    pub fn checked(mut self, f: impl Fn() -> bool + 'static) -> Handler {
+        self.checked = Some(Rc::new(f));
+        self
+    }
+    pub fn reason(mut self, f: impl Fn() -> Option<String> + 'static) -> Handler {
+        self.reason = Some(Rc::new(f));
+        self
+    }
+}
+
+/// What the shell does itself, with the handlers outside it can't reach (it owns the palette, the theme and the look).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Builtin {
+    TogglePalette,
+    ToggleTheme,
+    NextTheme,
+    ToggleLook,
+}
+
+#[derive(Clone)]
+pub enum Action {
+    Builtin(Builtin),
+    Handler(Handler),
+}
+
+#[derive(Default)]
+pub struct CommandTable {
+    map: HashMap<String, Action>,
+}
+
+impl CommandTable {
+    /// The table with what the shell itself can do.
+    pub fn with_builtins() -> CommandTable {
+        let mut t = CommandTable::default();
+        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook)] {
+            t.map.insert(id.into(), Action::Builtin(b));
+        }
+        t
+    }
+
+    /// Adds (or replaces) the handler for a command id.
+    pub fn register(&mut self, id: &str, h: Handler) {
+        self.map.insert(id.into(), Action::Handler(h));
+    }
+
+    pub fn unregister(&mut self, id: &str) {
+        self.map.remove(id);
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Action> {
+        self.map.get(id)
+    }
+
+    /// Does the native app do this command yet?
+    pub fn has(&self, id: &str) -> bool {
+        self.map.contains_key(id)
+    }
+
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+
+/// What the shell needs to know about the app to say whether a command can run now. The app updates it as things change.
+#[derive(Clone, Debug)]
+pub struct Env {
+    /// The drawing is an animation (`doc.animated`). On a still, commands that only mean something with frames are greyed.
+    pub animated: bool,
+    /// The kind of the layer that is picked, which decides which tools work.
+    pub layer_kind: Option<String>,
+    /// The audience features are on (they stop being held back in the palette).
+    pub audience_on: bool,
+    /// The pointer is over the drawing, which is where a bare Tab is a shortcut.
+    pub pointer_over_canvas: bool,
+}
+
+impl Default for Env {
+    fn default() -> Env {
+        // A new drawing is a still picture, which is what Frameling opens to.
+        Env { animated: false, layer_kind: None, audience_on: false, pointer_over_canvas: false }
+    }
+}
+
+impl Env {
+    /// `toolEnabled`: a tool works when no layer is picked or its kind is on the tool's list.
+    pub fn tool_enabled(&self, layers: &[String]) -> bool {
+        match &self.layer_kind {
+            None => true,
+            Some(k) => layers.contains(k),
+        }
+    }
+}

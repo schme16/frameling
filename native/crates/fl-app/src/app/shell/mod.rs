@@ -1,0 +1,626 @@
+//! The shell: what makes the window Frameling's before there is any drawing in it. The themes and the look, the fonts and icons,
+//! the menu bar, the command palette and the keyboard, all driven from the registry (every command, as data) and the command
+//! handler table (which of them the native app does yet).
+//!
+//! How the pieces plug into the app (`main.rs`):
+//!
+//! ```ignore
+//! let mut shell = Shell::new(&cc.egui_ctx);
+//! shell.commands.register("edit.undo", Handler::new(move || ...).enabled(move || ...)); // a feature registers what it does
+//! // every frame:
+//! shell.begin(ctx);                       // keys into commands, queued commands run, the theme is applied
+//! shell.top_bar(ui);                      // the brand and the menu names
+//! shell.overlays(ctx);                    // the open menu, the palette, a note
+//! ```
+//!
+//! Commands run between frames, never in the middle of drawing one, so a handler may change anything.
+
+// A toolkit the later waves draw on (help search uses the matcher, a prefs page the themes): not all of it is used yet.
+#![allow(dead_code)]
+
+pub mod commands;
+pub mod data;
+pub mod fonts;
+pub mod icons;
+pub mod keyboard;
+pub mod localecmp;
+pub mod matcher;
+pub mod menu_ui;
+pub mod menus;
+pub mod palette;
+pub mod palette_ui;
+pub mod prefs;
+pub mod theme;
+pub mod widgets;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use egui::{Color32, Context, Event, Frame, Key, Margin, Sense, TextureHandle, TextureOptions, Ui, vec2};
+use fl_doc::keys::{self, KeyEvent, Overrides};
+use fl_doc::registry::{Command, Registry};
+
+#[allow(unused_imports)]
+pub use commands::{Action, Builtin, CommandTable, Env, Handler, NOT_YET};
+use icons::Icons;
+use keyboard::{KeyCx, Keymap};
+use menus::{MenuData, MenuItem, ResolveCtx};
+use palette::{Hit, Item, RankCtx};
+use prefs::{ModePref, Prefs};
+use theme::{Look, Mode, Palette, Themes};
+
+/// What a greyed command that needs frames says (`ADD_ANIMATION_FIRST`).
+pub const ADD_ANIMATION_FIRST: &str = "This drawing has no animation yet. Add animation first, from the Animate menu or by searching \"animation\".";
+
+pub struct Shell {
+    pub registry: Registry,
+    /// Which commands the native app does yet. Features register theirs here.
+    pub commands: CommandTable,
+    /// What the shell needs to know about the app now (a still drawing or an animation, the picked layer's kind).
+    pub env: Env,
+    pub prefs: Prefs,
+    themes: Themes,
+    menu_data: MenuData,
+    dynamic: HashSet<String>,
+    icons: Icons,
+    logo: Option<TextureHandle>,
+    pal: Palette,
+    applied: Option<(String, Look)>,
+    system_mode: Option<Mode>,
+    keymap: Keymap,
+    overrides: Overrides,
+    keymap_for: (String, Overrides),
+    /// The menus as the bar shows them, rebuilt when what decides them changes.
+    resolved: Vec<(menus::MenuDef, Vec<MenuItem>)>,
+    resolved_for: Option<(bool, usize)>,
+    menu: menu_ui::State,
+    bar_rects: Vec<egui::Rect>,
+    palette: palette_ui::State,
+    items: Vec<Item>,
+    hits: Vec<Hit>,
+    queue: Vec<String>,
+    space_held: bool,
+    notice: Option<(String, Instant)>,
+    mac: bool,
+    save_prefs: bool,
+    persist: bool,
+}
+
+impl Shell {
+    pub fn new(ctx: &Context) -> Shell {
+        Shell::with_prefs(ctx, prefs::load(), true)
+    }
+
+    /// A shell with the preferences it is given, and whether it writes them to the settings file when they change (tests don't).
+    pub fn with_prefs(ctx: &Context, prefs: Prefs, persist: bool) -> Shell {
+        let registry = data::load_registry();
+        let themes = Themes::from_json(&serde_json::from_str(data::THEMES).expect("themes.json"));
+        let menu_json: serde_json::Value = serde_json::from_str(data::MENUS).expect("menus.json");
+        let menu_data = MenuData::from_json(&menu_json);
+        let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        let icons = Icons::from_json(&serde_json::from_str(data::ICONS).expect("icons.json"));
+        fonts::install(ctx);
+        let pal = Palette::from_theme(themes.pick(Mode::Dark, &prefs.dark_theme));
+        let logo = load_logo(ctx);
+        let keymap = Keymap::build(&registry, &prefs.keymap_set, &prefs.keymap);
+        let overrides = Self::layered(&registry, &prefs);
+        let keymap_for = (prefs.keymap_set.clone(), prefs.keymap.clone());
+        Shell {
+            registry,
+            commands: CommandTable::with_builtins(),
+            env: Env::default(),
+            prefs,
+            themes,
+            menu_data,
+            dynamic,
+            icons,
+            logo,
+            pal,
+            applied: None,
+            system_mode: None,
+            keymap,
+            overrides,
+            keymap_for,
+            resolved: Vec::new(),
+            resolved_for: None,
+            menu: menu_ui::State::default(),
+            bar_rects: Vec::new(),
+            palette: palette_ui::State::default(),
+            items: Vec::new(),
+            hits: Vec::new(),
+            queue: Vec::new(),
+            space_held: false,
+            notice: None,
+            mac: cfg!(target_os = "macos"),
+            save_prefs: false,
+            persist,
+        }
+    }
+
+    fn layered(registry: &Registry, prefs: &Prefs) -> Overrides {
+        keys::layered_overrides(&prefs.keymap_set, &registry.all_commands(), &prefs.keymap)
+    }
+
+    // ------------------------------------------------------------ what a command is right now
+
+    /// Can this command run now? The native app has to do it, the drawing has to be the kind it works on, and its own rule has to say yes.
+    pub fn enabled(&self, c: &Command) -> bool {
+        match self.commands.get(&c.id) {
+            None => false,
+            Some(Action::Builtin(_)) => true,
+            Some(Action::Handler(h)) => {
+                if !self.env.animated && self.menu_data.animation_kind(c) == menus::AnimationKind::Needs {
+                    return false;
+                }
+                h.enabled.as_ref().is_none_or(|f| f())
+            }
+        }
+    }
+
+    /// What would turn a greyed command on, or that the native app doesn't do it yet.
+    pub fn why_not(&self, c: &Command) -> Option<String> {
+        match self.commands.get(&c.id) {
+            None => Some(NOT_YET.to_string()),
+            Some(Action::Handler(h)) => {
+                if !self.env.animated && self.menu_data.animation_kind(c) == menus::AnimationKind::Needs {
+                    return Some(ADD_ANIMATION_FIRST.to_string());
+                }
+                if self.enabled(c) { None } else { h.reason.as_ref().and_then(|f| f()) }
+            }
+            _ => None,
+        }
+    }
+
+    pub fn checked(&self, c: &Command) -> bool {
+        match self.commands.get(&c.id) {
+            Some(Action::Handler(h)) => h.checked.as_ref().is_some_and(|f| f()),
+            Some(Action::Builtin(_)) | None => false,
+        }
+    }
+
+    /// The first shortcut of a command in this set, as the key caps are labelled.
+    pub fn caps(&self, c: &Command) -> Vec<String> {
+        keys::effective_keys(c, &self.overrides).first().map(|k| keys::combo_parts(k, self.mac)).unwrap_or_default()
+    }
+
+    /// Queue a command to run when the frame is done. Does nothing for a greyed one, and says why.
+    pub fn request(&mut self, id: &str) {
+        self.queue.push(id.to_string());
+    }
+
+    fn explain(&mut self, c: &Command) {
+        let why = self.why_not(c).unwrap_or_default();
+        let msg = if why == NOT_YET { format!("\"{}\" is not in the native app yet.", c.label) } else if why.is_empty() { format!("\"{}\" can't be used right now.", c.label) } else { format!("\"{}\" is greyed out. {}", c.label, why) };
+        self.say(msg);
+    }
+
+    /// A short note at the bottom of the window (`toast`).
+    pub fn say(&mut self, msg: String) {
+        self.notice = Some((msg, Instant::now()));
+    }
+
+    fn run_now(&mut self, ctx: &Context, id: &str) {
+        let Some(c) = self.registry.get_command(id) else { return };
+        if !self.enabled(&c) {
+            self.explain(&c);
+            return;
+        }
+        match self.commands.get(id).cloned() {
+            Some(Action::Builtin(b)) => self.run_builtin(ctx, b),
+            Some(Action::Handler(h)) => (h.run)(),
+            None => {}
+        }
+        ctx.request_repaint();
+    }
+
+    fn run_builtin(&mut self, ctx: &Context, b: Builtin) {
+        match b {
+            Builtin::TogglePalette => self.toggle_palette(),
+            Builtin::ToggleTheme => {
+                let now = self.mode();
+                self.prefs.theme = if now == Mode::Dark { ModePref::Light } else { ModePref::Dark };
+                self.save_prefs = true;
+            }
+            Builtin::NextTheme => {
+                let mode = self.mode();
+                let cur = if mode == Mode::Dark { self.prefs.dark_theme.clone() } else { self.prefs.light_theme.clone() };
+                if let Some(next) = self.themes.next(mode, &cur).map(|t| (t.id.clone(), t.name.clone())) {
+                    if mode == Mode::Dark { self.prefs.dark_theme = next.0 } else { self.prefs.light_theme = next.0 }
+                    self.say(format!("Theme: {}", next.1));
+                    self.save_prefs = true;
+                }
+            }
+            Builtin::ToggleLook => {
+                self.prefs.look = self.prefs.look.other();
+                self.save_prefs = true;
+            }
+        }
+        let _ = ctx;
+    }
+
+    // ------------------------------------------------------------ theme and look
+
+    /// The mode in use: the pick, or the computer's when left on System.
+    pub fn mode(&self) -> Mode {
+        self.prefs.mode(self.system_mode)
+    }
+
+    pub fn look(&self) -> Look {
+        self.prefs.look
+    }
+
+    pub fn palette(&self) -> &Palette {
+        &self.pal
+    }
+
+    /// Picks a mode, a theme and a look straight away (for a harness or a prefs page).
+    pub fn set_look(&mut self, mode: ModePref, look: Look) {
+        self.prefs.theme = mode;
+        self.prefs.look = look;
+        self.save_prefs = true;
+    }
+
+    pub fn themes(&self) -> &Themes {
+        &self.themes
+    }
+
+    fn apply_theme(&mut self, ctx: &Context) {
+        let mode = self.mode();
+        let id = {
+            let wanted = if mode == Mode::Dark { &self.prefs.dark_theme } else { &self.prefs.light_theme };
+            self.themes.pick(mode, wanted).id.clone()
+        };
+        let key = (id.clone(), self.prefs.look);
+        if self.applied.as_ref() == Some(&key) {
+            return;
+        }
+        let theme = self.themes.get(&id).cloned().expect("a theme");
+        self.pal = Palette::from_theme(&theme);
+        theme::apply(ctx, &self.pal, self.prefs.look);
+        self.applied = Some(key);
+        ctx.request_repaint();
+    }
+
+    // ------------------------------------------------------------ every frame
+
+    /// The start of a frame: the keys, the commands they and the menus asked for, and the theme.
+    pub fn begin(&mut self, ctx: &Context) {
+        self.system_mode = ctx.system_theme().map(|t| if t == egui::Theme::Light { Mode::Light } else { Mode::Dark });
+        self.apply_theme(ctx);
+        if self.keymap_for != (self.prefs.keymap_set.clone(), self.prefs.keymap.clone()) {
+            self.keymap = Keymap::build(&self.registry, &self.prefs.keymap_set, &self.prefs.keymap);
+            self.overrides = Self::layered(&self.registry, &self.prefs);
+            self.keymap_for = (self.prefs.keymap_set.clone(), self.prefs.keymap.clone());
+        }
+        self.read_keys(ctx);
+        let todo: Vec<String> = std::mem::take(&mut self.queue);
+        for id in todo {
+            self.run_now(ctx, &id);
+        }
+        if self.save_prefs {
+            self.save_prefs = false;
+            if self.persist {
+                prefs::save(&self.prefs);
+            }
+            self.apply_theme(ctx);
+        }
+        if self.notice.as_ref().is_some_and(|(_, t)| t.elapsed() > Duration::from_secs(4)) {
+            self.notice = None;
+        }
+    }
+
+    /// egui's key events into commands (`dispatchKey`).
+    fn read_keys(&mut self, ctx: &Context) {
+        let typing = ctx.egui_wants_keyboard_input();
+        let cx = KeyCx {
+            typing,
+            overlay: self.palette.open || self.menu.open.is_some(),
+            space_held: self.space_held,
+            control_wants: false,
+            pointer_over_canvas: self.env.pointer_over_canvas,
+        };
+        let events = ctx.input(|i| i.events.clone());
+        let mut taken: Vec<usize> = Vec::new();
+        let mut taken_text = false;
+        for (n, e) in events.iter().enumerate() {
+            let ev: Option<KeyEvent> = match e {
+                // A held Space is the pan key. Letting go always counts, even if a text box took the keyboard meanwhile.
+                Event::Key { key: Key::Space, pressed: false, .. } => {
+                    self.space_held = false;
+                    None
+                }
+                Event::Key { key: Key::Space, pressed: true, .. } if !typing => {
+                    self.space_held = true;
+                    None
+                }
+                Event::WindowFocused(false) => {
+                    self.space_held = false;
+                    None
+                }
+                Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some(keyboard::key_event(*key, *physical_key, *modifiers)),
+                // Ctrl+C, X and V arrive as clipboard events, not as keys: outside a text box they are the Copy, Cut and Paste commands.
+                Event::Copy if !typing => Some(clipboard_key("c", "KeyC", self.mac)),
+                Event::Cut if !typing => Some(clipboard_key("x", "KeyX", self.mac)),
+                Event::Paste(_) if !typing => Some(clipboard_key("v", "KeyV", self.mac)),
+                _ => None,
+            };
+            let Some(ev) = ev else { continue };
+            let reg = &self.registry;
+            let found = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| match self.commands.get(&c.id) {
+                None => false,
+                Some(_) => reg.get_command(&c.id).is_some_and(|c| self.enabled(&c)),
+            });
+            if let Some(c) = found {
+                self.queue.push(c.id.clone());
+                taken.push(n);
+                taken_text = true;
+            }
+        }
+        if !taken.is_empty() {
+            // The key that ran a command is not left for anything else to read, and neither is the letter it would have typed.
+            ctx.input_mut(|i| {
+                let mut n = 0;
+                i.events.retain(|e| {
+                    let keep = !(taken.contains(&n) || (taken_text && matches!(e, Event::Text(t) if t.chars().count() == 1)));
+                    n += 1;
+                    keep
+                });
+            });
+        }
+    }
+
+    // ------------------------------------------------------------ the palette
+
+    pub fn toggle_palette(&mut self) {
+        if self.palette.open {
+            self.palette.open = false;
+        } else {
+            self.menu.close();
+            self.palette = palette_ui::State { open: true, query: String::new(), at: 0, scroll_to: true, focus: true };
+            let enabled = |c: &Command| self.enabled(c);
+            self.items = palette::palette_items(self.registry.all_commands(), &self.registry.all_help(), &[], &enabled);
+            self.rank();
+        }
+    }
+
+    pub fn palette_open(&self) -> bool {
+        self.palette.open
+    }
+
+    /// Types into the palette (for a harness).
+    pub fn set_palette_query(&mut self, q: &str) {
+        self.palette.query = q.to_string();
+        self.palette.at = 0;
+        self.rank();
+    }
+
+    fn rank(&mut self) {
+        let ctx = RankCtx { animated: self.env.animated, families: palette::quiet_families(self.env.audience_on) };
+        let recent: Vec<String> = self.prefs.recent.iter().take(5).cloned().collect();
+        self.hits = palette::rank_palette(&self.palette.query, &self.items, &recent, 60, &ctx);
+    }
+
+    fn palette_rows(&self) -> Vec<palette_ui::Row> {
+        self.hits
+            .iter()
+            .map(|h| {
+                let it = &h.item;
+                let cmd = it.command.as_ref();
+                let enabled = cmd.is_some_and(|c| self.enabled(c));
+                let why = match cmd {
+                    Some(c) if !enabled => self.why_not(c),
+                    None => Some("The help pages are not in the native app yet".to_string()),
+                    _ => None,
+                };
+                palette_ui::Row {
+                    label: it.label.clone(),
+                    description: it.description.clone(),
+                    category: it.category.clone(),
+                    group: h.group.map(str::to_string).unwrap_or_else(|| it.category.clone()),
+                    is_help: it.kind == palette::Kind::Help,
+                    enabled,
+                    why,
+                    caps: cmd.map(|c| self.caps(c)).unwrap_or_default(),
+                }
+            })
+            .collect()
+    }
+
+    // ------------------------------------------------------------ the menus
+
+    fn menu_ctx<'a>(&'a self, tool_enabled: &'a dyn Fn(&[String]) -> bool) -> ResolveCtx<'a> {
+        let workspaces = self.registry.all_commands().iter().filter_map(|c| c.id.strip_prefix("view.workspace.").map(str::to_string)).collect();
+        ResolveCtx { data: &self.menu_data, registry: &self.registry, tool_enabled, workspaces, dynamic: &self.dynamic, hidden: HashSet::new() }
+    }
+
+    /// The menus as the bar shows them now.
+    pub fn resolve_menus(&self) -> Vec<(menus::MenuDef, Vec<MenuItem>)> {
+        let te = |l: &[String]| self.env.tool_enabled(l);
+        self.menu_ctx(&te).resolve_menus(!self.env.animated)
+    }
+
+    fn refresh_menus(&mut self) {
+        let key = Some((self.env.animated, self.commands.len()));
+        if self.resolved_for != key || self.env.layer_kind.is_some() {
+            self.resolved = self.resolve_menus();
+            self.resolved_for = key;
+        }
+    }
+
+    fn nodes(&self, items: &[MenuItem]) -> Vec<menu_ui::Node> {
+        items
+            .iter()
+            .map(|it| match it {
+                MenuItem::Separator => menu_ui::Node::Separator,
+                MenuItem::Heading(h) => menu_ui::Node::Heading(h.clone()),
+                MenuItem::Submenu { label, items } => menu_ui::Node::Submenu { label: label.clone(), rows: self.nodes(items) },
+                MenuItem::Command(c) => {
+                    let enabled = self.enabled(c);
+                    menu_ui::Node::Command { id: c.id.clone(), label: c.label.clone(), caps: self.caps(c), enabled, checked: self.checked(c), why: if enabled { None } else { self.why_not(c) } }
+                },
+            })
+            .collect()
+    }
+
+    // ------------------------------------------------------------ drawing
+
+    /// The top bar: the brand and the menu names, in a panel the height the look says.
+    pub fn top_bar(&mut self, ui: &mut Ui) {
+        self.refresh_menus();
+        let m = self.look().metrics();
+        let fill = if self.look() == Look::Crisp { self.pal.panel } else { self.pal.bg };
+        let frame = Frame::NONE.fill(fill).inner_margin(Margin::symmetric((m.pad + 4.0) as i8, 0));
+        let titles: Vec<String> = self.resolved.iter().map(|(m, _)| m.title().to_string()).collect();
+        let pal = self.pal.clone();
+        let look = self.look();
+        let logo = self.logo.clone();
+        // The crisp look has a line under the bar (`border-bottom: 1px solid var(--line)`); the cosy one has none.
+        egui::Panel::top("shell-top-bar").frame(frame).exact_size(m.bar_h).show_separator_line(false).show(ui, |ui| {
+            self.bar_rects = menu_ui::bar(ui, &mut self.menu, &titles, &pal, look, logo.as_ref());
+            if look == Look::Crisp {
+                let r = ui.max_rect();
+                let y = r.bottom() - 0.5;
+                ui.painter().line_segment([egui::pos2(ui.clip_rect().left(), y), egui::pos2(ui.clip_rect().right(), y)], egui::Stroke::new(1.0, pal.line));
+            }
+        });
+    }
+
+    /// Everything that floats over the window: the open menu, the palette and the note.
+    pub fn overlays(&mut self, ctx: &Context) {
+        let look = self.look();
+        let pal = self.pal.clone();
+        if let Some(open) = self.menu.open {
+            if let (Some((_, items)), Some(anchor)) = (self.resolved.get(open), self.bar_rects.get(open).copied()) {
+                let nodes = self.nodes(items);
+                let bar = self.bar_rects.clone();
+                let out = menu_ui::dropdown(ctx, &mut self.menu, anchor, &nodes, &pal, look, &mut self.icons, &bar);
+                self.after_menu(out);
+            }
+        }
+        if self.palette.open {
+            let rows = self.palette_rows();
+            let out = palette_ui::show(ctx, &mut self.palette, &rows, &pal, look, &mut self.icons);
+            if out.query_changed {
+                self.rank();
+                ctx.request_repaint();
+            }
+            if out.close {
+                self.palette.open = false;
+            }
+            if let Some(i) = out.choose {
+                self.choose_hit(i);
+            }
+        }
+        if let Some((msg, _)) = self.notice.clone() {
+            self.draw_notice(ctx, &msg);
+            ctx.request_repaint_after(Duration::from_millis(500));
+        }
+    }
+
+    fn after_menu(&mut self, out: menu_ui::Outcome) {
+        if let Some(id) = out.run {
+            self.menu.close();
+            self.request(&id);
+        } else if let Some(id) = out.explain {
+            if let Some(c) = self.registry.get_command(&id) {
+                self.explain(&c);
+            }
+        }
+    }
+
+    fn choose_hit(&mut self, i: usize) {
+        let Some(h) = self.hits.get(i) else { return };
+        let (id, cmd) = (h.item.id.clone(), h.item.command.clone());
+        let Some(c) = cmd else {
+            self.say("The help pages are not in the native app yet.".to_string());
+            return;
+        };
+        if !self.enabled(&c) {
+            self.explain(&c);
+            return;
+        }
+        self.palette.open = false;
+        self.prefs.note_recent(&id);
+        self.save_prefs = true;
+        self.request(&id);
+    }
+
+    fn draw_notice(&self, ctx: &Context, msg: &str) {
+        let screen = ctx.content_rect();
+        let pal = &self.pal;
+        let look = self.look();
+        let m = look.metrics();
+        egui::Area::new(egui::Id::unique("shell-notice")).order(egui::Order::Tooltip).fixed_pos(egui::pos2(screen.center().x, screen.bottom() - 48.0)).pivot(egui::Align2::CENTER_CENTER).interactable(false).show(ctx, |ui| {
+            let g = widgets::layout_fit(ui.painter(), msg, theme::font(look, 600, m.fs_small), pal.tip_fg, (screen.width() - 80.0).min(640.0), false);
+            let (r, _) = ui.allocate_exact_size(g.size() + vec2(28.0, 18.0), Sense::hover());
+            ui.painter().add(widgets::shadow_shape(r, m.radius_small, &pal.shadow_small));
+            ui.painter().rect_filled(r, m.radius_small, pal.tip_bg);
+            ui.painter().rect_stroke(r, m.radius_small, egui::Stroke::new(1.0, pal.tip_line), egui::StrokeKind::Inside);
+            ui.painter().galley(r.min + vec2(14.0, 9.0), g, Color32::PLACEHOLDER);
+        });
+    }
+
+    /// Makes a few commands do something (say so), so a picture of the shell shows enabled rows next to greyed ones. For the
+    /// screenshot harness only (`FRAMELING_SHELL_DEMO=1`): the real handlers come from the features.
+    pub fn register_demo(&mut self, all: bool, say: impl Fn(&str) + Clone + 'static) {
+        if all {
+            for c in self.registry.all_commands() {
+                if self.commands.has(&c.id) {
+                    continue;
+                }
+                let (s, name) = (say.clone(), c.id.clone());
+                self.commands.register(&c.id, Handler::new(move || s(&name)));
+            }
+            return;
+        }
+        for (id, enabled) in [("file.new", true), ("file.open", true), ("file.save", true), ("file.saveAs", true), ("file.close", true), ("edit.undo", true), ("edit.redo", false), ("edit.copy", true), ("edit.paste", true), ("select.all", true), ("view.zoomIn", true), ("view.zoomOut", true), ("view.fit", true), ("view.pixelGrid", true), ("view.rulers", true), ("timeline.toggleOnion", true), ("help.contents", true)] {
+            let s = say.clone();
+            let name = id.to_string();
+            let h = Handler::new(move || s(&name)).enabled(move || enabled);
+            let h = if id == "view.rulers" { h.checked(|| true) } else { h };
+            self.commands.register(id, h);
+        }
+    }
+
+    /// Opens a menu by its title (for a harness).
+    pub fn open_menu(&mut self, title: &str) {
+        self.refresh_menus();
+        if let Some(i) = self.resolved.iter().position(|(m, _)| m.title() == title || m.label == title) {
+            self.palette.open = false;
+            self.menu = menu_ui::State { open: Some(i), ..Default::default() };
+        }
+    }
+
+    /// Opens a submenu of the open menu (for a harness).
+    pub fn open_submenu(&mut self, label: &str) {
+        self.menu.sub = Some(label.to_string());
+    }
+
+    pub fn close_overlays(&mut self) {
+        self.menu.close();
+        self.palette.open = false;
+    }
+}
+
+fn clipboard_key(key: &str, code: &str, mac: bool) -> KeyEvent {
+    KeyEvent { key: key.into(), code: code.into(), ctrl: !mac, meta: mac, alt: false, shift: false }
+}
+
+fn load_logo(ctx: &Context) -> Option<TextureHandle> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(&include_bytes!("../../../assets/logo.png")[..]));
+    dec.set_transformations(png::Transformations::EXPAND);
+    let mut r = dec.read_info().ok()?;
+    let mut buf = vec![0; r.output_buffer_size()?];
+    let info = r.next_frame(&mut buf).ok()?;
+    let img = egui::ColorImage::from_rgba_unmultiplied([info.width as usize, info.height as usize], &buf[..info.buffer_size()]);
+    Some(ctx.load_texture("frameling-logo", img, TextureOptions::NEAREST))
+}
+
+/// The registry's command for an id (for callers outside the shell).
+pub fn command(shell: &Shell, id: &str) -> Option<Rc<Command>> {
+    shell.registry.get_command(id)
+}

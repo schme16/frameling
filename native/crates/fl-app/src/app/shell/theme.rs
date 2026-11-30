@@ -1,0 +1,353 @@
+//! The themes and looks (`src/ui/themes`, `src/renderer/theme.css`, the `.ui-app` variables at the top of `ui.css`) as a table,
+//! and the way they are laid onto egui's style so widgets look like today's and not egui's own.
+//!
+//! A theme is a full table of colour tokens (the derived ones already worked out, `themes.json`), the same names the CSS
+//! uses (`--panel`, `--chosen-bg`...). The look is the other choice: cosy (soft, rounded, Nunito) or crisp (tighter, Inter).
+
+use std::collections::HashMap;
+
+use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle, Vec2};
+use serde_json::Value;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Dark,
+    Light,
+}
+
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Dark => "dark",
+            Mode::Light => "light",
+        }
+    }
+    pub fn other(self) -> Mode {
+        match self {
+            Mode::Dark => Mode::Light,
+            Mode::Light => Mode::Dark,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Look {
+    Cosy,
+    Crisp,
+}
+
+/// The shape and type of a look: the numbers `theme.css` and `.ui-app` hold.
+#[derive(Clone, Copy, Debug)]
+pub struct Metrics {
+    pub radius: f32,
+    pub radius_small: f32,
+    /// The gap between floating panels, and the padding round the page.
+    pub gap: f32,
+    pub pad: f32,
+    pub bar_h: f32,
+    pub tab_h: f32,
+    pub control_h: f32,
+    /// Interface text and the smaller size, in points.
+    pub fs: f32,
+    pub fs_small: f32,
+    pub font: &'static str,
+}
+
+impl Look {
+    pub fn metrics(self) -> Metrics {
+        match self {
+            Look::Cosy => Metrics { radius: 12.0, radius_small: 8.0, gap: 8.0, pad: 8.0, bar_h: 46.0, tab_h: 36.0, control_h: 30.0, fs: 13.0, fs_small: 12.0, font: "nunito" },
+            Look::Crisp => Metrics { radius: 6.0, radius_small: 4.0, gap: 0.0, pad: 0.0, bar_h: 38.0, tab_h: 30.0, control_h: 26.0, fs: 13.0, fs_small: 12.0, font: "inter" },
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Look::Cosy => "cosy",
+            Look::Crisp => "crisp",
+        }
+    }
+    pub fn other(self) -> Look {
+        match self {
+            Look::Cosy => Look::Crisp,
+            Look::Crisp => Look::Cosy,
+        }
+    }
+}
+
+/// One theme: a name, which mode it is for, and every token.
+#[derive(Clone, Debug)]
+pub struct Theme {
+    pub id: String,
+    pub name: String,
+    pub mode: Mode,
+    pub tokens: HashMap<String, String>,
+}
+
+/// A shadow token (`0 8px 28px rgb(0 0 0 / 35%)`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drop {
+    pub x: f32,
+    pub y: f32,
+    pub blur: f32,
+    pub color: Color32,
+}
+
+impl Drop {
+    pub fn egui(&self) -> Shadow {
+        Shadow { offset: [self.x.round() as i8, self.y.round() as i8], blur: self.blur.round().clamp(0.0, 255.0) as u8, spread: 0, color: self.color }
+    }
+}
+
+/// `#rrggbb` or `#rgb`.
+pub fn parse_hex(s: &str) -> Option<Color32> {
+    let h = s.trim().strip_prefix('#')?;
+    let v = |a: &str| u8::from_str_radix(a, 16).ok();
+    match h.len() {
+        6 => Some(Color32::from_rgb(v(&h[0..2])?, v(&h[2..4])?, v(&h[4..6])?)),
+        3 => Some(Color32::from_rgb(v(&h[0..1])? * 17, v(&h[1..2])? * 17, v(&h[2..3])? * 17)),
+        _ => None,
+    }
+}
+
+/// The `0 8px 28px rgb(0 0 0 / 35%)` form the theme tokens write shadows in.
+pub fn parse_shadow(s: &str) -> Option<Drop> {
+    let (nums, rest) = s.split_once("rgb(")?;
+    let mut n = nums.split_whitespace().map(|p| p.trim_end_matches("px").parse::<f32>().ok());
+    let (x, y, blur) = (n.next()??, n.next()??, n.next()??);
+    let inner = rest.trim_end_matches(')');
+    let (rgb, a) = inner.split_once('/')?;
+    let c: Vec<u8> = rgb.split_whitespace().filter_map(|p| p.parse().ok()).collect();
+    let alpha = a.trim().trim_end_matches('%').parse::<f32>().ok()? / 100.0;
+    if c.len() != 3 {
+        return None;
+    }
+    Some(Drop { x, y, blur, color: Color32::from_rgba_unmultiplied(c[0], c[1], c[2], (alpha * 255.0).round() as u8) })
+}
+
+/// What the interface is drawn in: a theme's tokens as colours, with the same names the CSS has.
+#[derive(Clone, Debug)]
+pub struct Palette {
+    pub mode: Mode,
+    pub bg: Color32,
+    pub panel: Color32,
+    pub panel_2: Color32,
+    pub raised: Color32,
+    pub line: Color32,
+    pub line_soft: Color32,
+    pub text: Color32,
+    pub muted: Color32,
+    pub faint: Color32,
+    pub canvas_bg: Color32,
+    pub chosen_bg: Color32,
+    pub chosen_fg: Color32,
+    pub accent: Color32,
+    pub focus: Color32,
+    pub danger: Color32,
+    pub ok: Color32,
+    pub hover_bg: Color32,
+    pub sunny_deep: Color32,
+    pub cel: Color32,
+    pub cel_key: Color32,
+    pub cel_hold: Color32,
+    pub playhead: Color32,
+    pub peach: Color32,
+    pub rose: Color32,
+    pub grape: Color32,
+    pub sky: Color32,
+    pub mint: Color32,
+    pub peach_soft: Color32,
+    pub tip_bg: Color32,
+    pub tip_fg: Color32,
+    pub tip_soft: Color32,
+    pub tip_line: Color32,
+    pub tip_link: Color32,
+    pub shadow: Drop,
+    pub shadow_small: Drop,
+    pub stage_shadow: Drop,
+}
+
+impl Palette {
+    pub fn from_theme(t: &Theme) -> Palette {
+        let c = |k: &str| t.tokens.get(k).and_then(|v| parse_hex(v)).unwrap_or(Color32::MAGENTA);
+        let d = |k: &str| t.tokens.get(k).and_then(|v| parse_shadow(v)).unwrap_or(Drop { x: 0.0, y: 4.0, blur: 12.0, color: Color32::from_black_alpha(80) });
+        Palette {
+            mode: t.mode,
+            bg: c("bg"),
+            panel: c("panel"),
+            panel_2: c("panel-2"),
+            raised: c("raised"),
+            line: c("line"),
+            line_soft: c("line-soft"),
+            text: c("text"),
+            muted: c("muted"),
+            faint: c("faint"),
+            canvas_bg: c("canvas-bg"),
+            chosen_bg: c("chosen-bg"),
+            chosen_fg: c("chosen-fg"),
+            accent: c("accent"),
+            focus: c("focus"),
+            danger: c("danger"),
+            ok: c("ok"),
+            hover_bg: c("hover-bg"),
+            sunny_deep: c("sunny-deep"),
+            cel: c("cel"),
+            cel_key: c("cel-key"),
+            cel_hold: c("cel-hold"),
+            playhead: c("playhead"),
+            peach: c("peach"),
+            rose: c("rose"),
+            grape: c("grape"),
+            sky: c("sky"),
+            mint: c("mint"),
+            peach_soft: c("peach-soft"),
+            tip_bg: c("tip-bg"),
+            tip_fg: c("tip-fg"),
+            tip_soft: c("tip-soft"),
+            tip_line: c("tip-line"),
+            tip_link: c("tip-link"),
+            shadow: d("shadow"),
+            shadow_small: d("shadow-small"),
+            stage_shadow: d("stage-shadow"),
+        }
+    }
+
+    /// The dim wash behind a dialog (`.ui-backdrop`): the page colour, half of it, over black at 55%.
+    pub fn backdrop(&self) -> Color32 {
+        // color-mix(in srgb, var(--bg) 55%, rgb(0 0 0 / 55%)): the bg share keeps its alpha of 1, the black its 0.55.
+        let a = 0.55 * 1.0 + 0.45 * 0.55;
+        let ch = |v: u8| ((v as f32 * 0.55) / a).round() as u8;
+        Color32::from_rgba_unmultiplied(ch(self.bg.r()), ch(self.bg.g()), ch(self.bg.b()), (a * 255.0).round() as u8)
+    }
+}
+
+/// Every built-in theme, read from `themes.json`.
+pub struct Themes {
+    pub list: Vec<Theme>,
+    pub default_dark: String,
+    pub default_light: String,
+}
+
+impl Themes {
+    pub fn from_json(v: &Value) -> Themes {
+        let list = v["themes"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .map(|t| Theme {
+                        id: t["id"].as_str().unwrap_or("").into(),
+                        name: t["name"].as_str().unwrap_or("").into(),
+                        mode: if t["mode"] == "light" { Mode::Light } else { Mode::Dark },
+                        tokens: t["tokens"].as_object().map(|o| o.iter().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()).unwrap_or_default(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        Themes { list, default_dark: v["defaultDark"].as_str().unwrap_or("").into(), default_light: v["defaultLight"].as_str().unwrap_or("").into() }
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Theme> {
+        self.list.iter().find(|t| t.id == id)
+    }
+
+    /// The theme to use in a mode: the picked one if it is for that mode, else the mode's default.
+    pub fn pick(&self, mode: Mode, wanted: &str) -> &Theme {
+        let default = if mode == Mode::Dark { &self.default_dark } else { &self.default_light };
+        self.get(wanted).filter(|t| t.mode == mode).or_else(|| self.get(default)).unwrap_or(&self.list[0])
+    }
+
+    /// The next theme for a mode after `current`, round the list (the Next theme command).
+    pub fn next(&self, mode: Mode, current: &str) -> Option<&Theme> {
+        let list: Vec<&Theme> = self.list.iter().filter(|t| t.mode == mode).collect();
+        if list.is_empty() {
+            return None;
+        }
+        let at = list.iter().position(|t| t.id == current).map(|i| i as isize).unwrap_or(-1);
+        Some(list[((at + 1) as usize) % list.len()])
+    }
+}
+
+/// A font of a weight at a size, in the look's family: `nunito-700` or `inter-600`.
+pub fn font(look: Look, weight: u16, size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name(family_name(look, weight).into()))
+}
+
+/// The weights bundled; asking for another takes the nearest one below.
+pub const WEIGHTS: [u16; 4] = [400, 600, 700, 800];
+
+pub fn family_name(look: Look, weight: u16) -> String {
+    let w = WEIGHTS.iter().rev().find(|w| **w <= weight).copied().unwrap_or(400);
+    format!("{}-{}", look.metrics().font, w)
+}
+
+/// The key caps' font: `--font-mono` is whatever the machine calls monospace, so here egui's own.
+pub fn mono(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Monospace)
+}
+
+fn cr(r: f32) -> CornerRadius {
+    CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
+}
+
+/// Lays a palette and a look onto egui's style, so buttons, text boxes and windows are Frameling's.
+pub fn apply(ctx: &egui::Context, p: &Palette, look: Look) {
+    let m = look.metrics();
+    let mut style = (*ctx.global_style()).clone();
+    let v = &mut style.visuals;
+    v.dark_mode = p.mode == Mode::Dark;
+    v.override_text_color = None;
+    v.panel_fill = p.bg;
+    v.window_fill = p.panel;
+    v.window_stroke = Stroke::new(1.0, p.line);
+    v.window_corner_radius = cr(m.radius + if look == Look::Cosy { 4.0 } else { 0.0 });
+    v.menu_corner_radius = cr(m.radius);
+    v.window_shadow = p.shadow.egui();
+    v.popup_shadow = p.shadow.egui();
+    v.extreme_bg_color = p.bg;
+    v.faint_bg_color = p.panel_2;
+    v.code_bg_color = p.panel_2;
+    v.hyperlink_color = p.accent;
+    v.warn_fg_color = p.peach;
+    v.error_fg_color = p.danger;
+    v.selection.bg_fill = Color32::from_rgba_unmultiplied(p.accent.r(), p.accent.g(), p.accent.b(), 90);
+    v.selection.stroke = Stroke::new(1.0, p.focus);
+    v.text_cursor.stroke = Stroke::new(2.0, p.focus);
+
+    let w = &mut v.widgets;
+    w.noninteractive.bg_fill = p.panel;
+    w.noninteractive.weak_bg_fill = p.panel;
+    w.noninteractive.bg_stroke = Stroke::new(1.0, p.line_soft);
+    w.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
+    w.noninteractive.corner_radius = cr(m.radius_small);
+    w.inactive.bg_fill = p.raised;
+    w.inactive.weak_bg_fill = p.raised;
+    w.inactive.bg_stroke = Stroke::new(1.0, p.line);
+    w.inactive.fg_stroke = Stroke::new(1.0, p.text);
+    w.inactive.corner_radius = cr(m.radius_small);
+    w.hovered.bg_fill = p.hover_bg;
+    w.hovered.weak_bg_fill = p.hover_bg;
+    w.hovered.bg_stroke = Stroke::new(1.0, p.faint);
+    w.hovered.fg_stroke = Stroke::new(1.0, p.text);
+    w.hovered.corner_radius = cr(m.radius_small);
+    w.active.bg_fill = p.hover_bg;
+    w.active.weak_bg_fill = p.hover_bg;
+    w.active.bg_stroke = Stroke::new(1.0, p.focus);
+    w.active.fg_stroke = Stroke::new(1.0, p.text);
+    w.active.corner_radius = cr(m.radius_small);
+    w.open.bg_fill = p.hover_bg;
+    w.open.weak_bg_fill = p.hover_bg;
+    w.open.bg_stroke = Stroke::new(1.0, p.line);
+    w.open.fg_stroke = Stroke::new(1.0, p.text);
+    w.open.corner_radius = cr(m.radius_small);
+
+    style.spacing.item_spacing = Vec2::new(m.gap, 6.0);
+    style.spacing.button_padding = Vec2::new(14.0, 4.0);
+    style.spacing.interact_size = Vec2::new(30.0, m.control_h);
+    style.spacing.menu_margin = Margin::same(6);
+    style.spacing.window_margin = Margin::same(12);
+    style.text_styles.insert(TextStyle::Body, font(look, 400, m.fs));
+    style.text_styles.insert(TextStyle::Button, font(look, 600, m.fs));
+    style.text_styles.insert(TextStyle::Small, font(look, 400, m.fs_small));
+    style.text_styles.insert(TextStyle::Heading, font(look, 800, 15.0));
+    style.text_styles.insert(TextStyle::Monospace, mono(11.0));
+    ctx.set_global_style(style);
+}

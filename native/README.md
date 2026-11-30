@@ -24,14 +24,15 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
   What text, particles and the rig register (a kind's box, move, pose, and the layer binder) is a hook here: `shape_kinds.rs` and `layer_kinds.rs` hold the registries, and `pose::Kinds` is what the pose functions take. The renderer's own kinds (drawing, hit tests, reading) are left to the renderer. Nothing is cached: the TypeScript's pose cache gives the same object for the same frame, which a Rust value has no use for.
 - `fl-geom`: beziers, booleans, offsets, fills, hit tests (`src/geometry`).
 - `fl-render`: the single renderer (`src/core/render.ts`), on Vello. `build` turns a posed document, a frame and a view into draw ops with every matrix composed in f64 (`scene`); `cpu` (vello_cpu: tests, exports) and `gpu` (Vello on wgpu) draw the same ops. The vector picture is in (fills, brush strokes, line styles, trims, tips, gradients, symbols, tweens, repeats, camera, folders, layer opacity, pixel layers and tilemaps as nearest-neighbour `Op::Image`s from `pixels.rs`, cut to the part in view; pixel bytes live outside the document, so `build_scene_blobs` takes `Loaded::blobs`); `Scene::unsupported` names what a frame has that is not drawn yet (blend modes, masks, effects, text, particles). `tolerance` holds the per-case limits against `goldens/render`; `golden` the comparison. `cargo run --release -p fl-render --example render-goldens` writes golden | vello_cpu | Vello | difference sheets to `target/render-sheets`; `--example frame-times` times a frame; `--example curve-cut` times and checks the builder's curve cutting (5,000 strokes at 4K, 8x supersampled truth, every golden at each cut).
-- `fl-app`: the eframe app, built as the `frameling` binary.
+- `fl-app`: the eframe app, built as the `frameling` binary, one folder per feature under `src/app/`. `app/shell/` is the shell: the themes and looks (`theme.rs`: today's 24 themes as a token table, laid onto egui's style; cosy and crisp), the fonts (`fonts.rs`: Nunito and Inter, the Electron app's own files cut to one file per weight by `assets/make-fonts.sh`), the icons (`icons.rs`: the same 163 drawings as SVG, rasterised to the pixel size asked for, so they stay sharp and keep their faint parts), the fuzzy matcher and the palette's ranking (`matcher.rs` from `match.ts`, `palette.rs` from `palette.ts`, `localecmp.rs` for `localeCompare`), the menu bar (`menus.rs` resolves `MENUS` and `SUBMENUS` as data), the widgets that draw them (`palette_ui.rs`, `menu_ui.rs`, `widgets.rs`), the keys (`keyboard.rs`: egui key events into `fl_doc::keys`, today's dispatch rules) and the command handler table (`commands.rs`). The registry says what commands exist (all of today's, from the catalogue golden); the table says which the native app does yet, and a command with no handler shows greyed with a note. A feature registers its handlers with `shell.commands.register(id, Handler::new(..).enabled(..).checked(..))`. Settings are one JSON file with the same field names as the Electron prefs (`prefs.rs`). `main.rs` only wires the shell in: `shell.begin(ctx)`, `shell.top_bar(ui)`, `shell.overlays(ctx)`.
 
 ## Commands
 
 ```bash
 cd native
 cargo test                      # everything, including the goldens
-cargo run -p fl-app             # the app (an empty window for now)
+cargo run -p fl-app             # the app (the shell for now: menus, palette, keys, themes)
+scripts/capture.sh steps.sh     # screenshots of the app on a hidden X display (see the script's header); FRAMELING_SHELL_DEMO=all makes every command run, for pictures
 ```
 
 ## Goldens
@@ -44,6 +45,7 @@ NATIVE_GOLDENS=1 npx vitest run test/native/goldens.gen.test.ts
 NATIVE_GOLDENS=1 npx vitest run test/native/settle.gen.test.ts   # the store's settlers (pairs, animation, text on a path)
 NATIVE_GOLDENS=1 npx vitest run test/native/settle-variations.gen.test.ts   # the variations settler, gzipped
 NATIVE_GOLDENS=1 npx vitest run test/native/registry.gen.test.ts   # registry, owners and choices: the whole app's catalogue and scripted runs, gzipped
+NATIVE_GOLDENS=1 npx vitest run test/native/shell.gen.test.ts   # the shell: themes, the matcher, the palette's ranking, the menus and the icons, for an animated and a still drawing (palette and match gzipped)
 NATIVE_GOLDENS=1 npx vitest run test/native/keys.gen.test.ts   # shortcuts: combos, labels, text, the real commands per set, binding changes (gzipped)
 npm run build && NATIVE_GOLDENS=1 npx vitest run test/native/render.gen.test.ts   # pictures from today's renderer: needs the build, draws in Electron under xvfb
 NATIVE_GOLDENS=1 npx vitest run test/native/pose.gen.test.ts   # posing, symbols, camera, folders, shape tweens, repeats, slicer: 33 documents at every layer and frame, and 8,429 calls to 95 functions (gzipped, in goldens/pose; sin, cos and pow are held to 1e-12 because V8's last digit differs from fdlibm's, everything else exactly)

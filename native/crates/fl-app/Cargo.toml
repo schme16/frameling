@@ -11,8 +11,15 @@ path = "src/main.rs"
 [dependencies]
 fl-format = { path = "../fl-format" }
 fl-render = { path = "../fl-render" }
+fl-doc = { path = "../fl-doc" }
 anyhow.workspace = true
 eframe.workspace = true
 egui.workspace = true
 log.workspace = true
 env_logger.workspace = true
+serde_json.workspace = true
+png.workspace = true
+regex = "1"
+flate2 = "1"
+# Draws the icons: the same SVG the Electron app uses, rasterised to the pixel size asked for.
+resvg = { version = "0.48", default-features = false }
