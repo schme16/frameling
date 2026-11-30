@@ -1,0 +1,2289 @@
+{
+ "about": "Pictures from today's renderer (Canvas2D in Chromium, software drawing). Each case: a saved document in docs/, a frame, a scale and render options; the picture is <name>.png.",
+ "alpha": "straight",
+ "colourSpace": "sRGB",
+ "docs": {
+  "fill-shape": "docs/fill-shape.frameling",
+  "fill-shape-hole": "docs/fill-shape-hole.frameling",
+  "path-fill-stroke": "docs/path-fill-stroke.frameling",
+  "path-evenodd-holes": "docs/path-evenodd-holes.frameling",
+  "path-opposite-winding": "docs/path-opposite-winding.frameling",
+  "path-open-curve": "docs/path-open-curve.frameling",
+  "stroke-simulated": "docs/stroke-simulated.frameling",
+  "stroke-pressure": "docs/stroke-pressure.frameling",
+  "stroke-taper": "docs/stroke-taper.frameling",
+  "stroke-flat-caps": "docs/stroke-flat-caps.frameling",
+  "stroke-opacity-overlap": "docs/stroke-opacity-overlap.frameling",
+  "linestyle-dash": "docs/linestyle-dash.frameling",
+  "linestyle-caps": "docs/linestyle-caps.frameling",
+  "linestyle-joins": "docs/linestyle-joins.frameling",
+  "linestyle-arrows": "docs/linestyle-arrows.frameling",
+  "linestyle-widths": "docs/linestyle-widths.frameling",
+  "linestyle-closed-dash": "docs/linestyle-closed-dash.frameling",
+  "trim-stroke": "docs/trim-stroke.frameling",
+  "trim-stroke-offset": "docs/trim-stroke-offset.frameling",
+  "trim-path-stroke": "docs/trim-path-stroke.frameling",
+  "tip-stamp-star": "docs/tip-stamp-star.frameling",
+  "tip-stamp-dot-jitter": "docs/tip-stamp-dot-jitter.frameling",
+  "tip-nib": "docs/tip-nib.frameling",
+  "tip-chalk": "docs/tip-chalk.frameling",
+  "tip-watercolour": "docs/tip-watercolour.frameling",
+  "tip-bristle": "docs/tip-bristle.frameling",
+  "gradient-linear": "docs/gradient-linear.frameling",
+  "gradient-linear-hold": "docs/gradient-linear-hold.frameling",
+  "gradient-radial": "docs/gradient-radial.frameling",
+  "gradient-diamond": "docs/gradient-diamond.frameling",
+  "gradient-angular": "docs/gradient-angular.frameling",
+  "gradient-path-fill": "docs/gradient-path-fill.frameling",
+  "gradient-stroke": "docs/gradient-stroke.frameling",
+  "gradient-alpha-stops": "docs/gradient-alpha-stops.frameling",
+  "layer-opacity": "docs/layer-opacity.frameling",
+  "layer-opacity-and-shape": "docs/layer-opacity-and-shape.frameling",
+  "layer-hidden": "docs/layer-hidden.frameling",
+  "layer-order-and-cels": "docs/layer-order-and-cels.frameling",
+  "cel-offset": "docs/cel-offset.frameling",
+  "blend-normal": "docs/blend-normal.frameling",
+  "blend-multiply": "docs/blend-multiply.frameling",
+  "blend-screen": "docs/blend-screen.frameling",
+  "blend-overlay": "docs/blend-overlay.frameling",
+  "blend-darken": "docs/blend-darken.frameling",
+  "blend-lighten": "docs/blend-lighten.frameling",
+  "blend-color-dodge": "docs/blend-color-dodge.frameling",
+  "blend-color-burn": "docs/blend-color-burn.frameling",
+  "blend-hard-light": "docs/blend-hard-light.frameling",
+  "blend-soft-light": "docs/blend-soft-light.frameling",
+  "blend-difference": "docs/blend-difference.frameling",
+  "blend-exclusion": "docs/blend-exclusion.frameling",
+  "blend-hue": "docs/blend-hue.frameling",
+  "blend-saturation": "docs/blend-saturation.frameling",
+  "blend-color": "docs/blend-color.frameling",
+  "blend-luminosity": "docs/blend-luminosity.frameling",
+  "blend-add": "docs/blend-add.frameling",
+  "blend-linear-dodge": "docs/blend-linear-dodge.frameling",
+  "blend-subtract": "docs/blend-subtract.frameling",
+  "blend-divide": "docs/blend-divide.frameling",
+  "blend-opacity-multiply": "docs/blend-opacity-multiply.frameling",
+  "blend-clip-to-below": "docs/blend-clip-to-below.frameling",
+  "blend-mask-show": "docs/blend-mask-show.frameling",
+  "blend-mask-hide": "docs/blend-mask-hide.frameling",
+  "folder-opacity": "docs/folder-opacity.frameling",
+  "folder-nested": "docs/folder-nested.frameling",
+  "folder-hidden": "docs/folder-hidden.frameling",
+  "pixel-size-1": "docs/pixel-size-1.frameling",
+  "pixel-size-4": "docs/pixel-size-4.frameling",
+  "pixel-size-3": "docs/pixel-size-3.frameling",
+  "pixel-layer-opacity": "docs/pixel-layer-opacity.frameling",
+  "pixel-transparent-page": "docs/pixel-transparent-page.frameling",
+  "tilemap": "docs/tilemap.frameling",
+  "tilemap-pixel-size-2": "docs/tilemap-pixel-size-2.frameling",
+  "symbol-static": "docs/symbol-static.frameling",
+  "symbol-play-modes": "docs/symbol-play-modes.frameling",
+  "tween-classic": "docs/tween-classic.frameling",
+  "tween-linear-path": "docs/tween-linear-path.frameling",
+  "tween-cel-offset": "docs/tween-cel-offset.frameling",
+  "tween-shape": "docs/tween-shape.frameling",
+  "tween-trim": "docs/tween-trim.frameling",
+  "camera-pan": "docs/camera-pan.frameling",
+  "camera-zoom": "docs/camera-zoom.frameling",
+  "camera-rotate": "docs/camera-rotate.frameling",
+  "camera-all": "docs/camera-all.frameling",
+  "camera-tween": "docs/camera-tween.frameling",
+  "camera-parallax": "docs/camera-parallax.frameling",
+  "repeat-grid": "docs/repeat-grid.frameling",
+  "repeat-ring": "docs/repeat-ring.frameling",
+  "repeat-ring-fan": "docs/repeat-ring-fan.frameling",
+  "repeat-mirror": "docs/repeat-mirror.frameling",
+  "repeat-mirror-point": "docs/repeat-mirror-point.frameling",
+  "repeat-stroke": "docs/repeat-stroke.frameling",
+  "background-colour": "docs/background-colour.frameling",
+  "background-transparent": "docs/background-transparent.frameling",
+  "kitchen-sink-no-effects": "docs/kitchen-sink-no-effects.frameling",
+  "kitchen-sink": "docs/kitchen-sink.frameling"
+ },
+ "cases": [
+  {
+   "name": "fill-shape",
+   "group": "fills",
+   "doc": "fill-shape",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A paint-bucket fill with curved edges at 80 percent shape opacity.",
+   "width": 96,
+   "height": 96,
+   "png": "fill-shape.png",
+   "rgbaFnv": "e06012f4"
+  },
+  {
+   "name": "fill-shape-hole",
+   "group": "fills",
+   "doc": "fill-shape-hole",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A fill with a hole: even-odd, which is the only rule the format uses.",
+   "width": 96,
+   "height": 96,
+   "png": "fill-shape-hole.png",
+   "rgbaFnv": "89279b02"
+  },
+  {
+   "name": "path-fill-stroke",
+   "group": "fills",
+   "doc": "path-fill-stroke",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "An ellipse of four curves with a fill and a plain 6 px outline.",
+   "width": 96,
+   "height": 96,
+   "png": "path-fill-stroke.png",
+   "rgbaFnv": "fde17326"
+  },
+  {
+   "name": "path-evenodd-holes",
+   "group": "fills",
+   "doc": "path-evenodd-holes",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Nested outlines wound the same way: even-odd gives ring, gap, centre (nonzero would be solid).",
+   "width": 96,
+   "height": 96,
+   "png": "path-evenodd-holes.png",
+   "rgbaFnv": "66c67bc5"
+  },
+  {
+   "name": "path-opposite-winding",
+   "group": "fills",
+   "doc": "path-opposite-winding",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A hole wound the opposite way: the same picture as the same-way one, because the rule is even-odd.",
+   "width": 96,
+   "height": 96,
+   "png": "path-opposite-winding.png",
+   "rgbaFnv": "97523dc5"
+  },
+  {
+   "name": "path-open-curve",
+   "group": "fills",
+   "doc": "path-open-curve",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "An open line of two cubic curves, stroke only.",
+   "width": 96,
+   "height": 96,
+   "png": "path-open-curve.png",
+   "rgbaFnv": "61fac986"
+  },
+  {
+   "name": "stroke-simulated",
+   "group": "strokes",
+   "doc": "stroke-simulated",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A freehand line with every pressure at 0.5, so widths come from the made-up speed (perfect-freehand simulatePressure).",
+   "width": 128,
+   "height": 80,
+   "png": "stroke-simulated.png",
+   "rgbaFnv": "de614c67"
+  },
+  {
+   "name": "stroke-pressure",
+   "group": "strokes",
+   "doc": "stroke-pressure",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Real pen pressure rising and falling, kept as it is.",
+   "width": 128,
+   "height": 80,
+   "png": "stroke-pressure.png",
+   "rgbaFnv": "4f9f615c"
+  },
+  {
+   "name": "stroke-taper",
+   "group": "strokes",
+   "doc": "stroke-taper",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Taper at both ends, constant pressure.",
+   "width": 128,
+   "height": 80,
+   "png": "stroke-taper.png",
+   "rgbaFnv": "bb85a613"
+  },
+  {
+   "name": "stroke-flat-caps",
+   "group": "strokes",
+   "doc": "stroke-flat-caps",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Flat (not round) ends on a straight line.",
+   "width": 128,
+   "height": 80,
+   "png": "stroke-flat-caps.png",
+   "rgbaFnv": "e46bb905"
+  },
+  {
+   "name": "stroke-opacity-overlap",
+   "group": "strokes",
+   "doc": "stroke-opacity-overlap",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Two half-opaque lines crossing: each shape is blended on its own.",
+   "width": 128,
+   "height": 80,
+   "png": "stroke-opacity-overlap.png",
+   "rgbaFnv": "bda3bf43"
+  },
+  {
+   "name": "linestyle-dash",
+   "group": "linestyles",
+   "doc": "linestyle-dash",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Dash lengths are in line widths: butt, round, square with an offset, and a dotted line (a dash of about 0 with round caps).",
+   "width": 128,
+   "height": 96,
+   "png": "linestyle-dash.png",
+   "rgbaFnv": "f15eee7e"
+  },
+  {
+   "name": "linestyle-caps",
+   "group": "linestyles",
+   "doc": "linestyle-caps",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Butt, round and square caps on a thick straight line.",
+   "width": 128,
+   "height": 96,
+   "png": "linestyle-caps.png",
+   "rgbaFnv": "46462965"
+  },
+  {
+   "name": "linestyle-joins",
+   "group": "linestyles",
+   "doc": "linestyle-joins",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Miter, round and bevel joins at a sharp corner.",
+   "width": 144,
+   "height": 96,
+   "png": "linestyle-joins.png",
+   "rgbaFnv": "c42b6c4b"
+  },
+  {
+   "name": "linestyle-arrows",
+   "group": "linestyles",
+   "doc": "linestyle-arrows",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Arrow heads: triangle, open, dot and bar, a different size, and one on a dashed line.",
+   "width": 128,
+   "height": 112,
+   "png": "linestyle-arrows.png",
+   "rgbaFnv": "a61d8376"
+  },
+  {
+   "name": "linestyle-widths",
+   "group": "linestyles",
+   "doc": "linestyle-widths",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Width stops along the line: thin, full, thin.",
+   "width": 128,
+   "height": 80,
+   "png": "linestyle-widths.png",
+   "rgbaFnv": "a2e37ab0"
+  },
+  {
+   "name": "linestyle-closed-dash",
+   "group": "linestyles",
+   "doc": "linestyle-closed-dash",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A dashed closed outline (a circle), with an offset into the pattern.",
+   "width": 96,
+   "height": 96,
+   "png": "linestyle-closed-dash.png",
+   "rgbaFnv": "cacac672"
+  },
+  {
+   "name": "trim-stroke",
+   "group": "trims",
+   "doc": "trim-stroke",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A brush line showing only 15 to 75 percent of its length, with round tips where it is cut.",
+   "width": 128,
+   "height": 80,
+   "png": "trim-stroke.png",
+   "rgbaFnv": "b2c1a0dc"
+  },
+  {
+   "name": "trim-stroke-offset",
+   "group": "trims",
+   "doc": "trim-stroke-offset",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A 30 percent window slid 40 percent along an open line.",
+   "width": 128,
+   "height": 80,
+   "png": "trim-stroke-offset.png",
+   "rgbaFnv": "1c8aa012"
+  },
+  {
+   "name": "trim-path-stroke",
+   "group": "trims",
+   "doc": "trim-path-stroke",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "An outline trimmed to 60 percent and wrapped round a closed circle by an offset of 25.",
+   "width": 96,
+   "height": 96,
+   "png": "trim-path-stroke.png",
+   "rgbaFnv": "3d442964"
+  },
+  {
+   "name": "tip-stamp-star",
+   "group": "tips",
+   "doc": "tip-stamp-star",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Stars stamped along the line, turning with it.",
+   "width": 128,
+   "height": 80,
+   "png": "tip-stamp-star.png",
+   "rgbaFnv": "e382fbce"
+  },
+  {
+   "name": "tip-stamp-dot-jitter",
+   "group": "tips",
+   "doc": "tip-stamp-dot-jitter",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Dots with size jitter and scatter, from a fixed seed.",
+   "width": 128,
+   "height": 80,
+   "png": "tip-stamp-dot-jitter.png",
+   "rgbaFnv": "35368a04"
+  },
+  {
+   "name": "tip-nib",
+   "group": "tips",
+   "doc": "tip-nib",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A flat calligraphy nib at a fixed 35 degrees.",
+   "width": 128,
+   "height": 80,
+   "png": "tip-nib.png",
+   "rgbaFnv": "479fe521"
+  },
+  {
+   "name": "tip-chalk",
+   "group": "tips",
+   "doc": "tip-chalk",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "Chalk made of tiny shapes (no dry medium, so no paper tooth).",
+   "width": 128,
+   "height": 80,
+   "png": "tip-chalk.png",
+   "rgbaFnv": "e5038c90"
+  },
+  {
+   "name": "tip-watercolour",
+   "group": "tips",
+   "doc": "tip-watercolour",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A watercolour line with a darker edge.",
+   "width": 128,
+   "height": 80,
+   "png": "tip-watercolour.png",
+   "rgbaFnv": "202a59a7"
+  },
+  {
+   "name": "tip-bristle",
+   "group": "tips",
+   "doc": "tip-bristle",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A bristle brush: many thin lines, a few gaps.",
+   "width": 128,
+   "height": 80,
+   "png": "tip-bristle.png",
+   "rgbaFnv": "bb72b6b4"
+  },
+  {
+   "name": "gradient-linear",
+   "group": "gradients",
+   "doc": "gradient-linear",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "Linear, three stops, on a diagonal.",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-linear.png",
+   "rgbaFnv": "c6304806"
+  },
+  {
+   "name": "gradient-linear-hold",
+   "group": "gradients",
+   "doc": "gradient-linear-hold",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "Linear over a short span: the first colour holds before it, the last after.",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-linear-hold.png",
+   "rgbaFnv": "f908fd45"
+  },
+  {
+   "name": "gradient-radial",
+   "group": "gradients",
+   "doc": "gradient-radial",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "Radial from the middle out.",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-radial.png",
+   "rgbaFnv": "8fa5a365"
+  },
+  {
+   "name": "gradient-diamond",
+   "group": "gradients",
+   "doc": "gradient-diamond",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "Diamond: a square turned on its corner (drawn as four gradients).",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-diamond.png",
+   "rgbaFnv": "ba40bf71"
+  },
+  {
+   "name": "gradient-angular",
+   "group": "gradients",
+   "doc": "gradient-angular",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "Angular (conic): once round, clockwise from the handle.",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-angular.png",
+   "rgbaFnv": "e354d8a4"
+  },
+  {
+   "name": "gradient-path-fill",
+   "group": "gradients",
+   "doc": "gradient-path-fill",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "The fillGradient of a path shape (not a fill shape).",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-path-fill.png",
+   "rgbaFnv": "be510bb5"
+  },
+  {
+   "name": "gradient-stroke",
+   "group": "gradients",
+   "doc": "gradient-stroke",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A strokeGradient on a thick square outline.",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-stroke.png",
+   "rgbaFnv": "26e41e56"
+  },
+  {
+   "name": "gradient-alpha-stops",
+   "group": "gradients",
+   "doc": "gradient-alpha-stops",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "A gradient from see-through to solid at 80 percent shape opacity, over a dark and a light half.",
+   "width": 96,
+   "height": 96,
+   "png": "gradient-alpha-stops.png",
+   "rgbaFnv": "a8a9fd3d"
+  },
+  {
+   "name": "layer-opacity",
+   "group": "layers",
+   "doc": "layer-opacity",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A layer at 50 percent holding two overlapping shapes: the overlap does not show through (the layer fades as one picture).",
+   "width": 96,
+   "height": 96,
+   "png": "layer-opacity.png",
+   "rgbaFnv": "f45e87f5"
+  },
+  {
+   "name": "layer-opacity-and-shape",
+   "group": "layers",
+   "doc": "layer-opacity-and-shape",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Shape opacity 50 percent inside a layer at 50 percent: the two multiply.",
+   "width": 96,
+   "height": 96,
+   "png": "layer-opacity-and-shape.png",
+   "rgbaFnv": "5baa8c6d"
+  },
+  {
+   "name": "layer-hidden",
+   "group": "layers",
+   "doc": "layer-hidden",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "The middle layer is hidden and left out.",
+   "width": 96,
+   "height": 96,
+   "png": "layer-hidden.png",
+   "rgbaFnv": "6a358e65"
+  },
+  {
+   "name": "layer-hidden-included",
+   "group": "layers",
+   "doc": "layer-hidden",
+   "frame": 0,
+   "scale": 1,
+   "options": {
+    "includeHidden": true
+   },
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "includeHidden: the same document with the hidden layer drawn.",
+   "width": 96,
+   "height": 96,
+   "png": "layer-hidden-included.png",
+   "rgbaFnv": "d11d5b95"
+  },
+  {
+   "name": "layer-order-and-cels-f0",
+   "group": "layers",
+   "doc": "layer-order-and-cels",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Before the layer has a drawing: only the back layer.",
+   "width": 96,
+   "height": 96,
+   "png": "layer-order-and-cels-f0.png",
+   "rgbaFnv": "699105c5"
+  },
+  {
+   "name": "layer-order-and-cels-f3",
+   "group": "layers",
+   "doc": "layer-order-and-cels",
+   "frame": 3,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "The second frame of the first drawing held on twos.",
+   "width": 96,
+   "height": 96,
+   "png": "layer-order-and-cels-f3.png",
+   "rgbaFnv": "da253e45"
+  },
+  {
+   "name": "layer-order-and-cels-f5",
+   "group": "layers",
+   "doc": "layer-order-and-cels",
+   "frame": 5,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "The next drawing.",
+   "width": 96,
+   "height": 96,
+   "png": "layer-order-and-cels-f5.png",
+   "rgbaFnv": "f1762b45"
+  },
+  {
+   "name": "cel-offset",
+   "group": "layers",
+   "doc": "cel-offset",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A key moved by an offset of (20, 30) without a new drawing.",
+   "width": 96,
+   "height": 96,
+   "png": "cel-offset.png",
+   "rgbaFnv": "2d94a215"
+  },
+  {
+   "name": "blend-normal",
+   "group": "blends",
+   "doc": "blend-normal",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'normal' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-normal.png",
+   "rgbaFnv": "db68c65b"
+  },
+  {
+   "name": "blend-multiply",
+   "group": "blends",
+   "doc": "blend-multiply",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'multiply' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-multiply.png",
+   "rgbaFnv": "0ba9237f"
+  },
+  {
+   "name": "blend-screen",
+   "group": "blends",
+   "doc": "blend-screen",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'screen' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-screen.png",
+   "rgbaFnv": "dc8b03fe"
+  },
+  {
+   "name": "blend-overlay",
+   "group": "blends",
+   "doc": "blend-overlay",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'overlay' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-overlay.png",
+   "rgbaFnv": "259e7510"
+  },
+  {
+   "name": "blend-darken",
+   "group": "blends",
+   "doc": "blend-darken",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'darken' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-darken.png",
+   "rgbaFnv": "12bbeb0e"
+  },
+  {
+   "name": "blend-lighten",
+   "group": "blends",
+   "doc": "blend-lighten",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'lighten' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-lighten.png",
+   "rgbaFnv": "3696eec8"
+  },
+  {
+   "name": "blend-color-dodge",
+   "group": "blends",
+   "doc": "blend-color-dodge",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'color-dodge' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-color-dodge.png",
+   "rgbaFnv": "0742a0e2"
+  },
+  {
+   "name": "blend-color-burn",
+   "group": "blends",
+   "doc": "blend-color-burn",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'color-burn' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-color-burn.png",
+   "rgbaFnv": "c94722fc"
+  },
+  {
+   "name": "blend-hard-light",
+   "group": "blends",
+   "doc": "blend-hard-light",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'hard-light' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-hard-light.png",
+   "rgbaFnv": "ff5954c7"
+  },
+  {
+   "name": "blend-soft-light",
+   "group": "blends",
+   "doc": "blend-soft-light",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'soft-light' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-soft-light.png",
+   "rgbaFnv": "d26f6dc4"
+  },
+  {
+   "name": "blend-difference",
+   "group": "blends",
+   "doc": "blend-difference",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'difference' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-difference.png",
+   "rgbaFnv": "17ca1a2b"
+  },
+  {
+   "name": "blend-exclusion",
+   "group": "blends",
+   "doc": "blend-exclusion",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'exclusion' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-exclusion.png",
+   "rgbaFnv": "5ece6ca1"
+  },
+  {
+   "name": "blend-hue",
+   "group": "blends",
+   "doc": "blend-hue",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'hue' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-hue.png",
+   "rgbaFnv": "b168c0b5"
+  },
+  {
+   "name": "blend-saturation",
+   "group": "blends",
+   "doc": "blend-saturation",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'saturation' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-saturation.png",
+   "rgbaFnv": "6fcdfc85"
+  },
+  {
+   "name": "blend-color",
+   "group": "blends",
+   "doc": "blend-color",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'color' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-color.png",
+   "rgbaFnv": "33853db7"
+  },
+  {
+   "name": "blend-luminosity",
+   "group": "blends",
+   "doc": "blend-luminosity",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'luminosity' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-luminosity.png",
+   "rgbaFnv": "9624947b"
+  },
+  {
+   "name": "blend-add",
+   "group": "blends",
+   "doc": "blend-add",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'add' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-add.png",
+   "rgbaFnv": "d468244d"
+  },
+  {
+   "name": "blend-linear-dodge",
+   "group": "blends",
+   "doc": "blend-linear-dodge",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'linear-dodge' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-linear-dodge.png",
+   "rgbaFnv": "d468244d"
+  },
+  {
+   "name": "blend-subtract",
+   "group": "blends",
+   "doc": "blend-subtract",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'subtract' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-subtract.png",
+   "rgbaFnv": "c1778948"
+  },
+  {
+   "name": "blend-divide",
+   "group": "blends",
+   "doc": "blend-divide",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Layer blend 'divide' over a ramp and colour bands, spilling onto see-through where there is nothing under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-divide.png",
+   "rgbaFnv": "e5a2ee26"
+  },
+  {
+   "name": "blend-opacity-multiply",
+   "group": "blends",
+   "doc": "blend-opacity-multiply",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "Multiply on a layer at 60 percent.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-opacity-multiply.png",
+   "rgbaFnv": "41b1c9c5"
+  },
+  {
+   "name": "blend-clip-to-below",
+   "group": "blends",
+   "doc": "blend-clip-to-below",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A layer clipped to the one below: shows only where the circle has drawing.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-clip-to-below.png",
+   "rgbaFnv": "7ba11506"
+  },
+  {
+   "name": "blend-mask-show",
+   "group": "blends",
+   "doc": "blend-mask-show",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A mask layer set to 'show': its drawing shows the layers under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-mask-show.png",
+   "rgbaFnv": "11c261ef"
+  },
+  {
+   "name": "blend-mask-hide",
+   "group": "blends",
+   "doc": "blend-mask-hide",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A mask layer set to 'hide': its drawing hides the layers under it.",
+   "width": 64,
+   "height": 64,
+   "png": "blend-mask-hide.png",
+   "rgbaFnv": "709ba33b"
+  },
+  {
+   "name": "folder-opacity",
+   "group": "folders",
+   "doc": "folder-opacity",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Two layers in a folder at 50 percent: they fade as one picture, so the overlap is solid blue.",
+   "width": 96,
+   "height": 96,
+   "png": "folder-opacity.png",
+   "rgbaFnv": "f45e87f5"
+  },
+  {
+   "name": "folder-nested",
+   "group": "folders",
+   "doc": "folder-nested",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 4,
+    "maxShare": 0.002
+   },
+   "phase": 3,
+   "note": "A folder inside a folder: the inner one multiplies at 50 percent, the outer fades at 80, a layer inside is at 70 itself.",
+   "width": 96,
+   "height": 96,
+   "png": "folder-nested.png",
+   "rgbaFnv": "5fce2bdd"
+  },
+  {
+   "name": "folder-hidden",
+   "group": "folders",
+   "doc": "folder-hidden",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A hidden folder takes its layers with it.",
+   "width": 96,
+   "height": 96,
+   "png": "folder-hidden.png",
+   "rgbaFnv": "a5cd4bc5"
+  },
+  {
+   "name": "pixel-size-1",
+   "group": "pixels",
+   "doc": "pixel-size-1",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A 16 x 16 pixel drawing at pixel size 1, placed at art pixel (8, 8), with solid, half see-through and empty pixels.",
+   "width": 32,
+   "height": 32,
+   "png": "pixel-size-1.png",
+   "rgbaFnv": "d5de9125"
+  },
+  {
+   "name": "pixel-size-4",
+   "group": "pixels",
+   "doc": "pixel-size-4",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A 12 x 12 drawing at pixel size 4: every art pixel is a 4 x 4 block, edges not smoothed.",
+   "width": 64,
+   "height": 64,
+   "png": "pixel-size-4.png",
+   "rgbaFnv": "050ebb45"
+  },
+  {
+   "name": "pixel-size-3",
+   "group": "pixels",
+   "doc": "pixel-size-3",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Pixel size 3 (not a power of two) with an art offset.",
+   "width": 48,
+   "height": 48,
+   "png": "pixel-size-3.png",
+   "rgbaFnv": "629cf001"
+  },
+  {
+   "name": "pixel-layer-opacity",
+   "group": "pixels",
+   "doc": "pixel-layer-opacity",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A pixel layer at 50 percent over the white page.",
+   "width": 64,
+   "height": 64,
+   "png": "pixel-layer-opacity.png",
+   "rgbaFnv": "59123845"
+  },
+  {
+   "name": "pixel-transparent-page",
+   "group": "pixels",
+   "doc": "pixel-transparent-page",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Half see-through pixels on a see-through page: the alpha stays as it is.",
+   "width": 64,
+   "height": 64,
+   "png": "pixel-transparent-page.png",
+   "rgbaFnv": "46934645"
+  },
+  {
+   "name": "pixel-size-4-scale-2",
+   "group": "pixels",
+   "doc": "pixel-size-4",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "The same drawing at scale 2: blocks stay hard-edged (image smoothing is off).",
+   "width": 128,
+   "height": 128,
+   "png": "pixel-size-4-scale-2.png",
+   "rgbaFnv": "568c1bc5"
+  },
+  {
+   "name": "tilemap-f0",
+   "group": "tilemaps",
+   "doc": "tilemap",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "An 8 x 6 map of 8 px tiles: a grass row, a water row, and an arrow tile in all eight flip and turn combinations.",
+   "width": 64,
+   "height": 48,
+   "png": "tilemap-f0.png",
+   "rgbaFnv": "711c1a15"
+  },
+  {
+   "name": "tilemap-f2",
+   "group": "tilemaps",
+   "doc": "tilemap",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Two frames on, the animated water tile has moved to its second picture.",
+   "width": 64,
+   "height": 48,
+   "png": "tilemap-f2.png",
+   "rgbaFnv": "37209615"
+  },
+  {
+   "name": "tilemap-scale-2",
+   "group": "tilemaps",
+   "doc": "tilemap",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "The same map at scale 2.",
+   "width": 128,
+   "height": 96,
+   "png": "tilemap-scale-2.png",
+   "rgbaFnv": "771c7085"
+  },
+  {
+   "name": "tilemap-pixel-size-2",
+   "group": "tilemaps",
+   "doc": "tilemap-pixel-size-2",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A map on a layer with pixel size 2: each tile pixel is 2 x 2 on the page, 16 px tiles.",
+   "width": 64,
+   "height": 48,
+   "png": "tilemap-pixel-size-2.png",
+   "rgbaFnv": "8a781475"
+  },
+  {
+   "name": "symbol-static",
+   "group": "symbols",
+   "doc": "symbol-static",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Six copies of one symbol: plain, scaled and turned, skewed at half opacity, tinted, on its second frame, shrunk and turned.",
+   "width": 128,
+   "height": 96,
+   "png": "symbol-static.png",
+   "rgbaFnv": "809f1a9c"
+  },
+  {
+   "name": "symbol-play-modes-f1",
+   "group": "symbols",
+   "doc": "symbol-play-modes",
+   "frame": 1,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 1: a looping copy, a play-once copy (holds its last frame), a single-frame copy, and a loop that starts on frame 3.",
+   "width": 128,
+   "height": 96,
+   "png": "symbol-play-modes-f1.png",
+   "rgbaFnv": "c49e1fc5"
+  },
+  {
+   "name": "symbol-play-modes-f2",
+   "group": "symbols",
+   "doc": "symbol-play-modes",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 2: a looping copy, a play-once copy (holds its last frame), a single-frame copy, and a loop that starts on frame 3.",
+   "width": 128,
+   "height": 96,
+   "png": "symbol-play-modes-f2.png",
+   "rgbaFnv": "095cfb33"
+  },
+  {
+   "name": "symbol-play-modes-f5",
+   "group": "symbols",
+   "doc": "symbol-play-modes",
+   "frame": 5,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 5: a looping copy, a play-once copy (holds its last frame), a single-frame copy, and a loop that starts on frame 3.",
+   "width": 128,
+   "height": 96,
+   "png": "symbol-play-modes-f5.png",
+   "rgbaFnv": "03443863"
+  },
+  {
+   "name": "tween-classic-f0",
+   "group": "tweens",
+   "doc": "tween-classic",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 0 of an 8 frame move with ease in and out, a turn and a half, growing, fading and tinting.",
+   "width": 128,
+   "height": 96,
+   "png": "tween-classic-f0.png",
+   "rgbaFnv": "a88d69c5"
+  },
+  {
+   "name": "tween-classic-f2",
+   "group": "tweens",
+   "doc": "tween-classic",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 2 of an 8 frame move with ease in and out, a turn and a half, growing, fading and tinting.",
+   "width": 128,
+   "height": 96,
+   "png": "tween-classic-f2.png",
+   "rgbaFnv": "65569509"
+  },
+  {
+   "name": "tween-classic-f4",
+   "group": "tweens",
+   "doc": "tween-classic",
+   "frame": 4,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 4 of an 8 frame move with ease in and out, a turn and a half, growing, fading and tinting.",
+   "width": 128,
+   "height": 96,
+   "png": "tween-classic-f4.png",
+   "rgbaFnv": "c123a820"
+  },
+  {
+   "name": "tween-classic-f6",
+   "group": "tweens",
+   "doc": "tween-classic",
+   "frame": 6,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 6 of an 8 frame move with ease in and out, a turn and a half, growing, fading and tinting.",
+   "width": 128,
+   "height": 96,
+   "png": "tween-classic-f6.png",
+   "rgbaFnv": "5890069d"
+  },
+  {
+   "name": "tween-linear-path-f3",
+   "group": "tweens",
+   "doc": "tween-linear-path",
+   "frame": 3,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 3 along a curved motion path, turning to face along it.",
+   "width": 128,
+   "height": 96,
+   "png": "tween-linear-path-f3.png",
+   "rgbaFnv": "35c5ae6f"
+  },
+  {
+   "name": "tween-linear-path-f6",
+   "group": "tweens",
+   "doc": "tween-linear-path",
+   "frame": 6,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 6 of the same path.",
+   "width": 128,
+   "height": 96,
+   "png": "tween-linear-path-f6.png",
+   "rgbaFnv": "0336ca96"
+  },
+  {
+   "name": "tween-cel-offset-f2",
+   "group": "tweens",
+   "doc": "tween-cel-offset",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "Halfway through a tween between two cel offsets of the same drawing.",
+   "width": 96,
+   "height": 96,
+   "png": "tween-cel-offset-f2.png",
+   "rgbaFnv": "7ba9dcc5"
+  },
+  {
+   "name": "tween-shape-f2",
+   "group": "tweens",
+   "doc": "tween-shape",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Halfway through a shape tween: the outline and the colour in between.",
+   "width": 96,
+   "height": 96,
+   "png": "tween-shape-f2.png",
+   "rgbaFnv": "d9ef159c"
+  },
+  {
+   "name": "tween-trim-f2",
+   "group": "tweens",
+   "doc": "tween-trim",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A line drawing itself: half way between a 0 and a 100 percent trim.",
+   "width": 128,
+   "height": 80,
+   "png": "tween-trim-f2.png",
+   "rgbaFnv": "32f9c0cd"
+  },
+  {
+   "name": "camera-pan",
+   "group": "camera",
+   "doc": "camera-pan",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Camera centred at (84, 40) instead of the middle: the stage slides left and down.",
+   "width": 128,
+   "height": 96,
+   "png": "camera-pan.png",
+   "rgbaFnv": "319dc7b3"
+  },
+  {
+   "name": "camera-zoom",
+   "group": "camera",
+   "doc": "camera-zoom",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Camera zoomed in 2x on the middle.",
+   "width": 128,
+   "height": 96,
+   "png": "camera-zoom.png",
+   "rgbaFnv": "b6aadce3"
+  },
+  {
+   "name": "camera-rotate",
+   "group": "camera",
+   "doc": "camera-rotate",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Camera turned 25 degrees clockwise.",
+   "width": 128,
+   "height": 96,
+   "png": "camera-rotate.png",
+   "rgbaFnv": "9e7e8cc3"
+  },
+  {
+   "name": "camera-all",
+   "group": "camera",
+   "doc": "camera-all",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Pan, zoom and turn together.",
+   "width": 128,
+   "height": 96,
+   "png": "camera-all.png",
+   "rgbaFnv": "9eaae241"
+  },
+  {
+   "name": "camera-all-ignored",
+   "group": "camera",
+   "doc": "camera-all",
+   "frame": 0,
+   "scale": 1,
+   "options": {
+    "camera": false
+   },
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "camera: false, the same document drawn with no camera (the editor view).",
+   "width": 128,
+   "height": 96,
+   "png": "camera-all-ignored.png",
+   "rgbaFnv": "4d614f5b"
+  },
+  {
+   "name": "camera-all-scale-2",
+   "group": "camera",
+   "doc": "camera-all",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "The camera at scale 2.",
+   "width": 256,
+   "height": 192,
+   "png": "camera-all-scale-2.png",
+   "rgbaFnv": "b27a6959"
+  },
+  {
+   "name": "camera-tween-f2",
+   "group": "camera",
+   "doc": "camera-tween",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Half way through a camera move (pan, zoom and turn between two keys).",
+   "width": 128,
+   "height": 96,
+   "png": "camera-tween-f2.png",
+   "rgbaFnv": "e60ae850"
+  },
+  {
+   "name": "camera-parallax",
+   "group": "camera",
+   "doc": "camera-parallax",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "Layers at depth 1 (far, moves half as much) and -0.5 (near, moves more) under a panned camera.",
+   "width": 128,
+   "height": 96,
+   "png": "camera-parallax.png",
+   "rgbaFnv": "902ff76b"
+  },
+  {
+   "name": "repeat-grid",
+   "group": "repeats",
+   "doc": "repeat-grid",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A square repeated 4 across and 3 down.",
+   "width": 96,
+   "height": 96,
+   "png": "repeat-grid.png",
+   "rgbaFnv": "b1749085"
+  },
+  {
+   "name": "repeat-ring",
+   "group": "repeats",
+   "doc": "repeat-ring",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A petal turned into a ring of 8, each copy turned to follow the ring.",
+   "width": 96,
+   "height": 96,
+   "png": "repeat-ring.png",
+   "rgbaFnv": "448520ee"
+  },
+  {
+   "name": "repeat-ring-fan",
+   "group": "repeats",
+   "doc": "repeat-ring-fan",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A fan of 5 through 120 degrees with the copies kept upright (turn off).",
+   "width": 96,
+   "height": 96,
+   "png": "repeat-ring-fan.png",
+   "rgbaFnv": "4f88e5ac"
+  },
+  {
+   "name": "repeat-mirror",
+   "group": "repeats",
+   "doc": "repeat-mirror",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A mirror across the vertical line x = 48 (angle missing, so 90).",
+   "width": 96,
+   "height": 96,
+   "png": "repeat-mirror.png",
+   "rgbaFnv": "78b3e79e"
+  },
+  {
+   "name": "repeat-mirror-point",
+   "group": "repeats",
+   "doc": "repeat-mirror-point",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A half turn about the middle point.",
+   "width": 96,
+   "height": 96,
+   "png": "repeat-mirror-point.png",
+   "rgbaFnv": "7610623d"
+  },
+  {
+   "name": "repeat-stroke",
+   "group": "repeats",
+   "doc": "repeat-stroke",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A brush line repeated in a grid.",
+   "width": 128,
+   "height": 80,
+   "png": "repeat-stroke.png",
+   "rgbaFnv": "764ada79"
+  },
+  {
+   "name": "background-colour",
+   "group": "background",
+   "doc": "background-colour",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A coloured page with a half-opaque square on it.",
+   "width": 64,
+   "height": 64,
+   "png": "background-colour.png",
+   "rgbaFnv": "34e8fdc5"
+  },
+  {
+   "name": "background-off",
+   "group": "background",
+   "doc": "background-colour",
+   "frame": 0,
+   "scale": 1,
+   "options": {
+    "background": false
+   },
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "background: false, the page colour left out: only the square, half see-through.",
+   "width": 64,
+   "height": 64,
+   "png": "background-off.png",
+   "rgbaFnv": "0e25ddc5"
+  },
+  {
+   "name": "background-transparent",
+   "group": "background",
+   "doc": "background-transparent",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "No page colour: the picture keeps real alpha, the square at 50 percent, the circle edge partly see-through.",
+   "width": 64,
+   "height": 64,
+   "png": "background-transparent.png",
+   "rgbaFnv": "3dc67d8c"
+  },
+  {
+   "name": "scale-2-shapes",
+   "group": "scale",
+   "doc": "path-fill-stroke",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "The ellipse with outline drawn at scale 2 (192 x 192).",
+   "width": 192,
+   "height": 192,
+   "png": "scale-2-shapes.png",
+   "rgbaFnv": "24797a0a"
+  },
+  {
+   "name": "scale-2-stroke",
+   "group": "scale",
+   "doc": "stroke-simulated",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 48,
+    "maxShare": 0.07
+   },
+   "phase": 3,
+   "note": "A freehand line at scale 2.",
+   "width": 256,
+   "height": 160,
+   "png": "scale-2-stroke.png",
+   "rgbaFnv": "add0874a"
+  },
+  {
+   "name": "scale-2-gradient",
+   "group": "scale",
+   "doc": "gradient-radial",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 6,
+    "maxShare": 0.005
+   },
+   "phase": 3,
+   "note": "A radial gradient at scale 2.",
+   "width": 192,
+   "height": 192,
+   "png": "scale-2-gradient.png",
+   "rgbaFnv": "aab59ae6"
+  },
+  {
+   "name": "scale-2-layer-opacity",
+   "group": "scale",
+   "doc": "layer-opacity",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A faded layer at scale 2 (it fades at the scaled size, so stays sharp).",
+   "width": 192,
+   "height": 192,
+   "png": "scale-2-layer-opacity.png",
+   "rgbaFnv": "6d18d785"
+  },
+  {
+   "name": "scale-1-5-shapes",
+   "group": "scale",
+   "doc": "path-fill-stroke",
+   "frame": 0,
+   "scale": 1.5,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 40,
+    "maxShare": 0.04
+   },
+   "phase": 3,
+   "note": "A scale that is not a whole number: 96 px becomes 144.",
+   "width": 144,
+   "height": 144,
+   "png": "scale-1-5-shapes.png",
+   "rgbaFnv": "74a51988"
+  },
+  {
+   "name": "kitchen-sink-f0",
+   "group": "kitchen-sink",
+   "doc": "kitchen-sink-no-effects",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 0 of the kitchen sink with the effects taken off: tiles, folders, a mask, a clip, blend modes, symbols and tweens, a skeleton and a skinned sleeve.",
+   "width": 320,
+   "height": 192,
+   "png": "kitchen-sink-f0.png",
+   "rgbaFnv": "8867d0c2"
+  },
+  {
+   "name": "kitchen-sink-f6",
+   "group": "kitchen-sink",
+   "doc": "kitchen-sink-no-effects",
+   "frame": 6,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 6 of the kitchen sink with the effects taken off: tiles, folders, a mask, a clip, blend modes, symbols and tweens, a skeleton and a skinned sleeve.",
+   "width": 320,
+   "height": 192,
+   "png": "kitchen-sink-f6.png",
+   "rgbaFnv": "8144dfc0"
+  },
+  {
+   "name": "kitchen-sink-f12",
+   "group": "kitchen-sink",
+   "doc": "kitchen-sink-no-effects",
+   "frame": 12,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 12 of the kitchen sink with the effects taken off: tiles, folders, a mask, a clip, blend modes, symbols and tweens, a skeleton and a skinned sleeve.",
+   "width": 320,
+   "height": 192,
+   "png": "kitchen-sink-f12.png",
+   "rgbaFnv": "d08de84f"
+  },
+  {
+   "name": "kitchen-sink-f18",
+   "group": "kitchen-sink",
+   "doc": "kitchen-sink-no-effects",
+   "frame": 18,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Frame 18 of the kitchen sink with the effects taken off: tiles, folders, a mask, a clip, blend modes, symbols and tweens, a skeleton and a skinned sleeve.",
+   "width": 320,
+   "height": 192,
+   "png": "kitchen-sink-f18.png",
+   "rgbaFnv": "d58bb9e5"
+  },
+  {
+   "name": "kitchen-sink-effects-f0",
+   "group": "kitchen-sink",
+   "doc": "kitchen-sink",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 8,
+   "note": "Frame 0 of the whole kitchen sink, effects on (outline, shadow, glow, blur, adjust): waits for phase 8.",
+   "width": 320,
+   "height": 192,
+   "png": "kitchen-sink-effects-f0.png",
+   "rgbaFnv": "1fe5721b"
+  },
+  {
+   "name": "kitchen-sink-effects-f12",
+   "group": "kitchen-sink",
+   "doc": "kitchen-sink",
+   "frame": 12,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 8,
+   "note": "Frame 12 of the whole kitchen sink, effects on (outline, shadow, glow, blur, adjust): waits for phase 8.",
+   "width": 320,
+   "height": 192,
+   "png": "kitchen-sink-effects-f12.png",
+   "rgbaFnv": "db8064d1"
+  }
+ ],
+ "skipped": [
+  {
+   "name": "onion skins",
+   "why": "RenderOptions has no onion setting: onion skins are drawn by the editor canvas (src/canvas), not by render.ts, so there is nothing for the renderer to be checked against."
+  },
+  {
+   "name": "layerFilter option",
+   "why": "It is a function, so it cannot be written down in cases.json. Its effect is the same as hiding layers, which layer-hidden covers."
+  },
+  {
+   "name": "layer effects, shape effects, text, particles, paper tooth (dry media)",
+   "why": "Phase 8. Effects are in the kitchen-sink-effects cases (phase 8)."
+  },
+  {
+   "name": "reference layers and layer pictures",
+   "why": "Drawn by the editor canvas only; render.ts never shows them."
+  }
+ ]
+}
