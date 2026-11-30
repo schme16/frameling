@@ -1,0 +1,96 @@
+//! The draw ops a posed frame turns into, in view space (device pixels), and nothing else.
+//!
+//! Every transform (camera, instance matrices, zoom, device scale) is composed in f64 on the CPU by the scene builder and
+//! applied to the geometry there, so an op only holds coordinates that are the size of the view. This is what keeps Vello on
+//! the GPU honest (its transforms are f32 and it draws nothing far from the origin). Both back ends read the same ops.
+
+use std::collections::BTreeSet;
+
+use kurbo::{Affine, BezPath};
+use vello::peniko::color::{AlphaColor, Srgb};
+use vello::peniko::{BlendMode, Fill, Gradient};
+
+/// A paint: a plain colour or a gradient. Alpha (the shape's opacity) is already folded into the colours.
+#[derive(Clone, Debug)]
+pub enum Paint {
+    /// Straight (not premultiplied) sRGB.
+    Solid(AlphaColor<Srgb>),
+    /// A gradient, with the transform that takes its own space to view space (None when the gradient is already in view space).
+    Gradient { gradient: Gradient, transform: Option<Affine> },
+}
+
+/// One thing to draw. (Fills are the big variant; a scene is built once and walked once, so boxing would only add a hop.)
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone, Debug)]
+pub enum Op {
+    /// Fill a path (view space).
+    Fill { path: BezPath, rule: Fill, paint: Paint },
+    /// Start a layer: what follows is drawn on its own, then laid on what is under it with `blend` and `alpha`, cut to `clip`
+    /// (the whole view when None).
+    PushLayer { clip: Option<BezPath>, blend: BlendMode, alpha: f32 },
+    /// End the newest layer.
+    PopLayer,
+}
+
+/// A frame as ops.
+#[derive(Clone, Debug, Default)]
+pub struct Scene {
+    /// The picture's size in pixels.
+    pub width: u32,
+    pub height: u32,
+    pub ops: Vec<Op>,
+    /// Things the frame has that this wave does not draw (blend modes, effects, pixel layers...), in plain words. The frame is
+    /// drawn without them.
+    pub unsupported: BTreeSet<String>,
+}
+
+impl Scene {
+    /// How many fills the scene has.
+    pub fn fills(&self) -> usize {
+        self.ops.iter().filter(|o| matches!(o, Op::Fill { .. })).count()
+    }
+}
+
+/// Where the picture is looking: its size in pixels and the matrix that takes document pixels to it, composed in f64.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct View {
+    pub width: u32,
+    pub height: u32,
+    /// Document pixels to picture pixels: `[a, b, c, d, e, f]`, x' = a x + c y + e.
+    pub transform: [f64; 6],
+}
+
+impl View {
+    /// What an export draws: the stage at `scale`, as big as the document times the scale, rounded (at least 1 pixel).
+    pub fn export(doc_width: f64, doc_height: f64, scale: f64) -> View {
+        View { width: (doc_width * scale).round().max(1.0) as u32, height: (doc_height * scale).round().max(1.0) as u32, transform: [scale, 0.0, 0.0, scale, 0.0, 0.0] }
+    }
+
+    /// An editor view: a `width` x `height` window on the stage panned so document point `centre` is at the window's middle,
+    /// at `zoom` times `device_scale` pixels per document pixel.
+    pub fn window(width: u32, height: u32, centre: (f64, f64), zoom: f64, device_scale: f64) -> View {
+        let k = zoom * device_scale;
+        View { width, height, transform: [k, 0.0, 0.0, k, width as f64 / 2.0 - centre.0 * k, height as f64 / 2.0 - centre.1 * k] }
+    }
+}
+
+/// What to draw, as `RenderOptions` in render.ts.
+#[derive(Clone, Copy, Debug)]
+pub struct RenderOptions {
+    /// Paint the document background.
+    pub background: bool,
+    /// Ignore layer visibility.
+    pub include_hidden: bool,
+    /// Look through the camera when the document has one.
+    pub camera: bool,
+    /// How far (in picture pixels) the straight pieces curves are cut into may stray from the true curve; 0 keeps the curves
+    /// for the engine to cut. The engines cut at about a quarter of a pixel, which is visibly rough on edges (mean error against
+    /// an 8x supersampled truth, 0.33 of 255 on a curved fill, against 0.05 at 0.03), so the builder cuts finely itself.
+    pub flatten: f64,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        RenderOptions { background: true, include_hidden: false, camera: true, flatten: 0.03 }
+    }
+}
