@@ -40,7 +40,26 @@ NATIVE_GOLDENS=1 npx vitest run test/native/settle.gen.test.ts   # the store's s
 NATIVE_GOLDENS=1 npx vitest run test/native/settle-variations.gen.test.ts   # the variations settler, gzipped
 NATIVE_GOLDENS=1 npx vitest run test/native/registry.gen.test.ts   # registry, owners and choices: the whole app's catalogue and scripted runs, gzipped
 NATIVE_GOLDENS=1 npx vitest run test/native/keys.gen.test.ts   # shortcuts: combos, labels, text, the real commands per set, binding changes (gzipped)
+npm run build && NATIVE_GOLDENS=1 npx vitest run test/native/render.gen.test.ts   # pictures from today's renderer: needs the build, draws in Electron under xvfb
 ```
+
+### Render goldens (`goldens/render`)
+
+The reference pictures for the renderer (phase 3). Cases are in `test/native/renderCases.ts`: about 120 small, focused documents
+(one thing each: fills, holes, brush lines, line styles, trims, tips, gradients, layer opacity, every blend mode, folders, pixel
+layers, tilemaps, symbols and tweens, camera, repeats, background, scale, kitchen sink frames). The generator saves each document
+with today's `saveFile` (`docs/<name>.frameling`, which fl-format's reader opens), then `scripts/native/render-goldens.cjs` draws it
+through the built app's real Canvas2D with software drawing (no GPU), and writes `<case>.png` and fills in `cases.json`.
+
+- `cases.json` per case: document, frame, scale, render options (`background`, `includeHidden`, `camera`), a starting tolerance
+  (`maxChannel`, `maxShare`), `phase` (3, or 8 for what needs effects) and the picture's size and an FNV-1a of its bytes. It also
+  lists what was skipped and why (onion skins are not drawn by the renderer, for one).
+- Pictures are **straight (not premultiplied) 8-bit RGBA**, sRGB, as getImageData gives them.
+- They are a reference to match or beat, not to copy pixel for pixel. `fl_render::golden` loads them and compares any engine's
+  straight-alpha RGBA8 buffer with them: `compare` returns the mean and largest difference and the share of pixels that differ or
+  are beyond the tolerance; `check` also writes golden | picture | difference to `native/target/render-diffs/<case>.png` on a miss.
+- Two runs are byte-identical (documents, pictures and cases.json). The harness uses software drawing with the colour pinned to
+  sRGB (`scripts/lib/gpu.cjs`), so a GPU does not change them.
 
 ## House rules
 

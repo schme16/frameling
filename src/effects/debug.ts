@@ -1,6 +1,7 @@
 // With ?debug, the renderer for scripts/e2e/effects.cjs, which checks compositing pixels in a real browser canvas.
 import { renderFrameToCanvas } from '../core/render';
 import { store } from '../core/store';
+import { loadFile } from '../io/file';
 import { nativeFilterWorks, setFilterOverride } from './filterSupport';
 import { effectsGpuStats, setEffectsGpu } from './effectsGL';
 import { blitPixelsGpu, gpuStats, setPixelBlendGpu } from './pixelBlendGL';
@@ -16,6 +17,20 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).has(
     pixels(doc: Parameters<typeof renderFrameToCanvas>[0], frame = 0, scale = 1) {
       const c = renderFrameToCanvas(doc, frame, scale);
       return Array.from(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data);
+    },
+    /**
+     * A frame of a saved `.frameling` file (base64 bytes), read by the real loader and drawn by the single renderer, as straight
+     * (not premultiplied) RGBA from getImageData: what the native goldens (scripts/native/render-goldens.cjs) are made of.
+     */
+    renderSaved(fileBase64: string, frame = 0, scale = 1, opts: { background?: boolean; includeHidden?: boolean; camera?: boolean } = {}) {
+      const bin = atob(fileBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const c = renderFrameToCanvas(loadFile(bytes).doc, frame, scale, opts);
+      const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
+      let s = '';
+      for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
+      return { width: c.width, height: c.height, rgba: btoa(s) };
     },
     /** Loads the document into the editor and reads its canvas at document pixels [x, y] (RGBA), after it paints. */
     async editorPixels(doc: Parameters<typeof renderFrameToCanvas>[0], frame: number, points: [number, number][], activeLayerId?: string) {
