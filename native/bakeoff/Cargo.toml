@@ -1,0 +1,9 @@
+# The engine bake-off: its own workspace, not a member of native/Cargo.toml, so it cannot disturb the real crates.
+[workspace]
+resolver = "2"
+members = ["common", "e-tinyskia", "e-vellocpu", "e-vello", "e-hybrid", "e-skia", "e-femtovg", "e-cairo"]
+
+[profile.release]
+opt-level = 3
+debug = false
+codegen-units = 16

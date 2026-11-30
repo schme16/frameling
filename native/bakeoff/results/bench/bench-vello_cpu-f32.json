@@ -1,0 +1,28 @@
+{
+  "add_one_cached": {
+    "max_ms": 5.075831,
+    "median_ms": 3.28938,
+    "min_ms": 3.233365,
+    "notes": [],
+    "p95_ms": 4.273507,
+    "runs": 40
+  },
+  "full_frame": {
+    "max_ms": 50.910613,
+    "median_ms": 45.4552555,
+    "min_ms": 41.975933,
+    "notes": [],
+    "p95_ms": 47.664159,
+    "runs": 40
+  },
+  "info": "vello_cpu 0.4, CPU, 8 worker threads, f32 (OptimizeQuality) pipeline",
+  "pan": {
+    "max_ms": 47.53363,
+    "median_ms": 42.739281500000004,
+    "min_ms": 38.658288,
+    "notes": [],
+    "p95_ms": 45.829242,
+    "runs": 40
+  },
+  "strokes": 5000
+}

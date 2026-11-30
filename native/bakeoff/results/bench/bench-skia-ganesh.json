@@ -1,0 +1,34 @@
+{
+  "add_one_cached": {
+    "max_ms": 0.20557799999999998,
+    "median_ms": 0.15708899999999998,
+    "min_ms": 0.149529,
+    "notes": [
+      "scene build median 0.09 ms, render + wait median 0.06 ms"
+    ],
+    "p95_ms": 0.192978,
+    "runs": 40
+  },
+  "full_frame": {
+    "max_ms": 318.342154,
+    "median_ms": 296.72334049999995,
+    "min_ms": 270.111168,
+    "notes": [
+      "scene build median 206.12 ms, render + wait median 90.37 ms"
+    ],
+    "p95_ms": 304.716272,
+    "runs": 40
+  },
+  "info": "skia-safe 0.158, Ganesh on Vulkan on NVIDIA GeForce RTX 4080 SUPER, 1 samples",
+  "pan": {
+    "max_ms": 334.80069699999996,
+    "median_ms": 274.6312025,
+    "min_ms": 221.46711,
+    "notes": [
+      "scene build median 200.76 ms, render + wait median 73.25 ms"
+    ],
+    "p95_ms": 316.241408,
+    "runs": 40
+  },
+  "strokes": 5000
+}

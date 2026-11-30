@@ -1,0 +1,24 @@
+{
+  "full_frame": {
+    "max_ms": 137.69311100000002,
+    "median_ms": 108.43399,
+    "min_ms": 106.661909,
+    "notes": [
+      "scene build median 82.73 ms, render + wait median 25.35 ms"
+    ],
+    "p95_ms": 131.306992,
+    "runs": 40
+  },
+  "info": "femtovg 0.28, wgpu renderer on wgpu 30, adapter NVIDIA GeForce RTX 4080 SUPER (Vulkan, driver NVIDIA)",
+  "pan": {
+    "max_ms": 139.926893,
+    "median_ms": 122.670556,
+    "min_ms": 97.297413,
+    "notes": [
+      "scene build median 80.57 ms, render + wait median 40.07 ms"
+    ],
+    "p95_ms": 135.851266,
+    "runs": 40
+  },
+  "strokes": 5000
+}

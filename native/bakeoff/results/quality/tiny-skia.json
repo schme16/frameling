@@ -1,0 +1,27 @@
+{
+  "blends": {
+    "first_ms": 2.240236,
+    "median_ms": 1.716236,
+    "notes": [],
+    "p95_ms": 1.8461040000000002
+  },
+  "images": {
+    "first_ms": 1.004581,
+    "median_ms": 0.649987,
+    "notes": [],
+    "p95_ms": 1.01642
+  },
+  "info": "tiny-skia 0.12, CPU, one thread, 8-bit premultiplied",
+  "layers": {
+    "first_ms": 4.058199999999999,
+    "median_ms": 4.019641,
+    "notes": [],
+    "p95_ms": 4.10189
+  },
+  "mesh": {
+    "first_ms": 78.78781,
+    "median_ms": 78.33258,
+    "notes": [],
+    "p95_ms": 78.980498
+  }
+}

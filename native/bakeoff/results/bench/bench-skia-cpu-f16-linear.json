@@ -1,0 +1,34 @@
+{
+  "add_one_cached": {
+    "max_ms": 0.14474900000000002,
+    "median_ms": 0.140054,
+    "min_ms": 0.137239,
+    "notes": [
+      "scene build median 0.14 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 0.144418,
+    "runs": 40
+  },
+  "full_frame": {
+    "max_ms": 645.767724,
+    "median_ms": 629.4350935,
+    "min_ms": 623.078734,
+    "notes": [
+      "scene build median 629.43 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 638.508876,
+    "runs": 40
+  },
+  "info": "skia-safe 0.158, CPU raster, half-float linear light",
+  "pan": {
+    "max_ms": 661.049774,
+    "median_ms": 573.618347,
+    "min_ms": 476.07426000000004,
+    "notes": [
+      "scene build median 573.62 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 645.704855,
+    "runs": 40
+  },
+  "strokes": 5000
+}

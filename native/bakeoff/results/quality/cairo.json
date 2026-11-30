@@ -1,0 +1,75 @@
+{
+  "blends": {
+    "first_ms": 1.981503,
+    "median_ms": 1.334949,
+    "notes": [],
+    "p95_ms": 1.4643080000000002
+  },
+  "clipping": {
+    "first_ms": 1.359379,
+    "median_ms": 0.7371740000000001,
+    "notes": [],
+    "p95_ms": 0.914972
+  },
+  "compose": {
+    "first_ms": 0.420156,
+    "median_ms": 0.296738,
+    "notes": [],
+    "p95_ms": 0.38540599999999997
+  },
+  "fillrules": {
+    "first_ms": 0.199589,
+    "median_ms": 0.05441,
+    "notes": [],
+    "p95_ms": 0.087039
+  },
+  "freehand": {
+    "first_ms": 11.220627,
+    "median_ms": 10.776829999999999,
+    "notes": [],
+    "p95_ms": 10.79511
+  },
+  "gradients": {
+    "first_ms": 0.798233,
+    "median_ms": 0.35339699999999996,
+    "notes": [],
+    "p95_ms": 0.360357
+  },
+  "hairlines": {
+    "first_ms": 0.5161760000000001,
+    "median_ms": 0.293237,
+    "notes": [],
+    "p95_ms": 0.334567
+  },
+  "images": {
+    "first_ms": 2.848986,
+    "median_ms": 2.208371,
+    "notes": [],
+    "p95_ms": 2.735137
+  },
+  "info": "cairo 1.18.0 (pixman), CPU, one thread, 8-bit premultiplied",
+  "layers": {
+    "first_ms": 4.642691,
+    "median_ms": 4.515922000000001,
+    "notes": [],
+    "p95_ms": 4.689041
+  },
+  "mesh": {
+    "first_ms": 7.383578,
+    "median_ms": 6.616705,
+    "notes": [],
+    "p95_ms": 6.7961540000000005
+  },
+  "precision": {
+    "first_ms": 0.484976,
+    "median_ms": 0.186459,
+    "notes": [],
+    "p95_ms": 0.49513599999999997
+  },
+  "seams": {
+    "first_ms": 0.7374839999999999,
+    "median_ms": 0.090279,
+    "notes": [],
+    "p95_ms": 0.232728
+  }
+}

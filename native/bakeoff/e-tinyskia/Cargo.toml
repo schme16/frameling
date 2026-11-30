@@ -1,0 +1,8 @@
+[package]
+name = "e-tinyskia"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bk-common = { path = "../common" }
+tiny-skia = "0.12"

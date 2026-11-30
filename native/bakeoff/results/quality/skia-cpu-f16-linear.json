@@ -1,0 +1,99 @@
+{
+  "blends": {
+    "first_ms": 2.251741,
+    "median_ms": 0.999272,
+    "notes": [
+      "scene build median 1.04 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 1.004672
+  },
+  "clipping": {
+    "first_ms": 1.927164,
+    "median_ms": 0.927023,
+    "notes": [
+      "scene build median 1.08 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 0.951002
+  },
+  "compose": {
+    "first_ms": 2.4878489999999998,
+    "median_ms": 1.957123,
+    "notes": [
+      "scene build median 1.98 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 1.964824
+  },
+  "fillrules": {
+    "first_ms": 0.711954,
+    "median_ms": 0.08257,
+    "notes": [
+      "scene build median 0.13 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 0.096109
+  },
+  "freehand": {
+    "first_ms": 12.391387,
+    "median_ms": 10.193626,
+    "notes": [
+      "scene build median 10.93 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 10.290704
+  },
+  "gradients": {
+    "first_ms": 1.532147,
+    "median_ms": 0.45734600000000003,
+    "notes": [
+      "scene build median 0.52 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 0.466856
+  },
+  "hairlines": {
+    "first_ms": 1.124481,
+    "median_ms": 0.20006900000000002,
+    "notes": [
+      "scene build median 0.33 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 0.213529
+  },
+  "images": {
+    "first_ms": 2.985116,
+    "median_ms": 1.071151,
+    "notes": [
+      "scene build median 1.86 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 1.0792009999999999
+  },
+  "info": "skia-safe 0.158, CPU raster, half-float linear light",
+  "layers": {
+    "first_ms": 4.833149,
+    "median_ms": 4.575432,
+    "notes": [
+      "scene build median 4.00 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 4.679922
+  },
+  "mesh": {
+    "first_ms": 5.569854,
+    "median_ms": 4.257884,
+    "notes": [
+      "scene build median 4.46 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 4.490633
+  },
+  "precision": {
+    "first_ms": 3.53622,
+    "median_ms": 1.9784440000000003,
+    "notes": [
+      "scene build median 2.65 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 2.0143240000000002
+  },
+  "seams": {
+    "first_ms": 1.7778150000000001,
+    "median_ms": 0.212748,
+    "notes": [
+      "scene build median 0.65 ms, render + wait median 0.00 ms"
+    ],
+    "p95_ms": 0.234618
+  }
+}

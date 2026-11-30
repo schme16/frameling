@@ -1,0 +1,2186 @@
+{
+ "vs_canvas2d": {
+  "seams": {
+   "tiny-skia": {
+    "mae": 0.274,
+    "over8": 1.67,
+    "max": 73
+   },
+   "tiny-skia-linearlight": {
+    "mae": 1.135,
+    "over8": 3.34,
+    "max": 112
+   },
+   "vello_cpu": {
+    "mae": 0.161,
+    "over8": 1.03,
+    "max": 59
+   },
+   "vello_cpu-1t": {
+    "mae": 0.161,
+    "over8": 1.03,
+    "max": 59
+   },
+   "vello_cpu-f32": {
+    "mae": 0.16,
+    "over8": 1.03,
+    "max": 59
+   },
+   "vello": {
+    "mae": 0.168,
+    "over8": 1.02,
+    "max": 59
+   },
+   "vello-msaa16": {
+    "mae": 0.246,
+    "over8": 1.57,
+    "max": 63
+   },
+   "vello_hybrid": {
+    "mae": 0.156,
+    "over8": 1.03,
+    "max": 60
+   },
+   "skia-cpu": {
+    "mae": 0.192,
+    "over8": 0.97,
+    "max": 59
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 1.095,
+    "over8": 3.31,
+    "max": 102
+   },
+   "skia-ganesh": {
+    "mae": 0.155,
+    "over8": 0.94,
+    "max": 86
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.806,
+    "over8": 2.75,
+    "max": 81
+   },
+   "skia-graphite": {
+    "mae": 0.324,
+    "over8": 1.13,
+    "max": 81
+   },
+   "femtovg": {
+    "mae": 0.609,
+    "over8": 2.36,
+    "max": 86
+   },
+   "cairo": {
+    "mae": 0.177,
+    "over8": 0.99,
+    "max": 60
+   }
+  },
+  "freehand": {
+   "tiny-skia": {
+    "mae": 1.119,
+    "over8": 4.24,
+    "max": 39
+   },
+   "tiny-skia-linearlight": {
+    "mae": 23.343,
+    "over8": 77.35,
+    "max": 115
+   },
+   "vello_cpu": {
+    "mae": 0.987,
+    "over8": 2.69,
+    "max": 68
+   },
+   "vello_cpu-1t": {
+    "mae": 0.987,
+    "over8": 2.69,
+    "max": 68
+   },
+   "vello_cpu-f32": {
+    "mae": 0.94,
+    "over8": 2.66,
+    "max": 68
+   },
+   "vello": {
+    "mae": 0.922,
+    "over8": 2.66,
+    "max": 68
+   },
+   "vello-msaa16": {
+    "mae": 1.077,
+    "over8": 3.83,
+    "max": 40
+   },
+   "vello_hybrid": {
+    "mae": 0.92,
+    "over8": 2.69,
+    "max": 68
+   },
+   "skia-cpu": {
+    "mae": 1.129,
+    "over8": 5.06,
+    "max": 51
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 15.512,
+    "over8": 78.34,
+    "max": 86
+   },
+   "skia-ganesh": {
+    "mae": 1.434,
+    "over8": 9.68,
+    "max": 54
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 1.42,
+    "over8": 9.57,
+    "max": 54
+   },
+   "skia-graphite": {
+    "mae": 1.47,
+    "over8": 9.73,
+    "max": 67
+   },
+   "femtovg": {
+    "mae": 1.001,
+    "over8": 3.75,
+    "max": 97
+   },
+   "cairo": {
+    "mae": 1.092,
+    "over8": 3.11,
+    "max": 34
+   }
+  },
+  "hairlines": {
+   "tiny-skia": {
+    "mae": 0.993,
+    "over8": 3.75,
+    "max": 89
+   },
+   "tiny-skia-linearlight": {
+    "mae": 2.875,
+    "over8": 6.83,
+    "max": 131
+   },
+   "vello_cpu": {
+    "mae": 0.682,
+    "over8": 3.16,
+    "max": 58
+   },
+   "vello_cpu-1t": {
+    "mae": 0.682,
+    "over8": 3.16,
+    "max": 58
+   },
+   "vello_cpu-f32": {
+    "mae": 0.683,
+    "over8": 3.06,
+    "max": 58
+   },
+   "vello": {
+    "mae": 0.681,
+    "over8": 3.12,
+    "max": 80
+   },
+   "vello-msaa16": {
+    "mae": 0.78,
+    "over8": 3.78,
+    "max": 75
+   },
+   "vello_hybrid": {
+    "mae": 0.682,
+    "over8": 3.06,
+    "max": 58
+   },
+   "skia-cpu": {
+    "mae": 0.986,
+    "over8": 4.05,
+    "max": 89
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 3.19,
+    "over8": 7.76,
+    "max": 131
+   },
+   "skia-ganesh": {
+    "mae": 1.162,
+    "over8": 3.69,
+    "max": 209
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 1.319,
+    "over8": 4.45,
+    "max": 149
+   },
+   "skia-graphite": {
+    "mae": 1.057,
+    "over8": 3.42,
+    "max": 149
+   },
+   "femtovg": {
+    "mae": 0.802,
+    "over8": 3.18,
+    "max": 80
+   },
+   "cairo": {
+    "mae": 0.768,
+    "over8": 3.54,
+    "max": 58
+   }
+  },
+  "precision": {
+   "tiny-skia": {
+    "mae": 0.433,
+    "over8": 1.92,
+    "max": 87
+   },
+   "tiny-skia-linearlight": {
+    "mae": 0.5,
+    "over8": 2.17,
+    "max": 86
+   },
+   "vello_cpu": {
+    "mae": 0.543,
+    "over8": 2.2,
+    "max": 127
+   },
+   "vello_cpu-1t": {
+    "mae": 0.543,
+    "over8": 2.2,
+    "max": 127
+   },
+   "vello_cpu-f32": {
+    "mae": 0.544,
+    "over8": 2.19,
+    "max": 127
+   },
+   "vello": {
+    "mae": 2.76,
+    "over8": 3.17,
+    "max": 233
+   },
+   "vello-msaa16": {
+    "mae": 2.775,
+    "over8": 3.34,
+    "max": 233
+   },
+   "vello_hybrid": {
+    "mae": 0.544,
+    "over8": 2.19,
+    "max": 127
+   },
+   "skia-cpu": {
+    "mae": 0.546,
+    "over8": 1.89,
+    "max": 116
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 0.912,
+    "over8": 2.52,
+    "max": 166
+   },
+   "skia-ganesh": {
+    "mae": 0.632,
+    "over8": 1.84,
+    "max": 116
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.538,
+    "over8": 1.73,
+    "max": 106
+   },
+   "skia-graphite": {
+    "mae": 0.413,
+    "over8": 1.43,
+    "max": 103
+   },
+   "femtovg": {
+    "mae": 0.577,
+    "over8": 1.91,
+    "max": 207
+   },
+   "cairo": {
+    "mae": 0.573,
+    "over8": 2.23,
+    "max": 127
+   }
+  },
+  "gradients": {
+   "tiny-skia": {
+    "mae": 0.307,
+    "over8": 0.0,
+    "max": 3
+   },
+   "tiny-skia-linearlight": {
+    "mae": 14.285,
+    "over8": 53.12,
+    "max": 75
+   },
+   "vello_cpu": {
+    "mae": 0.389,
+    "over8": 0.0,
+    "max": 3
+   },
+   "vello_cpu-1t": {
+    "mae": 0.389,
+    "over8": 0.0,
+    "max": 3
+   },
+   "vello_cpu-f32": {
+    "mae": 0.322,
+    "over8": 0.0,
+    "max": 2
+   },
+   "vello": {
+    "mae": 0.559,
+    "over8": 0.0,
+    "max": 5
+   },
+   "vello-msaa16": {
+    "mae": 0.559,
+    "over8": 0.0,
+    "max": 5
+   },
+   "vello_hybrid": {
+    "mae": 0.323,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-cpu": {
+    "mae": 0.219,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 11.359,
+    "over8": 52.67,
+    "max": 74
+   },
+   "skia-ganesh": {
+    "mae": 0.212,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.212,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-graphite": {
+    "mae": 0.214,
+    "over8": 0.0,
+    "max": 2
+   },
+   "femtovg": {
+    "mae": 0.271,
+    "over8": 0.0,
+    "max": 2
+   },
+   "cairo": {
+    "mae": 0.213,
+    "over8": 0.0,
+    "max": 2
+   }
+  },
+  "blends": {
+   "tiny-skia": {
+    "mae": 0.454,
+    "over8": 1.87,
+    "max": 78
+   },
+   "tiny-skia-linearlight": {
+    "mae": 33.747,
+    "over8": 93.44,
+    "max": 246
+   },
+   "vello_cpu": {
+    "mae": 0.467,
+    "over8": 0.32,
+    "max": 38
+   },
+   "vello_cpu-1t": {
+    "mae": 0.467,
+    "over8": 0.32,
+    "max": 38
+   },
+   "vello_cpu-f32": {
+    "mae": 0.439,
+    "over8": 0.31,
+    "max": 37
+   },
+   "vello": {
+    "mae": 1.621,
+    "over8": 2.31,
+    "max": 76
+   },
+   "vello-msaa16": {
+    "mae": 1.627,
+    "over8": 2.36,
+    "max": 74
+   },
+   "vello_hybrid": {
+    "mae": 0.449,
+    "over8": 0.33,
+    "max": 154
+   },
+   "skia-cpu": {
+    "mae": 0.328,
+    "over8": 0.85,
+    "max": 95
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 33.675,
+    "over8": 93.48,
+    "max": 246
+   },
+   "skia-ganesh": {
+    "mae": 0.279,
+    "over8": 0.63,
+    "max": 60
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.291,
+    "over8": 0.75,
+    "max": 88
+   },
+   "skia-graphite": {
+    "mae": 0.291,
+    "over8": 0.75,
+    "max": 88
+   },
+   "femtovg": {
+    "mae": 0.394,
+    "over8": 0.84,
+    "max": 78
+   },
+   "cairo": {
+    "mae": 0.331,
+    "over8": 0.85,
+    "max": 176
+   }
+  },
+  "compose": {
+   "tiny-skia": {
+    "mae": 5.002,
+    "over8": 5.05,
+    "max": 193
+   },
+   "tiny-skia-linearlight": {
+    "mae": 7.984,
+    "over8": 23.25,
+    "max": 193
+   },
+   "vello_cpu": {
+    "mae": 4.988,
+    "over8": 4.8,
+    "max": 193
+   },
+   "vello_cpu-1t": {
+    "mae": 4.988,
+    "over8": 4.8,
+    "max": 193
+   },
+   "vello_cpu-f32": {
+    "mae": 4.989,
+    "over8": 4.8,
+    "max": 193
+   },
+   "vello": {
+    "mae": 2.24,
+    "over8": 2.48,
+    "max": 193
+   },
+   "vello-msaa16": {
+    "mae": 2.247,
+    "over8": 2.76,
+    "max": 193
+   },
+   "vello_hybrid": {
+    "mae": 0.108,
+    "over8": 0.65,
+    "max": 57
+   },
+   "skia-cpu": {
+    "mae": 4.999,
+    "over8": 4.94,
+    "max": 193
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 7.895,
+    "over8": 23.17,
+    "max": 193
+   },
+   "skia-ganesh": {
+    "mae": 5.013,
+    "over8": 5.01,
+    "max": 193
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 4.997,
+    "over8": 4.82,
+    "max": 193
+   },
+   "skia-graphite": {
+    "mae": 4.997,
+    "over8": 4.82,
+    "max": 193
+   },
+   "femtovg": {
+    "mae": 4.949,
+    "over8": 4.93,
+    "max": 193
+   },
+   "cairo": {
+    "mae": 0.169,
+    "over8": 0.83,
+    "max": 63
+   }
+  },
+  "layers": {
+   "tiny-skia": {
+    "mae": 0.422,
+    "over8": 1.12,
+    "max": 81
+   },
+   "tiny-skia-linearlight": {
+    "mae": 4.483,
+    "over8": 8.42,
+    "max": 109
+   },
+   "vello_cpu": {
+    "mae": 0.533,
+    "over8": 0.73,
+    "max": 67
+   },
+   "vello_cpu-1t": {
+    "mae": 0.533,
+    "over8": 0.73,
+    "max": 67
+   },
+   "vello_cpu-f32": {
+    "mae": 0.41,
+    "over8": 0.71,
+    "max": 66
+   },
+   "vello": {
+    "mae": 0.441,
+    "over8": 0.75,
+    "max": 67
+   },
+   "vello-msaa16": {
+    "mae": 0.458,
+    "over8": 0.94,
+    "max": 66
+   },
+   "vello_hybrid": {
+    "mae": 0.4,
+    "over8": 0.73,
+    "max": 66
+   },
+   "skia-cpu": {
+    "mae": 0.477,
+    "over8": 1.06,
+    "max": 94
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 16.727,
+    "over8": 39.53,
+    "max": 142
+   },
+   "skia-ganesh": {
+    "mae": 0.412,
+    "over8": 1.31,
+    "max": 72
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.372,
+    "over8": 1.23,
+    "max": 74
+   },
+   "skia-graphite": {
+    "mae": 0.41,
+    "over8": 1.23,
+    "max": 74
+   },
+   "femtovg": {
+    "mae": 0.5,
+    "over8": 1.24,
+    "max": 70
+   },
+   "cairo": {
+    "mae": 0.416,
+    "over8": 1.02,
+    "max": 70
+   }
+  },
+  "fillrules": {
+   "tiny-skia": {
+    "mae": 0.199,
+    "over8": 1.34,
+    "max": 88
+   },
+   "tiny-skia-linearlight": {
+    "mae": 0.304,
+    "over8": 1.53,
+    "max": 107
+   },
+   "vello_cpu": {
+    "mae": 0.155,
+    "over8": 0.98,
+    "max": 68
+   },
+   "vello_cpu-1t": {
+    "mae": 0.155,
+    "over8": 0.98,
+    "max": 68
+   },
+   "vello_cpu-f32": {
+    "mae": 0.155,
+    "over8": 0.99,
+    "max": 68
+   },
+   "vello": {
+    "mae": 0.166,
+    "over8": 1.01,
+    "max": 71
+   },
+   "vello-msaa16": {
+    "mae": 0.189,
+    "over8": 1.38,
+    "max": 221
+   },
+   "vello_hybrid": {
+    "mae": 0.155,
+    "over8": 1.0,
+    "max": 68
+   },
+   "skia-cpu": {
+    "mae": 0.209,
+    "over8": 1.15,
+    "max": 107
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 0.313,
+    "over8": 1.62,
+    "max": 138
+   },
+   "skia-ganesh": {
+    "mae": 0.248,
+    "over8": 1.06,
+    "max": 89
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.248,
+    "over8": 1.06,
+    "max": 89
+   },
+   "skia-graphite": {
+    "mae": 0.225,
+    "over8": 0.98,
+    "max": 89
+   },
+   "femtovg": {
+    "mae": 0.373,
+    "over8": 1.37,
+    "max": 206
+   },
+   "cairo": {
+    "mae": 0.2,
+    "over8": 1.17,
+    "max": 78
+   }
+  },
+  "images": {
+   "tiny-skia": {
+    "mae": 0.066,
+    "over8": 0.0,
+    "max": 230
+   },
+   "tiny-skia-linearlight": {
+    "mae": 28.336,
+    "over8": 30.33,
+    "max": 253
+   },
+   "vello_cpu": {
+    "mae": 0.102,
+    "over8": 0.0,
+    "max": 230
+   },
+   "vello_cpu-1t": {
+    "mae": 0.102,
+    "over8": 0.0,
+    "max": 230
+   },
+   "vello_cpu-f32": {
+    "mae": 0.07,
+    "over8": 0.0,
+    "max": 230
+   },
+   "vello": {
+    "mae": 0.024,
+    "over8": 0.0,
+    "max": 230
+   },
+   "vello-msaa16": {
+    "mae": 0.024,
+    "over8": 0.0,
+    "max": 230
+   },
+   "vello_hybrid": {
+    "mae": 0.365,
+    "over8": 0.54,
+    "max": 230
+   },
+   "skia-cpu": {
+    "mae": 3.071,
+    "over8": 10.58,
+    "max": 230
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 4.246,
+    "over8": 14.34,
+    "max": 230
+   },
+   "skia-ganesh": {
+    "mae": 3.074,
+    "over8": 10.65,
+    "max": 143
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 3.072,
+    "over8": 10.65,
+    "max": 143
+   },
+   "skia-graphite": {
+    "mae": 0.204,
+    "over8": 1.23,
+    "max": 54
+   },
+   "femtovg": {
+    "mae": 3.079,
+    "over8": 10.68,
+    "max": 140
+   },
+   "cairo": {
+    "mae": 2.964,
+    "over8": 9.44,
+    "max": 230
+   }
+  },
+  "mesh": {
+   "tiny-skia": {
+    "mae": 0.122,
+    "over8": 0.47,
+    "max": 37
+   },
+   "tiny-skia-linearlight": {
+    "mae": 53.6,
+    "over8": 51.75,
+    "max": 236
+   },
+   "vello_cpu": {
+    "mae": 0.111,
+    "over8": 0.17,
+    "max": 37
+   },
+   "vello_cpu-1t": {
+    "mae": 0.111,
+    "over8": 0.17,
+    "max": 37
+   },
+   "vello_cpu-f32": {
+    "mae": 0.092,
+    "over8": 0.18,
+    "max": 37
+   },
+   "vello": {
+    "mae": 0.093,
+    "over8": 0.18,
+    "max": 38
+   },
+   "vello-msaa16": {
+    "mae": 0.128,
+    "over8": 0.48,
+    "max": 42
+   },
+   "vello_hybrid": {
+    "mae": 0.098,
+    "over8": 0.2,
+    "max": 100
+   },
+   "skia-cpu": {
+    "mae": 0.119,
+    "over8": 0.39,
+    "max": 45
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 0.418,
+    "over8": 2.41,
+    "max": 64
+   },
+   "skia-ganesh": {
+    "mae": 0.073,
+    "over8": 0.19,
+    "max": 24
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.134,
+    "over8": 0.64,
+    "max": 56
+   },
+   "skia-graphite": {
+    "mae": 0.209,
+    "over8": 1.33,
+    "max": 30
+   },
+   "femtovg": {
+    "mae": 69.965,
+    "over8": 58.49,
+    "max": 236
+   },
+   "cairo": {
+    "mae": 0.263,
+    "over8": 1.35,
+    "max": 69
+   }
+  },
+  "clipping": {
+   "tiny-skia": {
+    "mae": 2.128,
+    "over8": 1.85,
+    "max": 226
+   },
+   "tiny-skia-linearlight": {
+    "mae": 7.787,
+    "over8": 32.91,
+    "max": 231
+   },
+   "vello_cpu": {
+    "mae": 0.249,
+    "over8": 0.29,
+    "max": 53
+   },
+   "vello_cpu-1t": {
+    "mae": 0.249,
+    "over8": 0.29,
+    "max": 53
+   },
+   "vello_cpu-f32": {
+    "mae": 0.197,
+    "over8": 0.29,
+    "max": 53
+   },
+   "vello": {
+    "mae": 2.062,
+    "over8": 2.08,
+    "max": 230
+   },
+   "vello-msaa16": {
+    "mae": 2.072,
+    "over8": 2.18,
+    "max": 230
+   },
+   "vello_hybrid": {
+    "mae": 0.17,
+    "over8": 0.29,
+    "max": 52
+   },
+   "skia-cpu": {
+    "mae": 2.007,
+    "over8": 2.1,
+    "max": 230
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 5.754,
+    "over8": 33.28,
+    "max": 230
+   },
+   "skia-ganesh": {
+    "mae": 1.988,
+    "over8": 2.13,
+    "max": 230
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 2.122,
+    "over8": 2.65,
+    "max": 230
+   },
+   "skia-graphite": {
+    "mae": 2.01,
+    "over8": 2.26,
+    "max": 230
+   },
+   "femtovg": {
+    "mae": 0.157,
+    "over8": 0.31,
+    "max": 43
+   },
+   "cairo": {
+    "mae": 0.148,
+    "over8": 0.23,
+    "max": 47
+   }
+  }
+ },
+ "vs_truth": {
+  "seams": {
+   "tiny-skia": {
+    "mae": 0.791,
+    "over8": 3.21,
+    "max": 63
+   },
+   "tiny-skia-linearlight": {
+    "mae": 1.646,
+    "over8": 3.39,
+    "max": 112
+   },
+   "vello_cpu": {
+    "mae": 0.627,
+    "over8": 1.97,
+    "max": 65
+   },
+   "vello_cpu-1t": {
+    "mae": 0.627,
+    "over8": 1.97,
+    "max": 65
+   },
+   "vello_cpu-f32": {
+    "mae": 0.623,
+    "over8": 1.97,
+    "max": 65
+   },
+   "vello": {
+    "mae": 0.623,
+    "over8": 1.97,
+    "max": 65
+   },
+   "vello-msaa16": {
+    "mae": 0.708,
+    "over8": 2.46,
+    "max": 65
+   },
+   "vello_hybrid": {
+    "mae": 0.624,
+    "over8": 1.97,
+    "max": 66
+   },
+   "skia-cpu": {
+    "mae": 0.733,
+    "over8": 2.72,
+    "max": 67
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 1.64,
+    "over8": 3.48,
+    "max": 115
+   },
+   "skia-ganesh": {
+    "mae": 0.667,
+    "over8": 2.28,
+    "max": 88
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.271,
+    "over8": 1.44,
+    "max": 56
+   },
+   "skia-graphite": {
+    "mae": 0.616,
+    "over8": 2.5,
+    "max": 56
+   },
+   "femtovg": {
+    "mae": 1.09,
+    "over8": 3.34,
+    "max": 88
+   },
+   "cairo": {
+    "mae": 0.626,
+    "over8": 1.99,
+    "max": 66
+   },
+   "canvas2d": {
+    "mae": 0.703,
+    "over8": 2.63,
+    "max": 65
+   }
+  },
+  "freehand": {
+   "tiny-skia": {
+    "mae": 0.47,
+    "over8": 0.49,
+    "max": 23
+   },
+   "tiny-skia-linearlight": {
+    "mae": 23.262,
+    "over8": 77.2,
+    "max": 115
+   },
+   "vello_cpu": {
+    "mae": 0.495,
+    "over8": 0.72,
+    "max": 58
+   },
+   "vello_cpu-1t": {
+    "mae": 0.495,
+    "over8": 0.72,
+    "max": 58
+   },
+   "vello_cpu-f32": {
+    "mae": 0.612,
+    "over8": 0.69,
+    "max": 58
+   },
+   "vello": {
+    "mae": 0.497,
+    "over8": 0.68,
+    "max": 58
+   },
+   "vello-msaa16": {
+    "mae": 0.748,
+    "over8": 1.44,
+    "max": 40
+   },
+   "vello_hybrid": {
+    "mae": 0.515,
+    "over8": 0.69,
+    "max": 58
+   },
+   "skia-cpu": {
+    "mae": 0.729,
+    "over8": 1.69,
+    "max": 30
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 15.432,
+    "over8": 78.48,
+    "max": 68
+   },
+   "skia-ganesh": {
+    "mae": 1.465,
+    "over8": 7.66,
+    "max": 50
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 1.458,
+    "over8": 7.57,
+    "max": 50
+   },
+   "skia-graphite": {
+    "mae": 1.473,
+    "over8": 7.5,
+    "max": 59
+   },
+   "femtovg": {
+    "mae": 0.66,
+    "over8": 0.9,
+    "max": 103
+   },
+   "cairo": {
+    "mae": 0.687,
+    "over8": 0.13,
+    "max": 19
+   },
+   "canvas2d": {
+    "mae": 1.083,
+    "over8": 3.61,
+    "max": 39
+   }
+  },
+  "hairlines": {
+   "tiny-skia": {
+    "mae": 0.938,
+    "over8": 4.46,
+    "max": 63
+   },
+   "tiny-skia-linearlight": {
+    "mae": 2.781,
+    "over8": 6.51,
+    "max": 122
+   },
+   "vello_cpu": {
+    "mae": 0.076,
+    "over8": 0.16,
+    "max": 52
+   },
+   "vello_cpu-1t": {
+    "mae": 0.076,
+    "over8": 0.16,
+    "max": 52
+   },
+   "vello_cpu-f32": {
+    "mae": 0.072,
+    "over8": 0.16,
+    "max": 52
+   },
+   "vello": {
+    "mae": 0.063,
+    "over8": 0.15,
+    "max": 68
+   },
+   "vello-msaa16": {
+    "mae": 0.427,
+    "over8": 1.66,
+    "max": 68
+   },
+   "vello_hybrid": {
+    "mae": 0.072,
+    "over8": 0.16,
+    "max": 52
+   },
+   "skia-cpu": {
+    "mae": 0.922,
+    "over8": 4.44,
+    "max": 63
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 3.087,
+    "over8": 7.23,
+    "max": 112
+   },
+   "skia-ganesh": {
+    "mae": 1.013,
+    "over8": 3.68,
+    "max": 216
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 1.096,
+    "over8": 4.42,
+    "max": 136
+   },
+   "skia-graphite": {
+    "mae": 1.035,
+    "over8": 4.37,
+    "max": 136
+   },
+   "femtovg": {
+    "mae": 0.622,
+    "over8": 3.07,
+    "max": 57
+   },
+   "cairo": {
+    "mae": 0.286,
+    "over8": 1.2,
+    "max": 41
+   },
+   "canvas2d": {
+    "mae": 0.67,
+    "over8": 3.09,
+    "max": 63
+   }
+  },
+  "precision": {
+   "tiny-skia": {
+    "mae": 0.395,
+    "over8": 1.55,
+    "max": 128
+   },
+   "tiny-skia-linearlight": {
+    "mae": 0.465,
+    "over8": 2.04,
+    "max": 126
+   },
+   "vello_cpu": {
+    "mae": 0.314,
+    "over8": 1.12,
+    "max": 92
+   },
+   "vello_cpu-1t": {
+    "mae": 0.314,
+    "over8": 1.12,
+    "max": 92
+   },
+   "vello_cpu-f32": {
+    "mae": 0.311,
+    "over8": 1.12,
+    "max": 92
+   },
+   "vello": {
+    "mae": 2.924,
+    "over8": 3.37,
+    "max": 233
+   },
+   "vello-msaa16": {
+    "mae": 2.929,
+    "over8": 3.41,
+    "max": 233
+   },
+   "vello_hybrid": {
+    "mae": 0.311,
+    "over8": 1.12,
+    "max": 92
+   },
+   "skia-cpu": {
+    "mae": 0.498,
+    "over8": 1.82,
+    "max": 105
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 0.958,
+    "over8": 2.6,
+    "max": 133
+   },
+   "skia-ganesh": {
+    "mae": 0.655,
+    "over8": 2.31,
+    "max": 137
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.7,
+    "over8": 2.32,
+    "max": 137
+   },
+   "skia-graphite": {
+    "mae": 0.707,
+    "over8": 2.46,
+    "max": 140
+   },
+   "femtovg": {
+    "mae": 0.464,
+    "over8": 1.12,
+    "max": 200
+   },
+   "cairo": {
+    "mae": 0.073,
+    "over8": 0.24,
+    "max": 32
+   },
+   "canvas2d": {
+    "mae": 0.605,
+    "over8": 2.28,
+    "max": 127
+   }
+  },
+  "gradients": {
+   "tiny-skia": {
+    "mae": 0.034,
+    "over8": 0.0,
+    "max": 1
+   },
+   "tiny-skia-linearlight": {
+    "mae": 14.079,
+    "over8": 53.24,
+    "max": 74
+   },
+   "vello_cpu": {
+    "mae": 0.215,
+    "over8": 0.0,
+    "max": 2
+   },
+   "vello_cpu-1t": {
+    "mae": 0.215,
+    "over8": 0.0,
+    "max": 2
+   },
+   "vello_cpu-f32": {
+    "mae": 0.237,
+    "over8": 0.0,
+    "max": 2
+   },
+   "vello": {
+    "mae": 0.505,
+    "over8": 0.0,
+    "max": 5
+   },
+   "vello-msaa16": {
+    "mae": 0.505,
+    "over8": 0.0,
+    "max": 5
+   },
+   "vello_hybrid": {
+    "mae": 0.247,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-cpu": {
+    "mae": 0.142,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 11.151,
+    "over8": 52.72,
+    "max": 73
+   },
+   "skia-ganesh": {
+    "mae": 0.161,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.161,
+    "over8": 0.0,
+    "max": 2
+   },
+   "skia-graphite": {
+    "mae": 0.155,
+    "over8": 0.0,
+    "max": 2
+   },
+   "femtovg": {
+    "mae": 0.309,
+    "over8": 0.0,
+    "max": 2
+   },
+   "cairo": {
+    "mae": 0.142,
+    "over8": 0.0,
+    "max": 2
+   },
+   "canvas2d": {
+    "mae": 0.31,
+    "over8": 0.0,
+    "max": 3
+   }
+  },
+  "blends": {
+   "tiny-skia": {
+    "mae": 0.136,
+    "over8": 0.11,
+    "max": 21
+   },
+   "tiny-skia-linearlight": {
+    "mae": 33.703,
+    "over8": 93.41,
+    "max": 246
+   },
+   "vello_cpu": {
+    "mae": 0.684,
+    "over8": 1.91,
+    "max": 78
+   },
+   "vello_cpu-1t": {
+    "mae": 0.684,
+    "over8": 1.91,
+    "max": 78
+   },
+   "vello_cpu-f32": {
+    "mae": 0.674,
+    "over8": 1.92,
+    "max": 78
+   },
+   "vello": {
+    "mae": 1.834,
+    "over8": 3.55,
+    "max": 79
+   },
+   "vello-msaa16": {
+    "mae": 1.834,
+    "over8": 3.49,
+    "max": 79
+   },
+   "vello_hybrid": {
+    "mae": 0.698,
+    "over8": 1.92,
+    "max": 154
+   },
+   "skia-cpu": {
+    "mae": 0.302,
+    "over8": 1.36,
+    "max": 77
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 33.665,
+    "over8": 93.52,
+    "max": 246
+   },
+   "skia-ganesh": {
+    "mae": 0.42,
+    "over8": 2.15,
+    "max": 77
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.406,
+    "over8": 2.01,
+    "max": 83
+   },
+   "skia-graphite": {
+    "mae": 0.405,
+    "over8": 2.01,
+    "max": 83
+   },
+   "femtovg": {
+    "mae": 0.407,
+    "over8": 1.16,
+    "max": 77
+   },
+   "cairo": {
+    "mae": 0.349,
+    "over8": 1.37,
+    "max": 198
+   },
+   "canvas2d": {
+    "mae": 0.475,
+    "over8": 1.97,
+    "max": 77
+   }
+  },
+  "compose": {
+   "tiny-skia": {
+    "mae": 0.027,
+    "over8": 0.1,
+    "max": 14
+   },
+   "tiny-skia-linearlight": {
+    "mae": 3.066,
+    "over8": 19.08,
+    "max": 54
+   },
+   "vello_cpu": {
+    "mae": 0.123,
+    "over8": 0.79,
+    "max": 50
+   },
+   "vello_cpu-1t": {
+    "mae": 0.123,
+    "over8": 0.79,
+    "max": 50
+   },
+   "vello_cpu-f32": {
+    "mae": 0.14,
+    "over8": 0.79,
+    "max": 50
+   },
+   "vello": {
+    "mae": 2.884,
+    "over8": 3.21,
+    "max": 193
+   },
+   "vello-msaa16": {
+    "mae": 2.886,
+    "over8": 3.23,
+    "max": 193
+   },
+   "vello_hybrid": {
+    "mae": 5.062,
+    "over8": 5.04,
+    "max": 193
+   },
+   "skia-cpu": {
+    "mae": 0.053,
+    "over8": 0.35,
+    "max": 25
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 3.012,
+    "over8": 19.12,
+    "max": 55
+   },
+   "skia-ganesh": {
+    "mae": 0.045,
+    "over8": 0.19,
+    "max": 19
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.133,
+    "over8": 0.77,
+    "max": 72
+   },
+   "skia-graphite": {
+    "mae": 0.133,
+    "over8": 0.77,
+    "max": 72
+   },
+   "femtovg": {
+    "mae": 0.082,
+    "over8": 0.12,
+    "max": 183
+   },
+   "cairo": {
+    "mae": 4.99,
+    "over8": 4.23,
+    "max": 193
+   },
+   "canvas2d": {
+    "mae": 5.014,
+    "over8": 4.96,
+    "max": 193
+   }
+  },
+  "layers": {
+   "tiny-skia": {
+    "mae": 0.077,
+    "over8": 0.29,
+    "max": 47
+   },
+   "tiny-skia-linearlight": {
+    "mae": 4.488,
+    "over8": 8.42,
+    "max": 93
+   },
+   "vello_cpu": {
+    "mae": 0.494,
+    "over8": 1.53,
+    "max": 72
+   },
+   "vello_cpu-1t": {
+    "mae": 0.494,
+    "over8": 1.53,
+    "max": 72
+   },
+   "vello_cpu-f32": {
+    "mae": 0.378,
+    "over8": 1.5,
+    "max": 72
+   },
+   "vello": {
+    "mae": 0.336,
+    "over8": 1.56,
+    "max": 74
+   },
+   "vello-msaa16": {
+    "mae": 0.34,
+    "over8": 1.58,
+    "max": 76
+   },
+   "vello_hybrid": {
+    "mae": 0.373,
+    "over8": 1.5,
+    "max": 72
+   },
+   "skia-cpu": {
+    "mae": 0.213,
+    "over8": 0.47,
+    "max": 47
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 16.772,
+    "over8": 39.73,
+    "max": 115
+   },
+   "skia-ganesh": {
+    "mae": 0.167,
+    "over8": 0.42,
+    "max": 47
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.331,
+    "over8": 1.47,
+    "max": 81
+   },
+   "skia-graphite": {
+    "mae": 0.292,
+    "over8": 1.47,
+    "max": 81
+   },
+   "femtovg": {
+    "mae": 0.323,
+    "over8": 0.11,
+    "max": 45
+   },
+   "cairo": {
+    "mae": 0.154,
+    "over8": 0.23,
+    "max": 47
+   },
+   "canvas2d": {
+    "mae": 0.46,
+    "over8": 1.35,
+    "max": 81
+   }
+  },
+  "fillrules": {
+   "tiny-skia": {
+    "mae": 0.088,
+    "over8": 0.54,
+    "max": 25
+   },
+   "tiny-skia-linearlight": {
+    "mae": 0.345,
+    "over8": 1.55,
+    "max": 86
+   },
+   "vello_cpu": {
+    "mae": 0.186,
+    "over8": 0.89,
+    "max": 53
+   },
+   "vello_cpu-1t": {
+    "mae": 0.186,
+    "over8": 0.89,
+    "max": 53
+   },
+   "vello_cpu-f32": {
+    "mae": 0.185,
+    "over8": 0.88,
+    "max": 53
+   },
+   "vello": {
+    "mae": 0.205,
+    "over8": 0.94,
+    "max": 67
+   },
+   "vello-msaa16": {
+    "mae": 0.249,
+    "over8": 1.16,
+    "max": 218
+   },
+   "vello_hybrid": {
+    "mae": 0.186,
+    "over8": 0.88,
+    "max": 54
+   },
+   "skia-cpu": {
+    "mae": 0.106,
+    "over8": 0.65,
+    "max": 40
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 0.351,
+    "over8": 1.57,
+    "max": 98
+   },
+   "skia-ganesh": {
+    "mae": 0.312,
+    "over8": 1.45,
+    "max": 92
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 0.312,
+    "over8": 1.45,
+    "max": 92
+   },
+   "skia-graphite": {
+    "mae": 0.312,
+    "over8": 1.45,
+    "max": 92
+   },
+   "femtovg": {
+    "mae": 0.222,
+    "over8": 0.46,
+    "max": 200
+   },
+   "cairo": {
+    "mae": 0.061,
+    "over8": 0.32,
+    "max": 22
+   },
+   "canvas2d": {
+    "mae": 0.236,
+    "over8": 1.26,
+    "max": 87
+   }
+  },
+  "images": {
+   "tiny-skia": {
+    "mae": 29.572,
+    "over8": 30.51,
+    "max": 254
+   },
+   "tiny-skia-linearlight": {
+    "mae": 8.562,
+    "over8": 10.99,
+    "max": 254
+   },
+   "vello_cpu": {
+    "mae": 29.541,
+    "over8": 30.5,
+    "max": 253
+   },
+   "vello_cpu-1t": {
+    "mae": 29.541,
+    "over8": 30.5,
+    "max": 253
+   },
+   "vello_cpu-f32": {
+    "mae": 29.569,
+    "over8": 30.51,
+    "max": 254
+   },
+   "vello": {
+    "mae": 29.591,
+    "over8": 30.5,
+    "max": 254
+   },
+   "vello-msaa16": {
+    "mae": 29.592,
+    "over8": 30.5,
+    "max": 254
+   },
+   "vello_hybrid": {
+    "mae": 29.945,
+    "over8": 30.8,
+    "max": 254
+   },
+   "skia-cpu": {
+    "mae": 29.032,
+    "over8": 30.65,
+    "max": 245
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 27.529,
+    "over8": 30.37,
+    "max": 245
+   },
+   "skia-ganesh": {
+    "mae": 29.039,
+    "over8": 30.65,
+    "max": 245
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 29.043,
+    "over8": 30.65,
+    "max": 245
+   },
+   "skia-graphite": {
+    "mae": 29.756,
+    "over8": 30.51,
+    "max": 254
+   },
+   "femtovg": {
+    "mae": 29.022,
+    "over8": 30.64,
+    "max": 244
+   },
+   "cairo": {
+    "mae": 28.86,
+    "over8": 30.64,
+    "max": 239
+   },
+   "canvas2d": {
+    "mae": 29.595,
+    "over8": 30.51,
+    "max": 254
+   }
+  },
+  "mesh": {
+   "tiny-skia": {
+    "mae": 60.252,
+    "over8": 61.55,
+    "max": 235
+   },
+   "tiny-skia-linearlight": {
+    "mae": 52.859,
+    "over8": 55.16,
+    "max": 235
+   },
+   "vello_cpu": {
+    "mae": 60.231,
+    "over8": 61.54,
+    "max": 235
+   },
+   "vello_cpu-1t": {
+    "mae": 60.231,
+    "over8": 61.54,
+    "max": 235
+   },
+   "vello_cpu-f32": {
+    "mae": 60.244,
+    "over8": 61.54,
+    "max": 235
+   },
+   "vello": {
+    "mae": 60.244,
+    "over8": 61.54,
+    "max": 235
+   },
+   "vello-msaa16": {
+    "mae": 60.243,
+    "over8": 61.56,
+    "max": 235
+   },
+   "vello_hybrid": {
+    "mae": 60.241,
+    "over8": 61.54,
+    "max": 235
+   },
+   "skia-cpu": {
+    "mae": 60.249,
+    "over8": 61.56,
+    "max": 235
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 60.176,
+    "over8": 61.68,
+    "max": 235
+   },
+   "skia-ganesh": {
+    "mae": 60.239,
+    "over8": 61.54,
+    "max": 235
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 60.254,
+    "over8": 61.55,
+    "max": 235
+   },
+   "skia-graphite": {
+    "mae": 60.268,
+    "over8": 61.43,
+    "max": 235
+   },
+   "femtovg": {
+    "mae": 66.889,
+    "over8": 63.4,
+    "max": 235
+   },
+   "cairo": {
+    "mae": 60.234,
+    "over8": 61.44,
+    "max": 235
+   },
+   "canvas2d": {
+    "mae": 60.242,
+    "over8": 61.54,
+    "max": 235
+   }
+  },
+  "clipping": {
+   "tiny-skia": {
+    "mae": 0.138,
+    "over8": 0.02,
+    "max": 17
+   },
+   "tiny-skia-linearlight": {
+    "mae": 5.863,
+    "over8": 31.72,
+    "max": 62
+   },
+   "vello_cpu": {
+    "mae": 2.008,
+    "over8": 1.77,
+    "max": 226
+   },
+   "vello_cpu-1t": {
+    "mae": 2.008,
+    "over8": 1.77,
+    "max": 226
+   },
+   "vello_cpu-f32": {
+    "mae": 1.95,
+    "over8": 1.78,
+    "max": 226
+   },
+   "vello": {
+    "mae": 3.53,
+    "over8": 2.14,
+    "max": 226
+   },
+   "vello-msaa16": {
+    "mae": 3.561,
+    "over8": 2.15,
+    "max": 226
+   },
+   "vello_hybrid": {
+    "mae": 1.983,
+    "over8": 1.77,
+    "max": 226
+   },
+   "skia-cpu": {
+    "mae": 3.496,
+    "over8": 1.89,
+    "max": 226
+   },
+   "skia-cpu-f16-linear": {
+    "mae": 7.209,
+    "over8": 33.17,
+    "max": 226
+   },
+   "skia-ganesh": {
+    "mae": 3.512,
+    "over8": 2.0,
+    "max": 226
+   },
+   "skia-ganesh-msaa4": {
+    "mae": 3.657,
+    "over8": 2.44,
+    "max": 226
+   },
+   "skia-graphite": {
+    "mae": 3.531,
+    "over8": 2.14,
+    "max": 226
+   },
+   "femtovg": {
+    "mae": 1.996,
+    "over8": 1.51,
+    "max": 226
+   },
+   "cairo": {
+    "mae": 1.941,
+    "over8": 1.52,
+    "max": 226
+   },
+   "canvas2d": {
+    "mae": 2.04,
+    "over8": 1.69,
+    "max": 226
+   }
+  }
+ },
+ "blend_modes": {
+  "tiny-skia": {
+   "normal": 0.44,
+   "multiply": 0.33,
+   "screen": 0.33,
+   "overlay": 0.26,
+   "darken": 0.27,
+   "lighten": 0.27,
+   "color-dodge": 0.33,
+   "color-burn": 0.3,
+   "hard-light": 0.36,
+   "soft-light": 0.2,
+   "difference": 0.44,
+   "exclusion": 0.42,
+   "hue": 1.81,
+   "saturation": 0.23,
+   "color": 0.35,
+   "luminosity": 0.92
+  },
+  "tiny-skia-linearlight": {
+   "normal": 33.2,
+   "multiply": 32.86,
+   "screen": 27.98,
+   "overlay": 28.06,
+   "darken": 31.6,
+   "lighten": 32.38,
+   "color-dodge": 23.62,
+   "color-burn": 27.21,
+   "hard-light": 32.69,
+   "soft-light": 29.95,
+   "difference": 45.66,
+   "exclusion": 40.93,
+   "hue": 45.92,
+   "saturation": 39.48,
+   "color": 42.87,
+   "luminosity": 25.54
+  },
+  "vello_cpu": {
+   "normal": 0.48,
+   "multiply": 0.47,
+   "screen": 0.45,
+   "overlay": 0.43,
+   "darken": 0.42,
+   "lighten": 0.42,
+   "color-dodge": 0.5,
+   "color-burn": 0.49,
+   "hard-light": 0.51,
+   "soft-light": 0.4,
+   "difference": 0.53,
+   "exclusion": 0.5,
+   "hue": 0.5,
+   "saturation": 0.45,
+   "color": 0.5,
+   "luminosity": 0.43
+  },
+  "vello_cpu-1t": {
+   "normal": 0.48,
+   "multiply": 0.47,
+   "screen": 0.45,
+   "overlay": 0.43,
+   "darken": 0.42,
+   "lighten": 0.42,
+   "color-dodge": 0.5,
+   "color-burn": 0.49,
+   "hard-light": 0.51,
+   "soft-light": 0.4,
+   "difference": 0.53,
+   "exclusion": 0.5,
+   "hue": 0.5,
+   "saturation": 0.45,
+   "color": 0.5,
+   "luminosity": 0.43
+  },
+  "vello_cpu-f32": {
+   "normal": 0.45,
+   "multiply": 0.41,
+   "screen": 0.43,
+   "overlay": 0.42,
+   "darken": 0.4,
+   "lighten": 0.41,
+   "color-dodge": 0.49,
+   "color-burn": 0.44,
+   "hard-light": 0.5,
+   "soft-light": 0.4,
+   "difference": 0.5,
+   "exclusion": 0.41,
+   "hue": 0.46,
+   "saturation": 0.44,
+   "color": 0.49,
+   "luminosity": 0.38
+  },
+  "vello": {
+   "normal": 1.51,
+   "multiply": 1.49,
+   "screen": 1.53,
+   "overlay": 1.66,
+   "darken": 1.55,
+   "lighten": 1.54,
+   "color-dodge": 1.77,
+   "color-burn": 1.63,
+   "hard-light": 1.79,
+   "soft-light": 1.61,
+   "difference": 1.8,
+   "exclusion": 1.41,
+   "hue": 1.69,
+   "saturation": 1.7,
+   "color": 1.77,
+   "luminosity": 1.48
+  },
+  "vello-msaa16": {
+   "normal": 1.52,
+   "multiply": 1.5,
+   "screen": 1.54,
+   "overlay": 1.67,
+   "darken": 1.56,
+   "lighten": 1.54,
+   "color-dodge": 1.77,
+   "color-burn": 1.63,
+   "hard-light": 1.8,
+   "soft-light": 1.61,
+   "difference": 1.81,
+   "exclusion": 1.42,
+   "hue": 1.7,
+   "saturation": 1.7,
+   "color": 1.78,
+   "luminosity": 1.49
+  },
+  "vello_hybrid": {
+   "normal": 0.44,
+   "multiply": 0.42,
+   "screen": 0.43,
+   "overlay": 0.44,
+   "darken": 0.41,
+   "lighten": 0.41,
+   "color-dodge": 0.49,
+   "color-burn": 0.44,
+   "hard-light": 0.52,
+   "soft-light": 0.41,
+   "difference": 0.49,
+   "exclusion": 0.4,
+   "hue": 0.47,
+   "saturation": 0.43,
+   "color": 0.5,
+   "luminosity": 0.5
+  },
+  "skia-cpu": {
+   "normal": 0.38,
+   "multiply": 0.35,
+   "screen": 0.33,
+   "overlay": 0.26,
+   "darken": 0.28,
+   "lighten": 0.29,
+   "color-dodge": 0.35,
+   "color-burn": 0.32,
+   "hard-light": 0.37,
+   "soft-light": 0.21,
+   "difference": 0.47,
+   "exclusion": 0.45,
+   "hue": 0.33,
+   "saturation": 0.24,
+   "color": 0.36,
+   "luminosity": 0.28
+  },
+  "skia-cpu-f16-linear": {
+   "normal": 31.73,
+   "multiply": 32.84,
+   "screen": 28.01,
+   "overlay": 28.05,
+   "darken": 31.6,
+   "lighten": 32.41,
+   "color-dodge": 23.63,
+   "color-burn": 27.18,
+   "hard-light": 32.69,
+   "soft-light": 29.94,
+   "difference": 45.66,
+   "exclusion": 40.95,
+   "hue": 45.24,
+   "saturation": 39.5,
+   "color": 42.88,
+   "luminosity": 26.5
+  },
+  "skia-ganesh": {
+   "normal": 0.32,
+   "multiply": 0.29,
+   "screen": 0.27,
+   "overlay": 0.22,
+   "darken": 0.25,
+   "lighten": 0.24,
+   "color-dodge": 0.3,
+   "color-burn": 0.28,
+   "hard-light": 0.31,
+   "soft-light": 0.2,
+   "difference": 0.36,
+   "exclusion": 0.29,
+   "hue": 0.3,
+   "saturation": 0.23,
+   "color": 0.33,
+   "luminosity": 0.26
+  },
+  "skia-ganesh-msaa4": {
+   "normal": 0.34,
+   "multiply": 0.31,
+   "screen": 0.29,
+   "overlay": 0.23,
+   "darken": 0.26,
+   "lighten": 0.25,
+   "color-dodge": 0.32,
+   "color-burn": 0.3,
+   "hard-light": 0.32,
+   "soft-light": 0.21,
+   "difference": 0.39,
+   "exclusion": 0.31,
+   "hue": 0.3,
+   "saturation": 0.23,
+   "color": 0.34,
+   "luminosity": 0.28
+  },
+  "skia-graphite": {
+   "normal": 0.34,
+   "multiply": 0.3,
+   "screen": 0.29,
+   "overlay": 0.23,
+   "darken": 0.26,
+   "lighten": 0.25,
+   "color-dodge": 0.32,
+   "color-burn": 0.3,
+   "hard-light": 0.32,
+   "soft-light": 0.21,
+   "difference": 0.39,
+   "exclusion": 0.31,
+   "hue": 0.3,
+   "saturation": 0.23,
+   "color": 0.34,
+   "luminosity": 0.28
+  },
+  "femtovg": {
+   "normal": 0.43,
+   "multiply": 0.4,
+   "screen": 0.41,
+   "overlay": 0.33,
+   "darken": 0.34,
+   "lighten": 0.34,
+   "color-dodge": 0.41,
+   "color-burn": 0.38,
+   "hard-light": 0.44,
+   "soft-light": 0.3,
+   "difference": 0.53,
+   "exclusion": 0.44,
+   "hue": 0.41,
+   "saturation": 0.32,
+   "color": 0.46,
+   "luminosity": 0.36
+  },
+  "cairo": {
+   "normal": 0.34,
+   "multiply": 0.32,
+   "screen": 0.29,
+   "overlay": 0.24,
+   "darken": 0.26,
+   "lighten": 0.26,
+   "color-dodge": 0.34,
+   "color-burn": 0.34,
+   "hard-light": 0.35,
+   "soft-light": 0.22,
+   "difference": 0.39,
+   "exclusion": 0.32,
+   "hue": 0.45,
+   "saturation": 0.29,
+   "color": 0.54,
+   "luminosity": 0.36
+  }
+ }
+}

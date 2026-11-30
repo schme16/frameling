@@ -1,0 +1,24 @@
+{
+  "full_frame": {
+    "max_ms": 118.577463,
+    "median_ms": 115.775336,
+    "min_ms": 114.82679399999999,
+    "notes": [
+      "scene build median 107.37 ms, render + wait median 8.26 ms"
+    ],
+    "p95_ms": 118.185417,
+    "runs": 40
+  },
+  "info": "vello_hybrid 0.2 on wgpu 29, adapter NVIDIA GeForce RTX 4080 SUPER (Vulkan, driver NVIDIA)",
+  "pan": {
+    "max_ms": 120.572148,
+    "median_ms": 110.740259,
+    "min_ms": 98.420761,
+    "notes": [
+      "scene build median 99.29 ms, render + wait median 11.57 ms"
+    ],
+    "p95_ms": 119.326448,
+    "runs": 40
+  },
+  "strokes": 5000
+}

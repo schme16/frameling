@@ -1,0 +1,75 @@
+{
+  "blends": {
+    "first_ms": 3.0798750000000004,
+    "median_ms": 2.673168,
+    "notes": [],
+    "p95_ms": 2.827076
+  },
+  "clipping": {
+    "first_ms": 4.057766,
+    "median_ms": 3.9822369999999996,
+    "notes": [],
+    "p95_ms": 4.026725999999999
+  },
+  "compose": {
+    "first_ms": 1.865994,
+    "median_ms": 1.856475,
+    "notes": [],
+    "p95_ms": 1.8646850000000001
+  },
+  "fillrules": {
+    "first_ms": 0.224738,
+    "median_ms": 0.195708,
+    "notes": [],
+    "p95_ms": 0.211469
+  },
+  "freehand": {
+    "first_ms": 15.499630999999999,
+    "median_ms": 14.960676,
+    "notes": [],
+    "p95_ms": 18.333978000000002
+  },
+  "gradients": {
+    "first_ms": 1.4157790000000001,
+    "median_ms": 1.1497600000000001,
+    "notes": [],
+    "p95_ms": 1.1589099999999999
+  },
+  "hairlines": {
+    "first_ms": 0.550106,
+    "median_ms": 0.519026,
+    "notes": [],
+    "p95_ms": 0.531186
+  },
+  "images": {
+    "first_ms": 1.799885,
+    "median_ms": 1.266909,
+    "notes": [],
+    "p95_ms": 1.6642160000000001
+  },
+  "info": "tiny-skia 0.12, CPU, one thread, 8-bit premultiplied",
+  "layers": {
+    "first_ms": 4.419494,
+    "median_ms": 4.518452,
+    "notes": [],
+    "p95_ms": 4.594092
+  },
+  "mesh": {
+    "first_ms": 133.843119,
+    "median_ms": 133.906848,
+    "notes": [],
+    "p95_ms": 134.986229
+  },
+  "precision": {
+    "first_ms": 2.41289,
+    "median_ms": 2.149333,
+    "notes": [],
+    "p95_ms": 2.43118
+  },
+  "seams": {
+    "first_ms": 1.041571,
+    "median_ms": 0.642974,
+    "notes": [],
+    "p95_ms": 0.812764
+  }
+}
