@@ -530,7 +530,14 @@ mod driven {
         (ctx, shell)
     }
 
-    fn frame(ctx: &egui::Context, shell: &mut Shell, events: Vec<Event>) {
+    fn frame(ctx: &egui::Context, shell: &mut Shell, mut events: Vec<Event>) {
+        // Every key but Space is let go in the same frame: egui marks a second press of a key still down as a repeat. Space stays held,
+        // as the pan-key test wants.
+        let ups: Vec<Event> = events.iter().filter_map(|e| match e {
+            Event::Key { key, physical_key, pressed: true, modifiers, .. } if *key != Key::Space => Some(Event::Key { key: *key, physical_key: *physical_key, pressed: false, repeat: false, modifiers: *modifiers }),
+            _ => None,
+        }).collect();
+        events.extend(ups);
         let raw = RawInput { screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(1400.0, 900.0))), events, ..Default::default() };
         let mut out = ctx.run_ui(raw, |ui| {
             let ctx = ui.ctx().clone();

@@ -1,0 +1,681 @@
+//! The canvas: opening a file, drawing the current frame on the GPU, the view (pan, zoom, turn), the backdrop and page, the onion
+//! skin and playing. One file per part; `main.rs` only wires it in.
+//!
+//! `CanvasView` is the part that sits in a window: give it the area and the store and it handles the wheel, the pointer and the
+//! keys, keeps the view where the person put it, and shows the picture. The commands it answers to are in `commands.rs`.
+
+// The canvas's parts are used by the rest of the app as it arrives (the palette, the menus, the timeline), so some are not called yet.
+#![allow(dead_code)]
+
+pub mod args;
+pub mod backdrop;
+pub mod commands;
+pub mod compose;
+pub mod ctl;
+pub mod host;
+pub mod keys;
+pub mod load;
+pub mod onion;
+pub mod playback;
+pub mod surface;
+pub mod turn;
+pub mod view;
+pub mod wheel;
+
+#[cfg(test)]
+mod testutil;
+
+use backdrop::CanvasColours;
+use commands::{Act, Queue, Shared};
+use compose::{build_canvas_scene, CanvasFrame, ViewSettings};
+use ctl::{DocSize, ViewCtl, Viewport};
+use fl_doc::store::{LightTable, Store, UiPatch};
+use playback::{PlayState, Playback};
+use std::collections::HashSet;
+use std::rc::Rc;
+use surface::Surface;
+use turn::{box_offset, drag_angle, flipped, is_turned, turn_angle_for, turn_box, turned_by, unturn_vector, window_to_box, Turn, NO_TURN};
+use view::{zoom_about, Pt, View};
+use wheel::{alt_press_moved, AltPress, NotchLearner, SpaceTap, WheelCtrl, WheelEventLike, WheelIntent, WheelLike, WheelMode, WheelStream, ZoomSpeed};
+
+/// A drag that is in progress.
+#[derive(Clone, Copy, Debug)]
+enum Gesture {
+    /// Moving the page: where the pointer started and where the pan was.
+    Pan { button: egui::PointerButton, start: egui::Pos2, pan_x: f64, pan_y: f64 },
+    /// Turning the view about the middle of the window.
+    Turn { button: egui::PointerButton, from: f64, swung: f64, start: Turn },
+    /// Alt is down on a free tool: it turns the view once the pointer has gone past the slop (until then it could be a click).
+    AltWait { start: egui::Pos2 },
+}
+
+/// What one picture of the canvas depended on, so it is only drawn again when one of them changes.
+#[derive(Clone, Debug, PartialEq)]
+struct DrawKey {
+    version: u64,
+    loads: u64,
+    size: (u32, u32),
+    dpr: u32,
+    turn: (u64, bool),
+    settings: ViewSettings,
+    colours: CanvasColours,
+    traced: Vec<String>,
+}
+
+/// How the last draws went, for the stats line and for measuring.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stats {
+    /// Building the ops, in ms.
+    pub scene_ms: f64,
+    /// Encoding and submitting them to the card, in ms.
+    pub draw_ms: f64,
+    /// Pictures drawn so far.
+    pub drawn: u64,
+    /// Operations in the last picture's scene.
+    pub ops: usize,
+    /// How long after the canvas was made its first picture was on the card, in ms (starting the renderer is most of it).
+    pub first_ms: f64,
+}
+
+pub struct CanvasView {
+    pub ctl: ViewCtl,
+    pub turn: Turn,
+    pub settings: ViewSettings,
+    pub colours: CanvasColours,
+    /// Layers a drawing is being started on over the ghost (the empty frame ghost stays for them).
+    pub traced: HashSet<String>,
+    /// Left drag moves the page (the Hand tool). Until the tools are here there is nothing else for it to do.
+    pub hand_tool: bool,
+    pub wheel_mode: WheelMode,
+    pub wheel_ctrl: WheelCtrl,
+    pub zoom_speed: ZoomSpeed,
+    /// The person's own shortcuts, over the defaults.
+    pub overrides: fl_doc::keys::Overrides,
+    pub stats: Stats,
+    /// Asked for the Open dialog: the host shows it.
+    pub wants_open: bool,
+    /// What the picture could not draw yet, in plain words (effects, text and particles come later).
+    pub unsupported: Vec<String>,
+    /// Show the drawing times in the corner.
+    pub stats_visible: bool,
+    shared: Rc<Shared>,
+    queue: Queue,
+    wheel: WheelStream,
+    gesture: Option<Gesture>,
+    space: SpaceTap,
+    space_down: bool,
+    playback: Playback,
+    surface: Option<Surface>,
+    problem: Option<String>,
+    drawn: Option<DrawKey>,
+    /// The window's size (points) and where the turn box sits against it, as the last layout left them.
+    win: (f64, f64),
+    box_off: Pt,
+    last_dpr: f64,
+    last_turn: Turn,
+    doc_id: String,
+    loads: u64,
+    hint: Option<(String, f64)>,
+    now_ms: f64,
+    made: std::time::Instant,
+}
+
+impl Default for CanvasView {
+    fn default() -> Self {
+        CanvasView::new()
+    }
+}
+
+impl CanvasView {
+    pub fn new() -> CanvasView {
+        CanvasView {
+            ctl: ViewCtl::default(),
+            turn: NO_TURN,
+            settings: ViewSettings::default(),
+            colours: CanvasColours::default(),
+            traced: HashSet::new(),
+            hand_tool: true,
+            wheel_mode: WheelMode::Zoom,
+            wheel_ctrl: WheelCtrl::Same,
+            zoom_speed: ZoomSpeed::Normal,
+            overrides: Default::default(),
+            stats: Stats::default(),
+            wants_open: false,
+            unsupported: Vec::new(),
+            stats_visible: false,
+            shared: Rc::new(Shared::default()),
+            queue: Default::default(),
+            wheel: WheelStream::new(NotchLearner::default()),
+            gesture: None,
+            space: SpaceTap::default(),
+            space_down: false,
+            playback: Playback::default(),
+            surface: None,
+            problem: None,
+            drawn: None,
+            win: (0.0, 0.0),
+            box_off: Pt::default(),
+            last_dpr: 0.0,
+            last_turn: NO_TURN,
+            doc_id: String::new(),
+            loads: u64::MAX,
+            hint: None,
+            now_ms: 0.0,
+            made: std::time::Instant::now(),
+        }
+    }
+
+    /// Puts the canvas's commands in the registry, so the palette and the menus have them.
+    pub fn register(&self, reg: &fl_doc::registry::Registry) {
+        commands::register(reg, &self.queue, &self.shared);
+    }
+
+    /// Asks for a command to be carried out on the next frame (what a palette or menu does through the registry).
+    pub fn run(&self, act: Act) {
+        self.queue.borrow_mut().push(act);
+    }
+
+    pub fn adapter(&self) -> Option<&str> {
+        self.surface.as_ref().map(Surface::adapter)
+    }
+
+    /// A short friendly message near the canvas.
+    pub fn hint(&mut self, text: impl Into<String>) {
+        self.hint = Some((text.into(), self.now_ms + 3200.0));
+    }
+
+    // ---------------------------------------------------------------- the view, kept in the store
+
+    fn doc_size(store: &Store) -> DocSize {
+        DocSize::of(store.doc())
+    }
+
+    /// Writes the view to the store when it moved, so everything that reads `ui.zoom` and the pan sees it.
+    fn push_view(&self, store: &mut Store) {
+        let ui = store.ui();
+        let v = self.ctl.view;
+        if ui.zoom != v.zoom || ui.pan_x != v.pan_x || ui.pan_y != v.pan_y {
+            store.set_ui(UiPatch { zoom: Some(v.zoom), pan_x: Some(v.pan_x), pan_y: Some(v.pan_y), ..Default::default() });
+        }
+    }
+
+    fn pull_view(&mut self, store: &Store) {
+        let ui = store.ui();
+        self.ctl.view = View { zoom: ui.zoom, pan_x: ui.pan_x, pan_y: ui.pan_y };
+    }
+
+    /// The window changed size or scale, or the view was turned: lays out the box the picture is in. A turn keeps the zoom (as
+    /// turning a sheet on a desk would) rather than refitting.
+    fn relayout(&mut self, store: &mut Store, turning: bool) {
+        let t = self.turn;
+        let bx = turn_box(self.win.0, self.win.1, &t);
+        let off = box_offset(self.win.0, self.win.1, &t);
+        // A turn or a flip keeps the picture where it is: the box grew or shrank about its centre, so the pan follows.
+        let keep = Pt { x: off.x - self.box_off.x, y: off.y - self.box_off.y };
+        self.box_off = off;
+        self.ctl.vp = Viewport { w: bx.0, h: bx.1, dpr: self.last_dpr, room: is_turned(&t).then_some(view::TurnRoom { w: self.win.0, h: self.win.1, angle: t.angle }) };
+        self.pull_view(store);
+        if keep.x != 0.0 || keep.y != 0.0 {
+            self.ctl.view.pan_x += keep.x;
+            self.ctl.view.pan_y += keep.y;
+        }
+        if self.ctl.is_auto_fit() && !turning {
+            let doc = Self::doc_size(store);
+            self.ctl.fit(true, &doc);
+        }
+        self.push_view(store);
+    }
+
+    fn set_turn(&mut self, store: &mut Store, t: Turn) {
+        let next = Turn { angle: turn::norm_angle(t.angle), flip: t.flip };
+        if next == self.turn {
+            return;
+        }
+        self.turn = next;
+        self.shared.turn.set(next);
+        self.relayout(store, true);
+    }
+
+    /// A pointer position in the window to the turn box's own frame, which the pan and zoom use.
+    fn rel(&self, p: egui::Pos2, rect: egui::Rect) -> Pt {
+        window_to_box(&self.turn, self.win.0, self.win.1, (p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64)
+    }
+
+    fn pointer_angle(&self, p: egui::Pos2, rect: egui::Rect) -> f64 {
+        let c = rect.center();
+        ((p.y - c.y) as f64).atan2((p.x - c.x) as f64) * 180.0 / std::f64::consts::PI
+    }
+
+    /// Turns the view to an angle (for a screenshot run and for the commands).
+    pub fn turn_to(&mut self, store: &mut Store, angle: f64) {
+        self.set_turn(store, Turn { angle, flip: self.turn.flip });
+    }
+
+    /// Zooms to an exact level about the middle, the page staying centred (what opening at a zoom means).
+    pub fn zoom_to_at_open(&mut self, store: &mut Store, zoom: f64) {
+        let doc = Self::doc_size(store);
+        self.pull_view(store);
+        self.ctl.zoom_to(zoom, None, &doc);
+        self.ctl.center(&doc);
+        self.push_view(store);
+    }
+
+    // ---------------------------------------------------------------- commands
+
+    fn go_to(&mut self, store: &mut Store, frame: f64) {
+        let f = playback::go_to(store.doc(), frame);
+        store.set_ui(UiPatch { frame: Some(f), playing: Some(false), ..Default::default() });
+    }
+
+    fn act(&mut self, store: &mut Store, act: Act) {
+        let doc = Self::doc_size(store);
+        self.pull_view(store);
+        match act {
+            Act::Open => self.wants_open = true,
+            Act::ZoomIn => drop(self.ctl.zoom_step(1, None, &doc)),
+            Act::ZoomOut => drop(self.ctl.zoom_step(-1, None, &doc)),
+            Act::Fit => drop(self.ctl.fit(false, &doc)),
+            Act::Zoom100 => drop(self.ctl.zoom100(&doc)),
+            Act::Center => drop(self.ctl.center(&doc)),
+            Act::Flip => self.set_turn(store, flipped(&self.turn)),
+            Act::TurnLeft => self.set_turn(store, turned_by(&self.turn, -1)),
+            Act::TurnRight => self.set_turn(store, turned_by(&self.turn, 1)),
+            Act::ResetTurn => self.set_turn(store, NO_TURN),
+            Act::Play => store.set_ui(UiPatch { playing: Some(!store.ui().playing), ..Default::default() }),
+            Act::PrevFrame => self.go_to(store, store.ui().frame - 1.0),
+            Act::NextFrame => self.go_to(store, store.ui().frame + 1.0),
+            Act::FirstFrame => {
+                let r = playback::play_range(store.doc(), None);
+                self.go_to(store, r.start);
+            }
+            Act::LastFrame => {
+                let r = playback::play_range(store.doc(), None);
+                self.go_to(store, r.end);
+            }
+            Act::PrevKey | Act::NextKey => {
+                let ui = store.ui();
+                if let Some(to) = playback::step_key(store.doc(), ui.active_layer_id.as_deref(), ui.frame, act == Act::NextKey) {
+                    self.go_to(store, to);
+                }
+            }
+            Act::ToggleLoop => store.set_ui_with(|ui| ui.loop_playback = !ui.loop_playback),
+            Act::TogglePingPong => store.set_ui_with(|ui| ui.ping_pong = Some(ui.ping_pong != Some(true))),
+            Act::ToggleOnion => store.set_ui_with(|ui| ui.onion.enabled = !ui.onion.enabled),
+            Act::OnionKeysOnly => store.set_ui_with(|ui| ui.onion.keys_only = Some(ui.onion.keys_only != Some(true))),
+            Act::OnionAcrossClips => store.set_ui_with(|ui| ui.onion.across_clips = Some(ui.onion.across_clips != Some(true))),
+            Act::EmptyGhost => {
+                self.settings.empty_ghost = !self.settings.empty_ghost;
+                self.shared.settings.set(self.settings);
+            }
+            Act::LightTable => {
+                let ui = store.ui();
+                if ui.light_table.is_some() {
+                    store.set_ui_with(|ui| ui.light_table = None);
+                } else {
+                    let frame = ui.frame;
+                    store.set_ui_with(|ui| ui.light_table = Some(LightTable { frame, layer_id: None, opacity: onion::LIGHT_TABLE_OPACITY }));
+                    self.hint(format!("Frame {} is on the light table. Go to another frame and trace over it.", frame + 1.0));
+                }
+            }
+            Act::LightTableDrawing => {
+                let ui = store.ui();
+                if let Some(id) = ui.active_layer_id.clone() {
+                    let (frame, opacity) = (ui.frame, ui.light_table.as_ref().map_or(onion::LIGHT_TABLE_OPACITY, |l| l.opacity));
+                    store.set_ui_with(|ui| ui.light_table = Some(LightTable { frame, layer_id: Some(id), opacity }));
+                }
+            }
+            Act::ClearLightTable => store.set_ui_with(|ui| ui.light_table = None),
+        }
+        self.push_view(store);
+    }
+
+    // ---------------------------------------------------------------- input
+
+    fn handle_wheel(&mut self, store: &mut Store, rect: egui::Rect, pos: egui::Pos2, unit: egui::MouseWheelUnit, delta: egui::Vec2, m: egui::Modifiers) {
+        // The web's wheel says positive going down; egui's moves the content, so the sign turns. A notch is 100 pixels there, and
+        // egui counts a notch as a line.
+        let (dx, dy, mode) = match unit {
+            egui::MouseWheelUnit::Line => (-delta.x as f64 * 100.0, -delta.y as f64 * 100.0, 0),
+            egui::MouseWheelUnit::Page => (-delta.x as f64, -delta.y as f64, 2),
+            egui::MouseWheelUnit::Point => (-delta.x as f64, -delta.y as f64, 0),
+        };
+        let e = WheelLike { delta_x: dx, delta_y: dy, delta_mode: mode, ctrl: m.ctrl, meta: m.mac_cmd, shift: m.shift, alt: m.alt };
+        let doc = Self::doc_size(store);
+        self.pull_view(store);
+        let q = self.rel(pos, rect);
+        match wheel::wheel_intent(&e, self.wheel_mode, self.wheel_ctrl) {
+            WheelIntent::Zoom { step, .. } => {
+                let ev = WheelEventLike { delta_y: dy, delta_mode: mode, ctrl: m.ctrl, meta: m.mac_cmd };
+                let read = self.wheel.read(&ev, self.now_ms, step, 1.0, self.zoom_speed.scale());
+                let v = zoom_about(&self.ctl.view, self.ctl.view.zoom * read.factor, q.x, q.y);
+                self.ctl.set_view(v, true, &doc);
+            }
+            WheelIntent::Pan { dx, dy } => {
+                let d = unturn_vector(&self.turn, dx, dy);
+                let v = View { zoom: self.ctl.view.zoom, pan_x: self.ctl.view.pan_x - d.x, pan_y: self.ctl.view.pan_y - d.y };
+                self.ctl.set_view(v, true, &doc);
+            }
+        }
+        self.push_view(store);
+    }
+
+    fn start_gesture(&mut self, store: &Store, button: egui::PointerButton, pos: egui::Pos2, rect: egui::Rect, m: egui::Modifiers) {
+        if self.gesture.is_some() {
+            return;
+        }
+        self.space.spoil();
+        let pan = Gesture::Pan { button, start: pos, pan_x: store.ui().pan_x, pan_y: store.ui().pan_y };
+        self.gesture = if button == egui::PointerButton::Primary && self.space_down && m.shift {
+            // Shift and Space together, then drag: turn the view about the middle of the window, in 15 degree steps.
+            Some(Gesture::Turn { button, from: self.pointer_angle(pos, rect), swung: 0.0, start: self.turn })
+        } else if button == egui::PointerButton::Primary && m.alt && !m.shift && !m.ctrl && !m.mac_cmd {
+            // Alt on a free tool: a click is the tool's own, a drag turns.
+            Some(Gesture::AltWait { start: pos })
+        } else if button == egui::PointerButton::Middle || (button == egui::PointerButton::Primary && (self.space_down || self.hand_tool)) {
+            Some(pan)
+        } else {
+            None
+        };
+    }
+
+    fn move_gesture(&mut self, store: &mut Store, pos: egui::Pos2, rect: egui::Rect, shift: bool) {
+        let doc = Self::doc_size(store);
+        match self.gesture {
+            Some(Gesture::AltWait { start }) => {
+                let d = pos - start;
+                if alt_press_moved(AltPress::Waiting, d.x as f64, d.y as f64, "mouse") == AltPress::Turning {
+                    self.gesture = Some(Gesture::Turn { button: egui::PointerButton::Primary, from: self.pointer_angle(pos, rect), swung: 0.0, start: self.turn });
+                }
+            }
+            Some(Gesture::Turn { button, mut from, mut swung, start }) => {
+                // A mirrored view turns the other way on screen, so the drag reverses to keep the page following the pointer.
+                // Any angle, settling straight near a quarter turn; Shift while dragging gives 15 degree steps instead.
+                let now = self.pointer_angle(pos, rect);
+                swung += turn_angle_for(from, now);
+                from = now;
+                self.gesture = Some(Gesture::Turn { button, from, swung, start });
+                self.set_turn(store, Turn { angle: drag_angle(start.angle, swung, start.flip, shift), flip: start.flip });
+            }
+            Some(Gesture::Pan { start, pan_x, pan_y, .. }) => {
+                let d = unturn_vector(&self.turn, (pos.x - start.x) as f64, (pos.y - start.y) as f64);
+                self.ctl.view = View { zoom: store.ui().zoom, pan_x: store.ui().pan_x, pan_y: store.ui().pan_y };
+                self.ctl.set_view(View { zoom: self.ctl.view.zoom, pan_x: pan_x + d.x, pan_y: pan_y + d.y }, true, &doc);
+                self.push_view(store);
+            }
+            None => {}
+        }
+    }
+
+    fn input(&mut self, ui: &egui::Ui, store: &mut Store, rect: egui::Rect, hovered: bool) {
+        let events = ui.input(|i| i.events.clone());
+        let typing = ui.ctx().egui_wants_keyboard_input();
+        let mac = cfg!(target_os = "macos");
+        for ev in events {
+            match ev {
+                egui::Event::MouseWheel { unit, delta, modifiers, .. } if hovered => {
+                    let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
+                    self.handle_wheel(store, rect, at, unit, delta, modifiers);
+                }
+                egui::Event::Zoom(factor) if hovered => {
+                    // A trackpad pinch: its own size, already as fine as a finger can be.
+                    let doc = Self::doc_size(store);
+                    self.pull_view(store);
+                    let at = ui.input(|i| i.pointer.hover_pos()).unwrap_or(rect.center());
+                    let q = self.rel(at, rect);
+                    let v = zoom_about(&self.ctl.view, self.ctl.view.zoom * factor as f64, q.x, q.y);
+                    self.ctl.set_view(v, true, &doc);
+                    self.push_view(store);
+                }
+                egui::Event::PointerButton { pos, button, pressed: true, modifiers } if rect.contains(pos) && hovered => self.start_gesture(store, button, pos, rect, modifiers),
+                egui::Event::PointerButton { button, pressed: false, .. } => {
+                    let ends = match self.gesture {
+                        Some(Gesture::Pan { button: b, .. }) | Some(Gesture::Turn { button: b, .. }) => b == button,
+                        Some(Gesture::AltWait { .. }) => button == egui::PointerButton::Primary,
+                        None => false,
+                    };
+                    if ends {
+                        self.gesture = None;
+                    }
+                }
+                egui::Event::PointerMoved(pos) if self.gesture.is_some() => {
+                    let shift = ui.input(|i| i.modifiers.shift);
+                    self.move_gesture(store, pos, rect, shift);
+                }
+                egui::Event::Key { key: egui::Key::Space, pressed, repeat, modifiers, .. } if !typing => {
+                    if pressed && !modifiers.ctrl && !modifiers.mac_cmd && !modifiers.alt {
+                        if !repeat && !self.space_down {
+                            self.space_down = true;
+                            self.space.press(self.now_ms);
+                        }
+                    } else if !pressed && self.space_down {
+                        self.space_down = false;
+                        // A quick tap of Space plays or pauses; holding it and dragging only moves the page.
+                        if self.space.release(self.now_ms) && self.gesture.is_none() {
+                            self.run(Act::Play);
+                        }
+                    }
+                }
+                egui::Event::Key { key, pressed: true, repeat, modifiers, .. } if !typing => {
+                    if self.space_down {
+                        self.space.spoil();
+                    }
+                    if let Some(k) = keys::key_event(key, modifiers) {
+                        if let Some(act) = commands::act_for_event(&k, mac, &self.overrides) {
+                            // Held keys step through frames; a command that flips something only runs once per press.
+                            let repeats = commands::repeats(act);
+                            if !repeat || repeats {
+                                self.run(act);
+                            }
+                        }
+                    }
+                }
+                egui::Event::WindowFocused(false) => {
+                    self.gesture = None;
+                    self.space_down = false;
+                    self.space.reset();
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- playing
+
+    fn play(&mut self, ui: &egui::Ui, store: &mut Store) {
+        let s = store.ui();
+        let (playing, loop_playback, ping_pong, frame) = (s.playing, s.loop_playback, s.ping_pong == Some(true), s.frame);
+        if !playing {
+            self.playback.stop();
+            return;
+        }
+        // The document was swapped under it: stop.
+        if self.loads != store.loads {
+            self.playback.stop();
+            store.set_ui(UiPatch { playing: Some(false), ..Default::default() });
+            return;
+        }
+        let doc = store.doc().clone_for_play();
+        let st = PlayState { doc: &doc, clip_id: None, loop_playback, ping_pong, frame };
+        let u = if self.playback.is_running() { self.playback.tick(&st, self.now_ms) } else { self.playback.begin(&st, self.now_ms) };
+        if u.frame.is_some() || u.stopped {
+            store.set_ui(UiPatch { frame: u.frame, playing: u.stopped.then_some(false), ..Default::default() });
+        }
+        if !u.stopped {
+            // Wake in time for the next frame of the animation: a quarter of a frame's length, so one is never late.
+            let fps = store.doc().get("fps").and_then(serde_json::Value::as_f64).unwrap_or(12.0).max(1.0);
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64((1.0 / fps / 4.0).clamp(0.004, 0.016)));
+        }
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    fn draw_key(&self, store: &Store, size: (u32, u32), dpr: f64) -> DrawKey {
+        let mut traced: Vec<String> = self.traced.iter().cloned().collect();
+        traced.sort();
+        DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced }
+    }
+
+    /// Draws the picture if anything it depends on changed. Returns the texture to show.
+    fn picture(&mut self, store: &Store, state: Option<&eframe::egui_wgpu::RenderState>, dpr: f64) -> Option<egui::TextureId> {
+        if self.surface.is_none() && self.problem.is_none() {
+            match state.map(Surface::new) {
+                Some(Ok(s)) => self.surface = Some(s),
+                Some(Err(e)) => self.problem = Some(format!("The canvas could not start on this graphics card ({e})")),
+                None => self.problem = Some("The canvas needs the GPU renderer, and this window has none.".into()),
+            }
+        }
+        let size = compose::target_size(self.win, dpr);
+        let key = self.draw_key(store, size, dpr);
+        let surface = self.surface.as_mut()?;
+        if self.drawn.as_ref() == Some(&key) {
+            return surface.texture_id();
+        }
+        let t0 = std::time::Instant::now();
+        let ui = store.ui();
+        let frame = CanvasFrame {
+            doc: store.doc(),
+            blobs: &store.blobs,
+            frame: ui.frame,
+            view: View { zoom: ui.zoom, pan_x: ui.pan_x, pan_y: ui.pan_y },
+            turn: self.turn,
+            window: self.win,
+            dpr,
+            playing: ui.playing,
+            onion: &ui.onion,
+            light_table: ui.light_table.as_ref(),
+            settings: self.settings,
+            colours: &self.colours,
+            traced: &self.traced,
+        };
+        let scene = build_canvas_scene(&frame);
+        self.stats.scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        self.stats.ops = scene.ops.len();
+        self.unsupported = scene.unsupported.iter().cloned().collect();
+        match surface.draw(&scene) {
+            Ok(id) => {
+                self.stats.draw_ms = surface.last_ms;
+                self.stats.drawn += 1;
+                if self.stats.drawn == 1 {
+                    self.stats.first_ms = self.made.elapsed().as_secs_f64() * 1000.0;
+                }
+                self.drawn = Some(key);
+                Some(id)
+            }
+            Err(e) => {
+                self.problem = Some(format!("The canvas could not draw ({e})"));
+                None
+            }
+        }
+    }
+
+    /// The whole canvas: fills what is left of `ui`, handles input, and shows the picture.
+    pub fn show(&mut self, ui: &mut egui::Ui, store: &mut Store, state: Option<&eframe::egui_wgpu::RenderState>) {
+        let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+        let dpr = ui.ctx().pixels_per_point() as f64;
+        self.now_ms = ui.input(|i| i.time) * 1000.0;
+        let win = (rect.width() as f64, rect.height() as f64);
+
+        // A new or opened document gets its whole page in view, even when it is the same file as before.
+        let id = store.doc().get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+        if id != self.doc_id || store.loads != self.loads {
+            self.doc_id = id;
+            self.turn = NO_TURN;
+            self.shared.turn.set(NO_TURN);
+            self.win = win;
+            self.last_dpr = dpr;
+            self.box_off = Pt::default();
+            self.relayout(store, false);
+            let doc = Self::doc_size(store);
+            self.ctl.fit(true, &doc);
+            self.push_view(store);
+            self.playback.stop();
+            self.loads = store.loads;
+            self.drawn = None;
+        } else if win != self.win || dpr != self.last_dpr {
+            self.win = win;
+            self.last_dpr = dpr;
+            self.relayout(store, false);
+        }
+        self.shared.settings.set(self.settings);
+
+        self.input(ui, store, rect, response.hovered() || self.gesture.is_some());
+        let acts: Vec<Act> = self.queue.borrow_mut().drain(..).collect();
+        for a in acts {
+            self.act(store, a);
+        }
+        self.play(ui, store);
+        self.pull_view(store);
+
+        if let Some(g) = &self.gesture {
+            ui.ctx().set_cursor_icon(if matches!(g, Gesture::Pan { .. } | Gesture::Turn { .. }) { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Default });
+        } else if response.hovered() && (self.space_down || self.hand_tool) {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+
+        if let Some(tex) = self.picture(store, state, dpr) {
+            ui.painter().image(tex, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        } else {
+            ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(self.colours.canvas_bg[0], self.colours.canvas_bg[1], self.colours.canvas_bg[2]));
+        }
+        self.chrome(ui, store, rect);
+        self.last_turn = self.turn;
+    }
+
+    /// The little notes over the canvas: the turn chip, a hint, and anything that went wrong.
+    fn chrome(&mut self, ui: &mut egui::Ui, store: &mut Store, rect: egui::Rect) {
+        if is_turned(&self.turn) {
+            let mut straighten = false;
+            egui::Area::new(egui::Id::unique("canvas turn chip")).fixed_pos(rect.center_top() + egui::vec2(0.0, 12.0)).pivot(egui::Align2::CENTER_TOP).fade_in(false).show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(format!("View {}", turn::describe_turn(&self.turn))).strong());
+                            ui.label(egui::RichText::new("Only how you look at it. Your drawing and exports aren't changed. Alt and drag to turn it more.").small().weak());
+                        });
+                        straighten = ui.button(if self.turn.angle != 0.0 { "Straighten" } else { "Unflip" }).on_hover_text("Put the page back the way it was. Ctrl+Shift+0 does it too.").clicked();
+                    });
+                });
+            });
+            if straighten {
+                self.run(Act::ResetTurn);
+                ui.ctx().request_repaint();
+            }
+        }
+        if let Some((text, until)) = self.hint.clone() {
+            if self.now_ms < until {
+                egui::Area::new(egui::Id::unique("canvas hint")).fade_in(false).fixed_pos(rect.center_bottom() - egui::vec2(0.0, 18.0)).pivot(egui::Align2::CENTER_BOTTOM).show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(text));
+                });
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
+            } else {
+                self.hint = None;
+            }
+        }
+        if let Some(p) = &self.problem {
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, p, egui::FontId::proportional(15.0), egui::Color32::from_rgb(255, 123, 123));
+        }
+        if self.stats_visible {
+            let st = self.stats;
+            let line = format!("{} drawn, ops {}, build {:.1} ms, draw {:.1} ms{}", st.drawn, st.ops, st.scene_ms, st.draw_ms, if self.unsupported.is_empty() { String::new() } else { format!(", not drawn yet: {}", self.unsupported.join(", ")) });
+            ui.painter().text(rect.left_bottom() + egui::vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, line, egui::FontId::monospace(12.0), egui::Color32::from_gray(200));
+        }
+        let _ = store;
+    }
+}
+
+/// The document to play from, cloned only for what the loop reads (the frame rate, the length, the clips and the layers' cels).
+trait ForPlay {
+    fn clone_for_play(&self) -> serde_json::Value;
+}
+
+impl ForPlay for serde_json::Value {
+    fn clone_for_play(&self) -> serde_json::Value {
+        let mut o = serde_json::Map::new();
+        for k in ["length", "fps", "clips", "inOut"] {
+            if let Some(v) = self.get(k) {
+                o.insert(k.into(), v.clone());
+            }
+        }
+        serde_json::Value::Object(o)
+    }
+}

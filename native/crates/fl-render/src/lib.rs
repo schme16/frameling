@@ -24,7 +24,7 @@ pub mod tolerance;
 use anyhow::Result;
 use serde_json::Value;
 
-pub use build::{build_scene, build_scene_blobs};
+pub use build::{build_ghost_scene, build_scene, build_scene_blobs};
 pub use cpu::{render_cpu, CpuOptions};
 pub use gpu::GpuRenderer;
 pub use scene::{Op, Paint, Picture, RenderOptions, Scene, View};

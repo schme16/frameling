@@ -1,3 +1,4 @@
-//! The app, one folder per feature. The shell (themes, menus, palette, keys) is in `shell/`; the canvas has its own.
+//! The app, one folder per part: the shell (themes, menus, palette, keys) in `shell/`, the canvas in `canvas/`.
 
+pub mod canvas;
 pub mod shell;

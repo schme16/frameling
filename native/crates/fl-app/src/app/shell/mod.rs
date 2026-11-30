@@ -355,7 +355,12 @@ impl Shell {
                 Some(_) => reg.get_command(&c.id).is_some_and(|c| self.enabled(&c)),
             });
             if let Some(c) = found {
-                self.queue.push(c.id.clone());
+                // A held key repeats only the commands that mean to (stepping, zooming); the rest run once a press.
+                let repeat = matches!(e, Event::Key { repeat: true, .. });
+                let repeats = matches!(self.commands.get(&c.id), Some(Action::Handler(h)) if h.repeats);
+                if !repeat || repeats {
+                    self.queue.push(c.id.clone());
+                }
                 taken.push(n);
                 taken_text = true;
             }

@@ -1,0 +1,318 @@
+//! One frame of the canvas as draw ops: the backdrop, the page, the ghosts under the picture (light table, onion skin, empty frame
+//! ghost) and the picture itself, in the window's device pixels (`stageDeviceRect` and `FramePainter.paint`, `pipeline.ts`).
+//!
+//! Where the old canvas had a div for the page, a canvas for the picture and a CSS turn over both, this is one scene: the turn is
+//! in the matrix, so a turned picture is drawn turned (sharp), not a bitmap rotated.
+
+use super::backdrop::{backdrop_ops, checker_ops, colour, polygon, rect_path, CanvasColours};
+use super::onion::{self, GhostItem, LightTable, OnionLook, Side, GHOST_ALPHA, LIGHT_TABLE_OPACITY};
+use super::turn::{is_turned, turn_box, turn_matrix, Turn};
+use super::view::{stage_device_rect, View};
+use fl_doc::store::OnionSettings;
+use fl_format::load::Blobs;
+use fl_render::scene::{Op, Paint, RenderOptions, View as SceneView};
+use fl_render::{build_ghost_scene, build_scene_blobs, Scene};
+use kurbo::{Affine, Shape};
+use serde_json::Value;
+use std::collections::HashSet;
+use vello::peniko::{BlendMode, Compose, Fill, Mix};
+
+/// What the canvas settings say about the view (`viewSettings.ts`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewSettings {
+    /// Look through the camera when the document has one, instead of at the whole stage.
+    pub through_camera: bool,
+    /// Look through the camera while playing, even when not looking through it otherwise.
+    pub camera_while_playing: bool,
+    /// On a frame with nothing drawn, show the last drawing faintly.
+    pub empty_ghost: bool,
+}
+
+impl Default for ViewSettings {
+    fn default() -> Self {
+        ViewSettings { through_camera: false, camera_while_playing: true, empty_ghost: true }
+    }
+}
+
+/// Everything one picture of the canvas depends on.
+pub struct CanvasFrame<'a> {
+    pub doc: &'a Value,
+    pub blobs: &'a Blobs,
+    pub frame: f64,
+    pub view: View,
+    pub turn: Turn,
+    /// The canvas area in screen points (the window, not the turn box).
+    pub window: (f64, f64),
+    pub dpr: f64,
+    pub playing: bool,
+    pub onion: &'a OnionSettings,
+    pub light_table: Option<&'a LightTable>,
+    pub settings: ViewSettings,
+    pub colours: &'a CanvasColours,
+    /// Layers a new drawing is being started on, over the ghost (the empty frame ghost stays for them).
+    pub traced: &'a HashSet<String>,
+}
+
+/// The size of the picture in device pixels for a window of this size.
+pub fn target_size(window: (f64, f64), dpr: f64) -> (u32, u32) {
+    ((window.0 * dpr).round().max(1.0) as u32, (window.1 * dpr).round().max(1.0) as u32)
+}
+
+/// Whether the frame is drawn through the camera: the person chose to look through it, or it is playing and they like that.
+pub fn through_camera(s: &ViewSettings, playing: bool) -> bool {
+    s.through_camera || (playing && s.camera_while_playing)
+}
+
+/// The matrix that takes document pixels to the window's device pixels: the stage where `stage_device_rect` puts it, then the turn.
+pub fn doc_to_window(f: &CanvasFrame) -> (Affine, kurbo::Rect, Affine) {
+    let (dw, dh) = (f.doc.get("width").and_then(Value::as_f64).unwrap_or(1.0), f.doc.get("height").and_then(Value::as_f64).unwrap_or(1.0));
+    let (tw, th) = target_size(f.window, f.dpr);
+    let bx = turn_box(f.window.0, f.window.1, &f.turn);
+    let to_view = Affine::new(turn_matrix(&f.turn, (bx.0 * f.dpr / 2.0, bx.1 * f.dpr / 2.0), (tw as f64 / 2.0, th as f64 / 2.0)));
+    let r = stage_device_rect(&f.view, dw, dh, f.dpr);
+    let page = kurbo::Rect::new(r.x, r.y, r.x + r.w, r.y + r.h);
+    (to_view * Affine::new([r.w / dw.max(1.0), 0.0, 0.0, r.h / dh.max(1.0), r.x, r.y]), page, to_view)
+}
+
+fn solid(c: [f64; 4]) -> Paint {
+    Paint::Solid(colour([c[0] as u8, c[1] as u8, c[2] as u8], c[3] / 255.0))
+}
+
+/// A group drawn faintly: the ops of `ghost` laid on what is under at `alpha`, and tinted with `tint` (a CSS hex colour) when there is one.
+fn faint(ops: &mut Vec<Op>, ghost: Scene, alpha: f64, tint: Option<&str>, size: (u32, u32)) {
+    if ghost.ops.is_empty() {
+        return;
+    }
+    ops.push(Op::PushLayer { clip: None, blend: BlendMode::default(), alpha: alpha as f32 });
+    ops.extend(ghost.ops);
+    if let Some(t) = tint {
+        // Source-in: the colour only where the ghost drew, with the ghost's own strength.
+        ops.push(Op::PushLayer { clip: None, blend: BlendMode::new(Mix::Normal, Compose::SrcIn), alpha: 1.0 });
+        let c = fl_doc::gradient::rgba(t);
+        ops.push(Op::Fill { path: kurbo::Rect::new(0.0, 0.0, size.0 as f64, size.1 as f64).to_path(0.1), rule: Fill::NonZero, paint: solid(c) });
+        ops.push(Op::PopLayer);
+    }
+    ops.push(Op::PopLayer);
+}
+
+/// The layers of `items` that share a frame, as a ghost scene each (a frame at a time, as the layers' drawings are posed there).
+fn ghost_groups(f: &CanvasFrame, items: &[GhostItem], opts: &RenderOptions, scene_view: &SceneView) -> Scene {
+    let mut out = Scene { width: scene_view.width, height: scene_view.height, ..Default::default() };
+    let mut frames: Vec<f64> = Vec::new();
+    for g in items {
+        if !frames.contains(&g.frame) {
+            frames.push(g.frame);
+        }
+    }
+    for at in frames {
+        let ids: Vec<&str> = items.iter().filter(|g| g.frame == at).map(|g| g.layer_id.as_str()).collect();
+        // In the document's own layer order, as they are stacked.
+        let order: Vec<&str> = f.doc.get("layers").and_then(Value::as_array).into_iter().flatten().filter_map(|l| l.get("id").and_then(Value::as_str)).filter(|id| ids.contains(id)).collect();
+        let s = build_ghost_scene(f.doc, f.blobs, at, f.frame, &order, opts, scene_view);
+        out.ops.extend(s.ops);
+        out.unsupported.extend(s.unsupported);
+    }
+    out
+}
+
+/// The whole picture of the canvas for one frame.
+pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
+    let (tw, th) = target_size(f.window, f.dpr);
+    let (m, page, to_view) = doc_to_window(f);
+    let scene_view = SceneView { width: tw, height: th, transform: m.as_coeffs() };
+    let mut sc = Scene { width: tw, height: th, ..Default::default() };
+    sc.ops = backdrop_ops(f.colours, page, &to_view, (tw as f64, th as f64), f.dpr);
+
+    // Everything on the page is cut to the page.
+    let page_path = polygon(&[(page.x0, page.y0), (page.x1, page.y0), (page.x1, page.y1), (page.x0, page.y1)], &to_view);
+    sc.ops.push(Op::PushLayer { clip: Some(page_path), blend: BlendMode::default(), alpha: 1.0 });
+    let background = f.doc.get("background").and_then(Value::as_str).filter(|b| !b.is_empty());
+    match background {
+        None => sc.ops.extend(checker_ops(f.colours, page, &to_view, (tw as f64, th as f64), f.dpr)),
+        Some(bg) => {
+            let c = fl_doc::gradient::rgba(bg);
+            if c[3] > 0.0 {
+                sc.ops.push(Op::Fill { path: rect_path(page.x0, page.y0, page.width(), page.height(), &to_view), rule: Fill::NonZero, paint: solid(c) });
+            }
+        }
+    }
+
+    let camera = through_camera(&f.settings, f.playing);
+    let ghost_opts = RenderOptions { background: false, include_hidden: false, camera, flatten: 0.03, dither: false, seams: true };
+    // Playing leaves the onion skins, ghosts and light table out.
+    if !f.playing {
+        let lt_items = onion::light_table_items(f.doc, f.light_table, f.frame);
+        if !lt_items.is_empty() {
+            let alpha = f.light_table.map_or(LIGHT_TABLE_OPACITY, |l| l.opacity);
+            let g = ghost_groups(f, &lt_items, &ghost_opts, &scene_view);
+            faint(&mut sc.ops, g, alpha, None, (tw, th));
+        }
+        if f.onion.enabled {
+            let look = OnionLook { before: f.onion.before, after: f.onion.after, keys_only: f.onion.keys_only.unwrap_or(false), across_clips: f.onion.across_clips.unwrap_or(false) };
+            // Furthest first, so the nearest ghost ends up on top.
+            for o in onion::onion_frames(f.doc, f.frame, &look) {
+                let items = onion::onion_layers(f.doc, f.frame, o.frame);
+                if items.is_empty() {
+                    continue;
+                }
+                let colour = if o.side == Side::Before { &f.onion.before_color } else { &f.onion.after_color };
+                let g = ghost_groups(f, &items, &ghost_opts, &scene_view);
+                faint(&mut sc.ops, g, f.onion.opacity * 0.65f64.powf(o.dist - 1.0), f.onion.tint.then_some(colour.as_str()), (tw, th));
+            }
+        } else if f.settings.empty_ghost {
+            let items: Vec<GhostItem> = onion::ghost_items(f.doc, f.frame, f.traced).into_iter().filter(|g| !lt_items.iter().any(|l| l.drawing_id == g.drawing_id)).collect();
+            if !items.is_empty() {
+                let g = ghost_groups(f, &items, &ghost_opts, &scene_view);
+                faint(&mut sc.ops, g, GHOST_ALPHA, None, (tw, th));
+            }
+        }
+    }
+
+    // The old canvas does not dither gradients (it draws them with Canvas2D), and working them out pixel by pixel costs the
+    // processor tens of milliseconds a frame on a big gradient, so the canvas leaves it to exports.
+    let opts = RenderOptions { background: false, include_hidden: false, camera, dither: false, ..RenderOptions::default() };
+    let picture = build_scene_blobs(f.doc, f.blobs, f.frame, &opts, &scene_view);
+    sc.unsupported = picture.unsupported;
+    sc.ops.extend(picture.ops);
+    sc.ops.push(Op::PopLayer);
+    let _ = is_turned;
+    sc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::canvas::backdrop::CanvasColours;
+    use fl_doc::store::LightTable;
+    use fl_render::golden::{self, Cases, Image};
+    use fl_render::{render_cpu, CpuOptions};
+
+    /// The canvas's picture of a case's frame at 100% with the page at (px, py): the window cropped to the page.
+    fn page_of(case: &str, window: (f64, f64), at: (f64, f64), turn: Turn, settings: ViewSettings, tweak: impl Fn(&mut fl_doc::store::UiState)) -> (Image, Image, golden::Tolerance, Image) {
+        let cases = Cases::load().unwrap();
+        let c = cases.case(case).unwrap();
+        let loaded = c.load_doc(&cases).unwrap();
+        let mut store = fl_doc::Store::new(loaded.doc.clone());
+        store.blobs = loaded.blobs.clone();
+        store.set_ui_with(|ui| {
+            ui.frame = c.frame as f64;
+            ui.zoom = 1.0;
+            ui.pan_x = at.0;
+            ui.pan_y = at.1;
+            tweak(ui);
+        });
+        let ui = store.ui().clone();
+        let colours = CanvasColours::default();
+        let traced = HashSet::new();
+        let frame = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: ui.frame, view: View { zoom: 1.0, pan_x: at.0, pan_y: at.1 }, turn, window, dpr: 1.0, playing: ui.playing, onion: &ui.onion, light_table: ui.light_table.as_ref(), settings, colours: &colours, traced: &traced };
+        let scene = build_canvas_scene(&frame);
+        let picture = render_cpu(&scene, CpuOptions::default()).unwrap();
+        let (w, h) = (loaded.doc["width"].as_f64().unwrap() as u32, loaded.doc["height"].as_f64().unwrap() as u32);
+        let mut crop = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            let row = ((at.1 as u32 + y) * picture.width + at.0 as u32) as usize * 4;
+            crop.extend_from_slice(&picture.rgba[row..row + w as usize * 4]);
+        }
+        (Image::new(w, h, crop).unwrap(), c.golden().unwrap(), c.tolerance, picture)
+    }
+
+    #[test]
+    fn the_ghosts_sit_under_the_picture_and_leave_while_playing() {
+        let through = ViewSettings { through_camera: true, ..ViewSettings::default() };
+        let base = |tweak: &dyn Fn(&mut fl_doc::store::UiState)| page_of("kitchen-sink-f6", (700.0, 480.0), (100.0, 60.0), Turn::default(), through, tweak).3;
+        let plain = base(&|_| {});
+        let onion = base(&|ui| ui.onion.enabled = true);
+        let table = base(&|ui| ui.light_table = Some(LightTable { frame: 0.0, layer_id: None, opacity: 0.3 }));
+        assert!(plain != onion, "the onion skin changed nothing");
+        assert!(plain != table, "the light table changed nothing");
+        // Playing leaves every ghost out.
+        let playing = base(&|ui| {
+            ui.onion.enabled = true;
+            ui.light_table = Some(LightTable { frame: 0.0, layer_id: None, opacity: 0.3 });
+            ui.playing = true;
+        });
+        assert!(playing == base(&|ui| ui.playing = true), "a ghost showed while playing");
+        // A ghost is faint: the picture is only a little different from the plain one.
+        let r = golden::compare(&plain, &onion, &golden::Tolerance { max_channel: 255, max_share: 1.0 }).unwrap();
+        assert!(r.mean_diff < 5.0, "{}", r.line());
+    }
+
+    #[test]
+    fn the_page_at_a_hundred_percent_is_the_renderers_picture() {
+        let through = ViewSettings { through_camera: true, ..ViewSettings::default() };
+        for case in ["fill-shape", "kitchen-sink-f0", "kitchen-sink-f6", "kitchen-sink-f12", "kitchen-sink-f18", "folder-opacity", "camera-pan"] {
+            let (got, want, tol, picture) = page_of(case, (700.0, 480.0), (100.0, 60.0), Turn::default(), through, |_| {});
+            let r = golden::compare(&want, &got, &tol).unwrap();
+            if !r.passes(&tol) {
+                let _ = picture.write_png(&golden::diff_dir().join(format!("canvas-{case}.png")));
+            }
+            assert!(r.passes(&tol), "{case}: {}", r.line());
+        }
+    }
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::*;
+    use fl_render::golden::{self, Cases};
+    use fl_render::{render_cpu, CpuOptions, GpuRenderer};
+
+    #[test]
+    fn the_card_draws_what_the_cpu_does() {
+        let Some(mut gpu) = GpuRenderer::new().unwrap() else { return };
+        let cases = Cases::load().unwrap();
+        for (case, zoom, window) in [("kitchen-sink-f0", 1.0, (700.0, 480.0)), ("fill-shape", 1.0, (700.0, 480.0)), ("kitchen-sink-f0", 4.0, (1400.0, 900.0)), ("kitchen-sink-f0", 2.5, (1000.0, 600.0))] {
+            let c = cases.case(case).unwrap();
+            let loaded = c.load_doc(&cases).unwrap();
+            let mut store = fl_doc::Store::new(loaded.doc.clone());
+            store.blobs = loaded.blobs.clone();
+            let colours = CanvasColours::default();
+            let traced = HashSet::new();
+            let ui = store.ui().clone();
+            let frame = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: 0.0, view: View { zoom, pan_x: 100.0, pan_y: 60.0 }, turn: Turn::default(), window, dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings { through_camera: true, ..Default::default() }, colours: &colours, traced: &traced };
+            let scene = build_canvas_scene(&frame);
+            let cpu = render_cpu(&scene, CpuOptions::default()).unwrap();
+            let img = gpu.render(&scene).unwrap();
+            let tol = golden::Tolerance { max_channel: 24, max_share: 0.01 };
+            let r = golden::compare(&cpu, &img, &tol).unwrap();
+            if !r.passes(&tol) {
+                let _ = img.write_png(&golden::diff_dir().join(format!("canvas-gpu-{case}-{zoom}.png")));
+                let _ = cpu.write_png(&golden::diff_dir().join(format!("canvas-cpu-{case}-{zoom}.png")));
+            }
+            assert!(r.passes(&tol), "{case}: card and CPU differ: {}", r.line());
+        }
+    }
+}
+
+
+#[cfg(test)]
+mod timing {
+    use super::*;
+    use fl_render::golden::Cases;
+
+    /// How long building one frame takes for each of the render goldens' documents at a big window (`cargo test -p fl-app timing -- --ignored --nocapture`).
+    #[test]
+    #[ignore]
+    fn build_times() {
+        let cases = Cases::load().unwrap();
+        let mut rows = Vec::new();
+        for c in &cases.cases {
+            let loaded = c.load_doc(&cases).unwrap();
+            let mut store = fl_doc::Store::new(loaded.doc.clone());
+            store.blobs = loaded.blobs.clone();
+            let ui = store.ui().clone();
+            let colours = CanvasColours::default();
+            let traced = HashSet::new();
+            let (dw, dh) = (loaded.doc["width"].as_f64().unwrap(), loaded.doc["height"].as_f64().unwrap());
+            let v = super::super::view::fit_view(1400.0, 900.0, dw, dh, 48.0, 0.0, None);
+            let f = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: c.frame as f64, view: v, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings { through_camera: true, ..Default::default() }, colours: &colours, traced: &traced };
+            let t0 = std::time::Instant::now();
+            let s = build_canvas_scene(&f);
+            rows.push((t0.elapsed().as_secs_f64() * 1000.0, c.name.clone(), s.ops.len()));
+        }
+        rows.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for (ms, name, ops) in rows.iter().take(8) {
+            eprintln!("{ms:7.2} ms  {name} ({ops} ops)");
+        }
+    }
+}
