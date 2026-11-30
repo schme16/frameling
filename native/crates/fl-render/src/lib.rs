@@ -4,14 +4,21 @@
 //!
 //! This wave draws the vector picture: background, fills, brush strokes, line styles and dashes, trims, tips, gradients,
 //! symbols, tweens, repeats, the camera, scale, folders and layer opacity, and pixel layers and tilemaps (`pixels`, as
-//! images sampled nearest neighbour). Blend modes, masks, effects, text and particles come later: a frame that has them is drawn without them and says so in `Scene::unsupported`.
+//! images sampled nearest neighbour). Layer and folder blend modes, clipping to the layer
+//! below and masks are in (`composite`, `passes`), and so are the seam fix (`seams`) and gradient dither (`dither`). Effects, text
+//! and particles come later: a frame that has them is drawn without them and says so in `Scene::unsupported`.
 
 pub mod build;
+pub mod composite;
 pub mod cpu;
+pub mod dither;
 pub mod golden;
 pub mod gpu;
 pub mod pixels;
+pub mod passes;
+pub mod samples;
 pub mod scene;
+pub mod seams;
 pub mod tolerance;
 
 use anyhow::Result;
@@ -20,7 +27,7 @@ use serde_json::Value;
 pub use build::{build_scene, build_scene_blobs};
 pub use cpu::{render_cpu, CpuOptions};
 pub use gpu::GpuRenderer;
-pub use scene::{Op, Paint, RenderOptions, Scene, View};
+pub use scene::{Op, Paint, Picture, RenderOptions, Scene, View};
 
 /// A frame of a document as ops, for an export at `scale` (the size is the stage times the scale, rounded).
 pub fn export_scene(doc: &Value, frame: f64, scale: f64, opts: &RenderOptions) -> Scene {

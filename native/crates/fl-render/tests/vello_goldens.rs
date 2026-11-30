@@ -68,7 +68,7 @@ fn limits_catch_a_quarter_pixel_shift() {
         let mut scene = build_scene_blobs(doc, &loaded.blobs, c.frame as f64, &opts, &view);
         let lim = limits_for(c);
         // Only cases that are held to an edge tier, with flat colours (a gradient's own space would need shifting too).
-        if !scene.unsupported.is_empty() || lim.tol.max_channel < 16 || scene.ops.iter().any(|o| matches!(o, fl_render::Op::Fill { paint: fl_render::Paint::Gradient { .. }, .. })) {
+        if !scene.unsupported.is_empty() || lim.tol.max_channel < 16 || scene.ops.iter().any(|o| matches!(o, fl_render::Op::Fill { paint: fl_render::Paint::Gradient { .. } | fl_render::Paint::Picture(_), .. })) {
             continue;
         }
         let skip = usize::from(opts.background && doc["background"].is_string());

@@ -50,7 +50,7 @@ fn gpu_matches_the_goldens() {
     };
     let cases = Cases::load().unwrap();
     let mut bad = Vec::new();
-    for name in ["fill-shape-hole", "stroke-pressure", "linestyle-dash", "gradient-radial", "gradient-diamond", "layer-opacity", "symbol-static", "tween-classic-f2", "camera-all", "repeat-ring", "scale-2-shapes", "tip-chalk", "background-transparent", "pixel-size-3", "pixel-layer-opacity", "pixel-transparent-page", "pixel-size-4-scale-2", "tilemap-f2", "tilemap-pixel-size-2"] {
+    for name in ["fill-shape-hole", "stroke-pressure", "linestyle-dash", "gradient-radial", "gradient-diamond", "layer-opacity", "symbol-static", "tween-classic-f2", "camera-all", "repeat-ring", "scale-2-shapes", "tip-chalk", "background-transparent", "pixel-size-3", "pixel-layer-opacity", "pixel-transparent-page", "pixel-size-4-scale-2", "tilemap-f2", "tilemap-pixel-size-2", "blend-add", "blend-linear-dodge", "blend-subtract", "blend-divide", "blend-color-burn", "blend-hue", "blend-opacity-multiply", "blend-clip-to-below", "blend-mask-show", "blend-mask-hide", "folder-nested"] {
         let c = cases.case(name).unwrap();
         let loaded = c.load_doc(&cases).unwrap();
         let doc = &loaded.doc;
@@ -61,6 +61,10 @@ fn gpu_matches_the_goldens() {
         // The exact tier assumed dithered gradients and no ramp: allow the GPU's few levels there.
         if lim.tol.max_channel < 16 {
             lim.tol.max_channel = 8;
+        }
+        // The blends are over a ramp, and Colour burn divides by what is under it, so the ramp's few levels become sixteen.
+        if name.starts_with("blend-") {
+            lim.tol = AGREE;
         }
         if let Err((_, why)) = golden::check(&format!("gpu-{name}"), &c.golden().unwrap(), &img, &lim.tol) {
             bad.push(why);

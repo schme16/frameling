@@ -4,7 +4,7 @@
 //! decides what to draw and in what order, and composes every matrix in f64 so the ops hold view-sized numbers.
 
 use fl_doc::camera::{camera_view_at, layer_camera_matrix};
-use fl_doc::folders::{layer_tree, TreeNode};
+use fl_doc::folders::layer_tree;
 use fl_doc::gradient::rgba;
 use fl_doc::jv::{self, f_or, list, s};
 use fl_doc::pose::{pose_at, Kinds};
@@ -28,20 +28,24 @@ pub fn build_scene(doc: &Value, frame: f64, opts: &RenderOptions, view: &View) -
 
 /// A frame of a document as ops, with the bytes its pixel drawings keep outside the document (`Loaded::blobs`).
 pub fn build_scene_blobs(doc: &Value, blobs: &Blobs, frame: f64, opts: &RenderOptions, view: &View) -> Scene {
-    let mut b = Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0) };
+    let mut b = Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams };
     b.frame(opts, Affine::new(view.transform));
+    if opts.dither {
+        crate::dither::dither_gradients(&mut b.scene);
+    }
     b.scene
 }
 
-struct Builder<'a> {
-    doc: &'a Value,
+pub(crate) struct Builder<'a> {
+    pub(crate) doc: &'a Value,
     blobs: &'a Blobs,
     frame: f64,
     kinds: Kinds,
-    scene: Scene,
-    w: f64,
-    h: f64,
+    pub(crate) scene: Scene,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
     flatten: Option<f64>,
+    seams: bool,
 }
 
 /// The colour of a CSS hex string, with `alpha` times its own alpha.
@@ -50,7 +54,7 @@ fn colour(c: &str, alpha: f64) -> AlphaColor<Srgb> {
     AlphaColor::new([(r / 255.0) as f32, (g / 255.0) as f32, (b / 255.0) as f32, (a / 255.0 * alpha.clamp(0.0, 1.0)) as f32])
 }
 
-fn rect_path(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
+pub(crate) fn rect_path(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
     Rect::new(x0, y0, x1, y1).to_path(0.1)
 }
 
@@ -61,7 +65,7 @@ fn scale_of(m: &Affine) -> f64 {
 }
 
 impl Builder<'_> {
-    fn flag(&mut self, what: &str) {
+    pub(crate) fn flag(&mut self, what: &str) {
         self.scene.unsupported.insert(what.to_string());
     }
 
@@ -77,57 +81,15 @@ impl Builder<'_> {
         }
         let cam = if opts.camera { camera_view_at(self.doc, self.frame) } else { None };
         let tree = layer_tree(self.doc);
-        self.nodes(&tree, opts, view, cam.as_ref());
+        self.tree(&tree, opts, view, cam.as_ref());
     }
 
-    fn nodes(&mut self, nodes: &[TreeNode], opts: &RenderOptions, view: Affine, cam: Option<&Value>) {
-        for n in nodes {
-            match n {
-                TreeNode::Layer { layer, .. } => self.layer(layer, opts, view, cam),
-                TreeNode::Folder { folder, children, .. } => {
-                    if !jv::has(folder, "visible") && !opts.include_hidden {
-                        continue;
-                    }
-                    let opacity = f_or(folder, "opacity", 1.0);
-                    if opacity <= 0.0 {
-                        continue;
-                    }
-                    if jv::has(folder, "blend") && s(folder, "blend") != Some("normal") {
-                        self.flag("folder blend modes");
-                    }
-                    if list(folder, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
-                        self.flag("folder effects");
-                    }
-                    let group = opacity < 1.0;
-                    if group {
-                        self.push_group(opacity);
-                    }
-                    self.nodes(children, opts, view, cam);
-                    if group {
-                        self.scene.ops.push(Op::PopLayer);
-                    }
-                }
-            }
-        }
-    }
-
-    fn layer(&mut self, l: &Value, opts: &RenderOptions, view: Affine, cam: Option<&Value>) {
-        if !opts.include_hidden && !jv::has(l, "visible") {
-            return;
-        }
+    /// One layer's drawing at full strength: through its camera, posed at the frame. Opacity, blend, clipping and masks are the
+    /// plan's business (`composite.rs`).
+    pub(crate) fn layer_content(&mut self, l: &Value, view: Affine, cam: Option<&Value>) {
         let kind = s(l, "kind").unwrap_or("vector");
         if kind == "camera" {
             return;
-        }
-        if jv::has(l, "mask") {
-            self.flag("masks");
-            return;
-        }
-        if jv::has(l, "clipToBelow") {
-            self.flag("clip to the layer below");
-        }
-        if jv::has(l, "blend") && s(l, "blend") != Some("normal") {
-            self.flag("layer blend modes");
         }
         if list(l, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
             self.flag("layer effects");
@@ -135,24 +97,17 @@ impl Builder<'_> {
         if jv::has(l, "bind") {
             self.flag("rig");
         }
-        let opacity = f_or(l, "opacity", 1.0);
-        if opacity <= 0.0 {
-            return;
-        }
         let m = match layer_camera_matrix(self.doc, l, cam) {
             Some(c) => view * Affine::new(c),
             None => view,
         };
         let Some(d) = pose_at(&self.kinds, self.doc, l, self.frame, 0) else { return };
         let d = d.into_owned();
-        let group = opacity < 1.0;
-        if group {
-            self.push_group(opacity);
-        }
         let ps = if kind == "vector" { 1.0 } else { f_or(l, "pixelSize", 1.0) };
+        let start = self.scene.ops.len();
         self.drawing(&d, &m, ps, self.frame);
-        if group {
-            self.scene.ops.push(Op::PopLayer);
+        if self.seams {
+            crate::seams::fix(&mut self.scene.ops, start);
         }
     }
 

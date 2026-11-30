@@ -20,6 +20,19 @@ pub enum Paint {
     Solid(AlphaColor<Srgb>),
     /// A gradient, with the transform that takes its own space to view space (None when the gradient is already in view space).
     Gradient { gradient: Gradient, transform: Option<Affine> },
+    /// A picture laid with its corner at a pixel of the view, 1:1 (what a dithered gradient becomes, see `dither.rs`).
+    Picture(Arc<Picture>),
+}
+
+/// An 8-bit picture to paint with, straight (not premultiplied) alpha, row by row from the top left.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    /// Where its top left pixel sits in the view.
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
 }
 
 /// One thing to draw. (Fills are the big variant; a scene is built once and walked once, so boxing would only add a hop.)
@@ -34,8 +47,21 @@ pub enum Op {
     /// Start a layer: what follows is drawn on its own, then laid on what is under it with `blend` and `alpha`, cut to `clip`
     /// (the whole view when None).
     PushLayer { clip: Option<BezPath>, blend: BlendMode, alpha: f32 },
+    /// Start a layer laid on what is under it with a blend mode Vello has no mix for (see [`PixelBlend`]), pixel by pixel. It
+    /// covers the whole view and ends with the next unmatched `PopLayer`, like any layer. The back ends cut the scene into passes
+    /// around it (`passes.rs`).
+    PushPixelLayer { mode: PixelBlend, alpha: f32 },
     /// End the newest layer.
     PopLayer,
+}
+
+/// The three layer blend modes that Vello (and the canvas) have no operation for: Linear dodge, Subtract and Divide.
+/// Mixed with the W3C compositing formula, as `src/effects/pixelBlend.ts` does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PixelBlend {
+    LinearDodge,
+    Subtract,
+    Divide,
 }
 
 /// A frame as ops.
@@ -93,10 +119,15 @@ pub struct RenderOptions {
     /// for the engine to cut. The engines cut at about a quarter of a pixel, which is visibly rough on edges (mean error against
     /// an 8x supersampled truth, 0.33 of 255 on a curved fill, against 0.05 at 0.03), so the builder cuts finely itself.
     pub flatten: f64,
+    /// Dither gradients: each is worked out pixel by pixel with a fine noise before it is rounded to 8 bits, so a long smooth
+    /// ramp shows no steps (neither Vello nor vello_cpu dithers). Costs the CPU a pass over the gradient's pixels.
+    pub dither: bool,
+    /// Close the faint seam between opaque flat-colour shapes of a drawing that share an edge (see `seams.rs`).
+    pub seams: bool,
 }
 
 impl Default for RenderOptions {
     fn default() -> Self {
-        RenderOptions { background: true, include_hidden: false, camera: true, flatten: 0.03 }
+        RenderOptions { background: true, include_hidden: false, camera: true, flatten: 0.03, dither: true, seams: true }
     }
 }

@@ -3,11 +3,18 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use kurbo::{Affine, Rect, Shape};
-use vello::peniko::{Brush, Extend, Fill, ImageBrush, ImageQuality, ImageSampler};
+use vello::peniko::{Blob, BlendMode, Brush, Extend, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality, ImageSampler};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions};
 
 use crate::golden::Image;
+use crate::passes::{render_in_passes, Item, Pass};
 use crate::scene::{Op, Paint, Scene};
+
+/// A straight-alpha picture as a brush, drawn 1:1 (nearest) from its own top left.
+fn image_brush(width: u32, height: u32, rgba: Vec<u8>) -> ImageBrush {
+    let image = ImageData { data: Blob::from(rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width, height };
+    ImageBrush { image, sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } }
+}
 
 /// Vello with a device to run on.
 pub struct GpuRenderer {
@@ -43,16 +50,17 @@ impl GpuRenderer {
         Ok(GpuRenderer { device, queue, renderer, adapter, target: None })
     }
 
-    fn vello_scene(scene: &Scene) -> vello::Scene {
+    fn vello_scene(width: u32, height: u32, items: &[Item<'_>], pictures: &[Vec<u8>]) -> vello::Scene {
         let mut sc = vello::Scene::new();
-        let view = Rect::new(0.0, 0.0, scene.width as f64, scene.height as f64);
-        for op in &scene.ops {
-            match op {
-                Op::Fill { path, rule, paint } => match paint {
+        let view = Rect::new(0.0, 0.0, width as f64, height as f64);
+        for item in items {
+            match item {
+                Item::Op(Op::Fill { path, rule, paint }) => match paint {
                     Paint::Solid(c) => sc.fill(*rule, Affine::IDENTITY, &Brush::Solid(*c), None, path),
                     Paint::Gradient { gradient, transform } => sc.fill(*rule, Affine::IDENTITY, &Brush::Gradient(gradient.clone()), *transform, path),
+                    Paint::Picture(p) => sc.fill(*rule, Affine::IDENTITY, &Brush::Image(image_brush(p.width, p.height, p.rgba.clone())), Some(Affine::translate((p.x as f64, p.y as f64))), path),
                 },
-                Op::Image { image, transform } => {
+                Item::Op(Op::Image { image, transform }) => {
                     let mut rect = kurbo::BezPath::new();
                     for (k, p) in crate::pixels::image_quad(image, transform).into_iter().enumerate() {
                         if k == 0 {
@@ -65,20 +73,43 @@ impl GpuRenderer {
                     let brush = ImageBrush { image: image.image.clone(), sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } };
                     sc.fill(Fill::NonZero, Affine::IDENTITY, &Brush::Image(brush), Some(*transform), &rect);
                 }
-                Op::PushLayer { clip, blend, alpha } => match clip {
+                Item::Op(Op::PushLayer { clip, blend, alpha }) => match clip {
                     Some(p) => sc.push_layer(Fill::NonZero, *blend, *alpha, Affine::IDENTITY, p),
                     None => sc.push_layer(Fill::NonZero, *blend, *alpha, Affine::IDENTITY, &view.to_path(0.1)),
                 },
-                Op::PopLayer => sc.pop_layer(),
+                // A pixel layer is cut out into a pass of its own before it gets here; if one is left it is drawn plainly.
+                Item::Op(Op::PushPixelLayer { alpha, .. }) => sc.push_layer(Fill::NonZero, BlendMode::default(), *alpha, Affine::IDENTITY, &view.to_path(0.1)),
+                Item::Op(Op::PopLayer) => sc.pop_layer(),
+                Item::Picture(i) => sc.fill(Fill::NonZero, Affine::IDENTITY, &Brush::Image(image_brush(width, height, pictures[*i].clone())), None, &view),
             }
         }
         sc
     }
 
-    /// Draws the scene into `view` (an Rgba8Unorm texture with storage binding, the scene's size).
+    fn scene_items(scene: &Scene) -> Vec<Item<'_>> {
+        scene.ops.iter().map(Item::Op).collect()
+    }
+
+    /// Draws the scene into `view` (an Rgba8Unorm texture with storage binding, the scene's size). A scene with a layer that
+    /// needs a pass of its own (Linear dodge, Subtract, Divide) is drawn in passes and read back, then put in the texture.
     pub fn render_to_view(&mut self, scene: &Scene, view: &wgpu::TextureView) -> Result<()> {
-        let sc = Self::vello_scene(scene);
-        let params = RenderParams { base_color: vello::peniko::color::palette::css::TRANSPARENT, width: scene.width, height: scene.height, antialiasing_method: AaConfig::Area };
+        if scene.ops.iter().any(|o| matches!(o, Op::PushPixelLayer { .. })) {
+            let rgba = render_in_passes(self, scene)?;
+            let tex = view.texture();
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &rgba,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(scene.width * 4), rows_per_image: Some(scene.height) },
+                wgpu::Extent3d { width: scene.width, height: scene.height, depth_or_array_layers: 1 },
+            );
+            return Ok(());
+        }
+        self.draw_items(scene.width, scene.height, &Self::scene_items(scene), &[], view)
+    }
+
+    fn draw_items(&mut self, width: u32, height: u32, items: &[Item<'_>], pictures: &[Vec<u8>], view: &wgpu::TextureView) -> Result<()> {
+        let sc = Self::vello_scene(width, height, items, pictures);
+        let params = RenderParams { base_color: vello::peniko::color::palette::css::TRANSPARENT, width, height, antialiasing_method: AaConfig::Area };
         self.renderer.render_to_texture(&self.device, &self.queue, &sc, view, &params).map_err(|e| anyhow!("vello: {e:?}"))
     }
 
@@ -113,12 +144,8 @@ impl GpuRenderer {
 
     /// Draws the scene and reads the picture back. Vello writes straight (not premultiplied) alpha, which is what the goldens hold.
     pub fn render(&mut self, scene: &Scene) -> Result<Image> {
-        let (w, h) = (scene.width, scene.height);
-        let view = self.target_view(w, h)?;
-        let tex = self.target.as_ref().unwrap().2.clone();
-        self.render_to_view(scene, &view)?;
-        let rgba = self.read_back(&tex, w, h)?;
-        Image::new(w, h, rgba)
+        let rgba = render_in_passes(self, scene)?;
+        Image::new(scene.width, scene.height, rgba)
     }
 
     fn read_back(&self, tex: &wgpu::Texture, w: u32, h: u32) -> Result<Vec<u8>> {
@@ -143,5 +170,14 @@ impl GpuRenderer {
             out.extend_from_slice(&data[(y * bpr) as usize..(y * bpr + w * 4) as usize]);
         }
         Ok(out)
+    }
+}
+
+impl Pass for GpuRenderer {
+    fn draw(&mut self, width: u32, height: u32, items: &[Item<'_>], pictures: &[Vec<u8>]) -> Result<Vec<u8>> {
+        let view = self.target_view(width, height)?;
+        let tex = self.target.as_ref().unwrap().2.clone();
+        self.draw_items(width, height, items, pictures, &view)?;
+        self.read_back(&tex, width, height)
     }
 }

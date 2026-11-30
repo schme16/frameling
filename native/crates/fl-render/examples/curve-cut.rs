@@ -125,7 +125,7 @@ fn main() -> anyhow::Result<()> {
         let loaded = c.load_doc(&cases)?;
         let d = &loaded.doc;
         let (w, h) = (d["width"].as_f64().unwrap_or(1.0), d["height"].as_f64().unwrap_or(1.0));
-        let base = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), flatten: 0.03 };
+        let base = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), flatten: 0.03, ..Default::default() };
         let big = render_cpu(&build_scene_blobs(d, &loaded.blobs, c.frame as f64, &base, &View::export(w, h, 8.0)), CpuOptions::default())?;
         let truth = boxed_down(&big, 8);
         let mut row = format!("{name:<22}");
@@ -144,7 +144,7 @@ fn main() -> anyhow::Result<()> {
         for c in &cases.cases {
             let loaded = c.load_doc(&cases)?;
             let d = &loaded.doc;
-            let opts = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), flatten };
+            let opts = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), flatten, ..Default::default() };
             let scene = build_scene_blobs(d, &loaded.blobs, c.frame as f64, &opts, &View::export(d["width"].as_f64().unwrap_or(1.0), d["height"].as_f64().unwrap_or(1.0), c.scale));
             if !scene.unsupported.is_empty() {
                 continue;

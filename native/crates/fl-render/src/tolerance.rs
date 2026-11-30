@@ -1,5 +1,5 @@
 //! What each golden case is held to when drawn by Vello. cases.json holds first guesses in four tiers; these are tuned to what
-//! vello_cpu draws, in four tiers (exact, gentle edges, edges, and two cases with their own), so a regression shows and a real difference cannot hide.
+//! vello_cpu draws, in tiers (exact, gentle edges, edges, blends, and a few cases with their own), so a regression shows and a real difference cannot hide.
 //!
 //! Why there is a tier that allows any difference at all: the goldens are Skia's anti-aliasing and Skia's curve cutting, which
 //! are not exact. Against an 8x supersampled picture of the same document, Canvas2D's curved edges are off by 0.2 to 0.7 of 255 on
@@ -27,6 +27,7 @@ const EXACT: &[&str] = &[
     "cel-offset",
     "blend-normal",
     "folder-opacity",
+    "folder-nested",
     "folder-hidden",
     "symbol-play-modes-f1",
     "tween-classic-f0",
@@ -71,6 +72,15 @@ pub fn limits_for(c: &Case) -> Limits {
         return Limits { tol: Tolerance { max_channel: 32, max_share: 0.0005 }, max_mean: 0.5 };
     }
     match n {
+        // A layer clipped to a circle-ish base, or a mask with a circle-ish drawing: the edges are curves (as in the edge tier)
+        // and the clipped or masked art has square corners that land on the same pixels, so only the curve's edge differs, by
+        // up to 25 of 255 here (half a pixel of Skia's rough curve cutting). Nothing may reach 64, and the mean stays small.
+        "blend-clip-to-below" | "blend-mask-show" | "blend-mask-hide" => Limits { tol: Tolerance { max_channel: 32, max_share: 0.0 }, max_mean: 0.5 },
+        // The 20 layer blend modes are drawn over flat colour bands and a ramp whose edges sit on the pixel grid, so the only
+        // difference is rounding: Skia's 8-bit blend arithmetic against ours, a level or two on most pixels (5 at the worst, in
+        // Colour burn, which divides by a small number). The tier is the gap between "rounding" (4 at its widest in the exact
+        // tier) and the first real error, a wrong mode or a wrong share of alpha, which is dozens of levels.
+        m if m.starts_with("blend-") => Limits { tol: Tolerance { max_channel: 8, max_share: 0.0 }, max_mean: 0.5 },
         // Skia measures the length of a curve roughly, so dashes round a circle drift by up to half a pixel by the far side.
         "linestyle-closed-dash" => Limits { tol: Tolerance { max_channel: 112, max_share: 0.001 }, max_mean: 1.2 },
         // Thousands of hairs: a lot of edge.
