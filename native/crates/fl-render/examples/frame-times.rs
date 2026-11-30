@@ -5,7 +5,7 @@
 //! xvfb-run -a cargo run --release -p fl-render --example frame-times -- [case-name ...]
 //! ```
 use fl_render::golden::Cases;
-use fl_render::{build_scene, render_cpu, CpuOptions, GpuRenderer, RenderOptions, View};
+use fl_render::{build_scene_blobs, render_cpu, CpuOptions, GpuRenderer, RenderOptions, View};
 use std::time::Instant;
 
 fn median(mut v: Vec<f64>) -> f64 {
@@ -33,14 +33,15 @@ fn main() -> anyhow::Result<()> {
     println!("{:<18} {:>9} {:>6} {:>7} | {:>10} {:>10} {:>10} | {:>9} {:>9}", "frame", "size", "fills", "build", "cpu 1t f32", "cpu 1t u8", "cpu 8t u8", "gpu", "gpu+read");
     for name in &names {
         let c = cases.case(name).ok_or_else(|| anyhow::anyhow!("no case {name}"))?;
-        let doc = c.load_doc(&cases)?.doc;
+        let loaded = c.load_doc(&cases)?;
+        let doc = loaded.doc;
         let (w, h) = (doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap());
         for scale in [1.0, 4.0] {
             let view = View::export(w, h, scale);
             let opts = RenderOptions::default();
-            let scene = build_scene(&doc, c.frame as f64, &opts, &view);
+            let scene = build_scene_blobs(&doc, &loaded.blobs, c.frame as f64, &opts, &view);
             let build = time(40, || {
-                std::hint::black_box(build_scene(&doc, c.frame as f64, &opts, &view));
+                std::hint::black_box(build_scene_blobs(&doc, &loaded.blobs, c.frame as f64, &opts, &view));
             });
             let cpu = |threads, quality| time(40, || {
                 std::hint::black_box(render_cpu(&scene, CpuOptions { threads, quality }).unwrap());

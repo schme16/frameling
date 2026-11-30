@@ -3,20 +3,21 @@
 //! the same ops, vello_cpu (`cpu`, tests and exports) and Vello on wgpu (`gpu`).
 //!
 //! This wave draws the vector picture: background, fills, brush strokes, line styles and dashes, trims, tips, gradients,
-//! symbols, tweens, repeats, the camera, scale, folders and layer opacity. Blend modes, masks, effects, pixel layers,
-//! tilemaps, text and particles come later: a frame that has them is drawn without them and says so in `Scene::unsupported`.
+//! symbols, tweens, repeats, the camera, scale, folders and layer opacity, and pixel layers and tilemaps (`pixels`, as
+//! images sampled nearest neighbour). Blend modes, masks, effects, text and particles come later: a frame that has them is drawn without them and says so in `Scene::unsupported`.
 
 pub mod build;
 pub mod cpu;
 pub mod golden;
 pub mod gpu;
+pub mod pixels;
 pub mod scene;
 pub mod tolerance;
 
 use anyhow::Result;
 use serde_json::Value;
 
-pub use build::build_scene;
+pub use build::{build_scene, build_scene_blobs};
 pub use cpu::{render_cpu, CpuOptions};
 pub use gpu::GpuRenderer;
 pub use scene::{Op, Paint, RenderOptions, Scene, View};

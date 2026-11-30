@@ -4,7 +4,7 @@
 
 use fl_render::golden::{self, Cases, Tolerance};
 use fl_render::tolerance::limits_for;
-use fl_render::{build_scene, render_cpu, CpuOptions, GpuRenderer, RenderOptions, View};
+use fl_render::{build_scene, build_scene_blobs, render_cpu, CpuOptions, GpuRenderer, RenderOptions, View};
 
 /// How far the GPU may stray from the CPU picture: gradients are looked up in a coarse ramp on the GPU, a couple of levels of
 /// 255 off everywhere, and sweeps are off by more on the one ray where they start (a few pixels).
@@ -24,7 +24,7 @@ fn gpu_agrees_with_cpu() {
         let loaded = c.load_doc(&cases).unwrap();
         let doc = &loaded.doc;
         let opts = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), ..Default::default() };
-        let scene = build_scene(doc, c.frame as f64, &opts, &View::export(doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap(), c.scale));
+        let scene = build_scene_blobs(doc, &loaded.blobs, c.frame as f64, &opts, &View::export(doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap(), c.scale));
         if !scene.unsupported.is_empty() {
             continue;
         }
@@ -50,12 +50,12 @@ fn gpu_matches_the_goldens() {
     };
     let cases = Cases::load().unwrap();
     let mut bad = Vec::new();
-    for name in ["fill-shape-hole", "stroke-pressure", "linestyle-dash", "gradient-radial", "gradient-diamond", "layer-opacity", "symbol-static", "tween-classic-f2", "camera-all", "repeat-ring", "scale-2-shapes", "tip-chalk", "background-transparent"] {
+    for name in ["fill-shape-hole", "stroke-pressure", "linestyle-dash", "gradient-radial", "gradient-diamond", "layer-opacity", "symbol-static", "tween-classic-f2", "camera-all", "repeat-ring", "scale-2-shapes", "tip-chalk", "background-transparent", "pixel-size-3", "pixel-layer-opacity", "pixel-transparent-page", "pixel-size-4-scale-2", "tilemap-f2", "tilemap-pixel-size-2"] {
         let c = cases.case(name).unwrap();
         let loaded = c.load_doc(&cases).unwrap();
         let doc = &loaded.doc;
         let opts = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), ..Default::default() };
-        let scene = build_scene(doc, c.frame as f64, &opts, &View::export(doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap(), c.scale));
+        let scene = build_scene_blobs(doc, &loaded.blobs, c.frame as f64, &opts, &View::export(doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap(), c.scale));
         let img = gpu.render(&scene).unwrap();
         let mut lim = limits_for(c);
         // The exact tier assumed dithered gradients and no ramp: allow the GPU's few levels there.

@@ -2,8 +2,10 @@
 
 use anyhow::{Result, bail};
 use kurbo::Affine;
-use vello::peniko::{BlendMode, Fill};
-use vello_cpu::{RasterizerSettings, RenderContext, RenderMode, RenderSettings, Resources};
+use std::sync::Arc;
+
+use vello::peniko::{BlendMode, Extend, Fill, ImageAlphaType, ImageQuality, ImageSampler};
+use vello_cpu::{Image as PaintImage, ImageSource, PixelMetadata, Pixmap, RasterizerSettings, RenderContext, RenderMode, RenderSettings, Resources};
 
 use crate::golden::Image;
 use crate::scene::{Op, Paint, Scene};
@@ -49,6 +51,24 @@ pub fn render_cpu(scene: &Scene, opts: CpuOptions) -> Result<Image> {
                     }
                 }
                 ctx.fill_path(path);
+            }
+            Op::Image { image, transform } => {
+                let pm = Pixmap::from_parts(image.rgba.to_vec(), image.width as u16, image.height as u16, PixelMetadata { may_have_transparency: true, alpha_type: ImageAlphaType::Alpha });
+                // Nearest neighbour, and nothing outside the bitmap: the rectangle below is what shows.
+                let sampler = ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 };
+                ctx.set_fill_rule(Fill::NonZero);
+                ctx.set_paint_transform(*transform);
+                ctx.set_paint(PaintImage { image: ImageSource::Pixmap(Arc::new(pm)), sampler });
+                let mut rect = kurbo::BezPath::new();
+                for (k, p) in crate::pixels::image_quad(image, transform).into_iter().enumerate() {
+                    if k == 0 {
+                        rect.move_to(p);
+                    } else {
+                        rect.line_to(p);
+                    }
+                }
+                rect.close_path();
+                ctx.fill_path(&rect);
             }
             Op::PushLayer { clip, blend, alpha } => {
                 ctx.set_fill_rule(Fill::NonZero);
