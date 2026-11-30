@@ -17,5 +17,23 @@ pub mod settle;
 pub mod store;
 pub mod variations;
 
+pub mod camera;
+pub mod ease;
+pub mod folders;
+pub mod gradient;
+pub mod jv;
+pub mod layer_kinds;
+pub mod motion_path;
+pub mod pose;
+pub mod repeats;
+pub mod shape_geom;
+pub mod shape_kinds;
+pub mod shape_tween;
+pub mod shared_layers;
+pub mod symbols;
+pub mod trim_tween;
+pub mod tween_cut;
+pub mod slice;
+
 pub use draft::{Draft, produce};
 pub use store::{Store, UiPatch, UiState, UpdateOpts};

@@ -1,0 +1,334 @@
+//! The parts of the shape geometry (`src/canvas/geometry.ts`) that Repeat and posing lean on: how far a shape reaches, and
+//! a shape moved about by a matrix. Pure functions on the plain document and its shapes, in document pixels.
+//!
+//! An instance measures against the symbol it shows, so these take the document (the TypeScript reads the store's, and
+//! tests point it elsewhere). A shape of a registered kind (text, particles) asks the kinds. Hit testing, handles and the
+//! magnetic outlines are left out: they are for the tools.
+
+use serde_json::Value;
+
+use fl_format::types::StrokeShape;
+use fl_geom::matrix::{apply, matrix_scale, multiply, Matrix};
+
+use crate::jv::{self, f, list, num, obj, s, with};
+use crate::shape_kinds::{ShapeBox, ShapeKinds};
+use crate::symbols::{decompose, origin_of, symbol_content, transform_matrix};
+
+const CURVE_STEPS: usize = 14;
+
+/// A point.
+pub type Pt = (f64, f64);
+
+fn cubic_at(p0: Pt, p1: Pt, p2: Pt, p3: Pt, t: f64) -> Pt {
+    let u = 1.0 - t;
+    let a = u * u * u;
+    let b = 3.0 * u * u * t;
+    let c = 3.0 * u * t * t;
+    let d = t * t * t;
+    (a * p0.0 + b * p1.0 + c * p2.0 + d * p3.0, a * p0.1 + b * p1.1 + c * p2.1 + d * p3.1)
+}
+
+fn pt_of(p: &Value) -> Pt {
+    (f(p, "x"), f(p, "y"))
+}
+
+fn ctrl(p: &Value, k: &str) -> Option<Pt> {
+    p.get(k).filter(|c| jv::truthy(Some(c))).map(pt_of)
+}
+
+/// `flattenSubPath`: a subpath as straight segments (curves sampled). The closing segment of a closed path is left implicit.
+pub fn flatten_sub_path(sp: &Value) -> Vec<Pt> {
+    let pts = list(sp, "points");
+    let mut out: Vec<Pt> = Vec::new();
+    if pts.is_empty() {
+        return out;
+    }
+    out.push(pt_of(&pts[0]));
+    let seg = |out: &mut Vec<Pt>, from: &Value, to: &Value| match (ctrl(to, "c1"), ctrl(to, "c2")) {
+        (Some(c1), Some(c2)) => {
+            for i in 1..=CURVE_STEPS {
+                out.push(cubic_at(pt_of(from), c1, c2, pt_of(to), i as f64 / CURVE_STEPS as f64));
+            }
+        }
+        _ => out.push(pt_of(to)),
+    };
+    for i in 1..pts.len() {
+        seg(&mut out, &pts[i - 1], &pts[i]);
+    }
+    if jv::has(sp, "closed") && ctrl(&pts[0], "c1").is_some() && ctrl(&pts[0], "c2").is_some() {
+        seg(&mut out, &pts[pts.len() - 1], &pts[0]);
+        out.pop(); // the last sample is the start point again
+    }
+    out
+}
+
+// ---------------------------------------------------------------- rectangles
+
+/// `rectCentre`.
+pub fn rect_centre(r: &ShapeBox) -> Pt {
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+/// `inflateRect`.
+pub fn inflate_rect(r: &ShapeBox, by: f64) -> ShapeBox {
+    ShapeBox { x: r.x - by, y: r.y - by, w: r.w + by * 2.0, h: r.h + by * 2.0 }
+}
+
+/// `unionRects`: None for nothing.
+pub fn union_rects(rects: &[ShapeBox]) -> Option<ShapeBox> {
+    if rects.is_empty() {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for r in rects {
+        x0 = fl_geom::js::min(x0, r.x);
+        y0 = fl_geom::js::min(y0, r.y);
+        x1 = fl_geom::js::max(x1, r.x + r.w);
+        y1 = fl_geom::js::max(y1, r.y + r.h);
+    }
+    Some(ShapeBox { x: x0, y: y0, w: x1 - x0, h: y1 - y0 })
+}
+
+/// The box round some points, or None for none.
+pub fn bounds_of_points(pts: &[Pt]) -> Option<ShapeBox> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for &(x, y) in pts {
+        if x < x0 {
+            x0 = x;
+        }
+        if x > x1 {
+            x1 = x;
+        }
+        if y < y0 {
+            y0 = y;
+        }
+        if y > y1 {
+            y1 = y;
+        }
+    }
+    if x0 > x1 { None } else { Some(ShapeBox { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }) }
+}
+
+const ZERO: ShapeBox = ShapeBox { x: 0.0, y: 0.0, w: 0.0, h: 0.0 };
+
+/// A box moved by a key's offset (see `offset.rs`).
+fn move_rect(r: ShapeBox, o: Option<&Value>) -> ShapeBox {
+    match o.filter(|o| jv::truthy(Some(o))) {
+        Some(o) => ShapeBox { x: r.x + f(o, "x"), y: r.y + f(o, "y"), ..r },
+        None => r,
+    }
+}
+
+// ---------------------------------------------------------------- symbol instances
+
+/// `symbolBounds`: the box a symbol covers over its whole timeline, in symbol space (None when it's empty).
+pub fn symbol_bounds(doc: &Value, kinds: &ShapeKinds, id: &str) -> Option<ShapeBox> {
+    symbol_bounds_at(doc, kinds, id, 0)
+}
+
+fn symbol_bounds_at(doc: &Value, kinds: &ShapeKinds, id: &str, bounds_depth: u32) -> Option<ShapeBox> {
+    let c = symbol_content(doc, id)?;
+    if bounds_depth > 8 {
+        return None;
+    }
+    let mut rects: Vec<ShapeBox> = Vec::new();
+    for l in c.layers {
+        for cel in list(l, "cels") {
+            let Some(d) = doc.get("drawings").and_then(|d| d.get(s(cel, "drawingId").unwrap_or(""))).filter(|d| !d.is_null()) else { continue };
+            if s(d, "kind") == Some("vector") {
+                let boxes: Vec<ShapeBox> = list(d, "shapes")
+                    .iter()
+                    .filter_map(|sh| if s(sh, "type") == Some("instance") { instance_bounds_in(doc, kinds, sh, bounds_depth + 1) } else { Some(shape_bounds(doc, kinds, sh)) })
+                    .collect();
+                if let Some(b) = union_rects(&boxes) {
+                    rects.push(move_rect(b, cel.get("offset")));
+                }
+            } else if s(d, "kind") == Some("pixel") && s(l, "kind") == Some("pixel") && f(d, "width") > 0.0 && f(d, "height") > 0.0 {
+                let ps = f(l, "pixelSize");
+                let r = ShapeBox { x: jv::f_or(d, "x", 0.0) * ps, y: jv::f_or(d, "y", 0.0) * ps, w: f(d, "width") * ps, h: f(d, "height") * ps };
+                rects.push(move_rect(r, cel.get("offset")));
+            }
+        }
+    }
+    union_rects(&rects)
+}
+
+fn instance_bounds_in(doc: &Value, kinds: &ShapeKinds, sh: &Value, depth: u32) -> Option<ShapeBox> {
+    let sid = s(sh, "symbolId").unwrap_or("");
+    let c = symbol_content(doc, sid);
+    let r = symbol_bounds_at(doc, kinds, sid, depth);
+    let (c, r) = (c?, r?);
+    let m = transform_matrix(&sh["transform"], origin_of(c.def));
+    bounds_of_points(&[apply(&m, r.x, r.y), apply(&m, r.x + r.w, r.y), apply(&m, r.x + r.w, r.y + r.h), apply(&m, r.x, r.y + r.h)])
+}
+
+/// `instanceBounds`: an instance's box on the stage (a small box at its position when its symbol is empty or missing).
+pub fn instance_bounds(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> ShapeBox {
+    instance_bounds_in(doc, kinds, sh, 0).unwrap_or_else(|| {
+        let t = &sh["transform"];
+        ShapeBox { x: f(t, "x") - 4.0, y: f(t, "y") - 4.0, w: 8.0, h: 8.0 }
+    })
+}
+
+fn transform_instance(doc: &Value, sh: &Value, m: &Matrix) -> Value {
+    let origin = symbol_content(doc, s(sh, "symbolId").unwrap_or("")).map_or((0.0, 0.0), |c| origin_of(c.def));
+    let next = multiply(m, &transform_matrix(&sh["transform"], origin));
+    with(sh, "transform", decompose(&next, origin))
+}
+
+// ---------------------------------------------------------------- bounds
+
+/// A stroke as the typed shape the outline code takes, or None when it cannot be read as one.
+pub fn typed_stroke(sh: &Value) -> Option<StrokeShape> {
+    serde_json::from_value(sh.clone()).ok()
+}
+
+fn rings(sh: &Value) -> Vec<Pt> {
+    list(sh, "paths").iter().flat_map(flatten_sub_path).collect()
+}
+
+/// `shapeBounds`: the box a shape covers, line width included.
+pub fn shape_bounds(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> ShapeBox {
+    let ty = s(sh, "type");
+    if ty == Some("instance") {
+        return instance_bounds(doc, kinds, sh);
+    }
+    if ty != Some("stroke") && ty != Some("fill") && ty != Some("path") {
+        return kinds.kind_of(sh).map_or(ZERO, |k| (k.bounds)(sh));
+    }
+    if ty == Some("stroke") {
+        let outline: Vec<Pt> = typed_stroke(sh).map(|t| fl_geom::outline::stroke_outline_whole(&t).iter().map(|p| (p[0], p[1])).collect()).unwrap_or_default();
+        let own = if outline.is_empty() { None } else { bounds_of_points(&outline) };
+        if let Some(b) = own {
+            return b;
+        }
+        let pts: Vec<Pt> = list(sh, "points").iter().map(pt_of).collect();
+        return match bounds_of_points(&pts) {
+            Some(b) => inflate_rect(&b, f(&sh["brush"], "size") / 2.0),
+            None => ZERO,
+        };
+    }
+    let mut b = bounds_of_points(&rings(sh)).unwrap_or(ZERO);
+    if ty == Some("path") {
+        if let Some(st) = sh.get("stroke").filter(|st| jv::truthy(Some(st))) {
+            b = inflate_rect(&b, f(st, "width") / 2.0);
+        }
+    }
+    b
+}
+
+/// `shapesBounds`.
+pub fn shapes_bounds(doc: &Value, kinds: &ShapeKinds, shapes: &[Value]) -> Option<ShapeBox> {
+    let boxes: Vec<ShapeBox> = shapes.iter().map(|sh| shape_bounds(doc, kinds, sh)).collect();
+    union_rects(&boxes)
+}
+
+// ---------------------------------------------------------------- transforming
+
+fn map_point(m: &Matrix, p: &Value) -> Value {
+    let q = apply(m, f(p, "x"), f(p, "y"));
+    let mut out = obj(vec![("x", num(q.0)), ("y", num(q.1))]);
+    for k in ["c1", "c2"] {
+        if let Some(c) = ctrl(p, k) {
+            let r = apply(m, c.0, c.1);
+            out = with(&out, k, jv::xy(r.0, r.1));
+        }
+    }
+    out
+}
+
+fn map_paths(m: &Matrix, paths: &[Value]) -> Value {
+    Value::Array(
+        paths
+            .iter()
+            .map(|sp| {
+                let mut o = serde_json::Map::new();
+                if let Some(c) = sp.get("closed") {
+                    o.insert("closed".into(), c.clone());
+                }
+                o.insert("points".into(), Value::Array(list(sp, "points").iter().map(|p| map_point(m, p)).collect()));
+                Value::Object(o)
+            })
+            .collect(),
+    )
+}
+
+/// `mapGradient`: the gradient with both ends moved by the matrix.
+pub fn map_gradient(g: &Value, m: &Matrix) -> Value {
+    let p = |k: &str| {
+        let r = apply(m, f(&g[k], "x"), f(&g[k], "y"));
+        jv::xy(r.0, r.1)
+    };
+    obj(vec![("kind", g.get("kind").cloned().unwrap_or(Value::Null)), ("stops", Value::Array(list(g, "stops").to_vec())), ("from", p("from")), ("to", p("to"))])
+}
+
+/// `transformShape`: a new shape moved about by the matrix (same id). Widths and brush sizes scale with it.
+pub fn transform_shape(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix) -> Value {
+    let ty = s(sh, "type");
+    if ty == Some("instance") {
+        return transform_instance(doc, sh, m);
+    }
+    if ty != Some("stroke") && ty != Some("fill") && ty != Some("path") {
+        return match kinds.kind_of(sh) {
+            Some(k) => (k.transform)(sh, m),
+            None => sh.clone(),
+        };
+    }
+    let k = matrix_scale(m);
+    if ty == Some("stroke") {
+        let points: Vec<Value> = list(sh, "points")
+            .iter()
+            .map(|p| {
+                let q = apply(m, f(p, "x"), f(p, "y"));
+                let mut o = obj(vec![("x", num(q.0)), ("y", num(q.1))]);
+                if let Some(pp) = p.get("p") {
+                    o = with(&o, "p", pp.clone());
+                }
+                o
+            })
+            .collect();
+        let b = &sh["brush"];
+        let mut brush = b.clone();
+        brush = with(&brush, "size", num(f(b, "size") * k));
+        brush = with(&brush, "taperStart", num(f(b, "taperStart") * k));
+        brush = with(&brush, "taperEnd", num(f(b, "taperEnd") * k));
+        return with(&with(sh, "points", Value::Array(points)), "brush", brush);
+    }
+    let mg = |g: Option<&Value>| g.filter(|g| jv::truthy(Some(g))).map(|g| map_gradient(g, m));
+    if ty == Some("fill") {
+        let mut out = with(sh, "paths", map_paths(m, list(sh, "paths")));
+        if let Some(g) = mg(sh.get("gradient")) {
+            out = with(&out, "gradient", g);
+        }
+        return out;
+    }
+    let mut out = with(sh, "paths", map_paths(m, list(sh, "paths")));
+    let stroke = match sh.get("stroke").filter(|st| jv::truthy(Some(st))) {
+        Some(st) => with(st, "width", num(f(st, "width") * k)),
+        None => Value::Null,
+    };
+    out = with(&out, "stroke", stroke);
+    if let Some(g) = mg(sh.get("fillGradient")) {
+        out = with(&out, "fillGradient", g);
+    }
+    if let Some(g) = mg(sh.get("strokeGradient")) {
+        out = with(&out, "strokeGradient", g);
+    }
+    out
+}
+
+/// `transformShapes`.
+pub fn transform_shapes(doc: &Value, kinds: &ShapeKinds, shapes: &[Value], m: &Matrix) -> Vec<Value> {
+    shapes.iter().map(|sh| transform_shape(doc, kinds, sh, m)).collect()
+}
+
+/// `carryRepeat`: the shape with its repeat carried by `m` as well, for when the whole thing moves (a paste, a duplicate,
+/// the page resized).
+pub fn carry_repeat(sh: &Value, m: &Matrix) -> Value {
+    let Some(r) = sh.get("repeat").filter(|r| jv::truthy(Some(r))) else { return sh.clone() };
+    let typed: Option<fl_format::types::Repeat> = serde_json::from_value(r.clone()).ok();
+    match typed {
+        Some(t) => with(sh, "repeat", serde_json::to_value(fl_geom::repeat::transform_repeat(&t, m)).unwrap_or(Value::Null)),
+        None => sh.clone(),
+    }
+}

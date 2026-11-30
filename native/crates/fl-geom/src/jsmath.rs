@@ -35,3 +35,7 @@ pub fn sign(x: f64) -> f64 {
 pub fn tan(x: f64) -> f64 {
     libm::tan(x)
 }
+/// `Math.atan`.
+pub fn atan(x: f64) -> f64 {
+    libm::atan(x)
+}
