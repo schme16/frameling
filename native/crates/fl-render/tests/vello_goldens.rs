@@ -3,7 +3,7 @@
 
 use fl_render::golden::{self, Cases};
 use fl_render::tolerance::limits_for;
-use fl_render::{build_scene, render_cpu, CpuOptions, RenderOptions, View};
+use fl_render::{build_scene_blobs, render_cpu, CpuOptions, RenderOptions, View};
 
 fn render(case: &golden::Case, cases: &Cases) -> (fl_render::Scene, anyhow::Result<golden::Image>) {
     let loaded = case.load_doc(cases).unwrap();
@@ -11,7 +11,7 @@ fn render(case: &golden::Case, cases: &Cases) -> (fl_render::Scene, anyhow::Resu
     let w = doc["width"].as_f64().unwrap();
     let h = doc["height"].as_f64().unwrap();
     let opts = RenderOptions { background: case.options.background.unwrap_or(true), include_hidden: case.options.include_hidden.unwrap_or(false), camera: case.options.camera.unwrap_or(true), ..Default::default() };
-    let scene = build_scene(doc, case.frame as f64, &opts, &View::export(w, h, case.scale));
+    let scene = build_scene_blobs(doc, &loaded.blobs, case.frame as f64, &opts, &View::export(w, h, case.scale));
     let img = render_cpu(&scene, CpuOptions::default());
     (scene, img)
 }
@@ -65,7 +65,7 @@ fn limits_catch_a_quarter_pixel_shift() {
         let doc = &loaded.doc;
         let view = View::export(doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap(), c.scale);
         let opts = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), ..Default::default() };
-        let mut scene = build_scene(doc, c.frame as f64, &opts, &view);
+        let mut scene = build_scene_blobs(doc, &loaded.blobs, c.frame as f64, &opts, &view);
         let lim = limits_for(c);
         // Only cases that are held to an edge tier, with flat colours (a gradient's own space would need shifting too).
         if !scene.unsupported.is_empty() || lim.tol.max_channel < 16 || scene.ops.iter().any(|o| matches!(o, fl_render::Op::Fill { paint: fl_render::Paint::Gradient { .. }, .. })) {

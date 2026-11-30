@@ -8,7 +8,7 @@
 //! The folder defaults to native/target/render-sheets. Without a GPU adapter the third panel is left grey.
 
 use fl_render::golden::{self, Cases, Image, Tolerance};
-use fl_render::{build_scene, render_cpu, CpuOptions, GpuRenderer, RenderOptions, View};
+use fl_render::{build_scene_blobs, render_cpu, CpuOptions, GpuRenderer, RenderOptions, View};
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -70,7 +70,7 @@ fn main() -> anyhow::Result<()> {
         let loaded = c.load_doc(&cases)?;
         let doc = &loaded.doc;
         let opts = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), ..Default::default() };
-        let scene = build_scene(doc, c.frame as f64, &opts, &View::export(doc["width"].as_f64().unwrap_or(1.0), doc["height"].as_f64().unwrap_or(1.0), c.scale));
+        let scene = build_scene_blobs(doc, &loaded.blobs, c.frame as f64, &opts, &View::export(doc["width"].as_f64().unwrap_or(1.0), doc["height"].as_f64().unwrap_or(1.0), c.scale));
         let gold = c.golden()?;
         let t = Instant::now();
         let cpu = render_cpu(&scene, CpuOptions::default())?;

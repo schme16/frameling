@@ -38,6 +38,8 @@ const EXACT: &[&str] = &[
     "background-off",
     "scale-2-gradient",
     "scale-2-layer-opacity",
+    "pixel-",
+    "tilemap-",
 ];
 
 /// Cases with short, nearly straight or small edges, where the difference from Skia stays under a tenth of the range.

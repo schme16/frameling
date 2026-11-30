@@ -8,6 +8,7 @@ use fl_doc::folders::{layer_tree, TreeNode};
 use fl_doc::gradient::rgba;
 use fl_doc::jv::{self, f_or, list, s};
 use fl_doc::pose::{pose_at, Kinds};
+use fl_format::load::Blobs;
 use fl_format::types::{FillShape, Gradient as FGradient, GradientKind, LineCap, LineJoin, PathShape, PathStroke, StrokeShape, SubPath};
 use fl_geom::bezier::sp_points;
 use fl_geom::line_style::{dash_offset_px, dash_px, expand_stroke, has_line_style, ExpandOptions};
@@ -17,17 +18,24 @@ use serde_json::Value;
 use vello::peniko::color::{AlphaColor, Srgb};
 use vello::peniko::{BlendMode, ColorStop, ColorStops, Compose, Extend, Fill, Gradient, InterpolationAlphaSpace, Mix};
 
+use crate::pixels;
 use crate::scene::{Op, Paint, RenderOptions, Scene, View};
 
 /// A frame of a document as ops.
 pub fn build_scene(doc: &Value, frame: f64, opts: &RenderOptions, view: &View) -> Scene {
-    let mut b = Builder { doc, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0) };
+    build_scene_blobs(doc, &Blobs::new(), frame, opts, view)
+}
+
+/// A frame of a document as ops, with the bytes its pixel drawings keep outside the document (`Loaded::blobs`).
+pub fn build_scene_blobs(doc: &Value, blobs: &Blobs, frame: f64, opts: &RenderOptions, view: &View) -> Scene {
+    let mut b = Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0) };
     b.frame(opts, Affine::new(view.transform));
     b.scene
 }
 
 struct Builder<'a> {
     doc: &'a Value,
+    blobs: &'a Blobs,
     frame: f64,
     kinds: Kinds,
     scene: Scene,
@@ -141,7 +149,8 @@ impl Builder<'_> {
         if group {
             self.push_group(opacity);
         }
-        self.drawing(&d, &m);
+        let ps = if kind == "vector" { 1.0 } else { f_or(l, "pixelSize", 1.0) };
+        self.drawing(&d, &m, ps, self.frame);
         if group {
             self.scene.ops.push(Op::PopLayer);
         }
@@ -149,15 +158,24 @@ impl Builder<'_> {
 
     // ------------------------------------------------------------ drawings and shapes
 
-    fn drawing(&mut self, d: &Value, m: &Affine) {
+    /// One drawing: `ps` is its layer's pixel size, `frame` the frame tilemaps animate on (a symbol's own inside a symbol).
+    fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
         match s(d, "kind") {
             Some("vector") => {
                 for sh in list(d, "shapes") {
                     self.shape(sh, m);
                 }
             }
-            Some("pixel") => self.flag("pixel layers"),
-            Some("tilemap") => self.flag("tilemaps"),
+            Some("pixel") => {
+                if let Some(p) = pixels::pixel_drawing(d, self.blobs, ps, m, (self.w, self.h)) {
+                    self.image(p);
+                }
+            }
+            Some("tilemap") => {
+                for p in pixels::tilemap(self.doc, self.blobs, d, frame, ps, m, (self.w, self.h)) {
+                    self.image(p);
+                }
+            }
             _ => {}
         }
     }
@@ -328,7 +346,7 @@ impl Builder<'_> {
                 self.push_group(lo);
             }
             if let Some(d) = l.get("drawing") {
-                self.drawing(d, &inner);
+                self.drawing(d, &inner, f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
             }
             if lo < 1.0 {
                 self.scene.ops.push(Op::PopLayer);
@@ -350,6 +368,17 @@ impl Builder<'_> {
 
     fn push_group(&mut self, alpha: f64) {
         self.scene.ops.push(Op::PushLayer { clip: None, blend: BlendMode::default(), alpha: alpha.clamp(0.0, 1.0) as f32 });
+    }
+
+    /// Adds a bitmap, unless none of it is in view.
+    fn image(&mut self, (image, transform): pixels::Placed) {
+        let q = pixels::image_quad(&image, &transform);
+        let (x0, x1) = (q.iter().map(|p| p.x).fold(f64::MAX, f64::min), q.iter().map(|p| p.x).fold(f64::MIN, f64::max));
+        let (y0, y1) = (q.iter().map(|p| p.y).fold(f64::MAX, f64::min), q.iter().map(|p| p.y).fold(f64::MIN, f64::max));
+        if x1 < 0.0 || y1 < 0.0 || x0 > self.w || y0 > self.h {
+            return;
+        }
+        self.scene.ops.push(Op::Image { image, transform });
     }
 
     /// Adds a fill of a view-space path, unless nothing of it can show.

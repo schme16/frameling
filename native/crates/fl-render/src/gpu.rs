@@ -3,7 +3,7 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use kurbo::{Affine, Rect, Shape};
-use vello::peniko::{Brush, Fill};
+use vello::peniko::{Brush, Extend, Fill, ImageBrush, ImageQuality, ImageSampler};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions};
 
 use crate::golden::Image;
@@ -52,6 +52,19 @@ impl GpuRenderer {
                     Paint::Solid(c) => sc.fill(*rule, Affine::IDENTITY, &Brush::Solid(*c), None, path),
                     Paint::Gradient { gradient, transform } => sc.fill(*rule, Affine::IDENTITY, &Brush::Gradient(gradient.clone()), *transform, path),
                 },
+                Op::Image { image, transform } => {
+                    let mut rect = kurbo::BezPath::new();
+                    for (k, p) in crate::pixels::image_quad(image, transform).into_iter().enumerate() {
+                        if k == 0 {
+                            rect.move_to(p);
+                        } else {
+                            rect.line_to(p);
+                        }
+                    }
+                    rect.close_path();
+                    let brush = ImageBrush { image: image.image.clone(), sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } };
+                    sc.fill(Fill::NonZero, Affine::IDENTITY, &Brush::Image(brush), Some(*transform), &rect);
+                }
                 Op::PushLayer { clip, blend, alpha } => match clip {
                     Some(p) => sc.push_layer(Fill::NonZero, *blend, *alpha, Affine::IDENTITY, p),
                     None => sc.push_layer(Fill::NonZero, *blend, *alpha, Affine::IDENTITY, &view.to_path(0.1)),

@@ -5,10 +5,13 @@
 //! the GPU honest (its transforms are f32 and it draws nothing far from the origin). Both back ends read the same ops.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use kurbo::{Affine, BezPath};
 use vello::peniko::color::{AlphaColor, Srgb};
 use vello::peniko::{BlendMode, Fill, Gradient};
+
+use crate::pixels::Bitmap;
 
 /// A paint: a plain colour or a gradient. Alpha (the shape's opacity) is already folded into the colours.
 #[derive(Clone, Debug)]
@@ -25,6 +28,9 @@ pub enum Paint {
 pub enum Op {
     /// Fill a path (view space).
     Fill { path: BezPath, rule: Fill, paint: Paint },
+    /// Lay a bitmap (a pixel layer, a tilemap) on the picture: `transform` takes its pixels to view space (composed in f64, over
+    /// the part in view only). Sampled nearest neighbour, so every pixel is a hard block at any scale.
+    Image { image: Arc<Bitmap>, transform: Affine },
     /// Start a layer: what follows is drawn on its own, then laid on what is under it with `blend` and `alpha`, cut to `clip`
     /// (the whole view when None).
     PushLayer { clip: Option<BezPath>, blend: BlendMode, alpha: f32 },
@@ -39,7 +45,7 @@ pub struct Scene {
     pub width: u32,
     pub height: u32,
     pub ops: Vec<Op>,
-    /// Things the frame has that this wave does not draw (blend modes, effects, pixel layers...), in plain words. The frame is
+    /// Things the frame has that this wave does not draw (blend modes, effects, text...), in plain words. The frame is
     /// drawn without them.
     pub unsupported: BTreeSet<String>,
 }
