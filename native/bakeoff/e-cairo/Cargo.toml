@@ -1,0 +1,8 @@
+[package]
+name = "e-cairo"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bk-common = { path = "../common" }
+cairo-rs = "0.22"

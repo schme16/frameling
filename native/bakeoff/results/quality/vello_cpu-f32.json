@@ -1,0 +1,75 @@
+{
+  "blends": {
+    "first_ms": 0.934222,
+    "median_ms": 0.34797799999999995,
+    "notes": [],
+    "p95_ms": 0.372026
+  },
+  "clipping": {
+    "first_ms": 0.9496020000000001,
+    "median_ms": 0.24238800000000002,
+    "notes": [],
+    "p95_ms": 0.27449799999999996
+  },
+  "compose": {
+    "first_ms": 0.455076,
+    "median_ms": 0.139099,
+    "notes": [],
+    "p95_ms": 0.155599
+  },
+  "fillrules": {
+    "first_ms": 0.391177,
+    "median_ms": 0.132159,
+    "notes": [],
+    "p95_ms": 0.147828
+  },
+  "freehand": {
+    "first_ms": 2.060213,
+    "median_ms": 1.0712009999999998,
+    "notes": [],
+    "p95_ms": 1.20252
+  },
+  "gradients": {
+    "first_ms": 0.448216,
+    "median_ms": 0.177198,
+    "notes": [],
+    "p95_ms": 0.198798
+  },
+  "hairlines": {
+    "first_ms": 0.492186,
+    "median_ms": 0.197648,
+    "notes": [],
+    "p95_ms": 0.246128
+  },
+  "images": {
+    "first_ms": 1.2421000000000002,
+    "median_ms": 0.6037049999999999,
+    "notes": [],
+    "p95_ms": 0.9286719999999999
+  },
+  "info": "vello_cpu 0.4, CPU, 8 worker threads, f32 (OptimizeQuality) pipeline",
+  "layers": {
+    "first_ms": 0.6431250000000001,
+    "median_ms": 0.33485699999999996,
+    "notes": [],
+    "p95_ms": 0.371877
+  },
+  "mesh": {
+    "first_ms": 1.979043,
+    "median_ms": 0.858552,
+    "notes": [],
+    "p95_ms": 1.2175
+  },
+  "precision": {
+    "first_ms": 0.43758600000000003,
+    "median_ms": 0.163149,
+    "notes": [],
+    "p95_ms": 0.17996900000000002
+  },
+  "seams": {
+    "first_ms": 1.048602,
+    "median_ms": 0.196508,
+    "notes": [],
+    "p95_ms": 0.413407
+  }
+}

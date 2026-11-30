@@ -1,0 +1,49 @@
+{
+  "full_frame": {
+    "median_ms": 358.2000000178814,
+    "p95_ms": 387,
+    "min_ms": 345.5,
+    "max_ms": 396.2000000476837,
+    "runs": 40
+  },
+  "full_frame_pipelined": {
+    "median_ms": 353.39166666567326,
+    "note": "12 frames, one readback"
+  },
+  "pan": {
+    "median_ms": 317,
+    "p95_ms": 353.80000001192093,
+    "min_ms": 258.60000002384186,
+    "max_ms": 356.60000002384186,
+    "runs": 40
+  },
+  "add_one_cached": {
+    "median_ms": 0.09999996423721313,
+    "p95_ms": 0.10000002384185791,
+    "min_ms": 0,
+    "max_ms": 0.20000004768371582,
+    "runs": 40
+  },
+  "full_frame_raf": {
+    "median_ms": 129.19999998807907,
+    "p95_ms": 142.69999998807907,
+    "min_ms": 121.5,
+    "max_ms": 159.70000004768372,
+    "runs": 40
+  },
+  "pan_raf": {
+    "median_ms": 112.9500000178814,
+    "p95_ms": 130.60000002384186,
+    "min_ms": 95.90000003576279,
+    "max_ms": 142.39999997615814,
+    "runs": 40
+  },
+  "add_one_raf": {
+    "median_ms": 0.09999996423721313,
+    "p95_ms": 0.10000002384185791,
+    "min_ms": 0,
+    "max_ms": 0.19999998807907104,
+    "runs": 40
+  },
+  "info": "Chromium 156.0.8078.96 Canvas2D, card; WebGL renderer: ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 SUPER/PCIe/SSE2, OpenGL 4.5.0); [gpu] card: ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 SUPER/PCIe/SSE2, OpenGL 4.5.0) | compositing enabled, canvas enabled, raster enabled, vulkan disabled_off | sRGB (pinned) | x11"
+}
