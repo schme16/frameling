@@ -2038,6 +2038,7 @@ dependencies = [
 name = "fl-import"
 version = "0.1.0"
 dependencies = [
+ "fl-dab",
  "fl-doc",
  "fl-export",
  "fl-format",
@@ -2047,6 +2048,7 @@ dependencies = [
  "flate2",
  "image-webp",
  "jpeg-encoder",
+ "libm",
  "png",
  "regex",
  "ruzstd",

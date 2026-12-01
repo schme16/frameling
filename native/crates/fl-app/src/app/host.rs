@@ -94,6 +94,8 @@ pub struct App {
     pub export: crate::app::export::Export,
     /// File > Import and the drop: Aseprite, layered files, pictures, sequences and video (`imports/`).
     imports: crate::app::imports::Imports,
+    /// Brush files from other programs: Add brushes from a file, and the drop (`brush_import/`).
+    brush_import: crate::app::brush_import::BrushImport,
     /// Swap fonts: the command raises the flag, the window (`draw/swap_ui.rs`) reads the drawing's fonts and lowers it.
     swap: crate::app::draw::swap_ui::SwapWindow,
     open_swap: crate::app::draw::text_commands::OpenSwap,
@@ -183,6 +185,8 @@ impl App {
         export.register(&mut shell);
         let imports = crate::app::imports::Imports::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         imports.register(&mut shell);
+        let brush_import = crate::app::brush_import::BrushImport::new(&cc.egui_ctx);
+        brush_import.register(&mut shell);
         let sharing = crate::app::sharing::Sharing::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         sharing.register(&mut shell);
         shell.enable_blur();
@@ -288,7 +292,7 @@ impl App {
         let stream = crate::app::stream::Stream::new(&cc.egui_ctx, store.clone(), hub.clone(), shell.prefs_win.choices.clone());
         crate::app::stream::commands::register(&mut shell.commands, &stream);
         release.set_rescue(files.rescuer());
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -404,6 +408,11 @@ impl App {
         // Aseprite, layered files, pictures and videos are brought in, not opened as a Frameling file.
         if crate::app::imports::Imports::handles(&path) {
             self.imports.open_path(path);
+            return;
+        }
+        // A brush file handed over by name (the command line, Open with): the window that lists its brushes.
+        if crate::app::brush_import::handles(&path) {
+            self.brush_import.drop_files(&[path]);
             return;
         }
         self.status = Some(format!("Opening {}...", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
@@ -647,7 +656,7 @@ impl App {
             }
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(false), ..Default::default() });
         }
-        if self.opening.is_some() || self.pending_args || self.canvas.stats.drawn == 0 || self.plugins.demo_busy() {
+        if self.opening.is_some() || self.pending_args || self.canvas.stats.drawn == 0 || self.plugins.demo_busy() || self.brush_import.busy() {
             return;
         }
         shot.settled += 1;
@@ -710,7 +719,7 @@ impl eframe::App for App {
         if let Some(first) = dropped.first().cloned() {
             if crate::app::sound::Sound::is_sound_file(&first) {
                 self.sound.import_path(&first, 0.0);
-            } else if !self.imports.drop_files(&dropped) {
+            } else if !self.brush_import.drop_files(&dropped) && !self.imports.drop_files(&dropped) {
                 self.open(first, &ctx);
             }
         }
@@ -837,6 +846,7 @@ impl eframe::App for App {
         self.export.show(&ctx, &mut self.shell);
         let acts = self.imports.show(&ctx, &mut self.shell, &mut self.files);
         self.do_acts(acts);
+        self.brush_import.show(&ctx, &mut self.shell);
         self.quests_frame(&ctx);
         if self.open_swap.take() {
             self.swap.start(&self.store.borrow(), &self.shell.prefs_win.choices);

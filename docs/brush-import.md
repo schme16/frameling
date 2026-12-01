@@ -432,3 +432,16 @@ picture is `scripts/docs/help/brush-import.cjs` (a made-up Photoshop set, `_brus
 `sh scripts/docs/ab-procreate/make.sh` draws the stroke Procreate drew for each of the three Procreate fixtures again with the
 real importer and stroke engine (in Node, no screen), and lays Procreate's own picture beside the first guess and the current
 mapping in `brand/ab/procreate-import/`. It is how the units in [Procreate](#procreate-brush-brushset) were settled.
+
+## The native app
+
+The native app (`native/`) reads the same files into the same brushes: `native/crates/fl-import/src/brushes/` is a line for line port
+of `src/brushes/import/`, and `fl_dab::value` writes a brush out as `cleanDab` gives it. `native/goldens/brushes` holds what today's
+code makes of the sample files, of a set built in `test/native/brushImport.gen.test.ts` and of the user's own Procreate brushes (results
+only, never the files); `cargo test -p fl-import --test brushes` holds the port to them. Change a reader here and the goldens need
+regenerating (`NATIVE_GOLDENS=1 npx vitest run test/native/brushImport.gen.test.ts`).
+
+Where it differs: **Add brushes from a file...** takes the formats above (not Frameling's own `.json` yet), a brush file dropped on the
+window (or handed over on the command line) opens the same window, and the brushes land in the pixel brush picker under their group
+after the starters, kept in `brushes.json` beside the other settings. `scripts/native/brush-import-ab.py` lays both apps' window
+and stroke side by side.

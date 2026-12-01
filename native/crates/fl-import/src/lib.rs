@@ -4,6 +4,7 @@
 
 pub mod aseprite;
 pub mod bmp;
+pub mod brushes;
 pub mod common;
 pub mod craft;
 pub mod layered;

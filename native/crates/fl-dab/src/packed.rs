@@ -1,5 +1,6 @@
 //! Bytes saved as text: plain base 64, or packed (`"z1:"` and then deflated bytes in base 64), as a brush's soft tips and
-//! texture pictures are (`src/dab/texturePicture.ts`). Reading only: a brush file made here is the TypeScript's to write for now.
+//! texture pictures are (`src/dab/texturePicture.ts`). Writing is for brush files read from other programs (`fl-import`); the deflate
+//! bytes are not the TypeScript's, only the bytes they hold.
 
 use std::io::Read;
 
@@ -66,4 +67,34 @@ pub fn decode_bytes(data: &str, length: usize) -> Option<Vec<u8>> {
     }
     let out = atob(data)?;
     (out.len() == length).then_some(out)
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/// `btoa` over bytes: plain base 64 with padding.
+pub fn encode_bytes(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(b64_length(bytes.len()));
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+/// The bytes squeezed (deflate) and in base 64 after `"z1:"`.
+pub fn pack_bytes(bytes: &[u8]) -> String {
+    use std::io::Write;
+    let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(bytes).expect("writing to memory");
+    format!("{PACKED}{}", encode_bytes(&enc.finish().expect("writing to memory")))
+}
+
+/// A picture's text: packed when that is shorter than plain base 64, plain otherwise (`packedData`).
+pub fn packed_data(bytes: &[u8]) -> String {
+    let plain = encode_bytes(bytes);
+    let packed = pack_bytes(bytes);
+    if packed.len() < plain.len() { packed } else { plain }
 }
