@@ -76,8 +76,16 @@ pub enum HostReq {
     Click { tool: &'static str, x: f64, y: f64 },
     /// Open the export window with this format card picked.
     ExportFormat(String),
-    /// Tile mode on or off.
-    TileMode(bool),
+    /// The tile workspace: open a tile, pick the tile to paint with, or paint a row of it.
+    Tile(TileReq),
+}
+
+/// What a tile step asks of the tile workspace.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TileReq {
+    Open,
+    Pick,
+    Stamp,
 }
 
 /// What the person has done with the quest card: dragged it somewhere, or tucked it away for a moment.
@@ -588,7 +596,9 @@ impl QState {
                 let (x, y) = self.bucket_spot();
                 self.host.push(HostReq::Click { tool: "fill", x, y });
             }
-            Eff::TileModeOn => self.host.push(HostReq::TileMode(true)),
+            Eff::TileOpen => self.host.push(HostReq::Tile(TileReq::Open)),
+            Eff::TilePick => self.host.push(HostReq::Tile(TileReq::Pick)),
+            Eff::TileStamp => self.host.push(HostReq::Tile(TileReq::Stamp)),
             Eff::Command(id) => shell.request(id),
             Eff::OpenExport(f) => self.host.push(HostReq::ExportFormat(f.to_string())),
             Eff::OpenExamples => {
@@ -638,7 +648,7 @@ impl QState {
         let shape = serde_json::json!({"id": fl_doc::doc::uid("s"), "type": "stroke", "points": points, "brush": brush, "color": colour, "opacity": 1});
         let mut tracing = None;
         let mut cx = EditCx { choices: &shell.prefs_win.choices, tracing: &mut tracing, answers: None };
-        edit_active_drawing(&mut store.borrow_mut(), &mut cx, "Draw stroke", EditOpts { coalesce: None, adds: true, pixel: false }, |d, t| {
+        edit_active_drawing(&mut store.borrow_mut(), &mut cx, "Draw stroke", EditOpts { coalesce: None, adds: true, pixel: false, tilemap: false }, |d, t| {
             d.append(&fl_doc::path!["drawings", t.drawing_id.as_str(), "shapes"], shape);
         });
     }
@@ -684,7 +694,7 @@ impl QState {
         let store = self.store.clone();
         let mut tracing = None;
         let mut cx = EditCx { choices: &shell.prefs_win.choices, tracing: &mut tracing, answers: None };
-        edit_active_drawing(&mut store.borrow_mut(), &mut cx, "Nudge drawing", EditOpts { coalesce: None, adds: false, pixel: false }, |d, t| {
+        edit_active_drawing(&mut store.borrow_mut(), &mut cx, "Nudge drawing", EditOpts { coalesce: None, adds: false, pixel: false, tilemap: false }, |d, t| {
             if let Some(Value::Array(shapes)) = d.at(&fl_doc::path!["drawings", t.drawing_id.as_str(), "shapes"]) {
                 shapes.iter_mut().for_each(|s| shift(s, dx));
             }

@@ -85,7 +85,7 @@ impl QState {
         let mut tracing = None;
         let mut cx = EditCx { choices: &shell.prefs_win.choices, tracing: &mut tracing, answers: None };
         let mut f = Some(f);
-        let r = edit_active_drawing(&mut store.borrow_mut(), &mut cx, label, EditOpts { coalesce: None, adds: true, pixel: true }, |d, t| {
+        let r = edit_active_drawing(&mut store.borrow_mut(), &mut cx, label, EditOpts { coalesce: None, adds: true, pixel: true, tilemap: false }, |d, t| {
             let did = t.drawing_id.as_str();
             let doc = d.doc();
             let Some(layer) = layers(doc).iter().find(|l| l.get("kind").and_then(Value::as_str) == Some("pixel") && l.get("cels").and_then(Value::as_array).is_some_and(|cs| cs.iter().any(|c| c.get("drawingId").and_then(Value::as_str) == Some(did)))).cloned() else { return };

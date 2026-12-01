@@ -434,11 +434,24 @@ fn show_me_has_something_to_do_for_each_step_that_paints_or_changes_a_look() {
         ("shade-and-shine", "shade", Eff::PixelShade),
         ("one-tiny-picture", "back", Eff::PixelBack),
         ("tiles", "edge", Eff::TileWave),
+        ("tiles", "open", Eff::TileOpen),
+        ("tiles", "make", Eff::Command("tiles.new")),
+        ("tiles", "stamp", Eff::TileStamp),
         ("make-it-glow", "size", Eff::GlowSize),
         ("make-it-glow", "blend", Eff::LightAdd),
         ("make-it-glow", "flicker", Eff::GlowFlicker),
         ("share-it", "gif", Eff::OpenExport("gif")),
     ] {
         assert!(show(q, s).contains(&e), "{q} {s}");
+    }
+}
+
+#[test]
+fn the_tile_steps_point_at_the_tileset_panel_and_the_banners_done_button() {
+    use super::targets::key_for_selector;
+    assert_eq!(key_for_selector(".tz-banner [data-command=\"tiles.done\"]").as_deref(), Some("cmd:tiles.done"));
+    assert_eq!(key_for_selector("[data-command=\"tiles.new\"]").as_deref(), Some("cmd:tiles.new"));
+    for sel in [".tz-empty button", ".tz-tile.is-chosen", ".tz-tile", ".tz-panel"] {
+        assert_eq!(key_for_selector(sel).as_deref(), Some("panel:tileset"), "{sel}");
     }
 }

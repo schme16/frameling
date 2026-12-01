@@ -46,6 +46,8 @@ pub fn find(ctx: &Context, key: &str) -> Option<Rect> {
 /// The name a part of the window notes itself under for an Electron selector, when the native window has such a place.
 pub fn key_for_selector(sel: &str) -> Option<String> {
     let panel = |id: &str| Some(format!("panel:{id}"));
+    // The Done button on the banner over the canvas is the command's own button.
+    let sel = sel.strip_prefix(".tz-banner ").unwrap_or(sel);
     if let Some(rest) = sel.strip_prefix("[data-command=\"") {
         return rest.strip_suffix("\"]").map(|c| format!("cmd:{c}"));
     }

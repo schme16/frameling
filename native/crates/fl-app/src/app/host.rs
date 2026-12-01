@@ -158,6 +158,12 @@ pub struct App {
     timers: crate::app::timers::Timers,
     /// A tablet's buttons, keys and dials, and what they do (`tablet/`).
     tablet: Rc<RefCell<crate::app::tablet::Tablet>>,
+    /// The tile workspace: the Tileset panel, the tile tools' state and the commands (`tiles/`).
+    tiles: crate::app::tiles::TileHub,
+    /// What tile mode was when the tile state and the view last agreed.
+    tile_sync: bool,
+    /// The document the tile state is for (a new one starts it afresh).
+    tile_loads: u64,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -200,6 +206,10 @@ impl App {
         hand_over(&registry, &mut shell, &store);
         let mut draw = crate::app::draw::Draw::new();
         draw.tool_layers = registry.all_tools().iter().map(|t| (t.id.clone(), t.layers.clone())).collect();
+        // The tile workspace: its state is shared by the tools, the panel, the options and the commands.
+        let tile_hub = crate::app::tiles::TileHub::default();
+        draw.tile.tiles = tile_hub.tiles.clone();
+        crate::app::tiles::commands::register(&mut shell.commands, &store, &tile_hub, &shell.prefs_win.choices);
         crate::app::draw::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &draw.cmds, &draw.clip_has);
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         let wells = Rc::new(std::cell::Cell::new(false));
@@ -211,6 +221,8 @@ impl App {
         let undo_hooks = Rc::new(crate::app::edit::UndoHooks::default());
         let lasso_open = Rc::new(std::cell::Cell::new(false));
         undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: lasso_open.clone(), cmds: draw.cmds.clone() }));
+        // Corners of a collision shape are taken back one at a time before the drawing is.
+        undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: draw.tile.shape.draft_open.clone(), cmds: draw.cmds.clone() }));
         crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
         let export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
         export.register(&mut shell);
@@ -292,7 +304,8 @@ impl App {
             crate::app::timeline::edit::symbols::register(&mut shell.commands, &store, &timeline, &hub, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
         }
         dock.plug(Box::new(crate::app::draw::text_panel::TextPanel::new(crate::app::tool_options::ToolOptionsPanel::for_text_panel(tool_state.clone(), shell.prefs_win.choices.clone()), draw.cmds.clone())));
-        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone())));
+        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone()).with_tiles(tile_hub.clone())));
+        dock.plug(Box::new(crate::app::tiles::panel::TilesetPanel::new(tile_hub.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));
         dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
@@ -353,7 +366,7 @@ impl App {
         dock.plug(Box::new(crate::app::timers::TimersPanel::new(timers.st.clone())));
         let tablet = Rc::new(RefCell::new(crate::app::tablet::load()));
         shell.pen_link.tablet = tablet.clone();
-        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options };
+        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, tiles: tile_hub, tile_sync: false, tile_loads: 0 };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -455,6 +468,7 @@ impl App {
         p.export_format = self.export.open_format();
         p.export_open = p.export_format.is_some();
         p.tile_mode = self.overlays.opts.get().tile_mode;
+        p.editing_tile = self.store.try_borrow().map(|s| s.nested_tag().is_some_and(|t| t.starts_with("tile:"))).unwrap_or(false);
         p.looking_through = self.canvas.settings.through_camera;
         p
     }
@@ -494,10 +508,32 @@ impl App {
                     self.export.show_named(&format!("export:{f}"));
                     continue;
                 }
-                crate::app::quests::runtime::HostReq::TileMode(on) => {
-                    let mut o = self.overlays.opts.get();
-                    o.tile_mode = on;
-                    self.overlays.opts.set(o);
+                // The tile steps: the real ops and tools do these, so Undo takes them back.
+                crate::app::quests::runtime::HostReq::Tile(req) => {
+                    use crate::app::quests::runtime::TileReq;
+                    let key = {
+                        let st = self.store.borrow();
+                        let t = self.tiles.tiles.borrow();
+                        let tiles = fl_doc::tiles::model::tiles_of(st.doc());
+                        if fl_doc::tiles::model::find_tile(st.doc(), t.ui.brush).is_some() { t.ui.brush } else { tiles.first().map_or(0, |x| fl_doc::jv::f(x, "key") as u32) }
+                    };
+                    match req {
+                        TileReq::Pick if key != 0 => self.tiles.tiles.borrow_mut().pick_tile(&mut self.store.borrow_mut(), key),
+                        TileReq::Open if key != 0 => {
+                            let mut t = self.tiles.tiles.borrow_mut();
+                            t.edit_tile(&mut self.store.borrow_mut(), key);
+                            t.ui.tile_mode = true;
+                        }
+                        TileReq::Stamp if key != 0 => {
+                            let zoom = self.canvas.zoom();
+                            let mut store = self.store.borrow_mut();
+                            self.tiles.tiles.borrow_mut().pick_tile(&mut store, key);
+                            let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera: false };
+                            self.draw.tile_stamp_demo(key, &mut cx);
+                        }
+                        _ => {}
+                    }
+                    ctx.request_repaint();
                     continue;
                 }
             };
@@ -1047,6 +1083,7 @@ impl eframe::App for App {
         let acts = self.imports.show(&ctx, &mut self.shell, &mut self.files);
         self.do_acts(acts);
         self.brush_import.show(&ctx, &mut self.shell);
+        self.tiles_frame(&ctx);
         self.quests_frame(&ctx);
         self.onboarding_frame(&ctx);
         if self.open_swap.take() {
@@ -1096,6 +1133,39 @@ impl eframe::App for App {
         self.scrub_shots(&ctx);
         self.perf_run(&ctx, frame);
         self.pen_overlay(&ctx);
+    }
+}
+
+impl App {
+    /// The tile workspace, once a frame: a new drawing starts it afresh, tile mode and the tile state agree, what it has to say is said, the
+    /// panels it asked for come up, and a tile that is open says so over the canvas.
+    fn tiles_frame(&mut self, ctx: &egui::Context) {
+        let loads = self.store.try_borrow().map(|s| s.loads).unwrap_or(self.tile_loads);
+        let mut t = self.tiles.tiles.borrow_mut();
+        if loads != self.tile_loads {
+            self.tile_loads = loads;
+            t.fresh();
+        }
+        // Tile mode is the view's (Shift+T), and a tile opened for drawing turns it on: whichever moved since they last agreed wins.
+        let mut o = self.overlays.opts.get();
+        if t.ui.tile_mode != self.tile_sync {
+            self.tile_sync = t.ui.tile_mode;
+            o.tile_mode = t.ui.tile_mode;
+            self.overlays.opts.set(o);
+        } else if o.tile_mode != self.tile_sync {
+            self.tile_sync = o.tile_mode;
+            t.ui.tile_mode = o.tile_mode;
+        }
+        let says: Vec<String> = t.says.drain(..).collect();
+        let panels: Vec<String> = t.panels.drain(..).collect();
+        drop(t);
+        for m in says {
+            self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+        }
+        for p in panels {
+            self.dock.model.borrow_mut().show_panel(&p);
+        }
+        crate::app::tiles::banner::show(ctx, &self.store, &self.dock.st.canvas, &mut self.shell);
     }
 }
 

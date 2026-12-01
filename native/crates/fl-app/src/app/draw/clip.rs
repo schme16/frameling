@@ -174,6 +174,10 @@ impl Draw {
     }
 
     pub fn run_cmd(&mut self, c: ToolCmd, cx: &mut Cx) {
+        // The Collision tool takes Backspace and Delete first: a corner back, or the picked shape.
+        if matches!(c, ToolCmd::Delete) && cx.store.ui().tool == "tile-shape" && self.tile_key("Backspace", cx) {
+            return;
+        }
         // On a pixel layer the selection is of pixels.
         if self.pixel_cmd(&c, cx) {
             return;

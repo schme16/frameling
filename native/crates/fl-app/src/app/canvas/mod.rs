@@ -309,6 +309,14 @@ impl CanvasView {
                     }
                 }
             }
+            // A tile map being painted: the page with the map's cells as the tool has them so far.
+            Some(Live::Cells { layer_id, drawing_id, frame, columns, rows, cells }) => {
+                if version != self.live_ver || self.erased_doc.is_none() {
+                    let mut doc = store.doc().clone();
+                    live_cells(&mut doc, layer_id, drawing_id.as_deref(), *frame, *columns, *rows, cells);
+                    self.erased_doc = Some(doc);
+                }
+            }
             // A picked part of a merged shape being moved: the drawing as it is once the part is lifted out, made once for the move.
             Some(Live::Moved { drawing_id, serial, page: Some(page), .. }) => {
                 if self.moved_gen != Some(*serial) || self.erased_doc.is_none() {
@@ -776,7 +784,7 @@ impl CanvasView {
 
     fn draw_key(&self, store: &Store, size: (u32, u32), dpr: f64) -> DrawKey {
         let erased = match &self.live {
-            Some(Live::Erased { .. }) => self.live_ver.max(1),
+            Some(Live::Erased { .. } | Live::Cells { .. }) => self.live_ver.max(1),
             Some(Live::Moved { serial, .. }) => moved_page_name(*serial),
             Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => (1 << 41) + (std::rc::Rc::as_ptr(sess) as usize as u64 & 0xffff_ffff),
             _ => 0,
@@ -1211,4 +1219,27 @@ pub fn art_of_page(lens: Option<&fl_doc::symbols::Mat>, p: (f64, f64)) -> (f64, 
 /// Where an art point shows on the page: through the camera's matrix, or as it is with none.
 pub fn page_of_art(lens: Option<&fl_doc::symbols::Mat>, a: (f64, f64)) -> (f64, f64) {
     lens.map_or(a, |m| fl_doc::symbols::apply_mat(m, a.0, a.1))
+}
+
+/// Puts a tile map's cells, as a tile tool has them so far, in a copy of the document: in the drawing the layer shows at `frame`, or in a new one
+/// (with a cel to show it) when the layer has none there yet.
+fn live_cells(doc: &mut serde_json::Value, layer_id: &str, drawing_id: Option<&str>, frame: f64, columns: i64, rows: i64, cells: &[u32]) {
+    use serde_json::json;
+    let cells_v = serde_json::Value::Array(cells.iter().map(|c| json!(c)).collect());
+    if let Some(d) = drawing_id.and_then(|id| doc.get_mut("drawings").and_then(|d| d.get_mut(id))) {
+        d["columns"] = json!(columns);
+        d["rows"] = json!(rows);
+        d["cells"] = cells_v;
+        return;
+    }
+    let id = format!("live-{layer_id}");
+    if let Some(ds) = doc.get_mut("drawings").and_then(serde_json::Value::as_object_mut) {
+        ds.insert(id.clone(), json!({"id": id, "kind": "tilemap", "columns": columns, "rows": rows, "cells": cells_v}));
+    }
+    if let Some(l) = doc.get_mut("layers").and_then(serde_json::Value::as_array_mut).and_then(|ls| ls.iter_mut().find(|l| l.get("id").and_then(serde_json::Value::as_str) == Some(layer_id))) {
+        if let Some(cs) = l.get_mut("cels").and_then(serde_json::Value::as_array_mut) {
+            cs.push(json!({"id": "live-cel", "start": frame, "length": 1, "drawingId": id}));
+            cs.sort_by(|a, b| a["start"].as_f64().partial_cmp(&b["start"].as_f64()).unwrap_or(std::cmp::Ordering::Equal));
+        }
+    }
 }

@@ -39,8 +39,12 @@ pub enum Eff {
     TileWave,
     /// Click the paint bucket in the middle of the first closed outline (or the page).
     Bucket,
-    /// Tile mode on.
-    TileModeOn,
+    /// Open the tile you paint with (the first one when none is picked) on the canvas, ready to draw.
+    TileOpen,
+    /// Pick the tile you paint with (the first one when none is picked), so the brush has something.
+    TilePick,
+    /// A row of the picked tile along the bottom of the map.
+    TileStamp,
     /// Press a command of the app's own.
     Command(&'static str),
     /// The export window, with this format picked.
@@ -75,6 +79,7 @@ pub fn enter(quest: &str, step: &str) -> Vec<Eff> {
         ("shade-and-shine", "shade") => vec![Eff::Tool("shade"), Eff::ShadeLighter(false)],
         ("shade-and-shine", "shine") => vec![Eff::ShadeLighter(true)],
         ("tiles", "make") => vec![Eff::Panel("tileset")],
+        ("tiles", "stamp") => vec![Eff::TilePick],
         ("first-tween", "draw") => vec![Eff::Tool("brush"), Eff::Frame(0.0)],
         ("first-tween", "tween") => vec![Eff::Frame(0.0)],
         ("first-tween", "ease") => vec![Eff::Panel("symbol-props"), Eff::Frame(0.0)],
@@ -117,7 +122,9 @@ pub fn show(quest: &str, step: &str) -> Vec<Eff> {
         ("shade-and-shine", "shade") => vec![Eff::PixelShade],
         ("shade-and-shine", "edge") => vec![Eff::Command("pixel.outline")],
         ("one-tiny-picture", "back") => vec![Eff::PixelBack],
-        ("tiles", "open") => vec![Eff::TileModeOn, Eff::Tool("pencil")],
+        ("tiles", "make") => vec![Eff::Command("tiles.new")],
+        ("tiles", "open") => vec![Eff::TileOpen, Eff::Tool("pencil")],
+        ("tiles", "stamp") => vec![Eff::TileStamp],
         ("tiles", "edge") => vec![Eff::TileWave],
         ("make-it-glow", "size") => vec![Eff::GlowSize],
         ("make-it-glow", "blend") => vec![Eff::LightAdd],
