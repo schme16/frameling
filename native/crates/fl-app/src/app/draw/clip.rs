@@ -48,6 +48,8 @@ pub enum ToolCmd {
     Style(super::restyle::StyleReq),
     /// Align, Space out, the Position and size boxes, the Repeat set and Grow, shrink and feather (`edit_cmds.rs`).
     Edit(crate::app::edit::cmds::EditCmd),
+    /// Type into this text on the canvas (the Text panel's "Type on the canvas"): the Text tool takes over with the caret at the end.
+    TypeInto(String),
 }
 
 #[derive(Default)]
@@ -207,6 +209,7 @@ impl Draw {
             ToolCmd::Paste => self.paste(cx),
             ToolCmd::Style(req) => self.style_selected(cx, &req),
             ToolCmd::Edit(c) => self.run_edit(c, cx),
+            ToolCmd::TypeInto(id) => self.type_into(cx, &id),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);

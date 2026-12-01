@@ -178,7 +178,7 @@ pub fn fake_bold(size: f64) -> f64 {
 }
 
 /// A glyph's outline in the font's units (y up) and the font's units per em.
-fn glyph_outline(face: &Face, id: u32) -> Option<(Arc<BezPath>, f64)> {
+pub(crate) fn glyph_outline(face: &Face, id: u32) -> Option<(Arc<BezPath>, f64)> {
     let key: GlyphKey = (face.font.data.id(), face.font.index, face.coords.clone(), id);
     if let Some(hit) = GLYPHS.with(|c| c.borrow().get(&key).cloned()) {
         return hit;
@@ -209,6 +209,10 @@ fn run_path(shaped: &Shaped, size: f64) -> BezPath {
     let mut out = BezPath::new();
     for g in &shaped.glyphs {
         let face = &shaped.faces[g.face];
+        // A letter with colour layers is a picture (see `colour_glyphs`), not part of the one-colour outline.
+        if crate::colr::has_layers(face, g.id) {
+            continue;
+        }
         let Some((outline, upem)) = glyph_outline(face, g.id) else { continue };
         let k = size / upem;
         // Font units, y up: scale, lean when the font has no italic of its own, flip to y down, then move to the glyph's place.
@@ -295,7 +299,12 @@ fn glyph_picture(face: &Face, id: u32, size: f64) -> Picture {
 
 /// The letters of a line that are colour pictures (emoji), placed as the run's glyphs are. Kept by what the run says.
 pub fn colour_glyphs(text: &str, spec: &FontSpec) -> Arc<Vec<ColourGlyph>> {
-    let key = format!("{}\u{0}{}", spec.css(), text);
+    colour_glyphs_in(text, spec, [0, 0, 0])
+}
+
+/// The same, with the text's own colour `fg` for the layers of a colour font that ask for it.
+pub fn colour_glyphs_in(text: &str, spec: &FontSpec, fg: [u8; 3]) -> Arc<Vec<ColourGlyph>> {
+    let key = format!("{}\u{0}{}\u{0}{:02x}{:02x}{:02x}", spec.css(), text, fg[0], fg[1], fg[2]);
     if let Some(p) = COLOURS.with(|c| c.borrow().get(&key).cloned()) {
         return p;
     }
@@ -304,6 +313,13 @@ pub fn colour_glyphs(text: &str, spec: &FontSpec) -> Arc<Vec<ColourGlyph>> {
     let mut out = Vec::new();
     for g in &shaped.glyphs {
         let face = &shaped.faces[g.face];
+        // A letter drawn from colour layers (COLR) is a picture of them, whatever outline it also has.
+        if crate::colr::has_layers(face, g.id) {
+            if let Some(d) = crate::colr::draw_glyph(face, g.id, size, fg) {
+                out.push(ColourGlyph { rgba: d.rgba.clone(), width: d.width, height: d.height, to_run: Affine::translate((g.x as f64, g.y as f64)) * d.to_letter(size) });
+            }
+            continue;
+        }
         // A letter with an outline is drawn from it; only the ones without are looked up as pictures.
         if glyph_outline(face, g.id).is_some_and(|(p, _)| !p.elements().is_empty()) {
             continue;

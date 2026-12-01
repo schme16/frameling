@@ -56,3 +56,86 @@ pub fn shallow_ramp() -> Value {
     });
     doc(512, 48, Value::Null, vec![shape])
 }
+
+// ---------------------------------------------------------------- joins of every kind, for measuring the seam fix
+
+/// The kinds of join the seam fix is measured on: each is a page covered edge to edge by shapes that meet off the pixel grid, so any
+/// light left inside it is the page's white showing through a join.
+pub const JOINS: [&str; 6] = ["grid", "bricks", "columns", "translucent", "gradient", "nested"];
+
+/// The size of a join sample's page.
+pub const JOINS_SIZE: (u32, u32) = (96, 80);
+
+const DARK: [&str; 4] = ["#101828", "#3b1018", "#10301c", "#2a1a40"];
+const LIGHT: [&str; 4] = ["#dfe8f5", "#f5dde0", "#dcf3e4", "#e6dff7"];
+
+fn tile(id: usize, x: f64, y: f64, w: f64, h: f64, i: usize, kind: &str, ink: &[&str; 4]) -> Value {
+    let pts = [(x, y), (x + w, y), (x + w, y + h), (x, y + h)];
+    match kind {
+        "translucent" => {
+            let mut s = poly(id, &pts, ink[i % 4]);
+            s["opacity"] = json!(0.5);
+            s
+        }
+        "gradient" => {
+            let points: Vec<Value> = pts.iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+            json!({
+                "id": format!("s{id}"), "type": "fill", "paths": [{ "closed": true, "points": points }], "color": "#000000", "opacity": 1,
+                "gradient": { "kind": "linear", "stops": [{ "at": 0, "color": ink[i % 4] }, { "at": 1, "color": ink[(i + 1) % 4] }], "from": { "x": x, "y": y }, "to": { "x": x + w, "y": y + h } }
+            })
+        }
+        _ => poly(id, &pts, ink[i % 4]),
+    }
+}
+
+/// A page covered by shapes of one kind of join: `grid` (rectangles that match end to end), `bricks` (rows shifted by half a brick,
+/// so the edges of one row end in the middle of the next row's), `columns` (two columns of rectangles of different heights, so
+/// their shared edge is partly matched), `translucent` and `gradient` (the grid again, half see-through, or each with a gradient)
+/// and `nested` (the grid inside a symbol whose layer is faded to half).
+pub fn joins(kind: &str) -> Value {
+    joins_in(kind, false)
+}
+
+/// `joins`, in the dark theme's colours when `dark`: light shapes on a dark page, so what shows through is dark.
+pub fn joins_in(kind: &str, dark: bool) -> Value {
+    let ink = if dark { &LIGHT } else { &DARK };
+    let (w, h) = JOINS_SIZE;
+    let mut shapes = Vec::new();
+    let (bw, bh) = (17.37, 13.61);
+    match kind {
+        "bricks" => {
+            for j in -1i32..8 {
+                for i in -2i32..8 {
+                    let off = if j % 2 == 0 { 0.0 } else { bw / 2.0 };
+                    shapes.push(tile(shapes.len(), i as f64 * bw + off, j as f64 * bh, bw, bh, (i + j).unsigned_abs() as usize, kind, ink));
+                }
+            }
+        }
+        "columns" => {
+            for (c, (cw, ch)) in [(31.3, bh), (31.3, 9.43), (31.3, 11.77), (31.3, 15.19)].into_iter().enumerate() {
+                for j in -1i32..10 {
+                    shapes.push(tile(shapes.len(), -10.0 + c as f64 * cw, j as f64 * ch - 3.1, cw, ch, c + j.unsigned_abs() as usize, kind, ink));
+                }
+            }
+        }
+        _ => {
+            for j in -1i32..7 {
+                for i in -1i32..7 {
+                    shapes.push(tile(shapes.len(), i as f64 * bw, j as f64 * bh, bw, bh, (i + j).unsigned_abs() as usize, kind, ink));
+                }
+            }
+        }
+    }
+    let mut d = doc(w, h, json!(if dark { "#0b0d14" } else { "#ffffff" }), shapes);
+    if kind == "nested" {
+        let shapes = std::mem::take(&mut d["drawings"]["d"]["shapes"]);
+        d["drawings"] = json!({
+            "sd": { "id": "sd", "kind": "vector", "shapes": shapes },
+            "d": { "id": "d", "kind": "vector", "shapes": [{ "id": "i1", "type": "instance", "symbolId": "sym", "transform": { "x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0 }, "opacity": 1, "play": "loop", "firstFrame": 0 }] }
+        });
+        d["symbols"] = json!({ "sym": { "id": "sym", "name": "Tiles", "length": 1, "origin": { "x": 0, "y": 0 }, "layers": [
+            { "id": "sl", "name": "tiles", "kind": "vector", "visible": true, "locked": false, "opacity": 0.5, "cels": [{ "id": "sc", "start": 0, "length": 1, "drawingId": "sd" }] }
+        ] } });
+    }
+    d
+}

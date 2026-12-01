@@ -85,6 +85,15 @@ fn make_font_context() -> FontContext {
         for (name, _, bytes) in FILES {
             cx.collection.register_fonts(Blob::new(Arc::new(*bytes)), Some(FontInfoOverride { family_name: Some(name), ..Default::default() }));
         }
+        // Fonts named in FRAMELING_FONT_FILES (paths split by ":") are known too, by their own family names: for the pictures that
+        // compare colour text with Electron's, which loads the same files.
+        if let Ok(list) = std::env::var("FRAMELING_FONT_FILES") {
+            for path in list.split(':').filter(|p| !p.is_empty()) {
+                if let Ok(bytes) = std::fs::read(path) {
+                    cx.collection.register_fonts(Blob::new(Arc::new(bytes)), None);
+                }
+            }
+        }
         Mutex::new(cx)
     });
     template.lock().unwrap_or_else(|e| e.into_inner()).clone()
@@ -167,4 +176,12 @@ pub fn family_css_plain(name: &str) -> String {
             format!("\"{}\", sans-serif", if clean.is_empty() { "sans-serif" } else { clean })
         }
     }
+}
+
+/// Makes the font in these bytes known by its own family name, on this thread (for tests; the app uses `FRAMELING_FONT_FILES`).
+pub fn register_font_bytes(bytes: Vec<u8>) {
+    with_ctx(|c| {
+        c.font.collection.register_fonts(Blob::new(Arc::new(bytes)), None);
+    });
+    crate::shape::forget_measures();
 }

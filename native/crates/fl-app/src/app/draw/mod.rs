@@ -44,6 +44,7 @@ pub mod pixel_text;
 pub mod quick;
 pub mod text;
 pub mod text_commands;
+pub mod text_panel;
 pub mod text_ops;
 pub mod swap_ui;
 
