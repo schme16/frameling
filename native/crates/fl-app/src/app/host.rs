@@ -153,6 +153,8 @@ impl App {
         crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
         dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone())));
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
+        dock.plug(Box::new(crate::app::effects::EffectsPanel::new(hub.clone())));
+        crate::app::effects::commands::register(&mut shell.commands, &store, &hub, &dock.model);
         dock.plug(Box::new(crate::app::history::HistoryPanel));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));

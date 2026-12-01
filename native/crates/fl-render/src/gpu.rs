@@ -13,6 +13,7 @@ use crate::golden::Image;
 use crate::layers::LayerTextures;
 use crate::passes::{pass_plan, Item};
 use crate::scene::{Op, PassBlend, Paint, Scene};
+use crate::fx::{self, gpu::GpuFx};
 
 /// A straight-alpha picture as a brush, drawn 1:1 (nearest) from its own top left.
 fn image_brush(image: ImageData) -> ImageBrush {
@@ -37,6 +38,8 @@ pub struct GpuRenderer {
     /// Big pixel layers kept as textures (`layers.rs`), and which image each of the scene being drawn uses.
     layers: LayerTextures,
     layer_images: HashMap<usize, ImageData>,
+    /// The effects' pipelines and working pictures (`fx`).
+    fx: GpuFx,
 }
 
 /// A whole-picture texture, registered with Vello as an image.
@@ -74,7 +77,7 @@ impl GpuRenderer {
     /// Vello on a device the caller already has (the app's own, so the picture can go straight into its textures).
     pub fn from_device(device: wgpu::Device, queue: wgpu::Queue, adapter: String) -> Result<GpuRenderer> {
         let renderer = Renderer::new(&device, RendererOptions { use_cpu: false, antialiasing_support: AaSupport::area_only(), num_init_threads: None, pipeline_cache: None }).map_err(|e| anyhow!("start vello: {e:?}"))?;
-        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None, pool: Vec::new(), blend: None, layers: LayerTextures::default(), layer_images: HashMap::new() })
+        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None, pool: Vec::new(), blend: None, layers: LayerTextures::default(), layer_images: HashMap::new(), fx: GpuFx::default() })
     }
 
     fn vello_scene(width: u32, height: u32, items: &[Item<'_>], pictures: &[ImageData], layers: &HashMap<usize, ImageData>, shift: Affine) -> vello::Scene {
@@ -114,6 +117,8 @@ impl GpuRenderer {
                 },
                 // A pixel layer is cut out into a pass of its own before it gets here; if one is left it is drawn plainly.
                 Item::Op(Op::PushPassLayer { alpha, .. }) => sc.push_layer(Fill::NonZero, BlendMode::default(), *alpha, shift, &view.to_path(0.1)),
+                // Likewise a group with effects: drawn plainly, without them.
+                Item::Op(Op::PushFx { .. }) => sc.push_layer(Fill::NonZero, BlendMode::default(), 1.0, shift, &view.to_path(0.1)),
                 Item::Op(Op::PopLayer) => sc.pop_layer(),
                 Item::Picture(i) => sc.fill(Fill::NonZero, shift, &Brush::Image(image_brush(pictures[*i].clone())), None, &view),
             }
@@ -139,7 +144,7 @@ impl GpuRenderer {
             _ => None,
         });
         self.layer_images = self.layers.prepare(&mut self.renderer, &self.device, &self.queue, layers);
-        if scene.ops.iter().any(|o| matches!(o, Op::PushPassLayer { .. })) {
+        if scene.ops.iter().any(|o| matches!(o, Op::PushPassLayer { .. } | Op::PushFx { .. })) {
             self.run_passes(scene, view)?;
             return Ok(());
         }
@@ -177,6 +182,25 @@ impl GpuRenderer {
         } else {
             self.renderer.unregister_texture(s.image);
         }
+    }
+
+    /// Puts the picture in `src` through a chain of effects into `out`, on the card. A chain with Paper tooth in it goes by way of the
+    /// CPU (the picture is read back, drawn and sent up again), since the tooth is worked out there.
+    fn run_fx(&mut self, chain: &fx::Chain, src: &Surface, out: &Surface) -> Result<()> {
+        if chain.has_tooth() {
+            let (w, h) = (src.tex.width(), src.tex.height());
+            let bytes = self.read_back(&src.tex, w, h)?;
+            let done = fx::cpu::apply(chain, &bytes, w as usize, h as usize);
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &out.tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &done,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+            return Ok(());
+        }
+        self.fx.run(&self.device, &self.queue, chain, &src.tex, &out.tex);
+        Ok(())
     }
 
     fn blend_pipeline(&mut self) -> &BlendPipeline {
@@ -408,7 +432,7 @@ pub(crate) fn bands(width: u32, height: u32, items: &[Item<'_>]) -> u32 {
                     };
                 }
             }
-            Item::Op(Op::PushPassLayer { .. }) => {
+            Item::Op(Op::PushPassLayer { .. } | Op::PushFx { .. }) => {
                 depth += 1;
                 if depth > 4 {
                     spilled += view_tiles;
@@ -455,6 +479,16 @@ impl<'a> GpuRun<'a> {
                     self.g.give_back(src);
                     pictures.push(result);
                     items = vec![Item::Picture(0)];
+                    i = e + 1;
+                }
+                // A group with effects: drawn on its own, put through its chain on the card, and laid on whole.
+                Op::PushFx { chain } if e < to => {
+                    let src = self.surface(i + 1, e, None)?.expect("a picture");
+                    let result = self.g.take_surface(self.w, self.h);
+                    self.g.run_fx(chain, &src, &result)?;
+                    self.g.give_back(src);
+                    pictures.push(result);
+                    items.push(Item::Picture(pictures.len() - 1));
                     i = e + 1;
                 }
                 Op::PushLayer { .. } if e < to && self.plan.pass_before[e] > self.plan.pass_before[i + 1] => {

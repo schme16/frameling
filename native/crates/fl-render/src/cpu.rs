@@ -108,6 +108,11 @@ impl Pass for CpuPass {
                     ctx.set_fill_rule(Fill::NonZero);
                     ctx.push_layer(None, None, Some(*alpha), None, None);
                 }
+                // Likewise a group with effects: drawn plainly, without them.
+                Item::Op(Op::PushFx { .. }) => {
+                    ctx.set_fill_rule(Fill::NonZero);
+                    ctx.push_layer(None, None, None, None, None);
+                }
                 Item::Op(Op::PopLayer) => ctx.pop_layer(),
                 Item::Picture(i) => {
                     ctx.set_fill_rule(Fill::NonZero);

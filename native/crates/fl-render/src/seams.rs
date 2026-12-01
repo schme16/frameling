@@ -64,7 +64,7 @@ pub fn fix(ops: &mut Vec<Op>, start: usize, strokes: &[usize]) {
     let mut depth = 0usize;
     for (i, op) in ops.iter().enumerate().skip(start) {
         match op {
-            Op::PushLayer { .. } | Op::PushPassLayer { .. } => depth += 1,
+            Op::PushLayer { .. } | Op::PushPassLayer { .. } | Op::PushFx { .. } => depth += 1,
             Op::PopLayer => depth = depth.saturating_sub(1),
             Op::Fill { paint: Paint::Solid(c), .. } if depth == 0 && c.components[3] >= 1.0 && strokes.binary_search(&i).is_err() => fills.push((i, c.components)),
             Op::Fill { .. } | Op::Image { .. } => {}

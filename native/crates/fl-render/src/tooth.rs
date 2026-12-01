@@ -71,13 +71,20 @@ pub fn clear_stale() {
     BOXES.write().unwrap_or_else(|e| e.into_inner()).clear();
 }
 
-/// The settings of a line's Paper tooth effect, when it is the first one that does something (the rest run on its picture, which this
-/// renderer does not do yet: `rest` says there are some). None for any other shape.
+/// The settings of a line's Paper tooth effect, when it is the first one that does something (the rest run on its picture: `rest`
+/// says there are some). None for any other shape.
 pub(crate) fn first_tooth(sh: &Value) -> Option<(&Value, bool)> {
     if sh.get("type").and_then(Value::as_str) != Some("stroke") {
         return None;
     }
-    let mut on = sh.get("effects")?.as_array()?.iter().filter(|e| e.get("on") != Some(&Value::Bool(false)));
+    // A shape's effects are never animated, so what counts is the settings as they are saved.
+    let mut on = sh.get("effects")?.as_array()?.iter().filter(|e| {
+        if e.get("on") == Some(&Value::Bool(false)) {
+            return false;
+        }
+        let kind = e.get("kind").and_then(Value::as_str).unwrap_or("");
+        fl_doc::effects::is_effect_kind(kind) && !fl_doc::effects::is_noop(kind, &fl_doc::effects::values_at(&serde_json::json!({"kind": kind, "values": e.get("values")}), 0.0))
+    });
     let first = on.next()?;
     if first.get("kind").and_then(Value::as_str) != Some("tooth") {
         return None;

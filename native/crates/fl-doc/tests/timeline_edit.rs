@@ -161,6 +161,15 @@ fn node(v: &Value) -> Node {
     }
 }
 
+/// A layer or a folder as an effect edit's target: `{ layer }` or `{ folder }`.
+fn target(v: &Value) -> fl_doc::tl::blend::Target<'_> {
+    match (v.get("layer").and_then(Value::as_str), v.get("folder").and_then(Value::as_str)) {
+        (Some(l), _) => fl_doc::tl::blend::Target::Layer(l),
+        (_, Some(f)) => fl_doc::tl::blend::Target::Folder(f),
+        _ => panic!("odd target {v}"),
+    }
+}
+
 fn drop_of(w: &str) -> Drop {
     match w {
         "above" => Drop::Above,
@@ -324,6 +333,16 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             let r: Vec<&str> = refs.iter().map(String::as_str).collect();
             keys_out(&ops.delete_keys(&r))
         }
+        "addEffect" => opt_id(ops.add_effect(target(a.get(0).unwrap()), a.st(1))),
+        "removeEffect" => Value::Bool(ops.remove_effect(target(a.get(0).unwrap()), a.st(1))),
+        "moveEffect" => Value::Bool(ops.move_effect(target(a.get(0).unwrap()), a.st(1), a.nn(2) as i32)),
+        "setEffectOn" => Value::Bool(ops.set_effect_on(target(a.get(0).unwrap()), a.st(1), a.b(2))),
+        "setEffectValue" => Value::Bool(ops.set_effect_value(target(a.get(0).unwrap()), a.st(1), a.st(2), a.get(3).unwrap())),
+        "setEffectAnimated" => Value::Bool(ops.set_effect_animated(target(a.get(0).unwrap()), a.st(1), a.b(2))),
+        "removeEffectKey" => Value::Bool(ops.remove_effect_key(target(a.get(0).unwrap()), a.st(1))),
+        "resetEffect" => Value::Bool(ops.reset_effect(target(a.get(0).unwrap()), a.st(1))),
+        "resetLook" => Value::Bool(ops.reset_look(target(a.get(0).unwrap()))),
+        "setBlend" => Value::Bool(ops.set_blend(target(a.get(0).unwrap()), a.st(1))),
         "setClip" => Value::Bool(ops.set_clip(a.st(0), a.b(1))),
         "setMask" => Value::Bool(ops.set_mask(a.st(0), a.s(1))),
         "useAsMask" => Value::Bool(ops.use_as_mask(a.st(0), a.s(1) == Some("all"), a.s(2).unwrap_or("show"))),
@@ -542,7 +561,7 @@ fn every_script_matches_today() {
 use fl_doc::doc::find_layer;
 use fl_doc::draft::{produce, Draft};
 use fl_doc::jv::{list, s_or_empty};
-use fl_doc::tl::{self, edit, effects_edit as fx, id_of, offset_core, pairs_edit, retime, tidy};
+use fl_doc::tl::{self, edit, effects_edit as fx, effects_list as efl, id_of, offset_core, pairs_edit, retime, tidy};
 
 fn ids(v: Vec<String>) -> Value {
     Value::Array(v.into_iter().map(Value::from).collect())
@@ -663,6 +682,15 @@ fn call_pure(d: &mut Draft, cx: &mut Cx, fnname: &str, a: &Args) -> Option<Value
             fx::with_stack(d, fx::prune_folders);
             Value::Null
         }
+        "effects.addEffect" => opt_id(fx::with_stack(d, |doc| efl::add_effect(doc, target(a.get(0).unwrap()), a.st(1)))),
+        "effects.removeEffect" => Value::Bool(fx::with_stack(d, |doc| efl::remove_effect(doc, target(a.get(0).unwrap()), a.st(1)))),
+        "effects.moveEffect" => Value::Bool(fx::with_stack(d, |doc| efl::move_effect(doc, target(a.get(0).unwrap()), a.st(1), a.nn(2) as i32))),
+        "effects.setEffectOn" => Value::Bool(fx::with_stack(d, |doc| efl::set_effect_on(doc, target(a.get(0).unwrap()), a.st(1), a.b(2)))),
+        "effects.setEffectValue" => Value::Bool(fx::with_stack(d, |doc| efl::set_effect_value(doc, target(a.get(0).unwrap()), a.st(1), a.st(2), a.get(3).unwrap(), a.nn(4)))),
+        "effects.setEffectAnimated" => Value::Bool(fx::with_stack(d, |doc| efl::set_effect_animated(doc, target(a.get(0).unwrap()), a.st(1), a.b(2), a.nn(3)))),
+        "effects.removeEffectKey" => Value::Bool(fx::with_stack(d, |doc| efl::remove_effect_key(doc, target(a.get(0).unwrap()), a.st(1), a.nn(2)))),
+        "effects.resetEffect" => Value::Bool(fx::with_stack(d, |doc| efl::reset_effect(doc, target(a.get(0).unwrap()), a.st(1)))),
+        "effects.resetLook" => Value::Bool(fx::with_stack(d, |doc| efl::reset_look(doc, target(a.get(0).unwrap())))),
         "effects.setClip" => Value::Bool(fx::with_stack(d, |doc| fx::set_clip(doc, a.st(0), a.b(1)))),
         "effects.setFolderProps" => {
             let p = a.get(1).cloned().unwrap_or(Value::Null);

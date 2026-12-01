@@ -12,6 +12,17 @@ use fl_render::{build_scene, build_scene_blobs, render_cpu, CpuOptions, GpuRende
 const AGREE: Tolerance = Tolerance { max_channel: 3, max_share: 0.0005 };
 const AGREE_MEAN: f64 = 1.0;
 
+/// Colour adjust steepens a level of rounding, and an outline round a turned copy in a symbol is a stamp pattern the half floats place a level apart (the card keeps half floats between effects, the CPU keeps 32-bit floats): up to 4 levels
+/// on a few edge pixels. Paper tooth on a layer reads the card's own picture back, whose edge pixels are Vello's and not vello_cpu's, and
+/// the tooth turns the see-through of an edge pixel into paint, so those few pixels can differ by a third of the range.
+fn agree_for(name: &str) -> Tolerance {
+    match name {
+        "fx-adjust" | "fx-symbol" => Tolerance { max_channel: 5, max_share: 0.001 },
+        "fx-tooth-layer" => Tolerance { max_channel: 90, max_share: 0.003 },
+        _ => AGREE,
+    }
+}
+
 #[test]
 fn gpu_agrees_with_cpu() {
     let Some(mut gpu) = GpuRenderer::new().expect("open the GPU") else {
@@ -31,10 +42,11 @@ fn gpu_agrees_with_cpu() {
         }
         let cpu = render_cpu(&scene, CpuOptions::default()).unwrap();
         let img = gpu.render(&scene).unwrap();
-        let r = golden::compare(&cpu, &img, &AGREE).unwrap();
+        let agree = agree_for(&c.name);
+        let r = golden::compare(&cpu, &img, &agree).unwrap();
         n += 1;
-        if !r.passes(&AGREE) || r.mean_diff > AGREE_MEAN {
-            let _ = golden::check(&format!("gpu-{}", c.name), &cpu, &img, &AGREE);
+        if !r.passes(&agree) || r.mean_diff > AGREE_MEAN {
+            let _ = golden::check(&format!("gpu-{}", c.name), &cpu, &img, &agree);
             bad.push(format!("{}: {}", c.name, r.line()));
         }
     }

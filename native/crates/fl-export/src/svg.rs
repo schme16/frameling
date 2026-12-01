@@ -2,8 +2,11 @@
 //! shape, exactly the one the canvas fills), pixel layers become one rectangle per run of same-coloured pixels, so nothing is
 //! lost. Layers combine with opacity, blend modes, clipping and masks, and folders become named groups.
 //!
-//! Left for a later version, and said in the notes that come back: effects (SVG filters), text and particles, bent (skinned)
-//! drawings, angular and diamond gradients, and the blend modes, masks and effects inside a symbol.
+//! Effects are SVG filters (`fx.rs`): Soften, Glow, Shadow, Colour adjust and Outline; the rest have no SVG equivalent and are left out, said
+//! in the notes. Left for a later version, and said in the notes that come back: text and particles, bent (skinned) drawings, angular
+//! and diamond gradients, and the blend modes, masks and effects inside a symbol.
+
+mod fx;
 
 use fl_doc::camera::{camera_view_at, layer_camera_matrix};
 use fl_doc::folders::layer_tree;
@@ -342,10 +345,13 @@ impl<'a> Ctx<'a> {
         format!(" {attr}=\"url(#{id})\"{}", if opacity < 1.0 { format!(" {attr}-opacity=\"{}\"", op(opacity)) } else { String::new() })
     }
 
+    /// One shape as SVG, in a group with its own effects' filter when it has any.
     fn shape_to_svg(&mut self, sh: &Value) -> String {
-        if list(sh, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) && s(sh, "type") != Some("stroke") {
-            self.note("Effects on a shape were left out of the SVG for now.".into());
-        }
+        let el = self.plain_shape_to_svg(sh);
+        self.shape_with_effects(sh, el)
+    }
+
+    fn plain_shape_to_svg(&mut self, sh: &Value) -> String {
         match s(sh, "type").unwrap_or("") {
             "instance" => {
                 if sh.get("posed").is_some_and(|p| !p.is_null()) {
@@ -355,9 +361,6 @@ impl<'a> Ctx<'a> {
                 }
             }
             "stroke" => {
-                if list(sh, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
-                    self.note("Effects on a line were left out of the SVG for now.".into());
-                }
                 let d = stroke_to_path_data(sh);
                 if d.is_empty() { String::new() } else { format!("<path d=\"{d}\"{}/>", paint("fill", s(sh, "color").unwrap_or("#000000"), f_or(sh, "opacity", 1.0))) }
             }
@@ -570,12 +573,6 @@ impl<'a> Ctx<'a> {
 
     // ------------------------------------------------------------ how layers combine
 
-    fn effects_note(&mut self, look: &Value, name: &str) {
-        if list(look, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
-            self.note(format!("Effects on \"{name}\" were left out of the SVG for now."));
-        }
-    }
-
     fn silhouette(&mut self, white: bool) -> String {
         let id = if white { "fl-white" } else { "fl-black" };
         if !self.defs.iter().any(|d| d.contains(&format!("id=\"{id}\""))) {
@@ -601,21 +598,23 @@ impl<'a> Ctx<'a> {
         match node {
             PNode::Layer(l) => {
                 let inner = self.body(l);
-                if !inner.is_empty() {
-                    let name = s(l, "name").unwrap_or("").to_string();
-                    self.effects_note(l, &name);
-                }
-                inner
+                self.with_filter(inner, l)
             }
             PNode::Folder { folder, steps, .. } => {
                 let inner = self.level(steps);
-                if !inner.is_empty() {
-                    let name = s(folder, "name").unwrap_or("").to_string();
-                    self.effects_note(folder, &name);
-                }
-                inner
+                self.with_filter(inner, folder)
             }
         }
+    }
+
+    /// A picture in a group that has its look's effects as a filter (the picture itself when it has none).
+    fn with_filter(&mut self, inner: String, look: &Value) -> String {
+        if inner.is_empty() {
+            return inner;
+        }
+        let name = s(look, "name").unwrap_or("").to_string();
+        let filter = self.effects_filter(list(look, "effects"), Some(&name));
+        look_group(&inner, &Look { filter: (!filter.is_empty()).then_some(filter), ..Look::default() })
     }
 
     fn step(&mut self, node: &PNode, clips: &[&Value]) -> String {
@@ -703,6 +702,7 @@ impl<'a> Ctx<'a> {
 
 #[derive(Default)]
 struct Look<'a> {
+    filter: Option<String>,
     opacity: Option<f64>,
     blend: Option<&'a str>,
     mask: Option<String>,
@@ -716,9 +716,12 @@ fn blend_css(b: Option<&str>) -> String {
     }
 }
 
-/// A group with a look: opacity, blend mode and a mask (attributes only where they do something).
+/// A group with a look: a filter, opacity, blend mode and a mask (attributes only where they do something).
 fn look_group(inner: &str, look: &Look) -> String {
     let mut a = String::new();
+    if let Some(f) = &look.filter {
+        a += &format!(" filter=\"url(#{f})\"");
+    }
     if let Some(o) = look.opacity {
         if o < 1.0 {
             a += &format!(" opacity=\"{}\"", n4(o));

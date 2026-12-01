@@ -99,6 +99,10 @@ pub enum Op {
     /// covers the whole view and ends with the next unmatched `PopLayer`, like any layer. The back ends cut the scene into passes
     /// around it (`passes.rs`).
     PushPassLayer { mode: PassBlend, alpha: f32 },
+    /// Start a group that is drawn on its own, run through `chain` (the effects of a layer, folder or shape: `fx`), and then laid on
+    /// what is under it, plainly and at full strength (a layer's own blend and fade are an enclosing `PushLayer`'s). Covers the whole
+    /// view and ends with the next unmatched `PopLayer`. The back ends cut the scene into passes around it (`passes.rs`).
+    PushFx { chain: Arc<crate::fx::Chain> },
     /// End the newest layer.
     PopLayer,
 }
@@ -119,7 +123,7 @@ pub struct Scene {
     pub width: u32,
     pub height: u32,
     pub ops: Vec<Op>,
-    /// Things the frame has that this wave does not draw (blend modes, effects, text...), in plain words. The frame is
+    /// Things the frame has that this wave does not draw (text, particles, bones...), in plain words. The frame is
     /// drawn without them.
     pub unsupported: BTreeSet<String>,
 }

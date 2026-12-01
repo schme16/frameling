@@ -185,8 +185,9 @@ const KNOWN: &[(&str, &str)] = &[
     ("kitchen-sink-f6", "the skeleton: a layer that follows a bone is written where it rests until the rig is ported"),
     ("kitchen-sink-f12", "the skeleton: a layer that follows a bone is written where it rests until the rig is ported"),
     ("kitchen-sink-f18", "the skeleton: a layer that follows a bone is written where it rests until the rig is ported"),
-    ("kitchen-sink-effects-f0", "effects as SVG filters, and the skeleton"),
-    ("kitchen-sink-effects-f12", "effects as SVG filters, and the skeleton"),
+    ("kitchen-sink-effects-f0", "effects inside a symbol, and the skeleton"),
+    ("kitchen-sink-effects-f12", "effects inside a symbol, and the skeleton"),
+    ("fx-symbol", "blend modes, clipping and effects inside a symbol: written plainly until the symbol's own looks are ported to SVG"),
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
 ];
 

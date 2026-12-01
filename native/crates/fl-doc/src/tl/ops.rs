@@ -12,6 +12,7 @@ use serde_json::Value;
 use super::blend::{self, Target};
 use super::edit::{self, Clash, Repeat};
 use super::effects_edit::{self as fx, FolderProps, Node};
+use super::effects_list as efl;
 use super::frame_clip;
 use super::offset_core;
 use super::pairs_edit;
@@ -1108,6 +1109,62 @@ impl<'a> Ops<'a> {
     pub fn set_folder_opacity(&mut self, folder_id: &str, opacity: f64) -> bool {
         let p = FolderProps { opacity: Some(opacity), ..Default::default() };
         self.stack("Change folder opacity", Some(format!("folder-opacity:{folder_id}")), |doc| fx::set_folder_props(doc, folder_id, &p))
+    }
+
+    // ------------------------------------------------------------ effects on a layer or a folder (effects/ops.ts)
+
+    /// `addEffect`: a new effect at the end of the stack, with its starting settings. The id of the new effect, none when there is no such layer.
+    pub fn add_effect(&mut self, target: Target<'_>, kind: &str) -> Option<String> {
+        let label = format!("Add {}", crate::effects::info(kind).map_or("effect", |i| i.label).to_lowercase());
+        let mut id = None;
+        self.stack(&label, None, |doc| {
+            id = efl::add_effect(doc, target, kind);
+            id.is_some()
+        });
+        id
+    }
+
+    pub fn remove_effect(&mut self, target: Target<'_>, id: &str) -> bool {
+        self.stack("Remove effect", None, |doc| efl::remove_effect(doc, target, id))
+    }
+
+    /// One place earlier (-1) or later (1) in the stack.
+    pub fn move_effect(&mut self, target: Target<'_>, id: &str, dir: i32) -> bool {
+        self.stack("Reorder effects", None, |doc| efl::move_effect(doc, target, id, dir))
+    }
+
+    pub fn set_effect_on(&mut self, target: Target<'_>, id: &str, on: bool) -> bool {
+        self.stack(if on { "Turn effect on" } else { "Turn effect off" }, None, |doc| efl::set_effect_on(doc, target, id, on))
+    }
+
+    /// `setEffectValue`: changes one setting, at the playhead's frame when the effect is animated. Dragging a slider is one undo step.
+    pub fn set_effect_value(&mut self, target: Target<'_>, id: &str, key: &str, value: &Value) -> bool {
+        let frame = self.store.ui().frame;
+        let who = match target {
+            Target::Layer(l) => format!("l:{l}"),
+            Target::Folder(f) => format!("f:{f}"),
+        };
+        let coalesce = format!("fx:{who}:{id}:{key}:{}", crate::jv::num(frame));
+        self.stack("Change effect", Some(coalesce), |doc| efl::set_effect_value(doc, target, id, key, value, frame))
+    }
+
+    pub fn set_effect_animated(&mut self, target: Target<'_>, id: &str, on: bool) -> bool {
+        let frame = self.store.ui().frame;
+        self.stack(if on { "Animate effect" } else { "Stop animating effect" }, None, |doc| efl::set_effect_animated(doc, target, id, on, frame))
+    }
+
+    pub fn remove_effect_key(&mut self, target: Target<'_>, id: &str) -> bool {
+        let frame = self.store.ui().frame;
+        self.stack("Remove effect key", None, |doc| efl::remove_effect_key(doc, target, id, frame))
+    }
+
+    pub fn reset_effect(&mut self, target: Target<'_>, id: &str) -> bool {
+        self.stack("Reset effect", None, |doc| efl::reset_effect(doc, target, id))
+    }
+
+    /// `resetLook`: normal blend and no effects.
+    pub fn reset_look(&mut self, target: Target<'_>) -> bool {
+        self.stack("Reset blend and effects", None, |doc| efl::reset_look(doc, target))
     }
 
     /// `setBlend`: how a layer or a folder mixes with what is under it. Undo reads "Blend mode: Darken like ink".

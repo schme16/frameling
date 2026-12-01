@@ -131,7 +131,6 @@ impl Drawer<'_> {
 pub fn plain_note(unsupported: &str) -> String {
     match unsupported {
         "rig" => "Bones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.".to_string(),
-        "layer effects" | "shape effects" | "folder effects" => "Effects (blur, shadow, glow and the like) are left out for now.".to_string(),
         "blend modes, effects, clipping or masks inside a symbol" => "Blend modes, masks and effects inside a symbol are left out for now.".to_string(),
         "bent (mesh) drawings" => "Drawings bent by bones are left out for now.".to_string(),
         other => format!("{} {} left out for now.", capitalise(other), if other.ends_with('s') { "are" } else { "is" }),

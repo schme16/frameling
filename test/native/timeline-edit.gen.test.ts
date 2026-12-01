@@ -403,6 +403,7 @@ async function fresh() {
   const tidy = await import('../../src/timeline/tidyEnd');
   const inout = await import('../../src/timeline/inout');
   const effEdit = await import('../../src/effects/edit');
+  const effModel = await import('../../src/effects/model');
   const pairs = await import('../../src/core/pairs');
   const frameClip = await import('../../src/timeline/frameClip');
   const tracks = await import('../../src/timeline/tracks');
@@ -411,7 +412,7 @@ async function fresh() {
     let n = 0;
     docm.setUidSource((prefix) => `${prefix}#${++n}`);
   };
-  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras };
+  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras };
 }
 
 /** Every op a script can name, by name. */
@@ -425,7 +426,7 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
   };
   take(E.tlops, ['newBlankKey', 'duplicateKey', 'makeOwnDrawing', 'clearKey', 'deleteKey', 'insertFrame', 'removeFrame', 'insertFrameAll', 'removeFrameAll', 'setExposure', 'moveCel', 'resizeCel', 'addVectorLayer', 'addPixelLayer', 'deleteLayer', 'deletePair', 'renamePair', 'unpairLayers', 'duplicateLayer', 'renameLayer', 'reorderLayer', 'stepLayer', 'setLayerVisible', 'setPairVisible', 'setPairLocked', 'swapPairOrder', 'setLayerLocked', 'setLayerOnion', 'setLayerReference', 'toggleLayerReference', 'setLayerOpacity', 'toggleLayerVisible', 'toggleLayerLocked', 'setFps', 'setDocLength', 'addClip', 'duplicateClip', 'renameCel', 'renameClip', 'setClipRange', 'setClipLoop', 'setClipDirection', 'setClipRepeat', 'removeClip', 'addMarker', 'renameMarker', 'moveMarker', 'removeMarker', 'nudgeKey', 'resetKeyOffset', 'setKeyOffset', 'nudgeFolder', 'resetFolderOffset', 'tidyEnd']);
   take(E.keys, ['moveKeys', 'scaleKeys', 'deleteKeys']);
-  take(E.effOps, ['setClip', 'setMask', 'useAsMask', 'setMaskOn', 'flipMask', 'addMask', 'makeFolder', 'ungroupFolder', 'renameFolder', 'setFolderVisible', 'setFolderOpacity', 'moveLayerInto', 'moveNode', 'stepNode', 'nestNode', 'outdentNode']);
+  take(E.effOps, ['addEffect', 'removeEffect', 'moveEffect', 'setEffectOn', 'setEffectValue', 'setEffectAnimated', 'removeEffectKey', 'resetEffect', 'resetLook', 'setBlend', 'setClip', 'setMask', 'useAsMask', 'setMaskOn', 'flipMask', 'addMask', 'makeFolder', 'ungroupFolder', 'renameFolder', 'setFolderVisible', 'setFolderOpacity', 'moveLayerInto', 'moveNode', 'stepNode', 'nestNode', 'outdentNode']);
   take(E.range, ['setIn', 'setOut', 'clearInOut', 'setInOut']);
   take(E.clipc, ['copyKeys', 'cutKeys', 'pasteKeys']);
   take(E.extras, ['toggleSolo']);
@@ -1039,6 +1040,32 @@ function handScripts(): void {
     op('scaleKeys', ['c:E:E1'], 2), op('scaleKeys', ['c:E:E1', 'c:E:E2'], 1), op('scaleKeys', ['c:E:E1', 'c:E:E2'], -1), op('scaleKeys', ['c:D:D1', 'c:D:D2'], 2), op('scaleKeys', ['c:E:E2', 'c:E:E3'], 40), undo, undo,
     op('deleteKeys', ['c:A:A2']), op('deleteKeys', ['c:A:A3', 'c:B:B4']), op('deleteKeys', ['c:E:E1', 'c:E:E2', 'c:E:E3', 'c:E:E4']), op('deleteKeys', ['c:D:D1']), op('deleteKeys', ['c:A:none']), op('deleteKeys', []), undo, undo, redo,
   ]);
+  S('effects-stack', 'h-effects', { frame: 5, layer: 'Fx' }, {}, [
+    op('addEffect', { layer: 'Fx' }, 'glow'), op('addEffect', { layer: 'Plain' }, 'outline'), op('addEffect', { layer: 'nope' }, 'blur'), op('addEffect', { layer: 'Fx' }, 'motionblur'),
+    op('moveEffect', { layer: 'Fx' }, 'fxd', -1), op('moveEffect', { layer: 'Fx' }, 'fxd', -1), op('moveEffect', { layer: 'Fx' }, 'fxd', -1), op('moveEffect', { layer: 'Fx' }, 'fxd', -1), op('moveEffect', { layer: 'Fx' }, 'fxd', -1), op('moveEffect', { layer: 'Fx' }, 'fxd', 1),
+    op('setEffectOn', { layer: 'Fx' }, 'fxd', false), op('setEffectOn', { layer: 'Fx' }, 'fxd', false), op('setEffectOn', { layer: 'Fx' }, 'fxd', true), op('setEffectOn', { layer: 'Fx' }, 'nope', false),
+    undo, undo, undo, redo,
+    op('removeEffect', { layer: 'Fx' }, 'fxd'), op('removeEffect', { layer: 'Fx' }, 'fxd'), op('removeEffect', { layer: 'Plain' }, 'fx#2'), undo, undo, undo, undo, redo,
+    op('resetEffect', { layer: 'Fx' }, 'fxa'), op('resetEffect', { layer: 'Fx' }, 'nope'), op('resetLook', { layer: 'Fx' }), op('resetLook', { layer: 'Fx' }), op('resetLook', { layer: 'Plain' }), undo, undo, undo, redo,
+  ]);
+  S('effects-values', 'h-effects', { frame: 5, layer: 'Fx' }, {}, [
+    op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', 12), op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', 12), op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', 13), op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', 14), wait(2000),
+    op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', 99), op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', -5), op('setEffectValue', { layer: 'Fx' }, 'fxd', 'nope', 3), op('setEffectValue', { layer: 'Fx' }, 'nope', 'radius', 3), undo, undo, undo, redo,
+    op('setEffectValue', { layer: 'Fx' }, 'fxa', 'radius', 20), op('setEffectValue', { layer: 'Fx' }, 'fxa', 'radius', 21), at({ frame: 10 }), op('setEffectValue', { layer: 'Fx' }, 'fxa', 'radius', 3), at({ frame: 4 }), op('setEffectValue', { layer: 'Fx' }, 'fxa', 'radius', 4),
+    op('addEffect', { layer: 'Plain' }, 'glow'), op('setEffectValue', { layer: 'Plain' }, 'fx#1', 'color', '#00ff88'), op('setEffectValue', { layer: 'Plain' }, 'fx#1', 'color', '#00ff88'), op('setEffectValue', { layer: 'Plain' }, 'fx#1', 'strength', 2.5), op('setEffectValue', { layer: 'Plain' }, 'fx#1', 'strength', 9),
+    undo, undo, undo, undo, undo, redo, redo,
+  ]);
+  S('effects-animate', 'h-effects', { frame: 8, layer: 'Fx' }, {}, [
+    op('setEffectAnimated', { layer: 'Fx' }, 'fxd', true), op('setEffectAnimated', { layer: 'Fx' }, 'fxd', true), at({ frame: 12 }), op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', 9), at({ frame: 4 }), op('setEffectValue', { layer: 'Fx' }, 'fxd', 'radius', 2),
+    op('removeEffectKey', { layer: 'Fx' }, 'fxd'), op('removeEffectKey', { layer: 'Fx' }, 'fxd'), at({ frame: 8 }), op('removeEffectKey', { layer: 'Fx' }, 'fxd'), op('removeEffectKey', { layer: 'Fx' }, 'fxd'), at({ frame: 12 }), op('removeEffectKey', { layer: 'Fx' }, 'fxd'),
+    undo, undo, undo, undo, redo,
+    op('setEffectAnimated', { layer: 'Fx' }, 'fxa', false), at({ frame: 3 }), op('setEffectAnimated', { layer: 'Fx' }, 'fxc', false), op('setEffectAnimated', { layer: 'Fx' }, 'fxc', true), op('setEffectAnimated', { layer: 'Fx' }, 'nope', true),
+    op('addEffect', { layer: 'Fx2' }, 'grain'), op('setEffectAnimated', { layer: 'Fx2' }, 'fx#1', true), op('setEffectValue', { layer: 'Fx2' }, 'fx#1', 'seed', 7), op('removeEffectKey', { layer: 'Fx2' }, 'fx#1'), undo, undo, undo, undo, undo,
+  ]);
+  S('effects-blend', 'h-folders', { frame: 0, layer: 'FA' }, {}, [
+    op('setBlend', { layer: 'FA' }, 'multiply'), op('setBlend', { layer: 'FA' }, 'multiply'), op('setBlend', { folder: 'F1' }, 'screen'), op('setBlend', { layer: 'FA' }, 'normal'), op('setBlend', { layer: 'nope' }, 'add'),
+    op('addEffect', { folder: 'F1' }, 'shadow'), op('setEffectValue', { folder: 'F1' }, 'fx#1', 'softness', 12), op('setEffectAnimated', { folder: 'F1' }, 'fx#1', true), op('resetLook', { folder: 'F1' }), undo, undo, undo, undo, undo, redo,
+  ]);
   S('keys-effect-keys', 'h-effects', { frame: 0, layer: 'Fx' }, {}, [
     op('moveKeys', ['e:Fx:fxa:10'], 3), op('moveKeys', ['e:Fx:fxa:10'], 9), op('moveKeys', ['e:Fx:fxa:0'], 10), op('moveKeys', ['e:Fx:fxa:0', 'e:Fx:fxa:10', 'e:Fx:fxa:19'], 1), op('moveKeys', ['e:Fx:fxb:3', 'c:Fx2:Fy1'], 2),
     op('moveKeys', ['e:Fx2:fxe:2', 'e:Fx2:fxe:4'], 3), op('moveKeys', ['e:Fx2:fxe:18'], 5), op('moveKeys', ['e:Fx:fxd:1'], 1), undo, undo, redo,
@@ -1346,6 +1373,34 @@ function pureGens(E: Env): Record<string, PureGen> {
     const l = g.chance(0.75) && d.layers.some((y: any) => y.pair) ? g.layerId(d, (y) => !!y.pair) : g.layerId(d);
     return { args: [l], call: (x) => fnc(x, l) };
   };
+  // Effect cases: one effect (animated half the time, now and then switched off) is put on a layer or a folder first, then edited.
+  const FX_KINDS = ['blur', 'glow', 'shadow', 'adjust', 'outline', 'pixelate', 'grain', 'wave', 'fringe', 'vignette', 'motionblur', 'tooth'];
+  const FX_PARAMS: Record<string, { key: string; min: number; max: number; def: number; colour: boolean }[]> = Object.fromEntries(
+    FX_KINDS.map((k) => [k, (E.effModel.effectInfo(k as any).params as any[]).map((p) => ({ key: p.key, min: p.type === 'color' ? 0 : p.min, max: p.type === 'color' ? 0 : p.max, def: p.type === 'color' ? 0 : p.default, colour: p.type === 'color' }))]),
+  );
+  const fxTarget = (g: PG, d: any): any => (g.chance(0.25) && Object.keys(d.folders ?? {}).length ? { folder: g.folderId(d) } : { layer: g.layerId(d) });
+  const fxPick = (g: PG, d: any) => {
+    const t = fxTarget(g, d);
+    const kind = g.pick(FX_KINDS);
+    const animated = g.chance(0.5);
+    const off = g.chance(0.2);
+    const id = 'fxT';
+    const prep = (j: any) => {
+      const holder = 'layer' in t ? j.layers.find((l: any) => l.id === t.layer) : j.folders?.[t.folder];
+      if (!holder) return;
+      const nums = FX_PARAMS[kind].filter((p) => !p.colour);
+      const fx: any = { id, kind, values: { [nums[0].key]: nums[0].def }, ...(off ? { on: false } : {}) };
+      if (animated) fx.keys = [3, 9, 15].map((frame) => ({ frame, values: Object.fromEntries(nums.map((p, i) => [p.key, p.min + ((p.max - p.min) * ((i + frame) % 5)) / 5])) }));
+      (holder.effects ??= []).push(fx);
+      if (g.chance(0.4)) holder.effects.unshift({ id: 'fxU', kind: 'blur', values: { radius: 3 } });
+    };
+    return { t, id: g.chance(0.05) ? 'nope' : id, kind, prep };
+  };
+  const fxGen = (fnc: (x: any, t: any, id: string, ...r: any[]) => unknown, extra: (g: PG, d: any) => unknown[] = () => []): PureGen => (g, d) => {
+    const f = fxPick(g, d);
+    const rest = extra(g, d);
+    return { args: [f.t, f.id, ...rest], call: (x) => fnc(x, f.t, f.id, ...rest), prep: f.prep };
+  };
   const clipOf = (d: any, picks: any[]) => E.frameClip.clipFromCels(d, picks);
   /** A clip made from vector layers that are not a pair (so every drawing in it can be stored in the case). */
   const vecClip = (g: PG, d: any) => {
@@ -1633,6 +1688,30 @@ function pureGens(E: Env): Record<string, PureGen> {
       const factor = g.pick([0.5, 0.75, 1.5, 2, 3, 1, 0.33]);
       const frames = Array.from({ length: 8 }, () => g.int(0, 20));
       return { args: [anchor, factor, frames], call: () => frames.map(KY.scaleMap(anchor, factor)) };
+    },
+    // effects: the list on a layer or a folder. The effect is put on first (by `prep`), so there is something to change.
+    'effects.addEffect': (g, d) => {
+      const t = fxTarget(g, d);
+      const kind = g.pick(FX_KINDS);
+      return { args: [t, kind], call: (x) => F.addEffect(x, t, kind) };
+    },
+    'effects.removeEffect': fxGen((x, t, id) => F.removeEffect(x, t, id)),
+    'effects.moveEffect': fxGen((x, t, id, dir) => F.moveEffect(x, t, id, dir), (g) => [g.pick([-1, 1])]),
+    'effects.setEffectOn': fxGen((x, t, id, on) => F.setEffectOn(x, t, id, on), (g) => [g.chance(0.5)]),
+    'effects.setEffectValue': (g, d) => {
+      const f = fxPick(g, d);
+      const p = g.pick(FX_PARAMS[f.kind]);
+      const v = p.colour ? g.pick(['#ff0000', '#00ff88', '#000000']) : g.pick([p.min, p.max, p.max * 3 + 7, (p.min + p.max) / 2, p.def, 3.25, -400]);
+      const frame = g.int(0, 24);
+      const key = g.chance(0.05) ? 'nope' : p.key;
+      return { args: [f.t, f.id, key, v, frame], call: (x) => F.setEffectValue(x, f.t, f.id, key, v, frame), prep: f.prep };
+    },
+    'effects.setEffectAnimated': fxGen((x, t, id, on, frame) => F.setEffectAnimated(x, t, id, on, frame), (g) => [g.chance(0.6), g.int(0, 24)]),
+    'effects.removeEffectKey': fxGen((x, t, id, frame) => F.removeEffectKey(x, t, id, frame), (g) => [g.pick([0, 3, 7, 12, 19, 24])]),
+    'effects.resetEffect': fxGen((x, t, id) => F.resetEffect(x, t, id)),
+    'effects.resetLook': (g, d) => {
+      const f = fxPick(g, d);
+      return { args: [f.t], call: (x) => F.resetLook(x, f.t), prep: f.prep };
     },
     // effects: clip, masks, folders
     'effects.setClip': layerOnly((x, l, on) => F.setClip(x, l, on), (g) => [g.chance(0.6)]),

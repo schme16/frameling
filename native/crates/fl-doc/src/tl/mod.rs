@@ -10,6 +10,7 @@
 pub mod edit;
 pub mod blend;
 pub mod effects_edit;
+pub mod effects_list;
 pub mod frame_clip;
 pub mod ops;
 pub mod offset_core;

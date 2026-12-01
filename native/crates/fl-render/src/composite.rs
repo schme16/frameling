@@ -187,16 +187,18 @@ fn has_effects(v: &Value) -> bool {
 
 /// What drawing a level needs from the frame.
 #[derive(Clone, Copy)]
-struct Cx<'c> {
+pub(crate) struct Cx<'c> {
     view: Affine,
     cam: Option<&'c Value>,
+    /// Inside a symbol with a look: what its layers draw, by layer id (`posed.look.drawings`), in place of posing them from the document.
+    sym: Option<&'c Value>,
 }
 
 impl Builder<'_> {
     /// The layer tree as ops: the plan, drawn from the bottom.
     pub(crate) fn tree(&mut self, nodes: &[TreeNode], opts: &RenderOptions, view: Affine, cam: Option<&Value>) {
         let steps = build_plan(nodes, opts.include_hidden);
-        let cx = Cx { view, cam };
+        let cx = Cx { view, cam, sym: None };
         // A mask at the stage level cuts out the layers under it, not the background: they are drawn as one picture first.
         let masked = steps.iter().any(|st| matches!(st, PStep::Mask(_)));
         if masked {
@@ -222,10 +224,10 @@ impl Builder<'_> {
     fn mask(&mut self, l: &Value, cx: Cx) {
         if s(l, "mask") == Some("hide") {
             self.push_compose(Compose::DestOut);
-            self.layer_content(l, cx.view, cx.cam);
+            self.layer_pic(l, cx);
             self.pop();
         } else {
-            self.dest_in(|b| b.layer_content(l, cx.view, cx.cam));
+            self.dest_in(|b| b.layer_pic(l, cx));
         }
     }
 
@@ -237,13 +239,10 @@ impl Builder<'_> {
         if opacity <= 0.0 {
             return;
         }
-        if matches!(node, PNode::Folder { .. }) && has_effects(look) {
-            self.flag("folder effects");
-        }
         if clips.is_empty() {
             // The cheap paths: a plain layer straight onto the target, a pass-through folder's layers straight onto it.
             match node {
-                PNode::Layer(l) if is_plain(s(l, "blend")) && opacity >= 1.0 => return self.layer_content(l, cx.view, cx.cam),
+                PNode::Layer(l) if is_plain(s(l, "blend")) && opacity >= 1.0 && !has_effects(l) => return self.content_of(l, cx),
                 PNode::Folder { steps, isolate: false, .. } => return self.level(steps, cx),
                 _ => {}
             }
@@ -257,7 +256,7 @@ impl Builder<'_> {
                 continue;
             }
             self.push_mode(s(cl, "blend"), co);
-            self.layer_content(cl, cx.view, cx.cam);
+            self.layer_pic(cl, cx);
             self.dest_in(|b| b.picture(node, cx));
             self.pop();
         }
@@ -267,8 +266,60 @@ impl Builder<'_> {
     /// What a layer or folder looks like on its own, at full strength.
     fn picture(&mut self, node: &PNode, cx: Cx) {
         match node {
-            PNode::Layer(l) => self.layer_content(l, cx.view, cx.cam),
-            PNode::Folder { steps, .. } => self.level(steps, cx),
+            PNode::Layer(l) => self.layer_pic(l, cx),
+            PNode::Folder { folder, steps, .. } => {
+                let chain = self.chain_of(folder, &cx.view);
+                self.fx_group(chain, |b| b.level(steps, cx));
+            }
+        }
+    }
+
+    /// A layer's drawing put through its own effects (at the frame being drawn), when it has any that do something.
+    pub(crate) fn layer_pic(&mut self, l: &Value, cx: Cx) {
+        let chain = self.chain_of(l, &cx.view);
+        self.fx_group(chain, |b| b.content_of(l, cx));
+    }
+
+    /// What a layer draws: its drawing posed from the document, or (inside a symbol with a look) the drawing the symbol was posed with.
+    fn content_of(&mut self, l: &Value, cx: Cx) {
+        let Some(sym) = cx.sym else { return self.layer_content(l, cx.view, cx.cam) };
+        let Some(pl) = sym.get(s(l, "id").unwrap_or("")) else { return };
+        if pl.get("mesh").is_some_and(|x| !x.is_null()) {
+            self.flag("bent (mesh) drawings");
+        }
+        if let Some(d) = pl.get("drawing") {
+            let frame = pl.get("frame").and_then(Value::as_f64).unwrap_or(self.frame);
+            self.drawing(d, &cx.view, f_or(pl, "pixelSize", 1.0), frame);
+        }
+    }
+
+    /// A symbol whose layers have blend modes, effects, clipping, masks or folders (`posed.look`): the layers composed by the same plan as the
+    /// stage's, as one picture of their own, in the symbol's space and at the symbol's own frame.
+    pub(crate) fn symbol_look(&mut self, look: &Value, view: Affine) {
+        let like = serde_json::json!({ "layers": look.get("layers").cloned().unwrap_or(Value::Null), "folders": look.get("folders").cloned().unwrap_or(Value::Null) });
+        let tree = fl_doc::folders::layer_tree(&like);
+        let steps = build_plan_with(&tree, &|l: &Value| jv::has(l, "visible") && !jv::has(l, "reference"), false);
+        let drawings = look.get("drawings");
+        let (saved, saved_lin) = (self.frame, self.sym_lin);
+        let c = view.as_coeffs();
+        self.frame = f_or(look, "frame", saved);
+        self.sym_lin = Some([c[0], c[1], c[2], c[3]]);
+        self.push_mode(None, 1.0);
+        self.level(&steps, Cx { view, cam: None, sym: drawings });
+        self.pop();
+        self.frame = saved;
+        self.sym_lin = saved_lin;
+    }
+
+    /// Draws what `f` makes through `chain` (a group of its own), or plainly when there is none.
+    pub(crate) fn fx_group(&mut self, chain: Option<std::sync::Arc<crate::fx::Chain>>, f: impl FnOnce(&mut Self)) {
+        match chain {
+            Some(chain) => {
+                self.scene.ops.push(Op::PushFx { chain });
+                f(self);
+                self.pop();
+            }
+            None => f(self),
         }
     }
 

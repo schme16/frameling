@@ -5,6 +5,7 @@ pub mod choices;
 pub mod doc;
 pub mod draft;
 pub mod edit_core;
+pub mod effects;
 pub mod jsmap;
 pub mod keymap_sets;
 pub mod keys;
