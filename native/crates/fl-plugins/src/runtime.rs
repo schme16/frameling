@@ -474,7 +474,7 @@ fn system_ms() -> f64 {
 impl PluginRuntime {
     /// Starts the plugin's engine and begins watching it (`watch` false: nobody watches, as when no one is there to turn it off).
     pub fn start(manifest: PluginManifest, granted: Vec<Permission>, code: &str, hooks: Box<dyn Hooks>, opts: RuntimeOptions, watch: bool, wake: std::sync::Arc<dyn Fn() + Send + Sync>) -> PluginRuntime {
-        let boot = Boot { code: code.to_string(), id: manifest.id.clone(), name: manifest.name.clone(), version: manifest.version.clone(), network: granted.contains(&Permission::Network) && manifest.permissions.contains(&Permission::Network) };
+        let boot = Boot { code: code.to_string(), id: manifest.id.clone(), name: manifest.name.clone(), version: manifest.version.clone(), network: granted.contains(&Permission::Network) && manifest.permissions.contains(&Permission::Network), sites: if granted.contains(&Permission::Network) && manifest.permissions.contains(&Permission::Network) { manifest.network.clone() } else { Vec::new() } };
         let worker = Worker::start(boot, wake);
         Self::with_worker(manifest, granted, worker, hooks, opts, watch)
     }

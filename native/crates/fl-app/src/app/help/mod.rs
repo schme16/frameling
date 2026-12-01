@@ -452,7 +452,7 @@ impl Help {
             let w = ui.available_width() - 8.0 - 8.0 - 8.0;
             if hits.is_empty() {
                 let qx = Qx { on: show_quill, here: show_quill, q: quill };
-                crate::app::files::quill::empty(ui, cx, &qx, w, "empty.help", "No help topics match that.", "think");
+                crate::app::files::quill::empty(ui, cx, &qx, w, "empty.help", "No help topics match that.", &crate::app::mascot::scripts::held_then_idle("think", 2400.0));
             }
             for (i, h) in hits.iter().enumerate() {
                 let title = match &h.heading {

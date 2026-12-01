@@ -266,3 +266,23 @@ fn a_script_stuck_in_a_loop_is_stopped_and_one_stopped_by_hand_is_too() {
     let (o, _) = run_script("await new Promise((r) => setTimeout(r, 60000));", Some(300));
     assert_eq!(o.ended, Some(Ended::Stopped));
 }
+
+#[test]
+fn a_plugin_allowed_the_internet_reaches_only_its_listed_sites_and_one_that_was_not_cannot_fetch_at_all() {
+    let code = r#"
+const out = [];
+const say = (t) => { out.push(t); if (out.length === 3) console.log(out.sort().join('|')); };
+fetch('https://evil.example.net/').then(() => say('reached'), (e) => say(e.name + ':' + e.message));
+fetch('http://api.example.com/').then(() => say('reached'), (e) => say(e.name));
+new Response('{"a":[1,2]}', { status: 201, headers: { 'Content-Type': 'application/json' } }).json().then((j) => say(j.a.length + ':' + typeof Headers));
+"#;
+    let m = parse_manifest(&json!({ "id": "net-test", "name": "Net", "apiVersion": 2, "permissions": ["network"], "network": ["https://api.example.com"] })).unwrap();
+    let mut r = start(m, vec![Permission::Network], code, false);
+    r.until("the three answers", |r| !r.printed().is_empty());
+    assert_eq!(r.printed()[0], "2:function|TypeError|TypeError:Failed to fetch");
+    // Without the power there is no `fetch` to call: the plugin is told so in words.
+    let m = parse_manifest(&json!({ "id": "no-net-test", "name": "NoNet", "apiVersion": 2, "permissions": [] })).unwrap();
+    let mut r = start(m, vec![], "try { fetch('https://api.example.com/'); console.log('called'); } catch (e) { console.log(e.message); }", false);
+    r.until("the line", |r| !r.printed().is_empty());
+    assert_eq!(r.printed()[0], "This plugin did not ask to use the internet.");
+}

@@ -204,6 +204,40 @@ impl Dock {
         Dock { model: Rc::new(RefCell::new(model)), shared: Rc::new(Shared::default()), panels, info, titles, st: UiState { saved_screens, ..UiState::default() }, rail }
     }
 
+    /// A panel that comes after the start (a plugin's shape section in Properties): the dock lists it, places it, and draws `body` for it.
+    pub fn add_panel(&mut self, def: &fl_doc::registry::PanelDef, info: super::info::PanelInfo, body: Box<dyn Panel>) {
+        {
+            let mut m = self.model.borrow_mut();
+            if !m.panels.iter().any(|p| p.id == def.id) {
+                m.panels.push(PanelMeta::from_def(def));
+            }
+            m.sync_panels();
+        }
+        self.info.register(&def.id, info);
+        self.titles.insert(def.id.clone(), (def.title.clone(), def.icon.clone()));
+        self.panels.plug(body);
+    }
+
+    /// Takes such a panel away again.
+    pub fn remove_panel(&mut self, id: &str) {
+        {
+            let mut m = self.model.borrow_mut();
+            m.panels.retain(|p| p.id != id);
+            m.sync_panels();
+        }
+        self.panels.unplug(id);
+        self.titles.remove(id);
+    }
+
+    /// A tool came or went (a plugin's, or a feature switched): the rail looks at the registry again.
+    pub fn sync_tools(&mut self, registry: &fl_doc::registry::Registry) {
+        let now = registry.all_tools();
+        let same = now.len() == self.rail.table.tools.len() && now.iter().zip(&self.rail.table.tools).all(|(a, b)| a.id == b.id);
+        if !same {
+            self.rail.table = ToolTable::new(now);
+        }
+    }
+
     /// Plugs a part's panel in, in place of its placeholder.
     pub fn plug(&mut self, p: Box<dyn Panel>) {
         self.titles.entry(p.id().to_string()).or_insert_with(|| (p.title().to_string(), p.icon().to_string()));
@@ -378,6 +412,7 @@ impl Dock {
     pub fn panel_body(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, id: &str, rect: Rect) {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        crate::app::quests::targets::note(ui.ctx(), &format!("panel:{id}"), rect);
         let mut cx = PanelCx { store: env.store, shell: env.shell, pal: skin.pal.clone(), look: skin.look };
         if let Some(p) = self.panels.get_mut(id) {
             p.ui(&mut child, &mut cx);

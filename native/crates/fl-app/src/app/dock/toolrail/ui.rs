@@ -788,6 +788,10 @@ impl Dock {
         let chosen = unit.tools.iter().any(|t| *t == plan.current);
         let id = Id::new(("dock-rail-tool", unit.id.as_str(), gid));
         let resp = ui.interact(r, id, Sense::click_and_drag());
+        // A quest step can point at the tool.
+        for t in &unit.tools {
+            crate::app::quests::targets::note(ui.ctx(), &format!("cmd:tools.{t}"), r);
+        }
         let lifted = self.rail.drag.as_ref().is_some_and(|d| d.id == front);
         // Where it is for the carried tool to land on.
         if !multi || unit.tools.len() == 1 {

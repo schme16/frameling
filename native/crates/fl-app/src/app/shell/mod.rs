@@ -129,6 +129,10 @@ pub struct Shell {
     /// The interface size the window was last given.
     zoom: f32,
     queue: Vec<String>,
+    /// The commands that ran, for the quests to notice (`take_ran`).
+    ran: Vec<String>,
+    /// Quill, for the toasts he stands in.
+    pub quill: crate::app::files::quill::Quill,
     space_held: bool,
     /// Where Copy, Cut and Paste go when a part of the window has its own meaning for them (the timeline's keys): the command it wants run
     /// in their place, or None. Asked with `edit.copy`, `edit.cut` or `edit.paste`.
@@ -204,6 +208,8 @@ impl Shell {
             help: crate::app::help::Help::new(),
             zoom: 1.0,
             queue: Vec::new(),
+            ran: Vec::new(),
+            quill: crate::app::files::quill::Quill::new(),
             space_held: false,
             clipboard_route: None,
             notice: None,
@@ -296,6 +302,11 @@ impl Shell {
         }
     }
 
+    /// The commands that ran since last asked, oldest first.
+    pub fn take_ran(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.ran)
+    }
+
     /// Queue a command to run when the frame is done. Does nothing for a greyed one, and says why.
     pub fn request(&mut self, id: &str) {
         self.queue.push(id.to_string());
@@ -323,6 +334,7 @@ impl Shell {
             self.explain(&c);
             return;
         }
+        self.ran.push(id.to_string());
         // A harness that types keys (`scripts/keys-test.sh`) reads which commands ran from this line.
         if std::env::var_os("FRAMELING_LOG_COMMANDS").is_some() {
             println!("COMMAND {id}");
@@ -745,6 +757,10 @@ impl Shell {
         egui::Panel::top("shell-top-bar").frame(frame).exact_size(m.bar_h).show_separator_line(false).show(ui, |ui| {
             let rects = menu_ui::bar(ui, &mut self.menu, &titles, &pal, look, logo.as_ref(), &mut self.icons);
             self.bar_rects = rects.menus;
+            // Where a quest can point at "the menus".
+            if let Some(first) = self.bar_rects.first() {
+                crate::app::quests::targets::note(ui.ctx(), "menubar", *first);
+            }
             self.more_rect = rects.more;
             if look == Look::Crisp {
                 let r = ui.max_rect();
@@ -850,7 +866,7 @@ impl Shell {
         if !self.help.open && stage != frost::Stage::Waiting {
             crate::app::ask::sheet::show(ctx, &self.asks, &self.prefs_win.choices, &pal, look, &mut self.icons);
         }
-        crate::app::ask::toast::show(ctx, &self.asks, &pal, look, &mut self.icons);
+        crate::app::ask::toast::show(ctx, &self.asks, &pal, look, &mut self.icons, &mut self.quill, self.prefs.show_quill);
         for r in self.asks.take_requests() {
             match r {
                 crate::app::ask::Request::OpenPrefs(page) => self.open_prefs(&page, None),

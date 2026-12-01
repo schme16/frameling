@@ -35,7 +35,7 @@ fn main() {
             let _job = start_send(&h, o, move |e| {
                 let _ = tx.send(e);
             });
-            while let Ok(e) = rx.recv_timeout(Duration::from_secs(120)) {
+            while let Ok(e) = rx.recv_timeout(Duration::from_secs(600)) {
                 match &e {
                     SendEvent::Ready { code, .. } => println!("CODE {code}"),
                     SendEvent::Progress { .. } => {}
@@ -54,7 +54,7 @@ fn main() {
             let _job = start_receive(&h, o, move |e| {
                 let _ = tx.send(e);
             });
-            while let Ok(e) = rx.recv_timeout(Duration::from_secs(120)) {
+            while let Ok(e) = rx.recv_timeout(Duration::from_secs(600)) {
                 match e {
                     ReceiveEvent::Received { bytes } => {
                         std::fs::write(arg(3), &bytes).expect("write");
@@ -77,7 +77,7 @@ fn main() {
             let (host, _job) = start_host(&h, network(), direct, None, move |e| {
                 let _ = tx.send(e);
             });
-            let deadline = std::time::Instant::now() + Duration::from_secs(90);
+            let deadline = std::time::Instant::now() + Duration::from_secs(600);
             while let Ok(e) = rx.recv_timeout(Duration::from_secs(1)).or_else(|_| if std::time::Instant::now() < deadline { Ok(HostEvent::Starting) } else { Err(()) }) {
                 match &e {
                     HostEvent::Ready { code } => println!("CODE {code}"),
@@ -107,7 +107,7 @@ fn main() {
             let guest = start_guest(&h, network(), direct, code, &arg(3), &format!("gid-{}", std::process::id()), move |e| {
                 let _ = tx.send(e);
             });
-            while let Ok(e) = rx.recv_timeout(Duration::from_secs(90)) {
+            while let Ok(e) = rx.recv_timeout(Duration::from_secs(600)) {
                 match &e {
                     GuestEvent::Doc { bytes, .. } => {
                         println!("DOC {}", bytes.len());

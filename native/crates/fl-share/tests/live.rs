@@ -18,7 +18,8 @@ fn w(n: u8) -> [u8; 32] {
 type Log<T> = Arc<Mutex<Vec<T>>>;
 
 async fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
-    let end = std::time::Instant::now() + Duration::from_secs(10);
+    // Only a stuck test ever reaches this; a machine under heavy load needs far longer than a quiet one does.
+    let end = std::time::Instant::now() + Duration::from_secs(60);
     loop {
         if let Some(v) = f() {
             return v;
@@ -112,8 +113,9 @@ async fn a_refused_knock_is_told_plainly_and_a_fifth_reviewer_finds_it_full() {
     until("refused", || glog.lock().unwrap().iter().any(|e| matches!(e, GuestEvent::Bye(ByeWhy::Refused))).then_some(())).await;
     let mut keep = Vec::new();
     for i in 0..4 {
-        let (g, l) = guest(&h, 7, &format!("Rev{i}"), &format!("gid-{i}"));
+        // Count the knocks first: on a busy machine the new reviewer can knock before the line after it runs, and a count taken then would wait forever.
         let before = hlog.lock().unwrap().iter().filter(|e| matches!(e, HostEvent::Knock { .. })).count();
+        let (g, l) = guest(&h, 7, &format!("Rev{i}"), &format!("gid-{i}"));
         until("a knock", || (hlog.lock().unwrap().iter().filter(|e| matches!(e, HostEvent::Knock { .. })).count() > before).then_some(())).await;
         h.admit(knock(&hlog, 0));
         until("a seat", || l.lock().unwrap().iter().any(|e| matches!(e, GuestEvent::Admitted { .. })).then_some(())).await;

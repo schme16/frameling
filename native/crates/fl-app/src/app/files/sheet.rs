@@ -10,6 +10,7 @@ use super::favourites::{self, Favourite};
 use super::yours::{self, Yours};
 use super::pictures::{Pictures, decode_png};
 use super::quill::Qx;
+use crate::app::mascot::scripts;
 use super::recent::RecentFile;
 use super::templates::{self, Kind as TKind, Template};
 use super::ui::{self, BlendOver, Kind};
@@ -456,7 +457,7 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
             let (icon_w, row_h) = if qx.here { (84.0, 72.0) } else { (64.0, 64.0) };
             let head = ui.allocate_exact_size(vec2(width, 22.0 + row_h + 8.0), Sense::hover()).0;
             if qx.here {
-                qx.q.paint(ui.painter(), pos2(head.left() + 16.0, head.top() + 10.0), "wave", 96.0);
+                qx.q.paint(ui.painter(), pos2(head.left() + 16.0, head.top() + 10.0), &scripts::held_then_idle("wave", 2480.0), 96.0);
             } else if let Some(t) = &s.logo {
                 ui.painter().image(t.id(), Rect::from_min_size(pos2(head.left() + 24.0, head.top() + 22.0), vec2(64.0, 64.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
@@ -655,6 +656,10 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                     for (k, (i, t)) in list.iter().enumerate() {
                         let r = rects[k].translate(area.min.to_vec2());
                         let tex = s.thumbs.as_ref().and_then(|th| th.textures.get(*i)).and_then(|t| t.as_ref());
+                        // Where a quest can point at it (the Bouncing ball card).
+                        if t.name.to_lowercase().contains("bouncing ball") {
+                            crate::app::quests::targets::note(ui.ctx(), "example:bouncing-ball", r);
+                        }
                         if example_card(ui, cx, Id::unique(("files-sheet-example", i)), r, &ex_of(t), tex) {
                             let (doc, blobs) = t.make();
                             out = SheetOut::Make { doc, blobs, label: t.name.to_lowercase() };

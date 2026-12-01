@@ -277,6 +277,47 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
     Ok(Made { output: out, notes: drawer.notes.into_inner().unwrap() })
 }
 
+/// One picture of one frame, plain RGBA, row by row.
+pub struct RawFrame {
+    /// Which frame of the drawing it is.
+    pub frame: usize,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// Every frame the settings choose, as plain pictures drawn the way an export draws them, in plain order whatever a clip's own play settings are
+/// (a plugin's exporter is told those separately). This is what a plugin's exporter is handed. `settings.format` is ignored: a picture
+/// that keeps see-through is always allowed.
+pub fn draw_frames(ctx: &RunCtx) -> Result<(Plan, Vec<RawFrame>), Stop> {
+    let st = ctx.settings;
+    let mut plan = plan_export(ctx.doc, st, ctx.current_frame);
+    if let Some(p) = &plan.problem {
+        return Err(Stop::Problem(p.clone()));
+    }
+    plan.order = None;
+    plan.count = plan.range.end - plan.range.start + 1;
+    let back = background_for(ctx.doc, st.transparent, true);
+    let drawer = Drawer {
+        doc: export_doc(ctx.doc, back),
+        blobs: ctx.blobs,
+        opts: RenderOptions { background: back != Back::None, ..RenderOptions::default() },
+        scale: st.scale,
+        size: (plan.width, plan.height),
+        cpu: CpuOptions { threads: ctx.threads, quality: true },
+        notes: Default::default(),
+    };
+    let mut out = Vec::with_capacity(plan.count);
+    for i in 0..plan.count {
+        check(ctx.cancel)?;
+        (ctx.progress)(Progress { done: i, total: plan.count, label: "Drawing the frames".into() });
+        let frame = plan.range.start + i;
+        let img = drawer.draw(frame)?;
+        out.push(RawFrame { frame, width: img.width, height: img.height, rgba: img.rgba });
+    }
+    Ok((plan, out))
+}
+
 /// MP4 and WebM: every frame goes to FFmpeg as it is drawn, with the timeline's sound mixed in when the drawing has any.
 fn make_video(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back, sup: &crate::video::Support, step: &dyn Fn(usize, String)) -> Result<(Output, Vec<String>), Stop> {
     use crate::video::{audible, ffmpeg, prepare_sounds, scratch_file, Encoder, Job};

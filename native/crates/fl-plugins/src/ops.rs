@@ -70,7 +70,7 @@ fn pixel_layer_of<'a>(doc: &'a Value, drawing_id: &str) -> Option<&'a Value> {
 }
 
 /// Writes a block into a drawing: new bytes under a new key (the key an older step points at keeps what it held).
-fn set_placed(d: &mut Draft, cx: &mut OpsCx, drawing_id: &str, base_key: &str, b: &fl_doc::tl::pixels::Block) {
+pub fn set_placed(d: &mut Draft, cx: &mut OpsCx, drawing_id: &str, base_key: &str, b: &fl_doc::tl::pixels::Block) {
     let key = format!("{base_key}~{}", KEYS.fetch_add(1, Ordering::Relaxed));
     cx.blobs.insert(key.clone(), b.pixels.clone());
     let p = path!["drawings", drawing_id];

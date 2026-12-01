@@ -3,6 +3,7 @@
 
 use super::new_doc::{self, SIZE_CHOICES, WAYS, Way};
 use super::quill::{self, Qx};
+use crate::app::mascot::scripts;
 use super::way_art;
 use super::ui::{self, BlendOver};
 use crate::app::prefs::widgets::{Cx, cr};
@@ -287,7 +288,7 @@ pub fn show(ctx: &Context, cx: &mut Cx, c: &mut PixelChooser, qx: Qx) -> PixelOu
             // Quill's bubble (he is in the heading, so it stands as a plain note); with him off it only says the unsure line.
             if qx.on {
                 let words = if c.chose { qx.q.line(ready_id(c.way), &[]) } else { qx.q.line("pixel.chooser.unsure", &[]) };
-                quill::says(ui, cx, &qx, body_w, &words, if c.chose { "cheer" } else { "think" }, 56.0, 400);
+                quill::says(ui, cx, &qx, body_w, &words, &scripts::one(if c.chose { "cheer" } else { "think" }), 56.0, 400);
             } else if !c.chose {
                 ui::words(ui, "Not sure? I've picked An animation for you. You can switch any time, and nothing is lost.", 400, m.fs, pal.text, look, body_w);
             }

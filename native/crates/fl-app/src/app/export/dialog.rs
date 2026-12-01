@@ -300,6 +300,8 @@ fn cards(ui: &mut Ui, cx: &mut Cx, d: &Dialog, list_of: &[&'static FormatInfo], 
             let (bg, border) = if chosen { (cx.pal.chosen_bg, Color32::TRANSPARENT) } else { (if hot { cx.pal.hover_bg } else { cx.pal.panel_2 }, cx.pal.line) };
             let lift = if hot { -1.0 } else { 0.0 };
             let r = r.translate(vec2(0.0, lift));
+            // Where a quest can point at it (the GIF card, the PNG picture card, the sprite sheet card).
+            crate::app::quests::targets::note(ui.ctx(), &format!("format:{}", f.id), r);
             let radius = cr(cx.look.metrics().radius);
             ui.painter().rect_filled(r, radius, with_alpha(bg, fade));
             ui.painter().rect_stroke(r, radius, Stroke::new(1.0, with_alpha(border, fade)), StrokeKind::Inside);
@@ -765,7 +767,7 @@ pub fn progress(ctx: &Context, cx: &mut Cx, title: &str, done: usize, total: usi
                 // Quill thinking, in the middle above the bar.
                 let side = q.drawn(96.0);
                 let (r, _) = ui.allocate_exact_size(vec2(420.0, side), Sense::hover());
-                q.paint(ui.painter(), egui::pos2(r.center().x - side / 2.0, r.top()), "think", 96.0);
+                q.paint(ui.painter(), egui::pos2(r.center().x - side / 2.0, r.top()), &crate::app::mascot::scripts::one("think"), 96.0);
                 ui::gap(ui, 10.0);
             }
             let pct = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };

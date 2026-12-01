@@ -19,6 +19,8 @@ base64 = "0.22"
 png.workspace = true
 sha2 = "0.10"
 unicode-normalization = "0.1"
+# `fetch` for a plugin that was allowed the internet (`net.rs`).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 flate2 = "1"
