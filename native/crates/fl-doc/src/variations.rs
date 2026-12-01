@@ -620,6 +620,11 @@ fn same_content(a: Option<&Value>, b: &Obj) -> bool {
 
 type Fix = Box<dyn FnOnce(&mut Draft)>;
 
+/// What a closed variation's content `cur` changes from its original's `base` (every drawing of the document taken as it is).
+pub fn diff_closed(base: &Obj, drawings: &Obj, cur: &Obj, vid: &str) -> Obj {
+    diff_content(base, drawings, cur, &Shown { over: HashMap::new(), base: drawings }, vid, None, None)
+}
+
 /// `settleVariations`: what to change in the document so that every variation is in step: the open variation's overrides
 /// follow what is on the stage, and the others' content follows their original. None when everything already is. Given
 /// the change's patches it looks only at what the change touched (a variation whose original did not change is left

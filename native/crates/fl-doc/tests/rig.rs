@@ -148,7 +148,7 @@ fn check_doc(name: &str) -> (usize, Vec<String>) {
             check(&mut bad, format!("{at} rigPose"), rig_pose_at(doc, layer, frame), &q["rigPose"]);
         }
         if q.get("bindRig").is_some() {
-            check(&mut bad, format!("{at} bindRig"), bind_rig(doc, layer).map_or(Value::Null, |r| json!(s(r, "id"))), &q["bindRig"]);
+            check(&mut bad, format!("{at} bindRig"), bind_rig(doc, layer).map_or(Value::Null, |r| json!(s(&r, "id"))), &q["bindRig"]);
             check(&mut bad, format!("{at} bindMatrix"), mat(bind_matrix_at(doc, layer, frame)), &q["bindMatrix"]);
             check(&mut bad, format!("{at} mesh"), mesh_at(doc, layer, frame).map_or(Value::Null, |p| Value::Array(p.iter().map(|x| num(*x)).collect())), &q["mesh"]);
             let outers: [Mat; 2] = [[1.0, 0.0, 0.0, 1.0, 0.0, 0.0], [0.5, 0.25, -0.25, 2.0, 7.0, -3.0]];
@@ -371,7 +371,7 @@ fn a_copy_of_a_layer_finds_the_bones_in_its_own_list() {
         {"id": "rig", "kind": "vector", "rig": {"bones": [{"id": "b1", "name": "B", "parent": null, "x": 0, "y": 0, "angle": 0, "length": len}]}, "cels": []}
     ]);
     let doc = json!({"layers": mk(10.0), "artboards": [{"id": "a1", "content": {"layers": mk(20.0)}}, {"id": "a2", "content": {"layers": mk(30.0)}}]});
-    let length_of = |r: Option<&Value>| r.map(|r| f_or(&r["rig"]["bones"][0], "length", 0.0));
+    let length_of = |r: Option<std::borrow::Cow<Value>>| r.map(|r| f_or(&r["rig"]["bones"][0], "length", 0.0));
     // By reference into each list.
     assert_eq!(length_of(any_layer(&doc, "rig", Some(&doc["artboards"][1]["content"]["layers"][0]))), Some(30.0));
     assert_eq!(length_of(any_layer(&doc, "rig", Some(&doc["layers"][0]))), Some(10.0));
@@ -383,6 +383,31 @@ fn a_copy_of_a_layer_finds_the_bones_in_its_own_list() {
     // A layer that is nowhere falls back to the first with that id.
     let stray = json!({"id": "art", "kind": "vector", "bind": {"rig": "rig", "bone": "b1"}, "cels": [{"id": "x"}]});
     assert_eq!(length_of(any_layer(&doc, "rig", Some(&stray))), Some(10.0));
+}
+
+#[test]
+fn shared_board_stacks_give_each_board_its_own_rig_layer() {
+    // Frames on boards: one stack of layers (ids repeat across boards by design), each closed board holding its own cels on them. The
+    // rig's bones are the same in the stack; what tells the boards apart is what each has drawn on the layers.
+    let stack = json!([
+        {"id": "art", "kind": "vector", "bind": {"rig": "rig", "bone": "b1"}, "cels": []},
+        {"id": "rig", "kind": "vector", "rig": {"bones": [{"id": "b1", "name": "B", "parent": null, "x": 0, "y": 0, "angle": 0, "length": 10}]}, "cels": [{"id": "open-key"}]}
+    ]);
+    let doc = json!({"sharedLayers": true, "layers": stack, "artboards": [
+        {"id": "a1", "content": {"layers": [], "cels": {"art": [{"id": "a1-art"}], "rig": [{"id": "a1-key"}]}}},
+        {"id": "a2", "content": {"layers": [], "cels": {"art": [{"id": "a2-art"}], "rig": [{"id": "a2-key"}]}}}
+    ]});
+    let cel_of = |r: Option<std::borrow::Cow<Value>>| r.map(|r| r["cels"][0]["id"].as_str().unwrap().to_string());
+    // The part as board two sees it (what the renderer builds for that board) finds board two's rig layer, with board two's keys.
+    let seen = fl_doc::symbols::board_layers(&doc, &doc["artboards"][1]);
+    assert_eq!(cel_of(any_layer(&doc, "rig", Some(&seen[0]))), Some("a2-key".to_string()));
+    let seen = fl_doc::symbols::board_layers(&doc, &doc["artboards"][0]);
+    assert_eq!(cel_of(any_layer(&doc, "rig", Some(&seen[0]))), Some("a1-key".to_string()));
+    // The open board's own layer is still the document's.
+    assert_eq!(cel_of(any_layer(&doc, "rig", Some(&doc["layers"][0]))), Some("open-key".to_string()));
+    // And the binding itself follows: the part on board two is bound to board two's rig.
+    let part = fl_doc::symbols::board_layers(&doc, &doc["artboards"][1])[0].clone();
+    assert_eq!(cel_of(fl_doc::rig::bind_rig(&doc, &part)), Some("a2-key".to_string()));
 }
 
 /// What the rest path saves: a part with a big drawing on a bone at rest, shown over 300 frames (a scrub), against copying the drawing each time

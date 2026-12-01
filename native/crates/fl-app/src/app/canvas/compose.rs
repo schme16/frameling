@@ -215,9 +215,9 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     sc.ops = backdrop_ops(f.colours, page, &to_view, (tw as f64, th as f64), f.dpr);
     let camera = through_camera(&f.settings, f.playing);
     let scale = page.width() / f.doc.get("width").and_then(Value::as_f64).unwrap_or(1.0).max(1.0);
-    // The other artboards behind the open one (not in tile mode, nor looking through the camera).
+    // The other artboards behind the open one, lying on the pasteboard (not in tile mode, nor looking through the camera).
     if f.settings.tile_copy_alpha.is_none() && !camera {
-        sc.ops.extend(extras::underlay_ops(f, page, &to_view, scale, (tw as f64, th as f64), f.dpr, f.colours.raised));
+    crate::app::boards::underlay::ops(f, &scene_view, &m, page, &to_view, (tw, th), &mut sc);
     }
 
     // Everything on the page is cut to the page.
