@@ -226,7 +226,6 @@ impl Sharing {
 
     /// What the streaming side knows: the audience features are on, and OBS is really going out. While either is true (or Stream-safe is
     /// on) a reviewer's name and words stay covered.
-    #[allow(dead_code)] // the streaming side calls this once it is here
     pub fn set_streaming_signals(&self, audience_on: bool, obs_on_air: bool) {
         self.shared.audience_on.set(audience_on);
         self.shared.obs_on_air.set(obs_on_air);

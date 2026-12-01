@@ -843,6 +843,8 @@ impl eframe::App for App {
         self.lipsync.frame();
         self.plugins.frame(&mut self.shell, &ctx);
         self.stream.frame(&mut self.canvas, self.shell.prefs.reduce_motion);
+        // Reviewers' names stay covered while the audience can see (native has no OBS link yet, so on air is never claimed).
+        self.sharing.set_streaming_signals(self.stream.audience_on(), false);
         // What a plugin added to the tool rail or to Properties, and what it took away.
         self.dock.sync_tools(&self.shell.registry);
         if let Some(on) = self.plugins.take_section_change() {
