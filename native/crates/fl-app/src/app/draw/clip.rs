@@ -46,6 +46,8 @@ pub enum ToolCmd {
     Invert,
     /// A dash, arrow head or width chosen in the shape options, for the picked shapes.
     Style(super::restyle::StyleReq),
+    /// Align, Space out, the Position and size boxes, the Repeat set and Grow, shrink and feather (`edit_cmds.rs`).
+    Edit(crate::app::edit::cmds::EditCmd),
 }
 
 #[derive(Default)]
@@ -204,6 +206,7 @@ impl Draw {
             }
             ToolCmd::Paste => self.paste(cx),
             ToolCmd::Style(req) => self.style_selected(cx, &req),
+            ToolCmd::Edit(c) => self.run_edit(c, cx),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);
@@ -240,7 +243,7 @@ impl Draw {
         }
     }
 
-    fn current_parts_now(&mut self, store: &Store) -> PartMap {
+    pub(super) fn current_parts_now(&mut self, store: &Store) -> PartMap {
         if self.pending_cut(store).is_some() {
             return PartMap::new();
         }

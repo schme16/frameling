@@ -25,6 +25,10 @@ pub trait UndoFirst {
 #[derive(Default)]
 pub struct UndoHooks {
     list: RefCell<Vec<Rc<dyn UndoFirst>>>,
+    /// A point was just taken back and the shape may now be empty.
+    took: std::cell::Cell<bool>,
+    /// The last point is gone: a held Undo stops there instead of running on into the drawing (`swallowUndoRepeat`).
+    emptied: std::cell::Cell<bool>,
 }
 
 impl UndoHooks {
@@ -39,7 +43,35 @@ impl UndoHooks {
     /// Takes one half-made thing back. False when none was waiting, so the drawing's own last step is next.
     pub fn take_back(&self) -> bool {
         let hooks: Vec<Rc<dyn UndoFirst>> = self.list.borrow().clone();
-        hooks.iter().any(|h| h.pending() && h.take_back())
+        let did = hooks.iter().any(|h| h.pending() && h.take_back());
+        if did {
+            self.took.set(true);
+        }
+        did
+    }
+
+    /// A new press of Undo (not a repeat of a held one) lets Undo reach the drawing again.
+    fn note_press(&self) {
+        self.took.set(false);
+        self.emptied.set(false);
+    }
+
+    /// Once a frame, after the tools have settled: did the last take-back empty the shape?
+    pub fn after_frame(&self) {
+        if self.took.get() && !self.pending() {
+            self.took.set(false);
+            self.emptied.set(true);
+        }
+    }
+
+    /// Asked for each press of Undo. A new press lets it reach the drawing again; the repeats of a held one right after it took the last
+    /// point are dropped, not sent on to the drawing (`noteKeyPress`, `swallowUndoRepeat`).
+    pub fn swallow(&self, repeat: bool) -> bool {
+        if repeat {
+            return self.emptied.get();
+        }
+        self.note_press();
+        false
     }
 }
 
@@ -92,7 +124,7 @@ pub const FINISH_SHAPE_FIRST: &str = "Finish the shape you are drawing first, th
 /// Hands the four history commands to the shell's table.
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hooks: &Rc<UndoHooks>) {
     // A key held down goes back again and again, one step each, so letting go stops where you want.
-    let (run_st, run_hk, can_st, can_hk, label_st, label_hk) = (store.clone(), hooks.clone(), store.clone(), hooks.clone(), store.clone(), hooks.clone());
+    let (run_st, run_hk, can_st, can_hk, label_st, label_hk, swallow_hk) = (store.clone(), hooks.clone(), store.clone(), hooks.clone(), store.clone(), hooks.clone(), hooks.clone());
     table.register(
         "edit.undo",
         Handler::new(move || {
@@ -106,6 +138,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hooks: &Rc
         .enabled(move || can_hk.pending() || can_st.try_borrow().map(|s| s.can_undo()).unwrap_or(false))
         .reason(|| Some(NOTHING_TO_UNDO.to_string()))
         .label(move || if label_hk.pending() { None } else { label_st.try_borrow().ok().map(|s| undo_words(&s)) })
+        .swallows_repeat(move |repeat| swallow_hk.swallow(repeat))
         .repeats(),
     );
     let (run_st, can_st, can_hk, label_st, reason_hk) = (store.clone(), store.clone(), hooks.clone(), store.clone(), hooks.clone());
@@ -138,5 +171,21 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hooks: &Rc
 }
 
 pub mod audit;
+pub mod cmds;
+pub mod commands;
+pub mod cue;
+pub mod edge_card;
+pub mod offset_path;
+pub mod page_settings;
+pub mod panels;
+pub mod widgets;
+pub mod state;
+pub mod repeat_ops;
+pub mod repeat_panel;
+pub mod saved;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_scenes;
+#[cfg(test)]
+mod tests_offset;

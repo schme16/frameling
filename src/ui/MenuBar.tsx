@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { store, useStore } from '../core/store';
+import { commandLabel } from '../core/registry';
 import { useFeaturesVersion } from '../features/use';
 import { menuTitle, resolveMenus, type MenuItem } from './menus';
 import { useMenuEdits } from './menuState';
@@ -285,7 +286,7 @@ export function MenuBar() {
         }}
       >
         <span className="ui-menu-tick">{checked && <Icon name="check" size={14} />}</span>
-        <span className="ui-menu-label">{c.label}</span>
+        <span className="ui-menu-label">{commandLabel(c)}</span>
         {effectiveKeys(c)[0] && <Keys shortcut={effectiveKeys(c)[0]} className="ui-keys-menu" />}
       </button>
     );

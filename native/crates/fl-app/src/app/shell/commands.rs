@@ -25,11 +25,13 @@ pub struct Handler {
     pub label: Option<Rc<dyn Fn() -> Option<String>>>,
     /// A held key runs it again and again (stepping frames, zooming). Off, a held key runs it once.
     pub repeats: bool,
+    /// Asked for every press of its key, with whether it is a repeat of a held one: yes drops it (Undo held down stops at the last corner of a shape, not on into the drawing).
+    pub swallows: Option<Rc<dyn Fn(bool) -> bool>>,
 }
 
 impl Handler {
     pub fn new(run: impl Fn() + 'static) -> Handler {
-        Handler { run: Rc::new(run), enabled: None, checked: None, reason: None, label: None, repeats: false }
+        Handler { run: Rc::new(run), enabled: None, checked: None, reason: None, label: None, repeats: false, swallows: None }
     }
     pub fn enabled(mut self, f: impl Fn() -> bool + 'static) -> Handler {
         self.enabled = Some(Rc::new(f));
@@ -41,6 +43,10 @@ impl Handler {
     }
     pub fn repeats(mut self) -> Handler {
         self.repeats = true;
+        self
+    }
+    pub fn swallows_repeat(mut self, f: impl Fn(bool) -> bool + 'static) -> Handler {
+        self.swallows = Some(Rc::new(f));
         self
     }
     pub fn label(mut self, f: impl Fn() -> Option<String> + 'static) -> Handler {

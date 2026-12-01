@@ -941,12 +941,15 @@ impl Draw {
 /// What to do to each shape: the same matrix for all of them (a drag), or one each (Align and Spread out).
 pub enum MatrixFor {
     All(Matrix),
+    /// A matrix for each shape by its id; a shape with none stays where it is.
+    Each(HashMap<String, Matrix>),
 }
 
 impl MatrixFor {
-    fn for_shape(&self, _s: &Value) -> Option<Matrix> {
+    fn for_shape(&self, sh: &Value) -> Option<Matrix> {
         match self {
             MatrixFor::All(m) => Some(*m),
+            MatrixFor::Each(by_id) => by_id.get(s(sh, "id")?).copied(),
         }
     }
 }

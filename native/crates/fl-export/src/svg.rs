@@ -864,6 +864,30 @@ fn rects(px: &[u8], width: u32, height: u32, ox: f64, oy: f64, size: f64) -> Vec
         .collect()
 }
 
+/// The shapes as a small SVG document sized to the box round them (`shapesToSvg`, Edit > Copy as SVG). `bounds` is that box (left, top,
+/// width, height). Gives the SVG text and how many shapes could not be written (a symbol, say), or None when nothing could be.
+pub fn shapes_to_svg(doc: &Value, blobs: &Blobs, shapes: &[Value], bounds: (f64, f64, f64, f64)) -> Option<(String, usize)> {
+    let (x, y, w, h) = bounds;
+    if w <= 0.0 || h <= 0.0 {
+        return None;
+    }
+    let mut cx = Ctx { doc, blobs, frame: 0.0, kinds: fl_text::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: None };
+    let (mut body, mut left) = (Vec::new(), 0usize);
+    for sh in shapes {
+        let el = cx.shape_to_svg(sh);
+        if el.is_empty() {
+            left += 1;
+        } else {
+            body.push(el);
+        }
+    }
+    if body.is_empty() {
+        return None;
+    }
+    let defs = if cx.defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", cx.defs.join("")) };
+    Some((format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"{} {} {} {}\" width=\"{}\" height=\"{}\">{}{}</svg>", n2(x), n2(y), n2(w), n2(h), n2(w), n2(h), defs, body.join("")), left))
+}
+
 /// One frame as SVG, and plain words about anything SVG couldn't keep.
 pub fn frame_svg_export(doc: &Value, blobs: &Blobs, frame: f64, opts: SvgOptions) -> SvgOut {
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));

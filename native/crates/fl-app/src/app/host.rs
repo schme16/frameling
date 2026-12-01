@@ -95,6 +95,12 @@ pub struct App {
     /// What a tool holds that Undo takes back before the drawing (a shape's points not yet placed): tools plug in here (`edit/`).
     /// Whether a lasso or polygon is left open, which Undo takes a corner back from first.
     lasso_open: Rc<std::cell::Cell<bool>>,
+    undo_hooks: Rc<crate::app::edit::UndoHooks>,
+    /// What the placing commands share, and Canvas size and speed (`edit/`).
+    edit_state: Rc<crate::app::edit::state::EditState>,
+    page_settings: crate::app::edit::page_settings::PageSettings,
+    saved_window: crate::app::edit::saved::SavedWindow,
+    edge_card: crate::app::edit::edge_card::EdgeCard,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -178,6 +184,12 @@ impl App {
         let find_drawing = Rc::new(std::cell::Cell::new(false));
         dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
         dock.register_drawings(&mut shell, find_drawing);
+        // Align, Position and size, the Repeat set and Grow, shrink and feather: commands for the drawing tools, and their Properties sections.
+        let edit_state = Rc::new(crate::app::edit::state::EditState::default());
+        crate::app::edit::commands::register(&mut shell.commands, &store, &draw.cmds, &dock.model, &edit_state, &shell.asks.clone(), &cc.egui_ctx);
+        dock.plug(Box::new(crate::app::edit::panels::AlignPanel::new(store.clone(), draw.cmds.clone(), edit_state.clone())));
+        dock.plug(Box::new(crate::app::edit::panels::PositionPanel::new(store.clone(), draw.cmds.clone(), edit_state.clone())));
+        dock.plug(Box::new(crate::app::edit::repeat_panel::RepeatPanel::new(store.clone(), draw.cmds.clone())));
         crate::app::tool_options::line_cmds::register(&mut shell.commands, &store, &tool_state);
         crate::app::tool_options::mirror_ui::register(&mut shell.commands, &tool_state, &shell.asks);
         crate::app::draw::media::commands::register(&mut shell.commands, &store, &tool_state);
@@ -189,7 +201,9 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open };
+        let store_for_dialogs = store.clone();
+        let draw_cmds_for_dialogs = draw.cmds.clone();
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -212,6 +226,8 @@ impl App {
         if let Some(name) = &args.show {
             if name.starts_with("export") {
                 app.export.show_named(name);
+            } else if name == "page" {
+                app.edit_state.ask(crate::app::edit::state::Ask::PageSettings(None));
             } else {
                 app.files.show_named(name);
             }
@@ -545,6 +561,9 @@ impl eframe::App for App {
             self.swap.start(&self.store.borrow(), &self.shell.prefs_win.choices);
         }
         self.swap.show(&ctx, &self.store, &self.shell.prefs_win.choices, &self.shell.asks);
+        self.page_settings.show(&ctx, &mut self.shell, &self.edit_state);
+        self.saved_window.show(&ctx, &mut self.shell, &self.edit_state);
+        self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
         // The one tip that is wanted, drawn last so it sits over everything.
         crate::app::shell::tip::draw(&ctx, self.shell.palette(), self.shell.look());
         if let Some(cpu) = frame.info().cpu_usage {
@@ -589,6 +608,7 @@ impl App {
     /// Copies what the Tool options panel changed into the drawing tools and the pen path, and keeps the colours' shared bits current.
     fn sync_tool_options(&mut self) {
         self.lasso_open.set(self.draw.sel.lasso_open());
+        self.undo_hooks.after_frame();
         let fill = crate::app::colours::theme_fill_of(self.shell.palette());
         if *self.theme_fill.borrow() != fill {
             *self.theme_fill.borrow_mut() = fill;
@@ -709,6 +729,9 @@ impl App {
             }
             for m in self.draw.says.drain(..) {
                 self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+            }
+            for id in self.draw.requests.drain(..) {
+                self.dock.model.borrow_mut().show_panel(&id);
             }
         }
         if !self.shell.env.pointer_over_canvas {

@@ -1,5 +1,5 @@
 // What the command palette searches and how it ranks. The component (CommandPalette.tsx) is only the looks.
-import { allCommands, allHelp, getCommand, type Command, type HelpTopic } from '../core/registry';
+import { allCommands, allHelp, commandLabel, getCommand, type Command, type HelpTopic } from '../core/registry';
 import { store } from '../core/store';
 import { reasonFor } from '../core/commandReasons';
 import { animationKind, gateEnabled, gateReason, offerWords } from '../core/animationGate';
@@ -51,7 +51,7 @@ export function withoutToolTwins(commands: Command[]): Command[] {
 
 export function paletteItems(commands: Command[] = allCommands(), topics: HelpTopic[] = allHelp(), off: Command[] = turnOnCommands()): PaletteItem[] {
   commands = [...withoutToolTwins(commands.filter((c) => !c.hidden)), ...off];
-  const items: PaletteItem[] = commands.map((c) => ({ kind: 'command', id: c.id, label: c.label, category: c.category, description: c.description ?? '', command: c }));
+  const items: PaletteItem[] = commands.map((c) => ({ kind: 'command', id: c.id, label: commandLabel(c), category: c.category, description: c.description ?? '', command: c }));
   for (const t of topics) items.push({ kind: 'help', id: t.id, label: t.title, category: 'Help', description: t.summary, topic: t });
   return items;
 }

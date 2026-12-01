@@ -3,10 +3,24 @@ import { registerCommands, registerHelpTopics } from './registry';
 import { store } from './store';
 import { pointsInProgress, takePointBack } from './pointUndo';
 
+/** "Undo Draw stroke": the step Undo would take back, named (plain "Undo" when there is none). */
+export function undoWords(): string {
+  const l = store().undoLabel();
+  return l ? `Undo ${l}` : 'Undo';
+}
+
+/** "Redo Move layer". */
+export function redoWords(): string {
+  const l = store().redoLabel();
+  return l ? `Redo ${l}` : 'Redo';
+}
+
 registerCommands([
   {
     id: 'edit.undo',
     label: 'Undo',
+    // Says which step it would take back ("Undo Draw stroke"), plain "Undo" when there is nothing.
+    liveLabel: () => undoWords(),
     category: 'Edit',
     keys: ['Mod+Z'],
     description: 'Take back the last change.',
@@ -19,6 +33,7 @@ registerCommands([
   {
     id: 'edit.redo',
     label: 'Redo',
+    liveLabel: () => redoWords(),
     category: 'Edit',
     keys: ['Mod+Shift+Z', 'Mod+Y'],
     description: 'Put back the change you just undid.',
