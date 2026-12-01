@@ -148,6 +148,8 @@ impl App {
         let find_drawing = Rc::new(std::cell::Cell::new(false));
         dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
         dock.register_drawings(&mut shell, find_drawing);
+        crate::app::tool_options::line_cmds::register(&mut shell.commands, &store, &tool_state);
+        crate::app::tool_options::mirror_ui::register(&mut shell.commands, &tool_state, &shell.asks);
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
         if let Some(h) = args.timeline_h {
@@ -474,6 +476,7 @@ impl eframe::App for App {
             let avail = ui.available_rect_before_wrap();
             let _ = avail;
             let t0 = std::time::Instant::now();
+            let _p = crate::app::prof::span("dock.show");
             self.dock.show(ui, &mut env, &mut centre);
             self.dock_ms = t0.elapsed().as_secs_f64() * 1000.0;
         }
@@ -549,6 +552,10 @@ impl App {
         if self.pen.frame().pen_active {
             st.mark_pen_seen();
         }
+        // A dash, arrow head or width chosen: the picked shapes get it on the next frame.
+        for r in st.style_reqs.drain(..) {
+            self.draw.cmds.borrow_mut().push(crate::app::draw::clip::ToolCmd::Style(r));
+        }
         if st.version != self.tool_version {
             self.tool_version = st.version;
             self.draw.settings.pencil_size = st.settings.pencil_size;
@@ -566,6 +573,8 @@ impl App {
                 arrow_end: Some(st.settings.arrow_end.clone()),
             };
             self.draw.fill = st.fill;
+            self.draw.mirror = st.mirror;
+            self.draw.cling = st.cling;
             self.pen.settings = st.pen.clone();
         }
     }
@@ -595,6 +604,7 @@ impl App {
                 self.pen.meter.restart_frames();
             }
             let t0 = std::time::Instant::now();
+            let _p = crate::app::prof::span("draw.apply");
             self.draw.apply(&outs, &mut cx);
             // What came since the last frame: the answers to a question, and the commands the shell queued.
             self.draw.frame(&mut cx);
@@ -632,7 +642,9 @@ impl App {
         if std::mem::take(&mut self.draw.live_changed) {
             self.live_ver += 1;
             let arrived = self.pen.frame().raw.last().map(|s| s.arrived);
-            let live = self.draw.live(&store);
+            let _p = crate::app::prof::span("live.make+set");
+            let canvas = &self.canvas;
+            let live = self.draw.live_with(&store, &|b| canvas.can_slide(&store, b));
             self.canvas.set_live(live, self.live_ver, &store, arrived);
         }
     }
@@ -649,6 +661,7 @@ impl App {
             // Every frame's work since the press, for pooling several drags into one median and 95th percentile (`move-measure.sh`).
             let list: Vec<String> = m.frame_times.iter().map(|t| format!("{:.1}", t * 1000.0)).collect();
             eprintln!("frames: {}", list.join(" "));
+            eprintln!("prof: {}", crate::app::prof::take_line());
         }
         let Some(rect) = self.dock.st.canvas else { return };
         {
@@ -659,6 +672,7 @@ impl App {
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("tools overlay"))).with_clip_rect(rect);
             let store = self.store.borrow();
             let tool = store.ui().tool.clone();
+            let _p = crate::app::prof::span("overlay");
             crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
             if self.shell.env.pointer_over_canvas {
                 ctx.set_cursor_icon(match self.draw.cursor {

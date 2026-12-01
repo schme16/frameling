@@ -24,10 +24,13 @@ pub mod eyedropper;
 pub mod handles;
 pub mod hit;
 pub mod kinds;
+pub mod magnetic;
+pub mod mirror;
 pub mod live;
 pub mod marks;
 pub mod pending;
 pub mod pick;
+pub mod restyle;
 pub mod select;
 pub mod shape_tool;
 pub mod shapes;
@@ -137,13 +140,15 @@ pub struct End {
 
 /// What is being made right now, for the canvas to show on top of the picture.
 pub enum Live {
-    /// The line (or shape) so far, as the shape it would be committed as.
-    Stroke(Value),
+    /// The line (or shape) so far, as the shape it would be committed as, and its reflections when mirror drawing is on.
+    Stroke(Vec<Value>),
     /// The drawing the eraser or a move is working on, with its shapes as they will be after it.
     Erased { drawing_id: String, shapes: Vec<Value> },
     /// A move, resize or turn: the page without the shapes being moved (`hide`: the same for the whole move, so the page is drawn once) and those
-    /// shapes as they are now, with the box they cover.
-    Moved { drawing_id: String, serial: u64, hide: Rc<HashSet<String>>, page: Option<Rc<Vec<Value>>>, moved: Vec<Value>, bounds: fl_doc::shape_kinds::ShapeBox },
+    /// shapes as they are now, with the box they cover. A plain move (`shift`) leaves the shapes as they were picked, `moved` the same
+    /// list for the whole move and `bounds` the box they covered then, and says how far they have gone: the canvas draws them once
+    /// and slides that picture.
+    Moved { drawing_id: String, serial: u64, hide: Rc<HashSet<String>>, page: Option<Rc<Vec<Value>>>, moved: Rc<Vec<Value>>, bounds: fl_doc::shape_kinds::ShapeBox, shift: Option<(f64, f64)> },
     /// A pixel brush stroke: the tiles it has reached and its own picture of them, drawn over the page by the card (`dab/`).
     Dab(dab::DabLive),
 }
@@ -175,6 +180,10 @@ pub struct Draw {
     pub shape: ShapeSettings,
     /// The paint bucket's options.
     pub fill: FillOptions,
+    /// How strongly the magnetic lasso clings to an edge, 1 (only right beside it) to 10 (from a good way off).
+    pub cling: f64,
+    /// Mirror drawing: the way and where the lines stand.
+    pub mirror: mirror::MirrorSettings,
     /// What snaps to what (View > Snapping).
     pub snap: SnapSettings,
     /// What snapped last, for the canvas to draw.
@@ -227,6 +236,8 @@ impl Default for Draw {
             settings: DrawSettings::default(),
             shape: ShapeSettings::default(),
             fill: FillOptions::default(),
+            cling: 5.0,
+            mirror: Default::default(),
             snap: SnapSettings::default(),
             snap_show: SnapShow::default(),
             tracing: None,
@@ -359,14 +370,22 @@ impl Draw {
 
     /// `editActiveDrawing`: changes the active drawing in one undo step, asking first (the sheet) when the frame needs a question answered.
     pub(super) fn edit(&mut self, cx: &mut Cx, label: &str, opts: EditOpts, then: Then, recipe: impl FnOnce(&mut Draft, &edit::Target) + 'static) {
-        if let Some(d) = self.editor.submit(cx.store, cx.choices, &mut self.tracing, label, opts, Box::new(recipe), then) {
+        let _p = crate::app::prof::span("edit.submit");
+        let done = self.editor.submit(cx.store, cx.choices, &mut self.tracing, label, opts, Box::new(recipe), then);
+        drop(_p);
+        if let Some(d) = done {
+            let _p = crate::app::prof::span("edit.finish");
             self.finish(d, cx.store);
         }
     }
 
     pub(super) fn edit_with(&mut self, cx: &mut Cx, label: &str, coalesce: Option<String>, then: Then, recipe: impl FnOnce(&mut Draft, &edit::Target) + 'static) {
         let opts = EditOpts { coalesce: coalesce.as_deref(), adds: false, ..Default::default() };
-        if let Some(d) = self.editor.submit(cx.store, cx.choices, &mut self.tracing, label, opts, Box::new(recipe), then) {
+        let _p = crate::app::prof::span("edit.submit");
+        let done = self.editor.submit(cx.store, cx.choices, &mut self.tracing, label, opts, Box::new(recipe), then);
+        drop(_p);
+        if let Some(d) = done {
+            let _p = crate::app::prof::span("edit.finish");
             self.finish(d, cx.store);
         }
     }
@@ -392,7 +411,10 @@ impl Draw {
     pub fn down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) {
         match t {
             // Select says its own reason for a layer it cannot work on.
-            Tool::Select(way) => return self.select_down(way, e, cx),
+            Tool::Select(way) => {
+                self.select_down(way, e, cx);
+                return self.prime_move(cx);
+            }
             // The bucket says its own reasons too.
             Tool::Fill => return self.bucket_down(e, cx),
             // So does the eyedropper: it reads the page, so any layer will do.
@@ -542,7 +564,26 @@ impl Draw {
             }
             None => Then::Nothing,
         };
-        self.add_drawn_then(cx, "Draw stroke", vec![shape], then);
+        let shapes = self.with_mirrors(cx.store, vec![shape]);
+        self.add_drawn_then(cx, "Draw stroke", shapes, then);
+    }
+
+    /// What was drawn and, when mirror drawing is on, its reflections (`addDrawn`).
+    fn with_mirrors(&self, store: &Store, shapes: Vec<Value>) -> Vec<Value> {
+        let Some(m) = self.mirror.active(store) else { return shapes };
+        let copies = m.reflect(store.doc(), &self.kinds, &shapes, false);
+        [shapes, copies].concat()
+    }
+
+    /// The shapes being drawn and their reflections, for the picture over the page (`withMirror`).
+    fn live_with_mirrors(&self, store: &Store, shape: Value) -> Vec<Value> {
+        match self.mirror.active(store) {
+            Some(m) => {
+                let copies = m.reflect(store.doc(), &self.kinds, std::slice::from_ref(&shape), true);
+                [vec![shape], copies].concat()
+            }
+            None => vec![shape],
+        }
     }
 
     /// Adds what was drawn: pushed on top on a normal layer, merged in on a merge layer (`addShapes`).
@@ -656,7 +697,8 @@ impl Draw {
         let shape = shape_tool::make_shape(d.kind, d.start, (cur.x, cur.y), cur.shift, cur.alt, &colours, &self.shape, None);
         if let Some(shape) = shape {
             let label = format!("Draw {}", d.kind.label().to_lowercase());
-            self.add_drawn_then(cx, &label, vec![shape], Then::Nothing);
+            let shapes = self.with_mirrors(cx.store, vec![shape]);
+            self.add_drawn_then(cx, &label, shapes, Then::Nothing);
         }
     }
 
@@ -686,22 +728,28 @@ impl Draw {
         };
         let (doc, _) = key(cx.store);
         // Shift+click rubs out in a straight line from where the last rub ended: the sweep walks the whole way there.
+        let mirror = self.mirror.active(cx.store);
         let lasts = match (&self.last_erase, e.shift) {
-            (Some(l), true) if l.doc == doc && l.layer == lid => vec![Some((l.x, l.y))],
+            (Some(l), true) if l.doc == doc && l.layer == lid => mirror.map_or_else(|| vec![(l.x, l.y)], |m| m.spots(l.x, l.y)).into_iter().map(Some).collect(),
             _ => Vec::new(),
         };
         let mut g = Gesture::start(&lid, Some(&shapes), is_merge(cx.store), way, lasts, &self.items.borrow(), cx.store.doc(), &self.kinds);
         let reach = self.reach(cx.zoom, self.eraser_pen(e, cx));
-        g.sweep(e.x, e.y, reach, cx.store.doc(), &self.kinds);
+        for (i, p) in mirror.map_or_else(|| vec![(e.x, e.y)], |m| m.spots(e.x, e.y)).into_iter().enumerate() {
+            g.sweep(i, p.0, p.1, reach, cx.store.doc(), &self.kinds);
+        }
         self.last_erase = Some(End { doc, layer: lid, x: e.x, y: e.y });
         self.erase = Some(g);
     }
 
     fn erase_sweep(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let reach = self.reach(cx.zoom, self.eraser_pen(e, cx));
+        let mirror = self.mirror.active(cx.store);
         let Some(g) = &mut self.erase else { return };
-        if g.sweep(e.x, e.y, reach, cx.store.doc(), &self.kinds) {
-            self.live_changed = true;
+        for (i, p) in mirror.map_or_else(|| vec![(e.x, e.y)], |m| m.spots(e.x, e.y)).into_iter().enumerate() {
+            if g.sweep(i, p.0, p.1, reach, cx.store.doc(), &self.kinds) {
+                self.live_changed = true;
+            }
         }
         let (doc, _) = key(cx.store);
         self.last_erase = Some(End { doc, layer: g.layer_id.clone(), x: e.x, y: e.y });
@@ -728,18 +776,25 @@ impl Draw {
     // ---------------------------------------------------------------- what is showing
 
     /// What is being made, for the canvas to draw over (or, for the eraser, in place of) the picture.
+    #[cfg(test)]
     pub fn live(&self, store: &Store) -> Option<Live> {
+        self.live_with(store, &|_| true)
+    }
+
+    /// `live`, where `fits` says whether the canvas can show a box of the page as a picture to slide (a move then costs nothing to
+    /// draw again); where it cannot, the shapes are made again as they go.
+    pub fn live_with(&self, store: &Store, fits: &dyn Fn(&fl_doc::shape_kinds::ShapeBox) -> bool) -> Option<Live> {
         if let Some(d) = self.dab_live() {
             return Some(Live::Dab(d));
         }
         if let Some((_, st)) = &self.stroke {
-            return st.shape("live".to_string()).map(Live::Stroke);
+            return st.shape("live".to_string()).map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
         }
         if let Some(d) = &self.drag {
             let colours = colours_of(store);
-            return shape_tool::make_shape(d.kind, d.start, (d.cur.x, d.cur.y), d.cur.shift, d.cur.alt, &colours, &self.shape, Some("live")).map(Live::Stroke);
+            return shape_tool::make_shape(d.kind, d.start, (d.cur.x, d.cur.y), d.cur.shift, d.cur.alt, &colours, &self.shape, Some("live")).map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
         }
-        if let Some(l) = self.select_live(store) {
+        if let Some(l) = self.select_live(store, fits) {
             return Some(l);
         }
         let g = self.erase.as_ref()?;

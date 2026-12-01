@@ -2,14 +2,15 @@
 //! (`src/tools/fill-options.ts`) and the eyedropper (`EyedropperOptions.tsx`), reading and writing the fields today's do: the tool settings
 //! (`shapeStroke`, `cornerRadius`, `polygonSides`, `starPoints`, `starInner`, `lineDash`, `lineWidth`, `arrowStart`, `arrowEnd`,
 //! `pickActiveLayerOnly`) and the bucket's options. The fill and outline boxes and the kinds of paint are in the Colours panel here, where
-//! today's repeat them in each tool's options. Left for later: dashes, arrows and width also restyle the picked shapes (today's
-//! `styleSelected`), the plane a shape lies on (perspective guides) and mirror drawing.
+//! today's repeat them in each tool's options. Dashes, arrows and width also restyle the picked shapes (today's
+//! `styleSelected`, `draw/restyle.rs`). Left for later: the plane a shape lies on (perspective guides) and mirror drawing.
 
 use super::{fmt, GAP};
 use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
 use crate::app::draw::bucket::Gap;
 use crate::app::draw::commands::{merge_layer, set_draw_mode};
+use crate::app::draw::restyle::StyleReq;
 use egui::Ui;
 use fl_doc::tool_options as t;
 
@@ -102,6 +103,7 @@ impl super::ToolOptionsPanel {
             }
             ui.add_space(GAP);
         }
+        self.mirror_options(ui, s, w, h);
         controls::tip(ui, s, "The fill and outline colours are in the Colours panel.");
         ui.add_space(4.0);
         controls::tip(
@@ -118,32 +120,33 @@ impl super::ToolOptionsPanel {
     /// Dashes, arrow heads and a width that changes along the line, for the next shapes (`LineStyleOptions`).
     fn line_style(&mut self, ui: &mut Ui, s: Skin, arrows: bool) {
         let st = self.state.borrow().settings.clone();
-        let mut set: Option<Box<dyn FnOnce(&mut t::ToolSettings)>> = None;
+        let mut req: Option<StyleReq> = None;
         controls::fold(ui, s, "tool-line-style", "Dashes, arrows and width", "Dashed and dotted lines, arrow heads, tapered lines", |ui| {
             if let Some(i) = controls::choice(ui, s, "tool-dash", "Line", &labels(&DASHES), at(&DASHES, &st.line_dash), true) {
                 let w = DASHES[i].0.to_string();
-                set = Some(Box::new(move |t| t.line_dash = w));
+                req = Some(StyleReq::Dash(w));
             }
             if arrows {
                 ui.add_space(GAP);
                 if let Some(i) = controls::choice(ui, s, "tool-arrow-end", "Arrow at the end", &labels(&HEADS), at(&HEADS, &st.arrow_end), true) {
                     let w = HEADS[i].0.to_string();
-                    set = Some(Box::new(move |t| t.arrow_end = w));
+                    req = Some(StyleReq::Arrow { start: false, head: w });
                 }
                 ui.add_space(GAP);
                 if let Some(i) = controls::choice(ui, s, "tool-arrow-start", "Arrow at the start", &labels(&HEADS), at(&HEADS, &st.arrow_start), true) {
                     let w = HEADS[i].0.to_string();
-                    set = Some(Box::new(move |t| t.arrow_start = w));
+                    req = Some(StyleReq::Arrow { start: true, head: w });
                 }
             }
             ui.add_space(GAP);
             if let Some(i) = controls::choice_rows(ui, s, "tool-width", "Width along the line", &labels(&WIDTHS), at(&WIDTHS, &st.line_width), true, 2) {
                 let w = WIDTHS[i].0.to_string();
-                set = Some(Box::new(move |t| t.line_width = w));
+                req = Some(StyleReq::Width(w));
             }
         });
-        if let Some(f) = set {
-            self.state.borrow_mut().set_settings(f);
+        // Kept for the next shapes, and the picked shapes get it too, as today's does.
+        if let Some(r) = req {
+            self.state.borrow_mut().choose_style(r);
         }
         ui.add_space(GAP);
     }

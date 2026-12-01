@@ -12,6 +12,7 @@ pub mod files;
 pub mod host;
 pub mod layers;
 pub mod pen;
+pub mod prof;
 pub mod prefs;
 pub mod shell;
 pub mod snap;

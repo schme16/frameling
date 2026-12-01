@@ -56,19 +56,25 @@ pub struct ToolState {
     /// What the file held, so fields this app does not own are written back as they were.
     kept: Value,
     save_pen: bool,
+    /// Dashes, arrow heads and widths chosen since the window last looked: the picked shapes get them too.
+    pub style_reqs: Vec<crate::app::draw::restyle::StyleReq>,
+    /// Mirror drawing: starts off every time, as today's does, so a mirror left on last week does not quietly double a stroke today.
+    pub mirror: crate::app::draw::mirror::MirrorSettings,
+    /// How strongly the magnetic lasso clings to an edge, 1 to 10 (today's `select.cling`).
+    pub cling: f64,
 }
 
 impl ToolState {
     pub fn load() -> ToolState {
         let file = config_dir().map(|d| d.join("tools.json"));
         let kept = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
-        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), version: 1, file, kept, save_pen: true }
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), version: 1, file, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
     #[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), version: 1, file: None, kept: Value::Null, save_pen: false }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), version: 1, file: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
     pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {
@@ -81,6 +87,36 @@ impl ToolState {
         if let Some(file) = &self.file {
             self.kept = self.settings.to_json(&self.kept);
             write_atomic(file, serde_json::to_string(&self.kept).unwrap_or_default().as_bytes());
+        }
+    }
+
+    /// A dash, arrow head or width chosen (in the options or by a command): it is kept for the next shapes, and asked of the picked ones
+    /// too (`lineStyle.ts` `chooseDash`, `chooseWidth`, `chooseArrow`).
+    pub fn choose_style(&mut self, req: crate::app::draw::restyle::StyleReq) {
+        use crate::app::draw::restyle::StyleReq;
+        let r = req.clone();
+        self.set_settings(move |t| match r {
+            StyleReq::Dash(w) => t.line_dash = w,
+            StyleReq::Width(w) => t.line_width = w,
+            StyleReq::Arrow { start: true, head } => t.arrow_start = head,
+            StyleReq::Arrow { start: false, head } => t.arrow_end = head,
+        });
+        self.style_reqs.push(req);
+    }
+
+    pub fn set_cling(&mut self, v: f64) {
+        let v = v.round().clamp(1.0, 10.0);
+        if self.cling != v {
+            self.cling = v;
+            self.version += 1;
+        }
+    }
+
+    pub fn set_mirror(&mut self, f: impl FnOnce(&mut crate::app::draw::mirror::MirrorSettings)) {
+        let was = self.mirror;
+        f(&mut self.mirror);
+        if self.mirror != was {
+            self.version += 1;
         }
     }
 

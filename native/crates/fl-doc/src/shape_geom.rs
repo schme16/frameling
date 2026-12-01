@@ -187,6 +187,52 @@ fn rings(sh: &Value) -> Vec<Pt> {
     list(sh, "paths").iter().flat_map(flatten_sub_path).collect()
 }
 
+thread_local! {
+    /// A brush stroke's box by what it was worked out from, for the boxes and handles of a big selection, which are asked for on every
+    /// frame of a drag (working an outline out is most of the cost, and a stroke that did not change has the box it had).
+    static STROKE_BOXES: std::cell::RefCell<std::collections::HashMap<u128, ShapeBox>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// A fingerprint of a stroke's own content, not its colour, opacity or id.
+fn stroke_key(sh: &Value) -> u128 {
+    fn mix(a: &mut u64, b: &mut u64, x: u64) {
+        *a = (a.rotate_left(5) ^ x).wrapping_mul(0x517c_c1b7_2722_0a95);
+        *b = (b.rotate_left(11) ^ x.wrapping_add(0x6a09_e667_f3bc_c908)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+    fn walk(v: &Value, a: &mut u64, b: &mut u64, top: bool) {
+        match v {
+            Value::Null => mix(a, b, 1),
+            Value::Bool(x) => mix(a, b, 2 + *x as u64),
+            Value::Number(n) => mix(a, b, n.as_f64().map_or(4, f64::to_bits)),
+            Value::String(x) => {
+                mix(a, b, 5 ^ (x.len() as u64) << 8);
+                for c in x.as_bytes().chunks(8) {
+                    let mut w = [0u8; 8];
+                    w[..c.len()].copy_from_slice(c);
+                    mix(a, b, u64::from_le_bytes(w));
+                }
+            }
+            Value::Array(xs) => {
+                mix(a, b, 6 | (xs.len() as u64) << 8);
+                xs.iter().for_each(|x| walk(x, a, b, false));
+            }
+            Value::Object(o) => {
+                mix(a, b, 7);
+                for (k, x) in o {
+                    if top && matches!(k.as_str(), "id" | "color" | "opacity") {
+                        continue;
+                    }
+                    walk(&Value::String(k.clone()), a, b, false);
+                    walk(x, a, b, false);
+                }
+            }
+        }
+    }
+    let (mut a, mut b) = (0x243f_6a88_85a3_08d3u64, 0x1319_8a2e_0370_7344u64);
+    walk(sh, &mut a, &mut b, true);
+    (a as u128) << 64 | (b ^ a.rotate_left(17)) as u128
+}
+
 /// `shapeBounds`: the box a shape covers, line width included.
 pub fn shape_bounds(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> ShapeBox {
     let ty = s(sh, "type");
@@ -197,16 +243,19 @@ pub fn shape_bounds(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> ShapeBox {
         return kinds.kind_of(sh).map_or(ZERO, |k| (k.bounds)(sh));
     }
     if ty == Some("stroke") {
-        let outline: Vec<Pt> = typed_stroke(sh).map(|t| fl_geom::outline::stroke_outline_whole(&t).iter().map(|p| (p[0], p[1])).collect()).unwrap_or_default();
-        let own = if outline.is_empty() { None } else { bounds_of_points(&outline) };
-        if let Some(b) = own {
+        let key = stroke_key(sh);
+        if let Some(b) = STROKE_BOXES.with(|c| c.borrow().get(&key).copied()) {
             return b;
         }
-        let pts: Vec<Pt> = list(sh, "points").iter().map(pt_of).collect();
-        return match bounds_of_points(&pts) {
-            Some(b) => inflate_rect(&b, f(&sh["brush"], "size") / 2.0),
-            None => ZERO,
-        };
+        let b = stroke_box(sh);
+        STROKE_BOXES.with(|c| {
+            let mut c = c.borrow_mut();
+            if c.len() > 100_000 {
+                c.clear();
+            }
+            c.insert(key, b);
+        });
+        return b;
     }
     let mut b = bounds_of_points(&rings(sh)).unwrap_or(ZERO);
     if ty == Some("path") {
@@ -215,6 +264,19 @@ pub fn shape_bounds(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> ShapeBox {
         }
     }
     b
+}
+
+fn stroke_box(sh: &Value) -> ShapeBox {
+    let outline: Vec<Pt> = typed_stroke(sh).map(|t| fl_geom::outline::stroke_outline_whole(&t).iter().map(|p| (p[0], p[1])).collect()).unwrap_or_default();
+    let own = if outline.is_empty() { None } else { bounds_of_points(&outline) };
+    if let Some(b) = own {
+        return b;
+    }
+    let pts: Vec<Pt> = list(sh, "points").iter().map(pt_of).collect();
+    match bounds_of_points(&pts) {
+        Some(b) => inflate_rect(&b, f(&sh["brush"], "size") / 2.0),
+        None => ZERO,
+    }
 }
 
 /// `shapesBounds`.
@@ -287,12 +349,20 @@ pub fn transform_shape(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix) 
                 o
             })
             .collect();
+        // One copy of the shape, its points and brush put in place.
         let b = &sh["brush"];
-        let mut brush = b.clone();
-        brush = with(&brush, "size", num(f(b, "size") * k));
-        brush = with(&brush, "taperStart", num(f(b, "taperStart") * k));
-        brush = with(&brush, "taperEnd", num(f(b, "taperEnd") * k));
-        return with(&with(sh, "points", Value::Array(points)), "brush", brush);
+        let mut out = sh.clone();
+        if let Some(o) = out.as_object_mut() {
+            let mut brush = b.clone();
+            if let Some(bo) = brush.as_object_mut() {
+                bo.insert("size".into(), num(f(b, "size") * k));
+                bo.insert("taperStart".into(), num(f(b, "taperStart") * k));
+                bo.insert("taperEnd".into(), num(f(b, "taperEnd") * k));
+            }
+            o.insert("points".into(), Value::Array(points));
+            o.insert("brush".into(), brush);
+        }
+        return out;
     }
     let mg = |g: Option<&Value>| g.filter(|g| jv::truthy(Some(g))).map(|g| map_gradient(g, m));
     if ty == Some("fill") {

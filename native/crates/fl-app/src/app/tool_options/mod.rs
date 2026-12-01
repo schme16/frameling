@@ -7,6 +7,9 @@
 //! Left for the brush feel work (phase 6): the brush library, the tip and its parts, the dab settings and the textures, the pixel layer
 //! options, mirror drawing, Hold to tidy and the clean pencil line. They are shown greyed with a note, so nothing seems to be missing.
 
+pub mod line_cmds;
+mod select_ui;
+pub mod mirror_ui;
 mod preview;
 mod shapes;
 pub mod state;
@@ -106,6 +109,7 @@ impl ToolOptionsPanel {
                 controls::tip(ui, s, "This layer is a pixel layer. The brush, the pencil and the eraser for pixels, with their sizes and shapes, come to the native app with the pixel work.");
             }
             "rect" | "ellipse" | "line" | "polygon" | "star" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
+            "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),
             _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil, the eraser, the shapes, the paint bucket and the eyedropper are the ones here so far."),
@@ -170,7 +174,8 @@ impl ToolOptionsPanel {
             ui.add_space(GAP);
             self.pen_options(ui, cx, s, "brush", false, true, false);
             ui.add_space(GAP);
-            controls::tip(ui, s, "Merging shapes, mirror drawing and tips come to the native app with the brush work.");
+            self.mirror_options(ui, s, w, h);
+            controls::tip(ui, s, "Tips come to the native app with the brush work.");
         });
         if e2.is_some() {
             *edit = e2;
@@ -204,9 +209,11 @@ impl ToolOptionsPanel {
         controls::tip(ui, s, "The pencil keeps an even, thin line. For lines that swell with pressure, use the brush.");
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "pencil", true, true, false);
+        ui.add_space(GAP);
+        self.mirror_options(ui, s, w, h);
     }
 
-    fn eraser(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, _w: f64, _h: f64) {
+    fn eraser(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64) {
         let size = self.state.borrow().settings.eraser_size;
         let way = self.choices.current_choice("eraser.vectorWay").unwrap_or_else(|| "bit".into());
         let bit = way != "whole";
@@ -231,6 +238,8 @@ impl ToolOptionsPanel {
         );
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "eraser", true, false, false);
+        ui.add_space(GAP);
+        self.mirror_options(ui, s, w, h);
     }
 
     /// The pen section of a drawing tool's options: the stabilizer for everyone, the pressure and tilt switches once a pen has been used.
