@@ -14,6 +14,8 @@
 //! (damaged files) is cut at the same depth, but the cache that makes the TypeScript reuse a half-made answer is not here.
 
 use std::borrow::Cow;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::Value;
 
@@ -90,16 +92,124 @@ pub fn expand_tips(d: &Value) -> Option<Value> {
     if !shapes.iter().any(swaps_for_tip) {
         return None;
     }
-    let outline_of = |st: &StrokeShape, b: &BrushSettings| fl_geom::outline::compute_outline_with(st, b, false);
     let mut out: Vec<Value> = Vec::new();
     for sh in shapes {
-        let parts: Option<Vec<fl_format::types::Shape>> = if swaps_for_tip(sh) { crate::shape_geom::typed_stroke(sh).and_then(|t| fl_geom::tips::stroke_parts(&t, &outline_of)) } else { None };
-        match parts {
-            Some(p) => out.extend(p.iter().map(|x| serde_json::to_value(x).unwrap_or(Value::Null))),
-            None => out.push(sh.clone()),
+        if swaps_for_tip(sh) {
+            if let Some(parts) = tip_parts(sh) {
+                out.extend(parts.iter().cloned());
+                continue;
+            }
         }
+        out.push(sh.clone());
     }
     Some(with(d, "shapes", Value::Array(out)))
+}
+
+/// What one tipped line is made of, as shapes (None when it cannot be worked out). It is a pure function of the line, and working
+/// it out is the most expensive thing a held frame of a drawing with a stamp, chalk, bristle or watercolour brush does, so the
+/// result is kept by the line's content (128 bits of it, so a stale hit is not possible) and found there on every later frame.
+fn tip_parts(sh: &Value) -> Option<Arc<Vec<Value>>> {
+    let key = content_key(sh);
+    if let Some(hit) = TIP_PARTS.lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+        return hit;
+    }
+    let outline_of = |st: &StrokeShape, b: &BrushSettings| fl_geom::outline::compute_outline_with(st, b, false);
+    let made = crate::shape_geom::typed_stroke(sh)
+        .and_then(|t| fl_geom::tips::stroke_parts(&t, &outline_of))
+        .map(|p| Arc::new(p.iter().map(|x| serde_json::to_value(x).unwrap_or(Value::Null)).collect::<Vec<Value>>()));
+    TIP_PARTS.lock().unwrap_or_else(|e| e.into_inner()).put(key, made.clone());
+    made
+}
+
+/// How many bytes (worked out from what the JSON values hold) the kept tip shapes may take in all.
+const TIP_PARTS_MAX: usize = 64 << 20;
+
+/// About how much memory a JSON value takes: a small object is a table and its keys, which is most of what a point is.
+fn weight(v: &Value) -> usize {
+    match v {
+        Value::Null | Value::Bool(_) | Value::Number(_) => 32,
+        Value::String(t) => 32 + t.len(),
+        Value::Array(a) => 32 + a.iter().map(weight).sum::<usize>(),
+        Value::Object(m) => 96 + m.iter().map(|(k, x)| 40 + k.len() + weight(x)).sum::<usize>(),
+    }
+}
+
+fn parts_weight(p: Option<&Arc<Vec<Value>>>) -> usize {
+    p.map_or(64, |p| 64 + p.iter().map(weight).sum::<usize>())
+}
+
+static TIP_PARTS: LazyLock<Mutex<TipParts>> = LazyLock::new(|| Mutex::new(TipParts::default()));
+
+#[derive(Default)]
+struct TipParts {
+    map: HashMap<u128, Option<Arc<Vec<Value>>>>,
+    order: VecDeque<u128>,
+    bytes: usize,
+}
+
+impl TipParts {
+    fn get(&self, key: u128) -> Option<Option<Arc<Vec<Value>>>> {
+        self.map.get(&key).cloned()
+    }
+
+    fn put(&mut self, key: u128, v: Option<Arc<Vec<Value>>>) {
+        if self.map.contains_key(&key) {
+            return;
+        }
+        self.bytes += parts_weight(v.as_ref());
+        self.map.insert(key, v);
+        self.order.push_back(key);
+        // The ones put in longest ago go first.
+        while self.bytes > TIP_PARTS_MAX && self.order.len() > 1 {
+            if let Some(old) = self.order.pop_front() {
+                if let Some(gone) = self.map.remove(&old) {
+                    self.bytes = self.bytes.saturating_sub(parts_weight(gone.as_ref()));
+                }
+            }
+        }
+    }
+}
+
+/// 128 bits of a value's content: two differently salted hashes of every field, number and string in it.
+fn content_key(v: &Value) -> u128 {
+    use std::hash::{Hash, Hasher};
+    fn walk(v: &Value, a: &mut std::hash::DefaultHasher, b: &mut std::hash::DefaultHasher) {
+        match v {
+            Value::Null => 0u8.hash(a),
+            Value::Bool(x) => (1u8, *x).hash(a),
+            Value::Number(n) => {
+                let bits = match (n.as_u64(), n.as_i64()) {
+                    (Some(u), _) => (2u8, u),
+                    (_, Some(i)) => (3u8, i as u64),
+                    _ => (4u8, n.as_f64().unwrap_or(f64::NAN).to_bits()),
+                };
+                bits.hash(a);
+            }
+            Value::String(t) => {
+                5u8.hash(a);
+                t.hash(a);
+            }
+            Value::Array(items) => {
+                (6u8, items.len()).hash(a);
+                for i in items {
+                    walk(i, a, b);
+                }
+            }
+            Value::Object(m) => {
+                (7u8, m.len()).hash(a);
+                for (k, x) in m {
+                    k.hash(a);
+                    walk(x, a, b);
+                }
+            }
+        }
+        // The second lane sees the same stream a step behind, so the two never agree by chance.
+        b.write_u64(a.finish());
+    }
+    let (mut a, mut b) = (std::hash::DefaultHasher::new(), std::hash::DefaultHasher::new());
+    0x9e37_79b9_7f4a_7c15u64.hash(&mut b);
+    walk(v, &mut a, &mut b);
+    ((a.finish() as u128) << 64) | b.finish() as u128
 }
 
 /// `withTips`: the drawing with every tipped line swapped for its shapes. A drawing with no tipped lines comes back as it is.
@@ -589,4 +699,40 @@ pub fn scene_of(doc: &Value, frame: f64) -> (Value, f64) {
 /// `withoutNotes`: the document with its notes and marks taken out.
 pub fn without_notes(doc: &Value) -> Value {
     jv::without(&jv::without(doc, "notes"), "marks")
+}
+
+#[cfg(test)]
+mod tip_cache_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn line(x: f64, tip: Value) -> Value {
+        json!({"id": "k1", "type": "stroke", "color": "#112233", "opacity": 1,
+            "brush": {"size": 10, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": tip},
+            "points": (0..12).map(|i| json!({"x": x + i as f64 * 6.0, "y": 40.0 + (i as f64 / 2.0).sin() * 9.0, "p": 0.5})).collect::<Vec<_>>()})
+    }
+
+    fn drawing(x: f64) -> Value {
+        json!({"id": "d1", "kind": "vector", "shapes": [line(x, json!({"kind": "stamp", "shape": "leaf", "seed": 3})), line(x + 5.0, json!({"kind": "chalk", "seed": 4}))]})
+    }
+
+    /// The shapes of a tipped line are kept by its content: the same line gives the same shapes the second time, and a line that moved
+    /// is not mistaken for it.
+    #[test]
+    fn a_tipped_line_is_kept_by_what_it_is() {
+        let a = expand_tips(&drawing(10.0)).expect("tips swapped");
+        let again = expand_tips(&drawing(10.0)).expect("tips swapped");
+        assert_eq!(a, again);
+        assert!(list(&a, "shapes").len() > 2, "the lines became their shapes");
+        let moved = expand_tips(&drawing(11.0)).expect("tips swapped");
+        assert_ne!(a, moved);
+        assert_ne!(content_key(&drawing(10.0)), content_key(&drawing(10.0000001)));
+        assert_eq!(content_key(&drawing(10.0)), content_key(&drawing(10.0)));
+    }
+
+    #[test]
+    fn plain_lines_are_left_alone() {
+        let plain = json!({"id": "d2", "kind": "vector", "shapes": [{"id": "k2", "type": "stroke", "color": "#000", "opacity": 1, "brush": {"size": 4}, "points": []}]});
+        assert!(expand_tips(&plain).is_none());
+    }
 }

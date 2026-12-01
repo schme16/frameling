@@ -714,6 +714,7 @@ impl App {
             let scrubbed = (self.perf.frames - 20) as f64;
             let of = if self.args.path.is_some() { format!("{} frames of {}", length, self.store.borrow().doc().get("name").and_then(|n| n.as_str()).unwrap_or("the drawing")) } else { "600 frames x 40 layers".to_string() };
             eprintln!("perf: {scrubbed} frames scrubbed over {of}: whole frame mean {:.2} ms, worst {:.2} ms, {} over 20 ms; timeline alone worst {:.2} ms; working out the whole drawing once took {:.1} ms ({} time(s))", self.perf.total / scrubbed, self.perf.worst, self.perf.over20, s.worst_ms, s.rebuild_ms, s.rebuilds);
+            eprintln!("prof: {}", crate::app::prof::take_line());
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
@@ -832,6 +833,23 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        if self.args.stats {
+            // How often the window is redrawn, every 5 seconds (an app at rest should be near nothing).
+            use std::sync::atomic::{AtomicU64, Ordering};
+            static FRAMES: AtomicU64 = AtomicU64::new(0);
+            static SINCE: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+            FRAMES.fetch_add(1, Ordering::Relaxed);
+            if FRAMES.load(Ordering::Relaxed) == 1 {
+                eprintln!("first frame {:.0} ms after launch", crate::app::prof::since_launch_ms());
+            }
+            let mut since = SINCE.lock().unwrap();
+            let t = since.get_or_insert_with(std::time::Instant::now);
+            if t.elapsed().as_secs_f64() >= 5.0 {
+                eprintln!("redraws: {} in {:.1} s; prof: {}", FRAMES.swap(0, Ordering::Relaxed), t.elapsed().as_secs_f64(), crate::app::prof::take_line());
+                *since = Some(std::time::Instant::now());
+            }
+        }
+        let _pre = crate::app::prof::span("pre");
         self.pen_frame(&ctx, frame);
         self.take_opened();
         self.boards_frame(&ctx);
@@ -884,7 +902,10 @@ impl eframe::App for App {
         crate::app::mascot::stage::note_input(&ctx);
         crate::app::mascot::stage::set_still(&ctx, self.shell.prefs.reduce_motion);
         // The file commands that just ran: New, Save, Close... and what is being saved in the background.
-        let acts = self.files.frame(&mut self.shell);
+        let acts = {
+            let _p = crate::app::prof::span("files.frame");
+            self.files.frame(&mut self.shell)
+        };
         self.do_acts(acts);
         // What Preferences holds for the canvas: the wheel, Ctrl, zoom speed, the Space tap and the person's own keys; and the undo length.
         crate::app::prefs::canvas_link::CanvasSettings::read(&self.shell.prefs_win.choices).apply(&mut self.canvas, self.shell.layered_overrides());
@@ -898,6 +919,7 @@ impl eframe::App for App {
         self.perf_frame(&ctx);
         self.door_frame(&ctx);
         self.wells_frame();
+        drop(_pre);
         self.frames_seen += 1;
         let now = self.frames_seen;
         for (_, id) in self.delayed_runs.iter().filter(|(n, _)| *n <= now) {
@@ -988,6 +1010,7 @@ impl eframe::App for App {
         if let Some(changed) = self.shell.pen_link.changed.take() {
             self.tool_state.borrow_mut().set_pen_settings(changed);
         }
+        let _w = crate::app::prof::span("windows");
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
         self.export.show(&ctx, &mut self.shell);
@@ -1023,6 +1046,7 @@ impl eframe::App for App {
         let acts = self.sharing.show(&ctx, &mut self.shell, &mut self.files, &self.canvas, self.dock.st.canvas);
         self.do_acts(acts);
         self.plugins.show(&ctx, &mut self.shell);
+        drop(_w);
         // The help reads over every window that raises itself.
         self.shell.help.raise(&ctx);
         // The one tip that is wanted, drawn last so it sits over everything.

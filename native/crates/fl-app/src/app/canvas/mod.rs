@@ -899,6 +899,7 @@ impl CanvasView {
                     self.stats.first_ms = self.made.elapsed().as_secs_f64() * 1000.0;
                     if self.stats_visible {
                         eprintln!("adapter: {}", surface.adapter());
+                        eprintln!("first picture {:.0} ms after launch", crate::app::prof::since_launch_ms());
                     }
                 }
                 // A frame that put pictures off is drawn again next time, sharper.
