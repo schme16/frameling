@@ -11,7 +11,7 @@ use super::view::{stage_device_rect, View};
 use fl_doc::store::OnionSettings;
 use fl_format::load::Blobs;
 use fl_render::scene::{Op, Paint, RenderOptions, View as SceneView};
-use fl_render::{build_ghost_scene, build_scene_blobs, Scene};
+use fl_render::{build_ghost_scene_leaving, build_scene_blobs, build_scene_leaving, Leave, Scene};
 use kurbo::{Affine, Shape};
 use serde_json::Value;
 use std::collections::HashSet;
@@ -51,6 +51,8 @@ pub struct CanvasFrame<'a> {
     pub colours: &'a CanvasColours,
     /// Layers a new drawing is being started on, over the ghost (the empty frame ghost stays for them).
     pub traced: &'a HashSet<String>,
+    /// Shapes of one drawing to leave out (the page without what a move is carrying), instead of a copy of the document without them.
+    pub leave: Option<Leave<'a>>,
 }
 
 /// The size of the picture in device pixels for a window of this size.
@@ -108,7 +110,7 @@ fn ghost_groups(f: &CanvasFrame, items: &[GhostItem], opts: &RenderOptions, scen
         let ids: Vec<&str> = items.iter().filter(|g| g.frame == at).map(|g| g.layer_id.as_str()).collect();
         // In the document's own layer order, as they are stacked.
         let order: Vec<&str> = f.doc.get("layers").and_then(Value::as_array).into_iter().flatten().filter_map(|l| l.get("id").and_then(Value::as_str)).filter(|id| ids.contains(id)).collect();
-        let s = build_ghost_scene(f.doc, f.blobs, at, f.frame, &order, opts, scene_view);
+        let s = build_ghost_scene_leaving(f.doc, f.blobs, at, f.frame, &order, opts, scene_view, f.leave);
         out.ops.extend(s.ops);
         out.unsupported.extend(s.unsupported);
     }
@@ -220,7 +222,7 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     // The old canvas does not dither gradients (it draws them with Canvas2D), and working them out pixel by pixel costs the
     // processor tens of milliseconds a frame on a big gradient, so the canvas leaves it to exports.
     let opts = RenderOptions { background: false, include_hidden: false, camera, dither: false, ..RenderOptions::default() };
-    let picture = build_scene_blobs(f.doc, f.blobs, f.frame, &opts, &scene_view);
+    let picture = build_scene_leaving(f.doc, f.blobs, f.frame, &opts, &scene_view, f.leave);
     sc.unsupported = picture.unsupported;
     sc.ops.extend(picture.ops);
     sc.ops.push(Op::PopLayer);
@@ -253,7 +255,7 @@ mod tests {
         let ui = store.ui().clone();
         let colours = CanvasColours::default();
         let traced = HashSet::new();
-        let frame = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: ui.frame, view: View { zoom: 1.0, pan_x: at.0, pan_y: at.1 }, turn, window, dpr: 1.0, playing: ui.playing, onion: &ui.onion, light_table: ui.light_table.as_ref(), settings, colours: &colours, traced: &traced };
+        let frame = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: ui.frame, view: View { zoom: 1.0, pan_x: at.0, pan_y: at.1 }, turn, window, dpr: 1.0, playing: ui.playing, onion: &ui.onion, light_table: ui.light_table.as_ref(), settings, colours: &colours, traced: &traced, leave: None };
         let scene = build_canvas_scene(&frame);
         let picture = render_cpu(&scene, CpuOptions::default()).unwrap();
         let (w, h) = (loaded.doc["width"].as_f64().unwrap() as u32, loaded.doc["height"].as_f64().unwrap() as u32);
@@ -318,7 +320,7 @@ mod gpu_tests {
             let colours = CanvasColours::default();
             let traced = HashSet::new();
             let ui = store.ui().clone();
-            let frame = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: 0.0, view: View { zoom, pan_x: 100.0, pan_y: 60.0 }, turn: Turn::default(), window, dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings { through_camera: true, ..Default::default() }, colours: &colours, traced: &traced };
+            let frame = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: 0.0, view: View { zoom, pan_x: 100.0, pan_y: 60.0 }, turn: Turn::default(), window, dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings { through_camera: true, ..Default::default() }, colours: &colours, traced: &traced, leave: None };
             let scene = build_canvas_scene(&frame);
             let cpu = render_cpu(&scene, CpuOptions::default()).unwrap();
             let img = gpu.render(&scene).unwrap();
@@ -333,6 +335,86 @@ mod gpu_tests {
     }
 }
 
+
+#[cfg(test)]
+pub(crate) mod leave_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A page of `n` brush strokes in one drawing.
+    pub(crate) fn crowded(n: usize) -> Value {
+        let brush = json!({ "size": 3, "thinning": 0.6, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true });
+        let shapes: Vec<Value> = (0..n)
+            .map(|i| {
+                let (x, y) = ((i * 37 % 1240) as f64 + 20.0, (i * 91 % 680) as f64 + 20.0);
+                let pts: Vec<Value> = (0..10).map(|k| json!({ "x": x + 6.0 * k as f64, "y": y + 3.0 * (k as f64 * 0.7).sin() * 4.0, "p": 0.5 })).collect();
+                json!({ "id": format!("s{i}"), "type": "stroke", "points": pts, "brush": brush, "color": "#336699", "opacity": 1 })
+            })
+            .collect();
+        json!({ "format": "frameling", "version": 5, "id": "d", "name": "T", "width": 1280, "height": 720, "fps": 12, "length": 24, "background": "#ffffff",
+                "layers": [{ "id": "l1", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{ "id": "c1", "start": 0, "length": 24, "drawingId": "d1" }] }],
+                "drawings": { "d1": { "id": "d1", "kind": "vector", "shapes": shapes } }, "clips": [], "markers": [], "swatches": [] })
+    }
+
+    fn frame_of<'a>(store: &'a fl_doc::Store, doc: &'a Value, ui: &'a fl_doc::store::UiState, colours: &'a CanvasColours, traced: &'a HashSet<String>, leave: Option<Leave<'a>>) -> CanvasFrame<'a> {
+        CanvasFrame { doc, blobs: &store.blobs, frame: 0.0, view: View { zoom: 1.0, pan_x: 100.0, pan_y: 60.0 }, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings::default(), colours, traced, leave }
+    }
+
+    /// Leaving shapes out draws what taking them out of a copy of the document draws.
+    #[test]
+    fn leaving_shapes_out_is_the_same_as_removing_them() {
+        let doc = crowded(300);
+        let store = fl_doc::Store::new(doc.clone());
+        let ui = store.ui().clone();
+        let (colours, traced) = (CanvasColours::default(), HashSet::new());
+        let hide: HashSet<String> = (0..300).step_by(7).map(|i| format!("s{i}")).collect();
+        let mut removed = doc.clone();
+        if let Some(Value::Array(list)) = removed.pointer_mut("/drawings/d1/shapes") {
+            list.retain(|v| !v["id"].as_str().is_some_and(|i| hide.contains(i)));
+        }
+        let want = build_canvas_scene(&frame_of(&store, &removed, &ui, &colours, &traced, None));
+        let got = build_canvas_scene(&frame_of(&store, &doc, &ui, &colours, &traced, Some(Leave { drawing: "d1", shapes: &hide })));
+        let whole = build_canvas_scene(&frame_of(&store, &doc, &ui, &colours, &traced, None));
+        assert_eq!(format!("{:?}", got.ops), format!("{:?}", want.ops));
+        assert!(got.ops.len() < whole.ops.len());
+        // Another drawing's shapes with the same ids stay.
+        let other = build_canvas_scene(&frame_of(&store, &doc, &ui, &colours, &traced, Some(Leave { drawing: "nope", shapes: &hide })));
+        assert_eq!(format!("{:?}", other.ops), format!("{:?}", whole.ops));
+    }
+
+    /// The first frame of a move on a page of 4,000 strokes, the old way (a copy of the document without the moved shapes) and now
+    /// (`cargo test --release -p fl-app first_frame_of_a_move -- --ignored --nocapture`). The stroke cache is warm, as it is when the move starts.
+    #[test]
+    #[ignore]
+    fn first_frame_of_a_move() {
+        let doc = crowded(4000);
+        let store = fl_doc::Store::new(doc.clone());
+        let ui = store.ui().clone();
+        let (colours, traced) = (CanvasColours::default(), HashSet::new());
+        let hide: HashSet<String> = (0..40).map(|i| format!("s{}", i * 97)).collect();
+        build_canvas_scene(&frame_of(&store, &doc, &ui, &colours, &traced, None));
+        let (mut old, mut new) = (Vec::new(), Vec::new());
+        for _ in 0..40 {
+            let t0 = std::time::Instant::now();
+            let mut copy = store.doc().clone();
+            if let Some(Value::Array(list)) = copy.pointer_mut("/drawings/d1/shapes") {
+                list.retain(|v| !v["id"].as_str().is_some_and(|i| hide.contains(i)));
+            }
+            let a = build_canvas_scene(&frame_of(&store, &copy, &ui, &colours, &traced, None));
+            old.push(t0.elapsed().as_secs_f64() * 1000.0);
+            let t0 = std::time::Instant::now();
+            let b = build_canvas_scene(&frame_of(&store, &doc, &ui, &colours, &traced, Some(Leave { drawing: "d1", shapes: &hide })));
+            new.push(t0.elapsed().as_secs_f64() * 1000.0);
+            assert_eq!(a.ops.len(), b.ops.len());
+        }
+        let m = |v: &mut Vec<f64>| {
+            v.sort_by(|a, b| a.total_cmp(b));
+            (v[v.len() / 2], v[(v.len() * 95 / 100).min(v.len() - 1)])
+        };
+        let (o, n) = (m(&mut old), m(&mut new));
+        eprintln!("first frame of a move on 4,000 strokes, ms (median, 95th): old way {:.2}, {:.2}; leaving out {:.2}, {:.2}", o.0, o.1, n.0, n.1);
+    }
+}
 
 #[cfg(test)]
 mod timing {
@@ -354,7 +436,7 @@ mod timing {
             let traced = HashSet::new();
             let (dw, dh) = (loaded.doc["width"].as_f64().unwrap(), loaded.doc["height"].as_f64().unwrap());
             let v = super::super::view::fit_view(1400.0, 900.0, dw, dh, 48.0, 0.0, None);
-            let f = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: c.frame as f64, view: v, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings { through_camera: true, ..Default::default() }, colours: &colours, traced: &traced };
+            let f = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: c.frame as f64, view: v, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings { through_camera: true, ..Default::default() }, colours: &colours, traced: &traced, leave: None };
             let t0 = std::time::Instant::now();
             let s = build_canvas_scene(&f);
             rows.push((t0.elapsed().as_secs_f64() * 1000.0, c.name.clone(), s.ops.len()));

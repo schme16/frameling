@@ -45,6 +45,8 @@ pub struct Meter {
     pub slow_frames: u64,
     /// The longest a frame's work took, in seconds.
     pub worst_frame: f64,
+    /// How long each frame's work took since the last `restart_frames`, in seconds (the first twenty thousand).
+    pub frame_times: Vec<f64>,
     pub samples: u64,
     /// The rate the last stroke ran at, held until the next one (the live rate falls to 0 the moment the pen stops).
     held_rate: f64,
@@ -61,10 +63,26 @@ impl Meter {
     /// A frame took its work's time, from taking the samples to the end of the frame, in seconds.
     pub fn frame_took(&mut self, secs: f64) {
         self.frames += 1;
+        if self.frame_times.len() < 20_000 {
+            self.frame_times.push(secs);
+        }
         self.worst_frame = self.worst_frame.max(secs);
         if secs > FRAME_BUDGET {
             self.slow_frames += 1;
         }
+    }
+
+    /// Starts the frame counts over (a stroke or a drag begins).
+    pub fn restart_frames(&mut self) {
+        self.worst_frame = 0.0;
+        (self.frames, self.slow_frames) = (0, 0);
+        self.frame_times.clear();
+    }
+
+    /// The median, 95th percentile and longest frame since `restart_frames`, in milliseconds.
+    pub fn frame_spread_ms(&self) -> Spread {
+        let s = spread(&self.frame_times);
+        Spread { median: s.median * 1000.0, p95: s.p95 * 1000.0, max: s.max * 1000.0 }
     }
 
     /// A frame took these samples at `now` (our clock, seconds). Only pen samples count: a mouse's come a frame at a time and have

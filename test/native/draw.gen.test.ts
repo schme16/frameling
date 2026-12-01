@@ -857,9 +857,85 @@ function toolScenes(add: (name: string, doc: Doc, actions: Action[]) => void): v
     { do: 'stroke', tool: 'select', ptrs: click(120, 120) },
     { do: 'stroke', tool: 'select', ptrs: drag(120, 120, 180, 150) },
     { do: 'undo' },
-    // (A box over part of a merged shape cuts that part out: not in the native tools yet, so no scene.)
     { do: 'cmd', id: 'select.nudgeLeft' },
   ]);
+
+  // A box or lasso over only part of a merged shape picks just that part: it is cut out when it moves or changes, and left alone otherwise.
+  const part = () => ({ do: 'stroke' as const, tool: 'select', ptrs: drag(80, 80, 180, 150) });
+  const mergeTwo = () => withShapes('d-sel-cut', [box('b1', 100, 100, 150, 90), { ...box('b2', 200, 150, 120, 100), fill: '#0000ff' }], { drawMode: 'merge' });
+  add('select-merge-cut', mergeTwo(), [
+    part(),
+    { do: 'stroke', tool: 'select', ptrs: drag(150, 130, 210, 190) },
+    { do: 'undo' },
+    part(),
+    { do: 'cmd', id: 'select.nudgeRight' },
+    { do: 'undo' },
+    part(),
+    { do: 'cmd', id: 'select.flipH' },
+    { do: 'undo' },
+    part(),
+    { do: 'cmd', id: 'edit.delete' },
+    { do: 'undo' },
+    part(),
+    { do: 'cmd', id: 'edit.copy' },
+    { do: 'cmd', id: 'edit.paste' },
+    { do: 'undo' },
+    // Picking the part and then something else leaves the shape whole.
+    part(),
+    { do: 'stroke', tool: 'select', ptrs: click(300, 200) },
+    { do: 'cmd', id: 'select.nudgeLeft' },
+  ]);
+  add('select-merge-cut-resize', mergeTwo(), [
+    part(),
+    { do: 'stroke', tool: 'select', ptrs: drag(180, 150, 220, 190) },
+    { do: 'undo' },
+    // A box that covers a whole shape and a part of another.
+    { do: 'stroke', tool: 'select', ptrs: drag(80, 80, 230, 170) },
+    { do: 'cmd', id: 'select.nudgeDownMore' },
+  ]);
+  add('select-merge-cut-lasso', mergeTwo(), [
+    { do: 'stroke', tool: 'select-lasso', ptrs: [mouse(80, 80, 0), mouse(190, 82, 4), mouse(192, 160, 8), mouse(82, 158, 12), mouse(81, 84, 16)] },
+    { do: 'stroke', tool: 'select', ptrs: drag(150, 130, 210, 190) },
+    { do: 'undo' },
+    { do: 'cmd', id: 'edit.delete' },
+  ]);
+
+  // Clicking what you can see but cannot pick says why: it is on a locked layer (and not for a hidden or unlocked one, or with Shift).
+  const vecLayer = (id: string, name: string, extra: Record<string, unknown>) => ({ id, name, kind: 'vector', visible: true, locked: false, opacity: 1, cels: [{ id: 'c' + id, start: 0, length: 24, drawingId: 'd' + id }], ...extra });
+  add(
+    'select-locked',
+    mkDoc({
+      id: 'd-sel-locked',
+      layers: [
+        vecLayer('L1', 'Layer 1', {}),
+        vecLayer('L2', 'Inks', { locked: true }),
+        vecLayer('L3', 'Hidden', { locked: true, visible: false }),
+        vecLayer('L4', 'Colour', {}),
+        vecLayer('L5', 'Top', { locked: true }),
+      ],
+      drawings: {
+        dL1: { id: 'dL1', kind: 'vector', shapes: [box('b1', 40, 40, 80, 60)] },
+        dL2: { id: 'dL2', kind: 'vector', shapes: [box('b2', 200, 40, 80, 60)] },
+        dL3: { id: 'dL3', kind: 'vector', shapes: [box('b3', 40, 150, 80, 60)] },
+        dL4: { id: 'dL4', kind: 'vector', shapes: [box('b4', 200, 150, 80, 60)] },
+        dL5: { id: 'dL5', kind: 'vector', shapes: [box('b5', 150, 100, 150, 60)] },
+      },
+    }),
+    [
+      { do: 'ui', patch: { activeLayerId: 'L1' } },
+      { do: 'stroke', tool: 'select', ptrs: click(80, 70) },
+      { do: 'stroke', tool: 'select', ptrs: click(240, 70) },
+      { do: 'stroke', tool: 'select', ptrs: click(80, 180) },
+      { do: 'stroke', tool: 'select', ptrs: click(240, 180) },
+      { do: 'stroke', tool: 'select', ptrs: click(240, 130) },
+      { do: 'stroke', tool: 'select', ptrs: click(240, 70, { shift: true }) },
+      { do: 'stroke', tool: 'select', ptrs: click(350, 250) },
+      { do: 'stroke', tool: 'select-lasso', ptrs: click(240, 70) },
+      { do: 'ui', patch: { activeLayerId: 'L5' } },
+      { do: 'stroke', tool: 'select', ptrs: click(240, 130) },
+      { do: 'stroke', tool: 'select', ptrs: click(240, 70) },
+    ],
+  );
 
   // ------------------------------------------------------------ what you do with the selection
   add('commands', things(), [

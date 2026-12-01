@@ -15,9 +15,11 @@
 
 pub mod bucket;
 pub mod clip;
+pub mod cut;
 pub mod commands;
 pub mod edit;
 pub mod erase;
+pub mod eyedropper;
 pub mod handles;
 pub mod hit;
 pub mod kinds;
@@ -65,11 +67,13 @@ pub struct DrawSettings {
     pub pencil_size: f64,
     /// Eraser: size in document pixels on vector layers.
     pub eraser_size: f64,
+    /// Eyedropper: read only the layer you are on.
+    pub pick_active_layer_only: bool,
 }
 
 impl Default for DrawSettings {
     fn default() -> Self {
-        DrawSettings { pencil_size: 2.0, eraser_size: 16.0 }
+        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false }
     }
 }
 
@@ -81,6 +85,7 @@ pub enum Tool {
     Shape(ShapeKind),
     Select(Way),
     Fill,
+    Eyedropper,
 }
 
 impl Tool {
@@ -90,6 +95,7 @@ impl Tool {
             "pencil" => Some(Tool::Pencil),
             "eraser" => Some(Tool::Eraser),
             "fill" => Some(Tool::Fill),
+            "eyedropper" => Some(Tool::Eyedropper),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
     }
@@ -111,6 +117,8 @@ pub struct Cx<'a> {
     pub pen: &'a PenSettings,
     /// Screen pixels per document pixel.
     pub zoom: f64,
+    /// The page on screen is the camera's picture (the eyedropper reads what is shown).
+    pub camera: bool,
 }
 
 /// Where the last stroke or rub-out ended, for Shift+click straight lines: one layer of one document.
@@ -130,7 +138,7 @@ pub enum Live {
     Erased { drawing_id: String, shapes: Vec<Value> },
     /// A move, resize or turn: the page without the shapes being moved (`hide`: the same for the whole move, so the page is drawn once) and those
     /// shapes as they are now, with the box they cover.
-    Moved { drawing_id: String, serial: u64, hide: Rc<HashSet<String>>, moved: Vec<Value>, bounds: fl_doc::shape_kinds::ShapeBox },
+    Moved { drawing_id: String, serial: u64, hide: Rc<HashSet<String>>, page: Option<Rc<Vec<Value>>>, moved: Vec<Value>, bounds: fl_doc::shape_kinds::ShapeBox },
 }
 
 /// A shape being dragged out.
@@ -191,6 +199,12 @@ pub struct Draw {
     live_gen: u64,
     /// Enter was pressed this frame (it closes a polygon or lasso left open).
     pub enter: bool,
+    /// The eyedropper is down.
+    picking: bool,
+    /// Shift, Alt and Ctrl as the last press or move of the gesture had them.
+    held_mods: Option<(bool, bool, bool)>,
+    /// The colour the eyedropper ended on, for the host to put in the recent colours.
+    pub picked: Option<String>,
 }
 
 impl Default for Draw {
@@ -224,6 +238,9 @@ impl Default for Draw {
             cursor: Cursor::Default,
             live_gen: 0,
             enter: false,
+            picking: false,
+            held_mods: None,
+            picked: None,
         }
     }
 }
@@ -265,12 +282,24 @@ impl Draw {
     fn apply_one(&mut self, o: &Out, cx: &mut Cx) {
         match o {
             Out::Down { ptr, tool, .. } => {
+                self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
                 if let Some(t) = Tool::of(tool) {
                     self.down(t, ptr, cx);
                 }
             }
-            Out::Move { ptr, .. } => self.move_to(ptr, cx),
-            Out::Up { ptr, .. } => self.up(ptr, cx),
+            Out::Move { ptr, .. } => {
+                self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
+                self.move_to(ptr, cx)
+            }
+            // The keys are read once a frame, not with each sample, so a Shift or Alt let go in the same instant as the button (a quick
+            // hand, or a test driver) would already be up when the last sample is handled. The press ends as the keys were held in it.
+            Out::Up { ptr, .. } => {
+                let mut p = *ptr;
+                if let Some((shift, alt, modifier)) = self.held_mods.take() {
+                    (p.shift, p.alt, p.modifier) = (shift, alt, modifier);
+                }
+                self.up(&p, cx)
+            }
             Out::Cancel { .. } => self.cancel(cx),
             Out::Hover { ptr, .. } => self.hover_to(ptr, cx),
             _ => {}
@@ -356,6 +385,8 @@ impl Draw {
             Tool::Select(way) => return self.select_down(way, e, cx),
             // The bucket says its own reasons too.
             Tool::Fill => return self.bucket_down(e, cx),
+            // So does the eyedropper: it reads the page, so any layer will do.
+            Tool::Eyedropper => return self.pick_down(e, cx),
             _ => {}
         }
         if !self.can_edit(cx.store, t) {
@@ -407,6 +438,8 @@ impl Draw {
             self.shape_move(e, cx);
         } else if self.sel.busy() {
             self.select_move(e, cx);
+        } else if self.picking {
+            self.pick_move(e, cx);
         }
     }
 
@@ -423,6 +456,8 @@ impl Draw {
             self.shape_up(e, cx);
         } else if self.sel.busy() {
             self.select_up(e, cx);
+        } else if self.picking {
+            self.pick_up(cx);
         }
     }
 
@@ -433,6 +468,7 @@ impl Draw {
         self.stroke = None;
         self.erase = None;
         self.drag = None;
+        self.picking = false;
         self.snap_show = SnapShow::default();
         self.select_cancel(cx);
     }

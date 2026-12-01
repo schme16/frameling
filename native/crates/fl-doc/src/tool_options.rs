@@ -203,8 +203,8 @@ pub fn taper_words(v: f64) -> String {
 
 // ---------------------------------------------------------------- the tool settings kept between launches
 
-/// The settings that belong to a tool and not to the drawing (`ToolSettings`): what the three drawing tools here read.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The settings that belong to a tool and not to the drawing (`ToolSettings`): what the drawing tools here read.
+#[derive(Clone, Debug, PartialEq)]
 pub struct ToolSettings {
     /// Pencil: line width in document pixels.
     pub pencil_size: f64,
@@ -212,11 +212,40 @@ pub struct ToolSettings {
     pub eraser_size: f64,
     /// Pencil on vector layers: false draws the hand-drawn outline, true a clean even line.
     pub pencil_clean: bool,
+    /// Rectangle, ellipse, line, polygon and star: outline thickness.
+    pub shape_stroke: f64,
+    /// Rectangle: how rounded the corners are.
+    pub corner_radius: f64,
+    /// Polygon: how many sides. Star: how many points, and how deep the dips are (inner size, 10 to 95 percent).
+    pub polygon_sides: f64,
+    pub star_points: f64,
+    pub star_inner: f64,
+    /// New lines and shapes: dashes, how wide the line is along its length, and arrow heads on open lines (words, as in `lineStyle.ts`).
+    pub line_dash: String,
+    pub line_width: String,
+    pub arrow_start: String,
+    pub arrow_end: String,
+    /// Eyedropper: pick from the layer you are on only.
+    pub pick_active_layer_only: bool,
 }
 
 impl Default for ToolSettings {
     fn default() -> Self {
-        ToolSettings { pencil_size: 2.0, eraser_size: 16.0, pencil_clean: false }
+        ToolSettings {
+            pencil_size: 2.0,
+            eraser_size: 16.0,
+            pencil_clean: false,
+            shape_stroke: 4.0,
+            corner_radius: 0.0,
+            polygon_sides: 6.0,
+            star_points: 5.0,
+            star_inner: 45.0,
+            line_dash: "solid".into(),
+            line_width: "even".into(),
+            arrow_start: "none".into(),
+            arrow_end: "none".into(),
+            pick_active_layer_only: false,
+        }
     }
 }
 
@@ -225,7 +254,23 @@ impl ToolSettings {
     pub fn from_json(v: &Value) -> ToolSettings {
         let d = ToolSettings::default();
         let num = |k: &str, d: f64| v.get(k).and_then(Value::as_f64).unwrap_or(d);
-        ToolSettings { pencil_size: num("pencilSize", d.pencil_size), eraser_size: num("eraserSize", d.eraser_size), pencil_clean: v.get("pencilClean").and_then(Value::as_bool).unwrap_or(d.pencil_clean) }
+        let flag = |k: &str, d: bool| v.get(k).and_then(Value::as_bool).unwrap_or(d);
+        let word = |k: &str, d: &str| v.get(k).and_then(Value::as_str).unwrap_or(d).to_string();
+        ToolSettings {
+            pencil_size: num("pencilSize", d.pencil_size),
+            eraser_size: num("eraserSize", d.eraser_size),
+            pencil_clean: flag("pencilClean", d.pencil_clean),
+            shape_stroke: num("shapeStroke", d.shape_stroke),
+            corner_radius: num("cornerRadius", d.corner_radius),
+            polygon_sides: num("polygonSides", d.polygon_sides),
+            star_points: num("starPoints", d.star_points),
+            star_inner: num("starInner", d.star_inner),
+            line_dash: word("lineDash", &d.line_dash),
+            line_width: word("lineWidth", &d.line_width),
+            arrow_start: word("arrowStart", &d.arrow_start),
+            arrow_end: word("arrowEnd", &d.arrow_end),
+            pick_active_layer_only: flag("pickActiveLayerOnly", d.pick_active_layer_only),
+        }
     }
 
     /// Written with the Electron app's field names, so a file from one reads in the other. Fields this app does not own are kept as they were.
@@ -234,6 +279,16 @@ impl ToolSettings {
         o.insert("pencilSize".into(), json!(self.pencil_size));
         o.insert("eraserSize".into(), json!(self.eraser_size));
         o.insert("pencilClean".into(), json!(self.pencil_clean));
+        o.insert("shapeStroke".into(), json!(self.shape_stroke));
+        o.insert("cornerRadius".into(), json!(self.corner_radius));
+        o.insert("polygonSides".into(), json!(self.polygon_sides));
+        o.insert("starPoints".into(), json!(self.star_points));
+        o.insert("starInner".into(), json!(self.star_inner));
+        o.insert("lineDash".into(), json!(self.line_dash));
+        o.insert("lineWidth".into(), json!(self.line_width));
+        o.insert("arrowStart".into(), json!(self.arrow_start));
+        o.insert("arrowEnd".into(), json!(self.arrow_end));
+        o.insert("pickActiveLayerOnly".into(), json!(self.pick_active_layer_only));
         Value::Object(o)
     }
 }

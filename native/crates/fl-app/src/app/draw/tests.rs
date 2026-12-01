@@ -103,7 +103,7 @@ impl Run {
     }
 
     fn cx(&mut self, zoom: f64) -> (Cx<'_>, &mut Draw) {
-        (Cx { store: &mut self.store, choices: &self.choices, pen: &self.pen, zoom }, &mut self.draw)
+        (Cx { store: &mut self.store, choices: &self.choices, pen: &self.pen, zoom, camera: false }, &mut self.draw)
     }
 
     /// A frame passes: the answers that came and the commands queued are taken.
@@ -453,4 +453,86 @@ fn pixel_layers_say_so_instead_of_doing_nothing() {
     assert_eq!(run.hints.len(), 1);
     assert!(run.hints[0].contains("vector layers"));
     assert!(!run.store.can_undo());
+}
+
+/// What each frame of moving 280 of 4,000 strokes costs, part by part (`cargo test --release -p fl-app moving_many -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn moving_many_shapes_costs() {
+    use crate::app::canvas::compose::{build_canvas_scene, leave_tests::crowded, CanvasFrame, ViewSettings};
+    use crate::app::canvas::{backdrop::CanvasColours, turn::Turn, view::View};
+    let doc = crowded(4000);
+    let mut run = Run::new(&doc);
+    let ids: Vec<String> = (0..280).map(|i| format!("s{i}")).collect();
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(ids), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    let (mut pick, mut live, mut scene, mut over) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::of("select").unwrap(), &mouse(21.0, 20.0), &mut cx);
+        for k in 1..60 {
+            let t0 = std::time::Instant::now();
+            draw.move_to(&mouse(21.0 + k as f64 * 3.0, 20.0 + k as f64), &mut cx);
+            pick.push(t0.elapsed().as_secs_f64() * 1000.0);
+            let t0 = std::time::Instant::now();
+            let _ = draw.select_overlay(cx.store, 1.0);
+            over.push(t0.elapsed().as_secs_f64() * 1000.0);
+            let t0 = std::time::Instant::now();
+            let l = draw.live(cx.store);
+            live.push(t0.elapsed().as_secs_f64() * 1000.0);
+            if let Some(Live::Moved { moved, .. }) = l {
+                let t0 = std::time::Instant::now();
+                let ld = live::shapes_doc(cx.store.doc(), moved);
+                let ui = cx.store.ui().clone();
+                let (colours, traced) = (CanvasColours::default(), HashSet::new());
+                let f = CanvasFrame { doc: cx.store.doc(), blobs: &cx.store.blobs, frame: 0.0, view: View { zoom: 1.0, pan_x: 100.0, pan_y: 60.0 }, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings::default(), colours: &colours, traced: &traced, leave: None };
+                let _ = crate::app::canvas::compose::build_live_scene(&f, &ld, (0, 0), (1400, 900));
+                scene.push(t0.elapsed().as_secs_f64() * 1000.0);
+                let _ = build_canvas_scene;
+            }
+        }
+    }
+    let med = |v: &mut Vec<f64>| {
+        v.sort_by(|a, b| a.total_cmp(b));
+        v[v.len() / 2]
+    };
+    eprintln!("moving 280 of 4,000 strokes, median ms a frame: the gesture {:.2}, the live shapes {:.2}, the live picture's scene {:.2}, the overlay {:.2}", med(&mut pick), med(&mut live), med(&mut scene), med(&mut over));
+}
+
+fn mouse(x: f64, y: f64) -> ToolPointer {
+    ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: 0.0, tilt_x: None, tilt_y: None, twist: None }
+}
+
+/// Shift held for the whole drag but let go in the same instant as the button: the frame handles the last sample after the key is up, so the
+/// press ends as the keys were held in it (a Shift line stays at its 45 degree step, a Shift+Alt rectangle stays a square from its middle).
+#[test]
+fn a_key_let_go_with_the_button_still_counts_for_the_whole_press() {
+    use fl_pen::stream::Out;
+    let doc = json!({ "format": "frameling", "version": 5, "lineage": true, "id": "d", "name": "T", "width": 400, "height": 300, "fps": 12, "length": 24, "background": "#ffffff",
+        "layers": [{ "id": "l1", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{ "id": "c1", "start": 0, "length": 24, "drawingId": "d1" }] }],
+        "drawings": { "d1": { "id": "d1", "kind": "vector", "shapes": [] } }, "clips": [], "markers": [], "swatches": [] });
+    let mut run = Run::new(&doc);
+    let held = |x: f64, y: f64, shift: bool, alt: bool| ToolPointer { shift, alt, ..mouse(x, y) };
+    let go = |run: &mut Run, tool: &str, a: (f64, f64), b: (f64, f64), shift: bool, alt: bool| {
+        run.store.set_ui_with(|u| u.tool = tool.into());
+        let (mut cx, draw) = run.cx(1.0);
+        let outs = [
+            Out::Down { ptr: held(a.0, a.1, shift, alt), tool: tool.into(), restore: None, pick: false, right_click: false, filtered: false, meaning: None },
+            Out::Move { ptr: held(b.0, b.1, shift, alt), catch_up: false },
+            // The keys are already up by the time this sample is handled.
+            Out::Up { ptr: held(b.0, b.1, false, false), tool: tool.into(), restore: None },
+        ];
+        draw.apply(&outs, &mut cx);
+    };
+    go(&mut run, "line", (50.0, 50.0), (150.0, 70.0), true, false);
+    go(&mut run, "rect", (200.0, 150.0), (260.0, 170.0), true, true);
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 2);
+    let pts = |v: &Value| v["paths"][0]["points"].as_array().unwrap().iter().map(|p| (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())).collect::<Vec<_>>();
+    // The line went to the nearest 45 degree step (flat), the rectangle is a square about its starting point.
+    let line = pts(&shapes[0]);
+    assert!((line[1].1 - line[0].1).abs() < 1e-9, "{line:?}");
+    let sq = pts(&shapes[1]);
+    let (w, h) = (sq[1].0 - sq[0].0, sq[2].1 - sq[1].1);
+    assert!((w - h).abs() < 1e-9 && w > 100.0, "{sq:?}");
 }

@@ -5,7 +5,7 @@
 # is found on its screen from a picture, so the pointer lands where the page is. Needs `npm run build` in the repo, `cargo build
 # --release -p fl-app` in native/, xdotool, ffmpeg, ImageMagick and Python with PIL.
 #
-#   native/scripts/tools-ab.sh <dark|light> <outDir> <shapes|select|fill>
+#   native/scripts/tools-ab.sh <dark|light> <outDir> <shapes|select|fill|eyedrop|cut|options-rect|options-star|options-fill|options-eye>
 set -u
 theme=${1:-dark}; out=${2:-brand/ab/native-tools-2}; scene=${3:-shapes}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -105,6 +105,28 @@ elif scene == "fill":
     drag(loop((360, 300), 150)); drag(loop((800, 300), 120)); drag(line((200, 560), (1100, 560), 30))
     key("g")
     click((360, 300)); pause(0.4); click((800, 300)); pause(0.4)
+elif scene == "eyedrop":
+    # Draw a gold rectangle and a circle, pick the gold with the eyedropper, and draw a brush line with it.
+    key("r"); drag(line((200, 160), (560, 380)))
+    key("o"); drag(line((700, 200), (980, 420), 14))
+    key("i"); click((300, 260)); pause(0.5)
+    key("b"); drag(line((200, 520), (1000, 560), 30))
+    pause(0.4)
+elif scene == "cut":
+    # On a merge layer a box over part of a shape picks just that part, and moving it cuts it out.
+    key("j"); pause(0.5)
+    key("r"); drag(line((260, 200), (600, 400)))
+    key("o"); drag(line((480, 280), (820, 520), 14))
+    key("v"); drag(line((200, 150), (430, 320))); pause(0.6)
+    drag(line((330, 250), (200, 560), 18)); pause(0.5)
+elif scene == "options-rect":
+    key("r"); pause(0.8)
+elif scene == "options-star":
+    key("shift+u"); pause(0.8)
+elif scene == "options-fill":
+    key("g"); pause(0.8)
+elif scene == "options-eye":
+    key("i"); pause(0.8)
 import os
 S = S[:int(os.environ.get("STEPS", "999"))]
 for key_ in ("a", "b"):

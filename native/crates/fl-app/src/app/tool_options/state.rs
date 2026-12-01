@@ -2,6 +2,7 @@
 //! `tools.json` with the Electron app's field names), and each tool's pen options and stabilizer (`PenSettings`, kept in `pen.json`, see
 //! `pen/prefs.rs`). The panel writes here; the window copies what changed into the drawing tools and the pen path once a frame.
 
+use crate::app::draw::bucket::FillOptions;
 use crate::app::pen::prefs as pen_prefs;
 use crate::app::shell::prefs::{config_dir, write_atomic};
 use fl_doc::tool_options::ToolSettings;
@@ -47,6 +48,8 @@ pub fn set_tool_pen(p: &mut PenSettings, tool: &str, patch: PenPatch) {
 pub struct ToolState {
     pub settings: ToolSettings,
     pub pen: PenSettings,
+    /// The paint bucket's options (today's are not saved between launches either).
+    pub fill: FillOptions,
     /// Moves when either changed, so the window copies them over.
     pub version: u64,
     file: Option<PathBuf>,
@@ -59,17 +62,17 @@ impl ToolState {
     pub fn load() -> ToolState {
         let file = config_dir().map(|d| d.join("tools.json"));
         let kept = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
-        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), version: 1, file, kept, save_pen: true }
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), version: 1, file, kept, save_pen: true }
     }
 
     #[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), version: 1, file: None, kept: Value::Null, save_pen: false }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), version: 1, file: None, kept: Value::Null, save_pen: false }
     }
 
     pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {
-        let was = self.settings;
+        let was = self.settings.clone();
         f(&mut self.settings);
         if self.settings == was {
             return;
@@ -78,6 +81,14 @@ impl ToolState {
         if let Some(file) = &self.file {
             self.kept = self.settings.to_json(&self.kept);
             write_atomic(file, serde_json::to_string(&self.kept).unwrap_or_default().as_bytes());
+        }
+    }
+
+    pub fn set_fill(&mut self, f: impl FnOnce(&mut FillOptions)) {
+        let was = self.fill;
+        f(&mut self.fill);
+        if self.fill != was {
+            self.version += 1;
         }
     }
 

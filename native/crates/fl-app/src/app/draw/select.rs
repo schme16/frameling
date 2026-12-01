@@ -4,8 +4,7 @@
 //!
 //! The drag never touches the document until you let go: the canvas shows a live picture, then one undo step lands.
 //!
-//! Left for later waves: the magnetic lasso, a box picking part of a merged shape (the piece cut out of it on a merge layer), and the
-//! "that is on a locked layer" hint.
+//! Left for later waves: the magnetic lasso and a box picking part of a merged shape (the piece cut out of it on a merge layer).
 
 use super::edit::{active_drawing, active_layer};
 use super::handles::{angle_from_centre, hit_handle, rect_from_points, rotate_matrix_for_handle, scale_matrix_for_handle, Handle};
@@ -102,6 +101,8 @@ struct Gesture {
     /// The shapes being moved, which the page's picture leaves out for the whole move so each frame only has them to make.
     hide: Option<Rc<std::collections::HashSet<String>>>,
     serial: u64,
+    /// The drawing's shapes as they stand while a picked part of a merged shape is moved (the pieces lifted out), when there is one.
+    page: Option<Rc<Vec<Value>>>,
     parts: PartMap,
     /// Shift+drag: the points that were already picked, which a new drag adds to.
     base_pick: PartMap,
@@ -129,6 +130,8 @@ struct Asking {
 #[derive(Default)]
 pub struct SelectState {
     g: Option<Gesture>,
+    /// Part of a merged shape picked with a box: the cut waits here until the part is moved or changed (`cut.rs`).
+    pub(super) cut: Option<super::cut::PendingCut>,
     held: Option<Held>,
     asking: Vec<Asking>,
     /// What each shape of the drawing is hit on, kept while the drawing is what it was.
@@ -149,7 +152,7 @@ fn pick_ids(shapes: &[Value], base: &[String], pick: &ScopedPick) -> Vec<String>
 fn clone_base(g: &Gesture) -> Gesture {
     Gesture {
         mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Vec::new(), bounds: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
-        base: g.base.clone(), moved: false, lasso: None, open: false, marks: Vec::new(), poly: false, m: None, hide: None, serial: 0, parts: PartMap::new(), base_pick: g.base_pick.clone(),
+        base: g.base.clone(), moved: false, lasso: None, open: false, marks: Vec::new(), poly: false, m: None, hide: None, serial: 0, page: None, parts: PartMap::new(), base_pick: g.base_pick.clone(),
     }
 }
 
@@ -188,7 +191,7 @@ impl SelectState {
 }
 
 /// The drawing as it shows: on an in-between of a tween its symbols are where they are on this frame, so the box, clicks and drags match.
-fn vector_drawing(store: &fl_doc::store::Store) -> Option<std::borrow::Cow<'_, Value>> {
+pub(super) fn vector_drawing(store: &fl_doc::store::Store) -> Option<std::borrow::Cow<'_, Value>> {
     let ui = store.ui();
     let (li, _) = active_layer(store.doc(), ui.active_layer_id.as_deref());
     let layer = &list(store.doc(), "layers")[li?];
@@ -200,7 +203,7 @@ fn selected_on(d: &Value, selection: &[String]) -> Vec<Value> {
     list(d, "shapes").iter().filter(|v| selection.iter().any(|id| Some(id.as_str()) == s(v, "id"))).cloned().collect()
 }
 
-fn set_selection(store: &mut fl_doc::store::Store, ids: Vec<String>) {
+pub(super) fn set_selection(store: &mut fl_doc::store::Store, ids: Vec<String>) {
     if store.ui().selection != ids {
         store.set_ui(UiPatch { selection: Some(ids), ..Default::default() });
     }
@@ -251,9 +254,14 @@ impl Draw {
         let did = s(&d, "id").unwrap_or("").to_string();
         let selection = cx.store.ui().selection.clone();
         let shapes: &[Value] = list(&d, "shapes");
-        let originals = selected_on(&d, &selection);
-        let parts = self.sel.current_parts(&did, &selection);
-        let bounds = picked_bounds(cx.store.doc(), &self.kinds, &originals, &parts);
+        // Part of a merged shape picked with a box: the part is what is selected, and the page is the drawing with it lifted out.
+        let cut = self.pending_cut(cx.store).map(|c| (c.lifted.clone(), Rc::new(c.page())));
+        let originals = match &cut {
+            Some((lifted, _)) => lifted.clone(),
+            None => selected_on(&d, &selection),
+        };
+        let parts = if cut.is_some() { PartMap::new() } else { self.sel.current_parts(&did, &selection) };
+        let bounds = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &originals) } else { picked_bounds(cx.store.doc(), &self.kinds, &originals, &parts) };
         let zoom = cx.zoom;
         let base = |bounds: Option<ShapeBox>, originals: Vec<Value>| Gesture {
             mode: Mode::Marquee,
@@ -274,6 +282,7 @@ impl Draw {
             m: None,
             hide: None,
             serial: 0,
+            page: cut.as_ref().map(|c| c.1.clone()),
             parts: parts.clone(),
             base_pick: PartMap::new(),
         };
@@ -296,10 +305,23 @@ impl Draw {
             self.sel.g = Some(g);
             return;
         }
+        // A click on the lifted part moves it.
+        if let (Some((lifted, _)), false) = (&cut, e.shift) {
+            let doc = cx.store.doc();
+            if HitIndex::new(doc, &self.kinds, lifted).top_at(lifted, doc, &self.kinds, e.x, e.y, HIT_TOL / zoom).is_some() {
+                let mut g = base(bounds, originals);
+                g.mode = Mode::Move;
+                self.sel.g = Some(g);
+                return;
+            }
+        }
+        if cut.is_some() {
+            self.sel.cut = None;
+        }
         let hit = self.top_hit(cx.store, &d, e.x, e.y, HIT_TOL / zoom);
         if let Some(hi) = hit {
             let hid = s(&shapes[hi], "id").unwrap_or("").to_string();
-            let mut ids: Vec<String> = selection.clone();
+            let mut ids: Vec<String> = if cut.is_some() { Vec::new() } else { selection.clone() };
             let mut toggle = None;
             // A shape in a group brings the whole group with it.
             let family = with_groups(shapes, std::slice::from_ref(&hid));
@@ -334,6 +356,10 @@ impl Draw {
         }
         if !e.shift {
             set_selection(cx.store, Vec::new());
+            // Clicked something you can see but cannot pick: say it is on a locked layer instead of doing nothing.
+            if let (None, Some(name)) = (&cut, self.locked_layer_at(cx.store, &did, e.x, e.y, HIT_TOL / zoom)) {
+                self.hints.push(format!("That's on \"{name}\", which is locked. Unlock it in the timeline to select it."));
+            }
         }
         let poly = way == Way::Polygon;
         let lasso = (way == Way::Lasso || poly).then(|| vec![(e.x, e.y)]);
@@ -346,6 +372,30 @@ impl Draw {
         g.base_pick = if e.shift { parts } else { PartMap::new() };
         self.sel.g = Some(g);
         self.live_changed = true;
+    }
+
+    /// The name of the locked layer a visible shape lies under a point on, when the topmost layer holding something there is a locked one
+    /// (the layer being worked on and masks are left out): for "that is on a locked layer" (`lockedLayerAt`).
+    fn locked_layer_at(&self, store: &fl_doc::store::Store, skip_drawing: &str, x: f64, y: f64, tol: f64) -> Option<String> {
+        let doc = store.doc();
+        let frame = store.ui().frame;
+        let active = store.ui().active_layer_id.as_deref();
+        let (li, _) = active_layer(doc, active);
+        let skip = li.and_then(|i| s(&list(doc, "layers")[i], "id"));
+        for l in list(doc, "layers").iter().rev() {
+            if s(l, "id") == skip || !fl_doc::jv::has(l, "visible") || s(l, "kind").unwrap_or("vector") != "vector" || fl_doc::jv::has(l, "mask") {
+                continue;
+            }
+            let Some(d) = shown_drawing(doc, l, frame) else { continue };
+            if s(&d, "kind") != Some("vector") || s(&d, "id") == Some(skip_drawing) {
+                continue;
+            }
+            let shapes = list(&d, "shapes");
+            if HitIndex::new(doc, &self.kinds, shapes).top_at(shapes, doc, &self.kinds, x, y, tol).is_some() {
+                return fl_doc::jv::has(l, "locked").then(|| s(l, "name").unwrap_or("").to_string());
+            }
+        }
+        None
     }
 
     pub(super) fn select_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
@@ -470,7 +520,7 @@ impl Draw {
         }
         let moved: Vec<Value> = g.originals.iter().map(|o| transform_picked(store.doc(), &self.kinds, o, &m, &g.parts)).collect();
         let bounds = shapes_bounds(store.doc(), &self.kinds, &moved)?;
-        Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, moved, bounds })
+        Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, page: g.page.clone(), moved, bounds })
     }
 
     pub(super) fn select_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
@@ -551,6 +601,8 @@ impl Draw {
             if let Some((pick, ids)) = place(self, cx, Scope::Whole) {
                 self.land_pick_on(cx, &did, ids, &base, &base_pick, pick);
             }
+            // A box or lasso over only part of a shape picks just that part (cut out when it moves or changes).
+            self.pick_part(cx, &area);
             return;
         }
         let Some((probe, _)) = place(self, cx, Scope::Whole) else { return };
@@ -662,9 +714,10 @@ impl Draw {
         let Some(d) = vector_drawing(cx.store) else { return Cursor::Default };
         let did = s(&d, "id").unwrap_or("").to_string();
         let selection = cx.store.ui().selection.clone();
-        let sel = selected_on(&d, &selection);
-        let parts = self.sel.current_parts(&did, &selection);
-        if let Some(b) = picked_bounds(cx.store.doc(), &self.kinds, &sel, &parts) {
+        let cut = self.pending_cut(cx.store).map(|c| c.lifted.clone());
+        let sel = cut.clone().unwrap_or_else(|| selected_on(&d, &selection));
+        let parts = if cut.is_some() { PartMap::new() } else { self.sel.current_parts(&did, &selection) };
+        if let Some(b) = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &sel) } else { picked_bounds(cx.store.doc(), &self.kinds, &sel, &parts) } {
             let bx = handle_box(b, &parts, cx.zoom);
             match hit_handle(&bx, e.x, e.y, cx.zoom) {
                 Some(Handle::Nw | Handle::Se) => return Cursor::ResizeNwse,
@@ -693,7 +746,12 @@ impl Draw {
         }
         if super::is_merge(cx.store) {
             let moved: Vec<Value> = originals.iter().filter_map(|o| ids.iter().find(|(id, _)| Some(id.as_str()) == s(o, "id")).map(|(_, mm)| transform_picked(cx.store.doc(), &self.kinds, o, mm, parts))).collect();
-            let before = super::active_shapes(cx.store);
+            // Part of a merged shape picked with a box lands from the drawing as it is cut.
+            let before = match self.pending_cut(cx.store) {
+                Some(c) => c.shapes.clone(),
+                None => super::active_shapes(cx.store),
+            };
+            self.sel.cut = None;
             let next = {
                 let cache = self.items.borrow();
                 match (super::Shapes::read(&before, &cache), super::Shapes::read(&moved, &cache)) {
@@ -810,11 +868,18 @@ impl Draw {
         let Some(d) = drawing else { return out };
         let (sel, parts, b0) = match g.filter(|g| g.mode != Mode::Marquee) {
             Some(g) => (g.originals.clone(), g.parts.clone(), g.bounds),
-            None => {
-                let sel = selected_on(&d, &selection);
-                let b = picked_bounds(store.doc(), &self.kinds, &sel, &now_parts);
-                (sel, now_parts, b)
-            }
+            None => match self.pending_cut(store) {
+                Some(c) => {
+                    let sel = c.lifted.clone();
+                    let b = shapes_bounds(store.doc(), &self.kinds, &sel);
+                    (sel, PartMap::new(), b)
+                }
+                None => {
+                    let sel = selected_on(&d, &selection);
+                    let b = picked_bounds(store.doc(), &self.kinds, &sel, &now_parts);
+                    (sel, now_parts, b)
+                }
+            },
         };
         let Some(b0) = b0 else { return out };
         if sel.is_empty() {

@@ -1,0 +1,13 @@
+Electron on the left, native on the right, dark and light. Made by native/scripts/tools-ab.sh.
+
+eyedrop-*: draw a rectangle and a circle, press I, click the gold of the rectangle, press B and draw a line. Both end with a gold line.
+cut-*: on a merge layer (J), a box over part of a shape picks just that part; dragging it cuts it out of the shape and moves it.
+options-rect-*, options-fill-*, options-eye-*: the Tool options panel for the rectangle, the paint bucket and the eyedropper.
+shapes-*: re-shot after a fix (below), so both sides end with the same big square and a short 45 degree line.
+
+What was wrong with the earlier shapes clips (brand/ab/native-tools-2/shapes-*): the app, not the driver. The native canvas reads Shift, Alt and Ctrl
+once a frame, not with each pen sample, and a shape takes its Shift and Alt from the sample that ends the drag. The driver let go of the key in the
+same instant as the button, so by the frame that handled the last sample the key was already up: the line was not held to 45 degrees and the
+Shift+Alt rectangle came out as a plain small one. Now a press ends as the keys were held in it (Draw::apply keeps the keys of the last press or
+move and gives them to the lift), with a test (a_key_let_go_with_the_button_still_counts_for_the_whole_press). A quick hand does the same, so it was
+a real bug, not just the test driver.
