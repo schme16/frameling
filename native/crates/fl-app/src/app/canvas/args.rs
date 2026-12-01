@@ -45,6 +45,12 @@ pub struct Args {
     pub pen_debug: bool,
     /// Put a remembered-answer question as the app would the first time it comes up: `choice.id` for the sheet, `choice.id:toast` for the usual thing with a toast.
     pub ask: Option<String>,
+    /// Open one of the file windows at the start (`new`, `welcome`, `custom`, `examples`, `pixel`, `recent`, `recover`, `unsaved`), for pictures.
+    pub show: Option<String>,
+    /// Start with the drawing marked as having unsaved changes, for pictures of the question.
+    pub dirty: bool,
+    /// Save the opened drawing to this file as soon as it is in, say what it cost, and quit (`--save-test`).
+    pub save_test: Option<PathBuf>,
 }
 
 /// Reads the arguments after the program's name. A word that is not a flag is the file.
@@ -67,6 +73,9 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--open-all" => out.open_all = true,
             "--timeline-fit" => out.timeline_fit = true,
             "--pen-debug" => out.pen_debug = true,
+            "--show" => out.show = Some(it.next().ok_or("--show needs a window name")?),
+            "--dirty" => out.dirty = true,
+            "--save-test" => out.save_test = Some(it.next().ok_or("--save-test needs a file name")?.into()),
             "--timeline-h" => out.timeline_h = Some(number("--timeline-h", it.next())? as f32),
             "--theme" => out.theme = Some(it.next().ok_or("--theme needs dark or light")?),
             "--scrub-dir" => out.scrub_dir = Some(it.next().ok_or("--scrub-dir needs a folder")?.into()),
