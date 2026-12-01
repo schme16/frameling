@@ -75,11 +75,18 @@ pub struct ArtboardsPanel {
     menu: Option<(String, egui::Pos2)>,
     /// What is typed in the fields below the list, by field, with the board it is for.
     typed: HashMap<&'static str, (String, String)>,
+    /// Told apart from the panel's own fields when the Artboard tool's options hold a second set at the same time.
+    tag: &'static str,
 }
 
 impl ArtboardsPanel {
+    /// The copy the Artboard tool's options use: the same fields, with ids of their own.
+    pub fn for_tool_options(boards: Rc<Boards>) -> ArtboardsPanel {
+        ArtboardsPanel { tag: "tool", ..ArtboardsPanel::new(boards) }
+    }
+
     pub fn new(boards: Rc<Boards>) -> ArtboardsPanel {
-        ArtboardsPanel { boards, renaming: None, query: String::new(), asked: false, thumbs: HashMap::new(), made_for: (0, 0), drag: None, menu: None, typed: HashMap::new() }
+        ArtboardsPanel { boards, renaming: None, query: String::new(), asked: false, thumbs: HashMap::new(), made_for: (0, 0), drag: None, menu: None, typed: HashMap::new(), tag: "" }
     }
 }
 
@@ -363,7 +370,7 @@ impl Panel for ArtboardsPanel {
         ui.add_space(4.0);
 
         // The settings of the open board, and what a variation can do.
-        self.below(ui, cx, sk, &doc, &open, &mut acts);
+        self.below(ui, cx, sk, &doc, &open, &mut acts, true);
         self.context_menu(ui.ctx(), cx, sk, &doc, &all, can_vary, &mut acts);
         self.boards.find.set(false);
         self.apply(acts, cx);
@@ -407,7 +414,7 @@ impl ArtboardsPanel {
         if entry.0 != board {
             *entry = (board.to_string(), now.to_string());
         }
-        let id = Id::unique(("ab-field", key));
+        let id = Id::unique(("ab-field", self.tag, key));
         let focused = ui.memory(|m| m.has_focus(id));
         if !focused && entry.1 != now {
             entry.1 = now.to_string();
@@ -426,12 +433,37 @@ impl ArtboardsPanel {
         None
     }
 
-    fn below(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, doc: &Value, open: &str, acts: &mut Vec<Act>) {
+    /// The Artboard tool's options (`ArtboardToolOptions` in `src/artboards/options.tsx`): its tip, the open artboard's name, size and
+    /// background, and the New artboard and Fit all buttons.
+    pub fn tool_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
+        let pal = cx.pal.clone();
+        let sk = Skin::new(&pal, cx.look);
+        let doc = cx.store.borrow().doc().clone();
+        let mut acts: Vec<Act> = Vec::new();
+        controls::tip(ui, sk, "Drag on the empty space to make an artboard. Drag one to move it, its edges to resize it. Alt+drag copies it.");
+        ui.add_space(8.0);
+        let open = active_id(&doc);
+        self.below(ui, cx, sk, &doc, &open, &mut acts, false);
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            if controls::button(ui, sk, "ab-tool-new", "New artboard", false, true).clicked() {
+                acts.push(Act::New);
+            }
+            if has_artboards(&doc) && controls::button(ui, sk, "ab-tool-fit", "Fit all", false, true).clicked() {
+                acts.push(Act::FitAll);
+            }
+        });
+        self.apply(acts, cx);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn below(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, doc: &Value, open: &str, acts: &mut Vec<Act>, with_variation: bool) {
         let Some(a) = find_artboard(doc, open) else { return };
         let pal = cx.pal.clone();
         let w = ui.available_width();
         // What a variation can do.
-        if let Some(src) = has(&a, "variationOf").then(|| source_of(doc, &a)).flatten() {
+        if let Some(src) = has(&a, "variationOf").then(|| source_of(doc, &a)).flatten().filter(|_| with_variation) {
             controls::head(ui, sk, "Variation", None);
             controls::tip(ui, sk, &format!("A linked copy of {}. Change things here and only those things differ; the rest follows the original.", s_or_empty(&src, "name")));
             ui.horizontal_wrapped(|ui| {
@@ -446,7 +478,9 @@ impl ArtboardsPanel {
         if family.len() > 1 {
             let _ = &family;
         }
-        controls::head(ui, sk, "This artboard", None);
+        if with_variation {
+            controls::head(ui, sk, "This artboard", None);
+        }
         let name = s_or_empty(&a, "name").to_string();
         if let Some(n) = self.field(ui, sk, "name", open, "Name", &name, "", w) {
             acts.push(Act::Name(open.to_string(), n));
@@ -487,7 +521,7 @@ impl ArtboardsPanel {
                 acts.push(Act::Background(open.to_string(), Some(v.trim().to_string())));
             }
         }
-        if controls::toggle(ui, sk, "ab-see", "See-through", see, true) {
+        if controls::toggle(ui, sk, ("ab-see", self.tag), "See-through", see, true) {
             acts.push(Act::Background(open.to_string(), if see { Some("#ffffff".into()) } else { None }));
         }
         let _ = pal;

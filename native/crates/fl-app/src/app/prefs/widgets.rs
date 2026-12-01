@@ -64,7 +64,7 @@ pub enum Control {
     /// A range with the number beside it.
     Slider { value: f64, min: f64, max: f64, step: f64, text: String },
     /// A drop-down list (the remembered answers).
-    Select { options: Vec<Opt>, value: String, max: f32 },
+    Select { options: Vec<Opt>, value: String, max: f32, min: f32 },
     /// One or more buttons side by side.
     Buttons(Vec<Btn>),
     /// A box of words (the address, a key hidden as dots) or, when `edit`, a text box to type in, with buttons beside it (today's `.rd-code` and `.rd-port`).
@@ -135,9 +135,9 @@ impl Control {
                 vec2(w + 2.0 * (options.len().saturating_sub(1)) as f32 + 6.0 + 2.0, SEG_H + 8.0)
             }
             Control::Slider { text, .. } => vec2(SLIDER_W + 8.0 + text_w(ui, text, font(cx.look, 700, m.fs)).max(40.0), 24.0),
-            Control::Select { options, max, .. } => {
+            Control::Select { options, max, min, .. } => {
                 let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
-                vec2(select_width(ui.painter(), cx.look, &labels, *max), select_height(cx.look))
+                vec2(select_width(ui.painter(), cx.look, &labels, *max).max(*min), select_height(cx.look))
             }
             Control::Buttons(bs) => {
                 let sizes: Vec<_> = bs.iter().map(|b| btn_size(ui, cx, b)).collect();
@@ -473,6 +473,37 @@ pub fn title(ui: &mut Ui, cx: &Cx, text: &str) -> Rect {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 20.0), Sense::hover());
     ui.painter().galley(pos2(r.left(), r.top() + 10.0), g, Color32::PLACEHOLDER);
     r
+}
+
+/// A page or group title with its own on/off switch hard right, opposite the heading (`PrefTitle.tsx`): the words On or Off, then the
+/// switch. `group` is the smaller heading used inside a page. Says what the person did, if anything.
+pub fn title_switch(ui: &mut Ui, cx: &mut Cx, id: Id, text: &str, group: bool, on: bool, enabled: bool) -> (Rect, Option<bool>) {
+    let m = cx.look.metrics();
+    let g = layout(ui.painter(), text, font(cx.look, 800, if group { 15.0 } else { 18.0 }), cx.pal.text);
+    let (above, below) = if group { (22.0, 8.0) } else { (10.0, 10.0) };
+    let h = g.size().y.max(SWITCH_H) + above + below;
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+    let mid = r.top() + above + g.size().y.max(SWITCH_H) / 2.0;
+    ui.painter().galley(pos2(r.left(), mid - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    let sw = Rect::from_center_size(pos2(r.right() - SWITCH_W / 2.0, mid), vec2(SWITCH_W, SWITCH_H));
+    // A greyed switch is not telling you its state, so it has no word.
+    if enabled {
+        let state = layout(ui.painter(), if on { "On" } else { "Off" }, font(cx.look, 700, m.fs_small), cx.pal.muted);
+        ui.painter().galley(pos2(sw.left() - 10.0 - state.size().x, mid - state.size().y / 2.0), state, Color32::PLACEHOLDER);
+    }
+    let out = match control(ui, cx, id, sw, &Control::Switch { on }, enabled) {
+        Some(Change::Switch(v)) => Some(v),
+        _ => None,
+    };
+    (r, out)
+}
+
+/// What the switch above means right now, in the page's own text colour and small (`.ui-pref-title-status`).
+pub fn status(ui: &mut Ui, cx: &Cx, text: &str) {
+    let m = cx.look.metrics();
+    let g = ui.painter().layout_job(egui::text::LayoutJob::simple(text.to_string(), font(cx.look, 400, m.fs_small), cx.pal.text, ui.available_width()));
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 12.0), Sense::hover());
+    ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
 }
 
 /// A small heading over a group (`h4` in the keyboard list, 11px spaced capitals).

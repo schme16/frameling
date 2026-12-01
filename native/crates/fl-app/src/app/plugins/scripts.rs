@@ -762,10 +762,20 @@ impl Scripts {
         }
         if self.in_window.get() {
             let mut open = true;
+            // Where today's `windowBox` puts it (`place.ts`): near the middle of the work area under the menu bar, and a little
+            // further down and across for each window already open, so none lands on another or on the bar.
+            let top = look.metrics().bar_h;
+            let screen = ctx.content_rect();
+            let work = egui::Rect::from_min_max(egui::pos2(screen.left(), screen.top() + top), screen.max);
+            let others = self.shared.panels.borrow().iter().filter(|p| p.open).count();
+            let b = window_box(work.size(), others);
+            let size = egui::vec2(b.2, b.3);
             egui::Window::new(RichText::new("Scripts").strong().color(pal.text))
                 .id(Id::unique("scripts-window"))
                 .open(&mut open)
-                .default_size(egui::vec2(900.0, 420.0))
+                .default_pos(work.min + egui::vec2(b.0, b.1))
+                .default_size(size)
+                .constrain_to(work)
                 .frame(egui::Frame::new().fill(pal.panel).stroke(egui::Stroke::new(1.0, pal.line)).corner_radius(egui::CornerRadius::same(look.metrics().radius as u8)).inner_margin(egui::Margin::same(12)).shadow(pal.shadow.egui()))
                 .show(ctx, |ui| self.ui(ui, &pal));
             if !open {
@@ -842,4 +852,45 @@ pub fn register(p: &Rc<Plugins>, shell: &mut Shell) {
     shell.commands.register("scripts.stop", Handler::new(move || {
         me.scripts.stop();
     }).enabled(move || me2.scripts.running()).reason(|| Some("No script is running right now.".into())));
+}
+
+/// The size a Scripts window opens at (`WINDOW_SIZE` in `place.ts`).
+pub const WINDOW_SIZE: (f32, f32) = (820.0, 440.0);
+
+/// Where a new Scripts window goes in a work area of this size, as (x, y, w, h) from its top left (`windowBox` in `place.ts`): near the
+/// middle, clear of the edges and no bigger than the area, then cascaded 28 px for each window already open, kept inside.
+pub fn window_box(area: egui::Vec2, open_already: usize) -> (f32, f32, f32, f32) {
+    let w = WINDOW_SIZE.0.min((area.x - 80.0).max(380.0));
+    let h = WINDOW_SIZE.1.min((area.y - 120.0).max(320.0));
+    let step = 28.0 * (open_already % 6) as f32;
+    let x = ((area.x - w) / 2.0).round().max(20.0) + step;
+    let y = ((area.y - h) / 2.0).round().max(8.0) + step;
+    (x.min((area.x - w).max(0.0)), y.min((area.y - h).max(0.0)), w, h)
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::*;
+
+    #[test]
+    fn a_new_window_sits_inside_the_work_area_near_the_middle() {
+        let (x, y, w, h) = window_box(egui::vec2(1600.0, 964.0), 0);
+        assert_eq!((w, h), (820.0, 440.0));
+        assert_eq!((x, y), (390.0, 262.0));
+    }
+
+    #[test]
+    fn a_small_screen_shrinks_it_and_keeps_it_inside() {
+        let (x, y, w, h) = window_box(egui::vec2(1280.0, 684.0), 0);
+        assert!(x >= 0.0 && y >= 8.0 && x + w <= 1280.0 && y + h <= 684.0);
+        let (x, y, w, h) = window_box(egui::vec2(500.0, 400.0), 5);
+        assert!(x + w <= 500.0 + 0.5 && y + h <= 400.0 + 0.5 && x >= 0.0 && y >= 0.0);
+    }
+
+    #[test]
+    fn each_open_window_moves_the_next_one_down_and_across() {
+        let a = window_box(egui::vec2(1600.0, 964.0), 0);
+        let b = window_box(egui::vec2(1600.0, 964.0), 1);
+        assert_eq!((b.0 - a.0, b.1 - a.1), (28.0, 28.0));
+    }
 }

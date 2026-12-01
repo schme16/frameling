@@ -55,12 +55,21 @@ impl super::ToolOptionsPanel {
     pub(super) fn zoom_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         controls::tip(ui, s, "Click to zoom in. Alt+click to zoom out. Drag a box to zoom right to it.");
         ui.add_space(GAP);
-        for (id, label, command) in [("zoom-in", "Zoom in", "view.zoomIn"), ("zoom-out", "Zoom out", "view.zoomOut"), ("zoom-fit", "Fit to window", "view.fit"), ("zoom-100", "100%", "view.zoom100")] {
-            if controls::button(ui, s, id, label, true, true).clicked() {
-                cx.shell.request(command);
-            }
-            ui.add_space(4.0);
-        }
+        view_buttons(ui, cx, s);
+    }
+
+    pub(super) fn hand_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        controls::tip(ui, s, "Drag to move the page around. You can also hold Space while using any tool, or use the middle mouse button.");
+        ui.add_space(GAP);
+        view_buttons(ui, cx, s);
+    }
+
+    /// The Gradient tool's options (`GradientToolOptions.tsx`). Today's repeat the fill and outline boxes, the kinds of paint and the
+    /// gradient bar here; they are in the Colours section of Properties, so this says so under the tip.
+    pub(super) fn gradient_options(&mut self, ui: &mut Ui, s: Skin) {
+        controls::tip(ui, s, "Drag across a shape to set where its gradient starts and ends. Drag the square ends to adjust. Shift keeps 45 degree steps.");
+        ui.add_space(GAP);
+        controls::tip(ui, s, "The fill and outline boxes, what they are made of and the gradient's colours are in the Colours section.");
     }
 
     pub(super) fn camera_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
@@ -124,4 +133,16 @@ impl super::ToolOptionsPanel {
         ui.add_space(GAP);
         controls::tip(ui, s, "Click the picture to leave a note, then type. A note on a frame only shows while you are on that frame; a note on the page shows all the time. You can move any note later from its card.");
     }
+}
+
+/// Zoom in, Zoom out, Fit to window, 100% and Centre, side by side and wrapping (`Buttons` in `ViewOptions.tsx`).
+fn view_buttons(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+        for (id, label, command) in [("view-in", "Zoom in", "view.zoomIn"), ("view-out", "Zoom out", "view.zoomOut"), ("view-fit", "Fit to window", "view.fit"), ("view-100", "100%", "view.zoom100"), ("view-centre", "Centre", "view.center")] {
+            if controls::button(ui, s, id, label, false, true).clicked() {
+                cx.shell.request(command);
+            }
+        }
+    });
 }

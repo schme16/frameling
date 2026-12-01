@@ -30,7 +30,7 @@ fn shown(v: &Value) -> String {
 
 /// A drop-down list of `(value, label)` pairs, `w` wide. Gives the value picked.
 pub fn select(ui: &mut Ui, cx: &mut Cx, id: Id, options: &[(String, String)], value: &str, w: f32, enabled: bool) -> Option<String> {
-    let c = Control::Select { options: options.iter().map(|(v, l)| Opt::new(v, l)).collect(), value: value.to_string(), max: w };
+    let c = Control::Select { options: options.iter().map(|(v, l)| Opt::new(v, l)).collect(), value: value.to_string(), max: w, min: 0.0 };
     let size = c.size(ui, cx);
     let (r, _) = ui.allocate_exact_size(egui::vec2(w.max(size.x), size.y), egui::Sense::hover());
     match crate::app::prefs::widgets::control(ui, cx, id, r, &c, enabled) {

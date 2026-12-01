@@ -92,6 +92,29 @@ impl<'a, 'b> PageCx<'a, 'b> {
         self.note(r, idx);
     }
 
+    /// A page title (or, with `group`, a smaller heading inside a page) with its on/off switch hard right, as today's `PrefTitle` has it.
+    /// `said` is the words the search finds it by. `enabled` false greys the switch. Gives the new setting when it was flipped.
+    pub fn title_switch(&mut self, key: &str, text: &str, said: &str, group: bool, on: bool, enabled: bool) -> Option<bool> {
+        let idx = self.said.len();
+        self.said.push(said.to_string());
+        let lit = self.lit_now(idx);
+        let id = self.salt.with(key);
+        let (r, out) = widgets::title_switch(self.ui, self.cx, id, text, group, on, enabled);
+        if lit > 0.0 {
+            let m = self.cx.look.metrics();
+            let a = lit.clamp(0.0, 1.0);
+            self.ui.painter().rect_filled(r, widgets::cr(m.radius_small), widgets::with_alpha_pub(self.cx.pal.focus, 0.26 * a));
+        }
+        self.note(r, idx);
+        crate::app::quests::targets::note(self.ui.ctx(), &format!("prefs:{key}"), r);
+        out
+    }
+
+    /// What a title's switch means now, under its words.
+    pub fn status(&mut self, text: &str) {
+        widgets::status(self.ui, self.cx, text);
+    }
+
     /// A small heading over a group.
     pub fn group(&mut self, text: &str) {
         let idx = self.said.len();
