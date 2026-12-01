@@ -73,6 +73,7 @@
 }
 .rg-part select {
   max-width: 55%;
+  min-width: min(var(--fit-w, 0px), 55%);
   font: inherit;
   color: var(--text);
   background: var(--raised);

@@ -36,7 +36,8 @@ export function isTypingTarget(t: EventTarget | null): boolean {
   if (!(t instanceof HTMLElement)) return false;
   if (t.isContentEditable) return true;
   const tag = t.tagName;
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  // An open drop-down's list is part of the page now (renderer/theme.css, base-select), so its keys land on an answer (OPTION).
+  if (tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION' || tag === 'OPTGROUP') return true;
   if (tag === 'INPUT') return !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test((t as HTMLInputElement).type);
   return false;
 }

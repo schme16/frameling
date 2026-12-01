@@ -126,6 +126,8 @@ if (new URLSearchParams(location.search).has('debug')) {
     saveQuestion: (neverSaved = false) => void askSaveInPage(neverSaved ? 'Untitled' : 'Ball bounce', neverSaved),
     // The timeline's frame width (pixels a frame), for shots of a zoom the slider is too coarse to land on.
     timelineZoom: (cw: number) => setTl({ cw }),
+    // Picks a clip by its place in the list (null for none), so the Clip panel shows its fields.
+    pickClip: (n: number | null) => setTl({ clipId: n === null ? null : store().get().doc.clips[n]?.id ?? null }),
     // Picks the drawings at these frames on a layer (by name, or the last one), for shots of picked keys: clicking
     // one and then holding Shift lands differently every run, which is no good for an A/B.
     pickKeys: (frames: number[], layerName?: string) => {

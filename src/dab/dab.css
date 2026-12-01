@@ -6,6 +6,7 @@
 }
 .dab-select {
   width: 100%;
+  min-width: 0;
   padding: 6px 8px;
   border-radius: var(--radius-small);
   border: 1px solid var(--line);
