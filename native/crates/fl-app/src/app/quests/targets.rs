@@ -62,6 +62,17 @@ pub fn key_for_selector(sel: &str) -> Option<String> {
     if tl("How long to hold this drawing") {
         return Some("cmd:timeline.hold2".into());
     }
+    // The Streaming page's rows (Go live): the page's own names for them.
+    let prefs = |row: &str| Some(format!("prefs:{row}"));
+    match sel {
+        "[data-testid=\"audience.switch\"]" => return prefs("streaming.audience"),
+        "[data-testid=\"streamdoor.firebotSetup\"]" => return prefs("door.firebot"),
+        "[data-testid=\"streamdoor.prefs\"]" => return prefs("door.address"),
+        "[data-testid=\"twitch.connect\"]" | "[data-testid=\"twitch.connectBox\"]" => return prefs("twitch.connect"),
+        "[data-testid=\"streamoverlay.copy\"]" | "[data-testid=\"streamoverlay.prefs\"]" => return prefs("overlay.address"),
+        "[data-testid=\"streamoverlay.test\"]" => return prefs("overlay.test"),
+        _ => {}
+    }
     match sel {
         ".cv-root" => Some("canvas".into()),
         ".tl-header .tl-play" => Some("cmd:timeline.play".into()),

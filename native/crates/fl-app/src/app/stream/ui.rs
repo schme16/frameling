@@ -60,6 +60,10 @@ pub struct UiSt {
     pub key_shown_until: f64,
     pub overlay_shown_until: f64,
     pub port_text: String,
+    /// Things done on the Streaming page this session, for the Go live checks (`walk.rs`).
+    pub marks: std::collections::HashSet<&'static str>,
+    /// The Firebot setup file's "where to save" question, while it is open (Some(true) once saved).
+    pub firebot: Option<std::sync::mpsc::Receiver<Option<bool>>>,
 }
 
 /// The colours and the look, together, for a frame.

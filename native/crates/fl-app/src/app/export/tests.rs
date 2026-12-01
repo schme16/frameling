@@ -28,7 +28,7 @@ fn rig(tag: &str) -> Rig {
     let (doc, blobs) = kitchen_sink();
     let mut store = Store::new(doc.clone());
     store.load(doc, blobs, Some("kitchen.frameling".into()), None);
-    let export = Export::with_saved(&ctx, Rc::new(RefCell::new(store)), Saved::load_from(Some(dir.join("config").join("export.json"))));
+    let mut export = Export::with_saved(&ctx, Rc::new(RefCell::new(store)), Saved::load_from(Some(dir.join("config").join("export.json"))));
     export.register(&mut shell);
     Rig { ctx, shell, export, dir }
 }
@@ -157,4 +157,24 @@ fn a_problem_comes_back_in_the_window_in_plain_words() {
     r.until("the window to come back", |e| matches!(e.stage, Stage::Dialog(_)));
     assert!(r.window().error.is_some());
     let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn export_all_reads_every_saved_way_in_order_and_leaves_out_one_it_cannot_read() {
+    let way = |id: &str, format: &str| {
+        let s = ExportSettings { format: format.into(), range: RangeKind::Frame, scale: 0.25, ..Default::default() };
+        serde_json::json!({"id": id, "name": id, "settings": serde_json::to_value(&s).unwrap()})
+    };
+    let doc = serde_json::json!({"exports": {"ways": [way("a", "png"), serde_json::json!({"id": "bad", "name": "bad", "settings": {"scale": "wide"}}), way("b", "jpeg")]}});
+    let got: Vec<String> = saved_ways(&doc).into_iter().map(|s| s.format).collect();
+    assert_eq!(got, vec!["png", "jpeg"]);
+    assert!(saved_ways(&serde_json::json!({})).is_empty());
+}
+
+#[test]
+fn export_all_with_no_saved_ways_opens_the_window_and_says_so() {
+    let mut r = rig("none");
+    r.export.shared.cmds.borrow_mut().push(Cmd::All);
+    r.until("the window", |e| matches!(e.stage, Stage::Dialog(_)));
+    assert!(r.export.queue.is_empty());
 }

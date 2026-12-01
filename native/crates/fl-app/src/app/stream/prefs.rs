@@ -44,9 +44,12 @@ pub fn show(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &C
     pc.show_words = true;
     pc.intro(if !on { "The streaming tools are tucked away. Switch it on to bring them all back, or pick single ones under Choose one by one." } else if audience_on { "Audience features are on." } else { "Audience features are off, so none of these does anything yet. They only work once you switch on audience features, below." });
     if on {
-        if let Some(Change::Button(i)) = pc.row("streaming.start", "Getting your viewers taking part", Some("Twitch events need only a connection. Votes, guesses and typed prompts need a chat bot as well. Read the whole route on one page."), Some(Control::Buttons(vec![Btn::new("Show me how").small().icon("help"), Btn { enabled: false, ..Btn::new("Walk me through it").small() }])), None) {
-            let _ = i;
-            s.hub.asks.request(crate::app::ask::Request::Help { topic: "viewers-take-part".into(), anchor: None });
+        if let Some(Change::Button(i)) = pc.row("streaming.start", "Getting your viewers taking part", Some("Twitch events need only a connection. Votes, guesses and typed prompts need a chat bot as well. Read the whole route on one page."), Some(Control::Buttons(vec![Btn::new("Show me how").small().icon("help"), Btn::new("Walk me through it").small()])), None) {
+            if i == 1 {
+                s.hub.run_command("audience.walk");
+            } else {
+                s.hub.asks.request(crate::app::ask::Request::Help { topic: "viewers-take-part".into(), anchor: None });
+            }
         }
     }
     pc.show_words = was_words;
@@ -209,7 +212,9 @@ fn twitch_box(pc: &mut PageCx, s: &Rc<Stream>) {
                 }
             }
             _ => {
-                if ui.add_enabled(status.app != AppKind::None && !kinds.is_empty(), egui::Button::new("Connect Twitch")).clicked() {
+                let connect = ui.add_enabled(status.app != AppKind::None && !kinds.is_empty(), egui::Button::new("Connect Twitch"));
+                crate::app::quests::targets::note(ui.ctx(), "prefs:twitch.connect", connect.rect);
+                if connect.clicked() {
                     pick = Some(0);
                 }
                 if status.app != AppKind::None && kinds.is_empty() {
@@ -472,7 +477,9 @@ fn door_box(pc: &mut PageCx, s: &Rc<Stream>, audience_on: bool) {
     if let Some(Change::Button(_)) = pc.row("door.try", "Try it", Some("Copies one line to paste into a terminal, with your address and key in it. If the door works, you get a list of actions back. It is copied, never shown."), Some(Control::Buttons(vec![Btn { enabled: st.running, ..Btn::new("Copy a test command").small().quiet() }])), None) {
         s.hub.run_command("streamdoor.copyTest");
     }
-    pc.row("door.firebot", "Firebot setup file", Some("Adds !vote, !guess and !prompt to Firebot in one import. It has the address but not the key: Firebot asks you to paste that."), Some(Control::Buttons(vec![Btn::new("Save the setup file").small().quiet()])), Some("Arrives with the setup files for chat bots."));
+    if let Some(Change::Button(_)) = pc.row("door.firebot", "Firebot setup file", Some("Adds !vote, !guess and !prompt to Firebot in one import. It has the address but not the key: Firebot asks you to paste that."), Some(Control::Buttons(vec![Btn::new("Save setup file").small().quiet()])), None) {
+        s.hub.run_command("streamdoor.firebotSetup");
+    }
     if pc.ui.button("How the actions door works").clicked() {
         s.hub.asks.request(crate::app::ask::Request::Help { topic: "actions-door".into(), anchor: None });
     }

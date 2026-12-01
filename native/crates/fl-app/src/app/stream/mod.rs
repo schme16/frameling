@@ -25,6 +25,7 @@ pub mod server;
 pub mod twitch;
 pub mod ui;
 pub mod view;
+pub mod walk;
 #[cfg(test)]
 mod tests;
 
@@ -375,6 +376,7 @@ impl Stream {
 
     /// Once a frame, before anything is drawn.
     pub fn frame(&self, canvas: &mut CanvasView, reduce_motion: bool) {
+        self.poll_firebot_setup();
         let n = now();
         let mut jobs: Vec<server::Job> = vec![];
         let mut events: Vec<Event> = vec![];

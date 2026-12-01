@@ -5,6 +5,7 @@
 pub mod ai;
 pub mod ai_text;
 pub mod apng;
+pub mod artboard_atlas;
 pub mod carries;
 pub mod clip_play;
 pub mod contact;
@@ -29,6 +30,7 @@ pub mod stickers;
 pub mod stills;
 pub mod svg;
 pub mod svg_anim;
+pub mod timelapse;
 pub mod trim_native;
 pub mod video;
 pub mod ways;

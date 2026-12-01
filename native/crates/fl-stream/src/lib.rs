@@ -14,6 +14,7 @@ pub mod twitch;
 pub mod eventsub;
 pub mod scrub;
 pub mod door;
+pub mod firebot;
 pub mod overlay;
 pub mod board;
 pub mod quill;
