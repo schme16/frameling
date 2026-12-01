@@ -9,16 +9,22 @@
 
 pub mod args;
 pub mod backdrop;
+pub mod boards;
+pub mod chip;
 pub mod commands;
 pub mod compose;
 pub mod ctl;
 pub mod dab_overlay;
+pub mod extras;
 pub mod keys;
 pub mod load;
 pub mod perf_doc;
 pub mod onion;
+pub mod overlays;
 pub mod playback;
+pub mod ruler_ticks;
 pub mod surface;
+pub mod surround;
 pub mod turn;
 pub mod view;
 pub mod wheel;
@@ -26,7 +32,6 @@ pub mod wheel;
 #[cfg(test)]
 mod testutil;
 
-use crate::app::shell::tip::TipExt;
 use backdrop::CanvasColours;
 use commands::{Act, Queue, Shared};
 use compose::{build_canvas_scene, CanvasFrame, ViewSettings};
@@ -893,26 +898,13 @@ impl CanvasView {
         compose::slide_region(&m, &[(b.x, b.y), (b.x + b.w, b.y + b.h)], 0.0).is_some()
     }
 
-    /// The little notes over the canvas: the turn chip, a hint, and anything that went wrong.
+    /// What the turn chip says, when the view is turned or flipped (the host draws it in the theme's look, with the icons).
+    pub fn turn_chip(&self) -> Option<chip::ChipInfo> {
+        is_turned(&self.turn).then(|| chip::ChipInfo { what: turn::describe_turn(&self.turn), flipped: self.turn.flip, turned: self.turn.angle != 0.0 })
+    }
+
+    /// The little notes over the canvas: a hint, and anything that went wrong.
     fn chrome(&mut self, ui: &mut egui::Ui, store: &mut Store, rect: egui::Rect) {
-        if is_turned(&self.turn) {
-            let mut straighten = false;
-            egui::Area::new(egui::Id::unique("canvas turn chip")).fixed_pos(rect.center_top() + egui::vec2(0.0, 12.0)).pivot(egui::Align2::CENTER_TOP).fade_in(false).show(ui.ctx(), |ui| {
-                egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(format!("View {}", turn::describe_turn(&self.turn))).strong());
-                            ui.label(egui::RichText::new("Only how you look at it. Your drawing and exports aren't changed. Alt and drag to turn it more.").small().weak());
-                        });
-                        straighten = ui.button(if self.turn.angle != 0.0 { "Straighten" } else { "Unflip" }).tip("Put the page back the way it was. Ctrl+Shift+0 does it too.").clicked();
-                    });
-                });
-            });
-            if straighten {
-                self.run(Act::ResetTurn);
-                ui.ctx().request_repaint();
-            }
-        }
         if let Some((text, until)) = self.hint.clone() {
             if self.now_ms < until {
                 egui::Area::new(egui::Id::unique("canvas hint")).fade_in(false).fixed_pos(rect.center_bottom() - egui::vec2(0.0, 18.0)).pivot(egui::Align2::CENTER_BOTTOM).show(ui.ctx(), |ui| {

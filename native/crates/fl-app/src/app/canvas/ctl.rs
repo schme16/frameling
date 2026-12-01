@@ -29,6 +29,8 @@ pub struct DocSize {
     pub h: f64,
     /// The smallest art pixel size of any pixel layer, or 0 when there are none.
     pub art_pixel: f64,
+    /// The box round every artboard, measured from the open one's corner, when there are several (an automatic fit shows them all).
+    pub all_boards: Option<Rect>,
 }
 
 impl DocSize {
@@ -41,7 +43,7 @@ impl DocSize {
                 px = if px != 0.0 { px.min(ps) } else { ps };
             }
         }
-        DocSize { w: num("width"), h: num("height"), art_pixel: px }
+        DocSize { w: num("width"), h: num("height"), art_pixel: px, all_boards: super::boards::all_boards_rect(doc) }
     }
 }
 
@@ -50,11 +52,13 @@ pub struct ViewCtl {
     pub view: View,
     pub vp: Viewport,
     auto_fit: bool,
+    /// Tile mode is on: the page has a copy on every side, so the fit takes in all nine.
+    pub tile: bool,
 }
 
 impl Default for ViewCtl {
     fn default() -> Self {
-        ViewCtl { view: View { zoom: 1.0, pan_x: 0.0, pan_y: 0.0 }, vp: Viewport::default(), auto_fit: true }
+        ViewCtl { view: View { zoom: 1.0, pan_x: 0.0, pan_y: 0.0 }, vp: Viewport::default(), auto_fit: true, tile: false }
     }
 }
 
@@ -112,8 +116,17 @@ impl ViewCtl {
 
     /// Fit the whole stage in the window. `auto` is for a document opening or the window changing size (the several artboards
     /// fit is not here yet: the page is fitted).
-    pub fn fit(&mut self, _auto: bool, doc: &DocSize) -> bool {
-        let v = fit_view(self.vp.w, self.vp.h, doc.w, doc.h, 48.0, doc.art_pixel, self.vp.room);
+    pub fn fit(&mut self, auto: bool, doc: &DocSize) -> bool {
+        // An automatic fit (a drawing opening, the window changing size) shows every artboard when there are several; the Fit
+        // command itself fits the open page. Tile mode fits all nine copies.
+        let v = match (&doc.all_boards, auto && !self.tile) {
+            (Some(all), true) => fit_rect_view(all, self.vp.w, self.vp.h, 48.0, super::boards::NAME_ROOM),
+            _ if self.tile => {
+                let v = fit_view(self.vp.w, self.vp.h, doc.w * 3.0, doc.h * 3.0, 48.0, doc.art_pixel, self.vp.room);
+                View { zoom: v.zoom, pan_x: v.pan_x + doc.w * v.zoom, pan_y: v.pan_y + doc.h * v.zoom }
+            }
+            _ => fit_view(self.vp.w, self.vp.h, doc.w, doc.h, 48.0, doc.art_pixel, self.vp.room),
+        };
         let changed = self.set_view(v, false, doc);
         self.auto_fit = true;
         changed
@@ -143,7 +156,7 @@ mod tests {
         for (i, sc) in scenarios.iter().enumerate() {
             let pixel_sizes: Vec<f64> = sc["pixelSizes"].as_array().unwrap().iter().map(n).collect();
             let art = pixel_sizes.iter().copied().fold(0.0f64, |m, p| if m != 0.0 { m.min(p) } else { p });
-            let doc = DocSize { w: n(&sc["width"]), h: n(&sc["height"]), art_pixel: art };
+            let doc = DocSize { w: n(&sc["width"]), h: n(&sc["height"]), art_pixel: art, all_boards: None };
             let mut ctl = ViewCtl::default();
             ctl.fit(true, &doc);
             for (k, step) in sc["log"].as_array().unwrap().iter().enumerate() {

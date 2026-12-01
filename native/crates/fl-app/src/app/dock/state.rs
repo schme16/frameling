@@ -585,6 +585,38 @@ impl DockModel {
         self.hide_panel(id);
     }
 
+    // ------------------------------------------------------------ the menus, kept with the workspace
+
+    /// What a saved workspace or workspace file brings for the menus, if anything.
+    fn menus_brought(&self) -> Option<crate::app::shell::menu_edits::MenuEdits> {
+        use crate::app::shell::menu_edits::clean_brought;
+        self.state.user.iter().find(|w| w.id == self.state.workspace_id).and_then(|w| w.menus.as_ref()).and_then(clean_brought)
+    }
+
+    /// The menu changes in force: the person's own for this workspace, else the ones it brings, else none (`menuEditsOf`).
+    pub fn menu_edits(&self) -> crate::app::shell::menu_edits::MenuEdits {
+        use crate::app::shell::menu_edits::sanitize_menu_edits;
+        let own = self.state.menus.as_ref().and_then(|m| m.get(&self.state.workspace_id)).filter(|v| v.is_object()).map(sanitize_menu_edits);
+        own.or_else(|| self.menus_brought()).unwrap_or_default()
+    }
+
+    /// Sets the menu changes for the workspace the person is in. Kept with the workspace, and in its file when it is saved
+    /// (`setWorkspaceMenus`).
+    pub fn set_workspace_menus(&mut self, next: &crate::app::shell::menu_edits::MenuEdits) {
+        use crate::app::shell::menu_edits::{own_after, sanitize_menu_map, with_menu_entry};
+        let brought = self.menus_brought();
+        let own = own_after(next, brought.as_ref());
+        let now = self.state.menus.as_ref().map(|m| sanitize_menu_map(&Value::Object(m.clone())));
+        let map = with_menu_entry(now.as_ref(), &self.state.workspace_id, own);
+        let menus: Option<Map<String, Value>> = map.map(|m| m.0.iter().map(|(k, e)| (k.clone(), e.to_json())).collect());
+        if menus == self.state.menus {
+            return;
+        }
+        let mut s = self.state.clone();
+        s.menus = menus;
+        self.commit(s);
+    }
+
     // ------------------------------------------------------------ the rail, widths, locks
 
     pub fn locks_of(&self) -> Locks {

@@ -51,6 +51,10 @@ pub struct Args {
     pub dirty: bool,
     /// Save the opened drawing to this file as soon as it is in, say what it cost, and quit (`--save-test`).
     pub save_test: Option<PathBuf>,
+    /// Commands to run once the drawing is in, by id (`--run view.rulers`, as often as wanted): the real commands, for pictures.
+    pub run: Vec<String>,
+    /// Open a symbol for editing from one of its instances, as `symbolId:instanceId` (`--edit-symbol`), for pictures.
+    pub edit_symbol: Option<String>,
 }
 
 /// Reads the arguments after the program's name. A word that is not a flag is the file.
@@ -75,6 +79,8 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--pen-debug" => out.pen_debug = true,
             "--show" => out.show = Some(it.next().ok_or("--show needs a window name")?),
             "--dirty" => out.dirty = true,
+            "--run" => out.run.push(it.next().ok_or("--run needs a command id, like view.rulers")?),
+            "--edit-symbol" => out.edit_symbol = Some(it.next().ok_or("--edit-symbol needs symbolId:instanceId")?),
             "--save-test" => out.save_test = Some(it.next().ok_or("--save-test needs a file name")?.into()),
             "--timeline-h" => out.timeline_h = Some(number("--timeline-h", it.next())? as f32),
             "--theme" => out.theme = Some(it.next().ok_or("--theme needs dark or light")?),

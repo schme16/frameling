@@ -21,10 +21,14 @@
 pub mod commands;
 pub mod data;
 pub mod fonts;
+pub mod frost;
+pub mod hover_intent;
 pub mod icons;
 pub mod keyboard;
 pub mod localecmp;
 pub mod matcher;
+pub mod menu_edits;
+pub mod menu_fold;
 pub mod contrast;
 pub mod electron_import;
 pub mod menu_ui;
@@ -33,6 +37,7 @@ pub mod palette;
 pub mod palette_ui;
 pub mod prefs;
 pub mod place;
+pub mod reasons;
 pub mod popup;
 pub mod pointer;
 pub mod theme;
@@ -91,6 +96,21 @@ pub struct Shell {
     resolved_for: Option<(bool, usize)>,
     menu: menu_ui::State,
     bar_rects: Vec<egui::Rect>,
+    /// The blur behind the palette and the question sheet.
+    frost: frost::Frost,
+    /// The menus as Frameling comes with them, before the person's changes (`menu_data` holds them laid over).
+    base_menus: (Vec<menus::MenuDef>, std::collections::HashMap<String, menus::SubmenuDef>),
+    /// The menu changes for this workspace (the dock keeps them with the workspace), and whether they are waiting to be saved there.
+    pub menu_edits: menu_edits::MenuEdits,
+    pub menu_edits_dirty: bool,
+    /// What the Undo on a menu change's toast asks to go back to, taken up at the next frame.
+    menu_undo: std::rc::Rc<std::cell::RefCell<Option<menu_edits::MenuEdits>>>,
+    /// The name of the workspace the menu changes belong to (the host keeps it current).
+    pub workspace_name: String,
+    /// Commands the person took out of every menu, so they don't come back at the bottom of one.
+    hidden_in_menus: HashSet<String>,
+    /// The More button, when some menus are folded into it.
+    more_rect: Option<egui::Rect>,
     palette: palette_ui::State,
     items: Vec<Item>,
     hits: Vec<Hit>,
@@ -123,6 +143,7 @@ impl Shell {
         let themes = Themes::from_json(&serde_json::from_str(data::THEMES).expect("themes.json"));
         let menu_json: serde_json::Value = serde_json::from_str(data::MENUS).expect("menus.json");
         let menu_data = MenuData::from_json(&menu_json);
+        let base_menus = (menu_data.menus.clone(), menu_data.subs.clone());
         let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
         let icons = Icons::from_json(&serde_json::from_str(data::ICONS).expect("icons.json"));
         fonts::install(ctx);
@@ -155,6 +176,14 @@ impl Shell {
             resolved_for: None,
             menu: menu_ui::State::default(),
             bar_rects: Vec::new(),
+            more_rect: None,
+            frost: frost::Frost::default(),
+            base_menus,
+            menu_edits: menu_edits::MenuEdits::default(),
+            menu_edits_dirty: false,
+            menu_undo: Default::default(),
+            workspace_name: "this workspace".into(),
+            hidden_in_menus: HashSet::new(),
             palette: palette_ui::State::default(),
             items: Vec::new(),
             hits: Vec::new(),
@@ -207,7 +236,7 @@ impl Shell {
                 if !self.env.animated && self.menu_data.animation_kind(c) == menus::AnimationKind::Needs {
                     return Some(ADD_ANIMATION_FIRST.to_string());
                 }
-                if self.enabled(c) { None } else { h.reason.as_ref().and_then(|f| f()) }
+                if self.enabled(c) { None } else { h.reason.as_ref().and_then(|f| f()).or_else(|| reasons::reason_for(&c.id, &self.env.reasons)) }
             }
             _ => None,
         }
@@ -343,6 +372,17 @@ impl Shell {
         self.prefs.look
     }
 
+    /// The pattern the theme scatters round the page, when it has one and Preferences > Textures is on.
+    pub fn surround_kind(&self) -> Option<crate::app::canvas::surround::Kind> {
+        if !self.prefs.show_textures {
+            return None;
+        }
+        let mode = self.mode();
+        let id = &self.themes.pick(mode, if mode == Mode::Dark { &self.prefs.dark_theme } else { &self.prefs.light_theme }).id;
+        let based_on = self.prefs.custom_themes.iter().find(|t| &t.id == id).and_then(|t| t.based_on.as_deref());
+        crate::app::canvas::surround::kind_for(id, based_on)
+    }
+
     /// The icons, for a panel that draws its own.
     pub fn icons_mut(&mut self) -> &mut Icons {
         &mut self.icons
@@ -384,6 +424,7 @@ impl Shell {
 
     /// The start of a frame: the keys, the commands they and the menus asked for, and the theme.
     pub fn begin(&mut self, ctx: &Context) {
+        self.take_menu_undo();
         self.system_mode = ctx.system_theme().map(|t| if t == egui::Theme::Light { Mode::Light } else { Mode::Dark });
         self.apply_theme(ctx);
         if self.keymap_for != (self.prefs.keymap_set.clone(), self.prefs.keymap.clone()) {
@@ -424,7 +465,7 @@ impl Shell {
         let typing = ctx.egui_wants_keyboard_input();
         let cx = KeyCx {
             typing,
-            overlay: self.palette.open || self.menu.open.is_some() || self.prefs_win.open || self.asks.has_sheet(),
+            overlay: self.palette.open || self.menu.open.is_some() || self.menu.more || self.prefs_win.open || self.asks.has_sheet(),
             space_held: self.space_held,
             control_wants: false,
             pointer_over_canvas: self.env.pointer_over_canvas,
@@ -499,6 +540,11 @@ impl Shell {
         }
     }
 
+    /// A real window is there: the palette and the question sheet blur what is behind them (see `frost.rs`).
+    pub fn enable_blur(&mut self) {
+        self.frost.enabled = true;
+    }
+
     pub fn palette_open(&self) -> bool {
         self.palette.open
     }
@@ -557,13 +603,56 @@ impl Shell {
 
     fn menu_ctx<'a>(&'a self, tool_enabled: &'a dyn Fn(&[String]) -> bool) -> ResolveCtx<'a> {
         let workspaces = self.registry.all_commands().iter().filter_map(|c| c.id.strip_prefix("view.workspace.").map(str::to_string)).collect();
-        ResolveCtx { data: &self.menu_data, registry: &self.registry, tool_enabled, workspaces, dynamic: &self.dynamic, hidden: HashSet::new() }
+        ResolveCtx { data: &self.menu_data, registry: &self.registry, tool_enabled, workspaces, dynamic: &self.dynamic, hidden: self.hidden_in_menus.clone() }
     }
 
     /// The menus as the bar shows them now.
     pub fn resolve_menus(&self) -> Vec<(menus::MenuDef, Vec<MenuItem>)> {
         let te = |l: &[String]| self.env.tool_enabled(l);
         self.menu_ctx(&te).resolve_menus(!self.env.animated)
+    }
+
+    /// The menus as they are now: what Frameling comes with, with this workspace's changes laid over it (`currentShape`).
+    pub fn menu_shape(&self) -> menu_edits::Shape {
+        let new = if self.prefs_win.choices.remembered_choice("menus.newEntries").as_deref() == Some("leave") { menu_edits::NewEntries::Leave } else { menu_edits::NewEntries::Add };
+        let contributed = |k: &str| self.menu_data.contributed.get(k).cloned().unwrap_or_default();
+        menu_edits::shape_menus(&self.base_menus.0, &self.base_menus.1, &self.menu_edits, new, &contributed)
+    }
+
+    /// Lays the menu changes over the built-in menus, and has the bar and every menu look again.
+    fn apply_menu_edits(&mut self) {
+        let shape = self.menu_shape();
+        self.menu_data.menus = shape.menus;
+        self.menu_data.subs = shape.subs;
+        self.hidden_in_menus = shape.hidden.into_iter().collect();
+        self.resolved_for = None;
+    }
+
+    /// The person changed the menus (the Menus page): they are in force now and wait to be kept with the workspace.
+    pub fn set_menu_edits(&mut self, e: menu_edits::MenuEdits) {
+        if e == self.menu_edits {
+            return;
+        }
+        self.menu_edits = e;
+        self.menu_edits_dirty = true;
+        self.apply_menu_edits();
+    }
+
+    /// An Undo on a toast about the menus was pressed: put the changes back as they were.
+    pub fn take_menu_undo(&mut self) {
+        let back = self.menu_undo.borrow_mut().take();
+        if let Some(e) = back {
+            self.set_menu_edits(e);
+        }
+    }
+
+    /// The changes the dock holds for the workspace (it changed, or was undone): take them over, unless there is a change of ours not yet kept.
+    pub fn sync_menu_edits(&mut self, from_dock: menu_edits::MenuEdits) {
+        if self.menu_edits_dirty || from_dock == self.menu_edits {
+            return;
+        }
+        self.menu_edits = from_dock;
+        self.apply_menu_edits();
     }
 
     fn refresh_menus(&mut self) {
@@ -603,7 +692,9 @@ impl Shell {
         let logo = self.logo.clone();
         // The crisp look has a line under the bar (`border-bottom: 1px solid var(--line)`); the cosy one has none.
         egui::Panel::top("shell-top-bar").frame(frame).exact_size(m.bar_h).show_separator_line(false).show(ui, |ui| {
-            self.bar_rects = menu_ui::bar(ui, &mut self.menu, &titles, &pal, look, logo.as_ref());
+            let rects = menu_ui::bar(ui, &mut self.menu, &titles, &pal, look, logo.as_ref(), &mut self.icons);
+            self.bar_rects = rects.menus;
+            self.more_rect = rects.more;
             if look == Look::Crisp {
                 let r = ui.max_rect();
                 let y = r.bottom() - 0.5;
@@ -616,15 +707,45 @@ impl Shell {
     pub fn overlays(&mut self, ctx: &Context) {
         let look = self.look();
         let pal = self.pal.clone();
-        if let Some(open) = self.menu.open {
-            if let (Some((_, items)), Some(anchor)) = (self.resolved.get(open), self.bar_rects.get(open).copied()) {
-                let nodes = self.nodes(items);
-                let bar = self.bar_rects.clone();
-                let out = menu_ui::dropdown(ctx, &mut self.menu, anchor, &nodes, &pal, look, &mut self.icons, &bar);
-                self.after_menu(out);
+        // A menu on the bar hangs from its name. One folded into More hangs from More, with a way back to the list; with none picked,
+        // the More list shows the folded names.
+        let shown = self.menu.shown.min(self.resolved.len());
+        let mut nodes: Option<(Vec<menu_ui::Node>, egui::Rect)> = None;
+        match (self.menu.open, self.more_rect) {
+            (Some(open), _) if open < shown => {
+                if let (Some((_, items)), Some(anchor)) = (self.resolved.get(open), self.bar_rects.get(open).copied()) {
+                    nodes = Some((self.nodes(items), anchor));
+                }
+            }
+            (Some(open), Some(anchor)) => {
+                if let Some((_, items)) = self.resolved.get(open) {
+                    let mut v = vec![menu_ui::Node::Back];
+                    v.extend(self.nodes(items));
+                    nodes = Some((v, anchor));
+                }
+            }
+            (None, Some(anchor)) if self.menu.more => {
+                let v: Vec<menu_ui::Node> = self.resolved.iter().enumerate().skip(shown).map(|(i, (m, _))| menu_ui::Node::Folded { label: m.title().to_string(), index: i }).collect();
+                nodes = Some((v, anchor));
+            }
+            _ => {}
+        }
+        if let Some((nodes, anchor)) = nodes {
+            let bar = self.bar_rects.iter().copied().chain(self.more_rect).collect::<Vec<_>>();
+            let out = menu_ui::dropdown(ctx, &mut self.menu, anchor, &nodes, &pal, look, &mut self.icons, &bar);
+            self.after_menu(out);
+        }
+        // The palette and the question sheet blur what is behind them: the first pass is kept back while a photo of the window is taken.
+        let stage = self.frost.update(ctx, self.palette.open || self.asks.has_sheet());
+        if stage == frost::Stage::Waiting && self.palette.open {
+            // Anything typed in the meantime still lands in the search box.
+            let typed: String = ctx.input(|i| i.events.iter().filter_map(|e| if let egui::Event::Text(t) = e { Some(t.as_str()) } else { None }).collect());
+            if !typed.is_empty() {
+                self.palette.query.push_str(&typed);
+                self.rank();
             }
         }
-        if self.palette.open {
+        if self.palette.open && stage != frost::Stage::Waiting {
             let rows = self.palette_rows();
             let out = palette_ui::show(ctx, &mut self.palette, &rows, &pal, look, &mut self.icons);
             if out.query_changed {
@@ -639,8 +760,20 @@ impl Shell {
             }
         }
         if self.prefs_win.open {
-            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac };
+            // The menus, for the Menus page: as they are now, with what each came as.
+            let shape = self.menu_shape();
+            let mut built_in: std::collections::HashMap<String, String> = self.base_menus.0.iter().map(|m| (m.label.clone(), m.title().to_string())).collect();
+            built_in.extend(self.base_menus.1.iter().map(|(k, s)| (menu_edits::sub_key(k), s.label.clone())));
+            let mut link = crate::app::prefs::menus_page::Link::new(shape, self.menu_edits.clone(), self.workspace_name.clone(), built_in);
+            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link };
             let out = self.prefs_win.show(ctx, &mut model);
+            if let Some((next, undo)) = link.change.take() {
+                self.set_menu_edits(next);
+                if let Some((before, msg)) = undo {
+                    let slot = self.menu_undo.clone();
+                    self.asks.toast(&msg, crate::app::ask::ToastOpts { kind: Some(crate::app::ask::Kind::Success), action: Some(crate::app::ask::Action::new("Undo", move || *slot.borrow_mut() = Some(before.clone()))), ..Default::default() });
+                }
+            }
             if out.changed {
                 self.save_prefs = true;
             }
@@ -652,7 +785,9 @@ impl Shell {
             }
         }
         // The question sheet comes over everything else; toasts sit at the bottom.
-        crate::app::ask::sheet::show(ctx, &self.asks, &self.prefs_win.choices, &pal, look, &mut self.icons);
+        if stage != frost::Stage::Waiting {
+            crate::app::ask::sheet::show(ctx, &self.asks, &self.prefs_win.choices, &pal, look, &mut self.icons);
+        }
         crate::app::ask::toast::show(ctx, &self.asks, &pal, look, &mut self.icons);
         for r in self.asks.take_requests() {
             match r {
@@ -667,7 +802,13 @@ impl Shell {
     }
 
     fn after_menu(&mut self, out: menu_ui::Outcome) {
-        if let Some(id) = out.run {
+        if let Some(i) = out.open_folded {
+            let shown = self.menu.shown;
+            self.menu = menu_ui::State { open: Some(i), more: true, shown, ..Default::default() };
+        } else if out.back {
+            let shown = self.menu.shown;
+            self.menu = menu_ui::State { more: true, shown, ..Default::default() };
+        } else if let Some(id) = out.run {
             self.menu.close();
             self.request(&id);
         } else if let Some(id) = out.explain {

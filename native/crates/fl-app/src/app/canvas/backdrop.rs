@@ -14,19 +14,23 @@ use vello::peniko::Fill;
 pub struct CanvasColours {
     /// `--canvas-bg`: round the page.
     pub canvas_bg: [u8; 3],
+    /// `--raised`: what a board without a background shows (under its faint checkerboard).
+    pub raised: [u8; 3],
     /// The two checkerboard colours: the page's `--text` mixed 9% and 4% into `--raised`.
     pub check_a: [u8; 3],
     pub check_b: [u8; 3],
     /// `--stage-shadow`: the shadow's colour and its strength (0 to 1).
     pub shadow: [u8; 3],
     pub shadow_alpha: f64,
+    /// The pattern the theme scatters round the page (Preferences > Textures), if it has one and they are on.
+    pub surround: Option<super::surround::Surround>,
 }
 
 impl CanvasColours {
     /// The colours from the theme tokens (`canvas-bg`, `raised` and `text`), and whether the theme is dark (a dark theme's shadow is
     /// black and strong, a light one's is the text colour and faint, as `stage-shadow` makes it).
     pub fn from_tokens(canvas_bg: [u8; 3], raised: [u8; 3], text: [u8; 3], dark: bool) -> CanvasColours {
-        CanvasColours { canvas_bg, check_a: mix(text, raised, 0.09), check_b: mix(text, raised, 0.04), shadow: if dark { [0, 0, 0] } else { text }, shadow_alpha: if dark { 0.45 } else { 0.18 } }
+        CanvasColours { canvas_bg, raised, check_a: mix(text, raised, 0.09), check_b: mix(text, raised, 0.04), shadow: if dark { [0, 0, 0] } else { text }, shadow_alpha: if dark { 0.45 } else { 0.18 }, surround: None }
     }
 }
 
@@ -104,6 +108,9 @@ pub fn backdrop_ops(c: &CanvasColours, page: Rect, to_view: &Affine, window: (f6
     let mut ops = Vec::new();
     let fill = |path: BezPath, paint: AlphaColor<Srgb>| Op::Fill { path: path.into(), rule: Fill::NonZero, paint: Paint::Solid(paint) };
     ops.push(fill(Rect::new(0.0, 0.0, window.0, window.1).to_path(0.1), colour(c.canvas_bg, 1.0)));
+    if let Some(s) = &c.surround {
+        ops.extend(super::surround::surround_ops(s, window, dpr));
+    }
     let shifted = page + kurbo::Vec2::new(0.0, 6.0 * dpr);
     for (reach, a) in shadow_bands(c.shadow_alpha, 30.0) {
         if a <= 0.0 {

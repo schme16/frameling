@@ -5,6 +5,7 @@
 //! in the matrix, so a turned picture is drawn turned (sharp), not a bitmap rotated.
 
 use super::backdrop::{backdrop_ops, checker_ops, colour, polygon, rect_path, CanvasColours};
+use super::extras;
 use super::onion::{self, GhostItem, LightTable, OnionLook, Side, GHOST_ALPHA, LIGHT_TABLE_OPACITY};
 use super::turn::{is_turned, turn_box, turn_matrix, Turn};
 use super::view::{stage_device_rect, View};
@@ -26,11 +27,13 @@ pub struct ViewSettings {
     pub camera_while_playing: bool,
     /// On a frame with nothing drawn, show the last drawing faintly.
     pub empty_ghost: bool,
+    /// Tile mode is on (a copy of the page on every side): how strongly the copies show, 1 being as strong as the page.
+    pub tile_copy_alpha: Option<f64>,
 }
 
 impl Default for ViewSettings {
     fn default() -> Self {
-        ViewSettings { through_camera: false, camera_while_playing: true, empty_ghost: true }
+        ViewSettings { through_camera: false, camera_while_playing: true, empty_ghost: true, tile_copy_alpha: None }
     }
 }
 
@@ -87,7 +90,7 @@ fn solid(c: [f64; 4]) -> Paint {
 }
 
 /// A group drawn faintly: the ops of `ghost` laid on what is under at `alpha`, and tinted with `tint` (a CSS hex colour) when there is one.
-fn faint(ops: &mut Vec<Op>, ghost: Scene, alpha: f64, tint: Option<&str>, size: (u32, u32)) {
+pub(super) fn faint(ops: &mut Vec<Op>, ghost: Scene, alpha: f64, tint: Option<&str>, size: (u32, u32)) {
     if ghost.ops.is_empty() {
         return;
     }
@@ -210,6 +213,12 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     let scene_view = SceneView { width: tw, height: th, transform: m.as_coeffs() };
     let mut sc = Scene { width: tw, height: th, ..Default::default() };
     sc.ops = backdrop_ops(f.colours, page, &to_view, (tw as f64, th as f64), f.dpr);
+    let camera = through_camera(&f.settings, f.playing);
+    let scale = page.width() / f.doc.get("width").and_then(Value::as_f64).unwrap_or(1.0).max(1.0);
+    // The other artboards behind the open one (not in tile mode, nor looking through the camera).
+    if f.settings.tile_copy_alpha.is_none() && !camera {
+        sc.ops.extend(extras::underlay_ops(f, page, &to_view, scale, (tw as f64, th as f64), f.dpr, f.colours.raised));
+    }
 
     // Everything on the page is cut to the page.
     let page_path = polygon(&[(page.x0, page.y0), (page.x1, page.y0), (page.x1, page.y1), (page.x0, page.y1)], &to_view);
@@ -225,7 +234,8 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
         }
     }
 
-    let camera = through_camera(&f.settings, f.playing);
+    // Inside a symbol: the scene around it, dimmed, lined up with where the symbol sits.
+    sc.ops.extend(extras::edit_backdrop_ops(f, &m, &scene_view, (tw, th)));
     let ghost_opts = RenderOptions { background: false, include_hidden: false, camera, flatten: 0.03, dither: false, seams: true };
     // Playing leaves the onion skins, ghosts and light table out.
     if !f.playing {
@@ -237,6 +247,8 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
         }
         if f.onion.enabled {
             let look = OnionLook { before: f.onion.before, after: f.onion.after, keys_only: f.onion.keys_only.unwrap_or(false), across_clips: f.onion.across_clips.unwrap_or(false) };
+            // The boards either side go on first: they are another shot, so they sit under this shot's own ghosts.
+            sc.ops.extend(extras::onion_board_ops(f, &m, (tw, th), camera));
             // Furthest first, so the nearest ghost ends up on top.
             for o in onion::onion_frames(f.doc, f.frame, &look) {
                 let items = onion::onion_layers(f.doc, f.frame, o.frame);
@@ -261,8 +273,18 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     let opts = RenderOptions { background: false, include_hidden: false, camera, dither: false, ..RenderOptions::default() };
     let picture = build_scene_leaving(f.doc, f.blobs, f.frame, &opts, &scene_view, f.leave);
     sc.unsupported = picture.unsupported;
+    let editing = f.doc.get("editing").and_then(Value::as_array).is_some_and(|e| !e.is_empty());
+    // What lies off the page, faded, when there is a camera to pan over it (not while looking through it, playing or editing a symbol).
+    let pasteboard = !f.playing && !editing && !camera && fl_doc::camera::camera_layer_of(f.doc).is_some();
+    let off_page = pasteboard.then(|| picture.ops.clone());
     sc.ops.extend(picture.ops);
     sc.ops.push(Op::PopLayer);
+    if let Some(all) = off_page {
+        sc.ops.extend(extras::pasteboard_ops(f, &m, &to_view, page, (tw, th), &all, f.colours.canvas_bg));
+    }
+    if let Some(alpha) = f.settings.tile_copy_alpha {
+        sc.ops.extend(extras::tile_copy_ops(f, &m, page, &to_view, scale, (tw, th), alpha));
+    }
     let _ = is_turned;
     sc
 }
@@ -481,6 +503,46 @@ mod timing {
         rows.sort_by(|a, b| b.0.total_cmp(&a.0));
         for (ms, name, ops) in rows.iter().take(8) {
             eprintln!("{ms:7.2} ms  {name} ({ops} ops)");
+        }
+    }
+
+    /// How long the scene takes to build for drawings of growing size (shapes with a fill and a line each, 10 layers): the measure that
+    /// says whether the canvas needs to build it away from the window's thread. `cargo test -p fl-app big_doc -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn big_doc_build_times() {
+        for shapes in [1_000usize, 5_000, 20_000, 60_000] {
+            let mut drawings = serde_json::Map::new();
+            let mut layers = Vec::new();
+            for l in 0..10 {
+                let mut list = Vec::new();
+                for i in 0..shapes / 10 {
+                    let (x, y) = (((i * 37 + l * 11) % 900) as f64, ((i * 53 + l * 7) % 600) as f64);
+                    list.push(serde_json::json!({"id": format!("s{l}_{i}"), "type": "path", "paths": [{"closed": true, "points": [x, y, x + 20.0, y, x + 25.0, y + 18.0, x + 5.0, y + 22.0]}], "fill": "#e5484d", "stroke": {"color": "#1d1b26", "width": 2, "join": "round", "cap": "round"}, "opacity": 1}));
+                }
+                let did = format!("d{l}");
+                drawings.insert(did.clone(), serde_json::json!({"id": did, "kind": "vector", "shapes": list}));
+                layers.push(serde_json::json!({"id": format!("l{l}"), "name": "x", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": format!("c{l}"), "start": 0, "length": 1, "drawingId": did}]}));
+            }
+            let doc = serde_json::json!({"format": "frameling", "version": 5, "id": "big", "name": "big", "width": 1000, "height": 700, "fps": 12, "length": 1, "background": "#ffffff", "layers": layers, "drawings": drawings});
+            let store = fl_doc::Store::new(doc);
+            let ui = store.ui().clone();
+            let colours = CanvasColours::default();
+            let traced = HashSet::new();
+            let v = super::super::view::fit_view(1400.0, 900.0, 1000.0, 700.0, 48.0, 0.0, None);
+            let f = CanvasFrame { doc: store.doc(), blobs: &store.blobs, frame: 0.0, view: v, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings::default(), colours: &colours, traced: &traced, leave: None };
+            let t0 = std::time::Instant::now();
+            let first = build_canvas_scene(&f);
+            let cold = t0.elapsed().as_secs_f64() * 1000.0;
+            let t1 = std::time::Instant::now();
+            let again = build_canvas_scene(&f);
+            let again_ms = t1.elapsed().as_secs_f64() * 1000.0;
+            // What a worker would first need: the document copied, so the window's thread can go on changing its own.
+            let t2 = std::time::Instant::now();
+            let copy = store.doc().clone();
+            let clone_ms = t2.elapsed().as_secs_f64() * 1000.0;
+            drop(copy);
+            eprintln!("{shapes:6} shapes: first {cold:7.1} ms, again {again_ms:7.1} ms ({} ops); copying the document for a worker {clone_ms:6.1} ms", again.ops.len().max(first.ops.len()));
         }
     }
 }

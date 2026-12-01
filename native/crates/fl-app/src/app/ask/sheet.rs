@@ -131,6 +131,7 @@ pub fn show(ctx: &Context, q: &Queue, choices: &Choices, pal: &Palette, look: Lo
     // The dim wash behind: a press on it closes the sheet without an answer.
     Area::new(id.with("wash")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let r = ui.allocate_rect(screen, Sense::click());
+        crate::app::shell::frost::paint(ctx, ui.painter(), screen);
         ui.painter().rect_filled(screen, 0.0, pal.backdrop());
         if r.clicked() {
             close = true;

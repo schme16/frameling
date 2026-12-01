@@ -71,7 +71,7 @@ pub fn rows() -> Vec<GRow> {
             label: "Textures",
             hint: "The faint pattern some themes scatter round the page: strawberry seeds, camo, sock stripes and paw prints. Off leaves the area around your drawing plain.",
             ctl: Switch(|p| p.show_textures, |p, v| p.show_textures = v),
-            later: Some("The page's patterned surround isn't drawn yet."),
+            later: None,
             when: None,
         },
         GRow {
@@ -327,7 +327,7 @@ mod tests {
     fn what_does_nothing_yet_says_so() {
         let all = rows();
         let live: Vec<_> = all.iter().filter(|r| r.later.is_none()).map(|r| r.key).collect();
-        assert_eq!(live, ["mode", "look", "uiScale", "historySteps", "explanations"]);
+        assert_eq!(live, ["mode", "look", "textures", "uiScale", "historySteps", "explanations"]);
         assert!(all.iter().filter(|r| r.later.is_some()).all(|r| r.later.unwrap().ends_with('.')));
     }
 
