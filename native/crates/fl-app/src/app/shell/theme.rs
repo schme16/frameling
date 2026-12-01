@@ -292,11 +292,26 @@ fn cr(r: f32) -> CornerRadius {
 }
 
 /// Lays a palette and a look onto egui's style, so buttons, text boxes and windows are Frameling's.
+/// How glyph coverage turns into ink. egui thickens light-on-dark text on purpose and the app never set it per mode, so
+/// text came out heavier than Chromium's. FRAMELING_TEXT_GAMMA=dark,light tries other values.
+fn text_transfer(mode: Mode) -> egui::epaint::FontColorTransferFunction {
+    use egui::epaint::FontColorTransferFunction as F;
+    if let Some(v) = std::env::var("FRAMELING_TEXT_GAMMA").ok() {
+        let parts: Vec<f32> = v.split(',').filter_map(|x| x.parse().ok()).collect();
+        if parts.len() == 2 {
+            return F::Gamma(if mode == Mode::Dark { parts[0] } else { parts[1] });
+        }
+    }
+    // Matched by eye against Chromium's text in today's app, enlarged side by side, in both modes.
+    if mode == Mode::Dark { F::Gamma(0.85) } else { F::Gamma(1.2) }
+}
+
 pub fn apply(ctx: &egui::Context, p: &Palette, look: Look) {
     let m = look.metrics();
     let mut style = (*ctx.global_style()).clone();
     let v = &mut style.visuals;
     v.dark_mode = p.mode == Mode::Dark;
+    v.text_options.color_transfer_function = text_transfer(p.mode);
     v.override_text_color = None;
     v.panel_fill = p.bg;
     v.window_fill = p.panel;
