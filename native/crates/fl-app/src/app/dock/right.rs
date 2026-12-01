@@ -215,7 +215,7 @@ impl Dock {
         }
         if open {
             // A panel that has no body here yet says so, in a small box; one that has its own body gets room to draw.
-            let h = if self.panels.is_stand_in(id) { 112.0 } else { self.panels.section_height(id).unwrap_or(260.0) };
+            let h = if self.panels.is_stand_in(id) { self.panels.stand_in_height(id, w) } else { self.panels.section_height(id).unwrap_or(260.0) };
             let (body, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
             if ui.is_rect_visible(body) {
                 self.panel_body(ui, env, skin, id, body);
