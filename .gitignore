@@ -1,6 +1,8 @@
 node_modules
 dist/
 release/
+# ...but not the native app's own release code
+!native/crates/fl-app/src/app/release/
 release-beta/
 *.log
 !native/crates/fl-app/tests/fixtures/**/*.log

@@ -78,6 +78,20 @@ target/debug/frameling drawing.frameling --shot out.png --run view.rulers --run 
 python3 ../scripts/native/left-ab.py ../brand/ab/native-4a-left [dark|light]   # what phase 4a left over, Electron beside native: the greyed-row reasons, the blur, More, the Menus page, textures, rulers, grids, tile mode, the camera's pasteboard, a symbol's surroundings, artboards, the turn chip
 ```
 
+## Release
+
+`fl-app/src/app/release/` is everything around a release: `update.rs` (check, download, verify, ask, restart; off unless the build says
+`FRAMELING_UPDATES=1`), `report.rs` and `window.rs` (telling the makers: opt-in, read before it goes, the key only from the build
+environment), `crash.rs` (the crash note, and saving the open drawing as the app falls over) and `card.rs` (the corner card). The
+installers are packed by `packaging/` and built by `.github/workflows/native.yml`; `docs/releasing-native.md` has the file names, the two
+switches and what needs a certificate or a secret.
+
+```bash
+npm run install-local-native    # from the repo root: builds the release program and installs it under /mnt/109313D2109313D2/applications/frameling-native/ with a launcher (a beta copy too, when FRAMELING_INGEST_KEY is set; --no-beta skips it)
+packaging/linux.sh 0.1.0 out/   # the AppImage and tarball, from a release build
+FRAMELING_RELEASE_DEMO=update|getting|ready|crash|report|crash-report target/debug/frameling --shot out.png   # one of the cards, for a picture
+```
+
 ## Goldens
 
 `goldens/` holds what today's TypeScript produces for a set of inputs, so every ported piece is proven against the

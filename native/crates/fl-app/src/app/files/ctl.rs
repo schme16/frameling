@@ -923,3 +923,6 @@ mod tests;
 
 #[path = "ctl_show.rs"]
 mod show_ui;
+
+#[path = "ctl_rescue.rs"]
+mod rescue;

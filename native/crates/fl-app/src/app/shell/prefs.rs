@@ -120,8 +120,8 @@ static KNOWN: LazyLock<Known> = LazyLock::new(|| {
     }
 });
 
-/// `betaReports` starts on only in a build that has a key to send with, which the native app does not carry yet (`canSend()`).
-pub const BETA_REPORTS_DEFAULT: bool = false;
+/// `betaReports` starts on only in a build that has a key to send with (`canSend()`, from `FRAMELING_INGEST_KEY` at build time).
+pub const BETA_REPORTS_DEFAULT: bool = crate::app::release::report::KEY_AT_BUILD;
 pub const MAX_CUSTOM_THEMES: usize = 50;
 pub const MAX_THEME_NAME: usize = 40;
 

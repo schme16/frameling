@@ -4,6 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+build = "build.rs"
+
 [[bin]]
 name = "frameling"
 path = "src/main.rs"
@@ -45,6 +47,10 @@ raw-window-handle = "0.6"
 log.workspace = true
 env_logger.workspace = true
 rusty-leveldb = { version = "4.0.2", default-features = false, features = ["fs"] }
+# The updater and the report sender (`app/release/`): one small HTTPS client, the checksum of what it downloaded, and the tarball it unpacks.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
 
 # Where the monitors are, so a floating panel left on a screen that is gone comes back onto one that isn't (X11 only: Wayland doesn't tell).
 [target.'cfg(target_os = "linux")'.dependencies]
@@ -60,3 +66,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Inpu
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSEvent", "NSResponder"] }
 block2 = "0.6"
+
+# Windows only, and only used when FRAMELING_ICO is set: the icon in the .exe (see build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

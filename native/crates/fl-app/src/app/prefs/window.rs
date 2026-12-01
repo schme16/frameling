@@ -357,6 +357,7 @@ impl Window {
                             let say = behaviour::show(&mut pc, defs, choices, asks.as_ref());
                             general::PageOut { say, ..Default::default() }
                         }
+                        Page::Diagnostics => super::diagnostics::show(&mut pc, prefs),
                         Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),
                         Page::Menus => {
                             super::menus_page::show(&mut pc, menus_state, menus_link, registry, mac);
