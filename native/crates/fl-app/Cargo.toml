@@ -14,7 +14,9 @@ fl-render = { path = "../fl-render" }
 fl-doc = { path = "../fl-doc" }
 fl-pen = { path = "../fl-pen" }
 fl-geom = { path = "../fl-geom" }
+fl-export = { path = "../fl-export" }
 serde_json.workspace = true
+serde.workspace = true
 kurbo = "0.13"
 vello = "0.12"
 wgpu = "30"

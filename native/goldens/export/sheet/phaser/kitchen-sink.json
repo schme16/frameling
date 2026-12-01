@@ -1,0 +1,95 @@
+{
+  "frames": {
+    "Idle_0": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Idle_1": {
+      "frame": {
+        "x": 324,
+        "y": 2,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Run_0": {
+      "frame": {
+        "x": 2,
+        "y": 196,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Run_1": {
+      "frame": {
+        "x": 324,
+        "y": 196,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    }
+  },
+  "meta": {
+    "app": "Frameling",
+    "version": "1",
+    "image": "kitchen-sink.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 646,
+      "h": 390
+    },
+    "scale": "1"
+  }
+}

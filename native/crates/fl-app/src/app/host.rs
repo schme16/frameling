@@ -76,6 +76,8 @@ pub struct App {
     dock_ms: f64,
     /// New, Open, Save, the unsaved-changes question, Open recent and Recover unsaved work (`files/`).
     pub files: Files,
+    /// File > Export: the Export window and its worker (`export/`).
+    pub export: crate::app::export::Export,
     /// The colours used lately and the fill the theme goes with (the Colours panel and the tools share them).
     recent: Rc<RefCell<crate::app::colours::Recent>>,
     theme_fill: Rc<RefCell<String>>,
@@ -124,6 +126,8 @@ impl App {
         // The file commands replace the canvas's plain Open: they know about unsaved work and the recent list.
         let files = Files::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         files.register(&mut shell);
+        let export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
+        export.register(&mut shell);
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
         // Editing in the timeline: the remembered answers and toasts it needs, and every edit command.
@@ -147,7 +151,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, recent, theme_fill, tool_state, tool_version: 0 };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, recent, theme_fill, tool_state, tool_version: 0 };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -166,7 +170,11 @@ impl App {
             app.store.borrow_mut().set_ui(UiPatch { dirty: Some(true), ..Default::default() });
         }
         if let Some(name) = &args.show {
-            app.files.show_named(name);
+            if name.starts_with("export") {
+                app.export.show_named(name);
+            } else {
+                app.files.show_named(name);
+            }
         } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() {
             // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
             // asked for on the command line, goes straight to the work.
@@ -483,8 +491,10 @@ impl eframe::App for App {
         self.shell.overlays(&ctx);
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
+        self.export.show(&ctx, &mut self.shell);
         if let Some(cpu) = frame.info().cpu_usage {
             self.files.note_frame(cpu as f64 * 1000.0);
+            self.export.note_frame(cpu as f64 * 1000.0);
         }
         // After the canvas has taken the new document (opening one gives it a straight view of its own).
         self.apply_args(&ctx);
