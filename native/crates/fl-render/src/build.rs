@@ -236,9 +236,6 @@ impl Builder<'_> {
         if list(l, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
             self.flag("layer effects");
         }
-        if jv::has(l, "bind") {
-            self.flag("rig");
-        }
         let m = match layer_camera_matrix(self.doc, l, cam) {
             Some(c) => view * Affine::new(c),
             None => view,
@@ -256,23 +253,11 @@ impl Builder<'_> {
     // ------------------------------------------------------------ drawings and shapes
 
     /// One drawing: `ps` is its layer's pixel size, `frame` the frame tilemaps animate on (a symbol's own inside a symbol).
-    fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
+    pub(crate) fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
         match s(d, "kind") {
             Some("vector") => {
-                let all = list(d, "shapes");
-                let shapes: Vec<&Value> = match self.leave {
-                    Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
-                    _ => all.iter().collect(),
-                };
-                let tooth = self.tooths_of(&shapes, m);
-                let strokes = self.strokes_of(&shapes, m);
-                for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
-                    match (tt, st) {
-                        (Some(placed), _) => self.tooth_op(sh, placed),
-                        (None, Some(st)) => self.stroke_op(sh, st),
-                        (None, None) => self.shape(sh, m),
-                    }
-                }
+                let shapes = self.shapes_of(d);
+                self.shapes_drawn(&shapes, m);
             }
             Some("pixel") => {
                 if let Some(p) = pixels::pixel_drawing_cached(d, self.blobs, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh))) {
@@ -286,6 +271,29 @@ impl Builder<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A vector drawing's shapes, less the ones a move is carrying (`Leave`).
+    pub(crate) fn shapes_of<'v>(&self, d: &'v Value) -> Vec<&'v Value> {
+        let all = list(d, "shapes");
+        match self.leave {
+            Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
+            _ => all.iter().collect(),
+        }
+    }
+
+    /// Some shapes of a vector drawing, back to front, under the matrix `m`.
+    pub(crate) fn shapes_drawn(&mut self, shapes: &[&Value], m: &Affine) {
+        // Chalk and charcoal lines with paper tooth are pictures kept by view (`tooth.rs`).
+        let tooth = self.tooths_of(shapes, m);
+        let strokes = self.strokes_of(shapes, m);
+        for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
+            match (tt, st) {
+                (Some(placed), _) => self.tooth_op(sh, placed),
+                (None, Some(st)) => self.stroke_op(sh, st),
+                (None, None) => self.shape(sh, m),
+            }
         }
     }
 
@@ -531,9 +539,6 @@ impl Builder<'_> {
         }
         for l in layers {
             let lo = f_or(l, "opacity", 1.0);
-            if l.get("mesh").is_some_and(|x| !x.is_null()) {
-                self.flag("bent (mesh) drawings");
-            }
             if lo <= 0.0 {
                 continue;
             }
@@ -541,7 +546,11 @@ impl Builder<'_> {
                 self.push_group(lo);
             }
             if let Some(d) = l.get("drawing") {
-                self.drawing(d, &inner, f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
+                let (ps, at) = (f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
+                match l.get("mesh").filter(|x| !x.is_null()) {
+                    Some(mesh) => self.mesh_drawing(d, &inner, ps, at, mesh),
+                    None => self.drawing(d, &inner, ps, at),
+                }
             }
             if lo < 1.0 {
                 self.scene.ops.push(Op::PopLayer);

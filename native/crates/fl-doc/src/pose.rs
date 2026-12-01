@@ -40,8 +40,17 @@ pub struct Kinds {
 }
 
 impl Kinds {
-    /// Nothing registered.
+    /// What is always registered: the rig's layer binder, which stays registered for good (even with the feature switched
+    /// off, a file that holds bone-attached layers still draws), as the TypeScript's `rig/index.ts` registers it. Text and
+    /// particles register theirs where they are drawn.
     pub fn new() -> Kinds {
+        let mut k = Kinds::default();
+        k.layers.register_binder(crate::rig::binder());
+        k
+    }
+
+    /// Nothing registered at all: every layer shows its drawing as it is.
+    pub fn bare() -> Kinds {
         Kinds::default()
     }
 }

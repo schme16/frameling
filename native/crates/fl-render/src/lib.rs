@@ -16,6 +16,7 @@ pub mod dither;
 pub mod golden;
 pub mod gpu;
 pub mod layers;
+pub mod mesh;
 pub mod pixels;
 pub mod passes;
 pub mod samples;

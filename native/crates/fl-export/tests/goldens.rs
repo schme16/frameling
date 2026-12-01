@@ -182,13 +182,34 @@ fn normalise(svg: &str) -> String {
 
 /// What this version leaves out of an SVG, by document, with why. Everything else must match to the letter.
 const KNOWN: &[(&str, &str)] = &[
-    ("kitchen-sink-f6", "the skeleton: a layer that follows a bone is written where it rests until the rig is ported"),
-    ("kitchen-sink-f12", "the skeleton: a layer that follows a bone is written where it rests until the rig is ported"),
-    ("kitchen-sink-f18", "the skeleton: a layer that follows a bone is written where it rests until the rig is ported"),
-    ("kitchen-sink-effects-f0", "effects as SVG filters, and the skeleton"),
-    ("kitchen-sink-effects-f12", "effects as SVG filters, and the skeleton"),
+    ("kitchen-sink-effects-f0", "effects as SVG filters"),
+    ("kitchen-sink-effects-f12", "effects as SVG filters"),
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
 ];
+
+/// The bent sleeve of the kitchen sink. Today's SVG writes a layer bent by bones as a picture, made with a canvas, and the generator
+/// that wrote these files has no canvas, so its SVGs have nothing there. Ours is vector (a clipped, mapped group for each triangle of
+/// the mesh), so it is cut out of ours before comparing: everything else, the hand that follows a bone included, must match.
+fn without_sleeve(svg: &str) -> String {
+    let start = r#"<g style="mix-blend-mode:multiply"><g id="Sleeve-bends">"#;
+    let Some(at) = svg.find(start) else { return svg.to_string() };
+    let (mut depth, mut i) = (0i32, at);
+    let bytes = svg.as_bytes();
+    while i < svg.len() {
+        if svg[i..].starts_with("<g ") || svg[i..].starts_with("<g>") {
+            depth += 1;
+        } else if svg[i..].starts_with("</g>") {
+            depth -= 1;
+            if depth == 0 {
+                i += 4;
+                break;
+            }
+        }
+        i += 1;
+        let _ = bytes;
+    }
+    format!("{}{}", &svg[..at], &svg[i..])
+}
 
 #[test]
 fn svgs_are_the_same_text_as_todays() {
@@ -203,7 +224,12 @@ fn svgs_are_the_same_text_as_todays() {
         let bytes = std::fs::read(render.join("docs").join(format!("{docname}.frameling"))).unwrap();
         let loaded = fl_format::load::load_file(&bytes).unwrap();
         let out = frame_svg_export(&loaded.doc, &loaded.blobs, c["frame"].as_f64().unwrap(), SvgOptions { scale: 1.0, transparent: c["transparent"].as_bool().unwrap() });
-        let (got, want) = (normalise(&out.svg), normalise(c["svg"].as_str().unwrap()));
+        let mut got = normalise(&out.svg);
+        if docname == "kitchen-sink-no-effects" {
+            assert!(got.contains(r#"<g id="Sleeve-bends">"#) && got.contains("clip-path"), "{name}: the bent sleeve is there");
+            got = without_sleeve(&got);
+        }
+        let want = normalise(c["svg"].as_str().unwrap());
         let why = KNOWN.iter().find(|k| k.0 == name).map(|k| k.1);
         if got == want {
             same += 1;
