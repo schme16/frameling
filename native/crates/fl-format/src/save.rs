@@ -46,8 +46,28 @@ pub struct SavedEntry {
 /// The `.frameling` bytes for `doc`. `created` is the ISO time for the manifest (`now.toISOString()`), also used as
 /// every entry's modified time.
 pub fn save_file(doc: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<Vec<u8>, FileProblem> {
-    let entries = files_to_save(doc, blobs, app, created, opts)?;
-    zip_entries(&entries, created)
+    save_file_report(doc, blobs, app, created, opts).map(|(bytes, _)| bytes)
+}
+
+/// What saving did besides making the bytes: how much of the undo history went in (today's `onHistory`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SaveReport {
+    /// None when no history was asked for, or there was nothing to put in.
+    pub history: Option<HistoryReport>,
+}
+
+/// How many undo and redo steps the file kept, and how many older ones were left out to keep it small.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HistoryReport {
+    pub kept_undo: usize,
+    pub kept_redo: usize,
+    pub dropped: usize,
+}
+
+/// `save_file`, and what it did with the history.
+pub fn save_file_report(doc: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<(Vec<u8>, SaveReport), FileProblem> {
+    let (entries, report) = files_to_save_report(doc, blobs, app, created, opts)?;
+    Ok((zip_entries(&entries, created)?, report))
 }
 
 fn not_saved() -> FileProblem {
@@ -56,6 +76,12 @@ fn not_saved() -> FileProblem {
 
 /// Everything that goes in the file, by entry name (the part of saving that has to look at the document).
 pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<Vec<SavedEntry>, FileProblem> {
+    files_to_save_report(open, blobs, app, created, opts).map(|(files, _)| files)
+}
+
+/// `files_to_save`, and the report of what the history came to.
+pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<(Vec<SavedEntry>, SaveReport), FileProblem> {
+    let mut report = SaveReport::default();
     let Some(open) = open.as_object() else { return Err(not_saved()) };
     // Saved as if no symbol were open for editing.
     // And with a variation that is open closed, so the file's own fields are a real artboard.
@@ -175,10 +201,11 @@ pub fn files_to_save(open: &Value, blobs: &Blobs, app: &str, created: &str, opts
         for (name, bytes) in h.files {
             add(&mut files, name, bytes, false);
         }
+        report.history = Some(HistoryReport { kept_undo: h.kept_undo, kept_redo: h.kept_redo, dropped: h.dropped });
         out.insert("history".into(), h.note);
     }
     add(&mut files, "doc.json".into(), json::to_vec(&Value::Object(out)).map_err(|_| not_saved())?, false);
-    Ok(files)
+    Ok((files, report))
 }
 
 fn set_or_drop(o: &mut Obj, key: &str, v: Option<Value>) {

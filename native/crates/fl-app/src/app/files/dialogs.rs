@@ -4,6 +4,7 @@
 
 use super::ctl::{After, KeptRow};
 use super::pictures::{Pictures, decode_png};
+use super::quill::{self, Qx};
 use super::recent::RecentFile;
 use super::ui::{self, BlendOver, Kind};
 use super::words::{Clock, SAVE_ANSWERS, SaveChoice, ago_words, full_date, kept_words, save_changes_question};
@@ -28,7 +29,7 @@ impl Unsaved {
 }
 
 /// The question, with Save under the keyboard, Escape as Cancel, and a press beside it doing nothing (never Don't save).
-pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved) -> Option<SaveChoice> {
+pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved, qx: Qx) -> Option<SaveChoice> {
     let mut answer = None;
     ui::raise(ctx, "unsaved");
     ui::backdrop(ctx, cx.pal, "unsaved");
@@ -43,6 +44,11 @@ pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved) -> Option<SaveChoice> {
     ui::window(ctx, cx, "unsaved", 460.0, true, |ui, cx| {
         egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 4 }).show(ui, |ui| {
             ui.set_width(416.0);
+            // Quill asking, with his bubble (with him turned off there is none; with him elsewhere, just the words).
+            if qx.on {
+                quill::says(ui, cx, &qx, 416.0, &qx.q.line(if q.never_saved { "save.ask.never" } else { "save.ask" }, &[]), "think", 96.0, 600);
+                ui::gap(ui, 14.0);
+            }
             ui::words(ui, &words.message, 800, 17.0, pal.text, look, 416.0);
             ui::gap(ui, 10.0);
             ui::words(ui, &words.detail, 400, 13.0, pal.muted, look, 416.0);
@@ -68,7 +74,7 @@ pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved) -> Option<SaveChoice> {
 
 /// A question waiting for its answer.
 pub struct ChoiceAsk {
-    def: ChoiceDef,
+    pub def: ChoiceDef,
     reply: Option<Reply>,
     value: String,
     remember: bool,
@@ -95,7 +101,7 @@ pub enum AskOut {
     Answered(Answer),
 }
 
-pub fn ask_choice(ctx: &Context, cx: &mut Cx, a: &mut ChoiceAsk) -> AskOut {
+pub fn ask_choice(ctx: &Context, cx: &mut Cx, a: &mut ChoiceAsk, qx: Qx) -> AskOut {
     let mut out = AskOut::Open;
     ui::raise(ctx, "choice");
     if ui::backdrop(ctx, cx.pal, "choice") || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -127,7 +133,17 @@ pub fn ask_choice(ctx: &Context, cx: &mut Cx, a: &mut ChoiceAsk) -> AskOut {
         ui::line(ui, &pal, head.response.rect.width());
         egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 16, bottom: 16 }).show(ui, |ui| {
             ui.set_width(380.0);
-            ui::words(ui, &a.def.question, 400, 13.0, pal.text, look, 380.0);
+            if a.def.quill == Some(true) && qx.here {
+                // Quill beside the question (`.ui-choice-quill`).
+                let side = qx.q.drawn(64.0);
+                let g = ui::measure(ui, &a.def.question, 400, 13.0, look, 380.0 - side - 12.0);
+                let (r, _) = ui.allocate_exact_size(vec2(380.0, side.max(g.size().y)), Sense::hover());
+                qx.q.paint(ui.painter(), pos2(r.left(), r.center().y - side / 2.0), "wave", 64.0);
+                let g = ui.painter().layout(a.def.question.clone(), font(look, 400, 13.0), pal.text, 380.0 - side - 12.0);
+                ui.painter().galley(pos2(r.left() + side + 12.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            } else {
+                ui::words(ui, &a.def.question, 400, 13.0, pal.text, look, 380.0);
+            }
             ui::gap(ui, 14.0);
             for (i, o) in a.def.options.iter().enumerate() {
                 let on = a.value == o.value;
@@ -246,7 +262,7 @@ fn checker(p: &egui::Painter, r: Rect, text: Color32, base: Color32) {
     }
 }
 
-pub fn recent(ctx: &Context, cx: &mut Cx, l: &mut RecentList, tz: &TimeZone, now: f64) -> RecentOut {
+pub fn recent(ctx: &Context, cx: &mut Cx, l: &mut RecentList, tz: &TimeZone, now: f64, qx: Qx) -> RecentOut {
     let mut out = RecentOut::Open;
     l.pics.poll(ctx);
     if ui_backdrop_io(ctx, cx, "recent") || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
@@ -262,7 +278,7 @@ pub fn recent(ctx: &Context, cx: &mut Cx, l: &mut RecentList, tz: &TimeZone, now
         egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 8, bottom: 12 }).show(ui, |ui| {
             ui.set_width(440.0);
             if l.rows.is_empty() {
-                ui::words(ui, "Nothing here yet. Drawings you open or save show up here.", 400, 13.0, pal.muted, look, 440.0);
+                quill::empty(ui, cx, &qx, 440.0, "empty.recent", "Nothing here yet. Drawings you open or save show up here.", "draw");
                 return;
             }
             egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 220.0).clamp(120.0, 560.0)).auto_shrink([false, true]).show(ui, |ui| {
@@ -314,10 +330,10 @@ pub fn recent(ctx: &Context, cx: &mut Cx, l: &mut RecentList, tz: &TimeZone, now
             ui.set_width(440.0);
             ui::right_aligned(ui, 440.0, m.control_h, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if ui::btn(ui, cx, Id::unique("files-recent-close"), "Close", Kind::Primary, true) {
+                if ui::io_btn(ui, cx, Id::unique("files-recent-close"), "Close", true, false) {
                     out = RecentOut::Close;
                 }
-                if !l.rows.is_empty() && ui::btn(ui, cx, Id::unique("files-recent-clear"), "Clear list", Kind::Plain, true) {
+                if !l.rows.is_empty() && ui::io_btn(ui, cx, Id::unique("files-recent-clear"), "Clear list", false, false) {
                     out = RecentOut::Clear;
                 }
             });
@@ -366,7 +382,7 @@ impl RecoverList {
     }
 }
 
-pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, now: f64) -> RecoverOut {
+pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, now: f64, qx: Qx) -> RecoverOut {
     let mut out = RecoverOut::Open;
     if !l.made {
         l.made = true;
@@ -391,15 +407,14 @@ pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, n
             ui::words(ui, "Drawings you chose not to save are kept here for 7 days, in case you change your mind.", 400, m.fs, pal.muted, look, 440.0);
             ui::gap(ui, m.fs);
             if l.rows.is_empty() {
-                ui::words(ui, "Nothing to recover. Work you leave unsaved shows up here for a week.", 400, m.fs, pal.muted, look, 440.0);
+                quill::empty(ui, cx, &qx, 440.0, "empty.recover", "Nothing to recover. Work you leave unsaved shows up here for a week.", "idle");
                 return;
             }
             egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 260.0).clamp(120.0, 520.0)).auto_shrink([false, true]).show(ui, |ui| {
                 ui.set_width(440.0);
                 for i in 0..l.rows.len() {
                     let k = l.rows[i].k.clone();
-                    let (open_b, del_b) = (crate::app::prefs::widgets::Btn::new("Open"), crate::app::prefs::widgets::Btn::new("Delete"));
-                    let (ow, dw) = (crate::app::prefs::widgets::btn_size(ui, cx, &open_b), crate::app::prefs::widgets::btn_size(ui, cx, &del_b));
+                    let (ow, dw) = (ui::io_btn_size(ui, cx, "Open"), ui::io_btn_size(ui, cx, "Delete"));
                     // The words take what the picture and the two buttons leave (`grid-template-columns: 64px 1fr auto auto`, gap 10).
                     let text_w = 440.0 - 64.0 - 10.0 - ow.x - dw.x - 20.0 - 6.0;
                     let paint = ui.painter().clone();
@@ -419,12 +434,10 @@ pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, n
                     }
                     let dr = Rect::from_min_size(pos2(r.right() - 6.0 - dw.x, r.center().y - dw.y / 2.0), dw);
                     let or = Rect::from_min_size(pos2(dr.left() - 10.0 - ow.x, r.center().y - ow.y / 2.0), ow);
-                    let mut prim = open_b.clone();
-                    prim.primary = true;
-                    if crate::app::prefs::widgets::button(ui, cx, Id::unique(("files-recover-open", i)), or, &prim, true) {
+                    if ui::io_button(ui, cx, Id::unique(("files-recover-open", i)), or, "Open", true, i == 0) {
                         out = RecoverOut::OpenRow(i);
                     }
-                    if crate::app::prefs::widgets::button(ui, cx, Id::unique(("files-recover-del", i)), dr, &del_b, true) {
+                    if ui::io_button(ui, cx, Id::unique(("files-recover-del", i)), dr, "Delete", false, false) {
                         out = RecoverOut::Delete(i);
                     }
                     ui::gap(ui, 8.0);
@@ -435,7 +448,7 @@ pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, n
         egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 12, bottom: 16 }).show(ui, |ui| {
             ui.set_width(440.0);
             ui::right_aligned(ui, 440.0, m.control_h, |ui| {
-                if ui::btn_ring(ui, cx, Id::unique("files-recover-close"), "Close", Kind::Primary) {
+                if ui::io_btn(ui, cx, Id::unique("files-recover-close"), "Close", true, l.rows.is_empty()) {
                     out = RecoverOut::Close;
                 }
             });

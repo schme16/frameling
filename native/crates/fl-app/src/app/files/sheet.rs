@@ -5,7 +5,10 @@
 use super::ctl::Found;
 use super::new_doc::{self, CustomSpec, PRESETS, Preset};
 use super::pixel_chooser::{self, SizeState};
+use super::favourites::{self, Favourite};
+use super::yours::{self, Yours};
 use super::pictures::{Pictures, decode_png};
+use super::quill::Qx;
 use super::recent::RecentFile;
 use super::templates::{self, Kind as TKind, Template};
 use super::ui::{self, BlendOver, Kind};
@@ -25,6 +28,20 @@ pub enum SheetMode {
     New,
 }
 
+enum Card {
+    Preset(usize),
+    Pixel,
+    Fav(usize),
+    Custom,
+}
+
+/// What a favourite's little tools did.
+enum FavAct {
+    Rename(usize),
+    Move(usize, i32),
+    Remove(usize),
+}
+
 /// What the person did on the sheet.
 pub enum SheetOut {
     Open,
@@ -37,6 +54,14 @@ pub enum SheetOut {
     NotNow,
     /// The Don't show this again box was ticked or cleared.
     ShowWelcome(bool),
+    /// The Pixel art card: Quill's chooser opens in place of the sheet.
+    PixelChooser,
+    /// A short note for a toast (a favourite kept, the list full).
+    Say { msg: String, warn: bool },
+    /// A favourite was taken off: a toast with Undo puts it back at this place.
+    Removed { fav: Favourite, at: usize },
+    /// A template of yours was taken away: a toast with Undo writes these bytes back.
+    TemplateRemoved { name: String, path: std::path::PathBuf, bytes: Vec<u8> },
 }
 
 pub struct Sheet {
@@ -58,6 +83,16 @@ pub struct Sheet {
     pub dont_show: bool,
     thumbs: Option<Thumbs>,
     px_size: SizeState,
+    favs: Vec<Favourite>,
+    favs_ver: u64,
+    /// The name box for a new favourite, while it is open.
+    naming: Option<String>,
+    /// The favourite being renamed on its card: its id and the text so far.
+    renaming: Option<(String, String)>,
+    naming_focused: bool,
+    /// The Yours tab is showing.
+    tab_yours: bool,
+    yours: Option<YoursList>,
 }
 
 /// The examples' little pictures, drawn on a worker.
@@ -78,7 +113,10 @@ fn last_spec() -> CustomSpec {
 
 fn remember_spec(spec: &CustomSpec) {
     if let Some(p) = last_path() {
-        let _ = super::disk::write_text(&p, &serde_json::json!({"last": spec.rememberable().to_json(false)}).to_string());
+        // The favourites live in the same file, so only `last` is changed.
+        let mut all: Value = std::fs::read_to_string(&p).ok().and_then(|s| serde_json::from_str(&s).ok()).filter(Value::is_object).unwrap_or_else(|| serde_json::json!({}));
+        all["last"] = spec.rememberable().to_json(false);
+        let _ = super::disk::write_text(&p, &all.to_string());
     }
 }
 
@@ -98,7 +136,7 @@ impl Sheet {
     }
 
     fn build(mode: SheetMode, custom: bool, spec: CustomSpec, recent: &[RecentFile], to_examples: bool) -> Sheet {
-        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new() };
+        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
         s.sync_text();
         s
     }
@@ -254,17 +292,30 @@ fn preset_to_card(p: &Preset) -> PresetCard {
 
 // ---------------------------------------------------------------- the example card
 
-fn example_height(ui: &Ui, look: Look, t: &Template, w: f32) -> f32 {
+/// What an example card shows: a built-in example or one of yours.
+struct ExCard<'a> {
+    name: &'a str,
+    blurb: &'a str,
+    tags: &'a [String],
+    kind: TKind,
+    aspect: f32,
+}
+
+fn ex_of(t: &Template) -> ExCard<'_> {
+    ExCard { name: &t.name, blurb: &t.blurb, tags: &t.tags, kind: t.kind, aspect: t.aspect as f32 }
+}
+
+fn example_height(ui: &Ui, look: Look, t: &ExCard, w: f32) -> f32 {
     let p = ui.painter();
-    let name = p.layout_no_wrap(t.name.clone(), font(look, 800, 13.0), Color32::WHITE);
-    let blurb = galley(p, &t.blurb, font(look, 400, 12.0), Color32::WHITE, w - 20.0, Some(16.2));
+    let name = p.layout_no_wrap(t.name.to_string(), font(look, 800, 13.0), Color32::WHITE);
+    let blurb = galley(p, t.blurb, font(look, 400, 12.0), Color32::WHITE, w - 20.0, Some(16.2));
     // At most three lines of blurb.
     let blurb_h = blurb.size().y.min(16.2 * 3.0);
     let tags = if t.tags.is_empty() { 0.0 } else { 2.0 + 4.0 + 18.0 };
     10.0 + 104.0 + 4.0 + 4.0 + name.size().y + 4.0 + blurb_h + tags + 10.0
 }
 
-fn example_card(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, t: &Template, tex: Option<&TextureHandle>) -> bool {
+fn example_card(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, t: &ExCard, tex: Option<&TextureHandle>) -> bool {
     let (pal, look) = (cx.pal.clone(), cx.look);
     let m = look.metrics();
     let resp = ui.interact(r, id, Sense::click());
@@ -282,7 +333,7 @@ fn example_card(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, t: &Template, tex: Op
     p.rect_filled(art, cr(m.radius), pal.panel_2);
     // The picture, whole, above the badge's band.
     let room = Rect::from_min_max(art.min + vec2(6.0, 6.0), art.max - vec2(6.0, 28.0));
-    let aspect = t.aspect as f32;
+    let aspect = t.aspect;
     let fit = {
         let (mut w, mut h) = (room.width(), room.width() / aspect);
         if h > room.height() {
@@ -311,14 +362,14 @@ fn example_card(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, t: &Template, tex: Op
     cx.icons.paint_at(ui, icon, pos2(br.left() + 8.0 + 6.0, br.center().y), 12.0, pal.text);
     p.galley(pos2(br.left() + 8.0 + 16.0, br.center().y - bg.size().y / 2.0), bg, Color32::PLACEHOLDER);
     let mut y = art.bottom() + 4.0 + 4.0;
-    let name = p.layout_no_wrap(t.name.clone(), font(look, 800, 13.0), pal.text);
+    let name = p.layout_no_wrap(t.name.to_string(), font(look, 800, 13.0), pal.text);
     p.galley(pos2(art.left(), y), name.clone(), Color32::PLACEHOLDER);
     y += name.size().y + 4.0;
-    let blurb = galley(&p, &t.blurb, font(look, 400, 12.0), pal.muted, r.width() - 20.0, Some(16.2));
+    let blurb = galley(&p, t.blurb, font(look, 400, 12.0), pal.muted, r.width() - 20.0, Some(16.2));
     p.with_clip_rect(Rect::from_min_size(pos2(art.left(), y), vec2(r.width() - 20.0, 16.2 * 3.0))).galley(pos2(art.left(), y), blurb.clone(), Color32::PLACEHOLDER);
     y += blurb.size().y.min(16.2 * 3.0) + 2.0 + 4.0;
     if !t.tags.is_empty() {
-        let (shown, more) = templates::chips(&t.tags);
+        let (shown, more) = templates::chips(t.tags);
         let mut x = art.left();
         for tag in shown.iter().map(|s| s.to_string()).chain((!more.is_empty()).then(|| format!("+{}", more.len()))) {
             let g = p.layout_no_wrap(tag, font(look, 400, 10.5), pal.muted);
@@ -335,7 +386,7 @@ fn example_card(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, t: &Template, tex: Op
 // ---------------------------------------------------------------- the sheet
 
 /// Draws the sheet and says what was done. `found` is work left by the last run. `show_welcome` is the preference.
-pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz: &jiff::tz::TimeZone, now: f64) -> SheetOut {
+pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz: &jiff::tz::TimeZone, now: f64, qx: Qx) -> SheetOut {
     let mut out = SheetOut::Open;
     if !s.pics_made {
         s.pics_made = true;
@@ -366,18 +417,23 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
         if std::env::var_os("FL_DEBUG_SHEET").is_some() { eprintln!("sheet: max_h {max_h}, available {:?}", ui.available_rect_before_wrap()); }
         let area = egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
             ui.set_width(width);
-            // ---- the head
-            let head = ui.allocate_exact_size(vec2(width, 22.0 + 64.0 + 8.0), Sense::hover()).0;
-            if let Some(t) = &s.logo {
+            // ---- the head: Quill (96, with a negative margin so he takes 84 x 72) or the logo (64), then the words
+            let (icon_w, row_h) = if qx.here { (84.0, 72.0) } else { (64.0, 64.0) };
+            let head = ui.allocate_exact_size(vec2(width, 22.0 + row_h + 8.0), Sense::hover()).0;
+            if qx.here {
+                qx.q.paint(ui.painter(), pos2(head.left() + 16.0, head.top() + 10.0), "wave", 96.0);
+            } else if let Some(t) = &s.logo {
                 ui.painter().image(t.id(), Rect::from_min_size(pos2(head.left() + 24.0, head.top() + 22.0), vec2(64.0, 64.0)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
-            let title = if s.mode == SheetMode::Welcome { "What would you like to make?" } else { "Start something new" };
-            let tg = ui.painter().layout_no_wrap(title.to_string(), font(look, 800, 24.0), pal.text);
+            let plain = if s.mode == SheetMode::Welcome { "What would you like to make?" } else { "Start something new" };
+            let title = qx.say(if s.mode == SheetMode::Welcome { "welcome.hello" } else { "welcome.new" }, plain);
+            let tg = ui.painter().layout_no_wrap(title, font(look, 800, 24.0), pal.text);
             let lead = ui.painter().layout_no_wrap("Pick any card. You can always change your mind later.".to_string(), font(look, 400, m.fs), pal.muted);
             let th = tg.size().y + 4.0 + lead.size().y;
-            let ty = head.top() + 22.0 + (64.0 - th) / 2.0;
-            ui.painter().galley(pos2(head.left() + 24.0 + 64.0 + 16.0, ty), tg.clone(), Color32::PLACEHOLDER);
-            ui.painter().galley(pos2(head.left() + 24.0 + 64.0 + 16.0, ty + tg.size().y + 4.0), lead, Color32::PLACEHOLDER);
+            let ty = head.top() + 22.0 + (row_h - th) / 2.0;
+            let tx = head.left() + 24.0 + icon_w + 16.0;
+            ui.painter().galley(pos2(tx, ty), tg.clone(), Color32::PLACEHOLDER);
+            ui.painter().galley(pos2(tx, ty + tg.size().y + 4.0), lead, Color32::PLACEHOLDER);
             let x = Rect::from_center_size(pos2(head.right() - 12.0 - 15.0, head.top() + 12.0 + 15.0), vec2(30.0, 30.0));
             let xr = ui.interact(x, Id::unique("files-sheet-x"), Sense::click());
             if xr.hovered() {
@@ -471,46 +527,65 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                 ui::gap(ui, 10.0);
             }
 
-            // ---- the cards
+            // ---- the cards: Doodle and Square, Pixel art (when Quill is here, he asks which way), your favourites, Custom
             pad(ui, 14.0, &mut |ui| {
+                if s.favs_ver != favourites::version() {
+                    s.favs = favourites::load();
+                    s.favs_ver = favourites::version();
+                }
                 let (n, w) = columns(inner_w, 148.0, 12.0);
-                let mut cards: Vec<(PresetCard, Option<usize>)> = PRESETS.iter().enumerate().filter(|(_, p)| p.pixel_size.is_none()).map(|(i, p)| (preset_to_card(p), Some(i))).collect();
-                cards.push((PresetCard { title: "Custom".into(), size: "Your own size".into(), blurb: "Choose the size, pixel art or not, and whether it moves.".into(), art_icon: "settings", aspect: 1.0, pixel: false, chosen: s.custom_open }, None));
+                let mut cards: Vec<(PresetCard, Card)> = PRESETS.iter().enumerate().filter(|(_, p)| p.pixel_size.is_none()).map(|(i, p)| (preset_to_card(p), Card::Preset(i))).collect();
+                if qx.here {
+                    cards.push((PresetCard { title: "Pixel art".into(), size: "Chunky little pixels".into(), blurb: "One picture, an animation, frames on boards or sprites on a sheet. Quill asks which.".into(), art_icon: "pixel", aspect: 1.0, pixel: true, chosen: false }, Card::Pixel));
+                }
+                for (i, f) in s.favs.iter().enumerate() {
+                    cards.push((PresetCard { title: f.name.clone(), size: favourites::size_words(f), blurb: favourites::kind_words(f), art_icon: "heart", aspect: (f.spec.width / f.spec.height.max(1.0)) as f32, pixel: f.spec.pixel, chosen: false }, Card::Fav(i)));
+                }
+                cards.push((PresetCard { title: "Custom".into(), size: "Your own size".into(), blurb: "Choose the size, pixel art or not, and whether it moves.".into(), art_icon: "settings", aspect: 1.0, pixel: false, chosen: s.custom_open }, Card::Custom));
                 let heights: Vec<f32> = cards.iter().map(|(c, _)| preset_height(ui, look, c, w)).collect();
                 let (rects, total) = lay_out(&heights, n, w, 12.0);
                 let (area, _) = ui.allocate_exact_size(vec2(inner_w, total), Sense::hover());
-                let last = cards.len() - 1;
-                for (i, (c, preset)) in cards.iter().enumerate() {
+                let mut fav_act: Option<FavAct> = None;
+                for (i, (c, kind)) in cards.iter().enumerate() {
                     let r = rects[i].translate(area.min.to_vec2());
                     if preset_card(ui, cx, Id::unique(("files-sheet-card", i)), r, c, i == 0) {
-                        match (preset, i) {
-                            (Some(pi), _) => out = SheetOut::Make { doc: new_doc::doc_from_preset(&PRESETS[*pi]), blobs: Blobs::new(), label: PRESETS[*pi].title.to_lowercase() },
-                            (None, i) if i == last => s.custom_open = !s.custom_open,
-                            _ => {}
+                        match kind {
+                            Card::Preset(pi) => out = SheetOut::Make { doc: new_doc::doc_from_preset(&PRESETS[*pi]), blobs: Blobs::new(), label: PRESETS[*pi].title.to_lowercase() },
+                            Card::Pixel => out = SheetOut::PixelChooser,
+                            Card::Fav(fi) => out = SheetOut::Make { doc: new_doc::doc_from_custom(&favourites::spec_of(&s.favs[*fi])), blobs: Blobs::new(), label: s.favs[*fi].name.to_lowercase() },
+                            Card::Custom => s.custom_open = !s.custom_open,
                         }
                     }
+                    if let Card::Fav(fi) = kind {
+                        fav_act = fav_act.or(fav_tools(ui, cx, r, *fi, s));
+                    }
+                }
+                if let Some(a) = fav_act {
+                    apply_fav(s, a, &mut out);
                 }
             });
             ui::gap(ui, 14.0);
 
             // ---- pixel art starters (with Quill off, the four ways sit on the sheet)
-            pad(ui, 0.0, &mut |ui| {
-                let g = ui.painter().layout_no_wrap("Pixel art".to_string(), font(look, 800, 14.0), pal.text);
-                let (hr, _) = ui.allocate_exact_size(vec2(inner_w, g.size().y), Sense::hover());
-                ui.painter().galley(hr.min, g, Color32::PLACEHOLDER);
-                ui::gap(ui, 4.0);
-                match pixel_chooser::way_cards(ui, cx, inner_w, None) {
-                    pixel_chooser::WayClick::Pick(w) | pixel_chooser::WayClick::Start(w) => {
-                        if let Some(pixel_chooser::PixelOut::Start { doc, blobs, label }) = pixel_chooser::start_sprite(w, &s.px_size) {
-                            out = SheetOut::Make { doc, blobs, label };
+            if !qx.here {
+                pad(ui, 0.0, &mut |ui| {
+                    let g = ui.painter().layout_no_wrap("Pixel art".to_string(), font(look, 800, 14.0), pal.text);
+                    let (hr, _) = ui.allocate_exact_size(vec2(inner_w, g.size().y), Sense::hover());
+                    ui.painter().galley(hr.min, g, Color32::PLACEHOLDER);
+                    ui::gap(ui, 4.0);
+                    match pixel_chooser::way_cards(ui, cx, inner_w, None) {
+                        pixel_chooser::WayClick::Pick(w) | pixel_chooser::WayClick::Start(w) => {
+                            if let Some(pixel_chooser::PixelOut::Start { doc, blobs, label }) = pixel_chooser::start_sprite(w, &s.px_size) {
+                                out = SheetOut::Make { doc, blobs, label };
+                            }
                         }
+                        pixel_chooser::WayClick::Nothing => {}
                     }
-                    pixel_chooser::WayClick::Nothing => {}
-                }
-                ui::gap(ui, 12.0);
-                pixel_chooser::size_row(ui, cx, "How big?", &mut s.px_size, inner_w);
-            });
-            ui::gap(ui, 14.0);
+                    ui::gap(ui, 12.0);
+                    pixel_chooser::size_row(ui, cx, "How big?", &mut s.px_size, inner_w);
+                });
+                ui::gap(ui, 14.0);
+            }
 
             // ---- your own size
             if s.custom_open {
@@ -531,15 +606,21 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                     ui::gap(ui, 8.0);
                     heading(ui, cx, "Start from an example", inner_w);
                     ui::gap(ui, 8.0);
+                    tabs(ui, cx, s);
+                    ui::gap(ui, 8.0);
+                    if s.tab_yours {
+                        yours_tab(ui, cx, s, inner_w, &mut out);
+                        return;
+                    }
                     let (n, w) = columns(inner_w, 140.0, 12.0);
                     let list: Vec<(usize, &Template)> = all.iter().enumerate().filter(|(_, t)| !t.blank).collect();
-                    let heights: Vec<f32> = list.iter().map(|(_, t)| example_height(ui, look, t, w)).collect();
+                    let heights: Vec<f32> = list.iter().map(|(_, t)| example_height(ui, look, &ex_of(t), w)).collect();
                     let (rects, total) = lay_out(&heights, n, w, 12.0);
                     let (area, _) = ui.allocate_exact_size(vec2(inner_w, total), Sense::hover());
                     for (k, (i, t)) in list.iter().enumerate() {
                         let r = rects[k].translate(area.min.to_vec2());
                         let tex = s.thumbs.as_ref().and_then(|th| th.textures.get(*i)).and_then(|t| t.as_ref());
-                        if example_card(ui, cx, Id::unique(("files-sheet-example", i)), r, t, tex) {
+                        if example_card(ui, cx, Id::unique(("files-sheet-example", i)), r, &ex_of(t), tex) {
                             let (doc, blobs) = t.make();
                             out = SheetOut::Make { doc, blobs, label: t.name.to_lowercase() };
                         }
@@ -578,6 +659,248 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
         let _ = area;
     });
     out
+}
+
+/// A favourite's little tools, shown on a hover at the card's top right (`.ui-fav-tools`): rename, earlier, later, remove. Also the
+/// name box while it is being renamed. Renaming is done here; the rest is returned.
+fn fav_tools(ui: &mut Ui, cx: &mut Cx, r: Rect, fi: usize, s: &mut Sheet) -> Option<FavAct> {
+    let (pal, look) = (cx.pal.clone(), cx.look);
+    let m = look.metrics();
+    let id = s.favs[fi].id.clone();
+    let mut act = None;
+    let renaming_here = s.renaming.as_ref().is_some_and(|(rid, _)| *rid == id);
+    if renaming_here {
+        let box_r = Rect::from_min_size(pos2(r.left() + 12.0, r.bottom() - 52.0 - m.control_h), vec2(r.width() - 24.0, m.control_h));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
+        let rid = Id::unique(("files-fav-rename", fi));
+        let text = &mut s.renaming.as_mut().unwrap().1;
+        let resp = ui::input(&mut child, cx, rid, text, box_r.width(), "");
+        if !resp.has_focus() && !resp.lost_focus() {
+            resp.request_focus();
+        }
+        let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+        if enter {
+            let text = s.renaming.take().unwrap().1;
+            favourites::save(&favourites::rename(&s.favs, &id, &text));
+        } else if esc || resp.lost_focus() {
+            s.renaming = None;
+        }
+        return None;
+    }
+    if !ui.rect_contains_pointer(r) {
+        return None;
+    }
+    let ch = m.control_h;
+    let w = 4.0 * ch + 3.0 * 2.0 + 4.0;
+    let tools = Rect::from_min_size(pos2(r.right() - 18.0 - w, r.top() + 18.0), vec2(w, ch + 4.0));
+    let p = ui.painter().clone();
+    p.add(shadow_shape(tools, m.radius_small, &pal.shadow_small));
+    p.rect_filled(tools, cr(m.radius_small), pal.raised);
+    let last = fi + 1 == s.favs.len();
+    let items: [(&str, &str, bool); 4] = [("pencil", "Rename", true), ("chevron-left", "Move earlier", fi > 0), ("chevron-right", "Move later", !last), ("trash", "Remove from your favourites", true)];
+    for (k, (icon, _tip, on)) in items.iter().enumerate() {
+        let b = Rect::from_min_size(pos2(tools.left() + 2.0 + k as f32 * (ch + 2.0), tools.top() + 2.0), vec2(ch, ch));
+        let resp = ui.interact(b, Id::unique(("files-fav-tool", fi, k)), if *on { Sense::click() } else { Sense::hover() });
+        if resp.hovered() && *on {
+            p.rect_filled(b, cr(m.radius_small), pal.hover_bg);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        let col = if !*on { ui::dim(pal.muted, 0.45) } else if resp.hovered() { pal.text } else { pal.muted };
+        cx.icons.paint_at(ui, icon, b.center(), 14.0, col);
+        if resp.clicked() {
+            act = Some(match k {
+                0 => FavAct::Rename(fi),
+                1 => FavAct::Move(fi, -1),
+                2 => FavAct::Move(fi, 1),
+                _ => FavAct::Remove(fi),
+            });
+        }
+    }
+    act
+}
+
+fn apply_fav(s: &mut Sheet, a: FavAct, out: &mut SheetOut) {
+    match a {
+        FavAct::Rename(i) => s.renaming = Some((s.favs[i].id.clone(), s.favs[i].name.clone())),
+        FavAct::Move(i, by) => favourites::save(&favourites::move_by(&s.favs, &s.favs[i].id, by)),
+        FavAct::Remove(i) => {
+            let fav = s.favs[i].clone();
+            favourites::save(&favourites::remove(&s.favs, &fav.id));
+            *out = SheetOut::Removed { fav, at: i };
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Built-in and Yours
+
+/// Your templates as the worker brings them in.
+pub struct YoursList {
+    loading: Option<yours::Loading>,
+    cards: Vec<(Yours, Option<TextureHandle>)>,
+    seen: u64,
+}
+
+/// The two tabs (`.ui-segmented.tpl-tabs`): a pill with the chosen one filled.
+fn tabs(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet) {
+    let (pal, look) = (cx.pal.clone(), cx.look);
+    let m = look.metrics();
+    let items = ["Built-in", "Yours"];
+    let gs: Vec<_> = items.iter().map(|t| ui.painter().layout_no_wrap(t.to_string(), font(look, 600, m.fs), pal.text)).collect();
+    let w = 3.0 + gs.iter().map(|g| g.size().x + 24.0).sum::<f32>() + 2.0 + 3.0 + 2.0;
+    let (r, _) = ui.allocate_exact_size(vec2(w, 26.0 + 6.0 + 2.0), Sense::hover());
+    let pill = if look == Look::Cosy { 999.0 } else { m.radius_small };
+    ui.painter().rect_filled(r, cr(pill), pal.bg);
+    ui.painter().rect_stroke(r, cr(pill), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+    let mut x = r.left() + 1.0 + 3.0;
+    for (i, g) in gs.into_iter().enumerate() {
+        let sr = Rect::from_min_size(pos2(x, r.top() + 1.0 + 3.0), vec2(g.size().x + 24.0, 26.0));
+        let on = (i == 1) == s.tab_yours;
+        let resp = ui.interact(sr, Id::unique(("files-sheet-tab", i)), Sense::click());
+        let seg = if look == Look::Cosy { 999.0 } else { (m.radius_small - 1.0).max(0.0) };
+        if on {
+            ui.painter().rect_filled(sr, cr(seg), pal.chosen_bg);
+        }
+        let col = if on { pal.chosen_fg } else if resp.hovered() { pal.text } else { pal.muted };
+        let g = ui.painter().layout_no_wrap(items[i].to_string(), font(look, 600, m.fs), col);
+        ui.painter().galley(pos2(sr.left() + 12.0, sr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if resp.clicked() {
+            s.tab_yours = i == 1;
+        }
+        x += sr.width() + 2.0;
+    }
+}
+
+/// The Yours tab: your templates as cards, then the Import card.
+fn yours_tab(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, inner_w: f32, out: &mut SheetOut) {
+    let (pal, look) = (cx.pal.clone(), cx.look);
+    let m = look.metrics();
+    let ctx = ui.ctx().clone();
+    if s.yours.as_ref().is_none_or(|y| y.seen != yours::version()) {
+        s.yours = Some(YoursList { loading: Some(yours::start(&ctx, draw_thumb)), cards: Vec::new(), seen: yours::version() });
+    }
+    let list = s.yours.as_mut().unwrap();
+    if let Some(l) = &list.loading {
+        let mut done = false;
+        while let Ok(item) = l.rx.try_recv() {
+            match item {
+                Some((card, img)) => list.cards.push((card, img.map(|i| ctx.load_texture(format!("yours-{}", list.cards.len()), i, TextureOptions::LINEAR)))),
+                None => done = true,
+            }
+        }
+        if done {
+            list.loading = None;
+        }
+    }
+    let loading = list.loading.is_some();
+    let cards: Vec<(Yours, Option<TextureHandle>)> = list.cards.clone();
+    let (n, w) = columns(inner_w, 140.0, 12.0);
+    // Your cards, then the Import card at the end.
+    let mut heights: Vec<f32> = cards.iter().map(|(c, _)| example_height(ui, look, &ExCard { name: &c.name, blurb: &c.blurb, tags: &[], kind: c.kind, aspect: c.aspect as f32 }, w)).collect();
+    let import_blurb = if cards.is_empty() { "Templates you save show up here. Open any drawing, then choose File > Save as template." } else { "Add a template someone shared with you." };
+    let import_h = 10.0 + 96.0 + 8.0 + 20.0 + 4.0 + ui::measure(ui, import_blurb, 400, m.fs_small, look, w - 20.0).size().y + 10.0;
+    heights.push(import_h);
+    let (rects, total) = lay_out(&heights, n, w, 12.0);
+    let (area, _) = ui.allocate_exact_size(vec2(inner_w, total.max(40.0)), Sense::hover());
+    for (i, (c, tex)) in cards.iter().enumerate() {
+        let r = rects[i].translate(area.min.to_vec2());
+        if example_card(ui, cx, Id::unique(("files-sheet-yours", i)), r, &ExCard { name: &c.name, blurb: &c.blurb, tags: &[], kind: c.kind, aspect: c.aspect as f32 }, tex.as_ref()) {
+            match yours::make(&c.path) {
+                Ok((doc, blobs)) => *out = SheetOut::Make { doc, blobs, label: c.name.to_lowercase() },
+                Err(msg) => *out = SheetOut::Say { msg, warn: true },
+            }
+        }
+        // Share and remove, shown over the card's corner on a hover.
+        if ui.rect_contains_pointer(r) {
+            let ch = m.control_h;
+            let k = if c.own { 2.0 } else { 1.0 };
+            let tools = Rect::from_min_size(pos2(r.right() - 6.0 - (k * ch + (k - 1.0) * 2.0 + 4.0), r.top() + 6.0), vec2(k * ch + (k - 1.0) * 2.0 + 4.0, ch + 4.0));
+            let p = ui.painter().clone();
+            p.add(shadow_shape(tools, m.radius_small, &pal.shadow_small));
+            p.rect_filled(tools, cr(m.radius_small), pal.raised);
+            for (j, icon) in ["export", "trash"].iter().take(k as usize).enumerate() {
+                let b = Rect::from_min_size(pos2(tools.left() + 2.0 + j as f32 * (ch + 2.0), tools.top() + 2.0), vec2(ch, ch));
+                let resp = ui.interact(b, Id::unique(("files-yours-tool", i, j)), Sense::click());
+                if resp.hovered() {
+                    p.rect_filled(b, cr(m.radius_small), pal.hover_bg);
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                cx.icons.paint_at(ui, icon, b.center(), 14.0, if resp.hovered() { pal.text } else { pal.muted });
+                if resp.clicked() {
+                    if j == 0 {
+                        *out = share_template(c);
+                    } else if let Ok(bytes) = std::fs::read(&c.path) {
+                        let _ = std::fs::remove_file(&c.path);
+                        yours::bump();
+                        *out = SheetOut::TemplateRemoved { name: c.name.clone(), path: c.path.clone(), bytes };
+                    }
+                }
+            }
+        }
+    }
+    // The Import card: dashed, with a plus.
+    let r = rects[cards.len()].translate(area.min.to_vec2());
+    let resp = ui.interact(r, Id::unique("files-yours-import"), Sense::click());
+    let rad = cr(m.radius + 2.0);
+    let path = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+    for sh in egui::Shape::dashed_line(&path, Stroke::new(1.0, if resp.hovered() { pal.sunny } else { pal.line }), 4.0, 3.0) {
+        ui.painter().add(sh);
+    }
+    let _ = rad;
+    let art = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 10.0), vec2(r.width() - 20.0, 96.0));
+    ui.painter().rect_filled(art, cr(m.radius_small), pal.panel_2);
+    cx.icons.paint_at(ui, "plus", art.center(), 22.0, pal.muted);
+    let g = ui.painter().layout_no_wrap("Import template...".to_string(), font(look, 800, 13.0), pal.text);
+    ui.painter().galley(pos2(art.left(), art.bottom() + 8.0), g.clone(), Color32::PLACEHOLDER);
+    let b = galley(ui.painter(), import_blurb, font(look, 400, 12.0), pal.muted, r.width() - 20.0, Some(16.2));
+    ui.painter().galley(pos2(art.left(), art.bottom() + 8.0 + g.size().y + 4.0), b, Color32::PLACEHOLDER);
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if resp.clicked() {
+        *out = import_template();
+    }
+    if loading {
+        ui.ctx().request_repaint();
+    }
+}
+
+/// Where a dialog starts: a folder the person knows.
+fn start_dir() -> std::path::PathBuf {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from).unwrap_or_default();
+    let d = home.join("Documents");
+    if d.is_dir() { d } else { home }
+}
+
+/// Import template: pick a file and add it to yours.
+fn import_template() -> SheetOut {
+    // Tests answer the picker through this folder, as the Save dialog does.
+    let picked = match std::env::var_os("FRAMELING_AUTOMATION_DIR") {
+        Some(d) => std::fs::read_to_string(std::path::Path::new(&d).join("import-template.txt")).ok().map(|s| std::path::PathBuf::from(s.trim())),
+        None => rfd::FileDialog::new().set_title("Import a template").set_directory(start_dir()).add_filter("Frameling templates", &["frameling"]).pick_file(),
+    };
+    let Some(path) = picked else { return SheetOut::Open };
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    match std::fs::read(&path).map_err(|_| "That template couldn't be read.".to_string()).and_then(|b| yours::import(&b, &stem)) {
+        Ok(name) => SheetOut::Say { msg: format!("\"{name}\" is in Your templates."), warn: false },
+        Err(msg) => SheetOut::Say { msg, warn: true },
+    }
+}
+
+/// Share: save a copy of the template file somewhere.
+fn share_template(c: &Yours) -> SheetOut {
+    let name: String = c.name.chars().map(|ch| if ch.is_alphanumeric() || ch == ' ' || ch == '-' { ch } else { '-' }).collect();
+    let picked = match std::env::var_os("FRAMELING_AUTOMATION_DIR") {
+        Some(d) => Some(std::path::Path::new(&d).join(format!("{name}.frameling"))),
+        None => rfd::FileDialog::new().set_title("Save the template to share").set_directory(start_dir()).set_file_name(format!("{name}.frameling")).add_filter("Frameling templates", &["frameling"]).save_file(),
+    };
+    let Some(target) = picked else { return SheetOut::Open };
+    match std::fs::copy(&c.path, &target) {
+        Ok(_) => SheetOut::Say { msg: format!("Saved {}. Anyone can add it with Import template.", target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()), warn: false },
+        Err(e) => SheetOut::Say { msg: format!("That didn't save: {e}"), warn: true },
+    }
 }
 
 /// A small picture in a box 44 wide, or the folder icon in the same box.
@@ -622,6 +945,7 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
         Ticks,
         Fps,
         PixelSize,
+        Naming,
         End,
     }
     let mut items = vec![Item::Name, Item::Width, Item::Height, Item::Ticks];
@@ -631,8 +955,11 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
     if s.spec.pixel {
         items.push(Item::PixelSize);
     }
+    if s.naming.is_some() {
+        items.push(Item::Naming);
+    }
     items.push(Item::End);
-    let wide = |i: Item| matches!(i, Item::Name | Item::Ticks | Item::End);
+    let wide = |i: Item| matches!(i, Item::Name | Item::Ticks | Item::Naming | Item::End);
     let height_of = |i: Item| match i {
         Item::Ticks => 22.0,
         Item::End => m.control_h + 2.0,
@@ -703,16 +1030,67 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
                         }
                     });
                 }
+                Item::Naming => {
+                    // `.ui-fav-save`: the name box, then Save and Cancel, level with the box's bottom.
+                    let (save_b, cancel_b) = (crate::app::prefs::widgets::Btn::new("Save"), crate::app::prefs::widgets::Btn::new("Cancel"));
+                    let (ss, cs) = (crate::app::prefs::widgets::btn_size(ui, cx, &save_b), crate::app::prefs::widgets::btn_size(ui, cx, &cancel_b));
+                    let input_w = w - ss.x - cs.x - 16.0;
+                    let top = field_label(ui, cx, r, "Name this favourite");
+                    let box_r = Rect::from_min_size(pos2(r.left(), r.top() + top), vec2(input_w, m.control_h + 2.0));
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
+                    let mut name = s.naming.clone().unwrap_or_default();
+                    let resp = ui::input(&mut child, cx, id("fav-name"), &mut name, input_w, "");
+                    s.naming = Some(name.chars().take(favourites::MAX_NAME).collect());
+                    if !s.naming_focused {
+                        resp.request_focus();
+                        s.naming_focused = true;
+                    }
+                    let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
+                    let mut keep = enter && resp.has_focus();
+                    let by = r.bottom() - ss.y;
+                    let sr = Rect::from_min_size(pos2(r.left() + input_w + 8.0, by), ss);
+                    let cr_ = Rect::from_min_size(pos2(sr.right() + 8.0, by), cs);
+                    let mut prim = save_b;
+                    prim.primary = true;
+                    keep |= crate::app::prefs::widgets::button(ui, cx, id("fav-keep"), sr, &prim, true);
+                    if crate::app::prefs::widgets::button(ui, cx, id("fav-cancel"), cr_, &cancel_b, true) || (esc && resp.has_focus()) {
+                        s.naming = None;
+                        s.naming_focused = false;
+                    }
+                    if keep {
+                        s.read_text();
+                        let name = s.naming.take().unwrap_or_default();
+                        s.naming_focused = false;
+                        *out = match favourites::add(&s.favs, &name, &s.spec.rememberable(), favourites::new_id()) {
+                            Some((list, f)) => {
+                                favourites::save(&list);
+                                SheetOut::Say { msg: format!("Saved {}. It sits beside Doodle and Square.", f.name), warn: false }
+                            }
+                            None => SheetOut::Say { msg: format!("You have {} favourites already. Remove one to make room.", favourites::MAX_FAVOURITES), warn: true },
+                        };
+                    }
+                }
                 Item::End => {
                     s.read_text();
                     let (w_px, h_px) = s.spec.size();
                     ui.painter().text(pos2(r.left(), r.center().y), egui::Align2::LEFT_CENTER, format!("Makes a {w_px} x {h_px} drawing."), font(look, 400, m.fs), pal.muted);
-                    let b = crate::app::prefs::widgets::Btn::new("Start");
-                    let sz = crate::app::prefs::widgets::btn_size(ui, cx, &b);
+                    let sum_w = ui.painter().layout_no_wrap(format!("Makes a {w_px} x {h_px} drawing."), font(look, 400, m.fs), pal.muted).size().x;
+                    let fav_b = crate::app::prefs::widgets::Btn::new("Save as favourite").icon("heart");
+                    let start_b = crate::app::prefs::widgets::Btn::new("Start");
+                    let (fs, sz) = (crate::app::prefs::widgets::btn_size(ui, cx, &fav_b), crate::app::prefs::widgets::btn_size(ui, cx, &start_b));
+                    // Three things, spread with the space between them (`justify-content: space-between`).
+                    let free = (r.width() - sum_w - fs.x - sz.x).max(0.0);
+                    let fr = Rect::from_min_size(pos2(r.left() + sum_w + free / 2.0, r.center().y - fs.y / 2.0), fs);
                     let br = Rect::from_min_size(pos2(r.right() - sz.x, r.center().y - sz.y / 2.0), sz);
-                    let mut prim = b;
+                    let full = s.favs.len() >= favourites::MAX_FAVOURITES;
+                    if crate::app::prefs::widgets::button(ui, cx, id("fav"), fr, &fav_b, !full) {
+                        s.read_text();
+                        s.naming = Some(favourites::suggested_name(&s.spec.rememberable()));
+                        s.naming_focused = false;
+                    }
+                    let mut prim = start_b;
                     prim.primary = true;
-                    let enter = ui.input(|i| i.key_pressed(Key::Enter)) && ui.memory(|mm| mm.focused().is_some());
+                    let enter = ui.input(|i| i.key_pressed(Key::Enter)) && ui.memory(|mm| mm.focused().is_some()) && s.naming.is_none();
                     if crate::app::prefs::widgets::button(ui, cx, id("start"), br, &prim, true) || enter {
                         remember_spec(&s.spec);
                         *out = SheetOut::Make { doc: new_doc::doc_from_custom(&s.spec), blobs: Blobs::new(), label: "drawing".into() };
@@ -774,6 +1152,20 @@ fn blank_row(ui: &mut Ui, cx: &mut Cx, blanks: &[&Template], inner_w: f32, out: 
     }
 }
 
+/// A template's picture: the frame, fitted to 280 on its longest side.
+pub fn draw_thumb(doc: &Value, blobs: &Blobs, frame: f64) -> Option<egui::ColorImage> {
+    let (dw, dh) = (doc["width"].as_f64().unwrap_or(1.0), doc["height"].as_f64().unwrap_or(1.0));
+    let scale = 280.0 / 1f64.max(dw).max(dh);
+    let frame = frame.min((doc["length"].as_f64().unwrap_or(1.0) - 1.0).max(0.0));
+    let img = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let scene = fl_render::build_scene_blobs(doc, blobs, frame, &fl_render::RenderOptions::default(), &fl_render::View::export(dw, dh, scale));
+        fl_render::render_cpu(&scene, fl_render::CpuOptions { threads: 0, quality: false }).ok()
+    }))
+    .ok()
+    .flatten()?;
+    Some(egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba))
+}
+
 /// Draws each example's first picture on a worker, one at a time.
 fn start_thumbs(ctx: &Context) -> Thumbs {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -786,17 +1178,7 @@ fn start_thumbs(ctx: &Context) -> Thumbs {
                     continue;
                 }
                 let (doc, blobs) = t.make();
-                let scale = 280.0 / 1f64.max(doc["width"].as_f64().unwrap_or(1.0)).max(doc["height"].as_f64().unwrap_or(1.0));
-                let (dw, dh) = (doc["width"].as_f64().unwrap_or(1.0), doc["height"].as_f64().unwrap_or(1.0));
-                let frame = t.thumbnail.min((doc["length"].as_f64().unwrap_or(1.0) - 1.0).max(0.0));
-                let img = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    let scene = fl_render::build_scene_blobs(&doc, &blobs, frame, &fl_render::RenderOptions::default(), &fl_render::View::export(dw, dh, scale));
-                    fl_render::render_cpu(&scene, fl_render::CpuOptions { threads: 0, quality: false }).ok()
-                }))
-                .ok()
-                .flatten();
-                if let Some(img) = img {
-                    let ci = egui::ColorImage::from_rgba_unmultiplied([img.width as usize, img.height as usize], &img.rgba);
+                if let Some(ci) = draw_thumb(&doc, &blobs, t.thumbnail) {
                     if tx.send((i, ci)).is_err() {
                         return;
                     }

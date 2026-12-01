@@ -180,3 +180,27 @@ fn every_golden_saves_the_same() {
     assert_eq!(exact, cases, "doc.json text differs from today's (key order?) in {} cases", cases - exact);
     assert!(failures.is_empty(), "{} of {cases} cases differ:\n{}", failures.len(), failures.join("\n"));
 }
+
+/// The save report says how much history went into the file: all of it when it fits, and nothing when none was asked for.
+#[test]
+fn the_save_report_counts_the_history() {
+    use fl_format::save::{files_to_save_report, SaveOptions};
+    let d = dir();
+    let index: Vec<String> = serde_json::from_slice(&std::fs::read(d.join("index.json")).unwrap()).unwrap();
+    let mut with_history = 0;
+    for name in &index {
+        let Ok(bytes) = std::fs::read(d.join(format!("{name}.frameling"))) else { continue };
+        let Ok(loaded) = load_file(&bytes) else { continue };
+        let Some(h) = loaded.history.as_ref() else { continue };
+        with_history += 1;
+        let (undo, redo) = h.as_stacks(fl_format::history::DEFAULT_HISTORY_STEPS);
+        let source = fl_format::history::HistorySource { doc: &loaded.doc, undo: &undo, redo: &redo };
+        let (_, report) = files_to_save_report(&loaded.doc, &loaded.blobs, "goldens", WHEN, &SaveOptions { history: Some(&source), ..SaveOptions::default() }).unwrap();
+        let got = report.history.unwrap_or_else(|| panic!("{name}: no report"));
+        assert_eq!((got.kept_undo + got.kept_redo + got.dropped), undo.len() + redo.len(), "{name}");
+        // None asked for: nothing reported.
+        let (_, plain) = files_to_save_report(&loaded.doc, &loaded.blobs, "goldens", WHEN, &SaveOptions::default()).unwrap();
+        assert!(plain.history.is_none(), "{name}");
+    }
+    assert!(with_history > 0, "no golden has history to check");
+}

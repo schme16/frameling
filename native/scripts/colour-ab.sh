@@ -47,7 +47,7 @@ cat > "$work/steps.json" <<JSON
 ]
 JSON
 (cd "$root" && DISPLAY=:$DA SHOT_SHOW=1 SHOT_LOG=1 SHOT_W=$W SHOT_H=$H timeout 110 npx electron scripts/shoot.cjs "$work/electron" "ab:cosy:$theme:$work/steps.json" > "$work/electron.log" 2>&1) & pids+=($!)
-mkdir -p "$work/config"; printf '{"theme":"%s","look":"cosy","rightSide":"tabs"}' "$theme" > "$work/config/shell.json"
+mkdir -p "$work/config"; printf '{"theme":"%s","look":"cosy","rightSide":"tabs","showWelcome":false}' "$theme" > "$work/config/shell.json"
 (cd "$root/native" && DISPLAY=:$DB FRAMELING_DOCK_DEMO=front-colors FRAMELING_CONFIG_DIR="$work/config" timeout 110 "$BIN" "$work/colour-clip.frameling" --size ${W}x${H} >/dev/null 2>&1) & pids+=($!)
 sleep 16
 DISPLAY=:$DA import -window root "$work/a-before.png"

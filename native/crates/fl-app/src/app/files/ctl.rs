@@ -7,6 +7,9 @@
 
 use super::dialogs::{self, ChoiceAsk, RecentList, RecoverList, Unsaved};
 use super::disk::{electron_dir, now_ms};
+use super::favourites;
+use super::quill::Qx;
+use crate::app::ask::{Action, Kind as AskKind, ToastOpts};
 use super::names::{document_title, window_title};
 use super::new_doc::{self, NewDoc};
 use super::recent::RecentStore;
@@ -49,6 +52,9 @@ pub enum Cmd {
     Save,
     SaveAs,
     SendCopy,
+    /// Send with a code and Receive with a code: they need the peer network, so for now they say so and offer the file way.
+    ShareCode,
+    ReceiveCode,
     Close,
     Quit,
 }
@@ -76,6 +82,8 @@ pub enum HostAction {
 enum What {
     Save,
     Copy,
+    /// A copy to send whose question about undo steps is still to ask: both sizes are made first.
+    Measure,
     Autosave,
     Keep,
 }
@@ -84,6 +92,8 @@ enum Busy {
     Idle,
     /// Asking the "undo steps in the file?" question before the copy is made.
     Asking { what: What, ask_where: bool, after: Option<After>, answer: Rc<RefCell<Option<String>>> },
+    /// The question is up with the real sizes; the copy waits for its answer.
+    Choosing { answer: Rc<RefCell<Option<String>>>, plain: Vec<u8>, full: Vec<u8>, snap: super::saver::SnapBox, suggested: String, start_dir: PathBuf, avoid: Option<String>, after: Option<After> },
     Copying { job: SnapJob, what: What, ask_where: bool, plain: bool, after: Option<After>, copy_doc: Option<Value>, tries: u32 },
     Writing { worker: Worker, what: What, after: Option<After>, doc_id: String },
 }
@@ -93,6 +103,8 @@ enum Busy {
 struct Shared {
     cmds: RefCell<Vec<Cmd>>,
     ask: RefCell<Option<ChoiceAsk>>,
+    /// The two sizes of the copy being sent (without and with the steps), while its question is up, so the answers can say them.
+    sizes: std::cell::Cell<Option<(usize, usize)>>,
 }
 
 /// Work found after the app was closed the hard way.
@@ -143,6 +155,8 @@ pub struct Files {
     /// What the last save took.
     pub last_save: Option<SaveTiming>,
     pub app_version: String,
+    /// Quill's picture and words, for the screens he is on.
+    pub quill: super::quill::Quill,
 }
 
 /// What a save cost, for `--save-timing` and the report.
@@ -214,6 +228,7 @@ impl Files {
             save_test_started: None,
             last_save: None,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
+            quill: super::quill::Quill::new(),
         };
         f.look_for_lost_work();
         f
@@ -223,7 +238,7 @@ impl Files {
 
     /// Hands the file commands to the shell, and the question for a choice that needs the person to answer.
     pub fn register(&self, shell: &mut Shell) {
-        let table: [(&str, Cmd); 11] = [
+        let table: [(&str, Cmd); 13] = [
             ("file.new", Cmd::NewSheet { custom: false }),
             ("file.newCustom", Cmd::NewSheet { custom: true }),
             ("file.openExample", Cmd::Examples),
@@ -234,6 +249,8 @@ impl Files {
             ("file.save", Cmd::Save),
             ("file.saveAs", Cmd::SaveAs),
             ("file.sendCopy", Cmd::SendCopy),
+            ("file.shareCode", Cmd::ShareCode),
+            ("file.receiveCode", Cmd::ReceiveCode),
             ("file.close", Cmd::Close),
         ];
         for (id, cmd) in table {
@@ -256,7 +273,11 @@ impl Files {
         // The asker: a question is shown as a sheet by `dialogs.rs`, and answers through the reply it was handed.
         let shared = self.shared.clone();
         self.choices.set_asker(Some(Rc::new(move |def, reply| {
-            *shared.ask.borrow_mut() = Some(ChoiceAsk::new(def.clone(), reply));
+            let mut def = def.clone();
+            if let (true, Some((plain, full))) = (def.id == "send.history", shared.sizes.get()) {
+                super::words::sized_history_details(&mut def, plain, full);
+            }
+            *shared.ask.borrow_mut() = Some(ChoiceAsk::new(def, reply));
         })));
     }
 
@@ -274,6 +295,11 @@ impl Files {
             "pixel" => self.push(Cmd::PixelChooser),
             "recent" => self.push(Cmd::OpenRecent),
             "recover" => self.push(Cmd::Recover),
+            "copy" => {
+                // For a picture of the question Send a copy asks: one undoable step first, so there is history to ask about.
+                self.store.borrow_mut().update("Rename", |d| { d.set(&[], "name", serde_json::json!("Cat walk")); }, Default::default());
+                self.push(Cmd::SendCopy);
+            }
             "unsaved" => {
                 let (name, never) = {
                     let s = self.store.borrow();
@@ -411,6 +437,17 @@ impl Files {
             }
             Cmd::SaveAs => self.begin(What::Save, true, None),
             Cmd::SendCopy => self.begin(What::Copy, true, None),
+            Cmd::ShareCode | Cmd::ReceiveCode => {
+                // A code is passed over the peer network Electron joins; the native app has no way onto it yet. Say so plainly, and
+                // offer the way that works now.
+                let shared = self.shared.clone();
+                let (msg, label, then) = if c == Cmd::ShareCode {
+                    ("Sending with a code needs the peer network, which the native app can't join yet. Send a copy saves a file you can hand over instead.", "Send a copy", Cmd::SendCopy)
+                } else {
+                    ("Receiving with a code needs the peer network, which the native app can't join yet. Ask them to send a copy, then open the file here.", "Open a file", Cmd::Open)
+                };
+                shell.asks.toast(msg, ToastOpts { action: Some(Action::new(label, move || shared.cmds.borrow_mut().push(then))), duration_ms: Some(12_000), ..Default::default() });
+            }
             Cmd::Close => self.guard(After::CloseDrawing, shell, acts),
             Cmd::Quit => self.guard(After::Quit, shell, acts),
         }
@@ -434,6 +471,15 @@ impl Files {
             What::Copy => Some("send.history"),
             _ => None,
         };
+        // A copy with steps, asked for the first time: both sizes are made first, so the question can say them.
+        if what == What::Copy && has_steps && fits && self.choices.remembered_choice("send.history").is_none() {
+            let (job, copy_doc) = {
+                let s = self.store.borrow();
+                (SnapJob::begin(&s, true, 0), Some(self.copy_doc(&s)))
+            };
+            self.busy = Busy::Copying { job, what: What::Measure, ask_where, plain: false, after, copy_doc, tries: 0 };
+            return;
+        }
         let answer = Rc::new(RefCell::new(None));
         match id.filter(|_| has_steps && fits) {
             Some(id) => {
@@ -443,6 +489,11 @@ impl Files {
             None => *answer.borrow_mut() = Some("plain".into()),
         }
         self.busy = Busy::Asking { what, ask_where, after, answer };
+    }
+
+    /// The drawing a copy is made of: the notes in it carry no names, unless the person asked to keep them.
+    fn copy_doc(&self, s: &Store) -> Value {
+        if self.choices.current_choice("send.names").as_deref() == Some("keep") { s.root_doc().into_owned() } else { super::words::with_names_off(&s.root_doc()) }
     }
 
     fn step_busy(&mut self, shell: &mut Shell, acts: &mut Vec<HostAction>) {
@@ -463,10 +514,24 @@ impl Files {
                         let (job, copy_doc) = {
                             let s = self.store.borrow();
                             // A copy to send leaves the names off its notes, unless the person asked to keep them.
-                            let copy_doc = (what == What::Copy).then(|| if self.choices.current_choice("send.names").as_deref() == Some("keep") { s.root_doc().into_owned() } else { super::words::with_names_off(&s.root_doc()) });
+                            let copy_doc = (what == What::Copy).then(|| self.copy_doc(&s));
                             (SnapJob::begin(&s, keep_steps, 0), copy_doc)
                         };
                         self.busy = Busy::Copying { job, what, ask_where, plain, after, copy_doc, tries: 0 };
+                    }
+                }
+            }
+            Busy::Choosing { answer, plain, full, snap, suggested, start_dir, avoid, after } => {
+                let got = answer.borrow().clone();
+                match got {
+                    None => self.busy = Busy::Choosing { answer, plain, full, snap, suggested, start_dir, avoid, after },
+                    Some(v) => {
+                        self.shared.sizes.set(None);
+                        let (bytes, left_out) = if v == "keep" { (full, None) } else { (plain.clone(), Some(full.len())) };
+                        let _ = plain;
+                        let ctx = self.ctx.clone();
+                        let job = Job { purpose: Purpose::CopyBytes { suggested, start_dir, avoid, bytes, full: left_out }, snap: *snap.0, plain: true, app: self.app_version.clone() };
+                        self.busy = Busy::Writing { worker: Worker::start(job, move || ctx.request_repaint()), what: What::Copy, after, doc_id: String::new() };
                     }
                 }
             }
@@ -502,6 +567,7 @@ impl Files {
         let meta = AutosaveMeta { name: name.clone(), file_path: file_path.clone(), doc_id: doc_id.clone() };
         let purpose = match what {
             What::Save => Purpose::Save { path: if let Some(p) = self.forced_path.take() { Some(p) } else if ask_where { None } else { file_path.clone().map(PathBuf::from) }, suggested: file_path.as_deref().map(|p| super::names::strip_ext(super::names::base_name(p))).unwrap_or(name.clone()), start_dir, old_path: file_path },
+            What::Measure => Purpose::Measure { suggested: if name.is_empty() { "Untitled".into() } else { name }, start_dir, avoid: file_path, doc: copy_doc.unwrap_or_else(|| snap.doc.clone()) },
             What::Copy => Purpose::Copy { suggested: if name.is_empty() { "Untitled".into() } else { name }, start_dir, avoid: file_path, doc: copy_doc.unwrap_or_else(|| snap.doc.clone()) },
             What::Autosave => Purpose::Autosave { meta, dir: self.autosaves.dir().to_path_buf() },
             What::Keep => Purpose::Keep { meta, dir: self.autosaves.dir().to_path_buf() },
@@ -522,7 +588,7 @@ impl Files {
 
     fn finished(&mut self, out: Outcome, what: What, after: Option<After>, doc_id: String, shell: &mut Shell, acts: &mut Vec<HostAction>) {
         match out {
-            Outcome::Saved { path, bytes, ms, copy_id, version } => {
+            Outcome::Saved { path, bytes, ms, copy_id, version, note } => {
                 let p = path.to_string_lossy().into_owned();
                 {
                     let mut s = self.store.borrow_mut();
@@ -547,14 +613,23 @@ impl Files {
                     t.bytes = bytes;
                     t.worker_ms = ms;
                 }
-                shell.say("Saved.".to_string());
+                shell.say(note.unwrap_or_else(|| "Saved.".to_string()));
                 if let Some(a) = after {
                     self.run_after(a, acts);
                 }
             }
-            Outcome::Copied { path, bytes } => {
+            Outcome::Measured { plain, full, snap, suggested, start_dir, avoid } => {
+                // Ask with the real sizes in the answers.
+                self.shared.sizes.set(Some((plain.len(), full.len())));
+                let answer = Rc::new(RefCell::new(None));
+                let a = answer.clone();
+                let _ = self.choices.choose("send.history", move |v| *a.borrow_mut() = Some(v));
+                self.busy = Busy::Choosing { answer, plain, full, snap, suggested, start_dir, avoid, after };
+            }
+            Outcome::Copied { path, bytes, full } => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                shell.say(format!("Saved a copy as {name} ({}), showing in your file manager now.", size_words(bytes as f64)));
+                let more = full.map(|f| super::words::history_more(bytes, f)).unwrap_or_default();
+                shell.say(format!("Saved a copy as {name} ({}), showing in your file manager now.{more}", size_words(bytes as f64)));
                 show_in_folder(&path);
             }
             Outcome::Autosaved { version, .. } => self.autosaved = Some(version),

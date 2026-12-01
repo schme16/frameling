@@ -9,10 +9,12 @@ pub mod b64;
 pub mod ctl;
 pub mod dialogs;
 pub mod disk;
+pub mod favourites;
 pub mod new_doc;
 pub mod names;
 pub mod pictures;
 pub mod pixel_chooser;
+pub mod quill;
 pub mod recent;
 pub mod recovery;
 pub mod saver;
@@ -20,7 +22,9 @@ pub mod sheet;
 pub mod snapshot;
 pub mod templates;
 pub mod ui;
+pub mod way_art;
 pub mod words;
+pub mod yours;
 
 #[cfg(test)]
 mod roundtrip_tests;

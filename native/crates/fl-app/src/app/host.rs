@@ -167,6 +167,10 @@ impl App {
         }
         if let Some(name) = &args.show {
             app.files.show_named(name);
+        } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() {
+            // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
+            // asked for on the command line, goes straight to the work.
+            app.files.open_welcome();
         }
         if let Some(path) = args.save_test.clone() {
             app.files.start_save_test(path);
