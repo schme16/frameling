@@ -109,6 +109,15 @@ pub struct Export {
 }
 
 impl Export {
+    /// The format card the window is on while it is open, for the quests to notice (`probe.exportFormat`).
+    pub fn open_format(&self) -> Option<String> {
+        match &self.stage {
+            Stage::Dialog(d) | Stage::Running(_, Some(d)) => Some(d.st.format.clone()),
+            Stage::Asking { d, .. } => Some(d.st.format.clone()),
+            _ => None,
+        }
+    }
+
     pub fn new(ctx: &egui::Context, store: Rc<RefCell<Store>>) -> Export {
         Export::with_saved(ctx, store, Saved::load())
     }

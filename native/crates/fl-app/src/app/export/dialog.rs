@@ -765,7 +765,7 @@ pub fn progress(ctx: &Context, cx: &mut Cx, title: &str, done: usize, total: usi
                 // Quill thinking, in the middle above the bar.
                 let side = q.drawn(96.0);
                 let (r, _) = ui.allocate_exact_size(vec2(420.0, side), Sense::hover());
-                q.paint(ui.painter(), egui::pos2(r.center().x - side / 2.0, r.top()), "think", 96.0);
+                q.paint(ui.painter(), egui::pos2(r.center().x - side / 2.0, r.top()), &crate::app::mascot::scripts::one("think"), 96.0);
                 ui::gap(ui, 10.0);
             }
             let pct = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };

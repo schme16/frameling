@@ -5,6 +5,7 @@
 use super::ctl::{After, KeptRow};
 use super::pictures::{Pictures, decode_png};
 use super::quill::{self, Qx};
+use crate::app::mascot::scripts;
 use super::recent::RecentFile;
 use super::ui::{self, BlendOver, Kind};
 use super::words::{Clock, SAVE_ANSWERS, SaveChoice, ago_words, full_date, kept_words, save_changes_question};
@@ -46,7 +47,7 @@ pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved, qx: Qx) -> Option<SaveCh
             ui.set_width(416.0);
             // Quill asking, with his bubble (with him turned off there is none; with him elsewhere, just the words).
             if qx.on {
-                quill::says(ui, cx, &qx, 416.0, &qx.q.line(if q.never_saved { "save.ask.never" } else { "save.ask" }, &[]), "think", 96.0, 600);
+                quill::says(ui, cx, &qx, 416.0, &qx.q.line(if q.never_saved { "save.ask.never" } else { "save.ask" }, &[]), &scripts::held_then_idle("think", 2400.0), 96.0, 600);
                 ui::gap(ui, 14.0);
             }
             ui::words(ui, &words.message, 800, 17.0, pal.text, look, 416.0);
@@ -138,7 +139,7 @@ pub fn ask_choice(ctx: &Context, cx: &mut Cx, a: &mut ChoiceAsk, qx: Qx) -> AskO
                 let side = qx.q.drawn(64.0);
                 let g = ui::measure(ui, &a.def.question, 400, 13.0, look, 380.0 - side - 12.0);
                 let (r, _) = ui.allocate_exact_size(vec2(380.0, side.max(g.size().y)), Sense::hover());
-                qx.q.paint(ui.painter(), pos2(r.left(), r.center().y - side / 2.0), "wave", 64.0);
+                qx.q.paint(ui.painter(), pos2(r.left(), r.center().y - side / 2.0), &scripts::held_then_idle("wave", 1400.0), 64.0);
                 let g = ui.painter().layout(a.def.question.clone(), font(look, 400, 13.0), pal.text, 380.0 - side - 12.0);
                 ui.painter().galley(pos2(r.left() + side + 12.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
             } else {
@@ -278,7 +279,7 @@ pub fn recent(ctx: &Context, cx: &mut Cx, l: &mut RecentList, tz: &TimeZone, now
         egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 8, bottom: 12 }).show(ui, |ui| {
             ui.set_width(440.0);
             if l.rows.is_empty() {
-                quill::empty(ui, cx, &qx, 440.0, "empty.recent", "Nothing here yet. Drawings you open or save show up here.", "draw");
+                quill::empty(ui, cx, &qx, 440.0, "empty.recent", "Nothing here yet. Drawings you open or save show up here.", &scripts::one("draw"));
                 return;
             }
             egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 220.0).clamp(120.0, 560.0)).auto_shrink([false, true]).show(ui, |ui| {
@@ -407,7 +408,7 @@ pub fn recover(ctx: &Context, cx: &mut Cx, l: &mut RecoverList, tz: &TimeZone, n
             ui::words(ui, "Drawings you chose not to save are kept here for 7 days, in case you change your mind.", 400, m.fs, pal.muted, look, 440.0);
             ui::gap(ui, m.fs);
             if l.rows.is_empty() {
-                quill::empty(ui, cx, &qx, 440.0, "empty.recover", "Nothing to recover. Work you leave unsaved shows up here for a week.", "idle");
+                quill::empty(ui, cx, &qx, 440.0, "empty.recover", "Nothing to recover. Work you leave unsaved shows up here for a week.", &scripts::one("idle"));
                 return;
             }
             egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 260.0).clamp(120.0, 520.0)).auto_shrink([false, true]).show(ui, |ui| {

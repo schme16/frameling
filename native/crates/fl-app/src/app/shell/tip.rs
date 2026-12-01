@@ -143,6 +143,8 @@ impl TipExt for Response {
         tip(&self, title.as_ref(), None, &[])
     }
     fn tip_cmd(self, command: &str, title: impl AsRef<str>) -> Response {
+        // A quest step can point at the button.
+        crate::app::quests::targets::note(&self.ctx, &format!("cmd:{command}"), self.rect);
         tip(&self, &command_text(command, title.as_ref()), None, &[])
     }
     fn tip_full(self, title: &str, desc: Option<&str>, keys: &[String]) -> Response {

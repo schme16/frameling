@@ -19,6 +19,7 @@ pub const PREFS_KEY: &str = "frameling.prefs.v1";
 pub const DOCK_KEY: &str = "frameling.dock.v1";
 pub const CHOICES_KEY: &str = "frameling.choices.v1";
 pub const SHEETS_MET_KEY: &str = "frameling.choices.sheetsMet.v1";
+pub use crate::app::quests::saved::QUESTS_KEY;
 
 /// The Electron app's data folder, if there is one to look in. `FRAMELING_ELECTRON_DIR` says where explicitly; without it, a run with
 /// `FRAMELING_CONFIG_DIR` set (a harness or a test) never reaches for the real folder.
@@ -102,6 +103,8 @@ pub struct Carried {
     pub choices: Option<String>,
     /// How many question sheets have been seen (the first carries the button that answers them all).
     pub sheets_met: Option<u32>,
+    /// `quests.json`'s content: the quests finished, the badges earned and the one put down (`frameling.quests.v1`).
+    pub quests: Option<String>,
 }
 
 /// Reads the entries the way the Electron app does, and repairs them the way it does (`migratePrefs`).
@@ -126,7 +129,9 @@ pub fn carry_over(ls: &BTreeMap<String, String>) -> Carried {
         _ => None,
     });
     let sheets_met = ls.get(SHEETS_MET_KEY).and_then(|s| s.trim().parse::<u32>().ok());
-    Carried { prefs, choices, sheets_met }
+    // Read the way the quests read it, so a damaged entry carries over as much as is good.
+    let quests = crate::app::quests::saved::read_saved(ls.get(QUESTS_KEY).map(String::as_str)).map(|s| crate::app::quests::saved::saved_json(&crate::app::quests::saved::progress_from(Some(s))));
+    Carried { prefs, choices, sheets_met, quests }
 }
 
 /// Reads `electron_dir` and writes what it finds into `config_dir`, leaving alone any file that is already there. Says whether the
@@ -156,6 +161,9 @@ pub fn import_into(electron_dir: &Path, config_dir: &Path) -> bool {
     if let Some(n) = c.sheets_met {
         put("sheets-met.txt", n.to_string().into_bytes());
     }
+    if let Some(q) = &c.quests {
+        put("quests.json", q.clone().into_bytes());
+    }
     match &c.prefs {
         Some(p) => {
             put("shell.json", serde_json::to_vec_pretty(p).unwrap_or_default());
@@ -169,10 +177,28 @@ pub fn import_into(electron_dir: &Path, config_dir: &Path) -> bool {
 pub fn first_run() -> Option<Prefs> {
     let config = super::prefs::config_dir()?;
     if config.join("shell.json").exists() {
+        carry_quests(&config);
         return None;
     }
     let from = electron_data_dir()?;
     import_into(&from, &config).then(|| super::prefs::load())
+}
+
+/// A person who started the native app before it kept quests still has their quests in the Electron app: carry them over once. Whether or not
+/// there were any, `quests.json` is there afterwards, so the Electron app's storage is not read again at every start.
+fn carry_quests(config: &Path) {
+    let file = config.join("quests.json");
+    if file.exists() {
+        return;
+    }
+    let Some(from) = electron_data_dir() else { return };
+    let leveldb = from.join("Local Storage").join("leveldb");
+    if !leveldb.is_dir() {
+        return;
+    }
+    let found = read_local_storage(&leveldb).ok().and_then(|ls| carry_over(&ls).quests);
+    let empty = crate::app::quests::saved::saved_json(&Default::default());
+    write_atomic(&file, found.unwrap_or(empty).as_bytes());
 }
 
 #[cfg(test)]
@@ -217,6 +243,24 @@ mod tests {
         assert_eq!(c.choices.as_deref(), Some(r#"{"a.b":"yes"}"#));
         assert_eq!(c.sheets_met, Some(4));
         assert_eq!(carry_over(&BTreeMap::new()), Carried::default());
+    }
+
+    #[test]
+    fn a_persons_quest_progress_comes_over_as_the_electron_app_kept_it() {
+        let mut ls = BTreeMap::new();
+        ls.insert(QUESTS_KEY.to_string(), r#"{"v":1,"completed":["first-animation",4,"tiles"],"badges":["flipbooker"],"paused":{"id":"bouncing-ball","step":2}}"#.to_string());
+        let q: Value = serde_json::from_str(&carry_over(&ls).quests.unwrap()).unwrap();
+        assert_eq!(q["completed"], serde_json::json!(["first-animation", "tiles"]));
+        assert_eq!(q["badges"], serde_json::json!(["flipbooker"]));
+        assert_eq!(q["paused"], serde_json::json!({"id": "bouncing-ball", "step": 2}));
+        assert_eq!(q["v"], 1);
+        // Nothing kept, nothing carried.
+        ls.remove(QUESTS_KEY);
+        assert_eq!(carry_over(&ls).quests, None);
+        // The file the native app reads is the same one it writes.
+        let saved = crate::app::quests::saved::read_saved(Some(&q.to_string())).unwrap();
+        assert_eq!(saved.completed, ["first-animation", "tiles"]);
+        assert_eq!(saved.paused.unwrap().step, 2);
     }
 
     #[test]

@@ -378,6 +378,7 @@ impl Dock {
     pub fn panel_body(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, id: &str, rect: Rect) {
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        crate::app::quests::targets::note(ui.ctx(), &format!("panel:{id}"), rect);
         let mut cx = PanelCx { store: env.store, shell: env.shell, pal: skin.pal.clone(), look: skin.look };
         if let Some(p) = self.panels.get_mut(id) {
             p.ui(&mut child, &mut cx);

@@ -1,42 +1,32 @@
-//! Quill, standing still, and his words. Today's Quill moves (that is the dialogue phase); the file screens only need him as a picture
-//! where he is on today's, so this draws the first frame of the clip each screen asks for, from the same sheet (`public/mascot`),
-//! at the same whole-number scale (`scaleFor`). His lines come from the same `lines.json` the Electron app reads.
+//! Quill on the file screens and the other places he lives: his sheet (`public/mascot`) drawn at the same whole-number scale as today's (`scaleFor`),
+//! playing the clip each place asks for (`mascot/stage.rs` keeps the time, the dozing off and the waking up). His lines are the same
+//! `lines.json` the Electron app reads (`mascot/lines.rs`).
 
+use crate::app::mascot::lines;
+use crate::app::mascot::stage;
+use crate::app::mascot::timing::{Beat, Sheet, parse_sheet, scale_for as scale_for_f64};
 use egui::{Color32, Context, Pos2, Rect, TextureHandle, TextureOptions, pos2, vec2};
 use serde_json::Value;
-use std::collections::HashMap;
 
 static SHEET_PNG: &[u8] = include_bytes!("../../../assets/mascot/mascot.png");
 static SHEET_JSON: &str = include_str!("../../../assets/mascot/mascot.json");
-static LINES_JSON: &str = include_str!("../../../assets/mascot/lines.json");
 
 pub struct Quill {
     tex: Option<TextureHandle>,
     size: [f32; 2],
-    frame: f32,
-    /// The first frame of each clip: where it is on the sheet.
-    first: HashMap<String, (f32, f32)>,
-    lines: Value,
+    sheet: Sheet,
 }
 
 /// Whole-number scale for a wanted width (`scaleFor`).
 pub fn scale_for(frame_w: f32, size: f32) -> f32 {
-    if size >= frame_w { (size / frame_w).floor().max(1.0) } else { (size / frame_w).max(0.25) }
+    scale_for_f64(frame_w as f64, size as f64) as f32
 }
 
 impl Quill {
     pub fn new() -> Quill {
-        let sheet: Value = serde_json::from_str(SHEET_JSON).unwrap_or(Value::Null);
-        let frame = sheet.get("frameW").and_then(Value::as_f64).unwrap_or(48.0) as f32;
-        let mut first = HashMap::new();
-        if let Some(anims) = sheet.get("anims").and_then(Value::as_object) {
-            for (name, a) in anims {
-                if let Some(f) = a.get("frames").and_then(Value::as_array).and_then(|f| f.first()) {
-                    first.insert(name.clone(), (f.get("x").and_then(Value::as_f64).unwrap_or(0.0) as f32, f.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32));
-                }
-            }
-        }
-        Quill { tex: None, size: [0.0; 2], frame, first, lines: serde_json::from_str(LINES_JSON).unwrap_or(Value::Null) }
+        let raw: Value = serde_json::from_str(SHEET_JSON).unwrap_or(Value::Null);
+        let sheet = parse_sheet(&raw).expect("Quill's sheet reads");
+        Quill { tex: None, size: [0.0; 2], sheet }
     }
 
     /// Loads the sheet on first use.
@@ -50,17 +40,27 @@ impl Quill {
         }
     }
 
-    /// How big he is drawn when `size` is asked for.
-    pub fn drawn(&self, size: f32) -> f32 {
-        self.frame * scale_for(self.frame, size)
+    pub fn sheet(&self) -> &Sheet {
+        &self.sheet
     }
 
-    /// Draws a clip's first frame with its top left at `at`. Returns the box he took.
-    pub fn paint(&self, p: &egui::Painter, at: Pos2, clip: &str, size: f32) -> Rect {
+    fn frame(&self) -> f32 {
+        self.sheet.frame_w as f32
+    }
+
+    /// How big he is drawn when `size` is asked for.
+    pub fn drawn(&self, size: f32) -> f32 {
+        self.frame() * scale_for(self.frame(), size)
+    }
+
+    /// Draws him playing `beats` with his top left at `at`. Returns the box he took.
+    pub fn paint(&self, p: &egui::Painter, at: Pos2, beats: &[Beat], size: f32) -> Rect {
         let side = self.drawn(size);
         let r = Rect::from_min_size(at, vec2(side, side));
-        if let (Some(tex), Some(&(x, y))) = (&self.tex, self.first.get(clip).or_else(|| self.first.get("idle"))) {
-            let uv = Rect::from_min_max(pos2(x / self.size[0], y / self.size[1]), pos2((x + self.frame) / self.size[0], (y + self.frame) / self.size[1]));
+        if let Some(tex) = &self.tex {
+            let pose = stage::pose(p.ctx(), &self.sheet, beats);
+            let (x, y, f) = (pose.frame.x as f32, pose.frame.y as f32, self.frame());
+            let uv = Rect::from_min_max(pos2(x / self.size[0], y / self.size[1]), pos2((x + f) / self.size[0], (y + f) / self.size[1]));
             p.image(tex.id(), r, uv, Color32::WHITE);
         }
         r
@@ -68,13 +68,7 @@ impl Quill {
 
     /// One of his lines, with `{name}` gaps filled. A list gives its first item. Empty for a line there is not.
     pub fn line(&self, id: &str, vars: &[(&str, &str)]) -> String {
-        let t = self.lines.get(id).and_then(|e| e.get("text"));
-        let text = match t {
-            Some(Value::String(s)) => s.clone(),
-            Some(Value::Array(a)) => a.first().and_then(Value::as_str).unwrap_or_default().to_string(),
-            _ => String::new(),
-        };
-        vars.iter().fold(text, |t, (k, v)| t.replace(&format!("{{{k}}}"), v))
+        lines::line(id, vars)
     }
 }
 
@@ -114,20 +108,43 @@ fn wrapped(p: &egui::Painter, text: &str, f: egui::FontId, color: Color32, width
 
 /// Quill with a speech bubble (`QuillSays`, left side, centred on him): he stands on the left and the bubble takes the rest. With him
 /// elsewhere on the screen the words stand alone as a plain note, and with him turned off the caller leaves this out.
-pub fn says(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, text: &str, clip: &str, size: f32, weight: u16) {
+pub fn says(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, text: &str, clip: &[Beat], size: f32, weight: u16) {
+    let (pal, look) = (cx.pal, cx.look);
+    let m = look.metrics();
+    let (f, lh, color) = (font(look, weight, m.fs), m.fs * 1.4, pal.text);
+    says_with(ui, cx, qx, width, &|p: &egui::Painter, w: f32| wrapped(p, text, f.clone(), color, w, lh, egui::Align::Min), clip, size);
+}
+
+/// The same, with words in several styles: each part is its words, their colour and their weight.
+pub fn says_parts(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, parts: &[(String, Color32, u16)], clip: &[Beat], size: f32) {
+    let look = cx.look;
+    let m = look.metrics();
+    let lh = m.fs * 1.4;
+    let make = |p: &egui::Painter, w: f32| {
+        let mut j = LayoutJob::default();
+        for (t, c, weight) in parts {
+            j.append(t, 0.0, TextFormat { font_id: font(look, *weight, m.fs), color: *c, line_height: Some(lh), ..Default::default() });
+        }
+        j.wrap = TextWrapping::wrap_at_width(w);
+        p.layout_job(j)
+    };
+    says_with(ui, cx, qx, width, &make, clip, size);
+}
+
+fn says_with(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, make: &dyn Fn(&egui::Painter, f32) -> std::sync::Arc<egui::Galley>, clip: &[Beat], size: f32) {
     let (pal, look) = (cx.pal, cx.look);
     let m = look.metrics();
     let p = ui.painter().clone();
     if !qx.here {
         // `.is-alone`: no bubble, no padding.
-        let g = wrapped(&p, text, font(look, weight, m.fs), pal.text, width, m.fs * 1.4, egui::Align::Min);
+        let g = make(&p, width);
         let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
         p.galley(r.min, g, Color32::PLACEHOLDER);
         return;
     }
     let side = qx.q.drawn(size);
     let bw = width - side - 4.0;
-    let g = wrapped(&p, text, font(look, weight, m.fs), pal.text, bw - 28.0, m.fs * 1.4, egui::Align::Min);
+    let g = make(&p, bw - 28.0);
     let bh = g.size().y + 20.0 + 2.0;
     let h = side.max(bh);
     let (row, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
@@ -147,7 +164,7 @@ pub fn says(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, text: &str, clip: &str, s
 }
 
 /// An empty spot with Quill and a friendly line (`QuillEmpty`): him, then the words in the middle. With him turned off, `plain`.
-pub fn empty(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, id: &str, plain: &str, clip: &str) {
+pub fn empty(ui: &mut Ui, cx: &Cx, qx: &Qx, width: f32, id: &str, plain: &str, clip: &[Beat]) {
     let (pal, look) = (cx.pal, cx.look);
     let m = look.metrics();
     let p = ui.painter().clone();
@@ -189,6 +206,6 @@ mod tests {
         assert_eq!(q.line("welcome.new", &[]), "Ready for a fresh start!");
         assert_eq!(q.line("welcome.ready", &[("kind", "doodle")]), "A fresh doodle is ready. Have fun!");
         assert_eq!(q.line("not.a.line", &[]), "");
-        assert!(q.first.contains_key("wave") && q.first.contains_key("think"));
+        assert!(q.sheet().anim("wave").is_some() && q.sheet().anim("think").is_some());
     }
 }
