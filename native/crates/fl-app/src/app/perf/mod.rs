@@ -5,6 +5,7 @@
 
 pub mod report;
 pub mod settings;
+pub mod vram;
 
 pub use settings::{PerfHandle, PerfSettings};
 

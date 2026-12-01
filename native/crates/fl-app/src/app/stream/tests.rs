@@ -134,9 +134,9 @@ fn what_reaches_the_drawing_waits_for_the_switch() {
     assert!(gate.submit("dare.zoom", &Value::Null, t, &mut core).ok());
     gate.set_drawing_allowed(true, t, &mut core);
     assert!(gate.submit("dare.googly", &Value::Null, t + 1.0, &mut core).ok());
-    // Today's budge and jelly dares, which move what is already drawn, are not here.
-    assert_eq!(refused(&gate.submit("dare.budge", &Value::Null, t + 2.0, &mut core)).0, RejectReason::Unknown);
-    assert_eq!(refused(&gate.submit("dare.jelly", &Value::Null, t + 2.0, &mut core)).0, RejectReason::Unknown);
+    // Budge and jelly wobble move what is drawn, so they wait for the same switch as the rest.
+    assert!(gate.submit("dare.budge", &Value::Null, t + 30_000.0, &mut core).ok());
+    assert!(gate.submit("dare.jelly", &Value::Null, t + 60_000.0, &mut core).ok());
 }
 
 #[test]
@@ -207,4 +207,36 @@ fn the_host_trait_is_what_the_gate_calls() {
     assert!(!core.ready("vote.cast"));
     core.start_vote(&json!({"question": "Q?", "options": ["a", "b"]})).unwrap();
     assert!(core.ready("vote.cast"));
+}
+
+#[test]
+fn budge_and_jelly_wobble_are_one_undo_step_each() {
+    use fl_doc::store::Store;
+    let doc = json!({
+        "width": 800, "height": 600, "fps": 12, "length": 4,
+        "layers": [{"id": "l1", "kind": "vector", "visible": true, "locked": false, "cels": [{"id": "c1", "start": 0, "length": 4, "drawingId": "d1"}]}],
+        "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": [{"id": "s1", "type": "stroke", "points": [{"x": 10.0, "y": 20.0}, {"x": 40.0, "y": 80.0}]}]}},
+    });
+    let mut store = Store::new(doc.clone());
+    // Jelly wobble moves the points and Undo puts them back exactly.
+    let target = fl_stream::dares::wobble_target(store.doc(), Some("l1"), 0.0).expect("a stroke to wobble");
+    let setup = fl_stream::dares::wobble_setup(800.0, 600.0, &mut fl_stream::dares::seeded(4));
+    super::wobble_step(&mut store, &target, &setup);
+    assert_ne!(store.doc()["drawings"]["d1"], doc["drawings"]["d1"]);
+    assert_eq!(store.doc()["drawings"]["d1"]["shapes"][0]["points"].as_array().unwrap().len(), 2, "nothing is lost");
+    assert_eq!(store.undo_label(), Some("Audience dare: jelly wobble"));
+    store.undo();
+    assert_eq!(store.doc(), &doc);
+    // Budge sets a key offset, leaves the drawing alone, and Undo takes the offset away.
+    let t = fl_stream::dares::nudge_target(store.doc(), Some("l1"), 0.0).expect("a key to budge");
+    super::budge_step(&mut store, 0, &t.cel_id, (12.0, -7.0));
+    assert_eq!(store.doc()["layers"][0]["cels"][0]["offset"], json!({"x": 12.0, "y": -7.0}));
+    assert_eq!(store.doc()["drawings"], doc["drawings"]);
+    store.undo();
+    assert_eq!(store.doc(), &doc);
+    // Nothing to move on a locked or hidden layer.
+    let mut locked = doc.clone();
+    locked["layers"][0]["locked"] = json!(true);
+    assert!(fl_stream::dares::wobble_target(&locked, Some("l1"), 0.0).is_none());
+    assert!(fl_stream::dares::nudge_target(&locked, Some("l1"), 0.0).is_none());
 }

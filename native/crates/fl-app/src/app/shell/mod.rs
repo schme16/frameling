@@ -566,7 +566,7 @@ impl Shell {
             typing,
             overlay: self.palette.open || self.menu.open.is_some() || self.menu.more || self.prefs_win.open || self.asks.has_sheet(),
             space_held: self.space_held,
-            control_wants: false,
+            control_wants: self.env.tool_holds_enter,
             pointer_over_canvas: self.env.pointer_over_canvas,
             focus_moving: self.env.focus_moving,
         };

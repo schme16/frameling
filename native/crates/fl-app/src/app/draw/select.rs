@@ -901,9 +901,14 @@ impl Draw {
         false
     }
 
+    /// Is a lasso or polygon left open on a vector layer, waiting for Enter?
+    pub fn lasso_open(&self) -> bool {
+        self.sel.g.as_ref().is_some_and(|g| g.open && g.lasso.is_some())
+    }
+
     /// Closes a lasso or polygon left open and picks what it covers (Enter).
     pub fn close_open_lasso(&mut self, cx: &mut Cx) -> bool {
-        if self.sel.g.as_ref().is_some_and(|g| g.open && g.lasso.is_some()) {
+        if self.lasso_open() {
             self.finish_lasso(cx);
             return true;
         }

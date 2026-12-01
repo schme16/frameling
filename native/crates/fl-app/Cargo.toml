@@ -65,17 +65,24 @@ tungstenite = { version = "0.29", default-features = false, features = ["handsha
 # Where the monitors are, so a floating panel left on a screen that is gone comes back onto one that isn't (X11 only: Wayland doesn't tell).
 [target.'cfg(target_os = "linux")'.dependencies]
 x11rb = { version = "0.13", default-features = false, features = ["randr", "xinput"] }
+# The card's memory (`app/perf/vram.rs`): NVIDIA's own library (NVML) is opened by name only when the driver has it.
+libloading = "0.8"
 # The pen on Wayland: the compositor's tablet protocol (X11 has its own listener; both are in `app/pen/`).
 octotablet = { version = "0.1.0", default-features = false, features = ["wayland-tablet-unstable-v2"] }
 
 # Windows: the Pointer Input API's pen info (`app/pen/win.rs`), read in front of the window's own message handler. Written from Barro's, not yet run on Windows.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The card's memory (`app/perf/vram.rs`): DXGI for any card, NVML (opened by name) for NVIDIA. Written against the crate, not yet run on Windows.
+windows = { version = "0.62", default-features = false, features = ["Win32_Graphics_Dxgi"] }
+libloading = "0.8"
 
 # macOS: AppKit's tablet events (`app/pen/mac.rs`), through a local event monitor. Not yet run on a Mac.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSEvent", "NSResponder"] }
 block2 = "0.6"
+# The card's memory (`app/perf/vram.rs`): what Metal recommends keeping to, and what Frameling has taken. Not yet run on a Mac.
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
 
 # Windows only, and only used when FRAMELING_ICO is set: the icon in the .exe (see build.rs).
 [target.'cfg(windows)'.build-dependencies]

@@ -486,6 +486,12 @@ impl Draw {
     }
 
     /// Once a frame: the commands the shell queued, the answers that came, and a tool's pointer.
+    /// Is something open that Enter is there to finish (a lasso, polygon or magnetic lasso between clicks, a pen path, a tile shape)? Then
+    /// Enter is that tool's, and it does not also play the animation.
+    pub fn holds_enter(&self) -> bool {
+        self.lasso_open() || self.psel_open() || self.gest.pen.path.is_some() || self.tile.shape.draft.len() >= 3
+    }
+
     pub fn frame(&mut self, cx: &mut Cx) {
         self.camera_now = cx.camera;
         self.gest_left(cx);

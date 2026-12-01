@@ -184,10 +184,30 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
 /// The tile tools a person picks with a key or the palette (the Collision tool has no place on the rail: Box and Shape in the panel bring it up).
 pub const TOOLS: [&str; 5] = ["tile-brush", "tile-rect", "tile-fill", "tile-eraser", "tile-picker"];
 
+/// `toolEnabled(['tilemap'])`: the picked layer (else the top one) is a tilemap, or there is no layer at all.
+fn works_here(store: &Store) -> bool {
+    let doc = store.doc();
+    let layers = fl_doc::jv::list(doc, "layers");
+    match fl_doc::doc::find_layer(doc, store.ui().active_layer_id.as_deref()).or_else(|| layers.last()) {
+        None => true,
+        Some(l) => l.get("kind").and_then(serde_json::Value::as_str) == Some("tilemap"),
+    }
+}
+
+fn tool_words(id: &str) -> &'static str {
+    match id {
+        "tile-brush" => "tile brush",
+        "tile-rect" => "tile rectangle",
+        "tile-fill" => "tile fill",
+        "tile-eraser" => "tile eraser",
+        _ => "tile picker",
+    }
+}
+
 /// Hands the tile commands to the shell's table (the tile mode switch is the view's own).
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hub: &TileHub, choices: &Choices) {
     for id in TOOLS {
-        let (st, st2) = (store.clone(), store.clone());
+        let (st, st2, st3) = (store.clone(), store.clone(), store.clone());
         table.register(
             &format!("tools.{id}"),
             Handler::new(move || {
@@ -195,7 +215,10 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hub: &Tile
                     s.set_ui(fl_doc::store::UiPatch { tool: Some(id.to_string()), ..Default::default() });
                 }
             })
-            .checked(move || st2.try_borrow().map(|s| s.ui().tool == id).unwrap_or(false)),
+            .checked(move || st2.try_borrow().map(|s| s.ui().tool == id).unwrap_or(false))
+            // They share keys with the drawing tools (R is Rectangle too), so a key goes to the one that works on this kind of layer.
+            .enabled(move || st3.try_borrow().map(|s| works_here(&s)).unwrap_or(true))
+            .reason(move || Some(format!("The {} tool works on a tilemap layer. Pick one in the Layers panel, or add one.", tool_words(id)))),
         );
     }
     for id in IDS {

@@ -29,7 +29,7 @@ import { canAdd, cleanPrompt, fromStored, paceLeft, paceMs, pickSlip, promptsFro
 import { turnAway } from '../../src/promptjar/actions';
 import { addToJar, emptyJar, jar, noteFull, passOn, pullOne, pullSlip, putBack, wouldAdd, dropFromMemory } from '../../src/promptjar/jar';
 import { cleanMessage } from '../../src/streamdoor/actions';
-import { addGiftLayer, blobPath, dropShape, ellipsePath, giftProblem, googlyShapes, heartPath, seeded, smoothClosed, splatShapes, starPath, trianglePath, DROP_KINDS } from '../../src/dares/draw';
+import { addGiftLayer, applyNudge, blobPath, dropShape, ellipsePath, giftProblem, googlyShapes, heartPath, nudgeStep, nudgeTarget, seeded, smoothClosed, splatShapes, starPath, trianglePath, wobblePoint, wobbleSetup, wobbleShapes, wobbleTarget, DROP_KINDS } from '../../src/dares/draw';
 import { CHALLENGES, cleanChallenge, cleanCountdown, dareMs, viewDares, drawingDares } from '../../src/dares/catalogue';
 
 const OUT = join(__dirname, '../../native/goldens/stream');
@@ -756,7 +756,75 @@ function daresGolden() {
     const id = addGiftLayer(doc as never, 'Googly eyes', googlyShapes(800, 600, seeded(2)));
     return clean({ id, doc });
   });
+
+  // Budge and Jelly wobble: the maths, what each may move, and the one change each makes.
+  const sizes = [[800, 600], [1920, 1080], [64, 64], [300, 1000]];
+  const wobbleSetups = sizes.flatMap(([w, h]) => [1, 2, 3, 7].map((seed) => ({ w, h, seed, out: clean(wobbleSetup(w, h, seeded(seed))) })));
+  const aSetup = wobbleSetup(800, 600, seeded(3));
+  const wobblePoints = [[0, 0], [10, 20], [400, 300], [799.5, 12.25], [-5, 640], [123.456, 789.012]].map(([x, y]) => ({ x, y, out: clean(wobblePoint({ x, y }, aSetup)) }));
+  const shapeSets: unknown[][] = [
+    [{ id: 's1', type: 'stroke', points: [{ x: 10, y: 20, p: 0.5 }, { x: 40, y: 80, p: 1 }, { x: 90, y: 30 }], color: '#000', size: 4 }],
+    [{ id: 's2', type: 'path', paths: [{ closed: true, points: [{ x: 10, y: 10, c1: { x: 5, y: 10 }, c2: { x: 15, y: 10 } }, { x: 60, y: 10 }, { x: 60, y: 70, c1: { x: 60, y: 50 } }] }], fill: '#f00' }],
+    [{ id: 's3', type: 'fill', paths: [{ closed: true, points: [{ x: 100, y: 100 }, { x: 200, y: 100 }, { x: 200, y: 200, c2: { x: 210, y: 190 } }] }], color: '#0f0' }],
+    [{ id: 's4', type: 'text', x: 10, y: 10, text: 'hi' }, { id: 's5', type: 'instance', symbolId: 'x' }, { id: 's6', type: 'stroke', points: [{ x: 1, y: 2 }] }],
+    [],
+  ];
+  const wobbled = [1, 2, 5].flatMap((seed) =>
+    shapeSets.map((shapes, i) => {
+      const input = clean(shapes);
+      const work = clean(shapes) as never[];
+      const moved = wobbleShapes(work, wobbleSetup(800, 600, seeded(seed)));
+      return { seed, set: i, shapes: input, moved, out: clean(work) };
+    }),
+  );
+  const cel = (id: string, start: number, length: number, drawingId: string, extra: object = {}) => ({ id, start, length, drawingId, ...extra });
+  const budgeDoc = () => ({
+    width: 800,
+    height: 600,
+    layers: [
+      { id: 'v1', kind: 'vector', visible: true, locked: false, cels: [cel('c1', 0, 4, 'd1')] },
+      { id: 'v2', kind: 'vector', visible: true, locked: true, cels: [cel('c2', 0, 4, 'd1')] },
+      { id: 'v3', kind: 'vector', visible: false, locked: false, cels: [cel('c3', 0, 4, 'd1')] },
+      { id: 'v4', kind: 'vector', visible: true, locked: false, rig: {}, cels: [cel('c4', 0, 4, 'd1')] },
+      { id: 'p1', kind: 'pixel', pixelSize: 8, visible: true, locked: false, cels: [cel('c5', 0, 2, 'd5', { offset: { x: 8, y: 0 } }), cel('c6', 2, 2, 'd5')] },
+      { id: 'cam', kind: 'camera', visible: true, locked: false, cels: [cel('c7', 0, 4, 'd8')] },
+      { id: 'v8', kind: 'vector', visible: true, locked: false, cels: [] },
+      { id: 'v9', kind: 'vector', visible: true, locked: false, cels: [cel('c9', 0, 4, 'd9')] },
+      { id: 'v10', kind: 'vector', visible: true, locked: false, cels: [cel('c10', 0, 4, 'd1', { offset: { x: 5, y: -5 } })] },
+      { id: 'v11', kind: 'vector', visible: true, locked: false, cels: [cel('c11', 0, 4, 'd10')] },
+    ],
+    drawings: {
+      d1: { id: 'd1', kind: 'vector', shapes: [{ id: 's1', type: 'stroke', points: [{ x: 10, y: 20 }, { x: 40, y: 80 }] }] },
+      d5: { id: 'd5', kind: 'pixel', pixels: 'x' },
+      d8: { id: 'd8', kind: 'camera', view: { x: 0, y: 0, zoom: 1, rotation: 0 } },
+      d9: { id: 'd9', kind: 'vector', shapes: [{ id: 't1', type: 'text', x: 1, y: 1, text: 'a' }] },
+      d10: { id: 'd10', kind: 'vector', shapes: [] },
+    },
+  });
+  const targets = ['v1', 'v2', 'v3', 'v4', 'p1', 'cam', 'v8', 'v9', 'v10', 'v11', 'nope', null].flatMap((layer) =>
+    [0, 1, 2, 3, 4, 9].map((frame) => ({ layer, frame, wobble: clean(wobbleTarget(budgeDoc() as never, layer, frame)), nudge: clean(nudgeTarget(budgeDoc() as never, layer, frame)) })),
+  );
+  const steps = sizes.flatMap(([w, h]) => [1, 2, 3, 4, 5, 6].map((seed) => ({ w, h, seed, out: clean(nudgeStep(w, h, seeded(seed))) })));
+  const nudges = [
+    ['v1', 'c1', 0, { x: 12, y: -7 }],
+    ['v10', 'c10', 0, { x: -5, y: 5 }],
+    ['v10', 'c10', 0, { x: 3, y: 4 }],
+    ['p1', 'c5', 0, { x: 12, y: -7 }],
+    ['p1', 'c6', 0, { x: 3, y: 3 }],
+    ['p1', 'c6', 0, { x: 4, y: 4 }],
+    ['cam', 'c7', 0, { x: 5, y: 5 }],
+    ['v4', 'c4', 0, { x: 5, y: 5 }],
+    ['v1', 'nope', 0, { x: 5, y: 5 }],
+    ['nope', 'c1', 0, { x: 5, y: 5 }],
+    ['v1', 'c1', 0, { x: 0, y: 0 }],
+  ].map(([layerId, celId, , step]) => {
+    const doc = budgeDoc();
+    const ok = applyNudge(doc as never, { layerId: layerId as string, celId: celId as string }, step as { x: number; y: number });
+    return { layerId, celId, step, ok, layers: clean(doc.layers) };
+  });
+  const budge = { doc: budgeDoc(), setup: clean(aSetup), setups: wobbleSetups, points: wobblePoints, wobbled, targets, steps, nudges };
   write('dares.json.gz', {
+    budge,
     lengths: lengths.flatMap((l) => factors.map((f) => ({ length: l ?? null, factor: f, out: dareMs(f, l) }))),
     challenges: challenges.map((raw) => ({ raw: raw === undefined ? '$undefined' : raw, out: clean(cleanChallenge(raw)) })),
     countdowns: countdowns.map((raw) => ({ raw: raw === undefined ? '$undefined' : Number.isNaN(raw) ? 'NaN' : raw, out: clean(cleanCountdown(raw)) })),

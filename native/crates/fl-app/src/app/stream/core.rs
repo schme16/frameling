@@ -68,6 +68,9 @@ pub enum Todo {
     Toast(String),
     Command(String),
     Gift(GiftKind),
+    /// Jelly wobble and Budge the drawing: they move what is on the current layer a little, as one undo step.
+    Wobble,
+    Budge,
     Colour(String),
     /// A prompt is in the jar or out of it: the kept copy follows.
     JarChanged,
@@ -571,6 +574,8 @@ impl Core {
             "dare.googly" => self.todo.push(Todo::Gift(GiftKind::Googly)),
             "dare.shape" => self.todo.push(Todo::Gift(GiftKind::Shape)),
             "dare.splat" => self.todo.push(Todo::Gift(GiftKind::Splat)),
+            "dare.jelly" => self.todo.push(Todo::Wobble),
+            "dare.budge" => self.todo.push(Todo::Budge),
             "dare.colour" => {
                 let m = ms(self, 1.0);
                 // The colour in hand is read when the frame does it.
