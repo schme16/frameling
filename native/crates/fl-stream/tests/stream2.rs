@@ -737,3 +737,18 @@ fn pen_modifiers_are_the_same_as_today_s() {
         assert_eq!(m.effect.stab_mode, e["stabMode"].as_str().map(|s| if s == "string" { StabMode::String } else { StabMode::Average }), "{}", m.id);
     }
 }
+
+#[test]
+fn the_firebot_setup_file_is_todays() {
+    use fl_stream::firebot::{build_firebot_setup, clean_address, firebot_setup_text};
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/exportcmds/firebot.json.gz");
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap()), &mut text).unwrap();
+    let g: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for c in g["cases"].as_array().unwrap() {
+        let a = c["address"].as_str().unwrap();
+        assert_eq!(clean_address(a), c["clean"].as_str().unwrap(), "clean {a:?}");
+        assert_eq!(build_firebot_setup(a), c["value"], "value {a:?}");
+        assert_eq!(firebot_setup_text(a), c["text"].as_str().unwrap(), "text {a:?}");
+    }
+}

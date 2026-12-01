@@ -98,6 +98,8 @@ pub fn enter(quest: &str, step: &str) -> Vec<Eff> {
         ("camera-move", "play") => vec![Eff::Frame(0.0)],
         ("one-tiny-picture", "draw") | ("board-by-board", "one") | ("cast-on-a-sheet", "hero") => vec![Eff::Tool("pencil"), PENCIL],
         ("turn-the-page", "turn") => vec![Eff::Tool("brush")],
+        // Every step of Go live is on the Streaming page, so it is brought up and the ring goes round the next thing.
+        ("go-live", _) => vec![Eff::Command("streamdoor.settings")],
         _ => Vec::new(),
     }
 }

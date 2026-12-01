@@ -255,7 +255,7 @@ impl App {
         // Corners of a collision shape are taken back one at a time before the drawing is.
         undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: draw.tile.shape.draft_open.clone(), cmds: draw.cmds.clone() }));
         crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
-        let export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
+        let mut export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
         export.register(&mut shell);
         let imports = crate::app::imports::Imports::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         imports.register(&mut shell);
@@ -433,6 +433,7 @@ impl App {
         let release = crate::app::release::Release::new(&mut shell, graphics, quiet);
         let stream = crate::app::stream::Stream::new(&cc.egui_ctx, store.clone(), hub.clone(), shell.prefs_win.choices.clone());
         crate::app::stream::commands::register(&mut shell.commands, &stream);
+        crate::app::stream::walk::register_walk(&mut shell.commands, &stream, quests.st.clone());
         release.set_rescue(files.rescuer());
         draw.grad_wells = Some(grad_wells.clone());
         // What only the native app has: Recolour with the palette beside the picker, the Timers panel, and the tablet's own buttons.
@@ -465,7 +466,7 @@ impl App {
             app.store.borrow_mut().set_ui(UiPatch { dirty: Some(true), ..Default::default() });
         }
         if let Some(name) = &args.show {
-            if name.starts_with("export") {
+            if name.starts_with("export") || name.starts_with("timelapse") {
                 app.export.show_named(name);
             } else if let Some(step) = name.strip_prefix("onboarding") {
                 // `--show onboarding` or `onboarding:themes`, for pictures of the hello.
@@ -547,6 +548,7 @@ impl App {
         p.tile_mode = self.overlays.opts.get().tile_mode;
         p.editing_tile = self.store.try_borrow().map(|s| s.nested_tag().is_some_and(|t| t.starts_with("tile:"))).unwrap_or(false);
         p.looking_through = self.canvas.settings.through_camera;
+        p.golive = self.stream.golive_snapshot(self.shell.prefs.stream_safe);
         p
     }
 

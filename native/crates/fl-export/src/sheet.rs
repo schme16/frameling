@@ -322,6 +322,8 @@ pub struct AtlasInput<'a> {
     pub frame_count: usize,
     pub names: &'a [String],
     pub hash: bool,
+    /// Each cell's own speed, when the frames come from boards that play at different rates (an artboard atlas).
+    pub cell_fps: Option<&'a [f64]>,
 }
 
 fn rect_json(r: Rect) -> Value {
@@ -354,13 +356,14 @@ pub fn play_extras(a: &Animation) -> Vec<(&'static str, Value)> {
 /// A generic atlas any engine or script can read: where each frame is on the picture, and how the animations use them.
 pub fn build_atlas(a: &AtlasInput) -> Value {
     let meta = json!({"app": "Frameling", "format": "frameling-atlas", "version": 1, "image": a.image, "size": {"w": a.layout.width, "h": a.layout.height}, "scale": jn(a.scale), "fps": jn(a.fps), "frameCount": a.frame_count});
-    let duration = |c: &Cell| jn(((c.held as f64 * 1000.0) / a.fps + 0.5).floor());
+    let fps_of = |i: usize| a.cell_fps.and_then(|f| f.get(i)).copied().unwrap_or(a.fps);
+    let duration = |i: usize, c: &Cell| jn(((c.held as f64 * 1000.0) / fps_of(i) + 0.5).floor());
     let mut anims = Map::new();
     if a.hash {
         let mut frames = Map::new();
         for (i, c) in a.cells.iter().enumerate() {
             let mut m = atlas_frame(c, a.layout.positions[i]);
-            m.insert("duration".into(), duration(c));
+            m.insert("duration".into(), duration(i, c));
             frames.insert(a.names[i].clone(), Value::Object(m));
         }
         for an in a.animations {
@@ -383,7 +386,7 @@ pub fn build_atlas(a: &AtlasInput) -> Value {
         for (k, v) in atlas_frame(c, a.layout.positions[i]) {
             m.insert(k, v);
         }
-        m.insert("duration".into(), duration(c));
+        m.insert("duration".into(), duration(i, c));
         frames.push(Value::Object(m));
     }
     for an in a.animations {

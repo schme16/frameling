@@ -113,6 +113,7 @@ impl<'a, 'b> PageCx<'a, 'b> {
         // Always with its words under it: this row is part of the page's own layout, not one of the explained settings.
         let out = widgets::row(self.ui, self.cx, id, &RowText { label, hint, note: None, shape }, true, ctl.as_ref(), true, lit);
         self.note(out.rect, idx);
+        crate::app::quests::targets::note(self.ui.ctx(), &format!("prefs:{key}"), out.rect);
         if out.explain.is_some() {
             self.explain = out.explain;
         }

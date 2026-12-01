@@ -213,6 +213,9 @@ pub fn after(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w: f32) {
 
 /// The line at the foot of the window for the formats that say more than "N frames, W x H" (`summary` in the registry).
 pub fn summary(d: &Dialog, plan: &Plan) -> Option<String> {
+    if let Some(t) = super::artboards::summary(d) {
+        return Some(t);
+    }
     match d.st.format.as_str() {
         "icons" => {
             let set = plan_icons(d.st.icon_files.unwrap_or_default(), "x");

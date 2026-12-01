@@ -10,6 +10,7 @@ mod gradient_ui;
 pub mod gradients;
 mod paint;
 pub mod recolour;
+pub mod variation;
 mod recent;
 
 /// The pieces of the colour picker the Palette panel's colour window draws too: the square, the hue strip and the opacity strip.
