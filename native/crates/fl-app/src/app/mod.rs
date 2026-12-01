@@ -1,6 +1,7 @@
 //! The app, one folder per part: the shell (themes, menus, palette, keys) in `shell/`, the canvas in `canvas/`, the timeline in `timeline/`.
 
 pub mod about;
+pub mod more6;
 pub mod boards;
 pub mod brushes;
 pub mod canvas;

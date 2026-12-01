@@ -208,6 +208,93 @@ impl<'a> Ops<'a> {
     }
 }
 
+// ---------------------------------------------------------------- moving, sizing and turning with the mouse
+
+/// `shotAt`: the shot that shows on `frame`, if any.
+pub fn shot_at(lp: &Value, frame: f64) -> Option<&Value> {
+    let mut hit = None;
+    for s in list(lp, "shots") {
+        if f(s, "start") > frame {
+            break;
+        }
+        hit = Some(s);
+    }
+    hit.filter(|h| h.get("length").and_then(Value::as_f64).is_none_or(|len| frame < f(h, "start") + len))
+}
+
+/// `pictureAt`: the picture a layer shows on `frame`.
+pub fn picture_at<'a>(doc: &'a Value, layer: &Value, frame: f64) -> Option<&'a Value> {
+    let shot = shot_at(layer.get("picture")?, frame)?;
+    list(doc, "pictures").iter().find(|p| s_or_empty(p, "id") == s_or_empty(shot, "picture"))
+}
+
+/// Where a picture sits: its middle, its size as a multiple of its own, and how far it is turned (degrees).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spot {
+    pub x: f64,
+    pub y: f64,
+    pub scale: f64,
+    pub turn: f64,
+}
+
+pub fn spot_of(lp: &Value) -> Spot {
+    Spot { x: f(lp, "x"), y: f(lp, "y"), scale: crate::jv::f_or(lp, "scale", 1.0), turn: f(lp, "turn") }
+}
+
+type Pt = (f64, f64);
+
+/// `cornersOf`: the picture's four corners on the stage (top left, top right, bottom right, bottom left), turned as it is.
+pub fn corners_of(lp: Spot, pic: (f64, f64)) -> [Pt; 4] {
+    let (hw, hh) = (pic.0 * lp.scale / 2.0, pic.1 * lp.scale / 2.0);
+    let a = lp.turn.to_radians();
+    let (c, s) = (a.cos(), a.sin());
+    let at = |dx: f64, dy: f64| (lp.x + dx * c - dy * s, lp.y + dx * s + dy * c);
+    [at(-hw, -hh), at(hw, -hh), at(hw, hh), at(-hw, hh)]
+}
+
+/// `hits`: whether a stage point is on the picture.
+pub fn hits(lp: Spot, pic: (f64, f64), p: Pt) -> bool {
+    let a = (-lp.turn).to_radians();
+    let (dx, dy) = (p.0 - lp.x, p.1 - lp.y);
+    let (lx, ly) = (dx * a.cos() - dy * a.sin(), dx * a.sin() + dy * a.cos());
+    lx.abs() <= pic.0 * lp.scale / 2.0 && ly.abs() <= pic.1 * lp.scale / 2.0
+}
+
+/// `scaleByDrag`: dragging a corner. The picture grows or shrinks about its middle by how much closer or further the pointer is than
+/// where it was picked up.
+pub fn scale_by_drag(lp: Spot, grab: Pt, now: Pt) -> f64 {
+    let d0 = (grab.0 - lp.x).hypot(grab.1 - lp.y);
+    let d1 = (now.0 - lp.x).hypot(now.1 - lp.y);
+    if d0 < 1e-6 {
+        return lp.scale;
+    }
+    clamp_scale(lp.scale * (d1 / d0))
+}
+
+/// `turnByDrag`: the angle the pointer has swept about the middle. With `snap` it lands on whole steps (15 degrees).
+pub fn turn_by_drag(lp: Spot, grab: Pt, now: Pt, snap: bool) -> f64 {
+    let a0 = (grab.1 - lp.y).atan2(grab.0 - lp.x);
+    let a1 = (now.1 - lp.y).atan2(now.0 - lp.x);
+    let mut t = lp.turn + (a1 - a0) * 180.0 / std::f64::consts::PI;
+    if snap {
+        t = fl_geom::js::round(t / 15.0) * 15.0;
+    }
+    normalise_turn(t)
+}
+
+impl<'a> Ops<'a> {
+    /// `setPlacement`: moves, sizes or turns the picture. Dragging passes a `coalesce` key so a whole drag is one undo step.
+    pub fn set_placement(&mut self, layer_id: &str, change: Placement, coalesce: Option<String>) {
+        let Some(li) = picture_layer(self.store.doc(), layer_id) else { return };
+        let next = with_placement(&list(self.store.doc(), "layers")[li]["picture"], change);
+        self.plain("Move reference picture", coalesce, move |d, _| {
+            if let Some(slot) = d.at(&crate::path!["layers", li, "picture"]) {
+                *slot = next;
+            }
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,5 +321,56 @@ mod tests {
         let put = put_shot(&shots, 4.0, "b", None);
         assert_eq!(put, vec![json!({"picture": "a", "start": 0, "length": 4}), json!({"picture": "b", "start": 4})]);
         assert_eq!(drop_shot(&put, 4.0), vec![json!({"picture": "a", "start": 0, "length": 4})]);
+    }
+
+    #[test]
+    fn the_shot_showing_on_a_frame_and_its_picture() {
+        let lp = json!({"shots": [{"picture": "a", "start": 0, "length": 3}, {"picture": "b", "start": 5}]});
+        assert_eq!(shot_at(&lp, 2.0).unwrap()["picture"], "a");
+        assert!(shot_at(&lp, 3.0).is_none(), "the first one ran out and the next has not begun");
+        assert_eq!(shot_at(&lp, 9.0).unwrap()["picture"], "b");
+        let doc = json!({"pictures": [{"id": "b", "width": 40, "height": 20}]});
+        let layer = json!({"picture": lp});
+        assert_eq!(picture_at(&doc, &layer, 6.0).unwrap()["width"], 40);
+        assert!(picture_at(&doc, &layer, 1.0).is_none());
+    }
+
+    #[test]
+    fn corners_follow_the_turn_and_hits_agree_with_them() {
+        let lp = Spot { x: 100.0, y: 50.0, scale: 2.0, turn: 90.0 };
+        let c = corners_of(lp, (40.0, 20.0));
+        // Half the picture is 40 across and 20 down; a quarter turn swaps them.
+        assert!((c[0].0 - 120.0).abs() < 1e-9 && (c[0].1 - 10.0).abs() < 1e-9, "{c:?}");
+        assert!((c[2].0 - 80.0).abs() < 1e-9 && (c[2].1 - 90.0).abs() < 1e-9, "{c:?}");
+        assert!(hits(lp, (40.0, 20.0), (100.0, 50.0)));
+        assert!(hits(lp, (40.0, 20.0), (115.0, 85.0)));
+        assert!(!hits(lp, (40.0, 20.0), (150.0, 50.0)));
+    }
+
+    #[test]
+    fn dragging_a_corner_sizes_and_the_knob_turns() {
+        let lp = Spot { x: 0.0, y: 0.0, scale: 1.0, turn: 0.0 };
+        assert!((scale_by_drag(lp, (10.0, 0.0), (20.0, 0.0)) - 2.0).abs() < 1e-9);
+        assert_eq!(scale_by_drag(lp, (0.0, 0.0), (20.0, 0.0)), 1.0);
+        assert_eq!(scale_by_drag(lp, (10.0, 0.0), (1e9, 0.0)), MAX_SCALE);
+        assert!((turn_by_drag(lp, (10.0, 0.0), (0.0, 10.0), false) - 90.0).abs() < 1e-9);
+        assert_eq!(turn_by_drag(lp, (10.0, 0.0), (10.0, 3.0), true), 15.0);
+        assert_eq!(turn_by_drag(Spot { turn: 170.0, ..lp }, (10.0, 0.0), (0.0, 10.0), false), -100.0);
+    }
+
+    #[test]
+    fn a_whole_drag_is_one_undo_step_named_move_reference_picture() {
+        use crate::store::Store;
+        use crate::tl::ops::Behave;
+        let doc = json!({"id": "d", "width": 100, "height": 100, "length": 4, "pictures": [{"id": "p", "width": 10, "height": 10}], "drawings": {}, "layers": [{"id": "L", "name": "Ref", "kind": "vector", "visible": true, "opacity": 1, "cels": [], "picture": {"x": 50, "y": 50, "scale": 1, "shots": [{"picture": "p", "start": 0}]}}]});
+        let mut s = Store::new(doc);
+        for x in [52.0, 55.0, 60.0] {
+            Ops::new(&mut s, Behave::default()).set_placement("L", Placement { x: Some(x), ..Default::default() }, Some("reference-drag:L".into()));
+        }
+        assert_eq!(s.doc()["layers"][0]["picture"]["x"], 60);
+        assert_eq!(s.undo_label(), Some("Move reference picture"));
+        s.undo();
+        assert_eq!(s.doc()["layers"][0]["picture"]["x"], 50);
+        assert!(!s.can_undo());
     }
 }

@@ -114,6 +114,8 @@ pub struct RailUi {
     pub hits: Hits,
     pub prev_hits: Hits,
     pub last_tool: String,
+    /// The Change the tools panel is open (`view.toolbarBuilder`).
+    pub editing: bool,
     /// Where the rail was drawn last (for the pull-out and the tips).
     pub nav: Option<Rect>,
     /// The line for a screen reader after a move; shown as a note too.
@@ -122,7 +124,7 @@ pub struct RailUi {
 
 impl RailUi {
     pub fn new(table: ToolTable) -> RailUi {
-        RailUi { table, front: HashMap::new(), fly: None, drag: None, hold: None, held_fired: false, pull: None, carry: None, hits: Hits::default(), prev_hits: Hits::default(), last_tool: String::new(), nav: None, note: String::new() }
+        RailUi { table, front: HashMap::new(), fly: None, drag: None, hold: None, held_fired: false, pull: None, carry: None, hits: Hits::default(), prev_hits: Hits::default(), last_tool: String::new(), editing: false, nav: None, note: String::new() }
     }
 }
 
@@ -131,7 +133,7 @@ fn settings(env: &mut Env) -> RailSettings {
     let ch = &env.shell.prefs_win.choices;
     RailSettings {
         style: if p.tool_rail == crate::app::prefs::fields::ToolRail::Stacked { RailStyle::Stacked } else { RailStyle::Two },
-        size: match p.tool_size {
+        size: match crate::app::more6::screen::fit_tool_size(p.tool_size, crate::app::more6::screen::is_compact()) {
             crate::app::prefs::fields::ToolSize::Small => RailSize::Small,
             crate::app::prefs::fields::ToolSize::Medium => RailSize::Medium,
             crate::app::prefs::fields::ToolSize::Large => RailSize::Large,
@@ -183,7 +185,10 @@ impl Dock {
 
     /// The width of the rail when it stands on a side or floats.
     fn rail_width(&self, set: RailSettings, s: &RailSizes) -> f64 {
-        rail_width_now(self.model.borrow().rail_width_of(), s, set.style, set.names)
+        // On a small screen the rail starts four buttons across, unless a width was pulled to something else.
+        let saved = self.model.borrow().rail_width_of();
+        let saved = if saved.is_none() && crate::app::more6::screen::is_compact() { Some(crate::app::more6::screen::compact_rail_width(s)) } else { saved };
+        rail_width_now(saved, s, set.style, set.names)
     }
 
     // ------------------------------------------------------------ drawing
@@ -333,6 +338,10 @@ impl Dock {
         ui.painter().rect_filled(rect, cr(radius), pal.panel);
         let border = if place == Place::Float { mix(pal.sunny, pal.line, 0.45) } else { pal.line_soft };
         ui.painter().rect_stroke(rect, cr(radius), Stroke::new(1.0, border), StrokeKind::Inside);
+        // While the tools are being changed the whole rail wears a gold outline.
+        if self.rail.editing {
+            ui.painter().rect_stroke(rect, cr(radius), Stroke::new(2.0, with_alpha(pal.sunny, 0.7)), StrokeKind::Inside);
+        }
         self.rail.nav = Some(rect);
         let sideways = place.sideways();
         let inner = rect.shrink(1.0);
@@ -361,6 +370,7 @@ impl Dock {
         // The pull-out hangs off the button it came from; the ghost follows the pointer.
         self.fly_ui(ui.ctx(), env, skin, plan, place);
         self.carried_ghost(ui.ctx(), env, skin, plan);
+        self.builder_ui(ui.ctx(), env, skin, plan, rect, place);
     }
 
     /// Where everything goes, measured from the top left of the rail's inside (or, sideways, along its length).
@@ -427,13 +437,18 @@ impl Dock {
             let folded = stacked || g.fold;
             // The gap between groups.
             if gi > 0 {
-                let carrying = self.rail.drag.is_some();
+                let carrying = self.rail.drag.is_some() || self.rail.editing;
                 let thick = if carrying { if stacked && !sideways { 14.0 } else { 16.0 } } else if stacked && !sideways { 7.0 } else { 9.0 };
                 let r = if sideways { Rect::from_min_size(pos2(y, cross * 0.1), vec2(thick, cross * 0.8)) } else { Rect::from_min_size(pos2(0.0, y), vec2(inner_w, thick)) };
                 items.push(Item::Gap { rect: r, at: gi });
                 y += thick;
             }
-            if !sideways && show_heads {
+            if !sideways && self.rail.editing {
+                // While the tools are being changed every group has a name button and a fold button, named or not.
+                let hh = 24.0;
+                items.push(Item::EditHead { rect: Rect::from_min_size(pos2(0.0, y), vec2(inner_w, hh)), gid: g.id.clone(), name: heading_of(g, &plan.groups), folded });
+                y += hh;
+            } else if !sideways && show_heads {
                 if let Some(h) = heading_of(g, &plan.groups) {
                     let off = if plan.set.grey { 0 } else { off_in_group(&plan.whole, g, plan) };
                     let g_text = head_galley(ui, &h, &font_head, skin.pal.faint, (inner_w - 16.0).max(10.0));
@@ -478,7 +493,7 @@ impl Dock {
             }
         }
         // While tools are carried, the end of the rail is a gap too, so a tool can start a group of its own there.
-        if self.rail.drag.is_some() && n > 0 {
+        if (self.rail.drag.is_some() || self.rail.editing) && n > 0 {
             let thick = 22.0;
             let r = if sideways { Rect::from_min_size(pos2(y, cross * 0.1), vec2(thick, cross * 0.8)) } else { Rect::from_min_size(pos2(0.0, y), vec2(inner_w, thick)) };
             items.push(Item::Gap { rect: r, at: n });
@@ -526,6 +541,8 @@ pub enum Item {
     Switch { rect: Rect, icons: bool },
     Gap { rect: Rect, at: usize },
     Head { rect: Rect, text: String, off: usize },
+    /// The name and fold buttons that stand in for a group's heading while the tools are being changed.
+    EditHead { rect: Rect, gid: String, name: Option<String>, folded: bool },
     Group { rect: Rect, gid: String },
     Unit { rect: Rect, unit: RailUnit, gid: String, folded: bool },
     Away { rect: Rect },
@@ -592,16 +609,26 @@ impl Dock {
                 let r = rect.translate(off);
                 self.rail.hits.gaps.push((*at, r));
                 let carrying = self.rail.drag.is_some();
+                // While the tools are being changed every divider has a gold + on it, and an end one for a group of its own.
+                let editing = self.rail.editing;
                 let on = matches!(self.rail.drag.as_ref().and_then(|d| d.mark.as_ref()), Some(Mark::Gap(a)) if a == at);
-                let (col, thick) = if on { (pal.sunny_deep, 4.0) } else if carrying { (mix(pal.sunny, pal.line, 0.45), 1.0) } else { (pal.line, 1.0) };
+                let (col, thick) = if on { (pal.sunny_deep, 4.0) } else if carrying { (mix(pal.sunny, pal.line, 0.45), 1.0) } else if editing { (mix(pal.sunny, pal.line, 0.55), 1.0) } else { (pal.line, 1.0) };
+                let lift = carrying || editing;
                 let line = if sideways {
-                    let x = r.left() + if on { 6.0 } else if carrying { 7.0 } else { 4.0 };
+                    let x = r.left() + if on { 6.0 } else if lift { 7.0 } else { 4.0 };
                     Rect::from_min_max(pos2(x, r.top() + r.height() * 0.14 / 0.8 * 0.0 + r.height() * 0.1), pos2(x + thick, r.bottom() - r.height() * 0.1))
                 } else {
-                    let y = r.top() + if on { 6.0 } else if carrying { 7.0 } else { 4.0 };
+                    let y = r.top() + if on { 6.0 } else if lift { 7.0 } else { 4.0 };
                     Rect::from_min_max(pos2(r.left() + r.width() * 0.14, y), pos2(r.right() - r.width() * 0.14, y + thick))
                 };
                 ui.painter().rect_filled(line, cr(if on { 2.0 } else { 0.0 }), col);
+                if editing {
+                    let c = if sideways { pos2(r.left() + 8.0, r.center().y) } else { pos2(r.center().x, r.top() + 8.0) };
+                    ui.painter().circle_filled(c, 7.0, pal.sunny_deep);
+                    let plus = font(skin.look, 900, 12.0);
+                    let g = layout(ui.painter(), "+", plus, pal.chosen_fg);
+                    ui.painter().galley(c - g.size() / 2.0, g, Color32::PLACEHOLDER);
+                }
                 if !carrying {
                     let resp = ui.interact(r, Id::new(("dock-rail-gap", *at)), Sense::click()).hand();
                     if resp.double_clicked() {
@@ -617,8 +644,8 @@ impl Dock {
                     }
                     if resp.hovered() {
                         if let Some(g) = plan.groups.get(*at) {
-                            let name = heading_of(g, &plan.groups).unwrap_or_else(|| group_name(g, &plan.groups));
-                            let desc = if locked { "Locked in place. Right-click for more." } else { "Double-click to rename this group. Right-click for more." };
+                            let name = if editing { "A new group goes here".to_string() } else { heading_of(g, &plan.groups).unwrap_or_else(|| group_name(g, &plan.groups)) };
+                            let desc = if editing { "Drag a tool onto the +, or click a tool and choose Start a new group here." } else if locked { "Locked in place. Right-click for more." } else { "Double-click to rename this group. Right-click for more." };
                             self.tip(ui, &resp, &name, Some(desc), &[]);
                         }
                     }
@@ -640,6 +667,47 @@ impl Dock {
                     if let Some(g) = plan.groups.iter().find(|g| heading_of(g, &plan.groups).as_deref() == Some(text.as_str())) {
                         self.ask_group_name(&g.id);
                     }
+                }
+            }
+            Item::EditHead { rect, gid, name, folded } => {
+                let r = rect.translate(off);
+                let fold_r = Rect::from_center_size(pos2(r.right() - 4.0 - 10.0, r.center().y + 1.0), vec2(20.0, 20.0));
+                let name_r = Rect::from_min_max(pos2(r.left() + 6.0, fold_r.top()), pos2(fold_r.left() - 2.0, fold_r.bottom()));
+                let nresp = ui.interact(name_r, Id::new(("dock-rail-name", gid.as_str())), Sense::click()).hand();
+                if nresp.hovered() {
+                    ui.painter().rect_filled(name_r, cr(6.0), pal.hover_bg);
+                }
+                let text_w = (name_r.width() - 8.0).max(10.0);
+                let galley = match name {
+                    Some(n) => head_galley(ui, n, &font(skin.look, 800, 10.0), if nresp.hovered() { pal.text } else { pal.muted }, text_w),
+                    None => layout(ui.painter(), "Name it", font(skin.look, 700, 10.0), pal.faint),
+                };
+                let ty = (name_r.center().y - galley.size().y / 2.0).max(name_r.top());
+                ui.painter().with_clip_rect(name_r).galley(pos2(name_r.left() + 4.0, ty), galley, Color32::PLACEHOLDER);
+                if nresp.hovered() {
+                    self.tip(ui, &nresp, "Name this group", Some("Type a name. Leave it empty and the group is just a divider."), &[]);
+                }
+                if nresp.clicked() {
+                    self.ask_group_name(gid);
+                }
+                // Folding is the rail style's job when every group is one button.
+                let stacked = plan.stacked();
+                let fresp = ui.interact(fold_r, Id::new(("dock-rail-fold", gid.as_str())), Sense::click()).hand();
+                if *folded {
+                    ui.painter().rect_filled(fold_r, cr(6.0), pal.chosen_bg);
+                } else if fresp.hovered() && !stacked {
+                    ui.painter().rect_filled(fold_r, cr(6.0), pal.hover_bg);
+                }
+                let fcol = if *folded { pal.chosen_fg } else if fresp.hovered() && !stacked { pal.text } else { pal.faint };
+                let fcol = if stacked { with_alpha(fcol, 0.4) } else { fcol };
+                env.shell.icons_mut().paint_at(ui, if *folded { "chevron-right" } else { "chevron-down" }, fold_r.center(), 14.0, fcol);
+                if fresp.hovered() {
+                    let (t, d) = if stacked { ("Every group is one button", "Rail style is One per group. Choose Every tool to fold only some.") } else if *folded { ("Open this group out", "The rest of the group waits behind the button. Press and hold it to reach them.") } else { ("Fold into one button", "The rest of the group waits behind the button. Press and hold it to reach them.") };
+                    self.tip(ui, &fresp, t, Some(d), &[]);
+                }
+                if fresp.clicked() && !stacked {
+                    let (gid, fold) = (gid.clone(), !*folded);
+                    self.run_rail_act(env.shell, super::menus::RailAct::Fold(gid, fold));
                 }
             }
             Item::Group { rect, gid } => {
@@ -667,8 +735,8 @@ impl Dock {
                     self.tip(ui, &resp, &format!("{} put away", plan.away_count), Some("Press to see them and bring any back."), &[]);
                 }
                 if resp.clicked() {
-                    // The panel that changes the tools is not in the native app yet: the tools come back from the menu.
-                    self.rail_menu_at(r.left_bottom(), plan, None, None);
+                    // The panel that changes the tools has the shelf: the tools come back from it.
+                    self.rail.editing = true;
                 }
             }
         }

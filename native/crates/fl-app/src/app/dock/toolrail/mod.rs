@@ -2,6 +2,7 @@
 //! grouped and ordered, how wide it is, and the buttons themselves.
 
 pub mod arrange;
+pub mod builder;
 pub mod carry;
 pub mod commands;
 pub mod drop;

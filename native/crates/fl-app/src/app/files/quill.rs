@@ -55,12 +55,18 @@ impl Quill {
 
     /// Draws him playing `beats` with his top left at `at`. Returns the box he took.
     pub fn paint(&self, p: &egui::Painter, at: Pos2, beats: &[Beat], size: f32) -> Rect {
+        self.paint_facing(p, at, beats, size, false)
+    }
+
+    /// The same, turned to face left (the way he looks when he's walking back along his room).
+    pub fn paint_facing(&self, p: &egui::Painter, at: Pos2, beats: &[Beat], size: f32, left: bool) -> Rect {
         let side = self.drawn(size);
         let r = Rect::from_min_size(at, vec2(side, side));
         if let Some(tex) = &self.tex {
             let pose = stage::pose(p.ctx(), &self.sheet, beats);
             let (x, y, f) = (pose.frame.x as f32, pose.frame.y as f32, self.frame());
-            let uv = Rect::from_min_max(pos2(x / self.size[0], y / self.size[1]), pos2((x + f) / self.size[0], (y + f) / self.size[1]));
+            let (u0, u1) = (x / self.size[0], (x + f) / self.size[0]);
+            let uv = Rect::from_min_max(pos2(if left { u1 } else { u0 }, y / self.size[1]), pos2(if left { u0 } else { u1 }, (y + f) / self.size[1]));
             p.image(tex.id(), r, uv, Color32::WHITE);
         }
         r

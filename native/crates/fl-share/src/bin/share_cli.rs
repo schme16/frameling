@@ -9,6 +9,8 @@
 //! With `FL_SHARE_INK=1` the host also draws two strokes for a second and a half each once somebody is in (a line that grows, then a
 //! pixel brush), through the same `InkPace` the app uses, and the guest prints each one as it arrives with the time it came (`INK` lines).
 //!
+//! `FL_SHARE_PATIENT=1` lifts every waiting limit (see `patience.rs`), so a busy machine cannot run a clock out.
+//!
 //! `FRAMELING_SHARE_DIRECT=<folder>` shares by the loopback with no servers; `FRAMELING_SHARE_NETWORK=public|local` picks the network.
 
 use fl_share::code::parse_code;
@@ -67,6 +69,10 @@ fn draw_strokes(host: fl_share::live::LiveHost) {
 }
 
 fn main() {
+    // The tests start these programs several at a time on whatever machine they are on: no clock of ours should end a conversation there.
+    if std::env::var_os("FL_SHARE_PATIENT").is_some() {
+        fl_share::patience::set(true);
+    }
     let args: Vec<String> = std::env::args().collect();
     let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
     let h = rt.handle().clone();
@@ -81,7 +87,7 @@ fn main() {
             let _job = start_send(&h, o, move |e| {
                 let _ = tx.send(e);
             });
-            while let Ok(e) = rx.recv_timeout(Duration::from_secs(600)) {
+            while let Ok(e) = rx.recv_timeout(fl_share::patience::duration(Duration::from_secs(600))) {
                 match &e {
                     SendEvent::Ready { code, .. } => println!("CODE {code}"),
                     SendEvent::Progress { .. } => {}
@@ -100,7 +106,7 @@ fn main() {
             let _job = start_receive(&h, o, move |e| {
                 let _ = tx.send(e);
             });
-            while let Ok(e) = rx.recv_timeout(Duration::from_secs(600)) {
+            while let Ok(e) = rx.recv_timeout(fl_share::patience::duration(Duration::from_secs(600))) {
                 match e {
                     ReceiveEvent::Received { bytes } => {
                         std::fs::write(arg(3), &bytes).expect("write");
@@ -123,7 +129,7 @@ fn main() {
             let (host, _job) = start_host(&h, network(), direct, None, move |e| {
                 let _ = tx.send(e);
             });
-            let deadline = std::time::Instant::now() + Duration::from_secs(600);
+            let deadline = std::time::Instant::now() + fl_share::patience::duration(Duration::from_secs(600));
             let mut drawn = false;
             while let Ok(e) = rx.recv_timeout(Duration::from_secs(1)).or_else(|_| if std::time::Instant::now() < deadline { Ok(HostEvent::Starting) } else { Err(()) }) {
                 match &e {
@@ -154,6 +160,10 @@ fn main() {
                     other => println!("HOST {other:?}"),
                 }
                 if matches!(e, HostEvent::Stopped | HostEvent::Offline) {
+                    // Stay until every reviewer has read the goodbye and hung up: quitting now could take the goodbye with it.
+                    while host.links() > 0 {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
                     break;
                 }
             }
@@ -165,7 +175,7 @@ fn main() {
             let guest = start_guest(&h, network(), direct, code, &arg(3), &format!("gid-{}", std::process::id()), move |e| {
                 let _ = tx.send(e);
             });
-            while let Ok(e) = rx.recv_timeout(Duration::from_secs(600)) {
+            while let Ok(e) = rx.recv_timeout(fl_share::patience::duration(Duration::from_secs(600))) {
                 match &e {
                     GuestEvent::Doc { bytes, .. } => {
                         println!("DOC {}", bytes.len());

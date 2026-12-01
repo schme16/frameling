@@ -1,0 +1,512 @@
+//! Check my pen with Quill (`src/tablet/check/`): a window that asks for one thing at a time (hover, press, lean, twist, flip, the buttons, a
+//! fast scribble), ticks each off as it sees it, then saves a small report file for whoever is fixing pen support. The decisions about
+//! when a step is done are plain functions of what the pen said during it (`step_done`), the same as today's; the window only feeds them.
+//! The express keys step waits for the keys to be read (the pen path reads the barrel buttons only).
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::mpsc::{channel, Receiver};
+
+use egui::{pos2, vec2, Color32, Context, Id, Key, Modifiers, Sense};
+use serde_json::{json, Value};
+
+use crate::app::ask::{Kind, ToastOpts};
+use crate::app::files::ui;
+use crate::app::mascot::lines::line;
+use crate::app::pen::sample::{bits, RawPen};
+use crate::app::prefs::widgets::{cr, Cx};
+use crate::app::shell::commands::{CommandTable, Handler};
+use crate::app::shell::Shell;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Step {
+    Hover,
+    Pressure,
+    Tilt,
+    Twist,
+    Eraser,
+    Barrel1,
+    Barrel2,
+    Scribble,
+    Keys,
+}
+
+pub const STEPS: [Step; 9] = [Step::Hover, Step::Pressure, Step::Tilt, Step::Twist, Step::Eraser, Step::Barrel1, Step::Barrel2, Step::Scribble, Step::Keys];
+
+impl Step {
+    pub fn id(self) -> &'static str {
+        match self {
+            Step::Hover => "hover",
+            Step::Pressure => "pressure",
+            Step::Tilt => "tilt",
+            Step::Twist => "twist",
+            Step::Eraser => "eraser",
+            Step::Barrel1 => "barrel1",
+            Step::Barrel2 => "barrel2",
+            Step::Scribble => "scribble",
+            Step::Keys => "keys",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Step::Hover => "Hover",
+            Step::Pressure => "Press",
+            Step::Tilt => "Lean",
+            Step::Twist => "Twist",
+            Step::Eraser => "Eraser end",
+            Step::Barrel1 => "Button nearest the tip",
+            Step::Barrel2 => "Other button",
+            Step::Scribble => "Fast scribble",
+            Step::Keys => "Express keys and ring",
+        }
+    }
+}
+
+/// The smallest and largest of something seen.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Range {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+impl Range {
+    fn add(&mut self, v: f64) {
+        self.min = Some(self.min.map_or(v, |m| m.min(v)));
+        self.max = Some(self.max.map_or(v, |m| m.max(v)));
+    }
+}
+
+/// What the pen said during a step.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stats {
+    /// Samples from a pen, hovering, touching.
+    pub pen: u32,
+    pub hover: u32,
+    pub contact: u32,
+    pub pressure: Range,
+    pub pressure_values: Vec<f64>,
+    pub tilt_x: Range,
+    pub tilt_y: Range,
+    pub twist: Range,
+    pub twist_values: Vec<f64>,
+    pub eraser: u32,
+    pub bit2: u32,
+    pub bit4: u32,
+    pub first_contact: Option<f64>,
+    pub last_contact: Option<f64>,
+    pub keys: u32,
+}
+
+impl Stats {
+    /// Takes one reading in (`t` in seconds).
+    pub fn take(&mut self, s: &RawPen, t: f64) {
+        if !s.in_range {
+            return;
+        }
+        self.pen += 1;
+        if s.touching {
+            self.contact += 1;
+            self.first_contact.get_or_insert(t);
+            self.last_contact = Some(t);
+            self.pressure.add(s.pressure as f64);
+            let r = (s.pressure as f64 * 20.0).round() as i64;
+            if !self.pressure_values.iter().any(|v| (*v * 20.0).round() as i64 == r) {
+                self.pressure_values.push(s.pressure as f64);
+            }
+            if let Some(w) = s.twist {
+                self.twist.add(w as f64);
+                if !self.twist_values.contains(&(w as f64)) && self.twist_values.len() < 64 {
+                    self.twist_values.push(w as f64);
+                }
+            }
+        } else {
+            self.hover += 1;
+        }
+        if let Some([x, y]) = s.tilt {
+            self.tilt_x.add(x as f64);
+            self.tilt_y.add(y as f64);
+        }
+        if s.eraser || s.buttons & bits::ERASER != 0 {
+            self.eraser += 1;
+        }
+        if s.buttons & bits::BARREL1 != 0 {
+            self.bit2 += 1;
+        }
+        if s.buttons & bits::BARREL2 != 0 {
+            self.bit4 += 1;
+        }
+    }
+}
+
+/// True when the step's own job has been done, from what was seen during it. `before` is what the barrel step before this one saw, so the
+/// second button has to be a different bit from the first.
+pub fn step_done(id: Step, s: &Stats, before: Option<&Stats>) -> bool {
+    match id {
+        Step::Hover => s.hover >= 6,
+        Step::Pressure => {
+            let (Some(lo), Some(hi)) = (s.pressure.min, s.pressure.max) else { return false };
+            s.contact >= 6 && lo <= 0.35 && hi >= 0.65 && s.pressure_values.len() >= 4
+        }
+        Step::Tilt => matches!((s.tilt_x.min, s.tilt_x.max), (Some(lo), Some(hi)) if s.pen >= 4 && lo <= -15.0 && hi >= 15.0),
+        Step::Twist => matches!((s.twist.min, s.twist.max), (Some(lo), Some(hi)) if s.contact >= 4 && hi - lo >= 45.0 && s.twist_values.len() >= 4),
+        Step::Eraser => s.eraser >= 1,
+        // Either bit will do: Linux sends the button nearest the tip as bit 4, the standard says bit 2.
+        Step::Barrel1 => s.bit2 + s.bit4 >= 1,
+        // The second button is the bit the first did not use (when the first was done, so a held button is not counted twice).
+        Step::Barrel2 => match before {
+            Some(b) if !(b.bit2 > 0 && b.bit4 > 0) => {
+                if b.bit2 > 0 {
+                    s.bit4 >= 1
+                } else {
+                    s.bit2 >= 1
+                }
+            }
+            _ => s.bit2 + s.bit4 >= 1,
+        },
+        Step::Scribble => matches!((s.first_contact, s.last_contact), (Some(a), Some(b)) if s.contact >= 30 && b - a >= 0.4),
+        Step::Keys => s.keys >= 1,
+    }
+}
+
+/// How many readings a second the pen gave during the scribble.
+pub fn rate_of(s: &Stats) -> Option<f64> {
+    match (s.first_contact, s.last_contact) {
+        (Some(a), Some(b)) if b > a => Some(s.contact as f64 / (b - a)),
+        _ => None,
+    }
+}
+
+/// The report's file name.
+pub fn report_file_name(date: &str) -> String {
+    format!("frameling-tablet-report-{date}.json")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Phase {
+    Run,
+    Save,
+    Saved,
+}
+
+pub struct PenCheck {
+    pub open: Rc<Cell<bool>>,
+    was_open: bool,
+    phase: Phase,
+    step: usize,
+    stats: Vec<Stats>,
+    done: Vec<Step>,
+    skipped: Vec<Step>,
+    trail: Vec<(egui::Pos2, f32)>,
+    clock: f64,
+    saving: Option<Receiver<Result<(), String>>>,
+    problem: Option<&'static str>,
+    ever_pen: bool,
+}
+
+impl PenCheck {
+    pub fn new() -> PenCheck {
+        PenCheck { open: Rc::default(), was_open: false, phase: Phase::Run, step: 0, stats: vec![Stats::default(); STEPS.len()], done: vec![], skipped: vec![], trail: vec![], clock: 0.0, saving: None, problem: None, ever_pen: false }
+    }
+
+    pub fn register(&self, table: &mut CommandTable) {
+        let o = self.open.clone();
+        table.register("pen.check", Handler::new(move || o.set(true)));
+    }
+
+    fn reset(&mut self) {
+        *self = PenCheck { open: self.open.clone(), was_open: true, ..PenCheck::new() };
+    }
+
+    /// The pen's readings since the last frame, taken in for the step that is on.
+    pub fn feed(&mut self, raw: &[RawPen], time: f64) {
+        if !self.open.get() || self.phase != Phase::Run {
+            return;
+        }
+        self.clock = time;
+        for s in raw {
+            if s.in_range {
+                self.ever_pen = true;
+            }
+            self.stats[self.step].take(s, if s.t != 0.0 { s.t } else { s.arrived });
+            if let (Some(p), true) = (s.pos, s.touching) {
+                self.trail.push((pos2(p[0], p[1]), s.pressure));
+                if self.trail.len() > 4000 {
+                    self.trail.drain(..1000);
+                }
+            }
+        }
+        let id = STEPS[self.step];
+        let before = if id == Step::Barrel2 { self.stats.get(self.step - 1).cloned() } else { None };
+        if step_done(id, &self.stats[self.step], before.as_ref()) && !self.done.contains(&id) {
+            self.done.push(id);
+        }
+    }
+
+    fn advance(&mut self) {
+        if self.step + 1 >= STEPS.len() {
+            self.phase = Phase::Save;
+        } else {
+            self.step += 1;
+            self.trail.clear();
+        }
+    }
+
+    /// What goes in the report: what the pen said in each step, and which steps were done or skipped.
+    pub fn report(&self, app: &str, now: &str) -> Value {
+        let steps: Vec<Value> = STEPS
+            .iter()
+            .enumerate()
+            .map(|(i, id)| {
+                let s = &self.stats[i];
+                let status = if self.done.contains(id) { "done" } else if self.skipped.contains(id) { "skipped" } else { "not-reached" };
+                json!({"id": id.id(), "status": status, "pen": s.pen, "hover": s.hover, "contact": s.contact, "pressure": {"min": s.pressure.min, "max": s.pressure.max}, "tiltX": {"min": s.tilt_x.min, "max": s.tilt_x.max}, "tiltY": {"min": s.tilt_y.min, "max": s.tilt_y.max}, "twist": {"min": s.twist.min, "max": s.twist.max}, "eraser": s.eraser, "bit2": s.bit2, "bit4": s.bit4, "keys": s.keys, "readingsPerSecond": rate_of(s)})
+            })
+            .collect();
+        json!({"app": app, "native": true, "savedAt": now, "steps": steps})
+    }
+
+    pub fn show(&mut self, ctx: &Context, shell: &mut Shell) {
+        if !self.open.get() {
+            self.was_open = false;
+            return;
+        }
+        if !self.was_open {
+            self.reset();
+        }
+        let (pal, look) = (shell.palette().clone(), shell.look());
+        ui::raise(ctx, "pen-check");
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            self.open.set(false);
+            return;
+        }
+        // The save dialog that finished.
+        if let Some(rx) = &self.saving {
+            if let Ok(r) = rx.try_recv() {
+                self.saving = None;
+                match r {
+                    Ok(()) => self.phase = Phase::Saved,
+                    Err(e) if e.is_empty() => self.problem = Some("pen.check.cancelled"),
+                    Err(_) => self.problem = Some("pen.check.failed"),
+                }
+            }
+        }
+        let (mut skip, mut next, mut close, mut save) = (false, false, false, false);
+        let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
+        let id = STEPS[self.step];
+        let step_done_now = self.done.contains(&id);
+        let says = match self.phase {
+            Phase::Run if !self.ever_pen && self.step == 0 => format!("{} {}", line("pen.check.hello", &[]), line("pen.check.step.hover", &[])),
+            Phase::Run if step_done_now => line("pen.check.got", &[]),
+            Phase::Run => line(&format!("pen.check.step.{}", id.id()), &[]),
+            Phase::Save => self.problem.map(|p| line(p, &[])).unwrap_or_else(|| line("pen.check.save", &[])),
+            Phase::Saved => line("pen.check.saved", &[]),
+        };
+        let (done, skipped, step, phase, trail) = (self.done.clone(), self.skipped.clone(), self.step, self.phase, self.trail.clone());
+        let last = self.stats[self.step].clone();
+        ui::window(ctx, &mut cx, "pen-check", 520.0, true, |u, cx| {
+            let (pal, look) = (cx.pal.clone(), cx.look);
+            let m = look.metrics();
+            let inner = 520.0 - 44.0;
+            egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 6 }).show(u, |u| {
+                u.set_width(inner);
+                ui::words(u, "Check my pen with Quill", 800, 17.0, pal.text, look, inner);
+                ui::gap(u, 6.0);
+                ui::words(u, &says, 400, m.fs, pal.muted, look, inner);
+                ui::gap(u, 8.0);
+                // The steps, ticked off as they are seen.
+                u.horizontal_wrapped(|u| {
+                    for (i, s) in STEPS.iter().enumerate() {
+                        let mark = if done.contains(s) { "done" } else if skipped.contains(s) { "skipped" } else if i == step && phase == Phase::Run { "now" } else { "later" };
+                        let col = match mark {
+                            "done" => pal.accent,
+                            "now" => pal.text,
+                            _ => pal.faint,
+                        };
+                        let text = format!("{} {}", match mark { "done" => "[x]", "skipped" => "[-]", _ => "[ ]" }, s.label());
+                        let g = u.painter().layout_no_wrap(text, crate::app::shell::theme::font(look, if mark == "now" { 800 } else { 500 }, m.fs_small), col);
+                        let (r, _) = u.allocate_exact_size(g.size() + vec2(10.0, 4.0), Sense::hover());
+                        u.painter().galley(r.min + vec2(0.0, 2.0), g, Color32::PLACEHOLDER);
+                    }
+                });
+                ui::gap(u, 8.0);
+                // The pad: the pen's marks, and what it said last.
+                let (pad, _) = u.allocate_exact_size(vec2(inner, 170.0), Sense::hover());
+                u.painter().rect_filled(pad, cr(m.radius_small), pal.raised);
+                let clip = u.painter().with_clip_rect(pad);
+                for (p, pr) in &trail {
+                    if pad.contains(*p) {
+                        clip.circle_filled(*p, 1.0 + 6.0 * pr, pal.text.gamma_multiply(0.7));
+                    }
+                }
+                let readout = format!("Readings {}   Touching {}   Pressure {}   Lean {}", last.pen, last.contact, last.pressure.max.map_or("-".into(), |v| format!("{v:.2}")), last.tilt_x.max.map_or("-".into(), |v| format!("{v:.0} deg")));
+                u.painter().text(pad.left_bottom() + vec2(8.0, -6.0), egui::Align2::LEFT_BOTTOM, readout, crate::app::shell::theme::font(look, 400, m.fs_small), pal.faint);
+                if trail.is_empty() {
+                    u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", crate::app::shell::theme::font(look, 600, m.fs), pal.faint);
+                }
+            });
+            ui::line(u, &pal, 520.0);
+            egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 12, bottom: 14 }).show(u, |u| {
+                u.set_width(inner);
+                ui::right_aligned(u, inner, 36.0, |u| match phase {
+                    Phase::Run => {
+                        if ui::btn(u, cx, Id::unique("pen-next"), "Next", ui::Kind::Primary, step_done_now) {
+                            next = true;
+                        }
+                        u.add_space(8.0);
+                        if ui::btn(u, cx, Id::unique("pen-skip"), "Skip this one", ui::Kind::Plain, !step_done_now) {
+                            skip = true;
+                        }
+                        u.add_space(8.0);
+                        if ui::btn(u, cx, Id::unique("pen-close"), "Close", ui::Kind::Plain, true) {
+                            close = true;
+                        }
+                    }
+                    Phase::Save => {
+                        if ui::btn(u, cx, Id::unique("pen-save"), "Save the report", ui::Kind::Primary, true) {
+                            save = true;
+                        }
+                        u.add_space(8.0);
+                        if ui::btn(u, cx, Id::unique("pen-close2"), "Close", ui::Kind::Plain, true) {
+                            close = true;
+                        }
+                    }
+                    Phase::Saved => {
+                        if ui::btn(u, cx, Id::unique("pen-done"), "Done", ui::Kind::Primary, true) {
+                            close = true;
+                        }
+                    }
+                });
+            });
+        });
+        if close {
+            self.open.set(false);
+        }
+        if next {
+            self.advance();
+        }
+        if skip {
+            self.skipped.push(STEPS[self.step]);
+            self.advance();
+        }
+        if save && self.saving.is_none() {
+            let now = jiff::Zoned::now();
+            let date = format!("{:04}-{:02}-{:02}", now.year(), now.month(), now.day());
+            let report = self.report(env!("CARGO_PKG_VERSION"), &crate::app::files::saver::iso_now());
+            let (tx, rx) = channel();
+            let wake = ctx.clone();
+            std::thread::spawn(move || {
+                let r = match rfd::FileDialog::new().set_title("Save the pen report").set_file_name(report_file_name(&date)).add_filter("Report", &["json"]).save_file() {
+                    Some(p) => std::fs::write(&p, serde_json::to_string_pretty(&report).unwrap_or_default()).map_err(|e| e.to_string()),
+                    None => Err(String::new()),
+                };
+                let _ = tx.send(r);
+                wake.request_repaint();
+            });
+            self.saving = Some(rx);
+            self.problem = None;
+        }
+        // Quill's thanks, once it is saved.
+        if self.phase == Phase::Saved && self.was_open {
+            shell.asks.toast("The pen report is saved. Thank you!", ToastOpts { kind: Some(Kind::Success), ..Default::default() });
+            self.was_open = false;
+        }
+        ctx.request_repaint();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pen(touching: bool, pressure: f32) -> RawPen {
+        RawPen { pressure, touching, in_range: true, ..RawPen::default() }
+    }
+
+    fn feed(s: &mut Stats, list: &[RawPen]) {
+        for (i, p) in list.iter().enumerate() {
+            s.take(p, i as f64 * 0.01);
+        }
+    }
+
+    #[test]
+    fn hovering_needs_six_readings_in_the_air() {
+        let mut s = Stats::default();
+        feed(&mut s, &vec![pen(false, 0.0); 5]);
+        assert!(!step_done(Step::Hover, &s, None));
+        feed(&mut s, &[pen(false, 0.0)]);
+        assert!(step_done(Step::Hover, &s, None));
+    }
+
+    #[test]
+    fn a_press_has_to_go_from_light_to_hard() {
+        let mut s = Stats::default();
+        feed(&mut s, &(0..8).map(|i| pen(true, 0.1 + 0.1 * i as f32)).collect::<Vec<_>>());
+        assert!(step_done(Step::Pressure, &s, None));
+        let mut flat = Stats::default();
+        feed(&mut flat, &vec![pen(true, 0.5); 20]);
+        assert!(!step_done(Step::Pressure, &flat, None));
+    }
+
+    #[test]
+    fn a_lean_both_ways_and_a_twist_of_a_quarter_turn() {
+        let mut s = Stats::default();
+        for x in [-20.0f32, -10.0, 10.0, 20.0] {
+            let mut p = pen(true, 0.5);
+            p.tilt = Some([x, 0.0]);
+            s.take(&p, 0.0);
+        }
+        assert!(step_done(Step::Tilt, &s, None));
+        let mut t = Stats::default();
+        for w in [0.0f32, 20.0, 40.0, 60.0] {
+            let mut p = pen(true, 0.5);
+            p.twist = Some(w);
+            t.take(&p, 0.0);
+        }
+        assert!(step_done(Step::Twist, &t, None));
+    }
+
+    #[test]
+    fn the_second_button_has_to_be_the_other_bit() {
+        let mut first = Stats::default();
+        let mut p = pen(true, 0.5);
+        p.buttons = bits::BARREL1;
+        first.take(&p, 0.0);
+        assert!(step_done(Step::Barrel1, &first, None));
+        // The same button again is not the other one.
+        let mut again = Stats::default();
+        again.take(&p, 0.0);
+        assert!(!step_done(Step::Barrel2, &again, Some(&first)));
+        let mut other = Stats::default();
+        p.buttons = bits::BARREL2;
+        other.take(&p, 0.0);
+        assert!(step_done(Step::Barrel2, &other, Some(&first)));
+    }
+
+    #[test]
+    fn a_scribble_has_to_last_and_gives_its_rate() {
+        let mut s = Stats::default();
+        for i in 0..60 {
+            s.take(&pen(true, 0.5), i as f64 * 0.01);
+        }
+        assert!(step_done(Step::Scribble, &s, None));
+        assert!((rate_of(&s).unwrap() - 60.0 / 0.59).abs() < 1e-6);
+        let mut quick = Stats::default();
+        for i in 0..40 {
+            quick.take(&pen(true, 0.5), i as f64 * 0.001);
+        }
+        assert!(!step_done(Step::Scribble, &quick, None), "forty readings in under half a second is not a scribble yet");
+    }
+
+    #[test]
+    fn the_report_names_every_step_and_the_file_has_a_date() {
+        let mut c = PenCheck::new();
+        c.done.push(Step::Hover);
+        c.skipped.push(Step::Pressure);
+        let r = c.report("0.1.0", "2026-12-02T00:00:00.000Z");
+        let steps = r["steps"].as_array().unwrap();
+        assert_eq!(steps.len(), 9);
+        assert_eq!((steps[0]["status"].as_str(), steps[1]["status"].as_str(), steps[2]["status"].as_str()), (Some("done"), Some("skipped"), Some("not-reached")));
+        assert_eq!(report_file_name("2026-12-02"), "frameling-tablet-report-2026-12-02.json");
+    }
+}

@@ -9,6 +9,7 @@ use crate::app::files::ui;
 use crate::app::prefs::widgets::Cx;
 use crate::app::shell::Shell;
 use egui::{Context, Id, Key, Modifiers, Ui};
+use fl_doc::edit_ops::{clean_dpi, is_unit, px_to, round_in, to_px, unit_places, DEFAULT_DPI};
 use fl_doc::store::Store;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -40,11 +41,14 @@ impl GridSettings {
             return;
         }
         let points = self.store.try_borrow().map(|s| s.doc().get("perspective").and_then(|p| p.get("points")).and_then(|p| p.as_array()).map_or(0, Vec::len)).unwrap_or(0);
+        // The size is shown in the units chosen in Preferences, worked out with this drawing's dots per inch.
+        let unit = if is_unit(&shell.prefs.units) { shell.prefs.units.clone() } else { "px".into() };
+        let dpi = self.store.try_borrow().map(|s| clean_dpi(s.doc().get("dpi").and_then(|d| d.as_f64()))).unwrap_or(DEFAULT_DPI);
         let mut o = self.opts.get();
         let before = o;
         let (mut done, mut persp) = (false, None::<u8>);
         let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-        ui::window(ctx, &mut cx, "grid-settings", 460.0, true, |u, cx| body(u, cx, &mut o, points, &mut done, &mut persp));
+        ui::window(ctx, &mut cx, "grid-settings", 460.0, true, |u, cx| body(u, cx, &mut o, points, (&unit, dpi), &mut done, &mut persp));
         if o != before {
             Overlays::set(&self.opts, |v| *v = o);
         }
@@ -66,7 +70,7 @@ fn row(ui: &mut Ui, cx: &Cx, label: &str) {
     ui::gap(ui, 2.0);
 }
 
-fn body(ui: &mut Ui, cx: &mut Cx, o: &mut ViewOpts, points: usize, done: &mut bool, persp: &mut Option<u8>) {
+fn body(ui: &mut Ui, cx: &mut Cx, o: &mut ViewOpts, points: usize, (unit, dpi): (&str, f64), done: &mut bool, persp: &mut Option<u8>) {
     let (pal, look) = (cx.pal.clone(), cx.look);
     let m = look.metrics();
     let inner = 460.0 - 44.0;
@@ -85,11 +89,17 @@ fn body(ui: &mut Ui, cx: &mut Cx, o: &mut ViewOpts, points: usize, done: &mut bo
         });
         ui::gap(ui, 8.0);
         row(ui, cx, if o.grid == Grid::Iso { "Size (the width of one diamond)" } else { "Size (the width of one square)" });
-        let mut size = o.grid_size;
+        // Shown in the chosen unit, and kept in pixels: the box only writes when the number in it was changed.
+        let shown = round_in(px_to(o.grid_size, unit, dpi), unit);
+        let mut typed = shown;
         ui.horizontal(|ui| {
-            ui.add(egui::DragValue::new(&mut size).range(1.0..=4096.0).speed(1.0).suffix(" px"));
+            let places = unit_places(unit) as usize;
+            let speed = if unit == "px" { 1.0 } else { 0.1 };
+            ui.add(egui::DragValue::new(&mut typed).range(0.0..=1.0e6).speed(speed).max_decimals(places).suffix(format!(" {unit}")));
         });
-        o.grid_size = size.clamp(1.0, 4096.0);
+        if typed != shown && typed > 0.0 {
+            o.grid_size = to_px(typed, unit, dpi).clamp(1.0, 4096.0);
+        }
         if o.grid == Grid::Iso {
             ui::gap(ui, 8.0);
             row(ui, cx, "Slope");

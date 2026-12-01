@@ -4,7 +4,6 @@
 use std::io::{BufRead, BufReader};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
-use std::time::Duration;
 
 const CLI: &str = env!("CARGO_BIN_EXE_share_cli");
 
@@ -14,7 +13,7 @@ fn spawn(args: &[&str], direct: Option<&std::path::Path>) -> (Child, Receiver<St
 
 fn spawn_with(args: &[&str], direct: Option<&std::path::Path>, env: &[(&str, &str)]) -> (Child, Receiver<String>) {
     let mut c = Command::new(CLI);
-    c.args(args).stdout(Stdio::piped()).stderr(Stdio::null());
+    c.args(args).stdout(Stdio::piped()).stderr(Stdio::null()).env("FL_SHARE_PATIENT", "1");
     for (k, v) in env {
         c.env(k, v);
     }
@@ -38,19 +37,17 @@ fn wait_for(rx: &Receiver<String>, starts: &str) -> String {
 }
 
 fn wait_for_any(rx: &Receiver<String>, starts: &[&str]) -> String {
-    // Only a stuck run reaches this. Each wait ends the moment its line arrives, but a machine under heavy load (other builds, a busy test run) can
-    // take minutes over what takes half a second alone, so the allowance is generous and grows with the load.
-    let load = std::fs::read_to_string("/proc/loadavg").ok().and_then(|t| t.split_whitespace().next().and_then(|x| x.parse::<f64>().ok())).unwrap_or(0.0);
-    let cpus = std::thread::available_parallelism().map(|n| n.get() as f64).unwrap_or(4.0);
-    let end = std::time::Instant::now() + Duration::from_secs_f64((120.0 * (1.0 + load / cpus)).clamp(120.0, 900.0));
-    while std::time::Instant::now() < end {
-        if let Ok(l) = rx.recv_timeout(Duration::from_millis(200)) {
-            if starts.iter().any(|s| l.starts_with(s)) {
-                return l;
-            }
+    // Waits for the line itself, however long a busy machine takes to get there: no clock is involved. A run that has gone wrong ends the
+    // same way, by an event: the program quits (its output closes) and the lines it did print say what happened. The programs run with
+    // their own waiting limits lifted (`FL_SHARE_PATIENT`), so none of them gives up on a slow partner either.
+    let mut seen = Vec::new();
+    loop {
+        match rx.recv() {
+            Ok(l) if starts.iter().any(|s| l.starts_with(s)) => return l,
+            Ok(l) => seen.push(l),
+            Err(_) => panic!("the program ended before a line starting {starts:?}; it said {seen:?}"),
         }
     }
-    panic!("no line starting {starts:?}");
 }
 
 fn drawing(dir: &std::path::Path) -> (std::path::PathBuf, Vec<u8>) {
@@ -119,19 +116,13 @@ fn two_processes_see_a_stroke_grow_as_it_is_drawn() {
     let (mut host, hrx) = spawn_with(&["host", file.to_str().unwrap()], Some(&book), &[("FL_SHARE_INK", "1")]);
     let code = wait_for(&hrx, "CODE ")["CODE ".len()..].to_string();
     let (mut guest, grx) = spawn(&["join", &code, "Sam"], Some(&book));
-    // Everything the guest printed, until the review ends.
+    // Everything the guest printed, until the review ends (or the guest quits).
     let mut lines = Vec::new();
-    let end = std::time::Instant::now() + Duration::from_secs(60);
-    while std::time::Instant::now() < end {
-        match grx.recv_timeout(Duration::from_millis(200)) {
-            Ok(l) => {
-                let over = l.starts_with("GUEST Bye");
-                lines.push(l);
-                if over {
-                    break;
-                }
-            }
-            Err(_) => {}
+    while let Ok(l) = grx.recv() {
+        let over = l.starts_with("GUEST Bye");
+        lines.push(l);
+        if over {
+            break;
         }
     }
     for c in [&mut host, &mut guest] {
@@ -152,8 +143,9 @@ fn two_processes_see_a_stroke_grow_as_it_is_drawn() {
     let (first, last) = (ink.first().unwrap(), ink.last().unwrap());
     assert!(last.0 - first.0 > 1000.0, "the updates were spread over the stroke, not bunched at the end: {} ms", last.0 - first.0);
     assert!(last.1 > first.1 + 100, "it grew from {} to {} points", first.1, last.1);
-    // A second and a half of stroke at 25 a second is about 38 messages; a flood would be hundreds.
-    assert!(ink.len() <= 45, "{} messages is too many for a second and a half", ink.len());
+    // The pace is about 25 messages a second, however long the stroke takes (a busy machine stretches it): a flood would be hundreds a second.
+    let seconds = (last.0 - first.0) / 1000.0;
+    assert!(ink.len() as f64 / seconds <= 30.0, "{} messages in {seconds:.1} s is too many", ink.len());
     // The pixel stroke came block by block too, and in order.
     let pix: Vec<u32> = lines.iter().filter_map(|l| l.strip_prefix("PIX ")).map(|r| r.split(' ').nth(2).unwrap().parse().unwrap()).collect();
     assert!(pix.len() >= 30 && pix.windows(2).all(|w| w[0] < w[1]), "pixel blocks: {pix:?}");

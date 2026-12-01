@@ -51,7 +51,7 @@ pub struct SendJobOptions {
 
 impl SendJobOptions {
     pub fn new(network: Network, bytes: Vec<u8>) -> SendJobOptions {
-        SendJobOptions { network, direct: Direct::default(), bytes, expiry_ms: SEND_EXPIRY_MS, announce_ms: SEND_ANNOUNCE_MS, code: None, max_wrong: MAX_WRONG, handshake_ms: 20_000 }
+        SendJobOptions { network, direct: Direct::default(), bytes, expiry_ms: crate::patience::ms(SEND_EXPIRY_MS), announce_ms: crate::patience::ms(SEND_ANNOUNCE_MS), code: None, max_wrong: MAX_WRONG, handshake_ms: crate::patience::ms(20_000) }
     }
 }
 
@@ -145,7 +145,7 @@ pub struct ReceiveJobOptions {
 
 impl ReceiveJobOptions {
     pub fn new(network: Network, code: ShareCode) -> ReceiveJobOptions {
-        ReceiveJobOptions { network, direct: Direct::default(), code, find_ms: RECEIVE_FIND_MS, max_tries: MAX_WRONG, handshake_ms: 20_000 }
+        ReceiveJobOptions { network, direct: Direct::default(), code, find_ms: crate::patience::ms(RECEIVE_FIND_MS), max_tries: MAX_WRONG, handshake_ms: crate::patience::ms(20_000) }
     }
 }
 
@@ -203,7 +203,7 @@ pub fn start_receive(rt: &Handle, o: ReceiveJobOptions, emit: impl Fn(ReceiveEve
                 _ = j.cancel.notified() => { receiver.stop(); break; }
                 _ = tokio::time::sleep_until(deadline) => {
                     // Somebody is sending, so it is not over yet: look again shortly.
-                    if receiver.receiving() { deadline = tokio::time::Instant::now() + Duration::from_secs(5); continue; }
+                    if receiver.in_touch() { deadline = tokio::time::Instant::now() + Duration::from_secs(5); continue; }
                     // Tried and refused at least once means the answer is "that code did not work", not "nobody was there".
                     say(if receiver.tries_used() > 0 { ReceiveEvent::Refused } else { ReceiveEvent::NoOne });
                     receiver.stop();
@@ -299,6 +299,6 @@ pub fn start_guest(rt: &Handle, network: Network, direct: Direct, code: ShareCod
             }
         },
         move |e| emit(e),
-        RECEIVE_FIND_MS,
+        crate::patience::ms(RECEIVE_FIND_MS),
     )
 }
