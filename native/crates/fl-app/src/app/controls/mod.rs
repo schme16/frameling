@@ -2,6 +2,9 @@
 //! takes a typed number, the switch, the row of choices, a note, a button and a text box. Drawn from the palette so they match today's,
 //! and held to the slider maths of today's (`fl_doc::tool_options`). Plain words, big targets, theme colours only.
 
+pub mod colour_field;
+pub use colour_field::{colour_field, ColourField};
+
 use crate::app::shell::tip::TipExt;
 use crate::app::shell::theme::{font, Look, Palette};
 use crate::app::shell::pointer::{Pointer, PointerExt};

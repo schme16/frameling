@@ -29,6 +29,7 @@ pub mod stickers;
 pub mod stills;
 pub mod svg;
 pub mod svg_anim;
+pub mod tileset;
 pub mod trim_native;
 pub mod video;
 pub mod ways;
