@@ -22,6 +22,14 @@ fn show_options(l: &Library, store: &Rc<RefCell<Store>>, show: &dyn Fn(&str)) {
     show("tool-options");
 }
 
+/// The brush tool and its options, which is where a brush made from your drawing shows.
+fn show_brush_tool(store: &Rc<RefCell<Store>>, show: &dyn Fn(&str)) {
+    if let Ok(mut s) = store.try_borrow_mut() {
+        s.set_ui(UiPatch { tool: Some("brush".into()), ..Default::default() });
+    }
+    show("tool-options");
+}
+
 pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, store: &Rc<RefCell<Store>>, show: Rc<dyn Fn(&str)>) {
     let mut cmd = |id: &str, run: Box<dyn Fn()>, enabled: Option<Box<dyn Fn() -> bool>>| {
         let mut h = Handler::new(run);
@@ -107,6 +115,21 @@ pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, 
     // Back to the usual pixel brush: a one pixel square, after a brush made from a selection.
     let (lb, lb2) = (l.clone(), l.clone());
     cmd("brush.pixelReset", Box::new(move || lb.pixel_reset()), Some(Box::new(move || lb2.has_picture_tip())));
+    // Brushes from your own drawing: along the line, and the parts of an edged brush. Each takes the selection as its drawing.
+    let (lb, st, sh) = (l.clone(), store.clone(), show.clone());
+    cmd("brush.makeAlong", Box::new(move || {
+        if lb.make_along() {
+            show_brush_tool(&st, &*sh);
+        }
+    }), None);
+    for (slot, _, _) in super::own::EDGED_SLOTS {
+        let (lb, st, sh) = (l.clone(), store.clone(), show.clone());
+        cmd(&format!("brush.edged.{slot}"), Box::new(move || {
+            if lb.set_edged_piece(slot) {
+                show_brush_tool(&st, &*sh);
+            }
+        }), None);
+    }
     let (lb, lb2) = (l.clone(), l.clone());
     cmd("brush.copyText", Box::new(move || lb.copy_text()), Some(Box::new(move || lb2.has_mine())));
     let lb = l.clone();
@@ -126,9 +149,23 @@ pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, 
         }));
     };
     pixel_brush("pixelbrush.tip.picture", Library::tip_picture);
-    pixel_brush("pixelbrush.picture.file", Library::tip_from_file);
     pixel_brush("pixelbrush.grain.picture", Library::grain_from_picture);
     pixel_brush("pixelbrush.dual.picture", Library::dual_from_picture);
+    // The picture tip editor, and a picture file that opens in it so it can be tidied first.
+    for (id, from_file) in [("pixelbrush.picture.edit", false), ("pixelbrush.picture.file", true)] {
+        let (lb, st, sh) = (l.clone(), store.clone(), show.clone());
+        table.register(id, Handler::new(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.set_ui(UiPatch { tool: Some(crate::app::draw::dab::TOOL_ID.to_string()), ..Default::default() });
+            }
+            sh("tool-options");
+            if from_file {
+                void(lb.picture_tip_from_file());
+            } else {
+                lb.edit_picture_tip();
+            }
+        }));
+    }
     // The brush settings under Size: shown or folded away.
     let fold = || egui::Id::unique("tool-more-brush").with("open");
     let (lb, lb2, st, sh) = (l.clone(), l.clone(), store.clone(), show.clone());
@@ -146,3 +183,41 @@ pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, 
 }
 
 fn void<T>(_: T) {}
+
+/// One palette command for each brush that is not a starter ("Brush: My ink"), kept in step with the list as you save, rename and delete
+/// (`syncPickCommands` in `src/brushes/presets.ts`). The starters have theirs from the start (`register`). Called every frame; it does its work
+/// only when the list changed.
+pub fn sync_pick_commands(l: &Rc<Library>, reg: &Registry, table: &mut CommandTable, store: &Rc<RefCell<Store>>) {
+    let signature = (l.list_version(), crate::app::brush_import::library::lib().list().len());
+    if l.pick_synced.get() == Some(signature) {
+        return;
+    }
+    l.pick_synced.set(Some(signature));
+    for id in l.pick_registered.borrow_mut().drain(..) {
+        reg.unregister_command(&id);
+        table.unregister(&id);
+    }
+    let all = l.every();
+    // The two sides share some names (Mechanical pencil, Leaves...): the pixel one says so, so the palette never lists two the same.
+    let vector_names: std::collections::HashSet<String> = all.iter().filter(|p| p.vector.is_some()).map(|p| p.name.to_lowercase()).collect();
+    for p in all.iter().filter(|p| !p.builtin) {
+        let id = format!("brush.pick.{}", p.id);
+        let label = format!("Brush: {}{}", p.name, if p.vector.is_none() && vector_names.contains(&p.name.to_lowercase()) { " (pixels)" } else { "" });
+        let mut c = fl_doc::registry::Command::new(&id, &label, "Draw");
+        c.description = Some(format!("Draw with the {} brush you saved.", p.name));
+        c.help = Some("brush-presets".into());
+        c.keywords = Some(["brush", "preset", "saved brush", "pen", "ink", "marker", "pencil"].iter().map(|k| k.to_string()).collect());
+        reg.register_command(c);
+        let (lb, st, pid) = (l.clone(), store.clone(), p.id.clone());
+        table.register(&id, Handler::new(move || {
+            if lb.pick(&pid) && lb.side() == Side::Vector {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    if s.ui().tool != "brush" {
+                        s.set_ui(UiPatch { tool: Some("brush".into()), ..Default::default() });
+                    }
+                }
+            }
+        }));
+        l.pick_registered.borrow_mut().push(id);
+    }
+}

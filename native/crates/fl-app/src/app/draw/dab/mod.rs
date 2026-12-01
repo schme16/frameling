@@ -5,7 +5,9 @@
 //! them, the canvas shows only that over the page (`canvas/dab_overlay.rs`, a texture per tile on the card, only the rows that changed
 //! uploaded), and when the pen lifts the layer's block is written once, as one undo step.
 //!
-//! Left for later: the mirror lines (symmetry drawing), a palette-locked layer (the stroke would need the palette), tile mode, the
+//! The stroke keeps to the pixel selection and lays its mirror images across the mirror lines (`dab_guards`).
+//!
+//! Left for later: a palette-locked layer (the stroke would need the palette), tile mode, the
 //! brush ring, the pen modifier's size and the camera's (`viewSizeFactor`), and the picker and options that choose the brush (the
 //! brush in hand is `Draw::dab.brush`, and `--dab-demo` sets it for pictures).
 
@@ -122,16 +124,35 @@ impl Draw {
         let fresh = auto_held_at_frame(&layer, ui.frame);
         let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
         let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
-        let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
+        let mut raw = Session::new(w, h, ps, block);
         let brush = self.dab.brush.clone();
         let mut p = DabParams::new(brush.clone(), colour, edge_for(brush.aliased));
         p.back = back;
         p.wrap = self.px.opts.tile_mode;
+        self.dab_guards(&mut raw, &mut p, w, h);
+        let session = Rc::new(RefCell::new(raw));
         let stroke = DabStroke::new(SessionSurface(session.clone()), p);
         let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: "Draw with the pixel brush".into(), run: None };
         g.add(e, cx);
         self.dab.gesture = Some(g);
         self.live_changed = true;
+    }
+
+    /// Keeps the stroke inside the pixel selection and lays its mirror images across the mirror lines, as `PixelSession` does for every stroke.
+    pub(super) fn dab_guards(&self, session: &mut Session, p: &mut DabParams, w: usize, h: usize) {
+        use fl_pixel::ink::{make_mirror, Symmetry};
+        if let Some(m) = self.px.selection() {
+            session.set_clip(m);
+        }
+        let o = &self.px.opts;
+        let m = make_mirror(o.symmetry, w, h, o.axis_x, o.axis_y);
+        let mode = match m.mode {
+            Symmetry::Off => return,
+            Symmetry::H => fl_dab::soft::Mirror::H,
+            Symmetry::V => fl_dab::soft::Mirror::V,
+            Symmetry::Both => fl_dab::soft::Mirror::Both,
+        };
+        p.mirror = Some(fl_dab::stroke::MirrorLines { mode, ax2: m.ax2 as f64, ay2: m.ay2 as f64 });
     }
 
     pub(super) fn dab_move(&mut self, e: &ToolPointer, cx: &mut Cx) {

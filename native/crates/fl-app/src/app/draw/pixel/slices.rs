@@ -2,12 +2,12 @@
 //! edges to resize, the dashed lines of a 9-patch to move its borders, the cross of the pivot to move that. The edits are plain functions on
 //! the store (`edit_slice`, `create_slice`, `delete_slice`), so the Slices panel and the commands use them too.
 //!
-//! Left for later: slices on boards that are not open (the panel lists the open board's layers).
+//! Slices on every board are found, edited and deleted from the panel (`SliceOwner`); the canvas shows the open board's.
 
 use super::super::{Cx, Draw};
 use fl_doc::jv::{f_or, list, s};
 use fl_doc::pixel_slices::{
-    add_key_at, drag_slice, fresh_slice_name, hit_slice, rect_between, remove_key_at, slice_at, slices_of, slices_value, stop_moving, write_slice_at, Grab, Rect, Slice,
+    add_key_at, drag_slice, find_slice_any, fresh_slice_name, hit_slice, rect_between, remove_key_at, slice_at, slices_of, slices_value, stop_moving, write_slice_at, Grab, Rect, Slice, SliceOwner,
 };
 use fl_doc::store::{Store, UpdateOpts};
 use fl_pen::stream::ToolPointer;
@@ -53,24 +53,26 @@ fn pixel_size(layer: &serde_json::Value) -> f64 {
     f_or(layer, "pixelSize", 1.0).max(1.0)
 }
 
-/// Where a slice is, wherever it is: the layer's index and the slice's.
-pub fn find_slice(doc: &serde_json::Value, id: &str) -> Option<(usize, usize)> {
-    list(doc, "layers").iter().enumerate().find_map(|(li, l)| list(l, "slices").iter().position(|sl| s(sl, "id") == Some(id)).map(|si| (li, si)))
+/// Where a slice is, on any board: the owner of its layer and the slice's place in it.
+pub fn find_slice(doc: &serde_json::Value, id: &str) -> Option<(SliceOwner, usize)> {
+    find_slice_any(doc, id)
 }
 
-fn put_slices(store: &mut Store, label: &str, li: usize, slices: Vec<Slice>, coalesce: Option<String>) {
+fn put_slices(store: &mut Store, label: &str, owner: &SliceOwner, slices: Vec<Slice>, coalesce: Option<String>) {
     let value = slices_value(&slices);
+    let path = owner.layer_path();
     store.update(label, move |d| {
-        d.put_key(&fl_doc::path!["layers", li], "slices", value);
+        d.put_key(&path, "slices", value);
     }, UpdateOpts { coalesce, ..Default::default() });
 }
 
-/// Runs an edit on the slice with this id as one undo step. A slice that changes between frames is edited as it looks at this frame: a
-/// changed rectangle, middle or pivot goes into that frame's key, and name and colour stay the slice's own. False when there is no such slice.
+/// Runs an edit on the slice with this id, on any board, as one undo step. A slice that changes between frames is edited as it looks at this
+/// frame: a changed rectangle, middle or pivot goes into that frame's key, and name and colour stay the slice's own. On a board that is not
+/// open there is no frame to key at, so it is edited at its first key. False when there is no such slice.
 pub fn edit_slice(store: &mut Store, label: &str, id: &str, coalesce: Option<String>, f: impl FnOnce(&mut Slice)) -> bool {
-    let Some((li, si)) = find_slice(store.doc(), id) else { return false };
-    let mut all = slices_of(&list(store.doc(), "layers")[li]);
-    let frame = store.ui().frame;
+    let Some((owner, si)) = find_slice(store.doc(), id) else { return false };
+    let mut all = slices_of(owner.layer(store.doc()));
+    let frame = if owner.open { store.ui().frame } else { 0.0 };
     let sl = &mut all[si];
     if sl.keys.as_ref().is_some_and(|k| !k.is_empty()) {
         let mut view = slice_at(sl, frame);
@@ -83,35 +85,39 @@ pub fn edit_slice(store: &mut Store, label: &str, id: &str, coalesce: Option<Str
         f(sl);
     }
     sl.tidy();
-    put_slices(store, label, li, all, coalesce);
+    put_slices(store, label, &owner, all, coalesce);
     true
 }
 
 /// Makes a slice on the active pixel layer and picks it.
 pub fn create_slice(store: &mut Store, r: Rect, name: Option<&str>) -> Option<String> {
     let li = slice_layer(store)?;
+    let owner = SliceOwner { board_id: String::new(), board_name: String::new(), open: true, board_idx: None, layer_idx: li };
     let mut all = slices_of(&list(store.doc(), "layers")[li]);
     let name = name.map(str::trim).filter(|n| !n.is_empty()).map(String::from).unwrap_or_else(|| fresh_slice_name(&all, "Slice"));
     let made = Slice::made(fl_doc::doc::uid("sl"), name, r);
     let id = made.id.clone();
     all.push(made);
-    put_slices(store, "Add slice", li, all, None);
+    put_slices(store, "Add slice", &owner, all, None);
     Some(id)
 }
 
 pub fn delete_slice(store: &mut Store, id: &str) -> bool {
-    let Some((li, si)) = find_slice(store.doc(), id) else { return false };
-    let mut all = slices_of(&list(store.doc(), "layers")[li]);
+    let Some((owner, si)) = find_slice(store.doc(), id) else { return false };
+    let mut all = slices_of(owner.layer(store.doc()));
     all.remove(si);
-    put_slices(store, "Delete slice", li, all, None);
+    put_slices(store, "Delete slice", &owner, all, None);
     true
 }
 
 /// Keys belong to the open board's timeline: start one here, take this frame's away, or keep the slice in one place.
 pub fn key_slice(store: &mut Store, id: &str, what: KeyWhat) -> bool {
-    let Some((li, si)) = find_slice(store.doc(), id) else { return false };
+    let Some((owner, si)) = find_slice(store.doc(), id) else { return false };
+    if !owner.open {
+        return false;
+    }
     let frame = store.ui().frame;
-    let mut all = slices_of(&list(store.doc(), "layers")[li]);
+    let mut all = slices_of(owner.layer(store.doc()));
     let (label, sl) = (
         match what {
             KeyWhat::Add => "Key slice at this frame",
@@ -126,7 +132,7 @@ pub fn key_slice(store: &mut Store, id: &str, what: KeyWhat) -> bool {
         KeyWhat::Stop => stop_moving(sl, frame),
     }
     sl.tidy();
-    put_slices(store, label, li, all, None);
+    put_slices(store, label, &owner, all, None);
     true
 }
 
@@ -298,5 +304,32 @@ mod tests {
         assert!(list(st.doc(), "layers")[0].get("slices").is_none(), "no empty list is kept");
         st.undo();
         assert_eq!(list(st.doc(), "layers")[0]["slices"].as_array().map(Vec::len), Some(1));
+    }
+
+    /// A sprite with two boards: "One" is open, "Two" keeps its layers aside, each with a slice on its pixel layer.
+    fn two_boards() -> Store {
+        let layer = |id: &str, slice: &str| serde_json::json!({"id": id, "name": id, "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": [],
+            "slices": [{"id": slice, "name": slice, "x": 1, "y": 1, "w": 4, "h": 4}]});
+        let doc = serde_json::json!({"format": "frameling", "version": 5, "id": "d1", "name": "t", "width": 32, "height": 32, "fps": 12, "length": 4, "background": "#ffffff",
+            "activeArtboard": "b1", "artboards": [{"id": "b1", "name": "One", "x": 0, "y": 0}, {"id": "b2", "name": "Two", "x": 40, "y": 0, "content": {"width": 32, "height": 32, "length": 4, "layers": [layer("p2", "far")]}}],
+            "layers": [layer("p1", "near")], "drawings": {}, "clips": [], "markers": [], "swatches": []});
+        Store::new(doc)
+    }
+
+    #[test]
+    fn a_slice_on_a_board_that_is_not_open_is_found_edited_and_deleted_but_not_keyed() {
+        let mut st = two_boards();
+        assert!(find_slice(st.doc(), "far").is_some_and(|(o, i)| !o.open && i == 0));
+        assert!(edit_slice(&mut st, "Rename slice", "far", None, |s| s.name = "Faraway".into()));
+        let far = &st.doc()["artboards"][1]["content"]["layers"][0]["slices"][0];
+        assert_eq!(far["name"], "Faraway");
+        assert_eq!(list(st.doc(), "layers")[0]["slices"][0]["name"], "near", "the open board's slice is not touched");
+        assert!(!key_slice(&mut st, "far", KeyWhat::Add), "keys belong to the open board's timeline");
+        assert!(key_slice(&mut st, "near", KeyWhat::Add));
+        assert!(delete_slice(&mut st, "far"));
+        assert!(st.doc()["artboards"][1]["content"]["layers"][0].get("slices").is_none());
+        assert_eq!(st.undo_label(), Some("Delete slice"));
+        st.undo();
+        assert_eq!(st.doc()["artboards"][1]["content"]["layers"][0]["slices"][0]["id"], "far");
     }
 }

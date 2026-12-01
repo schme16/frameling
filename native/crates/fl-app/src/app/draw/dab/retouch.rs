@@ -118,6 +118,11 @@ impl Draw {
         let mut p = DabParams::new(brush.clone(), [0, 0, 0, 255], edge_for(false));
         p.pick = Some(clone_pick(read, offset));
         p.wrap = false;
+        // Inside the selection, and across the mirror lines, as every other stroke on a pixel layer.
+        {
+            let mut raw = session.borrow_mut();
+            self.dab_guards(&mut raw, &mut p, w, h);
+        }
         let stroke = DabStroke::new(super::session::SessionSurface(session.clone()), p);
         let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: "Clone".into(), run: Some(CloneRun { offset, last: at }) };
         g.add(e, cx);
@@ -367,5 +372,36 @@ mod tests {
         assert_eq!(run.draw.dab.clone.aim.offset, Some(Pt { x: 0.0, y: -30.0 }));
         assert_eq!(run.draw.dab.clone.strokes, 1);
         assert_eq!(run.store.undo_label(), Some("Clone"));
+    }
+
+    #[test]
+    fn the_stamp_paints_only_inside_a_selection() {
+        let mut run = Run::new();
+        some_ink(&mut run);
+        run.stroke(TOOL, &[(20.0, 10.0)], false);
+        // Select the left half of the empty row below, then paint across all of it.
+        let mut m = fl_pixel::mask::Mask::empty(W, H);
+        for y in 0..H {
+            for x in 0..30 {
+                m.bits[y * W + x] = 1;
+            }
+        }
+        run.draw.px.sel = Some(m);
+        run.stroke(TOOL, &[(10.0, 40.0), (20.0, 40.0), (30.0, 40.0), (40.0, 40.0), (50.0, 40.0)], false);
+        assert_eq!(run.at(20, 40)[3], 255, "inside the selection it copies");
+        assert_eq!(run.at(40, 40)[3], 0, "outside the selection it leaves the picture alone");
+    }
+
+    #[test]
+    fn the_stamp_lays_its_copy_across_the_mirror_line_too() {
+        let mut run = Run::new();
+        some_ink(&mut run);
+        run.stroke("pencil", &[(66.0, 10.0), (80.0, 10.0), (90.0, 10.0)], false);
+        run.stroke(TOOL, &[(20.0, 10.0)], false);
+        run.draw.px.opts.symmetry = fl_pixel::ink::Symmetry::H;
+        run.draw.px.opts.axis_x = Some(48.0);
+        run.stroke(TOOL, &[(20.0, 40.0), (21.0, 40.0), (22.0, 40.0)], false);
+        assert_eq!(run.at(21, 40)[3], 255, "the copy lands where you painted");
+        assert_eq!(run.at(96 - 1 - 21, 40)[3], 255, "and the same copy across the line");
     }
 }
