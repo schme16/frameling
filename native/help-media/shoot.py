@@ -10,6 +10,9 @@ driven on a hidden X display (`--shot` for a picture, the live window with xdoto
   native/help-media/shoot.py --list                the entries and whether each is a picture or a clip
   [--out DIR] [--jobs N] [--bin PATH] [--keep-going]
 
+A clip's app has no --theme (so it reads its settings and remembered answers) and gets --cmd-file, a file the clip steps `run`, `frame` and
+the rest append to. An entry may also set plugins=[...] (installed from plugins/examples), env, file, demo (FRAMELING_PLUGIN_DEMO steps), notheme.
+
 Needs the debug or release build of fl-app (BIN or --bin), Xvfb, xdotool, ImageMagick and ffmpeg. Pictures and posters come out at
 800 pixels wide at most as 256 colour PNGs; clips are H.264, yuv420p.
 """
@@ -39,15 +42,49 @@ def themed_config(work, theme, e):
     choices = {"workspace.follow": "never"}
     choices.update(e.get("choices", {}))
     json.dump(choices, open(os.path.join(cfg, "choices.json"), "w"))
+    # Plugins the entry wants installed and allowed: copied from plugins/examples with their asked-for powers switched on.
+    if e.get("plugins"):
+        pdir = os.path.join(cfg, "plugins")
+        saved = {}
+        for pid in e["plugins"]:
+            src = os.path.join(ROOT, "plugins", "examples", pid)
+            os.makedirs(pdir, exist_ok=True)
+            import zipfile
+            with zipfile.ZipFile(os.path.join(pdir, pid + ".zip"), "w", zipfile.ZIP_DEFLATED) as z:
+                for f in os.listdir(src):
+                    z.write(os.path.join(src, f), f)
+            man = json.load(open(os.path.join(src, "manifest.json")))
+            saved[pid] = {"enabled": True, "permissions": man.get("permissions", []), "asked": man.get("permissions", []), "network": man.get("network", []), "version": man.get("version")}
+        json.dump(saved, open(os.path.join(pdir, "plugins.json"), "w"))
     return cfg
 
 
-def app_args(e, docs, theme):
+def plugin_demo(e, work):
+    """FRAMELING_PLUGIN_DEMO for an entry: its `demo` steps, with {zip:ID} turned into a zip made from plugins/examples/ID."""
+    steps = e.get("demo")
+    if not steps:
+        return None
+    import zipfile, re as _re
+
+    def zipped(m):
+        pid = m.group(1)
+        src = os.path.join(ROOT, "plugins", "examples", pid)
+        p = os.path.join(work, pid + ".zip")
+        with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+            for f in os.listdir(src):
+                z.write(os.path.join(src, f), f)
+        return p
+    return _re.sub(r"\{zip:([\w-]+)\}", zipped, ",".join(steps))
+
+
+def app_args(e, docs, theme, flag=True):
     a = []
-    if e.get("doc") and "--show" not in e.get("args", []):
+    if e.get("file"):
+        a.append(os.path.join(docs, e["file"]))
+    elif e.get("doc") and "--show" not in e.get("args", []):
         a.append(os.path.join(docs, e["doc"] + ".frameling"))
     w, h = e.get("size", (1280, 800))
-    a += ["--size", f"{w}x{h}", "--theme", theme]
+    a += ["--size", f"{w}x{h}"] + (["--theme", theme] if flag else [])
     if e.get("ws"):
         a += ["--workspace", e["ws"]]
     for r in e.get("run", []):
@@ -97,9 +134,13 @@ def picture(e, theme, a, tmp):
     cfg = themed_config(work, theme, e)
     shot = os.path.join(work, "shot.png")
     w, h = e.get("size", (1280, 800))
-    cmd = ["xvfb-run", "-a", "-s", f"-screen 0 {w}x{h}x24", a.bin] + app_args(e, a.docs, theme) + ["--shot", shot]
+    cmd = ["xvfb-run", "-a", "-s", f"-screen 0 {w}x{h}x24", a.bin] + app_args(e, a.docs, theme, flag=not e.get("notheme")) + ["--shot", shot]
     env = dict(os.environ, FRAMELING_CONFIG_DIR=cfg, FRAMELING_AUDIO="null", FRAMELING_NO_SOUND="1")
     env.pop("FRAMELING_INGEST_KEY", None)
+    demo = plugin_demo(e, work)
+    if demo:
+        env["FRAMELING_PLUGIN_DEMO"] = demo
+    env.update({k: v.replace("{docs}", a.docs) for k, v in e.get("env", {}).items()})
     r = run(cmd, env=env, timeout=240)
     if not os.path.exists(shot):
         raise RuntimeError("no picture:\n" + "\n".join(r.stdout.splitlines()[-6:]))
@@ -154,12 +195,19 @@ def clip(e, theme, a, tmp):
     probe = os.path.join(work, "probe.png")
     env = dict(os.environ, FRAMELING_CONFIG_DIR=cfg, FRAMELING_AUDIO="null")
     env.pop("FRAMELING_INGEST_KEY", None)
-    pa = [x for x in app_args(e, a.docs, theme)]
-    r = run(["xvfb-run", "-a", "-s", f"-screen 0 {w}x{h}x24", a.bin] + pa + ["--shot", probe], env=env, timeout=240)
+    feed = os.path.join(work, "cmds.txt")
+    open(feed, "w").close()
+    # No --theme here: with it the app ignores the settings and answers files, and a clip may need a remembered answer.
+    demo = plugin_demo(e, work)
+    if demo:
+        env["FRAMELING_PLUGIN_DEMO"] = demo
+    env.update({k: v.replace("{docs}", a.docs) for k, v in e.get("env", {}).items()})
+    pa = app_args(e, a.docs, theme, flag=False) + ["--cmd-file", feed]
+    r = run(["xvfb-run", "-a", "-s", f"-screen 0 {w}x{h}x24", a.bin] + app_args(e, a.docs, theme) + ["--shot", probe], env=env, timeout=240)
     m = re.search(r"canvas (-?[\d.]+),(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)", r.stdout)
     rect = tuple(float(v) for v in m.groups()) if m else (140, 46, w - 420, h - 220)
     script = os.path.join(work, "clip.sh")
-    steps = ent.clip_steps(e, rect)
+    steps = ent.clip_steps(e, rect, shell_quote(feed))
     crop = region(e, rect, (w, h))
     cx, cy, cw, ch = [int(v) // 2 * 2 for v in crop]
     raw = os.path.join(work, "raw.mp4")
@@ -178,6 +226,15 @@ def clip(e, theme, a, tmp):
         raise RuntimeError("no clip recorded")
     width = min(e.get("width", 800), cw)
     width -= width % 2
+    if e.get("still"):
+        # A picture that needs the window used first (a click, a typed word): the last frame of the filming.
+        pf = os.path.join(work, "still.png")
+        run(["ffmpeg", "-y", "-loglevel", "error", "-sseof", "-0.2", "-i", raw, "-frames:v", "1", pf])
+        out = os.path.join(a.out, f"{name}-{theme}.png")
+        r2 = run(["convert", pf, "-resize", f"{width}x>", "-colors", "256", "-dither", "None", "-strip", "-define", "png:compression-level=9", f"PNG8:{out}"])
+        if r2.returncode:
+            raise RuntimeError(r2.stdout)
+        return out
     out = os.path.join(a.out, f"{name}-{theme}.mp4")
     r = run(["ffmpeg", "-y", "-loglevel", "error", "-i", raw, "-vf", f"fps=30,scale='min({width},iw)':-2:flags=lanczos,format=yuv420p",
              "-c:v", "libx264", "-preset", "slow", "-crf", "27", "-movflags", "+faststart", "-an", out])

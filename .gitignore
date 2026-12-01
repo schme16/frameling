@@ -12,3 +12,4 @@ CLAUDE.md
 brand/dialogue/quill-dialogue.board.html
 .vitest-cache/
 native/target/
+native/help-media/__pycache__/
