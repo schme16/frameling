@@ -2,11 +2,14 @@
 
 pub mod about;
 pub mod boards;
+pub mod preview;
+pub mod ways;
 pub mod brushes;
 pub mod canvas;
 pub mod cmd_feed;
 pub mod colours;
 pub mod controls;
+pub mod convert;
 pub mod ask;
 pub mod dock;
 pub mod draw;

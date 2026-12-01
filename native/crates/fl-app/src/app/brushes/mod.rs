@@ -6,11 +6,17 @@
 //! close as that kind of layer draws it, and the brush stays picked as you move between a pixel layer and a vector layer.
 
 pub mod card;
+pub mod paste_card;
 pub mod commands;
+pub mod own;
+#[cfg(test)]
+mod parity;
 pub mod parts;
+pub mod parts_ui;
 pub mod picker;
 pub mod pictures;
 pub mod samples;
+pub mod tip_editor;
 pub mod translate;
 
 use crate::app::ask::{Action, Queue, ToastOpts};
@@ -76,6 +82,8 @@ pub struct Library {
     starters: Vec<Listed>,
     starter_names: Vec<String>,
     pub card: RefCell<card::Card>,
+    /// The "Add brushes from pasted text" box.
+    pub paste: RefCell<paste_card::PasteCard>,
     pub picker: RefCell<picker::State>,
     pub ctx: egui::Context,
     pub choices: Choices,
@@ -88,6 +96,11 @@ pub struct Library {
     /// Moves when the list changes, so a picture kept for a row is made again.
     version: Cell<u64>,
     halves: RefCell<std::collections::HashMap<String, (Value, Value)>>,
+    /// What the commands asked the picture tip editor to open on (`tip_editor.rs`).
+    pub tip_wants: RefCell<Vec<tip_editor::Wants>>,
+    /// The list the palette commands for your brushes were last made for, and their ids (`commands::sync_pick_commands`).
+    pub pick_synced: Cell<Option<(u64, usize)>>,
+    pub pick_registered: RefCell<Vec<String>>,
 }
 
 /// A brush's half for one kind of layer, to draw.
@@ -135,7 +148,7 @@ impl Library {
         let row_scale = raw["rowScale"].as_f64().filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(ROW_SCALE.0, ROW_SCALE.1));
         let mem = Memory { mine: lib::sanitize_list(&raw["presets"], &starter_names), picked: raw["picked"].as_str().map(String::from), favourites: strs("favourites"), recent: strs("recent"), row_scale };
         let applied = [mem.picked.clone(), mem.picked.clone()];
-        Rc::new(Library { store, tools, asks, file, mem: RefCell::new(mem), starters, starter_names, card: Default::default(), picker: Default::default(), ctx, choices, applied: RefCell::new(applied), seen_side: Cell::new(None), swap_tool: RefCell::new(None), samples: Default::default(), version: Cell::new(0), halves: Default::default() })
+        Rc::new(Library { store, tools, asks, file, mem: RefCell::new(mem), starters, starter_names, card: Default::default(), paste: Default::default(), picker: Default::default(), ctx, choices, applied: RefCell::new(applied), seen_side: Cell::new(None), swap_tool: RefCell::new(None), samples: Default::default(), version: Cell::new(0), halves: Default::default(), tip_wants: Default::default(), pick_synced: Cell::new(None), pick_registered: Default::default() })
     }
 
     fn save(&self) {

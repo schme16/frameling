@@ -27,6 +27,7 @@ pub mod barrier;
 pub mod fill;
 pub mod shape_util;
 pub mod merge;
+pub mod stamp_from;
 pub mod boolean;
 pub mod regions;
 pub mod line_style;

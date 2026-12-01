@@ -8,6 +8,7 @@ pub mod ase;
 pub mod dither;
 pub mod edges;
 pub mod gradient;
+pub mod convert;
 pub mod ink;
 pub mod jumble;
 pub mod mask;

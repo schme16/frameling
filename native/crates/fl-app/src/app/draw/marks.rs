@@ -63,6 +63,88 @@ fn dashed(painter: &egui::Painter, pts: &[Pos2], closed: bool, stroke: Stroke, d
     painter.extend(Shape::dashed_line(&all, stroke, dash, gap));
 }
 
+fn ring_points(c: Pos2, r: f32) -> Vec<Pos2> {
+    (0..48).map(|i| c + egui::vec2((i as f32 / 48.0 * std::f32::consts::TAU).cos(), (i as f32 / 48.0 * std::f32::consts::TAU).sin()) * r).collect()
+}
+
+/// The slices of the shown pixel layers, drawn whatever tool is in hand (the Slices view option can hide them), and the one being dragged
+/// (`registerDecoration` in `src/pixel/slices/tool.ts`).
+fn paint_slices(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, draw: &Draw, store: &Store) {
+    use super::pixel::slices::{slice_layer, slice_layers, SliceDrag};
+    use fl_doc::pixel_slices::{slice_at, slice_color, slices_of, Slice};
+    let doc = store.doc();
+    let frame = store.ui().frame;
+    let picked = draw.slice.picked_id();
+    let layers = fl_doc::jv::list(doc, "layers");
+    let ps_of = |l: &serde_json::Value| fl_doc::jv::f_or(l, "pixelSize", 1.0).max(1.0);
+    let dragged = match &draw.slice.drag {
+        Some(SliceDrag::Edit { id, .. }) => Some(id.as_str()),
+        _ => None,
+    };
+    for li in slice_layers(doc) {
+        let ps = ps_of(&layers[li]);
+        for sl in slices_of(&layers[li]) {
+            if dragged == Some(sl.id.as_str()) {
+                continue;
+            }
+            let on = picked.as_deref() == Some(sl.id.as_str());
+            draw_slice(painter, to_win, zoom, &slice_at(&sl, frame), ps, on, false);
+        }
+    }
+    match &draw.slice.drag {
+        Some(SliceDrag::Edit { layer_id, now, .. }) => {
+            if let Some(l) = layers.iter().find(|l| fl_doc::jv::s(l, "id") == Some(layer_id.as_str())) {
+                draw_slice(painter, to_win, zoom, now, ps_of(l), true, true);
+            }
+        }
+        Some(SliceDrag::Make { from, to }) => {
+            if let Some(li) = slice_layer(store) {
+                let r = fl_doc::pixel_slices::rect_between(*from, *to);
+                let tmp = Slice::made("new".into(), format!("{} x {}", r.w, r.h), r);
+                draw_slice(painter, to_win, zoom, &tmp, ps_of(&layers[li]), true, true);
+            }
+        }
+        None => {}
+    }
+    fn draw_slice(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, s: &fl_doc::pixel_slices::Slice, ps: f64, on: bool, ghost: bool) {
+        let _ = zoom;
+        let hex = slice_color(&s.name, s.color.as_deref());
+        let c = parse_hex(&hex).unwrap_or(Color32::from_rgb(0xff, 0x5d, 0x73));
+        let a = if ghost { 0.7 } else { 1.0 };
+        let r = s.g.r;
+        let (p0, p1) = (to_win((r.x * ps, r.y * ps)), to_win(((r.x + r.w) * ps, (r.y + r.h) * ps)));
+        let rect = egui::Rect::from_two_pos(p0, p1);
+        painter.rect_filled(rect, 0.0, with_alpha(c, 0.13 * a));
+        painter.rect_stroke(rect, 0.0, Stroke::new(if on { 3.0 } else { 2.0 }, Color32::from_black_alpha((140.0 * a) as u8)), egui::StrokeKind::Middle);
+        painter.rect_stroke(rect, 0.0, Stroke::new(if on { 1.6 } else { 1.0 }, with_alpha(c, a)), egui::StrokeKind::Middle);
+        if let Some(m) = s.g.center {
+            let lines = [(m.x, r.y, m.x, r.y + r.h), (m.x + m.w, r.y, m.x + m.w, r.y + r.h), (r.x, m.y, r.x + r.w, m.y), (r.x, m.y + m.h, r.x + r.w, m.y + m.h)];
+            for (x0, y0, x1, y1) in lines {
+                let pts = [to_win((x0 * ps, y0 * ps)), to_win((x1 * ps, y1 * ps))];
+                dashed(painter, &pts, false, Stroke::new(3.0, Color32::from_black_alpha(128)), 5.0, 4.0);
+                dashed(painter, &pts, false, Stroke::new(1.2, c), 5.0, 4.0);
+            }
+        }
+        if let Some((px, py)) = s.g.pivot {
+            let at = to_win((px * ps, py * ps));
+            let k = 6.0;
+            for (w, col) in [(3.0, Color32::from_black_alpha(153)), (1.4, c)] {
+                let st = Stroke::new(w, col);
+                painter.circle_stroke(at, k, st);
+                painter.line_segment([at - egui::vec2(k * 1.7, 0.0), at + egui::vec2(k * 1.7, 0.0)], st);
+                painter.line_segment([at - egui::vec2(0.0, k * 1.7), at + egui::vec2(0.0, k * 1.7)], st);
+            }
+        }
+        // The name, in a small tag above the rectangle (below it at the top edge).
+        let galley = painter.layout_no_wrap(s.name.clone(), egui::FontId::proportional(11.0), Color32::from_rgb(0x10, 0x13, 0x1a));
+        let (tw, th) = (galley.size().x + 8.0, galley.size().y + 4.0);
+        let top = if rect.top() - th - 4.0 < painter.clip_rect().top() { rect.bottom() } else { rect.top() - th - 4.0 };
+        let tag = egui::Rect::from_min_size(Pos2::new(rect.left(), top), egui::vec2(tw, th));
+        painter.rect_filled(tag, 0.0, c);
+        painter.galley(Pos2::new(tag.left() + 4.0, tag.top() + 2.0), galley, Color32::PLACEHOLDER);
+    }
+}
+
 /// Draws the tools' overlays. `to_win` is the canvas's document to window map; `rect` the canvas.
 pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, inks: Inks, draw: &mut Draw, store: &Store, tool: &str) {
     let white = |a: f32| Color32::from_white_alpha((a * 255.0) as u8);
@@ -72,6 +154,9 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         super::pixel_text::paint(painter, to_win, inks.ink, draw, store);
     }
     draw.tile_marks(painter, to_win, zoom, store, tool);
+    if draw.px.opts.show_slices {
+        paint_slices(painter, to_win, zoom, draw, store);
+    }
     let mut own_cursor = false;
     draw.hide_pointer = false;
     // The snap lines that just lit up.
@@ -109,7 +194,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         }
     }
     // On a pixel layer the mirror lines stand in art pixels.
-    if matches!(tool, "pencil" | "eraser" | "shade" | "dither" | "spray" | "line" | "rect" | "ellipse" | "brush" | "pixel-brush") {
+    if matches!(tool, "pencil" | "eraser" | "shade" | "dither" | "spray" | "line" | "rect" | "ellipse" | "brush" | "pixel-brush" | "clone-stamp") {
         if let Some((ax, ay, w, h)) = draw.pixel_mirror_lines(store) {
             let line = |a: (f64, f64), b: (f64, f64)| {
                 let pts = [to_win(a), to_win(b)];
@@ -121,6 +206,28 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
             }
             if let Some(y) = ay {
                 line((0.0, y), (w, y));
+            }
+        }
+    }
+    // The clone stamp: a cross on the spot you chose and a ring where the next dab copies from.
+    if tool == "clone-stamp" {
+        if let Some(m) = draw.clone_marks(store) {
+            let both = |f: &dyn Fn(Stroke)| {
+                f(Stroke::new(3.0 * px, white(0.8)));
+                f(Stroke::new(px, Color32::from_black_alpha(217)));
+            };
+            if let Some(src) = m.source {
+                let c = to_win(src);
+                let arm = (5.0f32).max(1.5 * m.pixel as f32 * zoom as f32);
+                both(&|st| {
+                    painter.line_segment([c - egui::vec2(arm, 0.0), c + egui::vec2(arm, 0.0)], st);
+                    painter.line_segment([c - egui::vec2(0.0, arm), c + egui::vec2(0.0, arm)], st);
+                });
+            }
+            if let Some(r) = m.ring {
+                let c = to_win(r);
+                let rad = ((m.radius * zoom) as f32).max(2.0);
+                both(&|st| dashed(painter, &ring_points(c, rad), true, st, 4.0, 3.0));
             }
         }
     }

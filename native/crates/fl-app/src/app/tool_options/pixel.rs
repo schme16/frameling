@@ -463,6 +463,10 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         self.pixel_brush_picker(ui, cx, s, &brush);
         ui.add_space(GAP);
+        if let Some(lib) = self.library.clone() {
+            crate::app::brushes::parts_ui::show(&lib, ui, cx, s, &brush);
+            ui.add_space(GAP);
+        }
         let num = |k: &str, d: f64| brush.get(k).and_then(Value::as_f64).unwrap_or(d);
         let flag = |k: &str| brush.get(k).and_then(Value::as_bool).unwrap_or(false);
         let set = |me: &mut Self, k: &str, v: Value| me.state.borrow_mut().set_brush_fields(&[(k, v)]);

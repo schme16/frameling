@@ -5,11 +5,14 @@
 //! them, the canvas shows only that over the page (`canvas/dab_overlay.rs`, a texture per tile on the card, only the rows that changed
 //! uploaded), and when the pen lifts the layer's block is written once, as one undo step.
 //!
-//! Left for later: the mirror lines (symmetry drawing), a palette-locked layer (the stroke would need the palette), tile mode, the
+//! The stroke keeps to the pixel selection and lays its mirror images across the mirror lines (`dab_guards`).
+//!
+//! Left for later: a palette-locked layer (the stroke would need the palette), tile mode, the
 //! brush ring, the pen modifier's size and the camera's (`viewSizeFactor`), and the picker and options that choose the brush (the
 //! brush in hand is `Draw::dab.brush`, and `--dab-demo` sets it for pictures).
 
 pub mod demo;
+pub mod retouch;
 pub mod session;
 pub mod starters;
 
@@ -47,6 +50,10 @@ pub struct Gesture {
     meter: SpeedMeter,
     pixel_size: f64,
     brush: DabBrush,
+    /// What the undo step is called.
+    label: String,
+    /// The clone stamp's gap and last spot, when this stroke is one.
+    run: Option<retouch::CloneRun>,
 }
 
 /// What is being drawn, for the canvas to show over the page.
@@ -117,16 +124,35 @@ impl Draw {
         let fresh = auto_held_at_frame(&layer, ui.frame);
         let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
         let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
-        let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
+        let mut raw = Session::new(w, h, ps, block);
         let brush = self.dab.brush.clone();
         let mut p = DabParams::new(brush.clone(), colour, edge_for(brush.aliased));
         p.back = back;
         p.wrap = self.px.opts.tile_mode;
+        self.dab_guards(&mut raw, &mut p, w, h);
+        let session = Rc::new(RefCell::new(raw));
         let stroke = DabStroke::new(SessionSurface(session.clone()), p);
-        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush };
+        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: "Draw with the pixel brush".into(), run: None };
         g.add(e, cx);
         self.dab.gesture = Some(g);
         self.live_changed = true;
+    }
+
+    /// Keeps the stroke inside the pixel selection and lays its mirror images across the mirror lines, as `PixelSession` does for every stroke.
+    pub(super) fn dab_guards(&self, session: &mut Session, p: &mut DabParams, w: usize, h: usize) {
+        use fl_pixel::ink::{make_mirror, Symmetry};
+        if let Some(m) = self.px.selection() {
+            session.set_clip(m);
+        }
+        let o = &self.px.opts;
+        let m = make_mirror(o.symmetry, w, h, o.axis_x, o.axis_y);
+        let mode = match m.mode {
+            Symmetry::Off => return,
+            Symmetry::H => fl_dab::soft::Mirror::H,
+            Symmetry::V => fl_dab::soft::Mirror::V,
+            Symmetry::Both => fl_dab::soft::Mirror::Both,
+        };
+        p.mirror = Some(fl_dab::stroke::MirrorLines { mode, ax2: m.ax2 as f64, ay2: m.ay2 as f64 });
     }
 
     pub(super) fn dab_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
@@ -147,7 +173,10 @@ impl Draw {
         }
         let placed = session.finish();
         drop(session);
-        self.commit_block(cx, "Draw with the pixel brush", placed, true, g.from.clone());
+        self.commit_block(cx, &g.label, placed, true, g.from.clone());
+        if let Some(r) = &g.run {
+            self.clone_done(r.offset, cx);
+        }
     }
 
     /// Writes a finished block into the active drawing as one undo step (the pixel brush and the pixel tools). `adds`: the edit paints, so a
@@ -207,8 +236,11 @@ impl Draw {
 
 impl Gesture {
     fn add(&mut self, e: &ToolPointer, cx: &Cx) {
-        let tp = cx.pen.tool(TOOL_ID).copied().unwrap_or_else(ToolPen::plain);
+        let tp = cx.pen.tool(if self.run.is_some() { retouch::TOOL } else { TOOL_ID }).copied().unwrap_or_else(ToolPen::plain);
         let (x, y) = (e.x / self.pixel_size, e.y / self.pixel_size);
+        if let Some(r) = &mut self.run {
+            r.last = fl_dab::retouch::Pt { x, y };
+        }
         let sense = sense_of(&fields(e), self.meter.push(x, y, e.time));
         self.stroke.move_to(fl_dab::path::Pt { x, y }, width_for(&self.brush, &tp, cx.pen.pen.tilt_amount, e), flow_for(&self.brush, &tp, e), &sense);
     }
@@ -218,6 +250,8 @@ impl Gesture {
 #[derive(Default)]
 pub struct Dab {
     pub brush: DabBrush,
+    /// The clone stamp: its settings, the spot it copies from.
+    pub clone: retouch::CloneState,
     pub(super) gesture: Option<Gesture>,
     /// The scripted pen, when `FRAMELING_DAB_DEMO` asked for one.
     pub demo: Option<demo::Demo>,

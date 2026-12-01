@@ -20,6 +20,7 @@ pub mod clip;
 pub mod cut;
 pub mod commands;
 pub mod dab;
+pub mod flatten;
 pub mod media;
 pub mod edit;
 pub mod edit_cmds;
@@ -112,6 +113,10 @@ pub enum Tool {
     Eyedropper,
     /// The pixel brush: dabs on a pixel layer (`dab/`).
     Dab,
+    /// The Slice tool: named rectangles on a pixel layer (`pixel/slices.rs`).
+    Slice,
+    /// The clone stamp: dabs that copy the picture from a spot you chose (`dab/retouch.rs`).
+    Clone,
     /// The Text tool (`text.rs`).
     Text,
     /// Pixel tools that have no vector side: shading, the dither brush and the spray (`pixel/`).
@@ -140,6 +145,8 @@ impl Tool {
             "eyedropper" => Some(Tool::Eyedropper),
             "text" => Some(Tool::Text),
             dab::TOOL_ID => Some(Tool::Dab),
+            dab::retouch::TOOL => Some(Tool::Clone),
+            "slice" => Some(Tool::Slice),
             "shade" => Some(Tool::Shade),
             "dither" => Some(Tool::Dither),
             "spray" => Some(Tool::Spray),
@@ -158,6 +165,8 @@ impl Tool {
             Tool::Pencil => "The pencil",
             Tool::Eraser => "The eraser",
             Tool::Dab => "The pixel brush",
+            Tool::Clone => "The clone stamp",
+            Tool::Slice => "The slice tool",
             Tool::Text => "The text tool",
             Tool::Shade => "Shading",
             Tool::Dither => "The dither brush",
@@ -275,6 +284,8 @@ pub struct Draw {
     pub px: pixel::Pixel,
     /// The soft paint and chalk tools' options, and their stroke while the pen is down.
     pub media: media::Media,
+    /// The Slice tool: which slice is picked, and a drag in progress.
+    pub slice: pixel::slices::SliceTool,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
     items: Rc<RefCell<ItemCache>>,
     seed: u64,
@@ -335,6 +346,7 @@ impl Default for Draw {
             px: pixel::Pixel::default(),
             grad_wells: None,
             media: media::Media::default(),
+            slice: Default::default(),
             items: Rc::default(),
             seed: 0,
             editor: Editor::default(),
@@ -377,7 +389,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy() || self.slice.drag.is_some()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -555,6 +567,10 @@ impl Draw {
             Tool::Media(t) => return self.media_down(t, e, cx),
             // The tile tools say their own reasons too.
             Tool::Tile(t) => return self.tile_down(t, e, cx),
+            // The slice tool says its own reason.
+            Tool::Slice => return self.slice_down(e, cx),
+            // The clone stamp says its own reasons.
+            Tool::Clone => return self.clone_down(e, cx),
             _ => {}
         }
         // The pixel tools take the pen on a pixel layer.
@@ -619,6 +635,8 @@ impl Draw {
             self.psel_move(e, cx);
         } else if self.px.busy() {
             self.pixel_move(e, cx);
+        } else if self.slice.drag.is_some() {
+            self.slice_move(e, cx);
         } else if self.dab.gesture.is_some() {
             self.dab_move(e, cx);
         } else if self.media.gesture.is_some() {
@@ -650,6 +668,8 @@ impl Draw {
             self.psel_up(e, cx);
         } else if self.px.busy() {
             self.pixel_up(e, cx);
+        } else if self.slice.drag.is_some() {
+            self.slice_up(cx);
         } else if self.dab.gesture.is_some() {
             self.dab_up(e, cx);
         } else if self.media.gesture.is_some() {
@@ -679,6 +699,7 @@ impl Draw {
         self.drag = None;
         self.picking = false;
         self.dab.gesture = None;
+        self.slice.drag = None;
         self.pixel_cancel();
         self.psel_cancel();
         self.tile_cancel();
@@ -711,7 +732,7 @@ impl Draw {
                 self.snap_show = hit.as_ref().map(|h| h.show()).unwrap_or_default();
                 self.hover_spot = hit.map(|h| h.pt);
             }
-            Some(Tool::Eraser | Tool::Dab) => self.cursor = Cursor::Crosshair,
+            Some(Tool::Eraser | Tool::Dab | Tool::Clone) => self.cursor = Cursor::Crosshair,
             Some(Tool::Select(_)) => self.cursor = self.select_hover(e, cx),
             Some(_) => self.cursor = Cursor::Crosshair,
             None => {}

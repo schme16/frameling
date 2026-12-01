@@ -71,6 +71,7 @@ impl Draw {
             "jumble" => Some(cells(size(o.jumble_size).max(1.0), None)),
             "rect" | "ellipse" | "line" | "fill" | "gradient" => Some(cells(1.0, None)),
             "pixel-brush" | "brush" => Some(dab_footprint(&self.dab.brush, (hx, hy), ps)),
+            "clone-stamp" => Some(dab_footprint(&self.dab.clone.settings.brush(), (hx, hy), ps)),
             _ => None,
         }
     }

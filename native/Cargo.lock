@@ -2039,6 +2039,7 @@ dependencies = [
 name = "fl-import"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "fl-dab",
  "fl-doc",
  "fl-export",
@@ -2106,6 +2107,7 @@ dependencies = [
 name = "fl-pixel"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "fl-dab",
  "fl-doc",
  "fl-format",

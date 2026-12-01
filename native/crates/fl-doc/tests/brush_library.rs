@@ -132,3 +132,52 @@ fn stepping_reading_and_sameness_match_todays() {
     let want: Vec<bool> = g["same"].as_array().unwrap().iter().map(|x| x.as_bool().unwrap()).collect();
     assert_eq!(got.to_vec(), want);
 }
+
+#[test]
+fn shared_text_is_read_safely_and_added_under_fresh_names() {
+    use fl_doc::brush_library::{add_shared, parse_brushes_text, Parsed};
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/pixelrest2/brush-text.json.gz");
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(&path).unwrap()).read_to_string(&mut text).unwrap();
+    let g: Value = serde_json::from_str(&text).unwrap();
+    let starters: Vec<String> = g["starters"].as_array().unwrap().iter().map(|s| s.as_str().unwrap().to_string()).collect();
+    let (mut ok, mut bad) = (0, 0);
+    for c in g["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let input = if c["big"].as_bool().unwrap() { "x".repeat(1024 * 1024 + 1) } else { c["text"].as_str().unwrap().to_string() };
+        let got = parse_brushes_text(&input);
+        let want = &c["result"];
+        match got {
+            Parsed::Ok { presets, skipped } => {
+                assert_eq!(want["ok"], true, "{name}");
+                assert_eq!(skipped as u64, want["skipped"].as_u64().unwrap(), "{name}: skipped");
+                assert!(same_num(&Value::Array(presets.clone()), &want["presets"]), "{name}: presets");
+                let mine = c["mine"].as_array().unwrap().to_vec();
+                let n = std::cell::Cell::new(0);
+                let (list, added) = add_shared(&mine, &starters, &presets, || {
+                    n.set(n.get() + 1);
+                    format!("b{}", n.get())
+                });
+                assert_eq!(added as u64, c["added"]["added"].as_u64().unwrap(), "{name}: added");
+                assert!(same_num(&Value::Array(list), &c["added"]["list"]), "{name}: list");
+                ok += 1;
+            }
+            Parsed::Bad(why) => {
+                assert_eq!(want["ok"], false, "{name}");
+                assert_eq!(why, want["error"].as_str().unwrap(), "{name}");
+                bad += 1;
+            }
+        }
+    }
+    assert!(ok >= 4 && bad >= 6, "{ok} read, {bad} refused");
+}
+
+/// Equal as documents, with numbers compared as numbers (12 and 12.0 are the same size).
+fn same_num(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x.as_f64() == y.as_f64(),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_num(p, q)),
+        (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_num(v, w))),
+        _ => a == b,
+    }
+}
