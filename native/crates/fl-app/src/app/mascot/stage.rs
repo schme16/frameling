@@ -105,7 +105,12 @@ pub fn pose(ctx: &Context, sheet: &Sheet, beats: &[Beat]) -> Pose {
 struct Hub {
     frame: u64,
     wants: Vec<(String, String)>,
+    /// Who has him, as everyone is told.
     holder: Option<String>,
+    /// Who has the highest claim, whatever the house is saying.
+    raw: Option<String>,
+    /// The frame the house last said it was holding him while he walks out of its door.
+    house_held: Option<u64>,
 }
 
 fn sync(frame: u64, h: &mut Hub) {
@@ -114,15 +119,45 @@ fn sync(frame: u64, h: &mut Hub) {
         for (s, id) in &h.wants {
             claims.claim(s, id);
         }
-        h.holder = claims.holder().map(str::to_string);
+        h.raw = claims.holder().map(str::to_string);
+        // His house is a window of its own and can be on another screen: while he walks out of its door the others wait, so there are never
+        // two of him. It only counts if the house said so on the frame before, so a window that closed lets go by itself.
+        let held = h.house_held.is_some_and(|f| f + 1 >= frame);
+        h.holder = if held { Some(claim_key("house", "")) } else { h.raw.clone() };
         h.wants.clear();
         h.frame = frame;
     }
 }
 
+/// The frame number that every window agrees on: the main window's. His house is a window of its own, drawn in the middle of the main
+/// window's frame, and counting its own frames would wipe what the main window just asked for.
+fn frame_nr(ctx: &Context) -> u64 {
+    ctx.cumulative_frame_nr_for(egui::ViewportId::ROOT)
+}
+
+/// The house says it has him (or lets go) for this frame: the places that want him wait until it lets go.
+pub fn hold_house(ctx: &Context, on: bool) {
+    let frame = frame_nr(ctx);
+    ctx.data_mut(|d| {
+        let h = d.get_temp_mut_or_default::<Hub>(Id::NULL);
+        sync(frame, h);
+        h.house_held = on.then_some(frame);
+    });
+}
+
+/// The key of whoever has the highest claim, as the house sees it (the house's own claim and everyone else's), or None when nobody asked.
+pub fn raw_holder(ctx: &Context) -> Option<String> {
+    let frame = frame_nr(ctx);
+    ctx.data_mut(|d| {
+        let h = d.get_temp_mut_or_default::<Hub>(Id::NULL);
+        sync(frame, h);
+        h.raw.clone()
+    })
+}
+
 /// A place says it wants Quill this frame (and keeps saying it for as long as it is on screen).
 pub fn want(ctx: &Context, surface: &str, id: &str) {
-    let frame = ctx.cumulative_frame_nr();
+    let frame = frame_nr(ctx);
     ctx.data_mut(|d| {
         let h = d.get_temp_mut_or_default::<Hub>(Id::NULL);
         sync(frame, h);
@@ -135,7 +170,7 @@ pub fn want(ctx: &Context, surface: &str, id: &str) {
 /// Does this place have him? Decided from who wanted him a moment ago, so a place that has only just asked is let through unless a higher one
 /// is known to be there.
 pub fn holds(ctx: &Context, surface: &str, id: &str) -> bool {
-    let frame = ctx.cumulative_frame_nr();
+    let frame = frame_nr(ctx);
     ctx.data_mut(|d| {
         let h = d.get_temp_mut_or_default::<Hub>(Id::NULL);
         sync(frame, h);
@@ -144,4 +179,66 @@ pub fn holds(ctx: &Context, surface: &str, id: &str) -> bool {
             Some(k) => *k == claim_key(surface, id),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pass(ctx: &Context, f: impl FnMut(&Context)) {
+        let mut out = ctx.run_pass(egui::RawInput::default(), f);
+        out.textures_delta.clear();
+    }
+
+    #[test]
+    fn a_place_waits_while_his_house_holds_him_and_has_him_when_it_lets_go() {
+        let ctx = Context::default();
+        // The house holds him from the second frame to the fifth, as it does while he walks out of its door.
+        let hold = [false, true, true, true, true, false, false, false];
+        let mut seen = Vec::new();
+        for h in hold {
+            let mut got = true;
+            pass(&ctx, |c| {
+                want(c, "toast", "1");
+                got = holds(c, "toast", "1");
+                hold_house(c, h);
+            });
+            seen.push(got);
+        }
+        // He's held back one frame behind what the house said, and let go the same way.
+        assert_eq!(seen, vec![true, true, false, false, false, false, true, true]);
+    }
+
+    #[test]
+    fn the_house_lets_go_by_itself_when_its_window_goes_away() {
+        let ctx = Context::default();
+        pass(&ctx, |c| {
+            want(c, "toast", "1");
+            hold_house(c, true);
+        });
+        // Nothing says it any more (the window closed), so a few frames later the toast has him.
+        let mut got = false;
+        for _ in 0..3 {
+            pass(&ctx, |c| {
+                want(c, "toast", "1");
+                got = holds(c, "toast", "1");
+            });
+        }
+        assert!(got);
+    }
+
+    #[test]
+    fn the_house_sees_who_has_the_highest_claim_whatever_it_is_saying() {
+        let ctx = Context::default();
+        let mut raws = Vec::new();
+        for _ in 0..3 {
+            pass(&ctx, |c| {
+                want(c, "house", "");
+                want(c, "quest", "bar");
+                raws.push(raw_holder(c));
+                hold_house(c, true);
+            });
+        }
+        assert_eq!(raws.last().unwrap().as_deref(), Some("quest:bar"));
+    }
 }

@@ -24,6 +24,8 @@ pub struct Pass6 {
     place: place::Place,
     popout: popout::Popout,
     pub pet: Rc<pet::Shared>,
+    /// His house as a window of its own.
+    house: pet::house::HouseWindow,
     pub pen_check: pen_check::PenCheck,
     store: Rc<RefCell<Store>>,
     last_version: u64,
@@ -49,7 +51,8 @@ impl Pass6 {
         pet.settle_in(crate::app::files::disk::now_ms(), &shell.prefs_win.choices);
         pet.visit();
         pet::register(&mut shell.commands, &pet, Rc::new(|| true), &shell.prefs_win.choices, &shell.asks);
-        Pass6 { lost, lost_watch: lost::Watch::new(), screen, versions, place, popout, pet, pen_check, store: store.clone(), last_version: 0, last_drew: std::time::Instant::now() }
+        let house = pet::house::HouseWindow::new(pet.clone(), store.clone());
+        Pass6 { lost, lost_watch: lost::Watch::new(), screen, versions, place, popout, pet, house, pen_check, store: store.clone(), last_version: 0, last_drew: std::time::Instant::now() }
     }
 
     /// The Marks pen, so the second window can show the marks.
@@ -65,6 +68,7 @@ impl Pass6 {
         }
         self.versions.frame(ctx, shell, files, &mut acts);
         self.popout.frame(ctx, main_through);
+        self.house.frame(ctx, shell);
         self.pen_check.show(ctx, shell);
         // He notices what you do: a stroke every so often counts, and so does playing.
         if let Ok(st) = self.store.try_borrow() {
@@ -92,7 +96,8 @@ impl Pass6 {
             }
         }
         if pet::frame(&self.pet, &self.store, &shell.asks, shell.prefs.show_quill) {
-            shell.request("view.panel.quill-pet");
+            // His house is a window of its own now: the commands, the toast's Have a look and a scratch all bring it up.
+            self.house.show();
         }
         self.lost_watch.frame(ctx, &self.lost);
         if self.lost.recentre.take() {

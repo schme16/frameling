@@ -55,6 +55,15 @@ pub fn add(reg: &Registry) {
     for (id, label, desc, kw, keys) in timers {
         reg.register_command(command(id, label, "View", desc, "timers", kw, keys));
     }
+    reg.register_command(command(
+        "quillPet.trick",
+        "Quill: a trick",
+        "View",
+        "Asks Quill for a trick in his house window. He learns them as you two get to know each other.",
+        "quill-house-window",
+        &["quill", "trick", "tricks", "hedgehog", "show", "perform", "bow", "hop", "pet", "fetch", "play dead"],
+        &[],
+    ));
     reg.register_command(command("view.panel.timers", "Timers", "View", "Show or hide the Timers panel.", "timers", &["panel", "window", "show", "hide", "timer", "pomodoro", "stopwatch"], &[]));
     reg.register_panel(PanelDef::from_json(&json!({"id": "timers", "title": "Timers", "icon": "timer", "zone": "right", "order": 92, "startsAway": true, "help": "timers"})).expect("a panel"));
     reg.register_command(command("tools.jumble", "Jumble", "Tools", "Switch to the jumble tool.", "tool-jumble", &["tool", "shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise"], &["Alt+Shift+J"]));
@@ -82,6 +91,15 @@ pub fn help_topics() -> Vec<HelpTopic> {
         ),
         topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture"], Some("pixel-jumble.png"), JUMBLE_HELP),
         topic("recolour-palette", "Pick the new colour from your palette", "The Recolour window shows your swatches and palette beside the picker, so the new colour is one click.", "Drawing", &["recolour", "palette swap", "swatches", "palette", "new colour", "picker"], Some("recolour-palette.png"), RECOLOUR_PALETTE_HELP),
+        topic(
+            "quill-house-window",
+            "Quill's house, in a window of its own",
+            "His house opens in a window you can put on another screen, with his tricks, and a door he walks out of when something else needs him.",
+            "Getting around",
+            &["quill", "house", "window", "second screen", "trick", "tricks", "door", "out helping", "hedgehog", "pet", "bow", "fetch", "hop", "play dead"],
+            Some("quill-house-window.png"),
+            QUILL_HOUSE_HELP,
+        ),
         topic("tablet-buttons", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each one does.", "Settings", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver", "shortcut"], Some("tablet-buttons.png"), TABLET_HELP),
     ]
 }
@@ -102,6 +120,21 @@ Good to know:
 - Timers keep going while you draw, and while the panel is hidden.
 
 See also: [Stream overlay](help:stream-overlay).";
+
+pub const QUILL_HOUSE_HELP: &str = "**Quill's house is a window of its own.** Drag it to a second screen, make it as big or as small as you like, and leave it there while you draw. It's put back where you left it, at the size you left it.
+
+**Open it:** press **Ctrl+K** and type \"quill\", or choose **Quill** in the **View** menu. His things and his presents are tabs in the same window.
+
+**Tricks:** as you two get to know each other he learns small ones: a double hop, a bow, fetching a pencil, doodling on the window, a lap of the room, and playing dead. **Show me a trick** asks for one, or press a trick's name to see that one. Now and then he does one by himself while he's pottering. When he learns a new one he says so and shows it off. He keeps every trick for good, so being away never takes one back.
+
+**Out helping:** there's only one of him. When a message, a lesson or a question needs him, he walks out of the door on the right, and a note on it says he'll be back. When he's let go, he walks back in. It works the same when his house is open on another screen: nothing else shows him until he's through the door.
+
+**Good to know:**
+- He only potters while his window is somewhere you can see it and Frameling is in front, and never while the animation plays. Hidden or in the background, nothing ticks at all.
+- With **Reduce motion** on (**Preferences > General**) he stays put: he's there or he's out, with no walking through the door. Tricks you ask for still play, standing where he is.
+- Prefer him docked? **View > Panels > Quill** still puts him in the right rail. Only one of the two shows him at a time.
+
+See also: [Quill](help:quill-pet), [Things you give Quill](help:quill-things), [Presents from Quill](help:quill-presents), [What Quill got up to](help:quill-lately).";
 
 pub const JUMBLE_HELP: &str = "**Jumble** stirs pixels around. Pick it from the tool strip (or press **Alt+Shift+J**), then drag over pixels: the ones under the brush swap places with each other. Nothing is added and nothing is lost, the same colours just end up somewhere else. It's good for roughing up a flat area, making grit and breaking up a hard edge.
 
@@ -157,8 +190,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1, "eight timer commands, the panel, the tool and the tablet page");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 4, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1, "eight timer commands, the panel, the tool, the tablet page and the trick");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 5, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {
@@ -169,7 +202,7 @@ mod tests {
     #[test]
     fn every_command_points_at_a_help_topic_that_exists_and_has_words_for_it() {
         let reg = registry();
-        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn"] {
+        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick"] {
             let c = reg.get_command(id).unwrap_or_else(|| panic!("{id}"));
             let topic = c.help.clone().unwrap_or_else(|| panic!("{id} has no help"));
             let t = reg.get_help(&topic).unwrap_or_else(|| panic!("{id}: no topic {topic}"));
@@ -187,7 +220,7 @@ mod tests {
                 assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{}", t.id);
             }
         }
-        for c in registry().all_commands().iter().filter(|c| c.id.starts_with("timers.") || c.id == "tools.jumble" || c.id == "tablet.learn" || c.id == "view.panel.timers") {
+        for c in registry().all_commands().iter().filter(|c| c.id.starts_with("timers.") || c.id == "tools.jumble" || c.id == "tablet.learn" || c.id == "view.panel.timers" || c.id == "quillPet.trick") {
             for text in [Some(c.label.as_str()), c.description.as_deref()].into_iter().flatten() {
                 assert!(!text.contains('\u{2014}'), "{}", c.id);
             }

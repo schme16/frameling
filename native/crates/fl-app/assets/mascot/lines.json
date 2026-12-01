@@ -940,6 +940,77 @@
     "text": "There you are! I kept your seat warm.",
     "where": "The Room tab of his house: what he says the first time you open it after coming back to Frameling. It never says how long it has been, and it never will."
   },
+  "pet.trick.learned": {
+    "text": [
+      "I learned a new trick: {name}. Watch this!",
+      "Guess what I've been practising? {name}. Ready?",
+      "New trick! {name}. I may have been showing off to the pencils."
+    ],
+    "where": "The Room tab of his house: what he says when you open it and he has learned something new, just before he shows it. {name} is what the trick is called, like \"Take a bow\". It is only ever good news, and it never says how long you were away.",
+    "vars": ["name"]
+  },
+  "pet.trick.double-hop": {
+    "text": [
+      "Hop, hop! Twice is better than once.",
+      "Two hops. I had a third planned, but I'm saving it."
+    ],
+    "where": "The Room tab of his house: what he says after the trick \"Double hop\" (the app picks one)."
+  },
+  "pet.trick.bow": {
+    "text": [
+      "Thank you, thank you. You're too kind.",
+      "And that's how a hedgehog takes a bow. Spiky bits last."
+    ],
+    "where": "The Room tab of his house: what he says after the trick \"Take a bow\" (the app picks one)."
+  },
+  "pet.trick.fetch": {
+    "text": [
+      "One pencil, delivered. I only dropped it twice in practice.",
+      "Fetched! Hedgehogs are basically dogs with better posture."
+    ],
+    "where": "The Room tab of his house: what he says after the trick \"Fetch a pencil\" (the app picks one)."
+  },
+  "pet.trick.doodle": {
+    "text": [
+      "A little doodle on the window. Don't tell the window.",
+      "There. The clouds can have a drawing too."
+    ],
+    "where": "The Room tab of his house: what he says after the trick \"Doodle on the window\" (the app picks one)."
+  },
+  "pet.trick.lap": {
+    "text": [
+      "A whole lap! I'm not even out of breath. A bit out of breath.",
+      "Round the room, and I didn't knock a single thing over."
+    ],
+    "where": "The Room tab of his house: what he says after the trick \"Show-off lap\" (the app picks one)."
+  },
+  "pet.trick.play-dead": {
+    "text": [
+      "Oops! ... Just kidding. I'm very much alive.",
+      "That was my best one. I felt it in my quills."
+    ],
+    "where": "The Room tab of his house: what he says after the trick \"Play dead\" (the app picks one)."
+  },
+  "pet.trick.none": {
+    "text": "I'm still working on my first one. Give us a bit longer and I'll show you.",
+    "where": "The Room tab of his house: what he says when you ask for a trick and he has not learned any yet. Tricks come as you two get to know each other, and it never says how far off the first one is."
+  },
+  "pet.house.helping": {
+    "text": "Back in a tick! I'm out helping.",
+    "where": "His house window, on the note on his door while he is out because something else in Frameling wants him (a message, a lesson, a question)."
+  },
+  "pet.house.canvas": {
+    "text": "Back soon! I'm out keeping an eye on your preview.",
+    "where": "His house window, on the note on his door while he is sitting in the Preview, where he can be seen instead of at home."
+  },
+  "pet.house.back": {
+    "text": [
+      "I'm back! Did I miss anything?",
+      "Back home. That was a good outing.",
+      "All helped out! Now, where were we?"
+    ],
+    "where": "The Room tab of his house: what he says as he walks back in after he was out helping somewhere else (the app picks one)."
+  },
   "pet.lately.drew": {
     "text": [
       "I did a drawing at my desk. I'm quite pleased with it.",

@@ -50,6 +50,23 @@ pub fn paint_room(p: &egui::Painter, pal: &Palette, room: Rect) {
     clip.rect_filled(bowl, egui::CornerRadius { nw: 0, ne: 0, sw: 13, se: 13 }, pal.line);
 }
 
+/// The door in the right wall that he walks out of when something else wants him, and back in through. `open` is 0 shut, 1 standing open.
+pub fn paint_door(p: &egui::Painter, pal: &Palette, room: Rect, open: f32) {
+    let floor = room.bottom() - 16.0;
+    let d = Rect::from_min_max(pos2(room.right() - 22.0, floor - 58.0), pos2(room.right() - 2.0, floor));
+    let frame = Stroke::new(3.0, pal.line);
+    if open > 0.5 {
+        // Standing open: the dark inside, and the door leaf folded back against the wall.
+        p.rect_filled(d, cr(4.0), pal.panel);
+        p.rect_stroke(d, cr(4.0), frame, StrokeKind::Inside);
+        p.rect_filled(Rect::from_min_max(pos2(d.right() - 6.0, d.top() + 4.0), pos2(d.right() - 2.0, d.bottom())), 0.0, pal.line_soft);
+    } else {
+        p.rect_filled(d, cr(4.0), with_alpha(pal.accent, 0.25));
+        p.rect_stroke(d, cr(4.0), frame, StrokeKind::Inside);
+        p.circle_filled(pos2(d.left() + 5.0, d.center().y + 6.0), 2.0, pal.line);
+    }
+}
+
 /// A toy he moved, lying where he left it: beside the spot, not on it, so he can stand there without hiding it.
 pub fn paint_toy(p: &egui::Painter, pal: &Palette, room: Rect, spot: Spot, tex: Option<&TextureHandle>) -> Rect {
     let at = x_of(room, spot.x()) + 22.0;
