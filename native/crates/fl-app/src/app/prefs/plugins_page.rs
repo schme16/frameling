@@ -4,7 +4,7 @@
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, StrokeKind, Ui};
 
 use super::page::PageCx;
-use super::plugins_link::{FeatureAct, PluginAct, PluginRow, PluginsLink};
+use super::plugins_link::{DoorAct, DoorLink, FeatureAct, PluginAct, PluginRow, PluginsLink};
 use super::widgets::{self, cr, Btn, Change, Control, Cx};
 use crate::app::files::ui;
 use crate::app::shell::theme::font;
@@ -229,22 +229,93 @@ pub fn show(pc: &mut PageCx, link: &mut PluginsLink) {
     for p in &rows {
         card(pc, p, link);
     }
-    remote_door(pc);
+    remote_door(pc, link);
 }
 
-/// The remote door's rows, laid out as today's are (`src/remotedoor/PrefsRow.tsx`): the switch, the address, the key, the port and what it has done.
-/// The door itself is not in the native app yet, so every control is greyed with a word saying so, and the answers are the ones today's gives with
-/// no door: off, nothing listening. They come alive with the door.
-fn remote_door(pc: &mut PageCx) {
-    let later = Some("Not in the native app yet.");
+/// The remote door's rows (`src/remotedoor/PrefsRow.tsx`): the switch, the address, the key, the port and what it has done. They show what the door
+/// itself says (`link.door`, filled each frame) and leave what was done in `link.door_acts`, so they and the door's own window are one thing.
+fn remote_door(pc: &mut PageCx, link: &mut PluginsLink) {
+    let d = link.door.clone();
     pc.group("Remote door");
     pc.intro("Lets another program on this computer drive Frameling, for testing and automation. Off every time Frameling starts, and nothing listens until you switch it on.");
-    pc.row("remote.switch", "Let another program drive Frameling", Some("Off. The remote door needs the desktop app."), Some(Control::Switch { on: false }), later);
-    pc.row("remote.address", "Address", Some("Where a program sends its requests. http://127.0.0.1:47231"), Some(Control::Buttons(vec![Btn::new("Copy").small().quiet()])), later);
-    pc.row("remote.key", "Key (token)", Some("Hidden until you press Show. Every request has to carry it."), Some(Control::Buttons(vec![Btn::new("Show").icon("eye").small().quiet(), Btn::new("Copy").small().quiet(), Btn::new("Make a new one").small().quiet()])), later);
-    pc.row("remote.port", "Port", Some("If another program has it, the door stays off and says so. Used the next time you switch it on. 47231"), Some(Control::Buttons(vec![Btn::new("Use this port").small().quiet()])), later);
-    pc.row("remote.log", "What the remote door has done", Some("Each change a program made, and when. Kept only while Frameling is open, and never sent anywhere. Just looking is not listed. Nothing yet."), None, later);
-    pc.row("remote.help", "How the remote door works", None, Some(Control::Buttons(vec![Btn::new("How the remote door works").icon("help").small().quiet()])), later);
+    let line = if d.running {
+        if d.moved { format!("Open, on this computer only, on port {}.", d.port) } else { "Open, on this computer only. Programs that have the key can drive Frameling.".to_string() }
+    } else {
+        match d.problem {
+            Some("port-busy") => format!("Off. Port {} is taken by another program. Pick another below.", d.port),
+            Some(_) => "Off. It could not start. Try another port below.".to_string(),
+            None => "Off. Nothing is listening on this computer.".to_string(),
+        }
+    };
+    if let Some(Change::Switch(on)) = pc.row("remote.switch", "Let another program drive Frameling", Some(&line), Some(Control::Switch { on: d.running }), None) {
+        link.door_acts.push(DoorAct::Switch(on));
+    }
+    let addr = if d.running { d.address.clone() } else { format!("http://127.0.0.1:{}", d.port) };
+    let copy = Control::Field { text: addr, width: 210.0, edit: false, buttons: vec![{
+        let mut b = Btn::new("Copy").small().quiet();
+        b.enabled = d.running;
+        b
+    }] };
+    if let Some(Change::Button(_)) = pc.row("remote.address", "Address", Some("Where a program sends its requests."), Some(copy), None) {
+        link.door_acts.push(DoorAct::CopyAddress);
+    }
+    let key_hint = if d.safe { "Stream-safe mode is on, so the key stays hidden. You can still copy it." } else { "Hidden until you press Show. Every request has to carry it." };
+    let shown = d.key.is_some() && !d.safe;
+    let mut show = if shown { Btn::new("Hide").icon("eye-off").small().quiet() } else { Btn::new("Show").icon("eye").small().quiet() };
+    show.enabled = !d.safe;
+    let key = Control::Field { text: if shown { d.key.clone().unwrap_or_default() } else { "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}".to_string() }, width: if shown { 290.0 } else { 110.0 }, edit: false, buttons: vec![show, Btn::new("Copy").small().quiet(), Btn::new("Make a new one").small().quiet()] };
+    if let Some(Change::Button(i)) = pc.row("remote.key", "Key (token)", Some(key_hint), Some(key), None) {
+        link.door_acts.push(match i {
+            0 => DoorAct::ToggleKey,
+            1 => DoorAct::CopyKey,
+            _ => DoorAct::Roll,
+        });
+    }
+    let port = Control::Field { text: d.port_text.clone(), width: 90.0, edit: true, buttons: vec![Btn::new("Use this port").small().quiet()] };
+    match pc.row("remote.port", "Port", Some("If another program has it, the door stays off and says so. Used the next time you switch it on."), Some(port), None) {
+        Some(Change::Field(t)) => link.door_acts.push(DoorAct::Port(t)),
+        Some(Change::Button(_)) => link.door_acts.push(DoorAct::UsePort),
+        _ => {}
+    }
+    pc.row("remote.log", "What the remote door has done", Some("Each change a program made, and when. Kept only while Frameling is open, and never sent anywhere. Just looking is not listed."), None, None);
+    door_log(pc, &d);
+    if let Some(Change::Button(_)) = pc.row("remote.help", "How the remote door works", None, Some(Control::Buttons(vec![Btn::new("How the remote door works").icon("help").small().quiet()])), None) {
+        link.door_acts.push(DoorAct::Help);
+    }
+}
+
+/// The list under the log row: when, what, how it went, newest first (`.rd-log`).
+fn door_log(pc: &mut PageCx, d: &DoorLink) {
+    let (pal, look) = (pc.cx.pal.clone(), pc.cx.look);
+    let m = look.metrics();
+    if d.log.is_empty() {
+        small(pc.ui, pc.cx, "Nothing has been driven yet.", pal.faint, pc.ui.available_width());
+        ui::gap(pc.ui, 8.0);
+        return;
+    }
+    let w = pc.ui.available_width();
+    for e in d.log.iter().take(12) {
+        let (out, col) = match e.outcome {
+            "done" => ("done", pal.muted),
+            "refused" => ("not now", pal.text),
+            _ => ("did not work", pal.text),
+        };
+        let what = match &e.note {
+            Some(n) => format!("{}  {}", e.what, n),
+            None => e.what.clone(),
+        };
+        let p = pc.ui.painter().clone();
+        let tg = p.layout_no_wrap(e.at.clone(), font(look, 400, m.fs_small), pal.faint);
+        let og = p.layout_no_wrap(out.to_string(), font(look, if e.outcome == "done" { 400 } else { 700 }, m.fs_small), col);
+        let wg = p.layout_job(egui::text::LayoutJob::simple(what, font(look, 400, m.fs_small), pal.text, (w - 70.0 - og.size().x - 16.0).max(40.0)));
+        let h = wg.size().y.max(og.size().y) + 8.0;
+        let (r, _) = pc.ui.allocate_exact_size(vec2(w, h), Sense::hover());
+        p.line_segment([pos2(r.left(), r.top()), pos2(r.right(), r.top())], Stroke::new(1.0, pal.line));
+        p.galley(pos2(r.left(), r.top() + 4.0), tg, Color32::PLACEHOLDER);
+        p.galley(pos2(r.left() + 70.0, r.top() + 4.0), wg, Color32::PLACEHOLDER);
+        p.galley(pos2(r.right() - og.size().x, r.top() + 4.0), og, Color32::PLACEHOLDER);
+    }
+    ui::gap(pc.ui, 8.0);
 }
 
 pub fn show_features(pc: &mut PageCx, link: &mut PluginsLink) {

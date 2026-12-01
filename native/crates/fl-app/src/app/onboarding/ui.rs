@@ -73,11 +73,13 @@ pub struct Onboarding {
     /// Who opened it: the first start, or "Meet Quill again" (a skip then goes back to where it was).
     pub first_run: bool,
     rolls: u32,
+    /// The quest that was being played last frame, to tell when one starts.
+    quest_seen: Option<String>,
 }
 
 impl Default for Onboarding {
     fn default() -> Self {
-        Onboarding { state: None, quill: Quill::new(), poked: Instant::now(), asleep: 0, beat: 0, seen_step: "hello", mood: None, looking_dark: true, drafts: Default::default(), first_run: false, rolls: 0 }
+        Onboarding { state: None, quill: Quill::new(), poked: Instant::now(), asleep: 0, beat: 0, seen_step: "hello", mood: None, looking_dark: true, drafts: Default::default(), first_run: false, rolls: 0, quest_seen: None }
     }
 }
 
@@ -118,6 +120,20 @@ impl Onboarding {
 
     pub fn is_open(&self) -> bool {
         self.state.is_some()
+    }
+
+    /// A quest started while the hello was up: the hello steps aside without a word. Left open, its backdrop took the first press on the quest
+    /// card (Show me) as a click away and answered with a toast, and the press did nothing. Give it the quest being played now (None when there is
+    /// none); true when it put the hello away.
+    pub fn make_way_for_quest(&mut self, playing: Option<&str>) -> bool {
+        let started = playing.is_some() && self.quest_seen.as_deref() != playing;
+        self.quest_seen = playing.map(str::to_string);
+        if started && self.state.is_some() {
+            self.state = None;
+            self.mood = None;
+            return true;
+        }
+        false
     }
 
     pub fn interests(&self) -> Vec<String> {

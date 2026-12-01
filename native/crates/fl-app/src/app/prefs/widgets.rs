@@ -67,6 +67,8 @@ pub enum Control {
     Select { options: Vec<Opt>, value: String, max: f32 },
     /// One or more buttons side by side.
     Buttons(Vec<Btn>),
+    /// A box of words (the address, a key hidden as dots) or, when `edit`, a text box to type in, with buttons beside it (today's `.rd-code` and `.rd-port`).
+    Field { text: String, width: f32, edit: bool, buttons: Vec<Btn> },
 }
 
 #[derive(Clone, Debug)]
@@ -105,6 +107,8 @@ pub enum Change {
     Slider(f64),
     Select(String),
     Button(usize),
+    /// What the text box says now.
+    Field(String),
 }
 
 fn text_w(ui: &Ui, text: &str, f: FontId) -> f32 {
@@ -138,6 +142,10 @@ impl Control {
             Control::Buttons(bs) => {
                 let sizes: Vec<_> = bs.iter().map(|b| btn_size(ui, cx, b)).collect();
                 vec2(sizes.iter().map(|s| s.x).sum::<f32>() + 8.0 * sizes.len().saturating_sub(1) as f32, sizes.iter().map(|s| s.y).fold(0.0, f32::max))
+            }
+            Control::Field { width, buttons, .. } => {
+                let sizes: Vec<_> = buttons.iter().map(|b| btn_size(ui, cx, b)).collect();
+                vec2(*width + sizes.iter().map(|s| s.x + 8.0).sum::<f32>(), m.control_h + 2.0)
             }
         }
     }
@@ -242,6 +250,32 @@ pub fn control(ui: &mut Ui, cx: &mut Cx, id: Id, rect: Rect, c: &Control, enable
                 let sz = btn_size(ui, cx, b);
                 let r = Rect::from_center_size(pos2(x + sz.x / 2.0, rect.center().y), sz);
                 if button(ui, cx, id.with(i), r, b, enabled && b.enabled) {
+                    out = Some(Change::Button(i));
+                }
+                x += sz.x + 8.0;
+            }
+        }
+        Control::Field { text, width, edit, buttons } => {
+            let r = Rect::from_min_size(pos2(rect.left(), rect.center().y - (m.control_h + 2.0) / 2.0), vec2(*width, m.control_h + 2.0));
+            if *edit {
+                let mut t = text.clone();
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Min)));
+                crate::app::files::ui::input(&mut child, cx, id.with("text"), &mut t, *width, "");
+                if t != *text {
+                    out = Some(Change::Field(t));
+                }
+            } else {
+                let p = ui.painter();
+                p.rect_filled(r, cr(m.radius_small), with_alpha(cx.pal.bg, fade));
+                p.rect_stroke(r, cr(m.radius_small), Stroke::new(1.0, with_alpha(cx.pal.line, fade)), StrokeKind::Inside);
+                let g = layout_fit(p, text, font(cx.look, 500, m.fs_small), with_alpha(cx.pal.text, fade), width - 20.0, false);
+                p.galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            }
+            let mut x = r.right() + 8.0;
+            for (i, b) in buttons.iter().enumerate() {
+                let sz = btn_size(ui, cx, b);
+                let br = Rect::from_center_size(pos2(x + sz.x / 2.0, rect.center().y), sz);
+                if button(ui, cx, id.with(i), br, b, enabled && b.enabled) {
                     out = Some(Change::Button(i));
                 }
                 x += sz.x + 8.0;

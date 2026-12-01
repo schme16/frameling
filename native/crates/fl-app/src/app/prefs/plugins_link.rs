@@ -51,8 +51,53 @@ pub enum FeatureAct {
     Help,
 }
 
+/// What the Plugins page's Remote door rows do. The app does them (they are the same as the door's own window does).
+#[derive(Clone, Debug, PartialEq)]
+pub enum DoorAct {
+    Switch(bool),
+    CopyAddress,
+    /// Show the key for a few seconds, or hide it again.
+    ToggleKey,
+    CopyKey,
+    /// Make a new key (the door's window asks first).
+    Roll,
+    /// The port box changed.
+    Port(String),
+    UsePort,
+    Help,
+}
+
+/// One line of what the door has done.
+#[derive(Clone, Debug)]
+pub struct DoorLine {
+    pub at: String,
+    pub what: String,
+    pub note: Option<String>,
+    /// `done`, `refused` or `failed`.
+    pub outcome: &'static str,
+}
+
+/// What the Remote door rows show, filled by the app each frame from the door itself.
+#[derive(Clone, Debug, Default)]
+pub struct DoorLink {
+    pub running: bool,
+    pub moved: bool,
+    pub port: u16,
+    pub address: String,
+    /// `port-busy` or `failed`, when it could not open.
+    pub problem: Option<&'static str>,
+    pub port_text: String,
+    /// The key, only while it is being shown.
+    pub key: Option<String>,
+    /// Stream-safe mode is on, so the key stays hidden.
+    pub safe: bool,
+    pub log: Vec<DoorLine>,
+}
+
 #[derive(Default)]
 pub struct PluginsLink {
+    pub door: DoorLink,
+    pub door_acts: Vec<DoorAct>,
     pub rows: Vec<PluginRow>,
     pub acts: Vec<PluginAct>,
     pub features: Vec<FeatureRow>,
