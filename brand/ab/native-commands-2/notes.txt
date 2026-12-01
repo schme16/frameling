@@ -1,0 +1,11 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+brush-picker-closed-dark.png: The Brush options on a vector layer: the picker button (which brush is in use) and the Tip under it. The library, the tip and its parts used to wait; now they are here.
+brush-picker-open-dark.png: The picker open: Favourites and Recent when there are any, then the starters by group, then the brushes you saved. Electron draws a stroke across each row; native lists names for now.
+turn-by-any-angle-dark.png: Turn by any angle on a pixel layer: a slider, quick angles and a crisp live look at the turned drawing.
+brush-picker-closed-light.png: The Brush options on a vector layer: the picker button (which brush is in use) and the Tip under it. The library, the tip and its parts used to wait; now they are here.
+brush-picker-open-light.png: The picker open: Favourites and Recent when there are any, then the starters by group, then the brushes you saved. Electron draws a stroke across each row; native lists names for now.
+turn-by-any-angle-light.png: Turn by any angle on a pixel layer: a slider, quick angles and a crisp live look at the turned drawing.
+
+brush-picker-open: the native half is a separate run of the same window (the A/B script, with its theme flag, scrolls the options out of view for the open list); same document, same commands.
+turn-by-any-angle: Electron did not open its dialog in the harness run under load; native shows the card. Both are the same command, pixel.rotate.

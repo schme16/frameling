@@ -14,6 +14,7 @@ use crate::app::draw::dab::session::{trim_pixels, Block, Session};
 use crate::app::draw::dab::{block_of, pixel_grid};
 use crate::app::draw::edit::{active_drawing, active_layer};
 use crate::app::draw::{Cx, Draw};
+use fl_doc::colour::parse_hex;
 use fl_doc::jv::{f_or, list, s};
 use fl_pen::stream::ToolPointer;
 use fl_pixel::mask::*;
@@ -593,6 +594,7 @@ impl Draw {
                 }
             }
             ToolCmd::Flip { horizontal } => return self.flip_pixels(*horizontal, cx),
+            ToolCmd::PixelOp(op) => return self.pixel_op(*op, cx),
             ToolCmd::Delete => self.delete_pixels(cx, "Delete pixels"),
             ToolCmd::Invert => self.invert_selection(cx),
             ToolCmd::Copy => {
@@ -752,6 +754,87 @@ impl Draw {
         true
     }
 
+    /// Turns the drawing (or just the selected pixels) by a quarter or any angle, or outlines it (`editPixels` in `src/pixel/commands.ts`).
+    pub fn pixel_op(&mut self, op: super::super::clip::PixelOp, cx: &mut Cx) -> bool {
+        use super::super::clip::PixelOp;
+        use fl_pixel::transform::{apply_in_selection, outline, rotate_quarter, rotate_smooth, Around, OutlineWhere, SelectionKind};
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        let Some((layer, w, h)) = grid_of(cx) else { return false };
+        let ui = cx.store.ui().clone();
+        let Some(d) = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else {
+            self.hints.push("There is nothing drawn on this frame yet.".into());
+            return true;
+        };
+        let pixels = place_on_grid(&super::block_placed(&d, &cx.store.blobs), w, h);
+        let around = |b: Option<fl_pixel::mask::Box4>| b.map_or(Around::Content, Around::Box);
+        let (label, kind): (String, SelectionKind) = match op {
+            PixelOp::Quarter(1) => ("Turn right".into(), SelectionKind::Transform),
+            PixelOp::Quarter(3) => ("Turn left".into(), SelectionKind::Transform),
+            PixelOp::Quarter(_) => ("Turn round".into(), SelectionKind::Transform),
+            PixelOp::Angle(a) => (format!("Turn {}°", if a.fract() == 0.0 { format!("{}", a as i64) } else { format!("{a}") }), SelectionKind::Transform),
+            PixelOp::Outline { inside } => (if inside { "Add inside outline" } else { "Add outline" }.into(), SelectionKind::Outline),
+        };
+        let colour = match op {
+            PixelOp::Outline { .. } => {
+                let Some(c) = parse_hex(&ui.color) else { return true };
+                let locked = fl_doc::jv::has(&layer, "paletteLock");
+                let p = crate::app::palette::ops::doc_palette(cx.store.doc());
+                Some(if locked && !p.colors.is_empty() {
+                    let r = fl_pixel::palette::reduce_to_palette(&[c[0], c[1], c[2], 255], &fl_pixel::palette::palette_rgb(&p.colors), None).0;
+                    [r[0], r[1], r[2], 255]
+                } else {
+                    c
+                })
+            }
+            _ => None,
+        };
+        let nothing = std::cell::Cell::new(false);
+        let run = |px: &[u8], b: Option<fl_pixel::mask::Box4>| -> Option<Vec<u8>> {
+            Some(match op {
+                PixelOp::Quarter(n) => rotate_quarter(px, w, h, n, around(b)),
+                PixelOp::Angle(a) => rotate_smooth(px, w, h, a, around(b)),
+                PixelOp::Outline { inside } => {
+                    let (out, changed) = outline(px, w, h, colour?, if inside { OutlineWhere::Inside } else { OutlineWhere::Outside }, false);
+                    if changed == 0 {
+                        nothing.set(true);
+                        return None;
+                    }
+                    out
+                }
+            })
+        };
+        let sel = self.px.selection().filter(|m| m.width == w && m.height == h);
+        let (out, mask) = match &sel {
+            Some(m) => match apply_in_selection(&pixels, m, kind, &run) {
+                Some(a) => (a.pixels, Some(a.mask)),
+                None => {
+                    if nothing.get() {
+                        self.hints.push("Nothing to outline here. Draw something first, or it already has that outline.".into());
+                    }
+                    return true;
+                }
+            },
+            None => match run(&pixels, None) {
+                Some(p) => (p, None),
+                None => {
+                    if nothing.get() {
+                        self.hints.push("Nothing to outline here. Draw something first, or it already has that outline.".into());
+                    }
+                    return true;
+                }
+            },
+        };
+        let placed = trim_pixels(out, w, h, 0, 0);
+        self.commit_block(cx, &label, placed, false, None);
+        self.psel_follow(cx);
+        if let Some(m) = mask {
+            self.px.sel = Some(m);
+        }
+        true
+    }
+
     /// Grow, shrink or feather the pixel selection (`applyEdge`). True when the active layer is a pixel layer, whether or not something was selected.
     pub fn pixel_edge(&mut self, cx: &mut Cx, way: crate::app::edit::cmds::EdgeWay, n: f64) -> bool {
         use crate::app::edit::cmds::EdgeWay;
@@ -782,6 +865,13 @@ impl Draw {
             EdgeWay::Feather => format!("Feathered the edge by {n} px. Paint, fill, delete and copy now fade out along it."),
         });
         true
+    }
+
+    /// What the Turn by any angle card needs: the picture on this frame and the pixel selection. None off a pixel layer.
+    pub fn rotate_source(&self, cx: &Cx) -> Option<crate::app::edit::rotate_card::RotateSource> {
+        let (_, w, h) = grid_of(cx)?;
+        let mask = self.px.selection().filter(|m| m.width == w && m.height == h);
+        Some(crate::app::edit::rotate_card::RotateSource { width: w, height: h, base: grid_pixels(cx, w, h).0, mask })
     }
 
     /// What the Grow, shrink and feather card needs for its live look: the pixel selection and the picture under it. None on shapes.

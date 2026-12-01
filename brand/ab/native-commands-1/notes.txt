@@ -1,0 +1,6 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+symbol-and-motion-picked-dark.png: Symbol and motion with one symbol picked: which symbol it shows, see-through, colour wash, how its own animation plays, and the in-betweens on the key (move or morph, easing, spins, take off). The curve drawer, shape hints and drawing a path wait for their tools.
+symbol-and-motion-none-dark.png: Symbol and motion with nothing picked: the hint, and the in-betweens on the key at the playhead.
+symbol-and-motion-picked-light.png: Symbol and motion with one symbol picked: which symbol it shows, see-through, colour wash, how its own animation plays, and the in-betweens on the key (move or morph, easing, spins, take off). The curve drawer, shape hints and drawing a path wait for their tools.
+symbol-and-motion-none-light.png: Symbol and motion with nothing picked: the hint, and the in-betweens on the key at the playhead.

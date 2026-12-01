@@ -9,6 +9,7 @@
 
 mod pixel;
 pub mod line_cmds;
+pub mod misc_cmds;
 mod select_ui;
 pub mod mirror_ui;
 mod media;
@@ -48,11 +49,13 @@ pub struct ToolOptionsPanel {
     view: Option<Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>>,
     /// Set for the Text panel's copy, which has the tool options' text fields under its own words box and so leaves out the intro.
     in_text_panel: bool,
+    /// The brush library: the picker and the tip under the brush preview.
+    library: Option<Rc<crate::app::brushes::Library>>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, pixel_ui: Default::default(), view: None, in_text_panel: false }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -68,6 +71,12 @@ impl ToolOptionsPanel {
     /// Gives the panel what the View menu has on.
     pub fn with_view(mut self, view: Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>) -> ToolOptionsPanel {
         self.view = Some(view);
+        self
+    }
+
+    /// Gives the panel the brush library for the vector brush's picker and tip.
+    pub fn with_library(mut self, lib: Rc<crate::app::brushes::Library>) -> ToolOptionsPanel {
+        self.library = Some(lib);
         self
     }
 
@@ -171,10 +180,15 @@ impl ToolOptionsPanel {
         let range = t::brush_range(w, h, 1.0);
         preview::show(ui, s, brush.size, brush.thinning, color);
         ui.add_space(GAP);
-        // The brush library, the tip and its parts come with the brush feel work.
         controls::head(ui, s, "Brush", None);
         ui.add_space(4.0);
-        greyed_select(ui, s, "Plain brush", "Brush libraries come to the native app with the brush work.");
+        if let Some(lib) = self.library.clone() {
+            crate::app::brushes::picker::button(&lib, ui, cx, s);
+            ui.add_space(4.0);
+            crate::app::brushes::picker::tip_button(&lib, ui, cx, s);
+        } else {
+            greyed_select(ui, s, "Plain brush", "Brush libraries come to the native app with the brush work.");
+        }
         ui.add_space(GAP);
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max);
         let out = slider(ui, s, "tool-brush-size", "Size", brush.size, &spec, &format!("{}px", fmt(brush.size)), true);

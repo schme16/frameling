@@ -1,22 +1,34 @@
-//! Symbols: Make a reusable symbol (from the selection, from the whole animation or from just this drawing), Draw inside the symbol, Back
-//! out of it, Back to the scene, and Delete unused symbols (`src/symbols/ops.ts`, `commands.ts`). What a symbol made from the layer's
-//! drawings does to the document is `fl_doc::tl::symbols_make`, held to today's (`goldens/timeline-edit`); this is the deciding, the
-//! asking and the saying.
+//! Symbols and in-betweens from the menus, the palette and the keys (`src/symbols/commands.ts` and `ops.ts`): make a symbol from the
+//! picked shapes, one drawing or the whole animation, draw inside one and back out, swap it, tidy the unused ones, and set or remove the
+//! easing of in-betweens. What each does to the document is `fl_doc::tl::ops` and `symbol_ops`, held to today's (`goldens/timeline-edit`);
+//! this is the deciding, the asking and the saying.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use fl_doc::doc::{cel_at, find_layer, layers};
-use fl_doc::jv::{f, has, list, s, s_or_empty};
+use fl_doc::ease::PRESETS;
+use fl_doc::jv::{has, list, s, s_or_empty};
 use fl_doc::store::{Store, UiPatch};
-use fl_doc::symbols as sy;
 use fl_doc::tl::ops::SymbolMade;
 use fl_doc::tl::refs::{parse_ref, ParsedRef};
-use serde_json::{json, Value};
+use fl_doc::tl::symbol_ops::selected_instances;
+use serde_json::Value;
 
 use super::Hub;
 use crate::app::ask::{Action, Kind, ToastOpts};
 use crate::app::draw::edit::{edit_active_drawing, EditCx, EditOpts};
+use crate::app::shell::commands::{CommandTable, Handler};
+use crate::app::timeline::TimelinePanel;
+
+type Sto = Rc<RefCell<Store>>;
+type Pan = Rc<RefCell<TimelinePanel>>;
+
+fn on(c: &Sto, f: impl Fn(&Store) -> bool + 'static) -> impl Fn() -> bool + 'static {
+    let c = c.clone();
+    move || c.try_borrow().map(|s| f(&s)).unwrap_or(true)
+}
 
 /// The keys picked on the timeline that belong to this layer (`pickedKeys`).
 pub fn picked_keys(keys: &BTreeSet<String>, layer_id: &str) -> Vec<String> {
@@ -175,111 +187,261 @@ pub fn make_from_selection(store: &mut Store, hub: &Rc<Hub>, keys: &BTreeSet<Str
     make_one(store, hub);
 }
 
-/// `selectedInstance`: the one selected symbol on the drawing at the playhead.
-fn selected_instance(store: &Store) -> Option<(Value, Value)> {
-    let layer = active(store)?.clone();
-    let cel = cel_at(&layer, store.ui().frame).map(|ci| list(&layer, "cels")[ci].clone())?;
-    let d = store.doc()["drawings"].get(s_or_empty(&cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector"))?;
-    let sel = &store.ui().selection;
-    let picked: Vec<&Value> = list(d, "shapes").iter().filter(|x| sy::is_instance(x) && sel.iter().any(|i| Some(i.as_str()) == s(x, "id"))).collect();
-    (picked.len() == 1).then(|| (picked[0].clone(), cel))
-}
-
-/// `symbols.edit` is on when exactly one symbol is selected.
-pub fn can_edit_instance(store: &Store) -> bool {
-    selected_instance(store).is_some()
-}
-
-pub fn inside(store: &Store) -> bool {
+fn inside(store: &Store) -> bool {
     has(store.doc(), "editing")
 }
 
-/// `editInstance`: opens the selected symbol for drawing in place.
-pub fn edit_instance(store: &mut Store, hub: &Rc<Hub>) {
-    let Some((inst, cel)) = selected_instance(store) else { return hub.warn("Select a symbol on the canvas first (or double-click it).") };
-    let doc = store.doc();
-    let sid = s_or_empty(&inst, "symbolId").to_string();
-    let Some(c) = sy::symbol_content(doc, &sid) else { return hub.warn("That symbol is missing, so there's nothing to edit.") };
-    let (len, origin) = (c.length, sy::origin_of(c.def));
-    let frame = store.ui().frame;
-    let layer = active(store).cloned().unwrap_or(Value::Null);
-    // Where it actually is on this frame, tweens included, so the surroundings line up.
-    let now = fl_doc::pose::instance_at(doc, &layer, frame, s_or_empty(&inst, "id")).unwrap_or_else(|| inst.clone());
-    let local = sy::symbol_frame(&inst, frame - f(&cel, "start"), len);
-    let matrix = sy::transform_matrix(now.get("transform").unwrap_or(&Value::Null), origin);
-    open(store, hub, &sid, json!({"instanceId": s_or_empty(&inst, "id"), "matrix": matrix}), local);
+/// The keys picked on the timeline that belong to the active layer.
+fn picked_here(store: &Store, panel: &Pan) -> Vec<String> {
+    let keys = panel.try_borrow().map(|p| p.tl.keys.clone()).unwrap_or_default();
+    active(store).map(|l| picked_keys(&keys, s_or_empty(l, "id"))).unwrap_or_default()
 }
 
-fn open(store: &mut Store, hub: &Rc<Hub>, symbol_id: &str, at: Value, local: f64) {
-    let doc = store.doc();
-    if list(doc, "editing").iter().any(|fr| s(fr, "symbolId") == Some(symbol_id)) {
-        return hub.warn("You're already inside that symbol.");
+/// What the screen says after a symbol is opened (the off-stage warning).
+fn say_opened(hub: &Hub, r: Result<Option<String>, String>) {
+    match r {
+        Ok(Some(note)) => hub.warn(&note),
+        Ok(None) => {}
+        Err(why) => hub.warn(&why),
     }
-    if let Some(note) = fl_doc::variations::shared_edit_note(doc, "symbols") {
-        return hub.warn(note);
+}
+
+/// Registers the symbol and easing commands in the shell's table. `show_panel` opens a panel by id (Swap shows the Symbol and motion one).
+pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hub: &Rc<Hub>, show_panel: Rc<dyn Fn(&str)>) {
+    let mut add = |id: &str, h: Handler| table.register(id, h);
+    {
+        let (st, hub, pn) = (store.clone(), hub.clone(), panel.clone());
+        add(
+            "symbols.make",
+            Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                let keys = pn.try_borrow().map(|p| p.tl.keys.clone()).unwrap_or_default();
+                make_from_selection(&mut s, &hub, &keys);
+            }),
+        );
     }
-    let name = doc["symbols"].get(symbol_id).and_then(|y| s(y, "name")).unwrap_or("symbol").to_string();
-    let (frame, active_layer) = (store.ui().frame, store.ui().active_layer_id.clone());
-    let mut at = at;
-    at["frame"] = json!(frame);
-    at["activeLayerId"] = json!(active_layer);
-    let mut ok = false;
-    let sym = symbol_id.to_string();
-    store.update(&format!("Edit \"{name}\""), |d| ok = sy::enter_symbol(d.root(), &sym, &at), Default::default());
-    if !ok {
-        return;
+    {
+        let (st, hub, pn) = (store.clone(), hub.clone(), panel.clone());
+        let pn2 = panel.clone();
+        add(
+            "symbols.makeFrames",
+            Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                let picked = picked_here(&s, &pn);
+                make_frames(&mut s, &hub, None, &picked);
+            })
+            .enabled(on(store, move |s| animation_here(s, &picked_here(s, &pn2)))),
+        );
     }
-    let now = store.doc();
-    let last = layers(now).last().and_then(|l| s(l, "id")).map(String::from);
-    let length = f(now, "length");
-    store.set_ui(UiPatch { frame: Some(local.min(length - 1.0)), active_layer_id: Some(last), selection: Some(Vec::new()), playing: Some(false), ..Default::default() });
+    {
+        let (st, hub, pn) = (store.clone(), hub.clone(), panel.clone());
+        add(
+            "symbols.makeOne",
+            Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    make_one(&mut s, &hub);
+                }
+            })
+            .enabled(on(store, move |s| animation_here(s, &picked_here(s, &pn)))),
+        );
+    }
+    {
+        let (st, hub) = (store.clone(), hub.clone());
+        add(
+            "symbols.edit",
+            Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                let kinds = crate::app::draw::kinds::kinds();
+                let r = hub.run(&mut s, |ops| ops.edit_instance(&kinds, None));
+                say_opened(&hub, r);
+            })
+            .enabled(on(store, |s| selected_instances(s).len() == 1)),
+        );
+    }
+    for (id, levels) in [("symbols.exit", 1.0), ("symbols.exitAll", f64::INFINITY)] {
+        let (st, hub) = (store.clone(), hub.clone());
+        add(id, Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { hub.run(&mut s, |ops| ops.leave_symbol(levels)) }).enabled(on(store, inside)));
+    }
+    {
+        let show = show_panel.clone();
+        add("symbols.swap", Handler::new(move || show("symbol-props")).enabled(on(store, |s| selected_instances(s).len() == 1)));
+    }
+    {
+        let (st, hub) = (store.clone(), hub.clone());
+        add(
+            "symbols.deleteUnused",
+            Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                let n = hub.run(&mut s, |ops| ops.delete_unused(None));
+                if n == 0 {
+                    hub.say("Every symbol is in use, so nothing was deleted.");
+                } else {
+                    let st2 = st.clone();
+                    let undo = Action::new("Undo", move || {
+                        if let Ok(mut s) = st2.try_borrow_mut() {
+                            s.undo();
+                        }
+                    });
+                    hub.asks.toast(&format!("Deleted {n} unused symbol{}.", if n == 1 { "" } else { "s" }), ToastOpts { action: Some(undo), ..Default::default() });
+                }
+            })
+            .enabled(on(store, |s| s.doc()["symbols"].as_object().is_some_and(|m| !m.is_empty()))),
+        );
+    }
+    // In-betweens: take them off, or pick how they speed up and slow down.
+    {
+        let (st, hub) = (store.clone(), hub.clone());
+        add(
+            "tween.remove",
+            Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                if let Err(why) = hub.run(&mut s, |ops| ops.remove_tween(None, None)) {
+                    hub.warn(&why);
+                }
+            })
+            .enabled(on(store, super::anywhere::tween_here)),
+        );
+    }
+    for p in PRESETS.iter() {
+        let (st, hub, id) = (store.clone(), hub.clone(), p.id);
+        add(&format!("tween.ease.{id}"), Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { set_ease(&mut s, &hub, serde_json::json!(id), None) }).enabled(on(store, super::anywhere::tween_here)));
+    }
+}
+
+/// `setEase`: the easing of the in-betweens here (the remembered answer to "move it or morph it" decides what a plain key becomes first).
+pub fn set_ease(store: &mut Store, hub: &Rc<Hub>, ease: Value, coalesce: Option<&str>) {
     let kinds = crate::app::draw::kinds::kinds();
-    if let Some(b) = fl_doc::shape_geom::symbol_bounds(store.doc(), &kinds, symbol_id) {
-        let (w, h) = (f(store.doc(), "width"), f(store.doc(), "height"));
-        if b.x + b.w < 0.0 || b.y + b.h < 0.0 || b.x > w || b.y > h {
-            hub.asks.toast("This symbol's drawing sits off the stage, so it's out of sight while you draw inside it.", ToastOpts { kind: Some(Kind::Warn), ..Default::default() });
-        }
+    let morph = hub.choices.current_choice("tween.plainDrawing").as_deref() == Some("morph");
+    if let Err(why) = hub.run(store, |ops| ops.set_ease(&kinds, ease, morph, coalesce)) {
+        hub.warn(&why);
     }
 }
 
-/// `leaveSymbol`: back out one level (or `levels`, or every level with `usize::MAX`).
-pub fn leave(store: &mut Store, levels: usize) {
-    if !has(store.doc(), "editing") {
-        return;
-    }
-    for _ in 0..levels {
-        let cur = store.doc();
-        let stack = list(cur, "editing");
-        if stack.is_empty() {
-            break;
-        }
-        let outer = if stack.len() > 1 { cur["symbols"].get(s_or_empty(&stack[stack.len() - 2], "symbolId")).and_then(|y| s(y, "name")).unwrap_or("symbol").to_string() } else { "scene".to_string() };
-        let mut back: Option<Value> = None;
-        store.update(&format!("Back to {outer}"), |d| back = sy::exit_symbol(d.root()), Default::default());
-        if let Some(b) = back {
-            let inst = s(&b, "instanceId").map(String::from);
-            store.set_ui(UiPatch { frame: Some(f(&b, "frame")), active_layer_id: Some(s(&b, "activeLayerId").map(String::from)), selection: Some(inst.into_iter().collect()), playing: Some(false), ..Default::default() });
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::ask::Queue;
+    use fl_doc::choices::Choices;
+    use fl_doc::owners::Owners;
+    use serde_json::json;
 
-/// `symbols.deleteUnused`: removes symbols nothing uses, and says how many.
-pub fn delete_unused(store: &mut Store, hub: &Rc<Hub>, store_rc: &Rc<std::cell::RefCell<Store>>) {
-    let mut n = 0;
-    store.update("Delete unused symbols", |d| n = sy::delete_unused_symbols(d.root(), None), Default::default());
-    if n == 0 {
-        hub.asks.toast("Every symbol is in use, so nothing was deleted.", ToastOpts::default());
-        return;
+    fn inst(id: &str, sym: &str) -> Value {
+        json!({"id": id, "type": "instance", "symbolId": sym, "transform": {"x": 5, "y": 6, "rotation": 30, "scaleX": 2, "scaleY": 2, "skew": 0}, "opacity": 1, "play": "loop", "firstFrame": 0})
     }
-    let st = store_rc.clone();
-    let words = format!("Deleted {n} unused symbol{}.", if n == 1 { "" } else { "s" });
-    hub.asks.toast(&words, ToastOpts { action: Some(Action::new("Undo", move || {
-        if let Ok(mut s) = st.try_borrow_mut() {
-            s.undo();
-        }
-    })), ..Default::default() });
-}
 
-pub fn has_symbols(store: &Store) -> bool {
-    store.doc().get("symbols").and_then(Value::as_object).is_some_and(|o| !o.is_empty())
+    fn doc() -> Value {
+        let stroke = |id: &str| json!({"id": id, "type": "stroke", "points": [{"x": 0, "y": 0, "p": 0.5}, {"x": 10, "y": 5, "p": 0.5}], "color": "#000000", "size": 4});
+        json!({
+            "format": "frameling", "version": 1, "id": "d", "name": "t", "width": 64, "height": 48, "fps": 12, "length": 8, "background": "#ffffff",
+            "layers": [{"id": "L", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [
+                {"id": "c1", "start": 0, "length": 4, "drawingId": "d1", "tween": {"ease": "linear", "slice": [0.2, 0.8]}},
+                {"id": "c2", "start": 4, "length": 4, "drawingId": "d2"}]}],
+            "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": [inst("i1", "y1"), stroke("s1")]}, "d2": {"id": "d2", "kind": "vector", "shapes": [inst("i2", "y1")]}, "sd": {"id": "sd", "kind": "vector", "shapes": [stroke("t1")]}},
+            "symbols": {"y1": {"id": "y1", "name": "One", "length": 1, "origin": {"x": 0, "y": 0}, "layers": [{"id": "SL", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "sc", "start": 0, "length": 1, "drawingId": "sd"}]}]},
+                        "y2": {"id": "y2", "name": "Two", "length": 1, "origin": {"x": 0, "y": 0}, "layers": []}},
+            "clips": [], "markers": [], "swatches": []
+        })
+    }
+
+    struct Rig {
+        store: Sto,
+        hub: Rc<Hub>,
+        table: CommandTable,
+        panel: Pan,
+    }
+
+    fn rig() -> Rig {
+        let store: Sto = Rc::new(RefCell::new(Store::new(doc())));
+        store.borrow_mut().set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("L".into())), frame: Some(0.0), ..Default::default() });
+        let hub = Hub::new(Choices::new(Owners::new(), None), Queue::new(false));
+        let panel: Pan = Rc::new(RefCell::new(TimelinePanel::new()));
+        let mut table = CommandTable::default();
+        register(&mut table, &store, &panel, &hub, Rc::new(|_| {}));
+        Rig { store, hub, table, panel }
+    }
+
+    fn run(r: &Rig, id: &str) {
+        let Some(crate::app::shell::commands::Action::Handler(h)) = r.table.get(id) else { panic!("{id} has a handler") };
+        (h.run)();
+    }
+
+    #[test]
+    fn every_command_here_has_a_handler() {
+        let r = rig();
+        let mut ids: Vec<String> = ["symbols.make", "symbols.makeFrames", "symbols.makeOne", "symbols.edit", "symbols.exit", "symbols.exitAll", "symbols.swap", "symbols.deleteUnused", "tween.remove"].iter().map(|s| s.to_string()).collect();
+        ids.extend(PRESETS.iter().map(|p| format!("tween.ease.{}", p.id)));
+        for id in ids {
+            assert!(r.table.has(&id), "{id}");
+        }
+    }
+
+    #[test]
+    fn no_command_here_is_registered_twice_with_the_timeline_ones() {
+        let r = rig();
+        let mut table = CommandTable::default();
+        super::super::commands::register(&mut table, &r.store, &r.panel, &r.hub);
+        register(&mut table, &r.store, &r.panel, &r.hub, Rc::new(|_| {}));
+        assert!(table.registered_twice().is_empty(), "registered more than once: {:?}", table.registered_twice());
+    }
+
+    #[test]
+    fn an_easing_command_changes_the_span_and_says_its_step() {
+        let r = rig();
+        run(&r, "tween.ease.backOut");
+        let st = r.store.borrow();
+        let tw = &st.doc()["layers"][0]["cels"][0]["tween"];
+        assert_eq!(tw["ease"], "backOut");
+        assert!(tw.get("slice").is_none(), "a picked easing is for the whole span");
+        assert_eq!(st.undo_label(), Some("Easing: Overshoot"));
+    }
+
+    #[test]
+    fn remove_in_betweens_takes_the_tween_off_and_undo_puts_it_back() {
+        let r = rig();
+        run(&r, "tween.remove");
+        assert!(r.store.borrow().doc()["layers"][0]["cels"][0].get("tween").is_none());
+        r.store.borrow_mut().undo();
+        assert!(r.store.borrow().doc()["layers"][0]["cels"][0].get("tween").is_some());
+    }
+
+    #[test]
+    fn open_a_symbol_and_back_out_is_two_steps_with_todays_words() {
+        let r = rig();
+        r.store.borrow_mut().set_ui(fl_doc::store::UiPatch { selection: Some(vec!["i1".into()]), ..Default::default() });
+        run(&r, "symbols.edit");
+        assert_eq!(r.store.borrow().undo_label(), Some("Edit \"One\""));
+        assert!(inside(&r.store.borrow()));
+        run(&r, "symbols.exit");
+        assert_eq!(r.store.borrow().undo_label(), Some("Back to scene"));
+        assert!(!inside(&r.store.borrow()));
+        assert_eq!(r.store.borrow().ui().selection, vec!["i1".to_string()], "the symbol is picked again on the way out");
+    }
+
+    #[test]
+    fn delete_unused_keeps_what_is_in_use_and_says_how_many_went() {
+        let r = rig();
+        run(&r, "symbols.deleteUnused");
+        let st = r.store.borrow();
+        assert!(st.doc()["symbols"].get("y1").is_some() && st.doc()["symbols"].get("y2").is_none());
+        assert_eq!(st.undo_label(), Some("Delete unused symbols"));
+    }
+
+    #[test]
+    fn the_whole_animation_becomes_one_symbol_on_the_same_layer() {
+        let r = rig();
+        run(&r, "symbols.makeFrames");
+        let st = r.store.borrow();
+        assert_eq!(st.undo_label(), Some("Make a symbol from the animation"));
+        assert_eq!(list(&st.doc()["layers"][0], "cels").len(), 1, "one held key of the new symbol takes the keys' place");
+        assert_eq!(st.ui().selection.len(), 1);
+        let _ = (&r.hub, &r.panel);
+    }
+
+    #[test]
+    fn the_panel_reads_the_lone_symbol_and_the_in_betweens() {
+        let r = rig();
+        r.store.borrow_mut().set_ui(fl_doc::store::UiPatch { selection: Some(vec!["i1".into()]), ..Default::default() });
+        let seen = crate::app::edit::symbol_panel::read_for_tests(&r.store.borrow());
+        assert_eq!(seen, (Some("y1".to_string()), 2, Some("linear".to_string())));
+    }
 }

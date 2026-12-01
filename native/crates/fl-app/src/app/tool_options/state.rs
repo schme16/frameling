@@ -97,6 +97,26 @@ impl ToolState {
         ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
+    /// What was remembered of the brush, colours, looping and onion skin (`remembered` in `tools.json`).
+    pub fn remembered(&self) -> Value {
+        self.kept.get("remembered").cloned().unwrap_or(Value::Null)
+    }
+
+    /// Keeps what the UI has to remember for the next launch; none forgets it all.
+    pub fn set_remembered(&mut self, v: Option<Value>) {
+        if self.kept.is_null() {
+            self.kept = Value::Object(Default::default());
+        }
+        let Some(o) = self.kept.as_object_mut() else { return };
+        match v {
+            Some(v) => o.insert("remembered".into(), v),
+            None => o.remove("remembered"),
+        };
+        if let Some(file) = &self.file {
+            write_atomic(file, serde_json::to_string(&self.kept).unwrap_or_default().as_bytes());
+        }
+    }
+
     pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {
         let was = self.settings.clone();
         f(&mut self.settings);

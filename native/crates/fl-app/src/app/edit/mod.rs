@@ -171,10 +171,12 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hooks: &Rc
 }
 
 pub mod audit;
+pub mod symbol_panel;
 pub mod cmds;
 pub mod commands;
 pub mod cue;
 pub mod edge_card;
+pub mod rotate_card;
 pub mod offset_path;
 pub mod page_settings;
 pub mod panels;
