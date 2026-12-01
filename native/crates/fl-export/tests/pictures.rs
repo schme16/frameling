@@ -233,6 +233,10 @@ fn lottie_export_text(data: &Value) -> String {
 
 // ---------------------------------------------------------------- Illustrator
 
+fn return_head(out: &mut Vec<(u32, Vec<u8>)>, id: u32, head: &str) {
+    out.push((id, format!("PICTURE {}", regex::Regex::new(r"/Length \d+").unwrap().replace_all(head, "/Length N")).into_bytes()));
+}
+
 /// A PDF as its objects: each as text, with every Flate stream opened and the stream lengths left out.
 fn pdf_objects(bytes: &[u8]) -> Vec<(u32, Vec<u8>)> {
     let re = regex::bytes::Regex::new(r"(?-u)\n?(\d+) 0 obj\n").unwrap();
@@ -249,6 +253,11 @@ fn pdf_objects(bytes: &[u8]) -> Vec<(u32, Vec<u8>)> {
         let text = match body.windows(7).position(|w| w == b"stream\n") {
             Some(at) if body.starts_with(b"<<") => {
                 let head = String::from_utf8_lossy(&body[..at]).to_string();
+                // A picture keeps its dictionary (its size and mask) and leaves its pixels, which differ a little between two renderers.
+                if head.contains("/Subtype /Image") {
+                    return_head(&mut out, *id, &head);
+                    continue;
+                }
                 let data = body[at + 7..].strip_suffix(b"\nendstream").unwrap_or(&body[at + 7..]);
                 if head.contains("/FlateDecode") {
                     let mut s = Vec::new();
@@ -375,6 +384,69 @@ fn pictures_in_illustrator_files_are_todays_within_the_render_tolerance() {
     let _ = std::fs::write(dir().join("../../target/ai-pictures-report.txt"), &report);
     println!("{report}");
     assert!(failed.is_empty(), "{} Illustrator files with pictures differ: {}", failed.len(), failed.join(", "));
+}
+
+/// The PDF part of a file as text, one string per object, with the raster of each picture taken out (its pixels differ a little between two
+/// renderers, and `pictures_in_illustrator_files_are_todays_within_the_render_tolerance` measures those): what is left is the layers, the
+/// shapes, the transparency groups and where each picture is put.
+fn pdf_without_rasters(objs: &[(u32, Vec<u8>)]) -> Vec<String> {
+    // Illustrator's own blocks (and the dictionary that lists them) are held by the test above.
+    let listed: Vec<u32> = objs
+        .iter()
+        .filter(|(_, t)| String::from_utf8_lossy(t).contains("/NumBlock"))
+        .flat_map(|(_, t)| regex::Regex::new(r"/(?:AIMetaData|AIPrivateData\d+) (\d+) 0 R").unwrap().captures_iter(&String::from_utf8_lossy(t)).map(|c| c[1].parse::<u32>().unwrap()).collect::<Vec<_>>())
+        .collect();
+    objs.iter()
+        .filter(|(id, t)| !listed.contains(id) && !String::from_utf8_lossy(t).contains("/NumBlock"))
+        .map(|(id, t)| {
+            let text = String::from_utf8_lossy(t).to_string();
+            let text = regex::Regex::new(r"D:\d{14}Z").unwrap().replace_all(&text, "D:TIME").to_string();
+            let text = regex::Regex::new(r"/Length \d+").unwrap().replace_all(&text, "/Length N").to_string();
+            format!("{id}: {text}")
+        })
+        .collect()
+}
+
+#[test]
+fn the_pdf_part_of_files_with_pictures_is_todays_apart_from_the_pictures() {
+    let mut report = String::new();
+    let (mut same, mut failed) = (0, Vec::new());
+    for c in cases() {
+        let name = c["name"].as_str().unwrap();
+        let loaded = load_doc(c["doc"].as_str().unwrap());
+        for run in c["ai"].as_array().unwrap().iter() {
+            let o = &run["opts"];
+            let frames: Vec<usize> = o["frames"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect();
+            let transparent = o["transparent"].as_bool().unwrap();
+            let background = if transparent { None } else { Some(loaded.doc.get("background").and_then(|b| b.as_str()).map(String::from).unwrap_or_else(|| "#ffffff".into())) };
+            let title = loaded.doc.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or("Untitled").to_string();
+            let opts = PdfOptions { frames, scale: o["scale"].as_f64().unwrap(), background, title, crisp: false, threads: 0, native: true, ai: true };
+            let out = write_pdf(&loaded.doc, &loaded.blobs, &opts, &|_| {});
+            let label = format!("{name} (frames {:?})", o["frames"]);
+            let ours = pdf_without_rasters(&pdf_objects(&out.bytes));
+            let want = pdf_without_rasters(&pdf_objects(&base64_decode(run["ai"].as_str().unwrap())));
+            if ours == want {
+                same += 1;
+                report += &format!("{label:<44} same ({} objects)\n", ours.len());
+                continue;
+            }
+            let at = ours.iter().zip(&want).position(|(a, b)| a != b).unwrap_or(ours.len().min(want.len()));
+            let detail = match (ours.get(at), want.get(at)) {
+                (Some(a), Some(b)) => {
+                    let p = a.chars().zip(b.chars()).position(|(x, y)| x != y).unwrap_or(a.len().min(b.len()));
+                    let cut = |s: &str| s.chars().skip(p.saturating_sub(100)).take(220).collect::<String>();
+                    format!("\n   ours: {:?}\n   want: {:?}", cut(a), cut(b))
+                }
+                _ => String::new(),
+            };
+            report += &format!("{label:<44} DIFFERS at object #{at} ({} vs {} objects){detail}\n", ours.len(), want.len());
+            failed.push(label);
+        }
+    }
+    report += &format!("\n{same} same, {} differ\n", failed.len());
+    let _ = std::fs::write(dir().join("../../target/ai-pictures-pdf-report.txt"), &report);
+    println!("{report}");
+    assert!(failed.is_empty(), "{} files differ in their PDF part: {}", failed.len(), failed.join(", "));
 }
 
 /// The width and height a picture's head gives (`... W H 0 Xh`), the `k`th in the text.

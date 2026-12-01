@@ -187,3 +187,98 @@ fn a_pixel_pencil_drawn_through_a_turned_camera_lands_where_the_pen_was() {
         }
     }
 }
+
+// ---------------------------------------------------------------- the lines over the page
+
+use crate::app::canvas::through::{cell_lines, guide_ends, PageQuad};
+use egui::pos2;
+
+fn page_pos(lens: Option<&fl_doc::symbols::Mat>, a: (f64, f64)) -> egui::Pos2 {
+    let p = page_of_art(lens, a);
+    pos2(p.0 as f32, p.1 as f32)
+}
+
+/// What the camera shows, as which pixels of the page are dark.
+fn dark(img: &fl_render::golden::Image, p: (f64, f64)) -> bool {
+    luma(img, p.0, p.1) < 110.0
+}
+
+#[test]
+fn the_pixel_grid_through_a_turned_camera_sits_on_the_pixels_it_measures() {
+    for v in VIEWS {
+        let mut page = Page::of(camera_doc_of(v, Some(4.0)), "pencil");
+        let lens = page.lens;
+        let lens = lens.as_ref();
+        // One pixel of the layer, in the middle of the page: the cell at column 25, row 12 is art (100, 48) to (104, 52).
+        page.pen_over("pencil", &[page_of_art(lens, (102.0, 50.0))], true);
+        let img = page.picture();
+        // The cell's four lines of the grid, carried through the camera, are the edges of a quad; it is the pixel.
+        let cell = 4.0;
+        let corners = [(25.0 * cell, 12.0 * cell), (26.0 * cell, 12.0 * cell), (26.0 * cell, 13.0 * cell), (25.0 * cell, 13.0 * cell)];
+        let quad = PageQuad::new(corners.map(|c| page_pos(lens, c)));
+        // Those lines are among the ones the grid draws.
+        let lines = cell_lines(cell, 50, 25);
+        for x in [100.0, 104.0] {
+            assert!(lines.iter().any(|(p, q)| p.0 == x && q.0 == x && p.1 <= 48.0 && q.1 >= 52.0), "{v:?}: no grid line up and down at {x}");
+        }
+        for y in [48.0, 52.0] {
+            assert!(lines.iter().any(|(p, q)| p.1 == y && q.1 == y && p.0 <= 100.0 && q.0 >= 104.0), "{v:?}: no grid line across at {y}");
+        }
+        let (mut inside, mut outside) = (0, 0);
+        for y in 0..100 {
+            for x in 0..200 {
+                let p = (x as f64 + 0.5, y as f64 + 0.5);
+                let at = pos2(p.0 as f32, p.1 as f32);
+                // A pixel well inside the quad is dark; one well outside is not (a little room at the edges for the picture's own softness).
+                if quad.contains(at, -1.2) {
+                    assert!(dark(&img, p), "{v:?}: the pixel at {p:?} is inside the grid's cell but not drawn");
+                    inside += 1;
+                } else if !quad.contains(at, 1.2) {
+                    assert!(!dark(&img, p), "{v:?}: the pixel at {p:?} is drawn but outside the grid's cell");
+                    outside += 1;
+                }
+            }
+        }
+        assert!(inside >= 4 && outside > 15000, "{v:?}: {inside} inside, {outside} outside");
+    }
+}
+
+#[test]
+fn a_guide_through_a_turned_camera_runs_along_the_edge_it_marks() {
+    for v in VIEWS {
+        // A filled box with its left edge at art x = 130, and a guide at x = 130.
+        let mut page = Page::new(v, "rect");
+        let lens = page.lens;
+        let lens = lens.as_ref();
+        page.store.set_ui_with(|u| u.fill_color = Some("#000000".into()));
+        let (a, b) = ((130.0, 30.0), (170.0, 70.0));
+        let (pa, pb) = (page_of_art(lens, a), page_of_art(lens, b));
+        let mid = ((pa.0 + pb.0) / 2.0, (pa.1 + pb.1) / 2.0);
+        page.pen_over("rect", &[pa, mid, pb], true);
+        let img = page.picture();
+        let (e0, e1) = guide_ends(true, 130.0, 200.0, 100.0);
+        let (w0, w1) = (page_pos(lens, e0), page_pos(lens, e1));
+        let quad = PageQuad::new([pos2(0.0, 0.0), pos2(200.0, 0.0), pos2(200.0, 100.0), pos2(0.0, 100.0)]);
+        let Some([c0, c1]) = quad.clip(w0, w1) else { panic!("{v:?}: the guide is off the page") };
+        let k = fl_doc::camera::matrix_scale(lens.unwrap());
+        let mut checked = 0;
+        for i in 0..=12 {
+            let y = 34.0 + i as f64 * 2.5;
+            let (on, inner, outer) = (page_of_art(lens, (130.0, y)), page_of_art(lens, (130.0 + 4.0 / k, y)), page_of_art(lens, (130.0 - 6.0 / k, y)));
+            let seen = |p: (f64, f64)| p.0 > 3.0 && p.0 < 197.0 && p.1 > 3.0 && p.1 < 97.0;
+            if !(seen(on) && seen(inner) && seen(outer)) {
+                continue;
+            }
+            // The point on the edge is on the line the guide draws, which is cut to the page...
+            let (dx, dy) = ((c1.x - c0.x) as f64, (c1.y - c0.y) as f64);
+            let off = (dx * (on.1 - c0.y as f64) - dy * (on.0 - c0.x as f64)).abs() / dx.hypot(dy);
+            assert!(off < 0.05, "{v:?}: the guide misses the edge by {off} at y {y}");
+            // ... and the picture has the box on the one side of it and the page on the other.
+            assert!(dark(&img, on), "{v:?}: no box on the guide at y {y}");
+            assert!(dark(&img, inner), "{v:?}: no box just inside the guide at y {y}");
+            assert!(!dark(&img, outer), "{v:?}: the box reaches well past the guide at y {y}");
+            checked += 1;
+        }
+        assert!(checked >= 3, "{v:?}: only {checked} places to check");
+    }
+}

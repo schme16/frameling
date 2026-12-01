@@ -751,6 +751,12 @@ pub fn parse_hex(h: &str) -> Color32 {
     Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
 }
 
+/// Where a pointer at these stage pixels is in the window: the stage as the view shows it, whatever the camera does to the art (the other
+/// way of `stage_point`).
+pub fn pointer_at(canvas: &crate::app::canvas::CanvasView, stage: (f64, f64), rect: Rect) -> egui::Pos2 {
+    canvas.doc_to_window(stage, rect)
+}
+
 /// Each reviewer's pointer, as a dot in their colour with their name, over the page.
 pub fn paint_pointers(ctx: &Context, h: &Hosting, canvas: &crate::app::canvas::CanvasView, rect: Rect, covered: bool) {
     let any = h.seats.iter().flatten().any(|s| s.present && s.pointer.is_some());
@@ -761,7 +767,7 @@ pub fn paint_pointers(ctx: &Context, h: &Hosting, canvas: &crate::app::canvas::C
     for (i, s) in h.seats.iter().enumerate() {
         let Some(s) = s else { continue };
         let (true, Some((x, y))) = (s.present, s.pointer) else { continue };
-        let at = canvas.doc_to_window((x, y), rect);
+        let at = pointer_at(canvas, (x, y), rect);
         let c = parse_hex(POINTER_COLOURS[i]);
         painter.circle_filled(at, 7.0, c);
         painter.circle_stroke(at, 7.0, Stroke::new(2.0, Color32::WHITE));

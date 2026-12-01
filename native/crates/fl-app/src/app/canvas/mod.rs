@@ -26,6 +26,7 @@ pub mod playback;
 pub mod ruler_ticks;
 pub mod surface;
 pub mod surround;
+pub mod through;
 pub mod turn;
 pub mod view;
 pub mod wheel;
@@ -106,6 +107,9 @@ pub struct CanvasView {
     /// Looking through the camera: the matrix that carries the picked layer's art to where the page shows it (`camera::tool_camera`).
     /// The pen's points go back through it (`window_to_art`) and the tools' marks forward (`art_to_window`). The host sets it each frame.
     pub lens: Option<fl_doc::symbols::Mat>,
+    /// The picked layer's own camera (`camera::canvas_layer_camera`), which the pixel grid goes through: the same as `lens` except for the
+    /// stage tools, which take the plain camera for their marks while the grid stays on the layer.
+    pub layer_lens: Option<fl_doc::symbols::Mat>,
     /// Left drag moves the page (the Hand tool). Until the tools are here there is nothing else for it to do.
     pub hand_tool: bool,
     pub wheel_mode: WheelMode,
@@ -206,6 +210,7 @@ impl CanvasView {
             colours: CanvasColours::default(),
             traced: HashSet::new(),
             lens: None,
+            layer_lens: None,
             hand_tool: true,
             wheel_mode: WheelMode::Zoom,
             wheel_ctrl: WheelCtrl::Same,
@@ -448,6 +453,16 @@ impl CanvasView {
         self.turn = next;
         self.shared.turn.set(next);
         self.relayout(store, true);
+    }
+
+    /// Takes the camera's matrices for what is picked now: the tool's (`lens`) and the layer's (`layer_lens`). Both are none unless the canvas
+    /// looks through the camera.
+    pub fn sync_lens(&mut self, store: &Store) {
+        let ui = store.ui();
+        let through = compose::through_camera(&self.settings, ui.playing);
+        let layer = ui.active_layer_id.as_deref();
+        self.lens = fl_doc::camera::tool_camera(store.doc(), ui.frame, layer, &ui.tool, through);
+        self.layer_lens = fl_doc::camera::canvas_layer_camera(store.doc(), ui.frame, layer, through);
     }
 
     /// A window position to the document's own pixels, as a tool sees it (the pen's samples come this way). `rect` is the canvas's

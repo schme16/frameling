@@ -1185,9 +1185,7 @@ impl App {
     /// speed, or the plain camera for the stage tools). The canvas holds that matrix so the pen's points and the tools' marks go through it.
     fn sync_lens(&mut self) {
         let store = self.store.borrow();
-        let ui = store.ui();
-        let through = crate::app::canvas::compose::through_camera(&self.canvas.settings, ui.playing);
-        self.canvas.lens = fl_doc::camera::tool_camera(store.doc(), ui.frame, ui.active_layer_id.as_deref(), &ui.tool, through);
+        self.canvas.sync_lens(&store);
     }
 
     /// The pen's frame: take every sample since the last frame and run them through the pen path. The tools will read what comes out

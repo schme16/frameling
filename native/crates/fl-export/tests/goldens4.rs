@@ -71,7 +71,7 @@ fn illustrator_part(objs: &[(u32, String)]) -> Vec<String> {
 /// What this version holds back, by case name, with why.
 fn known(name: &str, doc: &str) -> Option<&'static str> {
     if doc.starts_with("kitchen-sink") {
-        return Some("layers on bones, and text outlines (this file was written without a canvas, so today's left them out; text is held by text_exports.rs)");
+        return Some("text outlines (this file was written without a canvas, so today's left them out; text is held by text_exports.rs; the layers on bones are held by pictures.rs, which has today's with a canvas)");
     }
     if doc.starts_with("tilemap") {
         return Some("a tile map in a PDF is one picture from the renderer, within the render tolerance and not byte for byte");
@@ -146,3 +146,27 @@ fn illustrator_files_have_the_same_data_as_todays() {
     assert!(failed.is_empty(), "{} Illustrator files differ: {}", failed.len(), failed.join(", "));
 }
 
+
+/// Blend modes inside a symbol stay blend modes in the file (as today's), mixing only with the symbol's own layers; this is held by the
+/// golden above, and said here in words so a plain-looking file can't pass for it.
+#[test]
+fn blend_modes_inside_a_symbol_are_kept_in_a_group_of_their_own() {
+    let loaded = load("ai", "ai-symbol-blend");
+    let opts = PdfOptions { frames: vec![0], scale: 1.0, background: Some("#ffffff".into()), title: "t".into(), crisp: false, threads: 0, native: false, ai: false };
+    let out = write_pdf(&loaded.doc, &loaded.blobs, &opts, &|_| {});
+    let text = String::from_utf8_lossy(&out.bytes).to_string();
+    assert!(text.contains("/BM /Multiply") && text.contains("/BM /Screen"), "the symbol's multiply and screen layers are blend modes in the file");
+    assert!(text.contains("/I true"), "and sit in an isolated group, so they mix with the symbol's own layers only");
+    assert!(out.notes.is_empty(), "nothing is left out: {:?}", out.notes);
+}
+
+/// The Export window says how many layers come in as pictures before anyone exports: none for shapes and blend modes, some for effects.
+#[test]
+fn the_window_counts_the_layers_that_become_pictures() {
+    let shapes = load("ai", "ai-symbol-blend");
+    assert_eq!(fl_export::pdf::picture_count(&shapes.doc, 0, true), 0);
+    let bones = load("ai", "ai-bones");
+    assert_eq!(fl_export::pdf::picture_count(&bones.doc, 0, true), 0, "a layer that follows a bone stays shapes");
+    let effects = load("render", "fx-glow");
+    assert_eq!(fl_export::pdf::picture_count(&effects.doc, 0, false), 1);
+}

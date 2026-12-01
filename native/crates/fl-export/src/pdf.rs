@@ -4,7 +4,7 @@
 //! picture with its alpha. One page per frame. Streams are Flate compressed.
 //!
 //! The text of every object (the page's drawing operators, the layers, the transparency groups, the shadings) is held to today's.
-//! Left for later: text (its own export), layers on bones, the Illustrator extras, and a symbol's own looks.
+//! Left for later: text (its own export) and layers on bones.
 
 use crate::lottie::{get_f, js};
 use crate::lottie_build::{effect_active, layer_has_shape_fx};
@@ -980,38 +980,60 @@ impl Frame<'_> {
         cx.push(format!("q /{st} gs /{name} Do Q"));
     }
 
+    /// Draws `inner` as its own transparency group, so blend modes inside it only mix with each other.
+    fn isolated(&mut self, cx: &mut Content, inner: &mut dyn FnMut(&mut Frame, &mut Content)) {
+        let mut c = Content::new();
+        inner(self, &mut c);
+        let name = self.w.group(&c.to_text(), [-1e5, -1e5, 1e5, 1e5], true);
+        cx.push(format!("q /{name} Do Q"));
+    }
+
     fn draw_instance(&mut self, cx: &mut Content, inst: &Value) {
         let opacity = f_or(inst, "opacity", 1.0);
         let posed = &inst["posed"];
         if opacity <= 0.0 || list(posed, "layers").is_empty() {
             return;
         }
-        if posed.get("look").is_some_and(|l| !l.is_null()) {
-            self.note("The blend modes and looks on a symbol's own layers are drawn plainly in the PDF for now.");
-        }
         let m: Vec<f64> = list(posed, "matrix").iter().map(|v| v.as_f64().unwrap_or(f64::NAN)).collect();
+        // Blend modes inside the symbol stay blend modes, in a group of the symbol's own (other looks make the layer a picture, see `needs_picture`).
+        let look = posed.get("look").filter(|l| !l.is_null());
+        let layers: Vec<(Value, Option<String>)> = match look {
+            Some(look) => {
+                let drawn = look.get("drawings");
+                list(look, "layers").iter().filter(|l| !truthy(l.get("mask"))).filter_map(|l| drawn.and_then(|d| d.get(s(l, "id")?)).map(|pl| (pl.clone(), s(l, "blend").map(String::from)))).collect()
+            }
+            None => list(posed, "layers").iter().map(|pl| (pl.clone(), None)).collect(),
+        };
+        let mixes = look.is_some() && layers.iter().any(|(_, b)| b.as_deref().is_some_and(|b| b != "normal"));
         let outer = self.washes.clone();
         if let Some(t) = inst.get("tint").filter(|t| t.is_object() && f_or(t, "amount", 0.0) > 0.0) {
             let w = raw_color(s(t, "color").unwrap_or("#000000"));
             self.washes.insert(0, Wash { r: w.r, g: w.g, b: w.b, t: f_or(t, "amount", 0.0).min(1.0) * w.a });
         }
-        let layers: Vec<Value> = list(posed, "layers").to_vec();
         self.grouped(cx, opacity, None, &mut |me: &mut Frame, c: &mut Content| {
             c.push(format!("q {} cm", m.iter().map(|v| num(*v)).collect::<Vec<_>>().join(" ")));
-            for l in &layers {
-                let lo = f_or(l, "opacity", 1.0);
-                me.grouped(c, lo, None, &mut |me2: &mut Frame, cc: &mut Content| {
-                    let d = &l["drawing"];
-                    if s(d, "kind") == Some("tilemap") {
-                        // A tile map inside a symbol goes in as its pixels, on the symbol's own frame.
-                        let frame = l.get("frame").and_then(Value::as_f64).unwrap_or(me2.frame);
-                        if let Some(px) = crate::lottie_build::flat_pixels_in(me2.doc, me2.blobs, d, frame) {
-                            me2.draw_pixel_bytes(cc, px.w, px.h, px.rgba, px.x, px.y, f_or(l, "pixelSize", 1.0));
+            let mut draw = |me: &mut Frame, c2: &mut Content| {
+                for (l, blend) in &layers {
+                    let lo = f_or(l, "opacity", 1.0);
+                    me.grouped(c2, lo, blend.as_deref(), &mut |me2: &mut Frame, cc: &mut Content| {
+                        let d = &l["drawing"];
+                        if s(d, "kind") == Some("tilemap") {
+                            // A tile map inside a symbol goes in as its pixels, on the symbol's own frame.
+                            let frame = l.get("frame").and_then(Value::as_f64).unwrap_or(me2.frame);
+                            if let Some(px) = crate::lottie_build::flat_pixels_in(me2.doc, me2.blobs, d, frame) {
+                                me2.draw_pixel_bytes(cc, px.w, px.h, px.rgba, px.x, px.y, f_or(l, "pixelSize", 1.0));
+                            }
+                        } else {
+                            me2.draw_drawing(cc, d, f_or(l, "pixelSize", 1.0));
                         }
-                    } else {
-                        me2.draw_drawing(cc, d, f_or(l, "pixelSize", 1.0));
-                    }
-                });
+                    });
+                }
+            };
+            // Blends mix with the symbol's own layers only, as on the canvas.
+            if mixes {
+                me.isolated(c, &mut draw);
+            } else {
+                draw(me, c);
             }
             c.push("Q");
         });
@@ -1336,6 +1358,22 @@ fn draw_unit(fr: &mut Frame, cx: &mut Content, u: &Unit, shown: &Value) {
     }
     cx.push("EMC");
     fr.w.end_layer();
+}
+
+/// How many layers of this drawing come into a PDF or .ai as pictures rather than shapes (looking inside folders, and at the hidden layers
+/// when the plan keeps them), for the Export window to say so before anyone exports (`pictureCount`).
+pub fn picture_count(doc: &Value, frame: usize, include_hidden: bool) -> usize {
+    let exported: Vec<Value> = list(doc, "layers").iter().filter(|l| !truthy(l.get("reference")) && s(l, "kind") != Some("camera")).cloned().collect();
+    let shown = with(doc, "layers", Value::Array(exported));
+    let kinds = fl_particles::kind::kinds();
+    fn count(units: &[Unit]) -> usize {
+        units.iter().map(|u| match u {
+            Unit::Picture { .. } => 1,
+            Unit::Folder { units, .. } => count(units),
+            Unit::Vector { .. } => 0,
+        }).sum()
+    }
+    count(&flat_plan(&kinds, doc, &shown, frame as f64, include_hidden))
 }
 
 pub struct PdfOptions {

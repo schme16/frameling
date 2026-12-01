@@ -243,7 +243,7 @@ fn pdf_objects(bytes: &[u8]) -> Vec<(u32, String)> {
 
 /// What this version leaves out of a PDF, by document name, with why.
 const KNOWN_PDF: &[(&str, &str)] = &[
-    ("kitchen-sink", "text (this file was written without a canvas, so today's left it out; text is held by text_exports.rs), and the layers on bones"),
+    ("kitchen-sink", "text (this file was written without a canvas, so today's left it out; text is held by text_exports.rs), and the layers on bones (held by pictures.rs, with a canvas)"),
     ("tilemap", "a tile map in a PDF is one picture from the renderer, within the render tolerance and not byte for byte"),
 ];
 

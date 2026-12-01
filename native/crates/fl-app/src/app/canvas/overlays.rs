@@ -8,6 +8,7 @@
 //! storage, and changed by the View commands (`register`).
 
 use super::ruler_ticks::{px_to, round_in, ruler_ticks, show_number, to_px, RULER, UNITS};
+use super::through::{art_box, cell_lines, cell_shows, square_lines, PageQuad};
 use super::CanvasView;
 use crate::app::shell::theme::{font, Look, Palette};
 use crate::app::shell::pointer::PointerExt;
@@ -439,15 +440,19 @@ impl Overlays {
         if store.ui().playing {
             return out;
         }
+        // Looking through the camera, these lines belong to the picked layer's art and go through its matrix; the page stays where the view has it.
+        canvas.sync_lens(store);
         let p = ctx.layer_painter(LayerId::new(Order::Middle, Id::unique("canvas overlays"))).with_clip_rect(rect);
-        let to_win = |c: &CanvasView, x: f64, y: f64| c.doc_to_window((x, y), rect);
+        let to_win = |c: &CanvasView, x: f64, y: f64| c.art_to_window((x, y), rect);
         let ppp = ctx.pixels_per_point();
+        let quad = PageQuad::new([canvas.doc_to_window((0.0, 0.0), rect), canvas.doc_to_window((dw, 0.0), rect), canvas.doc_to_window((dw, dh), rect), canvas.doc_to_window((0.0, dh), rect)]);
+        let art = art_box(canvas.lens.as_ref(), dw, dh);
 
         // The pixel grid: lines between the cells of a pixel layer, when they are big enough to be worth it.
         if o.pixel_grid {
             if let Some(cell) = active_pixel_size(store) {
-                if cell * zoom >= GRID_MIN_CELL {
-                    self.pixel_grid(&p, canvas, rect, (dw, dh), cell, zoom, ppp, pal.faint, turned);
+                if cell_shows(cell, zoom, canvas.layer_lens.as_ref(), GRID_MIN_CELL) {
+                    self.pixel_grid(&p, canvas, rect, &quad, (dw, dh), cell, zoom, ppp, pal.faint, turned);
                 }
             }
         }
@@ -457,21 +462,18 @@ impl Overlays {
             match o.grid {
                 Grid::Square => {
                     let step = o.grid_size * grid_step(o.grid_size, zoom, 6.0);
-                    let mut x = ((0.0f64 / step).floor() + 1.0) * step;
-                    while x < dw {
-                        p.line_segment(crisp(to_win(canvas, x, 0.0), to_win(canvas, x, dh), ppp), stroke);
-                        x += step;
-                    }
-                    let mut y = step;
-                    while y < dh {
-                        p.line_segment(crisp(to_win(canvas, 0.0, y), to_win(canvas, dw, y), ppp), stroke);
-                        y += step;
+                    for (a, b) in square_lines(step, art) {
+                        if let Some([a, b]) = quad.clip(to_win(canvas, a.0, a.1), to_win(canvas, b.0, b.1)) {
+                            p.line_segment(crisp(a, b, ppp), stroke);
+                        }
                     }
                 }
                 _ => {
                     let k = grid_step(o.grid_size / 2.0, zoom, 5.0);
-                    for (a, b) in iso_lines_in(o.grid_size * k, o.iso_ratio(), (0.0, 0.0, dw, dh)) {
-                        p.line_segment([to_win(canvas, a.0, a.1), to_win(canvas, b.0, b.1)], stroke);
+                    for (a, b) in iso_lines_in(o.grid_size * k, o.iso_ratio(), art) {
+                        if let Some([a, b]) = quad.clip(to_win(canvas, a.0, a.1), to_win(canvas, b.0, b.1)) {
+                            p.line_segment([a, b], stroke);
+                        }
                     }
                 }
             }
@@ -497,7 +499,7 @@ impl Overlays {
 
         // The perspective guides: rays from each vanishing point across the page, the horizon, and the round handles.
         if o.perspective {
-            self.perspective(&p, canvas, rect, store, pal, (dw, dh), zoom);
+            self.perspective(&p, canvas, rect, &quad, store, pal, (dw, dh), zoom);
         }
 
         // Tile mode: a dashed frame round the real page, so you can tell it from its copies.
@@ -521,15 +523,13 @@ impl Overlays {
     /// The perspective guides (`drawPerspective`): 28 rays from each vanishing point, kept inside the page, the horizon right across, and a round
     /// handle on each point.
     #[allow(clippy::too_many_arguments)]
-    fn perspective(&self, p: &Painter, canvas: &CanvasView, rect: Rect, store: &Store, pal: &Palette, doc: (f64, f64), zoom: f64) {
+    fn perspective(&self, p: &Painter, canvas: &CanvasView, rect: Rect, quad: &PageQuad, store: &Store, pal: &Palette, doc: (f64, f64), zoom: f64) {
         let pts = self.vp_drag.as_ref().map_or_else(|| perspective_points(store.doc()), |d| d.1.clone());
         if pts.is_empty() {
             return;
         }
         let (w, h) = doc;
         let colours = [pal.sky, pal.rose];
-        let page = Rect::from_points(&[canvas.doc_to_window((0.0, 0.0), rect), canvas.doc_to_window((w, 0.0), rect), canvas.doc_to_window((w, h), rect), canvas.doc_to_window((0.0, h), rect)]).intersect(rect);
-        let inside = p.with_clip_rect(page);
         let reach = (w + h) * 4.0;
         for (i, vp) in pts.iter().enumerate() {
             let stroke = Stroke::new(1.0, faded(colours[i % 2], 0.4));
@@ -538,7 +538,9 @@ impl Overlays {
                 let len = dx.hypot(dy).max(1e-9);
                 let a = canvas.art_to_window((vp.0, vp.1), rect);
                 let b = canvas.art_to_window((vp.0 + dx / len * reach, vp.1 + dy / len * reach), rect);
-                inside.line_segment([a, b], stroke);
+                if let Some([a, b]) = quad.clip(a, b) {
+                    p.line_segment([a, b], stroke);
+                }
             }
         }
         let far = (w + h) * 40.0;
@@ -574,15 +576,17 @@ impl Overlays {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn pixel_grid(&self, p: &Painter, canvas: &CanvasView, rect: Rect, doc: (f64, f64), cell: f64, zoom: f64, ppp: f32, faint: Color32, turned: bool) {
+    fn pixel_grid(&self, p: &Painter, canvas: &CanvasView, rect: Rect, quad: &PageQuad, doc: (f64, f64), cell: f64, zoom: f64, ppp: f32, faint: Color32, turned: bool) {
         let (cols, rows) = ((doc.0 / cell).ceil() as i64, (doc.1 / cell).ceil() as i64);
         let stroke = Stroke::new(1.0, faded(faint, 0.4));
-        if turned {
-            for i in 0..=cols {
-                p.line_segment([canvas.doc_to_window((i as f64 * cell, 0.0), rect), canvas.doc_to_window((i as f64 * cell, rows as f64 * cell), rect)], stroke);
-            }
-            for j in 0..=rows {
-                p.line_segment([canvas.doc_to_window((0.0, j as f64 * cell), rect), canvas.doc_to_window((cols as f64 * cell, j as f64 * cell), rect)], stroke);
+        // Turned, or looking through a camera: the lines turn and scale with the picture so they sit on the cells, cut to the page.
+        if turned || canvas.layer_lens.is_some() {
+            let lens = canvas.layer_lens.as_ref();
+            let to_win = |a: (f64, f64)| canvas.doc_to_window(super::page_of_art(lens, a), rect);
+            for (a, b) in cell_lines(cell, cols, rows) {
+                if let Some([a, b]) = quad.clip(to_win(a), to_win(b)) {
+                    p.line_segment([a, b], stroke);
+                }
             }
             return;
         }
@@ -855,12 +859,11 @@ fn crisp(a: Pos2, b: Pos2, ppp: f32) -> [Pos2; 2] {
     }
 }
 
-/// A guide runs on past the page, as far as the window's edges at any sensible zoom, through the view's turn.
+/// A guide runs on past the page, as far as the window's edges at any sensible zoom, through the view's turn and the camera.
 #[allow(clippy::too_many_arguments)]
 fn guide_line(p: &Painter, canvas: &CanvasView, rect: Rect, axis_x: bool, at: f64, doc: (f64, f64), stroke: Stroke, dashed: bool) {
-    let reach = doc.0.max(doc.1) * 40.0;
-    let (a, b) = if axis_x { ((at, -reach), (at, reach)) } else { ((-reach, at), (reach, at)) };
-    let [a, b] = crisp(canvas.doc_to_window(a, rect), canvas.doc_to_window(b, rect), p.ctx().pixels_per_point());
+    let (a, b) = super::through::guide_ends(axis_x, at, doc.0, doc.1);
+    let [a, b] = crisp(canvas.art_to_window(a, rect), canvas.art_to_window(b, rect), p.ctx().pixels_per_point());
     if dashed {
         p.add(Shape::dashed_line(&[a, b], stroke, 4.0, 3.0));
     } else {
