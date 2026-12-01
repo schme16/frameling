@@ -510,7 +510,8 @@ impl TimelinePanel {
         let thumb_x = thumb(max_x, grid_w, content_w, self.scroll.0, hbar_rect.width());
 
         if pressed {
-            if let Some(pt) = pos.filter(|p| body.contains(*p) && self.pop == Pop::None && !self.side.blocks()) {
+            // A card over the timeline (the quest card) takes the press; this reads the raw pointer, so it has to ask.
+            if let Some(pt) = pos.filter(|p| body.contains(*p) && self.pop == Pop::None && !self.side.blocks() && ctx.layer_id_at(*p).is_none_or(|l| l.order != egui::Order::Foreground)) {
                 if middle || (sp && over_grid) {
                     self.drag = Some(Drag::Pan { from: pt, scroll: self.scroll });
                 } else if max_y > 0.0 && vbar_rect.contains(pt) {

@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 
 use fl_doc::choices::{Answer, ChoiceDef, Choices, Reply};
 
+use crate::app::mascot::timing::Beat;
+
 use crate::app::shell::prefs::{config_dir, write_atomic};
 
 pub mod sheet;
@@ -53,6 +55,10 @@ pub struct Toast {
     pub duration: Duration,
     /// When the clock started (paused while the pointer is on it).
     pub born: Instant,
+    /// Quill on the toast, playing this (warnings and errors have him say oops). None leaves him out.
+    pub quill: Option<Vec<Beat>>,
+    /// His goodbye: he shows even though Show Quill is now off, plays once, then goes.
+    pub farewell: bool,
 }
 
 #[derive(Default)]
@@ -62,6 +68,10 @@ pub struct ToastOpts {
     pub decline: Option<Action>,
     /// In milliseconds. Default 4000, or 7000 with an action; 0 keeps it.
     pub duration_ms: Option<u64>,
+    /// What Quill does on it: nothing given means the usual (oops on a warning or an error, nobody on the rest); `Some(None)` leaves him out.
+    pub quill: Option<Option<Vec<Beat>>>,
+    /// His goodbye: see `Toast::farewell`.
+    pub farewell: bool,
 }
 
 /// Something the shell has to do for a sheet or a toast: they can't open Preferences or the help themselves.
@@ -211,7 +221,15 @@ impl Queue {
         let id = i.next_id;
         i.next_id += 1;
         let ms = o.duration_ms.unwrap_or(if o.action.is_some() { 7000 } else { 4000 });
-        i.toasts.push(Toast { id, msg: msg.into(), kind: o.kind.unwrap_or(Kind::Info), action: o.action, decline: o.decline, duration: Duration::from_millis(ms), born: Instant::now() });
+        let kind = o.kind.unwrap_or(Kind::Info);
+        // Quill only turns up on toasts that say no or that something went wrong, unless one asks for him.
+        let quill = match o.quill {
+            // After a little performance he settles into idle, unless it is his goodbye (he goes when it is done).
+            Some(q) => q.map(|b| if o.farewell { b } else { crate::app::mascot::timing::to_beats(&b, Some("idle")) }),
+            None if matches!(kind, Kind::Warn | Kind::Error) => Some(crate::app::mascot::timing::to_beats_named("oops", Some("idle"))),
+            None => None,
+        };
+        i.toasts.push(Toast { id, msg: msg.into(), kind, action: o.action, decline: o.decline, duration: Duration::from_millis(ms), born: Instant::now(), quill, farewell: o.farewell });
         let extra = i.toasts.len().saturating_sub(MAX_VISIBLE);
         i.toasts.drain(..extra);
         id
@@ -323,7 +341,7 @@ impl Queue {
         });
         let q = self.clone();
         let open = Action::new("Open Behaviour", move || q.request(Request::OpenPrefs("behaviour".into())));
-        self.toast(&format!("Answered {} the usual way. Nothing will ask now.", questions(n)), ToastOpts { kind: Some(Kind::Success), action: Some(undo), decline: Some(open), duration_ms: Some(12000) });
+        self.toast(&format!("Answered {} the usual way. Nothing will ask now.", questions(n)), ToastOpts { kind: Some(Kind::Success), action: Some(undo), decline: Some(open), duration_ms: Some(12000), ..Default::default() });
         n
     }
 }
