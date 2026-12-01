@@ -5,6 +5,7 @@ use super::card::Mode;
 use super::{Library, Side};
 use crate::app::shell::commands::{CommandTable, Handler};
 use fl_doc::brush_library as lib;
+use fl_doc::jv::{list, s_or_empty};
 use fl_doc::registry::Registry;
 use fl_doc::store::{Store, UiPatch};
 use std::cell::RefCell;
@@ -30,7 +31,7 @@ fn show_brush_tool(store: &Rc<RefCell<Store>>, show: &dyn Fn(&str)) {
     show("tool-options");
 }
 
-pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, store: &Rc<RefCell<Store>>, show: Rc<dyn Fn(&str)>) {
+pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, store: &Rc<RefCell<Store>>, show: Rc<dyn Fn(&str)>, pixel_cmds: &Rc<RefCell<Vec<crate::app::draw::clip::ToolCmd>>>) {
     let mut cmd = |id: &str, run: Box<dyn Fn()>, enabled: Option<Box<dyn Fn() -> bool>>| {
         let mut h = Handler::new(run);
         if let Some(e) = enabled {
@@ -115,6 +116,27 @@ pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, 
     // Back to the usual pixel brush: a one pixel square, after a brush made from a selection.
     let (lb, lb2) = (l.clone(), l.clone());
     cmd("brush.pixelReset", Box::new(move || lb.pixel_reset()), Some(Box::new(move || lb2.has_picture_tip())));
+    // A brush from the selection (Ctrl+Alt+B): the picked pixels on a pixel layer, the picked shapes as a stamp on a drawing layer.
+    {
+        let (lb, st, sh, q) = (l.clone(), store.clone(), show.clone(), pixel_cmds.clone());
+        cmd("brush.fromSelection", Box::new(move || {
+            let kind = st.try_borrow().ok().and_then(|s| {
+                let doc = s.doc();
+                let layer = fl_doc::doc::find_layer(doc, s.ui().active_layer_id.as_deref()).or_else(|| list(doc, "layers").last());
+                layer.map(|l| s_or_empty(l, "kind").to_string())
+            });
+            match kind.as_deref() {
+                Some("pixel") => q.borrow_mut().push(crate::app::draw::clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::BrushFromSelection)),
+                Some("vector") => {
+                    if lb.make_stamp() {
+                        show_brush_tool(&st, &*sh);
+                    }
+                }
+                Some(_) => void(lb.refuse_words("Brushes can be made from a drawing layer or a pixel layer.")),
+                None => void(lb.refuse_words("Pick a layer with something selected on it first.")),
+            }
+        }), None);
+    }
     // Brushes from your own drawing: along the line, and the parts of an edged brush. Each takes the selection as its drawing.
     let (lb, st, sh) = (l.clone(), store.clone(), show.clone());
     cmd("brush.makeAlong", Box::new(move || {

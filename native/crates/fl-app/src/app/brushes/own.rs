@@ -41,35 +41,23 @@ pub fn size_for(height: f64) -> f64 {
 }
 
 impl Library {
+    pub fn refuse_words(&self, m: &str) -> bool {
+        self.refuse(m)
+    }
+
     fn refuse(&self, m: &str) -> bool {
         self.asks.toast(m, ToastOpts { kind: Some(Kind::Warn), ..Default::default() });
         false
     }
 
     /// What is selected on the drawing in use, as shapes, when the layer in use is a drawing layer.
-    fn selected_shapes(&self) -> Result<Vec<fl_geom::merge::Item>, &'static str> {
+    fn selected_shapes(&self, none_selected: &'static str) -> Result<Vec<fl_geom::merge::Item>, &'static str> {
         let st = self.store.try_borrow().map_err(|_| "Try that again in a moment.")?;
-        let doc = st.doc();
-        let active = st.ui().active_layer_id.as_deref();
-        let (li, _) = crate::app::draw::edit::active_layer(doc, active);
-        let layer_kind = li.and_then(|i| list(doc, "layers").get(i)).and_then(|l| s(l, "kind"));
-        if layer_kind != Some("vector") {
-            return Err("Select a drawing on a drawing layer first (the Select tool, V).");
-        }
-        let ids: std::collections::HashSet<&str> = st.ui().selection.iter().map(String::as_str).collect();
-        let drawing = crate::app::draw::edit::active_drawing(doc, active, st.ui().frame);
-        let picked: Vec<fl_geom::merge::Item> = drawing
-            .filter(|d| s(d, "kind") == Some("vector"))
-            .map(|d| list(d, "shapes").iter().filter(|x| s(x, "id").is_some_and(|id| ids.contains(id))).filter_map(|x| serde_json::from_value(x.clone()).ok()).map(item).collect())
-            .unwrap_or_default();
-        if picked.is_empty() {
-            return Err("Select the shapes you want to use first (the Select tool, V), then make the brush.");
-        }
-        Ok(picked)
+        picked_shapes(&st, none_selected)
     }
 
     fn drawing_from_selection(&self) -> Result<Made, String> {
-        let picked = self.selected_shapes().map_err(String::from)?;
+        let picked = self.selected_shapes("Select the shapes you want to use first (the Select tool, V), then make the brush.").map_err(String::from)?;
         let nothing = || "There is nothing in that selection to make a brush from. Text and symbols can't be used, and it needs some height and length.".to_string();
         let r = with_env(|env| vector_stamp_from(&picked, true, env)).ok_or_else(nothing)?;
         let tile = tile_of(Some(&r.rings)).ok_or_else(nothing)?;
@@ -81,6 +69,23 @@ impl Library {
     fn say_made(self: &Rc<Self>, words: String, before: Value) {
         let me = self.clone();
         self.asks.toast(&words, ToastOpts { kind: Some(Kind::Success), action: Some(Action::new("Undo", move || me.set_ui_brush(&before))), ..Default::default() });
+    }
+
+    /// `brush.fromSelection` on a drawing layer: the picked shapes become a stamp brush, with an Undo. False when it could not be made.
+    pub fn make_stamp(self: &Rc<Self>) -> bool {
+        let before = self.ui_brush();
+        let made = match self.store.try_borrow() {
+            Ok(st) => stamp_brush_from(&st, &before),
+            Err(_) => Err("Try that again in a moment.".to_string()),
+        };
+        match made {
+            Ok((b, words)) => {
+                self.set_ui_brush(&b);
+                self.say_made(words, before);
+                true
+            }
+            Err(why) => self.refuse(&why),
+        }
     }
 
     /// `brush.makeAlong`: the selection as one drawing that stretches or repeats down every line you draw. False when it could not be made.
@@ -150,6 +155,47 @@ impl Library {
     }
 }
 
+/// The shapes picked on the drawing in use, or the plain words for why there are none. `none_selected` is what it says when nothing is picked.
+pub fn picked_shapes(st: &fl_doc::store::Store, none_selected: &'static str) -> Result<Vec<fl_geom::merge::Item>, &'static str> {
+    let doc = st.doc();
+    let active = st.ui().active_layer_id.as_deref();
+    let (li, _) = crate::app::draw::edit::active_layer(doc, active);
+    let layer_kind = li.and_then(|i| list(doc, "layers").get(i)).and_then(|l| s(l, "kind"));
+    if layer_kind != Some("vector") {
+        return Err("Select a drawing on a drawing layer first (the Select tool, V).");
+    }
+    let ids: std::collections::HashSet<&str> = st.ui().selection.iter().map(String::as_str).collect();
+    let drawing = crate::app::draw::edit::active_drawing(doc, active, st.ui().frame);
+    let picked: Vec<fl_geom::merge::Item> = drawing
+        .filter(|d| s(d, "kind") == Some("vector"))
+        .map(|d| list(d, "shapes").iter().filter(|x| s(x, "id").is_some_and(|id| ids.contains(id))).filter_map(|x| serde_json::from_value(x.clone()).ok()).map(item).collect())
+        .unwrap_or_default();
+    if picked.is_empty() {
+        return Err(none_selected);
+    }
+    Ok(picked)
+}
+
+/// `makeVectorBrush`: the brush the shapes picked on a drawing layer make, as the brush after and what to say. A stamp of that drawing as big as it was
+/// (4 to 120), spaced out a little, with a touch of wobble and scatter; Err is the plain words for why not.
+pub fn stamp_brush_from(st: &fl_doc::store::Store, before: &Value) -> Result<(Value, String), String> {
+    let picked = picked_shapes(st, "Select the shapes you want to stamp first (the Select tool, V), then make the brush.").map_err(String::from)?;
+    let r = with_env(|env| vector_stamp_from(&picked, false, env)).ok_or_else(|| "There is nothing in that selection to make a brush from. Text and symbols can't be stamps.".to_string())?;
+    let mut tip = serde_json::to_value(default_tip(&<fl_format::types::TipKind as std::str::FromStr>::from_str("stamp").unwrap_or_else(|e| match e {}))).unwrap_or(Value::Null);
+    tip["shape"] = json!("custom");
+    tip["custom"] = json!(r.rings);
+    tip["angle"] = json!("upright");
+    tip["spacing"] = json!(1.25);
+    tip["jitter"] = json!(0.15);
+    tip["scatter"] = json!(0.1);
+    let mut b = before.clone();
+    b["size"] = json!(fl_pen::js_round(r.side).clamp(4.0, 120.0));
+    b["thinning"] = json!(0);
+    b["tip"] = tip;
+    let left = if r.skipped > 0 { format!(" {} could not be used.", r.skipped) } else { String::new() };
+    Ok((b, format!("Made a brush from your selection. Draw to stamp it along a line.{left}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -172,5 +218,61 @@ mod tests {
     fn the_edged_brush_has_five_parts_and_the_sides_come_first() {
         let ids: Vec<&str> = EDGED_SLOTS.iter().map(|s| s.0).collect();
         assert_eq!(ids, ["sides", "start", "end", "inner", "outer"]);
+    }
+
+    fn near(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Number(x), Value::Number(y)) => (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() < 1e-9,
+            (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| near(p, q)),
+            _ => a == b,
+        }
+    }
+
+    /// A brush made from picked shapes is what today's makes (`goldens/pixelgaps/brush-from-shapes.json.gz`, from `makeBrushFromSelection`).
+    #[test]
+    fn a_brush_from_picked_shapes_is_what_todays_makes() {
+        use std::io::Read;
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/pixelgaps/brush-from-shapes.json.gz");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(path).expect("the golden is there")).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 8);
+        let mut made = 0;
+        for (n, c) in cases.iter().enumerate() {
+            let shapes = c["shapes"].as_array().unwrap();
+            let doc = json!({"format": "frameling", "version": 5, "id": "d1", "name": "t", "width": 400, "height": 300, "fps": 12, "length": 1, "background": "#ffffff",
+                "layers": [{"id": "v1", "name": "Shapes", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 1, "drawingId": "dv"}]}],
+                "drawings": {"dv": {"id": "dv", "kind": "vector", "shapes": shapes}}, "clips": [], "markers": [], "swatches": []});
+            let mut st = fl_doc::store::Store::new(doc);
+            let sel: Vec<String> = c["selection"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+            st.set_ui_with(|ui| {
+                ui.selection = sel;
+                ui.brush.size = 9.0;
+                ui.brush.thinning = 0.6;
+            });
+            let before = serde_json::to_value(&st.ui().brush).unwrap();
+            let got = stamp_brush_from(&st, &before);
+            let want = &c["toast"];
+            match got {
+                Ok((b, words)) => {
+                    made += 1;
+                    assert!(c["ok"].as_bool().unwrap(), "case {n}: made when today's refuses");
+                    assert_eq!(want["kind"], "success", "case {n}");
+                    assert_eq!(&words, want["message"].as_str().unwrap(), "case {n}: words");
+                    let w = &c["brush"];
+                    assert_eq!(b["size"].as_f64(), w["size"].as_f64(), "case {n}: size");
+                    assert_eq!(b["thinning"].as_f64(), w["thinning"].as_f64(), "case {n}: thinning");
+                    for (k, v) in w["tip"].as_object().unwrap() {
+                        assert!(near(&b["tip"][k], v), "case {n}: tip {k}: {} vs {v}", b["tip"][k]);
+                    }
+                }
+                Err(words) => {
+                    assert!(!c["ok"].as_bool().unwrap(), "case {n}: refused when today's makes one: {words}");
+                    assert_eq!(want["kind"], "warn", "case {n}");
+                    assert_eq!(&words, want["message"].as_str().unwrap(), "case {n}: words");
+                }
+            }
+        }
+        assert!(made >= 4);
     }
 }

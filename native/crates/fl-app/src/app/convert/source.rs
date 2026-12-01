@@ -37,8 +37,9 @@ pub fn editing_variation(doc: &Value) -> bool {
     list(doc, "artboards").iter().any(|a| s(a, "id") == Some(id.as_str()) && a.get("variationOf").is_some_and(|v| !v.is_null()))
 }
 
-/// What `way` would work on right now, or a plain-words reason it can't. `mask` is the pixel selection.
-pub fn source_now(way: Way, store: &Store, mask: Option<Mask>) -> Result<Source, String> {
+/// What `way` would work on right now, or a plain-words reason it can't. `mask` is the pixel selection, `clicked_clip` the clip picked on the
+/// timeline (it counts when it holds the frame, else the clip the frame is in).
+pub fn source_now(way: Way, store: &Store, mask: Option<Mask>, clicked_clip: Option<&str>) -> Result<Source, String> {
     let doc = store.doc();
     let ui = store.ui();
     let layer = find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| list(doc, "layers").last());
@@ -61,6 +62,6 @@ pub fn source_now(way: Way, store: &Store, mask: Option<Mask>) -> Result<Source,
         Some(d) => ui.selection.iter().filter(|id| list(d, "shapes").iter().any(|x| s(x, "id") == Some(id.as_str()))).cloned().collect(),
         None => Vec::new(),
     };
-    let clip = clip_around(list(doc, "clips"), ui.frame, None);
+    let clip = clip_around(list(doc, "clips"), ui.frame, clicked_clip);
     Ok(Source { layer: layer.clone(), frame: ui.frame, selection: ids, mask, clip })
 }

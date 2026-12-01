@@ -3,8 +3,8 @@
 //! `convert.toPixels` and `convert.toShapes` open it, and the Turn into section of Properties (`panel.rs`) has the same two buttons. The maths and the
 //! document edits are `fl_pixel::convert`, held to goldens from today's TypeScript (`goldens/pixelrest3/convert.json.gz`).
 //!
-//! Left for later: the clip you clicked on the timeline picks the clip (the one the frame is in is used), and a pixel selection is not let go of
-//! when it was turned into shapes in its place.
+//! The clip you clicked on the timeline is the one "this clip" means (when it holds the frame), and a pixel selection is let go of when it was
+//! turned into shapes in its place. The exact pixel size is a number box beside the size choices.
 
 pub mod ops;
 pub mod panel;
@@ -26,7 +26,7 @@ use fl_format::blobs::Blobs;
 use fl_pixel::convert::apply::{apply_to_pixels, apply_to_shapes, done_words, Lands, Pic, ToPixels, ToShapes};
 use fl_pixel::convert::scope::{bakes_for, covers_layer, picture_count, FramesWhere};
 use fl_pixel::convert::shapes::{trace_advice, Edges, Layering, Split, MAX_TRACE_COLOURS, MIN_TRACE_COLOURS};
-use fl_pixel::convert::size::{bytes_words, grid_bytes, grid_of, size_choices, MAX_PIXEL_SIZE};
+use fl_pixel::convert::size::{bytes_words, grid_bytes, grid_of, size_choices};
 use fl_pixel::convert::Way;
 use fl_pixel::mask::Mask;
 use ops::{frames_open, make_pictures, make_shapes, start_pixels, start_shapes, turn_into_pixels, turn_into_shapes, PixelSettings, ShapeSettings};
@@ -49,6 +49,10 @@ pub struct Convert {
     asks: Queue,
     want: Cell<Option<Way>>,
     open: RefCell<Option<Form>>,
+    /// The clip clicked on the timeline, asked for when the window opens.
+    clicked: Rc<dyn Fn() -> Option<String>>,
+    /// Set when a pixel selection was turned into shapes in its place: the host lets go of it.
+    release: Cell<bool>,
 }
 
 struct Form {
@@ -70,11 +74,18 @@ struct Form {
     made_for: Option<String>,
     moved_at: f64,
     drawn: bool,
+    /// What is typed in the exact pixel size box.
+    size_text: String,
 }
 
 impl Convert {
-    pub fn new(store: Rc<RefCell<Store>>, asks: Queue) -> Rc<Convert> {
-        Rc::new(Convert { store, asks, want: Cell::new(None), open: RefCell::new(None) })
+    pub fn new(store: Rc<RefCell<Store>>, asks: Queue, clicked: Rc<dyn Fn() -> Option<String>>) -> Rc<Convert> {
+        Rc::new(Convert { store, asks, want: Cell::new(None), open: RefCell::new(None), clicked, release: Cell::new(false) })
+    }
+
+    /// True once, after the pixel selection was turned into shapes in its place: it is let go of, as today's does.
+    pub fn take_release(&self) -> bool {
+        self.release.replace(false)
     }
 
     /// Asks for the window to open on a way (the commands and the panel do).
@@ -91,7 +102,7 @@ impl Convert {
         if let Some(way) = self.want.take() {
             let made = {
                 let st = self.store.borrow();
-                source_now(way, &st, mask).map(|src| Form::new(way, src, &st, &shell.prefs_win.choices))
+                source_now(way, &st, mask, (self.clicked)().as_deref()).map(|src| Form::new(way, src, &st, &shell.prefs_win.choices))
             };
             match made {
                 Ok(f) => *self.open.borrow_mut() = Some(f),
@@ -143,6 +154,10 @@ impl Convert {
             }
         };
         if let Some(a) = applied {
+            // Pixels turned into shapes in their place: the selection was of pixels that are gone, so let go of it.
+            if lets_go_of_pixels(fm.way, fm.src.mask.is_some(), fm.sh.where_) {
+                self.release.set(true);
+            }
             let store = self.store.clone();
             self.asks.toast(&done_words(fm.way, &a), ToastOpts { kind: Some(Kind::Success), action: Some(Action::new("Undo", move || {
                 if let Ok(mut s) = store.try_borrow_mut() {
@@ -159,7 +174,7 @@ impl Form {
         let px = start_pixels(&src, &doc, choices);
         let sh = start_shapes(&src, &doc, &st.blobs, choices);
         let area = art_box(&doc, &src);
-        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false }
+        Form { way, src, px, sh, edges_picked: false, doc, blobs: st.blobs.clone(), area, now_pic: None, after_pic: None, note: String::new(), colours_note: String::new(), warn: None, made_for: None, moved_at: 0.0, drawn: false, size_text: String::new() }
     }
 
     fn frames(&self) -> FramesWhere {
@@ -377,12 +392,8 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, fm: &mut Form, choices: &fl_doc::choices
             if way == Way::Pixels {
                 let (dw, dh) = (f(&fm.doc, "width"), f(&fm.doc, "height"));
                 let sizes: Vec<(f64, String, bool, Option<&'static str>)> = size_choices(dw, dh).into_iter().map(|n| (n, if n == 1.0 { "Finest".to_string() } else { format!("{n}×") }, true, None)).collect();
-                if let Some(n) = seg(ui, sk, "convert-size", "Pixel size", fm.px.pixel_size, &sizes) {
+                if let Some(n) = size_row(ui, sk, fm, &sizes) {
                     set_size(fm, n, choices);
-                }
-                let o = controls::slider(ui, sk, "convert-size-n", "Exactly", fm.px.pixel_size, &SliderSpec::new(1.0, MAX_PIXEL_SIZE).step(1.0), &format!("{} page pixels", fm.px.pixel_size), true);
-                if let Some(v) = o.value {
-                    set_size(fm, v.round(), choices);
                 }
                 ui.add_space(8.0);
                 let edges = [(true, "Hard".to_string(), true, Some("Every pixel is fully painted or empty: the pixel art look")), (false, "Soft".to_string(), true, Some("Edge pixels are partly see-through, so shapes look smooth"))];
@@ -475,6 +486,51 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, fm: &mut Form, choices: &fl_doc::choices
     });
 }
 
+/// Pixels that were picked and then turned into shapes in their place are gone, so the selection of them goes too (`ops.ts`).
+pub fn lets_go_of_pixels(way: Way, picked: bool, lands: Lands) -> bool {
+    way == Way::Shapes && picked && lands == Lands::Replace
+}
+
+/// The pixel size: the usual sizes as chips, and the exact number in a box beside them (typing "1" on the way to "12" is allowed; a number that
+/// is not a whole size clamps to the nearest one when you leave the box). Returns the size when it changed.
+fn size_row(ui: &mut egui::Ui, sk: Skin, fm: &mut Form, sizes: &[(f64, String, bool, Option<&'static str>)]) -> Option<f64> {
+    controls::head(ui, sk, "Pixel size", None);
+    ui.add_space(4.0);
+    let mut out = None;
+    let id = Id::unique("convert-size-number");
+    let focused = ui.memory(|m| m.has_focus(id));
+    let now = fm.px.pixel_size;
+    if !focused && fm.size_text.parse::<f64>().ok() != Some(now) {
+        fm.size_text = format!("{now}");
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+        for (i, (v, text, open, why)) in sizes.iter().enumerate() {
+            let resp = chip(ui, sk, Id::unique(("convert-size", i)), text, now == *v, *open);
+            let resp = match why {
+                Some(w) => resp.on_hover_text(*w),
+                None => resp,
+            };
+            if resp.clicked() && *open {
+                out = Some(*v);
+            }
+        }
+        let mut text = fm.size_text.clone();
+        let r = controls::text_box(ui, sk, id, &mut text, 64.0, false, false, true).on_hover_text("The exact pixel size, in page pixels");
+        if r.changed() {
+            if let Some(n) = text.trim().parse::<f64>().ok().filter(|n| n.is_finite()) {
+                let n = fl_pixel::convert::size::clamp_pixel_size(Some(n), now);
+                if n != now {
+                    out = Some(n);
+                }
+            }
+        }
+        fm.size_text = text;
+    });
+    ui.add_space(8.0);
+    out
+}
+
 fn set_size(fm: &mut Form, n: f64, choices: &fl_doc::choices::Choices) {
     fm.px.pixel_size = n;
     if !fm.edges_picked {
@@ -487,6 +543,19 @@ pub fn register(table: &mut CommandTable, c: &Rc<Convert>) {
     for way in [Way::Pixels, Way::Shapes] {
         let (cv, cv2) = (c.clone(), c.clone());
         let id = if way == Way::Pixels { "convert.toPixels" } else { "convert.toShapes" };
-        table.register(id, Handler::new(move || cv.ask(way)).enabled(move || cv2.store.try_borrow().map(|s| source_now(way, &s, None).is_ok()).unwrap_or(false)));
+        table.register(id, Handler::new(move || cv.ask(way)).enabled(move || cv2.store.try_borrow().map(|s| source_now(way, &s, None, (cv2.clicked)().as_deref()).is_ok()).unwrap_or(false)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_pixel_selection_is_let_go_of_only_when_picked_pixels_were_turned_in_their_place() {
+        assert!(lets_go_of_pixels(Way::Shapes, true, Lands::Replace));
+        assert!(!lets_go_of_pixels(Way::Shapes, true, Lands::Beside), "beside leaves the pixels, so the selection stays");
+        assert!(!lets_go_of_pixels(Way::Shapes, false, Lands::Replace), "nothing was picked");
+        assert!(!lets_go_of_pixels(Way::Pixels, true, Lands::Replace), "shapes into pixels never touches a pixel selection");
     }
 }

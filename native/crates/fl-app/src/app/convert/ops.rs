@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn shapes_become_pixels_on_a_new_layer_and_one_undo_takes_it_back() {
         let mut store = Store::new(doc());
-        let src = source_now(Way::Pixels, &store, None).expect("a vector layer with shapes can be turned");
+        let src = source_now(Way::Pixels, &store, None, None).expect("a vector layer with shapes can be turned");
         let choices = Choices::new(fl_doc::owners::Owners::new(), None);
         let st = PixelSettings { pixel_size: 4.0, edges: "hard", ..start_pixels(&src, store.doc(), &choices) };
         let a = turn_into_pixels(&mut store, &src, &st).expect("it turned");
@@ -313,11 +313,11 @@ mod tests {
     #[test]
     fn pixels_become_shapes_that_keep_their_colour_and_replace_takes_the_originals_place() {
         let mut store = Store::new(doc());
-        let src = source_now(Way::Pixels, &store, None).unwrap();
+        let src = source_now(Way::Pixels, &store, None, None).unwrap();
         let choices = Choices::new(fl_doc::owners::Owners::new(), None);
         let px = PixelSettings { pixel_size: 4.0, edges: "hard", ..start_pixels(&src, store.doc(), &choices) };
         let a = turn_into_pixels(&mut store, &src, &px).unwrap();
-        let src = source_now(Way::Shapes, &store, None).expect("the pixel layer can be traced");
+        let src = source_now(Way::Shapes, &store, None, None).expect("the pixel layer can be traced");
         assert_eq!(s_or_empty(&src.layer, "id"), a.layer_id);
         let sh = ShapeSettings { where_: Lands::Replace, ..start_shapes(&src, store.doc(), &store.blobs, &choices) };
         let b = turn_into_shapes(&mut store, &src, &sh).expect("it traced");
@@ -337,7 +337,7 @@ mod tests {
         d["drawings"]["dv"]["shapes"].as_array_mut().unwrap().push(json!({"id": "r2", "type": "fill", "paths": [{"closed": true, "points": [{"x": 44, "y": 44}, {"x": 60, "y": 44}, {"x": 60, "y": 60}, {"x": 44, "y": 60}]}], "color": "#0000ff", "opacity": 1}));
         let mut store = Store::new(d);
         store.set_ui(UiPatch { selection: Some(vec!["r2".into()]), ..Default::default() });
-        let src = source_now(Way::Pixels, &store, None).unwrap();
+        let src = source_now(Way::Pixels, &store, None, None).unwrap();
         assert_eq!(src.selection, vec!["r2".to_string()]);
         let choices = Choices::new(fl_doc::owners::Owners::new(), None);
         let st = PixelSettings { pixel_size: 4.0, edges: "hard", where_: Lands::Replace, ..start_pixels(&src, store.doc(), &choices) };
@@ -355,7 +355,38 @@ mod tests {
         let mut d = doc();
         d["drawings"]["dv"]["shapes"] = json!([]);
         let store = Store::new(d);
-        assert_eq!(source_now(Way::Pixels, &store, None).err().as_deref(), Some("There are no shapes on this layer yet."));
-        assert_eq!(source_now(Way::Shapes, &store, None).err().as_deref(), Some("Pick a pixel layer first."));
+        assert_eq!(source_now(Way::Pixels, &store, None, None).err().as_deref(), Some("There are no shapes on this layer yet."));
+        assert_eq!(source_now(Way::Shapes, &store, None, None).err().as_deref(), Some("Pick a pixel layer first."));
+    }
+
+    #[test]
+    fn the_clip_you_clicked_is_the_one_this_clip_means() {
+        let mut d = doc();
+        d["clips"] = json!([{"id": "c-a", "name": "A", "start": 0, "end": 1}, {"id": "c-b", "name": "B", "start": 1, "end": 1}]);
+        let mut store = Store::new(d);
+        store.set_ui(UiPatch { frame: Some(1.0), ..Default::default() });
+        assert_eq!(source_now(Way::Pixels, &store, None, None).unwrap().clip, Some((0.0, 1.0)), "with none clicked, the first clip the frame is in");
+        assert_eq!(source_now(Way::Pixels, &store, None, Some("c-b")).unwrap().clip, Some((1.0, 1.0)), "the clicked one holds the frame, so it is the one");
+        store.set_ui(UiPatch { frame: Some(0.0), ..Default::default() });
+        assert_eq!(source_now(Way::Pixels, &store, None, Some("c-b")).unwrap().clip, Some((0.0, 1.0)), "a clicked clip that does not hold the frame is left alone");
+    }
+
+    #[test]
+    fn turning_the_open_board_leaves_the_drawings_of_the_boards_that_are_not_open() {
+        let mut d = doc();
+        d["artboards"] = json!([
+            {"id": "b1", "name": "Board 1", "x": 0, "y": 0},
+            {"id": "b2", "name": "Board 2", "x": 100, "y": 0, "content": {"layers": [{"id": "v9", "name": "Other", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c9", "start": 0, "length": 1, "drawingId": "d9"}]}]}}
+        ]);
+        d["activeArtboard"] = json!("b1");
+        d["drawings"]["d9"] = json!({"id": "d9", "kind": "vector", "shapes": []});
+        let mut store = Store::new(d);
+        let src = source_now(Way::Pixels, &store, None, None).unwrap();
+        let choices = Choices::new(fl_doc::owners::Owners::new(), None);
+        let st = PixelSettings { pixel_size: 4.0, edges: "hard", where_: Lands::Replace, ..start_pixels(&src, store.doc(), &choices) };
+        turn_into_pixels(&mut store, &src, &st).expect("it turned");
+        assert!(store.doc()["drawings"].get("d9").is_some(), "the board that is not open keeps its drawing");
+        assert!(store.doc()["drawings"].get("dv").is_none(), "the one that was turned in its place is tidied away");
+        assert_eq!(list(&store.doc()["artboards"][1]["content"], "layers").len(), 1);
     }
 }

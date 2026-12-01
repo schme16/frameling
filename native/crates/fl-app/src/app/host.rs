@@ -328,7 +328,10 @@ impl App {
         crate::app::draw::pixel::way_cmds::register(&mut shell.commands, &boards, &shell.asks);
         let ways = crate::app::ways::Ways::new(boards.clone(), shell.asks.clone());
         crate::app::ways::register(&mut shell.commands, &ways);
-        let convert = crate::app::convert::Convert::new(store.clone(), shell.asks.clone());
+        let convert = {
+            let tl = timeline.clone();
+            crate::app::convert::Convert::new(store.clone(), shell.asks.clone(), Rc::new(move || tl.try_borrow().ok().and_then(|t| t.tl.clip_id.clone())))
+        };
         crate::app::convert::register(&mut shell.commands, &convert);
         dock.plug(Box::new(crate::app::convert::panel::ConvertPanel::new(convert.clone())));
         dock.plug(Box::new(crate::app::boards::panel::ArtboardsPanel::new(boards.clone())));
@@ -356,7 +359,7 @@ impl App {
         let brushes_for_editor = brushes.clone();
         {
             let model = dock.model.clone();
-            crate::app::brushes::commands::register(&mut shell.commands, &shell.registry, &brushes, &store, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
+            crate::app::brushes::commands::register(&mut shell.commands, &shell.registry, &brushes, &store, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)), &draw.cmds);
         }
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone()).with_library(brushes.clone()).with_tiles(tile_hub.clone())));
         dock.plug(Box::new(crate::app::tiles::panel::TilesetPanel::new(tile_hub.clone())));
@@ -1341,6 +1344,12 @@ impl eframe::App for App {
         }
         self.recolour.show(&ctx, &mut self.shell, self.draw.px.selection());
         self.convert.show(&ctx, &mut self.shell, self.draw.px.selection());
+        if self.convert.take_release() {
+            let mut store = self.store.borrow_mut();
+            let (camera, zoom) = (crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing), self.canvas.zoom());
+            let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera };
+            self.draw.set_pixel_selection(None, &mut cx);
+        }
         if self.tip_editor.wants_source() {
             let mut store = self.store.borrow_mut();
             let (camera, zoom) = (crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing), self.canvas.zoom());

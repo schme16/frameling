@@ -222,6 +222,15 @@ impl ToolOptionsPanel {
         }
         if let Some(lib) = self.library.clone() {
             crate::app::brushes::picker::actions(&lib, ui, s);
+            ui.add_space(6.0);
+            let picked = cx.store.try_borrow().map(|st| !st.ui().selection.is_empty()).unwrap_or(false);
+            let clicked = controls::button(ui, s, "tip-from-selection", "Brush from selection", true, true).on_hover_text("Turn the shapes you picked into a stamp brush. Pick them first with the Select tool (V).").clicked();
+            if clicked {
+                cx.shell.request("brush.fromSelection");
+            }
+            if !picked {
+                controls::tip(ui, s, "Pick some shapes first, then make a brush from them.");
+            }
         }
         ui.add_space(GAP);
         let id = "tool-more-brush";
