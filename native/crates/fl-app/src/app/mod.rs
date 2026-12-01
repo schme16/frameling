@@ -11,6 +11,7 @@ pub mod drawings;
 pub mod effects;
 pub mod export;
 pub mod files;
+pub mod help;
 pub mod history;
 pub mod host;
 pub mod layers;

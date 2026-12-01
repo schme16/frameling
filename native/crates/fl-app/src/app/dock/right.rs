@@ -83,6 +83,8 @@ impl Dock {
             return;
         }
         let Some(id) = plan.active.clone().filter(|a| plan.tabs.contains(a)) else { return };
+        // F1 anywhere over the panel reads its help page.
+        crate::app::help::point_at_rect(ui.ctx(), rect, &help_of(env, &id, "panels"));
         // The heading: the panel's icon and name, help, and close.
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), 40.0));
         let icon = self.icon_of(&id);
@@ -93,7 +95,7 @@ impl Dock {
         let close = Rect::from_center_size(pos2(head.right() - 6.0 - 13.0, head.center().y + 1.0), vec2(26.0, 26.0));
         let help = Rect::from_center_size(pos2(close.left() - 8.0 - 13.0, close.center().y), vec2(26.0, 26.0));
         if self.icon_btn(ui, env, skin, help, "help", 14.0, &format!("What is {title}?"), Id::new(("rd-help", id.as_str()))) {
-            self.shared.notes.borrow_mut().push("The help pages are not in the native app yet.".into());
+            crate::app::help::ask(ui.ctx(), &help_of(env, &id, "panels"), None);
         }
         if self.icon_btn(ui, env, skin, close, "close", 13.0, &format!("Close {title}"), Id::new(("rd-close", id.as_str()))) && !self.refuse(env.shell, super::lock::Doing::Arrange) {
             self.model.borrow_mut().hide_panel(&id);
@@ -136,12 +138,13 @@ impl Dock {
             let w = ui.available_width();
             // The heading.
             let (head, _) = ui.allocate_exact_size(vec2(w, 40.0), Sense::hover());
+            crate::app::help::point_at_rect(ui.ctx(), head, "properties");
             env.shell.icons_mut().paint_at(ui, "sliders", pos2(head.left() + 12.0 + 8.0, head.center().y + 1.0), 16.0, pal.text);
             let g = layout_job(ui, "Properties", font(skin.look, 800, 14.0), pal.text, 200.0);
             ui.painter().galley(pos2(head.left() + 12.0 + 16.0 + 8.0, head.center().y + 1.0 - g.size().y / 2.0), g, Color32::PLACEHOLDER);
             let help = Rect::from_center_size(pos2(head.right() - 6.0 - 13.0, head.center().y + 1.0), vec2(26.0, 26.0));
             if self.icon_btn(ui, env, skin, help, "help", 14.0, "What's this?", Id::new("rd-props-help")) {
-                self.shared.notes.borrow_mut().push("The help pages are not in the native app yet.".into());
+                crate::app::help::ask(ui.ctx(), "properties", None);
             }
             for id in &sections {
                 self.section(ui, env, skin, layout, id, &sections, w);
@@ -163,6 +166,7 @@ impl Dock {
             ui.scroll_to_rect(head, Some(egui::Align::TOP));
         }
         ui.painter().line_segment([pos2(head.left(), head.top()), pos2(head.right(), head.top())], Stroke::new(1.0, pal.line_soft));
+        crate::app::help::point_at_rect(ui.ctx(), head, &help_of(env, id, "properties"));
         let help_r = Rect::from_center_size(pos2(head.right() - 6.0 - 12.0, head.center().y), vec2(24.0, 24.0));
         let toggle = Rect::from_min_max(pos2(head.left() + 4.0, head.top() + 1.0), pos2(help_r.left() - 2.0, head.bottom()));
         let resp = ui.interact(toggle, Id::new(("rd-sec", id)), Sense::click_and_drag()).hand();
@@ -207,7 +211,7 @@ impl Dock {
             self.tip(ui, &resp, &format!("{} {title}", if open { "Fold" } else { "Open" }), Some(&format!("{blurb} Alt-click to open only this one.")), &[]);
         }
         if self.icon_btn(ui, env, skin, help_r, "help", 13.0, &format!("What is {title}?"), Id::new(("rd-sec-help", id))) {
-            self.shared.notes.borrow_mut().push("The help pages are not in the native app yet.".into());
+            crate::app::help::ask(ui.ctx(), &help_of(env, id, "properties"), None);
         }
         if open {
             // A panel that has no body here yet says so, in a small box; one that has its own body gets room to draw.
@@ -448,4 +452,9 @@ fn wrap_centered(ui: &Ui, text: &str, f: egui::FontId, c: Color32, width: f32) -
     job.halign = egui::Align::Center;
     let g = ui.painter().layout_job(job);
     g
+}
+
+/// The help topic a panel names (`panel.help`), or `fallback` when it names none.
+fn help_of(env: &Env, id: &str, fallback: &str) -> String {
+    env.shell.registry.get_panel(id).and_then(|p| p.help.clone()).unwrap_or_else(|| fallback.to_string())
 }

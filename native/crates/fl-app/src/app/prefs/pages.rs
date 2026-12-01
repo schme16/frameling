@@ -23,7 +23,7 @@ pub struct PageInfo {
     pub label: &'static str,
     /// The icon on the tab.
     pub icon: &'static str,
-    /// The help topic the page opens (the help pages are not in the native app yet).
+    /// The help topic the page opens (F1 over the page, and the `?`).
     #[allow(dead_code)]
     pub help: &'static str,
 }

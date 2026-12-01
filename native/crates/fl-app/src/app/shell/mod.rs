@@ -100,6 +100,8 @@ pub struct Shell {
     pub prefs_win: PrefsWindow,
     /// The question sheet and the toasts: what `with_choice` asks and tells with.
     pub asks: crate::app::ask::Queue,
+    /// The help window: the topics, the search and the pictures and clips.
+    pub help: crate::app::help::Help,
     /// The interface size the window was last given.
     zoom: f32,
     queue: Vec<String>,
@@ -161,6 +163,7 @@ impl Shell {
             slots: Vec::new(),
             prefs_win,
             asks,
+            help: crate::app::help::Help::new(),
             zoom: 1.0,
             queue: Vec::new(),
             space_held: false,
@@ -324,6 +327,10 @@ impl Shell {
                 self.close_overlays();
                 self.prefs_win.open_at(PrefsPage::General, None, None);
             }
+            Builtin::Help => {
+                let topic = crate::app::help::pointed_topic(ctx, &self.registry);
+                self.open_help(topic.as_deref(), None, None);
+            }
             Builtin::SearchSettings => {
                 self.close_overlays();
                 self.prefs_win.open_search();
@@ -397,6 +404,10 @@ impl Shell {
         if (self.zoom - want).abs() > f32::EPSILON {
             ctx.set_zoom_factor(want);
             self.zoom = want;
+        }
+        crate::app::help::roll_pointer(ctx);
+        for (topic, anchor) in crate::app::help::take_requests(ctx) {
+            self.open_help(Some(&topic), anchor.as_deref(), None);
         }
         self.read_keys(ctx);
         let todo: Vec<String> = std::mem::take(&mut self.queue);
@@ -533,10 +544,10 @@ impl Shell {
                     let h = self.hits.get(i)?;
                     let it = &h.item;
                     let cmd = it.command.as_ref();
-                    let enabled = cmd.is_some_and(|c| self.enabled(c));
+                    // A help row always opens its page; a command row is as live as the command.
+                    let enabled = cmd.is_none_or(|c| self.enabled(c));
                     let why = match cmd {
                         Some(c) if !enabled => self.why_not(c),
-                        None => Some("The help pages are not in the native app yet".to_string()),
                         _ => None,
                     };
                     Some(palette_ui::Row {
@@ -646,6 +657,15 @@ impl Shell {
                 self.choose_hit(i);
             }
         }
+        if self.help.open {
+            let waiting_for = self.asks.front().map(|f| f.0.title.clone());
+            let mode = self.mode();
+            let mut model = crate::app::help::Model { registry: &self.registry, pal: &pal, look, icons: &mut self.icons, mode, reduce_motion: self.prefs.reduce_motion, show_quill: self.prefs.show_quill, waiting_for };
+            let out = self.help.show(ctx, &mut model);
+            if let Some(id) = out.command {
+                self.request(&id);
+            }
+        }
         if self.prefs_win.open {
             let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac };
             let out = self.prefs_win.show(ctx, &mut model);
@@ -655,17 +675,19 @@ impl Shell {
             if let Some(say) = out.say {
                 self.say(say);
             }
-            if out.help_for.is_some() {
-                self.say("The help pages are not in the native app yet.".to_string());
+            if let Some(q) = out.help_for {
+                self.open_help(None, None, Some(&q));
             }
         }
-        // The question sheet comes over everything else; toasts sit at the bottom.
-        crate::app::ask::sheet::show(ctx, &self.asks, &self.prefs_win.choices, &pal, look, &mut self.icons);
+        // The question sheet comes over everything else, unless the help is open: then it waits (the help says so) and comes back.
+        if !self.help.open {
+            crate::app::ask::sheet::show(ctx, &self.asks, &self.prefs_win.choices, &pal, look, &mut self.icons);
+        }
         crate::app::ask::toast::show(ctx, &self.asks, &pal, look, &mut self.icons);
         for r in self.asks.take_requests() {
             match r {
                 crate::app::ask::Request::OpenPrefs(page) => self.open_prefs(&page, None),
-                crate::app::ask::Request::Help { .. } => self.say("The help pages are not in the native app yet.".to_string()),
+                crate::app::ask::Request::Help { topic, anchor } => self.open_help(Some(&topic), anchor.as_deref(), None),
             }
         }
         if let Some((msg, _)) = self.notice.clone() {
@@ -703,7 +725,11 @@ impl Shell {
         };
         let (id, cmd) = (h.item.id.clone(), h.item.command.clone());
         let Some(c) = cmd else {
-            self.say("The help pages are not in the native app yet.".to_string());
+            // A help row: its page opens, with the question sheet that was waiting stepping aside.
+            self.palette.open = false;
+            self.prefs.note_recent(&id);
+            self.save_prefs = true;
+            self.open_help(Some(&id), None, None);
             return;
         };
         if !self.enabled(&c) {
@@ -771,6 +797,14 @@ impl Shell {
         self.menu.close();
         self.palette.open = false;
         self.prefs_win.close();
+        self.help.close();
+    }
+
+    /// Opens the help on a topic (and a heading in it), or on the contents; `query` starts a search. Whatever was open steps aside.
+    pub fn open_help(&mut self, topic: Option<&str>, anchor: Option<&str>, query: Option<&str>) {
+        self.menu.close();
+        self.palette.open = false;
+        self.help.open_at(&self.registry, topic, anchor, query);
     }
 
     /// Opens Preferences at a page (by its id), with something typed in the search box if given (for a harness).

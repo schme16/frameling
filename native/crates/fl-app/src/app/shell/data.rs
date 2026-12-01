@@ -11,6 +11,8 @@ use fl_doc::registry::{Command, HelpTopic, PanelDef, Registry, Tool};
 use serde_json::Value;
 
 pub static CATALOGUE: &[u8] = include_bytes!("../../../../../goldens/registry/catalogue.json.gz");
+/// The words of every help topic, by topic id (`help-bodies.json.gz`): in the program, read when the help is first opened.
+pub static HELP_BODIES: &[u8] = include_bytes!("../../../../../goldens/registry/help-bodies.json.gz");
 pub static THEMES: &str = include_str!("../../../../../goldens/shell/themes.json");
 pub static MENUS: &str = include_str!("../../../../../goldens/shell/menus.json");
 pub static PREFS_TABLES: &str = include_str!("../../../../../goldens/prefs/tables.json");
@@ -54,4 +56,9 @@ pub fn load_catalogue() -> (Registry, Vec<ChoiceDef>) {
     }
     let choices = cat["choices"].as_array().into_iter().flatten().filter_map(ChoiceDef::from_json).collect();
     (reg, choices)
+}
+
+/// The help words as the registry takes them (`loadHelpBodies`).
+pub fn help_bodies() -> std::collections::HashMap<String, String> {
+    gunzip_json(HELP_BODIES).as_object().into_iter().flatten().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()
 }

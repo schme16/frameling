@@ -175,6 +175,7 @@ impl App {
         dock.plug(Box::new(crate::app::particles::panel::ParticlesPanel::new()));
         crate::app::particles::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &dock.model);
         dock.plug(Box::new(crate::app::history::HistoryPanel));
+        dock.plug(Box::new(crate::app::help::panel::HelpPanel::new()));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         // Bones: the commands, the Rig panel and the tools' options (the tools themselves are fed from the pen, below).
         let rig = crate::app::rig::Rig::new();
@@ -233,7 +234,7 @@ impl App {
             } else {
                 app.files.show_named(name);
             }
-        } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && app.draw.dab.demo.is_none() {
+        } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && args.help.is_none() && app.draw.dab.demo.is_none() {
             // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
             // asked for on the command line, goes straight to the work.
             app.files.open_welcome();
@@ -347,6 +348,19 @@ impl App {
             if let Err(e) = self.shell.prefs_win.choices.with_choice(id, |_| {}, &opts) {
                 eprintln!("--ask: {e}");
             }
+        }
+        if let Some(h) = &a.help {
+            match h.strip_prefix('?') {
+                Some(words) => self.shell.open_help(None, None, Some(words)),
+                None => {
+                    let (topic, anchor) = match h.split_once('#') {
+                        Some((t, a)) => (t, Some(a)),
+                        None => (h.as_str(), None),
+                    };
+                    self.shell.open_help((topic != "contents").then_some(topic), anchor, None);
+                }
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if let Some(p) = &a.prefs {
             match p.split_once(':') {
@@ -566,6 +580,8 @@ impl eframe::App for App {
         self.page_settings.show(&ctx, &mut self.shell, &self.edit_state);
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state);
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
+        // The help reads over every window that raises itself.
+        self.shell.help.raise(&ctx);
         // The one tip that is wanted, drawn last so it sits over everything.
         crate::app::shell::tip::draw(&ctx, self.shell.palette(), self.shell.look());
         if let Some(cpu) = frame.info().cpu_usage {
