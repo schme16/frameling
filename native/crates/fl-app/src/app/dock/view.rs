@@ -33,7 +33,13 @@ pub fn dashed(ui: &Ui, rect: Rect, stroke: Stroke) {
 
 impl Dock {
     pub fn draw_main(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, avail: Rect, centre: &mut dyn FnMut(&mut Ui, Rect)) {
-        let layout = self.model.borrow().layout().clone();
+        let mut layout = self.model.borrow().layout().clone();
+        // On a small screen the panels start a little smaller (what was dragged to a size of your own is left alone).
+        if crate::app::more6::screen::is_compact() {
+            for z in crate::app::dock::model::ZONES {
+                layout[z].size = crate::app::more6::screen::fit_zone_size(z, layout[z].size, true);
+            }
+        }
         // The page behind the zones: the gaps between them are this colour, not the window's own.
         ui.painter().rect_filled(avail, 0.0, skin.pal.bg);
         let gaps = Gaps { gap: skin.m.gap, pad: skin.m.pad, tab_h: skin.m.tab_h, right_rail: if env.shell.prefs.right_side == crate::app::prefs::fields::RightSide::Tabs { 0.0 } else { super::right::RAIL_W } };

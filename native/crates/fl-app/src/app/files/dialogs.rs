@@ -274,7 +274,7 @@ pub fn place(path: &str) -> String {
 }
 
 /// A little picture in a box the same size with or without one, so nothing jumps as pictures arrive.
-fn picture_box(ui: &mut Ui, cx: &mut Cx, size: egui::Vec2, tex: Option<&TextureHandle>) {
+pub(crate) fn picture_box(ui: &mut Ui, cx: &mut Cx, size: egui::Vec2, tex: Option<&TextureHandle>) {
     let (r, _) = ui.allocate_exact_size(size, Sense::hover());
     let m = cx.look.metrics();
     let p = ui.painter().clone();

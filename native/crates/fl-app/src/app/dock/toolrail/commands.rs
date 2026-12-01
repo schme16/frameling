@@ -28,11 +28,12 @@ pub struct Mirror {
     pub width: f64,
     pub width_custom: bool,
     pub width_least: f64,
+    pub editing: bool,
 }
 
 impl Default for Mirror {
     fn default() -> Mirror {
-        Mirror { place: ToolsPlace::Zone(Zone::Left), locked: false, changed: false, size: RailSize::Medium, names: true, style: RailStyle::Two, grey: false, any_away: false, folded_in_use: false, width: 94.0, width_custom: false, width_least: 50.0 }
+        Mirror { place: ToolsPlace::Zone(Zone::Left), locked: false, changed: false, size: RailSize::Medium, names: true, style: RailStyle::Two, grey: false, any_away: false, folded_in_use: false, width: 94.0, width_custom: false, width_least: 50.0, editing: false }
     }
 }
 
@@ -58,6 +59,7 @@ pub fn register(shell: &mut Shell, shared: &Rc<Shared>) {
     reg("view.toolsReset", Handler::new(ask("view.toolsReset")).enabled(mirror(|m| m.changed)));
     reg("view.lockTools", Handler::new(ask("view.lockTools")).checked(mirror(|m| m.locked)));
     reg("view.toolHide", Handler::new(ask("view.toolHide")));
+    reg("view.toolbarBuilder", Handler::new(ask("view.toolbarBuilder")).checked(mirror(|m| m.editing)));
     reg("view.toolsShowAll", Handler::new(ask("view.toolsShowAll")).enabled(mirror(|m| m.any_away)));
     reg("view.toolGroupFold", Handler::new(ask("view.toolGroupFold")).enabled(mirror(|m| m.style == RailStyle::Two)).checked(mirror(|m| m.folded_in_use)));
     reg("view.toolGroupStart", Handler::new(ask("view.toolGroupStart")));
@@ -98,6 +100,7 @@ impl Dock {
             width,
             width_custom: m.state.rail_widths.as_ref().is_some_and(|r| r.contains_key(&m.state.workspace_id)),
             width_least: min_rail_width(&sizes),
+            editing: self.rail.editing,
         };
     }
 
@@ -134,6 +137,7 @@ impl Dock {
                     let on = self.model.borrow().is_locked(LockKind::Tools);
                     self.model.borrow_mut().set_lock(LockKind::Tools, !on);
                 }
+                "view.toolbarBuilder" => self.toggle_builder(),
                 "view.toolHide" => {
                     self.arrange(env.shell, |g| hide_tool(g, &tool, &mates));
                 }

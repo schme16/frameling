@@ -746,6 +746,16 @@ impl Files {
         let _ = acts;
     }
 
+    /// Whether a quit is waiting on something: the question about unsaved work, or a save that the quit follows.
+    pub fn quit_waiting(&self) -> bool {
+        let quit = |a: &Option<After>| matches!(a, Some(After::Quit));
+        let busy = match &self.busy {
+            Busy::Idle => false,
+            Busy::Asking { after, .. } | Busy::Choosing { after, .. } | Busy::Copying { after, .. } | Busy::Writing { after, .. } => quit(after),
+        };
+        self.quit_after_write || busy || self.unsaved.as_ref().is_some_and(|u| quit(&u.after)) || self.queued.as_ref().is_some_and(|(_, _, a)| quit(a))
+    }
+
     /// A picture or measuring run closes the window itself, with nothing to ask.
     pub fn never_ask_on_close(&mut self) {
         self.allow_close = true;

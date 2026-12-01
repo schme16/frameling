@@ -114,6 +114,8 @@ pub struct RailUi {
     pub hits: Hits,
     pub prev_hits: Hits,
     pub last_tool: String,
+    /// The Change the tools panel is open (`view.toolbarBuilder`).
+    pub editing: bool,
     /// Where the rail was drawn last (for the pull-out and the tips).
     pub nav: Option<Rect>,
     /// The line for a screen reader after a move; shown as a note too.
@@ -122,7 +124,7 @@ pub struct RailUi {
 
 impl RailUi {
     pub fn new(table: ToolTable) -> RailUi {
-        RailUi { table, front: HashMap::new(), fly: None, drag: None, hold: None, held_fired: false, pull: None, carry: None, hits: Hits::default(), prev_hits: Hits::default(), last_tool: String::new(), nav: None, note: String::new() }
+        RailUi { table, front: HashMap::new(), fly: None, drag: None, hold: None, held_fired: false, pull: None, carry: None, hits: Hits::default(), prev_hits: Hits::default(), last_tool: String::new(), editing: false, nav: None, note: String::new() }
     }
 }
 
@@ -131,7 +133,7 @@ fn settings(env: &mut Env) -> RailSettings {
     let ch = &env.shell.prefs_win.choices;
     RailSettings {
         style: if p.tool_rail == crate::app::prefs::fields::ToolRail::Stacked { RailStyle::Stacked } else { RailStyle::Two },
-        size: match p.tool_size {
+        size: match crate::app::more6::screen::fit_tool_size(p.tool_size, crate::app::more6::screen::is_compact()) {
             crate::app::prefs::fields::ToolSize::Small => RailSize::Small,
             crate::app::prefs::fields::ToolSize::Medium => RailSize::Medium,
             crate::app::prefs::fields::ToolSize::Large => RailSize::Large,
@@ -183,7 +185,10 @@ impl Dock {
 
     /// The width of the rail when it stands on a side or floats.
     fn rail_width(&self, set: RailSettings, s: &RailSizes) -> f64 {
-        rail_width_now(self.model.borrow().rail_width_of(), s, set.style, set.names)
+        // On a small screen the rail starts four buttons across, unless a width was pulled to something else.
+        let saved = self.model.borrow().rail_width_of();
+        let saved = if saved.is_none() && crate::app::more6::screen::is_compact() { Some(crate::app::more6::screen::compact_rail_width(s)) } else { saved };
+        rail_width_now(saved, s, set.style, set.names)
     }
 
     // ------------------------------------------------------------ drawing
@@ -361,6 +366,7 @@ impl Dock {
         // The pull-out hangs off the button it came from; the ghost follows the pointer.
         self.fly_ui(ui.ctx(), env, skin, plan, place);
         self.carried_ghost(ui.ctx(), env, skin, plan);
+        self.builder_ui(ui.ctx(), env, skin, plan, rect, place);
     }
 
     /// Where everything goes, measured from the top left of the rail's inside (or, sideways, along its length).
@@ -667,8 +673,8 @@ impl Dock {
                     self.tip(ui, &resp, &format!("{} put away", plan.away_count), Some("Press to see them and bring any back."), &[]);
                 }
                 if resp.clicked() {
-                    // The panel that changes the tools is not in the native app yet: the tools come back from the menu.
-                    self.rail_menu_at(r.left_bottom(), plan, None, None);
+                    // The panel that changes the tools has the shelf: the tools come back from it.
+                    self.rail.editing = true;
                 }
             }
         }
