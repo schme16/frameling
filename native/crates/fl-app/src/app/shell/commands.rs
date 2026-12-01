@@ -21,13 +21,15 @@ pub struct Handler {
     pub checked: Option<Rc<dyn Fn() -> bool>>,
     /// What would turn it on, asked only while `enabled` says no.
     pub reason: Option<Rc<dyn Fn() -> Option<String>>>,
+    /// The words to show in menus and the palette in place of the command's label (Undo says which step: "Undo Draw stroke").
+    pub label: Option<Rc<dyn Fn() -> Option<String>>>,
     /// A held key runs it again and again (stepping frames, zooming). Off, a held key runs it once.
     pub repeats: bool,
 }
 
 impl Handler {
     pub fn new(run: impl Fn() + 'static) -> Handler {
-        Handler { run: Rc::new(run), enabled: None, checked: None, reason: None, repeats: false }
+        Handler { run: Rc::new(run), enabled: None, checked: None, reason: None, label: None, repeats: false }
     }
     pub fn enabled(mut self, f: impl Fn() -> bool + 'static) -> Handler {
         self.enabled = Some(Rc::new(f));
@@ -39,6 +41,10 @@ impl Handler {
     }
     pub fn repeats(mut self) -> Handler {
         self.repeats = true;
+        self
+    }
+    pub fn label(mut self, f: impl Fn() -> Option<String> + 'static) -> Handler {
+        self.label = Some(Rc::new(f));
         self
     }
     pub fn reason(mut self, f: impl Fn() -> Option<String> + 'static) -> Handler {

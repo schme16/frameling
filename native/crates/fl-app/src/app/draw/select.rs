@@ -199,6 +199,11 @@ fn handle_box(b: ShapeBox, parts: &PartMap, zoom: f64) -> ShapeBox {
 }
 
 impl SelectState {
+    /// A lasso or polygon is left open, waiting for its next corner (Undo takes the last one back).
+    pub fn lasso_open(&self) -> bool {
+        self.g.as_ref().is_some_and(|g| g.open && g.lasso.is_some())
+    }
+
     pub fn busy(&self) -> bool {
         self.g.is_some()
     }
