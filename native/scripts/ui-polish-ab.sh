@@ -76,7 +76,9 @@ print(json.dumps({"a": a, "b": b}))
 PY
 mv_() { echo "mousemove $(python3 -c "import json;g=json.load(open('$work/geo.json'))['$1']['$2'];print(int(g[0]),int(g[1]))")"; }
 both() { DISPLAY=:$DA xdotool $(mv_ a "$1") $2 & XA=$!; DISPLAY=:$DB xdotool $(mv_ b "$1") $2 & XB=$!; wait $XA $XB; }
-shot() { DISPLAY=:$DA import -window root "$work/$1-a.png"; DISPLAY=:$DB import -window root "$work/$1-b.png"; }
+# ffmpeg's X grab draws the pointer (ImageMagick's import leaves it out).
+grab() { ffmpeg -y -loglevel error -f x11grab -draw_mouse 1 -video_size ${W}x${H} -i ":$1+0,0" -frames:v 1 "$2" </dev/null; }
+shot() { grab $DA "$work/$1-a.png"; grab $DB "$work/$1-b.png"; }
 side() { convert "$work/$1-a.png" -crop $2 +repage "$work/$1-ca.png"; convert "$work/$1-b.png" -crop $2 +repage "$work/$1-cb.png"; convert "$work/$1-ca.png" "$work/$1-cb.png" +append "$out/$3-$theme-side-by-side.png"; }
 
 # A long menu at the bottom: right-click a drawing on the bottom layer.
