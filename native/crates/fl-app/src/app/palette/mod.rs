@@ -7,6 +7,7 @@
 
 #![allow(deprecated)]
 
+pub mod commands;
 pub mod ops;
 
 use crate::app::controls::{self, Skin};
@@ -25,7 +26,7 @@ use fl_doc::colour::parse_hex;
 use fl_doc::jv::{list, s};
 use fl_doc::store::Store;
 use fl_pixel::palette::{colour_use, insert_colour, make_ramp, move_colour, ramps, remove_colour, starter_palettes, toggle_ramp_start, Palette, MAX_PALETTE};
-use fl_pixel::palette_io::{palette_from_pixels, parse_palette_file, write_palette, Format};
+use fl_pixel::palette_io::{palette_from_pixels, parse_palette_file, Format};
 use fl_pixel::quantise::{clamp_colours, DEFAULT_COLOURS, MAX_COLOURS, MIN_COLOURS};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -75,7 +76,17 @@ impl Picture {
     }
 }
 
+/// What the palette commands (`commands.rs`) hand to the panel, which owns the picture window: asked in the next frame it draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Req {
+    Load,
+    FromPicture,
+}
+
+pub type Reqs = Rc<RefCell<Vec<Req>>>;
+
 pub struct PalettePanel {
+    reqs: Reqs,
     choices: Choices,
     recent: Rc<RefCell<Recent>>,
     name: String,
@@ -96,8 +107,14 @@ pub struct PalettePanel {
 }
 
 impl PalettePanel {
+    /// Shares the queue the palette commands use for what needs the panel's window.
+    pub fn with_reqs(mut self, reqs: Reqs) -> PalettePanel {
+        self.reqs = reqs;
+        self
+    }
+
     pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>) -> PalettePanel {
-        PalettePanel { wells, choices, recent, name: String::new(), name_for: String::new(), menu: None, pick: None, edit: None, picker: None, picture: None, drag: None }
+        PalettePanel { reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), menu: None, pick: None, edit: None, picker: None, picture: None, drag: None }
     }
 }
 
@@ -138,6 +155,12 @@ impl Panel for PalettePanel {
             });
         });
         let store = cx.store.clone();
+        for r in std::mem::take(&mut *self.reqs.borrow_mut()) {
+            acts.push(match r {
+                Req::Load => Act::Load,
+                Req::FromPicture => Act::FromPicture,
+            });
+        }
         for a in acts {
             self.apply(a, &store, cx);
         }
@@ -690,24 +713,9 @@ impl PalettePanel {
             }
             Act::Save(f) => {
                 drop(b);
-                let file = format!("{}.{}", p.name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().trim().to_string().pipe_or("palette"), f.extension());
-                let Some(path) = rfd::FileDialog::new().set_file_name(&file).add_filter("Palette", &[f.extension()]).set_title("Save palette").save_file() else { return };
-                match std::fs::write(&path, write_palette(&p, f)) {
-                    Ok(()) => say(cx, &format!("Saved the palette to {}.", path.display())),
-                    Err(_) => say(cx, "That palette couldn't be saved there."),
-                }
+                say(cx, &ops::save_palette(&p, f));
             }
         }
-    }
-}
-
-trait PipeOr {
-    fn pipe_or(self, d: &str) -> String;
-}
-
-impl PipeOr for String {
-    fn pipe_or(self, d: &str) -> String {
-        if self.is_empty() { d.to_string() } else { self }
     }
 }
 

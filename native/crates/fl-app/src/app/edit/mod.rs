@@ -176,6 +176,7 @@ pub mod cmds;
 pub mod commands;
 pub mod cue;
 pub mod edge_card;
+pub mod rotate_card;
 pub mod offset_path;
 pub mod page_settings;
 pub mod panels;

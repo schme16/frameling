@@ -6,6 +6,8 @@
 //! when the pen lifts the drawing's block is written once, as one undo step on the same step names today's tools use.
 //! Held to `native/goldens/pixel/scenes.json.gz` (`test/native/pixel.gen.test.ts`).
 
+pub mod brush_cmds;
+pub mod way_cmds;
 pub mod commands;
 pub mod cursor;
 pub mod edit;
