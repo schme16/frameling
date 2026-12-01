@@ -16,6 +16,7 @@
 pub mod behaviour;
 pub mod canvas_link;
 pub mod choices;
+pub mod diagnostics;
 pub mod fields;
 pub mod general;
 pub mod index;

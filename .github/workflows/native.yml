@@ -1,0 +1,155 @@
+name: Build native apps
+
+# Builds and tests the native (Rust) Frameling in native/ for Windows, macOS and Linux, and packs the installers:
+#
+#   Linux    an AppImage, and a tarball
+#   Windows  an installer (per person, no administrator), and a zip
+#   macOS    a disk image and a zip of Frameling.app (one build for Apple silicon and Intel)
+#
+# It runs beside the Electron build (build.yml), never in place of it: on a pull request into main, on demand, and when build.yml calls
+# it after a merge to main. The files are attached to the run as artifacts named native-<system>, and are named
+# frameling-native-<version>-<platform>.<ext> (docs/releasing-native.md lists them; the updater looks for exactly those names).
+#
+# Whether they also go on the draft release is a switch, not a decision made here: build.yml attaches them only while the repository
+# variable FRAMELING_NATIVE_IN_RELEASE is "true". Likewise the native app only looks for updates in a build made while the variable
+# FRAMELING_NATIVE_UPDATES is "true". Both are off until you set them (Settings > Secrets and variables > Actions > Variables).
+#
+# No build here ever carries the beta reports key: it only comes from the environment of a build you make yourself
+# (npm run install-local-native), so FRAMELING_INGEST_KEY is blanked below whatever the runner has.
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: native-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  FRAMELING_INGEST_KEY: ''
+  FRAMELING_INGEST_URL: ''
+  FRAMELING_UPDATES: ${{ vars.FRAMELING_NATIVE_UPDATES == 'true' && '1' || '' }}
+
+jobs:
+  native:
+    name: Native ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest runner on offer, so the build runs on as many distributions as it can (glibc is only ever forwards compatible).
+          - name: Linux
+            os: ubuntu-22.04
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    runs-on: ${{ matrix.os }}
+    env:
+      # At the job level so a step's condition can ask whether it is set (a condition can't read a secret itself).
+      WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' native/Cargo.toml | head -n 1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$ ]] || { echo "::error::native/Cargo.toml has no version I can read ($version)"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install the system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig1-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libudev-dev libxi-dev pkg-config
+      - name: Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native
+      - name: Test
+        shell: bash
+        working-directory: native
+        run: cargo test --workspace
+
+      # ---------------------------------------------------------------- Linux
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: native
+        run: cargo build --release -p fl-app
+      - name: Pack (Linux)
+        if: runner.os == 'Linux'
+        run: native/packaging/linux.sh "$VERSION" native-dist
+
+      # ---------------------------------------------------------------- Windows
+      - name: Draw the icon (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python native/packaging/make-icons.py build/icons native/target/icons
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: native
+        env:
+          FRAMELING_ICO: ${{ github.workspace }}\native\target\icons\frameling.ico
+          # Statically linked C runtime, so there is no Visual C++ redistributable to install first.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release -p fl-app
+      - name: Install NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: choco install nsis -y --no-progress
+      - name: Get the signing certificate (Windows)
+        # Signed when the same secrets Electron's Windows build uses are set (WIN_CSC_LINK holds the certificate as base64, or an https
+        # address to fetch it from; WIN_CSC_KEY_PASSWORD is its password). Without them the build is unsigned, which is fine for trying.
+        if: runner.os == 'Windows' && env.WIN_CSC_LINK != ''
+        shell: bash
+        env:
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          pfx="$RUNNER_TEMP/frameling-native.pfx"
+          if [[ "$WIN_CSC_LINK" == https://* ]]; then curl -fsSL -o "$pfx" "$WIN_CSC_LINK"; else echo "$WIN_CSC_LINK" | base64 -d > "$pfx"; fi
+          echo "PFX_PATH=$(cygpath -w "$pfx")" >> "$GITHUB_ENV"
+          echo "WIN_CSC_KEY_PASSWORD=$WIN_CSC_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "SIGN_COMMAND=powershell -NoProfile -ExecutionPolicy Bypass -File native/packaging/sign-windows.ps1 -Path" >> "$GITHUB_ENV"
+      - name: Pack (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: native/packaging/windows.sh "$VERSION" native-dist
+
+      # ---------------------------------------------------------------- macOS
+      - name: Build both kinds of Mac and join them (macOS)
+        if: runner.os == 'macOS'
+        working-directory: native
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release -p fl-app --target aarch64-apple-darwin
+          cargo build --release -p fl-app --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create -output target/universal/frameling target/aarch64-apple-darwin/release/frameling target/x86_64-apple-darwin/release/frameling
+      - name: Pack (macOS)
+        if: runner.os == 'macOS'
+        env:
+          # Ad hoc unless a Developer ID identity is installed and named here (needs the certificate imported into a keychain first).
+          CODESIGN_IDENTITY: ${{ vars.FRAMELING_MAC_SIGN_IDENTITY }}
+        run: native/packaging/macos.sh "$VERSION" native-dist
+
+      - name: Prove the program runs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # The AppImage unpacks itself (a runner has no FUSE) and prints its usage: it starts, finds its libraries and exits.
+          chmod +x native-dist/*.AppImage
+          native-dist/*.AppImage --appimage-extract-and-run --nonsense-option || test $? -eq 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ matrix.name }}
+          path: native-dist/*
+          if-no-files-found: error
+          retention-days: 14

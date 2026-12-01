@@ -116,6 +116,8 @@ pub struct App {
     sound: Rc<crate::app::sound::Sound>,
     /// Lip sync: the commands, the panel and its two windows (`lipsync/`).
     lipsync: Rc<crate::app::lipsync::LipSync>,
+    /// Looking for updates, telling the makers, and what a crash leaves (`release/`).
+    release: crate::app::release::Release,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -259,7 +261,15 @@ impl App {
         crate::app::dock::demo::apply(&mut dock);
         let store_for_dialogs = store.clone();
         let draw_cmds_for_dialogs = draw.cmds.clone();
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync };
+        // A picture, measuring or perf run leaves no crash marker and has no cards over what it shoots.
+        let quiet = args.shot.is_some() || args.scrub_dir.is_some() || args.perf || args.save_test.is_some() || args.show.is_some() || args.help.is_some() || args.prefs.is_some() || args.ask.is_some() || args.pen_debug || std::env::var_os("FRAMELING_DAB_DEMO").is_some();
+        let graphics = cc.wgpu_render_state.as_ref().map(|s| {
+            let i = s.adapter.get_info();
+            format!("{} ({:?})", i.name, i.backend)
+        });
+        let release = crate::app::release::Release::new(&mut shell, graphics, quiet);
+        release.set_rescue(files.rescuer());
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -595,6 +605,11 @@ impl eframe::App for App {
         self.pen.raw_input_hook(raw);
     }
 
+    /// The window is closing properly: this run leaves no crash behind, and a restart for an update starts the new copy.
+    fn on_exit(&mut self) {
+        self.release.on_exit();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.pen_frame(&ctx, frame);
@@ -731,6 +746,14 @@ impl eframe::App for App {
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state);
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
         self.lipsync.show(&ctx, &mut self.shell);
+        {
+            let store = self.store.clone();
+            let shape = move || store.try_borrow().ok().map(|s| crate::app::release::report::doc_shape(s.doc()));
+            let found = self.files.found.as_ref().map(|f| (f.name.clone(), f.saved_at));
+            let calm = matches!(self.files.modal, crate::app::files::ctl::Modal::None);
+            let now = ctx.input(|i| i.time);
+            self.release.frame(&ctx, &mut self.shell, &crate::app::release::Inputs { now, found, shape: &shape, calm });
+        }
         // The help reads over every window that raises itself.
         self.shell.help.raise(&ctx);
         // The one tip that is wanted, drawn last so it sits over everything.

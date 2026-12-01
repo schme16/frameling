@@ -17,6 +17,7 @@ Start with `architecture.md`. Tasks, questions, looks and known gaps are on the 
 | [remote-door.md](remote-door.md) | The remote door: another program on this computer drives Frameling, off until switched on, behind a key. What it reaches, what it can't, and why. |
 | [effects.md](effects.md) | Blend modes, effects, clipping, masks, folders, particles, text and the layered exports: design and how they're built. |
 | [symbols-tweens.md](symbols-tweens.md) | Symbols, classic and shape tweens, camera and clip flow: design and how they're built. |
+| [releasing-native.md](releasing-native.md) | The native app's CI, installers and file names, the two switches (installers on the release, the updater), what needs a certificate or secret, how it updates itself, and what a crash leaves. |
 | [artboards.md](artboards.md) | Several named canvases in one document: format, behaviour and export. |
 | [right-panel-research.md](right-panel-research.md) | Research behind the right side's Properties, rail and tabs. |
 | [first-hour-review.md](first-hour-review.md) | A new person's first hour in the built app, what went wrong and what changed. |

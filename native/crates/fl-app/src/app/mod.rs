@@ -24,6 +24,7 @@ pub mod particles;
 pub mod pen;
 pub mod prof;
 pub mod prefs;
+pub mod release;
 pub mod rig;
 pub mod shell;
 pub mod snap;
