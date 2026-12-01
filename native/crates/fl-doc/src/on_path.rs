@@ -69,7 +69,7 @@ impl Curve {
     }
 
     /// The curve as fl-geom's sampler wants it (a control pair counts only when both are there).
-    fn sampled(&self, per: usize) -> Vec<V> {
+    pub fn sampled(&self, per: usize) -> Vec<V> {
         let pts = self.pts.iter().map(|p| {
             let mut q = path_point(p.x, p.y);
             if let (Some(a), Some(b)) = (p.c1, p.c2) {

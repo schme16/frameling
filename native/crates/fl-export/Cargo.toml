@@ -9,6 +9,7 @@ fl-format = { path = "../fl-format" }
 fl-doc = { path = "../fl-doc" }
 fl-geom = { path = "../fl-geom" }
 fl-render = { path = "../fl-render" }
+fl-text = { path = "../fl-text" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
