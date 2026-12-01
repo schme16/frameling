@@ -24,7 +24,9 @@ import { defaultAuto, defaultGrid } from '../../src/pixel/import/slicing';
 import { sequenceSprite } from '../../src/import/sequence/read';
 import { foundSummary as seqFound, gapsIn, naturalCompare, planSequence, runOf, sequenceReport } from '../../src/import/sequence/plan';
 import { estimateBytes, foundSummary as vidFound, frameCount, frameCountUncapped, frameSize, frameTimes, landingFrames, lastHold, mb, secondsText, sizeWarning, tidyRequest, videoReport } from '../../src/import/video/plan';
-import { buildPsd, solid as psdSolid, type TestLayer } from '../import/psdBuilder';
+import { buildPsd, runStyle, solid as psdSolid, typeLayer, type TestLayer, type TypeRun } from '../import/psdBuilder';
+import { readPsd } from '../../src/import/layered/psd';
+import { settleText, type FontEnv } from '../../src/import/layered/psdfonts';
 import { readFileSync } from 'node:fs';
 import { aseFile, celChunk, celExtraChunk, layerChunk, oldPaletteChunk, paletteChunk, profileChunk, rgbaImage, sliceChunk, tagsChunk, tilesetChunk, userChunk } from '../aseprite/writer';
 
@@ -237,21 +239,103 @@ function psdCases(): Record<string, Uint8Array> {
   cases.orphans = buildPsd({ width: 2, height: 2, layers: [{ name: 'Orphan', section: 1 }, { name: '</Layer group>', section: 3 }, quiet('Lost')] });
   cases['nested-blends'] = buildPsd({ width: 2, height: 2, layers: [{ name: '</Layer group>', section: 3 }, { name: '</Layer group>', section: 3 }, quiet('Deep', { blend: 'mul ', clipping: true }), { name: 'Inner', section: 2, sectionBlend: 'scrn', opacity: 128 }, quiet('Mid', { hidden: true, opacity: 100 }), { name: 'Outer', section: 1, sectionBlend: 'lbrn' }, quiet('Top', { blend: 'hLit' })] });
   cases['group-mask'] = buildPsd({ width: 2, height: 2, layers: [{ name: '</Layer group>', section: 3 }, quiet('In'), { name: 'Masked group', section: 1, sectionBlend: 'norm', channels: [{ id: -2, plane: Uint8Array.from([255]) }], mask: { top: 0, left: 0, bottom: 1, right: 1, def: 0, plane: Uint8Array.from([255]) } }] });
+  // Photoshop text: every kind of type layer, with the fonts and the box widths worked out the same way each time.
+  const plainRun = (size: number, extra: Partial<Parameters<typeof runStyle>[0]> = {}): TypeRun[] => [{ length: 100, style: runStyle({ ...extra, size }) }];
+  const para = { shapeType: 1 as const, box: [0, 0, 300, 100], transform: [1, 0, 0, 1, 50, 40] };
+  cases['text-basic'] = buildPsd({
+    width: 400,
+    height: 300,
+    layers: [
+      typeLayer('Title', { text: 'Hello\rWorld\r', transform: [2, 0, 0, 2, 100, 60], runs: plainRun(20, { color: [1, 0.5, 0], tracking: 50, fauxBold: true, leading: 30 }), fonts: ['Montserrat-Light'], justification: 2 }),
+      typeLayer('Turned', { transform: [0, 1, -1, 0, 50, 40], runs: plainRun(10) }),
+      typeLayer('Wide', { transform: [3, 0, 0, 1.5, 0, 0], runs: plainRun(10) }),
+      typeLayer('Tilted', { transform: [0.98, -0.19, 0.19, 0.98, 107.31, 68.6], runs: plainRun(18) }),
+      typeLayer('Plain', {}, { top: 0, left: 0, bottom: 0, right: 0, channels: [] }),
+      typeLayer('Soft', {}, { hidden: true, opacity: 128, blend: 'mul ', clipping: true }),
+      (() => {
+        const l = typeLayer('Faded', {});
+        return { ...l, tags: [...(l.tags ?? []), { key: 'iOpa', data: Uint8Array.from([100, 0, 0, 0]) }] };
+      })(),
+    ],
+  });
+  cases['text-paragraph'] = buildPsd({
+    width: 400,
+    height: 300,
+    layers: [
+      typeLayer('Left', { ...para, runs: plainRun(20), text: 'one two three four five six seven eight nine ten eleven twelve\r' }),
+      typeLayer('Centre', { ...para, justification: 2, runs: plainRun(20), text: 'one two three four five six seven eight nine ten eleven twelve\r' }),
+      typeLayer('Right', { ...para, justification: 1, runs: plainRun(20), text: 'one two three four five six\rseven eight nine ten eleven twelve thirteen\r' }),
+      typeLayer('Turned', { ...para, transform: [0, 1, -1, 0, 50, 40], runs: plainRun(20) }),
+      typeLayer('Short', { ...para, runs: plainRun(20), text: 'Hi\r' }),
+      typeLayer('Spaced', { ...para, runs: plainRun(20, { tracking: 100 }), text: 'a  b   c dddd eeeeeee fffffffffff gggggggggggggg\r' }),
+    ],
+  });
+  cases['text-styles'] = buildPsd({
+    width: 400,
+    height: 300,
+    layers: [
+      typeLayer('Caps', { text: 'make it loud\r', runs: plainRun(20, { caps: 2 }) }),
+      typeLayer('Mixed', { text: 'Big small\r', runs: [{ length: 4, style: runStyle({ size: 40, font: 0 }) }, { length: 6, style: runStyle({ size: 12, font: 1, color: [1, 0, 0] }) }] }),
+      typeLayer('Mixed 2', { text: 'Big small\r', runs: [{ length: 4, style: runStyle({ size: 40, font: 0 }) }, { length: 6, style: runStyle({ size: 12, font: 1, color: [1, 0, 0] }) }] }),
+      typeLayer('Under', { runs: plainRun(10, { underline: true }) }),
+      typeLayer('Under 2', { runs: plainRun(10, { underline: true }) }),
+      typeLayer('Struck', { runs: plainRun(10, { strike: true }) }),
+      typeLayer('Small', { runs: plainRun(10, { caps: 1 }) }),
+      typeLayer('Justified', { justification: 3, runs: plainRun(10) }),
+      typeLayer('Accents', { text: 'Héllo wörld こんにちは\r', runs: plainRun(16) }),
+      typeLayer('Last run open', { text: 'abcdef\r', runs: [{ length: 3, style: runStyle({ size: 30 }) }, { length: 0, style: runStyle({ size: 10 }) }] }),
+      typeLayer('Short runs', { text: 'abcdefgh\r', runs: [{ length: 2, style: runStyle({ size: 10 }) }] }),
+    ],
+  });
+  cases['text-pictures'] = buildPsd({
+    width: 100,
+    height: 100,
+    layers: [
+      typeLayer('Bent', { warp: true }),
+      typeLayer('Bent 2', { warp: true }),
+      typeLayer('Tall', { vertical: true }),
+      typeLayer('Masked', {}, { mask: { top: 4, left: 8, bottom: 6, right: 12, def: 255, plane: new Uint8Array(8).fill(255) } }),
+      typeLayer('Broken', { noEngine: true }),
+      typeLayer('Broken 2', { noEngine: true }),
+      { name: 'Not text', top: 0, left: 0, bottom: 2, right: 2, channels: psdSolid(2, 2, 5, 5, 5), tags: [{ key: 'TySh', data: Uint8Array.from([0, 2, 0, 0]) }] },
+    ],
+  });
+  const fontsAll = ['Georgia-Bold', 'CourierNewPSMT', 'Montserrat-BoldItalic', 'ComicSansMS', 'Garamond-Italic', 'Missing-Font', 'DejaVuSans-Bold', 'ArialMT'];
+  cases['text-fonts'] = buildPsd({
+    width: 400,
+    height: 300,
+    layers: fontsAll.map((f, i) => typeLayer(`Font ${i}`, { fonts: fontsAll, runs: plainRun(14, { font: i }), text: `Words ${i}\r` })),
+  });
+  cases['text-group'] = buildPsd({
+    width: 100,
+    height: 100,
+    layers: [{ name: '</Layer group>', section: 3 }, typeLayer('Inside', { runs: plainRun(12) }), { name: 'Words', section: 1, sectionBlend: 'norm' }, typeLayer('Outside', { runs: plainRun(12) })],
+  });
   return cases;
 }
+
+/** No font but the two Frameling ships, and every letter 10 wide: the same answer on any computer. */
+const NONE_HERE: FontEnv = { has: () => false, measure: (t) => t.length * 10 };
+const SOME_HERE: FontEnv = { has: (f) => ['montserrat', 'georgia', 'courier new', 'arial'].includes(f.toLowerCase()), measure: (t) => t.length * 7 };
+const readSettled = (bytes: Uint8Array, env: FontEnv) => {
+  const f = readPsd(bytes);
+  settleText(f, env);
+  return f;
+};
 
 describe.skipIf(!run)('write the layered goldens', () => {
   it('psd', async () => {
     const files = psdCases();
     // The scene the help pictures open, written by a real editor.
     files['import-scene'] = new Uint8Array(readFileSync(join(__dirname, '../../scripts/docs/help/assets/import-scene.psd')));
+    files['import-text'] = new Uint8Array(readFileSync(join(__dirname, '../../scripts/docs/help/assets/import-text.psd')));
     const out: Record<string, unknown> = {};
     for (const [name, bytes] of Object.entries(files)) {
       write('psd', `${name}.psd`, bytes);
       counter();
       let got: unknown;
       try {
-        const file = await readLayered(bytes, `${name}.psd`);
+        const file = readSettled(bytes, NONE_HERE);
         counter();
         const doc = docFromPieces(layeredPieces(file, 24), 'layers');
         // And adding it to a smaller open drawing.
@@ -261,6 +345,8 @@ describe.skipIf(!run)('write the layered goldens', () => {
         const c = centreOn(pieces, { width: host.width, height: host.height });
         const added = produce(host, (d) => addPieces(d as never, c.pieces));
         got = { file: plain(file), doc: plain(doc), add: { pieces: plain({ ...c.pieces }), after: plain(added), cutOff: c.cutOff } };
+        // The same file where some of its fonts are on the computer.
+        if (name.startsWith('text-') || name === 'import-text') (got as Record<string, unknown>).fileHere = plain(readSettled(bytes, SOME_HERE));
       } catch (e) {
         got = { error: (e as Error).message };
       }
@@ -305,7 +391,22 @@ describe.skipIf(!run)('write the layered goldens', () => {
       b[i] ^= 0xff;
       flips.push(await readLayered(b, 'a.psd').then(() => null, (e: Error) => e.message));
     }
-    write('psd', 'cases.json', { cases: out, says, prefixes, flips });
+    // A type layer with a byte spoilt: still words, or the picture of them, but never a crash.
+    const wordy = buildPsd({ width: 20, height: 20, layers: [typeLayer('Hi', { shapeType: 1, box: [0, 0, 300, 100], text: 'Hi there\r', runs: [{ length: 3, style: runStyle({ size: 12 }) }, { length: 6, style: runStyle({ size: 20, font: 1, color: [1, 0, 0] }) }] })] });
+    write('psd', 'spoilt.psd', wordy);
+    const spoilt: unknown[] = [];
+    for (let i = 0; i < wordy.length; i += 3) {
+      const b = wordy.slice();
+      b[i] ^= 0xff;
+      try {
+        const f = readSettled(b, NONE_HERE);
+        const kinds = (nodes: typeof f.nodes): unknown[] => nodes.map((n) => (n.type === 'group' ? [n.name, kinds(n.children)] : n.type === 'text' ? ['text', n.name, n.text, n.font, n.size, n.x, n.y] : ['layer', n.name]));
+        spoilt.push({ nodes: kinds(f.nodes), left: f.left, info: f.info });
+      } catch (e) {
+        spoilt.push({ error: (e as Error).message });
+      }
+    }
+    write('psd', 'cases.json', { cases: out, says, prefixes, flips, spoilt });
     expect(Object.keys(out).length).toBeGreaterThan(20);
   });
 });

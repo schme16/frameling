@@ -15,6 +15,14 @@ pub fn is_layered_name(path: &str) -> bool {
     LAYERED_EXTS.iter().any(|e| ext_is(path, e))
 }
 
+/// `read_layered` for the app: text layers in fonts that are not here take the nearest font, and paragraph text is broken into lines
+/// (`readLayered` does the same after reading).
+pub fn read_layered_here(bytes: &[u8], path: &str) -> Res<LayeredFile> {
+    let mut f = read_layered(bytes, path)?;
+    super::psdfonts::settle_here(&mut f);
+    Ok(f)
+}
+
 pub fn read_layered(bytes: &[u8], path: &str) -> Res<LayeredFile> {
     if bytes.is_empty() {
         return Err(Problem::new("That file is empty: there's nothing in it to read."));

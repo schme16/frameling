@@ -4,7 +4,7 @@
 use super::model::*;
 use crate::common::{Placed, pixel_drawing, trim_pixels};
 use crate::pieces::{Pieces, STILL_LENGTH};
-use fl_doc::doc::{new_pixel_layer, uid};
+use fl_doc::doc::{new_pixel_layer, new_vector_layer, uid};
 use fl_format::load::js::n;
 use serde_json::{Map, Value, json};
 
@@ -19,15 +19,41 @@ pub fn count_nodes(nodes: &[Node]) -> (usize, usize) {
                 layers += l;
                 groups += gr;
             }
-            Node::Layer(_) => layers += 1,
+            Node::Layer(_) | Node::Text(_) => layers += 1,
         }
     }
     (layers, groups)
 }
 
-/// How many layers came in as words you can edit (none are, yet).
-pub fn count_text(_nodes: &[Node]) -> usize {
-    0
+/// How many layers came in as words you can edit.
+pub fn count_text(nodes: &[Node]) -> usize {
+    nodes.iter().map(|x| match x {
+        Node::Group(g) => count_text(&g.children),
+        Node::Text(_) => 1,
+        Node::Layer(_) => 0,
+    }).sum()
+}
+
+/// A text layer's words as a text shape (`textShapeOf`, over `newTextShape`).
+fn text_shape_of(t: &TextNode) -> Value {
+    let nn = fl_format::load::js::n;
+    let mut s = Map::new();
+    s.insert("id".into(), json!(uid("t")));
+    s.insert("type".into(), json!("text"));
+    s.insert("text".into(), json!(t.text));
+    s.insert("font".into(), json!(t.font));
+    s.insert("size".into(), nn(t.size));
+    s.insert("weight".into(), nn(t.weight));
+    s.insert("color".into(), json!(t.color));
+    s.insert("align".into(), json!(t.align));
+    s.insert("lineHeight".into(), nn(t.line_height));
+    s.insert("letterSpacing".into(), nn(t.letter_spacing));
+    s.insert("opacity".into(), json!(1));
+    s.insert("transform".into(), json!({"x": nn(t.x), "y": nn(t.y), "scaleX": nn(t.scale_x), "scaleY": 1, "rotation": nn(t.rotation), "skew": 0}));
+    if t.italic {
+        s.insert("italic".into(), json!(true));
+    }
+    Value::Object(s)
 }
 
 pub fn layered_pieces(file: &LayeredFile, length: f64) -> Pieces {
@@ -50,6 +76,27 @@ pub fn layered_pieces(file: &LayeredFile, length: f64) -> Pieces {
                     }
                     out.folders.insert(id.clone(), Value::Object(f));
                     visit(&g.children, Some(&id), out, length);
+                }
+                Node::Text(t) => {
+                    let mut layer = new_vector_layer(&t.name);
+                    layer["visible"] = json!(!t.hidden);
+                    layer["opacity"] = n(t.opacity);
+                    if t.blend != "normal" {
+                        layer["blend"] = json!(t.blend);
+                    }
+                    if t.clip {
+                        layer["clipToBelow"] = json!(true);
+                    }
+                    if t.locked {
+                        layer["locked"] = json!(true);
+                    }
+                    if let Some(f) = folder {
+                        layer["folder"] = json!(f);
+                    }
+                    let id = uid("v");
+                    out.drawings.insert(id.clone(), json!({"id": id, "kind": "vector", "shapes": [text_shape_of(t)]}));
+                    layer["cels"].as_array_mut().unwrap().push(json!({"id": uid("c"), "start": 0, "length": n(length), "drawingId": id}));
+                    out.layers.push(layer);
                 }
                 Node::Layer(l) => {
                     let mut layer = new_pixel_layer(&l.name, 1.0);

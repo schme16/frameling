@@ -20,7 +20,7 @@ use fl_format::load::Loaded;
 use fl_import::aseprite::{self, Target, TargetTileset};
 use fl_import::common::Problem;
 use fl_import::layered::build::{count_nodes, count_text, layered_pieces};
-use fl_import::layered::read::{is_layered_name, read_layered};
+use fl_import::layered::read::{is_layered_name, read_layered_here};
 use fl_import::picture::{decode_picture, picture_ext};
 use fl_import::pieces::{STILL_LENGTH, Stage as Page, add_pieces, centre_on, doc_from_pieces};
 use fl_import::reference::{NewPicture, add_reference_layer, jpeg_of, make_reference_layer, name_from_file};
@@ -288,7 +288,7 @@ impl Imports {
             Cmd::Layered | Cmd::OpenLayered => {
                 let label = format!("Reading \"{name}\"...");
                 self.spawn(cmd, &label, move |tx, _| {
-                    let _ = tx.send(match std::fs::read(&path).map_err(|_| Problem::new("Frameling couldn't read that file.")).and_then(|b| read_layered(&b, &path.to_string_lossy())) {
+                    let _ = tx.send(match std::fs::read(&path).map_err(|_| Problem::new("Frameling couldn't read that file.")).and_then(|b| read_layered_here(&b, &path.to_string_lossy())) {
                         Ok(file) => Done::Layered { file: Box::new(file), name: stem_of(&path) },
                         Err(e) => Done::Failed(e.0),
                     });
