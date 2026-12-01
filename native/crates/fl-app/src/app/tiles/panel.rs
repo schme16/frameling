@@ -121,6 +121,13 @@ fn with_tip(r: Response, id: &str, tip: &str) {
     }
 }
 
+/// A small label above a field in a form: only as wide as its words, so the fields beside it keep their room.
+fn form_label(ui: &mut Ui, sk: Skin, text: &str) {
+    let g = ui.painter().layout_no_wrap(text.to_string(), font(sk.look, 400, sk.look.metrics().fs_small), sk.pal.faint);
+    let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+    ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+}
+
 /// A small button with a tooltip, on or off (greyed).
 fn small_button(ui: &mut Ui, sk: Skin, id: &str, text: &str, tip: &str, enabled: bool) -> bool {
     let r = controls::button(ui, sk, id, text, false, enabled);
@@ -336,10 +343,10 @@ impl Panel for TilesetPanel {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 for (i, label) in ["Width", "Height"].iter().enumerate() {
                                     if i == 1 {
-                                        controls::tip(ui, sk, "\u{d7}");
+                                        form_label(ui, sk, "\u{d7}");
                                     }
                                     ui.vertical(|ui| {
-                                        controls::tip(ui, sk, label);
+                                        form_label(ui, sk, label);
                                         let r = controls::text_box(ui, sk, Id::unique(("tile-size", i)), &mut texts[i], 62.0, false, false, true);
                                         set |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                                     });
@@ -350,7 +357,7 @@ impl Panel for TilesetPanel {
                                 ui.spacing_mut().item_spacing.x = 6.0;
                                 for (i, label) in [(2usize, "Grid starts at x"), (3, "y")] {
                                     ui.vertical(|ui| {
-                                        controls::tip(ui, sk, label);
+                                        form_label(ui, sk, label);
                                         let r = controls::text_box(ui, sk, Id::unique(("tile-size", i)), &mut texts[i], 62.0, false, false, true);
                                         set |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                                     });

@@ -101,10 +101,12 @@ impl Panel for HistoryPanel {
                     jump = Some(r.id);
                 }
             }
+            // Under the one row, inside the list, so it is never pushed past the bottom of the panel.
+            if rows.len() == 1 && done.is_empty() && undone.is_empty() {
+                ui.add_space(8.0);
+                controls::tip(ui, sk, "Nothing to show yet. Draw something and each step will appear here.");
+            }
         });
-        if rows.len() == 1 && done.is_empty() && undone.is_empty() {
-            controls::tip(ui, sk, "Nothing to show yet. Draw something and each step will appear here.");
-        }
         if let Some(id) = jump {
             cx.store.borrow_mut().jump_to_step(id);
         }
