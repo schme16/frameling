@@ -1378,6 +1378,7 @@ version = "0.1.0"
 dependencies = [
  "fl-dab",
  "fl-doc",
+ "fl-geom",
  "fl-pen",
  "flate2",
  "serde_json",

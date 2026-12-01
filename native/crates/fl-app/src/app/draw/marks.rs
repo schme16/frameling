@@ -131,6 +131,35 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         painter.circle_stroke(at, 6.0 + 34.0 * ease, Stroke::new(3.0 * (1.0 - t) + 1.0, with_alpha(c, 1.0 - t)));
         painter.circle_filled(at, 5.0 * (1.0 - ease) + 1.0, with_alpha(c, 1.0 - t));
     }
+    // The gradient being dragged: the line, the circle or the diamond it spreads over, and its two ends.
+    if let Some((g, shape)) = draw.gradient_marks() {
+        use fl_pixel::gradient::GradientShape;
+        let (a, b) = (to_win(g.start), to_win(g.end));
+        let line = |painter: &egui::Painter, stroke: Stroke| {
+            match shape {
+                GradientShape::Diamond => {
+                    let (dx, dy) = (g.end.0 - g.start.0, g.end.1 - g.start.1);
+                    let len = dx.hypot(dy);
+                    let (ux, uy) = if len > 1e-9 { (dx / len, dy / len) } else { (1.0, 0.0) };
+                    let reach = len.max(0.001);
+                    let at = |p: f64, q: f64| to_win((g.start.0 + (ux * p - uy * q) * reach, g.start.1 + (uy * p + ux * q) * reach));
+                    poly(painter, &[at(1.0, 0.0), at(0.0, 1.0), at(-1.0, 0.0), at(0.0, -1.0)], true, stroke);
+                }
+                GradientShape::Linear => {}
+                _ => {
+                    let r = (a - b).length();
+                    painter.circle_stroke(a, r, stroke);
+                }
+            }
+            painter.line_segment([a, b], stroke);
+        };
+        line(painter, Stroke::new(3.0, white(0.8)));
+        line(painter, Stroke::new(1.25, inks.ink));
+        for (p, on) in [(a, false), (b, true)] {
+            painter.circle_filled(p, 5.0, if on { inks.ink } else { Color32::WHITE });
+            painter.circle_stroke(p, 5.0, Stroke::new(1.5, inks.ink));
+        }
+    }
     // The pixel selection: its outline, the box or the lasso being made.
     if let Some(m) = draw.select_marks(store) {
         let ps = m.pixel_size;

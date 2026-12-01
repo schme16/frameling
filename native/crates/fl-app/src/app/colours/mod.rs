@@ -8,6 +8,11 @@
 mod paint;
 mod recent;
 
+/// The pieces of the colour picker the Palette panel's colour window draws too: the square, the hue strip and the opacity strip.
+pub(crate) mod picker_paint {
+    pub use super::paint::{hue_strip, opacity_strip, square};
+}
+
 pub use recent::Recent;
 
 use crate::app::shell::tip::TipExt;

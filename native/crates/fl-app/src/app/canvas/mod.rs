@@ -425,6 +425,13 @@ impl CanvasView {
             Act::ZoomOut => drop(self.ctl.zoom_step(-1, None, &doc)),
             Act::Fit => drop(self.ctl.fit(false, &doc)),
             Act::Zoom100 => drop(self.ctl.zoom100(&doc)),
+            Act::PixelZoom(i) => {
+                let px = commands::art_pixel_now(store.doc());
+                if px > 0.0 {
+                    let percent = fl_pixel::px::ART_ZOOM_PRESETS[(i as usize).min(5)] as f64;
+                    let _ = self.ctl.zoom_to(fl_pixel::px::zoom_for_art_percent(percent, px), None, &doc);
+                }
+            }
             Act::Center => drop(self.ctl.center(&doc)),
             Act::Flip => self.set_turn(store, flipped(&self.turn)),
             Act::TurnLeft => self.set_turn(store, turned_by(&self.turn, -1)),

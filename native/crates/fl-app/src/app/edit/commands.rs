@@ -49,7 +49,8 @@ fn repeating(store: &Store) -> bool {
 }
 
 fn edge_ready(store: &Store) -> bool {
-    on_vector(store) && picked_count(store) > 0
+    // On a pixel layer it works on the pixel selection (and says so when there is none).
+    crate::app::draw::on_pixel_layer(store) || (on_vector(store) && picked_count(store) > 0)
 }
 
 pub const NEED_SHAPES_OR_PIXELS: &str = "Select some shapes first, or make a pixel selection.";

@@ -210,6 +210,9 @@ impl Draw {
     /// Offset path, the shape itself changing) and feather softens their edges (the Soften effect).
     fn edge(&mut self, cx: &mut Cx, way: EdgeWay, px: f64) {
         let n = eo::js_round(px).clamp(1.0, crate::app::edit::state::MAX_REACH);
+        if self.pixel_edge(cx, way, n) {
+            return;
+        }
         let picked = self.selected_now(cx.store);
         if picked.is_empty() {
             return self.says.push("Select some shapes first, then grow, shrink or feather them.".into());

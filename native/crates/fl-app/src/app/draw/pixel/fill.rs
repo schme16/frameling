@@ -1,7 +1,7 @@
 //! The paint bucket on a pixel layer (`src/tools/fill.ts`, `fillPixels`): a flood fill of the clicked colour on the whole grid.
 
 use super::edit::doc_palette;
-use crate::app::draw::bucket::{NO_FILL, OUTSIDE, SAME};
+use crate::app::draw::bucket::{NO_FILL, ON_LINE, OUTSIDE, SAME};
 use crate::app::draw::dab::{pixel_grid, session::Placed};
 use crate::app::draw::edit::active_drawing;
 use crate::app::draw::{Cx, Draw};
@@ -11,6 +11,7 @@ use fl_geom::pixel_fill::{flood_fill_points, FillMode, PixelFillOptions};
 use fl_pen::stream::ToolPointer;
 use fl_pixel::ink::{make_mirror, mirror_points, snap_to_palette};
 use fl_pixel::mask::{mix_pixel, Mask};
+use serde_json::Value;
 
 /// A Colour match percentage as a per channel difference, 0 to 255 (`toleranceBytes`).
 pub fn tolerance_bytes(percent: f64) -> f64 {
@@ -81,7 +82,13 @@ impl Draw {
             return;
         }
         let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
-        let (px, py) = ((e.x / ps).floor() as i64, (e.y / ps).floor() as i64);
+        let (mut px, mut py) = ((e.x / ps).floor() as i64, (e.y / ps).floor() as i64);
+        let wrap_on = self.px.opts.tile_mode;
+        if wrap_on {
+            let (gw, gh) = pixel_grid(cx.store.doc(), &layer);
+            px = wrap(px, gw as i64);
+            py = wrap(py, gh as i64);
+        }
         let doc = cx.store.doc();
         let rgba = parse_hex(&colour).unwrap_or([0, 0, 0, 255]);
         // A palette-locked layer only takes palette colours.
@@ -93,10 +100,16 @@ impl Draw {
         let mask = self.px.mask_for(gw, gh);
         let mode = if fo.all_of_colour { FillMode::All } else { FillMode::Contiguous };
         let points = fill_points(px, py, gw, gh, &self.px.opts);
+        // With lines from all layers, whatever is drawn on the other layers stops the fill.
+        let walls = if fo.all_layers { walls_for(doc, &cx.store.blobs, &layer, ui.frame) } else { None };
+        let on_wall = |x: i64, y: i64| walls.as_ref().is_some_and(|w| w[y as usize * gw + x as usize] != 0);
         let (base, tolerance) = match &existing {
             Some(d) => {
                 if px < 0 || py < 0 || px >= gw as i64 || py >= gh as i64 {
                     return self.hints.push(OUTSIDE.into());
+                }
+                if on_wall(px, py) {
+                    return self.hints.push(ON_LINE.into());
                 }
                 let block = super::block_placed(d, &cx.store.blobs);
                 (place_on_grid(&block, gw, gh), Some(tolerance_bytes(fo.tolerance)))
@@ -106,10 +119,13 @@ impl Draw {
                 if px < 0 || py < 0 || px >= gw as i64 || py >= gh as i64 {
                     return;
                 }
+                if on_wall(px, py) {
+                    return self.hints.push(ON_LINE.into());
+                }
                 (vec![0u8; gw * gh * 4], None)
             }
         };
-        let r = flood_fill_points(&base, gw, gh, &points, color, &PixelFillOptions { mode, wrap: false, tolerance, walls: None });
+        let r = flood_fill_points(&base, gw, gh, &points, color, &PixelFillOptions { mode, wrap: wrap_on, tolerance, walls: walls.as_deref() });
         if existing.is_some() && r.changed == 0 {
             return self.hints.push(SAME.into());
         }
@@ -127,8 +143,46 @@ fn fl_doc_trim(pixels: Vec<u8>, gw: usize, gh: usize) -> Placed {
     crate::app::draw::dab::session::trim_pixels(pixels, gw, gh, 0, 0)
 }
 
-/// The clicked pixel and its mirror images while mirror drawing is on.
+/// A whole-number position wrapped into 0..size-1 (`wrap`, `src/tiles/state.ts`).
+pub fn wrap(n: i64, size: i64) -> i64 {
+    n.rem_euclid(size.max(1))
+}
+
+/// The clicked pixel and its mirror images while mirror drawing is on (wrapped round in tile mode).
 pub fn fill_points(x: i64, y: i64, w: usize, h: usize, opts: &super::settings::PixelOpts) -> Vec<(i64, i64)> {
     let m = make_mirror(opts.symmetry, w, h, opts.axis_x, opts.axis_y);
-    mirror_points(&m, x, y).into_iter().filter(|(px, py)| *px >= 0 && *py >= 0 && *px < w as i64 && *py < h as i64).collect()
+    mirror_points(&m, x, y)
+        .into_iter()
+        .map(|(px, py)| if opts.tile_mode { (wrap(px, w as i64), wrap(py, h as i64)) } else { (px, py) })
+        .filter(|(px, py)| *px >= 0 && *py >= 0 && *px < w as i64 && *py < h as i64)
+        .collect()
+}
+
+/// What the bucket treats as a wall when "Use lines from all layers" is on: whatever is drawn on the other visible layers, seen at the pixel
+/// layer's own grid (`wallsFor`, `src/tools/fill-walls.ts`). One byte a pixel, 1 for a wall; None when there is none. Each layer is drawn on its
+/// own, so a backdrop that covers the whole picture is told apart from line art (`walls_from_layers`).
+pub fn walls_for(doc: &Value, blobs: &fl_format::load::Blobs, layer: &Value, frame: f64) -> Option<Vec<u8>> {
+    let (gw, gh) = pixel_grid(doc, layer);
+    let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+    let id = s(layer, "id")?;
+    let others: Vec<String> = list(doc, "layers").iter().filter(|l| s(l, "id") != Some(id) && fl_doc::jv::has(l, "visible") && s(l, "kind") != Some("camera")).filter_map(|l| s(l, "id").map(String::from)).collect();
+    let view = fl_render::View { width: gw as u32, height: gh as u32, transform: [1.0 / ps, 0.0, 0.0, 1.0 / ps, 0.0, 0.0] };
+    let opts = fl_render::RenderOptions { background: false, camera: false, dither: false, ..Default::default() };
+    let mut drawn: Vec<Vec<u8>> = Vec::new();
+    for other in &others {
+        // This layer alone: the rest are hidden.
+        let mut only = doc.clone();
+        for l in only.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten() {
+            let on = s(l, "id") == Some(other.as_str());
+            l["visible"] = Value::Bool(on);
+        }
+        let scene = fl_render::build_scene_blobs(&only, blobs, frame, &opts, &view);
+        if let Ok(img) = fl_render::render_cpu(&scene, fl_render::CpuOptions::default()) {
+            if (img.width, img.height) == (gw as u32, gh as u32) {
+                drawn.push(img.rgba);
+            }
+        }
+    }
+    let refs: Vec<&[u8]> = drawn.iter().map(Vec::as_slice).collect();
+    fl_geom::pixel_fill::walls_from_layers(&refs, gw, gh)
 }

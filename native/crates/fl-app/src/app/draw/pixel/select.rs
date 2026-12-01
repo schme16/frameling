@@ -61,9 +61,20 @@ impl Default for SelectOpts {
     }
 }
 
+/// What Copy took from a pixel layer: the pixels and the selection they came from, on the grid they came from (`PixelClip`).
+#[derive(Clone)]
+pub struct PixelClip {
+    pub width: usize,
+    pub height: usize,
+    pub pixels: Vec<u8>,
+    pub mask: Mask,
+}
+
 /// Pixels lifted off the drawing while they are moved.
 pub struct Floating {
     layer_id: String,
+    /// The tool that was in hand when they were lifted: changing to another one lets them land.
+    tool: String,
     frame: f64,
     width: usize,
     height: usize,
@@ -373,6 +384,10 @@ impl Draw {
 
     /// Lifts the selected pixels off the drawing so they can be moved. `copy` leaves the originals where they are.
     fn lift(&mut self, copy: bool, cx: &mut Cx) -> bool {
+        self.lift_as(copy, if copy { "Copy pixels" } else { "Move pixels" }, cx)
+    }
+
+    fn lift_as(&mut self, copy: bool, label: &str, cx: &mut Cx) -> bool {
         if self.px.float.is_some() {
             return true;
         }
@@ -383,13 +398,12 @@ impl Draw {
         }
         let ui = cx.store.ui().clone();
         let (pixels, drawing) = grid_pixels(cx, w, h);
-        let label = if copy { "Copy pixels" } else { "Move pixels" };
         let session = self.float_session(cx, &layer, drawing.as_deref(), w, h);
         let base = if copy { pixels.clone() } else { clear_pixels(&pixels, &m) };
         let src = extract_pixels(&pixels, &m);
         let from = blob_key(cx);
         let sel_before = self.px.sel.clone();
-        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), frame: ui.frame, width: w, height: h, base, src, mask: m, dx: 0, dy: 0, label: label.into(), pasted: copy, session, sel_before, from });
+        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), tool: ui.tool.clone(), frame: ui.frame, width: w, height: h, base, src, mask: m, dx: 0, dy: 0, label: label.into(), pasted: copy, session, sel_before, from });
         self.show_float();
         true
     }
@@ -467,7 +481,8 @@ impl Draw {
     /// Puts lifted pixels back where they came from, without changing anything (Escape on a move).
     pub fn cancel_floating(&mut self) {
         if let Some(f) = self.px.float.take() {
-            self.px.sel = Some(f.mask);
+            // A paste that is undone leaves nothing selected; anything else goes back to the selection it came from.
+            self.px.sel = if f.pasted && f.label == "Paste" { None } else { Some(f.mask) };
             self.px.changed();
             self.live_changed = true;
         }
@@ -477,10 +492,16 @@ impl Draw {
     pub(in crate::app::draw) fn psel_watch(&mut self, cx: &mut Cx) {
         let Some(f) = &self.px.float else { return };
         let ui = cx.store.ui();
-        let off_tool = ui.tool != "pixel-select";
+        // Changing to another tool lets them land; changing to Select itself does not (`watch`).
+        let off_tool = ui.tool != f.tool && ui.tool != "pixel-select";
         let gone = ui.active_layer_id.as_deref() != Some(f.layer_id.as_str()) || ui.frame != f.frame || off_tool;
         if gone && !matches!(self.px.sg, Some(Gesture::Move { .. })) {
             self.drop_floating(cx);
+        } else if ui.tool != f.tool {
+            let tool = ui.tool.clone();
+            if let Some(f) = self.px.float.as_mut() {
+                f.tool = tool;
+            }
         }
     }
 
@@ -502,8 +523,22 @@ impl Draw {
                 }
             }
             ToolCmd::Flip { horizontal } => return self.flip_pixels(*horizontal, cx),
-            ToolCmd::Delete => self.delete_pixels(cx),
+            ToolCmd::Delete => self.delete_pixels(cx, "Delete pixels"),
             ToolCmd::Invert => self.invert_selection(cx),
+            ToolCmd::Copy => {
+                self.copy_pixels(cx);
+            }
+            ToolCmd::Cut => {
+                if self.copy_pixels(cx) {
+                    self.delete_pixels(cx, "Cut pixels");
+                }
+            }
+            ToolCmd::Paste => {
+                self.paste_pixels(cx);
+            }
+            ToolCmd::Duplicate => {
+                self.duplicate_pixels(cx);
+            }
             _ => return false,
         }
         let _ = layer;
@@ -549,8 +584,108 @@ impl Draw {
         true
     }
 
+    /// Grow, shrink or feather the pixel selection (`applyEdge`). True when the active layer is a pixel layer, whether or not something was selected.
+    pub fn pixel_edge(&mut self, cx: &mut Cx, way: crate::app::edit::cmds::EdgeWay, n: f64) -> bool {
+        use crate::app::edit::cmds::EdgeWay;
+        if grid_of(cx).is_none() {
+            return false;
+        }
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        let Some(m) = self.px.sel.clone() else {
+            self.says.push("Select some pixels first, then grow, shrink or feather the selection.".into());
+            return true;
+        };
+        let out = match way {
+            EdgeWay::Grow => grow_mask(&m, n),
+            EdgeWay::Shrink => grow_mask(&m, -n),
+            EdgeWay::Feather => feather_mask(&m, n),
+        };
+        if way == EdgeWay::Shrink && mask_count(&out) == 0 {
+            self.says.push(format!("Shrinking by {} px would take the whole selection away. Try a smaller number.", n));
+            return true;
+        }
+        let count = mask_count(&out);
+        self.set_pixel_selection(Some(out), cx);
+        self.says.push(match way {
+            EdgeWay::Grow => format!("Grew the selection by {n} px. It now holds {count} pixel{}.", if count == 1 { "" } else { "s" }),
+            EdgeWay::Shrink => format!("Shrank the selection by {n} px. It now holds {count} pixel{}.", if count == 1 { "" } else { "s" }),
+            EdgeWay::Feather => format!("Feathered the edge by {n} px. Paint, fill, delete and copy now fade out along it."),
+        });
+        true
+    }
+
+    /// Copies the selected pixels (or the lifted ones, where they are now). False when nothing is selected.
+    pub fn copy_pixels(&mut self, cx: &mut Cx) -> bool {
+        if let Some(f) = &self.px.float {
+            let empty = vec![0u8; f.src.len()];
+            let pixels = overlay_pixels(&empty, &f.src, f.width, f.height, f.dx, f.dy);
+            self.px.clip = Some(PixelClip { width: f.width, height: f.height, pixels, mask: shift_mask(&f.mask, f.dx, f.dy) });
+            self.px.clip_set = true;
+            return true;
+        }
+        let Some((_, w, h)) = grid_of(cx) else { return false };
+        let Some(m) = self.px.sel.clone().filter(|m| m.width == w && m.height == h) else { return false };
+        let (grid, drawing) = grid_pixels(cx, w, h);
+        let pixels = if drawing.is_some() { extract_pixels(&grid, &m) } else { vec![0; w * h * 4] };
+        self.px.clip = Some(PixelClip { width: w, height: h, pixels, mask: m });
+        self.px.clip_set = true;
+        true
+    }
+
+    /// Pastes the copied pixels in the same place, lifted, so they can be dragged into position.
+    pub fn paste_pixels(&mut self, cx: &mut Cx) -> bool {
+        let Some(c) = self.px.clip.clone() else { return false };
+        let Some((_, w, h)) = grid_of(cx) else { return false };
+        // Another layer with a different pixel size: same art pixels, kept at the top left.
+        let pixels = resize_pixels(&c.pixels, c.width, c.height, w, h);
+        let mask = resize_mask(&c.mask, w, h);
+        if mask_empty(Some(&mask)) {
+            self.hints.push("What you copied would land off the edge of this layer.".into());
+            return false;
+        }
+        if !cx.store.ui().tool.starts_with("pixel-select") {
+            cx.store.set_ui(fl_doc::store::UiPatch { tool: Some("pixel-select".into()), ..Default::default() });
+        }
+        self.float_pixels(pixels, mask, "Paste", cx)
+    }
+
+    /// Puts pixels down as floating, ready to move: a paste (`floatPixels`). `src` and `mask` are the size of the active layer's grid.
+    pub fn float_pixels(&mut self, src: Vec<u8>, mask: Mask, label: &str, cx: &mut Cx) -> bool {
+        if self.px.float.is_some() {
+            self.drop_floating(cx);
+        }
+        let Some((layer, w, h)) = grid_of(cx) else { return false };
+        if mask.width != w || mask.height != h {
+            return false;
+        }
+        let ui = cx.store.ui().clone();
+        let (base, drawing) = grid_pixels(cx, w, h);
+        let session = self.float_session(cx, &layer, drawing.as_deref(), w, h);
+        let from = blob_key(cx);
+        let sel_before = self.px.sel.clone();
+        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), tool: ui.tool.clone(), frame: ui.frame, width: w, height: h, base, src, mask: mask.clone(), dx: 0, dy: 0, label: label.into(), pasted: true, session, sel_before, from });
+        self.px.sel = Some(mask);
+        self.show_float();
+        self.px.changed();
+        true
+    }
+
+    /// Duplicate (Ctrl+D): a copy of the selected pixels, lifted and set one pixel down and right, ready to drag. The originals stay.
+    pub fn duplicate_pixels(&mut self, cx: &mut Cx) -> bool {
+        if self.px.float.is_some() {
+            self.drop_floating(cx);
+        }
+        if !self.lift_as(true, "Duplicate pixels", cx) {
+            return false;
+        }
+        self.move_floating(1, 1);
+        true
+    }
+
     /// Delete on a selection: clears the selected pixels.
-    fn delete_pixels(&mut self, cx: &mut Cx) {
+    fn delete_pixels(&mut self, cx: &mut Cx, label: &str) {
         if let Some(f) = self.px.float.take() {
             // Throws the lifted pixels away, keeping the hole they left.
             self.px.sel = Some(shift_mask(&f.mask, f.dx, f.dy)).filter(|m| !mask_empty(Some(m)));
@@ -558,7 +693,7 @@ impl Draw {
             self.px.hist.landing_before = Some(f.sel_before.clone());
             self.live_changed = true;
             let placed = trim_pixels(f.base, f.width, f.height, 0, 0);
-            self.commit_block(cx, "Delete pixels", placed, false, None);
+            self.commit_block(cx, label, placed, false, None);
             self.psel_follow(cx);
             return;
         }
@@ -570,7 +705,7 @@ impl Draw {
             return;
         }
         let placed = trim_pixels(out, w, h, 0, 0);
-        self.commit_block(cx, "Delete pixels", placed, false, None);
+        self.commit_block(cx, label, placed, false, None);
         self.psel_follow(cx);
     }
 

@@ -364,6 +364,15 @@ impl App {
         if let Some(w) = &a.workspace {
             self.dock.model.borrow_mut().apply_workspace(w);
         }
+        if let Some((paint, back)) = a.colours.clone() {
+            self.store.borrow_mut().set_ui_with(|ui| {
+                ui.color = paint;
+                ui.stroke_on = true;
+                if back.is_some() {
+                    ui.fill_color = back;
+                }
+            });
+        }
         if a.onion {
             self.store.borrow_mut().set_ui_with(|ui| ui.onion.enabled = true);
         }
@@ -819,7 +828,7 @@ impl App {
                 crate::app::draw::mirror::Mode::Both => fl_pixel::ink::Symmetry::Both,
             };
             let (wells, factor) = (self.draw.px.opts.paint_wells, self.draw.px.opts.view_factor);
-            self.draw.px.opts = crate::app::draw::pixel::settings::PixelOpts { paint_wells: wells, view_factor: factor, symmetry: sym, ..st.pixel.clone() };
+            self.draw.px.opts = crate::app::draw::pixel::settings::PixelOpts { paint_wells: wells, view_factor: factor, tile_mode: self.canvas.ctl.tile, symmetry: sym, ..st.pixel.clone() };
             if self.draw.dab.demo.is_none() {
                 self.draw.dab.brush = fl_dab::spec::DabBrush::clean(&st.brush);
             }

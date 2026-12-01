@@ -2,6 +2,7 @@
 //! of two colours; plus the palette lock and mirror drawing (`src/pixel/ink.ts`). Pure.
 
 use crate::dither::{dither_on, DitherPattern};
+use crate::gradient::{GradientSpec, Ramp};
 use crate::palette::{exact_index, shade_step, NearestCache, Palette};
 
 pub type Rgba = [u8; 4];
@@ -14,6 +15,8 @@ pub enum Ink {
     Shade { palette: Palette, rgb: Vec<u8>, lighter: bool },
     /// The pattern's "on" pixels get `a` (the stroke colour), the rest get `b` (the fill colour), or stay as they were when `b` is none.
     Dither { pattern: DitherPattern, a: Rgba, b: Option<Rgba> },
+    /// A gradient (`gradient.rs`): the colour for each pixel is how far along the line it sits, stepped through a ramp with a dither.
+    Gradient { spec: Box<GradientSpec>, ramp: Ramp },
     /// Every colour the inner ink paints snaps to the nearest palette colour, with that colour's own opacity; clearing stays clearing.
     Locked { inner: Box<Ink>, rgb: Vec<u8>, solid: Vec<u8>, near: NearestCache },
 }
@@ -29,6 +32,11 @@ impl Ink {
 
     pub fn dither(pattern: DitherPattern, a: Rgba, b: Option<Rgba>) -> Ink {
         Ink::Dither { pattern, a, b }
+    }
+
+    pub fn gradient(spec: GradientSpec) -> Ink {
+        let ramp = spec.ramp();
+        Ink::Gradient { spec: Box::new(spec), ramp }
     }
 
     /// Wraps an ink so every colour it paints snaps to the palette (an empty palette leaves it as it is).
@@ -69,6 +77,7 @@ impl Ink {
             Ink::Dither { pattern, a, b } => {
                 if dither_on(*pattern, x, y) { Some(*a) } else { *b }
             }
+            Ink::Gradient { spec, ramp } => spec.colour(ramp, x, y, base),
             Ink::Locked { inner, rgb, solid, near } => {
                 let c = inner.colour(x, y, base)?;
                 if c[3] == 0 {

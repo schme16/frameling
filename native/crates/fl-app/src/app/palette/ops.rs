@@ -130,29 +130,82 @@ pub fn reduce_frame(store: &mut Store) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// A palette from the colours on the active frame: every distinct colour when there are 64 or fewer. More than that needs the
-/// picture import's colour picking, which is not here yet.
+/// A palette from the colours on the active frame, at most 64: a drawing with more has its best 64 picked (`paletteFromDrawing`).
 pub fn palette_from_drawing(store: &Store) -> Result<Palette, String> {
     let ui = store.ui();
     let Some(d) = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) else { return Err("Pick a pixel layer with a drawing on this frame first.".into()) };
     let block = block_placed(d, &store.blobs);
-    let mut keys: Vec<u32> = Vec::new();
-    for c in block.pixels.chunks_exact(4) {
-        if c[3] < 128 {
-            continue;
-        }
-        let k = ((c[0] as u32) << 16) | ((c[1] as u32) << 8) | c[2] as u32;
-        if !keys.contains(&k) {
-            keys.push(k);
-            if keys.len() > 64 {
-                return Err("That drawing has more than 64 colours. Picking the best 64 comes with the picture import.".into());
-            }
-        }
+    let name = format!("{} colours", s(store.doc(), "name").unwrap_or("Document"));
+    fl_pixel::palette_io::palette_from_pixels(&block.pixels, &name, 64)
+}
+
+/// A swatch file (.ase) read as a palette named for the file, and the words after "Loaded" that say what became of the odd parts of it.
+pub fn swatches_to_palette(bytes: &[u8], file: &str) -> Result<(Palette, String), String> {
+    if !fl_pixel::ase::is_adobe_swatches(bytes) {
+        return Err("That .ase file is an Aseprite drawing, not swatches. Use File > Open, or Use palette from an Aseprite file.".into());
     }
-    if keys.is_empty() {
+    let stem = std::path::Path::new(file).file_stem().map(|n| n.to_string_lossy().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Swatches".into());
+    let r = fl_pixel::ase::parse_adobe_swatches(bytes, &stem)?;
+    let mut extra: Vec<String> = Vec::new();
+    if r.groups > 1 {
+        extra.push(format!("{} groups became ramps", r.groups));
+    }
+    if r.cut > 0 {
+        extra.push(format!("the first 256 of {} colours were kept", r.total));
+    }
+    if r.skipped > 0 {
+        extra.push(format!("{} colour{} in a kind this can't read {} left out", r.skipped, if r.skipped == 1 { "" } else { "s" }, if r.skipped == 1 { "was" } else { "were" }));
+    }
+    let words = if extra.is_empty() { String::new() } else { format!(" ({})", extra.join("; ")) };
+    Ok((r.palette, words))
+}
+
+/// A picture file ready for "how many colours?": its solid pixels and how many different colours they hold.
+pub fn picture_to_ask(path: &std::path::Path) -> Result<super::Picture, String> {
+    let bytes = std::fs::read(path).map_err(|_| "That picture couldn't be read.".to_string())?;
+    let raw = fl_export::pngio::decode_png(&bytes).map_err(|_| "That picture couldn't be read. Only PNG pictures can be used for now.".to_string())?;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "That picture".into());
+    let distinct = fl_pixel::quantise::table_of(&raw.rgba).keys.len();
+    if distinct == 0 {
         return Err("That picture has no solid colours to take.".into());
     }
-    let name = format!("{} colours", s(store.doc(), "name").unwrap_or("Document"));
-    let colors = fl_pixel::palette_io::sort_for_ramps(&keys).into_iter().map(|k| format!("#{:06x}", k)).collect();
-    Ok(Palette { name, colors, ..Default::default() })
+    let max = distinct.clamp(fl_pixel::quantise::MIN_COLOURS, fl_pixel::quantise::DEFAULT_COLOURS);
+    Ok(super::Picture::new(name, raw.rgba, distinct, max))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_drawing_with_more_than_64_colours_gets_its_best_64() {
+        // A pixel drawing of 100 different colours: it used to say no, now it picks.
+        let mut px = Vec::new();
+        for i in 0..100u32 {
+            px.extend([(i * 2) as u8, (255 - i * 2) as u8, (i * 7 % 256) as u8, 255]);
+        }
+        let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "Art", "width": 10, "height": 10, "fps": 12, "length": 1, "background": "#ffffff",
+            "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 1, "drawingId": "d1"}]}],
+            "drawings": {"d1": {"id": "d1", "kind": "pixel", "width": 10, "height": 10, "pixels": {"$blob": "drawing:d1"}}}, "clips": [], "markers": [], "swatches": []});
+        let mut store = Store::new(doc);
+        store.blobs.insert("drawing:d1".into(), px);
+        store.set_ui_with(|ui| ui.active_layer_id = Some("l1".into()));
+        let p = palette_from_drawing(&store).expect("a palette");
+        assert_eq!(p.colors.len(), 64);
+        assert_eq!(p.name, "Art colours");
+    }
+
+    #[test]
+    fn swatches_say_what_became_of_the_odd_parts() {
+        assert!(swatches_to_palette(b"not swatches at all", "x.ase").unwrap_err().contains("Aseprite"));
+        // One red colour in an Adobe swatch file.
+        let mut f = b"ASEF\0\x01\0\0\0\0\0\x01".to_vec();
+        let body: Vec<u8> = [&[0u8, 2, 0, b'R', 0, 0][..], b"RGB ", &1f32.to_be_bytes(), &0f32.to_be_bytes(), &0f32.to_be_bytes(), &[0, 2]].concat();
+        f.extend([0, 1]);
+        f.extend((body.len() as u32).to_be_bytes());
+        f.extend(body);
+        let (p, extra) = swatches_to_palette(&f, "Sunset.ase").unwrap();
+        assert_eq!((p.name.as_str(), p.colors.as_slice(), extra.as_str()), ("Sunset", &["#ff0000".to_string()][..], ""));
+    }
 }

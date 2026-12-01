@@ -14,7 +14,9 @@ use std::rc::Rc;
 /// What a command does, for the canvas to carry out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
-    Open, ZoomIn, ZoomOut, Fit, Zoom100, Center, Flip, TurnLeft, TurnRight, ResetTurn, Play, PrevFrame, NextFrame, PrevKey, NextKey, FirstFrame, LastFrame, ToggleLoop, TogglePingPong, ToggleOnion, OnionKeysOnly, OnionAcrossClips, EmptyGhost, LightTable, LightTableDrawing, ClearLightTable
+    Open, ZoomIn, ZoomOut, Fit, Zoom100, Center, Flip, TurnLeft, TurnRight, ResetTurn, Play, PrevFrame, NextFrame, PrevKey, NextKey, FirstFrame, LastFrame, ToggleLoop, TogglePingPong, ToggleOnion, OnionKeysOnly, OnionAcrossClips, EmptyGhost, LightTable, LightTableDrawing, ClearLightTable,
+    /// Zoom so each art pixel is 1, 2, 4, 8, 16 or 32 screen pixels (keys 1 to 6 on a pixel layer): the index into `ART_ZOOM_PRESETS`.
+    PixelZoom(u8),
 }
 
 /// `(what it does, id, label, category, default keys, description, help topic, keywords)`: the catalogue's own words.
@@ -47,6 +49,20 @@ pub const TABLE: &[(Act, &str, &str, &str, &[&str], &str, &str, &[&str])] = &[
     (Act::ClearLightTable, "view.clearLightTable", "Clear the light table", "View", &[], "Take the pinned frame or drawing off the light table.", "light-table", &["light table", "lightbox", "unpin"]),
 ];
 
+/// The smallest art pixel size on a pixel layer, in document pixels: what a zoom percentage is measured in. 0 when there is none.
+pub fn art_pixel_now(doc: &serde_json::Value) -> f64 {
+    let mut px = 0.0f64;
+    for l in fl_doc::jv::list(doc, "layers") {
+        if fl_doc::jv::s(l, "kind") == Some("pixel") {
+            let ps = fl_doc::jv::f_or(l, "pixelSize", 1.0);
+            px = if px > 0.0 { px.min(ps) } else { ps };
+        }
+    }
+    px
+}
+
+use fl_pixel::px::ART_ZOOM_PRESETS;
+
 /// The commands waiting to be carried out.
 /// Held keys step through frames, zoom and turn; a command that flips something only runs once per press.
 pub fn repeats(act: Act) -> bool {
@@ -64,12 +80,23 @@ pub struct Shared {
 
 /// The act a key event is, given the person's own shortcuts (a command's own list replaces its defaults).
 pub fn act_for_event(ev: &KeyEvent, mac: bool, overrides: &Overrides) -> Option<Act> {
-    TABLE.iter().find_map(|(act, id, _, _, keys, ..)| {
+    let found = TABLE.iter().find_map(|(act, id, _, _, keys, ..)| {
         let own: Vec<&str> = match overrides.get(*id) {
             Some(list) => list.iter().map(String::as_str).collect(),
             None => keys.to_vec(),
         };
         own.iter().any(|k| match_event(ev, k, mac)).then_some(*act)
+    });
+    // Keys 1 to 6 are the pixel zooms (only where the drawing has a pixel layer, which the command checks).
+    found.or_else(|| {
+        (0..ART_ZOOM_PRESETS.len()).find_map(|i| {
+            let id = format!("pixel.zoom{}", i + 1);
+            let own: Vec<String> = match overrides.get(id.as_str()) {
+                Some(list) => list.clone(),
+                None => vec![(i + 1).to_string()],
+            };
+            own.iter().any(|k| match_event(ev, k, mac)).then_some(Act::PixelZoom(i as u8))
+        })
     })
 }
 
@@ -103,6 +130,18 @@ pub fn register(reg: &Registry, queue: &Queue, shared: &Rc<Shared>) {
             Act::LightTableDrawing => c.enabled = Some(Box::new(|s| s.ui().active_layer_id.is_some())),
             _ => {}
         }
+        reg.register_command(c);
+    }
+    // Keys 1 to 6 zoom to a pixel size, on a document with a pixel layer (`src/pixel/habits.ts`).
+    for (i, percent) in ART_ZOOM_PRESETS.iter().enumerate() {
+        let mut c = Command::new(&format!("pixel.zoom{}", i + 1), &format!("Zoom {percent}%"), "Pixel");
+        c.keys = Some(vec![(i + 1).to_string()]);
+        c.description = Some(format!("Show each pixel of your sprite {} times as big on the screen.", percent / 100));
+        c.help = Some("pixel-aseprite-habits".into());
+        c.keywords = Some(vec!["zoom".into(), "magnify".into(), format!("{percent}%"), "pixel zoom".into()]);
+        c.enabled = Some(Box::new(|s| art_pixel_now(s.doc()) > 0.0));
+        let q = queue.clone();
+        c.run = Box::new(move || q.borrow_mut().push(Act::PixelZoom(i as u8)));
         reg.register_command(c);
     }
 }

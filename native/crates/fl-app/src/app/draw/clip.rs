@@ -253,11 +253,22 @@ impl Draw {
         }
     }
 
+    pub(super) fn set_clip_flag(&self, bit: u8, on: bool) {
+        let now = self.clip_has.get();
+        self.clip_has.set(if on { now | bit } else { now & !bit });
+    }
+
+    /// Tells the commands whether a pixel copy and a pixel selection are there, so Copy, Cut, Duplicate and Paste grey out right.
+    pub(super) fn sync_clip_flags(&self) {
+        self.set_clip_flag(super::commands::HAS_PIXELS, self.px.clip.is_some());
+        self.set_clip_flag(super::commands::HAS_PIXEL_SELECTION, self.px.sel.is_some() || self.px.float.is_some());
+    }
+
     fn copy_selected(&mut self, store: &Store) {
         let sel = self.selected_now(store);
         let shapes = sel.iter().map(|sh| clone_shape(store.doc(), &self.kinds, sh, s(sh, "id").unwrap_or(""))).collect();
         self.clip = Clipboard { shapes, from: drawing_id(store), pastes: HashMap::new() };
-        self.clip_has.set(self.clip.has_shapes());
+        self.set_clip_flag(super::commands::HAS_SHAPES, self.clip.has_shapes());
     }
 
     /// Changes the active vector drawing's shapes as one undo step, and says why when it couldn't.

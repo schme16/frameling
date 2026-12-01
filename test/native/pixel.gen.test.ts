@@ -23,10 +23,16 @@ import { bresenham, brushSpans, pixelLine, pixelPerfect, pixelSizeThroughCamera,
 import { coveredCells, dragBox, edgeRing, plotEllipse, plotLine, plotPolygon, plotRect, plotRectInside, snapCleanLine } from '../../src/pixel/raster';
 import { brushReach, clampOutline, insetBox, outlineThickness, plotCornerStroke, plotThickEllipse, plotThickLine, plotThickPolygon, plotThickRect } from '../../src/pixel/thick';
 import { DITHER_PATTERNS, GRADIENT_DITHERS, ditherOn, gradientThreshold } from '../../src/pixel/dither';
+import { Histogram, clampColours, pickColours, tableOf } from '../../src/pixel/quantise';
+import { parseAdobeSwatches } from '../../src/pixel/ase-swatches';
+import { paletteFromPixels } from '../../src/pixel/palette-io';
+import { ART_ZOOM_PRESETS, zoomForArtPercent } from '../../src/pixel/units';
 import { SPRAY_DENSITY, seeded, sprayCells } from '../../src/pixel/spray';
+import { gradientInk, gradientPosition, mixColors, paletteRamp, rampColor, rampFor, type GradientColours, type GradientShape } from '../../src/pixel/gradient';
+import { pixelGradient } from '../../src/pixel/gradient-tool';
 import { colorDistance, exactIndex, insertColor, luma, makeRamp, moveColor, nearestIndex, paletteAlpha, paletteRgb, rampOf, ramps, reduceToPalette, removeColor, shadeStep, toggleRampStart } from '../../src/pixel/palette';
 import { ditherInk, lockedInk, makeMirror, mirrorPoints, shadeInk, snapToPalette, solidInk, type Ink } from '../../src/pixel/ink';
-import { clearPixels, clipToMask, combineMasks, extractPixels, invertMask, maskBounds, maskCount, maskEdges, overlayPixels, polygonMask, rectMask, shiftMask, wandMask, type Mask, type SelectOp } from '../../src/select/mask';
+import { clearPixels, clipToMask, combineMasks, extractPixels, invertMask, maskBounds, maskCount, maskEdges, overlayPixels, polygonMask, rectMask, featherMask, growMask, shiftMask, wandMask, type Mask, type SelectOp } from '../../src/select/mask';
 import { applyInSelection } from '../../src/select/ops';
 import { flipH, flipV } from '../../src/pixel/transform';
 import { parseGpl, parseHexList, parseJascPal, parsePaletteFile, sortForRamps, toGpl, toHexList, toJascPal } from '../../src/pixel/palette-io';
@@ -41,6 +47,7 @@ import { eraserTool } from '../../src/tools/eraser';
 import { ellipseTool, lineTool, rectTool } from '../../src/tools/shapes';
 import { fillTool } from '../../src/tools/fill';
 import { setFillOptions } from '../../src/tools/fill-options';
+import { setTileUi } from '../../src/tiles/state';
 import { forgetLastPixelEnd } from '../../src/tools/pixelStroke';
 import { resetToolSettings, setToolSettings } from '../../src/tools/settings';
 import { ditherTool, shadeTool, sprayTool } from '../../src/pixel/tools';
@@ -54,7 +61,7 @@ import { pixelSelectTools } from '../../src/select/pixel-tool';
 import { isFloating, pixelSelection, resetPixelSelection } from '../../src/select/pixel-state';
 import { getCommand } from '../../src/core/registry';
 import '../../src/tools/edit-commands';
-import '../../src/select/commands';
+import { clearPixelClipboard } from '../../src/select/commands';
 
 const run = process.env.NATIVE_GOLDENS === '1';
 const OUT = join(__dirname, '../../native/goldens/pixel');
@@ -223,7 +230,166 @@ function units() {
     inks,
     paletteFiles: paletteFiles(),
     masks: masks(),
+    gradient: gradientUnits(),
+    quantise: quantiseUnits(),
+    swatches: swatchUnits(),
+    artZoom: ART_ZOOM_PRESETS.flatMap((percent) => [1, 2, 3, 4, 8, 0.5].map((pixel) => ({ percent, pixel, out: zoomForArtPercent(percent, pixel) }))),
   };
+}
+
+/** A steady run of numbers both sides can make: a linear congruence on 32 bits. */
+function lcg(seed: number): () => number {
+  let x = seed >>> 0;
+  return () => {
+    x = (Math.imul(x, 1664525) + 1013904223) >>> 0;
+    return x;
+  };
+}
+
+/** Picture colours: what the palette is taken from, and the table and the colours picked at several limits. */
+function quantiseUnits() {
+  const make = (kind: 'noise' | 'clusters' | 'steps' | 'few' | 'see-through' | 'clear', n: number, seed: number): Uint8Array => {
+    const r = lcg(seed);
+    const out = new Uint8Array(n * 4);
+    const centres = [[200, 40, 40], [40, 200, 60], [40, 60, 220], [240, 220, 40], [20, 20, 20], [250, 250, 250], [120, 70, 30], [200, 100, 220]];
+    for (let i = 0; i < n; i++) {
+      let rgb: number[];
+      let a = 255;
+      if (kind === 'noise') {
+        const x = r();
+        rgb = [(x >>> 24) & 255, (x >>> 16) & 255, (x >>> 8) & 255];
+      } else if (kind === 'clusters') {
+        const x = r();
+        const c = centres[x >>> 29];
+        rgb = [0, 1, 2].map((k) => Math.max(0, Math.min(255, c[k] + ((x >>> (k * 5)) & 31) - 16)));
+      } else if (kind === 'steps') {
+        const k = (i * 239) & 0xffffff;
+        rgb = [(k >> 16) & 255, (k >> 8) & 255, k & 255];
+      } else if (kind === 'few') {
+        const c = centres[r() >>> 29];
+        rgb = c;
+      } else if (kind === 'see-through') {
+        const x = r();
+        rgb = [(x >>> 24) & 255, (x >>> 16) & 255, (x >>> 8) & 255];
+        a = i % 3 === 0 ? 0 : i % 3 === 1 ? 127 : 128;
+      } else {
+        rgb = [1, 2, 3];
+        a = 0;
+      }
+      out.set([rgb[0], rgb[1], rgb[2], a], i * 4);
+    }
+    return out;
+  };
+  const sum = (a: ArrayLike<number>) => Array.from(a as ArrayLike<number>).reduce((p, c) => p + c, 0);
+  const cases: [string, 'noise' | 'clusters' | 'steps' | 'few' | 'see-through' | 'clear', number, number][] = [
+    ['few', 'few', 500, 3], ['clusters', 'clusters', 4000, 7], ['noise', 'noise', 3000, 11], ['steps', 'steps', 70000, 1], ['see-through', 'see-through', 900, 5], ['clear', 'clear', 50, 1], ['clusters-big', 'clusters', 20000, 99],
+  ];
+  const limits = [2, 3, 5, 8, 16, 32, 64, 256];
+  return {
+    cases: cases.map(([name, kind, n, seed]) => {
+      const px = make(kind, n, seed);
+      const t = tableOf(px);
+      const head = Array.from(t.keys.slice(0, 60));
+      return {
+        name, kind, n, seed, exact: t.exact, solid: t.solid, distinct: t.keys.length, head, headWeights: Array.from(t.weights.slice(0, 60)), weightSum: sum(t.weights), keySum: sum(Array.from(t.keys, (k) => k % 1000003)),
+        picks: limits.map((max) => ({ max, out: pickColours(t, max) })),
+        palette: limits.slice(0, 6).map((max) => {
+          try {
+            return { max, out: paletteFromPixels(px, 'From image', max) };
+          } catch (e) {
+            return { max, error: (e as Error).message };
+          }
+        }),
+      };
+    }),
+    chunks: (() => {
+      const px = make('clusters', 6000, 21);
+      const h = new Histogram();
+      for (let i = 0; i < px.length; i += 4096) h.add(px.subarray(i, i + 4096));
+      const a = h.table();
+      const b = tableOf(px);
+      return { same: JSON.stringify([...a.keys]) === JSON.stringify([...b.keys]), keys: Array.from(a.keys) };
+    })(),
+    clamp: [2, 1, 300, 32.7, NaN, -5, 256, 1.9].map((v) => ({ in: Number.isNaN(v) ? 'nan' : v, out: clampColours(v) })),
+  };
+}
+
+/** Adobe swatch files: bytes built here, and what the reader makes of them. */
+function swatchUnits() {
+  const be16 = (n: number) => [(n >> 8) & 255, n & 255];
+  const be32 = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+  const f32 = (v: number) => {
+    const b = new DataView(new ArrayBuffer(4));
+    b.setFloat32(0, v);
+    return [b.getUint8(0), b.getUint8(1), b.getUint8(2), b.getUint8(3)];
+  };
+  const name = (s: string) => [...be16(s.length + 1), ...[...s].flatMap((c) => be16(c.charCodeAt(0))), 0, 0];
+  const block = (type: number, body: number[]) => [...be16(type), ...be32(body.length), ...body];
+  const colour = (n: string, model: string, v: number[], kind = 2) => block(0x0001, [...name(n), ...[...model.padEnd(4, ' ')].map((c) => c.charCodeAt(0)), ...v.flatMap(f32), ...be16(kind)]);
+  const group = (n: string) => block(0xc001, name(n));
+  const end = () => block(0xc002, []);
+  const file = (blocks: number[][], count = blocks.length) => Uint8Array.from([0x41, 0x53, 0x45, 0x46, 0, 1, 0, 0, ...be32(count), ...blocks.flat()]);
+  const many = Array.from({ length: 300 }, (_, i) => colour(`c${i}`, 'RGB', [(i % 20) / 20, ((i * 7) % 20) / 20, ((i * 3) % 20) / 20]));
+  const files: [string, Uint8Array][] = [
+    ['rgb', file([colour('Red', 'RGB', [1, 0, 0]), colour('Mid', 'RGB', [0.2, 0.4, 0.6]), colour('', 'RGB', [0.5, 0.5, 0.5])])],
+    ['models', file([colour('Cyan', 'CMYK', [1, 0, 0, 0]), colour('Rich black', 'CMYK', [0.6, 0.4, 0.4, 1]), colour('Lab', 'LAB', [0.5, 20, -30]), colour('Lab white', 'LAB', [1, 0, 0]), colour('Lab dark', 'LAB', [0.05, -10, 10]), colour('Grey', 'Gray', [0.25]), colour('Spot', 'XYZ ', [0.1, 0.2, 0.3])])],
+    ['groups', file([group('Skin'), colour('a', 'RGB', [0.9, 0.7, 0.6]), colour('b', 'RGB', [0.8, 0.6, 0.5]), end(), group('Sky'), colour('c', 'RGB', [0.2, 0.5, 0.9]), colour('d', 'RGB', [0.1, 0.3, 0.8]), end(), colour('loose', 'RGB', [0, 1, 0])])],
+    ['starts-with-group', file([group('First'), colour('a', 'RGB', [1, 1, 0]), end(), group(''), colour('b', 'RGB', [0, 1, 1]), end()])],
+    ['many', file(many)],
+    ['count-short', file([colour('a', 'RGB', [1, 0, 0]), colour('b', 'RGB', [0, 1, 0])], 1)],
+    ['count-long', file([colour('a', 'RGB', [1, 0, 0])], 9)],
+    ['none', file([group('Empty'), end()])],
+    ['clamped', file([colour('over', 'RGB', [2, -1, 0.5])])],
+    ['not-ase', Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])],
+    ['too-short', Uint8Array.from([0x41, 0x53, 0x45, 0x46])],
+  ];
+  return files.map(([n, bytes]) => {
+    try {
+      const r = parseAdobeSwatches(bytes, 'File');
+      return { name: n, bytes: Buffer.from(bytes).toString('base64'), ok: { palette: r.palette, total: r.total, cut: r.cut, skipped: r.skipped, groups: r.groups } };
+    } catch (e) {
+      return { name: n, bytes: Buffer.from(bytes).toString('base64'), error: (e as Error).message };
+    }
+  });
+}
+
+/** The pixel gradient's sums: how far along each pixel sits, the ramps through a palette, the mixes, and whole inks run over a few pixels. */
+function gradientUnits() {
+  const shapes: GradientShape[] = ['linear', 'radial', 'angular', 'diamond'];
+  const lines = [[2, 3, 20, 9], [10, 10, 10, 2], [14.5, 6.25, 3, 14], [0, 0, 0, 0], [5, 5, 5.2, 5], [20, 20, 1, 1]];
+  const position = shapes.flatMap((shape) =>
+    lines.map(([x0, y0, x1, y1]) => ({ shape, line: [x0, y0, x1, y1], out: Array.from({ length: 12 * 12 }, (_, i) => gradientPosition(shape, { x0, y0, x1, y1 }, (i % 12) * 2 - 2, Math.floor(i / 12) * 2 - 2)) })),
+  );
+  const hexes = ['#000000', '#444444', '#888888', '#cccccc', '#ff0000', '#aa0000', '#550000', '#ffcc00', '#00aa44', '#2255ff', '#ffffff'];
+  const pals = [hexes, hexes.slice(0, 4), ['#102030'], [], ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff', '#00ffff', '#000000', '#ffffff', '#804000']];
+  const ends: [number[], number[]][] = [[[255, 0, 0, 255], [0, 0, 0, 255]], [[255, 255, 255, 255], [0, 0, 0, 255]], [[255, 0, 0, 255], [255, 204, 0, 255]], [[40, 40, 40, 255], [255, 0, 0, 255]], [[0, 170, 68, 255], [34, 85, 255, 255]], [[255, 0, 0, 128], [0, 0, 255, 30]]];
+  const ramps = pals.flatMap((colors) => ends.map(([a, b]) => ({ colors, a, b, out: (() => { const r = paletteRamp(a as never, b as never, colors); return { colors: r.colors.map((c) => [...c]), at: r.at }; })() })));
+  const mixes = ends.flatMap(([a, b]) => [0, 0.1, 0.33, 0.5, 0.9, 1].map((t) => ({ a, b, t, out: [...mixColors(a as never, b as never, t)] })));
+  const dithers = ['bands', 'chunky', 'classic', 'smooth', 'grainy'] as const;
+  const colourModes: GradientColours[] = ['palette', 'two', 'blend'];
+  const px: number[][] = [[0, 0, 0, 0], [10, 20, 30, 255], [255, 255, 255, 128], [200, 40, 40, 255]];
+  const inks = colourModes.flatMap((colours) =>
+    dithers.flatMap((dither) =>
+      shapes.flatMap((shape) =>
+        [false, true].map((paintedOnly) => {
+          const [a, b] = ends[(colours.length + dither.length + shape.length) % ends.length];
+          const spec = { shape, line: { x0: 1.5, y0: 2, x1: 17, y1: 11.5 }, from: a as never, to: b as never, colours, dither, palette: pals[(dither.length + shape.length) % pals.length], paintedOnly };
+          const ink = gradientInk(spec);
+          const out: (number[] | null)[] = [];
+          const o = new Uint8Array(4);
+          for (let y = -2; y < 14; y += 3)
+            for (let x = -2; x < 20; x += 3) {
+              const base = new Uint8ClampedArray(px[(x + y + 40) % px.length]);
+              out.push(ink.color(x, y, base, 0, o) ? [o[0], o[1], o[2], o[3]] : null);
+            }
+          return { spec: { ...spec, line: [1.5, 2, 17, 11.5] }, out };
+        }),
+      ),
+    ),
+  );
+  const rampFors = pals.flatMap((palette) => colourModes.map((colours) => ({ palette, colours, out: (() => { const r = rampFor({ from: [255, 0, 0, 255], to: [0, 0, 0, 255], colours, palette }); return { colors: r.colors.map((c) => [...c]), at: r.at }; })() })));
+  const ramp = [0, 0.05, 0.3, 0.5, 0.77, 1].map((t) => ({ t, out: [0.1, 0.5, 0.9].map((thr) => [...rampColor(paletteRamp([255, 0, 0, 255], [0, 0, 0, 255], hexes), t, thr)]) }));
+  return { position, ramps, mixes, inks, rampFors, ramp };
 }
 
 /** Reading and writing palette files: text in, the palette (or the words of what went wrong) out. */
@@ -269,6 +435,7 @@ type Action =
   | { do: 'pixelSettings'; patch: Record<string, unknown> }
   | { do: 'toolSettings'; patch: Record<string, unknown> }
   | { do: 'fillOptions'; patch: Record<string, unknown> }
+  | { do: 'tile'; on: boolean }
   | { do: 'choice'; id: string; value: string | null }
   | { do: 'cmd'; id: string }
   | { do: 'undo' }
@@ -335,6 +502,30 @@ function toolScenes(add: (name: string, doc: Doc, actions: Action[]) => void): v
   add('shapes-mirror', g(), [ui({ color: '#102030', fillColor: '#ffc94a', strokeOn: true }), set({ symmetry: 'h' }), stroke('rect', drag(px(3, 3), px(9, 8))), set({ symmetry: 'both' }), stroke('line', drag(px(4, 12), px(10, 14)))]);
   add('shapes-palette-lock', g(32, 1, { lock: true, palette: PAL }), [ui({ color: '#e03030', fillColor: '#90a0b0', strokeOn: true }), stroke('rect', drag(px(2, 2), px(14, 10))), stroke('ellipse', drag(px(16, 12), px(28, 28)))]);
 
+  // The gradient tool.
+  const grad = (patch: Record<string, unknown>): Action => set(patch);
+  const rb = ui({ color: '#ff0000', fillColor: '#000000' });
+  add('gradient-linear', g(32, 1, { palette: PAL }), [rb, stroke('gradient', drag(px(2, 2), px(28, 6), {}, 6)), { do: 'undo' }, { do: 'redo' }, stroke('gradient', drag(px(30, 30), px(2, 4), {}, 4))]);
+  add('gradient-dithers', g(24, 1, { palette: PAL }), [rb, ...(['classic', 'smooth', 'chunky', 'grainy', 'bands'] as const).flatMap((d, i): Action[] => [grad({ gradientDither: d }), stroke('gradient', drag(px(1, 1 + i), px(22, 20 - i), {}, 3))])]);
+  add('gradient-shapes', g(24, 1, { palette: PAL }), [rb, ...(['radial', 'angular', 'diamond', 'linear'] as const).flatMap((sh, i): Action[] => [grad({ gradientShape: sh }), stroke('gradient', drag(px(8 + i, 9), px(20, 4 + i * 4), {}, 4))])]);
+  add('gradient-colours', g(24, 1, { palette: PAL }), [rb, grad({ gradientColours: 'two' }), stroke('gradient', drag(px(1, 1), px(22, 3), {}, 4)), grad({ gradientColours: 'blend' }), stroke('gradient', drag(px(2, 22), px(20, 1), {}, 4)), grad({ gradientColours: 'palette', gradientDither: 'smooth', gradientShape: 'radial' }), ui({ color: '#ffffff', fillColor: '#000000' }), stroke('gradient', drag(px(12, 12), px(23, 12), {}, 4))]);
+  add('gradient-no-palette', g(24, 1), [rb, stroke('gradient', drag(px(1, 1), px(22, 20), {}, 4)), ui({ color: '#2255ff', fillColor: '#ffcc00' }), stroke('gradient', drag(px(20, 3), px(2, 20), {}, 4))]);
+  add('gradient-painted-only', g(24, 1, { palette: PAL }), [rb, stroke('gradient', click(3, 3)), { do: 'choice', id: 'pixelGradient.where', value: 'painted' }, stroke('gradient', drag(px(1, 1), px(22, 20), {}, 4)), ui({ color: '#102030' }), stroke('rect', drag(px(4, 4), px(14, 12))), stroke('gradient', drag(px(1, 1), px(22, 20), {}, 4)), { do: 'choice', id: 'pixelGradient.where', value: 'all' }, stroke('gradient', drag(px(1, 1), px(22, 20), {}, 4))]);
+  add('gradient-selection', g(32, 1, { palette: PAL }), [rb, stroke('pixel-select', drag(px(4, 6), px(20, 16))), stroke('gradient', drag(px(4, 6), px(20, 16), {}, 4)), grad({ gradientShape: 'diamond' }), stroke('gradient', drag(px(12, 11), px(20, 16), {}, 4)), { do: 'cmd', id: 'select.none' }, stroke('gradient', drag(px(1, 28), px(30, 28), {}, 4))]);
+  add('gradient-lock', g(32, 1, { lock: true, palette: PAL }), [ui({ color: '#e03030', fillColor: '#90a0b0' }), stroke('gradient', drag(px(2, 2), px(28, 24), {}, 4)), grad({ gradientColours: 'blend' }), stroke('gradient', drag(px(2, 28), px(28, 2), {}, 4))]);
+  add('gradient-edges', g(24, 1, { palette: PAL }), [rb, stroke('gradient', drag(px(5, 5), px(5, 5), {}, 3)), stroke('gradient', drag(px(5, 5), px(6, 5), {}, 3)), stroke('gradient', drag(px(2, 2), px(22, 9), { shift: true }, 4)), ui({ fillColor: null }), stroke('gradient', drag(px(1, 1), px(22, 20), {}, 4)), ui({ color: 'zzz', fillColor: '#000000' }), stroke('gradient', drag(px(1, 1), px(22, 20), {}, 4)), ui({ color: '#ff0000' }), { do: 'cancel', tool: 'gradient', ptrs: drag(px(1, 1), px(22, 20), {}, 4) }]);
+  add('gradient-zoomed', g(16, 8, { palette: PAL }), [rb, grad({ gradientShape: 'radial' }), stroke('gradient', drag([64, 64], [120, 100], {}, 5)), grad({ gradientShape: 'angular' }), stroke('gradient', drag([30, 30], [100, 20], {}, 5))]);
+  add('gradient-frames', g(16, 1, { palette: PAL, length: 6 }), [rb, stroke('gradient', drag(px(1, 1), px(14, 14), {}, 4)), ui({ frame: 3 }), stroke('gradient', drag(px(14, 1), px(1, 14), {}, 4)), ui({ frame: 1 }), stroke('gradient', drag(px(1, 8), px(14, 8), {}, 4))]);
+
+  // Tile mode: what goes off one edge comes back on the other.
+  const tile = (on: boolean): Action => ({ do: 'tile', on });
+  const ring = (): Action[] => [ui({ color: '#102030', fillColor: null, strokeOn: true }), stroke('rect', drag(px(4, 4), px(16, 12)))];
+  add('tile-pencil', g(), [red, tile(true), stroke('pencil', cells([[28, 4], [31, 6], [34, 8], [36, 8]])), stroke('pencil', cells([[3, 28], [3, 31], [2, 34]])), ts({ pixelBrushSize: 4, pixelBrushShape: 'round' }), stroke('pencil', cells([[30, 20], [33, 22]])), tile(false), stroke('pencil', cells([[30, 26], [34, 28]])), { do: 'undo' }, { do: 'undo' }]);
+  add('tile-shapes', g(), [ui({ color: '#102030', fillColor: '#ffc94a', strokeOn: true }), tile(true), stroke('rect', drag(px(26, 26), px(36, 35))), stroke('ellipse', drag(px(-4, 4), px(6, 12))), stroke('line', drag(px(28, 14), px(36, 18)))]);
+  add('tile-brushes', g(), [red, tile(true), stroke('eraser', cells([[1, 1], [-2, 3]])), stroke('spray', cells([[30, 30], [33, 2]])), set({ ditherSize: 6, ditherPattern: 'checker' }), stroke('dither', cells([[0, 15], [-3, 15]])), ui({ fillColor: '#ffc94a' }), ts({ pixelBrushSize: 3 }), stroke('pencil', cells([[8, 8], [12, 8]])), stroke('shade', cells([[7, 8], [14, 8]]))]);
+  add('tile-fill', g(), [...ring(), tile(true), ui({ fillColor: '#10ff10' }), stroke('fill', click(8, 8)), stroke('fill', click(40, 3)), stroke('fill', click(-4, -4)), tile(false), stroke('fill', click(40, 3))]);
+  add('tile-gradient-select', g(), [rb, tile(true), stroke('gradient', drag(px(30, 4), px(36, 10), {}, 4)), stroke('pixel-select', drag(px(26, 26), px(36, 34)))]);
+
   // Selecting pixels, moving them, flipping them, painting inside a selection.
   const solid = (): Action[] => [ui({ color: '#102030', fillColor: '#ffc94a', strokeOn: true }), stroke('rect', drag(px(4, 4), px(16, 12))), ui({ fillColor: null }), stroke('rect', drag(px(20, 6), px(27, 20)))];
   const cmd = (id: string): Action => ({ do: 'cmd', id });
@@ -348,6 +539,16 @@ function toolScenes(add: (name: string, doc: Doc, actions: Action[]) => void): v
   add('select-paint-inside', g(), [...solid(), ui({ color: '#d64034' }), stroke('pixel-select', drag(px(2, 2), px(14, 9))), stroke('pencil', cells([[0, 0], [20, 14]])), stroke('line', drag(px(0, 20), px(30, 3))), stroke('rect', drag(px(8, 6), px(24, 24))), ui({ fillColor: '#33aa55' }), stroke('fill', click(6, 6)), stroke('eraser', cells([[3, 3], [12, 8]]))]);
   add('select-tool-switch-drops', g(), [...solid(), stroke('pixel-select', drag(px(2, 2), px(10, 9))), stroke('pixel-select', drag(px(5, 5), px(9, 7))), ui({ tool: 'pencil' }), cmd('select.none')]);
 
+  // Copy, cut, paste and duplicate on pixels.
+  add('copy-paste', g(), [...solid(), stroke('pixel-select', drag(px(3, 3), px(13, 11))), cmd('edit.copy'), cmd('select.none'), cmd('edit.paste'), stroke('pixel-select', drag(px(8, 8), px(12, 12))), cmd('select.none'), { do: 'undo' }, { do: 'redo' }]);
+  add('copy-paste-twice', g(), [...solid(), stroke('pixel-select', drag(px(4, 4), px(16, 12))), cmd('edit.copy'), cmd('edit.paste'), cmd('select.nudgeRight'), cmd('select.nudgeDown'), cmd('edit.paste'), cmd('select.nudgeRightMore'), cmd('select.none')]);
+  add('cut-paste', g(), [...solid(), stroke('pixel-select', drag(px(3, 3), px(13, 11))), cmd('edit.cut'), cmd('select.none'), stroke('pixel-select', drag(px(20, 20), px(22, 22))), cmd('edit.paste'), cmd('select.none'), { do: 'undo' }, { do: 'undo' }]);
+  add('duplicate', g(), [...solid(), stroke('pixel-select', drag(px(4, 4), px(16, 12))), cmd('edit.duplicate'), cmd('select.nudgeRight'), cmd('edit.duplicate'), cmd('select.none'), { do: 'undo' }]);
+  add('paste-undo', g(), [...solid(), stroke('pixel-select', drag(px(3, 3), px(13, 11))), cmd('edit.copy'), cmd('edit.paste'), { do: 'undo' }, cmd('edit.paste'), cmd('select.none')]);
+  add('copy-while-lifted', g(), [...solid(), stroke('pixel-select', drag(px(3, 3), px(13, 11))), cmd('select.nudgeRightMore'), cmd('edit.copy'), cmd('select.none'), cmd('edit.paste'), cmd('select.none')]);
+  add('copy-nothing', g(), [...solid(), cmd('edit.copy'), cmd('edit.paste'), cmd('edit.cut'), cmd('edit.duplicate'), stroke('pixel-select', drag(px(40, 40), px(44, 44))), cmd('edit.copy'), cmd('edit.paste'), cmd('select.none')]);
+  add('paste-lasso-soft', g(), [...solid(), stroke('pixel-select-lasso', path([px(3, 3), px(12, 4), px(14, 12), px(5, 13), px(3, 6)])), cmd('edit.copy'), cmd('select.none'), cmd('edit.paste'), cmd('select.nudgeDownMore'), cmd('select.none')]);
+
   // The paint bucket.
   const walls = (): Action[] => [ui({ color: '#102030', fillColor: '#ffc94a', strokeOn: true }), stroke('rect', drag(px(2, 2), px(12, 12))), ui({ fillColor: null }), stroke('rect', drag(px(16, 4), px(26, 14)))];
   add('fill-empty-frame', g(), [ui({ fillColor: '#ffc94a' }), stroke('fill', click(8, 8)), { do: 'undo' }]);
@@ -356,7 +557,7 @@ function toolScenes(add: (name: string, doc: Doc, actions: Action[]) => void): v
   add('fill-mirror-lock', g(32, 1, { lock: true, palette: PAL }), [...walls(), ui({ fillColor: '#10ff10' }), set({ symmetry: 'h' }), stroke('fill', click(6, 6)), set({ symmetry: 'off' }), stroke('fill', click(40, 40))]);
 }
 
-const tools: Record<string, Tool> = { ...Object.fromEntries(pixelSelectTools.map((t) => [t.id, t])), pencil: pencilTool, eraser: eraserTool, rect: rectTool, ellipse: ellipseTool, line: lineTool, fill: fillTool, shade: shadeTool, dither: ditherTool, spray: sprayTool };
+const tools: Record<string, Tool> = { ...Object.fromEntries(pixelSelectTools.map((t) => [t.id, t])), gradient: pixelGradient as unknown as Tool, pencil: pencilTool, eraser: eraserTool, rect: rectTool, ellipse: ellipseTool, line: lineTool, fill: fillTool, shade: shadeTool, dither: ditherTool, spray: sprayTool };
 
 const b64 = (a: Uint8ClampedArray | Uint8Array): string => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
 
@@ -387,8 +588,10 @@ async function runScene(sc: Scene) {
   resetPen();
   resetToolSettings();
   setPixelSettings({ ...DEFAULT_PIXEL_SETTINGS });
+  setTileUi({ tileMode: false });
   forgetLastPixelEnd();
   resetPixelSelection();
+  clearPixelClipboard();
   setFillOptions({ gap: 'small', onTop: false, allOfColour: false, allLayers: false, tolerance: 0 });
   setViewSettings({ snap: false, snapDraw: false, snapAllLayers: false, grid: 'off', gridSize: 32, guides: false });
   for (const id of ['draw.heldFrame', 'draw.sharedDrawing', 'draw.tweenFrame', 'timeline.newKeyHold']) setChoice(id, undefined);
@@ -425,6 +628,9 @@ async function runScene(sc: Scene) {
           break;
         case 'fillOptions':
           setFillOptions(a.patch as never);
+          break;
+        case 'tile':
+          setTileUi({ tileMode: a.on });
           break;
         case 'choice':
           setChoice(a.id, a.value ?? undefined);
@@ -543,7 +749,23 @@ function masks() {
       return { d, pixels: b64u(r.pixels), mask: maskOut(r.mask) };
     }),
   };
-  return { W, H, rects, polys, wands, wandPic, combos, shifts, pix };
+  // Grow, shrink and feather on a bigger grid: a box, a lasso and a soft one already.
+  const BW = 30;
+  const BH = 22;
+  const bases: [string, Mask][] = [
+    ['box', rectMask(BW, BH, 5, 4, 20, 14)],
+    ['lasso', polygonMask(BW, BH, [{ x: 3, y: 3 }, { x: 22.5, y: 2.2 }, { x: 27, y: 18 }, { x: 10, y: 20 }, { x: 8, y: 9 }])],
+    ['edge-touching', rectMask(BW, BH, 0, 0, 12, BH - 1)],
+    ['two', combineMasks(rectMask(BW, BH, 2, 2, 8, 8), rectMask(BW, BH, 12, 6, 24, 16), 'add')],
+    ['soft', featherMask(rectMask(BW, BH, 6, 5, 22, 15), 6)],
+  ];
+  const reaches = [-3, 0, 0.4, 0.5, 1, 1.5, 2, 3, 5, 9, 150];
+  const edges = bases.flatMap(([name, m]) => [
+    ...reaches.map((r) => ({ name, way: 'grow', r, out: maskOut(growMask(m, r)) })),
+    ...reaches.map((r) => ({ name, way: 'shrink', r, out: maskOut(growMask(m, -r)) })),
+    ...reaches.map((r) => ({ name, way: 'feather', r, out: maskOut(featherMask(m, r)) })),
+  ]);
+  return { W, H, rects, polys, wands, wandPic, combos, shifts, pix, edges, BW, BH };
 }
 
 function unionOf(a: Mask, b: Mask): Mask {

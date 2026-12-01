@@ -195,6 +195,32 @@ impl ToolState {
         self.set_brush(b);
     }
 
+    /// Uses a starter from the pixel brush list. A dab brush swaps the pixel brush in hand and leaves the tool alone (None); a soft paint tool or
+    /// a dry medium puts its settings where that tool keeps them and says which tool to pick (`putSpec`, `specTool`).
+    pub fn use_starter(&mut self, s: &starters::Starter) -> Option<&'static str> {
+        match s.kind {
+            starters::Kind::Dab => {
+                self.set_brush(s.spec.clone());
+                None
+            }
+            starters::Kind::Soft => {
+                let k = s.spec["tool"].as_str().and_then(fl_media::soft::SoftKind::of)?;
+                let (size, hardness, flow) = (s.spec["size"].as_f64()?, s.spec["hardness"].as_f64()?, s.spec["flow"].as_f64()?);
+                self.set_soft(|st| st.set_tool(k, |o| (o.size, o.hardness, o.flow) = (size, hardness, flow)));
+                Some(k.id())
+            }
+            starters::Kind::Dry => {
+                let m = s.spec["medium"].as_str().and_then(fl_media::dry::medium_of)?;
+                let (size, hardness, press) = (s.spec["size"].as_f64()?, s.spec["hardness"].as_f64()?, s.spec["press"].as_f64()?);
+                self.set_dry(|d| {
+                    d.medium = m.id;
+                    d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
+                });
+                Some("charcoal")
+            }
+        }
+    }
+
     /// Swaps in a whole brush (a starter picked from the list).
     pub fn set_brush(&mut self, brush: Value) {
         let next = brush_value(&brush, &self.brush);
@@ -267,6 +293,26 @@ mod tests {
         assert_eq!(s.version, v);
         s.set_settings(|t| t.pencil_size = 3.0);
         assert!(s.version > v);
+    }
+
+    #[test]
+    fn the_soft_and_dry_starters_set_their_own_tools_up() {
+        let all = starters::all();
+        assert_eq!(all.list.iter().filter(|b| b.kind != starters::Kind::Dab && ["Soft paint", "Dry media"].contains(&b.group.as_str())).count(), 9);
+        assert_eq!(all.list.iter().filter(|b| b.kind != starters::Kind::Dab).count(), 14, "the fourteen soft and dry starters");
+        let mut s = ToolState::unsaved();
+        let air = all.list.iter().find(|b| b.id == "starter:px-airbrush").unwrap();
+        assert_eq!(s.use_starter(air), Some("airbrush"));
+        assert_eq!(all.matching_media("airbrush", &s.soft, &s.dry).map(|b| b.id.as_str()), Some("starter:px-airbrush"));
+        let chalk = all.list.iter().find(|b| b.id == "starter:px-chalk").unwrap();
+        assert_eq!(s.use_starter(chalk), Some("charcoal"));
+        assert_eq!(s.dry.medium, fl_media::dry::DryId::Chalk);
+        assert_eq!(all.matching_media("charcoal", &s.soft, &s.dry).map(|b| b.id.as_str()), Some("starter:px-chalk"));
+        assert!(all.matching_media("pencil", &s.soft, &s.dry).is_none());
+        let before = s.brush.clone();
+        let pencil = all.list.iter().find(|b| b.id == "starter:px-pencil").unwrap();
+        assert_eq!(s.use_starter(pencil), None);
+        assert_ne!(s.brush, before);
     }
 }
 

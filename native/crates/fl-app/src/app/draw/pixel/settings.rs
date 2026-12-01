@@ -36,6 +36,8 @@ pub struct PixelOpts {
     pub paint_wells: bool,
     /// Stage length per unit of tool size: the camera's, times the pen modifier's (`viewSizeFactor`).
     pub view_factor: f64,
+    /// Tile mode is on: the bucket and the pixel brush wrap round the edges, for seamless tiles (`tileModeOn`). Set from the view, not saved.
+    pub tile_mode: bool,
 }
 
 impl Default for PixelOpts {
@@ -60,6 +62,7 @@ impl Default for PixelOpts {
             outline_width: 2.0,
             paint_wells: false,
             view_factor: 1.0,
+            tile_mode: false,
         }
     }
 }
