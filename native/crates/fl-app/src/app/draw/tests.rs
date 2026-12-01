@@ -9,7 +9,13 @@ use serde_json::{json, Value};
 use std::io::Read;
 
 fn scenes() -> Vec<Value> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/draw/scenes.json.gz");
+    let mut all = scenes_in("scenes.json.gz");
+    all.extend(scenes_in("scenes-tools.json.gz"));
+    all
+}
+
+fn scenes_in(file: &str) -> Vec<Value> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/draw").join(file);
     let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run NATIVE_GOLDENS=1 npx vitest run test/native/draw.gen.test.ts)", path.display()));
     let mut text = String::new();
     flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut text).expect("the golden unzips");
@@ -75,6 +81,8 @@ struct Run {
     hints: Vec<String>,
     says: Vec<String>,
     asked: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    /// Looking through the camera.
+    camera: bool,
 }
 
 fn choices() -> Choices {
@@ -95,7 +103,7 @@ impl Run {
         let mut draw = Draw::new();
         // The goldens' scenes pull nothing onto anything unless they say so.
         draw.snap.snap_draw = false;
-        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), says: Vec::new(), asked: Default::default() }
+        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), says: Vec::new(), asked: Default::default(), camera: false }
     }
 
     fn store_ref(&self) -> &Store {
@@ -103,15 +111,21 @@ impl Run {
     }
 
     fn cx(&mut self, zoom: f64) -> (Cx<'_>, &mut Draw) {
-        (Cx { store: &mut self.store, choices: &self.choices, pen: &self.pen, zoom, camera: false }, &mut self.draw)
+        (Cx { store: &mut self.store, choices: &self.choices, pen: &self.pen, zoom, camera: self.camera }, &mut self.draw)
     }
 
     /// A frame passes: the answers that came and the commands queued are taken.
     fn settle(&mut self) {
-        let (mut cx, draw) = self.cx(1.0);
-        draw.frame(&mut cx);
-        self.hints.append(&mut self.draw.hints);
-        self.says.append(&mut self.draw.says);
+        // A question that is answered at once leaves its follow-up for the next frame.
+        for _ in 0..4 {
+            let (mut cx, draw) = self.cx(1.0);
+            draw.frame(&mut cx);
+            self.hints.append(&mut self.draw.hints);
+            self.says.append(&mut self.draw.says);
+            if self.draw.cmds.borrow().is_empty() {
+                break;
+            }
+        }
     }
 
     fn command(&mut self, id: &str) {
@@ -236,6 +250,62 @@ fn the_tools_make_the_same_steps_as_todays() {
                         run.draw.shape.line.arrow_end = Some(v);
                     }
                 }
+                "buildMode" => run.draw.gest.builder.join = a["mode"] == "join",
+                "hintsClear" => {
+                    if let Err(why) = fl_doc::tl::symbol_ops::clear_shape_hints(&mut run.store) {
+                        run.says.push(why);
+                    }
+                }
+                "offset" => {
+                    let corners = if a["corners"] == "sharp" { crate::app::edit::offset_path::Corners::Sharp } else { crate::app::edit::offset_path::Corners::Round };
+                    run.draw.cmds.borrow_mut().push(clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::Offset { d: a["d"].as_f64().unwrap(), corners, replace: None }));
+                    run.settle();
+                }
+                "strokeLine" => {
+                    let ids: Vec<String> = run.store.ui().selection.iter().filter(|id| fl_doc::jv::list(&run.store.doc()["drawings"]["fx1"], "shapes").iter().any(|v| v["id"] == **id && v["type"] == "stroke")).cloned().collect();
+                    run.draw.cmds.borrow_mut().push(clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::StrokeLine { smooth: a["smooth"].as_f64().unwrap(), ids, after: 0 }));
+                    run.settle();
+                }
+                "camera" => {
+                    use crate::app::draw::gestures::camera as cam;
+                    let say = match a["op"].as_str().unwrap() {
+                        "add" => cam::add_camera(&mut run.store),
+                        "reset" => cam::reset_view(&mut run.store),
+                        _ => {
+                            cam::pick_camera(&mut run.store);
+                            None
+                        }
+                    };
+                    run.says.extend(say.map(|s| s.text));
+                }
+                "leave" => {
+                    // The canvas calls `leave` as the tool goes: here another tool is picked and a frame passes.
+                    run.store.set_ui_with(|ui| ui.tool = "brush".to_string());
+                    run.settle();
+                }
+                "key" if a["tool"] == "pen" => {
+                    run.store.set_ui_with(|ui| ui.tool = "pen".to_string());
+                    match a["key"].as_str().unwrap() {
+                        "Backspace" | "Delete" => run.draw.cmds.borrow_mut().push(clip::ToolCmd::Delete),
+                        "Escape" => run.draw.cmds.borrow_mut().push(clip::ToolCmd::SelectNone),
+                        _ => run.draw.enter = true,
+                    }
+                    run.settle();
+                }
+                "key" if a["tool"] == "points" || a["tool"] == "width" => {
+                    let tool = a["tool"].as_str().unwrap().to_string();
+                    run.store.set_ui_with(|ui| ui.tool = tool.clone());
+                    let (mut cx, draw) = run.cx(1.0);
+                    // The tool's own answer to the key; a key it does not take is the app's (the harness has none).
+                    match (tool.as_str(), a["key"].as_str().unwrap()) {
+                        ("points", "Escape") => draw.points_key_escape(&mut cx),
+                        ("points", _) => draw.points_key_delete(&mut cx),
+                        (_, "Escape") => draw.width_key_escape(&mut cx),
+                        _ => draw.width_key_delete(&mut cx),
+                    };
+                    run.hints.append(&mut run.draw.hints);
+                    run.settle();
+                }
                 "key" => {
                     run.store.set_ui_with(|ui| ui.tool = a["tool"].as_str().unwrap().to_string());
                     let (mut cx, draw) = run.cx(1.0);
@@ -310,6 +380,9 @@ fn the_tools_make_the_same_steps_as_todays() {
                     let p = &a["patch"];
                     if let Some(b) = p.get("snapDraw").and_then(Value::as_bool) {
                         run.draw.snap.snap_draw = b;
+                    }
+                    if let Some(b) = p.get("throughCamera").and_then(Value::as_bool) {
+                        run.camera = b;
                     }
                     if let Some(b) = p.get("snap").and_then(Value::as_bool) {
                         run.draw.snap.snap = b;

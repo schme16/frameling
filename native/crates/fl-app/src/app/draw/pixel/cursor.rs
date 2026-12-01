@@ -72,6 +72,8 @@ impl Draw {
             "rect" | "ellipse" | "line" | "fill" | "gradient" => Some(cells(1.0, None)),
             "pixel-brush" | "brush" => Some(dab_footprint(&self.dab.brush, (hx, hy), ps)),
             "clone-stamp" => Some(dab_footprint(&self.dab.clone.settings.brush(), (hx, hy), ps)),
+            "blur-brush" => Some(dab_footprint(&self.dab.blur.brush(), (hx, hy), ps)),
+            "sharpen-brush" => Some(dab_footprint(&self.dab.sharpen.brush(), (hx, hy), ps)),
             _ => None,
         }
     }

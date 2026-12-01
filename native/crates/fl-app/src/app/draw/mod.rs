@@ -26,6 +26,7 @@ pub mod edit;
 pub mod edit_cmds;
 pub mod erase;
 pub mod eyedropper;
+pub mod gestures;
 pub mod handles;
 pub mod hit;
 pub mod kinds;
@@ -94,11 +95,15 @@ pub struct DrawSettings {
     pub hold_ms: f64,
     /// Pencil on vector layers: false draws the hand-drawn outline, true a clean even line.
     pub pencil_clean: bool,
+    /// Record a move: how closely the keys follow the hand, whether the move is kept as one path, and whether a path turns to face along it.
+    pub record_detail: f64,
+    pub record_path: bool,
+    pub record_face: bool,
 }
 
 impl Default for DrawSettings {
     fn default() -> Self {
-        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false }
+        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false, record_detail: 0.5, record_path: false, record_face: false }
     }
 }
 
@@ -117,6 +122,8 @@ pub enum Tool {
     Slice,
     /// The clone stamp: dabs that copy the picture from a spot you chose (`dab/retouch.rs`).
     Clone,
+    /// The blur and sharpen brushes: dabs that soften or crisp up what is under them (`dab/retouch.rs`).
+    Soften(fl_dab::retouch::RetouchKind),
     /// The Text tool (`text.rs`).
     Text,
     /// Pixel tools that have no vector side: shading, the dither brush and the spray (`pixel/`).
@@ -133,6 +140,8 @@ pub enum Tool {
     Media(media::MediaTool),
     /// The tile tools on a tilemap layer, and the Collision tool (`tile/`).
     Tile(tile::TileTool),
+    /// The point-by-point tools: the pen, edit points and the rest (`gestures/`).
+    Gesture(gestures::Kind),
 }
 
 impl Tool {
@@ -146,6 +155,7 @@ impl Tool {
             "text" => Some(Tool::Text),
             dab::TOOL_ID => Some(Tool::Dab),
             dab::retouch::TOOL => Some(Tool::Clone),
+            id if fl_dab::retouch::RetouchKind::of_tool(id).is_some() => fl_dab::retouch::RetouchKind::of_tool(id).map(Tool::Soften),
             "slice" => Some(Tool::Slice),
             "shade" => Some(Tool::Shade),
             "dither" => Some(Tool::Dither),
@@ -155,6 +165,7 @@ impl Tool {
             id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
             id if tile::TileTool::of(id).is_some() => tile::TileTool::of(id).map(Tool::Tile),
+            id if gestures::Kind::of(id).is_some() => gestures::Kind::of(id).map(Tool::Gesture),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
     }
@@ -166,6 +177,8 @@ impl Tool {
             Tool::Eraser => "The eraser",
             Tool::Dab => "The pixel brush",
             Tool::Clone => "The clone stamp",
+            Tool::Soften(fl_dab::retouch::RetouchKind::Sharpen) => "The sharpen brush",
+            Tool::Soften(_) => "The blur brush",
             Tool::Slice => "The slice tool",
             Tool::Text => "The text tool",
             Tool::Shade => "Shading",
@@ -176,6 +189,7 @@ impl Tool {
             Tool::PixelSelect(_) => "Select",
             Tool::Media(t) => t.what(),
             Tool::Tile(_) => "The tile tools",
+            Tool::Gesture(k) => k.what(),
             _ => "This tool",
         }
     }
@@ -286,6 +300,30 @@ pub struct Draw {
     pub media: media::Media,
     /// The Slice tool: which slice is picked, and a drag in progress.
     pub slice: pixel::slices::SliceTool,
+    /// The pen, edit points and the other point tools (`gestures/`).
+    pub gest: gestures::Gestures,
+    /// The page on screen is the camera's picture, as the last frame had it (for the pictures of half-made things).
+    camera_now: bool,
+    /// A button a message offers (its words and the command it runs), for the host to put on the toast.
+    pub offers: Vec<(String, String)>,
+    /// What the Zoom tool asked the canvas for, for the host to carry out.
+    pub view_acts: Vec<gestures::zoom::ViewAct>,
+    /// Lines drawn with the Path to follow tool, for the host to make the in-betweens follow.
+    pub paths_drawn: Vec<Vec<Value>>,
+    /// Where the Notes tool was clicked, for the host to start notes there.
+    pub note_clicks: Vec<(f64, f64)>,
+    /// The pen of the Marks tool (what it draws with, the stroke in hand), shared with the options, the commands and the canvas.
+    pub marks: crate::app::marks::Shared,
+    /// Marks the pen finished, for the host to keep (asking once where marks belong).
+    pub marks_done: Vec<serde_json::Value>,
+    /// Detail, Keep and Face as the recording in hand was made with (a change redoes it).
+    pub rec_seen: (f64, bool, bool),
+    /// The last recording is still the latest step: the commands to play it or record it again are on.
+    pub rec_latest: Rc<std::cell::Cell<bool>>,
+    /// What the Offset path card shows on the stage while it is open: the drawing and its shapes as they will be.
+    pub offset_preview: crate::app::edit::offset_card::Preview,
+    /// Commands a toast's button asked for, for the host to run (by id).
+    pub asked_for: Rc<RefCell<Vec<String>>>,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
     items: Rc<RefCell<ItemCache>>,
     seed: u64,
@@ -308,6 +346,8 @@ pub struct Draw {
     live_gen: u64,
     /// Enter was pressed this frame (it closes a polygon or lasso left open).
     pub enter: bool,
+    /// Enter is held down now (so the pen knows when a held key lets go).
+    pub enter_down: bool,
     /// The eyedropper is down.
     picking: bool,
     /// Shift, Alt and Ctrl as the last press or move of the gesture had them.
@@ -347,6 +387,18 @@ impl Default for Draw {
             grad_wells: None,
             media: media::Media::default(),
             slice: Default::default(),
+            gest: Default::default(),
+            camera_now: false,
+            offers: Vec::new(),
+            view_acts: Vec::new(),
+            paths_drawn: Vec::new(),
+            note_clicks: Vec::new(),
+            marks: Rc::new(RefCell::new(crate::app::marks::load())),
+            marks_done: Vec::new(),
+            rec_seen: (0.5, false, false),
+            rec_latest: Rc::default(),
+            offset_preview: Rc::default(),
+            asked_for: Rc::default(),
             items: Rc::default(),
             seed: 0,
             editor: Editor::default(),
@@ -362,6 +414,7 @@ impl Default for Draw {
             hide_pointer: false,
             live_gen: 0,
             enter: false,
+            enter_down: false,
             picking: false,
             held_mods: None,
             picked: None,
@@ -389,7 +442,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy() || self.slice.drag.is_some()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy() || self.slice.drag.is_some() || self.gest_pressed()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -457,7 +510,14 @@ impl Draw {
     }
 
     /// Once a frame: the commands the shell queued, the answers that came, and a tool's pointer.
+    /// The tool in hand wants the Enter that is coming, so the shell does not take it for Play.
+    pub fn takes_enter(&self, store: &Store) -> bool {
+        self.pen_wants_enter(&store.ui().tool)
+    }
+
     pub fn frame(&mut self, cx: &mut Cx) {
+        self.camera_now = cx.camera;
+        self.gest_left(cx);
         let done = self.editor.pump(cx.store, cx.choices, &mut self.tracing);
         for d in done {
             self.live_changed = true;
@@ -469,10 +529,16 @@ impl Draw {
         self.psel_watch(cx);
         self.psel_follow(cx);
         self.sync_clip_flags();
-        if std::mem::take(&mut self.enter) && (self.close_open_lasso(cx) || self.psel_close_open(cx) || (cx.store.ui().tool == "tile-shape" && self.tile_key("Enter", cx))) {
+        if !self.enter_down {
+            self.gest.pen.enter_held = false;
+        }
+        if std::mem::take(&mut self.enter) && (self.close_open_lasso(cx) || self.psel_close_open(cx) || (cx.store.ui().tool == "tile-shape" && self.tile_key("Enter", cx)) || self.pen_end_open(cx) || self.pen_enter_after_close(&cx.store.ui().tool.clone(), self.enter_down)) {
             self.live_changed = true;
         }
         self.run_cmds(cx);
+        self.record_tick(cx);
+        self.record_retune(cx);
+        self.rec_latest.set(self.record_latest(cx.store));
         self.hold_tick();
         self.media_tick();
         self.prep_wanted = matches!(Tool::of(&cx.store.ui().tool), Some(Tool::Select(_))) && self.prep_select(cx);
@@ -571,6 +637,9 @@ impl Draw {
             Tool::Slice => return self.slice_down(e, cx),
             // The clone stamp says its own reasons.
             Tool::Clone => return self.clone_down(e, cx),
+            Tool::Soften(k) => return self.soften_down(k, e, cx),
+            // The pen and the other point tools say their own reasons too.
+            Tool::Gesture(k) => return self.gest_down(k, e, cx),
             _ => {}
         }
         // The pixel tools take the pen on a pixel layer.
@@ -627,7 +696,9 @@ impl Draw {
     }
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
-        if self.text.dragging() {
+        if self.gest_pressed() {
+            self.gest_move(e, cx);
+        } else if self.text.dragging() {
             self.text_move(e, cx);
         } else if self.tile.busy() {
             self.tile_move(e, cx);
@@ -660,7 +731,9 @@ impl Draw {
 
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.live_changed = true;
-        if self.text.dragging() {
+        if self.gest_pressed() {
+            self.gest_up(e, cx);
+        } else if self.text.dragging() {
             self.text_up();
         } else if self.tile.busy() {
             self.tile_up(e, cx);
@@ -694,6 +767,7 @@ impl Draw {
         if self.busy() {
             self.live_changed = true;
         }
+        self.gest_cancel();
         self.stroke = None;
         self.erase = None;
         self.drag = None;
@@ -732,7 +806,11 @@ impl Draw {
                 self.snap_show = hit.as_ref().map(|h| h.show()).unwrap_or_default();
                 self.hover_spot = hit.map(|h| h.pt);
             }
-            Some(Tool::Eraser | Tool::Dab | Tool::Clone) => self.cursor = Cursor::Crosshair,
+            Some(Tool::Gesture(k)) => {
+                self.cursor = Cursor::Crosshair;
+                self.gest_hover(k, e, cx);
+            }
+            Some(Tool::Eraser | Tool::Dab | Tool::Clone | Tool::Soften(_)) => self.cursor = Cursor::Crosshair,
             Some(Tool::Select(_)) => self.cursor = self.select_hover(e, cx),
             Some(_) => self.cursor = Cursor::Crosshair,
             None => {}
@@ -1082,6 +1160,12 @@ impl Draw {
         }
         if let Some(l) = self.tile_live(store) {
             return Some(l);
+        }
+        if let Some(l) = self.gest_live(store, self.camera_now) {
+            return Some(l);
+        }
+        if let Some((drawing_id, shapes)) = self.offset_preview.borrow().clone() {
+            return Some(Live::Erased { drawing_id, shapes });
         }
         if let Some((_, st)) = &self.stroke {
             return st.live_shape().map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));

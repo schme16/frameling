@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use egui::{pos2, vec2, Align2, Color32, FontId, Id, Painter, Stroke, Ui};
+use egui::{vec2, Align2, Color32, FontId, Id, Painter, Stroke, Ui};
 use fl_doc::doc::find_layer;
 use fl_doc::jv::{f, list, s, s_or_empty, truthy};
 use fl_doc::notes::{count_notes, jump_target, make_note, note_title, on_open_board, pin_of, sorted_notes, visible_notes, where_text, MAX_NOTES};
@@ -21,6 +21,8 @@ use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::shell::theme::Palette;
 use crate::app::shell::widgets::themed_scroll;
 use crate::app::timeline::edit::Hub;
+
+pub mod card;
 
 type Sto = Rc<RefCell<Store>>;
 
@@ -251,8 +253,11 @@ pub fn paint_pins(painter: &Painter, to_window: &dyn Fn([f64; 2]) -> egui::Pos2,
     }
 }
 
-enum Act {
+pub(crate) enum Act {
     Add,
+    /// A marker was clicked on the canvas: its card opens (the playhead stays where it is).
+    OpenHere(String),
+    Move(String, f64, f64),
     Open(String),
     Close,
     Text(String, String),
@@ -404,19 +409,32 @@ impl Panel for NotesPanel {
             return;
         }
         let (Ok(mut st), Ok(mut state)) = (self.store.try_borrow_mut(), self.state.try_borrow_mut()) else { return };
+        apply_acts(acts, &mut st, &mut state, &self.hub, &*self.centre);
+    }
+}
+
+/// Does what the panel or the card on the canvas asked, one undo step each.
+pub(crate) fn apply_acts(acts: Vec<Act>, st: &mut Store, state: &mut NotesState, hub: &Rc<Hub>, centre: &dyn Fn() -> (f64, f64)) {
         for a in acts {
             match a {
-                Act::Add => {
-                    let (x, y) = (self.centre)();
-                    start_note(&st, &mut state, x, y, "page");
+                Act::Move(id, x, y) => {
+                hub.run(st, |ops| ops.move_note(&id, x, y));
+            }
+            Act::Add => {
+                    let (x, y) = centre();
+                    start_note(st, state, x, y, "page");
                 }
-                Act::Open(id) => go_to_note(&mut st, &mut state, &id),
+                Act::Open(id) => go_to_note(st, state, &id),
+                Act::OpenHere(id) => {
+                    state.open_id = Some(id);
+                    state.show = true;
+                }
                 Act::Close => {
                     // A note that was never given words is dropped.
                     if let Some(id) = state.open_id.take() {
                         let empty = list(st.doc(), "notes").iter().find(|n| s_or_empty(n, "id") == id).is_some_and(|n| s_or_empty(n, "text").trim().is_empty() && list(n, "replies").is_empty());
                         if empty {
-                            self.hub.run(&mut st, |ops| ops.remove_note(&id));
+                            hub.run(st, |ops| ops.remove_note(&id));
                         }
                     }
                     state.draft = None;
@@ -427,54 +445,53 @@ impl Panel for NotesPanel {
                         // Its first words put it in the file.
                         if !s_or_empty(&d, "text").trim().is_empty() {
                             state.draft = None;
-                            self.hub.run(&mut st, |ops| ops.add_note(d));
+                            hub.run(st, |ops| ops.add_note(d));
                         } else {
                             state.draft = Some(d);
                         }
                     } else {
-                        self.hub.run(&mut st, |ops| ops.write_note(&id, &text));
+                        hub.run(st, |ops| ops.write_note(&id, &text));
                     }
                 }
                 Act::Tick(id, on) => {
-                    self.hub.run(&mut st, |ops| ops.tick_note(&id, on));
+                    hub.run(st, |ops| ops.tick_note(&id, on));
                 }
                 Act::Remove(id) => {
                     if state.draft.as_ref().is_some_and(|d| s_or_empty(d, "id") == id) {
                         state.draft = None;
                     } else {
-                        self.hub.run(&mut st, |ops| ops.remove_note(&id));
+                        hub.run(st, |ops| ops.remove_note(&id));
                     }
                     state.open_id = None;
                 }
                 Act::Answer(id, text) => {
                     let name = state.name.clone();
-                    self.hub.run(&mut st, |ops| ops.answer_note(&id, &text, Some(&name), now_ms()));
+                    hub.run(st, |ops| ops.answer_note(&id, &text, Some(&name), now_ms()));
                 }
                 Act::Pin(id, pin) => {
                     let (frame, layer) = (st.ui().frame, st.ui().active_layer_id.clone());
                     let layer_ok = layer.as_deref().is_some_and(|l| find_layer(st.doc(), Some(l)).is_some());
-                    self.hub.run(&mut st, |ops| ops.repin_note(&id, pin, frame, if layer_ok { layer.as_deref() } else { None }));
+                    hub.run(st, |ops| ops.repin_note(&id, pin, frame, if layer_ok { layer.as_deref() } else { None }));
                 }
                 Act::ShowAll(on) => {
                     state.show = on;
-                    save(&state);
+                    save(state);
                 }
                 Act::HideDone(on) => {
                     state.hide_done = on;
-                    save(&state);
+                    save(state);
                 }
                 Act::ClearDone => {
-                    if state.open_id.as_deref().and_then(|id| find_note(&st, &state, id)).is_some_and(|x| truthy(x.get("done"))) {
+                    if state.open_id.as_deref().and_then(|id| find_note(st, state, id)).is_some_and(|x| truthy(x.get("done"))) {
                         state.open_id = None;
                     }
-                    self.hub.run(&mut st, |ops| ops.clear_done_notes());
+                    hub.run(st, |ops| ops.clear_done_notes());
                 }
                 Act::Name(n) => {
                     state.name = n.trim().chars().take(80).collect();
-                    save(&state);
+                    save(state);
                 }
             }
         }
-        let _ = pos2(0.0, 0.0);
-    }
 }
+

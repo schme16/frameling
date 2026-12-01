@@ -2,7 +2,7 @@
 //! Space out, the Position and size boxes, and the Repeat set. Each is one undo step, made the way a drag is made (`land_matrix`), and says
 //! in plain words when there is nothing to do. The pure maths is `fl_doc::edit_ops` and `app/edit/repeat_ops.rs`.
 
-use super::clip::selected_shapes;
+use super::clip::{selected_shapes, ToolCmd};
 use super::pick::{picked_bounds, with_groups, PartMap};
 use super::pending::Then;
 use super::select::MatrixFor;
@@ -40,6 +40,8 @@ impl Draw {
             EditCmd::RepeatOff => self.repeat_off(cx),
             EditCmd::RepeatExpand => self.repeat_expand(cx),
             EditCmd::Edge { way, px } => self.edge(cx, way, px),
+            EditCmd::Offset { d, corners, replace } => self.offset_card_apply(cx, d, corners, replace),
+            EditCmd::StrokeLine { smooth, ids, .. } => self.stroke_line_apply(cx, smooth, ids),
             EditCmd::TidyStroke { id, shape } => {
                 self.tidy_by_id(cx, &id, &shape);
             }
@@ -280,6 +282,58 @@ impl Draw {
         }
     }
 
+    /// "Make the copy" on the Offset path card: the picked shapes offset by `d`, the original kept or replaced by the remembered answer
+    /// (`shapes.offsetKeep`), one undo step, and the new shapes picked.
+    fn offset_card_apply(&mut self, cx: &mut Cx, d: f64, corners: Corners, replace: Option<bool>) {
+        let (_, problem) = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+        if let Some(h) = problem.and_then(|p| p.hint()) {
+            return self.says.push(h.into());
+        }
+        let picked = self.selected_now(cx.store);
+        if picked.is_empty() {
+            return self.says.push("Pick a shape on a vector layer first, then copy it a bit bigger or smaller.".into());
+        }
+        let ids: Vec<String> = picked.iter().filter_map(|v| s(v, "id").map(String::from)).collect();
+        let all = super::active_shapes(cx.store);
+        let with: HashSet<String> = with_groups(&all, &ids).into_iter().collect();
+        // Does the original stay? Asked once (the usual is done and said, with a Change button), then remembered.
+        let Some(replace) = replace else {
+            let q = self.cmds.clone();
+            let _ = cx.choices.with_choice("shapes.offsetKeep", move |v| q.borrow_mut().push(ToolCmd::Edit(EditCmd::Offset { d, corners, replace: Some(v == "replace") })), &AskOpts { matters: None, gently: Some(Gently::Yes) });
+            return;
+        };
+        let keep = if replace { crate::app::edit::offset_path::Keep::Replace } else { crate::app::edit::offset_path::Keep::Copy };
+        match crate::app::edit::offset_path::offset_shapes(&all, &with, d, corners, keep) {
+            Err(p) => self.says.push(problem_words(&p, d).into()),
+            Ok(o) => {
+                let words = done_words(&o, d);
+                let (shapes, select) = (o.shapes, o.ids);
+                self.change_with(cx, if d > 0.0 { "Offset path: bigger" } else { "Offset path: smaller" }, None, Then::Select(select), move |list| *list = shapes);
+                self.says.push(words);
+            }
+        }
+    }
+
+    /// "Turn into a line" on the card: the picked brush lines become shapes with a few smooth points, one undo step. The Edit points tool
+    /// is put in hand, and the words say how many points a line has now.
+    fn stroke_line_apply(&mut self, cx: &mut Cx, smooth: f64, ids: Vec<String>) {
+        let (_, problem) = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+        if let Some(h) = problem.and_then(|p| p.hint()) {
+            return self.says.push(h.into());
+        }
+        let all = super::active_shapes(cx.store);
+        let set: HashSet<String> = ids.iter().cloned().collect();
+        let Some((shapes, _, after, changed)) = turned_strokes(&all, &set, smooth) else { return };
+        if changed == 0 {
+            return;
+        }
+        self.change_with(cx, "Turn into an editable line", None, Then::Nothing, move |list| *list = shapes);
+        cx.store.set_ui(fl_doc::store::UiPatch { tool: Some("points".into()), ..Default::default() });
+        let n = ids.len();
+        self.says.push(format!("Now {} with {after} points. Drag them to reshape.", if n == 1 { "a line".to_string() } else { format!("{n} lines") }));
+        self.offers.push(("Undo".into(), "edit.undo".into()));
+    }
+
     fn repeat_expand(&mut self, cx: &mut Cx) {
         let picked: Vec<Value> = selected_shapes(cx.store).into_iter().filter(|v| can_repeat(v) && v.get("repeat").is_some_and(|r| !r.is_null())).collect();
         if picked.is_empty() {
@@ -366,4 +420,20 @@ pub fn group_shapes(shapes: &[Value], ids: &HashSet<String>, group: &str) -> Vec
         }
     }
     out
+}
+
+/// The drawing's shapes with the brush lines among `ids` turned into shapes with a few smooth points (`turnStrokes`): the shapes, how many
+/// points the lines had and have now, and how many were turned. None when the shapes can't be read.
+pub fn turned_strokes(all: &[Value], ids: &HashSet<String>, smooth: f64) -> Option<(Vec<Value>, usize, usize, usize)> {
+    use fl_geom::stroke_to_path::{point_count, turn_strokes, CurveFit};
+    let mut cache = super::shapes::ItemCache::default();
+    let read = super::shapes::Shapes::read(all, &cache)?;
+    let sample = |o: &[[f64; 2]], step: f64| fl_geom::curve_fit::sample_midpoint_spline(o, step, 60.0);
+    let fit = |p: &[[f64; 2]], tol: f64| fl_geom::curve_fit::fit_closed(p, tol);
+    let cf = CurveFit { sample_midpoint_spline: &sample, fit_closed: &fit };
+    let before: usize = read.items.iter().filter(|it| matches!(&it.shape, fl_format::types::Shape::Stroke(s) if ids.contains(&s.id))).map(|it| point_count(&it.shape)).sum();
+    let (items, changed) = super::shapes::with_env(|env| turn_strokes(&read.items, ids, smooth, env, &cf));
+    let after: usize = items.iter().filter(|it| ids.contains(fl_geom::shape_util::shape_id(&it.shape))).map(|it| point_count(&it.shape)).sum();
+    let values = read.settle(&items, &mut cache);
+    Some((values, before, after, changed))
 }

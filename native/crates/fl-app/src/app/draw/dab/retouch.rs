@@ -6,7 +6,7 @@ use super::session::Session;
 use super::{block_of, edge_for, pixel_grid, Gesture};
 use crate::app::draw::edit::{active_drawing, active_layer, auto_held_at_frame};
 use crate::app::draw::{Cx, Draw};
-use fl_dab::retouch::{choose_source, clone_pick, preview_spot, stroke_offset, CloneAim, CloneSample, CloneSettings, Pt};
+use fl_dab::retouch::{blur_pick, sharpen_pick, RetouchKind, choose_source, clone_pick, preview_spot, stroke_offset, CloneAim, CloneSample, CloneSettings, Pt};
 use fl_dab::sense::SpeedMeter;
 use fl_dab::stroke::{DabParams, DabStroke};
 use fl_doc::choices::{AskOpts, Choices};
@@ -77,6 +77,37 @@ fn reader_of(w: usize, h: usize, px: Vec<u8>) -> Box<dyn Fn(i64, i64) -> [u8; 4]
 }
 
 impl Draw {
+    /// The pen came down with the blur or the sharpen brush: dabs that soften or crisp up what is under them, as the layer was before the stroke.
+    pub(in crate::app::draw) fn soften_down(&mut self, kind: RetouchKind, e: &ToolPointer, cx: &mut Cx) {
+        let what = if kind == RetouchKind::Blur { "The blur brush" } else { "The sharpen brush" };
+        let (li, problem) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+        if let Some(p) = problem {
+            return self.say(p);
+        }
+        let layer = list(cx.store.doc(), "layers")[li.expect("a layer when there is no problem")].clone();
+        if s(&layer, "kind") != Some("pixel") {
+            self.hints.push(format!("{what} works on pixels, so it needs a pixel layer. Pick one in the timeline first."));
+            return;
+        }
+        let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
+        let ui = cx.store.ui();
+        let (w, h) = pixel_grid(cx.store.doc(), &layer);
+        let fresh = auto_held_at_frame(&layer, ui.frame);
+        let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
+        let settings = if kind == RetouchKind::Blur { self.dab.blur.clone() } else { self.dab.sharpen.clone() };
+        let brush = settings.brush();
+        let read = session_reader(&session);
+        let mut p = DabParams::new(brush.clone(), [0, 0, 0, 255], edge_for(false));
+        p.pick = Some(if kind == RetouchKind::Blur { blur_pick(read, w as i64, h as i64, settings.amount) } else { sharpen_pick(read, w as i64, h as i64, settings.amount) });
+        p.wrap = false;
+        let stroke = DabStroke::new(super::session::SessionSurface(session.clone()), p);
+        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: kind.undo().into(), run: None };
+        g.add(e, cx);
+        self.dab.gesture = Some(g);
+        self.live_changed = true;
+    }
+
     /// The pen came down with the clone stamp.
     pub(in crate::app::draw) fn clone_down(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let (li, problem) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
@@ -197,6 +228,12 @@ use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::tool_options::ToolState;
 use fl_doc::store::{Store, UiPatch};
 
+fn set_tool(store: &Rc<RefCell<Store>>, tool: &str) {
+    if let Ok(mut s) = store.try_borrow_mut() {
+        s.set_ui(UiPatch { tool: Some(tool.to_string()), ..Default::default() });
+    }
+}
+
 fn on_pixel(store: &Store) -> bool {
     crate::app::draw::on_pixel_layer(store)
 }
@@ -214,6 +251,11 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         "tools.clone-stamp",
         Handler::new(move || pick(&st)).checked(move || st2.try_borrow().map(|s| s.ui().tool == TOOL).unwrap_or(false)).enabled(move || st3.try_borrow().map(|s| on_pixel(&s)).unwrap_or(true)),
     );
+    // The blur and the sharpen brushes: picking the tool.
+    for kind in [RetouchKind::Blur, RetouchKind::Sharpen] {
+        let (st, st2, st3) = (store.clone(), store.clone(), store.clone());
+        table.register(&format!("tools.{}", kind.tool()), Handler::new(move || set_tool(&st, kind.tool())).checked(move || st2.try_borrow().map(|s| s.ui().tool == kind.tool()).unwrap_or(false)).enabled(move || st3.try_borrow().map(|s| on_pixel(&s)).unwrap_or(true)));
+    }
     for (id, cmd) in [("clone.source.here", CloneCmd::SourceHere), ("clone.forget", CloneCmd::Forget)] {
         let (st, st2, q) = (store.clone(), store.clone(), cmds.clone());
         let h = Handler::new(move || {

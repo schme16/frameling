@@ -77,6 +77,67 @@ impl ToolOptionsPanel {
         controls::tip(ui, s, "Painting copies the picture from the source onto this layer. Pen pressure and the rest are under Pen, speed and fade. A mouse paints at full strength.");
     }
 
+    /// The blur and sharpen brushes' options (`src/retouch/Options.tsx`): their own size, hardness and spacing, and how strong each is.
+    pub(super) fn soften_options(&mut self, ui: &mut Ui, s: Skin, kind: fl_dab::retouch::RetouchKind, pixel: bool) {
+        use fl_dab::retouch::{RetouchKind, AMOUNT_RANGE};
+        let name = if kind == RetouchKind::Blur { "blur brush" } else { "sharpen brush" };
+        if !pixel {
+            controls::tip(ui, s, &format!("The {name} works on pixels, so it needs a pixel layer. Pick one in the timeline first."));
+            return;
+        }
+        let c = {
+            let st = self.state.borrow();
+            if kind == RetouchKind::Blur { st.blur.clone() } else { st.sharpen.clone() }
+        };
+        let id = |n: &str| format!("{}-{n}", kind.tool());
+        let r = slider(ui, s, id("size"), "Size", c.brush.size, &SliderSpec::new(SIZE_RANGE.0, 120.0).curved(SIZE_RANGE.1), &format!("{} pixel{} across", fmt(c.brush.size), if c.brush.size == 1.0 { "" } else { "s" }), true);
+        if let Some(v) = r.value {
+            self.state.borrow_mut().set_amount(kind, |c| c.brush.size = v.round());
+        }
+        ui.add_space(GAP);
+        let hard = (c.brush.hardness * 100.0).round();
+        let words = match hard as u32 {
+            0 => "Soft all through".to_string(),
+            100 => "Hard edge".to_string(),
+            v => format!("{v}%"),
+        };
+        let r = slider(ui, s, id("hardness"), "Hardness", hard, &SliderSpec::new(0.0, 100.0), &words, true);
+        if let Some(v) = r.value {
+            self.state.borrow_mut().set_amount(kind, |c| c.brush.hardness = v / 100.0);
+        }
+        ui.add_space(GAP);
+        let amount = (c.amount * 100.0).round();
+        let words = if kind == RetouchKind::Blur {
+            if amount < 30.0 { format!("{}%: a gentle smear", fmt(amount)) } else if amount < 70.0 { format!("{}%: soft", fmt(amount)) } else { format!("{}%: very soft", fmt(amount)) }
+        } else if amount < 30.0 {
+            format!("{}%: a little crisper", fmt(amount))
+        } else if amount < 70.0 {
+            format!("{}%: crisp", fmt(amount))
+        } else {
+            format!("{}%: very crisp", fmt(amount))
+        };
+        let r = slider(ui, s, id("amount"), "Amount", amount, &SliderSpec::new((AMOUNT_RANGE.0 * 100.0).round(), 100.0), &words, true);
+        if let Some(v) = r.value {
+            self.state.borrow_mut().set_amount(kind, |c| c.amount = v / 100.0);
+        }
+        controls::tip(ui, s, if kind == RetouchKind::Blur { "How far each pixel is spread into its neighbours. Go over a spot again to soften it more." } else { "How hard edges are pushed apart. Too much makes harsh halos, so go over a spot again instead." });
+        ui.add_space(GAP);
+        let sp = (c.brush.spacing * 100.0).round();
+        let words = if sp < 50.0 { format!("{}%: a smooth line", fmt(sp)) } else if sp < 100.0 { format!("{}%: a beaded line", fmt(sp)) } else { format!("{}%", fmt(sp)) };
+        let r = slider(ui, s, id("spacing"), "Spacing", sp, &SliderSpec::new((SPACING_RANGE.0 * 100.0).round(), (SPACING_RANGE.1 * 100.0).round()).curved((SPACING_RANGE.1 * 100.0).round()), &words, true);
+        if let Some(v) = r.value {
+            self.state.borrow_mut().set_amount(kind, |c| c.brush.spacing = v / 100.0);
+        }
+        ui.add_space(GAP);
+        let flow = (c.brush.flow * 100.0).round();
+        let r = slider(ui, s, id("flow"), "Flow", flow, &SliderSpec::new((FLOW_RANGE.0 * 100.0).round(), 100.0), &format!("{}%", fmt(flow)), true);
+        if let Some(v) = r.value {
+            self.state.borrow_mut().set_amount(kind, |c| c.brush.flow = v / 100.0);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, if kind == RetouchKind::Blur { "Paint over an edge to soften it. A selection keeps the blur inside it. Pen pressure sets how strong each dab is; a mouse paints at full strength." } else { "Paint over a soft edge to crisp it up. A selection keeps it inside. Pen pressure sets how strong each dab is; a mouse paints at full strength." });
+    }
+
     /// The Slice tool's options (`SliceOptions.tsx`): what dragging does, the switch for drawing slices over the picture, and the list.
     pub(super) fn slice_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, pixel: bool) {
         if !pixel {

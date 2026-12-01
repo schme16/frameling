@@ -139,6 +139,10 @@ pub enum EditCmd {
     RepeatOff,
     RepeatExpand,
     Edge { way: EdgeWay, px: f64 },
+    /// Offset path from the card: a copy `d` px out (above 0) or in (below 0), kept or replacing by the remembered answer.
+    Offset { d: f64, corners: super::offset_path::Corners, replace: Option<bool> },
+    /// "Turn into an editable line" from the card: these brush lines as shapes with a few smooth points, and how many points that came to.
+    StrokeLine { smooth: f64, ids: Vec<String>, after: usize },
     /// Hold to tidy, afterwards: the line with this id becomes the clean shape (once someone says yes).
     TidyStroke { id: String, shape: fl_geom::quickshape::QuickShape },
     /// "Tidy into a shape": every picked brush line that clearly is one.

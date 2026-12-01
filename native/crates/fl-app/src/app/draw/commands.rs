@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The tools this wave draws with, as the registry knows them.
-pub const TOOLS: &[&str] = &["brush", "pencil", "eraser", "text", "rect", "ellipse", "line", "polygon", "star", "fill", "select", "select-lasso", "select-polygon", "select-magnetic", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal"];
+pub const TOOLS: &[&str] = &["brush", "pencil", "eraser", "text", "rect", "ellipse", "line", "polygon", "star", "fill", "select", "select-lasso", "select-polygon", "select-magnetic", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal", "pen", "points", "zoom", "camera", "motion-path", "shape-hints", "shape-builder", "notes", "marks", "record-move", "hand"];
 
 /// The commands that work on the selection: id, what they queue, and the keys the registry gives them.
 pub const SELECTION: &[(&str, ToolCmd)] = &[
@@ -104,6 +104,22 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
         let h = if id.starts_with("select") { h.enabled(move || st3.try_borrow().map(|s| !super::on_pixel_layer(&s)).unwrap_or(true)) } else { h };
         table.register(&format!("tools.{id}"), h);
     }
+    // The Width tool is off the rail: the palette and Edit points reach it.
+    let (st, st2) = (store.clone(), store.clone());
+    table.register(
+        "width.tool",
+        Handler::new(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.set_ui(UiPatch { tool: Some("width".into()), ..Default::default() });
+            }
+        })
+        .enabled(move || {
+            st2.try_borrow()
+                .map(|s| super::edit::active_layer(s.doc(), s.ui().active_layer_id.as_deref()).0.is_some_and(|i| fl_doc::jv::s(&list(s.doc(), "layers")[i], "kind") == Some("vector")))
+                .unwrap_or(true)
+        })
+        .reason(|| Some("Pick a vector layer first, because the Width tool shapes vector lines.".to_string())),
+    );
     // "Eraser rubs out just the bit": on, the eraser cuts lines; off, it removes whole lines.
     let (c1, c2, q) = (choices.clone(), choices.clone(), asks.clone());
     let h = Handler::new(move || {

@@ -24,6 +24,10 @@ pub enum Ask {
     Saved,
     /// Name and keep the selection.
     SaveSelection,
+    /// Copy a bit bigger or smaller, with the card.
+    Offset,
+    /// Turn a brush line into one with a few smooth points, with the card.
+    StrokeLine,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -12,6 +12,8 @@ pub mod line_cmds;
 pub mod misc_cmds;
 mod select_ui;
 pub mod mirror_ui;
+mod gest_ui;
+mod marks_ui;
 mod media;
 mod retouch;
 mod preview;
@@ -54,11 +56,13 @@ pub struct ToolOptionsPanel {
     in_text_panel: bool,
     /// The brush library: the picker and the tip under the brush preview.
     library: Option<Rc<crate::app::brushes::Library>>,
+    /// The Marks tool's pen (`marks_ui.rs`).
+    marks: Option<crate::app::marks::Shared>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None, marks: None }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -74,6 +78,12 @@ impl ToolOptionsPanel {
     /// Gives the panel what the View menu has on.
     pub fn with_view(mut self, view: Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>) -> ToolOptionsPanel {
         self.view = Some(view);
+        self
+    }
+
+    /// Gives the panel the Marks tool's pen.
+    pub fn with_marks(mut self, marks: crate::app::marks::Shared) -> ToolOptionsPanel {
+        self.marks = Some(marks);
         self
     }
 
@@ -167,10 +177,12 @@ impl ToolOptionsPanel {
                 let _ = pixel_size;
                 controls::tip(ui, s, "This layer is a pixel layer. The brush, the pencil and the eraser for pixels, with their sizes and shapes, come to the native app with the pixel work.");
             }
-            "rect" | "ellipse" | "line" | "polygon" | "star" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
+            "rect" | "ellipse" | "line" | "polygon" | "star" | "pen" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
             "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             id if media::handles(id) => self.media(ui, cx, s, id, pixel),
             "clone-stamp" => self.clone_stamp(ui, cx, s, pixel),
+            "blur-brush" => self.soften_options(ui, s, fl_dab::retouch::RetouchKind::Blur, pixel),
+            "sharpen-brush" => self.soften_options(ui, s, fl_dab::retouch::RetouchKind::Sharpen, pixel),
             "slice" => self.slice_options(ui, cx, s, pixel),
             "text" if !pixel => self.text(ui, cx, s),
             "text" => self.pixel_text(ui, s),
@@ -181,6 +193,15 @@ impl ToolOptionsPanel {
                 self.tiles = Some(t);
             }
             "repeat" => controls::tip(ui, s, "Drag a ring\u{2019}s centre, a mirror line or a grid\u{2019}s step on the page, and every copy follows. Click a shape to see its repeat. Hold Ctrl to let go of snapping, and Shift to turn a mirror line in steps of 15 degrees. The Repeat section changes the same numbers with boxes."),
+            "points" if !pixel => self.points_options(ui, cx, s),
+            "width" if !pixel => self.width_options(ui, s),
+            "shape-builder" if !pixel => self.builder_options(ui, s),
+            "notes" => self.notes_options(ui, s),
+            "record-move" => self.record_options(ui, s),
+            "marks" => self.marks_options(ui, cx, s),
+            "zoom" => self.zoom_options(ui, cx, s),
+            "camera" => self.camera_options(ui, cx, s),
+            "motion-path" => controls::tip(ui, s, "Draw the line the in-betweens travel along. Lift the pen and they follow it. Pick \"Follow the selected line\" instead to use a line you already drew."),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),
             _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil, the eraser, the shapes, the paint bucket and the eyedropper are the ones here so far."),

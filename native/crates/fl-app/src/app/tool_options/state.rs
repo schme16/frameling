@@ -57,6 +57,9 @@ pub struct ToolState {
     pub dry: fl_media::settings::DrySettings,
     /// The clone stamp's own brush and where it copies from (`clone-stamp.json`).
     pub clone_stamp: fl_dab::retouch::CloneSettings,
+    /// The blur and sharpen brushes' own brushes and how strong each is, kept between launches (`blur-brush.json`, `sharpen-brush.json`).
+    pub blur: fl_dab::retouch::AmountSettings,
+    pub sharpen: fl_dab::retouch::AmountSettings,
     clone_file: Option<PathBuf>,
     /// The spot the clone stamp copies from, in art pixels (the window keeps it current, for the options to say), and a wish to forget it.
     pub clone_source: Option<(f64, f64)>,
@@ -79,6 +82,9 @@ pub struct ToolState {
     save_pen: bool,
     /// Dashes, arrow heads and widths chosen since the window last looked: the picked shapes get them too.
     pub style_reqs: Vec<crate::app::draw::restyle::StyleReq>,
+    /// What the Edit points and Width options asked for, and what the tools in hand show for them.
+    pub gest_acts: Vec<crate::app::draw::gestures::GAct>,
+    pub gest_info: crate::app::draw::gestures::Info,
     /// Mirror drawing: starts off every time, as today's does, so a mirror left on last week does not quietly double a stroke today.
     pub mirror: crate::app::draw::mirror::MirrorSettings,
     /// How strongly the magnetic lasso clings to an edge, 1 to 10 (today's `select.cling`).
@@ -96,13 +102,15 @@ impl ToolState {
         let (soft, dry) = (fl_media::settings::clean_soft(&read(media_files.as_ref().map(|f| &f.0))), fl_media::settings::clean_dry(&read(media_files.as_ref().map(|f| &f.1))));
         let clone_file = config_dir().map(|d| d.join("clone-stamp.json"));
         let clone_stamp = fl_dab::retouch::CloneSettings::clean(&read(clone_file.as_ref()));
-        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, brush_file, soft, dry, clone_stamp, clone_file, clone_source: None, clone_forget: false, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        let blur = fl_dab::retouch::AmountSettings::clean(fl_dab::retouch::RetouchKind::Blur, &read(config_dir().map(|d| d.join("blur-brush.json")).as_ref()));
+        let sharpen = fl_dab::retouch::AmountSettings::clean(fl_dab::retouch::RetouchKind::Sharpen, &read(config_dir().map(|d| d.join("sharpen-brush.json")).as_ref()));
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, brush_file, soft, dry, clone_stamp, blur, sharpen, clone_file, clone_source: None, clone_forget: false, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), gest_acts: Vec::new(), gest_info: Default::default(), mirror: Default::default(), cling: 5.0 }
     }
 
 #[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), clone_stamp: Default::default(), clone_file: None, clone_source: None, clone_forget: false, version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), clone_stamp: Default::default(), blur: fl_dab::retouch::AmountSettings::start(fl_dab::retouch::RetouchKind::Blur), sharpen: fl_dab::retouch::AmountSettings::start(fl_dab::retouch::RetouchKind::Sharpen), clone_file: None, clone_source: None, clone_forget: false, version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), gest_acts: Vec::new(), gest_info: Default::default(), mirror: Default::default(), cling: 5.0 }
     }
 
     /// What was remembered of the brush, colours, looping and onion skin (`remembered` in `tools.json`).
@@ -189,6 +197,23 @@ impl ToolState {
             self.version += 1;
             if let Some(p) = &self.clone_file {
                 write_atomic(p, self.clone_stamp.to_json().to_string().as_bytes());
+            }
+        }
+    }
+
+    /// A change to the blur or the sharpen brush, kept between launches.
+    pub fn set_amount(&mut self, kind: fl_dab::retouch::RetouchKind, f: impl FnOnce(&mut fl_dab::retouch::AmountSettings)) {
+        let slot = if kind == fl_dab::retouch::RetouchKind::Sharpen { &mut self.sharpen } else { &mut self.blur };
+        let was = slot.clone();
+        f(slot);
+        *slot = fl_dab::retouch::AmountSettings::clean(kind, &slot.to_json());
+        if *slot != was {
+            let json = slot.to_json().to_string();
+            self.version += 1;
+            if self.save_pen {
+                if let Some(d) = config_dir() {
+                    write_atomic(&d.join(format!("{}.json", kind.tool())), json.as_bytes());
+                }
             }
         }
     }

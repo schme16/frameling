@@ -191,12 +191,17 @@ pub struct Made {
 const NOTHING_DRAWN: &str = "Draw something first (or go to a frame with a drawing), then make it move.";
 const ALREADY_MOVING: &str = "This drawing is already moving (it has in-betweens). Pick a frame without them, or remove them first.";
 
-fn cel_end(c: &Value) -> f64 {
+pub(crate) fn cel_end(c: &Value) -> f64 {
     f(c, "start") + f(c, "length")
 }
 
 /// Why a motion can't go here, in plain words, or None when it can (`motionProblem`).
 pub fn motion_problem(doc: &Value, w: &Where) -> Option<&'static str> {
+    motion_problem_with(doc, w, false)
+}
+
+/// `motionProblem` with `allowTween`: a drawing that starts an in-between is fine when the playhead is on its key (Record a move works there).
+pub fn motion_problem_with(doc: &Value, w: &Where, allow_tween: bool) -> Option<&'static str> {
     let Some(layer) = find_layer(doc, Some(&w.layer_id)) else { return Some("Add a layer first, then draw something to move.") };
     if truthy(layer.get("locked")) {
         return Some("This layer is locked. Unlock it in the timeline to animate it.");
@@ -219,14 +224,14 @@ pub fn motion_problem(doc: &Value, w: &Where) -> Option<&'static str> {
     if s(d, "kind") != Some("vector") || list(d, "shapes").is_empty() {
         return Some(NOTHING_DRAWN);
     }
-    if cel.get("tween").is_some_and(|t| truthy(Some(t))) {
+    if cel.get("tween").is_some_and(|t| truthy(Some(t))) && !(allow_tween && w.frame == f(cel, "start")) {
         return Some(ALREADY_MOVING);
     }
     None
 }
 
 /// The next drawing after the one at the playhead, on the same layer (where the motion would run into it).
-fn next_start(layer: &Value, cel: &Value) -> f64 {
+pub(crate) fn next_start(layer: &Value, cel: &Value) -> f64 {
     list(layer, "cels").iter().find(|c| f(c, "start") >= cel_end(cel)).map_or(f64::INFINITY, |c| f(c, "start"))
 }
 
@@ -243,21 +248,21 @@ fn shared_in_symbols(doc: &Value, cel_id: &str, drawing_id: &str) -> bool {
     syms.keys().any(|id| symbol_content(doc, id).is_some_and(|c| c.layers.iter().any(|l| list(l, "cels").iter().any(|x| s_or_empty(x, "id") != cel_id && s_or_empty(x, "drawingId") == drawing_id))))
 }
 
-struct Prepared {
-    layer_id: String,
-    cel_id: String,
-    base_id: String,
-    targets: Vec<String>,
-    wrapped: bool,
-    start: f64,
+pub(crate) struct Prepared {
+    pub(crate) layer_id: String,
+    pub(crate) cel_id: String,
+    pub(crate) base_id: String,
+    pub(crate) targets: Vec<String>,
+    pub(crate) wrapped: bool,
+    pub(crate) start: f64,
 }
 
-fn layer_value(d: &Draft, layer_id: &str) -> Option<(usize, Value)> {
+pub(crate) fn layer_value(d: &Draft, layer_id: &str) -> Option<(usize, Value)> {
     let i = layer_index(d.doc(), layer_id)?;
     Some((i, d.doc()["layers"][i].clone()))
 }
 
-fn put_layer(d: &mut Draft, i: usize, l: Value) {
+pub(crate) fn put_layer(d: &mut Draft, i: usize, l: Value) {
     if let Some(slot) = d.at(&layer_path(i)) {
         *slot = l;
     }
@@ -265,8 +270,8 @@ fn put_layer(d: &mut Draft, i: usize, l: Value) {
 
 /// Gets the key at the playhead ready to be moved: a pixel key made into a symbol, a hold split so the move starts at the playhead, a
 /// drawing shared with other frames given its own copy, and plain shapes made into a symbol (`prepareTargets`).
-fn prepare(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &Blocks, w: &Where) -> Result<Prepared, String> {
-    if let Some(why) = motion_problem(d.doc(), w) {
+pub(crate) fn prepare(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &Blocks, w: &Where, allow_tween: bool) -> Result<Prepared, String> {
+    if let Some(why) = motion_problem_with(d.doc(), w, allow_tween) {
         return Err(why.into());
     }
     let mut w = w.clone();
@@ -353,7 +358,7 @@ fn prepare(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &Blocks, w: &
 
 /// Adds the motion (`applyMotion`). `room` says what to do when it runs into the next drawing.
 pub fn apply_motion(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &Blocks, w: &Where, id: MotionId, room: Room) -> Result<Made, String> {
-    let prep = prepare(d, cx, kinds, blocks, w)?;
+    let prep = prepare(d, cx, kinds, blocks, w, false)?;
     let start = prep.start;
     let (li, mut layer) = layer_value(d, &prep.layer_id).ok_or("Add a layer first, then draw something to move.")?;
     let cel = list(&layer, "cels").iter().find(|c| id_of(c) == prep.cel_id).cloned().ok_or(NOTHING_DRAWN)?;

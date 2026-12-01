@@ -139,6 +139,17 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, cmds: &Que
         table.register(id, Handler::new(move || q.borrow_mut().push(ToolCmd::Edit(EditCmd::Edge { way, px: st1.reach.get() }))).enabled(can(store, edge_ready)).reason(|| Some(NEED_SOMETHING_PICKED.to_string())));
     }
     let st1 = st.clone();
+    // Copy a bit bigger or smaller: the card.
+    let st_offset = st.clone();
+    table.register(
+        "offset.card",
+        Handler::new(move || st_offset.ask(Ask::Offset))
+            .enabled(can(store, |s| !s.ui().selection.is_empty() && on_vector(s)))
+            .reason(|| Some("Select a shape on a vector layer first.".to_string())),
+    );
+    // Turn a brush line into an editable one: the card.
+    let st_line = st.clone();
+    table.register("arrange.strokeToLine", Handler::new(move || st_line.ask(Ask::StrokeLine)).enabled(can(store, on_vector)).reason(|| Some("Pick a vector layer first, because brush lines are made on vector layers.".to_string())));
     table.register("select.edge", Handler::new(move || st1.ask(Ask::Edge)).enabled(can(store, edge_ready)).reason(|| Some(NEED_SOMETHING_PICKED.to_string())));
 
     // Turn by any angle: the card with the slider (`pixel.rotate`).
