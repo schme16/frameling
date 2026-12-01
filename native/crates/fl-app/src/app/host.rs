@@ -61,6 +61,16 @@ pub struct App {
     perf: Perf,
     /// Every raw sample the pen sends, read once a frame (`pen/`): the drawing tools read it; `--pen-debug` draws it.
     pub pen: crate::app::pen::PenInput,
+    /// The brush, the pencil and the eraser (`draw/`): they read what the pen path made of the frame's samples.
+    pub draw: crate::app::draw::Draw,
+    /// Moves whenever what is being drawn changed, so the canvas draws it again.
+    live_ver: u64,
+    /// A stroke was just lifted: its numbers are printed once the frame that settled it is over (with `--stats`).
+    summary_due: bool,
+    /// How long putting the last stroke into the document took, in ms.
+    settle_ms: f64,
+    /// How long the panels and the canvas took to lay out and draw last frame, in ms.
+    dock_ms: f64,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -98,6 +108,7 @@ impl App {
             shell.register_demo(v == "all", |id| log::info!("ran {id}"));
         }
         hand_over(&registry, &mut shell, &store);
+        crate::app::draw::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices);
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
         let mut dock = Dock::new(&shell.registry, shell.dock_pref());
@@ -110,7 +121,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx) };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw: crate::app::draw::Draw::new(), live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0 };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -376,7 +387,9 @@ impl eframe::App for App {
             let mut env = Env { shell: &mut self.shell, store: &self.store };
             let avail = ui.available_rect_before_wrap();
             let _ = avail;
+            let t0 = std::time::Instant::now();
             self.dock.show(ui, &mut env, &mut centre);
+            self.dock_ms = t0.elapsed().as_secs_f64() * 1000.0;
         }
         let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
         self.shell.env.pointer_over_canvas = over;
@@ -401,16 +414,65 @@ impl App {
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };
         let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());
-        // Until the drawing tools are here, a tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what
-        // a brush stroke would be told. (The canvas pans on its own; the pen path's own Hand reading is left off.)
+        let drawing = crate::app::draw::Tool::of(&tool).is_some();
+        // The Hand tool and Space move the page; the other tools are not here yet, and the page moves for them as well.
+        self.canvas.hand_tool = !drawing;
+        // A tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what a brush stroke would be told.
         let tool = if fl_pen::settings::PEN_TOOLS.contains(&tool.as_str()) { tool } else { "brush".to_string() };
+        self.pen.gate = Some(crate::app::pen::Gate { rect, ctx: ctx.clone() });
         let canvas = &self.canvas;
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: false, hand: false, modifiers };
+        let hand = canvas.space_held() || !drawing;
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: false, hand, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
+        self.draw_frame();
+    }
+
+    /// Tells the drawing tools what the frame's pen events came to, and the canvas what is being drawn.
+    fn draw_frame(&mut self) {
+        let zoom = self.canvas.zoom();
+        let mut store = self.store.borrow_mut();
+        if !self.pen.frame().outs.is_empty() {
+            let outs = self.pen.frame().outs.clone();
+            let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom };
+            if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Down { .. })) {
+                self.canvas.live_latency = None;
+                self.pen.meter.worst_frame = 0.0;
+                (self.pen.meter.frames, self.pen.meter.slow_frames) = (0, 0);
+            }
+            let t0 = std::time::Instant::now();
+            self.draw.apply(&outs, &mut cx);
+            if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
+                self.settle_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            }
+            if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
+                self.summary_due = true;
+            }
+            for h in self.draw.hints.drain(..) {
+                self.canvas.hint(h);
+            }
+        }
+        // The layers a drawing was just started on over the last one keep the ghost showing under them.
+        let frame = store.ui().frame;
+        self.canvas.traced = self.draw.tracing_at(frame);
+        // The picture of what is being drawn is only made again when it changed.
+        if std::mem::take(&mut self.draw.live_changed) {
+            self.live_ver += 1;
+            let arrived = self.pen.frame().raw.last().map(|s| s.arrived);
+            let live = self.draw.live(&store);
+            self.canvas.set_live(live, self.live_ver, &store, arrived);
+        }
     }
 
     fn pen_overlay(&mut self, ctx: &egui::Context) {
         self.pen.end_frame();
+        if std::mem::take(&mut self.summary_due) && self.canvas.stats_visible {
+            let (m, st) = (&self.pen.meter, self.canvas.stats);
+            let l = self.canvas.live_latency.unwrap_or_default();
+            eprintln!(
+                "draw: a stroke done; pen to card {:.1} ms on average, {:.1} worst, over {} live pictures; a live picture takes {:.2} ms to build and {:.2} to draw; {} of {} frames over 20 ms, the longest {:.1} ms (the one that settled the stroke into the picture included: {:.1} ms to put it in the document, {:.1}+{:.1} ms to draw the page again; the panels and canvas took {:.1} ms)",
+                l.total_ms / (l.frames.max(1) as f64), l.worst_ms, l.frames, st.live_scene_ms, st.live_draw_ms, m.slow_frames, m.frames, m.worst_frame * 1000.0, self.settle_ms, st.scene_ms, st.draw_ms, self.dock_ms
+            );
+        }
         if !self.pen.debug_on() {
             return;
         }

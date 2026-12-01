@@ -43,6 +43,8 @@ pub struct Meter {
     per_frame: VecDeque<usize>,
     pub frames: u64,
     pub slow_frames: u64,
+    /// The longest a frame's work took, in seconds.
+    pub worst_frame: f64,
     pub samples: u64,
     /// The rate the last stroke ran at, held until the next one (the live rate falls to 0 the moment the pen stops).
     held_rate: f64,
@@ -59,6 +61,7 @@ impl Meter {
     /// A frame took its work's time, from taking the samples to the end of the frame, in seconds.
     pub fn frame_took(&mut self, secs: f64) {
         self.frames += 1;
+        self.worst_frame = self.worst_frame.max(secs);
         if secs > FRAME_BUDGET {
             self.slow_frames += 1;
         }

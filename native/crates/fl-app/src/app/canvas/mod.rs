@@ -29,6 +29,7 @@ use backdrop::CanvasColours;
 use commands::{Act, Queue, Shared};
 use compose::{build_canvas_scene, CanvasFrame, ViewSettings};
 use ctl::{DocSize, ViewCtl, Viewport};
+use crate::app::draw::Live;
 use fl_doc::store::{LightTable, Store, UiPatch};
 use playback::{PlayState, Playback};
 use std::collections::HashSet;
@@ -60,6 +61,8 @@ struct DrawKey {
     settings: ViewSettings,
     colours: CanvasColours,
     traced: Vec<String>,
+    /// While the eraser is at work: which picture of its shapes this is (0 otherwise).
+    erased: u64,
 }
 
 /// How the last draws went, for the stats line and for measuring.
@@ -75,6 +78,10 @@ pub struct Stats {
     pub ops: usize,
     /// How long after the canvas was made its first picture was on the card, in ms (starting the renderer is most of it).
     pub first_ms: f64,
+    /// The live stroke's picture: building its ops and drawing them, in ms, and how many times it was drawn.
+    pub live_scene_ms: f64,
+    pub live_draw_ms: f64,
+    pub live_drawn: u64,
 }
 
 pub struct CanvasView {
@@ -120,6 +127,28 @@ pub struct CanvasView {
     hint: Option<(String, f64)>,
     now_ms: f64,
     made: std::time::Instant,
+    /// What is being drawn right now (`set_live`), and which picture of it this is.
+    live: Option<Live>,
+    live_ver: u64,
+    live_key: Option<(u64, u64, (u32, u32))>,
+    /// The document with the eraser's shapes in it, made once for a rub-out.
+    erased_doc: Option<serde_json::Value>,
+    /// When the newest pen sample behind what is on screen arrived (`pen::sample::clock`), and what it came to once the card had it.
+    pub live_latency: Option<LiveLatency>,
+    pen_arrived: Option<f64>,
+    live_tex: Option<egui::TextureId>,
+    /// Where the live picture sits in the window's picture (its corner, in device pixels) and how big that picture is.
+    live_at: ((u32, u32), (u32, u32)),
+    live_size: (u32, u32),
+}
+
+/// How long the pen took to reach the card: from a sample arriving in the queue to the live picture being on the card, in ms.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveLatency {
+    pub ms: f64,
+    pub worst_ms: f64,
+    pub frames: u64,
+    pub total_ms: f64,
 }
 
 impl Default for CanvasView {
@@ -165,6 +194,15 @@ impl CanvasView {
             hint: None,
             now_ms: 0.0,
             made: std::time::Instant::now(),
+            live: None,
+            live_ver: 0,
+            live_key: None,
+            erased_doc: None,
+            live_latency: None,
+            pen_arrived: None,
+            live_tex: None,
+            live_at: ((0, 0), (1, 1)),
+            live_size: (1, 1),
         }
     }
 
@@ -185,6 +223,27 @@ impl CanvasView {
     /// A short friendly message near the canvas.
     pub fn hint(&mut self, text: impl Into<String>) {
         self.hint = Some((text.into(), self.now_ms + 3200.0));
+    }
+
+    /// What the tools are drawing right now, for the canvas to show over the page (`version` moves when it changed). `arrived` is when
+    /// the newest pen sample behind it reached the queue, for measuring how long the pen takes to show.
+    pub fn set_live(&mut self, live: Option<Live>, version: u64, store: &Store, arrived: Option<f64>) {
+        match &live {
+            Some(Live::Erased { drawing_id, shapes }) => {
+                if version != self.live_ver || self.erased_doc.is_none() {
+                    let doc = self.erased_doc.get_or_insert_with(|| store.doc().clone());
+                    if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(drawing_id.as_str())) {
+                        d["shapes"] = serde_json::Value::Array(shapes.clone());
+                    }
+                }
+            }
+            _ => self.erased_doc = None,
+        }
+        if version != self.live_ver {
+            self.pen_arrived = arrived.or(self.pen_arrived);
+        }
+        self.live = live;
+        self.live_ver = version;
     }
 
     // ---------------------------------------------------------------- the view, kept in the store
@@ -253,6 +312,11 @@ impl CanvasView {
         let (bw, bh) = turn_box(self.win.0, self.win.1, &self.turn);
         let v = turn::turn_vector(&self.turn, b.x - bw / 2.0, b.y - bh / 2.0);
         egui::pos2(rect.min.x + (self.win.0 / 2.0 + v.x) as f32, rect.min.y + (self.win.1 / 2.0 + v.y) as f32)
+    }
+
+    /// Space is held: the pen moves the page instead of drawing.
+    pub fn space_held(&self) -> bool {
+        self.space_down
     }
 
     /// Screen pixels per document pixel.
@@ -536,7 +600,8 @@ impl CanvasView {
     fn draw_key(&self, store: &Store, size: (u32, u32), dpr: f64) -> DrawKey {
         let mut traced: Vec<String> = self.traced.iter().cloned().collect();
         traced.sort();
-        DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced }
+        let erased = if matches!(self.live, Some(Live::Erased { .. })) { self.live_ver.max(1) } else { 0 };
+        DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced, erased }
     }
 
     /// Draws the picture if anything it depends on changed. Returns the texture to show.
@@ -557,7 +622,7 @@ impl CanvasView {
         let t0 = std::time::Instant::now();
         let ui = store.ui();
         let frame = CanvasFrame {
-            doc: store.doc(),
+            doc: self.erased_doc.as_ref().unwrap_or_else(|| store.doc()),
             blobs: &store.blobs,
             frame: ui.frame,
             view: View { zoom: ui.zoom, pan_x: ui.pan_x, pan_y: ui.pan_y },
@@ -641,8 +706,74 @@ impl CanvasView {
         } else {
             ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(self.colours.canvas_bg[0], self.colours.canvas_bg[1], self.colours.canvas_bg[2]));
         }
+        self.paint_live(ui, store, rect, dpr);
         self.chrome(ui, store, rect);
         self.last_turn = self.turn;
+    }
+
+    /// The stroke being drawn, on a transparent picture of its own over the page's: only this is drawn again as the line grows, the
+    /// page's picture stays as it was. (The eraser has no picture of its own: its shapes are in the page's.)
+    fn paint_live(&mut self, ui: &egui::Ui, store: &Store, rect: egui::Rect, dpr: f64) {
+        let Some(Live::Stroke(shape)) = &self.live else {
+            self.live_key = None;
+            return;
+        };
+        let size = compose::target_size(self.win, dpr);
+        let key = (self.live_ver, self.stats.drawn, size);
+        let Some(surface) = self.surface.as_mut() else { return };
+        if self.live_key != Some(key) {
+            let t0 = std::time::Instant::now();
+            let s = store.ui();
+            let frame = CanvasFrame {
+                doc: store.doc(),
+                blobs: &store.blobs,
+                frame: s.frame,
+                view: View { zoom: s.zoom, pan_x: s.pan_x, pan_y: s.pan_y },
+                turn: self.turn,
+                window: self.win,
+                dpr,
+                playing: s.playing,
+                onion: &s.onion,
+                light_table: s.light_table.as_ref(),
+                settings: self.settings,
+                colours: &self.colours,
+                traced: &self.traced,
+            };
+            let live_doc = crate::app::draw::live::stroke_doc(store.doc(), shape.clone());
+            // Only the part of the window the line has reached is drawn.
+            let pts: Vec<(f64, f64)> = shape["points"].as_array().into_iter().flatten().filter_map(|p| Some((p["x"].as_f64()?, p["y"].as_f64()?))).collect();
+            let reach = shape["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + shape["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
+            let (origin, size) = compose::live_region(&frame, &pts, reach);
+            let scene = compose::build_live_scene(&frame, &live_doc, origin, size);
+            self.live_at = (origin, compose::target_size(self.win, dpr));
+            self.stats.live_scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
+            match surface.draw_live(&scene) {
+                Ok(id) => {
+                    self.live_tex = Some(id);
+                    self.live_size = (scene.width, scene.height);
+                    self.stats.live_draw_ms = surface.live_ms;
+                    self.stats.live_drawn += 1;
+                    self.live_key = Some(key);
+                    if let Some(at) = self.pen_arrived.take() {
+                        // From the sample reaching the queue to the picture being on the card.
+                        let ms = (crate::app::pen::sample::clock() - at) * 1000.0;
+                        let l = self.live_latency.get_or_insert_with(LiveLatency::default);
+                        l.ms = ms;
+                        l.worst_ms = l.worst_ms.max(ms);
+                        l.frames += 1;
+                        l.total_ms += ms;
+                    }
+                }
+                Err(e) => self.problem = Some(format!("The canvas could not draw the line ({e})")),
+            }
+        }
+        if let Some(tex) = self.live_tex {
+            // The window's picture is `whole` device pixels shown over `rect`; the live one is a corner of it.
+            let (origin, whole) = self.live_at;
+            let (sx, sy) = (rect.width() / whole.0.max(1) as f32, rect.height() / whole.1.max(1) as f32);
+            let at = egui::Rect::from_min_size(rect.min + egui::vec2(origin.0 as f32 * sx, origin.1 as f32 * sy), egui::vec2(self.live_size.0 as f32 * sx, self.live_size.1 as f32 * sy));
+            ui.painter().image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        }
     }
 
     /// The little notes over the canvas: the turn chip, a hint, and anything that went wrong.
@@ -680,7 +811,8 @@ impl CanvasView {
         }
         if self.stats_visible {
             let st = self.stats;
-            let line = format!("{} drawn, ops {}, build {:.1} ms, draw {:.1} ms{}", st.drawn, st.ops, st.scene_ms, st.draw_ms, if self.unsupported.is_empty() { String::new() } else { format!(", not drawn yet: {}", self.unsupported.join(", ")) });
+            let live = if st.live_drawn > 0 { format!(", line {:.1}+{:.1} ms", st.live_scene_ms, st.live_draw_ms) } else { String::new() };
+            let line = format!("{} drawn, ops {}, build {:.1} ms, draw {:.1} ms{live}{}", st.drawn, st.ops, st.scene_ms, st.draw_ms, if self.unsupported.is_empty() { String::new() } else { format!(", not drawn yet: {}", self.unsupported.join(", ")) });
             ui.painter().text(rect.left_bottom() + egui::vec2(8.0, -8.0), egui::Align2::LEFT_BOTTOM, line, egui::FontId::monospace(12.0), egui::Color32::from_gray(200));
         }
         let _ = store;
