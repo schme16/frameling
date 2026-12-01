@@ -14,6 +14,7 @@ import { DEFAULT_BRUSH, newDoc } from './doc';
 import { existingSelection, followSelection, type FollowMemory } from './followSelection';
 import { applyPatchesHere } from './patch';
 import { applyKeepingQuiet } from './quiet';
+import { changesNothing } from './samePatches';
 
 enablePatches();
 // Pixel drawings hold typed arrays, which immer can't freeze; we never mutate state outside update() anyway.
@@ -336,7 +337,8 @@ export class Store {
    */
   update(label: string, recipe: (doc: Draft<Doc>) => void, opts: { coalesce?: string; view?: boolean; rerun?: { undo: Recipe; redo: Recipe } } = {}): void {
     let [next, patches, inverse] = produceWithPatches(this.state.doc, recipe);
-    if (!patches.length) return;
+    // Putting back what was already there is no change, so it leaves Undo alone.
+    if (!patches.length || changesNothing(this.state.doc, patches)) return;
     const before = this.state.doc;
     for (const guard of guards) {
       const why = guard(before, next, patches);
@@ -395,7 +397,7 @@ export class Store {
   updateQuiet(recipe: (doc: Draft<Doc>) => void): boolean {
     if (this.nested) return false;
     const [next, patches] = produceWithPatches(this.state.doc, recipe);
-    if (!patches.length) return false;
+    if (!patches.length || changesNothing(this.state.doc, patches)) return false;
     this.change = { from: this.state.doc, to: next, patches };
     this.viewChange = false;
     this.state = { doc: next, ui: { ...this.state.ui, dirty: true } };
