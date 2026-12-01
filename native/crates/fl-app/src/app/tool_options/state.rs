@@ -97,6 +97,26 @@ impl ToolState {
         ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
+    /// What was remembered of the brush, colours, looping and onion skin (`remembered` in `tools.json`).
+    pub fn remembered(&self) -> Value {
+        self.kept.get("remembered").cloned().unwrap_or(Value::Null)
+    }
+
+    /// Keeps what the UI has to remember for the next launch; none forgets it all.
+    pub fn set_remembered(&mut self, v: Option<Value>) {
+        if self.kept.is_null() {
+            self.kept = Value::Object(Default::default());
+        }
+        let Some(o) = self.kept.as_object_mut() else { return };
+        match v {
+            Some(v) => o.insert("remembered".into(), v),
+            None => o.remove("remembered"),
+        };
+        if let Some(file) = &self.file {
+            write_atomic(file, serde_json::to_string(&self.kept).unwrap_or_default().as_bytes());
+        }
+    }
+
     pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {
         let was = self.settings.clone();
         f(&mut self.settings);
@@ -217,6 +237,34 @@ impl ToolState {
                     d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
                 });
                 Some("charcoal")
+            }
+        }
+    }
+
+    /// Puts a saved pixel brush where it lives: a dab swaps the pixel brush in hand (None: the tool stays), a soft paint tool or a stick puts its
+    /// settings where that tool keeps them and says which tool it is (`putSpec`, `specTool`).
+    pub fn use_spec(&mut self, spec: &Value) -> Option<&'static str> {
+        match spec["kind"].as_str() {
+            Some("soft") => {
+                let k = spec["tool"].as_str().and_then(fl_media::soft::SoftKind::of)?;
+                let (size, hardness, flow) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["flow"].as_f64()?);
+                self.set_soft(|st| st.set_tool(k, |o| (o.size, o.hardness, o.flow) = (size, hardness, flow)));
+                Some(k.id())
+            }
+            Some("dry") => {
+                let m = spec["medium"].as_str().and_then(fl_media::dry::medium_of)?;
+                let (size, hardness, press) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["press"].as_f64()?);
+                self.set_dry(|d| {
+                    d.medium = m.id;
+                    d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
+                });
+                Some("charcoal")
+            }
+            _ => {
+                if spec["dab"].is_object() {
+                    self.set_brush(crate::app::brush_import::library::as_brush_in_hand(&spec["dab"]));
+                }
+                None
             }
         }
     }

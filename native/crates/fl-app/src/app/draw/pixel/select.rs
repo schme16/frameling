@@ -14,6 +14,7 @@ use crate::app::draw::dab::session::{trim_pixels, Block, Session};
 use crate::app::draw::dab::{block_of, pixel_grid};
 use crate::app::draw::edit::{active_drawing, active_layer};
 use crate::app::draw::{Cx, Draw};
+use fl_doc::colour::parse_hex;
 use fl_doc::jv::{f_or, list, s};
 use fl_pen::stream::ToolPointer;
 use fl_pixel::mask::*;
@@ -23,6 +24,16 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+
+thread_local! {
+    /// The tone the Levels and Curves card left for `PixelOp::Tone` to apply (the op itself is a plain marker).
+    static PENDING_TONE: RefCell<Option<fl_pixel::tone::Tone>> = const { RefCell::new(None) };
+}
+
+/// Leaves the tone for the next `PixelOp::Tone`.
+pub fn set_pending_tone(t: fl_pixel::tone::Tone) {
+    PENDING_TONE.with(|p| *p.borrow_mut() = Some(t));
+}
 
 /// A drag shorter than this (screen pixels) is a click.
 const DRAG_PX: f64 = 3.0;
@@ -593,6 +604,7 @@ impl Draw {
                 }
             }
             ToolCmd::Flip { horizontal } => return self.flip_pixels(*horizontal, cx),
+            ToolCmd::PixelOp(op) => return self.pixel_op(*op, cx),
             ToolCmd::Delete => self.delete_pixels(cx, "Delete pixels"),
             ToolCmd::Invert => self.invert_selection(cx),
             ToolCmd::Copy => {
@@ -752,6 +764,121 @@ impl Draw {
         true
     }
 
+    /// Turns the drawing (or just the selected pixels) by a quarter or any angle, or outlines it (`editPixels` in `src/pixel/commands.ts`).
+    pub fn pixel_op(&mut self, op: super::super::clip::PixelOp, cx: &mut Cx) -> bool {
+        use fl_pixel::tone;
+        use super::super::clip::PixelOp;
+        use fl_pixel::transform::{apply_in_selection, outline, rotate_quarter, rotate_smooth, Around, OutlineWhere, SelectionKind};
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        let Some((layer, w, h)) = grid_of(cx) else { return false };
+        let ui = cx.store.ui().clone();
+        let Some(d) = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else {
+            self.hints.push("There is nothing drawn on this frame yet.".into());
+            return true;
+        };
+        let pixels = place_on_grid(&super::block_placed(&d, &cx.store.blobs), w, h);
+        let around = |b: Option<fl_pixel::mask::Box4>| b.map_or(Around::Content, Around::Box);
+        let (label, kind): (String, SelectionKind) = match op {
+            PixelOp::Quarter(1) => ("Turn right".into(), SelectionKind::Transform),
+            PixelOp::Quarter(3) => ("Turn left".into(), SelectionKind::Transform),
+            PixelOp::Quarter(_) => ("Turn round".into(), SelectionKind::Transform),
+            PixelOp::Angle(a) => (format!("Turn {}°", if a.fract() == 0.0 { format!("{}", a as i64) } else { format!("{a}") }), SelectionKind::Transform),
+            PixelOp::Outline { inside } => (if inside { "Add inside outline" } else { "Add outline" }.into(), SelectionKind::Outline),
+            PixelOp::Tone => {
+                let (levels, curves) = PENDING_TONE.with(|t| t.borrow().as_ref().map(tone::what_changed)).unwrap_or((true, false));
+                (if levels && curves { "Levels and curves" } else if curves { "Curves" } else { "Levels" }.into(), SelectionKind::Clip)
+            }
+            PixelOp::AutoLevels => ("Auto levels".into(), SelectionKind::Clip),
+        };
+        // Levels and Curves: the tables, and for Auto levels the tables the picture's own histogram asks for.
+        let sel_now = self.px.selection().filter(|m| m.width == w && m.height == h);
+        let luts = match op {
+            PixelOp::Tone => PENDING_TONE.with(|t| t.borrow_mut().take()).map(|t| tone::tone_luts(&t)),
+            PixelOp::AutoLevels => {
+                let hist = tone::histograms(&pixels, sel_now.as_ref().map(|m| m.bits.as_slice()));
+                match tone::auto_points(&hist[0], tone::AUTO_CLIP) {
+                    Some((b, wt)) => {
+                        let mut t = tone::neutral_tone();
+                        t.levels[0] = tone::clean_levels(b, wt, 1.0);
+                        Some(tone::tone_luts(&t))
+                    }
+                    None => {
+                        self.hints.push("There is nothing to stretch here: the picture has one tone, or nothing painted.".into());
+                        return true;
+                    }
+                }
+            }
+            _ => None,
+        };
+        let palette_lock = fl_doc::jv::has(&layer, "paletteLock").then(|| crate::app::palette::ops::doc_palette(cx.store.doc()));
+        let colour = match op {
+            PixelOp::Outline { .. } => {
+                let Some(c) = parse_hex(&ui.color) else { return true };
+                let locked = fl_doc::jv::has(&layer, "paletteLock");
+                let p = crate::app::palette::ops::doc_palette(cx.store.doc());
+                Some(if locked && !p.colors.is_empty() {
+                    let r = fl_pixel::palette::reduce_to_palette(&[c[0], c[1], c[2], 255], &fl_pixel::palette::palette_rgb(&p.colors), None).0;
+                    [r[0], r[1], r[2], 255]
+                } else {
+                    c
+                })
+            }
+            _ => None,
+        };
+        let nothing = std::cell::Cell::new(false);
+        let run = |px: &[u8], b: Option<fl_pixel::mask::Box4>| -> Option<Vec<u8>> {
+            Some(match op {
+                PixelOp::Quarter(n) => rotate_quarter(px, w, h, n, around(b)),
+                PixelOp::Angle(a) => rotate_smooth(px, w, h, a, around(b)),
+                PixelOp::Tone | PixelOp::AutoLevels => {
+                    let out = tone::apply_luts(px, luts.as_ref()?);
+                    match &palette_lock {
+                        Some(p) if !p.colors.is_empty() => fl_pixel::palette::reduce_to_palette(&out, &fl_pixel::palette::palette_rgb(&p.colors), Some(&fl_pixel::palette::palette_alpha(&p.colors))).0,
+                        _ => out,
+                    }
+                }
+                PixelOp::Outline { inside } => {
+                    let (out, changed) = outline(px, w, h, colour?, if inside { OutlineWhere::Inside } else { OutlineWhere::Outside }, false);
+                    if changed == 0 {
+                        nothing.set(true);
+                        return None;
+                    }
+                    out
+                }
+            })
+        };
+        let sel = self.px.selection().filter(|m| m.width == w && m.height == h);
+        let (out, mask) = match &sel {
+            Some(m) => match apply_in_selection(&pixels, m, kind, &run) {
+                Some(a) => (a.pixels, Some(a.mask)),
+                None => {
+                    if nothing.get() {
+                        self.hints.push("Nothing to outline here. Draw something first, or it already has that outline.".into());
+                    }
+                    return true;
+                }
+            },
+            None => match run(&pixels, None) {
+                Some(p) => (p, None),
+                None => {
+                    if nothing.get() {
+                        self.hints.push("Nothing to outline here. Draw something first, or it already has that outline.".into());
+                    }
+                    return true;
+                }
+            },
+        };
+        let placed = trim_pixels(out, w, h, 0, 0);
+        self.commit_block(cx, &label, placed, false, None);
+        self.psel_follow(cx);
+        if let Some(m) = mask {
+            self.px.sel = Some(m);
+        }
+        true
+    }
+
     /// Grow, shrink or feather the pixel selection (`applyEdge`). True when the active layer is a pixel layer, whether or not something was selected.
     pub fn pixel_edge(&mut self, cx: &mut Cx, way: crate::app::edit::cmds::EdgeWay, n: f64) -> bool {
         use crate::app::edit::cmds::EdgeWay;
@@ -782,6 +909,13 @@ impl Draw {
             EdgeWay::Feather => format!("Feathered the edge by {n} px. Paint, fill, delete and copy now fade out along it."),
         });
         true
+    }
+
+    /// What the Turn by any angle card needs: the picture on this frame and the pixel selection. None off a pixel layer.
+    pub fn rotate_source(&self, cx: &Cx) -> Option<crate::app::edit::rotate_card::RotateSource> {
+        let (_, w, h) = grid_of(cx)?;
+        let mask = self.px.selection().filter(|m| m.width == w && m.height == h);
+        Some(crate::app::edit::rotate_card::RotateSource { width: w, height: h, base: grid_pixels(cx, w, h).0, mask })
     }
 
     /// What the Grow, shrink and feather card needs for its live look: the pixel selection and the picture under it. None on shapes.

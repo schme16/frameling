@@ -29,6 +29,20 @@ pub enum Arrange {
     Back,
 }
 
+/// What the pixel layer's turn and outline commands ask for (`src/pixel/commands.ts`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum PixelOp {
+    /// Quarter turns clockwise: 1 is right, 3 is left, 2 is round.
+    Quarter(i64),
+    /// Any angle in degrees, clockwise, crisply.
+    Angle(f64),
+    Outline { inside: bool },
+    /// Levels and Curves: the tone the card left in `select::set_pending_tone`.
+    Tone,
+    /// Stretch the tones to use the whole range.
+    AutoLevels,
+}
+
 /// A command for the tools to run on their next frame.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolCmd {
@@ -40,6 +54,8 @@ pub enum ToolCmd {
     Cut,
     Paste,
     Flip { horizontal: bool },
+    /// Turn the pixel drawing (or its selected pixels), or give it an outline.
+    PixelOp(PixelOp),
     Arrange(Arrange),
     Nudge { dx: f64, dy: f64 },
     /// Invert the selection (pixels only).
@@ -241,7 +257,7 @@ impl Draw {
                     }
                 });
             }
-            ToolCmd::Invert => {}
+            ToolCmd::Invert | ToolCmd::PixelOp(_) => {}
             ToolCmd::Nudge { dx, dy } => self.transform_selected(cx, "Nudge", MatrixFor::All(translate(dx, dy)), Some("nudge")),
         }
     }

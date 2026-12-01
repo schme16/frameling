@@ -211,3 +211,47 @@ mod tests {
         assert_eq!((p.name.as_str(), p.colors.as_slice(), extra.as_str()), ("Sunset", &["#ff0000".to_string()][..], ""));
     }
 }
+
+/// A palette made from the file's own named swatches, in the order they are listed, one ramp, each keeping its name (`paletteFromSwatches`).
+/// None when there is nothing of the file's own to use: no swatches, or only the ten every new file starts with.
+pub fn palette_from_swatches(doc: &Value) -> Option<Palette> {
+    let swatches = list(doc, "swatches");
+    if swatches.is_empty() {
+        return None;
+    }
+    let key = |n: &str, c: &str| format!("{}={}", n.to_lowercase(), c.to_lowercase());
+    let have: Vec<String> = swatches.iter().map(|w| key(s(w, "name").unwrap_or(""), s(w, "color").unwrap_or(""))).collect();
+    let starter: Vec<String> = fl_doc::new_doc::DEFAULT_SWATCHES.iter().map(|(n, c)| key(n, c)).collect();
+    if have == starter {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let (mut colors, mut names) = (Vec::new(), Vec::new());
+    for w in swatches {
+        let c = s(w, "color").unwrap_or("");
+        if !seen.insert(c.to_lowercase()) || parse_hex(c).is_none() {
+            continue;
+        }
+        colors.push(c.to_string());
+        names.push(s(w, "name").unwrap_or("").to_string());
+        if colors.len() >= fl_pixel::palette::MAX_PALETTE {
+            break;
+        }
+    }
+    if colors.is_empty() {
+        return None;
+    }
+    let doc_name = s(doc, "name").filter(|n| !n.is_empty()).unwrap_or("Document");
+    Some(Palette { name: format!("{doc_name} swatches"), names: names.iter().any(|n| !n.is_empty()).then_some(names), colors, ..Default::default() })
+}
+
+/// Asks where to save the palette as a file in this format and writes it. What to say, whether it worked or not.
+pub fn save_palette(p: &Palette, f: fl_pixel::palette_io::Format) -> String {
+    let stem: String = p.name.chars().filter(|c| !"\\/:*?\"<>|".contains(*c)).collect::<String>().trim().to_string();
+    let file = format!("{}.{}", if stem.is_empty() { "palette" } else { &stem }, f.extension());
+    let Some(path) = rfd::FileDialog::new().set_file_name(&file).add_filter("Palette", &[f.extension()]).set_title("Save palette").save_file() else { return String::new() };
+    match std::fs::write(&path, fl_pixel::palette_io::write_palette(p, f)) {
+        Ok(()) => format!("Saved the palette to {}.", path.display()),
+        Err(_) => "That palette couldn't be saved there.".into(),
+    }
+}

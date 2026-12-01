@@ -141,6 +141,18 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, cmds: &Que
     let st1 = st.clone();
     table.register("select.edge", Handler::new(move || st1.ask(Ask::Edge)).enabled(can(store, edge_ready)).reason(|| Some(NEED_SOMETHING_PICKED.to_string())));
 
+    // Turn by any angle: the card with the slider (`pixel.rotate`).
+    let st1 = st.clone();
+    table.register("pixel.rotate", Handler::new(move || st1.ask(Ask::Rotate)).enabled(can(store, crate::app::draw::on_pixel_layer)).reason(|| Some("Pick a pixel layer first.".to_string())));
+
+    // Levels, Curves and Auto levels: the pixel layer's tones (`tone.*`).
+    for (id, curves) in [("tone.levels", false), ("tone.curves", true)] {
+        let st1 = st.clone();
+        table.register(id, Handler::new(move || st1.ask(Ask::Tone(curves))).enabled(can(store, crate::app::draw::on_pixel_layer)).reason(|| Some("Curves and Levels change the pixels of a pixel layer. Pick one in the Layers panel, or add one.".to_string())));
+    }
+    let q = cmds.clone();
+    table.register("tone.auto", Handler::new(move || q.borrow_mut().push(ToolCmd::PixelOp(crate::app::draw::clip::PixelOp::AutoLevels))).enabled(can(store, crate::app::draw::on_pixel_layer)).reason(|| Some("Curves and Levels change the pixels of a pixel layer. Pick one in the Layers panel, or add one.".to_string())));
+
     // Copy as SVG: the picked shapes as SVG text on the clipboard, for another app.
     let (s1, s2, q, ctx) = (store.clone(), store.clone(), asks.clone(), ctx.clone());
     let kinds = crate::app::draw::kinds::kinds();
@@ -191,7 +203,4 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, cmds: &Que
     table.register("select.save", Handler::new(move || st1.ask(Ask::SaveSelection)).enabled(can(store, edge_ready)).reason(|| Some(NEED_SOMETHING_PICKED.to_string())));
     let st1 = st.clone();
     table.register("select.saved", Handler::new(move || st1.ask(Ask::Saved)));
-
-    // Invert works on pixel selections, which come with the pixel work: until then it says so.
-    table.register("select.invert", Handler::new(|| {}).enabled(|| false).reason(|| Some("Inverting a selection works on a pixel layer. Pick one first.".to_string())));
 }

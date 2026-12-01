@@ -392,7 +392,7 @@ fn clamped_byte(v: f64) -> u8 {
 }
 
 /// A texture picture from pixels (RGBA, `w` by `h`): each cell is the average lightness of the patch of picture under it, with see-through counting as white paper. None when flat.
-fn picture_from_pixels(w: usize, h: usize, rgba: &[u8], most: usize) -> Option<Value> {
+pub fn picture_from_pixels(w: usize, h: usize, rgba: &[u8], most: usize) -> Option<Value> {
     if w < 1 || h < 1 || rgba.len() < w * h * 4 {
         return None;
     }

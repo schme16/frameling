@@ -115,6 +115,14 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         let (q, c, st) = (cmds.clone(), cmd, store.clone());
         table.register(id, Handler::new(move || q.borrow_mut().push(c.clone())).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
     }
+    // Turning the drawing by a quarter, half or any angle (the angle has a window of its own: `pixel.rotate`), and outlines.
+    {
+        use super::super::clip::{PixelOp, ToolCmd};
+        for (id, op) in [("pixel.rotateRight", PixelOp::Quarter(1)), ("pixel.rotateLeft", PixelOp::Quarter(3)), ("pixel.rotate180", PixelOp::Quarter(2)), ("pixel.outline", PixelOp::Outline { inside: false }), ("pixel.outlineInside", PixelOp::Outline { inside: true })] {
+            let (q, st) = (cmds.clone(), store.clone());
+            table.register(id, Handler::new(move || q.borrow_mut().push(ToolCmd::PixelOp(op))).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
+        }
+    }
     // A brush made from the selected pixels (Ctrl+Alt+B).
     {
         let (q, st) = (cmds.clone(), store.clone());
