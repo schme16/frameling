@@ -134,6 +134,7 @@ impl ToolOptionsPanel {
             "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             id if media::handles(id) => self.media(ui, cx, s, id, pixel),
             "text" if !pixel => self.text(ui, cx, s),
+            "text" => self.pixel_text(ui, s),
             id if crate::app::rig::handles_tool(id) && self.rig.is_some() => crate::app::rig::options::show(ui, cx, s, id, self.rig.as_ref().unwrap()),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),

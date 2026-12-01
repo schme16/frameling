@@ -133,5 +133,23 @@ export function textCases(): { docs: Record<string, Doc>; cases: TextCase[] } {
   add('anim-random', 480, 150, [word('fade', { by: 'letter', start: 0, duration: 6, stagger: 1, order: 'random', seed: 7 })], FRAMES);
   add('anim-on-path', 400, 220, [placed(path(arc, { text: 'Animated on a curve', animators: [anim('scale', { by: 'letter', amount: 0, duration: 6, stagger: 1 })] }), 200, 120)], FRAMES);
 
+  // Letters the shipped fonts lack come from a system font a browser picks at regular weight, then thickens itself for bold.
+  add('fallback-bold', 520, 330, [
+    at(20, 45, { text: '你好，世界 こんにちは', font: 'Nunito', size: 34, weight: 700 }),
+    at(20, 95, { text: '你好，世界 こんにちは', font: 'Nunito', size: 34, weight: 400 }),
+    at(20, 150, { text: 'สวัสดีชาวโลก नमस्ते', font: 'Inter', size: 30, weight: 700 }),
+    at(20, 200, { text: 'สวัสดีชาวโลก नमस्ते', font: 'Inter', size: 30, weight: 400 }),
+    at(20, 255, { text: 'Big 世界 bold', font: 'Nunito', size: 72, weight: 900 }),
+    at(20, 315, { text: '한국어 bold italic', font: 'Nunito', size: 30, weight: 700, italic: true }),
+  ]);
+
+  // Colour emoji: pictures from the emoji font, at the text's size, whatever the weight asked for.
+  add('emoji', 520, 300, [
+    at(20, 50, { text: 'Hello 😀 🎨 👍🏽 🐱', font: 'Nunito', size: 36, weight: 400 }),
+    at(20, 110, { text: 'Bold 😀 ❤️ ⭐ 🇦🇺', font: 'Inter', size: 36, weight: 700 }),
+    at(20, 200, { text: '🌈🍕', font: 'Nunito', size: 80 }),
+    at(260, 250, { text: 'small 🙂 and spaced', font: 'Nunito', size: 20, letterSpacing: 3 }),
+  ]);
+
   return { docs, cases };
 }

@@ -23,6 +23,22 @@ use vello::peniko::{BlendMode, ColorStop, ColorStops, Compose, Extend, Fill, Gra
 
 use crate::cache::{self, Fresh, Hasher};
 use crate::pixels;
+
+thread_local! {
+    /// The bitmaps of colour letters, made once each so a card can tell it has seen them (kept by the address of the pixels, which the
+    /// text code holds on to as long as they are here).
+    static EMOJI: std::cell::RefCell<std::collections::HashMap<usize, (Arc<Vec<u8>>, Arc<pixels::Bitmap>)>> = std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+fn emoji_bitmap(c: &fl_text::draw::ColourPiece) -> Arc<pixels::Bitmap> {
+    EMOJI.with(|e| {
+        let mut e = e.borrow_mut();
+        if e.len() > 500 {
+            e.clear();
+        }
+        e.entry(Arc::as_ptr(&c.rgba) as usize).or_insert_with(|| (c.rgba.clone(), Arc::new(pixels::Bitmap::shared(c.width, c.height, c.rgba.clone(), None)))).1.clone()
+    })
+}
 use crate::scene::{Op, Paint, RenderOptions, Scene, SharedPath, View};
 
 /// A frame of a document as ops.
@@ -403,6 +419,17 @@ impl Builder<'_> {
         }
         if opaque && !joined.elements().is_empty() {
             self.fill(&joined, Fill::NonZero, Paint::Solid(colour(color, 1.0)), m);
+        }
+        // Colour letters (emoji) are pictures, laid over the outlines at the text's size.
+        for c in fl_text::draw::colour_pieces(sh) {
+            let faded = c.alpha < 1.0;
+            if faded {
+                self.push_group(c.alpha);
+            }
+            self.image_as((emoji_bitmap(&c), full * c.m), true);
+            if faded {
+                self.scene.ops.push(Op::PopLayer);
+            }
         }
     }
 

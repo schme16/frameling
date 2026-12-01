@@ -288,3 +288,55 @@ fn the_pixel_tools_make_the_same_pixels_and_steps_as_todays() {
         set_uid_source(None);
     }
 }
+
+fn first_pixel_scene() -> Value {
+    scenes().into_iter().find(|s| s["doc"]["layers"].as_array().is_some_and(|l| l.iter().any(|x| x["kind"] == "pixel"))).expect("a scene with a pixel layer")
+}
+
+#[test]
+fn typing_on_a_pixel_layer_floats_the_words_then_paints_them_in_one_step() {
+    use crate::app::draw::pixel_text;
+    use fl_text::pixel::{layout_pixel_text, DEFAULT_PIXEL_TEXT};
+    let sc = first_pixel_scene();
+    let mut run = Run::new(&sc["doc"]);
+    let layer = sc["doc"]["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "pixel").unwrap().clone();
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(layer["id"].as_str().unwrap().to_string())), tool: Some("text".into()), ..Default::default() });
+    run.store.set_ui_with(|ui| ui.color = "#ff0000".into());
+    let ps = layer["pixelSize"].as_f64().unwrap_or(1.0).max(1.0);
+    let at = |x: f64, y: f64| ToolPointer { x: x * ps + 0.5, y: y * ps + 0.5, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: 0.0, tilt_x: None, tilt_y: None, twist: None };
+    let before = run.store.history_steps();
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.down(Tool::Text, &at(3.0, 4.0), &mut cx);
+        run.draw.up(&at(3.0, 4.0), &mut cx);
+    }
+    assert!(run.draw.text.pixel.is_some(), "a click starts floating words");
+    let ctx = egui::Context::default();
+    let feed = |run: &mut Run, events: Vec<egui::Event>| {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.text_events(&events, &ctx, &mut cx);
+        run.settle();
+    };
+    feed(&mut run, vec![egui::Event::Text("Hi".into())]);
+    assert_eq!(run.store.history_steps(), before, "floating words are not in the drawing yet");
+    feed(&mut run, vec![egui::Event::Key { key: egui::Key::Escape, physical_key: Some(egui::Key::Escape), pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+    assert!(run.draw.text.pixel.is_none());
+    assert_eq!(run.store.undo_label(), Some("Type pixel text"));
+    // Every pixel of H and i the font draws is red in the layer, at the cell clicked.
+    let cels = run.cels();
+    let grid = b64::decode(cels.as_array().unwrap().iter().rev().find_map(|c| c["grid"].as_str()).expect("a grid")).unwrap();
+    let doc = run.store.doc();
+    let (gw, _) = crate::app::draw::dab::pixel_grid(doc, &layer);
+    let l = layout_pixel_text("Hi", &DEFAULT_PIXEL_TEXT);
+    let mut painted = 0;
+    for r in &l.rects {
+        for x in 0..r.w {
+            let (cx, cy) = (3 + r.x + x, 4 + r.y);
+            let o = (cy as usize * gw + cx as usize) * 4;
+            assert_eq!(&grid[o..o + 4], &[255, 0, 0, 255], "cell {cx},{cy}");
+            painted += 1;
+        }
+    }
+    assert!(painted > 8);
+    let _ = pixel_text::style();
+}

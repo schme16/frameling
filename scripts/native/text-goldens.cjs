@@ -4,6 +4,7 @@
 //   npm run build
 //   NATIVE_GOLDENS=1 npx vitest run test/native/text.gen.test.ts
 //
+// TEXT_GOLDENS=exports writes only exports.json.gz (today's Lottie, moving SVG and PDF of each text document).
 // By hand: xvfb-run -a -s "-screen 0 1600x1000x24" npx electron scripts/native/text-goldens.cjs [dir]
 const { app, BrowserWindow, ipcMain } = require('electron');
 const gpu = require('../lib/gpu.cjs');
@@ -77,7 +78,8 @@ app.whenReady().then(async () => {
   const index = JSON.parse(fs.readFileSync(path.join(DIR, 'cases.json'), 'utf8'));
   // Fonts first, so nothing is measured or drawn with a stand-in.
   await win.webContents.executeJavaScript(`window.__framelingText.load(${JSON.stringify(index.shapes.map((x) => x.shape))})`);
-  for (const c of index.cases) {
+  const exportsOnly = process.env.TEXT_GOLDENS === 'exports';
+  for (const c of exportsOnly ? [] : index.cases) {
     const file = fs.readFileSync(path.join(DIR, index.docs[c.doc])).toString('base64');
     const r = await win.webContents.executeJavaScript(`window.__framelingEffects.renderSaved(${JSON.stringify(file)}, ${c.frame}, 1, {})`);
     const rgba = Buffer.from(r.rgba, 'base64');
@@ -86,11 +88,20 @@ app.whenReady().then(async () => {
     c.height = r.height;
     c.png = `${c.name}.png`;
   }
-  for (const s of index.shapes) {
+  for (const s of exportsOnly ? [] : index.shapes) {
     const r = await win.webContents.executeJavaScript(`(() => { const t = window.__framelingText; const s = ${JSON.stringify(s.shape)}; return { ...t.layout(s), looks: (s.animators && s.animators.length) ? t.looks(s, ${JSON.stringify(FRAMES)}) : [] }; })()`);
     Object.assign(s, r);
   }
-  fs.writeFileSync(path.join(DIR, 'cases.json'), JSON.stringify(index, null, 1) + '\n');
-  console.log(`wrote ${index.cases.length} pictures and ${index.shapes.length} layouts into ${DIR}`);
+  // Today's Lottie, moving SVG and PDF of every text document, with a canvas so the text is written (the native writers are held to these).
+  const exportsOut = [];
+  for (const [name, file] of Object.entries(index.docs)) {
+    if (name === 'emoji') continue; // colour pictures: today's trace of them is a black blob
+    const b64 = fs.readFileSync(path.join(DIR, file)).toString('base64');
+    const r = await win.webContents.executeJavaScript(`window.__framelingText.exportsOf(${JSON.stringify(b64)}, ${name.startsWith('anim-') ? '[0, 8, 16]' : '[0]'})`);
+    exportsOut.push({ name, doc: file, ...r });
+  }
+  fs.writeFileSync(path.join(DIR, 'exports.json.gz'), zlib.gzipSync(JSON.stringify({ about: "Today's Lottie, moving SVG and PDF of each text document, written in Chromium (text needs a canvas to be traced).", cases: exportsOut })));
+  if (!exportsOnly) fs.writeFileSync(path.join(DIR, 'cases.json'), JSON.stringify(index, null, 1) + '\n');
+  console.log(exportsOnly ? `wrote exports.json.gz into ${DIR}` : `wrote ${index.cases.length} pictures and ${index.shapes.length} layouts into ${DIR}`);
   app.exit(0);
 }).catch(bail);
