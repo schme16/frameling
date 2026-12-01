@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{Color32, FontId, Galley, Painter, Rect, Shape, Stroke, Vec2, pos2, vec2};
+use egui::{Color32, CornerRadius, FontId, Galley, Id, Painter, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
 
 use super::theme::{Look, Palette, font, mono};
 
@@ -131,7 +131,7 @@ mod scroll_tests {
             let raw = egui::RawInput { screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0))), time: Some(i as f64 * 0.5), ..Default::default() };
             let mut out = ctx.run_ui(raw, |ui| {
                 let ctx = ui.ctx().clone();
-                egui::Area::new(egui::Id::new("t")).order(egui::Order::Foreground).fixed_pos(pos2(100.0, 50.0)).show(&ctx, |ui| {
+                egui::Area::new(egui::Id::unique("t")).order(egui::Order::Foreground).fixed_pos(pos2(100.0, 50.0)).show(&ctx, |ui| {
                     let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(300.0, 200.0));
                     ui.allocate_exact_size(rect.size(), egui::Sense::hover());
                     let inner = rect.shrink(7.0);
@@ -156,5 +156,211 @@ mod scroll_tests {
         assert!(bar_drawn(false));
         // A row as wide as the whole box hides the bar in egui; the menu's rows take the room the bar leaves instead.
         assert!(!bar_drawn(true));
+    }
+}
+
+// ---------------------------------------------------------------- the themed select
+
+/// The look of today's drop-downs (`select` in the Preferences pages): a rounded box in the raised colour with a line round it, the
+/// words at the left and a chevron at the right; the list that opens under it is the page's own panel colour with a thin grey edge
+/// and square corners, as Chromium draws it. Everything here is worked out from the palette so the dock and timeline can use it too.
+pub struct Select<'a> {
+    pub id: Id,
+    pub labels: &'a [&'a str],
+    pub selected: usize,
+    pub enabled: bool,
+}
+
+/// Chromium's own sizes for a drop-down: 34 tall in Nunito, 32 in Inter (the line is taller), the list rows 26.
+pub fn select_height(look: Look) -> f32 {
+    if look == Look::Cosy { 34.0 } else { 32.0 }
+}
+
+pub const SELECT_ROW_H: f32 = 26.0;
+
+/// How wide a drop-down is: its longest word, 13 of padding at the left and 25 at the right for the chevron, never wider than `max`.
+pub fn select_width(p: &Painter, look: Look, labels: &[&str], max: f32) -> f32 {
+    let f = font(look, 400, look.metrics().fs);
+    let w = labels.iter().map(|l| layout(p, l, f.clone(), Color32::WHITE).size().x).fold(0.0, f32::max);
+    (w + 38.0).ceil().min(max).max(60.0)
+}
+
+/// The row under the pointer or the key, in the colours Chromium uses for it: a light blue with dark words on dark, a deep blue
+/// with white words on light.
+fn select_hot(mode: super::theme::Mode) -> (Color32, Color32) {
+    match mode {
+        super::theme::Mode::Dark => (Color32::from_rgb(153, 200, 255), Color32::from_rgb(59, 59, 59)),
+        super::theme::Mode::Light => (Color32::from_rgb(25, 103, 210), Color32::WHITE),
+    }
+}
+
+/// Draws a drop-down in `rect` (the box itself) and its list when open. Says which row was picked this frame.
+pub fn select(ui: &mut egui::Ui, look: Look, pal: &Palette, s: &Select, rect: Rect) -> Option<usize> {
+    let m = look.metrics();
+    let fade = if s.enabled { 1.0 } else { 0.5 };
+    let open_id = s.id.with("open");
+    let at_id = s.id.with("at");
+    let mut open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
+    let resp = ui.interact(rect, s.id, if s.enabled { Sense::click() } else { Sense::hover() });
+    let p = ui.painter().clone();
+    let radius = CornerRadius::same(m.radius_small.round() as u8);
+    p.rect_filled(rect, radius, with_alpha(pal.panel_2, fade));
+    p.rect_stroke(rect, radius, Stroke::new(1.0, with_alpha(pal.line, fade)), StrokeKind::Inside);
+    if s.enabled && (open || resp.has_focus()) {
+        // `:focus-visible`: two pixels of the focus colour, two out from the box.
+        p.rect_stroke(rect.expand(4.0), CornerRadius::same((m.radius_small + 4.0).round() as u8), Stroke::new(2.0, pal.focus), StrokeKind::Inside);
+    }
+    let shown = s.labels.get(s.selected).copied().unwrap_or("");
+    let g = layout(&p, shown, font(look, 400, m.fs), with_alpha(pal.text, fade));
+    p.galley(pos2(rect.left() + 14.0, rect.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    // The chevron: two strokes meeting in a point, nine across, its centre nine from the right edge.
+    let c = pos2(rect.right() - 9.0, rect.center().y + 0.5);
+    let ink = Stroke::new(2.0, with_alpha(pal.text, fade));
+    p.line_segment([pos2(c.x - 3.6, c.y - 2.2), pos2(c.x, c.y + 2.2)], ink);
+    p.line_segment([pos2(c.x, c.y + 2.2), pos2(c.x + 3.6, c.y - 2.2)], ink);
+    p.circle_filled(pos2(c.x - 3.6, c.y - 2.2), 1.0, ink.color);
+    p.circle_filled(pos2(c.x + 3.6, c.y - 2.2), 1.0, ink.color);
+    p.circle_filled(c + vec2(0.0, 2.2), 1.0, ink.color);
+
+    let mut picked = None;
+    if s.enabled {
+        if resp.clicked() {
+            open = !open;
+            ui.ctx().data_mut(|d| d.insert_temp(at_id, s.selected));
+        }
+        if resp.has_focus() && !open && ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::ArrowDown)) {
+            open = true;
+            ui.ctx().data_mut(|d| d.insert_temp(at_id, s.selected));
+        }
+    } else {
+        open = false;
+    }
+    if open {
+        let n = s.labels.len();
+        let list = Rect::from_min_size(rect.left_bottom(), vec2(rect.width(), n as f32 * SELECT_ROW_H + 2.0));
+        let mut at: usize = ui.ctx().data(|d| d.get_temp(at_id)).unwrap_or(s.selected);
+        let (down, up, enter, esc) = ui.ctx().input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
+        if down && at + 1 < n {
+            at += 1;
+        }
+        if up && at > 0 {
+            at -= 1;
+        }
+        let mut close = esc;
+        if enter {
+            picked = Some(at);
+            close = true;
+        }
+        let edge = if pal.mode == super::theme::Mode::Dark { Color32::from_rgb(133, 133, 133) } else { Color32::from_rgb(118, 118, 118) };
+        let (hot_bg, hot_fg) = select_hot(pal.mode);
+        egui::Area::new(s.id.with("list")).order(egui::Order::Foreground).fixed_pos(list.min).constrain(true).show(ui.ctx(), |ui| {
+            let (lr, _) = ui.allocate_exact_size(list.size(), Sense::hover());
+            let lp = ui.painter();
+            lp.rect_filled(lr, 0.0, pal.panel_2);
+            for i in 0..n {
+                let row = Rect::from_min_size(lr.min + vec2(1.0, 1.0 + i as f32 * SELECT_ROW_H), vec2(lr.width() - 2.0, SELECT_ROW_H));
+                let r = ui.interact(row, s.id.with(("row", i)), Sense::click());
+                if r.hovered() && ui.input(|i| i.pointer.delta().length_sq() > 0.0) {
+                    at = i;
+                }
+                let hot = at == i;
+                if hot {
+                    lp.rect_filled(row, 0.0, hot_bg);
+                }
+                let g = layout(lp, s.labels[i], font(look, 400, m.fs), if hot { hot_fg } else { pal.text });
+                lp.galley(pos2(row.left() + 12.0, row.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                if r.clicked() {
+                    picked = Some(i);
+                    close = true;
+                }
+            }
+            lp.rect_stroke(lr, 0.0, Stroke::new(1.0, edge), StrokeKind::Inside);
+        });
+        ui.ctx().data_mut(|d| d.insert_temp(at_id, at));
+        let outside = ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|pos| !rect.contains(pos) && !list.contains(pos));
+        if close || outside {
+            open = false;
+        }
+        ui.ctx().request_repaint();
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
+    picked.filter(|i| *i != s.selected)
+}
+
+#[cfg(test)]
+mod select_tests {
+    use super::*;
+    use egui::{Event, PointerButton, RawInput, Rect, pos2, vec2};
+
+    fn pal() -> Palette {
+        Palette::from_theme(&super::super::theme::Themes::from_json(&serde_json::from_str(super::super::data::THEMES).unwrap()).list[0])
+    }
+
+    #[test]
+    fn a_drop_down_is_34_tall_in_the_cosy_look_and_32_in_the_crisp_one() {
+        assert_eq!((select_height(Look::Cosy), select_height(Look::Crisp)), (34.0, 32.0));
+    }
+
+    #[test]
+    fn a_drop_down_is_as_wide_as_its_longest_word_plus_room_for_the_chevron_and_never_wider_than_its_cap() {
+        let ctx = egui::Context::default();
+        super::super::fonts::install(&ctx);
+        let mut out = ctx.run_ui(RawInput::default(), |ui| {
+            let p = ui.painter();
+            let short = select_width(p, Look::Cosy, &["A", "Bb"], 300.0);
+            let long = select_width(p, Look::Cosy, &["A", "A very long answer indeed, longer than the cap"], 220.0);
+            assert!((60.0..80.0).contains(&short), "{short}");
+            assert_eq!(long, 220.0);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// Presses and lets go at `at`, one frame apiece, then draws once more.
+    fn click(ctx: &egui::Context, at: egui::Pos2, draw: &mut dyn FnMut(&mut egui::Ui)) {
+        let screen = Rect::from_min_max(pos2(0.0, 0.0), pos2(600.0, 400.0));
+        let frame = |events: Vec<Event>, draw: &mut dyn FnMut(&mut egui::Ui)| {
+            let mut out = ctx.run_ui(RawInput { screen_rect: Some(screen), events, ..Default::default() }, |ui| draw(ui));
+            out.textures_delta.clear();
+        };
+        frame(vec![Event::PointerMoved(at)], draw);
+        frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Default::default() }], draw);
+        frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Default::default() }], draw);
+        frame(vec![], draw);
+    }
+
+    #[test]
+    fn pressing_it_opens_the_list_and_pressing_a_row_picks_it() {
+        let ctx = egui::Context::default();
+        super::super::fonts::install(&ctx);
+        let pal = pal();
+        let id = Id::unique("sel");
+        let rect = Rect::from_min_size(pos2(100.0, 100.0), vec2(200.0, 34.0));
+        let labels = ["One", "Two", "Three"];
+        let mut picked: Option<usize> = None;
+        let mut draw = |ui: &mut egui::Ui| {
+            if let Some(i) = select(ui, Look::Cosy, &pal, &Select { id, labels: &labels, selected: 0, enabled: true }, rect) {
+                picked = Some(i);
+            }
+        };
+        click(&ctx, rect.center(), &mut draw);
+        assert!(ctx.data(|d| d.get_temp::<bool>(id.with("open"))).unwrap_or(false), "the list should be open");
+        // The second row: under the box, one border in, then one row down and half of the next.
+        click(&ctx, pos2(rect.center().x, rect.bottom() + 1.0 + SELECT_ROW_H * 1.5), &mut draw);
+        assert_eq!(picked, Some(1));
+        assert!(!ctx.data(|d| d.get_temp::<bool>(id.with("open"))).unwrap_or(false), "picking closes it");
+    }
+
+    #[test]
+    fn a_greyed_one_does_not_open() {
+        let ctx = egui::Context::default();
+        super::super::fonts::install(&ctx);
+        let pal = pal();
+        let id = Id::unique("sel-off");
+        let rect = Rect::from_min_size(pos2(100.0, 100.0), vec2(200.0, 34.0));
+        let mut draw = |ui: &mut egui::Ui| {
+            select(ui, Look::Cosy, &pal, &Select { id, labels: &["One", "Two"], selected: 0, enabled: false }, rect);
+        };
+        click(&ctx, rect.center(), &mut draw);
+        assert!(!ctx.data(|d| d.get_temp::<bool>(id.with("open"))).unwrap_or(false));
     }
 }

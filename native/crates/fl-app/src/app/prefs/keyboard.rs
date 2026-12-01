@@ -158,7 +158,7 @@ pub fn show(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, focus: Op
     let mut out = PageOut::default();
     pc.title("Keyboard");
     let set = keymap_set(Some(&p.keymap_set));
-    let ctl = Control::Select { options: KEYMAP_SETS.iter().map(|s| Opt::new(s.id, s.label)).collect(), value: set.id.into() };
+    let ctl = Control::Select { options: KEYMAP_SETS.iter().map(|s| Opt::new(s.id, s.label)).collect(), value: set.id.into(), max: 280.0 };
     let hint = format!("{} Your own changes stay on top of whichever set you pick.", set.blurb);
     if let Some(Change::Select(v)) = pc.row("set", "Shortcut set", Some(&hint), Some(ctl), None) {
         let any = !p.keymap.is_empty();

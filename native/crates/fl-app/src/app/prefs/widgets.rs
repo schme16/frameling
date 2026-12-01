@@ -6,7 +6,7 @@ use egui::{Color32, CornerRadius, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeK
 
 use crate::app::shell::icons::Icons;
 use crate::app::shell::theme::{Look, Palette, font};
-use crate::app::shell::widgets::{layout, layout_fit, with_alpha};
+use crate::app::shell::widgets::{Select, layout, layout_fit, select, select_height, select_width, with_alpha};
 
 /// What every piece needs to draw itself.
 pub struct Cx<'a> {
@@ -64,7 +64,7 @@ pub enum Control {
     /// A range with the number beside it.
     Slider { value: f64, min: f64, max: f64, step: f64, text: String },
     /// A drop-down list (the remembered answers).
-    Select { options: Vec<Opt>, value: String },
+    Select { options: Vec<Opt>, value: String, max: f32 },
     /// One or more buttons side by side.
     Buttons(Vec<Btn>),
 }
@@ -111,7 +111,7 @@ fn text_w(ui: &Ui, text: &str, f: FontId) -> f32 {
     layout(ui.painter(), text, f, Color32::WHITE).size().x
 }
 
-fn btn_size(ui: &Ui, cx: &Cx, b: &Btn) -> egui::Vec2 {
+pub fn btn_size(ui: &Ui, cx: &Cx, b: &Btn) -> egui::Vec2 {
     let m = cx.look.metrics();
     let f = font(cx.look, 600, if b.small { m.fs_small } else { m.fs });
     let icon = if b.icon.is_some() { 14.0 + 6.0 } else { 0.0 };
@@ -131,10 +131,9 @@ impl Control {
                 vec2(w + 2.0 * (options.len().saturating_sub(1)) as f32 + 6.0 + 2.0, SEG_H + 8.0)
             }
             Control::Slider { text, .. } => vec2(SLIDER_W + 8.0 + text_w(ui, text, font(cx.look, 700, m.fs)).max(40.0), 24.0),
-            Control::Select { options, .. } => {
-                let f = font(cx.look, 400, m.fs);
-                let w = options.iter().map(|o| text_w(ui, &o.label, f.clone())).fold(60.0, f32::max);
-                vec2((w + 40.0).min(300.0), m.control_h)
+            Control::Select { options, max, .. } => {
+                let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+                vec2(select_width(ui.painter(), cx.look, &labels, *max), select_height(cx.look))
             }
             Control::Buttons(bs) => {
                 let sizes: Vec<_> = bs.iter().map(|b| btn_size(ui, cx, b)).collect();
@@ -229,22 +228,13 @@ pub fn control(ui: &mut Ui, cx: &mut Cx, id: Id, rect: Rect, c: &Control, enable
             let g = layout(p, text, font(cx.look, 700, m.fs), with_alpha(pal.text, fade));
             p.galley(pos2(rect.right() - g.size().x, rect.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
         }
-        Control::Select { options, value } => {
-            let shown = options.iter().find(|o| &o.id == value).map(|o| o.label.clone()).unwrap_or_default();
-            let ctl = Rect::from_center_size(rect.center(), vec2(rect.width(), m.control_h));
-            // A child of its own, so the row's space already taken is not taken again (a scope moves the cursor).
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(ctl));
-            let ui = &mut child;
-            ui.add_enabled_ui(enabled, |ui| {
-                ui.spacing_mut().button_padding = vec2(10.0, 4.0);
-                egui::ComboBox::from_id_salt(id).width(ctl.width()).selected_text(egui::RichText::new(shown).font(font(cx.look, 400, m.fs)).color(pal.text)).show_ui(ui, |ui| {
-                    for o in options {
-                        if ui.selectable_label(&o.id == value, egui::RichText::new(&o.label).font(font(cx.look, 400, m.fs))).clicked() && &o.id != value {
-                            out = Some(Change::Select(o.id.clone()));
-                        }
-                    }
-                });
-            });
+        Control::Select { options, value, .. } => {
+            let labels: Vec<&str> = options.iter().map(|o| o.label.as_str()).collect();
+            let selected = options.iter().position(|o| &o.id == value).unwrap_or(0);
+            let ctl = Rect::from_center_size(rect.center(), vec2(rect.width(), select_height(cx.look)));
+            if let Some(i) = select(ui, cx.look, pal, &Select { id, labels: &labels, selected, enabled }, ctl) {
+                out = Some(Change::Select(options[i].id.clone()));
+            }
         }
         Control::Buttons(bs) => {
             let mut x = rect.left();
@@ -302,6 +292,25 @@ pub struct RowText<'a> {
     pub hint: Option<&'a str>,
     /// A short friendly note for a row whose feature is not in the native app yet.
     pub note: Option<&'a str>,
+    /// For the odd row that is shaped differently (the Themes page's mode bar).
+    pub shape: RowShape,
+}
+
+/// How a row differs from the usual: the padding above and below, the most the words may be wide, how tall the name's line is.
+#[derive(Clone, Copy)]
+pub struct RowShape {
+    pub pad_top: f32,
+    pub pad_bottom: f32,
+    pub words_max: f32,
+    pub name_h: f32,
+    /// The line height of the words under the name, when the page sets one (`line-height: 1.35`).
+    pub words_line: Option<f32>,
+}
+
+impl Default for RowShape {
+    fn default() -> Self {
+        RowShape { pad_top: ROW_PAD, pad_bottom: ROW_PAD, words_max: f32::INFINITY, name_h: 20.0, words_line: None }
+    }
 }
 
 /// What a row did this frame.
@@ -324,8 +333,9 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, id: Id, text: &RowText, show_words: bool, c
     let ctl_size = ctl.map(|c| c.size(ui, cx)).unwrap_or(vec2(0.0, 0.0));
     let gap = 20.0;
     // The words get what the control leaves, and never less than 150, so a wide control drops under them.
-    let text_w = (width - ctl_size.x - gap).max(150.0);
-    let stacked = ctl_size.x > 0.0 && text_w + ctl_size.x + gap > width + 0.5;
+    let sh = text.shape;
+    let text_w = (width - ctl_size.x - gap).max(150.0).min(sh.words_max);
+    let stacked = ctl_size.x > 0.0 && (width - ctl_size.x - gap).max(150.0) + ctl_size.x + gap > width + 0.5;
     let fade = if enabled { 1.0 } else { 0.5 };
     let name = layout(ui.painter(), text.label, font(cx.look, 700, m.fs), with_alpha(pal.text, fade));
     let q = 20.0;
@@ -335,6 +345,11 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, id: Id, text: &RowText, show_words: bool, c
     let mut wrap_job = |s: &str, italic: bool, colour: Color32| {
         let mut job = egui::text::LayoutJob::simple(s.to_string(), font(cx.look, 400, m.fs_small), colour, text_w);
         job.wrap.max_width = text_w;
+        if let Some(h) = sh.words_line {
+            for sec in &mut job.sections {
+                sec.format.line_height = Some(h);
+            }
+        }
         if italic {
             for sec in &mut job.sections {
                 sec.format.italics = true;
@@ -348,8 +363,10 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, id: Id, text: &RowText, show_words: bool, c
     if let Some(n) = text.note {
         wrap_job(n, true, with_alpha(pal.peach, 1.0));
     }
-    let text_h = name.size().y.max(20.0) + lines.iter().map(|(g, _)| g.size().y + 2.0).sum::<f32>();
-    let h = if stacked { ROW_PAD * 2.0 + text_h + 8.0 + ctl_size.y } else { ROW_PAD * 2.0 + text_h.max(ctl_size.y) };
+    let text_h = name.size().y.max(sh.name_h) + lines.iter().map(|(g, _)| g.size().y + 2.0).sum::<f32>();
+    let pads = sh.pad_top + sh.pad_bottom;
+    // The line under the row is a border, which comes on top of the padding and the words.
+    let h = 1.0 + if stacked { pads + text_h + 8.0 + ctl_size.y } else { pads + text_h.max(ctl_size.y) };
     let (rect, _) = ui.allocate_exact_size(vec2(width, h), Sense::hover());
     let p = ui.painter().clone();
     // Lit for a moment: a wash of the sunny colour with a ring.
@@ -363,8 +380,8 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, id: Id, text: &RowText, show_words: bool, c
     let mut out = RowOut { rect, change: None, explain: None };
     // The name, and the `?`.
     let content_h = if stacked { text_h } else { text_h.max(ctl_size.y) };
-    let top = rect.top() + ROW_PAD + if stacked { 0.0 } else { (content_h - text_h) / 2.0 };
-    let name_pos = pos2(rect.left(), top + (20.0 - name.size().y).max(0.0) / 2.0);
+    let top = rect.top() + sh.pad_top + if stacked { 0.0 } else { (content_h - text_h) / 2.0 };
+    let name_pos = pos2(rect.left(), top + (sh.name_h - name.size().y).max(0.0) / 2.0);
     p.galley(name_pos, name.clone(), Color32::PLACEHOLDER);
     if let (Some(h), false) = (text.hint, show_words) {
         let c = pos2(rect.left() + name.size().x + 4.0 + 10.0, top + 10.0);
@@ -376,13 +393,14 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, id: Id, text: &RowText, show_words: bool, c
             out.explain = Some((r.center_bottom() + vec2(0.0, 6.0), text.label.to_string(), h.to_string()));
         }
     }
-    let mut y = top + name.size().y.max(20.0);
+    let mut y = top + name.size().y.max(sh.name_h);
     for (g, _) in lines {
         p.galley(pos2(rect.left(), y + 1.0), g.clone(), Color32::PLACEHOLDER);
         y += g.size().y + 2.0;
     }
     if let Some(c) = ctl {
-        let crect = if stacked { Rect::from_min_size(pos2(rect.right() - ctl_size.x, rect.bottom() - ROW_PAD - ctl_size.y), ctl_size) } else { Rect::from_center_size(pos2(rect.right() - ctl_size.x / 2.0, rect.center().y), ctl_size) };
+        let mid_y = rect.top() + sh.pad_top + (h - 1.0 - pads) / 2.0;
+        let crect = if stacked { Rect::from_min_size(pos2(rect.right() - ctl_size.x, rect.bottom() - sh.pad_bottom - ctl_size.y), ctl_size) } else { Rect::from_center_size(pos2(rect.right() - ctl_size.x / 2.0, mid_y), ctl_size) };
         out.change = control(ui, cx, id.with("ctl"), crect, c, enabled);
     }
     out
@@ -415,7 +433,7 @@ fn layout_fit_wrap(p: &egui::Painter, text: &str, f: FontId, c: Color32, width: 
 pub fn title(ui: &mut Ui, cx: &Cx, text: &str) -> Rect {
     let g = layout(ui.painter(), text, font(cx.look, 800, 18.0), cx.pal.text);
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 20.0), Sense::hover());
-    ui.painter().galley(pos2(r.left(), r.top() + 12.0), g, Color32::PLACEHOLDER);
+    ui.painter().galley(pos2(r.left(), r.top() + 10.0), g, Color32::PLACEHOLDER);
     r
 }
 

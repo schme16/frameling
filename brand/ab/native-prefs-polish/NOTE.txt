@@ -1,0 +1,7 @@
+Native Preferences polish: Electron (today) on the left, native on the right, cosy look. Each file is dark or light. Taken under xvfb: scripts/shoot.cjs for Electron, native/scripts/capture.sh for native.
+themes-top-*.png: the Themes page from the top. The hero card of your two themes (cut along the wave), the Mode bar, and every theme in one grid, each a miniature of the app drawn from its own colours, with the sun and moon corners and the tick. Hero, mode bar and card edges land on the same pixels.
+themes-bottom-*.png: the same page scrolled to the end. The footer buttons (Make my own theme, Import a theme file, How do I make my own?) are greyed in native until the theme editor arrives.
+search-*.png: the search box empty and focused, empty and not focused, and with text typed (3 rows, 2x). Same 32 high box, icon and words in the same places, same gold ring.
+dropdown-closed-*.png: the Keyboard page's shortcut set picker closed, 3x. Rounded box in the raised colour, a line round it, the chevron at the right.
+dropdown-open-*.png: the same one open, 3x. The list is the panel colour with a thin grey edge, 26 high rows, and the picked row lit. The lit row is Chromium's own blue, as it is today; say if you would rather it were gold.
+dropdowns-behaviour-*.png: the Behaviour page's answers. Native still lists 80 questions to today's 82, starting at Export, so the rows differ; the drop-downs themselves match.

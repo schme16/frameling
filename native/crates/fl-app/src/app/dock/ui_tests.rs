@@ -29,7 +29,7 @@ impl Rig {
     fn new() -> Rig {
         let ctx = egui::Context::default();
         let shell = Shell::with_prefs(&ctx, Prefs::default(), false);
-        let mut dock = Dock::new(&shell.registry, None);
+        let dock = Dock::new(&shell.registry, None);
         dock.model.borrow_mut().save_due = false;
         let mut r = Rig { ctx, shell, dock, store: Rc::new(RefCell::new(Store::new(blank_doc()))), pointer: pos2(10.0, 10.0), times: vec![], time: 0.0 };
         // Warm up: the fonts and icons are made on the first frames, which is not what a drag is about.

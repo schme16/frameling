@@ -25,6 +25,7 @@ pub mod icons;
 pub mod keyboard;
 pub mod localecmp;
 pub mod matcher;
+pub mod contrast;
 pub mod menu_ui;
 pub mod menus;
 pub mod palette;

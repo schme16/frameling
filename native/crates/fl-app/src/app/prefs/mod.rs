@@ -27,6 +27,7 @@ pub mod pages;
 pub mod palette_link;
 pub mod search;
 pub mod search_box;
+pub mod theme_art;
 pub mod themes;
 pub mod widgets;
 pub mod window;
