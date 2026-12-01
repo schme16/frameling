@@ -18,6 +18,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
+import { loadRealApp } from './realApp';
 import { describe, it, vi } from 'vitest';
 
 const OUT = join(__dirname, '../../native/goldens/registry');
@@ -47,6 +48,7 @@ const flush = () => new Promise<void>((r) => setImmediate(r));
 // ---------------------------------------------------------------- the catalogue
 
 async function catalogue() {
+  await loadRealApp();
   const reg = await import('../../src/core/registry');
   const choices = await import('../../src/core/choices');
   const { loadApp } = await import('../findability/app');

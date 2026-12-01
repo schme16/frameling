@@ -4,7 +4,6 @@
 #![allow(dead_code)]
 #![allow(deprecated)]
 
-pub mod ask;
 pub mod back;
 pub mod commands;
 pub mod demo;

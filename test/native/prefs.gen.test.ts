@@ -20,6 +20,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { describe, it } from 'vitest';
+import { loadRealApp } from './realApp';
 
 const OUT = join(__dirname, '../../native/goldens/prefs');
 const run = process.env.NATIVE_GOLDENS === '1';
@@ -202,6 +203,7 @@ function queries(rows: { label: string; hint?: string; also: string[]; group?: s
 }
 
 async function index() {
+  await loadRealApp();
   const { loadApp } = await import('../findability/app');
   await loadApp();
   const dyn = await import('../../src/ui/dynamic');
@@ -235,13 +237,13 @@ async function index() {
 // ---------------------------------------------------------------- settings in the palette
 
 async function paletteSettings(rows: { label: string; hint?: string; also: string[]; group?: string; kind: string }[]) {
-  const { SITUATIONS } = await import('../findability/app');
+  const { STILL_SITUATION } = await import('../findability/app');
   const pal = await import('../../src/ui/palette');
   const dyn = await import('../../src/ui/dynamic');
   const reg = await import('../../src/core/registry');
   await pal.loadSettingRows();
-  const sit = SITUATIONS.find((x) => x.id === 'blank')!;
-  sit.set();
+  // A still drawing, which is what the app opens to (and what the native palette assumes: no animation yet).
+  STILL_SITUATION.set();
   dyn.syncDynamicCommands();
   const items = pal.paletteItems();
   const enabled = reg.allCommands().filter((c) => pal.commandEnabled(c)).map((c) => c.id);

@@ -3,6 +3,7 @@ dist/
 release/
 release-beta/
 *.log
+!native/crates/fl-app/tests/fixtures/**/*.log
 .DS_Store
 CLAUDE.md
 .claude/

@@ -57,20 +57,40 @@ pub fn rows(pc: &mut PageCx, defs: &[&ChoiceDef], choices: &Choices, heading: bo
     changed
 }
 
+/// The questions this page lists, one section per category, sections in the order each category first shows up and
+/// the questions inside each in registration order (`BehaviourPage` groups them into a `Map`).
+pub fn grouped(defs: &[std::rc::Rc<ChoiceDef>]) -> Vec<&ChoiceDef> {
+    let mut cats: Vec<&str> = Vec::new();
+    for c in defs.iter().filter(|c| !on_streaming(c)) {
+        if !cats.contains(&c.category.as_str()) {
+            cats.push(&c.category);
+        }
+    }
+    cats.iter().flat_map(|cat| defs.iter().map(|d| d.as_ref()).filter(move |c| !on_streaming(c) && c.category == *cat)).collect()
+}
+
 /// The page. Returns a note to show when something happened.
-pub fn show(pc: &mut PageCx, defs: &[std::rc::Rc<ChoiceDef>], choices: &Choices) -> Option<String> {
+pub fn show(pc: &mut PageCx, defs: &[std::rc::Rc<ChoiceDef>], choices: &Choices, asks: Option<&crate::app::ask::Queue>) -> Option<String> {
     let mut say = None;
     pc.intro("How Frameling behaves where people like different things. Anything set to \"Ask me\" asks the first time it comes up.");
     let left = choices.usual_answer_ids().len();
     if left > 0 {
         if pc.button("usual-all", &usual_label(left), Some("Answer all the questions the usual way")) {
-            let ids = choices.set_usual_answers();
-            say = Some(format!("Answered {} the usual way. Nothing will ask now.", questions(ids.len())));
+            // With a toast to say so (and an Undo); without one, a plain note.
+            match asks {
+                Some(q) => {
+                    q.answer_usual(choices);
+                }
+                None => {
+                    let ids = choices.set_usual_answers();
+                    say = Some(format!("Answered {} the usual way. Nothing will ask now.", questions(ids.len())));
+                }
+            }
         }
     } else {
         pc.intro("Every question already has an answer.");
     }
-    let list: Vec<&ChoiceDef> = defs.iter().map(|d| d.as_ref()).filter(|c| !on_streaming(c)).collect();
+    let list = grouped(defs);
     if let Some((id, v)) = rows(pc, &list, choices, true) {
         choices.set_choice(&id, v.as_deref());
     }
@@ -92,6 +112,25 @@ mod tests {
         assert!(o.iter().all(|x| !x.id.is_empty()));
         let tap = defs.iter().find(|d| d.id == "canvas.spaceTap").unwrap();
         assert_eq!(options_for(tap, false)[0].label, "Ask me");
+    }
+
+    #[test]
+    fn the_page_is_in_registration_order_one_section_per_category_like_todays() {
+        let (_, defs) = data::load_catalogue();
+        let defs: Vec<_> = defs.into_iter().map(std::rc::Rc::new).collect();
+        let list = grouped(&defs);
+        // Today's page starts at Drawing (the first thing the app registers), and Export comes after it.
+        assert_eq!(list[0].id, "draw.heldFrame");
+        assert_eq!(list[0].category, "Drawing");
+        let mut seen: Vec<&str> = Vec::new();
+        for c in &list {
+            if seen.last() != Some(&c.category.as_str()) {
+                assert!(!seen.contains(&c.category.as_str()), "{} is split in two", c.category);
+                seen.push(&c.category);
+            }
+        }
+        assert!(seen.iter().position(|c| *c == "Drawing") < seen.iter().position(|c| *c == "Export"));
+        assert_eq!(list.len(), 147 - 28);
     }
 
     #[test]

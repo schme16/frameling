@@ -47,4 +47,11 @@ mod tests {
         c.set_choice("canvas.wheel", None);
         assert_eq!(c.current_choice("canvas.wheel").as_deref(), Some("zoom"));
     }
+
+    #[test]
+    fn the_button_counts_the_same_questions_as_todays() {
+        let (_, defs) = data::load_catalogue();
+        assert_eq!(defs.len(), 147);
+        assert_eq!(load(&defs, false).usual_answer_ids().len(), 82);
+    }
 }

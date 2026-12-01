@@ -197,6 +197,13 @@ impl App {
         if a.play_ms.is_some() {
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(true), ..Default::default() });
         }
+        if let Some(q) = &a.ask {
+            let (id, how) = q.split_once(':').unwrap_or((q.as_str(), ""));
+            let opts = fl_doc::choices::AskOpts { matters: None, gently: (how == "toast").then_some(fl_doc::choices::Gently::Yes) };
+            if let Err(e) = self.shell.prefs_win.choices.with_choice(id, |_| {}, &opts) {
+                eprintln!("--ask: {e}");
+            }
+        }
         if let Some(p) = &a.prefs {
             match p.split_once(':') {
                 Some((page, words)) => self.shell.open_prefs(page, Some(words)),

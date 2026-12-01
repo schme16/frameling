@@ -20,7 +20,6 @@ use super::toolrail::plan::ToolTable;
 use super::toolrail::ui::RailUi;
 use super::tip::TipState;
 use super::toast::Toast;
-use super::ask::{Pending, Sheet};
 use super::model::*;
 use super::panel::{Panel, PanelCx, Panels};
 use super::state::{DockModel, PanelMeta};
@@ -40,8 +39,6 @@ pub struct Shared {
     /// Notes a command wants said at the bottom of the window, and menu acts it wants done (a command has no window to draw in).
     pub notes: RefCell<Vec<String>>,
     pub pending: RefCell<Vec<super::menus::Act>>,
-    /// Questions the choices store has put, waiting for the sheet.
-    pub questions: RefCell<Vec<Pending>>,
     /// What the person answered about the windows when putting the panels back, waiting to be done (the choices store answers later).
     pub back_answers: RefCell<Vec<String>>,
     /// The remembered answer about windows is to leave them (kept from the choices store each frame, so a menu can say whether anything would change).
@@ -151,11 +148,8 @@ pub struct UiState {
     pub rail_geo: Option<super::toolrail::drop::RailGeometry>,
     pub tips: TipState,
     pub toast: Option<Toast>,
-    pub sheet: Option<Sheet>,
     /// The Properties sections that are folded, and the one that was last asked for.
     pub folded: std::collections::HashSet<String>,
-    /// How many question sheets this person has met: the first carries the button that answers them all.
-    pub sheets_met: u32,
     /// How far the right side's rail is scrolled, and how tall its places were last time.
     pub rail_scroll: f32,
     pub rail_content: f32,
@@ -207,8 +201,7 @@ impl Dock {
         panels.fill_placeholders(&rows);
         let titles = defs.iter().map(|p| (p.id.clone(), (p.title.clone(), p.icon.clone()))).collect();
         let rail = RailUi::new(ToolTable::new(registry.all_tools()));
-        let sheets_met = saved.and_then(|s| s.get("sheetsMet")).and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
-        Dock { model: Rc::new(RefCell::new(model)), shared: Rc::new(Shared::default()), panels, info, titles, st: UiState { saved_screens, sheets_met, ..UiState::default() }, rail }
+        Dock { model: Rc::new(RefCell::new(model)), shared: Rc::new(Shared::default()), panels, info, titles, st: UiState { saved_screens, ..UiState::default() }, rail }
     }
 
     /// Plugs a part's panel in, in place of its placeholder.
@@ -238,11 +231,6 @@ impl Dock {
             self.st.save_at = Some(Instant::now());
             let mut v = self.model.borrow().saved_json();
             // Which screen each window is on, so a window left on a screen that is gone can be told from one that was moved.
-            if let Some(o) = v.as_object_mut() {
-                if self.st.sheets_met > 0 {
-                    o.insert("sheetsMet".into(), serde_json::json!(self.st.sheets_met));
-                }
-            }
             if let (Some(mons), Some(o)) = (super::screens::monitors(1.0), v.as_object_mut()) {
                 let screens: serde_json::Map<String, serde_json::Value> = self.st.float_rects.iter().map(|(id, r)| {
                     let m = mons[super::screens::monitor_of(*r, &mons)];

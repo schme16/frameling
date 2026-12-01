@@ -185,6 +185,78 @@ textarea {
   font: inherit;
   color: inherit;
 }
+
+/* Every drop-down opens a themed list: its lit row is the theme's accent with words that read on it, not the system's blue.
+   Only the way it opens changes. The closed box keeps the look it had, so the rules under here put back what base-select takes
+   away (the chevron, the room for the words, a width that fits the longest answer: src/ui/selectFit.ts sets --fit-w).
+   The words colour is white on a deep accent and dark ink on a pale one (the lightness where the two read equally well). */
+select,
+::picker(select) {
+  appearance: base-select;
+}
+select {
+  --on-accent: oklch(from var(--accent) clamp(0.14, (0.59 - l) * 1000, 0.99) 0 0);
+  min-width: var(--fit-w, 0px);
+}
+/* The room the browser's own box leaves before the words (4px) and above and below them (the box is a line and 2px tall). */
+select {
+  gap: 0;
+}
+select::before {
+  content: '';
+  flex: none;
+  width: 4px;
+  height: calc(1lh + 2px);
+}
+select::picker-icon {
+  content: '';
+  display: block;
+  flex: none;
+  align-self: center;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: -4px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 3.2 5 6.8l3.5-3.6' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+  transition: none;
+  rotate: none;
+}
+::picker(select) {
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--panel-2);
+  color: var(--text);
+  box-shadow: var(--shadow-small);
+}
+select option {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 12px;
+  background: transparent;
+  color: inherit;
+  white-space: nowrap;
+}
+select option::checkmark {
+  display: none;
+}
+select option:focus-visible {
+  outline: none;
+}
+select option:hover,
+select option:focus,
+select option:checked {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* One lit row at a time: the picked one steps back while the pointer or the keys are on another. */
+select:has(option:hover) option:checked:not(:hover),
+select:has(option:focus) option:checked:not(:focus) {
+  background: transparent;
+  color: inherit;
+}
 /* The one rule for words on a control: they stay on one line. Where there is not room, the row answers (shorter words,
    a sideways scroll marked data-scrolls, one per line on purpose, or icons with the words in the tooltip), the control
    never breaks its label in two. A card or list row whose words are a sentence says so with data-wraps. The no-wrap

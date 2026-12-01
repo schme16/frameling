@@ -331,13 +331,14 @@ fn putting_the_panels_back_asks_about_windows_once_and_has_an_undo() {
     r.dock.shared.pending.borrow_mut().push(crate::app::dock::menus::Act::PutBack);
     r.frame(vec![]);
     r.frame(vec![]);
-    let sheet = r.dock.st.sheet.as_ref().expect("the question is put");
-    assert_eq!(sheet.def.id, "panels.putBackWindows");
-    assert_eq!(sheet.value, "dock", "the usual answer is picked to begin with");
-    // Pressing Enter answers it (and remembers it).
-    r.key(egui::Key::Enter, Modifiers::NONE);
+    // The shell's question sheet (app/ask) is what asks.
+    let (def, value, _, _) = r.shell.asks.front().expect("the question is put");
+    assert_eq!(def.id, "panels.putBackWindows");
+    assert_eq!(value, "dock", "the usual answer is picked to begin with");
+    // OK answers it (and remembers it).
+    r.shell.asks.ok();
     r.frame(vec![]);
-    assert!(r.dock.st.sheet.is_none());
+    assert!(!r.shell.asks.has_sheet());
     assert_eq!(r.shell.prefs_win.choices.remembered_choice("panels.putBackWindows").as_deref(), Some("dock"));
     let after = r.layout();
     assert!(after.floats.is_empty(), "the window is docked too");
@@ -352,7 +353,7 @@ fn putting_the_panels_back_asks_about_windows_once_and_has_an_undo() {
     r.dock.shared.pending.borrow_mut().push(crate::app::dock::menus::Act::PutBack);
     r.frame(vec![]);
     r.frame(vec![]);
-    assert!(r.dock.st.sheet.is_none());
+    assert!(!r.shell.asks.has_sheet());
     assert!(r.layout().floats.is_empty());
     let _ = Answer { value: String::new(), remember: false };
 }

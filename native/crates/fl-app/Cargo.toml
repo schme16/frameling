@@ -31,6 +31,7 @@ egui.workspace = true
 raw-window-handle = "0.6"
 log.workspace = true
 env_logger.workspace = true
+rusty-leveldb = { version = "4.0.2", default-features = false, features = ["fs"] }
 
 # Where the monitors are, so a floating panel left on a screen that is gone comes back onto one that isn't (X11 only: Wayland doesn't tell).
 [target.'cfg(target_os = "linux")'.dependencies]

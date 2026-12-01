@@ -1,0 +1,6 @@
+Native Preferences, part 3. Electron (today) on the left, native on the right, cosy look. Each file is dark or light. Taken under xvfb: scripts/shoot.cjs and a bare Xvfb for Electron's open lists, native/scripts/capture.sh for native.
+behaviour-top-*.png: the Behaviour page from the top. Both say "Answer all 82 questions", both start at Drawing with the same rows and the same drop-downs (native had 80 and started at Export).
+keyboard-top-*.png: the Keyboard page from the top. The shortcut set is the styled drop-down; the search box and Reset all are the part that stays put when the page scrolls.
+keyboard-longrow-*.png: a long name ("Morph between shapes (shape tween)") wraps onto two lines in a row as tall as it needs, where native used to cut it with "...".
+dropdown-open-*.png: an open drop-down. The lit row is the theme's accent colour with words that read on it, in both apps (today's was the system's blue). Electron draws it with a themed select list; closed, it looks as before (the longest answer still sets the width).
+ask-*.png: the ask-the-first-time sheet. Same title, question, answer cards with the round mark, Remember my choice, the answer-all button on the very first sheet a person ever meets, Learn more and OK. Electron's picked card also wears a soft glow and the page behind it is blurred; native has neither yet.
