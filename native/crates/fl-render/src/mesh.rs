@@ -35,6 +35,18 @@ static HEAVY_FROM: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsi
 pub fn set_heavy_from(n: usize) {
     HEAVY_FROM.store(n, std::sync::atomic::Ordering::Relaxed);
 }
+static DIRECT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether a bent layer is drawn straight from its drawing in the document (the default), or as `pose_at` hands it back, copied into a
+/// posed group (how it was; the tests turn this off to see that both draw the same picture).
+pub fn set_direct(on: bool) {
+    DIRECT.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub(crate) fn direct() -> bool {
+    DIRECT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The most pictures of bent drawings kept, and the most bytes they take together.
 const KEPT: usize = 6;
 const KEPT_BYTES: usize = 128_000_000;
@@ -50,7 +62,37 @@ pub struct Rest {
     pub k: f64,
 }
 
-static KEEP: LazyLock<Mutex<Vec<(u128, Rest)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+thread_local! {
+    static STAMP: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Puts the document's stamp (`Store::stamp`) on the scenes this thread builds until the guard is dropped. The caller promises that the
+/// document it hands the builder is exactly the one the stamp names, so a picture made under a stamp is known to be of the same
+/// drawing the next time the stamp comes round, without going through the drawing to check. Without a stamp the drawing is compared.
+pub fn doc_stamp(stamp: u64) -> StampGuard {
+    StampGuard(STAMP.with(|s| s.replace(stamp)))
+}
+
+/// Takes the stamp off again (and gives back the one before it).
+pub struct StampGuard(u64);
+
+impl Drop for StampGuard {
+    fn drop(&mut self) {
+        STAMP.with(|s| s.set(self.0));
+    }
+}
+
+/// A picture kept, with a small key to find it by and the drawing it was made from (the drawing itself, so what is asked for can be
+/// checked against it: equal values are the same drawing however many copies there are, and this is far cheaper than hashing every point).
+struct Kept {
+    key: u128,
+    /// The stamp of the document it was made under (0 for none).
+    stamp: u64,
+    drawing: Arc<Value>,
+    rest: Rest,
+}
+
+static KEEP: LazyLock<Mutex<Vec<Kept>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// How many pictures of bent drawings have been made, for the tests.
 pub static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -178,14 +220,29 @@ impl Builder<'_> {
         }
         let pad = 2.0;
         let (w, h) = (((x1 - x0) * k).ceil().clamp(1.0, MAX_SIDE) + pad * 2.0, ((y1 - y0) * k).ceil().clamp(1.0, MAX_SIDE) + pad * 2.0);
+        // The key is cheap: the drawing's name, the names of its shapes and the size of the picture, not every point of them.
         let mut hs = Hasher::default();
-        hs.value(d, &[]);
+        hs.str(s(d, "id").unwrap_or(""));
+        hs.u64(shapes.len() as u64);
+        for sh in shapes {
+            hs.str(s(sh, "id").unwrap_or(""));
+        }
         for v in [k, x0, y0, x1, y1] {
             hs.f64(v);
         }
         let key = hs.key();
-        if let Some(hit) = KEEP.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|e| e.0 == key) {
-            return Some(hit.1.clone());
+        let stamp = STAMP.with(|s| s.get());
+        {
+            // Under a stamp that has been seen, the drawing is the same by the caller's word. Otherwise it is compared with the one the
+            // picture was made from (as slow as hashing it, 6 to 8 ms for 4,000 strokes, but right with no stamp to go by).
+            let mut keep = KEEP.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(hit) = keep.iter_mut().find(|e| e.key == key && ((stamp != 0 && e.stamp == stamp) || *e.drawing == *d)) {
+                // Checked just now, so the next frame under this stamp need not.
+                if stamp != 0 {
+                    hit.stamp = stamp;
+                }
+                return Some(hit.rest.clone());
+            }
         }
         let mut sub = self.sub_builder(w as u32, h as u32, self.frame);
         sub.shapes_drawn(shapes, &Affine::new([k, 0.0, 0.0, k, pad - x0 * k, pad - y0 * k]));
@@ -197,8 +254,8 @@ impl Builder<'_> {
         let made = Rest { bitmap: Arc::new(Bitmap::new(img.width, img.height, img.rgba)), x: x0 - pad / k, y: y0 - pad / k, k };
         MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut keep = KEEP.lock().unwrap_or_else(|e| e.into_inner());
-        keep.push((key, made.clone()));
-        while keep.len() > KEPT || (keep.len() > 1 && keep.iter().map(|e| e.1.bitmap.rgba.len()).sum::<usize>() > KEPT_BYTES) {
+        keep.push(Kept { key, stamp, drawing: Arc::new(d.clone()), rest: made.clone() });
+        while keep.len() > KEPT || (keep.len() > 1 && keep.iter().map(|e| e.rest.bitmap.rgba.len()).sum::<usize>() > KEPT_BYTES) {
             keep.remove(0);
         }
         Some(made)

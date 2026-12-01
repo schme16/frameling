@@ -270,6 +270,32 @@ pub fn pose_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, dept
     Some(moved(layer, frame, d))
 }
 
+/// A layer bent by a mesh, as it is in the document: the drawing borrowed (not copied into a posed group the way `pose_at` hands
+/// it back) and the mesh it is drawn through.
+pub struct Bent<'a> {
+    pub drawing: &'a Value,
+    pub mesh: Value,
+    pub pixel_size: f64,
+}
+
+/// What `pose_at` would show for a bent layer, without the copy of its drawing: a drawing of thousands of strokes was copied on every
+/// frame just to be wrapped in a group, and a copy has no identity to remember a picture of it by. Some only when the layer is
+/// that and nothing more (the cel's own drawing, no tween, no moving or posed shapes, no offset); anything else goes the long way.
+pub fn bent_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64) -> Option<Bent<'a>> {
+    if !layer.get("bind").is_some_and(|b| jv::truthy(b.get("mesh"))) {
+        return None;
+    }
+    let drawing = match pose_cel(k, doc, layer, frame, 0)? {
+        Cow::Borrowed(d) => d,
+        Cow::Owned(_) => return None,
+    };
+    if s(drawing, "kind") == Some("tilemap") || cel_offset_at(layer, frame).is_some() {
+        return None;
+    }
+    let (mesh, pixel_size) = crate::rig::bent_mesh(doc, layer, frame)?;
+    Some(Bent { drawing, mesh, pixel_size })
+}
+
 /// `poseAtPlain`: `pose_at` with brush tips left as the lines they were drawn as, for code that looks lines up by their id.
 pub fn pose_at_plain<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Cow<'a, Value>> {
     let d = pose_cel(k, doc, layer, frame, depth)?;

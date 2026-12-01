@@ -15,6 +15,7 @@ pub mod cache;
 pub mod composite;
 pub mod cpu;
 pub mod dither;
+pub mod filter;
 pub mod fx;
 pub mod golden;
 pub mod gpu;

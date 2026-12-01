@@ -547,6 +547,15 @@ pub fn paint(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> egui::Pos2,
     }
 }
 
+/// Gives `id` the keyboard, only when it doesn't have it already. egui's `request_focus` also tells the window to cut short any word the
+/// input method is half way through (it resets the system's input context), so asking on every frame meant no word ever got composed:
+/// the letters came through plain. Ask once, then leave it.
+pub fn keep_focus(ctx: &egui::Context, id: egui::Id) {
+    if !ctx.memory(|m| m.has_focus(id)) {
+        ctx.memory_mut(|m| m.request_focus(id));
+    }
+}
+
 /// Keeps keyboard focus with the typing (so the shell's shortcuts leave the letters alone and arrows do not move focus away), and
 /// tells the system where an input method's window should open.
 pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64, f64)) -> egui::Pos2, draw: &Draw, store: &fl_doc::store::Store) {
@@ -559,10 +568,8 @@ pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64
     }
     egui::Area::new(id.with("area")).fixed_pos(rect.min).order(egui::Order::Background).interactable(false).show(ctx, |ui| {
         let r = ui.allocate_response(egui::vec2(1.0, 1.0), egui::Sense::focusable_noninteractive());
-        ctx.memory_mut(|m| {
-            m.request_focus(r.id);
-            m.set_focus_lock_filter(r.id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true });
-        });
+        keep_focus(ctx, r.id);
+        ctx.memory_mut(|m| m.set_focus_lock_filter(r.id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true }));
     });
     if let Some(spot) = super::pixel_text::ime_spot(draw, store, to_win) {
         let cursor = egui::Rect::from_min_size(spot - egui::vec2(0.0, 18.0), egui::vec2(2.0, 20.0));
@@ -576,5 +583,39 @@ pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64
         let c = to_win((x, y));
         let cursor = egui::Rect::from_min_size(c - egui::vec2(0.0, 18.0), egui::vec2(2.0, 20.0));
         ctx.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect, cursor_rect: cursor, should_interrupt_composition: false }));
+    }
+}
+
+#[cfg(test)]
+mod ime_tests {
+    use super::*;
+
+    /// One pass of the window, with what the typing area does and the input method's spot set as the real code does.
+    fn pass(ctx: &egui::Context) -> egui::PlatformOutput {
+        let mut full = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            let id = egui::Id::NULL.with("frameling text editing");
+            egui::Area::new(id.with("area")).fixed_pos(egui::pos2(0.0, 0.0)).order(egui::Order::Background).interactable(false).show(ctx, |ui| {
+                let r = ui.allocate_response(egui::vec2(1.0, 1.0), egui::Sense::focusable_noninteractive());
+                keep_focus(ctx, r.id);
+            });
+            let rect = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(10.0, 10.0));
+            ctx.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect, cursor_rect: rect, should_interrupt_composition: false }));
+        });
+        full.textures_delta.clear();
+        full.platform_output
+    }
+
+    /// The regression: egui turns every `request_focus` into "reset the input method", so after the typing area has the keyboard no later
+    /// pass may ask for it again. A pass that did would make the window drop and re-open its input context around every key.
+    #[test]
+    fn the_typing_area_never_resets_the_input_method_after_it_has_focus() {
+        let ctx = egui::Context::default();
+        let first = pass(&ctx);
+        assert!(first.ime.is_some());
+        for n in 2..8 {
+            let out = pass(&ctx);
+            let ime = out.ime.expect("the input method stays on while typing");
+            assert!(!ime.should_interrupt_composition, "pass {n} reset the input method");
+        }
     }
 }
