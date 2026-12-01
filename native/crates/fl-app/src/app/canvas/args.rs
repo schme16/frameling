@@ -23,6 +23,8 @@ pub struct Args {
     pub play_ms: Option<f64>,
     /// Show the drawing times in the corner.
     pub stats: bool,
+    /// Open Preferences at this page (`general`, `keyboard`...), with `page:words` typing the words in the search box.
+    pub prefs: Option<String>,
 }
 
 /// Reads the arguments after the program's name. A word that is not a flag is the file.
@@ -40,6 +42,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--zoom" => out.zoom = Some(number("--zoom", it.next())?),
             "--play" => out.play_ms = Some(number("--play", it.next())?),
             "--stats" => out.stats = true,
+            "--prefs" => out.prefs = Some(it.next().ok_or("--prefs needs a page, like general or keyboard:undo")?),
             "--size" => {
                 let v = it.next().ok_or("--size needs a size like 1400x900")?;
                 let (w, h) = v.split_once('x').ok_or("--size needs a size like 1400x900")?;

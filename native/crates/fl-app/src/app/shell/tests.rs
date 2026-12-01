@@ -230,7 +230,9 @@ fn every_theme_parses_into_a_palette() {
     let themes = Themes::from_json(&load("themes.json"));
     assert_eq!(themes.list.len(), 24);
     assert_eq!(themes.pick(Mode::Dark, "nope").id, "midnight-sketchbook");
-    assert_eq!(themes.pick(Mode::Light, "midnight-sketchbook").id, "paper-and-honey");
+    // A dark theme in the light slot shows (the Advanced theme picking).
+    assert_eq!(themes.pick(Mode::Light, "midnight-sketchbook").id, "midnight-sketchbook");
+    assert_eq!(themes.pick(Mode::Light, "nope").id, "paper-and-honey");
     for t in &themes.list {
         for (k, v) in &t.tokens {
             if k.ends_with("shadow") || k == "shadow-small" {

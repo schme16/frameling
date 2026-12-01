@@ -249,10 +249,11 @@ impl Themes {
         self.list.iter().find(|t| t.id == id)
     }
 
-    /// The theme to use in a mode: the picked one if it is for that mode, else the mode's default.
+    /// The theme for a slot: the one picked, whatever mode it says it is for, so a light theme put in the dark slot shows
+    /// (`themeForMode`). Only a pick that has gone falls back to the slot's default.
     pub fn pick(&self, mode: Mode, wanted: &str) -> &Theme {
         let default = if mode == Mode::Dark { &self.default_dark } else { &self.default_light };
-        self.get(wanted).filter(|t| t.mode == mode).or_else(|| self.get(default)).unwrap_or(&self.list[0])
+        self.get(wanted).or_else(|| self.get(default)).unwrap_or(&self.list[0])
     }
 
     /// The next theme for a mode after `current`, round the list (the Next theme command).

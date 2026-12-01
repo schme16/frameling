@@ -268,10 +268,11 @@ fn menu_box(ctx: &Context, at: &Placed, rows: &[Node], focus: Option<usize>, ope
         let inner = Rect::from_min_max(rect.min + vec2(7.0, 7.0), rect.max - vec2(7.0, 7.0));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(inner.intersect(ui.clip_rect()));
-        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(at.id).show(&mut child, |ui| {
+        super::widgets::themed_scroll(&mut child, pal, at.id, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             for (i, n) in rows.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(vec2(inner.width(), node_h(n, i == 0)), Sense::hover());
+                // As wide as the room the scroll bar leaves (a row wider than that hides the bar).
+                let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), node_h(n, i == 0)), Sense::hover());
                 rects.push(r);
                 match n {
                     Node::Separator => {

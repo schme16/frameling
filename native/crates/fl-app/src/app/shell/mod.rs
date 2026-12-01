@@ -51,6 +51,9 @@ use keyboard::{KeyCx, Keymap};
 use menus::{MenuData, MenuItem, ResolveCtx};
 use palette::{Hit, Item, RankCtx};
 use prefs::{ModePref, Prefs};
+use crate::app::prefs::pages::Page as PrefsPage;
+use crate::app::prefs::palette_link::Slot;
+use crate::app::prefs::window::{Model as PrefsModel, Window as PrefsWindow};
 use theme::{Look, Mode, Palette, Themes};
 
 /// What a greyed command that needs frames says (`ADD_ANIMATION_FIRST`).
@@ -82,6 +85,12 @@ pub struct Shell {
     palette: palette_ui::State,
     items: Vec<Item>,
     hits: Vec<Hit>,
+    /// The palette's list as shown: the ranked hits with a few settings let in between them.
+    slots: Vec<Slot>,
+    /// The Preferences window, and the remembered answers it holds.
+    pub prefs_win: PrefsWindow,
+    /// The interface size the window was last given.
+    zoom: f32,
     queue: Vec<String>,
     space_held: bool,
     notice: Option<(String, Instant)>,
@@ -97,7 +106,7 @@ impl Shell {
 
     /// A shell with the preferences it is given, and whether it writes them to the settings file when they change (tests don't).
     pub fn with_prefs(ctx: &Context, prefs: Prefs, persist: bool) -> Shell {
-        let registry = data::load_registry();
+        let (registry, choice_defs) = data::load_catalogue();
         let themes = Themes::from_json(&serde_json::from_str(data::THEMES).expect("themes.json"));
         let menu_json: serde_json::Value = serde_json::from_str(data::MENUS).expect("menus.json");
         let menu_data = MenuData::from_json(&menu_json);
@@ -132,6 +141,9 @@ impl Shell {
             palette: palette_ui::State::default(),
             items: Vec::new(),
             hits: Vec::new(),
+            slots: Vec::new(),
+            prefs_win: PrefsWindow::new(choice_defs, persist),
+            zoom: 1.0,
             queue: Vec::new(),
             space_held: false,
             notice: None,
@@ -238,6 +250,14 @@ impl Shell {
                 self.prefs.look = self.prefs.look.other();
                 self.save_prefs = true;
             }
+            Builtin::OpenPrefs => {
+                self.close_overlays();
+                self.prefs_win.open_at(PrefsPage::General, None, None);
+            }
+            Builtin::SearchSettings => {
+                self.close_overlays();
+                self.prefs_win.open_search();
+            }
         }
         let _ = ctx;
     }
@@ -296,6 +316,12 @@ impl Shell {
             self.overrides = Self::layered(&self.registry, &self.prefs);
             self.keymap_for = (self.prefs.keymap_set.clone(), self.prefs.keymap.clone());
         }
+        // The interface size (Preferences > General): the whole interface drawn bigger or smaller, still sharp.
+        let want = self.prefs.ui_scale as f32;
+        if (self.zoom - want).abs() > f32::EPSILON {
+            ctx.set_zoom_factor(want);
+            self.zoom = want;
+        }
         self.read_keys(ctx);
         let todo: Vec<String> = std::mem::take(&mut self.queue);
         for id in todo {
@@ -315,10 +341,14 @@ impl Shell {
 
     /// egui's key events into commands (`dispatchKey`).
     fn read_keys(&mut self, ctx: &Context) {
+        // While a shortcut is being recorded in Preferences every key is the recorder's.
+        if self.prefs_win.recording() {
+            return;
+        }
         let typing = ctx.egui_wants_keyboard_input();
         let cx = KeyCx {
             typing,
-            overlay: self.palette.open || self.menu.open.is_some(),
+            overlay: self.palette.open || self.menu.open.is_some() || self.prefs_win.open,
             space_held: self.space_held,
             control_wants: false,
             pointer_over_canvas: self.env.pointer_over_canvas,
@@ -407,29 +437,40 @@ impl Shell {
         let ctx = RankCtx { animated: self.env.animated, families: palette::quiet_families(self.env.audience_on) };
         let recent: Vec<String> = self.prefs.recent.iter().take(5).cloned().collect();
         self.hits = palette::rank_palette(&self.palette.query, &self.items, &recent, 60, &ctx);
+        self.slots = self.prefs_win.palette_slots(&self.registry, &self.prefs, &self.palette.query, self.hits.len());
     }
 
     fn palette_rows(&self) -> Vec<palette_ui::Row> {
-        self.hits
+        self.slots
             .iter()
-            .map(|h| {
-                let it = &h.item;
-                let cmd = it.command.as_ref();
-                let enabled = cmd.is_some_and(|c| self.enabled(c));
-                let why = match cmd {
-                    Some(c) if !enabled => self.why_not(c),
-                    None => Some("The help pages are not in the native app yet".to_string()),
-                    _ => None,
-                };
-                palette_ui::Row {
-                    label: it.label.clone(),
-                    description: it.description.clone(),
-                    category: it.category.clone(),
-                    group: h.group.map(str::to_string).unwrap_or_else(|| it.category.clone()),
-                    is_help: it.kind == palette::Kind::Help,
-                    enabled,
-                    why,
-                    caps: cmd.map(|c| self.caps(c)).unwrap_or_default(),
+            .filter_map(|s| match *s {
+                Slot::Hit(i) => {
+                    let h = self.hits.get(i)?;
+                    let it = &h.item;
+                    let cmd = it.command.as_ref();
+                    let enabled = cmd.is_some_and(|c| self.enabled(c));
+                    let why = match cmd {
+                        Some(c) if !enabled => self.why_not(c),
+                        None => Some("The help pages are not in the native app yet".to_string()),
+                        _ => None,
+                    };
+                    Some(palette_ui::Row {
+                        label: it.label.clone(),
+                        description: it.description.clone(),
+                        category: it.category.clone(),
+                        group: h.group.map(str::to_string).unwrap_or_else(|| it.category.clone()),
+                        is_help: it.kind == palette::Kind::Help,
+                        is_setting: false,
+                        enabled,
+                        why,
+                        caps: cmd.map(|c| self.caps(c)).unwrap_or_default(),
+                    })
+                }
+                // A row of Preferences: pressing it opens Preferences there.
+                Slot::Setting { row, .. } => {
+                    let r = self.prefs_win.palette_row(row)?;
+                    let category = format!("Preferences, {}", r.page.name());
+                    Some(palette_ui::Row { label: r.label.clone(), description: r.hint.clone().unwrap_or_default(), group: category.clone(), category, is_help: false, is_setting: true, enabled: true, why: None, caps: Vec::new() })
                 }
             })
             .collect()
@@ -520,6 +561,19 @@ impl Shell {
                 self.choose_hit(i);
             }
         }
+        if self.prefs_win.open {
+            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac };
+            let out = self.prefs_win.show(ctx, &mut model);
+            if out.changed {
+                self.save_prefs = true;
+            }
+            if let Some(say) = out.say {
+                self.say(say);
+            }
+            if out.help_for.is_some() {
+                self.say("The help pages are not in the native app yet.".to_string());
+            }
+        }
         if let Some((msg, _)) = self.notice.clone() {
             self.draw_notice(ctx, &msg);
             ctx.request_repaint_after(Duration::from_millis(500));
@@ -538,7 +592,21 @@ impl Shell {
     }
 
     fn choose_hit(&mut self, i: usize) {
-        let Some(h) = self.hits.get(i) else { return };
+        let Some(slot) = self.slots.get(i).copied() else { return };
+        let h = match slot {
+            Slot::Hit(n) => match self.hits.get(n) {
+                Some(h) => h,
+                None => return,
+            },
+            // Preferences takes over from the palette, opened with this row already picked out.
+            Slot::Setting { row, .. } => {
+                if let Some(r) = self.prefs_win.palette_row(row).cloned() {
+                    self.palette.open = false;
+                    self.prefs_win.open_row(&r);
+                }
+                return;
+            }
+        };
         let (id, cmd) = (h.item.id.clone(), h.item.command.clone());
         let Some(c) = cmd else {
             self.say("The help pages are not in the native app yet.".to_string());
@@ -608,6 +676,33 @@ impl Shell {
     pub fn close_overlays(&mut self) {
         self.menu.close();
         self.palette.open = false;
+        self.prefs_win.close();
+    }
+
+    /// Opens Preferences at a page (by its id), with something typed in the search box if given (for a harness).
+    pub fn open_prefs(&mut self, page: &str, search: Option<&str>) {
+        self.menu.close();
+        self.palette.open = false;
+        self.prefs_win.open_at(PrefsPage::from_id(page).unwrap_or(PrefsPage::General), None, None);
+        if let Some(q) = search {
+            self.prefs_win.set_query(q);
+        }
+    }
+
+    /// For tests: the place of the first setting among the palette's rows.
+    #[cfg(test)]
+    pub fn palette_setting_slot(&self) -> Option<usize> {
+        self.slots.iter().position(|s| matches!(s, Slot::Setting { .. }))
+    }
+
+    #[cfg(test)]
+    pub fn choose_slot_for_test(&mut self, i: usize) {
+        self.choose_hit(i);
+    }
+
+    /// The shortcuts as they are now: the picked set with the person's own changes on top. The canvas reads keys through these.
+    pub fn layered_overrides(&self) -> &Overrides {
+        &self.overrides
     }
 }
 

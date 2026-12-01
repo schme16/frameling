@@ -89,6 +89,8 @@ pub struct CanvasView {
     pub wheel_mode: WheelMode,
     pub wheel_ctrl: WheelCtrl,
     pub zoom_speed: ZoomSpeed,
+    /// A quick tap of Space plays or pauses (the `canvas.spaceTap` answer `play`); off, only holding it to pan does anything.
+    pub space_tap_plays: bool,
     /// The person's own shortcuts, over the defaults.
     pub overrides: fl_doc::keys::Overrides,
     pub stats: Stats,
@@ -138,6 +140,7 @@ impl CanvasView {
             wheel_mode: WheelMode::Zoom,
             wheel_ctrl: WheelCtrl::Same,
             zoom_speed: ZoomSpeed::Normal,
+            space_tap_plays: true,
             overrides: Default::default(),
             stats: Stats::default(),
             wants_open: false,
@@ -450,7 +453,7 @@ impl CanvasView {
                     } else if !pressed && self.space_down {
                         self.space_down = false;
                         // A quick tap of Space plays or pauses; holding it and dragging only moves the page.
-                        if self.space.release(self.now_ms) && self.gesture.is_none() {
+                        if self.space.release(self.now_ms) && self.gesture.is_none() && self.space_tap_plays {
                             self.run(Act::Play);
                         }
                     }
