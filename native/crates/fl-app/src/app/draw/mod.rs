@@ -27,6 +27,7 @@ pub mod kinds;
 pub mod live;
 pub mod marks;
 pub mod pending;
+pub mod pixel;
 pub mod pick;
 pub mod select;
 pub mod shape_tool;
@@ -89,6 +90,12 @@ pub enum Tool {
     Eyedropper,
     /// The pixel brush: dabs on a pixel layer (`dab/`).
     Dab,
+    /// Pixel tools that have no vector side: shading, the dither brush and the spray (`pixel/`).
+    Shade,
+    Dither,
+    Spray,
+    /// Select on a pixel layer: a box, a lasso, a polygon or the wand (`pixel/select.rs`).
+    PixelSelect(pixel::select::Pick),
 }
 
 impl Tool {
@@ -100,6 +107,10 @@ impl Tool {
             "fill" => Some(Tool::Fill),
             "eyedropper" => Some(Tool::Eyedropper),
             dab::TOOL_ID => Some(Tool::Dab),
+            "shade" => Some(Tool::Shade),
+            "dither" => Some(Tool::Dither),
+            "spray" => Some(Tool::Spray),
+            id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
     }
@@ -110,6 +121,10 @@ impl Tool {
             Tool::Pencil => "The pencil",
             Tool::Eraser => "The eraser",
             Tool::Dab => "The pixel brush",
+            Tool::Shade => "Shading",
+            Tool::Dither => "The dither brush",
+            Tool::Spray => "The spray",
+            Tool::PixelSelect(_) => "Select",
             _ => "This tool",
         }
     }
@@ -189,6 +204,8 @@ pub struct Draw {
     pub live_changed: bool,
     /// The pixel brush in hand, and its stroke while the pen is down.
     pub dab: dab::Dab,
+    /// The pixel tools (pencil, eraser, shading, dither, spray, shapes and the bucket on a pixel layer).
+    pub px: pixel::Pixel,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
     items: Rc<RefCell<ItemCache>>,
     seed: u64,
@@ -234,6 +251,7 @@ impl Default for Draw {
             says: Vec::new(),
             live_changed: false,
             dab: dab::Dab::default(),
+            px: pixel::Pixel::default(),
             items: Rc::default(),
             seed: 0,
             editor: Editor::default(),
@@ -275,7 +293,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.px.busy()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -291,8 +309,10 @@ impl Draw {
 
     fn apply_one(&mut self, o: &Out, cx: &mut Cx) {
         match o {
-            Out::Down { ptr, tool, .. } => {
+            Out::Down { ptr, tool, right_click, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
+                // A right-click in the Pixel workspace paints with Back for that one stroke (Back stands in for Paint, and goes back after).
+                self.px.swapped = *right_click && self.px.opts.paint_wells && self.pixel_swap(tool, cx);
                 if let Some(t) = Tool::of(tool) {
                     self.down(t, ptr, cx);
                 }
@@ -308,9 +328,13 @@ impl Draw {
                 if let Some((shift, alt, modifier)) = self.held_mods.take() {
                     (p.shift, p.alt, p.modifier) = (shift, alt, modifier);
                 }
-                self.up(&p, cx)
+                self.up(&p, cx);
+                self.pixel_unswap(cx);
             }
-            Out::Cancel { .. } => self.cancel(cx),
+            Out::Cancel { .. } => {
+                self.cancel(cx);
+                self.pixel_unswap(cx);
+            }
             Out::Hover { ptr, .. } => self.hover_to(ptr, cx),
             _ => {}
         }
@@ -324,7 +348,10 @@ impl Draw {
             self.finish(d, cx.store);
         }
         self.pump_select(cx);
-        if std::mem::take(&mut self.enter) && self.close_open_lasso(cx) {
+        self.psel_follow(cx);
+        self.psel_watch(cx);
+        self.psel_follow(cx);
+        if std::mem::take(&mut self.enter) && (self.close_open_lasso(cx) || self.psel_close_open(cx)) {
             self.live_changed = true;
         }
         self.run_cmds(cx);
@@ -393,11 +420,16 @@ impl Draw {
         match t {
             // Select says its own reason for a layer it cannot work on.
             Tool::Select(way) => return self.select_down(way, e, cx),
+            Tool::PixelSelect(mode) => return self.psel_down(mode, e, cx),
             // The bucket says its own reasons too.
             Tool::Fill => return self.bucket_down(e, cx),
             // So does the eyedropper: it reads the page, so any layer will do.
             Tool::Eyedropper => return self.pick_down(e, cx),
             _ => {}
+        }
+        // The pixel tools take the pen on a pixel layer.
+        if self.pixel_down(t, e, cx) {
+            return;
         }
         // The pixel brush, and the Brush on a pixel layer, paint dabs.
         if t == Tool::Dab || (t == Tool::Brush && on_pixel_layer(cx.store)) {
@@ -440,7 +472,11 @@ impl Draw {
     }
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
-        if self.dab.gesture.is_some() {
+        if self.px.sg.is_some() {
+            self.psel_move(e, cx);
+        } else if self.px.busy() {
+            self.pixel_move(e, cx);
+        } else if self.dab.gesture.is_some() {
             self.dab_move(e, cx);
         } else if self.stroke.is_some() {
             let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
@@ -461,7 +497,11 @@ impl Draw {
 
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.live_changed = true;
-        if self.dab.gesture.is_some() {
+        if self.px.sg.is_some() {
+            self.psel_up(e, cx);
+        } else if self.px.busy() {
+            self.pixel_up(e, cx);
+        } else if self.dab.gesture.is_some() {
             self.dab_up(e, cx);
         } else if let Some((_, mut st)) = self.stroke.take() {
             let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
@@ -488,6 +528,8 @@ impl Draw {
         self.drag = None;
         self.picking = false;
         self.dab.gesture = None;
+        self.pixel_cancel();
+        self.psel_cancel();
         self.snap_show = SnapShow::default();
         self.select_cancel(cx);
     }
@@ -497,6 +539,8 @@ impl Draw {
         let tool = Tool::of(&cx.store.ui().tool);
         let was = self.hover;
         self.hover = Some((e.x, e.y));
+        // A polygon waiting for its next corner follows the pointer.
+        self.px.rubber_to((e.x, e.y));
         self.cursor = Cursor::Default;
         match tool {
             Some(Tool::Brush | Tool::Pencil) => {
@@ -729,7 +773,7 @@ impl Draw {
 
     /// What is being made, for the canvas to draw over (or, for the eraser, in place of) the picture.
     pub fn live(&self, store: &Store) -> Option<Live> {
-        if let Some(d) = self.dab_live() {
+        if let Some(d) = self.dab_live().or_else(|| self.px.live()) {
             return Some(Live::Dab(d));
         }
         if let Some((_, st)) = &self.stroke {
@@ -764,7 +808,7 @@ pub fn pencil_brush(size: f64) -> fl_format::types::BrushSettings {
 }
 
 /// The active layer is a pixel layer, so the Brush paints dabs on it.
-fn on_pixel_layer(store: &Store) -> bool {
+pub(super) fn on_pixel_layer(store: &Store) -> bool {
     active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("pixel"))
 }
 

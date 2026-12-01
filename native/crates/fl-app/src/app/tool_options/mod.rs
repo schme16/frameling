@@ -7,6 +7,7 @@
 //! Left for the brush feel work (phase 6): the brush library, the tip and its parts, the dab settings and the textures, the pixel layer
 //! options, mirror drawing, Hold to tidy and the clean pencil line. They are shown greyed with a note, so nothing seems to be missing.
 
+mod pixel;
 mod preview;
 mod shapes;
 pub mod state;
@@ -34,11 +35,13 @@ pub struct ToolOptionsPanel {
     state: Rc<RefCell<ToolState>>,
     choices: Choices,
     height: f32,
+    /// The pixel brush's picker and sample (`pixel.rs`).
+    pixel_ui: pixel::PixelUi,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0 }
+        ToolOptionsPanel { state, choices, height: 420.0, pixel_ui: Default::default() }
     }
 }
 
@@ -97,6 +100,13 @@ impl ToolOptionsPanel {
         }
         ui.add_space(8.0);
         let mut edit: Option<BrushEdit> = None;
+        if pixel {
+            let stroke_on = cx.store.borrow().ui().stroke_on;
+            let grid = ((w / pixel_size).ceil(), (h / pixel_size).ceil());
+            if self.pixel_options(ui, cx, s, &tool, grid, stroke_on) {
+                return;
+            }
+        }
         match tool.as_str() {
             "brush" if !pixel => self.brush(ui, cx, s, w, h, &brush, &color, &mut edit),
             "pencil" if !pixel => self.pencil(ui, cx, s, w, h, &color),

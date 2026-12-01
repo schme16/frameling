@@ -9,6 +9,7 @@ pub mod draw;
 pub mod files;
 pub mod host;
 pub mod layers;
+pub mod palette;
 pub mod pen;
 pub mod prefs;
 pub mod shell;

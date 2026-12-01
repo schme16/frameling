@@ -1,0 +1,136 @@
+//! Pixel drawing maths: pixel perfect corners, brush footprints, sizes through the camera (`src/canvas/pixels.ts`). Pure.
+
+use crate::raster::{px, Px};
+use fl_pen::js_round;
+
+/// True when b sits in the elbow of an L between a and c.
+pub fn is_elbow(a: Px, b: Px, c: Px) -> bool {
+    (a.x - c.x).abs() == 1 && (a.y - c.y).abs() == 1 && (b.x == a.x || b.x == c.x) && (b.y == a.y || b.y == c.y)
+}
+
+/// Feeds pixels one at a time and drops the elbow of any L-shaped corner, which keeps a hand-drawn pixel line one pixel thick.
+#[derive(Default, Debug, Clone)]
+pub struct PixelPerfect {
+    pub kept: Vec<Px>,
+}
+
+impl PixelPerfect {
+    pub fn new() -> PixelPerfect {
+        PixelPerfect::default()
+    }
+
+    /// Adds a pixel; returns the one it just dropped, if any, so a live drawing can take it back off.
+    pub fn add(&mut self, p: Px) -> Option<Px> {
+        if self.kept.last() == Some(&p) {
+            return None;
+        }
+        self.kept.push(p);
+        let n = self.kept.len();
+        if n >= 3 && is_elbow(self.kept[n - 3], self.kept[n - 2], self.kept[n - 1]) {
+            return Some(self.kept.remove(n - 2));
+        }
+        None
+    }
+}
+
+/// A whole list of connected pixels with the elbows removed.
+pub fn pixel_perfect(points: &[Px]) -> Vec<Px> {
+    let mut pp = PixelPerfect::new();
+    for p in points {
+        pp.add(*p);
+    }
+    pp.kept
+}
+
+/// A line between two pixels, as the pixels to paint. With `perfect` the elbows are removed.
+pub fn pixel_line(x0: i64, y0: i64, x1: i64, y1: i64, perfect: bool) -> Vec<Px> {
+    let line = crate::raster::bresenham(x0, y0, x1, y1);
+    if perfect { pixel_perfect(&line) } else { line }
+}
+
+/// A pixel brush size through a camera: whole pixels, halves up, never under one.
+pub fn pixel_size_through_camera(size: f64, factor: f64) -> i64 {
+    let n = 1.0f64.max(js_round(size)) as i64;
+    if !(factor > 0.0) || factor == 1.0 {
+        return n;
+    }
+    1.max(js_round(n as f64 * factor) as i64)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum BrushShape {
+    #[default]
+    Square,
+    Round,
+}
+
+impl BrushShape {
+    pub fn of(id: &str) -> BrushShape {
+        if id == "round" { BrushShape::Round } else { BrushShape::Square }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            BrushShape::Square => "square",
+            BrushShape::Round => "round",
+        }
+    }
+}
+
+/// One row of a brush footprint: pixels `x0` to `x1` in row `y`, as offsets from the centre pixel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub y: i64,
+    pub x0: i64,
+    pub x1: i64,
+}
+
+/// The pixels a brush covers around its centre pixel, a row at a time. Even sizes lean up and left.
+pub fn brush_spans(size: f64, shape: BrushShape) -> Vec<Span> {
+    let n = 1.0f64.max(js_round(size)) as i64;
+    let lo = -((n - 1) / 2);
+    let c = (n - 1) as f64 / 2.0;
+    let r2 = (n as f64 / 2.0) * (n as f64 / 2.0) - 0.5;
+    let round = shape == BrushShape::Round && n > 2;
+    (0..n)
+        .map(|j| {
+            let (mut i0, mut i1) = (0i64, n - 1);
+            if round {
+                let dj = (j as f64 - c) * (j as f64 - c);
+                let inside = |i: i64| (i as f64 - c) * (i as f64 - c) + dj <= r2;
+                let d = (r2 - dj).max(0.0).sqrt();
+                i0 = 0.max((c - d).ceil() as i64);
+                i1 = (n - 1).min((c + d).floor() as i64);
+                while i0 > 0 && inside(i0 - 1) {
+                    i0 -= 1;
+                }
+                while i0 <= i1 && !inside(i0) {
+                    i0 += 1;
+                }
+                while i1 < n - 1 && inside(i1 + 1) {
+                    i1 += 1;
+                }
+                while i1 >= i0 && !inside(i1) {
+                    i1 -= 1;
+                }
+            }
+            Span { y: lo + j, x0: lo + i0, x1: lo + i1 }
+        })
+        .collect()
+}
+
+/// The pixels a brush covers around its centre pixel, as offsets.
+pub fn brush_offsets(size: f64, shape: BrushShape) -> Vec<Px> {
+    let mut out = Vec::new();
+    for s in brush_spans(size, shape) {
+        for x in s.x0..=s.x1 {
+            out.push(px(x, s.y));
+        }
+    }
+    out
+}
+
+/// Document position to the art pixel it falls in.
+pub fn doc_to_pixel(x: f64, y: f64, pixel_size: f64) -> Px {
+    px((x / pixel_size).floor() as i64, (y / pixel_size).floor() as i64)
+}

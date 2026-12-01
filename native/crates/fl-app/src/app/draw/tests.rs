@@ -450,7 +450,7 @@ fn pixel_layers_say_so_instead_of_doing_nothing() {
     let mut doc = scenes()[0]["doc"].clone();
     doc["layers"][0]["kind"] = json!("pixel");
     let mut run = Run::new(&doc);
-    run.stroke("pencil", &[ptr(&json!({"x": 10.0, "y": 10.0, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": 0.0})), ptr(&json!({"x": 20.0, "y": 10.0, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": 8.0}))], 1.0, false);
+    run.stroke("polygon", &[ptr(&json!({"x": 10.0, "y": 10.0, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": 0.0})), ptr(&json!({"x": 20.0, "y": 10.0, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": 8.0}))], 1.0, false);
     assert_eq!(run.hints.len(), 1);
     assert!(run.hints[0].contains("vector layers"));
     assert!(!run.store.can_undo());

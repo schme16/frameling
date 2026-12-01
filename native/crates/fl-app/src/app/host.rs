@@ -81,6 +81,8 @@ pub struct App {
     theme_fill: Rc<RefCell<String>>,
     /// The pencil's and eraser's sizes and the pen options the Tool options panel changes, and the version of them last copied over.
     tool_state: Rc<RefCell<crate::app::tool_options::ToolState>>,
+    /// The Pixel workspace is showing (the Palette panel shows Paint and Back).
+    wells: Rc<std::cell::Cell<bool>>,
     tool_version: u64,
 }
 
@@ -121,6 +123,9 @@ impl App {
         hand_over(&registry, &mut shell, &store);
         let draw = crate::app::draw::Draw::new();
         crate::app::draw::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &draw.cmds, &draw.clip_has);
+        let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
+        let wells = Rc::new(std::cell::Cell::new(false));
+        crate::app::draw::pixel::commands::register(&mut shell.commands, &store, &tool_state, &shell.asks, &draw.cmds);
         // The file commands replace the canvas's plain Open: they know about unsaved work and the recent list.
         let files = Files::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         files.register(&mut shell);
@@ -139,7 +144,7 @@ impl App {
         crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
         dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone())));
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
-        let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
+        dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
@@ -147,7 +152,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, recent, theme_fill, tool_state, tool_version: 0 };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, recent, theme_fill, tool_state, wells, tool_version: 0 };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -244,6 +249,9 @@ impl App {
         let length = self.store.borrow().doc().get("length").and_then(serde_json::Value::as_f64).unwrap_or(1.0);
         if let Some(f) = a.frame {
             self.store.borrow_mut().set_ui(UiPatch { frame: Some((f - 1.0).clamp(0.0, length - 1.0)), ..Default::default() });
+        }
+        if let Some(w) = &a.workspace {
+            self.dock.model.borrow_mut().apply_workspace(w);
         }
         if a.onion {
             self.store.borrow_mut().set_ui_with(|ui| ui.onion.enabled = true);
@@ -520,7 +528,7 @@ impl App {
         self.pen.gate = Some(crate::app::pen::Gate { rect, ctx: ctx.clone() });
         let canvas = &self.canvas;
         let hand = canvas.space_held() || !drawing;
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: false, hand, modifiers };
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
         self.draw_frame(ctx, frame);
     }
@@ -531,7 +539,11 @@ impl App {
         if *self.theme_fill.borrow() != fill {
             *self.theme_fill.borrow_mut() = fill;
         }
+        // The Pixel workspace's Paint and Back wells.
+        self.draw.px.opts.paint_wells = self.dock.model.borrow().state.workspace_id == "pixel";
+        self.wells.set(self.draw.px.opts.paint_wells);
         let mut st = self.tool_state.borrow_mut();
+        st.sel_count = self.draw.px.selection().map(|m| fl_pixel::mask::mask_count(&m)).unwrap_or(0);
         // A pen was used: the pressure switches show from now on.
         if self.pen.frame().pen_active {
             st.mark_pen_seen();
@@ -553,6 +565,12 @@ impl App {
                 arrow_end: Some(st.settings.arrow_end.clone()),
             };
             self.draw.fill = st.fill;
+            self.draw.px.select = st.select;
+            let (wells, factor) = (self.draw.px.opts.paint_wells, self.draw.px.opts.view_factor);
+            self.draw.px.opts = crate::app::draw::pixel::settings::PixelOpts { paint_wells: wells, view_factor: factor, ..st.pixel.clone() };
+            if self.draw.dab.demo.is_none() {
+                self.draw.dab.brush = fl_dab::spec::DabBrush::clean(&st.brush);
+            }
             self.pen.settings = st.pen.clone();
         }
     }

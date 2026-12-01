@@ -11,6 +11,7 @@
 
 pub mod demo;
 pub mod session;
+pub mod starters;
 
 #[cfg(test)]
 mod tests;
@@ -77,7 +78,7 @@ pub fn pixel_grid(doc: &Value, layer: &Value) -> (usize, usize) {
 }
 
 /// The drawing a stroke starts from, as its block: none when the frame holds nothing yet or starts a new drawing over an automatic hold.
-fn block_of(d: Option<&Value>, blobs: &fl_format::load::Blobs, fresh: bool) -> Block {
+pub(in crate::app::draw) fn block_of(d: Option<&Value>, blobs: &fl_format::load::Blobs, fresh: bool) -> Block {
     let Some(d) = d.filter(|d| !fresh && s(d, "kind") == Some("pixel")) else { return Block::default() };
     let (w, h) = (f_or(d, "width", 0.0) as usize, f_or(d, "height", 0.0) as usize);
     let key = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str);
@@ -143,11 +144,17 @@ impl Draw {
         }
         let placed = session.finish();
         drop(session);
+        self.commit_block(cx, "Draw with the pixel brush", placed, true);
+    }
+
+    /// Writes a finished block into the active drawing as one undo step (the pixel brush and the pixel tools). `adds`: the edit paints, so a
+    /// later frame of an automatic hold starts a new drawing.
+    pub(in crate::app::draw) fn commit_block(&mut self, cx: &mut Cx, label: &str, placed: session::Placed, adds: bool) {
         // The finished block goes in as a new blob, so Undo has the old one to go back to.
         let key = format!("stroke:{}", fl_doc::doc::uid("s"));
         let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
         cx.store.blobs.insert(key.clone(), placed.pixels);
-        self.edit(cx, "Draw with the pixel brush", EditOpts { adds: true, pixel: true, ..Default::default() }, Then::Nothing, move |d, t| {
+        self.edit(cx, label, EditOpts { adds, pixel: true, ..Default::default() }, Then::Nothing, move |d, t| {
             if let Some(Value::Object(o)) = d.at(&path!["drawings", &t.drawing_id]) {
                 o.insert("width".into(), json!(w));
                 o.insert("height".into(), json!(h));

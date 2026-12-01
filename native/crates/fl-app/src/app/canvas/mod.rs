@@ -260,6 +260,21 @@ impl CanvasView {
                     self.moved_gen = Some(*serial);
                 }
             }
+            // A pixel edit that replaces pixels shows the whole drawing itself (its tiles), so the page is made once without that drawing.
+            Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => {
+                let key = std::rc::Rc::as_ptr(sess) as usize as u64;
+                if self.moved_gen != Some(key) || self.erased_doc.is_none() {
+                    let mut doc = store.doc().clone();
+                    if let Some(id) = sess.borrow().hide.clone() {
+                        if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(id.as_str())) {
+                            d["width"] = serde_json::json!(0);
+                            d["height"] = serde_json::json!(0);
+                        }
+                    }
+                    self.erased_doc = Some(doc);
+                    self.moved_gen = Some(key);
+                }
+            }
             _ => {
                 // A move needs no copy of the document: the page is drawn leaving its shapes out (`picture`), once for the whole move.
                 self.erased_doc = None;
@@ -630,6 +645,7 @@ impl CanvasView {
         let erased = match &self.live {
             Some(Live::Erased { .. }) => self.live_ver.max(1),
             Some(Live::Moved { serial, .. }) => (1 << 40) + serial,
+            Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => (1 << 41) + (std::rc::Rc::as_ptr(sess) as usize as u64 & 0xffff_ffff),
             _ => 0,
         };
         DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced, erased }

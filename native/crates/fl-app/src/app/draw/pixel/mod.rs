@@ -1,0 +1,382 @@
+//! The pixel tools on a pixel layer: the pencil, the eraser, shading, the dither brush and the spray, rectangles, ellipses and lines, and the
+//! paint bucket (`src/pixel/tools.ts`, `src/tools/pixelStroke.ts`, `pixelSession.ts`, `fill.ts`). The pixel brush (dabs) is `dab/`.
+//!
+//! Every tool works on a `PixelEdit`: the tiles of the drawing it reaches, with mirror drawing, the palette lock and the selection applied to
+//! each pixel. The canvas shows the edit through the dab tile overlay (the page's own picture of the drawing is left off while it does), and
+//! when the pen lifts the drawing's block is written once, as one undo step on the same step names today's tools use.
+//! Held to `native/goldens/pixel/scenes.json.gz` (`test/native/pixel.gen.test.ts`).
+
+pub mod commands;
+pub mod cursor;
+pub mod edit;
+pub mod fill;
+pub mod select;
+pub mod settings;
+pub mod shapes;
+pub mod stroke;
+
+#[cfg(test)]
+mod tests;
+
+use super::dab::session::Placed;
+use super::edit::active_layer;
+use super::{Cx, Draw, Tool};
+use crate::app::draw::shape_tool::Kind as ShapeKind;
+use edit::PixelEdit;
+use fl_doc::colour::parse_hex;
+use fl_doc::jv::{f_or, list, s};
+use fl_pen::dynamics::{flow_factor, size_factor};
+use fl_pen::js_round;
+use fl_pen::settings::ToolPen;
+use fl_pen::stream::ToolPointer;
+use fl_pixel::ink::Ink;
+use fl_pixel::mask::Mask;
+use fl_pixel::px::{doc_to_pixel, pixel_size_through_camera};
+use fl_pixel::raster::Px;
+use fl_pixel::spray::{seeded, spray_cells, Seeded, SPRAY_DENSITY};
+use fl_pixel::thick::{outline_thickness, Thickness};
+use serde_json::Value;
+use settings::PixelOpts;
+use shapes::{paint_pixel_shape, PixelShapeKind, ShapeColours};
+use std::cell::RefCell;
+use std::rc::Rc;
+use stroke::PixelStroke;
+
+pub const BAD_COLOUR: &str = "That colour isn't something I can paint with. Pick one from the Colours panel.";
+pub const INVISIBLE: &str = "Fill and stroke are both set to none, so the shape would be invisible. Pick a colour for one of them.";
+const ONE_COLOUR: &str = "Shading steps along the palette, and this one has fewer than two colours. Add some in the Palette panel.";
+
+/// Which pixel tool a tool is, when it is one of those that draw on pixels with ink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Inked {
+    Pencil,
+    Eraser,
+    Shade,
+    Dither,
+}
+
+enum Gesture {
+    Ink { stroke: Box<PixelStroke>, label: &'static str, adds: bool },
+    Shape { edit: Box<PixelEdit>, kind: PixelShapeKind, start: Px, size: f64, label: &'static str },
+    Spray { edit: Box<PixelEdit>, ink: Ink, rng: Seeded, last: Option<Px>, radius: f64, density: f64 },
+}
+
+/// Where the last stroke ended, for Shift+click straight lines: one layer of one document.
+#[derive(Clone, Debug, PartialEq)]
+struct LastEnd {
+    doc: String,
+    layer: String,
+    at: Px,
+}
+
+#[derive(Default)]
+pub struct Pixel {
+    pub opts: PixelOpts,
+    gesture: Option<Gesture>,
+    last_end: Option<LastEnd>,
+    /// The pixel selection: painting stays inside it (`selection()` is what painting sees, with lifted pixels where they are now).
+    pub sel: Option<Mask>,
+    pub(in crate::app::draw) float: Option<select::Floating>,
+    pub(in crate::app::draw) sg: Option<select::Gesture>,
+    pub(in crate::app::draw) hist: select::History,
+    /// What a new pick does, and the wand's settings.
+    pub select: select::SelectOpts,
+    /// This stroke paints with Back (a right-click in the Pixel workspace): Paint and Back are swapped until it ends.
+    pub swapped: bool,
+    /// The clock the spray seeds itself from (milliseconds); tests set it, otherwise the real one is read.
+    pub clock_ms: Option<f64>,
+}
+
+impl Pixel {
+    pub fn busy(&self) -> bool {
+        self.gesture.is_some() || self.sg.is_some()
+    }
+
+    /// The selection, when it is on this grid.
+    pub(super) fn mask_for(&self, w: usize, h: usize) -> Option<Mask> {
+        self.selection().filter(|m| m.width == w && m.height == h)
+    }
+
+    fn view_size(&self, size: f64) -> f64 {
+        pixel_size_through_camera(size, self.opts.view_factor) as f64
+    }
+
+    /// The tile picture of the edit in progress, for the canvas to show.
+    pub(super) fn live(&self) -> Option<Rc<RefCell<super::dab::session::Session>>> {
+        match self.gesture.as_ref() {
+            Some(Gesture::Ink { stroke, .. }) => Some(stroke.edit.session.clone()),
+            Some(Gesture::Shape { edit, .. } | Gesture::Spray { edit, .. }) => Some(edit.session.clone()),
+            None => self.float_live(),
+        }
+    }
+}
+
+/// The block of a pixel drawing, as placed pixels.
+pub fn block_placed(d: &Value, blobs: &fl_format::load::Blobs) -> Placed {
+    let b = super::dab::block_of(Some(d), blobs, false);
+    Placed { x: b.x, y: b.y, width: b.width, height: b.height, pixels: b.pixels.as_ref().clone() }
+}
+
+fn pencil_tool_id(t: Tool) -> &'static str {
+    match t {
+        Tool::Eraser => "eraser",
+        Tool::Shade => "shade",
+        Tool::Dither => "dither",
+        Tool::Spray => "spray",
+        _ => "pencil",
+    }
+}
+
+impl Draw {
+    /// The pen came down with a pixel tool on a pixel layer. Returns false when the tool is not one that works on pixels here (the vector
+    /// side takes it), true when this took the gesture or said why it could not.
+    pub(super) fn pixel_down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) -> bool {
+        let pixel_only = matches!(t, Tool::Shade | Tool::Dither | Tool::Spray);
+        let drawable = matches!(t, Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither | Tool::Spray | Tool::Shape(ShapeKind::Rect | ShapeKind::Ellipse | ShapeKind::Line));
+        if !drawable {
+            return false;
+        }
+        let (li, problem) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+        let layer = li.map(|i| list(cx.store.doc(), "layers")[i].clone());
+        let on_pixel = layer.as_ref().is_some_and(|l| s(l, "kind") == Some("pixel"));
+        if !on_pixel && !pixel_only {
+            return false;
+        }
+        if let Some(p) = problem {
+            self.say(p);
+            return true;
+        }
+        let Some(layer) = layer.filter(|_| on_pixel) else {
+            let what = match t {
+                Tool::Shade => "Shading",
+                Tool::Dither => "The dither brush",
+                _ => "The spray",
+            };
+            self.hints.push(format!("{what} works on pixel layers. Pick a pixel layer in the timeline first."));
+            return true;
+        };
+        self.live_changed = true;
+        match t {
+            Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither => self.ink_down(t, &layer, e, cx),
+            Tool::Spray => self.spray_down(&layer, e, cx),
+            Tool::Shape(k) => self.px_shape_down(k, &layer, e, cx),
+            _ => {}
+        }
+        true
+    }
+
+    fn tool_pen(&self, cx: &Cx, id: &str) -> ToolPen {
+        cx.pen.tool(id).copied().unwrap_or_else(ToolPen::plain)
+    }
+
+    fn ink_down(&mut self, t: Tool, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
+        let inked = match t {
+            Tool::Eraser => Inked::Eraser,
+            Tool::Shade => Inked::Shade,
+            Tool::Dither => Inked::Dither,
+            _ => Inked::Pencil,
+        };
+        let ui = cx.store.ui().clone();
+        let o = self.px.opts.clone();
+        let (colour, size, perfect, ink, label): ([u8; 4], f64, bool, Option<Ink>, &'static str) = match inked {
+            Inked::Pencil => {
+                let Some(c) = parse_hex(&ui.color) else { return self.hints.push(BAD_COLOUR.into()) };
+                (c, self.px.view_size(o.brush_size), o.perfect, None, "Draw pixels")
+            }
+            Inked::Eraser => ([0, 0, 0, 0], self.px.view_size(o.eraser_size), false, None, "Erase pixels"),
+            Inked::Shade => {
+                let p = edit::doc_palette(cx.store.doc());
+                if p.colors.len() < 2 {
+                    return self.hints.push(ONE_COLOUR.into());
+                }
+                ([0, 0, 0, 255], self.px.view_size(o.brush_size), o.perfect, Some(Ink::shade(&p, o.shade_lighter)), "Shade pixels")
+            }
+            Inked::Dither => {
+                let Some(a) = parse_hex(&ui.color) else { return self.hints.push(BAD_COLOUR.into()) };
+                let b = ui.fill_color.as_deref().and_then(parse_hex);
+                ([0, 0, 0, 255], self.px.view_size(o.dither_size), false, Some(Ink::dither(o.dither_pattern, a, b)), "Dither pixels")
+            }
+        };
+        let adds = ink.is_none() && colour[3] > 0;
+        let pe = PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), adds);
+        let mut stroke = Box::new(PixelStroke::new(pe, colour, size, o.brush_shape, perfect, ink));
+        let tp = self.tool_pen(cx, pencil_tool_id(t));
+        stroke.scale(size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()));
+        let here = stroke.cell(e.x, e.y);
+        let from = if e.shift { self.last_pixel_end(cx.store, layer) } else { None };
+        match from {
+            Some(f) => stroke.begin_line(f, here),
+            None => stroke.begin(here),
+        }
+        self.px.gesture = Some(Gesture::Ink { stroke, label, adds });
+    }
+
+    fn last_pixel_end(&self, store: &fl_doc::store::Store, layer: &Value) -> Option<Px> {
+        let l = self.px.last_end.as_ref()?;
+        (Some(l.doc.as_str()) == s(store.doc(), "id") && Some(l.layer.as_str()) == s(layer, "id")).then_some(l.at)
+    }
+
+    fn spray_down(&mut self, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
+        let Some(rgba) = parse_hex(&cx.store.ui().color) else { return self.hints.push(BAD_COLOUR.into()) };
+        let o = self.px.opts.clone();
+        let edit = Box::new(PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), true));
+        let ink = edit.lock(Ink::solid(rgba));
+        let now = self.px.clock_ms.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0));
+        let rng = seeded(((now as u64) & 0xffff) as u32 + 1);
+        self.px.gesture = Some(Gesture::Spray { edit, ink, rng, last: None, radius: o.spray_size / 2.0, density: SPRAY_DENSITY });
+        self.spray_go(e, true, cx);
+    }
+
+    fn spray_go(&mut self, e: &ToolPointer, first: bool, cx: &Cx) {
+        let tp = self.tool_pen(cx, "spray");
+        let (size, spray_size) = (size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()), self.px.opts.spray_size);
+        let flow = flow_factor(&tp, &e.reading());
+        let Some(Gesture::Spray { edit, ink, rng, last, radius, density }) = self.px.gesture.as_mut() else { return };
+        // A pen: pressure and tilt change the size of the cloud, and how thick it is.
+        *radius = (spray_size / 2.0) * size;
+        *density = 1f64.min(SPRAY_DENSITY * flow);
+        let at = doc_to_pixel(e.x, e.y, edit.pixel_size);
+        // Along the way too, so a fast drag still sprays an even trail.
+        let from = if first { at } else { last.unwrap_or(at) };
+        let steps = 1.max((at.x - from.x).abs().max((at.y - from.y).abs()));
+        for i in (if first { 0 } else { 1 })..=steps {
+            let (fx, fy) = (from.x as f64 + ((at.x - from.x) as f64 * i as f64) / steps as f64, from.y as f64 + ((at.y - from.y) as f64 * i as f64) / steps as f64);
+            for c in spray_cells(js_round(fx) as i64, js_round(fy) as i64, *radius, *density, rng) {
+                edit.paint(c.x, c.y, ink);
+            }
+        }
+        *last = Some(at);
+    }
+
+    fn px_shape_down(&mut self, k: ShapeKind, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
+        let kind = match k {
+            ShapeKind::Rect => PixelShapeKind::Rect,
+            ShapeKind::Ellipse => PixelShapeKind::Ellipse,
+            _ => PixelShapeKind::Line,
+        };
+        let colours = self.shape_colours(cx.store);
+        if kind != PixelShapeKind::Line && colours.fill.is_none() && colours.stroke.is_none() {
+            return self.hints.push(INVISIBLE.into());
+        }
+        let o = self.px.opts.clone();
+        let edit = Box::new(PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), true));
+        let size = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let start = doc_to_pixel(e.x, e.y, size);
+        let label = match kind {
+            PixelShapeKind::Rect => "Draw rectangle",
+            PixelShapeKind::Ellipse => "Draw ellipse",
+            PixelShapeKind::Line => "Draw line",
+        };
+        self.px.gesture = Some(Gesture::Shape { edit, kind, start, size, label });
+        self.px_shape_draw(e, cx);
+    }
+
+    /// The fill, stroke and line colours shapes are drawn with (`shapeColors`).
+    pub(super) fn shape_colours(&self, store: &fl_doc::store::Store) -> ShapeColours {
+        let ui = store.ui();
+        let o = &self.px.opts;
+        let (fill, stroke) = if o.paint_wells {
+            (o.shape_filled.then(|| ui.color.clone()), Some(ui.color.clone()))
+        } else {
+            (ui.fill_color.clone().filter(|c| !c.is_empty()), ui.stroke_on.then(|| ui.color.clone()))
+        };
+        ShapeColours { fill, stroke, line: ui.color.clone() }
+    }
+
+    fn outline_thick(&self) -> Option<Thickness> {
+        let o = &self.px.opts;
+        o.thick_outlines.then(|| outline_thickness(true, self.px.view_size(o.outline_width), o.brush_shape)).flatten()
+    }
+
+    fn px_shape_draw(&mut self, e: &ToolPointer, cx: &Cx) {
+        let colours = self.shape_colours(cx.store);
+        let thick = self.outline_thick();
+        let angles = crate::app::snap::angle_steps(&self.snap_cx(cx.store));
+        let Some(Gesture::Shape { edit, kind, start, size, .. }) = self.px.gesture.as_mut() else { return };
+        let here = doc_to_pixel(e.x, e.y, *size);
+        paint_pixel_shape(edit, *kind, *start, here, e.shift, e.alt, angles, &colours, thick);
+    }
+
+    pub(super) fn pixel_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        self.live_changed = true;
+        match self.px.gesture.as_mut() {
+            Some(Gesture::Ink { stroke, .. }) => {
+                let Some(t) = Tool::of(&cx.store.ui().tool) else { return };
+                let tp = cx.pen.tool(pencil_tool_id(t)).copied().unwrap_or_else(ToolPen::plain);
+                stroke.scale(size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()));
+                let p = stroke.cell(e.x, e.y);
+                stroke.move_to(p);
+            }
+            Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
+            Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
+            None => {}
+        }
+    }
+
+    pub(super) fn pixel_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        self.live_changed = true;
+        match self.px.gesture.as_mut() {
+            Some(Gesture::Ink { stroke, .. }) => {
+                let p = stroke.cell(e.x, e.y);
+                stroke.move_to(p);
+            }
+            Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
+            Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
+            None => {}
+        }
+        let Some(g) = self.px.gesture.take() else { return };
+        let (edit, label, adds, end): (PixelEdit, &str, bool, Option<Px>) = match g {
+            Gesture::Ink { stroke, label, adds } => {
+                let (edit, end) = stroke.into_parts();
+                (edit, label, adds, end)
+            }
+            Gesture::Shape { edit, label, .. } => (*edit, label, true, None),
+            Gesture::Spray { edit, .. } => (*edit, "Spray pixels", true, None),
+        };
+        if let Some(at) = end {
+            let l = LastEnd { doc: s(cx.store.doc(), "id").unwrap_or("").to_string(), layer: cx.store.ui().active_layer_id.clone().unwrap_or_default(), at };
+            self.px.last_end = Some(l);
+        }
+        if !edit.changed() {
+            return;
+        }
+        let placed = edit.finish();
+        self.commit_block(cx, label, placed, adds);
+    }
+
+    /// A right-click press with a tool that paints: Paint and Back trade places for the stroke. False when Back is none or the tool does not paint.
+    pub(super) fn pixel_swap(&mut self, tool: &str, cx: &mut Cx) -> bool {
+        const PAINTS: [&str; 16] = ["pencil", "brush", "fill", "shade", "dither", "spray", "soft-brush", "airbrush", "highlighter", "charcoal", "pixel-brush", "line", "rect", "ellipse", "polygon", "star"];
+        if !PAINTS.contains(&tool) || !super::on_pixel_layer(cx.store) {
+            return false;
+        }
+        let Some(back) = cx.store.ui().fill_color.clone().filter(|c| !c.is_empty()) else {
+            self.hints.push("Back is set to none, so there is nothing to right-click paint with. Pick a Back colour first.".into());
+            return false;
+        };
+        let paint = cx.store.ui().color.clone();
+        cx.store.set_ui_with(|ui| {
+            ui.color = back;
+            ui.fill_color = Some(paint);
+            ui.stroke_on = true;
+        });
+        true
+    }
+
+    /// The stroke is over: Paint and Back go back.
+    pub(super) fn pixel_unswap(&mut self, cx: &mut Cx) {
+        if !std::mem::take(&mut self.px.swapped) {
+            return;
+        }
+        let ui = cx.store.ui();
+        let (back, paint) = (ui.color.clone(), ui.fill_color.clone().unwrap_or_default());
+        cx.store.set_ui_with(|ui| {
+            ui.color = paint;
+            ui.fill_color = Some(back);
+        });
+    }
+
+    pub(super) fn pixel_cancel(&mut self) {
+        self.px.gesture = None;
+    }
+}

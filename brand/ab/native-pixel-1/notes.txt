@@ -1,0 +1,10 @@
+The native pixel workspace's tools against the Electron app: the same gestures in art pixels on a blank 32 by 32 pixel drawing, made by the X test extension (a real pointer and real keys) in each app on its own hidden display. Electron on the left, native on the right (H.264, 2800x900).
+
+pencil-<theme>-side-by-side.mp4 / .png: the pixel pencil, pixel perfect on: a long line, a one-pixel staircase that comes out as a clean diagonal, and a small loop.
+fill-<theme>-side-by-side.mp4 / .png: two rectangles, then the paint bucket pouring three palette colours (] steps to the next colour) into the areas they close in.
+selection-<theme>-side-by-side.mp4 / .png: a rectangle and a few pencil pixels, then V (Select), a box round them, a drag to move them, and a click away to let go. One undo step.
+palette-<theme>-side-by-side.mp4 / .png: the Palette panel while you paint: ] and [ step along the palette, the chosen colour follows, Paint and Back sit at the top.
+Each also as <name>-<theme>-electron.png and <name>-<theme>-native.png (the end of the clip).
+
+Made by native/scripts/pixel-ab.sh <pencil|fill|selection|palette> <dark|light> brand/ab/native-pixel-1.
+Not there yet in the native side: the pixel grid lines, the Preview panel, and the selection's marching ants run only as a still outline.
