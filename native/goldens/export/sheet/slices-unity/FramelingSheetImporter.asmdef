@@ -1,0 +1,24 @@
+{
+  "name": "Frameling.SheetImporter",
+  "rootNamespace": "",
+  "references": [
+    "Unity.2D.Sprite.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [
+    {
+      "name": "com.unity.2d.sprite",
+      "expression": "1.0.0",
+      "define": "FRAMELING_2D_SPRITE"
+    }
+  ],
+  "noEngineReferences": false
+}

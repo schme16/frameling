@@ -1,6 +1,5 @@
 //! The engines the first wave left greyed: a web page with CSS, Unity, and Godot's sprite sheet (`src/export/engines.ts`, the Godot and
-//! Unity parts of `sheet.ts`). Plain text and numbers, held to the exact text today's writes. Left for later: Godot's clip flow script
-//! and the pixel art slices that ride along with a sheet.
+//! Unity parts of `sheet.ts`). Plain text and numbers, held to the exact text today's writes.
 
 use crate::clip_play::direction_name;
 use crate::pack::At;
@@ -69,12 +68,12 @@ pub const UNITY_ASMDEF: &str = include_str!("../assets/unity/FramelingSheetImpor
 
 // ---------------------------------------------------------------- CSS
 
-fn css_id(s: &str) -> String {
+pub fn css_id(s: &str) -> String {
     slug(&s.replace('_', "-"), "sprite")
 }
 
 /// The class prefix: a CSS name cannot start with a digit, so "2D Hero" becomes "sprite-2d-hero".
-fn css_prefix(s: &str) -> String {
+pub fn css_prefix(s: &str) -> String {
     let id = css_id(s);
     if id.starts_with(|c: char| c.is_ascii_digit()) { format!("sprite-{id}") } else { id }
 }

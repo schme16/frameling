@@ -409,7 +409,8 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
             }
             step(plan.count, "Packing the sheet".into());
             check(ctx.cancel)?;
-            let out = build_sheet_files(&SheetJob { doc: ctx.doc, sheet: &st.sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, max_side: MAX_SHEET_SIDE, pixel_art: is_crisp(ctx.doc), native_bounce: false })?;
+            let slices = crate::slices::slices_for_export(fl_doc::jv::list(ctx.doc, "layers"), st.scale, Some((plan.range.start, plan.range.end)));
+            let out = build_sheet_files(&SheetJob { slices: &slices, doc: ctx.doc, sheet: &st.sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, max_side: MAX_SHEET_SIDE, pixel_art: is_crisp(ctx.doc), native_bounce: false })?;
             let folder = out.main.trim_end_matches(".png").to_string();
             Ok(Output::Files { folder, files: out.files, main: out.main })
         }

@@ -6,7 +6,7 @@ use super::dialog::{check, heading, note, playback, seg, Dialog, Pill, WayCmd};
 use crate::app::files::ui;
 use crate::app::prefs::widgets::Cx;
 use egui::Ui;
-use fl_export::carries::{bakes_effects, carry_of, carry_warnings, has_soft_or_shadow};
+use fl_export::carries::{bakes_effects, carry_lines, carry_of, flow_export_notes, has_soft_or_shadow};
 use fl_export::plan::Plan;
 
 const FILE_NOTES: &[(&str, &str, &str)] = &[
@@ -111,10 +111,21 @@ pub fn carry_block(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let id = d.st.format.clone();
     let c = carry_of(&id);
     note(ui, cx, c.summary, w);
-    for line in carry_warnings(d.features(), &id) {
-        ui::words(ui, &line, 400, cx.look.metrics().fs_small, cx.pal.peach, cx.look, w);
+    warn_lines(ui, cx, &carry_lines(&d.doc, d.features(), &id), w);
+}
+
+/// Lines about what won't come across, in the warm colour.
+pub fn warn_lines(ui: &mut Ui, cx: &mut Cx, lines: &[String], w: f32) {
+    for line in lines {
+        ui::words(ui, line, 400, cx.look.metrics().fs_small, cx.pal.peach, cx.look, w);
         ui::gap(ui, 4.0);
     }
+}
+
+/// What the clip flow's inputs and checks do in a sprite sheet: Godot's script carries them, other engines and separate pictures have no flow.
+pub fn sheet_flow_notes(ui: &mut Ui, cx: &mut Cx, d: &Dialog, w: f32) {
+    let godot = d.st.sheet.engine.as_deref() == Some("godot") && d.st.sheet.content != fl_export::settings::Content::Separate;
+    warn_lines(ui, cx, &flow_export_notes(&d.doc, if godot { "godot" } else { "other" }), w);
 }
 
 /// "Your ways out": the export choices this drawing keeps under a name, one click to bring one back (`SavedWays.tsx`).

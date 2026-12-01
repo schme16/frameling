@@ -367,7 +367,9 @@ impl Dock {
         }
         let pinned: Vec<i64> = g.tabs.iter().enumerate().filter(|(_, t)| NAMED_PANELS.contains(&t.as_str())).map(|(i, _)| i as i64).collect();
         let active_ix = g.tabs.iter().position(|t| *t == active).unwrap_or(0);
-        let fit = fit_tabs(&TabFitInput { avail: avail as f64, gap: 2.0, full: &full, icon: &icon_w, active: active_ix, more: 40.0, pinned: &pinned });
+        // The "+N" chip's own width, measured for the most it could say, so it never reaches the buttons at the bar's end.
+        let more_w = layout_width(ui, &format!("+{}", g.tabs.len().saturating_sub(1)), font(skin.look, 800, m.fs_small)) as f64 + 16.0 + 14.0 + 4.0;
+        let fit = fit_tabs(&TabFitInput { avail: avail as f64, gap: 2.0, full: &full, icon: &icon_w, active: active_ix, more: more_w, pinned: &pinned });
         let icon_only = fit.mode != FitMode::Full;
         let dragged = self.st.drag.as_ref().filter(|d| d.state.kind != DragKind::Tools).and_then(|d| d.state.panels.first().cloned());
         let drop_at = self.st.drag.as_ref().and_then(|d| drop_index_for(d.state.target.as_ref(), &at, g.tabs.len()));
@@ -383,9 +385,11 @@ impl Dock {
                 continue;
             }
             let on = *id == active;
-            let named = !icon_only || fit.named.contains(&i);
-            let w = if named { full[i] as f32 - if on && !collapsed { 0.0 } else { 0.0 } } else { icon_w[i] as f32 };
-            let w = if named && !(on && !collapsed) { w } else { w };
+            // Where even the open tab with its name and the "+N" chip won't fit (the bar's narrowest), the open tab is just its icon, so the
+            // chip stays clear of the buttons at the bar's end.
+            let squeezed = on && fit.mode == FitMode::Overflow && !fit.hidden.is_empty() && full[i] + 2.0 + more_w > avail as f64;
+            let named = (!icon_only || fit.named.contains(&i)) && !squeezed;
+            let w = if named { full[i] as f32 } else { icon_w[i] as f32 };
             let tab = Rect::from_min_size(pos2(x, top), vec2(w, tab_h));
             x += w + 2.0;
             drawn.push((id.clone(), tab));

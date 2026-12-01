@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use super::cpu::{blur_levels, gauss_taps, MIN_SIGMA, PAD};
+use super::cpu::{blur_levels, gauss_taps, mip_level, MIN_SIGMA, PAD};
 use super::{Chain, KernelKind, Step};
 
 const WORK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -219,7 +219,7 @@ impl GpuFx {
                 let ch = (((h as f32 - oy) / cell).ceil().max(1.0)) as u32;
                 let small = self.take(device, cw, ch);
                 let mut p = Params::new((cw, ch), full);
-                p.a = [*cell, *ox, *oy, 0.0];
+                p.a = [*cell, *ox, *oy, mip_level(*cell) as f32];
                 self.dispatch(device, queue, enc, "cells", src, src, &small, &p);
                 let mut p = Params::new(full, (cw, ch));
                 p.a = [*cell, *ox, *oy, 0.0];

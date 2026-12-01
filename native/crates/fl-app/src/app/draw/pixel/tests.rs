@@ -470,3 +470,111 @@ fn typing_on_a_pixel_layer_floats_the_words_then_paints_them_in_one_step() {
     assert!(painted > 8);
     let _ = pixel_text::style();
 }
+
+fn blank_pixel_doc() -> Value {
+    json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 40, "height": 40, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}, "clips": [], "markers": [], "swatches": []})
+}
+
+fn at(x: f64, y: f64, t: f64) -> ToolPointer {
+    ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None }
+}
+
+#[test]
+fn a_pixel_selection_is_saved_by_name_and_brought_back() {
+    use crate::app::edit::saved::{saved_list, How};
+    let mut run = Run::new(&blank_pixel_doc());
+    run.stroke("pixel-select", &[at(10.5, 10.5, 0.0), at(20.5, 20.5, 8.0), at(20.5, 20.5, 12.0)], false);
+    let count = |r: &Run| r.draw.px.selection().map_or(0, |m| fl_pixel::mask::mask_count(&m));
+    assert_eq!(count(&run), 121);
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.save_pixel_selection(&mut cx, "  Roof  tiles ");
+    }
+    let list = saved_list(run.store.doc());
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0]["kind"], "pixels");
+    assert_eq!(list[0]["name"], "Roof tiles");
+    assert_eq!(run.store.undo_label(), Some("Save selection"));
+    let id = list[0]["id"].as_str().unwrap().to_string();
+    // A second one of the same name is told apart; the box is let go and comes back as it was.
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.save_pixel_selection(&mut cx, "Roof tiles");
+        run.draw.set_pixel_selection(None, &mut cx);
+    }
+    assert_eq!(saved_list(run.store.doc())[1]["name"], "Roof tiles 2");
+    assert_eq!(count(&run), 0);
+    let load = |run: &mut Run, how| {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.load_pixel_selection(&mut cx, &id, how);
+    };
+    load(&mut run, How::Replace);
+    assert_eq!(count(&run), 121);
+    load(&mut run, How::Subtract);
+    assert_eq!(count(&run), 0, "taking it from itself leaves nothing");
+    assert!(run.draw.says.iter().any(|m| m == "Nothing is left selected."), "{:?}", run.draw.says);
+    // With nothing selected there is nothing to keep.
+    run.draw.says.clear();
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.save_pixel_selection(&mut cx, "");
+    }
+    assert!(run.draw.says.iter().any(|m| m.starts_with("Select something first")), "{:?}", run.draw.says);
+}
+
+#[test]
+fn the_magnetic_lasso_clings_to_the_edge_of_what_is_drawn() {
+    // A solid box of pixels, drawn straight into the document, then traced roughly by clicks a little way outside it.
+    let mut run = Run::new(&blank_pixel_doc());
+    run.stroke("pixel-select", &[at(10.5, 10.5, 0.0), at(19.5, 17.5, 8.0), at(19.5, 17.5, 12.0)], false);
+    {
+        // Fill the selection with colour by painting a big brush stroke inside it (painting stays inside the selection).
+        run.store.set_ui_with(|ui| ui.color = "#cc3333".into());
+        run.stroke("pixel-brush", &[at(4.5, 14.5, 0.0), at(16.5, 14.5, 8.0), at(26.5, 14.5, 16.0), at(26.5, 14.5, 20.0)], false);
+    }
+    run.draw.px.sel = None;
+    run.stroke("pixel-select-magnetic", &[at(8.2, 8.3, 0.0), at(8.2, 8.3, 4.0)], false);
+    for (x, y) in [(20.8, 8.4), (20.7, 19.7)] {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.down(Tool::of("pixel-select-magnetic").unwrap(), &at(x, y, 0.0), &mut cx);
+    }
+    let on_edge = |p: &(f64, f64)| p.0.fract() == 0.0 && p.1.fract() == 0.0;
+    let pts = match run.draw.px.sg.as_ref() {
+        Some(super::select::Gesture::Lasso { pts, mag: Some(_), .. }) => pts.clone(),
+        _ => panic!("a magnetic trace is open"),
+    };
+    assert!(pts.len() >= 3 && pts.iter().all(on_edge), "{pts:?}");
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        assert!(run.draw.psel_close_open(&mut cx));
+    }
+    assert!(run.draw.px.selection().is_some(), "closing picks what it covers");
+}
+
+#[test]
+fn a_brush_made_from_the_selection_paints_the_picture() {
+    let mut run = Run::new(&blank_pixel_doc());
+    run.store.set_ui_with(|ui| ui.color = "#3366cc".into());
+    run.stroke("pixel-brush", &[at(10.5, 10.5, 0.0), at(18.5, 10.5, 8.0), at(18.5, 10.5, 12.0)], false);
+    run.stroke("pixel-select", &[at(8.5, 8.5, 0.0), at(20.5, 12.5, 8.0), at(20.5, 12.5, 12.0)], false);
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.make_pixel_brush(&mut cx);
+    }
+    run.settle();
+    let (stamp, size) = run.draw.brush_made.clone().expect("a brush was made from the picture");
+    assert_eq!(stamp["keep"], false, "one colour in it: it paints in the colour that is picked");
+    assert_eq!(stamp["colours"].as_array().map(Vec::len), Some(1));
+    assert_eq!(size as u64, stamp["w"].as_u64().unwrap().max(stamp["h"].as_u64().unwrap()));
+    assert_eq!(run.store.ui().tool, "brush");
+    // Nothing is picked: a plain word says so.
+    run.draw.brush_made = None;
+    run.draw.says.clear();
+    {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.set_pixel_selection(None, &mut cx);
+        run.draw.make_pixel_brush(&mut cx);
+    }
+    assert!(run.draw.says.iter().any(|m| m.starts_with("Select some pixels first")), "{:?}", run.draw.says);
+}

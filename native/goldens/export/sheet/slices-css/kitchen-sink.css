@@ -1,0 +1,74 @@
+/* Made with Frameling. Use: <div class="kitchen-sink kitchen-sink-idle"></div> */
+.kitchen-sink {
+  display: inline-block;
+  background: url("kitchen-sink.png") no-repeat;
+  width: 320px;
+  height: 192px;
+  image-rendering: pixelated;
+}
+
+.kitchen-sink-frame-idle-0 { background-position: 0 0; }
+.kitchen-sink-frame-idle-1 { background-position: -320px 0; }
+.kitchen-sink-frame-run-0 { background-position: 0 -192px; }
+.kitchen-sink-frame-run-1 { background-position: -320px -192px; }
+
+.kitchen-sink-idle {
+  background-position: 0 0;
+  animation: kitchen-sink-idle 0.1667s step-end infinite;
+}
+@keyframes kitchen-sink-idle {
+  0% { background-position: 0 0; }
+  50% { background-position: -320px 0; }
+  100% { background-position: -320px 0; }
+}
+
+.kitchen-sink-run {
+  background-position: 0 -192px;
+  animation: kitchen-sink-run 0.25s step-end 1 forwards;
+}
+@keyframes kitchen-sink-run {
+  0% { background-position: 0 -192px; }
+  33.333% { background-position: -320px -192px; }
+  66.667% { background-position: 0 -192px; }
+  100% { background-position: 0 -192px; }
+}
+
+/* Slices */
+.kitchen-sink-slice-coin {
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  background: url("kitchen-sink.png") -10px -12px no-repeat;
+image-rendering: pixelated;
+}
+.kitchen-sink-slice-button {
+  box-sizing: border-box;
+  width: 60px;
+  height: 30px;
+  border: solid transparent;
+  border-width: 6px 8px 6px 8px;
+  border-image: url("kitchen-sink-button.png") 6 8 6 8 fill / 6px 8px 6px 8px stretch;
+image-rendering: pixelated;
+}
+.kitchen-sink-slice-button-2 {
+  display: inline-block;
+  width: 30px;
+  height: 20px;
+  background: url("kitchen-sink.png") -120px -50px no-repeat;
+image-rendering: pixelated;
+}
+/* "Hand_left" moves between frames; CSS can only show where it is on the first one. */
+.kitchen-sink-slice-hand-left {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  background: url("kitchen-sink.png") -200px -20px no-repeat;
+image-rendering: pixelated;
+}
+.kitchen-sink-slice-hand-left-2 {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  background: url("kitchen-sink.png") -2px -100px no-repeat;
+image-rendering: pixelated;
+}

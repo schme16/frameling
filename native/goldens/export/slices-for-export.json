@@ -1,0 +1,462 @@
+{
+ "layers": [
+  {
+   "id": "a",
+   "kind": "pixel",
+   "name": "Art",
+   "visible": true,
+   "pixelSize": 2,
+   "slices": [
+    {
+     "id": "1",
+     "name": "Coin",
+     "x": 5,
+     "y": 6,
+     "w": 12,
+     "h": 12,
+     "pivot": {
+      "x": 11,
+      "y": 12
+     }
+    },
+    {
+     "id": "2",
+     "name": "Panel",
+     "x": 20,
+     "y": 4,
+     "w": 30,
+     "h": 15,
+     "center": {
+      "x": 24,
+      "y": 7,
+      "w": 22,
+      "h": 8
+     },
+     "color": "#00aa55"
+    },
+    {
+     "id": "3",
+     "name": "Hand",
+     "x": 100,
+     "y": 10,
+     "w": 10,
+     "h": 10,
+     "keys": [
+      {
+       "frame": 0,
+       "x": 100,
+       "y": 10,
+       "w": 10,
+       "h": 10
+      },
+      {
+       "frame": 4,
+       "x": 104,
+       "y": 14,
+       "w": 12,
+       "h": 10,
+       "pivot": {
+        "x": 106,
+        "y": 20
+       }
+      },
+      {
+       "frame": 9,
+       "x": 90,
+       "y": 2,
+       "w": 8,
+       "h": 8,
+       "center": {
+        "x": 92,
+        "y": 4,
+        "w": 4,
+        "h": 4
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "b",
+   "kind": "pixel",
+   "name": "UI",
+   "visible": true,
+   "pixelSize": 1,
+   "slices": [
+    {
+     "id": "4",
+     "name": "Coin",
+     "x": 3,
+     "y": 3,
+     "w": 7,
+     "h": 5
+    },
+    {
+     "id": "5",
+     "name": "coin",
+     "x": 1,
+     "y": 1,
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "id": "c",
+   "kind": "pixel",
+   "name": "Hidden",
+   "visible": false,
+   "pixelSize": 1,
+   "slices": [
+    {
+     "id": "6",
+     "name": "Nope",
+     "x": 1,
+     "y": 1,
+     "w": 4,
+     "h": 4
+    }
+   ]
+  },
+  {
+   "id": "d",
+   "kind": "pixel",
+   "name": "Ref",
+   "visible": true,
+   "pixelSize": 1,
+   "slices": [
+    {
+     "id": "7",
+     "name": "Nope too",
+     "x": 1,
+     "y": 1,
+     "w": 4,
+     "h": 4
+    }
+   ],
+   "reference": true
+  },
+  {
+   "id": "e",
+   "kind": "vector",
+   "name": "Shapes",
+   "visible": true
+  }
+ ],
+ "cases": [
+  {
+   "scale": 1,
+   "out": [
+    {
+     "id": "1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "2",
+     "name": "Panel",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 16
+     },
+     "color": "#00aa55",
+     "layerName": "Art"
+    },
+    {
+     "id": "3",
+     "name": "Hand",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "layerName": "Art"
+    },
+    {
+     "id": "4",
+     "name": "Coin 2",
+     "x": 3,
+     "y": 3,
+     "w": 7,
+     "h": 5,
+     "layerName": "UI"
+    },
+    {
+     "id": "5",
+     "name": "coin 3",
+     "x": 1,
+     "y": 1,
+     "w": 1,
+     "h": 1,
+     "layerName": "UI"
+    }
+   ]
+  },
+  {
+   "scale": 3,
+   "range": {
+    "start": 0,
+    "end": 12
+   },
+   "out": [
+    {
+     "id": "1",
+     "name": "Coin",
+     "x": 30,
+     "y": 36,
+     "w": 72,
+     "h": 72,
+     "pivot": {
+      "x": 66,
+      "y": 72
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "2",
+     "name": "Panel",
+     "x": 120,
+     "y": 24,
+     "w": 180,
+     "h": 90,
+     "center": {
+      "x": 144,
+      "y": 42,
+      "w": 132,
+      "h": 48
+     },
+     "color": "#00aa55",
+     "layerName": "Art"
+    },
+    {
+     "id": "3",
+     "name": "Hand",
+     "x": 600,
+     "y": 60,
+     "w": 60,
+     "h": 60,
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 600,
+       "y": 60,
+       "w": 60,
+       "h": 60
+      },
+      {
+       "frame": 4,
+       "x": 624,
+       "y": 84,
+       "w": 72,
+       "h": 60,
+       "pivot": {
+        "x": 636,
+        "y": 120
+       }
+      },
+      {
+       "frame": 9,
+       "x": 540,
+       "y": 12,
+       "w": 48,
+       "h": 48,
+       "center": {
+        "x": 552,
+        "y": 24,
+        "w": 24,
+        "h": 24
+       }
+      }
+     ]
+    },
+    {
+     "id": "4",
+     "name": "Coin 2",
+     "x": 9,
+     "y": 9,
+     "w": 21,
+     "h": 15,
+     "layerName": "UI"
+    },
+    {
+     "id": "5",
+     "name": "coin 3",
+     "x": 3,
+     "y": 3,
+     "w": 3,
+     "h": 3,
+     "layerName": "UI"
+    }
+   ]
+  },
+  {
+   "scale": 1.5,
+   "range": {
+    "start": 2,
+    "end": 6
+   },
+   "out": [
+    {
+     "id": "1",
+     "name": "Coin",
+     "x": 15,
+     "y": 18,
+     "w": 36,
+     "h": 36,
+     "pivot": {
+      "x": 33,
+      "y": 36
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "2",
+     "name": "Panel",
+     "x": 60,
+     "y": 12,
+     "w": 90,
+     "h": 45,
+     "center": {
+      "x": 72,
+      "y": 21,
+      "w": 66,
+      "h": 24
+     },
+     "color": "#00aa55",
+     "layerName": "Art"
+    },
+    {
+     "id": "3",
+     "name": "Hand",
+     "x": 300,
+     "y": 30,
+     "w": 30,
+     "h": 30,
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 300,
+       "y": 30,
+       "w": 30,
+       "h": 30
+      },
+      {
+       "frame": 2,
+       "x": 312,
+       "y": 42,
+       "w": 36,
+       "h": 30,
+       "pivot": {
+        "x": 318,
+        "y": 60
+       }
+      }
+     ]
+    },
+    {
+     "id": "4",
+     "name": "Coin 2",
+     "x": 5,
+     "y": 5,
+     "w": 11,
+     "h": 8,
+     "layerName": "UI"
+    },
+    {
+     "id": "5",
+     "name": "coin 3",
+     "x": 2,
+     "y": 2,
+     "w": 2,
+     "h": 2,
+     "layerName": "UI"
+    }
+   ]
+  },
+  {
+   "scale": 1,
+   "range": {
+    "start": 5,
+    "end": 5
+   },
+   "out": [
+    {
+     "id": "1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "2",
+     "name": "Panel",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 16
+     },
+     "color": "#00aa55",
+     "layerName": "Art"
+    },
+    {
+     "id": "3",
+     "name": "Hand",
+     "x": 208,
+     "y": 28,
+     "w": 24,
+     "h": 20,
+     "pivot": {
+      "x": 212,
+      "y": 40
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "4",
+     "name": "Coin 2",
+     "x": 3,
+     "y": 3,
+     "w": 7,
+     "h": 5,
+     "layerName": "UI"
+    },
+    {
+     "id": "5",
+     "name": "coin 3",
+     "x": 1,
+     "y": 1,
+     "w": 1,
+     "h": 1,
+     "layerName": "UI"
+    }
+   ]
+  }
+ ]
+}

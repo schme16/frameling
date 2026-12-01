@@ -22,6 +22,7 @@ pub mod pngio;
 pub mod run;
 pub mod settings;
 pub mod sheet;
+pub mod slices;
 pub mod stickers;
 pub mod stills;
 pub mod svg;

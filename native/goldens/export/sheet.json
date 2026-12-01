@@ -1077,6 +1077,1164 @@
    "main": "kitchen-sink.png",
    "width": 640,
    "height": 384
+  },
+  {
+   "name": "slices-json",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": true,
+   "clipId": null,
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    },
+    {
+     "id": "s3",
+     "name": "Button",
+     "x": 120,
+     "y": 50,
+     "w": 30,
+     "h": 20,
+     "layerName": "UI"
+    },
+    {
+     "id": "s4",
+     "name": "Hand: left!",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "pivot": {
+      "x": 205,
+      "y": 38
+     },
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 200,
+       "y": 20,
+       "w": 20,
+       "h": 20,
+       "pivot": {
+        "x": 205,
+        "y": 38
+       }
+      },
+      {
+       "frame": 2,
+       "x": 210,
+       "y": 30,
+       "w": 24,
+       "h": 22,
+       "center": {
+        "x": 214,
+        "y": 34,
+        "w": 16,
+        "h": 14
+       },
+       "pivot": {
+        "x": 214,
+        "y": 50
+       }
+      },
+      {
+       "frame": 3,
+       "x": 220,
+       "y": 40,
+       "w": 20,
+       "h": 20
+      }
+     ]
+    },
+    {
+     "id": "s5",
+     "name": "Hand: left!",
+     "x": 2,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "layerName": "Art"
+    }
+   ],
+   "sheet": {
+    "columns": 0,
+    "padding": 0,
+    "trim": true,
+    "pot": false,
+    "dedupe": true,
+    "json": true,
+    "godot": false,
+    "godotScene": false,
+    "godotPath": "",
+    "engine": "json"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink.json"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 640,
+   "height": 384
+  },
+  {
+   "name": "slices-phaser",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": true,
+   "clipId": null,
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    },
+    {
+     "id": "s3",
+     "name": "Button",
+     "x": 120,
+     "y": 50,
+     "w": 30,
+     "h": 20,
+     "layerName": "UI"
+    },
+    {
+     "id": "s4",
+     "name": "Hand: left!",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "pivot": {
+      "x": 205,
+      "y": 38
+     },
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 200,
+       "y": 20,
+       "w": 20,
+       "h": 20,
+       "pivot": {
+        "x": 205,
+        "y": 38
+       }
+      },
+      {
+       "frame": 2,
+       "x": 210,
+       "y": 30,
+       "w": 24,
+       "h": 22,
+       "center": {
+        "x": 214,
+        "y": 34,
+        "w": 16,
+        "h": 14
+       },
+       "pivot": {
+        "x": 214,
+        "y": 50
+       }
+      },
+      {
+       "frame": 3,
+       "x": 220,
+       "y": 40,
+       "w": 20,
+       "h": 20
+      }
+     ]
+    },
+    {
+     "id": "s5",
+     "name": "Hand: left!",
+     "x": 2,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "layerName": "Art"
+    }
+   ],
+   "sheet": {
+    "columns": 0,
+    "padding": 2,
+    "trim": true,
+    "pot": false,
+    "dedupe": true,
+    "json": true,
+    "godot": false,
+    "godotScene": false,
+    "godotPath": "",
+    "engine": "phaser"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink.json",
+    "kitchen-sink-anims.json"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 646,
+   "height": 390
+  },
+  {
+   "name": "slices-pixi",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": true,
+   "clipId": null,
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    },
+    {
+     "id": "s3",
+     "name": "Button",
+     "x": 120,
+     "y": 50,
+     "w": 30,
+     "h": 20,
+     "layerName": "UI"
+    },
+    {
+     "id": "s4",
+     "name": "Hand: left!",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "pivot": {
+      "x": 205,
+      "y": 38
+     },
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 200,
+       "y": 20,
+       "w": 20,
+       "h": 20,
+       "pivot": {
+        "x": 205,
+        "y": 38
+       }
+      },
+      {
+       "frame": 2,
+       "x": 210,
+       "y": 30,
+       "w": 24,
+       "h": 22,
+       "center": {
+        "x": 214,
+        "y": 34,
+        "w": 16,
+        "h": 14
+       },
+       "pivot": {
+        "x": 214,
+        "y": 50
+       }
+      },
+      {
+       "frame": 3,
+       "x": 220,
+       "y": 40,
+       "w": 20,
+       "h": 20
+      }
+     ]
+    },
+    {
+     "id": "s5",
+     "name": "Hand: left!",
+     "x": 2,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "layerName": "Art"
+    }
+   ],
+   "sheet": {
+    "columns": 0,
+    "padding": 0,
+    "trim": true,
+    "pot": false,
+    "dedupe": true,
+    "json": true,
+    "godot": false,
+    "godotScene": false,
+    "godotPath": "",
+    "engine": "pixi",
+    "layout": "packed"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink.json"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 640,
+   "height": 384
+  },
+  {
+   "name": "slices-unity",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": true,
+   "clipId": null,
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    },
+    {
+     "id": "s3",
+     "name": "Button",
+     "x": 120,
+     "y": 50,
+     "w": 30,
+     "h": 20,
+     "layerName": "UI"
+    },
+    {
+     "id": "s4",
+     "name": "Hand: left!",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "pivot": {
+      "x": 205,
+      "y": 38
+     },
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 200,
+       "y": 20,
+       "w": 20,
+       "h": 20,
+       "pivot": {
+        "x": 205,
+        "y": 38
+       }
+      },
+      {
+       "frame": 2,
+       "x": 210,
+       "y": 30,
+       "w": 24,
+       "h": 22,
+       "center": {
+        "x": 214,
+        "y": 34,
+        "w": 16,
+        "h": 14
+       },
+       "pivot": {
+        "x": 214,
+        "y": 50
+       }
+      },
+      {
+       "frame": 3,
+       "x": 220,
+       "y": 40,
+       "w": 20,
+       "h": 20
+      }
+     ]
+    },
+    {
+     "id": "s5",
+     "name": "Hand: left!",
+     "x": 2,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "layerName": "Art"
+    }
+   ],
+   "pixelArt": true,
+   "sheet": {
+    "columns": 0,
+    "padding": 0,
+    "trim": true,
+    "pot": false,
+    "dedupe": true,
+    "json": false,
+    "godot": false,
+    "godotScene": false,
+    "godotPath": "",
+    "engine": "unity"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink.json",
+    "FramelingSheetImporter.cs",
+    "FramelingSheetImporter.asmdef"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 640,
+   "height": 384
+  },
+  {
+   "name": "slices-css",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": true,
+   "clipId": null,
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    },
+    {
+     "id": "s3",
+     "name": "Button",
+     "x": 120,
+     "y": 50,
+     "w": 30,
+     "h": 20,
+     "layerName": "UI"
+    },
+    {
+     "id": "s4",
+     "name": "Hand: left!",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "pivot": {
+      "x": 205,
+      "y": 38
+     },
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 200,
+       "y": 20,
+       "w": 20,
+       "h": 20,
+       "pivot": {
+        "x": 205,
+        "y": 38
+       }
+      },
+      {
+       "frame": 2,
+       "x": 210,
+       "y": 30,
+       "w": 24,
+       "h": 22,
+       "center": {
+        "x": 214,
+        "y": 34,
+        "w": 16,
+        "h": 14
+       },
+       "pivot": {
+        "x": 214,
+        "y": 50
+       }
+      },
+      {
+       "frame": 3,
+       "x": 220,
+       "y": 40,
+       "w": 20,
+       "h": 20
+      }
+     ]
+    },
+    {
+     "id": "s5",
+     "name": "Hand: left!",
+     "x": 2,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "layerName": "Art"
+    }
+   ],
+   "pixelArt": true,
+   "sheet": {
+    "columns": 0,
+    "padding": 0,
+    "trim": false,
+    "pot": false,
+    "dedupe": true,
+    "json": true,
+    "godot": false,
+    "godotScene": false,
+    "godotPath": "",
+    "engine": "css"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink-button.png",
+    "kitchen-sink.css",
+    "kitchen-sink.html",
+    "kitchen-sink.json"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 640,
+   "height": 384
+  },
+  {
+   "name": "slices-godot",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": true,
+   "clipId": null,
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    },
+    {
+     "id": "s3",
+     "name": "Button",
+     "x": 120,
+     "y": 50,
+     "w": 30,
+     "h": 20,
+     "layerName": "UI"
+    },
+    {
+     "id": "s4",
+     "name": "Hand: left!",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "pivot": {
+      "x": 205,
+      "y": 38
+     },
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 200,
+       "y": 20,
+       "w": 20,
+       "h": 20,
+       "pivot": {
+        "x": 205,
+        "y": 38
+       }
+      },
+      {
+       "frame": 2,
+       "x": 210,
+       "y": 30,
+       "w": 24,
+       "h": 22,
+       "center": {
+        "x": 214,
+        "y": 34,
+        "w": 16,
+        "h": 14
+       },
+       "pivot": {
+        "x": 214,
+        "y": 50
+       }
+      },
+      {
+       "frame": 3,
+       "x": 220,
+       "y": 40,
+       "w": 20,
+       "h": 20
+      }
+     ]
+    },
+    {
+     "id": "s5",
+     "name": "Hand: left!",
+     "x": 2,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "layerName": "Art"
+    }
+   ],
+   "pixelArt": true,
+   "sheet": {
+    "columns": 0,
+    "padding": 0,
+    "trim": true,
+    "pot": false,
+    "dedupe": true,
+    "json": true,
+    "godot": false,
+    "godotScene": true,
+    "godotPath": "",
+    "engine": "godot"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink.tres",
+    "kitchen-sink-slices.tscn",
+    "kitchen-sink.tscn",
+    "kitchen-sink.json"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 640,
+   "height": 384
+  },
+  {
+   "name": "slices-godot-one-clip",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": false,
+   "clipId": "run",
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    },
+    {
+     "id": "s3",
+     "name": "Button",
+     "x": 120,
+     "y": 50,
+     "w": 30,
+     "h": 20,
+     "layerName": "UI"
+    },
+    {
+     "id": "s4",
+     "name": "Hand: left!",
+     "x": 200,
+     "y": 20,
+     "w": 20,
+     "h": 20,
+     "pivot": {
+      "x": 205,
+      "y": 38
+     },
+     "layerName": "Art",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 200,
+       "y": 20,
+       "w": 20,
+       "h": 20,
+       "pivot": {
+        "x": 205,
+        "y": 38
+       }
+      },
+      {
+       "frame": 2,
+       "x": 210,
+       "y": 30,
+       "w": 24,
+       "h": 22,
+       "center": {
+        "x": 214,
+        "y": 34,
+        "w": 16,
+        "h": 14
+       },
+       "pivot": {
+        "x": 214,
+        "y": 50
+       }
+      },
+      {
+       "frame": 3,
+       "x": 220,
+       "y": 40,
+       "w": 20,
+       "h": 20
+      }
+     ]
+    },
+    {
+     "id": "s5",
+     "name": "Hand: left!",
+     "x": 2,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "layerName": "Art"
+    }
+   ],
+   "sheet": {
+    "columns": 0,
+    "padding": 0,
+    "trim": false,
+    "pot": false,
+    "dedupe": true,
+    "json": false,
+    "godot": false,
+    "godotScene": false,
+    "godotPath": "",
+    "engine": "godot"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink.tres",
+    "kitchen-sink-slices.tscn"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 640,
+   "height": 384
+  },
+  {
+   "name": "slices-godot-separate",
+   "frames": [
+    "kitchen-sink-f0",
+    "kitchen-sink-f6",
+    "kitchen-sink-f12",
+    "kitchen-sink-f18"
+   ],
+   "clips": [
+    {
+     "id": "idle",
+     "name": "Idle",
+     "start": 0,
+     "end": 1,
+     "loop": true
+    },
+    {
+     "id": "run",
+     "name": "Run",
+     "start": 2,
+     "end": 3,
+     "loop": false,
+     "direction": "pingpong",
+     "repeat": 2
+    }
+   ],
+   "markers": [],
+   "fps": 12,
+   "scale": 1,
+   "whole": true,
+   "clipId": null,
+   "maxSide": 16384,
+   "slices": [
+    {
+     "id": "s1",
+     "name": "Coin",
+     "x": 10,
+     "y": 12,
+     "w": 24,
+     "h": 24,
+     "pivot": {
+      "x": 22,
+      "y": 24
+     },
+     "layerName": "Art"
+    },
+    {
+     "id": "s2",
+     "name": "Button",
+     "x": 40,
+     "y": 8,
+     "w": 60,
+     "h": 30,
+     "center": {
+      "x": 48,
+      "y": 14,
+      "w": 44,
+      "h": 18
+     },
+     "color": "#ff8800",
+     "layerName": "Art"
+    }
+   ],
+   "sheet": {
+    "columns": 0,
+    "padding": 0,
+    "trim": false,
+    "pot": false,
+    "dedupe": true,
+    "json": false,
+    "godot": false,
+    "godotScene": false,
+    "godotPath": "",
+    "engine": "godot",
+    "content": "separate"
+   },
+   "files": [
+    "kitchen-sink.png",
+    "kitchen-sink-idle-0.tres",
+    "kitchen-sink-idle-1.tres",
+    "kitchen-sink-run-0.tres",
+    "kitchen-sink-run-1.tres"
+   ],
+   "main": "kitchen-sink.png",
+   "width": 640,
+   "height": 384
   }
  ]
 }

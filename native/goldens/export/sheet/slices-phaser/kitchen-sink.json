@@ -1,0 +1,382 @@
+{
+  "frames": {
+    "Idle_0": {
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Idle_1": {
+      "frame": {
+        "x": 324,
+        "y": 2,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Run_0": {
+      "frame": {
+        "x": 2,
+        "y": 196,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Run_1": {
+      "frame": {
+        "x": 324,
+        "y": 196,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Coin": {
+      "frame": {
+        "x": 12,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 24
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 24
+      },
+      "pivot": {
+        "x": 0.5,
+        "y": 0.5
+      }
+    },
+    "Button": {
+      "frame": {
+        "x": 42,
+        "y": 10,
+        "w": 60,
+        "h": 30
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 60,
+        "h": 30
+      },
+      "sourceSize": {
+        "w": 60,
+        "h": 30
+      },
+      "frameling": {
+        "nineSlice": {
+          "left": 8,
+          "top": 6,
+          "right": 8,
+          "bottom": 6
+        }
+      }
+    },
+    "Button_2": {
+      "frame": {
+        "x": 122,
+        "y": 52,
+        "w": 30,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 30,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 30,
+        "h": 20
+      }
+    },
+    "Hand_left": {
+      "frame": {
+        "x": 202,
+        "y": 22,
+        "w": 20,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 20,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 20,
+        "h": 20
+      },
+      "pivot": {
+        "x": 0.25,
+        "y": 0.9
+      }
+    },
+    "Hand_left_f3": {
+      "frame": {
+        "x": 212,
+        "y": 226,
+        "w": 24,
+        "h": 22
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 22
+      },
+      "sourceSize": {
+        "w": 24,
+        "h": 22
+      },
+      "pivot": {
+        "x": 0.1667,
+        "y": 0.9091
+      },
+      "frameling": {
+        "nineSlice": {
+          "left": 4,
+          "top": 4,
+          "right": 4,
+          "bottom": 4
+        }
+      }
+    },
+    "Hand_left_f4": {
+      "frame": {
+        "x": 544,
+        "y": 236,
+        "w": 20,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 20,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 20,
+        "h": 20
+      }
+    },
+    "Hand_left_2": {
+      "frame": {
+        "x": 4,
+        "y": 102,
+        "w": 16,
+        "h": 16
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 16
+      }
+    }
+  },
+  "meta": {
+    "app": "Frameling",
+    "version": "1",
+    "image": "kitchen-sink.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 646,
+      "h": 390
+    },
+    "scale": "1",
+    "slices": [
+      {
+        "name": "Coin",
+        "color": "#0000ffff",
+        "keys": [
+          {
+            "frame": 0,
+            "bounds": {
+              "x": 10,
+              "y": 12,
+              "w": 24,
+              "h": 24
+            },
+            "pivot": {
+              "x": 12,
+              "y": 12
+            }
+          }
+        ]
+      },
+      {
+        "name": "Button",
+        "color": "#ff8800ff",
+        "keys": [
+          {
+            "frame": 0,
+            "bounds": {
+              "x": 40,
+              "y": 8,
+              "w": 60,
+              "h": 30
+            },
+            "center": {
+              "x": 8,
+              "y": 6,
+              "w": 44,
+              "h": 18
+            }
+          }
+        ]
+      },
+      {
+        "name": "Button_2",
+        "color": "#0000ffff",
+        "keys": [
+          {
+            "frame": 0,
+            "bounds": {
+              "x": 120,
+              "y": 50,
+              "w": 30,
+              "h": 20
+            }
+          }
+        ]
+      },
+      {
+        "name": "Hand_left",
+        "color": "#0000ffff",
+        "keys": [
+          {
+            "frame": 0,
+            "bounds": {
+              "x": 200,
+              "y": 20,
+              "w": 20,
+              "h": 20
+            },
+            "pivot": {
+              "x": 5,
+              "y": 18
+            }
+          },
+          {
+            "frame": 2,
+            "bounds": {
+              "x": 210,
+              "y": 30,
+              "w": 24,
+              "h": 22
+            },
+            "center": {
+              "x": 4,
+              "y": 4,
+              "w": 16,
+              "h": 14
+            },
+            "pivot": {
+              "x": 4,
+              "y": 20
+            }
+          },
+          {
+            "frame": 3,
+            "bounds": {
+              "x": 220,
+              "y": 40,
+              "w": 20,
+              "h": 20
+            }
+          }
+        ]
+      },
+      {
+        "name": "Hand_left_2",
+        "color": "#0000ffff",
+        "keys": [
+          {
+            "frame": 0,
+            "bounds": {
+              "x": 2,
+              "y": 100,
+              "w": 16,
+              "h": 16
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -90,3 +90,20 @@ fn limits_catch_a_quarter_pixel_shift() {
     println!("quarter-pixel shift caught in {caught} of {tried} edge cases; missed: {}", missed.join(", "));
     assert!(caught * 10 >= tried * 9, "only {caught} of {tried} caught; missed: {}", missed.join(", "));
 }
+
+/// Writes today's picture and ours of the named cases side by side into the folder in `FL_AB_DIR` (for the board's looks):
+/// `FL_AB_DIR=/some/dir cargo test -p fl-render --test vello_goldens -- --ignored ab_pictures`. `FL_AB_CASES` is a comma list.
+#[test]
+#[ignore]
+fn ab_pictures() {
+    let Ok(dir) = std::env::var("FL_AB_DIR") else { return };
+    let want: Vec<String> = std::env::var("FL_AB_CASES").unwrap_or_else(|_| "fx-pixelate,fx-pixelate-odd".into()).split(',').map(str::to_string).collect();
+    let cases = Cases::load().unwrap();
+    for name in want {
+        let case = cases.case(&name).unwrap();
+        let (_, img) = render(case, &cases);
+        let ours = img.unwrap();
+        ours.write_png(&std::path::Path::new(&dir).join(format!("{name}-native.png"))).unwrap();
+        case.golden().unwrap().write_png(&std::path::Path::new(&dir).join(format!("{name}-electron.png"))).unwrap();
+    }
+}

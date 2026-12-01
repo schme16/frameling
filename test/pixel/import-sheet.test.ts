@@ -208,6 +208,27 @@ describe('cutting a picture into a sprite', () => {
     expect(s.tags[0]).toMatchObject({ name: 'x', from: 0, to: 1 });
     expect(s.groups[0]).toEqual({ name: 'x', frames: [0, 1] });
   });
+  it('JSON: frames outside the picture are left out, and the tags and slice keys that pointed past them are skipped or follow the frames that stay', () => {
+    const img = sheet(3, 1, 8, 8);
+    const cell = (filename: string, x: number, duration: number) => ({ filename, frame: { x, y: 0, w: 8, h: 8 }, spriteSourceSize: { x: 0, y: 0, w: 8, h: 8 }, sourceSize: { w: 8, h: 8 }, duration });
+    const json = readSheetJson(JSON.stringify({
+      frames: [cell('a', 0, 100), cell('gone', 100, 150), cell('b', 8, 200), cell('c', 16, 300), cell('gone2', 200, 150)],
+      meta: {
+        frameTags: [{ name: 'lost', from: 4, to: 4 }, { name: 'past', from: 3, to: 4 }, { name: 'mid', from: 1, to: 2 }, { name: 'all', from: 0, to: 4, direction: 'reverse' }],
+        slices: [{ name: 'box', color: '#0000ffff', keys: [{ frame: 0, bounds: { x: 1, y: 1, w: 4, h: 4 } }, { frame: 1, bounds: { x: 2, y: 2, w: 4, h: 4 } }, { frame: 3, bounds: { x: 3, y: 3, w: 4, h: 4 } }] }],
+      },
+    }))!;
+    const s = cutPicture(picture(img), { ...defaultCut(), cutting: { how: 'json', data: json } });
+    expect(s.frames.map((f) => f.name)).toEqual(['a', 'b', 'c']);
+    expect(s.notes.some((n) => n.includes('2 frames in the JSON are outside'))).toBe(true);
+    expect(s.tags.map((t) => [t.name, t.from, t.to])).toEqual([['past', 2, 2], ['mid', 1, 1], ['all', 0, 2]]);
+    expect(s.slices[0].keys?.map((k) => [k.frame, k.x])).toEqual([[0, 1], [1, 2], [2, 3]]);
+    // Nothing reads past the frames that stay.
+    expect(() => timingOf(s)).not.toThrow();
+    const { doc } = spriteDoc(s, { name: 'Hero', rowsAsSprites: true, palette: false, way: 'animation' });
+    expect(doc.clips.map((c) => c.name)).toEqual(['past', 'mid', 'all']);
+    expect(doc.clips.every((c) => c.start >= 0 && c.end < doc.length)).toBe(true);
+  });
   it('a GIF is taken frame by frame, and delays make the timing', () => {
     const f = (v: number) => ({ pixels: new Uint8ClampedArray(4 * 4 * 4).fill(v), delay: v === 1 ? 100 : 200 });
     const pic: Picture = { width: 4, height: 4, frames: [f(1), f(2), f(1)], kind: 'gif', notes: [] };

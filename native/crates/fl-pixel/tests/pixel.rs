@@ -687,3 +687,116 @@ fn selection_edges_grow_shrink_and_feather_the_same() {
         }
     }
 }
+
+#[test]
+fn saved_pixel_selections_are_written_and_read_as_todays() {
+    use fl_pixel::saved::*;
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/pixel/saved.json");
+    let all: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for c in all["covers"].as_array().unwrap() {
+        let (w, h) = (c["w"].as_u64().unwrap() as usize, c["h"].as_u64().unwrap() as usize);
+        let cover: Vec<u8> = c["cover"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as u8).collect();
+        let text = c["text"].as_str().unwrap();
+        assert_eq!(encode_cover(&cover), text, "{w}x{h}: the text");
+        assert_eq!(decode_cover(text, w * h).as_deref(), Some(&cover[..]), "{w}x{h}: read back");
+        assert_eq!(decode_cover(text, w * h + 1), None, "{w}x{h}: wrong size");
+        let mask = mask_of(&json!({"kind": "pixels", "width": w, "height": h, "cover": text})).unwrap();
+        let entry = save_pixels("sel1", "  My   hair  ", &mask);
+        assert_eq!(entry, c["entry"], "{w}x{h}: the entry in the file");
+        assert_eq!(describe_pixels(&entry), c["described"].as_str().unwrap(), "{w}x{h}: described");
+        let want = &c["mask"];
+        assert_eq!(base64_of(&mask.bits), want["bits"].as_str().unwrap(), "{w}x{h}: bits");
+        assert_eq!(mask.soft.as_ref().map(|s| base64_of(s)), want["soft"].as_str().map(String::from), "{w}x{h}: soft");
+    }
+    for b in all["bad"].as_array().unwrap() {
+        assert_eq!(decode_cover(b["t"].as_str().unwrap(), 3).is_some(), b["ok"].as_bool().unwrap(), "{}", b["t"]);
+    }
+}
+
+fn base64_of(b: &[u8]) -> String {
+    // The same encoder, through a run-free path: bytes as a cover would not do, so spell it out.
+    const D: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in b.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(D[(n >> 18) as usize & 63] as char);
+        out.push(D[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { D[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { D[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+#[test]
+fn the_magnetic_lassos_pixel_edges_are_todays() {
+    use fl_pixel::edges::*;
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/pixel/magnetic.json.gz");
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(&path).unwrap()).read_to_string(&mut text).unwrap();
+    let all: Value = serde_json::from_str(&text).unwrap();
+    let pt = |v: &Value| (v["x"].as_f64().unwrap(), v["y"].as_f64().unwrap());
+    let opt = |v: &Value| if v.is_null() { None } else { Some(pt(v)) };
+    for p in all["pics"].as_array().unwrap() {
+        let (w, h) = (p["w"].as_u64().unwrap() as usize, p["h"].as_u64().unwrap() as usize);
+        let raw = base64_decode(p["pixels"].as_str().unwrap());
+        let e = PixelEdges::new(raw, w, h);
+        for (n, v) in p["strengths"].as_array().unwrap().iter().enumerate() {
+            let (i, j) = ((n % (w + 1)) as i64, (n / (w + 1)) as i64);
+            assert_eq!(e.strength(i, j), v.as_f64().unwrap(), "strength at {i},{j}");
+        }
+        for s in p["snaps"].as_array().unwrap() {
+            assert_eq!(snap_to_vertex(&e, pt(&s["p"]), s["reach"].as_f64().unwrap()), opt(&s["got"]), "snap {s}");
+        }
+        for wv in p["wires"].as_array().unwrap() {
+            let want: Option<Vec<(f64, f64)>> = wv["got"].as_array().map(|a| a.iter().map(pt).collect());
+            assert_eq!(wire_along(&e, pt(&wv["a"]), pt(&wv["b"])), want, "wire {} to {}", wv["a"], wv["b"]);
+        }
+    }
+    for s in all["straight"].as_array().unwrap() {
+        let pts: Vec<(f64, f64)> = s["pts"].as_array().unwrap().iter().map(pt).collect();
+        let want: Vec<(f64, f64)> = s["got"].as_array().unwrap().iter().map(pt).collect();
+        assert_eq!(straighten(pts), want);
+    }
+}
+
+fn base64_decode(t: &str) -> Vec<u8> {
+    const D: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let vals: Vec<u8> = t.bytes().filter(|b| *b != b'=').map(|b| D.iter().position(|d| *d == b).unwrap() as u8).collect();
+    let mut out = Vec::new();
+    for c in vals.chunks(4) {
+        let n = c.iter().enumerate().fold(0u32, |a, (i, v)| a | (*v as u32) << (18 - 6 * i));
+        out.push((n >> 16) as u8);
+        if c.len() > 2 { out.push((n >> 8) as u8); }
+        if c.len() > 3 { out.push(n as u8); }
+    }
+    out
+}
+
+#[test]
+fn a_brush_picture_from_a_selection_is_todays() {
+    use fl_pixel::mask::Mask;
+    use fl_pixel::stamp_from::*;
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/pixel/stamps.json");
+    let all: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    for c in all["cases"].as_array().unwrap() {
+        let (w, h) = (c["w"].as_u64().unwrap() as usize, c["h"].as_u64().unwrap() as usize);
+        let pixels = base64_decode(c["pixels"].as_str().unwrap());
+        let bits = base64_decode(c["bits"].as_str().unwrap());
+        let m = Mask { width: w, height: h, bits, soft: None };
+        let got = pixel_stamp_from(&pixels, w, &m, c["keep"].as_bool().unwrap());
+        let want = &c["got"];
+        match got {
+            Ok((st, n)) => {
+                assert_eq!(want["ok"], true, "{}", c["name"]);
+                assert_eq!(stamp_json(&st), want["stamp"], "{} keep {}", c["name"], c["keep"]);
+                assert_eq!(n, want["colourCount"].as_u64().unwrap() as usize, "{}: colours", c["name"]);
+                assert_eq!(st.colours.len() > 1, c["hasColours"].as_bool().unwrap(), "{}: hasColours", c["name"]);
+                assert_eq!(st.w.max(st.h) as u64, c["size"].as_u64().unwrap(), "{}: brush size", c["name"]);
+            }
+            Err(why) => {
+                assert_eq!(want["ok"], false, "{}", c["name"]);
+                assert_eq!(if why == NoStamp::Big { "big" } else { "empty" }, want["why"].as_str().unwrap(), "{}", c["name"]);
+            }
+        }
+    }
+}

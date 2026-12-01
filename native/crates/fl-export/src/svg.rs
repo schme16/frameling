@@ -4,7 +4,7 @@
 //!
 //! Effects are SVG filters (`fx.rs`): Soften, Glow, Shadow, Colour adjust and Outline; the rest have no SVG equivalent and are left out, said
 //! in the notes. A symbol whose layers have blend modes, effects, clipping or masks is composed inside its own group (`compose_symbol`), as today's
-//! is. Left for a later version, and said in the notes that come back: bent (skinned) drawings, and (in the moving SVG) the looks inside a symbol.
+//! is. Left for a later version, and said in the notes that come back: bent (skinned) drawings.
 
 mod fx;
 mod particles;
@@ -531,7 +531,7 @@ impl<'a> Ctx<'a> {
     /// A symbol whose layers have looks of their own (blend modes, effects, clipping, masks, folders), composed inside its group the way
     /// the canvas does it (`composeSymbol`): one isolated group, its filters and masks in the file's defs. None outside a whole-stage
     /// composition, where the layers are written plainly instead.
-    fn compose_symbol(&mut self, look: &Value) -> Option<String> {
+    pub(crate) fn compose_symbol(&mut self, look: &Value) -> Option<String> {
         if !self.composing {
             return None;
         }

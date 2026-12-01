@@ -247,7 +247,26 @@ fn outline(@builtin(global_invocation_id) id: vec3<u32>) {
     put(id, src + tint * (1.0 - src.a));
 }
 
-// The average of the picture under each square: a.x = the square's size, a.yz = where the first one starts.
+// What a canvas shrink to one pixel a square finds at the square's middle (how Skia does it): the picture halved k times over (each pixel
+// the average of the 2^k by 2^k block it stands for), looked at with a bilinear filter. a.x = the square's size, a.yz = where the first
+// one starts, a.w = k, the halving nearest to the shrink.
+fn block_average(x: i32, y: i32, lw: i32, lh: i32, k: i32, d: vec2<i32>) -> vec4<f32> {
+    let side = 1 << u32(k);
+    let xi = clamp(x, 0, lw - 1);
+    let yi = clamp(y, 0, lh - 1);
+    let x0 = xi * side;
+    let y0 = yi * side;
+    let x1 = min(x0 + side, d.x);
+    let y1 = min(y0 + side, d.y);
+    var acc = vec4<f32>(0.0);
+    for (var yy = y0; yy < y1; yy++) {
+        for (var xx = x0; xx < x1; xx++) {
+            acc += textureLoad(t0, vec2<i32>(xx, yy), 0);
+        }
+    }
+    return acc / f32(max((x1 - x0) * (y1 - y0), 1));
+}
+
 @compute @workgroup_size(8, 8)
 fn cells(@builtin(global_invocation_id) id: vec3<u32>) {
     if id.x >= p.size.x || id.y >= p.size.y {
@@ -255,23 +274,27 @@ fn cells(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     let cell = p.a.x;
     let d = vec2<i32>(i32(p.size.z), i32(p.size.w));
-    let xa = p.a.y + f32(id.x) * cell;
-    let xb = xa + cell;
-    let ya = p.a.z + f32(id.y) * cell;
-    let yb = ya + cell;
-    var acc = vec4<f32>(0.0);
-    let x0 = max(i32(floor(xa)), 0);
-    let x1 = min(i32(ceil(xb)), d.x);
-    let y0 = max(i32(floor(ya)), 0);
-    let y1 = min(i32(ceil(yb)), d.y);
-    for (var y = y0; y < y1; y++) {
-        let wy = max(min(yb, f32(y) + 1.0) - max(ya, f32(y)), 0.0);
-        for (var x = x0; x < x1; x++) {
-            let wx = max(min(xb, f32(x) + 1.0) - max(xa, f32(x)), 0.0);
-            acc += textureLoad(t0, vec2<i32>(x, y), 0) * (wx * wy);
-        }
+    let cx = p.a.y + (f32(id.x) + 0.5) * cell;
+    let cy = p.a.z + (f32(id.y) + 0.5) * cell;
+    if cx < 0.0 || cy < 0.0 || cx > f32(d.x) || cy > f32(d.y) {
+        put(id, vec4<f32>(0.0));
+        return;
     }
-    put(id, acc / (cell * cell));
+    let k = i32(p.a.w);
+    let side = f32(1 << u32(k));
+    let lw = max(d.x >> u32(k), 1);
+    let lh = max(d.y >> u32(k), 1);
+    let u = cx / side - 0.5;
+    let v = cy / side - 0.5;
+    let i0 = i32(floor(u));
+    let j0 = i32(floor(v));
+    let fx = u - floor(u);
+    let fy = v - floor(v);
+    let a = block_average(i0, j0, lw, lh, k, d);
+    let b = block_average(i0 + 1, j0, lw, lh, k, d);
+    let c = block_average(i0, j0 + 1, lw, lh, k, d);
+    let e = block_average(i0 + 1, j0 + 1, lw, lh, k, d);
+    put(id, (a * (1.0 - fx) + b * fx) * (1.0 - fy) + (c * (1.0 - fx) + e * fx) * fy);
 }
 
 // Every pixel takes the square it is in (t0 holds the squares).

@@ -3,12 +3,13 @@
 //! the web page, with Unity and Godot's sheet, are in `engines_more`.
 
 use crate::clip_play::direction_name;
-use crate::engines_more::{css_preview_page, css_sprites, godot_atlas_texture, godot_node_name, godot_resource_path, godot_scene, godot_sprite_frames, godot_texture_path, unity_sheet, Data as MoreData, UNITY_ASMDEF, UNITY_ASMDEF_NAME, UNITY_SCRIPT, UNITY_SCRIPT_NAME};
+use crate::engines_more::{css_id, css_prefix, css_preview_page, css_sprites, godot_atlas_texture, godot_node_name, godot_resource_path, godot_scene, godot_sprite_frames, godot_texture_path, unity_sheet, Data as MoreData, UNITY_ASMDEF, UNITY_ASMDEF_NAME, UNITY_SCRIPT, UNITY_SCRIPT_NAME};
 use crate::pack::At;
 use crate::plan::slug;
 use crate::pngio::encode_png;
 use crate::settings::{Content, JsonStyle, Layout as LayoutKind, SheetSettings};
 use crate::sheet::*;
+use crate::slices::{self as sl, ExportSlice};
 use anyhow::{anyhow, Result};
 use fl_doc::jv::{f_or, list, s};
 use fl_format::load::js::n as jn;
@@ -110,22 +111,28 @@ fn expanded_names(frames: &[usize], d: &SheetData) -> Vec<Value> {
     frames.iter().map(|f| json!(d.names[d.cell_of_frame[*f]])).collect()
 }
 
-/// Phaser 3 animations, the shape `this.anims.fromJSON` and `this.load.animation` read.
-fn phaser_animations(d: &SheetData, texture_key: &str) -> Vec<Value> {
+/// Phaser 3 animations, the shape `this.anims.fromJSON` and `this.load.animation` read. `as_` makes them for a slice that moves:
+/// the animation's name, and the frame name for each exported frame.
+fn phaser_animations(d: &SheetData, texture_key: &str, native_bounce: bool, as_: Option<(&dyn Fn(&Animation) -> String, &dyn Fn(usize) -> String)>) -> Vec<Value> {
     d.animations
         .iter()
         .map(|a| {
-            let native = !a.r#loop && a.repeat.is_some() && a.pass.is_some() && !a.direction.is_some_and(|x| direction_name(x).starts_with("pingpong"));
-            let frames: &[usize] = if native { a.pass.as_ref().unwrap() } else { &a.frames };
-            let repeat: f64 = if a.r#loop { -1.0 } else if native { a.repeat.unwrap() - 1.0 } else { 0.0 };
+            let bounce = if native_bounce && (a.r#loop || a.repeat.is_some_and(|r| r != 0.0)) { a.bounce.as_ref() } else { None };
+            let native = bounce.is_none() && !a.r#loop && a.repeat.is_some_and(|r| r != 0.0) && a.pass.is_some() && !a.direction.is_some_and(|x| direction_name(x).starts_with("pingpong"));
+            let frames: &[usize] = if let Some(b) = bounce { &b.leg } else if native { a.pass.as_ref().unwrap() } else { &a.frames };
+            let repeat: f64 = if a.r#loop { -1.0 } else if let Some(b) = bounce { b.trips - 1.0 } else if native { a.repeat.unwrap() - 1.0 } else { 0.0 };
+            let names: Vec<Value> = match &as_ {
+                Some((_, frame_name)) => frames.iter().map(|f| json!(frame_name(*f))).collect(),
+                None => expanded_names(frames, d),
+            };
             json!({
-                "key": a.name,
+                "key": match &as_ { Some((key, _)) => key(a), None => a.name.clone() },
                 "type": "frame",
-                "frames": expanded_names(frames, d).into_iter().map(|f| json!({"key": texture_key, "frame": f})).collect::<Vec<_>>(),
+                "frames": names.into_iter().map(|f| json!({"key": texture_key, "frame": f})).collect::<Vec<_>>(),
                 "frameRate": jn(a.fps),
                 "repeat": jn(repeat),
                 "delay": 0,
-                "yoyo": false,
+                "yoyo": bounce.is_some(),
             })
         })
         .collect()
@@ -169,6 +176,8 @@ pub struct SheetJob<'a> {
     pub pixel_art: bool,
     /// Let Godot bounce a back and forth clip that loops itself.
     pub native_bounce: bool,
+    /// Slices of the sprite, in pixels of the exported picture (`slices::slices_for_export`). They are written next to the frames.
+    pub slices: &'a [ExportSlice],
 }
 
 pub struct SheetFiles {
@@ -204,7 +213,26 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     }
     // CSS animations show every frame in the same box, so they keep frames whole.
     let trim = sheet.trim && !(engine == "css" && !separate);
-    let Cells { cells, cell_of_frame } = build_cells(&job.frames, trim, sheet.dedupe && !separate, &cuts);
+    let Cells { mut cells, cell_of_frame } = build_cells(&job.frames, trim, sheet.dedupe && !separate, &cuts);
+    let slices = job.slices;
+    // Slices are measured on whole frames: the first, and each frame where a slice that moves has a key. Those stay whole on the sheet.
+    let mut whole_frames: Vec<usize> = if slices.is_empty() { Vec::new() } else { vec![0] };
+    for sx in slices.iter().filter(|x| sl::moves(x)) {
+        for k in sl::slice_keys(sx) {
+            let f = (k.frame.max(0.0) as usize).min(job.frames.len().saturating_sub(1));
+            if !whole_frames.contains(&f) {
+                whole_frames.push(f);
+            }
+        }
+    }
+    for f in whole_frames {
+        if let (Some(&ci), Some(img)) = (cell_of_frame.get(f), job.frames.get(f)) {
+            if let Some(cell) = cells.get_mut(ci) {
+                cell.image = img.clone();
+                cell.trim = Rect { x: 0, y: 0, w: img.width, h: img.height };
+            }
+        }
+    }
     let names = if separate { separate_sprite_names(start, end, &clips, &markers) } else { animation_cell_names(&animations, &cell_of_frame, cells.len()) };
     let doc_name = fl_doc::jv::s(job.doc, "name").unwrap_or("");
     let texture_path = godot_texture_path(&sheet.godot_path, doc_name);
@@ -233,23 +261,110 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     let image = format!("{base}.png");
     let mut files = vec![(image.clone(), encode_png(&compose_sheet(&cells, &layout))?)];
     let d = SheetData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
-    match engine {
-        "json" => {
-            let a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count: job.frames.len(), names: &names, hash: sheet.json_style == JsonStyle::Hash });
-            files.push((format!("{base}.json"), json_text(&a)));
+    let s_names = sl::slice_names(slices, &names, &|n| safe_name(n, "slice"));
+    let at0 = layout.positions.get(cell_of_frame.first().copied().unwrap_or(0)).copied().unwrap_or(At { x: 0, y: 0 });
+    // Where an exported frame sits on the sheet (the one that holds a key of a moving slice).
+    let last_frame = job.frames.len().saturating_sub(1);
+    let at_frame = |frame: usize| -> At { layout.positions.get(cell_of_frame.get(frame.min(last_frame)).copied().unwrap_or(0)).copied().unwrap_or(at0) };
+    let key_names = sl::slice_key_names(slices, &s_names, &names);
+    let frame_count = job.frames.len();
+    let generic_json = || {
+        let mut a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count: job.frames.len(), names: &names, hash: sheet.json_style == JsonStyle::Hash });
+        if !slices.is_empty() {
+            if let Some(m) = a.get_mut("meta").and_then(Value::as_object_mut) {
+                m.insert("slices".into(), sl::slice_meta(slices, &s_names));
+            }
         }
+        a
+    };
+    match engine {
+        "json" => files.push((format!("{base}.json"), json_text(&generic_json()))),
         "phaser" => {
-            let (frames, meta) = hash_atlas(&d, Vec::new());
+            let (mut frames, mut meta) = hash_atlas(&d, Vec::new());
+            if !slices.is_empty() {
+                frames.extend(sl::slice_frames(slices, &s_names, &at_frame, "pivot", &key_names));
+                meta.insert("slices".into(), sl::slice_meta(slices, &s_names));
+            }
             files.push((format!("{base}.json"), json_text(&json!({"frames": frames, "meta": meta}))));
-            let anims = phaser_animations(&d, &base);
+            // A slice that moves has an animation for each clip: its sprite on each frame of the clip, in the clip's order.
+            let mut anims = phaser_animations(&d, &base, job.native_bounce, None);
+            for (i, sx) in slices.iter().enumerate().filter(|(_, x)| sl::moves(x)) {
+                let idx = sl::key_index_per_frame(sx, frame_count);
+                let key_of = |a: &Animation| sl::slice_animation_name(&s_names[i], &a.name);
+                let frame_name = |f: usize| key_names[i][idx[f.min(frame_count.saturating_sub(1))]].clone();
+                anims.extend(phaser_animations(&d, &base, job.native_bounce, Some((&key_of, &frame_name))));
+            }
             if !anims.is_empty() {
                 files.push((format!("{base}-anims.json"), json_text(&json!({"anims": anims, "globalTimeScale": 1}))));
             }
         }
-        "pixi" => files.push((format!("{base}.json"), json_text(&pixi_sheet(&d)))),
+        "pixi" => {
+            let mut sheet_json = pixi_sheet(&d);
+            if !slices.is_empty() {
+                if let Some(f) = sheet_json.get_mut("frames").and_then(Value::as_object_mut) {
+                    f.extend(sl::slice_frames(slices, &s_names, &at_frame, "anchor", &key_names));
+                }
+                if let Some(m) = sheet_json.get_mut("meta").and_then(Value::as_object_mut) {
+                    m.insert("slices".into(), sl::slice_meta(slices, &s_names));
+                }
+            }
+            // A slice that moves has an animation for each clip: its sprite on each frame of the clip, in the clip's order.
+            let mut tracks = Map::new();
+            let mut info = Map::new();
+            for (i, sx) in slices.iter().enumerate().filter(|(_, x)| sl::moves(x)) {
+                for a in &animations {
+                    let key = sl::slice_animation_name(&s_names[i], &a.name);
+                    tracks.insert(key.clone(), json!(sl::slice_track(sx, &key_names[i], frame_count, Some(&a.frames))));
+                    let mut m = Map::new();
+                    m.insert("fps".into(), jn(a.fps));
+                    m.insert("loop".into(), json!(a.r#loop));
+                    m.insert("animationSpeed".into(), jn((a.fps / 60.0 * 10000.0 + 0.5).floor() / 10000.0));
+                    for (k, v) in play_extras(a) {
+                        m.insert(k.into(), v);
+                    }
+                    info.insert(key, Value::Object(m));
+                }
+            }
+            if !tracks.is_empty() {
+                if let Some(anims) = sheet_json.get_mut("animations").and_then(Value::as_object_mut) {
+                    anims.extend(tracks);
+                }
+                if let Some(per) = sheet_json.pointer_mut("/meta/frameling/animations").and_then(Value::as_object_mut) {
+                    per.extend(info);
+                }
+            }
+            files.push((format!("{base}.json"), json_text(&sheet_json)));
+        }
         "unity" => {
             let md = MoreData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
-            files.push((format!("{base}.json"), json_text(&unity_sheet(&md, job.pixel_art))));
+            let mut u = unity_sheet(&md, job.pixel_art);
+            if !slices.is_empty() {
+                // Slices are sprites too: their own rect, pivot and border. A slice that moves gets a clip for each of your clips: its
+                // sprite on each step of the clip, in the clip's order, held as long as the key lasts.
+                let mut clips_out: Vec<Value> = Vec::new();
+                for (i, sx) in slices.iter().enumerate().filter(|(_, x)| sl::moves(x)) {
+                    for a in &animations {
+                        let (frames, holds) = sl::slice_runs(sx, &key_names[i], frame_count, Some(&a.frames));
+                        let mut m = Map::new();
+                        m.insert("name".into(), json!(sl::slice_animation_name(&s_names[i], &a.name)));
+                        m.insert("fps".into(), jn(a.fps));
+                        m.insert("loop".into(), json!(a.r#loop));
+                        for (k, v) in play_extras(a) {
+                            m.insert(k.into(), v);
+                        }
+                        m.insert("frames".into(), json!(frames));
+                        m.insert("holds".into(), json!(holds));
+                        clips_out.push(Value::Object(m));
+                    }
+                }
+                if let Some(f) = u.get_mut("frames").and_then(Value::as_array_mut) {
+                    f.extend(sl::unity_slices(slices, &s_names, &at_frame, layout.height as f64, &key_names));
+                }
+                if let Some(a) = u.get_mut("animations").and_then(Value::as_array_mut) {
+                    a.extend(clips_out);
+                }
+            }
+            files.push((format!("{base}.json"), json_text(&u)));
             if sheet.unity_script {
                 files.push((UNITY_SCRIPT_NAME.to_string(), UNITY_SCRIPT.as_bytes().to_vec()));
                 files.push((UNITY_ASMDEF_NAME.to_string(), UNITY_ASMDEF.as_bytes().to_vec()));
@@ -257,7 +372,18 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
         }
         "css" => {
             let md = MoreData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
-            files.push((format!("{base}.css"), css_sprites(&md, &base, job.pixel_art, separate).into_bytes()));
+            let mut css = css_sprites(&md, &base, job.pixel_art, separate);
+            if !slices.is_empty() {
+                css += &sl::css_slice_rules(&css_prefix(&base), &image, &base, slices, &s_names, at0, job.pixel_art, &css_id);
+                // A 9-patch is its own small picture, cut from the first frame, because border-image takes a whole picture.
+                for (i, sx) in slices.iter().enumerate() {
+                    if sx.center.is_some() {
+                        let r = Rect { x: sx.x as u32, y: sx.y as u32, w: sx.w as u32, h: sx.h as u32 };
+                        files.push((sl::css_nine_file(&base, &s_names[i]), encode_png(&crop_image(&job.frames[0], r))?));
+                    }
+                }
+            }
+            files.push((format!("{base}.css"), css.into_bytes()));
             files.push((format!("{base}.html"), css_preview_page(&md, &base, &format!("{base}.css"), doc_name, job.pixel_art, separate).into_bytes()));
         }
         "godot" => {
@@ -279,6 +405,11 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
                     files.push((format!("{base}-flow.json"), json_text(&flow)));
                     files.push((format!("{base}_flow.gd"), crate::flow::godot_flow_script(&flow, &format!("{base}.tres")).into_bytes()));
                 }
+                if !slices.is_empty() {
+                    let clips_t: Vec<(String, Vec<usize>, bool)> = animations.iter().map(|a| (a.name.clone(), a.frames.clone(), a.r#loop)).collect();
+                    let t = sl::SliceTrack { fps, frames: frame_count, clips: clips_t };
+                    files.push((format!("{base}-slices.tscn"), sl::godot_slices_scene(&texture_path, slices, &s_names, &at_frame, job.pixel_art, Some(&t)).into_bytes()));
+                }
                 if sheet.godot_scene {
                     let scene = godot_scene(&godot_resource_path(&texture_path), &godot_node_name(doc_name), &animations[0].name, job.pixel_art);
                     files.push((format!("{base}.tscn"), scene.into_bytes()));
@@ -289,8 +420,7 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     }
     // The generic JSON can ride along with engines that don't already write a JSON file.
     if sheet.json && matches!(engine, "godot" | "css") {
-        let a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count: job.frames.len(), names: &names, hash: sheet.json_style == JsonStyle::Hash });
-        files.push((format!("{base}.json"), json_text(&a)));
+        files.push((format!("{base}.json"), json_text(&generic_json())));
     }
     Ok(SheetFiles { files, main: image, width: layout.width, height: layout.height })
 }
@@ -325,7 +455,7 @@ mod tests {
         let d = doc();
         let frames = vec![solid(4, 4, [255, 0, 0, 255]), solid(4, 4, [0, 255, 0, 255])];
         let sheet = SheetSettings::default();
-        let out = build_sheet_files(&SheetJob { doc: &d, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096, pixel_art: false, native_bounce: false }).unwrap();
+        let out = build_sheet_files(&SheetJob { slices: &[], doc: &d, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096, pixel_art: false, native_bounce: false }).unwrap();
         assert_eq!(out.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["hero-run.png", "hero-run.json"]);
         let atlas: Value = serde_json::from_slice(&out.files[1].1).unwrap();
         assert_eq!(atlas["frames"].as_array().unwrap().len(), 2);

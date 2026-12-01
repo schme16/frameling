@@ -448,9 +448,7 @@ fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     if let Some(e) = ENGINES.iter().find(|e| e.0 == engine) {
         note(ui, cx, &format!("{}.", e.2), w);
     }
-    if engine == "godot" {
-        note(ui, cx, "Godot's clip flow script and the pixel art slices are not made by the new Frameling yet.", w);
-    }
+    super::third::sheet_flow_notes(ui, cx, d, w);
     if engine == "json" {
         let v = if d.st.sheet.json_style == JsonStyle::Hash { "hash" } else { "array" };
         if let Some(n) = seg(ui, cx, "json-style", w, &[("array", "Frames as a list"), ("hash", "Frames by name")], v) {
@@ -562,6 +560,9 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         super::third::carry_block(ui, cx, d, w);
     } else {
         note(ui, cx, summary, w);
+        if id != "sheet" {
+            super::third::warn_lines(ui, cx, &fl_export::carries::carry_lines(&d.doc, d.features(), &id), w);
+        }
     }
     match id.as_str() {
         "gif" | "apng" => {

@@ -5,7 +5,7 @@
 # each app's page is found on its screen from a picture. Needs the renderer in dist/renderer (`npm run build`, or a `vite build --outDir`
 # linked there), `cargo build --release -p fl-app` in native/, xdotool, ffmpeg, ImageMagick and Python with PIL.
 #
-#   native/scripts/pixel-ab.sh <pencil|fill|selection|palette|gradient|zoom|copypaste> <dark|light> <outDir>
+#   native/scripts/pixel-ab.sh <pencil|fill|selection|palette|gradient|zoom|copypaste|magnetic|brushsel|saved> <dark|light> <outDir>
 # AB_COLOURS="#d64034,#2a3a8a" sets Paint and Back in both apps first (the gradient scene needs both).
 set -u
 scene=${1:-pencil}; theme=${2:-dark}; out=${3:-brand/ab/native-pixel-1}
@@ -96,6 +96,13 @@ G = {
  "gradient": [("key", "f"), ("drag", [(3, 4), (28, 6)]), ("wait", 1.2), ("key", "v"), ("drag", [(8, 8), (24, 24)]), ("key", "f"), ("drag", [(8, 24), (24, 8)]), ("wait", 1.2)],
  "zoom": [("key", "p"), ("drag", [(10, 12), (14, 10), (18, 12), (22, 10)]), ("drag", [(12, 17), (16, 21), (20, 17)]), ("wait", 0.8), ("key", "3"), ("wait", 1.4), ("key", "4"), ("wait", 1.4), ("key", "2"), ("wait", 1.4), ("key", "1"), ("wait", 1.2)],
  "copypaste": [("key", "r"), ("drag", [(5, 5), (14, 12)]), ("key", "p"), ("drag", [(7, 7), (12, 10)]), ("key", "v"), ("drag", [(4, 4), (16, 14)]), ("wait", 0.6), ("key", "ctrl+c"), ("wait", 0.6), ("key", "ctrl+v"), ("wait", 0.8), ("drag", [(10, 9), (20, 17)]), ("wait", 0.6), ("key", "ctrl+v"), ("wait", 0.8), ("drag", [(10, 9), (18, 22)]), ("wait", 0.6), ("click", (29, 3))],
+ "magnetic": [("key", "r"), ("drag", [(7, 7), (17, 15)]), ("key", "p"), ("drag", [(21, 20), (24, 20), (24, 24), (28, 24)]), ("wait", 0.4),
+   ("key", "shift+e"), ("click", (6, 6)), ("click", (18, 6)), ("click", (18, 16)), ("move", (8, 14)), ("wait", 0.8), ("key", "Return"), ("wait", 1.0), ("key", "v"), ("drag", [(12, 11), (16, 18)]), ("wait", 0.8)],
+ "brushsel": [("key", "p"), ("drag", [(5, 5), (9, 5), (9, 9)]), ("drag", [(5, 7), (7, 7)]), ("key", "v"), ("drag", [(4, 4), (11, 11)]), ("wait", 0.5),
+   ("key", "ctrl+alt+b"), ("wait", 1.0), ("click", (14, 20)), ("click", (22, 20)), ("drag", [(10, 26), (28, 26)]), ("wait", 0.8)],
+ "saved": [("key", "r"), ("drag", [(5, 5), (15, 12)]), ("key", "v"), ("drag", [(4, 4), (16, 13)]), ("wait", 0.5),
+   ("key", "ctrl+k"), ("wait", 0.6), ("type", "Save the selection"), ("wait", 0.6), ("key", "Return"), ("wait", 1.0), ("type", "Roof"), ("wait", 0.4), ("key", "Return"), ("wait", 0.8),
+   ("key", "Escape"), ("click", (28, 28)), ("wait", 0.5), ("key", "ctrl+k"), ("wait", 0.6), ("type", "Saved selections"), ("wait", 0.6), ("key", "Return"), ("wait", 1.4)],
  "palette": [("key", "p"), ("drag", [(4, 6), (10, 6), (16, 10)]), ("key", "bracketright"), ("drag", [(4, 12), (10, 12), (16, 16)]),
    ("key", "bracketright"), ("drag", [(4, 18), (10, 18), (16, 22)]), ("key", "bracketright"), ("drag", [(4, 24), (10, 24), (16, 28)]),
    ("key", "bracketleft"), ("click", (24, 6)), ("key", "bracketleft"), ("click", (24, 10))],
@@ -110,6 +117,14 @@ for key in ("a", "b"):
             out += ["key", v, "sleep", "0.35"]
         elif kind == "wait":
             out += ["sleep", str(v)]
+        elif kind == "type":
+            # xdotool's own type would swallow the commands after it, so every character goes as a key.
+            for ch in v:
+                out += ["key", "space" if ch == " " else ch, "sleep", "0.06"]
+            out += ["sleep", "0.3"]
+        elif kind == "move":
+            x, y = at(v)
+            out += ["mousemove", str(x), str(y), "sleep", "0.3"]
         elif kind == "click":
             x, y = at(v)
             out += ["mousemove", str(x), str(y), "sleep", "0.15", "mousedown", "1", "sleep", "0.08", "mouseup", "1", "sleep", "1.0"]

@@ -269,7 +269,7 @@ impl App {
         });
         let release = crate::app::release::Release::new(&mut shell, graphics, quiet);
         release.set_rescue(files.rescuer());
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -743,7 +743,7 @@ impl eframe::App for App {
         }
         self.swap.show(&ctx, &self.store, &self.shell.prefs_win.choices, &self.shell.asks);
         self.page_settings.show(&ctx, &mut self.shell, &self.edit_state);
-        self.saved_window.show(&ctx, &mut self.shell, &self.edit_state);
+        self.saved_window.show(&ctx, &mut self.shell, &self.edit_state, self.draw.px.has_selection());
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
         self.lipsync.show(&ctx, &mut self.shell);
         {
@@ -982,6 +982,14 @@ impl App {
             }
             for m in self.draw.says.drain(..) {
                 self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+            }
+            if let Some((stamp, size)) = self.draw.brush_made.take() {
+                let mut b = crate::app::draw::dab::starters::all().default_dab.clone();
+                b["tip"] = "picture".into();
+                b["picture"] = stamp;
+                b["size"] = size.into();
+                b["spacing"] = 1.into();
+                self.tool_state.borrow_mut().set_brush(b);
             }
             for id in self.draw.requests.drain(..) {
                 self.dock.model.borrow_mut().show_panel(&id);

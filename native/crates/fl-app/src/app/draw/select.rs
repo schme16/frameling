@@ -912,6 +912,10 @@ impl Draw {
 
     /// Takes the last corner of an open polygon or lasso back (Backspace). At the first one, it lets go of the whole thing.
     pub fn back_open_lasso(&mut self, zoom: f64) -> bool {
+        if self.px.back_open(self.cling, zoom) {
+            self.live_changed = true;
+            return true;
+        }
         let reach = reach_of(self.cling, zoom);
         let Some(g) = self.sel.g.as_mut().filter(|g| g.open && g.lasso.is_some()) else { return false };
         let pts = g.lasso.as_mut().expect("checked");

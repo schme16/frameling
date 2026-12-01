@@ -64,10 +64,29 @@ export function cutPicture(pic: Picture, o: CutOptions): Sprite {
   let tags: SheetTag[] = [];
   let slices: SheetSlice[] = [];
   if (o.cutting.how === 'json') {
-    cells = o.cutting.data.cells.filter((c) => c.x >= 0 && c.y >= 0 && c.x + c.w <= img.width && c.y + c.h <= img.height);
-    if (cells.length < o.cutting.data.cells.length) notes.push(`${o.cutting.data.cells.length - cells.length} frames in the JSON are outside this picture and were left out.`);
+    const all = o.cutting.data.cells;
+    const inside = all.map((c, i) => (c.x >= 0 && c.y >= 0 && c.x + c.w <= img.width && c.y + c.h <= img.height ? i : -1)).filter((i) => i >= 0);
+    cells = inside.map((i) => all[i]);
+    if (cells.length < all.length) notes.push(`${all.length - cells.length} frames in the JSON are outside this picture and were left out.`);
     tags = o.cutting.data.tags;
     slices = o.cutting.data.slices;
+    if (cells.length < all.length) {
+      // Tags and slice keys count frames, so they follow the frames that stay: a tag whose frames were all left out goes too.
+      const newIndex = new Map(inside.map((k, n) => [k, n]));
+      tags = tags
+        .map((t) => {
+          const kept = inside.filter((k) => k >= t.from && k <= t.to);
+          return kept.length ? { ...t, from: newIndex.get(kept[0])!, to: newIndex.get(kept[kept.length - 1])! } : null;
+        })
+        .filter((t): t is SheetTag => !!t);
+      // A key on a frame that was left out starts on the next frame that stays.
+      const place = (f: number) => inside.filter((k) => k < f).length;
+      slices = slices.map((sl) => {
+        if (!sl.keys) return sl;
+        const keys = sl.keys.map((k) => ({ ...k, frame: place(k.frame) }));
+        return { ...sl, keys: keys.filter((k, i) => i === keys.length - 1 || keys[i + 1].frame !== k.frame) };
+      });
+    }
     notes.push(...o.cutting.data.notes);
   } else {
     cells = o.cutting.how === 'grid' ? gridCells(img.width, img.height, o.cutting.grid) : autoCells(img, o.cutting.auto);
