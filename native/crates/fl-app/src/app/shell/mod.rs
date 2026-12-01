@@ -141,6 +141,7 @@ pub struct Shell {
     notice: Option<(String, Instant)>,
     mac: bool,
     save_prefs: bool,
+    fallbacks: fonts::Fallbacks,
     persist: bool,
 }
 
@@ -217,6 +218,7 @@ impl Shell {
             notice: None,
             mac: cfg!(target_os = "macos"),
             save_prefs: false,
+            fallbacks: Default::default(),
             persist,
         };
         shell.publish_keys();
@@ -480,6 +482,10 @@ impl Shell {
 
     /// The start of a frame: the keys, the commands they and the menus asked for, and the theme.
     pub fn begin(&mut self, ctx: &Context) {
+        // Tests run without the computer's fonts looked up.
+        if !cfg!(test) {
+            self.fallbacks.poll(ctx);
+        }
         self.take_menu_undo();
         self.system_mode = ctx.system_theme().map(|t| if t == egui::Theme::Light { Mode::Light } else { Mode::Dark });
         self.apply_theme(ctx);
@@ -623,7 +629,16 @@ impl Shell {
             let enabled = |c: &Command| self.enabled(c);
             self.items = palette::palette_items(self.registry.all_commands(), &self.registry.all_help(), &[], &enabled);
             self.rank();
+            // For pictures: the palette opens with words already typed (`FRAMELING_PALETTE_QUERY`).
+            if let Ok(q) = std::env::var("FRAMELING_PALETTE_QUERY") {
+                self.set_palette_query(&q);
+            }
         }
+    }
+
+    /// Whether the computer's fonts for other scripts are still being looked up (a picture waits for them).
+    pub fn fonts_pending(&self) -> bool {
+        self.fallbacks.pending()
     }
 
     /// A real window is there: the palette and the question sheet blur what is behind them (see `frost.rs`).

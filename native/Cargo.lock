@@ -1902,6 +1902,7 @@ dependencies = [
  "eframe",
  "egui",
  "env_logger",
+ "epaint",
  "fl-audio",
  "fl-dab",
  "fl-doc",
@@ -2557,6 +2558,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "log",
  "peniko",
+ "png",
  "skrifa 0.44.0",
  "smallvec",
  "vello_common 0.2.0",
@@ -7394,6 +7396,7 @@ dependencies = [
  "guillotiere",
  "log",
  "peniko",
+ "png",
  "smallvec",
  "thiserror 2.0.21",
 ]
@@ -7424,6 +7427,7 @@ dependencies = [
  "bytemuck",
  "glifo 0.3.0",
  "hashbrown 0.17.2",
+ "png",
  "vello_common 0.2.0",
 ]
 

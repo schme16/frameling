@@ -1,6 +1,7 @@
 //! fl-text: text, the way `src/text/` and the text parts of `src/core/render.ts` do it.
 //!
 //! - `fonts`: the fonts Frameling ships and the ones on this computer, and which family list a font name means.
+//! - `interface_fonts`: a system font for each script the interface's own text needs (Japanese, Arabic and so on), found through fontique.
 //! - `shape`: a run of text in a font becomes glyphs with places and a width (parley, harfrust and fontique underneath).
 //! - `style`, `layout`, `on_path`: where every letter goes: lines, alignment, spacing, text on a curve.
 //! - `anim`: the text animators (Fade, Slide, Grow, Spin, Typewriter, Wave).
@@ -14,6 +15,7 @@ pub mod draw;
 pub mod edit;
 pub mod emoji;
 pub mod fonts;
+pub mod interface_fonts;
 pub mod kind;
 pub mod layout;
 pub mod on_path;

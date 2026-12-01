@@ -86,6 +86,8 @@ target/debug/frameling drawing.frameling --shot out.png --run view.rulers --run 
 python3 ../scripts/native/left-ab.py ../brand/ab/native-4a-left [dark|light]   # what phase 4a left over, Electron beside native: the greyed-row reasons, the blur, More, the Menus page, textures, rulers, grids, tile mode, the camera's pasteboard, a symbol's surroundings, artboards, the turn chip
 ```
 
+**Interface fonts for other scripts.** The interface's own text (the palette, names, the Words box, comments) is Nunito or Inter, with egui's fonts behind them; neither has Japanese, Chinese, Korean, Arabic, Hebrew, Thai, Devanagari or emoji. `fl-text/src/interface_fonts.rs` asks fontique (fontconfig, DirectWrite, CoreText) for the system's font for each script and checks it against a sample letter by letter, on a thread of its own after the first frame; `app/shell/fonts.rs` (`Fallbacks`) adds what it finds behind every family when it is ready, so a letter Nunito has never changes and the first frame never waits. The files are mapped, not read. Colour emoji come from the emoji font through epaint's `color_fonts`. `FRAMELING_NO_UI_FALLBACK=1` turns it off, `FRAMELING_LOG_FONTS=1` says what was found, `FRAMELING_PALETTE_QUERY=text` opens the palette with words typed, and `scripts/cjk-ab.sh` makes the before and after pictures. First picture in `--shot` is the same with and without it (median 50 ms both ways).
+
 ## Release
 
 `fl-app/src/app/release/` is everything around a release: `update.rs` (check, download, verify, ask, restart; off unless the build says
