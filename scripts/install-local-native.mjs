@@ -73,6 +73,8 @@ console.log(`Installed ${where.ordinary.program}`);
 const helpTmp = `${where.help}.new`;
 rmSync(helpTmp, { recursive: true, force: true });
 cpSync(path.join(root, 'public/help'), helpTmp, { recursive: true });
+// The pictures made from the native app (native/help) go over today's, topic by topic.
+if (existsSync(path.join(root, 'native/help'))) cpSync(path.join(root, 'native/help'), helpTmp, { recursive: true, force: true });
 rmSync(where.help, { recursive: true, force: true });
 renameSync(helpTmp, where.help);
 console.log(`Help pictures: ${where.help}`);

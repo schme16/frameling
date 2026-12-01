@@ -23,6 +23,7 @@ dir=$work/$name
 mkdir -p "$dir"
 install -m755 "$bin" "$dir/frameling"
 cp -r "$root/public/help" "$dir/help"
+[ -d "$root/native/help" ] && cp "$root"/native/help/* "$dir/help"/ || true
 cp "$root/LICENSE" "$dir/"
 install -m644 "$root/build/icons/256x256.png" "$dir/frameling-native.png"
 # Launched from wherever it is unpacked or from the PATH, so the entry names no folder.
@@ -43,6 +44,7 @@ app=$work/Frameling.AppDir
 install -Dm755 "$bin" "$app/usr/bin/frameling"
 mkdir -p "$app/usr/share/frameling"
 cp -r "$root/public/help" "$app/usr/share/frameling/help"
+[ -d "$root/native/help" ] && cp "$root"/native/help/* "$app/usr/share/frameling/help"/ || true
 install -Dm644 "$root/build/icons/256x256.png" "$app/usr/share/icons/hicolor/256x256/apps/frameling-native.png"
 install -Dm644 "$root/build/icons/256x256.png" "$app/frameling-native.png"
 mkdir -p "$app/usr/share/applications"

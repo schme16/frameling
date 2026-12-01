@@ -20,6 +20,7 @@ dir=$work/$name
 mkdir -p "$dir"
 cp "$bin" "$dir/frameling.exe"
 cp -r "$root/public/help" "$dir/help"
+[ -d "$root/native/help" ] && cp "$root"/native/help/* "$dir/help"/ || true
 cp "$root/LICENSE" "$dir/LICENSE"
 # Signed first (when a certificate was given), so what is zipped and what the installer carries are the same signed program.
 if [ -n "${SIGN_COMMAND:-}" ]; then eval "$SIGN_COMMAND \"\$(cygpath -w \"$dir/frameling.exe\")\""; fi

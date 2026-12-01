@@ -20,6 +20,7 @@ app=$work/Frameling.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m755 "$bin" "$app/Contents/MacOS/frameling"
 cp -r "$root/public/help" "$app/Contents/Resources/help"
+[ -d "$root/native/help" ] && cp "$root"/native/help/* "$app/Contents/Resources/help"/ || true
 python3 "$root/native/packaging/make-icons.py" "$root/build/icons" "$work/icons" > /dev/null
 cp "$work/icons/frameling.icns" "$app/Contents/Resources/frameling.icns"
 sed "s|@VERSION@|$version|g" "$root/native/packaging/Info.plist" > "$app/Contents/Info.plist"
