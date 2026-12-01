@@ -105,7 +105,7 @@ impl ToolState {
 #[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), clone_stamp: Default::default(), clone_file: None, clone_source: None, clone_forget: false, version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), clone_stamp: Default::default(), clone_file: None, clone_source: None, clone_forget: false, version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), gest_acts: Vec::new(), gest_info: Default::default(), mirror: Default::default(), cling: 5.0 }
     }
 
     /// What was remembered of the brush, colours, looping and onion skin (`remembered` in `tools.json`).
