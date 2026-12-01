@@ -240,7 +240,7 @@ pub(super) fn clip_select(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, width: f32) 
     ui::gap(ui, 6.0);
 }
 
-fn number_field(ui: &mut Ui, cx: &Cx, id: &str, label: &str, small: &str, text: &mut String, max: u32, width: f32) -> Option<u32> {
+pub(super) fn number_field(ui: &mut Ui, cx: &Cx, id: &str, label: &str, small: &str, text: &mut String, max: u32, width: f32) -> Option<u32> {
     ui.vertical(|ui| {
         ui.set_width(width);
         ui::words(ui, label, 700, cx.look.metrics().fs, cx.pal.text, cx.look, width);
