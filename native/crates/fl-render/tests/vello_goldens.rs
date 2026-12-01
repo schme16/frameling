@@ -74,7 +74,7 @@ fn limits_catch_a_quarter_pixel_shift() {
         let skip = usize::from(opts.background && doc["background"].is_string());
         for op in scene.ops.iter_mut().skip(skip) {
             if let fl_render::Op::Fill { path, .. } = op {
-                path.apply_affine(kurbo::Affine::translate((0.25, 0.25)));
+                path.make_mut().apply_affine(kurbo::Affine::translate((0.25, 0.25)));
             }
         }
         let img = render_cpu(&scene, CpuOptions::default()).unwrap();

@@ -13,6 +13,7 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::cache::{Fresh, Hasher, Reader};
 use fl_doc::jv::{f_or, list, s};
 use fl_format::load::Blobs;
 use kurbo::{Affine, Point, Rect};
@@ -233,12 +234,18 @@ fn tile_origin(doc: &Value) -> (f64, f64) {
 
 /// A tilemap drawing at `frame`: the bitmaps to lay on the picture, usually one. `m` is the layer's matrix to the picture.
 pub fn tilemap(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_size: f64, m: &Affine, view: (f64, f64)) -> Vec<Placed> {
-    tilemap_with(doc, blobs, d, frame, pixel_size, m, view, MAP_BITMAP_MAX_PIXELS)
+    tilemap_cached(doc, blobs, d, frame, pixel_size, m, view, None)
+}
+
+/// [`tilemap`] that keeps the bitmap it lays in the caches (`cache.rs`) and finds it there the next time.
+#[allow(clippy::too_many_arguments)]
+pub fn tilemap_cached(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_size: f64, m: &Affine, view: (f64, f64), cache: Option<(&Reader, &mut Fresh)>) -> Vec<Placed> {
+    tilemap_with(doc, blobs, d, frame, pixel_size, m, view, MAP_BITMAP_MAX_PIXELS, cache)
 }
 
 /// [`tilemap`] with the biggest bitmap it will lay as an argument, so a test can force the tile-by-tile path.
 #[allow(clippy::too_many_arguments)]
-pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_size: f64, m: &Affine, view: (f64, f64), max_pixels: u64) -> Vec<Placed> {
+pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_size: f64, m: &Affine, view: (f64, f64), max_pixels: u64, cache: Option<(&Reader, &mut Fresh)>) -> Vec<Placed> {
     let ts = doc.get("tileset");
     let tw = ts.map_or(DEFAULT_TILE_SIZE, |t| f_or(t, "tileWidth", DEFAULT_TILE_SIZE));
     let th = ts.map_or(DEFAULT_TILE_SIZE, |t| f_or(t, "tileHeight", DEFAULT_TILE_SIZE));
@@ -260,6 +267,46 @@ pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_siz
     let (bw, bh) = ((c1 - c0) as u64 * tw as u64, (r1 - r0) as u64 * th as u64);
     if bw * bh <= max_pixels && bw <= MAX_SIDE as u64 && bh <= MAX_SIDE as u64 {
         let (bw, bh) = (bw as i64, bh as i64);
+        let place = t * Affine::translate(((c0 * tw) as f64, (r0 * th) as f64));
+        // The bitmap is worked out from the cells in view, the size of a tile and the pixels of each tile the cells use.
+        let mut key = None;
+        if let Some((reader, _)) = &cache {
+            let mut h = Hasher::default();
+            for v in [tw, th, c0, c1, r0, r1] {
+                h.u64(v as u64);
+            }
+            let mut used: Vec<u32> = Vec::new();
+            for row in r0..r1 {
+                for col in c0..c1 {
+                    let v = cell(col, row);
+                    h.u64(v as u64);
+                    let k = v & KEY_MASK;
+                    if k != 0 && !used.contains(&k) {
+                        used.push(k);
+                    }
+                }
+            }
+            used.sort_unstable();
+            for k in used {
+                h.u64(k as u64);
+                match tiles.get(k) {
+                    Some(src) => {
+                        h.u64(src.w as u64 | (src.h as u64) << 32);
+                        for c in src.bytes.chunks(8) {
+                            let mut b = [0u8; 8];
+                            b[..c.len()].copy_from_slice(c);
+                            h.u64(u64::from_le_bytes(b));
+                        }
+                    }
+                    None => h.u64(u64::MAX),
+                }
+            }
+            let k = h.key();
+            if let Some(bmp) = reader.bitmap(k) {
+                return vec![(bmp, place)];
+            }
+            key = Some(k);
+        }
         let mut out = vec![0u8; (bw * bh * 4) as usize];
         for row in r0..r1 {
             for col in c0..c1 {
@@ -273,7 +320,11 @@ pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_siz
                 }
             }
         }
-        return vec![(Arc::new(Bitmap::new(bw as u32, bh as u32, out)), t * Affine::translate(((c0 * tw) as f64, (r0 * th) as f64)))];
+        let bmp = Arc::new(Bitmap::new(bw as u32, bh as u32, out));
+        if let (Some(k), Some((_, fresh))) = (key, cache) {
+            fresh.bitmap(k, bmp.clone());
+        }
+        return vec![(bmp, place)];
     }
     // Too much to keep as one bitmap: each tile in view on its own.
     let mut out = Vec::new();

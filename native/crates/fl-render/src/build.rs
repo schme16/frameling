@@ -13,13 +13,16 @@ use fl_format::types::{FillShape, Gradient as FGradient, GradientKind, LineCap, 
 use fl_geom::bezier::sp_points;
 use fl_geom::line_style::{dash_offset_px, dash_px, expand_stroke, has_line_style, ExpandOptions};
 use fl_geom::outline::compute_outline;
+use rayon::prelude::*;
+use std::sync::Arc;
 use kurbo::{Affine, BezPath, Cap, Dashes, Join, Point, Rect, Shape, Stroke, StrokeOpts};
 use serde_json::Value;
 use vello::peniko::color::{AlphaColor, Srgb};
 use vello::peniko::{BlendMode, ColorStop, ColorStops, Compose, Extend, Fill, Gradient, InterpolationAlphaSpace, Mix};
 
+use crate::cache::{self, Fresh, Hasher};
 use crate::pixels;
-use crate::scene::{Op, Paint, RenderOptions, Scene, View};
+use crate::scene::{Op, Paint, RenderOptions, Scene, SharedPath, View};
 
 /// A frame of a document as ops.
 pub fn build_scene(doc: &Value, frame: f64, opts: &RenderOptions, view: &View) -> Scene {
@@ -28,30 +31,112 @@ pub fn build_scene(doc: &Value, frame: f64, opts: &RenderOptions, view: &View) -
 
 /// A frame of a document as ops, with the bytes its pixel drawings keep outside the document (`Loaded::blobs`).
 pub fn build_scene_blobs(doc: &Value, blobs: &Blobs, frame: f64, opts: &RenderOptions, view: &View) -> Scene {
-    let mut b = Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams };
-    b.frame(opts, Affine::new(view.transform));
-    if opts.dither {
-        crate::dither::dither_gradients(&mut b.scene);
-    }
-    b.scene
+    cache::frame(|cache| {
+        let mut b = Builder::new(doc, blobs, frame, opts, view, cache);
+        b.frame(opts, Affine::new(view.transform));
+        if opts.dither {
+            crate::dither::dither_gradients(&mut b.scene, cache, &mut b.fresh);
+        }
+        (b.scene, b.fresh)
+    })
 }
 
 /// Some of a frame's layers drawn plain, one after another and in the order given: the ghosts of the onion skin, the empty frame
 /// ghost and the light table. The drawings are posed at `frame`, and moved by the camera as it is at `camera_frame` (the frame on
 /// screen), at full strength: no layer opacity, blend, clipping, mask or effects (the canvas shows ghosts as plain shapes).
 pub fn build_ghost_scene(doc: &Value, blobs: &Blobs, frame: f64, camera_frame: f64, layer_ids: &[&str], opts: &RenderOptions, view: &View) -> Scene {
-    let mut b = Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams };
-    let cam = if opts.camera { camera_view_at(doc, camera_frame) } else { None };
-    for id in layer_ids {
-        if let Some(l) = list(doc, "layers").iter().find(|l| s(l, "id") == Some(id)) {
-            b.layer_content(l, Affine::new(view.transform), cam.as_ref());
+    cache::frame(|cache| {
+        let mut b = Builder::new(doc, blobs, frame, opts, view, cache);
+        let cam = if opts.camera { camera_view_at(doc, camera_frame) } else { None };
+        for id in layer_ids {
+            if let Some(l) = list(doc, "layers").iter().find(|l| s(l, "id") == Some(id)) {
+                b.layer_content(l, Affine::new(view.transform), cam.as_ref());
+            }
         }
-    }
-    if opts.dither {
-        crate::dither::dither_gradients(&mut b.scene);
-    }
-    b.scene
+        if opts.dither {
+            crate::dither::dither_gradients(&mut b.scene, cache, &mut b.fresh);
+        }
+        (b.scene, b.fresh)
+    })
 }
+
+/// A brush stroke worked out: its path in the view (None when nothing of it shows).
+type Stroke1 = Option<SharedPath>;
+
+/// What working out a brush stroke's path needs, apart from the stroke: the caches, the cut and the view. Separate from the
+/// builder so it can go to many threads.
+struct StrokeCtx<'a> {
+    cache: &'a cache::Reader,
+    flatten: Option<f64>,
+    w: f64,
+    h: f64,
+    m: Affine,
+}
+
+impl StrokeCtx<'_> {
+    /// One brush stroke's path in the view: from the caches when it is there, otherwise worked out (its outline in its own space,
+    /// then moved, cut into straight pieces and left out if none of it is in view) and noted for the caches. Reads the shape
+    /// itself, so it can run on many threads.
+    fn path_of(&self, sh: &Value, fresh: &mut Fresh) -> Stroke1 {
+        let (cache, m) = (self.cache, &self.m);
+        // What the outline is worked out from: all of the shape but its name and its paint.
+        let mut h = Hasher::default();
+        h.value(sh, &["id", "color", "opacity", "effects"]);
+        let local_key = h.key();
+        h.u64(self.flatten.map_or(0, f64::to_bits));
+        h.u64(self.w.to_bits());
+        h.u64(self.h.to_bits());
+        for c in m.as_coeffs() {
+            h.f64(c);
+        }
+        let view_key = h.key();
+        if let Some(path) = cache.path(view_key) {
+            return path;
+        }
+        let local = match cache.outline(local_key) {
+            Some(p) => p,
+            None => match serde_json::from_value::<StrokeShape>(sh.clone()) {
+                Ok(t) => {
+                    let p = Arc::new(outline_path(&compute_outline(&t, false)));
+                    fresh.outline(local_key, p.clone());
+                    p
+                }
+                // Not a stroke it can read: nothing is drawn, and that is kept too.
+                Err(_) => {
+                    fresh.path(view_key, None);
+                    return None;
+                }
+            },
+        };
+        let path = to_view(&(*m * &*local), self.flatten, self.w, self.h).map(SharedPath::from);
+        fresh.path(view_key, path.clone());
+        path
+    }
+}
+
+/// A view-space path as it is drawn: cut into straight pieces (when the builder does that), or None when it is empty or none of
+/// it can show.
+fn to_view(path: &BezPath, flatten: Option<f64>, w: f64, h: f64) -> Option<BezPath> {
+    if path.elements().is_empty() {
+        return None;
+    }
+    let bb = path.control_box();
+    if bb.x1 < -2.0 || bb.y1 < -2.0 || bb.x0 > w + 2.0 || bb.y0 > h + 2.0 {
+        return None;
+    }
+    Some(match flatten {
+        Some(tol) => {
+            let mut flat = BezPath::new();
+            kurbo::flatten(path.iter(), tol, |el| flat.push(el));
+            flat
+        }
+        None => path.clone(),
+    })
+}
+
+/// A drawing with at least this many shapes has its strokes worked out on several threads, in chunks of `CHUNK`.
+const PARALLEL_FROM: usize = 64;
+const CHUNK: usize = 16;
 
 pub(crate) struct Builder<'a> {
     pub(crate) doc: &'a Value,
@@ -63,6 +148,17 @@ pub(crate) struct Builder<'a> {
     pub(crate) h: f64,
     flatten: Option<f64>,
     seams: bool,
+    cache: &'a cache::Reader,
+    /// What this frame worked out that the caches did not have, added to them when the frame is done.
+    pub(crate) fresh: Fresh,
+    /// The ops (of the layer being drawn) that are brush strokes, which the seam fix leaves alone.
+    strokes: Vec<usize>,
+}
+
+impl<'a> Builder<'a> {
+    fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
+        Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new() }
+    }
 }
 
 /// The colour of a CSS hex string, with `alpha` times its own alpha.
@@ -119,12 +215,12 @@ impl Builder<'_> {
             None => view,
         };
         let Some(d) = pose_at(&self.kinds, self.doc, l, self.frame, 0) else { return };
-        let d = d.into_owned();
         let ps = if kind == "vector" { 1.0 } else { f_or(l, "pixelSize", 1.0) };
         let start = self.scene.ops.len();
+        self.strokes.clear();
         self.drawing(&d, &m, ps, self.frame);
         if self.seams {
-            crate::seams::fix(&mut self.scene.ops, start);
+            crate::seams::fix(&mut self.scene.ops, start, &self.strokes);
         }
     }
 
@@ -134,8 +230,13 @@ impl Builder<'_> {
     fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
         match s(d, "kind") {
             Some("vector") => {
-                for sh in list(d, "shapes") {
-                    self.shape(sh, m);
+                let shapes = list(d, "shapes");
+                let strokes = self.strokes_of(shapes, m);
+                for (sh, st) in shapes.iter().zip(strokes) {
+                    match st {
+                        Some(st) => self.stroke_op(sh, st),
+                        None => self.shape(sh, m),
+                    }
                 }
             }
             Some("pixel") => {
@@ -144,11 +245,18 @@ impl Builder<'_> {
                 }
             }
             Some("tilemap") => {
-                for p in pixels::tilemap(self.doc, self.blobs, d, frame, ps, m, (self.w, self.h)) {
+                let placed = pixels::tilemap_cached(self.doc, self.blobs, d, frame, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh)));
+                for p in placed {
                     self.image(p);
                 }
             }
             _ => {}
+        }
+    }
+
+    fn flag_effects(&mut self, sh: &Value) {
+        if list(sh, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
+            self.flag("shape effects");
         }
     }
 
@@ -160,14 +268,15 @@ impl Builder<'_> {
             }
             return;
         }
-        if list(sh, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
-            self.flag("shape effects");
+        if ty != "stroke" {
+            self.flag_effects(sh);
         }
         match ty {
             "stroke" => {
-                if let Ok(t) = serde_json::from_value::<StrokeShape>(sh.clone()) {
-                    self.brush_stroke(&t, m);
-                }
+                let mut fresh = Fresh::default();
+                let st = StrokeCtx { cache: self.cache, flatten: self.flatten, w: self.w, h: self.h, m: *m }.path_of(sh, &mut fresh);
+                self.fresh.append(fresh);
+                self.stroke_op(sh, st);
             }
             "fill" => {
                 if let Ok(t) = serde_json::from_value::<FillShape>(sh.clone()) {
@@ -190,10 +299,46 @@ impl Builder<'_> {
         }
     }
 
-    fn brush_stroke(&mut self, t: &StrokeShape, m: &Affine) {
-        let outline = compute_outline(t, false);
-        let path = outline_path(&outline);
-        self.fill(&path.transformed(m), Fill::NonZero, Paint::Solid(colour(&t.color, t.opacity)), m);
+    /// The finished paths of a drawing's brush strokes (None for every shape that is not one), worked out on all the machine's
+    /// threads when there are many, and kept for the next frame.
+    fn strokes_of(&mut self, shapes: &[Value], m: &Affine) -> Vec<Option<Stroke1>> {
+        let is_stroke = |sh: &Value| s(sh, "type") == Some("stroke");
+        if !shapes.iter().any(is_stroke) {
+            return vec![None; shapes.len()];
+        }
+        let this = StrokeCtx { cache: self.cache, flatten: self.flatten, w: self.w, h: self.h, m: *m };
+        let work = |sh: &Value, fresh: &mut Fresh| is_stroke(sh).then(|| this.path_of(sh, fresh));
+        if shapes.len() < PARALLEL_FROM {
+            let mut fresh = Fresh::default();
+            let out = shapes.iter().map(|sh| work(sh, &mut fresh)).collect();
+            self.fresh.append(fresh);
+            return out;
+        }
+        let parts: Vec<(Vec<Option<Stroke1>>, Fresh)> = shapes
+            .par_chunks(CHUNK)
+            .map(|chunk| {
+                let mut fresh = Fresh::default();
+                (chunk.iter().map(|sh| work(sh, &mut fresh)).collect::<Vec<_>>(), fresh)
+            })
+            .collect();
+        let mut out = Vec::with_capacity(shapes.len());
+        for (v, fresh) in parts {
+            out.extend(v);
+            self.fresh.append(fresh);
+        }
+        out
+    }
+
+    /// Adds a stroke worked out by [`StrokeCtx::path_of`].
+    fn stroke_op(&mut self, sh: &Value, st: Stroke1) {
+        self.flag_effects(sh);
+        let (Some(path), Some(color), Some(opacity)) = (st, s(sh, "color"), sh.get("opacity").and_then(Value::as_f64)) else { return };
+        let c = colour(color, opacity);
+        if c.components[3] <= 0.0 {
+            return;
+        }
+        self.strokes.push(self.scene.ops.len());
+        self.scene.ops.push(Op::Fill { path, rule: Fill::NonZero, paint: Paint::Solid(c) });
     }
 
     fn plain_path(&mut self, s: &PathShape, m: &Affine) {
@@ -328,7 +473,7 @@ impl Builder<'_> {
             let amount = f_or(t, "amount", 0.0).min(1.0);
             let c = colour(s(t, "color").unwrap_or("#000000"), 1.0);
             self.scene.ops.push(Op::PushLayer { clip: None, blend: BlendMode::new(Mix::Normal, Compose::SrcAtop), alpha: amount as f32 });
-            self.scene.ops.push(Op::Fill { path: rect_path(0.0, 0.0, self.w, self.h), rule: Fill::NonZero, paint: Paint::Solid(c) });
+            self.scene.ops.push(Op::Fill { path: rect_path(0.0, 0.0, self.w, self.h).into(), rule: Fill::NonZero, paint: Paint::Solid(c) });
             self.scene.ops.push(Op::PopLayer);
         }
         if group {
@@ -355,26 +500,15 @@ impl Builder<'_> {
 
     /// Adds a fill of a view-space path, unless nothing of it can show.
     fn fill(&mut self, path: &BezPath, rule: Fill, paint: Paint, _m: &Affine) {
-        if path.elements().is_empty() {
-            return;
-        }
         if matches!(&paint, Paint::Solid(c) if c.components[3] <= 0.0) {
             return;
         }
-        let bb = path.control_box();
-        if bb.x1 < -2.0 || bb.y1 < -2.0 || bb.x0 > self.w + 2.0 || bb.y0 > self.h + 2.0 {
-            return;
+        if let Some(path) = to_view(path, self.flatten, self.w, self.h) {
+            self.scene.ops.push(Op::Fill { path: path.into(), rule, paint });
         }
-        let path = match self.flatten {
-            Some(tol) => {
-                let mut flat = BezPath::new();
-                kurbo::flatten(path.iter(), tol, |el| flat.push(el));
-                flat
-            }
-            None => path.clone(),
-        };
-        self.scene.ops.push(Op::Fill { path, rule, paint });
     }
+
+
 }
 
 trait Transformed {

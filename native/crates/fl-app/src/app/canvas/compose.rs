@@ -89,7 +89,7 @@ fn faint(ops: &mut Vec<Op>, ghost: Scene, alpha: f64, tint: Option<&str>, size: 
         // Source-in: the colour only where the ghost drew, with the ghost's own strength.
         ops.push(Op::PushLayer { clip: None, blend: BlendMode::new(Mix::Normal, Compose::SrcIn), alpha: 1.0 });
         let c = fl_doc::gradient::rgba(t);
-        ops.push(Op::Fill { path: kurbo::Rect::new(0.0, 0.0, size.0 as f64, size.1 as f64).to_path(0.1), rule: Fill::NonZero, paint: solid(c) });
+        ops.push(Op::Fill { path: kurbo::Rect::new(0.0, 0.0, size.0 as f64, size.1 as f64).to_path(0.1).into(), rule: Fill::NonZero, paint: solid(c) });
         ops.push(Op::PopLayer);
     }
     ops.push(Op::PopLayer);
@@ -132,7 +132,7 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
         Some(bg) => {
             let c = fl_doc::gradient::rgba(bg);
             if c[3] > 0.0 {
-                sc.ops.push(Op::Fill { path: rect_path(page.x0, page.y0, page.width(), page.height(), &to_view), rule: Fill::NonZero, paint: solid(c) });
+                sc.ops.push(Op::Fill { path: rect_path(page.x0, page.y0, page.width(), page.height(), &to_view).into(), rule: Fill::NonZero, paint: solid(c) });
             }
         }
     }

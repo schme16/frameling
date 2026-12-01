@@ -104,7 +104,7 @@ impl Pass for CpuPass {
                     ctx.push_layer(clip.as_ref(), Some(cpu_blend(*blend)), Some(*alpha), None, None);
                 }
                 // A pixel layer is cut out into a pass of its own before it gets here; if one is left it is drawn plainly.
-                Item::Op(Op::PushPixelLayer { alpha, .. }) => {
+                Item::Op(Op::PushPassLayer { alpha, .. }) => {
                     ctx.set_fill_rule(Fill::NonZero);
                     ctx.push_layer(None, None, Some(*alpha), None, None);
                 }
