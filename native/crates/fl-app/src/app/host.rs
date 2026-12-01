@@ -138,8 +138,7 @@ impl App {
         let theme_fill = Rc::new(RefCell::new(crate::app::colours::theme_fill_of(shell.palette())));
         crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
         dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone())));
-        crate::app::layers::register(&mut shell.commands, &store, &shell.prefs_win.choices);
-        dock.plug(Box::new(crate::app::layers::LayersPanel::new(shell.prefs_win.choices.clone())));
+        dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
         let window_h = Rc::new(std::cell::Cell::new(900.0));

@@ -12,7 +12,7 @@ use fl_doc::store::Store;
 use fl_doc::tl::effects_edit::Node;
 use serde_json::Value;
 
-use super::edit::menu::{Entry, Item};
+use super::edit::menu::{Entry, Item, SliderRow};
 use super::edit::Hub;
 use super::layer_extras::{is_solo, label_words, LAYER_LABELS};
 
@@ -112,15 +112,19 @@ fn basics(doc: &Value, l: &Value, acts: &Acts, thing: &str) -> Vec<Entry> {
     out
 }
 
-fn opacity_items(l: &Value) -> Vec<Entry> {
+/// How see-through a layer is, as a slider you drag in the menu (`OpacitySlider`).
+fn opacity_slider(l: &Value) -> Entry {
     let id = s_or_empty(l, "id").to_string();
     let now = if l.get("opacity").is_some() { f(l, "opacity") } else { 1.0 };
-    let mut out = vec![Entry::Heading(format!("See-through: {}%", (now * 100.0).round()))];
-    for (words, v) in [("Solid (100%)", 1.0), ("75%", 0.75), ("50%", 0.5), ("25%", 0.25)] {
-        let id = id.clone();
-        out.push(Entry::Item(run_say(words, move |o| o.set_layer_opacity(&id, v)).checked((now - v).abs() < 0.005)));
-    }
-    out
+    let layer = id.clone();
+    Entry::Slider(SliderRow {
+        id,
+        label: "See-through".into(),
+        percent: (now * 100.0).round(),
+        set: Rc::new(move |store, hub, v| {
+            hub.run_say(store, |o| o.set_layer_opacity(&layer, v / 100.0));
+        }),
+    })
 }
 
 /// The look entries for a layer's menu (`lookMenu`): clipping, masks and folders. Effects and blend are another part.
@@ -153,7 +157,7 @@ pub fn layer_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
     let Some(l) = list(doc, "layers").iter().find(|x| s_or_empty(x, "id") == layer_id) else { return Vec::new() };
     let id = layer_id.to_string();
     let mut out = vec![Entry::Heading(format!("{} ({})", s_or_empty(l, "name"), say_kind(l)))];
-    out.extend(opacity_items(l));
+    out.push(opacity_slider(l));
     out.push(Entry::Sep);
     out.extend(basics(doc, l, acts, "layer"));
     out.push(Entry::Sep);
@@ -175,7 +179,7 @@ pub fn layer_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
     out.push(Entry::Item(Item::new("None (the usual colour)", move |store, hub| hub.ops(store).set_layer_label(&a, None)).checked(label.is_none())));
     for c in LAYER_LABELS {
         let a = id.clone();
-        out.push(Entry::Item(Item::new(label_words(c), move |store, hub| hub.ops(store).set_layer_label(&a, Some(c))).checked(label == Some(c))));
+        out.push(Entry::Item(Item::new(label_words(c), move |store, hub| hub.ops(store).set_layer_label(&a, Some(c))).checked(label == Some(c)).swatch(c)));
     }
     out.push(Entry::Sep);
     let (a, b) = (id.clone(), id.clone());
@@ -224,6 +228,7 @@ pub fn half_menu(doc: &Value, layer_id: &str, _acts: &Acts) -> Vec<Entry> {
         Entry::Item(run_say(if visible { "Hide this half" } else { "Show this half" }, move |o| o.set_layer_visible(&a, !visible))),
         Entry::Item(run_say(if locked { "Unlock this half" } else { "Lock this half (protect it from changes)" }, move |o| o.set_layer_locked(&b, !locked))),
         Entry::Item(run_say(if onion_off { "Show this half in the onion skin" } else { "Leave this half out of the onion skin" }, move |o| o.set_layer_onion(&c, onion_off))),
+        opacity_slider(h),
         Entry::Sep,
     ];
     let (r, e, g, x) = (id.clone(), id.clone(), id.clone(), id.clone());
@@ -344,6 +349,7 @@ pub fn labels(entries: &[Entry]) -> Vec<String> {
         .filter_map(|e| match e {
             Entry::Item(i) => Some(i.label.clone()),
             Entry::Heading(h) => Some(format!("# {h}")),
+            Entry::Slider(sl) => Some(format!("~ {}", sl.label)),
             Entry::Sep => None,
         })
         .collect()

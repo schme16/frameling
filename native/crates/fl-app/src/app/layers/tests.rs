@@ -5,7 +5,9 @@ use super::*;
 use crate::app::colours::{ColoursPanel, Recent};
 use crate::app::tool_options::{ToolOptionsPanel, ToolState};
 use egui::{pos2, Event, Modifiers, PointerButton, RawInput};
+use fl_doc::choices::Choices;
 use fl_doc::store::Store;
+use std::cell::RefCell;
 use serde_json::json;
 
 fn doc() -> Value {
@@ -17,6 +19,10 @@ fn doc() -> Value {
         ],
         "folders": {"f": {"id": "f", "name": "Folder", "visible": true, "opacity": 1}},
         "drawings": {}, "clips": [], "markers": [], "swatches": [{"id": "s1", "name": "Ink", "color": "#1d1b26"}]})
+}
+
+fn hub() -> Rc<Hub> {
+    Hub::new(fl_doc::choices::Choices::new(fl_doc::owners::Owners::new(), None), crate::app::ask::Queue::new(false))
 }
 
 struct Rig {
@@ -81,7 +87,7 @@ fn button_at(i: usize, n: usize) -> egui::Pos2 {
 #[test]
 fn the_eye_hides_a_layer_as_one_undo_step_and_the_lock_locks_it() {
     let mut r = Rig::new();
-    let mut p = LayersPanel::new(Choices::new(fl_doc::owners::Owners::new(), None));
+    let mut p = LayersPanel::new(hub());
     r.settle(&mut p);
     // The list is Top, Folder, Inside, Under: the eye of the top layer is three places in from the right.
     r.click(&mut p, button_at(0, 3));
@@ -97,7 +103,7 @@ fn the_eye_hides_a_layer_as_one_undo_step_and_the_lock_locks_it() {
 #[test]
 fn a_row_click_picks_the_layer_and_a_folder_twisty_shuts_the_folder() {
     let mut r = Rig::new();
-    let mut p = LayersPanel::new(Choices::new(fl_doc::owners::Owners::new(), None));
+    let mut p = LayersPanel::new(hub());
     r.settle(&mut p);
     r.click(&mut p, pos2(150.0, AREA.top() + TOOLS_H + 3.0 * ROW_H + ROW_H / 2.0));
     assert_eq!(r.store.borrow().ui().active_layer_id.as_deref(), Some("a"));
@@ -114,7 +120,7 @@ fn the_three_panels_draw_and_say_how_tall_a_section_is() {
     let recent = Rc::new(RefCell::new(Recent::unsaved(vec!["#ff0000".into()])));
     let mut colours = ColoursPanel::new(recent, Rc::new(RefCell::new("#ffc94a".into())));
     let mut tool = ToolOptionsPanel::new(Rc::new(RefCell::new(ToolState::unsaved())), Choices::new(fl_doc::owners::Owners::new(), None));
-    let mut layers = LayersPanel::new(Choices::new(fl_doc::owners::Owners::new(), None));
+    let mut layers = LayersPanel::new(hub());
     for p in [&mut colours as &mut dyn Panel, &mut tool, &mut layers] {
         r.settle(p);
         let h = p.section_height().expect("a section height");
@@ -147,4 +153,25 @@ fn a_colour_picked_in_the_panel_is_the_colour_drawing_uses() {
     });
     assert!(found.is_some(), "no swatch was found by clicking up the panel");
     assert_eq!(recent.borrow().list(), ["#1d1b26"]);
+}
+
+#[test]
+fn each_layers_command_registers_once() {
+    use crate::app::shell::commands::CommandTable;
+    use crate::app::timeline::TimelinePanel;
+    let store = Rc::new(RefCell::new(Store::new(doc())));
+    let choices = Choices::new(fl_doc::owners::Owners::new(), None);
+    let hub = Hub::new(choices.clone(), crate::app::ask::Queue::new(false));
+    let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
+    let mut table = CommandTable::with_builtins();
+    timeline.borrow().register(&mut table);
+    crate::app::timeline::edit::commands::register(&mut table, &store, &timeline, &hub);
+    let draw = crate::app::draw::Draw::new();
+    crate::app::draw::commands::register(&mut table, &store, &choices, &crate::app::ask::Queue::new(false), &draw.cmds, &draw.clip_has);
+    crate::app::colours::register(&mut table, &store, Rc::new(RefCell::new("#ffc94a".into())));
+    assert!(table.registered_twice().is_empty(), "registered more than once: {:?}", table.registered_twice());
+    // The ones the Layers panel's buttons and menu lean on are all there.
+    for id in ["layers.addVector", "layers.addPixel", "layers.delete", "layers.duplicate", "layers.up", "layers.down", "layers.toggleVisible", "layers.toggleLocked", "layers.addMask"] {
+        assert!(table.has(id), "{id}");
+    }
 }

@@ -2,7 +2,9 @@
 
 use fl_doc::colour::*;
 use fl_doc::doc::set_uid_source;
-use fl_doc::layer_ops::{Drop as DropAt, Layers, Node, SoloMemory, Target, Why};
+use fl_doc::tl::blend::{Target, BLEND_MODES};
+use fl_doc::tl::effects_edit::{Drop as DropAt, Node};
+use fl_doc::tl::ops::{Behave, Ops, Outcome, SoloMemory};
 use fl_doc::store::{Store, UiPatch};
 use fl_doc::tool_options::*;
 use serde_json::{json, Value};
@@ -361,19 +363,14 @@ fn the_size_range_and_the_brush_controls_match() {
         close(&json!({"pencilSize": t.pencil_size, "eraserSize": t.eraser_size, "pencilClean": t.pencil_clean}), &c["read"], 0.0, "saved");
     }
     let want: Vec<(String, String, String)> = g["blends"].as_array().unwrap().iter().map(|b| (s(b, "mode").to_string(), s(b, "label").to_string(), s(b, "term").to_string())).collect();
-    let got: Vec<(String, String, String)> = fl_doc::layer_ops::BLEND_MODES.iter().map(|b| (b.0.to_string(), b.1.to_string(), b.2.to_string())).collect();
+    let got: Vec<(String, String, String)> = BLEND_MODES.iter().map(|b| (b.0.to_string(), b.1.to_string(), b.2.to_string())).collect();
     assert_eq!(got, want);
 }
 
 // ------------------------------------------------------------------------------------------------ layers
 
-fn act_outcome(o: Result<Option<String>, Why>) -> Value {
-    match o {
-        Ok(id) => json!({"ok": true, "reason": null, "id": id}),
-        Err(Why::NoLayer) => json!({"ok": false, "reason": "no-layer", "id": null}),
-        Err(Why::LastLayer) => json!({"ok": false, "reason": "last-layer", "id": null}),
-        Err(Why::NoChange) => json!({"ok": false, "reason": "no-change", "id": null}),
-    }
+fn act_outcome(o: Outcome) -> Value {
+    json!({"ok": o.ok, "reason": o.reason.map(|r| r.name()), "id": o.id})
 }
 
 fn node(v: &Value) -> Node {
@@ -395,12 +392,12 @@ fn the_layer_edits_match() {
         })));
         let mut st = Store::new(sc["doc"].clone());
         st.set_history_steps(300.0);
-        let mut solo: Option<SoloMemory> = None;
+        let mut solo = SoloMemory::default();
         for (i, (a, want)) in sc["actions"].as_array().unwrap().iter().zip(sc["after"].as_array().unwrap()).enumerate() {
             let at = format!("{name}, action {i} {a}");
             let mut res: Value = Value::Null;
             {
-                let mut l = Layers::new(&mut st);
+                let mut l = Ops::new(&mut st, Behave::default());
                 fn above(a: &Value) -> Option<Option<&str>> {
                     a.get("above").map(|v| v.as_str())
                 }
@@ -419,16 +416,15 @@ fn the_layer_edits_match() {
                     "opacity" => res = act_outcome(l.set_layer_opacity(s(a, "id"), n(&a["value"]))),
                     "blend" => {
                         let mode = s(a, "mode");
-                        let label = fl_doc::layer_ops::blend_label(mode).to_string();
                         let t = match a.get("layer").and_then(Value::as_str) {
                             Some(id) => Target::Layer(id),
                             None => Target::Folder(s(a, "folder")),
                         };
-                        res = json!(l.set_blend(t, mode, &label).is_ok());
+                        res = json!(l.set_blend(t, mode));
                     }
-                    "renameFolder" => res = json!(l.rename_folder(s(a, "id"), s(a, "name")).is_ok()),
-                    "folderVisible" => res = json!(l.set_folder_visible(s(a, "id"), a["on"].as_bool().unwrap()).is_ok()),
-                    "folderOpacity" => res = json!(l.set_folder_opacity(s(a, "id"), n(&a["value"])).is_ok()),
+                    "renameFolder" => res = json!(l.rename_folder(s(a, "id"), s(a, "name"))),
+                    "folderVisible" => res = json!(l.set_folder_visible(s(a, "id"), a["on"].as_bool().unwrap())),
+                    "folderOpacity" => res = json!(l.set_folder_opacity(s(a, "id"), n(&a["value"]))),
                     "moveNode" => {
                         let at = match s(a, "where") {
                             "above" => DropAt::Above,
@@ -436,7 +432,7 @@ fn the_layer_edits_match() {
                             "into" => DropAt::Into,
                             _ => DropAt::IntoBottom,
                         };
-                        res = json!(l.move_node(&node(&a["drag"]), &node(&a["target"]), at).is_ok());
+                        res = json!(l.move_node(&node(&a["drag"]), &node(&a["target"]), at));
                     }
                     _ => {}
                 }

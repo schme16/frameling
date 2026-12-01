@@ -3,7 +3,7 @@
 
 use fl_doc::folders::{layer_tree, TreeNode};
 use fl_doc::jv::{f_or, s, s_or_empty};
-use fl_doc::layer_ops::{Drop, Node};
+use fl_doc::tl::effects_edit::{Drop, Node};
 use serde_json::Value;
 use std::collections::HashSet;
 

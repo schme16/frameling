@@ -1,0 +1,7 @@
+Native layers tidy. In each picture Electron is on the left, native on the right.
+
+layer-menu-dark-side-by-side.png, layer-menu-light-side-by-side.png: a layer's menu (right-click a layer's name in the timeline).
+Native now has today's See-through slider at the top (drag it, one Undo step, the menu stays open) in place of the Solid / 75% / 50% / 25% items,
+and each colour label carries its little swatch. The slider's accent colour is the native slider's own, a little off today's.
+
+Made by native/scripts/layers-tidy-ab.sh <dark|light> brand/ab/native-layers-tidy (hidden X displays, xdotool, debug build via BIN=).

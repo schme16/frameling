@@ -32,6 +32,8 @@ pub struct GridEdit {
     name: Option<(Editing, String, bool)>,
     /// A plain click on a frame, to offer in-betweens when it lets go (the offer itself waits for the symbols part).
     click: Option<(Pos2, String, f64)>,
+    /// Where the arrow keys have got to along the rows (see `walk.rs`).
+    walk: super::walk::Cursor,
 }
 
 /// Where the grid is on screen.
@@ -595,11 +597,19 @@ impl TimelinePanel {
     /// The menu and the name box over the grid, and the keys while the pointer is over the timeline.
     pub(super) fn ge_post(&mut self, ui: &mut Ui, env: &mut Env, store: &mut Store, g: Geo, over: bool) {
         let ctx = ui.ctx().clone();
+        // The frames as a whole have a name and can take the keyboard, so a screen reader finds them.
+        super::a11y::frames(ui.interact(g.rows_grid, ui.scope_id().with("tl-frames"), egui::Sense::focusable_noninteractive()));
         // The menu.
         if let Some((m, fresh)) = self.ge.menu.as_mut() {
             let was_fresh = std::mem::replace(fresh, false);
             match menu::show(&ctx, env.pal, env.look, m) {
                 menu::Outcome::Open => {}
+                menu::Outcome::Live(run) => {
+                    if let Some(hub) = self.hub.clone() {
+                        run(store, &hub);
+                        hub.run_pending(store);
+                    }
+                }
                 menu::Outcome::Close => {
                     if !was_fresh {
                         self.ge.menu = None;
@@ -617,6 +627,7 @@ impl TimelinePanel {
         self.ge_name_box(ui, env, store, g);
         if over && self.ge.menu.is_none() && self.drag.is_none() {
             self.ge_keys(&ctx, store);
+            self.ge_walk(&ctx, store, g);
         }
     }
 
@@ -733,5 +744,40 @@ impl TimelinePanel {
         if paste {
             hub.run_command("timeline.pasteKeys");
         }
+    }
+
+    /// The arrow keys on the frames (`onKey` in `Grid.tsx`): step the playhead, jump to the next key on the row with Ctrl, change row
+    /// with up and down, and pick the keys in between with Shift. Alt and the arrows nudge picked keys (`ge_keys`), so they are left alone.
+    fn ge_walk(&mut self, ctx: &Context, store: &mut Store, g: Geo) {
+        use super::walk::{walk, Arrow};
+        use egui::{Key, Modifiers as M};
+        if ctx.egui_wants_keyboard_input() || ctx.input(|i| i.modifiers.alt) {
+            return;
+        }
+        let mut hit: Option<(Arrow, bool, bool)> = None;
+        ctx.input_mut(|i| {
+            for (key, arrow) in [(Key::ArrowLeft, Arrow::Left), (Key::ArrowRight, Arrow::Right), (Key::ArrowUp, Arrow::Up), (Key::ArrowDown, Arrow::Down)] {
+                let horiz = matches!(arrow, Arrow::Left | Arrow::Right);
+                // Ctrl with up or down is the arrange commands' own, so only the sideways arrows take it.
+                let combos: &[(M, bool, bool)] = if horiz { &[(M::COMMAND.plus(M::SHIFT), true, true), (M::COMMAND, false, true), (M::SHIFT, true, false), (M::NONE, false, false)] } else { &[(M::SHIFT, true, false), (M::NONE, false, false)] };
+                for (m, shift, ctrl) in combos {
+                    if hit.is_none() && i.consume_key(*m, key) {
+                        hit = Some((arrow, *shift, *ctrl));
+                    }
+                }
+            }
+        });
+        let Some((arrow, shift, ctrl)) = hit else { return };
+        let Some(cache) = self.cache.as_ref() else { return };
+        let step = {
+            let ui = store.ui();
+            walk(store.doc(), &cache.layout, &self.ge.walk, ui.active_layer_id.as_deref(), ui.frame, g.length, arrow, shift, ctrl)
+        };
+        let Some(step) = step else { return };
+        self.ge.walk = step.cursor;
+        if let Some(refs) = step.pick {
+            self.tl.pick_keys(refs, false);
+        }
+        store.set_ui(UiPatch { frame: Some(step.frame), active_layer_id: Some(Some(step.layer_id)), ..Default::default() });
     }
 }
