@@ -131,6 +131,9 @@ pub struct CanvasView {
     space: SpaceTap,
     space_down: bool,
     playback: Playback,
+    /// The performance settings (the frame rate limit lives here) and when playback last put a new frame up.
+    perf: crate::app::perf::PerfSettings,
+    shown_at: f64,
     surface: Option<Surface>,
     problem: Option<String>,
     drawn: Option<DrawKey>,
@@ -215,6 +218,8 @@ impl CanvasView {
             space: SpaceTap::default(),
             space_down: false,
             playback: Playback::default(),
+            perf: Default::default(),
+            shown_at: 0.0,
             surface: None,
             problem: None,
             drawn: None,
@@ -259,6 +264,15 @@ impl CanvasView {
     /// A repeating clip came round to its start again on the last tick (the clip flow takes its "at the end" arrows then).
     pub fn came_round(&self) -> bool {
         self.playback.came_round
+    }
+
+    /// The performance settings (from Preferences), and whether a quick scrub is under way right now.
+    pub fn set_perf(&mut self, p: crate::app::perf::PerfSettings, scrubbing: bool) {
+        self.perf = p;
+        let rough = p.quick_scrub && scrubbing;
+        if self.settings.rough != rough {
+            self.settings.rough = rough;
+        }
     }
 
     pub fn adapter(&self) -> Option<&str> {
@@ -679,7 +693,14 @@ impl CanvasView {
         let doc = store.doc().clone_for_play();
         let st = PlayState { doc: &doc, clip_id: self.clip_id.as_deref(), loop_playback, ping_pong, frame };
         let u = if self.playback.is_running() { self.playback.tick(&st, self.now_ms) } else { self.playback.begin(&st, self.now_ms) };
-        if u.frame.is_some() || u.stopped {
+        // With a limit, a new frame waits until it is due; the clock still decides which one, so nothing slows down.
+        let held = u.frame.is_some() && !u.stopped && !crate::app::perf::settings::frame_due(self.now_ms, self.shown_at, self.perf.fps_cap as f64);
+        if held {
+            self.playback.unshow(frame);
+        } else if u.frame.is_some() || u.stopped {
+            if u.frame.is_some() {
+                self.shown_at = self.now_ms;
+            }
             store.set_ui(UiPatch { frame: u.frame, playing: u.stopped.then_some(false), ..Default::default() });
         }
         if !u.stopped {

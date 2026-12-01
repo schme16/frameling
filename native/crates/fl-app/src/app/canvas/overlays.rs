@@ -185,6 +185,8 @@ pub struct Overlays {
     drag: Option<GuideDrag>,
     readout: Option<(Pos2, String)>,
     pointer: Option<Pos2>,
+    /// A vanishing point being dragged: which one, and the points as they are now (the document keeps the old ones until it is let go).
+    vp_drag: Option<(usize, Vec<(f64, f64)>)>,
 }
 
 /// The View commands for these (`guides.ts`, `gridView.ts`, `viewSettings.ts`): a tick each, and what Clear all guides does.
@@ -295,6 +297,17 @@ pub fn set_perspective(store: &mut Store, count: usize) {
     store.update(if count == 1 { "One point perspective" } else { "Two point perspective" }, |d| { d.put_key(&[], "perspective", Some(value.clone())); }, Default::default());
 }
 
+/// Which vanishing point a click lands on, if any: the first within the handle and a little more (`pointAt`).
+pub fn point_at(pts: &[(f64, f64)], p: (f64, f64), zoom: f64) -> Option<usize> {
+    let r = (f64::from(HANDLE_PX) + 3.0) / zoom;
+    pts.iter().position(|q| (q.0 - p.0).hypot(q.1 - p.1) <= r)
+}
+
+/// `moveVanishing`: one point moved to `to`; the others keep to the same horizon (follow it up and down) unless `free` (Shift) tilts it.
+pub fn move_vanishing(points: &[(f64, f64)], index: usize, to: (f64, f64), free: bool) -> Vec<(f64, f64)> {
+    points.iter().enumerate().map(|(i, p)| if i == index { to } else if free { *p } else { (p.0, to.1) }).collect()
+}
+
 /// How many rays leave each vanishing point, and how big its handle is.
 const RAYS: usize = 28;
 const HANDLE_PX: f32 = 7.0;
@@ -341,7 +354,54 @@ fn faded(c: Color32, a: f32) -> Color32 {
 
 impl Overlays {
     pub fn new() -> Overlays {
-        Overlays { opts: Rc::new(Cell::new(load())), todo: Default::default(), last_tile: false, drag: None, readout: None, pointer: None }
+        Overlays { opts: Rc::new(Cell::new(load())), todo: Default::default(), last_tile: false, drag: None, readout: None, pointer: None, vp_drag: None }
+    }
+
+    /// The vanishing points while one is being dragged (`gridView.ts`): a handle can be grabbed when the guides show and are not locked, and
+    /// the pen events for that gesture are taken out of `outs`, so the tool under it never sees them. Letting go moves the point, one undo
+    /// step. Shift lets the points go their own way; without it they stay on one horizon.
+    pub fn grab_perspective(&mut self, outs: &mut Vec<fl_pen::stream::Out>, store: &mut Store, zoom: f64) {
+        use fl_pen::stream::Out;
+        let o = self.opts.get();
+        let active = o.perspective && !o.lock_guides && !store.ui().playing;
+        if !active && self.vp_drag.is_none() {
+            return;
+        }
+        let mut kept = Vec::with_capacity(outs.len());
+        for out in outs.drain(..) {
+            match &out {
+                Out::Down { ptr, .. } if active && self.vp_drag.is_none() => {
+                    let pts = perspective_points(store.doc());
+                    if let Some(i) = point_at(&pts, (ptr.x, ptr.y), zoom) {
+                        self.vp_drag = Some((i, pts));
+                        continue;
+                    }
+                }
+                Out::Move { ptr, .. } if self.vp_drag.is_some() => {
+                    let base = perspective_points(store.doc());
+                    let index = self.vp_drag.as_ref().map_or(0, |d| d.0);
+                    self.vp_drag = Some((index, move_vanishing(&base, index, ((ptr.x + 0.5).floor(), (ptr.y + 0.5).floor()), ptr.shift)));
+                    continue;
+                }
+                Out::Up { .. } if self.vp_drag.is_some() => {
+                    if let Some((_, points)) = self.vp_drag.take() {
+                        let before = perspective_points(store.doc());
+                        if points != before {
+                            let value = json!({"points": points.iter().map(|p| json!({"x": p.0, "y": p.1})).collect::<Vec<_>>()});
+                            store.update("Move vanishing point", |d| { d.put_key(&[], "perspective", Some(value.clone())); }, Default::default());
+                        }
+                    }
+                    continue;
+                }
+                Out::Cancel { .. } if self.vp_drag.is_some() => {
+                    self.vp_drag = None;
+                    continue;
+                }
+                _ => {}
+            }
+            kept.push(out);
+        }
+        *outs = kept;
     }
 
     /// Changes the options, and keeps them.
@@ -458,7 +518,7 @@ impl Overlays {
     /// handle on each point.
     #[allow(clippy::too_many_arguments)]
     fn perspective(&self, p: &Painter, canvas: &CanvasView, rect: Rect, store: &Store, pal: &Palette, doc: (f64, f64), zoom: f64) {
-        let pts = perspective_points(store.doc());
+        let pts = self.vp_drag.as_ref().map_or_else(|| perspective_points(store.doc()), |d| d.1.clone());
         if pts.is_empty() {
             return;
         }
@@ -816,6 +876,24 @@ fn active_pixel_size(store: &Store) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_vanishing_point_is_grabbed_by_its_handle_and_a_bit_more() {
+        let pts = [(100.0, 50.0), (300.0, 50.0)];
+        assert_eq!(point_at(&pts, (104.0, 52.0), 1.0), Some(0));
+        assert_eq!(point_at(&pts, (300.0, 59.0), 1.0), Some(1));
+        assert_eq!(point_at(&pts, (200.0, 50.0), 1.0), None);
+        // Zoomed in the handle is as big on screen, so it covers less of the page.
+        assert_eq!(point_at(&pts, (104.0, 50.0), 4.0), None);
+    }
+
+    #[test]
+    fn the_other_point_follows_the_horizon_unless_shift_tilts_it() {
+        let pts = [(100.0, 50.0), (300.0, 50.0)];
+        assert_eq!(move_vanishing(&pts, 0, (120.0, 70.0), false), vec![(120.0, 70.0), (300.0, 70.0)]);
+        assert_eq!(move_vanishing(&pts, 1, (310.0, 20.0), true), vec![(100.0, 50.0), (310.0, 20.0)]);
+        assert_eq!(move_vanishing(&pts[..1], 0, (5.0, 6.0), false), vec![(5.0, 6.0)]);
+    }
+
     use super::*;
 
     #[test]

@@ -316,6 +316,14 @@ impl Playback {
         PlayUpdate { frame: (f != s.frame).then_some(f), stopped: false }
     }
 
+    /// A frame the clock chose was held back by the frame rate limit: what is on screen is still the old one, so the next tick doesn't
+    /// take the difference for someone scrubbing.
+    pub fn unshow(&mut self, on_screen: f64) {
+        if let Some(r) = self.run.as_mut() {
+            r.shown = on_screen;
+        }
+    }
+
     /// One tick of the clock while playing.
     pub fn tick(&mut self, s: &PlayState, now: f64) -> PlayUpdate {
         self.came_round = false;

@@ -20,7 +20,7 @@ import {
 import { arrangeAll, deleteArtboardById, duplicateArtboardById, goToArtboard, installArtboards, moveArtboardTo, newArtboard, renameArtboardById, reorderArtboardById, resetArtboardView, sameSpeedForAll, setArtboardBackgroundById, setArtboardRateById, setExportNameById } from '../../src/artboards/ops';
 import { shareLayers, unshareLayers, countShared } from '../../src/artboards/shared';
 import { detachVariationById, resetVariationById } from '../../src/artboards/variationOps';
-import { makeVariation } from '../../src/artboards/variations';
+import { makeVariation, setVariationSize } from '../../src/artboards/variations';
 import { fitPlacement, pictureSizeFor } from '../../src/artboards/fit';
 import { filmSeconds, frameAtSeconds, mixedRates, rateWords, secondsAt } from '../../src/artboards/rates';
 import { addCondition, addInput, addTransition, arrowShort, arrowWords, cleanFlow, conditionWords, editCondition, editInput, flowLayout, flowProblems, inputDefaults, pickTransition, startClip, triggerNames, uniqueInputName } from '../../src/core/flow';
@@ -78,6 +78,7 @@ type Action =
   | { do: 'share'; fresh?: boolean }
   | { do: 'unshare' }
   | { do: 'variation'; id?: string }
+  | { do: 'size'; id: string; w: number; h: number; frame?: 'fill' | 'bars'; label: string }
   | { do: 'detach'; id?: string }
   | { do: 'reset'; id?: string }
   | { do: 'ui'; frame?: number; layer?: string | null; selection?: string[]; panX?: number; zoom?: number }
@@ -148,6 +149,13 @@ function scenes(): Scene[] {
   add('variations', three('d-var'), [
     { do: 'variation', id: '#0' }, { do: 'variation', id: '#0' }, { do: 'go', id: '#1' }, { do: 'variation' }, { do: 'bg', id: '#1', color: '#445566' }, { do: 'rate', id: '#2', fps: 6 },
     { do: 'reset', id: '#2' }, { do: 'detach', id: '#1' }, { do: 'reset', id: '#2' }, { do: 'rename', id: '#0', name: 'Hero standing' }, { do: 'del', id: '#0' }, { do: 'undo' }, { do: 'undo' },
+  ]);
+
+  add('variation-sizes', three('d-vsz'), [
+    { do: 'variation', id: '#0' }, { do: 'size', id: '#1', w: 120, h: 120, label: 'Make it square' }, { do: 'size', id: '#1', w: 120, h: 120, frame: 'bars', label: 'Frame the original' },
+    { do: 'size', id: '#1', w: 200, h: 90, frame: 'bars', label: 'Make it wide' }, { do: 'size', id: '#1', w: 300, h: 160, label: 'Back to the original size' }, { do: 'undo' }, { do: 'redo' },
+    { do: 'go', id: '#1' }, { do: 'size', id: '#1', w: 90, h: 160, label: 'Make it tall' }, { do: 'size', id: '#1', w: 90, h: 160, frame: 'bars', label: 'Frame the original' }, { do: 'rate', id: '#1', fps: 6 },
+    { do: 'go', id: '#0' }, { do: 'size', id: '#1', w: 64, h: 64, label: 'Make it small' }, { do: 'reset', id: '#1' }, { do: 'size', id: '#0', w: 50, h: 50, label: 'Not a variation' }, { do: 'size', id: 'nope', w: 50, h: 50, label: 'No such board' },
   ]);
 
   // The clip flow, on a document with three clips.
@@ -224,6 +232,7 @@ function runScene(sc: Scene) {
       case 'share': s.update('Share one stack of layers', (d) => void shareLayers(d as Doc, { fresh: a.fresh })); break;
       case 'unshare': s.update('Give each board its own layers', (d) => void unshareLayers(d as Doc)); break;
       case 'variation': s.update('Make a variation', (d) => void makeVariation(d as Doc, a.id ?? activeId(s.get().doc))); break;
+      case 'size': s.update(a.label, (d) => void setVariationSize(d as Doc, a.id, a.w, a.h, a.frame ?? 'fill')); break;
       case 'detach': detachVariationById(a.id); break;
       case 'reset': resetVariationById(a.id); break;
       case 'ui': s.setUi({ ...(a.frame !== undefined ? { frame: a.frame } : {}), ...(a.layer !== undefined ? { activeLayerId: a.layer } : {}), ...(a.selection ? { selection: a.selection } : {}), ...(a.panX !== undefined ? { panX: a.panX } : {}), ...(a.zoom !== undefined ? { zoom: a.zoom } : {}) }); break;

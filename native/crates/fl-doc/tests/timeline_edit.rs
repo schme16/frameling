@@ -432,6 +432,19 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
                 Err(why) => Value::String(why),
             }
         }
+        "makeSymbolFromFrames" => {
+            let picked: Vec<String> = a.get(1).and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+            match ops.make_symbol_from_frames(&fl_doc::shape_kinds::ShapeKinds::new(), a.s(0), &picked, a.s(2)) {
+                Ok(_) => Value::Null,
+                Err(why) if why.is_empty() => Value::Null,
+                Err(why) => Value::String(why),
+            }
+        }
+        "makeSymbolFromPixels" => match ops.make_symbol_from_pixels(a.s(0), a.s(1)) {
+            Ok(_) => Value::Null,
+            Err(why) if why.is_empty() => Value::Null,
+            Err(why) => Value::String(why),
+        },
         "copyKeys" | "cutKeys" | "pasteKeys" => {
             let f = ops.follow.clone();
             drop(ops);

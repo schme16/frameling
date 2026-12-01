@@ -123,6 +123,9 @@ npm run build && NATIVE_GOLDENS=1 npx vitest run test/native/render.gen.test.ts 
 NATIVE_GOLDENS=1 npx vitest run test/native/rig.gen.test.ts   # the rig: bone states and skinning over documents, and the tools' maths (IK, pins, mirror, weights, meshes: 40 functions over random poses and meshes, gzipped, in goldens/rig; sin, cos and atan2 are held to 1e-12)
 NATIVE_GOLDENS=1 npx vitest run test/native/rig-ops.gen.test.ts   # the rig's tools and edits: pointer events of today's real bone, pose and weights tools and calls of src/rig/ops.ts, run through the real store (27 scripts, about 2,800 steps: the document, Undo and Redo, the picked bone and the words said, gzipped, in goldens/rig-ops)
 NATIVE_GOLDENS=1 npx vitest run test/native/pose.gen.test.ts   # posing, symbols, camera, folders, shape tweens, repeats, slicer: 33 documents at every layer and frame, and 8,429 calls to 95 functions (gzipped, in goldens/pose; sin, cos and pow are held to 1e-12 because V8's last digit differs from fdlibm's, everything else exactly)
+NATIVE_GOLDENS=1 npx vitest run test/native/perf.gen.test.ts   # the Performance settings: repairs of saved values, the pixels a cache size means, when a capped playback shows a new frame, what a cap does in words, byte text (goldens/perf)
+NATIVE_GOLDENS=1 npx vitest run test/native/remote.gen.test.ts   # the remote door: what a request may say and press, when the app is too busy, the drawing summary, and the answer to 47 requests with a pretend page (goldens/remote)
+NATIVE_GOLDENS=1 npx vitest run test/native/gradient-wells.gen.test.ts   # the gradient wells' pure parts: laying a style on a box, reading it back, what a set of shapes holds on one side (goldens/gradient-wells)
 ```
 
 ### Render goldens (`goldens/render`)
@@ -147,3 +150,7 @@ through the built app's real Canvas2D with software drawing (no GPU), and writes
 
 Barro's: long hand-formatted lines, so no `cargo fmt`; British spelling; no em dashes. Before anything that runs every
 frame, uses the GPU or holds memory, read `/mnt/109313D2109313D2/projects/barro/docs/LESSONS.md`.
+
+## Small leftovers, second pass (`wip/native-small-left-2`)
+
+`app/perf/` and `prefs/perf_page.rs` are the Performance page (hardware drawing through a `gpu-off` file and `FRAMELING_GPU=off`, drawings kept ready as the picture cache's size, quick scrubbing, a playback frame limit). `app/remote/` is the remote door: `rules.rs` and `handler.rs` are held to today's, `server.rs` is a plain `std::net` listener on 127.0.0.1 and `door.rs` runs a request one step a frame inside one undo step (scripts answer "not in the native app yet" until the Scripts engine lands). `timeline/edit/symbols.rs` is Make a symbol (and the symbol commands), with `fl_doc::tl::symbols_make::make_frames_symbol` held to today's through the timeline-edit scripts. `edit/repeat_tool.rs` is the Repeat tool, `edit/edge_card.rs` the Grow, shrink and feather card with its live look, `colours/gradients.rs` and `colours/gradient_ui.rs` the gradient wells, `canvas/overlays.rs` the vanishing-point handles, `timeline/edit/motion_panel.rs` the In-betweens section of Symbol and motion, and `fl_doc::boards::variation_ops::set_variation_size` sizes a variation (held to the artboards scenes). `FRAMELING_AUDIT_ALL=1` prints every command in the registry that nothing in the native app answers yet.

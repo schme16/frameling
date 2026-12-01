@@ -373,6 +373,37 @@ impl<'a> BoardOps<'a> {
         id
     }
 
+    /// `makeVariationOf` with a size preset: the linked copy starts as that cut, framed on the original (one undo step, as today's).
+    pub fn make_variation_sized(&mut self, from: Option<&str>, size: (f64, f64), mode: fit::FitMode) -> Option<String> {
+        if !is_top(self.store) || shared::why_no_variation(self.store.doc()).is_some() {
+            return None;
+        }
+        self.view.sync(self.store);
+        let from = from.map(str::to_string).unwrap_or_else(|| active_id(self.store.doc()));
+        find_artboard(self.store.doc(), &from)?;
+        let id = self.update("Make a variation", None, |d, c| {
+            let made = variation_ops::make_variation(d, &from, None, c)?;
+            let _ = variation_ops::set_variation_size(d, &made, size.0, size.1, mode);
+            Some(made)
+        });
+        self.view.sync(self.store);
+        id
+    }
+
+    /// `sizeVariation` and the page size of an open variation: gives the variation another size, framed on its original. One undo step with
+    /// `label`. Ok(false) when it isn't a variation; the error is the sentence for why not.
+    pub fn size_variation(&mut self, id: Option<&str>, w: f64, h: f64, mode: fit::FitMode, label: &str) -> Result<bool, String> {
+        let id = id.map(str::to_string).unwrap_or_else(|| active_id(self.store.doc()));
+        if find_artboard(self.store.doc(), &id).filter(|a| has(a, "variationOf")).is_none() {
+            return Ok(false);
+        }
+        let mut res = Ok(true);
+        self.update(label, None, |d, _| {
+            res = variation_ops::set_variation_size(d, &id, w, h, mode);
+        });
+        res
+    }
+
     /// `detachVariationById`: a plain artboard, keeping what it shows now.
     pub fn detach(&mut self, id: Option<&str>) -> bool {
         let id = id.map(str::to_string).unwrap_or_else(|| active_id(self.store.doc()));

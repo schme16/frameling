@@ -37,6 +37,8 @@ pub struct Model<'a> {
     pub menus: &'a mut super::menus_page::Link,
     /// The pen settings and the pad's samples, for the Pen and tablet page.
     pub pen: &'a mut super::pen_page::PenLink,
+    /// The performance settings and what was found about drawing, for the Performance page.
+    pub perf: &'a mut super::perf_page::PerfLink,
 }
 
 /// What happened, for the shell to act on.
@@ -341,6 +343,7 @@ impl Window {
                 let menus_state = &mut self.menus;
                 let menus_link = &mut *m.menus;
                 let pen_link = &mut *m.pen;
+                let perf_link = &mut *m.perf;
                 let registry = m.registry;
                 let mac = m.mac;
                 let prefs = &mut *m.prefs;
@@ -369,6 +372,10 @@ impl Window {
                         Page::Pen => {
                             super::pen_page::show(&mut pc, pen_link);
                             general::PageOut::default()
+                        }
+                        Page::Performance => {
+                            let go = super::perf_page::show(&mut pc, perf_link);
+                            general::PageOut { go, ..Default::default() }
                         }
                         other => {
                             later::show(&mut pc, other, defs, choices);

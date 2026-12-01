@@ -120,6 +120,7 @@ pub struct Shell {
     pub prefs_win: PrefsWindow,
     /// What the Pen and tablet page and the pen path say to each other.
     pub pen_link: crate::app::prefs::pen_page::PenLink,
+    pub perf_link: crate::app::prefs::perf_page::PerfLink,
     /// The question sheet and the toasts: what `with_choice` asks and tells with.
     pub asks: crate::app::ask::Queue,
     /// The help window: the topics, the search and the pictures and clips.
@@ -197,6 +198,7 @@ impl Shell {
             slots: Vec::new(),
             prefs_win,
             pen_link: Default::default(),
+            perf_link: Default::default(),
             asks,
             help: crate::app::help::Help::new(),
             zoom: 1.0,
@@ -270,6 +272,27 @@ impl Shell {
     /// The first shortcut of a command in this set, as the key caps are labelled.
     pub fn caps(&self, c: &Command) -> Vec<String> {
         keys::effective_keys(c, &self.overrides).first().map(|k| keys::combo_parts(k, self.mac)).unwrap_or_default()
+    }
+
+    /// The keys a command has right now (the preference's own, else its default), as the combos are written.
+    pub fn command_keys(&self, c: &Command) -> Vec<String> {
+        keys::effective_keys(c, &self.overrides)
+    }
+
+    /// Is a dialog, the palette, Preferences or Help in the way (the remote door waits for them to close)?
+    pub fn dialog_open(&self) -> bool {
+        self.palette.open || self.prefs_win.open || self.help.open || self.asks.has_sheet()
+    }
+
+    /// Presses a command the way a key would, between frames (the remote door): Err in plain words when it can't be pressed.
+    pub fn press(&mut self, ctx: &Context, id: &str) -> Result<(), String> {
+        let Some(c) = self.registry.get_command(id) else { return Err(format!("Frameling has no command \"{}\" a script can press.", id.chars().take(60).collect::<String>())) };
+        if !self.enabled(&c) {
+            let why = self.why_not(&c).unwrap_or_default();
+            return Err(format!("\"{}\" can't run right now{}", c.label, if why.is_empty() { ".".to_string() } else { format!(": {why}") }));
+        }
+        self.run_now(ctx, id);
+        Ok(())
     }
 
     /// The dock's saved layout (kept in the settings file with the other preferences).
@@ -822,7 +845,7 @@ impl Shell {
             let mut built_in: std::collections::HashMap<String, String> = self.base_menus.0.iter().map(|m| (m.label.clone(), m.title().to_string())).collect();
             built_in.extend(self.base_menus.1.iter().map(|(k, s)| (menu_edits::sub_key(k), s.label.clone())));
             let mut link = crate::app::prefs::menus_page::Link::new(shape, self.menu_edits.clone(), self.workspace_name.clone(), built_in);
-            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link };
+            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link, perf: &mut self.perf_link };
             let out = self.prefs_win.show(ctx, &mut model);
             if let Some((next, undo)) = link.change.take() {
                 self.set_menu_edits(next);

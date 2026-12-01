@@ -13,7 +13,7 @@ use super::{Ask, Boards};
 use crate::app::shell::commands::{CommandTable, Handler};
 
 /// Registers the commands the native app can do.
-pub fn register(table: &mut CommandTable, b: &Rc<Boards>) {
+pub fn register(table: &mut CommandTable, b: &Rc<Boards>, choices: &fl_doc::choices::Choices) {
     let top = |st: &Store| list(st.doc(), "editing").is_empty() && st.nested_tag().is_none();
     let many = move |st: &Store| top(st) && has_artboards(st.doc());
     let can_vary = move |st: &Store| top(st) && !has(st.doc(), "sharedLayers");
@@ -72,10 +72,10 @@ pub fn register(table: &mut CommandTable, b: &Rc<Boards>) {
 
     // Variations.
     add("artboards.makeVariation", run(b, |b| make_variation(b)).enabled(gate(b, Rc::new(can_vary))));
-    for (preset, _) in [("square", ()), ("wide", ()), ("tall", ())] {
-        // A cut of another size is framed by a camera, which comes with the camera work.
-        let b2 = b.clone();
-        add(&format!("artboards.variation.{preset}"), Handler::new(move || b2.say("Cutting a variation to another size is not in the native app yet. Make a variation, then change its size.")).enabled(gate(b, Rc::new(can_vary))));
+    for preset in ["square", "wide", "tall"] {
+        // A cut of another size is framed by a camera layer of its own, and the first time it asks whether to fill the cut or fit the whole picture.
+        let (b2, ch) = (b.clone(), choices.clone());
+        add(&format!("artboards.variation.{preset}"), Handler::new(move || make_sized(&b2, &ch, preset)).enabled(gate(b, Rc::new(can_vary))));
     }
     add("artboards.resetVariation", run(b, |b| {
         b.with(|o| o.reset(None));
@@ -123,5 +123,49 @@ fn make_variation(b: &Rc<Boards>) {
             let root = fl_doc::boards::find_artboard(&doc, s_or_empty(&a, "variationOf")).map(|r| s_or_empty(&r, "name").to_string()).unwrap_or_default();
             b.say(&format!("Made \"{}\". It follows \"{root}\": change things here and only those things differ.", s_or_empty(&a, "name")));
         }
+    }
+}
+
+/// `presetSize`: a preset cut, from the shorter side of the original so nothing gets small.
+pub fn preset_size(w: f64, h: f64, preset: &str) -> (f64, f64) {
+    let side = w.min(h);
+    let long = (side * 16.0 / 9.0 + 0.5).floor();
+    match preset {
+        "square" => (side, side),
+        "wide" => (long, side),
+        "tall" => (side, long),
+        _ => (w, h),
+    }
+}
+
+/// `makeVariationOf(undefined, preset)`: a linked copy cut to a preset size, framed on the original, and opened.
+fn make_sized(b: &Rc<Boards>, choices: &fl_doc::choices::Choices, preset: &'static str) {
+    if let Some(why) = fl_doc::boards::shared::why_no_variation(b.store.borrow().doc()) {
+        b.say(why);
+        return;
+    }
+    let doc = b.store.borrow().doc().clone();
+    let src = active_artboard(&doc);
+    let root = source_of(&doc, &src).unwrap_or_else(|| src.clone());
+    let (rw, rh) = fl_doc::boards::size_of(&doc, &root);
+    let size = preset_size(rw, rh, preset);
+    let differs = size != (rw, rh);
+    let go = {
+        let b = b.clone();
+        move |mode: fl_doc::boards::fit::FitMode| {
+            let from = s_or_empty(&active_artboard(&b.store.borrow().doc().clone()), "id").to_string();
+            let Some(id) = b.with(|o| o.make_variation_sized(Some(&from), size, mode)) else { return };
+            b.go(&id);
+            let doc = b.store.borrow().doc().clone();
+            if let Some(a) = fl_doc::boards::find_artboard(&doc, &id) {
+                let root = fl_doc::boards::find_artboard(&doc, s_or_empty(&a, "variationOf")).map(|r| s_or_empty(&r, "name").to_string()).unwrap_or_default();
+                b.say(&format!("Made \"{}\". It follows \"{root}\": change things here and only those things differ.", s_or_empty(&a, "name")));
+            }
+        }
+    };
+    if differs {
+        let _ = choices.with_choice("variations.frame", move |v| go(fl_doc::boards::fit::FitMode::from_word(v)), &Default::default());
+    } else {
+        go(fl_doc::boards::fit::FitMode::Fill);
     }
 }

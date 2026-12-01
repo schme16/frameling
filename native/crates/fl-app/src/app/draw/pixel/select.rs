@@ -616,6 +616,13 @@ impl Draw {
         true
     }
 
+    /// What the Grow, shrink and feather card needs for its live look: the pixel selection and the picture under it. None on shapes.
+    pub fn edge_source(&self, cx: &Cx) -> Option<crate::app::edit::edge_card::EdgeSource> {
+        let (_, w, h) = grid_of(cx)?;
+        let mask = self.px.sel.clone()?;
+        Some(crate::app::edit::edge_card::EdgeSource { width: w, height: h, base: grid_pixels(cx, w, h).0, mask })
+    }
+
     /// Copies the selected pixels (or the lifted ones, where they are now). False when nothing is selected.
     pub fn copy_pixels(&mut self, cx: &mut Cx) -> bool {
         if let Some(f) = &self.px.float {

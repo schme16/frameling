@@ -172,7 +172,7 @@ const KINDS: [(&str, &str, &str); 6] = [
     ("diamond", "Diamond", "Colours stepping out from the middle in a square turned on its corner (diamond gradient)"),
 ];
 
-pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, acts: &mut Vec<Act>) {
+pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, kind: &str, pixel_wells: bool, acts: &mut Vec<Act>) {
     let w = ui.available_width();
     let cols = c::tile_columns(w as f64, KINDS.len());
     let gap = 4.0;
@@ -185,8 +185,9 @@ pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, acts: &mut Vec<Act>
     for (i, (id, label, tip)) in KINDS.iter().enumerate() {
         let (cx, cy) = (i % cols, i / cols);
         let r = Rect::from_min_size(area.min + vec2(cx as f32 * (tile_w + gap), cy as f32 * (tile_h + gap)), vec2(tile_w, tile_h));
-        let enabled = matches!(*id, "none" | "solid");
-        let on = if *id == "none" { none } else { !none && *id == "solid" };
+        // Gradients are for the colour boxes; the Pixel workspace's Paint and Back wells are plain.
+        let enabled = !pixel_wells || matches!(*id, "none" | "solid");
+        let on = if *id == "none" { none } else { !none && *id == kind };
         let resp = ui.interact(r, Id::unique(("kind", *id)), if enabled { Sense::click() } else { Sense::hover() });
         if enabled {
             crate::app::shell::pointer::hand(&resp);
@@ -202,14 +203,22 @@ pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, acts: &mut Vec<Act>
         kind_picture(&p, s, pic, id, &base, fade);
         let g = layout(&p, label, font(s.look, 700, 10.0), with_alpha(if on || resp.hovered() { s.pal.text } else { s.pal.muted }, fade));
         p.galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 4.0 - g.size().y), g, Color32::PLACEHOLDER);
-        let tip = if enabled { tip.to_string() } else { format!("{tip}. Gradients come to the native app with the gradient tool.") };
+        let tip = if enabled { tip.to_string() } else { format!("{tip}. The Paint and Back wells are plain colours; gradients are for the Fill and Stroke boxes.") };
         let resp = resp.tip(tip);
         if enabled && resp.clicked() {
             if *id == "none" {
                 acts.push(Act::None);
-            } else if none {
+            } else if *id == "solid" && none {
                 // Solid on a box that has nothing: give it the colour in the picker.
                 acts.push(Act::Solid(colour.to_string()));
+            } else {
+                acts.push(Act::Kind(match *id {
+                    "linear" => "linear",
+                    "radial" => "radial",
+                    "angular" => "angular",
+                    "diamond" => "diamond",
+                    _ => "solid",
+                }));
             }
         }
     }
