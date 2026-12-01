@@ -47,6 +47,26 @@ fn picture_paint(w: u16, h: u16, rgba: &[u8]) -> PaintImage {
     PaintImage { image: ImageSource::Pixmap(Arc::new(pm)), sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } }
 }
 
+/// Lays a straight-alpha picture whose pixels `transform` takes to the view, inside `quad` (nearest neighbour, or blended when `smooth`).
+fn lay_picture(ctx: &mut RenderContext, rgba: &[u8], width: u32, height: u32, transform: &Affine, quad: [kurbo::Point; 4], smooth: bool) {
+    let pm = Pixmap::from_parts(rgba.to_vec(), width as u16, height as u16, PixelMetadata { may_have_transparency: true, alpha_type: ImageAlphaType::Alpha });
+    // Nothing outside the bitmap: the rectangle below is what shows.
+    let sampler = ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: if smooth { ImageQuality::Medium } else { ImageQuality::Low }, alpha: 1.0 };
+    ctx.set_fill_rule(Fill::NonZero);
+    ctx.set_paint_transform(*transform);
+    ctx.set_paint(PaintImage { image: ImageSource::Pixmap(Arc::new(pm)), sampler });
+    let mut rect = kurbo::BezPath::new();
+    for (k, p) in quad.into_iter().enumerate() {
+        if k == 0 {
+            rect.move_to(p);
+        } else {
+            rect.line_to(p);
+        }
+    }
+    rect.close_path();
+    ctx.fill_path(&rect);
+}
+
 fn cpu_blend(b: BlendMode) -> BlendMode {
     // vello_cpu has the one plus, which holds the sum to what alpha allows (the GPU's PlusLighter).
     if b.compose == Compose::PlusLighter { BlendMode::new(b.mix, Compose::Plus) } else { b }
@@ -82,22 +102,15 @@ impl Pass for CpuPass {
                     ctx.fill_path(path);
                 }
                 Item::Op(Op::Image { image, transform, smooth }) => {
-                    let pm = Pixmap::from_parts(image.rgba.to_vec(), image.width as u16, image.height as u16, PixelMetadata { may_have_transparency: true, alpha_type: ImageAlphaType::Alpha });
-                    // Nearest neighbour, and nothing outside the bitmap: the rectangle below is what shows.
-                    let sampler = ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: if *smooth { ImageQuality::Medium } else { ImageQuality::Low }, alpha: 1.0 };
-                    ctx.set_fill_rule(Fill::NonZero);
-                    ctx.set_paint_transform(*transform);
-                    ctx.set_paint(PaintImage { image: ImageSource::Pixmap(Arc::new(pm)), sampler });
-                    let mut rect = kurbo::BezPath::new();
-                    for (k, p) in crate::pixels::image_quad(image, transform).into_iter().enumerate() {
-                        if k == 0 {
-                            rect.move_to(p);
-                        } else {
-                            rect.line_to(p);
-                        }
+                    let quad = crate::pixels::image_quad(image, transform);
+                    lay_picture(&mut ctx, &image.rgba, image.width, image.height, transform, quad, *smooth);
+                }
+                // Drawn from its own picture at this view (the card's way of drawing it is not here).
+                Item::Op(Op::Tooth { line, m }) => {
+                    if let Some((pic, at)) = line.picture(m) {
+                        let quad = [at * kurbo::Point::new(0.0, 0.0), at * kurbo::Point::new(pic.width as f64, 0.0), at * kurbo::Point::new(pic.width as f64, pic.height as f64), at * kurbo::Point::new(0.0, pic.height as f64)];
+                        lay_picture(&mut ctx, &pic.rgba, pic.width, pic.height, &at, quad, false);
                     }
-                    rect.close_path();
-                    ctx.fill_path(&rect);
                 }
                 Item::Op(Op::PushLayer { clip, blend, alpha }) => {
                     ctx.set_fill_rule(Fill::NonZero);

@@ -50,7 +50,7 @@ pub fn pass_plan(scene: &Scene) -> Plan {
                     end[s] = i;
                 }
             }
-            Op::Fill { .. } | Op::Image { .. } => {}
+            Op::Fill { .. } | Op::Image { .. } | Op::Tooth { .. } => {}
         }
     }
     Plan { end, pass_before }

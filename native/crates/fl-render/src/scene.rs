@@ -104,6 +104,10 @@ pub enum Op {
     /// what is under it, plainly and at full strength (a layer's own blend and fade are an enclosing `PushLayer`'s). Covers the whole
     /// view and ends with the next unmatched `PopLayer`. The back ends cut the scene into passes around it (`passes.rs`).
     PushFx { chain: Arc<crate::fx::Chain> },
+    /// A chalk or charcoal line drawn by the card while the view moves (`tooth_gpu.rs`): its dabs and the paper's bumps are worked out
+    /// per pixel there, at this very view, so it stays sharp at any zoom with no picture made. `m` takes the line's document pixels to
+    /// view pixels. Only the canvas asks for these (`tooth::set_gpu`); the CPU back end draws the same line from its picture.
+    Tooth { line: Arc<crate::tooth::ToothLine>, m: Affine },
     /// End the newest layer.
     PopLayer,
 }

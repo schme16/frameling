@@ -1,0 +1,37 @@
+# llvmpipe (software Vulkan), same drawing at 1920x1080, 60 frames of the same zoom
+## card
+GPU: llvmpipe (LLVM 20.1.2, 256 bits)   1920x1080   60 frames   card draws the chalk
+run 1 (load average 21.09 to 21.10): 1501 ops, sent Sent { lines: 1500, dabs: 82819, chunks: 1, atlas_px: 3346623 }
+build    median   5.30  p95  36.22  max  42.21  over 20 ms: 12
+draw     median  76.15  p95 272.99  max 335.33  over 20 ms: 59
+frame    median  82.47  p95 304.57  max 373.19  over 20 ms: 59
+run 2 (load average 21.10 to 21.10): 1501 ops, sent Sent { lines: 1500, dabs: 82819, chunks: 1, atlas_px: 3346623 }
+build    median   3.22  p95   4.46  max   5.48  over 20 ms: 0
+draw     median  62.83  p95  86.21  max  92.46  over 20 ms: 59
+frame    median  66.68  p95  89.51  max  97.64  over 20 ms: 59
+run 3 (load average 21.10 to 27.03): 1501 ops, sent Sent { lines: 1500, dabs: 82819, chunks: 1, atlas_px: 3346623 }
+build    median   8.97  p95  43.77  max  52.66  over 20 ms: 22
+draw     median 131.33  p95 251.43  max 273.76  over 20 ms: 59
+frame    median 137.87  p95 294.28  max 303.40  over 20 ms: 59
+settle: 1 frames, 224 ms in all, longest 145.6 ms; the swap frame 78.1 ms
+frame  15 at zoom 1.75: mean difference from the settled picture 0.24 of 255, edge detail kept 100.3 %
+frame  20 at zoom 2.18: mean difference from the settled picture 0.26 of 255, edge detail kept 100.3 %
+frame  30 at zoom 2.96: mean difference from the settled picture 0.27 of 255, edge detail kept 100.3 %
+## today
+GPU: llvmpipe (LLVM 20.1.2, 256 bits)   1920x1080   60 frames   today: stretched overview
+run 1 (load average 26.23 to 26.23): 1501 ops, sent Sent { lines: 0, dabs: 0, chunks: 0, atlas_px: 0 }
+build    median   9.38  p95  27.53  max  52.16  over 20 ms: 8
+draw     median  46.47  p95  97.29  max 137.84  over 20 ms: 59
+frame    median  55.63  p95 127.40  max 162.89  over 20 ms: 59
+run 2 (load average 26.23 to 27.57): 1501 ops, sent Sent { lines: 0, dabs: 0, chunks: 0, atlas_px: 0 }
+build    median   9.89  p95  40.07  max  42.22  over 20 ms: 16
+draw     median  52.89  p95 122.74  max 157.41  over 20 ms: 57
+frame    median  63.90  p95 147.61  max 197.48  over 20 ms: 59
+run 3 (load average 27.57 to 28.65): 1501 ops, sent Sent { lines: 0, dabs: 0, chunks: 0, atlas_px: 0 }
+build    median   3.51  p95   6.57  max   7.92  over 20 ms: 0
+draw     median  31.20  p95  42.09  max  55.05  over 20 ms: 56
+frame    median  34.79  p95  48.95  max  62.97  over 20 ms: 57
+settle: 3 frames, 133 ms in all, longest 70.4 ms; the swap frame 17.3 ms
+frame  15 at zoom 1.75: mean difference from the settled picture 13.58 of 255, edge detail kept 52.1 %
+frame  20 at zoom 2.18: mean difference from the settled picture 13.85 of 255, edge detail kept 51.1 %
+frame  30 at zoom 2.96: mean difference from the settled picture 14.18 of 255, edge detail kept 49.9 %
