@@ -153,6 +153,8 @@ pub struct Env {
     pub focus_moving: bool,
     /// The tool in hand wants an Enter (an open pen line, a shape it just closed).
     pub tool_takes_enter: bool,
+    /// A tool has something open that Enter finishes (a lasso, a pen path), so a bare Enter is the tool's and does not play the animation.
+    pub tool_holds_enter: bool,
     /// What the greyed rows' sentences look at (inside a symbol, how many shapes are picked...), filled in each frame.
     pub reasons: super::reasons::ReasonCx,
 }
@@ -160,7 +162,7 @@ pub struct Env {
 impl Default for Env {
     fn default() -> Env {
         // A new drawing is a still picture, which is what Frameling opens to.
-        Env { animated: false, layer_kind: None, audience_on: false, pointer_over_canvas: false, focus_moving: false, tool_takes_enter: false, reasons: Default::default() }
+        Env { animated: false, layer_kind: None, audience_on: false, pointer_over_canvas: false, focus_moving: false, tool_takes_enter: false, tool_holds_enter: false, reasons: Default::default() }
     }
 }
 

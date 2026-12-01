@@ -1,10 +1,8 @@
 //! Every dare the audience can ask for (`src/dares/catalogue.ts`, `draw.ts`) and the shapes the drawing dares make. Two families:
 //! VIEW dares only change how the screen looks, and are put back when they end. DRAWING dares reach the drawing, so the gate runs them
 //! only while the streamer has switched on "Let the audience interrupt your drawing"; they only ADD, on a new layer of their own, and
-//! each is one undo step.
-//!
-//! Left out on purpose (`q-stream-not-worth`: nothing from the audience may move or change existing work): today's "Budge the
-//! drawing" and "Jelly wobble". The commands for them stay in the palette greyed, with the reason.
+//! each is one undo step. The two exceptions move what is already drawn, a little and never losing anything: "Jelly wobble" ripples
+//! the lines on the current layer and "Budge the drawing" slides it (the user asked for them back, `native-dares-budge-jelly`).
 
 use crate::text::{is_js_space, slice_utf16};
 use fl_doc::doc::uid;
@@ -26,7 +24,7 @@ pub struct DareDef {
     pub keywords: &'static [&'static str],
 }
 
-pub const DARES: [DareDef; 10] = [
+pub const DARES: [DareDef; 12] = [
     DareDef { id: "dare.flip", label: "Flip the view", family: Family::View, about: "Mirrors the screen left to right for a while, then puts it back.", kind: "dare-view", cooldown: 45_000.0, keywords: &["mirror", "flip", "reverse", "backwards", "view"] },
     DareDef { id: "dare.spin", label: "Slowly spin the view", family: Family::View, about: "Turns the page one slow full circle, then puts it straight again.", kind: "dare-view", cooldown: 45_000.0, keywords: &["rotate", "turn", "spin", "twirl", "view"] },
     DareDef { id: "dare.shake", label: "Shake the screen", family: Family::View, about: "The drawing area shakes a little, for a short while. Skipped when Reduce motion is on.", kind: "dare-view", cooldown: 45_000.0, keywords: &["shake", "earthquake", "wobble", "rumble", "view"] },
@@ -37,6 +35,8 @@ pub const DARES: [DareDef; 10] = [
     DareDef { id: "dare.googly", label: "Googly eyes", family: Family::Drawing, about: "Drops a pair of googly eyes onto the drawing, on a new layer of their own.", kind: "dare-draw", cooldown: 25_000.0, keywords: &["googly", "eyes", "sticker", "silly", "add"] },
     DareDef { id: "dare.shape", label: "Drop in a shape", family: Family::Drawing, about: "A star, a heart, a blob or a triangle lands somewhere on the drawing, on a new layer of its own.", kind: "dare-draw", cooldown: 25_000.0, keywords: &["shape", "star", "heart", "blob", "triangle", "sticker", "add", "drop"] },
     DareDef { id: "dare.splat", label: "Paint splat", family: Family::Drawing, about: "A splat of bright paint, a little see-through, on a new layer of its own.", kind: "dare-draw", cooldown: 25_000.0, keywords: &["splat", "splash", "paint", "splatter", "blob", "add", "drop"] },
+    DareDef { id: "dare.jelly", label: "Jelly wobble", family: Family::Drawing, about: "Ripples the lines on your current layer a tiny bit, like jelly. Nothing is removed, and the lines stay smooth.", kind: "dare-draw", cooldown: 25_000.0, keywords: &["wobble", "jelly", "wiggle", "ripple", "wavy", "shake"] },
+    DareDef { id: "dare.budge", label: "Budge the drawing", family: Family::Drawing, about: "Slides the drawing on your current layer a little way in a random direction. It is only moved, and Undo moves it back.", kind: "dare-draw", cooldown: 25_000.0, keywords: &["nudge", "budge", "shove", "move", "slide", "offset"] },
 ];
 
 /// Colour roulette changes the colour in your hand, nothing in the drawing, so it has no edit.
@@ -379,4 +379,152 @@ pub fn gift_layer(doc: &Value, name: &str, shapes: Vec<Value>) -> (Value, Value)
 /// Whitespace-only text is nothing to show.
 pub fn is_blank(s: &str) -> bool {
     s.chars().all(is_js_space)
+}
+
+// ---------------------------------------------------------------- wobble and nudge
+
+/// How far a wobble may move any point, as a share of the shorter side of the stage. Kept small so the line stays itself.
+pub const WOBBLE_SHARE: f64 = 0.015;
+/// How far a nudge moves a drawing, as a share of the shorter side of the stage.
+pub const NUDGE_SHARE: f64 = 0.03;
+
+fn unit(w: f64, h: f64) -> f64 {
+    w.min(h)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WobbleSetup {
+    pub amp: f64,
+    /// Radians per document pixel.
+    pub freq: f64,
+    pub phase_x: f64,
+    pub phase_y: f64,
+}
+
+pub fn wobble_setup(w: f64, h: f64, rng: Rng) -> WobbleSetup {
+    let u = unit(w, h);
+    let amp = u * WOBBLE_SHARE;
+    let freq = (std::f64::consts::PI * 2.0) / (u * between(rng, 0.18, 0.3));
+    let phase_x = rng() * std::f64::consts::PI * 2.0;
+    let phase_y = rng() * std::f64::consts::PI * 2.0;
+    WobbleSetup { amp, freq, phase_x, phase_y }
+}
+
+/// Where a point goes. A smooth ripple: neighbours move together, so lines stay smooth and nothing tears.
+pub fn wobble_point(x: f64, y: f64, s: &WobbleSetup) -> (f64, f64) {
+    (x + (y * s.freq + s.phase_x).sin() * s.amp, y + (x * s.freq + s.phase_y).sin() * s.amp)
+}
+
+fn move_xy(p: Option<&mut Value>, s: &WobbleSetup) {
+    let Some(o) = p.and_then(Value::as_object_mut) else { return };
+    let (Some(x), Some(y)) = (o.get("x").and_then(Value::as_f64), o.get("y").and_then(Value::as_f64)) else { return };
+    let (nx, ny) = wobble_point(x, y, s);
+    o.insert("x".into(), json!(nx));
+    o.insert("y".into(), json!(ny));
+}
+
+/// Ripples every stroke and path in a vector drawing. Text, symbols and particles are left as they are. Returns how many shapes moved.
+pub fn wobble_shapes(shapes: &mut [Value], s: &WobbleSetup) -> usize {
+    let mut moved = 0;
+    for sh in shapes {
+        match sh.get("type").and_then(Value::as_str) {
+            Some("stroke") => {
+                if let Some(pts) = sh.get_mut("points").and_then(Value::as_array_mut) {
+                    for p in pts {
+                        move_xy(Some(p), s);
+                    }
+                }
+                moved += 1;
+            }
+            Some("path") | Some("fill") => {
+                if let Some(paths) = sh.get_mut("paths").and_then(Value::as_array_mut) {
+                    for sp in paths {
+                        let Some(pts) = sp.get_mut("points").and_then(Value::as_array_mut) else { continue };
+                        for p in pts {
+                            move_xy(Some(p), s);
+                            move_xy(p.get_mut("c1"), s);
+                            move_xy(p.get_mut("c2"), s);
+                        }
+                    }
+                }
+                moved += 1;
+            }
+            _ => {}
+        }
+        // (An odd shape with no list to walk would throw in today's; a document never has one.)
+    }
+    moved
+}
+
+fn layer_by_id<'a>(doc: &'a Value, id: Option<&str>) -> Option<&'a Value> {
+    let id = id?;
+    doc.get("layers")?.as_array()?.iter().find(|l| l.get("id").and_then(Value::as_str) == Some(id))
+}
+
+fn truthy(v: Option<&Value>) -> bool {
+    fl_doc::jv::truthy(v)
+}
+
+/// Whether a wobble has something it may move: a visible, unlocked, ordinary drawing layer holding a vector drawing with shapes at this
+/// frame. The drawing's id, or none.
+pub fn wobble_target(doc: &Value, layer_id: Option<&str>, frame: f64) -> Option<String> {
+    let layer = layer_by_id(doc, layer_id)?;
+    if layer.get("kind").and_then(Value::as_str) != Some("vector") || truthy(layer.get("locked")) || !truthy(layer.get("visible")) || truthy(layer.get("rig")) {
+        return None;
+    }
+    let cel = &layer["cels"].as_array()?[fl_doc::doc::cel_at(layer, frame)?];
+    let drawing_id = cel.get("drawingId")?.as_str()?;
+    let d = doc.get("drawings")?.get(drawing_id)?;
+    if d.get("kind").and_then(Value::as_str) != Some("vector") {
+        return None;
+    }
+    let has = d.get("shapes")?.as_array()?.iter().any(|s| matches!(s.get("type").and_then(Value::as_str), Some("stroke") | Some("path") | Some("fill")));
+    has.then(|| drawing_id.to_string())
+}
+
+/// What a nudge moves: a layer and its key.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NudgeTarget {
+    pub layer_id: String,
+    pub cel_id: String,
+}
+
+/// Whether a nudge has something to move: a visible, unlocked layer whose kind can carry an offset, with a drawing at this frame.
+pub fn nudge_target(doc: &Value, layer_id: Option<&str>, frame: f64) -> Option<NudgeTarget> {
+    let layer = layer_by_id(doc, layer_id)?;
+    if truthy(layer.get("locked")) || !truthy(layer.get("visible")) || !fl_doc::offset::can_offset(layer) {
+        return None;
+    }
+    let cel = &layer["cels"].as_array()?[fl_doc::doc::cel_at(layer, frame)?];
+    Some(NudgeTarget { layer_id: layer.get("id")?.as_str()?.to_string(), cel_id: cel.get("id").and_then(Value::as_str).unwrap_or_default().to_string() })
+}
+
+/// A nudge, in document pixels: a small step in a random direction.
+pub fn nudge_step(w: f64, h: f64, rng: Rng) -> (f64, f64) {
+    let a = rng() * std::f64::consts::PI * 2.0;
+    let d = unit(w, h) * NUDGE_SHARE;
+    // `Math.round`: halves go up.
+    let round = |v: f64| (v + 0.5).floor();
+    (round(a.cos() * d), round(a.sin() * d))
+}
+
+/// Moves the drawing on a key by `step`, as a key offset (the drawing itself is not redrawn or changed). Changes the layer in place.
+pub fn apply_nudge(layer: &mut Value, cel_id: &str, step: (f64, f64)) -> bool {
+    use fl_doc::offset::{Offset, add_offsets, can_offset, offset_of, snap_offset};
+    if !can_offset(layer) {
+        return false;
+    }
+    let px = if layer.get("kind").and_then(Value::as_str) == Some("pixel") { layer.get("pixelSize").and_then(Value::as_f64).unwrap_or(1.0) } else { 1.0 };
+    let Some(cel) = layer.get_mut("cels").and_then(Value::as_array_mut).and_then(|c| c.iter_mut().find(|c| c.get("id").and_then(Value::as_str) == Some(cel_id))) else { return false };
+    let next = snap_offset(add_offsets(offset_of(Some(cel)), Some(Offset { x: step.0, y: step.1 })), px);
+    let Some(o) = cel.as_object_mut() else { return false };
+    match next {
+        Some(n) => {
+            o.insert("offset".into(), json!({"x": n.x, "y": n.y}));
+        }
+        None => {
+            o.remove("offset");
+        }
+    }
+    true
 }

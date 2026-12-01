@@ -1478,6 +1478,9 @@ impl App {
         self.sync_tool_options();
         self.draw.enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         self.draw.enter_down = ctx.input(|i| i.key_down(egui::Key::Enter));
+        // Read before the tool finishes its lasso: that same Enter must not also play the animation.
+        self.canvas.enter_held = self.draw.holds_enter();
+        self.shell.env.tool_holds_enter = self.canvas.enter_held;
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };
         let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());

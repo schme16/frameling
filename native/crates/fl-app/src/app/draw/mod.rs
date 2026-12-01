@@ -517,12 +517,18 @@ impl Draw {
         }
     }
 
-    /// Once a frame: the commands the shell queued, the answers that came, and a tool's pointer.
     /// The tool in hand wants the Enter that is coming, so the shell does not take it for Play.
     pub fn takes_enter(&self, store: &Store) -> bool {
         self.pen_wants_enter(&store.ui().tool)
     }
 
+    /// Is something open that Enter is there to finish (a lasso, polygon or magnetic lasso between clicks, a pen path, a tile shape)? Then
+    /// Enter is that tool's, and it does not also play the animation.
+    pub fn holds_enter(&self) -> bool {
+        self.lasso_open() || self.psel_open() || self.gest.pen.path.is_some() || self.tile.shape.draft.len() >= 3
+    }
+
+    /// Once a frame: the commands the shell queued, the answers that came, and a tool's pointer.
     pub fn frame(&mut self, cx: &mut Cx) {
         self.camera_now = cx.camera;
         self.gest_left(cx);

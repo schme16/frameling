@@ -48,7 +48,7 @@ fn found(pc: &mut PageCx, x: &report::Reading) {
     let colour = if x.mode == DrawMode::Card { pal.focus } else { pal.muted };
     let head = pc.ui.painter().layout(x.headline.clone(), font(look, 700, m.fs), pal.text, inner);
     let advice: Vec<_> = x.advice.iter().map(|a| pc.ui.painter().layout(format!("\u{2022} {a}"), font(look, 400, m.fs_small), pal.text, inner)).collect();
-    let facts = [("Card in use", &x.card), ("Driver", &x.driver), ("Drawing path", &x.path), ("Memory held", &x.holding)];
+    let facts = [("Card in use", &x.card), ("Driver", &x.driver), ("Drawing path", &x.path), ("Card memory", &x.card_memory), ("Memory held", &x.holding)];
     let fact_g: Vec<_> = facts
         .iter()
         .map(|(k, v)| {
@@ -90,7 +90,7 @@ pub fn show(pc: &mut PageCx, link: &mut PerfLink) -> Option<Page> {
     pc.intro("How Frameling draws, and the settings that matter when it feels slow. The top part says what it found on this computer; the rest is yours to change.");
 
     pc.group("What Frameling found");
-    let reading = report::read(&r, link.kept, report::app_bytes());
+    let reading = report::read(&r, link.kept, report::app_bytes(), &crate::app::perf::vram::current(r.vendor, r.device));
     found(pc, &reading);
     let btns = Control::Buttons(vec![Btn::new("Copy for a bug report").small(), Btn::new("Check again").small()]);
     if let Some(Change::Button(i)) = pc.row("perf.found-buttons", "Share what it found", None, Some(btns), None) {

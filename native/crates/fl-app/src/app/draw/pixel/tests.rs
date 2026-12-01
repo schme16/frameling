@@ -547,10 +547,13 @@ fn the_magnetic_lasso_clings_to_the_edge_of_what_is_drawn() {
         _ => panic!("a magnetic trace is open"),
     };
     assert!(pts.len() >= 3 && pts.iter().all(on_edge), "{pts:?}");
+    // Enter is the lasso's while it is open, so it must not also play the animation; once closed it is the animation's again.
+    assert!(run.draw.holds_enter());
     {
         let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
         assert!(run.draw.psel_close_open(&mut cx));
     }
+    assert!(!run.draw.holds_enter());
     assert!(run.draw.px.selection().is_some(), "closing picks what it covers");
 }
 

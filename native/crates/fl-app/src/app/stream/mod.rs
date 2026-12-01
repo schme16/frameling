@@ -9,9 +9,9 @@
 //!   control in a window of its own, and the Streaming page of Preferences.
 //! - `view.rs`, `pen.rs`: how the view dares and the pen modifiers reach the canvas and the pen.
 //!
-//! What is left out on purpose (`q-stream-not-worth`): nothing from the audience may recolour, move, fill, delete, clear or flip what is
-//! already drawn, so today's "Budge the drawing" and "Jelly wobble" dares are not here; no chat drawing on the document, no relay of
-//! ours, no direct Kick, no PubSub, nothing that starts a poll or a prediction, no Quill talking in chat, no leaderboards, and no
+//! What is left out on purpose (`q-stream-not-worth`): nothing from the audience may recolour, fill, delete, clear or flip what is
+//! already drawn (the two dares that move it a little, "Jelly wobble" and "Budge the drawing", are back: they lose nothing and one Undo
+//! takes each back); no chat drawing on the document, no relay of ours, no direct Kick, no PubSub, nothing that starts a poll or a prediction, no Quill talking in chat, no leaderboards, and no
 //! Bits or points effect that hurts the work.
 
 pub mod actions;
@@ -533,6 +533,8 @@ impl Stream {
                 Todo::JarChanged => self.remember_jar(),
                 Todo::Colour(what) => self.colour_roulette(&what),
                 Todo::Gift(kind) => self.gift(kind),
+                Todo::Wobble => self.wobble(),
+                Todo::Budge => self.budge(),
             }
         }
     }
@@ -628,6 +630,40 @@ impl Stream {
             UpdateOpts::default(),
         );
         self.toast(hello);
+    }
+
+    /// Jelly wobble: ripples the strokes and paths on the current layer a tiny bit, as one undo step. Says so when there is nothing to move.
+    fn wobble(&self) {
+        let (doc, layer, frame) = {
+            let st = self.store.borrow();
+            (st.doc().clone(), st.ui().active_layer_id.clone(), st.ui().frame)
+        };
+        let Some(drawing) = fl_stream::dares::wobble_target(&doc, layer.as_deref(), frame) else {
+            return self.toast("A dare waited: nothing on this layer to wobble.");
+        };
+        let (w, h) = (doc["width"].as_f64().unwrap_or(800.0), doc["height"].as_f64().unwrap_or(600.0));
+        let mut rng = fl_stream::dares::seeded((now() as u64 ^ 0x9e37_79b9) as u32);
+        let setup = fl_stream::dares::wobble_setup(w, h, &mut rng);
+        wobble_step(&mut self.store.borrow_mut(), &drawing, &setup);
+        self.toast("Jelly wobble! One Undo makes it set again.");
+    }
+
+    /// Budge the drawing: slides the current key a little way in a random direction (an offset; the drawing is not redrawn), as one
+    /// undo step. Says so when there is nothing to move.
+    fn budge(&self) {
+        let (doc, layer, frame) = {
+            let st = self.store.borrow();
+            (st.doc().clone(), st.ui().active_layer_id.clone(), st.ui().frame)
+        };
+        let Some(target) = fl_stream::dares::nudge_target(&doc, layer.as_deref(), frame) else {
+            return self.toast("A dare waited: nothing on this layer to budge.");
+        };
+        let Some(li) = doc["layers"].as_array().and_then(|l| l.iter().position(|l| l["id"] == target.layer_id.as_str())) else { return };
+        let (w, h) = (doc["width"].as_f64().unwrap_or(800.0), doc["height"].as_f64().unwrap_or(600.0));
+        let mut rng = fl_stream::dares::seeded((now() as u64 ^ 0x9e37_79b9) as u32);
+        let step = fl_stream::dares::nudge_step(w, h, &mut rng);
+        budge_step(&mut self.store.borrow_mut(), li, &target.cel_id, step);
+        self.toast("Budged! One Undo slides it back.");
     }
 
     /// For pictures only (`FRAMELING_STREAM_DEMO=board,overlay`): the same moment the Electron app's pictures show, made with the real
@@ -780,4 +816,30 @@ impl Stream {
             asks: self.choices.remembered_choice("audience.strictness").is_none() || self.choices.remembered_choice("audience.view").is_none(),
         }
     }
+}
+
+/// The one undo step Jelly wobble makes: the strokes and paths of `drawing` rippled.
+pub(crate) fn wobble_step(store: &mut Store, drawing: &str, setup: &fl_stream::dares::WobbleSetup) {
+    store.update(
+        "Audience dare: jelly wobble",
+        |d| {
+            if let Some(Value::Array(shapes)) = d.at(&fl_doc::path!["drawings", drawing, "shapes"]) {
+                fl_stream::dares::wobble_shapes(shapes, setup);
+            }
+        },
+        UpdateOpts::default(),
+    );
+}
+
+/// The one undo step Budge the drawing makes: the key `cel` of layer number `li` moved by `step`.
+pub(crate) fn budge_step(store: &mut Store, li: usize, cel: &str, step: (f64, f64)) {
+    store.update(
+        "Audience dare: budge",
+        |d| {
+            if let Some(layer) = d.at(&fl_doc::path!["layers", li]) {
+                fl_stream::dares::apply_nudge(layer, cel, step);
+            }
+        },
+        UpdateOpts::default(),
+    );
 }

@@ -433,6 +433,11 @@ impl Draw {
     }
 
     /// Enter closes a polygon or lasso left open. True when there was one.
+    /// Is a pixel lasso, polygon or magnetic lasso left open, waiting for Enter?
+    pub(in crate::app::draw) fn psel_open(&self) -> bool {
+        matches!(self.px.sg, Some(Gesture::Lasso { open: true, .. }))
+    }
+
     pub(in crate::app::draw) fn psel_close_open(&mut self, cx: &mut Cx) -> bool {
         if matches!(self.px.sg, Some(Gesture::Lasso { open: true, .. })) {
             self.psel_finish_lasso(cx);

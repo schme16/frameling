@@ -117,6 +117,8 @@ pub struct CanvasView {
     pub zoom_speed: ZoomSpeed,
     /// A quick tap of Space plays or pauses (the `canvas.spaceTap` answer `play`); off, only holding it to pan does anything.
     pub space_tap_plays: bool,
+    /// A tool has something open that Enter finishes (a lasso, a pen path), so Enter is not Play this frame.
+    pub enter_held: bool,
     /// The person's own shortcuts, over the defaults.
     pub overrides: fl_doc::keys::Overrides,
     pub stats: Stats,
@@ -216,6 +218,7 @@ impl CanvasView {
             wheel_ctrl: WheelCtrl::Same,
             zoom_speed: ZoomSpeed::Normal,
             space_tap_plays: true,
+            enter_held: false,
             overrides: Default::default(),
             stats: Stats::default(),
             wants_open: false,
@@ -752,7 +755,7 @@ impl CanvasView {
                         self.space.spoil();
                     }
                     if let Some(k) = keys::key_event(key, modifiers) {
-                        if let Some(act) = commands::act_for_event(&k, mac, &self.overrides) {
+                        if let Some(act) = commands::act_for_event(&k, mac, &self.overrides).filter(|a| !(*a == Act::Play && key == egui::Key::Enter && self.enter_held)) {
                             // Held keys step through frames; a command that flips something only runs once per press.
                             let repeats = commands::repeats(act);
                             if !repeat || repeats {

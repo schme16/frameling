@@ -27,6 +27,9 @@ pub struct GpuReport {
     pub off_file: bool,
     pub off_env: bool,
     pub off_path: String,
+    /// The adapter's PCI numbers, to find its memory (`vram.rs`).
+    pub vendor: u32,
+    pub device: u32,
 }
 
 /// Set when Restart now was pressed: `main` starts the app again once this one has closed.
@@ -83,6 +86,8 @@ impl GpuReport {
             driver,
             backend: backend_name(i.backend).into(),
             software: i.device_type == wgpu::DeviceType::Cpu,
+            vendor: i.vendor,
+            device: i.device,
             started_off,
             ..Default::default()
         }
@@ -145,11 +150,13 @@ pub struct Reading {
     pub card: String,
     pub driver: String,
     pub path: String,
+    /// The card's memory in words (`vram.rs`).
+    pub card_memory: String,
     pub holding: String,
 }
 
 /// `kept`: the bytes the picture cache holds now; `app`: the bytes the whole app holds, when the system says.
-pub fn read(r: &GpuReport, kept: usize, app: Option<f64>) -> Reading {
+pub fn read(r: &GpuReport, kept: usize, app: Option<f64>, memory: &super::vram::CardMemory) -> Reading {
     let mode = r.mode();
     let linux = cfg!(target_os = "linux");
     let mut advice = Vec::new();
@@ -176,7 +183,7 @@ pub fn read(r: &GpuReport, kept: usize, app: Option<f64>) -> Reading {
     if kept > 0 {
         parts.push(format!("{} of it kept drawings", bytes_text(kept as f64)));
     }
-    Reading { mode, headline, advice, card, driver, path, holding: format!("Frameling is holding {}.", parts.join(", ")) }
+    Reading { mode, headline, advice, card, driver, path, card_memory: super::vram::card_memory_text(memory, hardware), holding: format!("Frameling is holding {}.", parts.join(", ")) }
 }
 
 /// The memory the whole app holds, when the system says (Linux reads it from `/proc`).
@@ -189,7 +196,7 @@ pub fn app_bytes() -> Option<f64> {
 
 /// Everything, as plain text to paste into a bug report (`reportText`).
 pub fn report_text(r: &GpuReport, kept: usize, s: &super::PerfSettings, version: &str) -> String {
-    let x = read(r, kept, app_bytes());
+    let x = read(r, kept, app_bytes(), &super::vram::current(r.vendor, r.device));
     let mode = match x.mode {
         DrawMode::Card => "card",
         DrawMode::Off => "off",
@@ -202,6 +209,7 @@ pub fn report_text(r: &GpuReport, kept: usize, s: &super::PerfSettings, version:
         format!("Card in use: {}", x.card),
         format!("Driver: {}", x.driver),
         format!("Drawing path: {}", x.path),
+        format!("Card memory: {}", x.card_memory),
         format!("Memory: {}", x.holding),
         format!("System: {} {}", std::env::consts::OS, std::env::consts::ARCH),
         format!("Hardware drawing setting: {} (gpu-off file {}, FRAMELING_GPU={}) at {}", if r.hardware_on() { "on" } else { "off" }, if r.off_file { "present" } else { "absent" }, if r.off_env { "off" } else { "unset" }, r.off_path),

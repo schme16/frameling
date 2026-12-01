@@ -615,11 +615,6 @@ fn dares_make_what_today_s_do() {
     same(&got["drawings"], &want["drawings"], 1e-9, "gift drawings", &Value::Null);
     assert_eq!(layer["id"], g["gift"]["id"]);
     for c in g["catalogue"].as_array().unwrap() {
-        // Left out on purpose: they move or change what is already drawn.
-        if matches!(c["id"].as_str().unwrap(), "dare.jelly" | "dare.budge") {
-            assert!(dare_by_id(c["id"].as_str().unwrap()).is_none());
-            continue;
-        }
         let d = dare_by_id(c["id"].as_str().unwrap()).unwrap_or_else(|| panic!("{}", c["id"]));
         assert_eq!(d.label, c["label"].as_str().unwrap());
         assert_eq!(d.about, c["about"].as_str().unwrap());
@@ -629,4 +624,49 @@ fn dares_make_what_today_s_do() {
         assert_eq!(d.family == Family::Drawing, c["family"] == "drawing");
     }
     let _ = (opt, s);
+    // The catalogue's order is today's: the view dares, then the drawing dares with colour roulette last.
+    let ids: Vec<&str> = all_dares().iter().map(|d| d.id).collect();
+    let want: Vec<&str> = g["catalogue"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, want);
+}
+
+#[test]
+fn budge_and_jelly_wobble_do_what_today_s_do() {
+    let g = golden("dares");
+    let b = &g["budge"];
+    for c in b["setups"].as_array().unwrap() {
+        let s = wobble_setup(c["w"].as_f64().unwrap(), c["h"].as_f64().unwrap(), &mut seeded(c["seed"].as_u64().unwrap() as u32));
+        same(&json!({"amp": s.amp, "freq": s.freq, "phaseX": s.phase_x, "phaseY": s.phase_y}), &c["out"], 1e-9, "wobble setup", c);
+    }
+    let set = |v: &Value| WobbleSetup { amp: v["amp"].as_f64().unwrap(), freq: v["freq"].as_f64().unwrap(), phase_x: v["phaseX"].as_f64().unwrap(), phase_y: v["phaseY"].as_f64().unwrap() };
+    let one = set(&b["setup"]);
+    for c in b["points"].as_array().unwrap() {
+        let (x, y) = wobble_point(c["x"].as_f64().unwrap(), c["y"].as_f64().unwrap(), &one);
+        same(&json!({"x": x, "y": y}), &c["out"], 1e-9, "wobble point", c);
+    }
+    for c in b["wobbled"].as_array().unwrap() {
+        let mut shapes = c["shapes"].as_array().unwrap().clone();
+        let moved = wobble_shapes(&mut shapes, &wobble_setup(800.0, 600.0, &mut seeded(c["seed"].as_u64().unwrap() as u32)));
+        assert_eq!(moved as u64, c["moved"].as_u64().unwrap(), "{c}");
+        same(&json!(shapes), &c["out"], 1e-9, "wobbled shapes", c);
+    }
+    let doc = &b["doc"];
+    for c in b["targets"].as_array().unwrap() {
+        let layer = c["layer"].as_str();
+        let frame = c["frame"].as_f64().unwrap();
+        same(&json!(wobble_target(doc, layer, frame).map(|id| json!({"drawingId": id}))), &c["wobble"], 0.0, "wobble target", c);
+        same(&json!(nudge_target(doc, layer, frame).map(|t| json!({"layerId": t.layer_id, "celId": t.cel_id}))), &c["nudge"], 0.0, "nudge target", c);
+    }
+    for c in b["steps"].as_array().unwrap() {
+        let (x, y) = nudge_step(c["w"].as_f64().unwrap(), c["h"].as_f64().unwrap(), &mut seeded(c["seed"].as_u64().unwrap() as u32));
+        same(&json!({"x": x, "y": y}), &c["out"], 0.0, "nudge step", c);
+    }
+    for c in b["nudges"].as_array().unwrap() {
+        let mut layers = doc["layers"].clone();
+        let layer_id = c["layerId"].as_str().unwrap();
+        let step = (c["step"]["x"].as_f64().unwrap(), c["step"]["y"].as_f64().unwrap());
+        let ok = layers.as_array_mut().unwrap().iter_mut().find(|l| l["id"] == layer_id).is_some_and(|l| apply_nudge(l, c["celId"].as_str().unwrap(), step));
+        assert_eq!(ok, c["ok"].as_bool().unwrap(), "{c}");
+        same(&layers, &c["layers"], 0.0, "nudged layers", c);
+    }
 }
