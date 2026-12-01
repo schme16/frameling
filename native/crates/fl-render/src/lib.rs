@@ -22,6 +22,7 @@ pub mod samples;
 pub mod scene;
 pub mod seams;
 pub mod tolerance;
+pub mod tooth;
 
 use anyhow::Result;
 use serde_json::Value;

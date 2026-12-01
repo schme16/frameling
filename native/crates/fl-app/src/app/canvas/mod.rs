@@ -108,6 +108,8 @@ pub struct CanvasView {
     pub wants_open: bool,
     /// What the picture could not draw yet, in plain words (effects, text and particles come later).
     pub unsupported: Vec<String>,
+    /// Paper tooth pictures were put off to a later frame (`fl_render::tooth`), so the picture is drawn again until they are sharp.
+    tooth_settling: bool,
     /// Show the drawing times in the corner.
     pub stats_visible: bool,
     /// The clip picked in the timeline: playing, and First and Last frame, keep to it. The host sets it each frame.
@@ -183,6 +185,7 @@ impl CanvasView {
             stats: Stats::default(),
             wants_open: false,
             unsupported: Vec::new(),
+            tooth_settling: false,
             stats_visible: false,
             clip_id: None,
             shared: Rc::new(Shared::default()),
@@ -676,6 +679,7 @@ impl CanvasView {
         self.stats.scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.stats.ops = scene.ops.len();
         self.unsupported = scene.unsupported.iter().cloned().collect();
+        self.tooth_settling = fl_render::tooth::take_pending() > 0;
         match surface.draw(&scene) {
             Ok(id) => {
                 self.stats.draw_ms = surface.last_ms;
@@ -683,7 +687,8 @@ impl CanvasView {
                 if self.stats.drawn == 1 {
                     self.stats.first_ms = self.made.elapsed().as_secs_f64() * 1000.0;
                 }
-                self.drawn = Some(key);
+                // A frame that put pictures off is drawn again next time, sharper.
+                self.drawn = if self.tooth_settling { None } else { Some(key) };
                 Some(id)
             }
             Err(e) => {
@@ -737,7 +742,11 @@ impl CanvasView {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
 
-        if let Some(tex) = self.picture(store, state, dpr) {
+        let tex = self.picture(store, state, dpr);
+        if self.tooth_settling {
+            ui.ctx().request_repaint();
+        }
+        if let Some(tex) = tex {
             ui.painter().image(tex, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         } else {
             ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(self.colours.canvas_bg[0], self.colours.canvas_bg[1], self.colours.canvas_bg[2]));

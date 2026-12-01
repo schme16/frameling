@@ -1213,6 +1213,7 @@ dependencies = [
  "fl-export",
  "fl-format",
  "fl-geom",
+ "fl-media",
  "fl-pen",
  "fl-render",
  "flate2",
@@ -1302,6 +1303,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fl-media"
+version = "0.1.0"
+dependencies = [
+ "fl-dab",
+ "fl-format",
+ "fl-geom",
+ "flate2",
+ "serde_json",
+]
+
+[[package]]
 name = "fl-pen"
 version = "0.1.0"
 dependencies = [
@@ -1318,6 +1330,7 @@ dependencies = [
  "fl-doc",
  "fl-format",
  "fl-geom",
+ "fl-media",
  "kurbo",
  "png",
  "pollster",

@@ -50,9 +50,13 @@ pub struct ToolState {
     pub pen: PenSettings,
     /// The paint bucket's options (today's are not saved between launches either).
     pub fill: FillOptions,
+    /// The soft paint tools' options and the chalk and charcoal tool's (`soft-paint.json`, `dry-media.json`).
+    pub soft: fl_media::settings::SoftSettings,
+    pub dry: fl_media::settings::DrySettings,
     /// Moves when either changed, so the window copies them over.
     pub version: u64,
     file: Option<PathBuf>,
+    media_files: Option<(PathBuf, PathBuf)>,
     /// What the file held, so fields this app does not own are written back as they were.
     kept: Value,
     save_pen: bool,
@@ -68,13 +72,16 @@ impl ToolState {
     pub fn load() -> ToolState {
         let file = config_dir().map(|d| d.join("tools.json"));
         let kept = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
-        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), version: 1, file, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        let media_files = config_dir().map(|d| (d.join("soft-paint.json"), d.join("dry-media.json")));
+        let read = |p: Option<&PathBuf>| p.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+        let (soft, dry) = (fl_media::settings::clean_soft(&read(media_files.as_ref().map(|f| &f.0))), fl_media::settings::clean_dry(&read(media_files.as_ref().map(|f| &f.1))));
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), soft, dry, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
     #[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), version: 1, file: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), soft: Default::default(), dry: Default::default(), version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
     pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {
@@ -117,6 +124,30 @@ impl ToolState {
         f(&mut self.mirror);
         if self.mirror != was {
             self.version += 1;
+        }
+    }
+
+    /// A change to the soft paint tools' options, kept between launches.
+    pub fn set_soft(&mut self, f: impl FnOnce(&mut fl_media::settings::SoftSettings)) {
+        let was = self.soft.clone();
+        f(&mut self.soft);
+        if self.soft != was {
+            self.version += 1;
+            if let Some((p, _)) = &self.media_files {
+                write_atomic(p, self.soft.to_json().to_string().as_bytes());
+            }
+        }
+    }
+
+    /// A change to the chalk and charcoal tool's options (the medium, the paper, each medium's own), kept between launches.
+    pub fn set_dry(&mut self, f: impl FnOnce(&mut fl_media::settings::DrySettings)) {
+        let was = self.dry.clone();
+        f(&mut self.dry);
+        if self.dry != was {
+            self.version += 1;
+            if let Some((_, p)) = &self.media_files {
+                write_atomic(p, self.dry.to_json().to_string().as_bytes());
+            }
         }
     }
 

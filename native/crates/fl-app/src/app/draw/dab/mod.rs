@@ -80,7 +80,7 @@ pub fn pixel_grid(doc: &Value, layer: &Value) -> (usize, usize) {
 
 /// The drawing a stroke starts from, as its block: none when the frame holds nothing yet or starts a new drawing over an automatic hold.
 /// The bytes are the store's own (shared, not copied), and the blob's key comes back too, for the new blob to say what it grew from.
-fn block_of(d: Option<&Value>, blobs: &fl_format::load::Blobs, fresh: bool) -> (Block, Option<String>) {
+pub(super) fn block_of(d: Option<&Value>, blobs: &fl_format::load::Blobs, fresh: bool) -> (Block, Option<String>) {
     let Some(d) = d.filter(|d| !fresh && s(d, "kind") == Some("pixel")) else { return (Block::default(), None) };
     let (w, h) = (f_or(d, "width", 0.0) as usize, f_or(d, "height", 0.0) as usize);
     let key = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str);
