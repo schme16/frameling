@@ -6,6 +6,8 @@
 pub mod door;
 pub mod handler;
 pub mod rules;
+pub mod prefs_link;
+pub mod script;
 pub mod server;
 pub mod ui;
 

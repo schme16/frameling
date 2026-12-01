@@ -130,3 +130,22 @@ fn quills_favourite_theme_is_found_the_way_it_was() {
     let loved: Vec<bool> = all.iter().map(|t| is_strawberry(Some(t))).collect();
     assert_eq!(json!(loved), g["themes"]["loved"]);
 }
+
+#[test]
+fn a_quest_starting_puts_the_hello_away_without_a_word() {
+    use super::ui::Onboarding;
+    let mut o = Onboarding::default();
+    o.open(true);
+    // A quest already going when the hello opens (Meet Quill again) leaves it alone.
+    assert!(!o.make_way_for_quest(None));
+    assert!(o.is_open());
+    // A quest that starts while it is open sends it away, once.
+    assert!(o.make_way_for_quest(Some("tiles")));
+    assert!(!o.is_open());
+    // The same quest carrying on does not close a hello opened later, and a different one starting does.
+    o.open(false);
+    assert!(!o.make_way_for_quest(Some("tiles")));
+    assert!(o.is_open());
+    assert!(o.make_way_for_quest(Some("first-animation")));
+    assert!(!o.is_open());
+}

@@ -168,3 +168,51 @@ fn every_request_is_answered_the_same() {
         assert_eq!(Value::Array(asked), c["asked"], "{label}");
     }
 }
+
+#[test]
+fn a_script_is_answered_the_same() {
+    use super::script::*;
+    let g = golden();
+    let rows = g["scriptAnswers"].as_array().unwrap().clone();
+    assert_eq!(rows.len(), 6);
+    for c in rows {
+        let r = &c["result"];
+        let res = ScriptResult {
+            ok: r["ok"] == true,
+            message: r["message"].as_str().map(String::from),
+            line: r["line"].as_u64().map(|l| l as u32),
+            ended: match r["ended"].as_str() {
+                Some("stopped") => Some("stopped"),
+                Some(_) => Some("stuck"),
+                None => None,
+            },
+            changes: r["changes"].as_u64().unwrap() as usize,
+            ms: r["ms"].as_u64().unwrap() as u128,
+            printed: r["printed"].as_array().unwrap().iter().map(|p| (p["level"].as_str().unwrap().to_string(), p["text"].as_str().unwrap().to_string())).collect(),
+        };
+        let what = clean_script(&c["body"]).unwrap();
+        let (out, outcome, note) = answer(&res);
+        assert_eq!(out, c["out"], "{}", c["body"]);
+        let log = &c["log"][0];
+        assert_eq!(format!("Ran the script \"{}\" ({} lines)", what.name, what.code.split('\n').count()), log["what"].as_str().unwrap());
+        assert_eq!(match outcome { super::door::Outcome::Done => "done", super::door::Outcome::Refused => "refused", super::door::Outcome::Failed => "failed" }, log["outcome"].as_str().unwrap());
+        assert_eq!(note, log["note"].as_str().map(String::from));
+    }
+}
+
+#[test]
+fn what_a_script_prints_is_kept_short() {
+    use super::script::*;
+    use fl_plugins::script_run::{PrintedLine, RunOutcome};
+    let printed: Vec<PrintedLine> = (0..250).map(|_| PrintedLine { level: "log".into(), text: "x".repeat(900) }).collect();
+    let o = RunOutcome { ok: true, message: None, line: None, ended: None, changes: 1, ms: 3, printed };
+    let r = ScriptResult::from_outcome(&o);
+    assert_eq!(r.printed.len(), 200);
+    assert_eq!(r.printed[0].1.chars().count(), 500);
+}
+
+#[test]
+fn hello_says_scripts_are_reached() {
+    let g = golden();
+    assert_eq!(g["hello"]["body"]["reaches"], json!(super::door::REACHES));
+}

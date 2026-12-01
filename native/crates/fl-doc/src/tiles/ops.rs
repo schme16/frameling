@@ -287,9 +287,13 @@ impl Tiles {
 
     /// Changes the tileset's own lists (values, terrains), putting a tile that is open away first and opening it again after.
     fn change_tileset(&mut self, store: &mut Store, label: &str, f: impl FnOnce(&mut Value)) {
+        self.change_tileset_with(store, label, UpdateOpts::default(), f);
+    }
+
+    fn change_tileset_with(&mut self, store: &mut Store, label: &str, opts: UpdateOpts, f: impl FnOnce(&mut Value)) {
         let editing = self.editing_key(store);
         self.leave_edit(store);
-        store.update(label, |d| f(d.root()), UpdateOpts::default());
+        store.update(label, |d| f(d.root()), opts);
         if editing != 0 && find_tile(store.doc(), editing).is_some() {
             self.edit_tile(store, editing);
         }
@@ -421,6 +425,14 @@ impl Tiles {
     pub fn recolour_terrain(&mut self, store: &mut Store, id: u32, colour: &str) -> bool {
         let mut ok = false;
         self.change_tileset(store, "Change a terrain colour", |d| ok = d.get_mut("tileset").is_some_and(|t| terrain::recolour_terrain(t, id, colour)));
+        ok
+    }
+
+    /// A terrain's colour while it is being dragged: every step shows at once, and the steps of one drag are one Undo step.
+    pub fn recolour_terrain_live(&mut self, store: &mut Store, id: u32, colour: &str) -> bool {
+        let mut ok = false;
+        let opts = UpdateOpts { coalesce: Some(format!("terrain-colour-{id}")), ..Default::default() };
+        self.change_tileset_with(store, "Change a terrain colour", opts, |d| ok = d.get_mut("tileset").is_some_and(|t| terrain::recolour_terrain(t, id, colour)));
         ok
     }
 

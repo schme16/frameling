@@ -40,6 +40,7 @@ enum Act {
     AddValue(String, String),
     CloseValueForm,
     Recolour(u32, String),
+    RecolourLive(u32, String),
     RenameTerrain(u32, String),
     DeleteTerrain(u32),
     MakeEdges(u32),
@@ -692,6 +693,10 @@ impl TilesetPanel {
                     child.spacing_mut().item_spacing.x = 4.0;
                     let field = controls::ColourField { id: Id::unique(("tz-tcol", id)), label: &format!("{} colour", s(t, "name").unwrap_or("")), value: &colour, alpha: false, why: "A terrain colour only marks the terrain in the editor, so it is always solid. It never reaches your drawing.", size: 24.0, ring: false };
                     let out = controls::colour_field(&mut child, sk, &field);
+                    // Every step of a drag shows at once (one Undo step for the drag); letting go settles on the last colour.
+                    if let Some(c) = out.changed {
+                        acts.push(Act::RecolourLive(id, c));
+                    }
                     if let Some(c) = out.committed {
                         acts.push(Act::Recolour(id, c));
                     }
@@ -836,7 +841,8 @@ impl TilesetPanel {
                 Act::RemoveValue(a) => t.remove_value(&mut st, &a),
                 Act::AddValue(a, ty) => void(t.add_value(&mut st, &a, &ty)),
                 Act::CloseValueForm => t.ui.value_form = false,
-                Act::Recolour(id, c) => void(t.recolour_terrain(&mut st, id, &c)),
+                Act::Recolour(id, c) => void(t.recolour_terrain_live(&mut st, id, &c)),
+                Act::RecolourLive(id, c) => void(t.recolour_terrain_live(&mut st, id, &c)),
                 Act::RenameTerrain(id, n) => void(t.rename_terrain(&mut st, id, &n)),
                 Act::DeleteTerrain(id) => t.delete_terrain(&mut st, id),
                 Act::MakeEdges(id) => {

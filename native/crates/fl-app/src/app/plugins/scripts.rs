@@ -42,6 +42,9 @@ fn examples() -> ExampleFile {
     serde_json::from_str(EXAMPLES_JSON).unwrap_or(ExampleFile { blank: "console.log('Hello from my script!');\n".into(), examples: Vec::new() })
 }
 
+/// The id of the run the remote door starts.
+pub const REMOTE_ID: &str = "remote";
+
 fn path(name: &str) -> Option<std::path::PathBuf> {
     crate::app::shell::prefs::config_dir().map(|d| d.join(name))
 }
@@ -103,6 +106,8 @@ pub struct Scripts {
     want_open: Cell<bool>,
     loaded: Cell<bool>,
     example_pick: Cell<usize>,
+    /// How a run the remote door started ended, until the door takes it.
+    remote_done: RefCell<Option<RunOutcome>>,
 }
 
 impl Scripts {
@@ -126,6 +131,7 @@ impl Scripts {
             want_open: Cell::new(false),
             loaded: Cell::new(false),
             example_pick: Cell::new(0),
+            remote_done: RefCell::new(None),
         }
     }
 
@@ -354,6 +360,24 @@ impl Scripts {
         *self.run.borrow_mut() = Some(ScriptRun::start(s, Box::new(hooks), Box::new(groups), self.wake.clone()));
     }
 
+    /// Runs a script for the remote door: no look-first sheet, no toast, and not shown in the panel. The door takes how it ended with `take_remote`.
+    pub fn run_remote(&self, code: &str, name: &str) -> Result<(), String> {
+        if let Some(r) = self.run.borrow().as_ref() {
+            return Err(format!("\"{}\" is still running.", r.name));
+        }
+        *self.remote_done.borrow_mut() = None;
+        let s = Script { id: REMOTE_ID.into(), name: name.into(), code: code.into(), home: Home::App, reviewed: true, updated: 0.0 };
+        let hooks = AppHooks { pid: plugin_id_of(&s.id), name: s.name.clone(), shared: self.shared.clone() };
+        let groups = StoreGroups { store: self.store.clone(), mark: None };
+        *self.run.borrow_mut() = Some(ScriptRun::start(&s, Box::new(hooks), Box::new(groups), self.wake.clone()));
+        Ok(())
+    }
+
+    /// How the remote door's script ended, once it has.
+    pub fn take_remote(&self) -> Option<RunOutcome> {
+        self.remote_done.borrow_mut().take()
+    }
+
     pub fn stop(&self) -> bool {
         match self.run.borrow_mut().as_mut() {
             Some(r) => {
@@ -395,7 +419,8 @@ impl Scripts {
             let mut run = self.run.borrow_mut();
             if let Some(r) = run.as_mut() {
                 let fresh = r.take_printed();
-                if let Some(v) = self.last.borrow_mut().as_mut() {
+                let mine = r.id != REMOTE_ID;
+                if let Some(v) = self.last.borrow_mut().as_mut().filter(|_| mine) {
                     v.printed.extend(fresh);
                     let n = v.printed.len();
                     if n > 300 {
@@ -412,10 +437,14 @@ impl Scripts {
             }
         }
         if let Some((v, o)) = finished {
-            if let Some(s) = self.find(&v.id) {
-                self.tell(&s, &o);
+            if v.id == REMOTE_ID {
+                *self.remote_done.borrow_mut() = Some(o);
+            } else {
+                if let Some(s) = self.find(&v.id) {
+                    self.tell(&s, &o);
+                }
+                *self.last.borrow_mut() = Some(RunView { id: v.id, name: v.name, printed: o.printed.iter().rev().take(300).rev().cloned().collect(), outcome: Some(o) });
             }
-            *self.last.borrow_mut() = Some(RunView { id: v.id, name: v.name, printed: o.printed.iter().rev().take(300).rev().cloned().collect(), outcome: Some(o) });
         }
         self.sync_commands(shell);
         if self.want_open.replace(false) {

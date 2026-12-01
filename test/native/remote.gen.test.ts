@@ -11,6 +11,8 @@ import { describe, it } from 'vitest';
 import { cleanAppSet, isRunnable } from '../../src/plugins/appRules';
 import { busyReason, cleanLabel, cleanRun, cleanScript, describeRun, summarize, type DocLike, type RunStep } from '../../src/remotedoor/rules';
 import { handleRemoteRequest } from '../../src/main/remoteHandler';
+import { createDriver, type ScriptResult } from '../../src/remotedoor/driver';
+import { clearLog, remoteLog } from '../../src/remotedoor/log';
 
 const OUT = join(__dirname, '../../native/goldens/remote');
 const RUN = process.env.NATIVE_GOLDENS === '1';
@@ -140,7 +142,35 @@ describe.skipIf(!RUN)('remote door goldens', () => {
       handled.push({ req: { ...r, body: r.body.length > 200 ? { $repeat: ['x', r.body.length] } : r.body, mode: r.mode ?? 'echo' }, out, asked: [...asked] });
     }
 
+    // What the door answers once a script has run (the driver's side of it), and what it writes in its log.
+    const scriptResults: { name: string; code: string; result: ScriptResult }[] = [
+      { name: '', code: 'frameling.log(1)', result: { ok: true, changes: 3, ms: 12, printed: [{ level: 'log', text: 'hi' }] } },
+      { name: 'Mine', code: 'a\nb\nc', result: { ok: true, changes: 0, ms: 1, printed: [] } },
+      { name: 'Oops', code: 'x', result: { ok: false, message: 'oops. Your drawing is back how it was.', line: 4, changes: 0, ms: 5, printed: [{ level: 'error', text: 'bad' }] } },
+      { name: 'Quiet', code: 'x', result: { ok: false, changes: 0, ms: 5, printed: [] } },
+      { name: 'Halted', code: 'x', result: { ok: false, message: 'Stopped. Nothing was changed.', ended: 'stopped', changes: 0, ms: 9, printed: [] } },
+      { name: 'Loop', code: 'while(1){}', result: { ok: false, message: 'It ran for more than 8 seconds without finishing.', ended: 'stuck', line: 1, changes: 0, ms: 8000, printed: [{ level: 'warn', text: 'w' }] } },
+    ];
+    const scriptAnswers: unknown[] = [];
+    for (const c of scriptResults) {
+      clearLog();
+      const d = createDriver({
+        commands: () => [], press: async () => {}, choose: () => {}, group: { start: () => 0, end: () => 0, abort: () => 0 }, isOpen: () => true,
+        busy: () => ({ pointerDown: false, dialogOpen: false, scriptRunning: false }), state: () => ({}), doc: () => ({}) as never,
+        runScript: async () => c.result, touched: () => {}, labelOf: () => undefined,
+      });
+      const body = c.name ? { code: c.code, name: c.name } : { code: c.code };
+      const out = await d.answer({ op: 'script', body });
+      const log = remoteLog.get().map((e) => ({ what: e.what, outcome: e.outcome, note: e.note ?? null }));
+      scriptAnswers.push({ body, result: c.result, out, log });
+    }
+    const hello = await createDriver({
+      commands: () => [], press: async () => {}, choose: () => {}, group: { start: () => 0, end: () => 0, abort: () => 0 }, isOpen: () => true,
+      busy: () => ({ pointerDown: false, dialogOpen: false, scriptRunning: false }), state: () => ({}), doc: () => ({}) as never,
+      runScript: async () => scriptResults[0].result, touched: () => {}, labelOf: () => undefined,
+    }).answer({ op: 'hello' });
+
     mkdirSync(OUT, { recursive: true });
-    writeFileSync(join(OUT, 'remote.json.gz'), gzipSync(JSON.stringify({ key: KEY, labels, runnable, setCases, runCases, scriptCases, busy, summaries, describes, handled }) + '\n', { level: 9 }));
+    writeFileSync(join(OUT, 'remote.json.gz'), gzipSync(JSON.stringify({ key: KEY, labels, runnable, setCases, runCases, scriptCases, busy, summaries, describes, handled, scriptAnswers, hello }) + '\n', { level: 9 }));
   });
 });

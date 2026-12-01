@@ -464,7 +464,7 @@ impl App {
             } else {
                 app.onboarding.open(true);
             }
-        } else if !app.shell.prefs.onboarded && std::env::var_os("FRAMELING_NO_HELLO").is_none() && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && args.help.is_none() && app.draw.dab.demo.is_none() {
+        } else if !app.shell.prefs.onboarded && std::env::var_os("FRAMELING_NO_HELLO").is_none() && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && args.help.is_none() && app.draw.dab.demo.is_none() && std::env::var_os("FRAMELING_QUEST").is_none() {
             app.onboarding.open(true);
         }
         if std::env::var_os("FRAMELING_AUDIT_EDIT").is_some() {
@@ -961,7 +961,8 @@ impl App {
 
     /// The remote door: what other programs asked, the pill and its window, and the words it has for the person.
     fn door_frame(&mut self, ctx: &egui::Context) {
-        self.door.frame(ctx, &mut self.shell, &self.store);
+        self.door.sync_prefs(ctx, &mut self.shell);
+        self.door.frame(ctx, &mut self.shell, &self.store, &self.plugins.scripts);
         self.door_on.set(self.door.running());
         crate::app::remote::ui::show(&mut self.door, ctx, &mut self.shell);
         for m in self.door.says.drain(..) {
@@ -1397,6 +1398,8 @@ impl App {
                 self.pending_name = None;
             }
         }
+        let playing = self.quests.st.borrow().playing().map(|(q, _, _)| q.id.clone());
+        self.onboarding.make_way_for_quest(playing.as_deref());
         if !self.onboarding.is_open() {
             return;
         }

@@ -6,6 +6,7 @@
 use super::handler::Ask;
 use super::rules::*;
 use super::server::{self, Pending, Problem, Server};
+use crate::app::plugins::scripts::Scripts;
 use crate::app::shell::Shell;
 use fl_doc::doc::find_layer;
 use fl_doc::jv::list;
@@ -18,6 +19,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 pub const LOG_LIMIT: usize = 200;
+
+/// What `GET /v1` says the door reaches (held to today's in `goldens/remote`).
+pub const REACHES: [&str; 5] = ["commands", "choices", "scripts", "state", "document summary"];
+
+/// How long a shown key stays shown.
+pub const SHOW_FOR: std::time::Duration = std::time::Duration::from_secs(15);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
@@ -42,6 +49,14 @@ pub struct Wants {
     pub copy_key: bool,
     pub copy_address: bool,
     pub roll: bool,
+    /// The door closed with a script going: stop it.
+    pub stop_script: bool,
+}
+
+/// A script the door started, and who is waiting for how it went.
+struct ScriptWait {
+    reply: Sender<Option<Value>>,
+    what: String,
 }
 
 pub type WantsHandle = Rc<RefCell<Wants>>;
@@ -67,6 +82,9 @@ pub struct Door {
     pub port_text: String,
     pub log: Vec<LogEntry>,
     run: Option<Run>,
+    script: Option<ScriptWait>,
+    /// When the key was shown on the Plugins page (it hides itself after a few seconds).
+    pub key_shown_at: Option<Instant>,
     pub last_driven: Option<Instant>,
     pub window_open: bool,
     /// Words for a toast, taken by the app.
@@ -83,7 +101,7 @@ fn load_port() -> u16 {
     prefs_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.get("port").and_then(Value::as_u64)).filter(|p| server::valid_port(*p as u32)).map_or(server::DEFAULT_PORT, |p| p as u16)
 }
 
-fn ok(body: Value) -> Value {
+pub(super) fn ok(body: Value) -> Value {
     let mut b = json!({"ok": true});
     if let (Some(m), Some(o)) = (b.as_object_mut(), body.as_object()) {
         for (k, v) in o {
@@ -93,7 +111,7 @@ fn ok(body: Value) -> Value {
     json!({"status": 200, "body": b})
 }
 
-fn no(status: u16, reason: &str, message: &str, extra: Value) -> Value {
+pub(super) fn no(status: u16, reason: &str, message: &str, extra: Value) -> Value {
     let mut b = json!({"ok": false, "reason": reason, "message": message});
     if let (Some(m), Some(o)) = (b.as_object_mut(), extra.as_object()) {
         for (k, v) in o {
@@ -107,7 +125,7 @@ impl Door {
     pub fn new() -> Door {
         let (tx, rx) = server::channel_pair();
         let port = load_port();
-        Door { key: Arc::new(Mutex::new(String::new())), tx, rx, server: None, problem: None, port, port_text: port.to_string(), log: Vec::new(), run: None, last_driven: None, window_open: false, says: Vec::new(), confirm_roll: false, wants: Rc::default() }
+        Door { key: Arc::new(Mutex::new(String::new())), tx, rx, server: None, problem: None, port, port_text: port.to_string(), log: Vec::new(), run: None, script: None, key_shown_at: None, last_driven: None, window_open: false, says: Vec::new(), confirm_roll: false, wants: Rc::default() }
     }
 
     pub fn wants(&self) -> WantsHandle {
@@ -196,14 +214,20 @@ impl Door {
         let Some(s) = self.server.take() else { return };
         s.close();
         self.fail_run("The door was closed part way. Everything it had done was taken back.", "closed");
+        if let Some(w) = self.script.take() {
+            let m = "The door was closed while the script was running, so it was stopped. Everything it had done was taken back.";
+            let _ = w.reply.send(Some(no(503, "closed", m, json!({}))));
+            self.note(&w.what, Outcome::Failed, Some(m));
+            self.wants.borrow_mut().stop_script = true;
+        }
         self.note("Remote door switched off", Outcome::Done, why);
         if let Some(w) = why {
             self.says.push(format!("The remote door is off. {w}"));
         }
     }
 
-    fn busy(&self, ctx: &egui::Context, shell: &Shell) -> Busy {
-        Busy { pointer_down: ctx.input(|i| i.pointer.any_down()), dialog_open: shell.dialog_open(), script_running: false, run_in_progress: self.run.is_some() }
+    fn busy(&self, ctx: &egui::Context, shell: &Shell, scripts_running: bool) -> Busy {
+        Busy { pointer_down: ctx.input(|i| i.pointer.any_down()), dialog_open: shell.dialog_open(), script_running: scripts_running, run_in_progress: self.run.is_some() || self.script.is_some() }
     }
 
     fn fail_run(&mut self, message: &str, reason: &str) {
@@ -214,7 +238,7 @@ impl Door {
     }
 
     /// One frame of the door: handles what the server handed over, and carries on a run under way.
-    pub fn frame(&mut self, ctx: &egui::Context, shell: &mut Shell, store: &Rc<RefCell<Store>>) {
+    pub fn frame(&mut self, ctx: &egui::Context, shell: &mut Shell, store: &Rc<RefCell<Store>>, scripts: &Scripts) {
         let w = std::mem::take(&mut *self.wants.borrow_mut());
         if let Some(on) = w.toggle {
             if on { self.open(ctx); } else { self.close(None) }
@@ -239,6 +263,9 @@ impl Door {
                 self.says.push(format!("Copied {a}."));
             }
         }
+        if w.stop_script {
+            scripts.stop();
+        }
         if self.server.is_none() {
             while let Ok(p) = self.rx.try_recv() {
                 let _ = p.reply.send(None);
@@ -250,24 +277,34 @@ impl Door {
             ctx.request_repaint();
             return;
         }
+        if self.script.is_some() {
+            ctx.request_repaint();
+            if let Some(o) = scripts.take_remote() {
+                if let Some(w) = self.script.take() {
+                    let (answer, outcome, note) = super::script::answer(&super::script::ScriptResult::from_outcome(&o));
+                    self.note(&w.what, outcome, note.as_deref());
+                    let _ = w.reply.send(Some(answer));
+                }
+            }
+        }
         if let Ok(p) = self.rx.try_recv() {
-            self.answer(ctx, shell, store, p);
+            self.answer(ctx, shell, store, p, scripts);
             ctx.request_repaint();
         }
     }
 
-    fn answer(&mut self, ctx: &egui::Context, shell: &mut Shell, store: &Rc<RefCell<Store>>, p: Pending) {
+    fn answer(&mut self, ctx: &egui::Context, shell: &mut Shell, store: &Rc<RefCell<Store>>, p: Pending, scripts: &Scripts) {
         let send = |v: Value| {
             let _ = p.reply.send(Some(v));
         };
-        let busy = self.busy(ctx, shell);
+        let busy = self.busy(ctx, shell, scripts.running() && self.script.is_none());
         let busy_answer = |door: &mut Door, what: &str| -> Option<Value> {
             let (d, m) = busy_reason(busy)?;
             door.note(what, Outcome::Refused, Some(m));
             Some(no(409, "busy", m, json!({"detail": d, "retryInMs": RETRY_MS})))
         };
         match &p.ask {
-            Ask::Hello => send(ok(json!({"app": "frameling", "door": "remote", "version": 1, "reaches": ["commands", "choices", "state", "document summary"], "busy": busy_reason(Busy { run_in_progress: false, ..busy }).map(|b| b.0)}))),
+            Ask::Hello => send(ok(json!({"app": "frameling", "door": "remote", "version": 1, "reaches": REACHES, "busy": busy_reason(Busy { run_in_progress: false, ..busy }).map(|b| b.0)}))),
             Ask::State => {
                 let st = store.borrow();
                 let ui = st.ui();
@@ -311,9 +348,14 @@ impl Door {
                     if let Some(v) = busy_answer(self, &what) {
                         return send(v);
                     }
-                    let m = "Scripts are not in the native app yet, so the remote door cannot run one here. Press commands with /v1/run instead.";
-                    self.note(&what, Outcome::Failed, Some(m));
-                    send(no(422, "failed", m, json!({})));
+                    self.last_driven = Some(Instant::now());
+                    match scripts.run_remote(&sc.code, &sc.name) {
+                        Ok(()) => self.script = Some(ScriptWait { reply: p.reply.clone(), what }),
+                        Err(m) => {
+                            self.note(&what, Outcome::Failed, Some(&m));
+                            send(no(422, "failed", &m, json!({})));
+                        }
+                    }
                 }
             },
         }
