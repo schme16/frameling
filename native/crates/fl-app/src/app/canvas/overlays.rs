@@ -1,0 +1,716 @@
+//! What is drawn over the page whatever the tool: the pixel grid, the square and isometric grids, the guide lines, the rulers along the
+//! top and left with guides dragged out of them (`engine.ts` `drawOverlay`, `gridView.ts`, `guides.ts`, `Rulers.tsx`).
+//!
+//! The lines are painted straight on the window (on a layer of their own, so the pen and the canvas ignore them); the rulers are
+//! windows of their own over the canvas, so a press on one never reaches the drawing underneath.
+//!
+//! The choices (which of these show) are `ViewOpts`: kept in `view.json` beside the other settings, as today's are in the browser's
+//! storage, and changed by the View commands (`register`).
+
+use super::ruler_ticks::{px_to, round_in, ruler_ticks, show_number, to_px, RULER, UNITS};
+use super::CanvasView;
+use crate::app::shell::theme::{font, Look, Palette};
+use crate::app::shell::pointer::PointerExt;
+use crate::app::shell::tip::TipExt;
+use crate::app::snap::{guide_drop, with_guide};
+use egui::{pos2, vec2, Area, Color32, Context, CornerRadius, Id, LayerId, Order, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind};
+use fl_doc::store::Store;
+use serde_json::{json, Value};
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// The pixel grid is only drawn when a cell is at least this many screen pixels across.
+pub const GRID_MIN_CELL: f64 = 6.0;
+/// How close (screen pixels) a press on a ruler has to be to a guide's marker to pick that guide up.
+const GRAB_PX: f64 = 5.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grid {
+    Off,
+    Square,
+    Iso,
+}
+
+/// Which of the overlays show (`viewSettings.ts`, the parts that are about looking).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewOpts {
+    pub pixel_grid: bool,
+    pub rulers: bool,
+    pub guides: bool,
+    pub lock_guides: bool,
+    pub grid: Grid,
+    pub grid_size: f64,
+    /// Isometric slope: 2:1 (pixel art) when false, true isometric (30 degrees) when true.
+    pub iso_30: bool,
+    /// Tile mode: the page shown repeated on every side (not kept between sessions).
+    pub tile_mode: bool,
+}
+
+impl Default for ViewOpts {
+    fn default() -> Self {
+        ViewOpts { pixel_grid: true, rulers: false, guides: true, lock_guides: false, grid: Grid::Off, grid_size: 32.0, iso_30: false, tile_mode: false }
+    }
+}
+
+impl ViewOpts {
+    /// Reads what was saved, keeping the default for anything missing or odd.
+    pub fn from_json(v: &Value) -> ViewOpts {
+        let d = ViewOpts::default();
+        let flag = |k: &str, d: bool| v.get(k).and_then(Value::as_bool).unwrap_or(d);
+        ViewOpts {
+            pixel_grid: flag("pixelGrid", d.pixel_grid),
+            rulers: flag("rulers", d.rulers),
+            guides: flag("guides", d.guides),
+            lock_guides: flag("lockGuides", d.lock_guides),
+            grid: match v.get("grid").and_then(Value::as_str) {
+                Some("square") => Grid::Square,
+                Some("iso") => Grid::Iso,
+                _ => Grid::Off,
+            },
+            grid_size: v.get("gridSize").and_then(Value::as_f64).filter(|s| s.is_finite() && (1.0..=4096.0).contains(s)).unwrap_or(d.grid_size),
+            iso_30: v.get("isoStyle").and_then(Value::as_str) == Some("30"),
+            // Not kept between sessions; a settings file may ask for it for a picture.
+            tile_mode: flag("tileMode", false),
+        }
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "pixelGrid": self.pixel_grid, "rulers": self.rulers, "guides": self.guides, "lockGuides": self.lock_guides,
+            "grid": match self.grid { Grid::Off => "off", Grid::Square => "square", Grid::Iso => "iso" },
+            "gridSize": self.grid_size, "isoStyle": if self.iso_30 { "30" } else { "2:1" },
+        })
+    }
+
+    /// How tall an isometric diamond is for its width.
+    pub fn iso_ratio(&self) -> f64 {
+        if self.iso_30 { (std::f64::consts::PI / 6.0).tan() } else { 0.5 }
+    }
+}
+
+fn path() -> Option<std::path::PathBuf> {
+    crate::app::shell::prefs::config_dir().map(|d| d.join("view.json"))
+}
+
+fn load() -> ViewOpts {
+    path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|v| ViewOpts::from_json(&v)).unwrap_or_default()
+}
+
+fn save(o: &ViewOpts) {
+    if let Some(p) = path() {
+        let _ = std::fs::create_dir_all(p.parent().unwrap_or(std::path::Path::new(".")));
+        let _ = std::fs::write(p, serde_json::to_vec(&o.to_json()).unwrap_or_default());
+    }
+}
+
+/// How many grid cells to step per drawn line, so lines stay at least `min_px` apart on screen (`gridStep`).
+pub fn grid_step(size: f64, zoom: f64, min_px: f64) -> f64 {
+    let px = size * zoom;
+    if px >= min_px { 1.0 } else { (min_px / px.max(1e-6)).ceil() }
+}
+
+type Pt = (f64, f64);
+type Box4 = (f64, f64, f64, f64);
+
+/// The part of y = m x + c inside the box, or None (`clipLine`).
+fn clip_line(m: f64, c: f64, b: Box4) -> Option<(Pt, Pt)> {
+    let (x0, y0, x1, y1) = b;
+    let mut pts: Vec<Pt> = Vec::new();
+    let mut add = |x: f64, y: f64| {
+        if x >= x0 - 1e-6 && x <= x1 + 1e-6 && y >= y0 - 1e-6 && y <= y1 + 1e-6 && !pts.iter().any(|q| (q.0 - x).abs() < 1e-6 && (q.1 - y).abs() < 1e-6) {
+            pts.push((x, y));
+        }
+    };
+    add(x0, m * x0 + c);
+    add(x1, m * x1 + c);
+    if m != 0.0 {
+        add((y0 - c) / m, y0);
+        add((y1 - c) / m, y1);
+    }
+    if pts.len() < 2 {
+        return None;
+    }
+    pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    Some((pts[0], pts[pts.len() - 1]))
+}
+
+/// One isometric grid across a box: the lines stay anchored at the origin, so a bigger box just shows more of the same grid (`isoLinesIn`).
+pub fn iso_lines_in(size: f64, ratio: f64, b: Box4) -> Vec<(Pt, Pt)> {
+    let mut out = Vec::new();
+    if !(size > 0.0) {
+        return out;
+    }
+    let t = size * ratio;
+    let m = ratio;
+    for sign in [1.0, -1.0] {
+        let (a, c) = (sign * m * b.0, sign * m * b.2);
+        let (lo, hi) = (a.min(c), a.max(c));
+        let k_min = ((b.1 - hi) / t).floor() as i64 - 1;
+        let k_max = ((b.3 - lo) / t).ceil() as i64 + 1;
+        for k in k_min..=k_max {
+            if let Some(seg) = clip_line(sign * m, k as f64 * t, b) {
+                out.push(seg);
+            }
+        }
+    }
+    out
+}
+
+/// A guide being dragged out of a ruler, or picked up again.
+#[derive(Clone, Debug)]
+struct GuideDrag {
+    guide: Value,
+    /// Where it is now (page pixels), or None while it is over the ruler (letting go there takes it away).
+    at: Option<f64>,
+    existing: bool,
+    axis_x: bool,
+}
+
+/// Things the commands ask the canvas for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Todo {
+    /// Show every artboard at once.
+    FitBoards,
+}
+
+pub struct Overlays {
+    pub opts: Rc<Cell<ViewOpts>>,
+    /// What a command asked for, done at the next frame.
+    pub todo: Rc<std::cell::RefCell<Vec<Todo>>>,
+    /// Tile mode as the last frame had it, to fit again when it changes.
+    last_tile: bool,
+    drag: Option<GuideDrag>,
+    readout: Option<(Pos2, String)>,
+    pointer: Option<Pos2>,
+}
+
+/// The View commands for these (`guides.ts`, `gridView.ts`, `viewSettings.ts`): a tick each, and what Clear all guides does.
+pub fn register(commands: &mut crate::app::shell::commands::CommandTable, overlays: &Overlays, store: &Rc<std::cell::RefCell<Store>>) {
+    let opts = &overlays.opts;
+    use crate::app::shell::commands::Handler;
+    let toggles: [(&str, fn(&ViewOpts) -> bool, fn(&mut ViewOpts)); 4] = [
+        ("view.pixelGrid", |o| o.pixel_grid, |o| o.pixel_grid = !o.pixel_grid),
+        ("view.rulers", |o| o.rulers, |o| o.rulers = !o.rulers),
+        ("view.guides", |o| o.guides, |o| o.guides = !o.guides),
+        ("view.lockGuides", |o| o.lock_guides, |o| o.lock_guides = !o.lock_guides),
+    ];
+    for (id, get, flip) in toggles {
+        let (a, b) = (opts.clone(), opts.clone());
+        commands.register(id, Handler::new(move || Overlays::set(&a, flip)).checked(move || get(&b.get())));
+    }
+    for (id, kind) in [("view.gridSquare", Grid::Square), ("view.gridIso", Grid::Iso)] {
+        let (a, b) = (opts.clone(), opts.clone());
+        commands.register(id, Handler::new(move || Overlays::set(&a, |o| o.grid = if o.grid == kind { Grid::Off } else { kind })).checked(move || b.get().grid == kind));
+    }
+    // Tile mode: the page repeated on every side.
+    let (a, b) = (opts.clone(), opts.clone());
+    commands.register("tiles.tileMode", Handler::new(move || { let mut o = a.get(); o.tile_mode = !o.tile_mode; a.set(o); }).checked(move || b.get().tile_mode));
+    // Fit all artboards: only at the top level, with more than one board.
+    let (todo, b) = (overlays.todo.clone(), store.clone());
+    commands.register(
+        "artboards.fitAll",
+        Handler::new(move || todo.borrow_mut().push(Todo::FitBoards)).enabled(move || {
+            b.try_borrow().map(|s| !s.doc().get("editing").and_then(Value::as_array).is_some_and(|e| !e.is_empty()) && super::boards::has_artboards(s.doc())).unwrap_or(false)
+        }),
+    );
+    let (a, b) = (store.clone(), store.clone());
+    commands.register(
+        "view.clearGuides",
+        Handler::new(move || {
+            let Ok(mut s) = a.try_borrow_mut() else { return };
+            if s.doc().get("guides").and_then(Value::as_array).is_some_and(|g| !g.is_empty()) {
+                s.update("Clear guides", |d| { d.put_key(&[], "guides", None); }, Default::default());
+            }
+        })
+        .enabled(move || b.try_borrow().map(|s| s.doc().get("guides").and_then(Value::as_array).is_some_and(|g| !g.is_empty())).unwrap_or(false)),
+    );
+}
+
+/// What the overlays ask the host to do.
+#[derive(Default)]
+pub struct Out {
+    /// The corner button was pressed: show the next unit.
+    pub next_unit: Option<String>,
+}
+
+fn guide_ink(dark: bool) -> Color32 {
+    // `--guide`: a clear cyan that isn't any tool's colour, a deeper one on light themes.
+    if dark { Color32::from_rgb(0x2f, 0xc4, 0xe8) } else { Color32::from_rgb(0x11, 0x7d, 0x98) }
+}
+
+fn faded(c: Color32, a: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a * 255.0).round() as u8)
+}
+
+impl Overlays {
+    pub fn new() -> Overlays {
+        Overlays { opts: Rc::new(Cell::new(load())), todo: Default::default(), last_tile: false, drag: None, readout: None, pointer: None }
+    }
+
+    /// Changes the options, and keeps them.
+    pub fn set(opts: &Rc<Cell<ViewOpts>>, f: impl FnOnce(&mut ViewOpts)) {
+        let mut o = opts.get();
+        f(&mut o);
+        opts.set(o);
+        save(&o);
+    }
+
+    /// Draws the overlays over the canvas `rect`, and reads the rulers. Call it right after the canvas is shown.
+    #[allow(clippy::too_many_arguments)]
+    pub fn show(&mut self, ctx: &Context, rect: Rect, canvas: &mut CanvasView, store: &mut Store, pal: &Palette, look: Look, units: &str, dark: bool, fade_tiles: bool) -> Out {
+        let mut out = Out::default();
+        let o = self.opts.get();
+        // Tile mode shows a copy of the page on every side, and the fit takes in all nine.
+        canvas.settings.tile_copy_alpha = o.tile_mode.then_some(if fade_tiles { 0.45 } else { 1.0 });
+        canvas.ctl.tile = o.tile_mode;
+        if o.tile_mode != self.last_tile {
+            self.last_tile = o.tile_mode;
+            canvas.refit_if_following(store);
+        }
+        for t in std::mem::take(&mut *self.todo.borrow_mut()) {
+            match t {
+                Todo::FitBoards => canvas.fit_boards(store),
+            }
+        }
+        let (dw, dh) = (store.doc().get("width").and_then(Value::as_f64).unwrap_or(1.0), store.doc().get("height").and_then(Value::as_f64).unwrap_or(1.0));
+        let zoom = canvas.zoom();
+        let turned = canvas.turn_chip().is_some();
+        if store.ui().playing {
+            return out;
+        }
+        let p = ctx.layer_painter(LayerId::new(Order::Middle, Id::unique("canvas overlays"))).with_clip_rect(rect);
+        let to_win = |c: &CanvasView, x: f64, y: f64| c.doc_to_window((x, y), rect);
+        let ppp = ctx.pixels_per_point();
+
+        // The pixel grid: lines between the cells of a pixel layer, when they are big enough to be worth it.
+        if o.pixel_grid {
+            if let Some(cell) = active_pixel_size(store) {
+                if cell * zoom >= GRID_MIN_CELL {
+                    self.pixel_grid(&p, canvas, rect, (dw, dh), cell, zoom, ppp, pal.faint, turned);
+                }
+            }
+        }
+        // The grid.
+        if o.grid != Grid::Off {
+            let stroke = Stroke::new(1.0, faded(pal.faint, 0.55));
+            match o.grid {
+                Grid::Square => {
+                    let step = o.grid_size * grid_step(o.grid_size, zoom, 6.0);
+                    let mut x = ((0.0f64 / step).floor() + 1.0) * step;
+                    while x < dw {
+                        p.line_segment(crisp(to_win(canvas, x, 0.0), to_win(canvas, x, dh), ppp), stroke);
+                        x += step;
+                    }
+                    let mut y = step;
+                    while y < dh {
+                        p.line_segment(crisp(to_win(canvas, 0.0, y), to_win(canvas, dw, y), ppp), stroke);
+                        y += step;
+                    }
+                }
+                _ => {
+                    let k = grid_step(o.grid_size / 2.0, zoom, 5.0);
+                    for (a, b) in iso_lines_in(o.grid_size * k, o.iso_ratio(), (0.0, 0.0, dw, dh)) {
+                        p.line_segment([to_win(canvas, a.0, a.1), to_win(canvas, b.0, b.1)], stroke);
+                    }
+                }
+            }
+        }
+        // The guides, and the one being dragged out of a ruler.
+        let ink = guide_ink(dark);
+        if o.guides {
+            let drag_id = self.drag.as_ref().filter(|d| d.existing).map(|d| d.guide.get("id").cloned());
+            let alpha = if o.lock_guides { 0.6 } else { 0.9 };
+            for g in store.doc().get("guides").and_then(Value::as_array).into_iter().flatten() {
+                if drag_id.as_ref().is_some_and(|id| g.get("id") == id.as_ref()) {
+                    continue;
+                }
+                let (x, at) = (g.get("axis").and_then(Value::as_str) == Some("x"), g.get("at").and_then(Value::as_f64).unwrap_or(0.0));
+                guide_line(&p, canvas, rect, x, at, (dw, dh), Stroke::new(1.0, faded(ink, alpha)), false);
+            }
+        }
+        if let Some(d) = &self.drag {
+            if let Some(at) = d.at {
+                guide_line(&p, canvas, rect, d.axis_x, at, (dw, dh), Stroke::new(1.0, ink), true);
+            }
+        }
+
+        // Tile mode: a dashed frame round the real page, so you can tell it from its copies.
+        if o.tile_mode {
+            let corners = [to_win(canvas, 0.0, 0.0), to_win(canvas, dw, 0.0), to_win(canvas, dw, dh), to_win(canvas, 0.0, dh), to_win(canvas, 0.0, 0.0)];
+            p.add(Shape::dashed_line(&corners, Stroke::new(1.0, faded(pal.accent, 0.9)), 4.0, 3.0));
+        }
+        // The artboards' names, above each board's top left corner.
+        if !o.tile_mode && super::boards::has_artboards(store.doc()) && !store.doc().get("editing").and_then(Value::as_array).is_some_and(|e| !e.is_empty()) {
+            self.board_names(&p, canvas, rect, store, pal, look);
+        }
+        // The rulers step aside while the view is turned or flipped: they measure the straight page.
+        if o.rulers && !turned {
+            out = self.rulers(ctx, rect, canvas, store, pal, look, units, dark, (dw, dh));
+        } else if self.drag.is_some() {
+            self.drag = None;
+        }
+        out
+    }
+
+    /// Each artboard's name above its top left corner; the open board's in the theme's gold, the others muted (both moved only as far as
+    /// they need to read on the pasteboard).
+    fn board_names(&self, p: &Painter, canvas: &CanvasView, rect: Rect, store: &Store, pal: &Palette, look: Look) {
+        let list = super::boards::boards(store.doc());
+        let Some(open) = list.iter().find(|b| b.open) else { return };
+        let (muted, gold) = (crate::app::shell::contrast::ensure_contrast(pal.muted, pal.canvas_bg, 4.5), crate::app::shell::contrast::ensure_contrast(pal.chosen_bg, pal.canvas_bg, 4.5));
+        for b in &list {
+            let at = canvas.doc_to_window((b.x - open.x, b.y - open.y), rect);
+            let text = if b.variation { format!("{} (variation)", b.name) } else { b.name.clone() };
+            let room = (b.w * canvas.zoom()).max(40.0) as f32;
+            let g = p.ctx().fonts_mut(|f| f.layout(text, font(look, 400, 12.0), if b.open { gold } else { muted }, room));
+            p.galley(pos2(at.x, at.y - 4.0 - g.size().y), g, if b.open { gold } else { muted });
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn pixel_grid(&self, p: &Painter, canvas: &CanvasView, rect: Rect, doc: (f64, f64), cell: f64, zoom: f64, ppp: f32, faint: Color32, turned: bool) {
+        let (cols, rows) = ((doc.0 / cell).ceil() as i64, (doc.1 / cell).ceil() as i64);
+        let stroke = Stroke::new(1.0, faded(faint, 0.4));
+        if turned {
+            for i in 0..=cols {
+                p.line_segment([canvas.doc_to_window((i as f64 * cell, 0.0), rect), canvas.doc_to_window((i as f64 * cell, rows as f64 * cell), rect)], stroke);
+            }
+            for j in 0..=rows {
+                p.line_segment([canvas.doc_to_window((0.0, j as f64 * cell), rect), canvas.doc_to_window((cols as f64 * cell, j as f64 * cell), rect)], stroke);
+            }
+            return;
+        }
+        // Straight: the lines sit on whole device pixels, only the part that shows.
+        let origin = canvas.doc_to_window((0.0, 0.0), rect);
+        let c = cell * zoom;
+        let (i0, i1) = (((rect.left() - origin.x) as f64 / c).floor().max(0.0) as i64, (((rect.right() - origin.x) as f64 / c).ceil() as i64).min(cols));
+        let (j0, j1) = (((rect.top() - origin.y) as f64 / c).floor().max(0.0) as i64, (((rect.bottom() - origin.y) as f64 / c).ceil() as i64).min(rows));
+        let snap = |v: f32| ((v * ppp).round() + 0.5) / ppp;
+        let (y0, y1, x0, x1) = (origin.y + (j0 as f64 * c) as f32, origin.y + (j1 as f64 * c) as f32, origin.x + (i0 as f64 * c) as f32, origin.x + (i1 as f64 * c) as f32);
+        for i in i0..=i1 {
+            let x = snap(origin.x + (i as f64 * c) as f32);
+            p.line_segment([pos2(x, y0), pos2(x, y1)], stroke);
+        }
+        for j in j0..=j1 {
+            let y = snap(origin.y + (j as f64 * c) as f32);
+            p.line_segment([pos2(x0, y), pos2(x1, y)], stroke);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rulers(&mut self, ctx: &Context, rect: Rect, canvas: &mut CanvasView, store: &mut Store, pal: &Palette, look: Look, units: &str, dark: bool, doc: (f64, f64)) -> Out {
+        let mut out = Out::default();
+        let o = self.opts.get();
+        let zoom = canvas.zoom();
+        let dpi = store.doc().get("dpi").and_then(Value::as_f64).unwrap_or(96.0);
+        let ink = guide_ink(dark);
+        let origin = canvas.doc_to_window((0.0, 0.0), rect);
+        // Where the pointer is, in the canvas's own points (None when it's away).
+        self.pointer = ctx.pointer_latest_pos().filter(|p| rect.contains(*p));
+        let guides: Vec<(bool, f64, Value)> = store.doc().get("guides").and_then(Value::as_array).into_iter().flatten().map(|g| (g.get("axis").and_then(Value::as_str) == Some("x"), g.get("at").and_then(Value::as_f64).unwrap_or(0.0), g.clone())).collect();
+        let mut started: Option<(bool, Pos2)> = None;
+        let mut moved: Option<Pos2> = None;
+        let mut released = false;
+        let m = look.metrics();
+        for top in [true, false] {
+            let r = if top { Rect::from_min_size(rect.min + vec2(RULER as f32, 0.0), vec2(rect.width() - RULER as f32, RULER as f32)) } else { Rect::from_min_size(rect.min + vec2(0.0, RULER as f32), vec2(RULER as f32, rect.height() - RULER as f32)) };
+            if r.width() <= 0.0 || r.height() <= 0.0 {
+                continue;
+            }
+            Area::new(Id::unique(if top { "ruler-top" } else { "ruler-left" })).order(Order::Middle).fixed_pos(r.min).constrain(false).show(ctx, |ui| {
+                ui.set_clip_rect(r);
+                let (_, resp) = ui.allocate_exact_size(r.size(), Sense::click_and_drag());
+                let resp = resp.on_hover_cursor(if top { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal });
+                let resp = if self.drag.is_none() { resp.tip_full("Ruler", Some(if top { "Drag down from here to add a sideways guide. Drag a guide's marker back here to remove it." } else { "Drag across from here to add an up-and-down guide. Drag a guide's marker back here to remove it." }), &[]) } else { resp };
+                let p = ui.painter().clone();
+                p.rect_filled(r, 0.0, pal.panel);
+                // The line between the ruler and the page.
+                if top {
+                    p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, pal.line));
+                } else {
+                    p.line_segment([pos2(r.right() - 0.5, r.top()), pos2(r.right() - 0.5, r.bottom())], Stroke::new(1.0, pal.line));
+                }
+                // Everything is worked out along the ruler: `at(v)` is where page position `v` falls, from the ruler's start.
+                let (pan, len, extent) = if top { ((origin.x - rect.left()) as f64, r.width() as f64, doc.0) } else { ((origin.y - rect.top()) as f64, r.height() as f64, doc.1) };
+                let at = |v: f64| pan + v * zoom - RULER;
+                let (from, to) = ((RULER - pan) / zoom, (RULER + len - pan) / zoom);
+                let ticks = ruler_ticks(from, to, zoom, units, dpi);
+                // The page's own stretch, lightly marked.
+                let (s0, s1) = (at(0.0).max(0.0), at(extent).min(len));
+                let place = |along: f64, across: f64| if top { pos2(r.left() + along as f32, r.top() + across as f32) } else { pos2(r.left() + across as f32, r.top() + along as f32) };
+                if s1 > s0 {
+                    let band = if top { Rect::from_min_max(place(s0, 0.0), place(s1, RULER)) } else { Rect::from_min_max(place(s0, 0.0), place(s1, RULER)) };
+                    p.rect_filled(band, 0.0, faded(pal.faint, 0.14));
+                }
+                let tick = |v: f64, from: f64, to: f64, c: Color32| {
+                    let x = at(v).round() + 0.5;
+                    p.line_segment([place(x, from), place(x, to)], Stroke::new(1.0, c));
+                };
+                for (v, half) in &ticks.minor {
+                    tick(*v, RULER, RULER - if *half { 7.0 } else { 4.0 }, faded(pal.muted, 0.7));
+                }
+                for (v, _) in &ticks.major {
+                    tick(*v, RULER, 2.0, pal.muted);
+                }
+                let f = font(look, 600, 9.5);
+                for (v, label) in &ticks.major {
+                    let x = at(*v).round();
+                    let g = ctx.fonts_mut(|fonts| fonts.layout_no_wrap(label.clone(), f.clone(), pal.muted));
+                    if top {
+                        p.galley(place(x + 3.0, 2.0), g, pal.muted);
+                    } else {
+                        // Read bottom to top, like every left ruler.
+                        let w = g.size().x;
+                        p.add(egui::epaint::TextShape::new(place(x + 3.0 + w as f64, 2.0), g, pal.muted).with_angle(-std::f32::consts::FRAC_PI_2));
+                    }
+                }
+                // Guide markers: little triangles where each guide crosses this ruler.
+                if o.guides {
+                    let drag = self.drag.clone();
+                    let marker = |v: f64| {
+                        let x = at(v);
+                        let tri = vec![place(x - 4.0, RULER - 7.0), place(x + 4.0, RULER - 7.0), place(x, RULER)];
+                        p.add(Shape::convex_polygon(tri, ink, Stroke::NONE));
+                    };
+                    for (is_x, v, g) in &guides {
+                        if *is_x != top {
+                            continue;
+                        }
+                        let v = match &drag {
+                            Some(d) if d.existing && d.guide.get("id") == g.get("id") => d.at,
+                            _ => Some(*v),
+                        };
+                        if let Some(v) = v {
+                            marker(v);
+                        }
+                    }
+                    if let Some(d) = &drag {
+                        if !d.existing && d.axis_x == top {
+                            if let Some(v) = d.at {
+                                marker(v);
+                            }
+                        }
+                    }
+                }
+                // Where the pointer is.
+                if let Some(pt) = self.pointer {
+                    let x = ((if top { pt.x - rect.left() } else { pt.y - rect.top() }) - RULER as f32).round() + 0.5;
+                    p.line_segment([place(x as f64, 0.0), place(x as f64, RULER)], Stroke::new(1.0, pal.accent));
+                }
+                if resp.drag_started() {
+                    if let Some(pos) = resp.interact_pointer_pos() {
+                        started = Some((top, pos));
+                    }
+                }
+                if resp.dragged() {
+                    moved = ctx.pointer_latest_pos();
+                }
+                if resp.drag_stopped() {
+                    released = true;
+                }
+            });
+        }
+        // The corner: the units, and a press for the next.
+        let corner = Rect::from_min_size(rect.min, vec2(RULER as f32, RULER as f32));
+        Area::new(Id::unique("ruler-corner")).order(Order::Middle).fixed_pos(corner.min).constrain(false).show(ctx, |ui| {
+            let (_, resp) = ui.allocate_exact_size(corner.size(), Sense::click());
+            let resp = resp.hand();
+            let next = UNITS[(UNITS.iter().position(|u| u.0 == units).unwrap_or(0) + 1) % UNITS.len()];
+            let label = UNITS.iter().find(|u| u.0 == units).map_or("Pixels", |u| u.1);
+            let resp = resp.tip_full(&format!("Units: {label}"), Some(&format!("Press to show {} instead.", next.1.to_lowercase())), &[]);
+            let p = ui.painter();
+            p.rect_filled(corner, 0.0, if resp.hovered() { pal.hover_bg } else { pal.panel });
+            p.line_segment([pos2(corner.right() - 0.5, corner.top()), pos2(corner.right() - 0.5, corner.bottom())], Stroke::new(1.0, pal.line));
+            p.line_segment([pos2(corner.left(), corner.bottom() - 0.5), pos2(corner.right(), corner.bottom() - 0.5)], Stroke::new(1.0, pal.line));
+            let g = ctx.fonts_mut(|f| f.layout_no_wrap(units.to_string(), font(look, 700, 9.0), if resp.hovered() { pal.text } else { pal.muted }));
+            p.galley(corner.center() - g.size() / 2.0, g, pal.muted);
+            if resp.clicked() {
+                out.next_unit = Some(next.0.to_string());
+            }
+        });
+        let _ = m;
+
+        // Dragging guides out of (and back into) the rulers.
+        let hit_at = |top: bool, pos: Pos2| -> Option<(bool, f64, Value)> {
+            let along = if top { (pos.x - rect.left()) as f64 } else { (pos.y - rect.top()) as f64 };
+            let pan = if top { (origin.x - rect.left()) as f64 } else { (origin.y - rect.top()) as f64 };
+            let mut best = GRAB_PX;
+            let mut hit = None;
+            if o.guides {
+                for (is_x, v, g) in &guides {
+                    let d = (pan + v * zoom - along).abs();
+                    if *is_x == top && d <= best {
+                        best = d;
+                        hit = Some((*is_x, *v, g.clone()));
+                    }
+                }
+            }
+            hit
+        };
+        if let Some((top, pos)) = started {
+            if o.lock_guides {
+                canvas.hint("Guides are locked. Unlock them from View > Guides, grids and perspective > Lock guides.");
+            } else {
+                let hit = hit_at(top, pos);
+                if !o.guides {
+                    Overlays::set(&self.opts, |v| v.guides = true);
+                }
+                let (axis_x, guide, at, existing) = match hit {
+                    Some((axis_x, v, g)) => (axis_x, g, Some(v), true),
+                    None => (!top, json!({"id": format!("g_{:x}", (ctx.input(|i| i.time) * 1e6) as u64), "axis": if top { "y" } else { "x" }, "at": 0}), None, false),
+                };
+                let label = match (&at, axis_x) {
+                    (Some(v), x) => guide_label(x, Some(*v), units, dpi),
+                    _ => "Drag onto the page to add a guide".to_string(),
+                };
+                self.drag = Some(GuideDrag { guide, at, existing, axis_x });
+                self.readout = Some((pos, label));
+            }
+        }
+        if let (Some(pos), Some(d)) = (moved, self.drag.as_mut()) {
+            let local = pos - rect.min;
+            let v = if local.x < RULER as f32 || local.y < RULER as f32 {
+                None
+            } else {
+                let q = canvas.window_to_doc(pos, rect);
+                let raw = if d.axis_x { q.0 } else { q.1 };
+                // Tidied to what the unit shows, with the page's edges and middle pulling the guide onto them.
+                let tidy = if units == "px" { raw.round() } else { to_px(round_in(px_to(raw, units, dpi), units), units, dpi) };
+                let ext = if d.axis_x { [0.0, doc.0 / 2.0, doc.0] } else { [0.0, doc.1 / 2.0, doc.1] };
+                let tol = 8.0 / zoom;
+                Some(ext.iter().copied().filter(|e| (e - tidy).abs() <= tol).min_by(|a, b| (a - tidy).abs().partial_cmp(&(b - tidy).abs()).unwrap()).unwrap_or(tidy))
+            };
+            d.at = v;
+            self.readout = Some((pos, guide_label(d.axis_x, v, units, dpi)));
+        }
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        if esc && self.drag.is_some() {
+            self.drag = None;
+            self.readout = None;
+        } else if released {
+            if let Some(d) = self.drag.take() {
+                land(store, &d);
+            }
+            self.readout = None;
+        }
+        if let Some((pos, text)) = &self.readout {
+            Area::new(Id::unique("ruler-readout")).order(Order::Foreground).fixed_pos(*pos + vec2(14.0, 14.0)).interactable(false).show(ctx, |ui| {
+                let g = ctx.fonts_mut(|f| f.layout_no_wrap(text.clone(), font(look, 700, look.metrics().fs_small), pal.text));
+                let r = Rect::from_min_size(ui.cursor().min, g.size() + vec2(16.0, 6.0));
+                ui.allocate_rect(r, Sense::hover());
+                let p = ui.painter();
+                p.add(crate::app::shell::widgets::shadow_shape(r, r.height() / 2.0, &pal.shadow_small));
+                p.rect_filled(r, CornerRadius::same((r.height() / 2.0).round() as u8), pal.raised);
+                p.rect_stroke(r, CornerRadius::same((r.height() / 2.0).round() as u8), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+                p.galley(r.min + vec2(8.0, 3.0), g, pal.text);
+            });
+            ctx.request_repaint();
+        }
+        out
+    }
+}
+
+fn guide_label(axis_x: bool, v: Option<f64>, units: &str, dpi: f64) -> String {
+    match v {
+        None => "Let go to remove".to_string(),
+        Some(v) => format!("{} {} {}", if axis_x { "Across" } else { "Down" }, show_number(px_to(v, units, dpi), units), units),
+    }
+}
+
+/// Lands the dragged guide: added, moved, or (dropped on a ruler) removed. One undo step (`endGuideDrag`).
+fn land(store: &mut Store, d: &GuideDrag) {
+    if !d.existing && d.at.is_none() {
+        return;
+    }
+    let old = d.guide.get("at").and_then(Value::as_f64);
+    let at = d.at.and_then(|a| guide_drop(a, false));
+    if d.existing && d.at.is_some() && at == old {
+        return;
+    }
+    let label = if d.at.is_none() { "Remove guide" } else if d.existing { "Move guide" } else { "Add guide" };
+    let current: Vec<Value> = store.doc().get("guides").and_then(Value::as_array).cloned().unwrap_or_default();
+    let next = with_guide(&current, &d.guide, at);
+    store.update(label, |draft| {
+        draft.put_key(&[], "guides", if next.is_empty() { None } else { Some(Value::Array(next.clone())) });
+    }, Default::default());
+}
+
+/// A line between two window points with an axis-aligned one put on a whole device pixel, so it is one crisp pixel wide and not two faint ones.
+fn crisp(a: Pos2, b: Pos2, ppp: f32) -> [Pos2; 2] {
+    let snap = |v: f32| ((v * ppp).floor() + 0.5) / ppp;
+    if (a.x - b.x).abs() < 1e-3 {
+        let x = snap(a.x);
+        [pos2(x, a.y), pos2(x, b.y)]
+    } else if (a.y - b.y).abs() < 1e-3 {
+        let y = snap(a.y);
+        [pos2(a.x, y), pos2(b.x, y)]
+    } else {
+        [a, b]
+    }
+}
+
+/// A guide runs on past the page, as far as the window's edges at any sensible zoom, through the view's turn.
+#[allow(clippy::too_many_arguments)]
+fn guide_line(p: &Painter, canvas: &CanvasView, rect: Rect, axis_x: bool, at: f64, doc: (f64, f64), stroke: Stroke, dashed: bool) {
+    let reach = doc.0.max(doc.1) * 40.0;
+    let (a, b) = if axis_x { ((at, -reach), (at, reach)) } else { ((-reach, at), (reach, at)) };
+    let [a, b] = crisp(canvas.doc_to_window(a, rect), canvas.doc_to_window(b, rect), p.ctx().pixels_per_point());
+    if dashed {
+        p.add(Shape::dashed_line(&[a, b], stroke, 4.0, 3.0));
+    } else {
+        p.line_segment([a, b], stroke);
+    }
+}
+
+/// The size of a pixel cell on the picked layer, if it is a pixel layer.
+fn active_pixel_size(store: &Store) -> Option<f64> {
+    let id = store.ui().active_layer_id.as_deref()?;
+    let l = store.doc().get("layers")?.as_array()?.iter().find(|l| l.get("id").and_then(Value::as_str) == Some(id))?;
+    if l.get("kind").and_then(Value::as_str) != Some("pixel") {
+        return None;
+    }
+    l.get("pixelSize").and_then(Value::as_f64).filter(|s| *s >= 1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_options_round_trip_and_repair() {
+        let o = ViewOpts { rulers: true, grid: Grid::Iso, grid_size: 24.0, iso_30: true, guides: false, lock_guides: true, pixel_grid: false, tile_mode: false };
+        assert_eq!(ViewOpts::from_json(&o.to_json()), o);
+        assert_eq!(ViewOpts::from_json(&json!({"grid": "nonsense", "gridSize": 99999, "rulers": "yes"})), ViewOpts::default());
+    }
+
+    #[test]
+    fn grid_steps_keep_lines_apart() {
+        assert_eq!(grid_step(32.0, 1.0, 6.0), 1.0);
+        assert_eq!(grid_step(2.0, 1.0, 6.0), 3.0);
+        assert!(grid_step(0.0, 1.0, 6.0) > 1000.0);
+    }
+
+    #[test]
+    fn an_iso_grid_covers_the_box_with_lines_that_stay_inside() {
+        let lines = iso_lines_in(32.0, 0.5, (0.0, 0.0, 200.0, 100.0));
+        assert!(lines.len() > 10);
+        for ((ax, ay), (bx, by)) in &lines {
+            assert!(*ax >= -1e-6 && *bx <= 200.0 + 1e-6 && *ay >= -1e-6 && *by <= 100.0 + 1e-6 && *ay <= 100.0 + 1e-6 && *by >= -1e-6, "{lines:?}");
+        }
+        assert!(iso_lines_in(0.0, 0.5, (0.0, 0.0, 10.0, 10.0)).is_empty());
+    }
+
+    #[test]
+    fn a_guide_lands_as_one_step() {
+        let mut st = Store::new(json!({"id": "d", "width": 100, "height": 100, "layers": [], "drawings": {}}));
+        let d = GuideDrag { guide: json!({"id": "g1", "axis": "x", "at": 0}), at: Some(40.0), existing: false, axis_x: true };
+        land(&mut st, &d);
+        assert_eq!(st.doc()["guides"].as_array().unwrap().len(), 1);
+        assert_eq!(st.doc()["guides"][0]["at"].as_f64(), Some(40.0));
+        // Moved, then dropped back on the ruler.
+        land(&mut st, &GuideDrag { guide: json!({"id": "g1", "axis": "x", "at": 40.0}), at: Some(55.0), existing: true, axis_x: true });
+        assert_eq!(st.doc()["guides"][0]["at"].as_f64(), Some(55.0));
+        land(&mut st, &GuideDrag { guide: json!({"id": "g1", "axis": "x", "at": 55.0}), at: None, existing: true, axis_x: true });
+        assert!(st.doc().get("guides").is_none());
+    }
+}

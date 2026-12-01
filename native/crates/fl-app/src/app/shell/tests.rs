@@ -697,4 +697,58 @@ mod driven {
         frame(&ctx, &mut shell, vec![press(Key::Z, ctrl())]);
         assert_eq!(n.get(), 1);
     }
+
+    /// The names on the bar, as the shell shows them after a frame.
+    fn bar_titles(shell: &mut Shell) -> Vec<String> {
+        shell.resolve_menus().iter().map(|(m, _)| m.title().to_string()).collect()
+    }
+
+    #[test]
+    fn menu_changes_are_laid_over_the_menus_and_taken_back() {
+        use super::super::menu_edits::{self as me, MenuEdits};
+        let (ctx, mut shell) = setup();
+        // The commands the first entries name need handlers to be listed, so give File a few.
+        for id in ["file.new", "file.open", "file.save", "file.saveAs"] {
+            shell.commands.register(id, Handler::new(|| {}));
+        }
+        frame(&ctx, &mut shell, vec![]);
+        let plain = bar_titles(&mut shell);
+        assert_eq!(plain.first().map(String::as_str), Some("File"));
+        // Take file.save out of File and make a menu of your own with Undo in it.
+        let shape = shell.menu_shape();
+        let items = shape.lists["File"].clone();
+        let at = items.iter().position(|e| e == "file.save").unwrap();
+        let built = shape.defaults["File"].clone();
+        let mut e = me::set_list(&MenuEdits::default(), "File", &me::remove_entry(&items, at as i64), &built);
+        let (e2, id) = me::add_custom_menu(&e, "Mine", &shape.lists["bar"], &shape.defaults["bar"]);
+        e = me::set_list(&e2, &id, &["edit.undo".to_string()], &[]);
+        shell.commands.register("edit.undo", Handler::new(|| {}));
+        shell.set_menu_edits(e);
+        assert!(shell.menu_edits_dirty, "a change waits to be kept with the workspace");
+        frame(&ctx, &mut shell, vec![]);
+        let after = bar_titles(&mut shell);
+        assert_eq!(after.last().map(String::as_str), Some("Mine"), "a menu of your own sits at the end of the bar: {after:?}");
+        shell.open_menu("File");
+        let labels = shell.menu_labels();
+        assert!(labels.iter().any(|l| l == "Save as..."), "{labels:?}");
+        assert!(!labels.iter().any(|l| l == "Save"), "Save is out of File, and does not come back at the bottom: {labels:?}");
+        // And back.
+        shell.set_menu_edits(MenuEdits::default());
+        frame(&ctx, &mut shell, vec![]);
+        assert_eq!(bar_titles(&mut shell), plain);
+    }
+
+    #[test]
+    fn a_workspace_that_brings_changes_is_followed_but_ours_wait_to_be_kept() {
+        use super::super::menu_edits::{self as me, MenuEdits};
+        let (_ctx, mut shell) = setup();
+        let brought = me::rename_key(&MenuEdits::default(), "File", "Drawing", "File");
+        shell.sync_menu_edits(brought.clone());
+        assert_eq!(shell.menu_edits, brought);
+        assert!(bar_titles(&mut shell).iter().any(|t| t == "Drawing"));
+        // Our own change is not overwritten by the dock's older state before it has been kept there.
+        shell.set_menu_edits(MenuEdits::default());
+        shell.sync_menu_edits(brought);
+        assert!(shell.menu_edits.is_unchanged());
+    }
 }

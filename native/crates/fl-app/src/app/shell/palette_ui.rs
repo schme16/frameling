@@ -86,6 +86,7 @@ pub fn show(ctx: &Context, st: &mut State, rows: &[Row], pal: &Palette, look: Lo
     // The dim wash behind: a click on it closes the palette.
     Area::new(Id::unique("palette-backdrop")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let r = ui.allocate_rect(screen, Sense::click());
+        crate::app::shell::frost::paint(ctx, ui.painter(), screen);
         ui.painter().rect_filled(screen, 0.0, pal.backdrop());
         if r.clicked() {
             out.close = true;

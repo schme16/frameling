@@ -29,6 +29,8 @@ mkdir -p "$OUT"
 export FRAMELING_CONFIG_DIR=${FRAMELING_CONFIG_DIR:-$(mktemp -d)}
 mkdir -p "$FRAMELING_CONFIG_DIR"
 printf '{"theme":"%s","look":"%s","keymapSet":"%s","showWelcome":false}\n' "${FRAMELING_THEME:-dark}" "${FRAMELING_LOOK:-cosy}" "${FRAMELING_KEYS:-frameling}" > "$FRAMELING_CONFIG_DIR/shell.json"
+# SHELL_EXTRA='"darkTheme":"strawberry-night"' adds more settings to that file.
+[ -n "${SHELL_EXTRA:-}" ] && sed -i "s|^{|{${SHELL_EXTRA},|" "$FRAMELING_CONFIG_DIR/shell.json"
 export FRAMELING_WINDOW=${SIZE}
 
 black() { [ "$(import -window root -colorspace gray -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ]; }

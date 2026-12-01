@@ -46,6 +46,10 @@ pub struct App {
     pub store: Rc<RefCell<Store>>,
     pub shell: Shell,
     pub canvas: CanvasView,
+    /// The grids, guides and rulers over the page.
+    overlays: crate::app::canvas::overlays::Overlays,
+    /// The dock's revision the menu changes were last read at.
+    menus_rev: u64,
     pub dock: Dock,
     /// The window's height, for Fit layers.
     window_h: Rc<std::cell::Cell<f32>>,
@@ -155,8 +159,11 @@ impl App {
         crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
         let export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
         export.register(&mut shell);
+        shell.enable_blur();
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
+        let overlays = crate::app::canvas::overlays::Overlays::new();
+        crate::app::canvas::overlays::register(&mut shell.commands, &overlays, &store);
         // Editing in the timeline: the remembered answers and toasts it needs, and every edit command.
         let hub = crate::app::timeline::edit::Hub::new(shell.prefs_win.choices.clone(), shell.asks.clone());
         timeline.borrow_mut().set_hub(hub.clone());
@@ -206,7 +213,7 @@ impl App {
         crate::app::dock::demo::apply(&mut dock);
         let store_for_dialogs = store.clone();
         let draw_cmds_for_dialogs = draw.cmds.clone();
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -305,6 +312,31 @@ impl App {
     }
 
     /// The command line's own wishes for the view (the screenshot run), once a file is in.
+    /// `--edit-symbol symbolId:instanceId`: opens the symbol for editing from that instance on the open frame, the way double-clicking it does.
+    fn edit_symbol_for_picture(&mut self, spec: &str) {
+        let Some((sym, inst)) = spec.split_once(':') else { return };
+        let mut st = self.store.borrow_mut();
+        let frame = st.ui().frame;
+        let doc = st.doc().clone();
+        let origin = doc.get("symbols").and_then(|s| s.get(sym)).map(fl_doc::symbols::origin_of).unwrap_or((0.0, 0.0));
+        let mut found = None;
+        for layer in fl_doc::jv::list(&doc, "layers") {
+            let Some(ci) = fl_doc::doc::cel_at(layer, frame) else { continue };
+            let Some(did) = fl_doc::jv::list(layer, "cels").get(ci).and_then(|c| fl_doc::jv::s(c, "drawingId")) else { continue };
+            if let Some(s) = doc.get("drawings").and_then(|d| d.get(did)).map(|d| fl_doc::jv::list(d, "shapes")).and_then(|l| l.iter().find(|s| fl_doc::jv::s(s, "id") == Some(inst))) {
+                found = s.get("transform").cloned();
+                break;
+            }
+        }
+        let Some(t) = found else { return eprintln!("--edit-symbol: no instance {inst} on this frame") };
+        let m = fl_doc::symbols::transform_matrix(&t, origin);
+        let at = json!({"instanceId": inst, "matrix": m, "frame": frame, "activeLayerId": st.ui().active_layer_id});
+        let sym = sym.to_string();
+        st.update("Edit symbol", |d| { fl_doc::symbols::enter_symbol(d.root(), &sym, &at); }, Default::default());
+        let layer = st.doc().get("layers").and_then(serde_json::Value::as_array).and_then(|l| l.last()).and_then(|l| l.get("id")).and_then(serde_json::Value::as_str).map(str::to_string);
+        st.set_ui(UiPatch { frame: Some(0.0), active_layer_id: Some(layer), selection: Some(Vec::new()), ..Default::default() });
+    }
+
     fn apply_args(&mut self, ctx: &egui::Context) {
         if !self.pending_args || self.opening.is_some() {
             return;
@@ -338,6 +370,12 @@ impl App {
             for id in ids {
                 self.timeline.borrow_mut().tl.toggle_open(&id, Some(true));
             }
+        }
+        if let Some(spec) = &a.edit_symbol {
+            self.edit_symbol_for_picture(spec);
+        }
+        for id in &a.run {
+            self.shell.request(id);
         }
         if a.play_ms.is_some() {
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(true), ..Default::default() });
@@ -461,7 +499,7 @@ impl App {
             shot.asked = true;
             let store = self.store.borrow();
             let ui = store.ui();
-            let adapter = format!("{} (first picture after {:.0} ms, zoom {}, pan {}, {}, frame {}, turn {} flip {})", self.canvas.adapter().unwrap_or("?"), self.canvas.stats.first_ms, ui.zoom, ui.pan_x, ui.pan_y, ui.frame + 1.0, self.canvas.turn.angle, self.canvas.turn.flip);
+            let adapter = format!("{} (first picture after {:.0} ms, zoom {}, pan {}, {}, frame {}, turn {} flip {}, canvas {})", self.canvas.adapter().unwrap_or("?"), self.canvas.stats.first_ms, ui.zoom, ui.pan_x, ui.pan_y, ui.frame + 1.0, self.canvas.turn.angle, self.canvas.turn.flip, self.dock.st.canvas.map(|r| format!("{},{},{},{}", r.min.x.round(), r.min.y.round(), r.width().round(), r.height().round())).unwrap_or_default());
             let (path, done) = (shot.path.clone(), ctx.clone());
             ctx.request_screenshot(move |image| {
                 match save_png(&path, &image) {
@@ -508,7 +546,22 @@ impl eframe::App for App {
         // The shell first: it reads the keys, runs what they and the palette asked for, and lays its theme on egui.
         {
             let store = self.store.borrow();
-            self.shell.env.animated = store.doc().get("animated").and_then(serde_json::Value::as_bool).unwrap_or(false);
+            // `isAnimated`: the drawing's own say, else more than one frame.
+            self.shell.env.animated = fl_export::plan::is_animated(store.doc());
+            self.shell.env.reasons = reason_cx(&store);
+        }
+        // The menu changes the dock keeps with the workspace (and the ones the Menus page just made, which it keeps there).
+        {
+            let mut m = self.dock.model.borrow_mut();
+            if std::mem::take(&mut self.shell.menu_edits_dirty) {
+                m.set_workspace_menus(&self.shell.menu_edits);
+            } else if m.revision != self.menus_rev {
+                self.menus_rev = m.revision;
+                let now = m.menu_edits();
+                self.shell.sync_menu_edits(now);
+                let id = m.state.workspace_id.clone();
+                self.shell.workspace_name = m.list_workspaces().into_iter().find(|w| w.id == id).map(|w| w.name).unwrap_or_else(|| "this workspace".into());
+            }
         }
         self.shell.begin(&ctx);
         // The file commands that just ran: New, Save, Close... and what is being saved in the background.
@@ -526,19 +579,26 @@ impl eframe::App for App {
         let p = self.shell.palette();
         let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
         self.canvas.colours = crate::app::canvas::backdrop::CanvasColours::from_tokens(rgb(p.canvas_bg), rgb(p.raised), rgb(p.text), self.shell.mode() == crate::app::shell::theme::Mode::Dark);
+        self.canvas.colours.surround = self.shell.surround_kind().map(|k| crate::app::canvas::surround::Surround::new(k, &crate::app::canvas::surround::Tokens { canvas_bg: rgb(p.canvas_bg), accent: rgb(p.accent), text: rgb(p.text), chosen_bg: rgb(p.chosen_bg), rose: rgb(p.rose), sky: rgb(p.sky), light: self.shell.mode() == crate::app::shell::theme::Mode::Light }));
         let (text_col, faint) = (p.text, p.muted);
         self.window_h.set(ctx.content_rect().height());
         self.shell.top_bar(ui);
         let state = frame.wgpu_render_state().cloned();
+        let mut next_unit: Option<String> = None;
         {
             let status = self.status.clone();
             let opening = self.opening.is_some();
             let canvas = &mut self.canvas;
             let store = &self.store;
+            let overlays = &mut self.overlays;
+            let (pal, look) = (self.shell.palette().clone(), self.shell.look());
+            let (units, dark, fade_tiles) = (self.shell.prefs.units.clone(), self.shell.mode() == crate::app::shell::theme::Mode::Dark, self.shell.prefs.fade_tile_copies);
+            let next_unit = &mut next_unit;
             let mut centre = |ui: &mut egui::Ui, rect: egui::Rect| {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 child.set_clip_rect(rect);
                 canvas.show(&mut child, &mut store.borrow_mut(), state.as_ref());
+                *next_unit = overlays.show(ui.ctx(), rect, canvas, &mut store.borrow_mut(), &pal, look, &units, dark, fade_tiles).next_unit;
                 if let Some(text) = &status {
                     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(18.0), text_col);
                 } else if store.borrow().ui().file_path.is_none() && !opening && store.borrow().doc().get("id").and_then(serde_json::Value::as_str) == Some("d_blank") {
@@ -553,6 +613,10 @@ impl eframe::App for App {
             self.dock.show(ui, &mut env, &mut centre);
             self.dock_ms = t0.elapsed().as_secs_f64() * 1000.0;
         }
+        if let Some(u) = next_unit {
+            self.shell.prefs.units = u;
+            self.shell.prefs_changed();
+        }
         // Clean timeline is a setting: the panel's button and Preferences both change it, and it is kept (a picture run with --clean is not).
         if !self.args.clean {
             let mut tlp = self.timeline.borrow_mut();
@@ -566,6 +630,13 @@ impl eframe::App for App {
         }
         for id in self.hub.take_commands() {
             self.shell.request(&id);
+        }
+        if let (Some(info), Some(rect)) = (self.canvas.turn_chip(), self.dock.st.canvas) {
+            let (pal, look) = (self.shell.palette().clone(), self.shell.look());
+            if crate::app::canvas::chip::show(&ctx, rect, &info, &pal, look, self.shell.icons_mut()) {
+                self.canvas.run(crate::app::canvas::commands::Act::ResetTurn);
+                ctx.request_repaint();
+            }
         }
         let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
         self.shell.env.pointer_over_canvas = over;
@@ -839,4 +910,13 @@ fn hand_over(reg: &Registry, shell: &mut Shell, store: &Rc<RefCell<Store>>) {
         }
         shell.commands.register(id, h);
     }
+}
+
+/// What the greyed rows' sentences look at, read off the drawing as it is now.
+fn reason_cx(store: &fl_doc::store::Store) -> crate::app::shell::reasons::ReasonCx {
+    use crate::app::shell::reasons::{LayerFacts, ReasonCx};
+    let doc = store.doc();
+    let active = store.ui().active_layer_id.as_deref();
+    let layer = active.and_then(|id| doc.get("layers")?.as_array()?.iter().find(|l| l.get("id").and_then(serde_json::Value::as_str) == Some(id))).map(|l| LayerFacts { kind: l.get("kind").and_then(serde_json::Value::as_str).unwrap_or("vector").to_string(), is_mask: l.get("mask").is_some_and(|m| !m.is_null()) });
+    ReasonCx { in_symbol: doc.get("editing").and_then(serde_json::Value::as_array).is_some_and(|a| !a.is_empty()), shared_layers: doc.get("sharedLayers").is_some_and(|v| v.as_bool().unwrap_or(!v.is_null())), selection: store.ui().selection.len(), layer, points_in_progress: false }
 }

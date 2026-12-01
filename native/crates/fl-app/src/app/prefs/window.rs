@@ -33,6 +33,8 @@ pub struct Model<'a> {
     pub look: Look,
     pub icons: &'a mut Icons,
     pub mac: bool,
+    /// The menus and the changes behind them, for the Menus page.
+    pub menus: &'a mut super::menus_page::Link,
 }
 
 /// What happened, for the shell to act on.
@@ -59,6 +61,7 @@ pub struct Window {
     want_scroll: bool,
     focus_cmd: Option<String>,
     key: keyboard::State,
+    menus: super::menus_page::State,
     /// The words on the page as it drew last frame.
     said: Vec<String>,
     index: Option<Index>,
@@ -88,6 +91,7 @@ impl Window {
             want_scroll: false,
             focus_cmd: None,
             key: keyboard::State::default(),
+            menus: Default::default(),
             said: Vec::new(),
             index: None,
             palette_index: None,
@@ -332,6 +336,10 @@ impl Window {
                 let choices = &self.choices;
                 let asks = self.asks.clone();
                 let key_state = &mut self.key;
+                let menus_state = &mut self.menus;
+                let menus_link = &mut *m.menus;
+                let registry = m.registry;
+                let mac = m.mac;
                 let prefs = &mut *m.prefs;
                 let theme_list = m.themes;
                 let mut result = None;
@@ -350,6 +358,10 @@ impl Window {
                             general::PageOut { say, ..Default::default() }
                         }
                         Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),
+                        Page::Menus => {
+                            super::menus_page::show(&mut pc, menus_state, menus_link, registry, mac);
+                            general::PageOut::default()
+                        }
                         other => {
                             later::show(&mut pc, other, defs, choices);
                             general::PageOut::default()

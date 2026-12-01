@@ -22,6 +22,7 @@ pub mod index;
 pub mod keyboard;
 pub mod later;
 pub mod light;
+pub mod menus_page;
 pub mod page;
 pub mod pages;
 pub mod palette_link;

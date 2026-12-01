@@ -16,13 +16,17 @@ pub enum Node {
     Separator,
     Heading(String),
     Submenu { label: String, rows: Vec<Node> },
+    /// In More: a folded menu, by its place in the menu list. Picking it opens that menu.
+    Folded { label: String, index: usize },
+    /// At the top of a folded menu shown from More: the way back to the list.
+    Back,
 }
 
 impl Node {
     fn selectable(&self) -> bool {
         match self {
             Node::Command { enabled, .. } => *enabled,
-            Node::Submenu { .. } => true,
+            Node::Submenu { .. } | Node::Folded { .. } | Node::Back => true,
             _ => false,
         }
     }
@@ -37,11 +41,23 @@ pub struct State {
     /// The row picked with the keys, in the menu and in its submenu.
     pub focus: Option<usize>,
     pub sub_focus: Option<usize>,
+    /// The More list is open (the menus that didn't fit the bar), or a folded menu is open from it.
+    pub more: bool,
+    /// How many menus the bar shows now; the rest are in More.
+    pub shown: usize,
+    /// Where the open submenu's box was last drawn, for the safe triangle.
+    pub sub_rect: Option<Rect>,
+    /// Holds a submenu change back while the pointer is on its way into the open one.
+    pub intent: super::hover_intent::Intent,
+    /// What a row the pointer is on asked for this frame: no submenu (a plain row), or that one (a submenu row).
+    pub want: Option<Option<String>>,
 }
 
 impl State {
     pub fn close(&mut self) {
+        let shown = self.shown;
         *self = State::default();
+        self.shown = shown;
     }
 }
 
@@ -51,22 +67,48 @@ pub struct Outcome {
     pub run: Option<String>,
     /// A greyed command that was picked: say why it is greyed.
     pub explain: Option<String>,
+    /// A folded menu picked from the More list (its place in the menu list).
+    pub open_folded: Option<usize>,
+    /// The way back from a folded menu to the More list was picked.
+    pub back: bool,
 }
 
 const ITEM_H: f32 = 30.0;
 
 fn node_h(n: &Node, first: bool) -> f32 {
     match n {
-        Node::Command { .. } | Node::Submenu { .. } => ITEM_H,
+        Node::Command { .. } | Node::Submenu { .. } | Node::Folded { .. } | Node::Back => ITEM_H,
         Node::Separator => 11.0,
         Node::Heading(_) => (if first { 2.0 } else { 8.0 }) + 16.0 + 2.0,
     }
 }
 
-/// The brand and the menu names. Returns each name's rect, so the open menu hangs from it.
-pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: Look, logo: Option<&TextureHandle>) -> Vec<Rect> {
+/// What the bar drew: where each menu that shows is, and the More button when some are folded into it.
+#[derive(Default)]
+pub struct BarRects {
+    pub menus: Vec<Rect>,
+    pub more: Option<Rect>,
+}
+
+impl State {
+    /// Opens the menu at `i` on the bar (or, past the end of what shows, one folded into More), keeping what the bar knows.
+    fn open_at(&mut self, i: usize, more: bool) {
+        let shown = self.shown;
+        *self = State { open: Some(i), more, shown, ..State::default() };
+    }
+}
+
+const MENU_PAD: f32 = 10.0;
+const MENU_GAP: f32 = 2.0;
+/// The room kept at the bar's right end, so the last menu doesn't touch the window's edge.
+const RIGHT_KEEP: f32 = 8.0;
+
+/// The brand and the menu names. The ones that don't fit fold into a More button at the end (`menu_fold.rs`). Returns each shown
+/// name's rect, so the open menu hangs from it, and More's.
+#[allow(clippy::too_many_arguments)]
+pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: Look, logo: Option<&TextureHandle>, icons: &mut Icons) -> BarRects {
     let m = look.metrics();
-    let mut rects = Vec::new();
+    let mut rects = BarRects::default();
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 10.0;
         // The brand: the logo (32 px, in `.ui-brand` with an 8 px gap to the name), then the menus 6 px further on.
@@ -79,27 +121,62 @@ pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: 
         let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
         ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
         ui.add_space(10.0 + 6.0 - 8.0);
-        ui.spacing_mut().item_spacing.x = 2.0;
-        for (i, t) in titles.iter().enumerate() {
+        ui.spacing_mut().item_spacing.x = MENU_GAP;
+
+        // How many menus fit beside the brand; the rest go into More.
+        let widths: Vec<f64> = titles.iter().map(|t| (layout(ui.painter(), t, font(look, 600, m.fs), pal.text).size().x + 2.0 * MENU_PAD) as f64).collect();
+        let more_w = (layout(ui.painter(), "More", font(look, 600, m.fs), pal.text).size().x + 2.0 * MENU_PAD + 12.0 + 4.0) as f64;
+        let room = (ui.available_width() - RIGHT_KEEP).max(0.0) as f64;
+        let shown = super::menu_fold::menus_that_fit(&widths, room, more_w, MENU_GAP as f64);
+        st.shown = shown;
+        if st.more && shown == titles.len() {
+            st.more = false;
+        }
+        for (i, t) in titles.iter().enumerate().take(shown) {
             let g = layout(ui.painter(), t, font(look, 600, m.fs), pal.text);
-            let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
+            let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 2.0 * MENU_PAD, 28.0), Sense::click());
             crate::app::shell::pointer::hand(&resp);
             let open = st.open == Some(i);
             if open || resp.hovered() {
                 ui.painter().rect_filled(r, CornerRadius::same(m.radius_small.round() as u8), pal.hover_bg);
             }
-            ui.painter().galley(pos2(r.left() + 10.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            ui.painter().galley(pos2(r.left() + MENU_PAD, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
             if resp.clicked() {
                 if open {
                     st.close();
                 } else {
-                    *st = State { open: Some(i), focus: None, ..State::default() };
+                    st.open_at(i, false);
                 }
-            } else if resp.hovered() && st.open.is_some() && !open {
+            } else if resp.hovered() && (st.open.is_some() || st.more) && !open {
                 // Along the bar from an open menu: the next one opens in its place.
-                *st = State { open: Some(i), ..State::default() };
+                st.open_at(i, false);
             }
-            rects.push(r);
+            rects.menus.push(r);
+        }
+        if shown < titles.len() {
+            let g = layout(ui.painter(), "More", font(look, 600, m.fs), pal.text);
+            let (r, resp) = ui.allocate_exact_size(vec2(more_w as f32, 28.0), Sense::click());
+            crate::app::shell::pointer::hand(&resp);
+            // More is "open" as a list; with a folded menu showing from it, the menu is what shows as open.
+            let open = st.more;
+            if open || resp.hovered() {
+                ui.painter().rect_filled(r, CornerRadius::same(m.radius_small.round() as u8), pal.hover_bg);
+            }
+            ui.painter().galley(pos2(r.left() + MENU_PAD, r.center().y - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
+            icons.paint_at(ui, "chevron-down", pos2(r.right() - MENU_PAD - 6.0, r.center().y), 12.0, pal.text);
+            if resp.clicked() {
+                if open {
+                    st.close();
+                } else {
+                    let s = st.shown;
+                    *st = State { more: true, shown: s, ..State::default() };
+                }
+            } else if resp.hovered() && st.open.is_some_and(|o| o < shown) {
+                // Along the bar from an open menu: More opens in its place. A folded menu already showing in More stays.
+                let s = st.shown;
+                *st = State { more: true, shown: s, ..State::default() };
+            }
+            rects.more = Some(r);
         }
     });
     rects
@@ -156,9 +233,13 @@ pub fn dropdown(ctx: &Context, st: &mut State, anchor: Rect, rows: &[Node], pal:
         st.sub = None;
         st.sub_focus = None;
     } else if !in_sub && right {
-        if let Some(Node::Submenu { label, rows: inner }) = st.focus.and_then(|f| rows.get(f)) {
-            st.sub = Some(label.clone());
-            st.sub_focus = inner.iter().position(Node::selectable);
+        match st.focus.and_then(|f| rows.get(f)) {
+            Some(Node::Submenu { label, rows: inner }) => {
+                st.sub = Some(label.clone());
+                st.sub_focus = inner.iter().position(Node::selectable);
+            }
+            Some(Node::Folded { index, .. }) => out.open_folded = Some(*index),
+            _ => {}
         }
     }
     if enter {
@@ -175,6 +256,8 @@ pub fn dropdown(ctx: &Context, st: &mut State, anchor: Rect, rows: &[Node], pal:
                     st.sub = Some(label.clone());
                     st.sub_focus = inner.iter().position(Node::selectable);
                 }
+                Node::Folded { index, .. } => out.open_folded = Some(*index),
+                Node::Back => out.back = true,
                 _ => {}
             }
         }
@@ -190,9 +273,38 @@ pub fn dropdown(ctx: &Context, st: &mut State, anchor: Rect, rows: &[Node], pal:
     }
 
     let top = Placed { anchor_pos: pos2(anchor.left(), anchor.bottom() + 4.0), id: Id::unique("menu-box") };
+    // With the pointer inside the open submenu, the row that opened it is the lit one (not a row the pointer crossed on its way in).
+    if let (Some(label), Some(r), Some(p)) = (st.sub.as_ref(), st.sub_rect, ctx.input(|i| i.pointer.hover_pos())) {
+        if r.contains(p) {
+            if let Some(at) = rows.iter().position(|n| matches!(n, Node::Submenu { label: l, .. } if l == label)) {
+                st.focus = Some(at);
+            }
+        }
+    }
     let (focus_now, sub_now) = (st.focus, st.sub.clone());
     let (box_rect, row_rects) = menu_box(ctx, &top, rows, focus_now, sub_now.as_deref(), pal, look, icons, screen, &mut out, st, false);
     inside.push(box_rect);
+    // A change of submenu from the rows the pointer is on: at once, unless the pointer is heading into the open one.
+    let now = ctx.input(|i| (i.time, i.pointer.hover_pos()));
+    if let Some(p) = now.1 {
+        st.intent.moved((p.x as f64, p.y as f64));
+        if st.sub_rect.is_some_and(|r| r.contains(p)) {
+            st.intent.clear();
+        }
+    }
+    if let Some(want) = st.want.take().or_else(|| st.intent.pending_want()) {
+        let sub_box = st.sub_rect.map(|r| super::hover_intent::Box4 { left: r.left() as f64, top: r.top() as f64, right: r.right() as f64, bottom: r.bottom() as f64 });
+        let cur = st.sub.clone();
+        let next = st.intent.ask(cur.as_deref(), want.as_deref(), sub_box, now.0);
+        if next != st.sub {
+            st.sub = next;
+            st.sub_focus = None;
+            st.sub_rect = None;
+        }
+    }
+    if st.intent.waiting() {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(super::hover_intent::STEP));
+    }
     // A submenu opens beside its row.
     if let Some(label) = st.sub.clone() {
         if let Some((Node::Submenu { rows: inner, .. }, rr)) = rows.iter().zip(row_rects.iter()).find(|(n, _)| matches!(n, Node::Submenu { label: l, .. } if *l == label)) {
@@ -202,7 +314,10 @@ pub fn dropdown(ctx: &Context, st: &mut State, anchor: Rect, rows: &[Node], pal:
             let sub = Placed { anchor_pos: side.min, id: Id::unique("menu-sub") };
             let (sub_rect, _) = menu_box(ctx, &sub, inner, st.sub_focus, None, pal, look, icons, screen, &mut out, st, true);
             inside.push(sub_rect);
+            st.sub_rect = Some(sub_rect);
         }
+    } else {
+        st.sub_rect = None;
     }
 
     // A press anywhere else closes the menu.
@@ -292,11 +407,8 @@ fn menu_box(ctx: &Context, at: &Placed, rows: &[Node], focus: Option<usize>, ope
                             resp = resp.tip(w.as_str());
                         }
                         let hot = (resp.hovered() || focus == Some(i)) && *enabled;
-                        if resp.hovered() && !is_sub && st.sub.is_some() {
-                            st.sub = None;
-                            st.sub_focus = None;
-                        }
                         if resp.hovered() && !is_sub {
+                            st.want = Some(None);
                             st.focus = Some(i);
                         }
                         draw_item(ui, r, label, caps, *enabled, *checked, false, hot, false, pal, look, icons);
@@ -308,13 +420,36 @@ fn menu_box(ctx: &Context, at: &Placed, rows: &[Node], focus: Option<usize>, ope
                             }
                         }
                     }
+                    Node::Folded { label, index } => {
+                        let resp = ui.interact(r, at.id.with(("row", i)), Sense::click()).hand();
+                        if resp.hovered() && !is_sub {
+                            st.focus = Some(i);
+                        }
+                        let hot = focus == Some(i) || resp.hovered();
+                        draw_item(ui, r, label, &[], true, false, true, hot, false, pal, look, icons);
+                        if resp.clicked() {
+                            out.open_folded = Some(*index);
+                        }
+                    }
+                    Node::Back => {
+                        let resp = ui.interact(r, at.id.with(("row", i)), Sense::click()).hand();
+                        if resp.hovered() && !is_sub {
+                            st.focus = Some(i);
+                        }
+                        let hot = focus == Some(i) || resp.hovered();
+                        draw_item(ui, r, "More menus", &[], true, false, false, hot, false, pal, look, icons);
+                        let fg = if hot { pal.chosen_fg } else { pal.text };
+                        icons.paint_at(ui, "chevron-left", pos2(r.left() + 6.0 + 8.0, r.center().y), 14.0, fg);
+                        if resp.clicked() {
+                            out.back = true;
+                        }
+                    }
                     Node::Submenu { label, .. } => {
                         let resp = ui.interact(r, at.id.with(("row", i)), Sense::click()).hand();
                         let is_open = open_sub == Some(label.as_str());
-                        if resp.hovered() && !is_sub && !is_open {
-                            st.sub = Some(label.clone());
+                        if resp.hovered() && !is_sub {
+                            st.want = Some(Some(label.clone()));
                             st.focus = Some(i);
-                            st.sub_focus = None;
                         }
                         if resp.clicked() && !is_sub {
                             st.sub = if is_open { None } else { Some(label.clone()) };
