@@ -253,6 +253,11 @@ impl Shell {
         self.prefs.look
     }
 
+    /// The icons, for a panel that draws its own.
+    pub fn icons_mut(&mut self) -> &mut Icons {
+        &mut self.icons
+    }
+
     pub fn palette(&self) -> &Palette {
         &self.pal
     }

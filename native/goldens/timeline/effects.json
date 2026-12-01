@@ -1,0 +1,106 @@
+{
+ "blur": {
+  "label": "Soften",
+  "params": {
+   "radius": "How soft"
+  }
+ },
+ "glow": {
+  "label": "Glow",
+  "params": {
+   "color": "Colour",
+   "size": "Size",
+   "strength": "Strength"
+  }
+ },
+ "shadow": {
+  "label": "Shadow",
+  "params": {
+   "color": "Colour",
+   "opacity": "Strength",
+   "x": "Across",
+   "y": "Down",
+   "softness": "Softness"
+  }
+ },
+ "adjust": {
+  "label": "Colour adjust",
+  "params": {
+   "hue": "Shift colour",
+   "saturation": "Colourfulness",
+   "brightness": "Brightness",
+   "contrast": "Contrast"
+  }
+ },
+ "outline": {
+  "label": "Outline",
+  "params": {
+   "color": "Colour",
+   "width": "Thickness"
+  }
+ },
+ "pixelate": {
+  "label": "Pixelate",
+  "params": {
+   "size": "Square size"
+  }
+ },
+ "grain": {
+  "label": "Film grain",
+  "params": {
+   "amount": "Strength",
+   "size": "Speck size",
+   "colour": "Colourful",
+   "change": "New speckle every (frames)",
+   "seed": "Pattern"
+  }
+ },
+ "wave": {
+  "label": "Wave",
+  "params": {
+   "amount": "How far it bends",
+   "length": "Distance between waves",
+   "phase": "Move the waves",
+   "angle": "Turn",
+   "ripple": "Rippling (up and down too)"
+  }
+ },
+ "fringe": {
+  "label": "Colour fringe",
+  "params": {
+   "distance": "How far apart",
+   "angle": "Direction"
+  }
+ },
+ "vignette": {
+  "label": "Dark corners",
+  "params": {
+   "amount": "Strength",
+   "size": "Clear middle",
+   "softness": "Softness",
+   "color": "Colour"
+  }
+ },
+ "motionblur": {
+  "label": "Motion blur",
+  "params": {
+   "length": "How long the smear is",
+   "angle": "Direction",
+   "trail": "Trail behind (not both ways)"
+  }
+ },
+ "tooth": {
+  "label": "Paper tooth",
+  "params": {
+   "press": "How hard it is pressed",
+   "tooth": "How much the paper shows",
+   "edge": "Firm edge",
+   "soft": "Soft grain",
+   "cover": "Most it covers",
+   "streak": "Streaks along the line",
+   "paper": "Paper (0 smooth, 1 fine, 2 medium, 3 laid, 4 rough)",
+   "grain": "Grain size",
+   "seed": "Which stick"
+  }
+ }
+}

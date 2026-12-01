@@ -13,8 +13,12 @@ use serde_json::json;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use crate::app::shell::prefs::{ModePref, Prefs};
 use crate::app::shell::Shell;
 use crate::app::shell::commands::Handler;
+use crate::app::timeline::{Env as TimelineEnv, TimelinePanel};
 
 /// A page with nothing on it, for before a file is opened.
 pub fn blank_doc() -> serde_json::Value {
@@ -37,6 +41,8 @@ pub struct CanvasApp {
     pub store: Rc<RefCell<Store>>,
     pub shell: Shell,
     pub canvas: CanvasView,
+    /// The timeline strip under the canvas (until the dock takes it over).
+    pub timeline: TimelinePanel,
     pub registry: Registry,
     opening: Option<Opening>,
     /// What to tell the person about the file (opening it, or why it would not open).
@@ -45,6 +51,27 @@ pub struct CanvasApp {
     shot: Option<Shot>,
     started: Option<f64>,
     pending_args: bool,
+    scrub: Scrub,
+    perf: Perf,
+}
+
+/// A scrub along the timeline for the pictures of a clip.
+#[derive(Default)]
+struct Scrub {
+    step: usize,
+    settle: u32,
+    asked: bool,
+    saved: Arc<AtomicUsize>,
+}
+
+/// What a performance run has measured.
+#[derive(Default)]
+struct Perf {
+    frames: u32,
+    worst: f64,
+    total: f64,
+    over20: u32,
+    done: bool,
 }
 
 impl CanvasApp {
@@ -53,14 +80,25 @@ impl CanvasApp {
         let canvas = CanvasView::new();
         canvas.register(&registry);
         let store = Rc::new(RefCell::new(Store::new(blank_doc())));
-        let mut shell = Shell::new(&cc.egui_ctx);
+        // A picture can ask for a theme without touching the person's settings file.
+        let mut shell = match args.theme.as_deref() {
+            Some(t) => Shell::with_prefs(&cc.egui_ctx, Prefs { theme: if t == "light" { ModePref::Light } else { ModePref::Dark }, ..Prefs::default() }, false),
+            None => Shell::new(&cc.egui_ctx),
+        };
         // For pictures of the shell: a few commands that work, beside the greyed ones.
         if let Some(v) = std::env::var_os("FRAMELING_SHELL_DEMO") {
             shell.register_demo(v == "all", |id| log::info!("ran {id}"));
         }
         hand_over(&registry, &mut shell, &store);
-        let mut app = CanvasApp { store, shell, canvas, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true };
+        let timeline = TimelinePanel::new();
+        timeline.register(&mut shell.commands);
+        let mut app = CanvasApp { store, shell, canvas, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default() };
+        app.timeline.clean = args.clean;
         app.canvas.stats_visible = args.stats;
+        if args.perf {
+            let doc = super::perf_doc::perf_doc(600, 40);
+            app.store.borrow_mut().load(doc, Default::default(), Some("perf-600x40.frameling".into()), None);
+        }
         if let Some(path) = args.path.clone() {
             app.open(path, &cc.egui_ctx);
         }
@@ -124,8 +162,105 @@ impl CanvasApp {
         if let Some(z) = a.zoom {
             self.canvas.zoom_to_at_open(&mut self.store.borrow_mut(), z);
         }
+        if a.timeline_fit {
+            self.timeline.zoom_fit(length);
+        }
+        if a.open_all {
+            let ids: Vec<String> = fl_doc::jv::list(self.store.borrow().doc(), "layers").iter().filter_map(|l| fl_doc::jv::s(l, "id").map(str::to_string)).collect();
+            for id in ids {
+                self.timeline.tl.toggle_open(&id, Some(true));
+            }
+        }
         if a.play_ms.is_some() {
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(true), ..Default::default() });
+        }
+    }
+
+    /// The timeline along the bottom, shown once a file is open. The dock will hold it instead.
+    fn timeline_strip(&mut self, ui: &mut egui::Ui) {
+        if self.store.borrow().ui().file_path.is_none() {
+            return;
+        }
+        let pal = self.shell.palette().clone();
+        let look = self.shell.look();
+        let mut requests = Vec::new();
+        let height = self.args.timeline_h.unwrap_or(300.0);
+        egui::Panel::bottom("timeline").resizable(true).default_size(height).size_range(110.0..=640.0).frame(egui::Frame::NONE).show(ui, |ui| {
+            let mut env = TimelineEnv { pal: &pal, look, icons: self.shell.icons_mut(), requests: &mut requests };
+            self.timeline.ui(ui, &mut self.store.borrow_mut(), &mut env);
+        });
+        for id in requests {
+            self.shell.request(&id);
+        }
+    }
+
+    /// A scrub of the playhead from the first frame to the last, a picture at each step (for a clip of the timeline in use).
+    fn scrub_shots(&mut self, ctx: &egui::Context) {
+        let Some(dir) = self.args.scrub_dir.clone() else { return };
+        if self.opening.is_some() || self.pending_args || self.canvas.stats.drawn == 0 {
+            return;
+        }
+        let steps = self.args.scrub_steps.unwrap_or(60).max(2);
+        let saved = self.scrub.saved.load(Ordering::SeqCst);
+        if saved >= steps {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            return;
+        }
+        ctx.request_repaint();
+        if !self.scrub.asked {
+            let length = fl_doc::jv::f(self.store.borrow().doc(), "length");
+            // Out along the timeline and back again.
+            let t = self.scrub.step as f64 / (steps as f64 - 1.0);
+            let fr = ((if t < 0.5 { t * 2.0 } else { 2.0 - 2.0 * t }) * (length - 1.0)).round();
+            self.store.borrow_mut().set_ui(UiPatch { frame: Some(fr), playing: Some(false), ..Default::default() });
+            self.scrub.settle += 1;
+            if self.scrub.settle >= if self.scrub.step == 0 { 10 } else { 4 } {
+                self.scrub.asked = true;
+                self.scrub.settle = 0;
+                let (saved, done) = (self.scrub.saved.clone(), ctx.clone());
+                let path = dir.join(format!("{:04}.png", self.scrub.step));
+                let _ = std::fs::create_dir_all(&dir);
+                ctx.request_screenshot(move |image| {
+                    if let Err(e) = save_png(&path, &image) {
+                        eprintln!("could not write {}: {e}", path.display());
+                    }
+                    saved.fetch_add(1, Ordering::SeqCst);
+                    done.request_repaint();
+                });
+            }
+        } else if saved > self.scrub.step {
+            self.scrub.step += 1;
+            self.scrub.asked = false;
+        }
+    }
+
+    /// Scrubs the made-up drawing from end to end, one frame per screen frame, and says how long the frames took.
+    fn perf_run(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if !self.args.perf || self.perf.done || self.opening.is_some() {
+            return;
+        }
+        ctx.request_repaint();
+        let length = fl_doc::jv::f(self.store.borrow().doc(), "length");
+        if self.perf.frames > 20 {
+            if let Some(cpu) = frame.info().cpu_usage {
+                let ms = cpu as f64 * 1000.0;
+                self.perf.worst = self.perf.worst.max(ms);
+                self.perf.total += ms;
+                if ms > 20.0 {
+                    self.perf.over20 += 1;
+                }
+            }
+        }
+        let n = self.perf.frames.saturating_sub(20) as f64;
+        self.perf.frames += 1;
+        let at = (n % length).floor();
+        self.store.borrow_mut().set_ui(UiPatch { frame: Some(at), playing: Some(false), ..Default::default() });
+        if n >= length * 2.0 {
+            self.perf.done = true;
+            let s = self.timeline.stats;
+            let scrubbed = (self.perf.frames - 20) as f64;
+            eprintln!("perf: {scrubbed} frames scrubbed over 600 frames x 40 layers: whole frame mean {:.2} ms, worst {:.2} ms, {} over 20 ms; timeline alone worst {:.2} ms; working out the whole drawing once took {:.1} ms ({} time(s))", self.perf.total / scrubbed, self.perf.worst, self.perf.over20, s.worst_ms, s.rebuild_ms, s.rebuilds);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }
 
@@ -194,6 +329,7 @@ impl eframe::App for CanvasApp {
         let (text_col, faint) = (p.text, p.muted);
         self.shell.top_bar(ui);
         let state = frame.wgpu_render_state().cloned();
+        self.timeline_strip(ui);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             self.shell.env.pointer_over_canvas = ui.rect_contains_pointer(ui.max_rect());
             self.canvas.show(ui, &mut self.store.borrow_mut(), state.as_ref());
@@ -212,6 +348,8 @@ impl eframe::App for CanvasApp {
             self.open_dialog(&ctx);
         }
         self.shoot(&ctx);
+        self.scrub_shots(&ctx);
+        self.perf_run(&ctx, frame);
     }
 }
 

@@ -23,6 +23,22 @@ pub struct Args {
     pub play_ms: Option<f64>,
     /// Show the drawing times in the corner.
     pub stats: bool,
+    /// How tall the timeline strip starts, in points.
+    pub timeline_h: Option<f32>,
+    /// The clean timeline (plain blocks) instead of the detailed one.
+    pub clean: bool,
+    /// `dark` or `light`, for a picture: the settings file is left alone.
+    pub theme: Option<String>,
+    /// Open a made-up drawing (600 frames, 40 layers), scrub it from end to end and say how long the frames took.
+    pub perf: bool,
+    /// Write a picture for each step of a scrub along the timeline into this folder, then quit.
+    pub scrub_dir: Option<PathBuf>,
+    /// How many pictures a scrub takes.
+    pub scrub_steps: Option<usize>,
+    /// Open the first layer's property rows and pick the key at this frame (a picture of the keys).
+    pub open_all: bool,
+    /// Zoom the timeline to fit every frame across it.
+    pub timeline_fit: bool,
 }
 
 /// Reads the arguments after the program's name. A word that is not a flag is the file.
@@ -40,6 +56,14 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--zoom" => out.zoom = Some(number("--zoom", it.next())?),
             "--play" => out.play_ms = Some(number("--play", it.next())?),
             "--stats" => out.stats = true,
+            "--clean" => out.clean = true,
+            "--perf" => out.perf = true,
+            "--open-all" => out.open_all = true,
+            "--timeline-fit" => out.timeline_fit = true,
+            "--timeline-h" => out.timeline_h = Some(number("--timeline-h", it.next())? as f32),
+            "--theme" => out.theme = Some(it.next().ok_or("--theme needs dark or light")?),
+            "--scrub-dir" => out.scrub_dir = Some(it.next().ok_or("--scrub-dir needs a folder")?.into()),
+            "--scrub-steps" => out.scrub_steps = Some(number("--scrub-steps", it.next())? as usize),
             "--size" => {
                 let v = it.next().ok_or("--size needs a size like 1400x900")?;
                 let (w, h) = v.split_once('x').ok_or("--size needs a size like 1400x900")?;

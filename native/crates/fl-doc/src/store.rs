@@ -280,6 +280,9 @@ pub struct Store {
     pub loads: u64,
     /// Bumped on every change, so a view can tell it needs drawing again.
     pub version: u64,
+    /// Counts only the changes to the document itself (an edit, Undo, Redo, opening one), not to the look of things (frame, zoom),
+    /// so a panel that draws from the document can keep what it worked out until this moves.
+    pub doc_version: u64,
 }
 
 fn system_ms() -> f64 {
@@ -321,6 +324,7 @@ impl Store {
             clock: Box::new(system_ms),
             loads: 0,
             version: 0,
+            doc_version: 0,
         }
     }
 
@@ -445,6 +449,7 @@ impl Store {
             self.ui.dirty = true;
         }
         self.version += 1;
+        self.doc_version += 1;
     }
 
     /// Changes the document without a step in the history (somebody else's notes). False while a tile is open, or when nothing changed.
@@ -460,6 +465,7 @@ impl Store {
         self.view_change = false;
         self.ui.dirty = true;
         self.version += 1;
+        self.doc_version += 1;
         true
     }
 
@@ -760,6 +766,7 @@ impl Store {
         }
         self.ui.dirty = true;
         self.version += 1;
+        self.doc_version += 1;
     }
 
     /// Edits another document for a while (a tile), with its own history. The open one waits until `exit_nested`.
@@ -786,6 +793,7 @@ impl Store {
             p.apply(&mut self.ui);
         }
         self.version += 1;
+        self.doc_version += 1;
     }
 
     /// Goes back to the open document. Returns the nested document as it was left (the caller merges it).
@@ -799,6 +807,7 @@ impl Store {
         let ui = &mut self.ui;
         (ui.frame, ui.active_layer_id, ui.selection, ui.zoom, ui.pan_x, ui.pan_y, ui.playing) = (frame, layer, selection, zoom, pan_x, pan_y, false);
         self.version += 1;
+        self.doc_version += 1;
         Some(child)
     }
 
@@ -851,6 +860,7 @@ impl Store {
         self.doc = doc;
         self.join_to = None;
         self.version += 1;
+        self.doc_version += 1;
     }
 
     /// Gives the open document a new id (no undo step), for a Save as copy.
@@ -863,6 +873,7 @@ impl Store {
             o.insert("id".into(), Value::String(id.into()));
         }
         self.version += 1;
+        self.doc_version += 1;
     }
 
     pub fn mark_saved(&mut self, file_path: &str) {
