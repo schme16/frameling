@@ -14,14 +14,14 @@ export const bodies: Record<string, string> = {
 
 **Want to read first?** Untick **Add comments to my drawing as they come** on the card. Comments then wait in the card, and **Keep** or **Keep all in my drawing** writes them in as one step that **Undo** takes back.
 
-**Streaming?** While Stream-safe or audience features are on, or OBS is really going out, a reviewer's name and words stay **covered** and wait in the card until you press **Read it**, or until you stop streaming, when they go in by themselves. Not streaming? Nothing is covered and nothing needs a press. See [Covering secrets](help:cover-spoilers).
+**Streaming?** While Stream-safe or audience features are on, or OBS is really going out, a reviewer's name and words stay **covered** and wait in the card until you press **Read it**, or until you stop streaming, when they go in by themselves. Not streaming? Nothing is covered. See [Covering secrets](help:cover-spoilers).
 
 **If the link drops,** reviewers see "Trying again", and what they wrote waits and goes when it comes back. If it does not, they can **Save my comments** as a file to send you; open it with **File > Bring in review comments**.
 
 ## Good to know
 - **It is not copy proof.** A reviewer's copy holds every layer, hidden ones too. Do not review anything you would not send as a copy.
 - **Your own notes and marks are not sent.** Reviewers cannot toggle layers or see the timeline or history, and their words are cleaned before they reach your drawing.
-- **No account, no server.** The code is checked with a password handshake, and three wrong tries stop it letting new people in. On strict networks try [Send a copy](help:send-a-copy).
+- **No account to make.** The public iroh servers are the default: they only help you find each other, and never see your drawing. Prefer none? Pick **This network only** or **My own servers** when it asks. Three wrong code tries stop it letting new people in. On strict networks try [Send a copy](help:send-a-copy).
 - Joined one yourself? See [A review that has ended](help:review-ended).`,
   'review-ended': `When the person you are reviewing for presses **Stop**, or sends you away, your review window tells you plainly. Nothing more will arrive, and nothing more can be sent.
 

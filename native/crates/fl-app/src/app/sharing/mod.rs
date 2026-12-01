@@ -10,6 +10,10 @@
 //! Whose servers carry a code is one choice, asked the first time and remembered (`share.network`): the public relays, this network
 //! only, or servers of your own.
 
+mod cover;
+mod ink;
+mod ink_view;
+mod marks;
 mod reviewer;
 #[cfg(test)]
 mod tests;
@@ -49,6 +53,8 @@ pub enum Cmd {
     Receive,
     ReviewToggle,
     ReviewJoin,
+    /// Not a command: the question about what your viewers can see was answered, so the review goes on to start.
+    ReviewGo,
     CopyLink,
     Card,
     SavePicture,
@@ -85,7 +91,16 @@ pub struct Shared {
     waiting: Cell<usize>,
     can_save_picture: Cell<bool>,
     link_ready: Cell<bool>,
+    /// Comments go straight into the drawing right now: it is what was chosen, and nothing is covered.
     adds_at_once: Cell<bool>,
+    /// What was chosen about adding comments as they come, whatever is covered.
+    chose_all: Cell<bool>,
+    /// Reviewers' names and words are covered right now (see `cover.rs`).
+    covered: Cell<bool>,
+    /// Signs of streaming the streaming side reports (Stream-safe is read from the preferences).
+    audience_on: Cell<bool>,
+    obs_on_air: Cell<bool>,
+    stream_safe: Cell<bool>,
 }
 
 /// One of the four people in a live review, as the card shows them.
@@ -114,6 +129,8 @@ pub struct Hosting {
     pointer_n: u64,
     pointer_sent: Option<(std::time::Instant, bool)>,
     last_frame: f64,
+    /// The stroke in progress, said to the reviewers while it is drawn.
+    ink: ink::InkOut,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,6 +158,8 @@ pub struct Sharing {
     toasts: Vec<(String, AskKind)>,
     /// A drawing received, waiting for the person to say what to do with it.
     pub(crate) received: Option<Vec<u8>>,
+    /// Covered comments the person pressed to read, and when (they are covered again after `cover::REVEAL`).
+    pub(crate) revealed: std::collections::HashMap<String, std::time::Instant>,
 }
 
 fn now_ms() -> f64 {
@@ -189,7 +208,7 @@ impl Sharing {
             store,
             choices,
             rt: None,
-            shared: Rc::new(Shared { cmds: RefCell::new(Vec::new()), asked: RefCell::new(Vec::new()), live: Cell::new(false), waiting: Cell::new(0), can_save_picture: Cell::new(false), link_ready: Cell::new(false), adds_at_once: Cell::new(true) }),
+            shared: Rc::new(Shared { cmds: RefCell::new(Vec::new()), asked: RefCell::new(Vec::new()), live: Cell::new(false), waiting: Cell::new(0), can_save_picture: Cell::new(false), link_ready: Cell::new(false), adds_at_once: Cell::new(true), chose_all: Cell::new(true), covered: Cell::new(false), audience_on: Cell::new(false), obs_on_air: Cell::new(false), stream_safe: Cell::new(false) }),
             tx,
             rx,
             direct: Direct::from_env(),
@@ -201,7 +220,22 @@ impl Sharing {
             files_brought: 0,
             toasts: Vec::new(),
             received: None,
+            revealed: Default::default(),
         }
+    }
+
+    /// What the streaming side knows: the audience features are on, and OBS is really going out. While either is true (or Stream-safe is
+    /// on) a reviewer's name and words stay covered.
+    #[allow(dead_code)] // the streaming side calls this once it is here
+    pub fn set_streaming_signals(&self, audience_on: bool, obs_on_air: bool) {
+        self.shared.audience_on.set(audience_on);
+        self.shared.obs_on_air.set(obs_on_air);
+    }
+
+    /// Whether reviewers' names and words are covered right now.
+    #[allow(dead_code)]
+    pub fn covered(&self) -> bool {
+        self.shared.covered.get()
     }
 
     pub fn register(&self, shell: &mut Shell) {
@@ -243,7 +277,7 @@ impl Sharing {
                 }
                 Cmd::AddAsTheyCome => {
                     let s2 = s.clone();
-                    h = h.checked(move || s2.adds_at_once.get());
+                    h = h.checked(move || s2.chose_all.get());
                 }
                 Cmd::Keep => {
                     let (s2, s3) = (s.clone(), s.clone());
@@ -318,6 +352,7 @@ impl Sharing {
     /// Everything that happens between frames and while one is drawn. `rect` is where the page is on screen.
     pub fn show(&mut self, ctx: &egui::Context, shell: &mut Shell, files: &mut Files, canvas: &crate::app::canvas::CanvasView, rect: Option<egui::Rect>) -> Vec<HostAction> {
         let mut acts = Vec::new();
+        self.shared.stream_safe.set(shell.prefs.stream_safe);
         let cmds: Vec<Cmd> = self.shared.cmds.borrow_mut().drain(..).collect();
         for c in cmds {
             self.run(c, shell, files, &mut acts);
@@ -334,7 +369,7 @@ impl Sharing {
         ui::show(self, ctx, shell, files, &mut acts);
         reviewer::show(self, ctx, shell);
         if let (Some(h), Some(r)) = (&self.host, rect) {
-            ui::paint_pointers(ctx, h, canvas, r);
+            ui::paint_pointers(ctx, h, canvas, r, self.shared.covered.get());
         }
         for (msg, kind) in std::mem::take(&mut self.toasts) {
             shell.asks.toast(&msg, ToastOpts { kind: Some(kind), ..Default::default() });
@@ -348,7 +383,24 @@ impl Sharing {
         s.waiting.set(self.inbox.waiting());
         s.link_ready.set(self.host.as_ref().is_some_and(|h| h.code.is_some()));
         s.can_save_picture.set(self.reviewer.as_ref().is_some_and(|r| r.has_picture()));
-        s.adds_at_once.set(self.choices.current_choice("review.keep").as_deref().unwrap_or("all") == "all");
+        // Names and words are covered while you stream; comments wait for the cover to lift, and go in by themselves when it does.
+        let was = s.covered.get();
+        let streaming = cover::StreamingNow { stream_safe: s.stream_safe.get(), audience_on: s.audience_on.get(), obs_on_air: s.obs_on_air.get() };
+        let covered = cover::cover_reviewers(streaming, self.choices.current_choice(cover::VIEW_CHOICE).as_deref());
+        let chose = self.choices.current_choice("review.keep").as_deref().unwrap_or("all") == "all";
+        if covered != was && std::env::var_os("FRAMELING_SHARE_PRINT_CODE").is_some() {
+            eprintln!("frameling: reviewers covered {covered}");
+        }
+        s.covered.set(covered);
+        s.chose_all.set(chose);
+        s.adds_at_once.set(cover::lands_at_once(chose, covered));
+        self.revealed.retain(|_, t| t.elapsed() < cover::REVEAL);
+        if !covered {
+            self.revealed.clear();
+        }
+        if was && !covered {
+            self.land_waiting();
+        }
     }
 
     fn run(&mut self, c: Cmd, shell: &mut Shell, files: &mut Files, acts: &mut Vec<HostAction>) {
@@ -359,10 +411,25 @@ impl Sharing {
             Cmd::ReviewToggle => {
                 if self.host.is_some() {
                     self.stop_review();
+                } else if self.shared.covered.get() && self.choices.current_choice(cover::VIEW_CHOICE).is_some() {
+                    // A review while you stream puts names and words near your screen: say once what your viewers can see, so the cover is right.
+                    let (queue, ctx) = (self.shared.clone(), self.ctx.clone());
+                    let asked = self.choices.with_choice(
+                        cover::VIEW_CHOICE,
+                        move |_| {
+                            queue.cmds.borrow_mut().push(Cmd::ReviewGo);
+                            ctx.request_repaint();
+                        },
+                        &AskOpts::default(),
+                    );
+                    if asked.is_err() {
+                        self.with_network(Then::Host);
+                    }
                 } else {
                     self.with_network(Then::Host);
                 }
             }
+            Cmd::ReviewGo => self.with_network(Then::Host),
             Cmd::ReviewJoin => self.with_network(Then::Join),
             Cmd::CopyLink => match self.host.as_ref().and_then(|h| h.code.clone()) {
                 Some(code) => self.copy_link(&code),
@@ -382,8 +449,9 @@ impl Sharing {
             }
             Cmd::BringIn => self.bring_in_file(shell),
             Cmd::AddAsTheyCome => {
-                let on = self.shared.adds_at_once.get();
+                let on = self.shared.chose_all.get();
                 self.choices.set_choice("review.keep", Some(if on { "look" } else { "all" }));
+                self.settle_flags();
                 if !on {
                     self.land_waiting();
                 }
@@ -553,6 +621,7 @@ impl Sharing {
             pointer_n: 0,
             pointer_sent: None,
             last_frame: -1.0,
+            ink: ink::InkOut::default(),
         });
     }
 
@@ -610,19 +679,22 @@ impl Sharing {
                 if seat < MAX_REVIEWERS {
                     h.seats[seat] = Some(Seat { name: name.clone(), present: true, pointer: None });
                 }
-                self.toasts.push((if returning { format!("{name} is back.") } else { format!("{name} joined the review.") }, AskKind::Info));
+                let who = if self.shared.covered.get() { cover::COVERED_NAME.to_string() } else { name.clone() };
+                self.toasts.push((if returning { format!("{who} is back.") } else { format!("{who} joined the review.") }, AskKind::Info));
             }
             HostEvent::Left { seat, name } => {
                 if let Some(Some(s)) = h.seats.get_mut(seat) {
                     s.present = false;
                     s.pointer = None;
                 }
-                self.toasts.push((format!("{name} left the review."), AskKind::Info));
+                let who = if self.shared.covered.get() { cover::COVERED_NAME.to_string() } else { name };
+                self.toasts.push((format!("{who} left the review."), AskKind::Info));
             }
             HostEvent::TurnedAway { name, why } => {
                 h.knocks.retain(|(_, n)| *n != name);
                 if why == "full" {
-                    self.toasts.push((format!("{name} tried to join, but all four places are taken."), AskKind::Info));
+                    let who = if self.shared.covered.get() { cover::COVERED_NAME.to_string() } else { name };
+                    self.toasts.push((format!("{who} tried to join, but all four places are taken."), AskKind::Info));
                 }
             }
             HostEvent::Item { seat, name, item } => {
@@ -646,7 +718,10 @@ impl Sharing {
                     s.pointer = (!off).then_some((x, y));
                 }
             }
-            HostEvent::Done { name, .. } => self.toasts.push((format!("{name} has finished looking."), AskKind::Info)),
+            HostEvent::Done { name, .. } => {
+                let who = if self.shared.covered.get() { cover::COVERED_NAME.to_string() } else { name };
+                self.toasts.push((format!("{who} has finished looking."), AskKind::Info));
+            }
             HostEvent::NeedDoc { seat } => h.need_doc = Some(match h.need_doc {
                 Some(None) => None,
                 Some(Some(a)) if Some(a) != seat => None,
@@ -664,6 +739,11 @@ impl Sharing {
             return;
         }
         let s = self.store.borrow();
+        // The stroke in progress goes first: its end must be ahead of the patch that lands it.
+        let (live, live_ver) = canvas.live_ink();
+        if let Some(wait) = h.ink.tick(live, live_ver, s.ui().frame, &host) {
+            ctx.request_repaint_after(wait);
+        }
         let id = doc_id(s.doc());
         let mut whole = h.need_doc.take();
         if id != h.last_doc_id {
@@ -684,6 +764,10 @@ impl Sharing {
         if s.ui().frame != h.last_frame {
             h.last_frame = s.ui().frame;
             host.look(&json!({"frame": s.ui().frame}));
+        }
+        if whole.is_some() {
+            // Somebody is being given the whole drawing: they are told the stroke in progress again from its start.
+            h.ink.restart();
         }
         if let Some(seat) = whole {
             // At most a few a second, and one at a time: a drawing is packed off the window's thread.
@@ -834,8 +918,10 @@ fn doc_id(doc: &Value) -> String {
     doc.get("id").and_then(Value::as_str).unwrap_or("").to_string()
 }
 
+/// Whether a change carries pixels that live outside the document (a patch that names a blob, as a pixel stroke's does by its path, or
+/// holds one in its value): those cannot go as a patch, the reviewer is sent the whole drawing, which has them.
 fn has_blobs(patches: &[fl_format::patch::Patch]) -> bool {
-    patches.iter().any(|p| p.value.as_ref().is_some_and(|v| v.to_string().contains("$blob")))
+    patches.iter().any(|p| p.path.iter().any(|seg| seg.as_key() == "$blob") || p.value.as_ref().is_some_and(|v| v.to_string().contains("$blob")))
 }
 
 /// `keep_into` on a draft: only the notes and marks are put aside and compared, never the whole drawing.

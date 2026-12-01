@@ -77,7 +77,10 @@ fn patches_that_carry_bytes_send_the_whole_drawing_instead() {
     let plain = Patch::replace(vec![Seg::from("name")], json!("x"));
     let blob = Patch::replace(vec![Seg::from("drawings"), Seg::from("d1")], json!({"pixels": {"$blob": "k1"}}));
     assert!(!has_blobs(&[plain.clone()]));
-    assert!(has_blobs(&[plain, blob]));
+    assert!(has_blobs(&[plain.clone(), blob]));
+    // A pixel stroke's patch names the blob in its path and holds only the key: it must send the whole drawing too.
+    let by_path = Patch::replace(vec![Seg::from("drawings"), Seg::from("d1"), Seg::from("pixels"), Seg::from("$blob")], json!("drawing:d1"));
+    assert!(has_blobs(&[plain, by_path]));
 }
 
 #[test]
