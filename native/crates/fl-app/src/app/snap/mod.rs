@@ -288,25 +288,40 @@ pub fn corner_spacing(from: Pt, p: Pt, rects: &[Rect], tol: f64) -> SpacingResul
 /// A point pulled onto the lines that are on (shape corners, line ends) (`snapPt`). `moving`: the selection is what is
 /// dragged. `from`: the point is the far corner of a shape drawn from there, so equal gaps look at the whole span.
 pub fn snap_pt(cx: &SnapCx, p: Pt, zoom: f64, bypass: bool, moving: bool, from: Option<Pt>) -> (Pt, SnapShow) {
+    snap_pt_with(&pt_pulls(cx, bypass, moving), cx.settings.snap_distance, p, zoom, from)
+}
+
+/// What a point pulls onto, worked out once so a drag that resizes thousands of shapes does not look at the drawing on every pointer move.
+pub struct PtPulls {
+    ends: Option<PointIndex>,
+    pulls: Pulls,
+}
+
+pub fn pt_pulls(cx: &SnapCx, bypass: bool, moving: bool) -> PtPulls {
     let set = active(cx, bypass, None);
-    let tol = cx.settings.snap_distance / zoom;
+    let skip: &[String] = if moving { cx.selection } else { &[] };
+    let ends = set.has(SnapTarget::Points).then(|| point_index_for(cx.doc, cx.frame, skip, cx.only_layer()));
+    PtPulls { ends, pulls: pulls(cx, &set, moving) }
+}
+
+/// `snap_pt` with the pulls already worked out.
+pub fn snap_pt_with(pp: &PtPulls, snap_distance: f64, p: Pt, zoom: f64, from: Option<Pt>) -> (Pt, SnapShow) {
+    let tol = snap_distance / zoom;
     // The end of another line or a path's point wins over any line: it fixes both ways at once.
-    if set.has(SnapTarget::Points) {
-        if let Some(q) = end_near(cx, p, tol, moving) {
-            return (q, SnapShow { mark: Some(q), ..SnapShow::default() });
-        }
+    if let Some(q) = pp.ends.as_ref().and_then(|e| e.nearest(p.0, p.1, tol)) {
+        return (q, SnapShow { mark: Some(q), ..SnapShow::default() });
     }
-    let Pulls { t, rects } = pulls(cx, &set, moving);
+    let Pulls { t, rects } = &pp.pulls;
     if t.is_none() && rects.is_empty() {
         return (p, SnapShow::default());
     }
-    let (sp0, lines) = match &t {
+    let (sp0, lines) = match t {
         Some(t) => snap_point(p, t, tol),
         None => (p, Vec::new()),
     };
     let sp = match from {
-        Some(f) => corner_spacing(f, p, &rects, tol),
-        None => spacing_for(&Rect { x: p.0, y: p.1, w: 0.0, h: 0.0 }, &rects, tol),
+        Some(f) => corner_spacing(f, p, rects, tol),
+        None => spacing_for(&Rect { x: p.0, y: p.1, w: 0.0, h: 0.0 }, rects, tol),
     };
     if sp.x.is_none() && sp.y.is_none() {
         return (sp0, SnapShow { lines, ..SnapShow::default() });
@@ -332,17 +347,33 @@ pub fn snap_line_end(cx: &SnapCx, a: Pt, b: Pt, zoom: f64, bypass: bool, shift: 
 /// A box being dragged by (dx, dy) pulled onto the nearest lines and equal gaps (the selection itself is never a target)
 /// (`snapMove`).
 pub fn snap_move(cx: &SnapCx, box_: Option<Rect>, dx: f64, dy: f64, zoom: f64, bypass: bool) -> ((f64, f64), SnapShow) {
+    if box_.is_none() {
+        return ((dx, dy), SnapShow::default());
+    }
+    snap_move_with(&move_pulls(cx, bypass), cx.settings.snap_distance, box_, dx, dy, zoom)
+}
+
+/// What a move pulls onto, worked out once so a drag does not look at the whole drawing on every pointer move: the selection is
+/// what moves, so what it pulls onto stays as it is for the whole gesture.
+pub struct MovePulls(Pulls);
+
+pub fn move_pulls(cx: &SnapCx, bypass: bool) -> MovePulls {
+    MovePulls(pulls(cx, &active(cx, bypass, None), true))
+}
+
+/// `snap_move` with the pulls already worked out (`snap_distance` is `SnapSettings::snap_distance`).
+pub fn snap_move_with(p: &MovePulls, snap_distance: f64, box_: Option<Rect>, dx: f64, dy: f64, zoom: f64) -> ((f64, f64), SnapShow) {
     let Some(b) = box_ else { return ((dx, dy), SnapShow::default()) };
-    let Pulls { t, rects } = pulls(cx, &active(cx, bypass, None), true);
+    let Pulls { t, rects } = &p.0;
     if t.is_none() && rects.is_empty() {
         return ((dx, dy), SnapShow::default());
     }
-    let tol = cx.settings.snap_distance / zoom;
-    let (sx, sy, lines) = match &t {
+    let tol = snap_distance / zoom;
+    let (sx, sy, lines) = match t {
         Some(t) => snap_box(&b, dx, dy, t, tol),
         None => (dx, dy, Vec::new()),
     };
-    let sp = spacing_for(&Rect { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }, &rects, tol);
+    let sp = spacing_for(&Rect { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h }, rects, tol);
     if sp.x.is_none() && sp.y.is_none() {
         return ((sx, sy), SnapShow { lines, ..SnapShow::default() });
     }

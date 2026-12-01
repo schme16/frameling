@@ -9,7 +9,7 @@
  *   scenes.json.gz   every scene: its start document, its settings, its actions and, after each action, the document,
  *                    the Undo and Redo lists, the hints the tool gave and the selection.
  *
- * What the scenes leave out, because the native tools leave it out for now: pixel layers, merge layers, mirror drawing,
+ * What the scenes leave out, because the native tools leave it out for now: pixel layers, merge layers (apart from a few),
  * Hold to tidy, pulling the ends onto lines and the page (the scenes turn "snap while drawing" off), the clean line, and tips that need the dab engine.
  *
  * Only runs with NATIVE_GOLDENS=1 (it writes into native/goldens/draw):
@@ -41,6 +41,9 @@ import { clearParts } from '../../src/select/scope';
 import { setCut } from '../../src/tools/merge-mode';
 import { forgetLastVectorEnd } from '../../src/tools/vectorStroke';
 import { resetToolSettings, setToolSettings } from '../../src/tools/settings';
+import { chooseArrow, chooseDash, chooseWidth } from '../../src/tools/lineStyle';
+import { setPixelSettings } from '../../src/pixel/settings';
+import { setSelectSettings } from '../../src/select/settings';
 import { setHistorySteps } from '../../src/core/store';
 import { setViewSettings } from '../../src/canvas/viewSettings';
 
@@ -97,6 +100,14 @@ type Action =
   | { do: 'asker'; answers: Record<string, { value: string; remember: boolean } | null> | null }
   | { do: 'ui'; patch: Record<string, unknown> }
   | { do: 'toolSettings'; patch: Record<string, unknown> }
+  /** A key the tool in hand gets while a polygon or magnetic lasso is open: Backspace takes a corner back, Enter closes it. */
+  | { do: 'key'; tool: string; key: 'Backspace' | 'Enter' }
+  /** How strongly the magnetic lasso clings (1 to 10). */
+  | { do: 'cling'; value: number }
+  /** Mirror drawing: the way (`symmetry`: off, h, v, both) and where the lines stand on a vector layer (`vectorAxisX`, `vectorAxisY`; null is the middle). */
+  | { do: 'mirror'; patch: Record<string, unknown> }
+  /** A dash, width or arrow head chosen in the shape options (the picked shapes get it too). */
+  | { do: 'style'; kind: 'dash' | 'width' | 'arrowEnd' | 'arrowStart'; value: string }
   | { do: 'penTool'; id: string; patch: Record<string, unknown> }
   | { do: 'choice'; id: string; value: string | null }
   | { do: 'undo' }
@@ -989,6 +1000,124 @@ function toolScenes(add: (name: string, doc: Doc, actions: Action[]) => void): v
     { do: 'ui', patch: { activeLayerId: 'L1' } },
     { do: 'cmd', id: 'edit.duplicate' },
   ]);
+
+  // Choosing a dash, arrow head or width puts it on the picked outlines too, in one step; a shape with no outline says so.
+  const styled = () => withShapes('d-restyle', [outlineBox('o1', 60, 50, 100, 70), box('b1', 200, 50, 80, 60), stroke('s1', 60, 200, 200, 230)]);
+  add('restyle-picked', styled(), [
+    { do: 'stroke', tool: 'line', ptrs: drag(60, 150, 220, 170) },
+    { do: 'cmd', id: 'select.all' },
+    { do: 'style', kind: 'dash', value: 'dashed' },
+    { do: 'style', kind: 'arrowEnd', value: 'triangle' },
+    { do: 'style', kind: 'width', value: 'swell' },
+    { do: 'style', kind: 'dash', value: 'dotted' },
+    { do: 'undo' },
+    { do: 'style', kind: 'dash', value: 'dashdot' },
+    { do: 'style', kind: 'arrowStart', value: 'bar' },
+    { do: 'style', kind: 'arrowEnd', value: 'none' },
+    { do: 'style', kind: 'arrowEnd', value: 'none' },
+    { do: 'style', kind: 'width', value: 'even' },
+    { do: 'style', kind: 'dash', value: 'solid' },
+    { do: 'cmd', id: 'select.none' },
+    { do: 'style', kind: 'dash', value: 'dashed' },
+    { do: 'stroke', tool: 'line', ptrs: drag(60, 260, 220, 280) },
+  ]);
+  // The magnetic lasso clings to the outlines it is traced near: a trace round the rectangle comes out as the rectangle.
+  add('select-magnetic', things(), [
+    { do: 'stroke', tool: 'select-magnetic', ptrs: [mouse(52, 54, 0), mouse(70, 54, 8), mouse(100, 52, 16), mouse(135, 53, 24), mouse(146, 56, 32)] },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(146, 100) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: [mouse(143, 128, 0), mouse(110, 126, 8), mouse(80, 125, 16), mouse(54, 127, 24)] },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(56, 58) },
+    // Out in the open it is a plain polygon: nothing to cling to, nothing picked.
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(10, 10) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(10, 40) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(40, 40) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(11, 11) },
+    // Shift adds: round the brush line, a corner taken back and put again, closed with Enter.
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(100, 90) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(176, 74, { shift: true }) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(250, 70) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(325, 74) },
+    { do: 'key', tool: 'select-magnetic', key: 'Backspace' },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(328, 112) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(250, 120) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(176, 112) },
+    { do: 'key', tool: 'select-magnetic', key: 'Enter' },
+  ]);
+  add('select-magnetic-cling', things(), [
+    { do: 'cling', value: 1 },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(40, 50) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(160, 52) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(160, 130) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(40, 130) },
+    { do: 'key', tool: 'select-magnetic', key: 'Enter' },
+    { do: 'cling', value: 10 },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(40, 50) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(160, 52) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(160, 130) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(40, 130) },
+    { do: 'key', tool: 'select-magnetic', key: 'Enter' },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(250, 170) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(370, 172) },
+    { do: 'stroke', tool: 'select-magnetic', ptrs: click(370, 260) },
+    { do: 'key', tool: 'select-magnetic', key: 'Backspace' },
+    { do: 'key', tool: 'select-magnetic', key: 'Backspace' },
+    { do: 'key', tool: 'select-magnetic', key: 'Backspace' },
+  ]);
+  // Mirror drawing: what is drawn and its reflections land as one step, each reflection a shape of its own.
+  add('mirror-brush', blank('d-mirror-brush'), [
+    { do: 'mirror', patch: { symmetry: 'h' } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(30, 40, 60, 160, 120, 20, 21) },
+    { do: 'undo' },
+    { do: 'redo' },
+    { do: 'mirror', patch: { symmetry: 'v' } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(30, 40, 200, 160, 260, 12, 22) },
+    { do: 'mirror', patch: { symmetry: 'both', vectorAxisX: 120, vectorAxisY: 90 } },
+    { do: 'stroke', tool: 'brush', ptrs: penWave(40, 30, 40, 100, 70, 10, 23, true) },
+    { do: 'mirror', patch: { symmetry: 'off' } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(20, 300, 40, 360, 60, 6, 24) },
+  ]);
+  add('mirror-pencil', blank('d-mirror-pencil'), [
+    { do: 'mirror', patch: { symmetry: 'both' } },
+    { do: 'stroke', tool: 'pencil', ptrs: mouseWave(25, 60, 50, 150, 110, 15, 25) },
+    { do: 'mirror', patch: { symmetry: 'h', vectorAxisX: 100 } },
+    { do: 'stroke', tool: 'pencil', ptrs: [mouse(40, 200, 0), mouse(40, 200, 5)] },
+    { do: 'undo' },
+    { do: 'undo' },
+  ]);
+  add('mirror-shapes', blank('d-mirror-shapes'), [
+    { do: 'mirror', patch: { symmetry: 'h' } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(40, 40, 120, 90) },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(40, 110, 100, 170) },
+    { do: 'mirror', patch: { symmetry: 'v', vectorAxisY: 200 } },
+    { do: 'stroke', tool: 'line', ptrs: drag(250, 40, 350, 90) },
+    { do: 'mirror', patch: { symmetry: 'both', vectorAxisX: 200, vectorAxisY: 150 } },
+    { do: 'stroke', tool: 'polygon', ptrs: drag(60, 190, 120, 250) },
+    { do: 'stroke', tool: 'star', ptrs: drag(140, 190, 190, 240) },
+    { do: 'undo' },
+  ]);
+  add('mirror-eraser', withShapes('d-mirror-erase', [stroke('s1', 40, 100, 160, 100), stroke('s2', 240, 100, 360, 100), stroke('s3', 40, 220, 160, 220), stroke('s4', 240, 220, 360, 220)]), [
+    { do: 'mirror', patch: { symmetry: 'h' } },
+    { do: 'stroke', tool: 'eraser', ptrs: drag(60, 90, 60, 110) },
+    { do: 'choice', id: 'eraser.vectorWay', value: 'whole' },
+    { do: 'stroke', tool: 'eraser', ptrs: drag(60, 215, 60, 225) },
+    { do: 'mirror', patch: { symmetry: 'both' } },
+    { do: 'stroke', tool: 'eraser', ptrs: drag(100, 80, 100, 120) },
+  ]);
+  // Mirror drawing is for vector layers: the tools that do not copy across it, and a layer that is not vector, draw once.
+  add('mirror-ignored', withShapes('d-mirror-ignored', [box('b1', 60, 60, 80, 60)]), [
+    { do: 'mirror', patch: { symmetry: 'both' } },
+    { do: 'stroke', tool: 'select', ptrs: click(100, 90) },
+    { do: 'cmd', id: 'edit.duplicate' },
+    { do: 'cmd', id: 'select.flipH' },
+  ]);
+  add('restyle-no-outline', styled(), [
+    { do: 'stroke', tool: 'select', ptrs: click(240, 80) },
+    { do: 'style', kind: 'dash', value: 'dashed' },
+    { do: 'stroke', tool: 'select', ptrs: click(100, 70, { shift: true }) },
+    { do: 'style', kind: 'arrowEnd', value: 'open' },
+    { do: 'undo' },
+    { do: 'redo' },
+  ]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1033,6 +1162,8 @@ async function runScene(sc: Scene) {
   setHistorySteps(300);
   resetPen();
   resetToolSettings();
+  setPixelSettings({ symmetry: 'off', vectorAxisX: null, vectorAxisY: null });
+  setSelectSettings({ cling: 5 });
   forgetLastVectorEnd();
   clearClipboard();
   clearParts();
@@ -1069,6 +1200,22 @@ async function runScene(sc: Scene) {
           break;
         case 'toolSettings':
           setToolSettings(a.patch as never);
+          break;
+        case 'key': {
+          s.setUi({ tool: a.tool });
+          tools[a.tool].onKey?.({ key: a.key } as KeyboardEvent, ctxFor(1, hints));
+          break;
+        }
+        case 'cling':
+          setSelectSettings({ cling: a.value });
+          break;
+        case 'mirror':
+          setPixelSettings(a.patch as never);
+          break;
+        case 'style':
+          if (a.kind === 'dash') chooseDash(a.value as never);
+          else if (a.kind === 'width') chooseWidth(a.value as never);
+          else chooseArrow(a.kind === 'arrowEnd' ? 'end' : 'start', a.value as never);
           break;
         case 'penTool':
           setToolPen(a.id as never, a.patch as never);
