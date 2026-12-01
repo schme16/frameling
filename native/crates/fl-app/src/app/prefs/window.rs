@@ -64,6 +64,8 @@ pub struct Window {
     palette_index: Option<Index>,
     defs: Vec<Rc<ChoiceDef>>,
     pub choices: Choices,
+    /// Where toasts go (the shell sets it): answering every question at once says so with an Undo.
+    pub asks: Option<crate::app::ask::Queue>,
     /// The keymap the index's command rows were made with.
     index_for: Option<(String, keys::Overrides)>,
     page_changed: bool,
@@ -90,6 +92,7 @@ impl Window {
             palette_index: None,
             defs: defs.into_iter().map(Rc::new).collect(),
             choices,
+            asks: None,
             index_for: None,
             page_changed: false,
         }
@@ -324,6 +327,7 @@ impl Window {
             let (said, page_out, explain, scrolled) = {
                 let defs = &self.defs;
                 let choices = &self.choices;
+                let asks = self.asks.clone();
                 let key_state = &mut self.key;
                 let prefs = &mut *m.prefs;
                 let theme_list = m.themes;
@@ -339,7 +343,7 @@ impl Window {
                         Page::General => general::show(&mut pc, prefs),
                         Page::Themes => themes::show(&mut pc, theme_list, prefs),
                         Page::Behaviour => {
-                            let say = behaviour::show(&mut pc, defs, choices);
+                            let say = behaviour::show(&mut pc, defs, choices, asks.as_ref());
                             general::PageOut { say, ..Default::default() }
                         }
                         Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),

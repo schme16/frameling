@@ -4,8 +4,12 @@ import './theme.css';
 import './styles.css';
 import './features';
 import { App } from './App';
+import { installSelectFit } from '../ui/selectFit';
 
-const start = () => createRoot(document.getElementById('root')!).render(<App />);
+const start = () => {
+  createRoot(document.getElementById('root')!).render(<App />);
+  installSelectFit();
+};
 // The ?debug hooks (screenshots, e2e checks) are their own download, in place before the app mounts.
 if (new URLSearchParams(location.search).has('debug')) void import('./debug').then(start);
 else start();

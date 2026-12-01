@@ -151,7 +151,41 @@ pub fn listen(ctx: &egui::Context, p: &mut Prefs, st: &mut State, env: &Env) -> 
     None
 }
 
+/// A row is 44 tall (`min-height: 38px` and 3px of padding each side) and grows when its name wraps onto more lines.
 const KEY_ROW_H: f32 = 44.0;
+
+/// Where the parts of one row go, worked out before it is drawn so the rows can have the heights their names need.
+struct RowPlan {
+    bs: Vec<(Btn, &'static str)>,
+    widths: Vec<f32>,
+    acts_w: f32,
+    name_w: f32,
+    name: std::sync::Arc<egui::Galley>,
+    h: f32,
+}
+
+fn plan_row(pc: &PageCx, c: &Command, key_list: &[String], changed_own: bool, clash: bool, width: f32) -> RowPlan {
+    let m = pc.cx.look.metrics();
+    let paint = pc.ui.painter();
+    let mut bs: Vec<(Btn, &'static str)> = vec![(Btn::new(if key_list.is_empty() { "Set" } else { "Add" }).small(), "add")];
+    if !key_list.is_empty() {
+        bs.push((Btn::new("Change").small(), "change"));
+    }
+    if changed_own {
+        bs.push((Btn::new("Reset").small().quiet(), "reset"));
+    }
+    let widths: Vec<f32> = bs.iter().map(|(b, _)| layout(paint, &b.label, font(pc.cx.look, 600, m.fs_small), Color32::WHITE).size().x + 22.0).collect();
+    let acts_w = widths.iter().sum::<f32>() + 4.0 * (widths.len() as f32 - 1.0);
+    // The name takes its share of what the buttons leave, and wraps inside it (a clash mark sits beside it).
+    let usable = (width - acts_w - 24.0).max(200.0);
+    let name_w = usable * 1.1 / 2.5;
+    let text_w = (name_w - if clash { 22.0 } else { 0.0 }).max(60.0);
+    let mut job = egui::text::LayoutJob::simple(c.label.clone(), font(pc.cx.look, 600, m.fs), pc.cx.pal.text, text_w);
+    job.wrap.max_width = text_w;
+    let name = paint.layout_job(job);
+    let h = KEY_ROW_H.max(name.size().y + 6.0);
+    RowPlan { bs, widths, acts_w, name_w, name, h }
+}
 
 /// The page.
 pub fn show(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, focus: Option<&str>) -> PageOut {
@@ -166,14 +200,11 @@ pub fn show(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, focus: Op
         out.changed = true;
         out.say = Some(format!("Now using {} shortcuts.{}", keymap_set(Some(&v)).label, if any { " Your own changes are kept." } else { "" }));
     }
-    // The search box and Reset all.
+    // The search box and Reset all stay at the top of the page while the rows scroll under them (`StickyPageTop`): a place is kept
+    // here, and the row is drawn after the rest so it sits on top.
     pc.ui.add_space(6.0);
-    let top = search_row(pc, st, !p.keymap.is_empty());
-    if top.reset {
-        p.keymap = keys::reset_bindings(&p.keymap, None);
-        out.changed = true;
-        out.say = Some(if p.keymap_set == "frameling" { "All shortcuts are back to how they came.".into() } else { format!("All shortcuts are back to the {} set.", keymap_set(Some(&p.keymap_set)).label) });
-    }
+    let search_h = pc.cx.look.metrics().control_h + 10.0;
+    let (slot, _) = pc.ui.allocate_exact_size(vec2(pc.ui.available_width(), search_h), Sense::hover());
     let listed = env.listed();
     let layered = keys::layered_overrides(&p.keymap_set, env.all, &p.keymap);
     let conflicts = keys::all_conflicts(env.all, &layered);
@@ -200,10 +231,21 @@ pub fn show(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, focus: Op
     let width = pc.ui.available_width();
     for (cat, cmds) in &groups {
         pc.group(cat);
-        let (area, _) = pc.ui.allocate_exact_size(vec2(width, cmds.len() as f32 * KEY_ROW_H), Sense::hover());
+        // Every row's height first, since a long name wraps and makes its row taller.
+        let plans: Vec<RowPlan> = cmds
+            .iter()
+            .map(|c| {
+                let key_list = keys::effective_keys(c.as_ref(), &layered);
+                let clash = key_list.iter().any(|k| clashing.contains(k));
+                plan_row(pc, c, &key_list, p.keymap.contains_key(&c.id), clash, width)
+            })
+            .collect();
+        let (area, _) = pc.ui.allocate_exact_size(vec2(width, plans.iter().map(|r| r.h).sum()), Sense::hover());
         let clip = pc.ui.clip_rect();
-        for (i, c) in cmds.iter().enumerate() {
-            let rect = Rect::from_min_size(area.min + vec2(0.0, i as f32 * KEY_ROW_H), vec2(width, KEY_ROW_H));
+        let mut y = 0.0;
+        for (c, plan) in cmds.iter().zip(&plans) {
+            let rect = Rect::from_min_size(area.min + vec2(0.0, y), vec2(width, plan.h));
+            y += plan.h;
             let is_focus = focus == Some(c.id.as_str());
             if is_focus && pc.scroll {
                 pc.ui.scroll_to_rect(rect.expand2(vec2(0.0, 60.0)), Some(egui::Align::Center));
@@ -212,10 +254,17 @@ pub fn show(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, focus: Op
             if !rect.intersects(clip) {
                 continue;
             }
-            if key_row(pc, st, env, p, c, rect, &layered, &clashing, is_focus) {
+            if key_row(pc, st, env, p, c, rect, plan, &layered, &clashing, is_focus) {
                 out.changed = true;
             }
         }
+    }
+    // The top, last, so it is over the rows.
+    let top = search_row(pc, st, !p.keymap.is_empty(), slot);
+    if top.reset {
+        p.keymap = keys::reset_bindings(&p.keymap, None);
+        out.changed = true;
+        out.say = Some(if p.keymap_set == "frameling" { "All shortcuts are back to how they came.".into() } else { format!("All shortcuts are back to the {} set.", keymap_set(Some(&p.keymap_set)).label) });
     }
     out
 }
@@ -224,11 +273,23 @@ struct Top {
     reset: bool,
 }
 
-fn search_row(pc: &mut PageCx, st: &mut State, can_reset: bool) -> Top {
+/// The search row, in its place on the page or stuck to the top of what is showing once the page has scrolled past it, with the page's
+/// own fill behind it (so nothing shows through) and a line and soft shadow under it while rows pass beneath.
+fn search_row(pc: &mut PageCx, st: &mut State, can_reset: bool, slot: Rect) -> Top {
     let m = pc.cx.look.metrics();
     let pal = pc.cx.pal;
-    let w = pc.ui.available_width();
-    let (r, _) = pc.ui.allocate_exact_size(vec2(w, m.control_h + 10.0), Sense::hover());
+    let w = slot.width();
+    let clip = pc.ui.clip_rect();
+    // The row sits 18 below the top of the page's header box, which reaches up to the top of the page.
+    let stuck_top = clip.top() + 14.0;
+    let r = if slot.top() < stuck_top { Rect::from_min_size(pos2(slot.left(), stuck_top), slot.size()) } else { slot };
+    if r.top() > slot.top() + 1.0 {
+        let fill = Rect::from_min_max(pos2(clip.left(), clip.top()), pos2(clip.right(), r.bottom() + 2.0));
+        let p = pc.ui.painter();
+        p.add(crate::app::shell::widgets::shadow_shape(fill, 0.0, &pal.shadow_small));
+        p.rect_filled(fill, 0.0, pal.panel);
+        p.line_segment([pos2(fill.left(), fill.bottom()), pos2(fill.right(), fill.bottom())], Stroke::new(1.0, pal.line));
+    }
     let reset_w = 90.0;
     let box_r = Rect::from_min_size(r.min + vec2(0.0, 4.0), vec2(w - reset_w - 10.0, m.control_h));
     let p = pc.ui.painter().clone();
@@ -272,7 +333,7 @@ fn clash_bar(pc: &mut PageCx, cl: &Clash, mac: bool) -> (bool, bool) {
 
 /// One command's row. True when its keys changed.
 #[allow(clippy::too_many_arguments)]
-fn key_row(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, c: &Rc<Command>, rect: Rect, layered: &Overrides, clashing: &std::collections::HashSet<String>, is_focus: bool) -> bool {
+fn key_row(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, c: &Rc<Command>, rect: Rect, plan: &RowPlan, layered: &Overrides, clashing: &std::collections::HashSet<String>, is_focus: bool) -> bool {
     let m = pc.cx.look.metrics();
     let pal = pc.cx.pal;
     let mut changed = false;
@@ -289,16 +350,7 @@ fn key_row(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, c: &Rc<Com
     let cy = rect.center().y;
     // The buttons at the right.
     let recording = st.rec.as_ref().is_some_and(|r| r.id == c.id);
-    let changed_own = p.keymap.contains_key(&c.id);
-    let mut bs: Vec<(Btn, &str)> = vec![(Btn::new(if key_list.is_empty() { "Set" } else { "Add" }).small(), "add")];
-    if !key_list.is_empty() {
-        bs.push((Btn::new("Change").small(), "change"));
-    }
-    if changed_own {
-        bs.push((Btn::new("Reset").small().quiet(), "reset"));
-    }
-    let widths: Vec<f32> = bs.iter().map(|(b, _)| layout(&paint, &b.label, font(pc.cx.look, 600, m.fs_small), Color32::WHITE).size().x + 22.0).collect();
-    let acts_w = widths.iter().sum::<f32>() + 4.0 * (widths.len() as f32 - 1.0);
+    let (bs, widths, acts_w) = (&plan.bs, &plan.widths, plan.acts_w);
     let mut x = rect.right() - 8.0 - acts_w;
     for (i, (b, what)) in bs.iter().enumerate() {
         let r = Rect::from_min_size(pos2(x, cy - 12.0), vec2(widths[i], 24.0));
@@ -315,10 +367,9 @@ fn key_row(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, c: &Rc<Com
         }
         x += widths[i] + 4.0;
     }
-    // The name and the clash mark.
-    let usable = (rect.width() - acts_w - 24.0).max(200.0);
-    let name_w = usable * 1.1 / 2.5;
-    let g = crate::app::shell::widgets::layout_fit(&paint, &c.label, font(pc.cx.look, 600, m.fs), pal.text, name_w - 22.0, false);
+    // The name (wrapped onto as many lines as it needs) and the clash mark.
+    let name_w = plan.name_w;
+    let g = plan.name.clone();
     paint.galley(pos2(rect.left() + 8.0, cy - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
     if key_list.iter().any(|k| clashing.contains(k)) {
         let ir = Rect::from_center_size(pos2(rect.left() + 8.0 + g.size().x + 14.0, cy), vec2(16.0, 16.0));

@@ -26,6 +26,7 @@ pub mod keyboard;
 pub mod localecmp;
 pub mod matcher;
 pub mod contrast;
+pub mod electron_import;
 pub mod menu_ui;
 pub mod menus;
 pub mod palette;
@@ -90,6 +91,8 @@ pub struct Shell {
     slots: Vec<Slot>,
     /// The Preferences window, and the remembered answers it holds.
     pub prefs_win: PrefsWindow,
+    /// The question sheet and the toasts: what `with_choice` asks and tells with.
+    pub asks: crate::app::ask::Queue,
     /// The interface size the window was last given.
     zoom: f32,
     queue: Vec<String>,
@@ -102,7 +105,9 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(ctx: &Context) -> Shell {
-        Shell::with_prefs(ctx, prefs::load(), true)
+        // The very first start carries the Electron app's settings over; after that the native files are the truth.
+        let prefs = electron_import::first_run().unwrap_or_else(prefs::load);
+        Shell::with_prefs(ctx, prefs, true)
     }
 
     /// A shell with the preferences it is given, and whether it writes them to the settings file when they change (tests don't).
@@ -119,6 +124,10 @@ impl Shell {
         let keymap = Keymap::build(&registry, &prefs.keymap_set, &prefs.keymap);
         let overrides = Self::layered(&registry, &prefs);
         let keymap_for = (prefs.keymap_set.clone(), prefs.keymap.clone());
+        let mut prefs_win = PrefsWindow::new(choice_defs, persist);
+        let asks = crate::app::ask::Queue::new(persist);
+        asks.install(&prefs_win.choices);
+        prefs_win.asks = Some(asks.clone());
         Shell {
             registry,
             commands: CommandTable::with_builtins(),
@@ -143,7 +152,8 @@ impl Shell {
             items: Vec::new(),
             hits: Vec::new(),
             slots: Vec::new(),
-            prefs_win: PrefsWindow::new(choice_defs, persist),
+            prefs_win,
+            asks,
             zoom: 1.0,
             queue: Vec::new(),
             space_held: false,
@@ -380,7 +390,7 @@ impl Shell {
         let typing = ctx.egui_wants_keyboard_input();
         let cx = KeyCx {
             typing,
-            overlay: self.palette.open || self.menu.open.is_some() || self.prefs_win.open,
+            overlay: self.palette.open || self.menu.open.is_some() || self.prefs_win.open || self.asks.has_sheet(),
             space_held: self.space_held,
             control_wants: false,
             pointer_over_canvas: self.env.pointer_over_canvas,
@@ -605,6 +615,15 @@ impl Shell {
             }
             if out.help_for.is_some() {
                 self.say("The help pages are not in the native app yet.".to_string());
+            }
+        }
+        // The question sheet comes over everything else; toasts sit at the bottom.
+        crate::app::ask::sheet::show(ctx, &self.asks, &self.prefs_win.choices, &pal, look, &mut self.icons);
+        crate::app::ask::toast::show(ctx, &self.asks, &pal, look, &mut self.icons);
+        for r in self.asks.take_requests() {
+            match r {
+                crate::app::ask::Request::OpenPrefs(page) => self.open_prefs(&page, None),
+                crate::app::ask::Request::Help { .. } => self.say("The help pages are not in the native app yet.".to_string()),
             }
         }
         if let Some((msg, _)) = self.notice.clone() {

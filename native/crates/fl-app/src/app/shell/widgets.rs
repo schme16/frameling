@@ -185,13 +185,13 @@ pub fn select_width(p: &Painter, look: Look, labels: &[&str], max: f32) -> f32 {
     (w + 38.0).ceil().min(max).max(60.0)
 }
 
-/// The row under the pointer or the key, in the colours Chromium uses for it: a light blue with dark words on dark, a deep blue
-/// with white words on light.
-fn select_hot(mode: super::theme::Mode) -> (Color32, Color32) {
-    match mode {
-        super::theme::Mode::Dark => (Color32::from_rgb(153, 200, 255), Color32::from_rgb(59, 59, 59)),
-        super::theme::Mode::Light => (Color32::from_rgb(25, 103, 210), Color32::WHITE),
-    }
+/// The dark words used on a pale accent (`--chosen-fg`'s ink); white is used on a deep one.
+const ON_ACCENT_INK: Color32 = Color32::from_rgb(0x1d, 0x1b, 0x26);
+
+/// The row under the pointer or the key: the theme's accent colour, with whichever of white or dark ink reads better on it.
+pub fn select_hot(pal: &Palette) -> (Color32, Color32) {
+    let fg = if super::contrast::contrast(Color32::WHITE, pal.accent) >= super::contrast::contrast(ON_ACCENT_INK, pal.accent) { Color32::WHITE } else { ON_ACCENT_INK };
+    (pal.accent, fg)
 }
 
 /// Draws a drop-down in `rect` (the box itself) and its list when open. Says which row was picked this frame.
@@ -252,7 +252,7 @@ pub fn select(ui: &mut egui::Ui, look: Look, pal: &Palette, s: &Select, rect: Re
             close = true;
         }
         let edge = if pal.mode == super::theme::Mode::Dark { Color32::from_rgb(133, 133, 133) } else { Color32::from_rgb(118, 118, 118) };
-        let (hot_bg, hot_fg) = select_hot(pal.mode);
+        let (hot_bg, hot_fg) = select_hot(pal);
         egui::Area::new(s.id.with("list")).order(egui::Order::Foreground).fixed_pos(list.min).constrain(true).show(ui.ctx(), |ui| {
             let (lr, _) = ui.allocate_exact_size(list.size(), Sense::hover());
             let lp = ui.painter();
@@ -294,6 +294,17 @@ mod select_tests {
 
     fn pal() -> Palette {
         Palette::from_theme(&super::super::theme::Themes::from_json(&serde_json::from_str(super::super::data::THEMES).unwrap()).list[0])
+    }
+
+    #[test]
+    fn the_lit_row_is_the_themes_accent_with_words_that_read_on_it_in_every_theme() {
+        let themes = super::super::theme::Themes::from_json(&serde_json::from_str(super::super::data::THEMES).unwrap());
+        for t in &themes.list {
+            let p = Palette::from_theme(t);
+            let (bg, fg) = select_hot(&p);
+            assert_eq!(bg, p.accent, "{}", t.id);
+            assert!(super::super::contrast::contrast(fg, bg) >= 4.5, "{}: {:?} on {:?}", t.id, fg, bg);
+        }
     }
 
     #[test]

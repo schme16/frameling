@@ -22,7 +22,6 @@ impl Dock {
         self.picker(ctx, env, skin);
         self.draw_floats(ctx, env, skin);
         self.draw_toast(ctx, env.shell, skin);
-        self.draw_sheet(ctx, env, skin);
         self.draw_tip(ctx, skin);
         self.save_if_due(env.shell);
     }
