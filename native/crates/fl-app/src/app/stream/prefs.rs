@@ -1,9 +1,10 @@
 //! Preferences > Streaming (`src/features/StreamingPage.tsx` and the rows of each streaming part): one switch for the lot, the audience
 //! switch and its interrupt switch, each tool on its own, the actions door and the stream overlay (address, key, test), Twitch (the sign-in
-//! code, what to hear about, the links), dares and pen modifiers one by one, and your usual answers. The sharing settings (Stream-safe,
-//! OBS) are other parts' and stay greyed where they were.
+//! code, what to hear about, the links), dares and pen modifiers one by one, and your usual answers. Then the sharing settings: Stream-safe
+//! mode and Going live with OBS (its address, password and status, in `obs_box`).
 
 use super::saved::STREAM_FEATURES;
+use crate::app::shell::prefs::Prefs;
 use super::twitch::{Cmd, RewardsAnswer};
 use super::{Stream, now};
 use crate::app::prefs::behaviour;
@@ -12,6 +13,7 @@ use crate::app::prefs::page::PageCx;
 use crate::app::prefs::widgets::{Btn, Change, Control, Opt};
 use fl_doc::choices::{ChoiceDef, Choices};
 use fl_stream::dares;
+use fl_stream::obs;
 use fl_stream::penmods;
 use fl_stream::twitch::{self, AppKind, Kind, KINDS, Listening, Problem, SignState, Rule};
 use std::rc::Rc;
@@ -21,7 +23,14 @@ fn switch(on: bool) -> Option<Control> {
 }
 
 
-pub fn show(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &Choices) {
+/// The page. True when it changed a preference (Stream-safe, or going live with OBS), so the shell saves them.
+pub fn show(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &Choices, prefs: &mut Prefs) -> bool {
+    let mut changed = false;
+    show_page(pc, s, defs, choices, prefs, &mut changed);
+    changed
+}
+
+fn show_page(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &Choices, prefs: &mut Prefs, changed: &mut bool) {
     // For pictures of one box on its own (`FRAMELING_STREAM_DEMO=only:overlay`, `only:door` or `only:twitch`).
     if let Ok(d) = std::env::var("FRAMELING_STREAM_DEMO") {
         let audience_on = s.audience_on();
@@ -56,7 +65,7 @@ pub fn show(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &C
         s.st.borrow_mut().ui.more_open = Some(!open);
     }
     if !open {
-        return rest(pc, s, defs, choices, false);
+        return rest(pc, s, defs, choices, false, prefs, changed);
     }
     if on {
         // Audience features.
@@ -74,7 +83,7 @@ pub fn show(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &C
         }
     }
     if !on {
-        return rest(pc, s, defs, choices, true);
+        return rest(pc, s, defs, choices, true, prefs, changed);
     }
     // The actions door.
     if s.feature_on("stream-door") {
@@ -108,11 +117,12 @@ pub fn show(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &C
             }
         }
     }
-    rest(pc, s, defs, choices, true);
+    rest(pc, s, defs, choices, true, prefs, changed);
 }
 
-/// Your usual answers, then the sharing settings (still greyed: they are other parts').
-fn rest(pc: &mut PageCx, _s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &Choices, with_answers: bool) {
+/// Your usual answers, then the sharing settings: Stream-safe mode and going live with OBS (they stay here even with the streaming
+/// tools tucked away, because they are for anybody who shares a screen).
+fn rest(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &Choices, with_answers: bool, prefs: &mut Prefs, changed: &mut bool) {
     let list: Vec<&ChoiceDef> = defs.iter().map(|d| d.as_ref()).filter(|c| behaviour::on_streaming(c)).collect();
     let (mine, others): (Vec<&ChoiceDef>, Vec<&ChoiceDef>) = list.into_iter().partition(|c| c.category == "Streaming");
     if with_answers {
@@ -123,12 +133,111 @@ fn rest(pc: &mut PageCx, _s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &Choi
     }
     pc.group("Sharing your screen");
     pc.intro("For anybody who shares a screen or goes live, with the streaming tools tucked away or not.");
-    let n = "Arrives with Stream-safe mode and OBS.".to_string();
     for r in tables().setting_rows.iter().filter(|r| r.page == crate::app::prefs::pages::Page::Streaming && r.kind == crate::app::prefs::index::Kind::Setting && matches!(r.label.as_str(), "Stream-safe mode" | "Going live with OBS")) {
-        pc.row(&r.id, &r.label, r.hint.as_deref(), Some(Control::Switch { on: false }), Some(&n));
+        if r.label == "Stream-safe mode" {
+            if let Some(Change::Switch(v)) = pc.row(&r.id, &r.label, r.hint.as_deref(), switch(prefs.stream_safe), None) {
+                prefs.stream_safe = v;
+                *changed = true;
+            }
+        } else {
+            let on = prefs.obs_link;
+            if let Some(Change::Switch(v)) = pc.row(&r.id, &r.label, r.hint.as_deref(), switch(on), None) {
+                prefs.obs_link = v;
+                *changed = true;
+            }
+            if prefs.obs_link {
+                obs_box(pc, s, prefs, changed);
+            }
+        }
     }
     if let Some((id, v)) = behaviour::rows(pc, &others, choices, false) {
         choices.set_choice(&id, v.as_deref());
+    }
+}
+
+/// Going live with OBS, when it is on (`ObsPanel.tsx`): where the link is, OBS's address, its password and the way to look again. The
+/// password goes straight to the connection and is kept there, in memory: it never comes back up to be drawn, so there is nothing on this
+/// page to show on a stream. The box is always dots.
+fn obs_box(pc: &mut PageCx, s: &Rc<Stream>, prefs: &mut Prefs, changed: &mut bool) {
+    let (state, saved) = {
+        let st = s.st.borrow();
+        (st.obs.state, st.obs.has_password())
+    };
+    let mut typing = std::mem::take(&mut s.st.borrow_mut().obs.typing);
+    pc.intro(obs::status_line(&state));
+    let mut draft = typing.address.clone().unwrap_or_else(|| prefs.obs_address.clone());
+    let parsed = obs::parse_address(&draft);
+    let (mut commit, mut send, mut forget, mut look, mut help) = (false, false, false, false, false);
+    let kept = saved && !typing.changing && state.link != obs::Link::Password;
+    pc.ui.horizontal(|ui| {
+        ui.label("OBS address");
+        let r = ui.add(egui::TextEdit::singleline(&mut draft).password(prefs.stream_safe).hint_text(obs::DEFAULT_ADDRESS).desired_width(220.0));
+        commit = r.lost_focus();
+    });
+    if let Err(why) = &parsed {
+        pc.ui.label(egui::RichText::new(why.as_str()).size(12.0).weak());
+    }
+    if kept {
+        pc.ui.label("Password kept until Frameling closes.");
+        pc.ui.horizontal(|ui| {
+            if ui.button("Change password").clicked() {
+                typing.changing = true;
+            }
+            if ui.button("Forget password").clicked() {
+                forget = true;
+            }
+        });
+    } else {
+        pc.ui.horizontal(|ui| {
+            ui.label("OBS password");
+            let r = ui.add(egui::TextEdit::singleline(&mut typing.password).password(true).hint_text("Leave empty if OBS has none").desired_width(220.0));
+            if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                send = true;
+            }
+        });
+        pc.ui.label(egui::RichText::new("This computer has no safe place to keep it, so Frameling keeps it only until it closes.").size(12.0).weak());
+        pc.ui.horizontal(|ui| {
+            if ui.add_enabled(!typing.password.is_empty(), egui::Button::new("Use this password")).clicked() {
+                send = true;
+            }
+        });
+    }
+    pc.ui.horizontal(|ui| {
+        look = ui.add_enabled(!matches!(state.link, obs::Link::Connected | obs::Link::Connecting), egui::Button::new("Look for OBS now")).clicked();
+        help = ui.button("How to turn it on in OBS").clicked();
+    });
+    // What was typed, and what it asked for.
+    if commit {
+        if let Ok(a) = &parsed {
+            let _ = a;
+            let t = draft.trim().to_string();
+            if t != prefs.obs_address {
+                prefs.obs_address = t;
+                *changed = true;
+            }
+            typing.address = None;
+        } else {
+            typing.address = Some(draft);
+        }
+    } else {
+        typing.address = if draft == prefs.obs_address { None } else { Some(draft) };
+    }
+    let mut st = s.st.borrow_mut();
+    if send && !typing.password.is_empty() {
+        let pw = std::mem::take(&mut typing.password);
+        typing.changing = false;
+        st.obs.set_password(Some(&pw));
+    }
+    if forget {
+        st.obs.set_password(None);
+    }
+    if look {
+        st.obs.look_now();
+    }
+    st.obs.typing = typing;
+    drop(st);
+    if help {
+        s.hub.asks.request(crate::app::ask::Request::Help { topic: "obs-golive".into(), anchor: None });
     }
 }
 

@@ -19,3 +19,4 @@ pub mod board;
 pub mod quill;
 pub mod penmods;
 pub mod summary;
+pub mod obs;

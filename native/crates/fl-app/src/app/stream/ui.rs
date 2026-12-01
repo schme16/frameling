@@ -630,22 +630,50 @@ impl Stream {
             let s = st.gate.snapshot(&st.core);
             (s.on, s.queue.len(), s.counts.clone(), s.queue.clone(), self.choices.current_choice("audience.strictness").unwrap_or_default(), s.drawing_allowed)
         };
-        if !on {
+        // OBS has a part of its own (green when ready, red while it is really streaming or recording), beside the audience one.
+        let obs_state = self.st.borrow().obs.state;
+        let obs_part = fl_stream::obs::pill(on, snap_waiting as u64, &obs_state);
+        if !on && obs_part.is_none() {
             return;
         }
-        let card_open = self.st.borrow().ui.audience_card;
+        let card_open = on && self.st.borrow().ui.audience_card;
         egui::Area::new(Id::unique("stream-pill")).anchor(Align2::RIGHT_BOTTOM, vec2(-18.0, -44.0)).order(Order::Foreground).show(ctx, |ui| {
-            let label = if snap_waiting > 0 { format!("Audience participation: on ({snap_waiting} waiting)") } else { "Audience participation: on".to_string() };
-            let g = ui.painter().layout_no_wrap(label, font(sk.look, 800, 12.0), Color32::from_rgb(0x2a, 0x20, 0x00));
-            let size = g.size() + vec2(28.0, 10.0);
-            let (r, resp) = ui.allocate_exact_size(size, Sense::click());
-            ui.painter().rect_filled(r, cr(size.y / 2.0), sk.pal.sunny);
-            ui.painter().rect_stroke(r, cr(size.y / 2.0), Stroke::new(1.0, sk.pal.sunny_deep), StrokeKind::Inside);
-            ui.painter().circle_filled(egui::pos2(r.left() + 12.0, r.center().y), 4.0, Color32::from_rgb(0x2a, 0x20, 0x00));
-            ui.painter().galley(egui::pos2(r.left() + 22.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            if resp.on_hover_text("Press to open the queue and counts").clicked() {
-                self.st.borrow_mut().ui.audience_card = !card_open;
-            }
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                if let Some(o) = obs_part.as_ref().and_then(|p| p.obs.as_ref()) {
+                    let (fill, stroke, ink) = match o.colour {
+                        fl_stream::obs::Colour::Green => (sk.pal.ok, sk.pal.ok, Color32::WHITE),
+                        fl_stream::obs::Colour::Red => (sk.pal.danger, sk.pal.danger, Color32::WHITE),
+                        fl_stream::obs::Colour::Fix => (sk.pal.panel_2, sk.pal.danger, sk.pal.danger),
+                        fl_stream::obs::Colour::Plain => (sk.pal.panel_2, sk.pal.line, sk.pal.text),
+                    };
+                    let g = ui.painter().layout_no_wrap(o.word.to_string(), font(sk.look, 800, 12.0), ink);
+                    let size = g.size() + vec2(28.0, 10.0);
+                    let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+                    ui.painter().rect_filled(r, cr(size.y / 2.0), fill);
+                    ui.painter().rect_stroke(r, cr(size.y / 2.0), Stroke::new(1.0, stroke), StrokeKind::Inside);
+                    ui.painter().circle_filled(egui::pos2(r.left() + 12.0, r.center().y), 4.0, ink);
+                    ui.painter().galley(egui::pos2(r.left() + 22.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                    let tip = obs_part.as_ref().map(|p| format!("{} {}", p.label, p.detail)).unwrap_or_default();
+                    if resp.on_hover_text(tip).clicked() {
+                        self.hub.asks.request(crate::app::ask::Request::OpenPrefs("streaming@Going live with OBS".into()));
+                    }
+                }
+                if !on {
+                    return;
+                }
+                let label = if snap_waiting > 0 { format!("Audience participation: on ({snap_waiting} waiting)") } else { "Audience participation: on".to_string() };
+                let g = ui.painter().layout_no_wrap(label, font(sk.look, 800, 12.0), Color32::from_rgb(0x2a, 0x20, 0x00));
+                let size = g.size() + vec2(28.0, 10.0);
+                let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+                ui.painter().rect_filled(r, cr(size.y / 2.0), sk.pal.sunny);
+                ui.painter().rect_stroke(r, cr(size.y / 2.0), Stroke::new(1.0, sk.pal.sunny_deep), StrokeKind::Inside);
+                ui.painter().circle_filled(egui::pos2(r.left() + 12.0, r.center().y), 4.0, Color32::from_rgb(0x2a, 0x20, 0x00));
+                ui.painter().galley(egui::pos2(r.left() + 22.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                if resp.on_hover_text("Press to open the queue and counts").clicked() {
+                    self.st.borrow_mut().ui.audience_card = !card_open;
+                }
+            });
         });
         if !card_open {
             return;

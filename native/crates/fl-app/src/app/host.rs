@@ -1059,8 +1059,12 @@ impl eframe::App for App {
         self.lipsync.frame();
         self.plugins.frame(&mut self.shell, &ctx);
         self.stream.frame(&mut self.canvas, self.shell.prefs.reduce_motion);
-        // Reviewers' names stay covered while the audience can see (native has no OBS link yet, so on air is never claimed).
-        self.sharing.set_streaming_signals(self.stream.audience_on(), false);
+        // Going live with OBS follows its switch, its address and Stream-safe in the preferences, and may switch Stream-safe on.
+        if self.stream.obs_frame(&mut self.shell.prefs) {
+            self.shell.prefs_changed();
+        }
+        // Reviewers' names stay covered while the audience can see, and while OBS says it is streaming or recording.
+        self.sharing.set_streaming_signals(self.stream.audience_on(), self.stream.obs_on_air());
         // What a plugin added to the tool rail or to Properties, and what it took away.
         self.dock.sync_tools(&self.shell.registry);
         if let Some(on) = self.plugins.take_section_change() {

@@ -44,6 +44,13 @@ pub fn register(t: &mut CommandTable, s: &Rc<Stream>) {
     reg(t, "audience.start", Handler::new(move || me.hub.asks.request(Request::Help { topic: "viewers-take-part".into(), anchor: None })));
     let (a, b) = (s.clone(), s.clone());
     reg(t, "audience.show", Handler::new(move || a.st.borrow_mut().ui.audience_card = true).enabled(move || b.audience_on()).reason(|| Some(TURN_ON_FIRST.into())));
+    // ---- going live with OBS
+    let (a, b) = (s.clone(), s.clone());
+    reg(t, "stream.obsLink", Handler::new(move || { let mut st = a.st.borrow_mut(); let now_on = st.obs.want_link.unwrap_or(st.obs.link_pref); st.obs.want_link = Some(!now_on); }).checked(move || { let st = b.st.borrow(); st.obs.want_link.unwrap_or(st.obs.link_pref) }));
+    let (a, b) = (s.clone(), s.clone());
+    reg(t, "stream.obsLook", Handler::new(move || a.st.borrow_mut().obs.look_now()).enabled(move || { let st = b.st.borrow(); st.obs.link_pref && !matches!(st.obs.state.link, fl_stream::obs::Link::Connected | fl_stream::obs::Link::Connecting) }).reason(|| Some("Turn on Going live with OBS first.".into())));
+    let me = s.clone();
+    reg(t, "stream.obsSettings", Handler::new(move || me.hub.asks.request(Request::OpenPrefs("streaming@Going live with OBS".into()))));
     // ---- Stream control
     let (a, b) = (s.clone(), s.clone());
     reg(t, "streamboard.toggle", Handler::new(move || a.toggle_board()).checked(move || b.st.borrow().ui.board.open).enabled({ let s = s.clone(); move || s.streaming_on() }).reason(off_note("The streaming tools")));
