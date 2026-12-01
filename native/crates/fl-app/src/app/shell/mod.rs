@@ -199,6 +199,27 @@ impl Shell {
         keys::effective_keys(c, &self.overrides).first().map(|k| keys::combo_parts(k, self.mac)).unwrap_or_default()
     }
 
+    /// The dock's saved layout (kept in the settings file with the other preferences).
+    pub fn dock_pref(&self) -> Option<&serde_json::Value> {
+        self.prefs.dock.as_ref()
+    }
+
+    /// Sets the dock's layout in the settings and writes the file at the start of the next frame.
+    pub fn set_dock_pref(&mut self, dock: serde_json::Value) {
+        self.prefs.dock = Some(dock);
+        self.save_prefs = true;
+    }
+
+    /// Keys pressed in another window of the app (a floating panel): read there and run, the way the main window's are. Call it with
+    /// that window's own context, while nothing holds the document.
+    pub fn dispatch_keys(&mut self, ctx: &Context) {
+        self.read_keys(ctx);
+        let todo: Vec<String> = std::mem::take(&mut self.queue);
+        for id in todo {
+            self.run_now(ctx, &id);
+        }
+    }
+
     /// Queue a command to run when the frame is done. Does nothing for a greyed one, and says why.
     pub fn request(&mut self, id: &str) {
         self.queue.push(id.to_string());

@@ -118,6 +118,8 @@ pub struct TimelinePanel {
     last_frame: f64,
     space_held: bool,
     pub stats: Stats,
+    /// How many px of layers are below the fold (what "Fit layers" grows the zone by).
+    pub hidden_h: f64,
 }
 
 impl Default for TimelinePanel {
@@ -128,7 +130,7 @@ impl Default for TimelinePanel {
 
 impl TimelinePanel {
     pub fn new() -> TimelinePanel {
-        TimelinePanel { tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default() }
+        TimelinePanel { tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0 }
     }
 
     /// Hands the timeline's commands (the ones that only move the view) to the shell's table. The handlers leave a note for the
@@ -298,6 +300,7 @@ impl TimelinePanel {
         let content_w = (total as f32) * cw;
         let max_x = (content_w - grid_w).max(0.0);
         let max_y = (cache.layout.height as f32 - view_h).max(0.0);
+        self.hidden_h = fit_height::hidden_height(cache.layout.height as f64, view_h as f64);
 
         // ---- the pointer: scrolling, zooming, pressing and dragging
         let ctx = ui.ctx().clone();

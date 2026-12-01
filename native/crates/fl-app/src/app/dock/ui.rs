@@ -1,0 +1,377 @@
+//! The dock on the screen: the state a window shows it with (what is being carried, where the pointer can drop, the menu, the name box),
+//! and the calls that tie the model, the panels and the shell together. The zones and tabs are drawn in `view.rs`, the floating
+//! windows in `floats.rs`, what lies over everything in `overlays.rs`.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::time::{Duration, Instant};
+
+use egui::{Context, Pos2, Rect, Ui, Vec2, ViewportId, pos2};
+use fl_doc::registry::Registry;
+use fl_doc::store::Store;
+
+use super::drag::{AreaInfo, DragKind, DragState, HitEl, StripInfo, target_at_els, Hit};
+use super::fit::Folds;
+use super::info::Info;
+use super::lock::LockKind;
+use super::menus::Menu;
+use super::model::*;
+use super::panel::{Panel, PanelCx, Panels};
+use super::state::{DockModel, PanelMeta};
+use crate::app::shell::Shell;
+use crate::app::shell::theme::{Look, Metrics, Palette};
+
+/// What commands and the screen share, kept apart from the model so a command can ask for a name box or the panel list without the
+/// screen being drawn.
+#[derive(Default)]
+pub struct Shared {
+    /// The panels are put away for room to draw (Hide all panels). Not kept: a new session starts with them back.
+    pub away: Cell<bool>,
+    /// The panel last clicked in or tabbed into, which the "this panel" commands act on.
+    pub last_panel: RefCell<Option<String>>,
+    pub picker: Cell<bool>,
+    pub ask: RefCell<Option<Ask>>,
+    /// Notes a command wants said at the bottom of the window, and menu acts it wants done (a command has no window to draw in).
+    pub notes: RefCell<Vec<String>>,
+    pub pending: RefCell<Vec<super::menus::Act>>,
+}
+
+/// A name box wanted: for a panel, a window, or a new workspace.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    Panel(String),
+    Float(String),
+    SaveWorkspace,
+}
+
+/// A place a drop can land, recorded as the zones, tab bars and windows are drawn (in screen coordinates, so a drop can cross windows).
+#[derive(Clone, Debug)]
+pub struct Region {
+    pub rect: Rect,
+    pub edge: Option<Zone>,
+    pub strip: Option<(Rect, StripInfo)>,
+    pub area: Option<AreaInfo>,
+    /// A floating window's whole box: when the pointer is in one, nothing under it counts.
+    pub in_float: Option<String>,
+}
+
+/// A panel or window being carried.
+#[derive(Clone, Debug)]
+pub struct Drag {
+    pub state: DragState,
+    /// The window the pointer went down in (it keeps the pointer while the button is held).
+    pub from: ViewportId,
+    /// For a window carried by its title bar: which one.
+    pub float: Option<String>,
+}
+
+/// A window being moved by the system (by its title bar). The system gives no pointer events while it does, so what the window does
+/// (where it is, when it stops) says where the pointer is and when it let go.
+#[derive(Clone, Debug)]
+pub struct FloatMove {
+    pub id: String,
+    /// Where in the window the pointer took hold.
+    pub grab: Vec2,
+    pub last: Option<Rect>,
+    pub changed: Instant,
+    pub moved: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ZoneSplit {
+    pub zone: Zone,
+    pub start_size: f64,
+    pub start: f32,
+}
+
+#[derive(Clone, Debug)]
+pub struct GroupSplit {
+    pub zone: Zone,
+    pub boundary: usize,
+    pub start_first: f64,
+    pub start: f32,
+    pub extent: f32,
+}
+
+#[derive(Default)]
+pub struct UiState {
+    pub drag: Option<Drag>,
+    pub regions: Vec<Region>,
+    pub prev_regions: Vec<Region>,
+    pub zone_split: Option<ZoneSplit>,
+    pub group_split: Option<GroupSplit>,
+    pub menu: Option<Menu>,
+    pub more: Option<(Zone, usize)>,
+    pub folds_x: Folds,
+    pub folds_y: Folds,
+    pub float_moves: HashMap<String, FloatMove>,
+    pub picker_query: String,
+    pub picker_cur: usize,
+    pub rename_text: String,
+    pub rename_open: Option<Ask>,
+    /// Where the main window's picture starts on the screen (its inner top left), when the system says.
+    pub origin: Vec2,
+    /// Floating windows that were closed by the system's own button: told to the model next frame.
+    pub closed: Vec<String>,
+    pub save_at: Option<Instant>,
+    /// What the screens looked like when each window was last seen: the size of its monitor.
+    pub screens: HashMap<String, Vec2>,
+    /// The text of the last note about a float that could not be placed, so it is said once.
+    pub noted: bool,
+    /// The main window's canvas room and where the Panels button is, for the drop bands and the list that hangs from it.
+    pub canvas: Option<Rect>,
+    pub panels_button: Option<Rect>,
+    /// Where the window being drawn starts on the screen, so a drop can cross windows.
+    pub cur_origin: Vec2,
+    /// Where each floating window really is (the system's say), and the box last handed to it.
+    pub float_rects: HashMap<String, Rect>,
+    pub float_sent: HashMap<String, (f32, f32, f32, f32)>,
+    pub box_dirty: Option<Instant>,
+    pub float_age: HashMap<String, u32>,
+    /// The monitor each window was on when the dock was last saved (read from the file).
+    pub saved_screens: HashMap<String, Rect>,
+}
+
+pub struct Dock {
+    pub model: Rc<RefCell<DockModel>>,
+    pub shared: Rc<Shared>,
+    pub panels: Panels,
+    pub info: Info,
+    /// id -> (title, icon), from the registry.
+    pub titles: HashMap<String, (String, String)>,
+    pub st: UiState,
+}
+
+/// What a frame draws with.
+pub struct Env<'a> {
+    pub shell: &'a mut Shell,
+    pub store: &'a Rc<RefCell<Store>>,
+}
+
+/// The look a frame draws with, taken once so the drawing code doesn't ask the shell for it again and again.
+#[derive(Clone)]
+pub struct Skin {
+    pub pal: Palette,
+    pub look: Look,
+    pub m: Metrics,
+    pub locked: bool,
+}
+
+impl Dock {
+    /// The dock for the panels the registry knows, with the layout that was saved (or the one that comes with the app).
+    pub fn new(registry: &Registry, saved: Option<&serde_json::Value>) -> Dock {
+        let defs = registry.all_panels();
+        let metas: Vec<PanelMeta> = defs.iter().map(|p| PanelMeta::from_def(p)).collect();
+        let mut model = DockModel::from_saved(saved, metas, IdGen::live());
+        model.sync_panels();
+        let info = Info::load();
+        let saved_screens = saved.and_then(|s| s.get("floatScreens")).and_then(serde_json::Value::as_object).map(|o| {
+            o.iter().filter_map(|(id, v)| Some((id.clone(), Rect::from_min_size(pos2(v["x"].as_f64()? as f32, v["y"].as_f64()? as f32), Vec2::new(v["w"].as_f64()? as f32, v["h"].as_f64()? as f32))))).collect::<HashMap<_, _>>()
+        }).unwrap_or_default();
+        let mut panels = Panels::default();
+        let rows: Vec<(String, String, String, String)> = defs.iter().map(|p| (p.id.clone(), p.title.clone(), p.icon.clone(), info.info_for(&p.id, &p.title).blurb)).collect();
+        panels.fill_placeholders(&rows);
+        let titles = defs.iter().map(|p| (p.id.clone(), (p.title.clone(), p.icon.clone()))).collect();
+        Dock { model: Rc::new(RefCell::new(model)), shared: Rc::new(Shared::default()), panels, info, titles, st: UiState { saved_screens, ..UiState::default() } }
+    }
+
+    /// Plugs a part's panel in, in place of its placeholder.
+    pub fn plug(&mut self, p: Box<dyn Panel>) {
+        self.titles.entry(p.id().to_string()).or_insert_with(|| (p.title().to_string(), p.icon().to_string()));
+        self.panels.plug(p);
+    }
+
+    pub fn title_of(&self, layout: &Layout, id: &str) -> String {
+        name_of(layout, id, self.titles.get(id).map_or(id, |t| t.0.as_str()))
+    }
+
+    pub fn icon_of(&self, id: &str) -> String {
+        self.titles.get(id).map(|t| t.1.clone()).unwrap_or_else(|| "help".into())
+    }
+
+    pub fn skin(&self, shell: &Shell) -> Skin {
+        Skin { pal: shell.palette().clone(), look: shell.look(), m: shell.look().metrics(), locked: self.model.borrow().is_locked(LockKind::Panels) }
+    }
+
+    // ------------------------------------------------------------ saving
+
+    /// Writes the dock out when something asked for it (a call that persists, or a window let go).
+    pub fn save_if_due(&mut self, shell: &mut Shell) {
+        let due = std::mem::take(&mut self.model.borrow_mut().save_due);
+        if due {
+            self.st.save_at = Some(Instant::now());
+            let mut v = self.model.borrow().saved_json();
+            // Which screen each window is on, so a window left on a screen that is gone can be told from one that was moved.
+            if let (Some(mons), Some(o)) = (super::screens::monitors(1.0), v.as_object_mut()) {
+                let screens: serde_json::Map<String, serde_json::Value> = self.st.float_rects.iter().map(|(id, r)| {
+                    let m = mons[super::screens::monitor_of(*r, &mons)];
+                    (id.clone(), serde_json::json!({ "x": m.min.x, "y": m.min.y, "w": m.width(), "h": m.height() }))
+                }).collect();
+                if !screens.is_empty() {
+                    o.insert("floatScreens".into(), serde_json::Value::Object(screens));
+                }
+            }
+            shell.set_dock_pref(v);
+        }
+    }
+
+    // ------------------------------------------------------------ what is under a point
+
+    /// Everything a drop at `p` could land on, topmost first: windows, then the bands, tab bars and zones of the main window.
+    pub fn hits_at(&self, p: Pos2) -> Vec<HitEl> {
+        let mut out = Vec::new();
+        let mut floats = Vec::new();
+        for r in self.st.prev_regions.iter().rev() {
+            if !r.rect.contains(p) {
+                continue;
+            }
+            let el = HitEl {
+                in_float: r.in_float.clone(),
+                edge: r.edge,
+                strip: r.strip.as_ref().filter(|(sr, _)| sr.contains(p)).map(|(_, s)| s.clone()),
+                area: r.area.clone(),
+            };
+            if r.in_float.is_some() { floats.push(el) } else { out.push(el) }
+        }
+        floats.extend(out);
+        floats
+    }
+
+    pub fn target_at(&self, p: Pos2, exclude: Option<&str>) -> DropTarget {
+        target_at_els(&self.hits_at(p), p.x as f64, p.y as f64, Hit { edges: true, strips: true, areas: true, exclude })
+    }
+
+    // ------------------------------------------------------------ carrying
+
+    pub fn begin_panel_drag(&mut self, ctx: &Context, id: &str, label: String) {
+        let at = ctx.pointer_latest_pos().unwrap_or(Pos2::ZERO);
+        let state = DragState { kind: DragKind::Panel, panels: vec![id.to_string()], label, x: at.x as f64, y: at.y as f64, target: None, tools_at: None };
+        self.st.drag = Some(Drag { state, from: ctx.viewport_id(), float: None });
+    }
+
+    /// Runs once a frame in the window the pointer is held in: follows the pointer, and lets go.
+    pub fn follow_drag(&mut self, ctx: &Context, origin: Vec2, shell: &mut Shell) {
+        let Some(d) = self.st.drag.clone() else { return };
+        if d.from != ctx.viewport_id() {
+            return;
+        }
+        ctx.request_repaint_of(ViewportId::ROOT);
+        let down = ctx.input(|i| i.pointer.any_down());
+        let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        let local = ctx.pointer_latest_pos();
+        let at = local.map(|p| p + origin);
+        if esc {
+            self.st.drag = None;
+            return;
+        }
+        let exclude = d.float.clone();
+        if let Some(p) = at {
+            let target = if d.state.kind == DragKind::Group { Some(self.target_at(p, exclude.as_deref())).filter(|t| !matches!(t, DropTarget::NewFloat { .. })) } else { Some(self.target_at(p, None)) };
+            if let Some(dd) = self.st.drag.as_mut() {
+                dd.state.x = p.x as f64;
+                dd.state.y = p.y as f64;
+                dd.state.target = target;
+            }
+        }
+        if down {
+            return;
+        }
+        // Let go: do what the drop said.
+        let d = self.st.drag.take().unwrap();
+        let Some(t) = d.state.target.clone() else { return };
+        let id = d.state.panels.first().cloned();
+        if d.state.kind == DragKind::Panel {
+            if let Some(id) = id {
+                let created = self.model.borrow().layout().floats.len();
+                let was_new = matches!(t, DropTarget::NewFloat { .. });
+                self.model.borrow_mut().place_panel(&id, &t);
+                if was_new && self.model.borrow().layout().floats.len() > created {
+                    self.note_origin_unknown(shell, origin);
+                }
+            }
+        } else if let Some(fid) = d.float {
+            self.model.borrow_mut().move_float_to(&fid, &t);
+        }
+        ctx.request_repaint();
+    }
+
+    /// On a desktop that does not say where windows are (Wayland), a window made by a drop goes where the system puts it.
+    fn note_origin_unknown(&mut self, _shell: &mut Shell, _origin: Vec2) {}
+
+    // ------------------------------------------------------------ the frame
+
+    /// The main window's picture: the zones around `centre`, which draws the canvas in the room left.
+    pub fn show(&mut self, ui: &mut Ui, env: &mut Env, centre: &mut dyn FnMut(&mut Ui, Rect)) {
+        let ctx = ui.ctx().clone();
+        self.st.prev_regions = std::mem::take(&mut self.st.regions);
+        // Windows record their regions in the main window's pass too (they draw first or after: either way the last pass's are kept).
+        let keep: Vec<Region> = self.st.prev_regions.iter().filter(|r| r.in_float.is_some()).cloned().collect();
+        self.st.regions = keep;
+        let info = ctx.input(|i| i.viewport().clone());
+        self.st.origin = info.inner_rect.map_or(Vec2::ZERO, |r| r.min.to_vec2());
+        self.st.cur_origin = self.st.origin;
+        // Windows the system closed.
+        for id in std::mem::take(&mut self.st.closed) {
+            self.model.borrow_mut().close_float_window(&id);
+        }
+        for n in std::mem::take(&mut *self.shared.notes.borrow_mut()) {
+            env.shell.say(n);
+        }
+        let acts = std::mem::take(&mut *self.shared.pending.borrow_mut());
+        for a in acts {
+            self.run_act(env.shell, a);
+        }
+        let skin = self.skin(env.shell);
+        let avail = ui.available_rect_before_wrap();
+        self.draw_main(ui, env, &skin, avail, centre);
+        self.draw_overlays(&ctx, env, &skin);
+        self.follow_drag(&ctx, self.st.origin, env.shell);
+        self.follow_float_moves(&ctx, env.shell);
+        self.save_if_due(env.shell);
+    }
+
+    /// Draws one panel's body into `rect`.
+    pub fn panel_body(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, id: &str, rect: Rect) {
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        let mut cx = PanelCx { store: env.store, shell: env.shell, pal: skin.pal.clone(), look: skin.look };
+        if let Some(p) = self.panels.get_mut(id) {
+            p.ui(&mut child, &mut cx);
+        }
+        // A press anywhere in a panel makes it the one the "this panel" commands act on.
+        if ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| rect.contains(p)) {
+            *self.shared.last_panel.borrow_mut() = Some(id.to_string());
+        }
+    }
+
+    // ------------------------------------------------------------ calls the menus and commands make
+
+    pub fn locked(&self) -> bool {
+        self.model.borrow().is_locked(LockKind::Panels)
+    }
+
+    /// True (and a note) when the panels are locked and `doing` is refused.
+    pub fn refuse(&self, shell: &mut Shell, doing: super::lock::Doing) -> bool {
+        if !self.locked() {
+            return false;
+        }
+        shell.say(super::lock::locked_reason(LockKind::Panels, doing));
+        true
+    }
+
+    pub fn idle_for(&self, d: Duration) -> bool {
+        self.st.save_at.is_none_or(|t| t.elapsed() > d)
+    }
+}
+
+impl UiState {
+    /// Where a window made from a menu goes: near where the menu was opened.
+    pub fn menu_float_at(&self) -> Option<(f64, f64)> {
+        None
+    }
+}
+
+pub fn pos(x: f64, y: f64) -> Pos2 {
+    pos2(x as f32, y as f32)
+}

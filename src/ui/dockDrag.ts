@@ -8,7 +8,7 @@
 //                                                         which way they stack: the edges of a group make a new one
 //   data-dock-edge                                        the drop bands over the canvas edges while dragging
 import { dock, flushDock, setLock, moveFloatTo, panelTitle, placePanel, placeTools, setFloatWindowBox } from './dock';
-import { floatTitle, MAX_GROUPS, type DockZone, type DropTarget, type FloatWin, type ToolsPlace } from './dockModel';
+import { FLOAT_MIN, floatTitle, MAX_GROUPS, type DockZone, type DropTarget, type FloatWin, type ToolsPlace } from './dockModel';
 import { dragging } from './dockShared';
 import { createStore } from './mini';
 import type { Doing } from './dockLock';
@@ -39,28 +39,102 @@ export const ZONE_NAMES: Record<DockZone, string> = { left: 'Left side', right: 
 
 type Hit = { edges?: boolean; strips?: boolean; areas?: boolean; exclude?: string };
 
-/** What dropping at a screen point would do: onto an edge band, between a bar's tabs, onto a zone or window, or a new window. */
-export function targetAt(x: number, y: number, hit: Hit = { edges: true, strips: true, areas: true }): DropTarget {
-  const els = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(x, y) : [];
-  for (const el of els) {
-    const h = el as HTMLElement;
-    if (hit.exclude && h.closest?.(`[data-float-id="${hit.exclude}"]`)) continue;
-    if (hit.edges && h.dataset?.dockEdge) return { zone: h.dataset.dockEdge as DockZone };
-    const strip = hit.strips ? (h.closest?.('[data-dock-strip]') as HTMLElement | null) : null;
-    if (strip) {
-      const t = placeOfEl(strip);
-      if (t) return { ...t, index: indexIn(strip, x, y) };
-    }
-    const area = hit.areas ? (h.closest?.('[data-dock-area]') as HTMLElement | null) : null;
-    if (area) {
-      const t = placeOfEl(area);
-      if (t) return 'zone' in t ? splitHit(area, t, x, y) : t;
+export interface Rect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** A zone's group or a window, as a drop sees it. */
+export type PlaceAt = { zone: DockZone; group?: number } | { float: string };
+
+/** A tab bar as a drop sees it: where it is, its tabs in order, which way they run, and where each drawn tab sits. */
+export interface StripInfo {
+  at: PlaceAt;
+  tabs: string[];
+  vertical: boolean;
+  drawn: { id: string; rect: Rect }[];
+}
+
+/** A whole zone group or window as a drop sees it. `group` and `groups` are only given for a zone's groups. */
+export interface AreaInfo {
+  at: PlaceAt;
+  group?: number;
+  groups?: number;
+  /** The groups of the zone stack side by side (the bottom and top). */
+  across?: boolean;
+  rect: Rect;
+  /** The group's own tab bar when it runs along the top of the body (it sits outside the body: the band starts under it). */
+  stripRect?: Rect;
+}
+
+/** One thing under the pointer, topmost first (what the page gives as the elements at a point, each with what it is part of). */
+export interface HitEl {
+  /** The window it is inside (a drop never lands on the window being carried). */
+  inFloat?: string;
+  edge?: DockZone;
+  strip?: StripInfo;
+  area?: AreaInfo;
+}
+
+/** What dropping at a point would do, from what is under it (topmost first): onto an edge band, between a bar's tabs, onto a zone or window, or a new window. */
+export function targetAtEls(els: HitEl[], x: number, y: number, hit: Hit = { edges: true, strips: true, areas: true }): DropTarget {
+  for (const h of els) {
+    if (hit.exclude && h.inFloat === hit.exclude) continue;
+    if (hit.edges && h.edge) return { zone: h.edge };
+    if (hit.strips && h.strip) return { ...h.strip.at, index: indexInStrip(h.strip, x, y) };
+    if (hit.areas && h.area) {
+      const a = h.area;
+      return 'zone' in a.at ? splitHit(a, a.at, x, y) : a.at;
     }
   }
   return { newFloat: { x: x - 60, y: y - 14 } };
 }
 
-function placeOfEl(el: HTMLElement): { zone: DockZone; group?: number } | { float: string } | null {
+/** What dropping at a screen point would do (the page's elements at that point, read into `targetAtEls`). */
+export function targetAt(x: number, y: number, hit: Hit = { edges: true, strips: true, areas: true }): DropTarget {
+  const els = typeof document.elementsFromPoint === 'function' ? document.elementsFromPoint(x, y) : [];
+  const found: HitEl[] = [];
+  for (const el of els) {
+    const h = el as HTMLElement;
+    const entry: HitEl = {};
+    const fl = h.closest?.('[data-float-id]') as HTMLElement | null;
+    if (fl?.dataset.floatId) entry.inFloat = fl.dataset.floatId;
+    if (h.dataset?.dockEdge) entry.edge = h.dataset.dockEdge as DockZone;
+    const strip = h.closest?.('[data-dock-strip]') as HTMLElement | null;
+    const sat = strip ? placeOfEl(strip) : null;
+    if (strip && sat) entry.strip = stripInfo(strip, sat);
+    const area = h.closest?.('[data-dock-area]') as HTMLElement | null;
+    const aat = area ? placeOfEl(area) : null;
+    if (area && aat) entry.area = areaInfo(area, aat);
+    found.push(entry);
+  }
+  return targetAtEls(found, x, y, hit);
+}
+
+const rectOf = (el: Element): Rect => {
+  const r = el.getBoundingClientRect();
+  return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+};
+
+function stripInfo(strip: HTMLElement, at: PlaceAt): StripInfo {
+  return { at, tabs: (strip.dataset.dockTabs ?? '').split(',').filter(Boolean), vertical: strip.dataset.dockAxis === 'y', drawn: [...strip.querySelectorAll<HTMLElement>('[data-dock-tab]')].map((t) => ({ id: t.dataset.dockTab!, rect: rectOf(t) })) };
+}
+
+function areaInfo(area: HTMLElement, at: PlaceAt): AreaInfo {
+  const strip = area.querySelector<HTMLElement>('[data-dock-strip]');
+  return {
+    at,
+    ...(area.dataset.dockGroup !== undefined ? { group: Number(area.dataset.dockGroup) } : {}),
+    ...(area.dataset.dockGroups !== undefined ? { groups: Number(area.dataset.dockGroups) } : {}),
+    across: area.dataset.dockStack === 'x',
+    rect: rectOf(area),
+    ...(strip && strip.dataset.dockAxis === 'x' ? { stripRect: rectOf(strip) } : {}),
+  };
+}
+
+function placeOfEl(el: HTMLElement): PlaceAt | null {
   if (el.dataset.dockZone) return { zone: el.dataset.dockZone as DockZone, ...(Number(el.dataset.dockGroup) > 0 ? { group: Number(el.dataset.dockGroup) } : {}) };
   if (el.dataset.dockFloat && dock.get().layout.floats.some((f) => f.id === el.dataset.dockFloat)) return { float: el.dataset.dockFloat };
   return null;
@@ -70,13 +144,12 @@ function placeOfEl(el: HTMLElement): { zone: DockZone; group?: number } | { floa
  * Over a group's body: the middle joins its tabs, and the edge toward the stack's ends (the top or bottom of a side
  * zone's group, the left or right of a top or bottom zone's) would make a new group there instead.
  */
-function splitHit(area: HTMLElement, t: { zone: DockZone; group?: number }, x: number, y: number): DropTarget {
-  if (area.dataset.dockGroup === undefined || Number(area.dataset.dockGroups ?? 1) >= MAX_GROUPS) return t;
-  const r = area.getBoundingClientRect();
-  const across = area.dataset.dockStack === 'x';
-  const strip = area.querySelector<HTMLElement>('[data-dock-strip]');
+export function splitHit(area: AreaInfo, t: { zone: DockZone; group?: number }, x: number, y: number): DropTarget {
+  if (area.group === undefined || (area.groups ?? 1) >= MAX_GROUPS) return t;
+  const r = area.rect;
+  const across = !!area.across;
   // A tab bar along the top sits outside the body: the band starts under it.
-  const sr = !across && strip && strip.dataset.dockAxis === 'x' ? strip.getBoundingClientRect() : null;
+  const sr = !across && area.stripRect ? area.stripRect : null;
   const from = across ? r.left : sr ? Math.max(r.top, sr.bottom) : r.top;
   const to = across ? r.right : r.bottom;
   const size = to - from;
@@ -89,13 +162,12 @@ function splitHit(area: HTMLElement, t: { zone: DockZone; group?: number }, x: n
 }
 
 /** The place among a bar's tabs a drop at (x, y) would take, counting tabs that don't fit and so aren't drawn. */
-function indexIn(strip: HTMLElement, x: number, y: number): number {
-  const all = (strip.dataset.dockTabs ?? '').split(',').filter(Boolean);
-  const vertical = strip.dataset.dockAxis === 'y';
-  for (const t of strip.querySelectorAll<HTMLElement>('[data-dock-tab]')) {
-    const r = t.getBoundingClientRect();
-    if (vertical ? y < r.top + r.height / 2 : x < r.left + r.width / 2) {
-      const i = all.indexOf(t.dataset.dockTab!);
+export function indexInStrip(strip: StripInfo, x: number, y: number): number {
+  const all = strip.tabs;
+  for (const t of strip.drawn) {
+    const r = t.rect;
+    if (strip.vertical ? y < r.top + (r.bottom - r.top) / 2 : x < r.left + (r.right - r.left) / 2) {
+      const i = all.indexOf(t.id);
       return i < 0 ? 0 : i;
     }
   }
@@ -231,7 +303,9 @@ export function startFloatDrag(e: React.PointerEvent, f: FloatWin): void {
   );
 }
 
-const clampPos = (x: number, y: number, w: number) => ({ x: Math.max(0, Math.min(Math.round(x), window.innerWidth - Math.min(w, 120))), y: Math.max(0, Math.min(Math.round(y), window.innerHeight - 36)) });
+/** Where a window dragged by its title bar goes: kept on the screen, with a strip of the bar still in reach. */
+export const clampPosIn = (x: number, y: number, w: number, win: { w: number; h: number }) => ({ x: Math.max(0, Math.min(Math.round(x), win.w - Math.min(w, 120))), y: Math.max(0, Math.min(Math.round(y), win.h - 36)) });
+const clampPos = (x: number, y: number, w: number) => clampPosIn(x, y, w, { w: window.innerWidth, h: window.innerHeight });
 
 // Nothing in the dock moves while these say so (the lock, see lockState.ts); every drag and nudge here asks first.
 export { panelsLocked, railLocked };
@@ -309,6 +383,23 @@ export function nudgeTools(dx: number, dy: number): void {
   placeTools('float', { x: Math.max(0, t.x + dx), y: Math.max(0, t.y + dy) });
 }
 
+/** A window's box after an edge or corner was pulled by (dx, dy). `edge` says which sides move ('n', 'e', 's', 'w' and pairs). */
+export function resizedBox(f: { x: number; y: number; w: number; h: number }, edge: string, dx: number, dy: number, win: { w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  const MIN = FLOAT_MIN;
+  let { x, y, w, h } = f;
+  if (edge.includes('e')) w = Math.max(MIN.w, f.w + dx);
+  if (edge.includes('s')) h = Math.max(MIN.h, f.h + dy);
+  if (edge.includes('w')) {
+    w = Math.max(MIN.w, f.w - dx);
+    x = f.x + f.w - w;
+  }
+  if (edge.includes('n')) {
+    h = Math.max(MIN.h, f.h - dy);
+    y = f.y + f.h - h;
+  }
+  return { x: Math.round(x), y: Math.round(Math.max(0, y)), w: Math.round(Math.min(w, win.w)), h: Math.round(Math.min(h, win.h)) };
+}
+
 /** Resizes a window from one of its edges or corners. `edge` says which sides move ('n', 'e', 's', 'w' and pairs). */
 export function startFloatResize(e: React.PointerEvent, f: FloatWin, edge: string): void {
   if (e.button !== 0) return;
@@ -318,22 +409,8 @@ export function startFloatResize(e: React.PointerEvent, f: FloatWin, edge: strin
   const x0 = e.clientX;
   const y0 = e.clientY;
   document.body.classList.add('dock-dragging');
-  const MIN = { w: 220, h: 140 };
   const move = (ev: PointerEvent) => {
-    const dx = ev.clientX - x0;
-    const dy = ev.clientY - y0;
-    let { x, y, w, h } = f;
-    if (edge.includes('e')) w = Math.max(MIN.w, f.w + dx);
-    if (edge.includes('s')) h = Math.max(MIN.h, f.h + dy);
-    if (edge.includes('w')) {
-      w = Math.max(MIN.w, f.w - dx);
-      x = f.x + f.w - w;
-    }
-    if (edge.includes('n')) {
-      h = Math.max(MIN.h, f.h - dy);
-      y = f.y + f.h - h;
-    }
-    setFloatWindowBox(f.id, { x: Math.round(x), y: Math.round(Math.max(0, y)), w: Math.round(Math.min(w, window.innerWidth)), h: Math.round(Math.min(h, window.innerHeight)) });
+    setFloatWindowBox(f.id, resizedBox(f, edge, ev.clientX - x0, ev.clientY - y0, { w: window.innerWidth, h: window.innerHeight }));
   };
   const up = () => {
     window.removeEventListener('pointermove', move);

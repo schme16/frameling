@@ -12,7 +12,6 @@ pub mod backdrop;
 pub mod commands;
 pub mod compose;
 pub mod ctl;
-pub mod host;
 pub mod keys;
 pub mod load;
 pub mod perf_doc;

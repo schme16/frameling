@@ -4,7 +4,7 @@
 mod app;
 
 use app::canvas::args;
-use app::canvas::host::CanvasApp;
+use app::host::App;
 
 fn main() -> eframe::Result {
     env_logger::init();
@@ -23,5 +23,5 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default().with_inner_size([w, h]).with_title("Frameling"),
         ..Default::default()
     };
-    eframe::run_native("Frameling", options, Box::new(move |cc| Ok(Box::new(CanvasApp::new(cc, args.clone())))))
+    eframe::run_native("Frameling", options, Box::new(move |cc| Ok(Box::new(App::new(cc, args.clone())))))
 }
