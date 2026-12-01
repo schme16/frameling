@@ -49,6 +49,8 @@ pub struct Args {
     pub show: Option<String>,
     /// Start with the drawing marked as having unsaved changes, for pictures of the question.
     pub dirty: bool,
+    /// Start in this workspace (`draw`, `animate` or `pixel`), for pictures: the settings file is left alone.
+    pub workspace: Option<String>,
     /// Save the opened drawing to this file as soon as it is in, say what it cost, and quit (`--save-test`).
     pub save_test: Option<PathBuf>,
 }
@@ -75,6 +77,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--pen-debug" => out.pen_debug = true,
             "--show" => out.show = Some(it.next().ok_or("--show needs a window name")?),
             "--dirty" => out.dirty = true,
+            "--workspace" => out.workspace = Some(it.next().ok_or("--workspace needs draw, animate or pixel")?),
             "--save-test" => out.save_test = Some(it.next().ok_or("--save-test needs a file name")?.into()),
             "--timeline-h" => out.timeline_h = Some(number("--timeline-h", it.next())? as f32),
             "--theme" => out.theme = Some(it.next().ok_or("--theme needs dark or light")?),

@@ -61,11 +61,15 @@ pub struct FillOptions {
     pub on_top: bool,
     /// See lines on every visible layer, not just the selected one.
     pub all_layers: bool,
+    /// On a pixel layer: recolour every pixel of the clicked colour, not only the joined ones (`allOfColour`).
+    pub all_of_colour: bool,
+    /// On a pixel layer: how different a colour can be and still count as the clicked one, 0 to 100 percent (`tolerance`).
+    pub tolerance: f64,
 }
 
 impl Default for FillOptions {
     fn default() -> Self {
-        FillOptions { gap: Gap::Small, on_top: false, all_layers: false }
+        FillOptions { gap: Gap::Small, on_top: false, all_layers: false, all_of_colour: false, tolerance: 0.0 }
     }
 }
 
@@ -124,6 +128,9 @@ impl Draw {
             return self.say(p);
         }
         let Some(li) = li else { return self.say(super::edit::EditResult::NoLayer) };
+        if s(&list(cx.store.doc(), "layers")[li], "kind") == Some("pixel") {
+            return self.pixel_fill(e, cx);
+        }
         if s(&list(cx.store.doc(), "layers")[li], "kind") != Some("vector") {
             self.hints.push("The paint bucket works on vector layers for now. Pick a vector layer in the timeline first.".into());
             return;

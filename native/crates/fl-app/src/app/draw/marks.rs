@@ -43,6 +43,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
     if tool == "text" {
         super::text::paint(painter, to_win, inks.ink, draw, store);
     }
+    let mut own_cursor = false;
     // The snap lines that just lit up.
     for l in &draw.snap_show.lines {
         let (a, b) = match l.axis {
@@ -77,8 +78,31 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
             }
         }
     }
-    // The ring where the brush would land.
+    // On a pixel layer the mirror lines stand in art pixels.
+    if matches!(tool, "pencil" | "eraser" | "shade" | "dither" | "spray" | "line" | "rect" | "ellipse" | "brush" | "pixel-brush") {
+        if let Some((ax, ay, w, h)) = draw.pixel_mirror_lines(store) {
+            let line = |a: (f64, f64), b: (f64, f64)| {
+                let pts = [to_win(a), to_win(b)];
+                dashed(painter, &pts, false, Stroke::new(3.0 * px, white(0.7)), 6.0, 4.0);
+                dashed(painter, &pts, false, Stroke::new(1.5 * px, with_alpha(inks.ink, 0.95)), 6.0, 4.0);
+            };
+            if let Some(x) = ax {
+                line((x, 0.0), (x, h));
+            }
+            if let Some(y) = ay {
+                line((0.0, y), (w, y));
+            }
+        }
+    }
+    // On a pixel layer the tool shows the pixels it would paint instead.
     if draw.hover.is_some() && !draw.busy() {
+        if let Some(f) = draw.pixel_cursor(store, tool) {
+            paint_footprint(painter, to_win, zoom, &f, white);
+            own_cursor = true;
+        }
+    }
+    // The ring where the brush would land.
+    if draw.hover.is_some() && !draw.busy() && !own_cursor {
         if let Some(at) = draw.hover_spot().or(draw.hover) {
             let r = match tool {
                 "brush" => Some(store.ui().brush.size / 2.0),
@@ -106,6 +130,37 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         let at = to_win((p.x, p.y));
         painter.circle_stroke(at, 6.0 + 34.0 * ease, Stroke::new(3.0 * (1.0 - t) + 1.0, with_alpha(c, 1.0 - t)));
         painter.circle_filled(at, 5.0 * (1.0 - ease) + 1.0, with_alpha(c, 1.0 - t));
+    }
+    // The pixel selection: its outline, the box or the lasso being made.
+    if let Some(m) = draw.select_marks(store) {
+        let ps = m.pixel_size;
+        let ink = inks.ink;
+        for (x0, y0, x1, y1) in &m.edges {
+            let (a, b) = (to_win((x0 * ps, y0 * ps)), to_win((x1 * ps, y1 * ps)));
+            painter.line_segment([a, b], Stroke::new(3.0, white(0.8)));
+            painter.extend(Shape::dashed_line(&[a, b], Stroke::new(1.25, ink), 4.0, 3.0));
+        }
+        if let Some((x, y, w, h)) = m.marquee {
+            let r = egui::Rect::from_two_pos(to_win((x, y)), to_win((x + w, y + h)));
+            painter.rect_filled(r, 0.0, with_alpha(ink, 0.14));
+            painter.rect_stroke(r, 0.0, Stroke::new(px, ink), egui::StrokeKind::Middle);
+        }
+        if let Some((pts, rubber)) = m.lasso {
+            let mut w: Vec<Pos2> = pts.iter().map(|p| to_win(*p)).collect();
+            if let Some(r) = rubber {
+                w.push(to_win(r));
+            }
+            if w.len() >= 3 {
+                painter.add(Shape::convex_polygon(w.clone(), with_alpha(ink, 0.12), Stroke::NONE));
+            }
+            poly(painter, &w, false, Stroke::new(2.5, white(0.8)));
+            dashed(painter, &w, false, Stroke::new(1.25, ink), 5.0, 4.0);
+            if rubber.is_some() {
+                let c = to_win(pts[0]);
+                painter.circle_filled(c, 4.0, Color32::WHITE);
+                painter.circle_stroke(c, 4.0, Stroke::new(1.25, ink));
+            }
+        }
     }
     if !matches!(tool, "select" | "select-lasso" | "select-polygon" | "select-magnetic") {
         return;
@@ -142,6 +197,53 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
     }
     if let Some(f) = o.frame {
         paint_frame(painter, to_win, &f, ink);
+    }
+}
+
+/// The pixels a pixel tool would paint, outlined in white then black so they read on any artwork, with the colour lightly in them.
+fn paint_footprint(painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, f: &super::pixel::cursor::Footprint, white: impl Fn(f32) -> Color32) {
+    use super::pixel::cursor::Footprint;
+    let (w, b) = (Stroke::new(3.0, white(0.75)), Stroke::new(1.0, Color32::from_black_alpha(204)));
+    match f {
+        Footprint::Cells { cells, size, fill } => {
+            let fill = fill.as_deref().and_then(parse_hex).map(|c| with_alpha(c, 0.55));
+            let rects: Vec<egui::Rect> = cells.iter().map(|(x, y)| egui::Rect::from_two_pos(to_win((*x, *y)), to_win((*x + size, *y + size)))).collect();
+            if let Some(c) = fill {
+                for r in &rects {
+                    painter.rect_filled(*r, 0.0, c);
+                }
+            }
+            // A very big footprint is one outline round the box it fits, as a rect for each pixel is too many to draw.
+            if rects.len() > 900 {
+                let bx = rects.iter().fold(rects[0], |a, r| a.union(*r));
+                painter.rect_stroke(bx, 0.0, w, egui::StrokeKind::Middle);
+                painter.rect_stroke(bx, 0.0, b, egui::StrokeKind::Middle);
+                return;
+            }
+            for st in [w, b] {
+                for r in &rects {
+                    painter.rect_stroke(*r, 0.0, st, egui::StrokeKind::Middle);
+                }
+            }
+        }
+        Footprint::Outline { at, rx, ry, angle, square } => {
+            let n = if *square { 4 } else { 48 };
+            let (sa, ca) = angle.sin_cos();
+            let pts: Vec<Pos2> = (0..n)
+                .map(|i| {
+                    let (lx, ly) = if *square {
+                        [(-rx, -ry), (*rx, -ry), (*rx, *ry), (-rx, *ry)][i]
+                    } else {
+                        let t = i as f64 / n as f64 * std::f64::consts::TAU;
+                        (rx * t.cos(), ry * t.sin())
+                    };
+                    to_win((at.0 + lx * ca - ly * sa, at.1 + lx * sa + ly * ca))
+                })
+                .collect();
+            let _ = zoom;
+            poly(painter, &pts, true, w);
+            poly(painter, &pts, true, b);
+        }
     }
 }
 

@@ -1,0 +1,16 @@
+//! The pixel workspace as pure logic: clean pixel shapes and lines, pixel perfect corners, brush footprints, outlines, dither
+//! patterns, the spray, inks (plain, shading, dither, palette lock), mirror drawing and the palette sums. From `src/pixel/` and
+//! `src/canvas/pixels.ts`, held to goldens from today's TypeScript (`test/native/pixel.gen.test.ts` writes `native/goldens/pixel/`).
+//!
+//! `fl-app` (`app/draw/pixel`) drives these on a pixel layer and puts the result in the document.
+
+pub mod dither;
+pub mod ink;
+pub mod mask;
+pub mod palette;
+pub mod palette_io;
+pub mod px;
+pub mod raster;
+pub mod spray;
+pub mod thick;
+pub mod transform;

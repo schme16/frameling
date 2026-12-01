@@ -1242,6 +1242,7 @@ dependencies = [
  "fl-geom",
  "fl-media",
  "fl-pen",
+ "fl-pixel",
  "fl-render",
  "fl-text",
  "flate2",
@@ -1353,6 +1354,17 @@ version = "0.1.0"
 dependencies = [
  "flate2",
  "libm",
+ "serde_json",
+]
+
+[[package]]
+name = "fl-pixel"
+version = "0.1.0"
+dependencies = [
+ "fl-dab",
+ "fl-doc",
+ "fl-pen",
+ "flate2",
  "serde_json",
 ]
 

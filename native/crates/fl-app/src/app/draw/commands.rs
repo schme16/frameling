@@ -43,6 +43,10 @@ pub const SELECTION: &[(&str, ToolCmd)] = &[
 
 /// `enabled` for each: they need a selection, a drawing with shapes, or something copied.
 fn enabled(cmd: &ToolCmd, store: &Store, clip_has: bool) -> bool {
+    // On a pixel layer the selection is of pixels, which the pixel tools look after.
+    if super::on_pixel_layer(store) {
+        return matches!(cmd, ToolCmd::SelectAll | ToolCmd::SelectNone | ToolCmd::Delete | ToolCmd::Flip { .. } | ToolCmd::Nudge { .. } | ToolCmd::Invert);
+    }
     let ui = store.ui();
     let has_selection = !selected_shapes(store).is_empty();
     match cmd {
@@ -85,6 +89,9 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
             }
         })
         .checked(move || st2.try_borrow().map(|s| s.ui().tool == tool2).unwrap_or(false));
+        // Select has a twin for pixel layers on the same key (`tools.pixel-select`): each answers on its own kind of layer.
+        let st3 = store.clone();
+        let h = if id.starts_with("select") { h.enabled(move || st3.try_borrow().map(|s| !super::on_pixel_layer(&s)).unwrap_or(true)) } else { h };
         table.register(&format!("tools.{id}"), h);
     }
     // "Eraser rubs out just the bit": on, the eraser cuts lines; off, it removes whole lines.

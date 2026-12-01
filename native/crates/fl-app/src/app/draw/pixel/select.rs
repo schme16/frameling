@@ -1,0 +1,653 @@
+//! Select on a pixel layer (`src/select/pixel-tool.ts`, `pixel-state.ts`): pick pixels with a box, a lasso, a polygon or the magic wand, then
+//! drag them to move them. Shift adds to the selection, Alt takes away (Alt+drag inside it copies the pixels instead). Once something is
+//! selected, painting stays inside it, and the flips work on just that part.
+//!
+//! Moving lifts the pixels: the canvas shows the move (the edit's tiles, as every pixel tool does) and nothing in the document changes until
+//! they are dropped (a new selection, another tool, frame or layer). The whole move, however many drags and nudges it took, lands as one undo
+//! step. Left for later: the magnetic lasso, feathering, growing and shrinking, saved selections, copy and paste of pixels, and the selection
+//! coming back with Undo.
+
+use super::fill::place_on_grid;
+use super::Pixel;
+use crate::app::draw::dab::session::{trim_pixels, Block, Session};
+use crate::app::draw::dab::{block_of, pixel_grid};
+use crate::app::draw::edit::{active_drawing, active_layer};
+use crate::app::draw::{Cx, Draw};
+use fl_doc::jv::{f_or, list, s};
+use fl_pen::stream::ToolPointer;
+use fl_pixel::mask::*;
+use fl_pixel::px::doc_to_pixel;
+use fl_pixel::transform::{flip_h, flip_v, flip_in_selection, Around};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// A drag shorter than this (screen pixels) is a click.
+const DRAG_PX: f64 = 3.0;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pick {
+    Box,
+    Lasso,
+    Polygon,
+    Wand,
+}
+
+impl Pick {
+    pub fn of(tool: &str) -> Option<Pick> {
+        Some(match tool {
+            "pixel-select" => Pick::Box,
+            "pixel-select-lasso" => Pick::Lasso,
+            "pixel-select-polygon" => Pick::Polygon,
+            "pixel-select-wand" => Pick::Wand,
+            _ => return None,
+        })
+    }
+}
+
+/// The options Select has on a pixel layer (`getSelectSettings`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SelectOpts {
+    pub op: SelectOp,
+    /// The wand: how different a colour can be, 0 to 100 percent, and whether only touching pixels count.
+    pub tolerance: f64,
+    pub contiguous: bool,
+}
+
+impl Default for SelectOpts {
+    fn default() -> SelectOpts {
+        SelectOpts { op: SelectOp::Replace, tolerance: 0.0, contiguous: true }
+    }
+}
+
+/// Pixels lifted off the drawing while they are moved.
+pub struct Floating {
+    layer_id: String,
+    frame: f64,
+    width: usize,
+    height: usize,
+    /// The drawing with the lifted pixels taken out (or as it was, for a copy).
+    base: Vec<u8>,
+    /// The lifted pixels, where they started.
+    src: Vec<u8>,
+    /// The selection, where it started.
+    mask: Mask,
+    pub dx: i64,
+    pub dy: i64,
+    label: String,
+    /// A copy always lands, even if it was not moved.
+    pasted: bool,
+    /// What the canvas shows: the whole drawing as it is with the pixels where they are now.
+    session: Rc<RefCell<Session>>,
+    /// The selection before this started, for Undo to go back to.
+    sel_before: Option<Mask>,
+    /// The drawing's pixels when they were lifted, to notice anything else changing it meanwhile.
+    from: Option<String>,
+}
+
+pub(in crate::app::draw) enum Gesture {
+    Box { op: SelectOp, start: (f64, f64), cur: (f64, f64), size: f64 },
+    Lasso { op: SelectOp, pts: Vec<(f64, f64)>, cur: (f64, f64), size: f64, open: bool },
+    Move { start_cell: (i64, i64), from: (i64, i64), size: f64, lifted: bool, copy: bool },
+}
+
+/// What the canvas draws over the page for the selection tools.
+pub struct SelectMarks {
+    pub edges: Vec<(f64, f64, f64, f64)>,
+    pub pixel_size: f64,
+    pub marquee: Option<(f64, f64, f64, f64)>,
+    pub lasso: Option<(Vec<(f64, f64)>, Option<(f64, f64)>)>,
+}
+
+/// The selection before and after each undo step, by the step's id, so Undo and Redo bring the outline back along with the pixels.
+#[derive(Default)]
+pub struct History {
+    marks: std::collections::HashMap<u64, (Option<Mask>, Option<Mask>)>,
+    /// The selection as it stood after the last step or selection change.
+    committed: Option<Mask>,
+    /// Set while lifted pixels land, so their step remembers the selection from before they were lifted.
+    landing_before: Option<Option<Mask>>,
+    seen: (Option<u64>, Option<u64>),
+    newest: u64,
+    version: u64,
+}
+
+impl Pixel {
+    /// The selection changed (not while pixels are lifted: then it is the lift that counts).
+    fn changed(&mut self) {
+        if self.float.is_none() {
+            self.hist.committed = self.sel.clone();
+        }
+    }
+
+    /// The pointer moved with nothing pressed: a polygon waiting for its next corner follows it.
+    pub(in crate::app::draw) fn rubber_to(&mut self, at: (f64, f64)) {
+        if let Some(Gesture::Lasso { cur, open: true, .. }) = self.sg.as_mut() {
+            *cur = at;
+        }
+    }
+
+    /// The selection as painting sees it: where the lifted pixels are now, else the one that is set. None when it is not on this grid.
+    pub fn selection(&self) -> Option<Mask> {
+        if let Some(f) = &self.float {
+            return Some(shift_mask(&f.mask, f.dx, f.dy));
+        }
+        self.sel.clone()
+    }
+
+    pub fn is_floating(&self) -> bool {
+        self.float.is_some()
+    }
+
+    pub(in crate::app::draw) fn float_live(&self) -> Option<Rc<RefCell<Session>>> {
+        self.float.as_ref().map(|f| f.session.clone())
+    }
+}
+
+fn op_for(e: &ToolPointer, base: SelectOp) -> SelectOp {
+    match (e.shift, e.alt) {
+        (true, true) => SelectOp::Intersect,
+        (true, false) => SelectOp::Add,
+        (false, true) => SelectOp::Subtract,
+        _ => base,
+    }
+}
+
+fn cell_of(p: (f64, f64), size: f64) -> (i64, i64) {
+    let c = doc_to_pixel(p.0, p.1, size);
+    (c.x, c.y)
+}
+
+/// The key of the pixels of the drawing on this frame.
+fn blob_key(cx: &Cx) -> Option<String> {
+    let ui = cx.store.ui();
+    active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).and_then(|d| d.get("pixels")).and_then(|p| p.get("$blob")).and_then(Value::as_str).map(String::from)
+}
+
+/// The active pixel layer, with the grid it paints on.
+fn grid_of(cx: &Cx) -> Option<(Value, usize, usize)> {
+    let (li, problem) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+    if problem.is_some() {
+        return None;
+    }
+    let layer = list(cx.store.doc(), "layers").get(li?)?.clone();
+    (s(&layer, "kind") == Some("pixel")).then(|| {
+        let (w, h) = pixel_grid(cx.store.doc(), &layer);
+        (layer, w, h)
+    })
+}
+
+/// The drawing on this frame as a whole grid of pixels (clear when there is none).
+fn grid_pixels(cx: &Cx, w: usize, h: usize) -> (Vec<u8>, Option<String>) {
+    let ui = cx.store.ui();
+    match active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) {
+        Some(d) => (place_on_grid(&super::block_placed(d, &cx.store.blobs), w, h), s(d, "id").map(String::from)),
+        None => (vec![0; w * h * 4], None),
+    }
+}
+
+impl Draw {
+    pub(in crate::app::draw) fn psel_down(&mut self, mode: Pick, e: &ToolPointer, cx: &mut Cx) {
+        let Some((layer, w, h)) = grid_of(cx) else {
+            let (_, problem) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+            return match problem {
+                Some(p) => self.say(p),
+                None => self.hints.push("Select works on pixel and vector layers. Pick one in the timeline first.".into()),
+            };
+        };
+        self.live_changed = true;
+        if let Some(Gesture::Lasso { open: true, .. }) = &self.px.sg {
+            // A polygon waits for its next corner; back on the first one closes it.
+            let zoom = cx.zoom;
+            if let Some(Gesture::Lasso { pts, cur, open, .. }) = self.px.sg.as_mut() {
+                *cur = (e.x, e.y);
+                let first = pts[0];
+                if ((e.x - first.0).powi(2) + (e.y - first.1).powi(2)).sqrt() * zoom < 8.0 && pts.len() >= 3 {
+                    return self.psel_finish_lasso(cx);
+                }
+                pts.push((e.x, e.y));
+                *open = true;
+            }
+            return;
+        }
+        self.px.sg = None;
+        let size = f_or(&layer, "pixelSize", 1.0).max(1.0);
+        let cell = cell_of((e.x, e.y), size);
+        let copy = e.alt && !e.shift && cx.choices.current_choice("select.altInside").as_deref() != Some("subtract");
+        if let Some(sel) = self.px.selection() {
+            if !e.shift && (!e.alt || copy) && mask_has(&sel, cell.0, cell.1) {
+                // Copying pixels that are already lifted puts them down first, then copies them from there.
+                if copy && self.px.is_floating() {
+                    self.drop_floating(cx);
+                }
+                let from = self.px.float.as_ref().map(|f| (f.dx, f.dy)).unwrap_or((0, 0));
+                self.px.sg = Some(Gesture::Move { start_cell: cell, from, size, lifted: self.px.is_floating(), copy });
+                return;
+            }
+        }
+        let op = op_for(e, self.px.select.op);
+        if mode == Pick::Wand {
+            if self.px.is_floating() {
+                self.drop_floating(cx);
+            }
+            let (px, _) = grid_pixels(cx, w, h);
+            let m = wand_mask(&px, w, h, cell.0, cell.1, self.px.select.tolerance / 100.0 * 255.0, self.px.select.contiguous);
+            self.apply_mask(m, op, cx);
+            return;
+        }
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        self.px.sg = Some(match mode {
+            Pick::Polygon => Gesture::Lasso { op, pts: vec![(e.x, e.y)], cur: (e.x, e.y), size, open: true },
+            Pick::Lasso => Gesture::Lasso { op, pts: vec![(e.x, e.y)], cur: (e.x, e.y), size, open: false },
+            _ => Gesture::Box { op, start: (e.x, e.y), cur: (e.x, e.y), size },
+        });
+    }
+
+    pub(in crate::app::draw) fn psel_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        self.live_changed = true;
+        let Some(g) = self.px.sg.as_mut() else { return };
+        match g {
+            Gesture::Box { cur, .. } => *cur = (e.x, e.y),
+            Gesture::Lasso { pts, cur, open, .. } => {
+                *cur = (e.x, e.y);
+                if !*open {
+                    let last = *pts.last().expect("a lasso has a first point");
+                    if ((e.x - last.0).powi(2) + (e.y - last.1).powi(2)).sqrt() * cx.zoom >= 3.0 {
+                        pts.push((e.x, e.y));
+                    }
+                }
+            }
+            Gesture::Move { start_cell, from, size, lifted, copy, .. } => {
+                let c = cell_of((e.x, e.y), *size);
+                let (dx, dy) = (c.0 - start_cell.0, c.1 - start_cell.1);
+                let (from, lifted_now, copy) = (*from, *lifted, *copy);
+                if !lifted_now {
+                    if dx == 0 && dy == 0 {
+                        return;
+                    }
+                    if !self.lift(copy, cx) {
+                        self.px.sg = None;
+                        return;
+                    }
+                    if let Some(Gesture::Move { lifted, .. }) = self.px.sg.as_mut() {
+                        *lifted = true;
+                    }
+                }
+                // Shift keeps the move straight across or straight up and down.
+                let (mut mx, mut my) = (dx, dy);
+                if e.shift {
+                    if mx.abs() > my.abs() {
+                        my = 0;
+                    } else {
+                        mx = 0;
+                    }
+                }
+                self.move_floating(from.0 + mx, from.1 + my);
+            }
+        }
+    }
+
+    pub(in crate::app::draw) fn psel_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        self.live_changed = true;
+        match self.px.sg.as_ref() {
+            Some(Gesture::Move { .. }) => {
+                self.psel_move(e, cx);
+                self.px.sg = None;
+            }
+            Some(Gesture::Lasso { open, .. }) => {
+                // A polygon is built from clicks, so letting go of one does nothing at all.
+                if *open {
+                    return;
+                }
+                if let Some(Gesture::Lasso { pts, .. }) = self.px.sg.as_mut() {
+                    pts.push((e.x, e.y));
+                }
+                self.psel_finish_lasso(cx);
+            }
+            Some(Gesture::Box { .. }) => {
+                let Some(Gesture::Box { op, start, size, .. }) = self.px.sg.take() else { return };
+                let Some((_, w, h)) = grid_of(cx) else { return };
+                let clicked = ((e.x - start.0).powi(2) + (e.y - start.1).powi(2)).sqrt() * cx.zoom < DRAG_PX;
+                if clicked {
+                    // A click off the selection lets go of it.
+                    if op == SelectOp::Replace {
+                        self.set_pixel_selection(None, cx);
+                    }
+                    return;
+                }
+                let (p, q) = (cell_of(start, size), cell_of((e.x, e.y), size));
+                self.apply_mask(rect_mask(w, h, p.0, p.1, q.0, q.1), op, cx);
+            }
+            None => {}
+        }
+    }
+
+    /// Closes a lasso or polygon and picks what it covers.
+    pub(in crate::app::draw) fn psel_finish_lasso(&mut self, cx: &mut Cx) {
+        let Some(Gesture::Lasso { op, pts, size, .. }) = self.px.sg.take() else { return };
+        let Some((_, w, h)) = grid_of(cx) else { return };
+        let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0 / size, p.1 / size)).collect();
+        if pts.len() < 3 {
+            if op == SelectOp::Replace {
+                self.set_pixel_selection(None, cx);
+            }
+        } else {
+            self.apply_mask(polygon_mask(w, h, &pts), op, cx);
+        }
+        self.live_changed = true;
+    }
+
+    /// Enter closes a polygon or lasso left open. True when there was one.
+    pub(in crate::app::draw) fn psel_close_open(&mut self, cx: &mut Cx) -> bool {
+        if matches!(self.px.sg, Some(Gesture::Lasso { open: true, .. })) {
+            self.psel_finish_lasso(cx);
+            return true;
+        }
+        false
+    }
+
+    pub(in crate::app::draw) fn psel_cancel(&mut self) {
+        // A drag that already lifted pixels keeps them lifted where they were before it; anything else is dropped.
+        if let Some(Gesture::Move { from, lifted: true, .. }) = self.px.sg.take() {
+            self.move_floating(from.0, from.1);
+        }
+    }
+
+    fn apply_mask(&mut self, m: Mask, op: SelectOp, cx: &mut Cx) {
+        let combined = combine_masks(self.px.selection().as_ref(), m, op);
+        self.set_pixel_selection(Some(combined), cx);
+    }
+
+    /// Replaces the selection (none or an empty mask = nothing selected). Drops lifted pixels first.
+    pub fn set_pixel_selection(&mut self, m: Option<Mask>, cx: &mut Cx) {
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        self.px.sel = m.filter(|m| !mask_empty(Some(m)));
+        self.px.changed();
+        self.live_changed = true;
+    }
+
+    /// Lifts the selected pixels off the drawing so they can be moved. `copy` leaves the originals where they are.
+    fn lift(&mut self, copy: bool, cx: &mut Cx) -> bool {
+        if self.px.float.is_some() {
+            return true;
+        }
+        let Some(m) = self.px.sel.clone() else { return false };
+        let Some((layer, w, h)) = grid_of(cx) else { return false };
+        if m.width != w || m.height != h {
+            return false;
+        }
+        let ui = cx.store.ui().clone();
+        let (pixels, drawing) = grid_pixels(cx, w, h);
+        let label = if copy { "Copy pixels" } else { "Move pixels" };
+        let session = self.float_session(cx, &layer, drawing.as_deref(), w, h);
+        let base = if copy { pixels.clone() } else { clear_pixels(&pixels, &m) };
+        let src = extract_pixels(&pixels, &m);
+        let from = blob_key(cx);
+        let sel_before = self.px.sel.clone();
+        self.px.float = Some(Floating { layer_id: s(&layer, "id").unwrap_or("").into(), frame: ui.frame, width: w, height: h, base, src, mask: m, dx: 0, dy: 0, label: label.into(), pasted: copy, session, sel_before, from });
+        self.show_float();
+        true
+    }
+
+    fn float_session(&self, cx: &Cx, layer: &Value, drawing: Option<&str>, w: usize, h: usize) -> Rc<RefCell<Session>> {
+        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let ui = cx.store.ui();
+        let (block, _): (Block, Option<String>) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, false);
+        let mut sess = Session::new(w, h, ps, Block { pixels: Arc::clone(&block.pixels), ..block });
+        sess.replace_mode(drawing.unwrap_or("").to_string());
+        Rc::new(RefCell::new(sess))
+    }
+
+    /// The canvas shows the drawing with the lifted pixels where they are now.
+    fn show_float(&mut self) {
+        let Some(f) = &self.px.float else { return };
+        let comp = overlay_pixels(&f.base, &f.src, f.width, f.height, f.dx, f.dy);
+        let mut sess = f.session.borrow_mut();
+        sess.reset();
+        for y in 0..f.height {
+            for x in 0..f.width {
+                let i = (y * f.width + x) * 4;
+                let px = [comp[i], comp[i + 1], comp[i + 2], comp[i + 3]];
+                if sess.base_at(x, y) != px {
+                    sess.put(x, y, px, None);
+                }
+            }
+        }
+        self.live_changed = true;
+    }
+
+    fn move_floating(&mut self, dx: i64, dy: i64) {
+        let Some(f) = self.px.float.as_mut() else { return };
+        if f.dx == dx && f.dy == dy {
+            return;
+        }
+        f.dx = dx;
+        f.dy = dy;
+        self.show_float();
+    }
+
+    /// Nudges the selected pixels (lifting them first). Every nudge before they drop is part of one undo step.
+    pub fn nudge_pixels(&mut self, dx: i64, dy: i64, cx: &mut Cx) -> bool {
+        if self.px.float.is_none() && !self.lift(false, cx) {
+            return false;
+        }
+        let Some(f) = self.px.float.as_ref() else { return false };
+        self.move_floating(f.dx + dx, f.dy + dy);
+        true
+    }
+
+    /// Puts the lifted pixels down where they are, as one undo step. The selection moves with them.
+    pub fn drop_floating(&mut self, cx: &mut Cx) {
+        let Some(f) = self.px.float.take() else { return };
+        let out = overlay_pixels(&f.base, &f.src, f.width, f.height, f.dx, f.dy);
+        let moved = shift_mask(&f.mask, f.dx, f.dy);
+        self.px.sel = if mask_empty(Some(&moved)) { None } else { Some(moved) };
+        self.live_changed = true;
+        if f.dx == 0 && f.dy == 0 && !f.pasted {
+            self.px.changed();
+            return;
+        }
+        let ui = cx.store.ui();
+        if ui.active_layer_id.as_deref() == Some(f.layer_id.as_str()) && ui.frame == f.frame {
+            let placed = trim_pixels(out, f.width, f.height, 0, 0);
+            self.px.hist.landing_before = Some(f.sel_before.clone());
+            self.commit_block(cx, &f.label, placed, false, None);
+            self.psel_follow(cx);
+        } else {
+            self.hints.push("The moved pixels were let go of, because the frame they were on changed.".into());
+        }
+        self.px.changed();
+    }
+
+    /// Puts lifted pixels back where they came from, without changing anything (Escape on a move).
+    pub fn cancel_floating(&mut self) {
+        if let Some(f) = self.px.float.take() {
+            self.px.sel = Some(f.mask);
+            self.px.changed();
+            self.live_changed = true;
+        }
+    }
+
+    /// Pixels being moved land when the tool, the frame or the layer changes.
+    pub(in crate::app::draw) fn psel_watch(&mut self, cx: &mut Cx) {
+        let Some(f) = &self.px.float else { return };
+        let ui = cx.store.ui();
+        let off_tool = ui.tool != "pixel-select";
+        let gone = ui.active_layer_id.as_deref() != Some(f.layer_id.as_str()) || ui.frame != f.frame || off_tool;
+        if gone && !matches!(self.px.sg, Some(Gesture::Move { .. })) {
+            self.drop_floating(cx);
+        }
+    }
+
+    /// The pixel selection's commands on a pixel layer. True when this took the command.
+    pub(in crate::app::draw) fn pixel_cmd(&mut self, c: &super::super::clip::ToolCmd, cx: &mut Cx) -> bool {
+        use super::super::clip::ToolCmd;
+        let Some((layer, w, h)) = grid_of(cx) else { return false };
+        match c {
+            ToolCmd::SelectAll => self.set_pixel_selection(Some(Mask::full(w, h)), cx),
+            ToolCmd::SelectNone => {
+                if self.px.is_floating() {
+                    self.drop_floating(cx);
+                }
+                self.set_pixel_selection(None, cx);
+            }
+            ToolCmd::Nudge { dx, dy } => {
+                if self.px.sel.is_some() || self.px.float.is_some() {
+                    self.nudge_pixels(*dx as i64, *dy as i64, cx);
+                }
+            }
+            ToolCmd::Flip { horizontal } => return self.flip_pixels(*horizontal, cx),
+            ToolCmd::Delete => self.delete_pixels(cx),
+            ToolCmd::Invert => self.invert_selection(cx),
+            _ => return false,
+        }
+        let _ = layer;
+        true
+    }
+
+    /// Invert selection.
+    pub fn invert_selection(&mut self, cx: &mut Cx) {
+        let Some((_, w, h)) = grid_of(cx) else { return };
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        let m = self.px.selection().unwrap_or_else(|| Mask::empty(w, h));
+        self.set_pixel_selection(Some(invert_mask(&m)), cx);
+    }
+
+    /// Flip left-right or up-down: the selected pixels around the middle of the selection, else the whole drawing around what is drawn.
+    pub fn flip_pixels(&mut self, horizontal: bool, cx: &mut Cx) -> bool {
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        let Some((_, w, h)) = grid_of(cx) else { return false };
+        let ui = cx.store.ui().clone();
+        let Some(d) = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else {
+            self.hints.push("There is nothing drawn on this frame yet.".into());
+            return true;
+        };
+        let pixels = place_on_grid(&super::block_placed(&d, &cx.store.blobs), w, h);
+        let sel = self.px.selection().filter(|m| m.width == w && m.height == h);
+        let (out, mask) = match &sel {
+            Some(m) => match flip_in_selection(&pixels, m, horizontal) {
+                Some((p, m)) => (p, Some(m)),
+                None => return true,
+            },
+            None => (if horizontal { flip_h(&pixels, w, h, Around::Content) } else { flip_v(&pixels, w, h, Around::Content) }, None),
+        };
+        let placed = trim_pixels(out, w, h, 0, 0);
+        self.commit_block(cx, if horizontal { "Flip left to right" } else { "Flip upside down" }, placed, false, None);
+        self.psel_follow(cx);
+        if let Some(m) = mask {
+            self.px.sel = Some(m);
+        }
+        true
+    }
+
+    /// Delete on a selection: clears the selected pixels.
+    fn delete_pixels(&mut self, cx: &mut Cx) {
+        if let Some(f) = self.px.float.take() {
+            // Throws the lifted pixels away, keeping the hole they left.
+            self.px.sel = Some(shift_mask(&f.mask, f.dx, f.dy)).filter(|m| !mask_empty(Some(m)));
+            self.px.changed();
+            self.px.hist.landing_before = Some(f.sel_before.clone());
+            self.live_changed = true;
+            let placed = trim_pixels(f.base, f.width, f.height, 0, 0);
+            self.commit_block(cx, "Delete pixels", placed, false, None);
+            self.psel_follow(cx);
+            return;
+        }
+        let Some((_, w, h)) = grid_of(cx) else { return };
+        let Some(m) = self.px.sel.clone().filter(|m| m.width == w && m.height == h) else { return };
+        let (pixels, _) = grid_pixels(cx, w, h);
+        let out = clear_pixels(&pixels, &m);
+        if out == pixels {
+            return;
+        }
+        let placed = trim_pixels(out, w, h, 0, 0);
+        self.commit_block(cx, "Delete pixels", placed, false, None);
+        self.psel_follow(cx);
+    }
+
+    /// What the canvas draws for the selection tools: the outline of the selection, the box or the lasso being made.
+    pub fn select_marks(&self, store: &fl_doc::store::Store) -> Option<SelectMarks> {
+        let layer = fl_doc::doc::find_layer(store.doc(), store.ui().active_layer_id.as_deref()).or_else(|| list(store.doc(), "layers").last())?;
+        if s(layer, "kind") != Some("pixel") {
+            return None;
+        }
+        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let (w, h) = pixel_grid(store.doc(), layer);
+        let edges = self.px.selection().filter(|m| m.width == w && m.height == h).map(|m| mask_edges(&m)).unwrap_or_default();
+        let (mut marquee, mut lasso) = (None, None);
+        match &self.px.sg {
+            Some(Gesture::Box { start, cur, size, .. }) => {
+                let (p, q) = (cell_of(*start, *size), cell_of(*cur, *size));
+                let (x, y) = (p.0.min(q.0) as f64 * size, p.1.min(q.1) as f64 * size);
+                marquee = Some((x, y, (p.0.max(q.0) - p.0.min(q.0) + 1) as f64 * size, (p.1.max(q.1) - p.1.min(q.1) + 1) as f64 * size));
+            }
+            Some(Gesture::Lasso { pts, cur, open, .. }) => lasso = Some((pts.clone(), open.then_some(*cur))),
+            _ => {}
+        }
+        (!edges.is_empty() || marquee.is_some() || lasso.is_some()).then_some(SelectMarks { edges, pixel_size: ps, marquee, lasso })
+    }
+}
+
+impl Draw {
+    /// Called every frame: notes the selection for new undo steps, puts it back on Undo and Redo, and lets go of lifted pixels when the drawing
+    /// changed under them (`followHistory` and `watch`).
+    pub(in crate::app::draw) fn psel_follow(&mut self, cx: &mut Cx) {
+        let (done, undone) = cx.store.history_list();
+        let now = (done.last().map(|e| e.id), undone.first().map(|e| e.id));
+        let was = std::mem::replace(&mut self.px.hist.seen, now);
+        let changed = std::mem::replace(&mut self.px.hist.version, cx.store.version) != cx.store.version;
+        if !changed {
+            return;
+        }
+        let h = &mut self.px.hist;
+        let sel = self.px.sel.clone();
+        if let Some(u) = now.0.filter(|u| *u > h.newest) {
+            h.newest = u;
+            let before = h.landing_before.take().unwrap_or_else(|| h.committed.clone());
+            h.marks.insert(u, (before, sel.clone()));
+            if h.marks.len() > 400 {
+                if let Some(k) = h.marks.keys().min().copied() {
+                    h.marks.remove(&k);
+                }
+            }
+            h.committed = sel;
+            return;
+        }
+        if now.0.is_some() && now.0 == was.0 && now.1.is_none() {
+            // More of the same step (a drag that keeps going).
+            if let Some(m) = now.0.and_then(|u| h.marks.get_mut(&u)) {
+                m.1 = sel;
+            }
+            return;
+        }
+        let to: Option<Option<Mask>> = if now.1.is_some() && now.1 == was.0 && now.1 != was.1 {
+            now.1.and_then(|r| h.marks.get(&r)).map(|m| m.0.clone())
+        } else if now.0.is_some() && now.0 == was.1 && now.0 != was.0 {
+            now.0.and_then(|u| h.marks.get(&u)).map(|m| m.1.clone())
+        } else {
+            None
+        };
+        if let Some(to) = to {
+            if self.px.float.is_none() && to != self.px.sel {
+                self.px.sel = to;
+                self.px.changed();
+                self.live_changed = true;
+            }
+        }
+        // Something else changed the drawing underneath the lifted pixels: let go and put them back.
+        if let Some(f) = &self.px.float {
+            if blob_key(cx) != f.from {
+                self.cancel_floating();
+            }
+        }
+    }
+}

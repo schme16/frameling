@@ -83,6 +83,9 @@ pub struct Session {
     pub changed: bool,
     /// Moves every time pixels change, so the canvas knows there is something to draw.
     pub version: u64,
+    /// Set for an edit that replaces pixels (the pixel pencil, the eraser, shapes): the tiles hold the whole picture, not only what the
+    /// edit laid, and the canvas leaves this drawing (its id) off the page while it shows them.
+    pub hide: Option<String>,
 }
 
 impl Session {
@@ -94,7 +97,58 @@ impl Session {
             let from = src.pixels.clone();
             std::thread::spawn(move || (*from).clone())
         });
-        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0 }
+        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0, hide: None }
+    }
+
+    /// Makes this an edit that replaces pixels: every tile the old picture reaches is made now, with the old picture in both pictures of it,
+    /// so what the canvas draws is the whole drawing as it will be, and `drawing` (the id of the one on the page) is left off the page.
+    pub fn replace_mode(&mut self, drawing: String) {
+        self.hide = Some(drawing);
+        let s = &self.src;
+        if s.width == 0 || s.height == 0 {
+            return;
+        }
+        let (tx0, ty0) = (s.x.max(0) as usize / TILE, s.y.max(0) as usize / TILE);
+        let tx1 = ((s.x + s.width as i64 - 1).max(0) as usize / TILE).min(self.across - 1);
+        let ty1 = ((s.y + s.height as i64 - 1).max(0) as usize / TILE).min(self.result.len() / self.across - 1);
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                self.fill_whole(ty * self.across + tx);
+            }
+        }
+    }
+
+    /// Fills tile `ti` of both pictures from the old picture and marks it all changed (for the card, not for the layer: nothing differs yet).
+    fn fill_whole(&mut self, ti: usize) {
+        let (tx, ty) = (ti % self.across, ti / self.across);
+        let mut t = vec![0u8; TILE * TILE * 4].into_boxed_slice();
+        self.fill_tile(&mut t, tx, ty);
+        let mut o = t.clone();
+        for p in o.chunks_exact_mut(4) {
+            let a = p[3] as f64 / 255.0;
+            for v in &mut p[..3] {
+                *v = fl_dab::js_round(*v as f64 * a) as u8;
+            }
+        }
+        self.result[ti] = Some(t);
+        self.overlay[ti] = Some(o);
+        self.dirty.insert(ti, (0, 0, (TILE - 1) as u16, (TILE - 1) as u16));
+    }
+
+    /// Puts everything back to how it was when the edit began (for a shape that is dragged out).
+    pub fn reset(&mut self) {
+        for ti in 0..self.result.len() {
+            if self.result[ti].is_some() {
+                self.fill_whole(ti);
+            }
+        }
+        for c in &mut self.changed_in {
+            *c = None;
+        }
+        self.touched = None;
+        self.painted = None;
+        self.changed = false;
+        self.version += 1;
     }
 
     /// Where tile `i` is on the grid (its corner).

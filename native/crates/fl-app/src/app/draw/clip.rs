@@ -42,6 +42,8 @@ pub enum ToolCmd {
     Flip { horizontal: bool },
     Arrange(Arrange),
     Nudge { dx: f64, dy: f64 },
+    /// Invert the selection (pixels only).
+    Invert,
     /// A dash, arrow head or width chosen in the shape options, for the picked shapes.
     Style(super::restyle::StyleReq),
 }
@@ -168,6 +170,10 @@ impl Draw {
     }
 
     pub fn run_cmd(&mut self, c: ToolCmd, cx: &mut Cx) {
+        // On a pixel layer the selection is of pixels.
+        if self.pixel_cmd(&c, cx) {
+            return;
+        }
         match c {
             ToolCmd::SelectAll => {
                 let ui = cx.store.ui();
@@ -229,6 +235,7 @@ impl Draw {
                     }
                 });
             }
+            ToolCmd::Invert => {}
             ToolCmd::Nudge { dx, dy } => self.transform_selected(cx, "Nudge", MatrixFor::All(translate(dx, dy)), Some("nudge")),
         }
     }

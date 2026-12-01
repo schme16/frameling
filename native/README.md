@@ -10,6 +10,7 @@ The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
 ## Crates
 
 - `fl-format`: the document types (`src/core/format.ts`) and the `.frameling` reader and writer (`src/io/file.ts`).
+- `fl-pixel`: the pixel workspace as pure logic (`src/pixel/`, `src/canvas/pixels.ts`, `src/select/mask.ts`): clean lines and shapes, pixel perfect, brush footprints, outlines, dither patterns, the spray, inks (plain, shading, dither, palette lock), mirror drawing, palette sums and files (`.gpl`, `.hex`, `.pal`), selection masks and flips. Held to `native/goldens/pixel` (`test/native/pixel.gen.test.ts`). `fl-app` drives it in `app/draw/pixel/` (pencil, eraser, shading, dither, spray, line, rectangle, ellipse, bucket and pixel Select, each held to the real store's pixels and undo steps), `app/draw/dab/starters.rs` (the starter pixel brushes), `app/tool_options/pixel.rs` (their options and the brush picker) and `app/palette/` (the Palette panel).
 - `fl-doc`: the document while it's edited: the store with Undo and Redo (`src/core/store.ts`), the recipe draft that
   records what a change did (immer's job), and the selection following shapes across keys, and the artboard variations settler and guard (`variations.rs`; `variations::install(&mut store)`).
   Also here, the three registries every feature plugs into: `owners.rs` (who registered what, `src/core/owners.ts`), `registry.rs`

@@ -14,6 +14,7 @@ fl-render = { path = "../fl-render" }
 fl-doc = { path = "../fl-doc" }
 fl-pen = { path = "../fl-pen" }
 fl-dab = { path = "../fl-dab" }
+fl-pixel = { path = "../fl-pixel" }
 fl-media = { path = "../fl-media" }
 fl-text = { path = "../fl-text" }
 fl-geom = { path = "../fl-geom" }

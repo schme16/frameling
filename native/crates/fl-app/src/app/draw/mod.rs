@@ -30,6 +30,7 @@ pub mod mirror;
 pub mod live;
 pub mod marks;
 pub mod pending;
+pub mod pixel;
 pub mod pick;
 pub mod restyle;
 pub mod select;
@@ -99,6 +100,12 @@ pub enum Tool {
     Dab,
     /// The Text tool (`text.rs`).
     Text,
+    /// Pixel tools that have no vector side: shading, the dither brush and the spray (`pixel/`).
+    Shade,
+    Dither,
+    Spray,
+    /// Select on a pixel layer: a box, a lasso, a polygon or the wand (`pixel/select.rs`).
+    PixelSelect(pixel::select::Pick),
     /// The soft paint tools and the chalk and charcoal tool (`media/`).
     Media(media::MediaTool),
 }
@@ -113,6 +120,10 @@ impl Tool {
             "eyedropper" => Some(Tool::Eyedropper),
             "text" => Some(Tool::Text),
             dab::TOOL_ID => Some(Tool::Dab),
+            "shade" => Some(Tool::Shade),
+            "dither" => Some(Tool::Dither),
+            "spray" => Some(Tool::Spray),
+            id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
@@ -125,6 +136,10 @@ impl Tool {
             Tool::Eraser => "The eraser",
             Tool::Dab => "The pixel brush",
             Tool::Text => "The text tool",
+            Tool::Shade => "Shading",
+            Tool::Dither => "The dither brush",
+            Tool::Spray => "The spray",
+            Tool::PixelSelect(_) => "Select",
             Tool::Media(t) => t.what(),
             _ => "This tool",
         }
@@ -213,6 +228,8 @@ pub struct Draw {
     pub dab: dab::Dab,
     /// The text being typed into (`text.rs`).
     pub text: text::TextState,
+    /// The pixel tools (pencil, eraser, shading, dither, spray, shapes and the bucket on a pixel layer).
+    pub px: pixel::Pixel,
     /// The soft paint and chalk tools' options, and their stroke while the pen is down.
     pub media: media::Media,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
@@ -263,6 +280,7 @@ impl Default for Draw {
             live_changed: false,
             dab: dab::Dab::default(),
             text: text::TextState::default(),
+            px: pixel::Pixel::default(),
             media: media::Media::default(),
             items: Rc::default(),
             seed: 0,
@@ -305,7 +323,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -321,8 +339,10 @@ impl Draw {
 
     fn apply_one(&mut self, o: &Out, cx: &mut Cx) {
         match o {
-            Out::Down { ptr, tool, .. } => {
+            Out::Down { ptr, tool, right_click, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
+                // A right-click in the Pixel workspace paints with Back for that one stroke (Back stands in for Paint, and goes back after).
+                self.px.swapped = *right_click && self.px.opts.paint_wells && self.pixel_swap(tool, cx);
                 if let Some(t) = Tool::of(tool) {
                     self.down(t, ptr, cx);
                 }
@@ -338,9 +358,13 @@ impl Draw {
                 if let Some((shift, alt, modifier)) = self.held_mods.take() {
                     (p.shift, p.alt, p.modifier) = (shift, alt, modifier);
                 }
-                self.up(&p, cx)
+                self.up(&p, cx);
+                self.pixel_unswap(cx);
             }
-            Out::Cancel { .. } => self.cancel(cx),
+            Out::Cancel { .. } => {
+                self.cancel(cx);
+                self.pixel_unswap(cx);
+            }
             Out::Hover { ptr, .. } => self.hover_to(ptr, cx),
             _ => {}
         }
@@ -355,7 +379,10 @@ impl Draw {
         }
         self.pump_select(cx);
         self.text_frame(cx);
-        if std::mem::take(&mut self.enter) && self.close_open_lasso(cx) {
+        self.psel_follow(cx);
+        self.psel_watch(cx);
+        self.psel_follow(cx);
+        if std::mem::take(&mut self.enter) && (self.close_open_lasso(cx) || self.psel_close_open(cx)) {
             self.live_changed = true;
         }
         self.run_cmds(cx);
@@ -432,6 +459,7 @@ impl Draw {
     pub fn down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) {
         match t {
             // Select says its own reason for a layer it cannot work on.
+            Tool::PixelSelect(mode) => return self.psel_down(mode, e, cx),
             Tool::Select(way) => {
                 self.select_down(way, e, cx);
                 return self.prime_move(cx);
@@ -445,6 +473,10 @@ impl Draw {
             // The soft paint and chalk tools say their own reasons too.
             Tool::Media(t) => return self.media_down(t, e, cx),
             _ => {}
+        }
+        // The pixel tools take the pen on a pixel layer.
+        if self.pixel_down(t, e, cx) {
+            return;
         }
         // The pixel brush, and the Brush on a pixel layer, paint dabs.
         if t == Tool::Dab || (t == Tool::Brush && on_pixel_layer(cx.store)) {
@@ -490,6 +522,10 @@ impl Draw {
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
         if self.text.dragging() {
             self.text_move(e, cx);
+        } else if self.px.sg.is_some() {
+            self.psel_move(e, cx);
+        } else if self.px.busy() {
+            self.pixel_move(e, cx);
         } else if self.dab.gesture.is_some() {
             self.dab_move(e, cx);
         } else if self.media.gesture.is_some() {
@@ -515,6 +551,10 @@ impl Draw {
         self.live_changed = true;
         if self.text.dragging() {
             self.text_up();
+        } else if self.px.sg.is_some() {
+            self.psel_up(e, cx);
+        } else if self.px.busy() {
+            self.pixel_up(e, cx);
         } else if self.dab.gesture.is_some() {
             self.dab_up(e, cx);
         } else if self.media.gesture.is_some() {
@@ -544,6 +584,8 @@ impl Draw {
         self.drag = None;
         self.picking = false;
         self.dab.gesture = None;
+        self.pixel_cancel();
+        self.psel_cancel();
         self.media.gesture = None;
         self.snap_show = SnapShow::default();
         self.select_cancel(cx);
@@ -555,6 +597,8 @@ impl Draw {
         let tool = Tool::of(&cx.store.ui().tool);
         let was = self.hover;
         self.hover = Some((e.x, e.y));
+        // A polygon waiting for its next corner follows the pointer.
+        self.px.rubber_to((e.x, e.y));
         self.cursor = Cursor::Default;
         match tool {
             Some(Tool::Brush | Tool::Pencil) => {
@@ -820,7 +864,7 @@ impl Draw {
     /// `live`, where `fits` says whether the canvas can show a box of the page as a picture to slide (a move then costs nothing to
     /// draw again); where it cannot, the shapes are made again as they go.
     pub fn live_with(&self, store: &Store, fits: &dyn Fn(&fl_doc::shape_kinds::ShapeBox) -> bool) -> Option<Live> {
-        if let Some(d) = self.dab_live().or_else(|| self.media_live()) {
+        if let Some(d) = self.dab_live().or_else(|| self.px.live()).or_else(|| self.media_live()) {
             return Some(Live::Dab(d));
         }
         if let Some((_, st)) = &self.stroke {
@@ -855,7 +899,7 @@ pub fn pencil_brush(size: f64) -> fl_format::types::BrushSettings {
 }
 
 /// The active layer is a pixel layer, so the Brush paints dabs on it.
-fn on_pixel_layer(store: &Store) -> bool {
+pub(super) fn on_pixel_layer(store: &Store) -> bool {
     active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("pixel"))
 }
 

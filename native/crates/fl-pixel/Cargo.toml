@@ -1,0 +1,14 @@
+[package]
+name = "fl-pixel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-doc = { path = "../fl-doc" }
+fl-pen = { path = "../fl-pen" }
+fl-dab = { path = "../fl-dab" }
+serde_json.workspace = true
+
+[dev-dependencies]
+flate2 = "1"

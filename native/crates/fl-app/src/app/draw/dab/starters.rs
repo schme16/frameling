@@ -1,0 +1,92 @@
+//! The pixel brushes that come with Frameling (`src/brushes/pixelStarters.ts`): a few plain pixel brushes, shapes, scatter and picture tips,
+//! sketching and inking brushes, smooth edges, and the vector brushes' look-alikes. They never change and can't be deleted. Written by
+//! `test/native/pixel.gen.test.ts` into `native/goldens/pixel/starters.json`, so this list and today's can never drift apart.
+
+use serde_json::Value;
+use std::sync::OnceLock;
+
+static DATA: &str = include_str!("../../../../../../goldens/pixel/starters.json");
+
+/// What a starter holds: a dab brush (the pixel brush's own engine), a soft paint tool, or a dry medium (chalk, charcoal, pencil).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Dab,
+    Soft,
+    Dry,
+}
+
+#[derive(Clone, Debug)]
+pub struct Starter {
+    pub id: String,
+    pub name: String,
+    pub group: String,
+    pub kind: Kind,
+    /// The dab brush as saved (`cleanDab`'s output), for a dab starter; the whole spec otherwise.
+    pub spec: Value,
+}
+
+pub struct Starters {
+    /// The groups, in the order the picker lists them.
+    pub groups: Vec<String>,
+    /// The brush a fresh install starts with (`DEFAULT_DAB`).
+    pub default_dab: Value,
+    pub list: Vec<Starter>,
+}
+
+impl Starters {
+    /// The dab starters of one group.
+    pub fn in_group<'a>(&'a self, group: &'a str) -> impl Iterator<Item = &'a Starter> {
+        self.list.iter().filter(move |s| s.group == group && s.kind == Kind::Dab)
+    }
+
+    /// The starter whose brush is exactly this one (so the picker can show which is in hand).
+    pub fn matching(&self, brush: &Value) -> Option<&Starter> {
+        self.list.iter().find(|s| s.kind == Kind::Dab && &s.spec == brush)
+    }
+}
+
+pub fn all() -> &'static Starters {
+    static ALL: OnceLock<Starters> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let v: Value = serde_json::from_str(DATA).expect("the starters read");
+        let groups = v["groups"].as_array().into_iter().flatten().filter_map(|g| g.as_str().map(String::from)).collect();
+        let list = v["starters"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                let spec = &s["pixel"];
+                let kind = match spec["kind"].as_str()? {
+                    "dab" => Kind::Dab,
+                    "soft" => Kind::Soft,
+                    _ => Kind::Dry,
+                };
+                let spec = if kind == Kind::Dab { spec["dab"].clone() } else { spec.clone() };
+                Some(Starter { id: s["id"].as_str()?.into(), name: s["name"].as_str()?.into(), group: s["group"].as_str()?.into(), kind, spec })
+            })
+            .collect();
+        Starters { groups, default_dab: v["defaultDab"].clone(), list }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fl_dab::spec::DabBrush;
+
+    #[test]
+    fn every_starter_reads_and_the_groups_hold_them() {
+        let a = all();
+        assert!(a.list.iter().filter(|s| s.kind == Kind::Dab).count() >= 59, "the dab starters");
+        for s in &a.list {
+            assert!(a.groups.contains(&s.group), "{} sits in a group", s.name);
+            if s.kind == Kind::Dab {
+                // A starter's brush is already clean, so reading it again changes nothing that matters.
+                let b = DabBrush::clean(&s.spec);
+                assert!(b.size >= 1.0, "{}", s.name);
+            }
+        }
+        assert_eq!(DabBrush::clean(&a.default_dab).size, 6.0);
+        assert!(a.matching(&a.list[0].spec).is_some());
+    }
+}
