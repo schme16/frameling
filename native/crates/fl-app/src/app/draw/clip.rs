@@ -72,6 +72,8 @@ pub enum ToolCmd {
     Flatten,
     /// What the options of the Edit points and Width tools asked for (`gestures/`).
     Gest(super::gestures::GAct),
+    /// The Transform tool's commands: apply, put back, pivot to the middle (`transform/cmds.rs`).
+    Xform(super::transform::XCmd),
 }
 
 #[derive(Default)]
@@ -210,6 +212,10 @@ impl Draw {
                 }
             }
         }
+        // The Transform tool takes Escape and the arrow keys while it is in hand.
+        if self.xf_intercept(&c, cx) {
+            return;
+        }
         // On a pixel layer the selection is of pixels.
         if self.pixel_cmd(&c, cx) {
             return;
@@ -249,6 +255,7 @@ impl Draw {
             ToolCmd::Clone(c) => self.clone_cmd(c, cx),
             ToolCmd::Flatten => self.flatten_brush(cx),
             ToolCmd::Gest(a) => self.gest_act(a, cx),
+            ToolCmd::Xform(x) => self.xf_cmd(x, cx),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);
@@ -304,6 +311,7 @@ impl Draw {
     pub(super) fn sync_clip_flags(&self) {
         self.set_clip_flag(super::commands::HAS_PIXELS, self.px.clip.is_some());
         self.set_clip_flag(super::commands::HAS_PIXEL_SELECTION, self.px.sel.is_some() || self.px.float.is_some());
+        self.set_clip_flag(super::commands::XFORM_DIRTY, self.xf_dirty());
     }
 
     fn copy_selected(&mut self, store: &Store) {

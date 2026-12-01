@@ -1026,7 +1026,7 @@ impl Draw {
         }
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let (w, h) = pixel_grid(store.doc(), layer);
-        let edges = self.px.selection().filter(|m| m.width == w && m.height == h).map(|m| mask_edges(&m)).unwrap_or_default();
+        let edges = self.xf_shown_mask().or_else(|| self.px.selection()).filter(|m| m.width == w && m.height == h).map(|m| mask_edges(&m)).unwrap_or_default();
         let (mut marquee, mut lasso) = (None, None);
         match &self.px.sg {
             Some(Gesture::Box { start, cur, size, .. }) => {

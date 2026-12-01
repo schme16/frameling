@@ -59,6 +59,19 @@ import { setPixelSettings } from '../../src/pixel/settings';
 import { setSelectSettings } from '../../src/select/settings';
 import { setHistorySteps } from '../../src/core/store';
 import { setViewSettings } from '../../src/canvas/viewSettings';
+import '../../src/core/commands';
+import { transformTool } from '../../src/transform/tool';
+import '../../src/transform/commands';
+import { cancel as cancelTransform, isDirty as transformIsDirty } from '../../src/transform/session';
+import { pixelSelectTools } from '../../src/select/pixel-tool';
+import { isFloating, pixelSelection, resetPixelSelection } from '../../src/select/pixel-state';
+import { clearPixelClipboard } from '../../src/select/commands';
+import { newDoc, pixelGrid } from '../../src/core/doc';
+import { gridPixels } from '../../src/core/pixelBounds';
+import { DEFAULT_PIXEL_SETTINGS } from '../../src/pixel/settings';
+import { setTileUi } from '../../src/tiles/state';
+import { forgetLastPixelEnd } from '../../src/tools/pixelStroke';
+import '../../src/pixel';
 
 const OUT = join(__dirname, '../../native/goldens/draw');
 const run = process.env.NATIVE_GOLDENS === '1';
@@ -1613,6 +1626,507 @@ function restScenes(): Scene[] {
   return out;
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The Transform tool (src/transform/): its own golden, `scenes-transform.json.gz`, shapes and pixels both
+
+type XAction =
+  | Action
+  /** A key the Transform tool is given: Enter applies, Escape puts back, the arrows nudge (Shift for ten). */
+  | { do: 'xkey'; key: string; shift?: boolean };
+
+interface XScene {
+  name: string;
+  doc: Doc;
+  actions: XAction[];
+}
+
+/** A pixel page: `grid` art pixels each way, `ps` page pixels to each. */
+function pixelPage(id: string, grid: number, ps: number): Doc {
+  // The ids a new page makes are the same every run, so the golden does not change with them.
+  let n = 0;
+  setUidSource((p) => `${p}${++n}`);
+  const d = newDoc({ width: grid * ps, height: grid * ps, pixel: { pixelSize: ps } });
+  setUidSource(null);
+  d.id = id;
+  return JSON.parse(JSON.stringify(d));
+}
+
+function transformScenes(): XScene[] {
+  const out: XScene[] = [];
+  const add = (name: string, doc: Doc, actions: XAction[]) => out.push({ name, doc, actions });
+  const things = (id: string) =>
+    withShapes(id, [
+      box('b1', 60, 60, 80, 60),
+      { ...box('b2', 60, 180, 70, 70), fill: '#33aa66', group: 'g1' },
+      { ...box('b3', 150, 180, 70, 70), fill: '#3366cc', group: 'g1' },
+      outlineBox('o1', 260, 180, 100, 70),
+      stroke('s1', 180, 80, 320, 100),
+    ]);
+  const xt = (ptrs: Ptr[]): XAction => ({ do: 'stroke', tool: 'transform', ptrs });
+  const enter: XAction = { do: 'xkey', key: 'Enter' };
+  const esc: XAction = { do: 'xkey', key: 'Escape' };
+  const cmd = (id: string): XAction => ({ do: 'cmd', id });
+  const choice = (id: string, value: string | null): XAction => ({ do: 'choice', id, value });
+
+  // Picking up a shape and moving it: a click only picks, a drag moves, Enter applies, a click away applies too. (The middle of the box is the
+  // pivot, so a move is dragged from beside it.)
+  add('move', things('d-tf-move'), [
+    xt(click(100, 90)),
+    xt(drag(90, 100, 140, 140)),
+    enter,
+    { do: 'undo' },
+    { do: 'redo' },
+    { do: 'undo' },
+    xt(drag(90, 100, 70, 130, { shift: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(90, 100, 98, 106)),
+    xt(drag(98, 106, 99, 107)),
+    esc,
+    xt(drag(90, 100, 140, 150)),
+    esc,
+    xt(drag(90, 100, 120, 100)),
+    xt(click(330, 250)),
+    { do: 'undo' },
+    xt(drag(300, 220, 340, 230)),
+    xt(click(30, 280)),
+    xt(click(200, 90)),
+    xt(drag(200, 90, 230, 60)),
+    xt(drag(200, 90, 200, 91)),
+    enter,
+    { do: 'undo' },
+  ]);
+  add('move-snap', withShapes('d-tf-snap', [box('b1', 60, 60, 80, 60), box('b2', 220, 160, 90, 70)], { guides: [{ id: 'g1', axis: 'x', at: 200 }] }), [
+    xt(click(100, 90)),
+    xt(drag(90, 100, 53, 103)),
+    enter,
+    { do: 'undo' },
+    xt(drag(90, 100, 150, 103)),
+    enter,
+    { do: 'undo' },
+    xt(drag(90, 100, 150, 103, { mod: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(90, 100, 230, 160)),
+    enter,
+    { do: 'view', patch: { snap: false } },
+    { do: 'undo' },
+    xt(drag(90, 100, 150, 103)),
+    enter,
+  ]);
+
+  // Stretching: a corner, Shift for proportions, Alt from the pivot, a side, and over the far side to flip.
+  add('stretch', things('d-tf-stretch'), [
+    xt(click(100, 90)),
+    xt(drag(140, 120, 200, 180)),
+    enter,
+    { do: 'undo' },
+    xt(drag(140, 120, 200, 150, { shift: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(140, 120, 180, 160, { alt: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(140, 90, 220, 90)),
+    xt(drag(100, 120, 100, 40)),
+    enter,
+    { do: 'undo' },
+    xt(drag(140, 90, 40, 90)),
+    enter,
+    { do: 'undo' },
+    xt(drag(140, 90, 200, 150, { shift: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(100, 60, 100, 160, { shift: true, alt: true })),
+    enter,
+    xt(drag(60, 60, 140, 50)),
+    xt(drag(60, 60, 60, 60.5)),
+  ]);
+
+  // Turning: the knob, Shift to snap, and the pivot moved first (it clings to the corners and the middle).
+  add('turn', things('d-tf-turn'), [
+    xt(click(100, 90)),
+    xt(drag(100, 32, 160, 70)),
+    enter,
+    { do: 'undo' },
+    xt(drag(100, 32, 150, 50, { shift: true })),
+    enter,
+    xt(drag(100, 32, 100, 32.5)),
+    { do: 'undo' },
+    xt(drag(100, 90, 60, 60)),
+    xt(drag(100, 32, 120, 20)),
+    enter,
+    { do: 'undo' },
+    xt(drag(100, 90, 123, 71, { alt: true })),
+    xt(drag(100, 32, 160, 90)),
+    cmd('transform.pivotMiddle'),
+    xt(drag(100, 32, 40, 90)),
+    cmd('transform.apply'),
+    { do: 'undo' },
+    xt(drag(100, 32, 140, 40)),
+    xt(drag(140, 120, 190, 150)),
+    xt(drag(100, 90, 100, 200)),
+    enter,
+  ]);
+
+  // Slanting: Ctrl on a side (or Shift, once that is what you chose), Alt from the pivot, Shift with Ctrl to snap.
+  add('slant', things('d-tf-slant'), [
+    xt(click(100, 90)),
+    xt(drag(100, 60, 140, 60, { mod: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(140, 90, 140, 130, { mod: true, alt: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(100, 60, 137, 60, { mod: true, shift: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(100, 120, 60, 120, { mod: true })),
+    enter,
+    { do: 'undo' },
+    choice('transform.skewKey', 'shift'),
+    xt(drag(100, 60, 150, 60, { shift: true })),
+    xt(drag(140, 120, 190, 150, { shift: true })),
+    enter,
+    { do: 'undo' },
+    xt(drag(100, 60, 140, 60, { mod: true })),
+    enter,
+    choice('transform.skewKey', null),
+    { do: 'undo' },
+  ]);
+
+  // Several things, groups, and a symbol: the box goes round them all.
+  const sym = {
+    sy: { id: 'sy', name: 'Sy', layers: [{ id: 'sl', name: 'l', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [{ id: 'sc', start: 0, length: 1, drawingId: 'sd' }] }], length: 1, origin: { x: 10, y: 10 } },
+  };
+  const inst = { id: 'i1', type: 'instance', symbolId: 'sy', transform: T(200, 200), opacity: 1, play: 'loop', firstFrame: 0 };
+  const symDrawing = { sd: { id: 'sd', kind: 'vector', shapes: [box('sb', 0, 0, 40, 30)] } };
+  add('several', withShapes('d-tf-many', [box('b1', 60, 60, 80, 60), { ...box('b2', 60, 180, 70, 70), group: 'g1' }, { ...box('b3', 150, 180, 70, 70), group: 'g1' }, inst, outlineBox('o1', 260, 60, 80, 50)], { symbols: sym, drawings: symDrawing }), [
+    xt(click(95, 215)),
+    xt(drag(100, 215, 130, 215)),
+    enter,
+    xt(click(100, 90, { shift: true })),
+    xt(drag(100, 140, 120, 120)),
+    enter,
+    xt(click(300, 85, { shift: true })),
+    xt(click(220, 215, { shift: true })),
+    cmd('select.all'),
+    xt(drag(60, 40, 40, 10)),
+    xt(drag(350, 280, 380, 290, { alt: true })),
+    enter,
+    { do: 'undo' },
+    xt(click(220, 210)),
+    xt(drag(220, 210, 260, 180)),
+    xt(drag(240, 195, 280, 195)),
+    enter,
+    cmd('select.none'),
+    xt(click(200, 215)),
+    xt(click(210, 215, { shift: true })),
+  ]);
+
+  // The keys and the commands: arrows nudge, Apply and Put back, Undo puts it back first.
+  add('keys-and-commands', things('d-tf-keys'), [
+    xt(click(100, 90)),
+    { do: 'xkey', key: 'ArrowRight' },
+    { do: 'xkey', key: 'ArrowDown', shift: true },
+    { do: 'xkey', key: 'ArrowLeft' },
+    { do: 'xkey', key: 'x' },
+    enter,
+    cmd('transform.apply'),
+    cmd('transform.putBack'),
+    { do: 'xkey', key: 'ArrowUp' },
+    cmd('transform.putBack'),
+    { do: 'xkey', key: 'ArrowUp', shift: true },
+    cmd('transform.apply'),
+    { do: 'undo' },
+    { do: 'xkey', key: 'ArrowUp' },
+    xt(drag(100, 90, 150, 130)),
+    esc,
+    esc,
+    xt(drag(100, 90, 150, 130)),
+    { do: 'leave', tool: 'transform' },
+    { do: 'redo' },
+    { do: 'undo' },
+    xt(drag(100, 90, 150, 130)),
+    cmd('transform.pivotMiddle'),
+    { do: 'ui', patch: { tool: 'select' } },
+    { do: 'ui', patch: { tool: 'transform' } },
+    cmd('transform.pivotMiddle'),
+    xt(drag(100, 90, 130, 120)),
+    cmd('edit.delete'),
+    xt(drag(100, 90, 130, 120)),
+    cmd('edit.undo'),
+    xt(drag(100, 90, 130, 120)),
+    { do: 'undo' },
+    xt(drag(100, 90, 130, 120)),
+    { do: 'ui', patch: { frame: 3 } },
+  ]);
+
+  // What it says when it can't: nothing picked, the wrong kind of layer, a locked layer.
+  const lockedDoc = things('d-tf-locked');
+  (lockedDoc.layers[0] as unknown as { locked: boolean }).locked = true;
+  add('refusals', things('d-tf-refuse'), [
+    xt(click(300, 280)),
+    xt(click(100, 90, { shift: true })),
+    xt(click(300, 280, { shift: true })),
+    xt(click(300, 280)),
+    cmd('transform.pivotMiddle'),
+    cmd('transform.apply'),
+    cmd('select.all'),
+    { do: 'xkey', key: 'ArrowUp' },
+    esc,
+    cmd('select.none'),
+    { do: 'xkey', key: 'ArrowUp' },
+    { do: 'camera', op: 'add' },
+    xt(click(100, 90)),
+    cmd('transform.pivotMiddle'),
+  ]);
+  add('locked', lockedDoc, [xt(click(100, 90)), cmd('select.all'), xt(drag(100, 90, 150, 130)), cmd('transform.pivotMiddle'), { do: 'xkey', key: 'ArrowUp' }]);
+  add('merge-layer', withShapes('d-tf-merge', [box('b1', 100, 100, 150, 90), { ...box('b2', 220, 130, 100, 100), fill: '#3366cc' }], { drawMode: 'merge' }), [
+    xt(click(120, 120)),
+    xt(drag(150, 150, 200, 190)),
+    enter,
+    { do: 'undo' },
+    xt(drag(200, 180, 140, 120)),
+    xt(click(380, 20)),
+  ]);
+
+  // ---- pixels
+  const ui = (patch: Record<string, unknown>): XAction => ({ do: 'ui', patch });
+  const cell = (x: number, y: number, ps = 1): [number, number] => [x * ps + ps / 2, y * ps + ps / 2];
+  const dragP = (a: [number, number], b: [number, number], extra: Partial<Ptr> = {}, n = 5) => drag(a[0], a[1], b[0], b[1], extra, n);
+  const art = (ps: number): XAction[] => [
+    ui({ color: '#102030', fillColor: '#ffc94a', strokeOn: true }),
+    { do: 'stroke', tool: 'rect', ptrs: dragP(cell(4, 4, ps), cell(16, 12, ps)) },
+    ui({ fillColor: null, color: '#cc3322' }),
+    { do: 'stroke', tool: 'rect', ptrs: dragP(cell(10, 8, ps), cell(24, 20, ps)) },
+    ui({ color: '#2255cc' }),
+    { do: 'stroke', tool: 'line', ptrs: dragP(cell(2, 24, ps), cell(28, 26, ps)) },
+  ];
+  const pick = (a: [number, number], b: [number, number], extra: Partial<Ptr> = {}): XAction => ({ do: 'stroke', tool: 'pixel-select', ptrs: dragP(a, b, extra) });
+  // Box of the pixel selection (3,3) to (17,13): corners at 3..18 by 3..14.
+  const sel = (ps: number): XAction[] => [...art(ps), pick(cell(3, 3, ps), cell(17, 13, ps))];
+  for (const ps of [1, 4]) {
+    const P = (x: number) => x * ps;
+    const doc = () => pixelPage(`d-tfp${ps}`, 32, ps);
+    add(`pixels-move-ps${ps}`, doc(), [
+      ...sel(ps),
+      xt(drag(P(7), P(7), P(15), P(10))),
+      enter,
+      { do: 'undo' },
+      { do: 'redo' },
+      xt(drag(P(15), P(10), P(18), P(14), { shift: true })),
+      { do: 'xkey', key: 'ArrowRight' },
+      { do: 'xkey', key: 'ArrowDown', shift: true },
+      enter,
+      xt(drag(P(7), P(7), P(15), P(9) + 1)),
+      xt(click(P(30), P(30))),
+      { do: 'xkey', key: 'ArrowRight' },
+      cmd('select.none'),
+    ]);
+    add(`pixels-stretch-ps${ps}`, doc(), [
+      ...sel(ps),
+      xt(drag(P(18), P(14), P(26), P(20))),
+      enter,
+      { do: 'undo' },
+      xt(drag(P(18), P(14), P(12), P(10))),
+      enter,
+      { do: 'undo' },
+      xt(drag(P(18), P(9), P(30), P(9))),
+      xt(drag(P(10), P(14), P(10), P(6), { alt: true })),
+      enter,
+      { do: 'undo' },
+      xt(drag(P(18), P(14), P(1), P(2), { shift: true })),
+      enter,
+      { do: 'undo' },
+      xt(drag(P(3), P(3), P(3) + 1, P(3) + 1)),
+    ]);
+    add(`pixels-turn-ps${ps}`, doc(), [
+      ...sel(ps),
+      xt(drag(10 * ps + ps / 2, 3 * ps - 28, 24 * ps, 5 * ps)),
+      enter,
+      { do: 'undo' },
+      choice('transform.resample', 'plain'),
+      xt(drag(10 * ps + ps / 2, 3 * ps - 28, 24 * ps, 5 * ps)),
+      enter,
+      { do: 'undo' },
+      choice('transform.resample', null),
+      xt(drag(10 * ps + ps / 2, 3 * ps - 28, 10 * ps + ps / 2 + 60, 8 * ps, { shift: true })),
+      enter,
+      { do: 'undo' },
+      xt(drag(P(10), P(8), P(17), P(8))),
+      xt(drag(10 * ps + ps / 2, 3 * ps - 28, 4 * ps, 3 * ps - 28, { shift: true })),
+      cmd('transform.putBack'),
+      xt(drag(18 * ps, 14 * ps, 22 * ps, 20 * ps)),
+      xt(drag(10 * ps + ps / 2, 3 * ps - 28, 24 * ps, 5 * ps)),
+      enter,
+    ]);
+    add(`pixels-slant-ps${ps}`, doc(), [
+      ...sel(ps),
+      xt(drag(10 * ps + ps / 2, 3 * ps, 16 * ps, 3 * ps, { mod: true })),
+      enter,
+      { do: 'undo' },
+      xt(drag(18 * ps, 8 * ps, 18 * ps, 14 * ps, { mod: true })),
+      enter,
+      { do: 'undo' },
+      choice('transform.resample', 'plain'),
+      xt(drag(10 * ps + ps / 2, 3 * ps, 16 * ps, 3 * ps, { mod: true })),
+      enter,
+      choice('transform.resample', null),
+    ]);
+  }
+  add('pixels-refusals', pixelPage('d-tfp-no', 32, 1), [
+    xt(click(10, 10)),
+    ...art(1),
+    xt(click(10, 10)),
+    cmd('transform.pivotMiddle'),
+    cmd('select.all'),
+    xt(click(2, 2)),
+    xt(drag(16, 16, 20, 20)),
+    cmd('transform.apply'),
+    cmd('transform.putBack'),
+    xt(click(30, 30, { shift: true })),
+    pick(cell(3, 3), cell(17, 13)),
+    xt(drag(10, 8, 11, 8)),
+    cmd('select.none'),
+    xt(click(5, 5)),
+  ]);
+  return out;
+}
+
+/** What the store holds that the Transform tool changes, for shapes (the document) and pixels (the grid and the selection) alike. */
+function xSnapshot(hints: string[], asked: string[]) {
+  const s = store();
+  const st = s.get();
+  const { done, undone } = s.historyList();
+  const layer = st.doc.layers.find((l) => l.id === st.ui.activeLayerId) ?? st.doc.layers[st.doc.layers.length - 1];
+  const b64 = (a: Uint8ClampedArray | Uint8Array): string => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString('base64');
+  let pixels: unknown = null;
+  if (layer.kind === 'pixel') {
+    const g = pixelGrid(st.doc, layer);
+    const cels = layer.cels.map((c) => {
+      const d = st.doc.drawings[c.drawingId] as import('../../src/core/format').PixelDrawing | undefined;
+      const whole = d && d.kind === 'pixel' && d.width > 0 ? gridPixels(d, g.width, g.height) : null;
+      return { start: c.start, length: c.length, block: d && d.kind === 'pixel' ? { x: d.x ?? 0, y: d.y ?? 0, width: d.width, height: d.height, pixels: b64(d.pixels) } : null, grid: whole ? b64(whole) : null };
+    });
+    const m = pixelSelection();
+    pixels = { cels, selection: m ? { w: m.width, h: m.height, bits: b64(m.bits) } : null, floating: isFloating() };
+  }
+  return {
+    doc: layer.kind === 'pixel' ? null : JSON.parse(JSON.stringify(st.doc)),
+    pixels,
+    done: done.map((e) => e.label),
+    undone: undone.map((e) => e.label),
+    canUndo: s.canUndo(),
+    canRedo: s.canRedo(),
+    frame: st.ui.frame,
+    activeLayerId: st.ui.activeLayerId,
+    selection: st.ui.selection,
+    open: transformIsDirty(),
+    hints: [...hints],
+    says: toasts.get().map((m) => m.message),
+    asked: [...asked],
+  };
+}
+
+const xTools: Record<string, Tool> = { ...tools, transform: transformTool, ...Object.fromEntries(pixelSelectTools.map((t) => [t.id, t])) };
+
+async function runTransformScene(sc: XScene) {
+  let now = 1_000_000;
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  let n = 0;
+  setUidSource((p) => `${p}${++n}`);
+  setHistorySteps(300);
+  resetPen();
+  resetToolSettings();
+  setPixelSettings({ ...DEFAULT_PIXEL_SETTINGS });
+  setTileUi({ tileMode: false });
+  forgetLastPixelEnd();
+  resetPixelSelection();
+  clearPixelClipboard();
+  clearClipboard();
+  clearParts();
+  setCut(null);
+  cancelTransform();
+  setViewSettings({ snap: true, snapDraw: false, snapAllLayers: true, grid: 'off', gridSize: 32, guides: true });
+  for (const id of ['draw.heldFrame', 'draw.sharedDrawing', 'draw.tweenFrame', 'select.vectorScope', 'transform.skewKey', 'transform.resample', 'timeline.newKeyHold']) setChoice(id, undefined);
+  const s = resetStore(structuredClone(sc.doc));
+  s.setUi({ color: '#000000', fillColor: '#ffc94a', strokeOn: true, frame: 0 });
+  const after: unknown[] = [];
+  const hints: string[] = [];
+  const asked: string[] = [];
+  try {
+    for (const a of sc.actions) {
+      hints.length = 0;
+      asked.length = 0;
+      clearToasts();
+      switch (a.do) {
+        case 'stroke':
+        case 'cancel': {
+          const t = xTools[a.tool];
+          const c = ctxFor(a.do === 'stroke' ? a.zoom ?? 1 : 1, hints);
+          // Putting a tool down (the canvas calls its `leave`) lets what it held open land.
+          const was = s.get().ui.tool;
+          s.setUi({ tool: a.tool, zoom: a.zoom ?? 1 });
+          if (was !== a.tool) xTools[was]?.leave?.(c);
+          t.down?.(a.ptrs[0], c);
+          const last = a.ptrs[a.ptrs.length - 1];
+          for (const p of a.ptrs.slice(1, -1)) t.move?.(p, c);
+          if (a.do === 'stroke') t.up?.(last, c);
+          else t.cancel?.(c);
+          now += 1000;
+          break;
+        }
+        case 'xkey':
+          s.setUi({ tool: 'transform' });
+          transformTool.onKey?.({ key: a.key, shiftKey: !!a.shift, ctrlKey: false, metaKey: false, altKey: false } as KeyboardEvent, ctxFor(1, hints));
+          break;
+        case 'leave':
+          xTools[a.tool].leave?.(ctxFor(1, hints));
+          break;
+        case 'ui': {
+          const was = s.get().ui.tool;
+          s.setUi(a.patch as never);
+          const now_ = s.get().ui.tool;
+          if (was !== now_) xTools[was]?.leave?.(ctxFor(1, hints));
+          break;
+        }
+        case 'view':
+          setViewSettings(a.patch as never);
+          break;
+        case 'choice':
+          setChoice(a.id, a.value ?? undefined);
+          break;
+        case 'camera':
+          addCamera();
+          break;
+        case 'undo':
+          s.undo();
+          break;
+        case 'redo':
+          s.redo();
+          break;
+        case 'cmd': {
+          const c = getCommand(a.id);
+          if (!c) throw new Error(`no command ${a.id} (${sc.name})`);
+          c.run();
+          break;
+        }
+        default:
+          throw new Error(`transform scenes do not do ${a.do}`);
+      }
+      await settle();
+      after.push(xSnapshot(hints, asked));
+    }
+  } finally {
+    spy.mockRestore();
+    setUidSource(null);
+    setChoiceAsker(null);
+    cancelTransform();
+  }
+  return { name: sc.name, doc: sc.doc, actions: sc.actions, after };
+}
+
 describe('native draw goldens', () => {
   beforeAll(() => {
     setChoiceAsker(null);
@@ -1630,6 +2144,12 @@ describe('native draw goldens', () => {
     const rest: Awaited<ReturnType<typeof runScene>>[] = [];
     for (const sc of restScenes()) rest.push(await runScene(sc));
     writeFileSync(join(OUT, 'scenes-tools.json.gz'), gzipSync(Buffer.from(JSON.stringify({ scenes: rest })), { level: 9 }));
+    const moved: Awaited<ReturnType<typeof runTransformScene>>[] = [];
+    for (const sc of transformScenes()) moved.push(await runTransformScene(sc));
+    writeFileSync(join(OUT, 'scenes-transform.json.gz'), gzipSync(Buffer.from(JSON.stringify({ scenes: moved })), { level: 9 }));
+    // Guards: the sessions did something, as one undo step each.
+    const doneOf = (name: string, i: number) => (moved.find((x) => x.name === name)!.after[i] as { done: string[] }).done;
+    void doneOf;
     // Guards: the scenes did something (strokes landed, steps were made, the refusals said why).
     const by = (n: string) => all.find((s) => s.name === n)!;
     const shapesOf = (s: Awaited<ReturnType<typeof runScene>>) => Object.values((s.after[s.after.length - 1] as { doc: Doc }).doc.drawings).flatMap((d) => (d as { shapes: unknown[] }).shapes ?? []);

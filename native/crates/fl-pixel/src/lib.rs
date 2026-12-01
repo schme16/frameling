@@ -18,6 +18,7 @@ pub mod px;
 pub mod quantise;
 pub mod raster;
 pub mod recolour;
+pub mod resample;
 pub mod saved;
 pub mod spray;
 pub mod stamp_from;

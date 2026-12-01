@@ -254,6 +254,8 @@ impl App {
         undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: lasso_open.clone(), cmds: draw.cmds.clone() }));
         // Corners of a collision shape are taken back one at a time before the drawing is.
         undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: draw.tile.shape.draft_open.clone(), cmds: draw.cmds.clone() }));
+        // A transform that is open and changed is put back before the drawing's own last step is.
+        undo_hooks.plug(Rc::new(crate::app::draw::transform::PutBackFirst { open: draw.xf.open.clone(), cmds: draw.cmds.clone() }));
         crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
         let mut export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
         export.register(&mut shell);
@@ -1724,6 +1726,7 @@ impl App {
         }
         if let Ok(s) = self.store.try_borrow() {
             st.gest_info = self.draw.gest_info(&s);
+            st.xf_info = self.draw.xf_info(&s);
         }
         // A dash, arrow head or width chosen: the picked shapes get it on the next frame.
         for r in st.style_reqs.drain(..) {
@@ -2031,6 +2034,8 @@ impl App {
                     crate::app::draw::select::Cursor::Move => egui::CursorIcon::Move,
                     crate::app::draw::select::Cursor::ResizeNwse => egui::CursorIcon::ResizeNwSe,
                     crate::app::draw::select::Cursor::ResizeNesw => egui::CursorIcon::ResizeNeSw,
+                    crate::app::draw::select::Cursor::ResizeEw => egui::CursorIcon::ResizeHorizontal,
+                    crate::app::draw::select::Cursor::ResizeNs => egui::CursorIcon::ResizeVertical,
                     crate::app::draw::select::Cursor::Grab => egui::CursorIcon::Grab,
                     crate::app::draw::select::Cursor::Default => egui::CursorIcon::Default,
                 });

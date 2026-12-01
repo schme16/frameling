@@ -78,6 +78,9 @@ pub enum Cursor {
     Move,
     ResizeNwse,
     ResizeNesw,
+    /// The Transform tool's side handles: left and right, and up and down.
+    ResizeEw,
+    ResizeNs,
     Grab,
 }
 
@@ -267,7 +270,7 @@ fn picked_shared_in(slot: &mut Option<(PickedKey, Rc<Vec<Value>>, Option<ShapeBo
 
 /// The ids of the shapes a move leaves out of the page, and a number that names that page: the same for the same shapes of the same
 /// drawing, so a page drawn ahead is the one the move wants.
-fn hide_of(drawing_id: &str, originals: &[Value]) -> (Rc<std::collections::HashSet<String>>, u64) {
+pub(super) fn hide_of(drawing_id: &str, originals: &[Value]) -> (Rc<std::collections::HashSet<String>>, u64) {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     drawing_id.hash(&mut h);
@@ -278,7 +281,7 @@ fn hide_of(drawing_id: &str, originals: &[Value]) -> (Rc<std::collections::HashS
     (Rc::new(ids), (h.finish() >> 2) | (1 << 61))
 }
 
-fn selected_on(d: &Value, selection: &[String]) -> Vec<Value> {
+pub(super) fn selected_on(d: &Value, selection: &[String]) -> Vec<Value> {
     let want: std::collections::HashSet<&str> = selection.iter().map(String::as_str).collect();
     list(d, "shapes").iter().filter(|v| s(v, "id").is_some_and(|id| want.contains(id))).cloned().collect()
 }
@@ -309,7 +312,7 @@ impl Draw {
     }
 
     /// The topmost shape under a point, as its index in the drawing's shapes.
-    fn top_hit(&mut self, store: &fl_doc::store::Store, d: &Value, x: f64, y: f64, tol: f64) -> Option<usize> {
+    pub(super) fn top_hit(&mut self, store: &fl_doc::store::Store, d: &Value, x: f64, y: f64, tol: f64) -> Option<usize> {
         self.ensure_hits(store, d);
         self.sel.hits.as_ref().and_then(|(_, _, idx)| idx.top_at(list(d, "shapes"), store.doc(), &self.kinds, x, y, tol))
     }

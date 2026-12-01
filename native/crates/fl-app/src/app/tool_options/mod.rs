@@ -13,6 +13,7 @@ pub mod misc_cmds;
 mod select_ui;
 pub mod mirror_ui;
 mod gest_ui;
+mod xform_ui;
 mod media;
 mod retouch;
 mod preview;
@@ -186,6 +187,7 @@ impl ToolOptionsPanel {
             "width" if !pixel => self.width_options(ui, s),
             "shape-builder" if !pixel => self.builder_options(ui, s),
             "notes" => self.notes_options(ui, s),
+            "transform" => self.transform_options(ui, cx, s),
             "zoom" => self.zoom_options(ui, cx, s),
             "camera" => self.camera_options(ui, cx, s),
             "motion-path" => controls::tip(ui, s, "Draw the line the in-betweens travel along. Lift the pen and they follow it. Pick \"Follow the selected line\" instead to use a line you already drew."),

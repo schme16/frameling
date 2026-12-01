@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The tools this wave draws with, as the registry knows them.
-pub const TOOLS: &[&str] = &["brush", "pencil", "eraser", "text", "rect", "ellipse", "line", "polygon", "star", "fill", "select", "select-lasso", "select-polygon", "select-magnetic", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal", "pen", "points", "zoom", "camera", "motion-path", "shape-hints", "shape-builder", "notes", "hand"];
+pub const TOOLS: &[&str] = &["brush", "pencil", "eraser", "text", "rect", "ellipse", "line", "polygon", "star", "fill", "select", "select-lasso", "select-polygon", "select-magnetic", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal", "pen", "points", "zoom", "camera", "motion-path", "shape-hints", "shape-builder", "notes", "hand", "transform"];
 
 /// The commands that work on the selection: id, what they queue, and the keys the registry gives them.
 pub const SELECTION: &[(&str, ToolCmd)] = &[
@@ -46,6 +46,9 @@ pub const SELECTION: &[(&str, ToolCmd)] = &[
 pub const HAS_SHAPES: u8 = 1;
 pub const HAS_PIXELS: u8 = 2;
 pub const HAS_PIXEL_SELECTION: u8 = 4;
+/// A transform is open with something changed (Apply and Put back are on), and there is a box to put the pivot in the middle of.
+pub const XFORM_DIRTY: u8 = 8;
+pub const XFORM_BOX: u8 = 16;
 
 fn enabled(cmd: &ToolCmd, store: &Store, flags: u8) -> bool {
     let clip_has = flags & HAS_SHAPES != 0;
@@ -90,6 +93,7 @@ pub fn merge_layer(store: &Store) -> Option<(String, String, bool)> {
 }
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue, cmds: &Rc<RefCell<Vec<ToolCmd>>>, clip_has: &Rc<std::cell::Cell<u8>>) {
+    super::transform::register(table, store, cmds, clip_has);
     for id in TOOLS {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
