@@ -133,6 +133,8 @@ pub struct CanvasView {
     live_key: Option<(u64, u64, (u32, u32))>,
     /// The document with the eraser's shapes in it, made once for a rub-out.
     erased_doc: Option<serde_json::Value>,
+    /// Which move the page's picture (without the shapes being moved) was made for.
+    moved_gen: Option<u64>,
     /// When the newest pen sample behind what is on screen arrived (`pen::sample::clock`), and what it came to once the card had it.
     pub live_latency: Option<LiveLatency>,
     pen_arrived: Option<f64>,
@@ -198,6 +200,7 @@ impl CanvasView {
             live_ver: 0,
             live_key: None,
             erased_doc: None,
+            moved_gen: None,
             live_latency: None,
             pen_arrived: None,
             live_tex: None,
@@ -237,7 +240,23 @@ impl CanvasView {
                     }
                 }
             }
-            _ => self.erased_doc = None,
+            Some(Live::Moved { drawing_id, serial, hide, .. }) => {
+                // The page without what is being moved, made once for the whole move; the moved shapes have a picture of their own.
+                if self.moved_gen != Some(*serial) || self.erased_doc.is_none() {
+                    let mut doc = store.doc().clone();
+                    if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(drawing_id.as_str())) {
+                        if let Some(serde_json::Value::Array(list)) = d.get_mut("shapes") {
+                            list.retain(|v| !v.get("id").and_then(|i| i.as_str()).is_some_and(|i| hide.contains(i)));
+                        }
+                    }
+                    self.erased_doc = Some(doc);
+                    self.moved_gen = Some(*serial);
+                }
+            }
+            _ => {
+                self.erased_doc = None;
+                self.moved_gen = None;
+            }
         }
         if version != self.live_ver {
             self.pen_arrived = arrived.or(self.pen_arrived);
@@ -600,7 +619,11 @@ impl CanvasView {
     fn draw_key(&self, store: &Store, size: (u32, u32), dpr: f64) -> DrawKey {
         let mut traced: Vec<String> = self.traced.iter().cloned().collect();
         traced.sort();
-        let erased = if matches!(self.live, Some(Live::Erased { .. })) { self.live_ver.max(1) } else { 0 };
+        let erased = match &self.live {
+            Some(Live::Erased { .. }) => self.live_ver.max(1),
+            Some(Live::Moved { serial, .. }) => (1 << 40) + serial,
+            _ => 0,
+        };
         DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced, erased }
     }
 
@@ -714,9 +737,13 @@ impl CanvasView {
     /// The stroke being drawn, on a transparent picture of its own over the page's: only this is drawn again as the line grows, the
     /// page's picture stays as it was. (The eraser has no picture of its own: its shapes are in the page's.)
     fn paint_live(&mut self, ui: &egui::Ui, store: &Store, rect: egui::Rect, dpr: f64) {
-        let Some(Live::Stroke(shape)) = &self.live else {
-            self.live_key = None;
-            return;
+        let (live_shapes, bounds) = match &self.live {
+            Some(Live::Stroke(shape)) => (vec![shape.clone()], None),
+            Some(Live::Moved { moved, bounds, .. }) => (moved.clone(), Some(*bounds)),
+            _ => {
+                self.live_key = None;
+                return;
+            }
         };
         let size = compose::target_size(self.win, dpr);
         let key = (self.live_ver, self.stats.drawn, size);
@@ -739,10 +766,23 @@ impl CanvasView {
                 colours: &self.colours,
                 traced: &self.traced,
             };
-            let live_doc = crate::app::draw::live::stroke_doc(store.doc(), shape.clone());
-            // Only the part of the window the line has reached is drawn.
-            let pts: Vec<(f64, f64)> = shape["points"].as_array().into_iter().flatten().filter_map(|p| Some((p["x"].as_f64()?, p["y"].as_f64()?))).collect();
-            let reach = shape["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + shape["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
+            let live_doc = crate::app::draw::live::shapes_doc(store.doc(), live_shapes);
+            let xy = |p: &serde_json::Value| Some((p["x"].as_f64()?, p["y"].as_f64()?));
+            let (pts, reach): (Vec<(f64, f64)>, f64) = match (&self.live, bounds) {
+                (_, Some(b)) => (vec![(b.x, b.y), (b.x + b.w, b.y + b.h)], 0.0),
+                (Some(Live::Stroke(shape)), None) => {
+                    // A line's points, or a shape's (its corners and curve handles).
+                    let mut pts: Vec<(f64, f64)> = shape["points"].as_array().into_iter().flatten().filter_map(xy).collect();
+                    for sp in shape["paths"].as_array().into_iter().flatten() {
+                        for p in sp["points"].as_array().into_iter().flatten() {
+                            pts.extend([xy(p), xy(&p["c1"]), xy(&p["c2"])].into_iter().flatten());
+                        }
+                    }
+                    let reach = if shape["paths"].is_array() { shape["stroke"]["width"].as_f64().unwrap_or(0.0) * 2.0 + 4.0 } else { shape["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + shape["brush"]["tip"]["size"].as_f64().unwrap_or(0.0) };
+                    (pts, reach)
+                }
+                _ => return,
+            };
             let (origin, size) = compose::live_region(&frame, &pts, reach);
             let scene = compose::build_live_scene(&frame, &live_doc, origin, size);
             self.live_at = (origin, compose::target_size(self.win, dpr));

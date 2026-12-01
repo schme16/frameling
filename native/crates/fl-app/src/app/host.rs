@@ -108,7 +108,8 @@ impl App {
             shell.register_demo(v == "all", |id| log::info!("ran {id}"));
         }
         hand_over(&registry, &mut shell, &store);
-        crate::app::draw::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices);
+        let draw = crate::app::draw::Draw::new();
+        crate::app::draw::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &draw.cmds, &draw.clip_has);
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
         let mut dock = Dock::new(&shell.registry, shell.dock_pref());
@@ -121,7 +122,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw: crate::app::draw::Draw::new(), live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0 };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0 };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -418,6 +419,7 @@ impl App {
     /// (`self.pen.frame().outs`); until they are here it is only checked by eye, with `--pen-debug`.
     fn pen_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         self.pen.begin_frame(ctx, frame);
+        self.draw.enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };
         let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());
@@ -425,7 +427,7 @@ impl App {
         // The Hand tool and Space move the page; the other tools are not here yet, and the page moves for them as well.
         self.canvas.hand_tool = !drawing;
         // A tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what a brush stroke would be told.
-        let tool = if fl_pen::settings::PEN_TOOLS.contains(&tool.as_str()) { tool } else { "brush".to_string() };
+        let tool = if drawing || fl_pen::settings::PEN_TOOLS.contains(&tool.as_str()) { tool } else { "brush".to_string() };
         self.pen.gate = Some(crate::app::pen::Gate { rect, ctx: ctx.clone() });
         let canvas = &self.canvas;
         let hand = canvas.space_held() || !drawing;
@@ -438,7 +440,7 @@ impl App {
     fn draw_frame(&mut self) {
         let zoom = self.canvas.zoom();
         let mut store = self.store.borrow_mut();
-        if !self.pen.frame().outs.is_empty() {
+        {
             let outs = self.pen.frame().outs.clone();
             let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom };
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Down { .. })) {
@@ -448,15 +450,21 @@ impl App {
             }
             let t0 = std::time::Instant::now();
             self.draw.apply(&outs, &mut cx);
+            // What came since the last frame: the answers to a question, and the commands the shell queued.
+            self.draw.frame(&mut cx);
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
                 self.settle_ms = t0.elapsed().as_secs_f64() * 1000.0;
-            }
-            if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
                 self.summary_due = true;
             }
             for h in self.draw.hints.drain(..) {
                 self.canvas.hint(h);
             }
+            for m in self.draw.says.drain(..) {
+                self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+            }
+        }
+        if !self.shell.env.pointer_over_canvas {
+            self.draw.hover_gone();
         }
         // The layers a drawing was just started on over the last one keep the ghost showing under them.
         let frame = store.ui().frame;
@@ -480,10 +488,30 @@ impl App {
                 l.total_ms / (l.frames.max(1) as f64), l.worst_ms, l.frames, st.live_scene_ms, st.live_draw_ms, m.slow_frames, m.frames, m.worst_frame * 1000.0, self.settle_ms, st.scene_ms, st.draw_ms, self.dock_ms
             );
         }
+        let Some(rect) = self.dock.st.canvas else { return };
+        {
+            // What the tools draw over the page: the selection's box and handles, the ring, the snap lines.
+            let p = self.shell.palette();
+            let inks = crate::app::draw::marks::Inks { ink: p.grape, snap: p.rose };
+            let canvas = &self.canvas;
+            let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("tools overlay"))).with_clip_rect(rect);
+            let store = self.store.borrow();
+            let tool = store.ui().tool.clone();
+            crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
+            if self.shell.env.pointer_over_canvas {
+                ctx.set_cursor_icon(match self.draw.cursor {
+                    crate::app::draw::select::Cursor::Crosshair => egui::CursorIcon::Crosshair,
+                    crate::app::draw::select::Cursor::Move => egui::CursorIcon::Move,
+                    crate::app::draw::select::Cursor::ResizeNwse => egui::CursorIcon::ResizeNwSe,
+                    crate::app::draw::select::Cursor::ResizeNesw => egui::CursorIcon::ResizeNeSw,
+                    crate::app::draw::select::Cursor::Grab => egui::CursorIcon::Grab,
+                    crate::app::draw::select::Cursor::Default => egui::CursorIcon::Default,
+                });
+            }
+        }
         if !self.pen.debug_on() {
             return;
         }
-        let Some(rect) = self.dock.st.canvas else { return };
         let canvas = &self.canvas;
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("pen debug"))).with_clip_rect(rect);
         self.pen.paint_debug(&painter, rect, &|d| canvas.doc_to_window((d[0], d[1]), rect));

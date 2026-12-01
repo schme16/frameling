@@ -73,6 +73,8 @@ struct Run {
     pen: PenSettings,
     now: std::rc::Rc<std::cell::Cell<f64>>,
     hints: Vec<String>,
+    says: Vec<String>,
+    asked: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
 }
 
 fn choices() -> Choices {
@@ -90,7 +92,10 @@ impl Run {
         let now = std::rc::Rc::new(std::cell::Cell::new(1_000_000.0));
         let n = now.clone();
         store.clock = Box::new(move || n.get());
-        Run { store, draw: Draw::new(), choices: choices(), pen: PenSettings::default(), now, hints: Vec::new() }
+        let mut draw = Draw::new();
+        // The goldens' scenes pull nothing onto anything unless they say so.
+        draw.snap.snap_draw = false;
+        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), says: Vec::new(), asked: Default::default() }
     }
 
     fn store_ref(&self) -> &Store {
@@ -99,6 +104,20 @@ impl Run {
 
     fn cx(&mut self, zoom: f64) -> (Cx<'_>, &mut Draw) {
         (Cx { store: &mut self.store, choices: &self.choices, pen: &self.pen, zoom }, &mut self.draw)
+    }
+
+    /// A frame passes: the answers that came and the commands queued are taken.
+    fn settle(&mut self) {
+        let (mut cx, draw) = self.cx(1.0);
+        draw.frame(&mut cx);
+        self.hints.append(&mut self.draw.hints);
+        self.says.append(&mut self.draw.says);
+    }
+
+    fn command(&mut self, id: &str) {
+        let (_, cmd) = commands::SELECTION.iter().find(|(c, _)| *c == id).unwrap_or_else(|| panic!("command {id}"));
+        self.draw.cmds.borrow_mut().push(cmd.clone());
+        self.settle();
     }
 
     fn stroke(&mut self, tool: &str, ptrs: &[ToolPointer], zoom: f64, cancel: bool) {
@@ -113,11 +132,12 @@ impl Run {
             draw.move_to(p, &mut cx);
         }
         if cancel {
-            draw.cancel();
+            draw.cancel(&mut cx);
         } else {
             draw.up(ptrs.last().unwrap(), &mut cx);
         }
         self.hints.append(&mut self.draw.hints);
+        self.settle();
         self.now.set(self.now.get() + 1000.0);
     }
 }
@@ -143,6 +163,10 @@ fn the_tools_make_the_same_steps_as_todays() {
         for (i, a) in sc["actions"].as_array().unwrap().iter().enumerate() {
             let at = format!("{name} action {i} ({})", a["do"]);
             run.hints.clear();
+            run.says.clear();
+            if a["do"] != "asker" {
+                run.asked.borrow_mut().clear();
+            }
             match a["do"].as_str().unwrap() {
                 "stroke" | "cancel" => {
                     let ptrs: Vec<ToolPointer> = a["ptrs"].as_array().unwrap().iter().map(ptr).collect();
@@ -151,27 +175,65 @@ fn the_tools_make_the_same_steps_as_todays() {
                 }
                 "ui" => {
                     let p = &a["patch"];
+                    // The fields the store watches go through its own patch (a new frame brings the selection along).
+                    run.store.set_ui(fl_doc::store::UiPatch {
+                        frame: p.get("frame").and_then(Value::as_f64),
+                        active_layer_id: p.get("activeLayerId").and_then(Value::as_str).map(|l| Some(l.to_string())),
+                        selection: p.get("selection").and_then(Value::as_array).map(|sel| sel.iter().filter_map(|v| v.as_str().map(String::from)).collect()),
+                        tool: p.get("tool").and_then(Value::as_str).map(String::from),
+                        ..Default::default()
+                    });
                     run.store.set_ui_with(|ui| {
-                        if let Some(f) = p.get("frame").and_then(Value::as_f64) {
-                            ui.frame = f;
-                        }
-                        if let Some(l) = p.get("activeLayerId").and_then(Value::as_str) {
-                            ui.active_layer_id = Some(l.to_string());
-                        }
                         if let Some(c) = p.get("color").and_then(Value::as_str) {
                             ui.color = c.to_string();
                         }
                         if let Some(b) = p.get("brush") {
                             ui.brush = serde_json::from_value(b.clone()).unwrap();
                         }
+                        if let Some(c) = p.get("fillColor") {
+                            ui.fill_color = c.as_str().map(String::from);
+                        }
+                        if let Some(b) = p.get("strokeOn").and_then(Value::as_bool) {
+                            ui.stroke_on = b;
+                        }
                     });
                 }
                 "toolSettings" => {
-                    if let Some(v) = a["patch"].get("pencilSize").and_then(Value::as_f64) {
+                    let p = &a["patch"];
+                    let n = |k: &str| p.get(k).and_then(Value::as_f64);
+                    let t = |k: &str| p.get(k).and_then(Value::as_str).map(String::from);
+                    if let Some(v) = n("pencilSize") {
                         run.draw.settings.pencil_size = v;
                     }
-                    if let Some(v) = a["patch"].get("eraserSize").and_then(Value::as_f64) {
+                    if let Some(v) = n("eraserSize") {
                         run.draw.settings.eraser_size = v;
+                    }
+                    if let Some(v) = n("shapeStroke") {
+                        run.draw.shape.stroke = v;
+                    }
+                    if let Some(v) = n("cornerRadius") {
+                        run.draw.shape.corner_radius = v;
+                    }
+                    if let Some(v) = n("polygonSides") {
+                        run.draw.shape.polygon_sides = v;
+                    }
+                    if let Some(v) = n("starPoints") {
+                        run.draw.shape.star_points = v;
+                    }
+                    if let Some(v) = n("starInner") {
+                        run.draw.shape.star_inner = v;
+                    }
+                    if let Some(v) = t("lineDash") {
+                        run.draw.shape.line.line_dash = Some(v);
+                    }
+                    if let Some(v) = t("lineWidth") {
+                        run.draw.shape.line.line_width = Some(v);
+                    }
+                    if let Some(v) = t("arrowStart") {
+                        run.draw.shape.line.arrow_start = Some(v);
+                    }
+                    if let Some(v) = t("arrowEnd") {
+                        run.draw.shape.line.arrow_end = Some(v);
                     }
                 }
                 "penTool" => {
@@ -191,9 +253,63 @@ fn the_tools_make_the_same_steps_as_todays() {
                 "undo" => run.store.undo(),
                 "redo" => run.store.redo(),
                 "wait" => run.now.set(run.now.get() + a["ms"].as_f64().unwrap()),
+                "cmd" => run.command(a["id"].as_str().unwrap()),
+                "view" => {
+                    let p = &a["patch"];
+                    if let Some(b) = p.get("snapDraw").and_then(Value::as_bool) {
+                        run.draw.snap.snap_draw = b;
+                    }
+                    if let Some(b) = p.get("snap").and_then(Value::as_bool) {
+                        run.draw.snap.snap = b;
+                    }
+                    if let Some(b) = p.get("snapAllLayers").and_then(Value::as_bool) {
+                        run.draw.snap.snap_all_layers = b;
+                    }
+                    if let Some(g) = p.get("grid").and_then(Value::as_str) {
+                        run.draw.snap.grid = if g == "square" { crate::app::snap::Grid::Square } else { crate::app::snap::Grid::Off };
+                    }
+                    if let Some(g) = p.get("gridSize").and_then(Value::as_f64) {
+                        run.draw.snap.grid_size = g;
+                    }
+                }
+                "fillOptions" => {
+                    let p = &a["patch"];
+                    if let Some(g) = p.get("gap").and_then(Value::as_str) {
+                        run.draw.fill.gap = match g {
+                            "none" => bucket::Gap::None,
+                            "medium" => bucket::Gap::Medium,
+                            "large" => bucket::Gap::Large,
+                            _ => bucket::Gap::Small,
+                        };
+                    }
+                    if let Some(b) = p.get("onTop").and_then(Value::as_bool) {
+                        run.draw.fill.on_top = b;
+                    }
+                    if let Some(b) = p.get("allLayers").and_then(Value::as_bool) {
+                        run.draw.fill.all_layers = b;
+                    }
+                }
+                "asker" => {
+                    run.asked.borrow_mut().clear();
+                    match a["answers"].as_object() {
+                        None => run.choices.set_asker(None),
+                        Some(table) => {
+                            let table = table.clone();
+                            let asked = run.asked.clone();
+                            // The sheet answers at once with what the scene says (or is closed with no answer).
+                            run.choices.set_asker(Some(std::rc::Rc::new(move |def, reply| {
+                                asked.borrow_mut().push(def.id.clone());
+                                reply(table.get(&def.id).filter(|v| !v.is_null()).map(|v| fl_doc::choices::Answer { value: v["value"].as_str().unwrap().to_string(), remember: v["remember"].as_bool().unwrap() }));
+                            })));
+                        }
+                    }
+                }
                 other => panic!("{other}"),
             }
             let want = &sc["after"][i];
+            if std::env::var("DRAW_DEBUG").is_ok_and(|v| name.starts_with(&v)) {
+                eprintln!("{at}: {}", serde_json::to_string(&run.store.doc()["drawings"]).unwrap());
+            }
             close(run.store.doc(), &want["doc"], 1e-9, &format!("{at}: doc"));
             let (done, undone) = run.store.history_list();
             assert_eq!(json!(labels(&done)), want["done"], "{at}: the steps done");
@@ -201,6 +317,9 @@ fn the_tools_make_the_same_steps_as_todays() {
             assert_eq!(run.store.can_undo(), want["canUndo"], "{at}");
             assert_eq!(run.store.can_redo(), want["canRedo"], "{at}");
             assert_eq!(json!(run.hints), want["hints"], "{at}: what the tool said");
+            assert_eq!(json!(run.says), want["says"], "{at}: what the commands said");
+            assert_eq!(json!(run.asked.borrow().clone()), want["asked"], "{at}: what was asked");
+            assert_eq!(json!(run.store.ui().selection), want["selection"], "{at}: selection");
             assert_eq!(run.store.ui().frame, want["frame"].as_f64().unwrap(), "{at}: frame");
         }
         set_uid_source(None);
@@ -292,7 +411,8 @@ fn the_tool_commands_pick_the_tool_the_way_the_rail_does() {
     let doc = scenes()[0]["doc"].clone();
     let store = std::rc::Rc::new(std::cell::RefCell::new(Store::new(doc)));
     let mut table = crate::app::shell::commands::CommandTable::default();
-    commands::register(&mut table, &store, &choices());
+    let (asks, draw) = (crate::app::ask::Queue::new(false), Draw::new());
+    commands::register(&mut table, &store, &choices(), &asks, &draw.cmds, &draw.clip_has);
     for id in ["pencil", "eraser", "brush"] {
         let Some(crate::app::shell::commands::Action::Handler(h)) = table.get(&format!("tools.{id}")) else { panic!("tools.{id} has a handler") };
         (h.run)();
@@ -303,14 +423,16 @@ fn the_tool_commands_pick_the_tool_the_way_the_rail_does() {
     assert!(!store.borrow().can_undo());
     // "Eraser rubs out just the bit" flips the choice both ways.
     let c = choices();
-    commands::register(&mut table, &store, &c);
+    commands::register(&mut table, &store, &c, &asks, &draw.cmds, &draw.clip_has);
     let Some(crate::app::shell::commands::Action::Handler(h)) = table.get("eraser.bit") else { panic!("eraser.bit has a handler") };
     assert!((h.checked.as_ref().unwrap())());
     (h.run)();
     assert_eq!(c.current_choice("eraser.vectorWay").as_deref(), Some("whole"));
+    assert_eq!(asks.toasts().last().map(|t| t.msg.clone()).as_deref(), Some("The eraser now removes whole lines."), "it says so");
     assert!(!(h.checked.as_ref().unwrap())());
     (h.run)();
     assert_eq!(c.current_choice("eraser.vectorWay").as_deref(), Some("bit"));
+    assert_eq!(asks.toasts().last().map(|t| t.msg.clone()).as_deref(), Some("The eraser now rubs out just the bit you drag over."));
 }
 
 #[test]

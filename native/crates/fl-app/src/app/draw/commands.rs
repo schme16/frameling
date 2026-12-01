@@ -1,18 +1,62 @@
-//! The drawing tools' commands, handed to the shell's table so the palette, the menus and the keys (B, P and E) run them one way
-//! (`tools.brush`, `tools.pencil` and `tools.eraser` from `src/ui/dynamic.ts`, and `eraser.bit` from `src/tools/eraser.ts`). The
-//! registry already lists them; this says the native app does them. Picking a tool sets the one field the tool rail sets too
-//! (`ui.tool`), so the two agree.
+//! The drawing tools' commands, handed to the shell's table so the palette, the menus and the keys run them one way: picking a tool
+//! (`tools.<id>` from `src/ui/dynamic.ts`), `eraser.bit` (`src/tools/eraser.ts`), and what you do with the selection
+//! (`src/tools/edit-commands.ts`). The registry already lists them; this says the native app does them. Picking a tool sets the one
+//! field the tool rail sets too (`ui.tool`), so the two agree. The selection's commands only queue a `ToolCmd`: the tools run it on
+//! the next frame, the same way they run a pen stroke.
 
+use super::clip::{selected_shapes, Arrange, ToolCmd};
+use crate::app::ask::{Queue, ToastOpts};
 use crate::app::shell::commands::{CommandTable, Handler};
 use fl_doc::choices::Choices;
+use fl_doc::jv::{list, s};
 use fl_doc::store::{Store, UiPatch};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The tools this wave draws with, as the registry knows them.
-pub const TOOLS: &[&str] = &["brush", "pencil", "eraser"];
+pub const TOOLS: &[&str] = &["brush", "pencil", "eraser", "rect", "ellipse", "line", "polygon", "star", "fill", "select", "select-lasso", "select-polygon"];
 
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices) {
+/// The commands that work on the selection: id, what they queue, and the keys the registry gives them.
+pub const SELECTION: &[(&str, ToolCmd)] = &[
+    ("select.all", ToolCmd::SelectAll),
+    ("select.none", ToolCmd::SelectNone),
+    ("edit.delete", ToolCmd::Delete),
+    ("edit.duplicate", ToolCmd::Duplicate),
+    ("edit.copy", ToolCmd::Copy),
+    ("edit.cut", ToolCmd::Cut),
+    ("edit.paste", ToolCmd::Paste),
+    ("select.flipH", ToolCmd::Flip { horizontal: true }),
+    ("select.flipV", ToolCmd::Flip { horizontal: false }),
+    ("arrange.forward", ToolCmd::Arrange(Arrange::Forward)),
+    ("arrange.backward", ToolCmd::Arrange(Arrange::Backward)),
+    ("arrange.front", ToolCmd::Arrange(Arrange::Front)),
+    ("arrange.back", ToolCmd::Arrange(Arrange::Back)),
+    ("select.nudgeLeft", ToolCmd::Nudge { dx: -1.0, dy: 0.0 }),
+    ("select.nudgeRight", ToolCmd::Nudge { dx: 1.0, dy: 0.0 }),
+    ("select.nudgeUp", ToolCmd::Nudge { dx: 0.0, dy: -1.0 }),
+    ("select.nudgeDown", ToolCmd::Nudge { dx: 0.0, dy: 1.0 }),
+    ("select.nudgeLeftMore", ToolCmd::Nudge { dx: -10.0, dy: 0.0 }),
+    ("select.nudgeRightMore", ToolCmd::Nudge { dx: 10.0, dy: 0.0 }),
+    ("select.nudgeUpMore", ToolCmd::Nudge { dx: 0.0, dy: -10.0 }),
+    ("select.nudgeDownMore", ToolCmd::Nudge { dx: 0.0, dy: 10.0 }),
+];
+
+/// `enabled` for each: they need a selection, a drawing with shapes, or something copied.
+fn enabled(cmd: &ToolCmd, store: &Store, clip_has: bool) -> bool {
+    let ui = store.ui();
+    let has_selection = !selected_shapes(store).is_empty();
+    match cmd {
+        ToolCmd::SelectAll => super::active_shapes(store).len() > 0,
+        ToolCmd::SelectNone => !ui.selection.is_empty(),
+        ToolCmd::Paste => {
+            let (li, _) = super::active_layer(store.doc(), ui.active_layer_id.as_deref());
+            clip_has && li.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("vector"))
+        }
+        _ => has_selection,
+    }
+}
+
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue, cmds: &Rc<RefCell<Vec<ToolCmd>>>, clip_has: &Rc<std::cell::Cell<bool>>) {
     for id in TOOLS {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
@@ -25,11 +69,19 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
         table.register(&format!("tools.{id}"), h);
     }
     // "Eraser rubs out just the bit": on, the eraser cuts lines; off, it removes whole lines.
-    let (c1, c2) = (choices.clone(), choices.clone());
+    let (c1, c2, q) = (choices.clone(), choices.clone(), asks.clone());
     let h = Handler::new(move || {
         let next = if c1.current_choice("eraser.vectorWay").as_deref() == Some("whole") { "bit" } else { "whole" };
         c1.set_choice("eraser.vectorWay", Some(next));
+        q.toast(if next == "bit" { "The eraser now rubs out just the bit you drag over." } else { "The eraser now removes whole lines." }, ToastOpts::default());
     })
     .checked(move || c2.current_choice("eraser.vectorWay").as_deref() != Some("whole"));
     table.register("eraser.bit", h);
+    // What you do with the selection.
+    for (id, cmd) in SELECTION {
+        let (q, c) = (cmds.clone(), cmd.clone());
+        let (st, has, c2) = (store.clone(), clip_has.clone(), cmd.clone());
+        let h = Handler::new(move || q.borrow_mut().push(c.clone())).enabled(move || st.try_borrow().map(|s| enabled(&c2, &s, has.get())).unwrap_or(true));
+        table.register(id, if matches!(cmd, ToolCmd::Nudge { .. }) { h.repeats() } else { h });
+    }
 }
