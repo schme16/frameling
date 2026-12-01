@@ -41,6 +41,7 @@ import { WheelStream, ZOOM_SPEED_SCALE, type ZoomSpeed } from './wheelStream';
 import { overlayMatrix, STAGE_TOOLS, toLayerSpace } from '../rig/pose';
 import { meaningOfPress } from '../tablet/buttons';
 import { penFields } from '../tablet/input';
+import { liftPointer, releaseWentMissing } from '../tablet/stream';
 import { penTools } from '../tablet/tool';
 import { getPen, markPenSeen, PEN_TOOLS, type PenTool } from '../tablet/settings';
 import { PenFilter } from '../penmods/filter';
@@ -957,7 +958,7 @@ export class CanvasEngine {
       // A lifted pen reports no pressure, so the last real sample's pen fields stand for it.
       const last = this.lastPtr;
       const raw = e ? this.toPointer(e) : last;
-      const up = raw && last && (!e || e.pointerType === 'pen') ? { ...raw, pressure: last.pressure, hasPressure: last.hasPressure, tiltX: last.tiltX, tiltY: last.tiltY, twist: last.twist } : raw;
+      const up = raw && last ? liftPointer(raw, last, !e || e.pointerType === 'pen') : raw;
       if (up) {
         let lift = up;
         if (this.penFilter) {
@@ -999,13 +1000,9 @@ export class CanvasEngine {
 
   /** A move with no release before it: the button is no longer down, or a pen's tip has lifted but a barrel button is held. */
   private releaseWentMissing(g: Exclude<Gesture, { kind: 'pinch' }>, e: PointerEvent): boolean {
-    if (e.pointerType === 'pen' && e.pressure > 0) this.penPressed = true;
-    if (e.pointerType !== 'pen' && e.pointerType !== 'mouse') return false;
-    // A tool that is drawn by hovering carries on with no button and no pressure.
-    if (g.kind === 'tool' && g.tool.hoverDrag) return false;
-    if (e.buttons === 0) return true;
-    // Pressure 0 only counts once this stroke has had some (the first sample of a press may read 0).
-    return e.pointerType === 'pen' && e.pressure === 0 && this.penPressed;
+    const r = releaseWentMissing(e, this.penPressed, g.kind === 'tool' && !!g.tool.hoverDrag);
+    this.penPressed = r.penPressed;
+    return r.missing;
   }
 
   /** The pointer's capture went away with no release (the page lost it): the gesture it held is over. */

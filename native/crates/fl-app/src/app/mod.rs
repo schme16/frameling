@@ -3,6 +3,7 @@
 pub mod canvas;
 pub mod dock;
 pub mod host;
+pub mod pen;
 pub mod prefs;
 pub mod shell;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.

@@ -12,6 +12,7 @@ path = "src/main.rs"
 fl-format = { path = "../fl-format" }
 fl-render = { path = "../fl-render" }
 fl-doc = { path = "../fl-doc" }
+fl-pen = { path = "../fl-pen" }
 fl-geom = { path = "../fl-geom" }
 serde_json.workspace = true
 kurbo = "0.13"
@@ -27,9 +28,21 @@ resvg = { version = "0.48", default-features = false }
 anyhow.workspace = true
 eframe.workspace = true
 egui.workspace = true
+raw-window-handle = "0.6"
 log.workspace = true
 env_logger.workspace = true
 
 # Where the monitors are, so a floating panel left on a screen that is gone comes back onto one that isn't (X11 only: Wayland doesn't tell).
 [target.'cfg(target_os = "linux")'.dependencies]
-x11rb = { version = "0.13", default-features = false, features = ["randr"] }
+x11rb = { version = "0.13", default-features = false, features = ["randr", "xinput"] }
+# The pen on Wayland: the compositor's tablet protocol (X11 has its own listener; both are in `app/pen/`).
+octotablet = { version = "0.1.0", default-features = false, features = ["wayland-tablet-unstable-v2"] }
+
+# Windows: the Pointer Input API's pen info (`app/pen/win.rs`), read in front of the window's own message handler. Written from Barro's, not yet run on Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+# macOS: AppKit's tablet events (`app/pen/mac.rs`), through a local event monitor. Not yet run on a Mac.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSEvent", "NSResponder"] }
+block2 = "0.6"

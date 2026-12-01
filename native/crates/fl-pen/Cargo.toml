@@ -1,0 +1,13 @@
+[package]
+name = "fl-pen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+# V8's Math.tan, atan, atan2, sin and cos are fdlibm; libm is the same family, so the angles come out the same.
+libm = "0.2"
+
+[dev-dependencies]
+flate2 = "1"
