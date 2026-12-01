@@ -2,7 +2,7 @@
 //! shape, exactly the one the canvas fills), pixel layers become one rectangle per run of same-coloured pixels, so nothing is
 //! lost. Layers combine with opacity, blend modes, clipping and masks, and folders become named groups.
 //!
-//! Left for a later version, and said in the notes that come back: effects (SVG filters), text and particles, bent (skinned)
+//! Left for a later version, and said in the notes that come back: effects (SVG filters), particles, bent (skinned)
 //! drawings, angular and diamond gradients, and the blend modes, masks and effects inside a symbol.
 
 use fl_doc::camera::{camera_view_at, layer_camera_matrix};
@@ -376,6 +376,7 @@ impl<'a> Ctx<'a> {
                 with_defs(&defs, format!("<path d=\"{d}\"{a} fill-rule=\"evenodd\"/>"))
             }
             "path" => self.path_shape_to_svg(sh),
+            "text" => fl_text::svg::text_to_svg(sh),
             other => {
                 self.note(format!("{other} shapes were left out of the SVG for now."));
                 String::new()
@@ -860,7 +861,7 @@ pub fn frame_svg_export(doc: &Value, blobs: &Blobs, frame: f64, opts: SvgOptions
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));
     let w = js_round(dw * opts.scale).max(1.0);
     let h = js_round(dh * opts.scale).max(1.0);
-    let mut cx = Ctx { doc, blobs, frame, kinds: Kinds::new(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame) };
+    let mut cx = Ctx { doc, blobs, frame, kinds: fl_text::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame) };
     let tree = layer_tree(doc);
     let include = |l: &Value| jv::truthy(l.get("visible")) && !jv::truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);

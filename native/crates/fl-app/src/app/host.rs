@@ -78,6 +78,9 @@ pub struct App {
     pub files: Files,
     /// File > Export: the Export window and its worker (`export/`).
     pub export: crate::app::export::Export,
+    /// Swap fonts: the command raises the flag, the window (`draw/swap_ui.rs`) reads the drawing's fonts and lowers it.
+    swap: crate::app::draw::swap_ui::SwapWindow,
+    open_swap: crate::app::draw::text_commands::OpenSwap,
     /// The colours used lately and the fill the theme goes with (the Colours panel and the tools share them).
     recent: Rc<RefCell<crate::app::colours::Recent>>,
     theme_fill: Rc<RefCell<String>>,
@@ -162,13 +165,15 @@ impl App {
         crate::app::tool_options::line_cmds::register(&mut shell.commands, &store, &tool_state);
         crate::app::tool_options::mirror_ui::register(&mut shell.commands, &tool_state, &shell.asks);
         crate::app::draw::media::commands::register(&mut shell.commands, &store, &tool_state);
+        let open_swap = crate::app::draw::text_commands::OpenSwap::default();
+        crate::app::draw::text_commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &open_swap);
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
         if let Some(h) = args.timeline_h {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, recent, theme_fill, tool_state, tool_version: 0, lasso_open };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, tool_version: 0, lasso_open };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -517,6 +522,10 @@ impl eframe::App for App {
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
         self.export.show(&ctx, &mut self.shell);
+        if self.open_swap.take() {
+            self.swap.start(&self.store.borrow(), &self.shell.prefs_win.choices);
+        }
+        self.swap.show(&ctx, &self.store, &self.shell.prefs_win.choices, &self.shell.asks);
         // The one tip that is wanted, drawn last so it sits over everything.
         crate::app::shell::tip::draw(&ctx, self.shell.palette(), self.shell.look());
         if let Some(cpu) = frame.info().cpu_usage {
@@ -627,6 +636,11 @@ impl App {
             let t0 = std::time::Instant::now();
             let _p = crate::app::prof::span("draw.apply");
             self.draw.apply(&outs, &mut cx);
+            // The typing of a frame, while text is being typed into (the Text tool reads the keys, as the pen's samples are read above).
+            if self.draw.text.active() {
+                let events = ctx.input(|i| i.events.clone());
+                self.draw.text_events(&events, ctx, &mut cx);
+            }
             // What came since the last frame: the answers to a question, and the commands the shell queued.
             self.draw.frame(&mut cx);
             // A held airbrush builds up on a clock of its own.
@@ -699,6 +713,7 @@ impl App {
             let tool = store.ui().tool.clone();
             let _p = crate::app::prof::span("overlay");
             crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
+            crate::app::draw::text::focus_and_ime(ctx, rect, &|d| canvas.doc_to_window(d, rect), &self.draw, &store);
             if self.shell.env.pointer_over_canvas {
                 ctx.set_cursor_icon(match self.draw.cursor {
                     crate::app::draw::select::Cursor::Crosshair => egui::CursorIcon::Crosshair,

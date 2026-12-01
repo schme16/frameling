@@ -186,8 +186,13 @@ pub(crate) struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, leave: None, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
+        Builder { doc, leave: None, blobs, frame, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
     }
+}
+
+/// The shape kinds the picture knows how to pose: text (animated text carries its frame).
+fn kinds() -> Kinds {
+    fl_text::kind::kinds()
 }
 
 /// The colour of a CSS hex string, with `alpha` times its own alpha.
@@ -338,7 +343,36 @@ impl Builder<'_> {
                     }
                 }
             }
+            "text" => self.text(sh, m),
             other => self.flag(&format!("{other} shapes")),
+        }
+    }
+
+    /// Text: the letters as filled outlines in the text's colour (`fl-text` works out where each goes). A line that is not turned has
+    /// its baseline put on a whole pixel, as the canvas draws text, and pieces that are fully opaque are joined into one path.
+    fn text(&mut self, sh: &Value, m: &Affine) {
+        let color = s(sh, "color").unwrap_or("#000000");
+        let full = *m * Affine::new(fl_text::draw::text_matrix(sh));
+        let c = full.as_coeffs();
+        let axis_aligned = c[1].abs() < 1e-9 && c[2].abs() < 1e-9;
+        let pieces = fl_text::draw::pieces(sh);
+        let opaque = pieces.iter().all(|p| p.alpha >= 1.0);
+        let mut joined = BezPath::new();
+        for p in pieces {
+            let mut at = full;
+            if axis_aligned && p.upright {
+                let oy = (full * Point::new(p.origin.0, p.origin.1)).y;
+                at = Affine::translate((0.0, (oy + 0.5).floor() - oy)) * full;
+            }
+            let path = p.path.transformed(&at);
+            if opaque {
+                joined.extend(path.elements().iter().copied());
+            } else {
+                self.fill(&path, Fill::NonZero, Paint::Solid(colour(color, p.alpha)), m);
+            }
+        }
+        if opaque && !joined.elements().is_empty() {
+            self.fill(&joined, Fill::NonZero, Paint::Solid(colour(color, 1.0)), m);
         }
     }
 

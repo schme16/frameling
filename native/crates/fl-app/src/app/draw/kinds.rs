@@ -1,8 +1,7 @@
 //! The kinds of shape beyond the drawing basics, as the tools know them (`src/particles/kind.ts`, `src/text/kind.ts`): the box each
-//! takes up and how it is moved about. An emitter is a box round its centre; text has no layout in the native app yet (no fonts to
-//! measure it with), so for now it is a small box at the point it sits on: enough to pick it up and move it, not its true outline.
+//! takes up and how it is moved about. An emitter is a box round its centre; text is `fl-text`'s: its true box, from the layout.
 
-use fl_doc::jv::{f, f_or};
+use fl_doc::jv::f;
 use fl_doc::shape_kinds::{ShapeBox, ShapeKind, ShapeKinds};
 use fl_doc::symbols::{apply_mat, decompose, transform_matrix, Mat};
 use fl_geom::matrix::multiply;
@@ -36,15 +35,6 @@ fn transform_placed(s: &Value, m: &Mat) -> Value {
 pub fn kinds() -> ShapeKinds {
     let mut k = ShapeKinds::new();
     k.register(ShapeKind { type_name: "particles".into(), bounds: Box::new(emitter_box), transform: Box::new(transform_placed), moving: Some(Box::new(|_| true)), pose: None });
-    k.register(ShapeKind {
-        type_name: "text".into(),
-        bounds: Box::new(|s| {
-            let t = &s["transform"];
-            ShapeBox { x: f_or(t, "x", 0.0) - 4.0, y: f_or(t, "y", 0.0) - 4.0, w: 8.0, h: 8.0 }
-        }),
-        transform: Box::new(transform_placed),
-        moving: None,
-        pose: None,
-    });
+    fl_text::kind::register(&mut k);
     k
 }

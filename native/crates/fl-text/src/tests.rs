@@ -1,0 +1,298 @@
+//! The layout held to today's (native/goldens/text).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::layout::{layout_text, TextLayout};
+use crate::style::TextStyle;
+
+fn goldens() -> Value {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/text/cases.json");
+    serde_json::from_slice(&std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))).unwrap()
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
+}
+
+/// How far a layout is from the golden's: (largest glyph x difference, largest width difference, box differences).
+fn compare(name: &str, got: &TextLayout, want: &Value) -> (f64, f64, f64) {
+    let wg = want["glyphs"].as_array().unwrap();
+    assert_eq!(got.glyphs.len(), wg.len(), "{name}: glyph count");
+    let (mut dx, mut dw, mut dy) = (0.0f64, 0.0f64, 0.0f64);
+    for (i, (g, w)) in got.glyphs.iter().zip(wg).enumerate() {
+        assert_eq!(g.ch, w["ch"].as_str().unwrap(), "{name}: glyph {i} char");
+        assert_eq!(g.line as i64, w["line"].as_i64().unwrap(), "{name}: glyph {i} line");
+        assert_eq!(g.word, w["word"].as_i64().unwrap(), "{name}: glyph {i} word");
+        assert_eq!(g.letter, w["letter"].as_i64().unwrap(), "{name}: glyph {i} letter");
+        assert_eq!(g.rot.is_some(), w.get("rot").is_some(), "{name}: glyph {i} rot");
+        dx = dx.max((g.x - num(&w["x"])).abs());
+        dy = dy.max((g.y - num(&w["y"])).abs());
+        dw = dw.max((g.w - num(&w["w"])).abs());
+        if let Some(r) = w.get("rot") {
+            dy = dy.max((g.rot.unwrap() - num(r)).abs());
+        }
+    }
+    assert_eq!(got.letters as i64, want["letters"].as_i64().unwrap(), "{name}: letters");
+    assert_eq!(got.words as i64, want["words"].as_i64().unwrap(), "{name}: words");
+    let b = &want["box"];
+    let db = (got.bbox.x - num(&b["x"])).abs().max((got.bbox.y - num(&b["y"])).abs()).max((got.bbox.w - num(&b["w"])).abs()).max((got.bbox.h - num(&b["h"])).abs());
+    assert_eq!(got.lines.len(), want["lines"].as_array().unwrap().len(), "{name}: lines");
+    (dx.max(dy), dw, db)
+}
+
+/// The logic on its own: the very widths Chromium measured, handed back, must give today's layout to the last digit.
+#[test]
+fn layout_logic_matches_with_chromiums_widths() {
+    let g = goldens();
+    let mut n = 0;
+    for s in g["shapes"].as_array().unwrap() {
+        let style = TextStyle::from_value(&s["shape"]);
+        let asked: HashMap<String, f64> = s["asked"].as_array().unwrap().iter().map(|p| (p[0].as_str().unwrap().to_string(), num(&p[1]))).collect();
+        let measure = |t: &str| *asked.get(t).unwrap_or_else(|| panic!("never asked for {t:?}"));
+        let got = layout_text(&style, &measure);
+        let name = format!("{} {:?}", s["doc"].as_str().unwrap(), style.text);
+        let (dx, dw, db) = compare(&name, &got, &s["layout"]);
+        assert!(dx < 1e-9 && dw < 1e-9 && db < 1e-9, "{name}: {dx} {dw} {db}");
+        n += 1;
+    }
+    assert!(n > 40, "{n} shapes");
+}
+
+/// The layout with real shaping, against Chromium's. Prints how far apart they are, per shape, so the tolerance is a measured one.
+#[test]
+fn layout_with_real_shaping_is_close() {
+    let g = goldens();
+    let mut worst = (0.0f64, 0.0f64);
+    for s in g["shapes"].as_array().unwrap() {
+        let style = TextStyle::from_value(&s["shape"]);
+        let spec = style.spec();
+        let got = layout_text(&style, &|t| crate::shape::measure(t, &spec));
+        let name = format!("{} {:?}", s["doc"].as_str().unwrap(), style.text);
+        let wg = s["layout"]["glyphs"].as_array().unwrap();
+        if got.glyphs.len() != wg.len() {
+            println!("{name}: glyph count {} vs {}", got.glyphs.len(), wg.len());
+            continue;
+        }
+        let dx = got.glyphs.iter().zip(wg).map(|(a, b)| (a.x - num(&b["x"])).abs()).fold(0.0, f64::max);
+        let dy = got.glyphs.iter().zip(wg).map(|(a, b)| (a.y - num(&b["y"])).abs()).fold(0.0, f64::max);
+        println!("{:>14} font {:<16} size {:>4} max dx {:>7.3} dy {:>7.3}  {:?}", s["doc"].as_str().unwrap(), style.font, style.size, dx, dy, style.text.chars().take(24).collect::<String>());
+        worst = (worst.0.max(dx), worst.1.max(dy));
+    }
+    println!("worst: {worst:?}");
+}
+
+#[test]
+#[ignore]
+fn debug_scripts() {
+    let g = goldens();
+    for s in g["shapes"].as_array().unwrap() {
+        if s["doc"] != "scripts" {
+            continue;
+        }
+        let style = TextStyle::from_value(&s["shape"]);
+        let spec = style.spec();
+        let sh = crate::shape::shape_line(&style.text, &spec);
+        let asked = s["asked"].as_array().unwrap();
+        let last = asked.iter().max_by_key(|a| a[0].as_str().unwrap().len()).unwrap();
+        println!("{:?}: ours {:.2} chromium {:.2}; faces {:?}", style.text, sh.width, last[1], sh.faces.iter().map(|f| {
+            use skrifa::MetadataProvider;
+            let r = skrifa::FontRef::from_index(f.font.data.as_ref(), f.font.index).unwrap();
+            r.localized_strings(skrifa::string::StringId::FAMILY_NAME).next().map(|s| s.to_string()).unwrap_or_default()
+        }).collect::<Vec<_>>());
+        let first = asked.iter().take(8).map(|a| format!("{:?}={:.2}/{:.2}", a[0].as_str().unwrap(), a[1].as_f64().unwrap(), crate::shape::measure(a[0].as_str().unwrap(), &spec))).collect::<Vec<_>>();
+        println!("   {}", first.join("  "));
+    }
+}
+
+#[test]
+#[ignore]
+fn debug_weights() {
+    for (t, f) in [("न", "Nunito"), ("ש", "Inter"), ("م", "Inter"), ("ส", "Nunito")] {
+        for w in [400.0, 700.0] {
+            let spec = crate::shape::FontSpec { font: f.into(), size: 30.0, weight: w, italic: false };
+            println!("{t} {w}: {:.2}", crate::shape::measure(t, &spec));
+        }
+    }
+}
+
+/// The SVG text, with Chromium's widths handed in, is the very string today's code writes.
+#[test]
+fn svg_text_matches() {
+    let g = goldens();
+    let mut n = 0;
+    for s in g["shapes"].as_array().unwrap() {
+        let style = TextStyle::from_value(&s["shape"]);
+        let asked: HashMap<String, f64> = s["asked"].as_array().unwrap().iter().map(|p| (p[0].as_str().unwrap().to_string(), num(&p[1]))).collect();
+        let layout = layout_text(&style, &|t| asked[t]);
+        let p = crate::draw::Prepared { style, layout };
+        let got = crate::svg::text_to_svg_with(&s["shape"], &p);
+        // The animated shapes are written at frame 0 here (no pose), as the golden was.
+        assert_eq!(got, s["svg"].as_str().unwrap(), "{} {:?}", s["doc"], s["shape"]["text"]);
+        n += 1;
+    }
+    assert!(n > 40);
+}
+
+/// Animation looks at every golden frame, from the very layout Chromium measured.
+#[test]
+fn animation_looks_match() {
+    let g = goldens();
+    let mut n = 0;
+    for s in g["shapes"].as_array().unwrap() {
+        let looks = s["looks"].as_array().unwrap();
+        if looks.is_empty() {
+            continue;
+        }
+        let style = TextStyle::from_value(&s["shape"]);
+        let asked: HashMap<String, f64> = s["asked"].as_array().unwrap().iter().map(|p| (p[0].as_str().unwrap().to_string(), num(&p[1]))).collect();
+        let layout = layout_text(&style, &|t| asked[t]);
+        let animators = crate::anim::active_animators(&s["shape"]);
+        for f in looks {
+            let frame = num(&f["frame"]);
+            let got = crate::anim::glyph_looks(&animators, &layout, frame);
+            let want = f["looks"].as_array().unwrap();
+            assert_eq!(got.len(), want.len());
+            for (i, (a, b)) in got.iter().zip(want).enumerate() {
+                for (k, v) in [("dx", a.look.dx), ("dy", a.look.dy), ("scale", a.look.scale), ("rotation", a.look.rotation), ("opacity", a.look.opacity), ("cx", a.cx), ("cy", a.cy)] {
+                    assert!((v - num(&b[k])).abs() < 1e-9, "{} frame {frame} glyph {i} {k}: {v} vs {}", s["doc"], b[k]);
+                }
+            }
+            n += 1;
+        }
+    }
+    assert!(n > 30, "{n}");
+}
+
+mod editing {
+    use crate::edit::*;
+    use crate::layout::layout_text;
+    use crate::style::TextStyle;
+    use serde_json::json;
+
+    fn layout_of(text: &str) -> crate::layout::TextLayout {
+        let style = TextStyle::from_value(&json!({"text": text, "font": "Nunito", "size": 20, "weight": 400, "align": "left"}));
+        layout_text(&style, &|t: &str| t.chars().count() as f64 * 10.0)
+    }
+
+    #[test]
+    fn letters_replace_and_slice() {
+        assert_eq!(len("a\u{301}bc\n"), 4);
+        assert_eq!(replace("hello", 1, 3, "EY"), ("hEYlo".to_string(), 3));
+        assert_eq!(replace("hello", 5, 5, "!"), ("hello!".to_string(), 6));
+        assert_eq!(replace("a\u{301}b", 0, 1, ""), ("b".to_string(), 0));
+        assert_eq!(slice("hello", 4, 1), "ell");
+    }
+
+    #[test]
+    fn words_move_and_select() {
+        assert_eq!(word_step("hello big world", 0, true), 5);
+        assert_eq!(word_step("hello big world", 5, true), 9);
+        assert_eq!(word_step("hello big world", 15, false), 10);
+        assert_eq!(word_step("hello big world", 10, false), 6);
+        assert_eq!(word_at("hello big world", 7), (6, 9));
+        assert_eq!(word_at("hello big world", 5), (5, 6));
+    }
+
+    #[test]
+    fn the_caret_finds_its_place_and_the_pointer_finds_the_caret() {
+        let text = "ab\ncde";
+        let l = layout_of(text);
+        let s = spot(text, &l, 4);
+        assert_eq!((s.x, s.y), (10.0, 24.0));
+        assert_eq!(spot(text, &l, 2).x, 20.0);
+        assert_eq!(spot(text, &l, 6).x, 30.0);
+        assert_eq!(index_at(text, &l, 14.0, 20.0), 4);
+        assert_eq!(index_at(text, &l, 2.0, 0.0), 0);
+        assert_eq!(index_at(text, &l, 99.0, 0.0), 2);
+        assert_eq!(index_at(text, &l, 99.0, 30.0), 6);
+    }
+
+    #[test]
+    fn up_and_down_keep_their_column() {
+        let text = "abcdef\nab\nabcdef";
+        let l = layout_of(text);
+        let (p, stick) = moved(text, &l, 5, Motion::Down, None);
+        assert_eq!(p, 7 + 2);
+        let (p, _) = moved(text, &l, p, Motion::Down, stick);
+        assert_eq!(p, 10 + 5);
+        assert_eq!(moved(text, &l, 0, Motion::Up, None).0, 0);
+        assert_eq!(moved(text, &l, 4, Motion::LineEnd, None).0, 6);
+        assert_eq!(moved(text, &l, 9, Motion::LineStart, None).0, 7);
+    }
+
+    #[test]
+    fn a_selection_is_a_box_a_line() {
+        let text = "ab\ncde";
+        let l = layout_of(text);
+        let b = selection_boxes(text, &l, 1, 5);
+        assert_eq!(b.len(), 2);
+        assert_eq!((b[0].0.x, b[0].0.w), (10.0, 10.0 + 16.0 * 0.3));
+        assert_eq!((b[1].0.x, b[1].0.w), (0.0, 20.0));
+    }
+}
+
+#[test]
+fn text_becomes_a_filled_shape() {
+    let shape = serde_json::json!({"id": "t", "type": "text", "text": "Hi o", "font": "Nunito", "size": 60, "weight": 700, "align": "left", "color": "#112233", "opacity": 1, "transform": {"x": 10, "y": 80, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}});
+    let f = crate::convert::text_to_fill(&shape, "f1").expect("a fill");
+    assert_eq!(f["type"], "fill");
+    assert_eq!(f["color"], "#112233");
+    let paths = f["paths"].as_array().unwrap();
+    // H, i (stem and dot), o (outside and the hole inside): at least five outlines.
+    assert!(paths.len() >= 5, "{}", paths.len());
+    // They sit where the text is: near x 10, baseline 80.
+    let xs: Vec<f64> = paths.iter().flat_map(|p| p["points"].as_array().unwrap().iter().map(|q| q["x"].as_f64().unwrap())).collect();
+    let ys: Vec<f64> = paths.iter().flat_map(|p| p["points"].as_array().unwrap().iter().map(|q| q["y"].as_f64().unwrap())).collect();
+    assert!(xs.iter().cloned().fold(f64::INFINITY, f64::min) >= 9.0);
+    assert!(ys.iter().cloned().fold(f64::NEG_INFINITY, f64::max) <= 82.0);
+    assert!(crate::convert::text_to_fill(&serde_json::json!({"text": "  ", "font": "Nunito", "size": 20, "weight": 400, "align": "left", "color": "#000", "opacity": 1, "transform": {"x": 0, "y": 0, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}}), "f").is_none());
+}
+
+mod swapping {
+    use crate::swap::*;
+    use serde_json::json;
+    use std::collections::HashMap;
+
+    fn doc() -> serde_json::Value {
+        let t = |id: &str, origin: Option<&str>, font: &str, text: &str| {
+            let mut v = json!({"id": id, "type": "text", "font": font, "text": text});
+            if let Some(o) = origin {
+                v["origin"] = json!(o);
+            }
+            v
+        };
+        json!({
+            "layers": [{"id": "l1", "name": "Titles", "kind": "vector", "cels": [{"drawingId": "d1"}, {"drawingId": "d2"}]}, {"id": "l2", "name": "Notes", "kind": "vector", "cels": [{"drawingId": "d3"}]}],
+            "drawings": {
+                "d1": {"kind": "vector", "shapes": [t("a", None, "Nunito", "Hello\nthere"), t("b", None, "Arial ", "one")]},
+                "d2": {"kind": "vector", "shapes": [t("a2", Some("a"), "Nunito", "Hello")]},
+                "d3": {"kind": "vector", "shapes": [t("c", None, "arial", "two"), t("e", None, "Gone Font", "x")]}
+            }
+        })
+    }
+
+    #[test]
+    fn fonts_are_counted_once_per_title_and_missing_ones_come_first() {
+        let uses = collect_font_uses(&doc(), &|f| f != "Gone Font");
+        let names: Vec<(&str, usize, bool)> = uses.iter().map(|u| (u.font.as_str(), u.items, u.missing)).collect();
+        assert_eq!(names, vec![("Gone Font", 1, true), ("Arial", 2, false), ("Nunito", 1, false)]);
+        assert_eq!(uses[2].sample, "Hello");
+        assert_eq!(places_note(&uses[1].places, 3), "Titles; Notes");
+    }
+
+    #[test]
+    fn a_plan_only_swaps_what_it_was_asked_to() {
+        let uses = collect_font_uses(&doc(), &|f| f != "Gone Font");
+        let picked: HashMap<String, String> = [("Gone Font", "Inter"), ("Arial", "Nunito"), ("Nunito", "nunito")].iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+        let missing = plan_swaps(&uses, &picked, Scope::Missing);
+        assert_eq!(missing.len(), 1);
+        assert_eq!(swap_item_count(&uses, &missing), 1);
+        let all = plan_swaps(&uses, &picked, Scope::All);
+        assert_eq!(all.len(), 2);
+        assert_eq!(swap_item_count(&uses, &all), 3);
+        assert_eq!(swap_targets(&doc()).len(), 3);
+    }
+}

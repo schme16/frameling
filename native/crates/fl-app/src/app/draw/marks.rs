@@ -40,6 +40,9 @@ fn dashed(painter: &egui::Painter, pts: &[Pos2], closed: bool, stroke: Stroke, d
 pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, inks: Inks, draw: &mut Draw, store: &Store, tool: &str) {
     let white = |a: f32| Color32::from_white_alpha((a * 255.0) as u8);
     let px = 1.0f32;
+    if tool == "text" {
+        super::text::paint(painter, to_win, inks.ink, draw, store);
+    }
     // The snap lines that just lit up.
     for l in &draw.snap_show.lines {
         let (a, b) = match l.axis {
