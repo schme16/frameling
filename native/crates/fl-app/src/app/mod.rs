@@ -1,14 +1,18 @@
 //! The app, one folder per part: the shell (themes, menus, palette, keys) in `shell/`, the canvas in `canvas/`, the timeline in `timeline/`.
 
 pub mod canvas;
+pub mod colours;
+pub mod controls;
 pub mod ask;
 pub mod dock;
 pub mod draw;
 pub mod files;
 pub mod host;
+pub mod layers;
 pub mod pen;
 pub mod prefs;
 pub mod shell;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.
 #[allow(dead_code)]
 pub mod timeline;
+pub mod tool_options;

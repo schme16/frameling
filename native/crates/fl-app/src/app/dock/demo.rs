@@ -17,6 +17,10 @@ pub fn apply(dock: &mut Dock) {
                 "split" => m.stack_panels_in("layers", "colors", Zone::Right, 0.4),
                 "float" => m.float_placement("layers", at.0, at.1, 360.0, 300.0),
                 "float2" => m.float_placement("preview", at.0 + 40.0, at.1 + 40.0, 320.0, 260.0),
+                // A panel brought to the front of its group (the tabs side), for pictures.
+                "front-layers" => m.show_panel("layers"),
+                "front-colors" => m.show_panel("colors"),
+                "front-tool-options" => m.show_panel("tool-options"),
                 "folded" => m.toggle_collapsed(Zone::Right, Some(true)),
                 "rail-float" => m.place_tools(ToolsPlace::Float, Some((at.0, at.1)), false),
                 "rail-top" => m.place_tools(ToolsPlace::Zone(Zone::Top), None, false),

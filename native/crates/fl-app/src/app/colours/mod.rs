@@ -1,0 +1,521 @@
+//! The Colours panel (`src/canvas/panels/ColorsPanel.tsx`, `Wells.tsx`, `PaintKinds.tsx`, `src/ui/colour/ColourPicker.tsx`): the fill and
+//! outline boxes, what the box in front is made of, the picker (square, hue strip, opacity strip, hex box), the swatches and the colours
+//! used lately. It changes the same fields today's does (`ui.color`, `ui.fill_color`, `ui.stroke_on`, `ui.active_well`), which the drawing
+//! tools read, and the drawing's swatches. The logic is in `fl_doc::colour`, held to today's.
+//!
+//! Left for the gradient tool: the Linear, Radial, Angular and Diamond tiles (they are shown and greyed), and recolouring selected shapes.
+
+mod paint;
+mod recent;
+
+pub use recent::Recent;
+
+use crate::app::controls::{self, Skin};
+use crate::app::dock::panel::{Panel, PanelCx};
+use crate::app::shell::commands::{CommandTable, Handler};
+use crate::app::shell::theme::font;
+use crate::app::shell::widgets::{layout, themed_scroll, with_alpha};
+use egui::{pos2, vec2, Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
+use fl_doc::colour::{self as c, Picker};
+use fl_doc::store::{Store, UiPatch};
+use serde_json::Value;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+const PAD: f32 = 12.0;
+const GAP: f32 = 8.0;
+
+/// Something the panel's controls asked for this frame, done once the drawing of it is over (the store is not touched while drawing).
+enum Act {
+    Well(&'static str),
+    Colour(String),
+    /// The drag or the typing ended: the colour counts as used.
+    Used,
+    Swap,
+    Reset,
+    None,
+    Solid(String),
+    AddSwatch(String),
+    RenameSwatch(String, String),
+    RemoveSwatch(String),
+    Eyedropper,
+}
+
+pub struct ColoursPanel {
+    recent: Rc<RefCell<Recent>>,
+    picker: Option<Picker>,
+    /// What the picker last showed, to know when the colour changed from outside.
+    shown: String,
+    hex: String,
+    hex_bad: bool,
+    pct: String,
+    height: f32,
+    /// The swatch a right-click opened the menu for.
+    menu: Option<SwatchMenu>,
+    /// The fill colour that goes with the theme, for the default pair.
+    theme_fill: Rc<RefCell<String>>,
+}
+
+struct SwatchMenu {
+    id: String,
+    at: egui::Pos2,
+    name: String,
+}
+
+impl ColoursPanel {
+    pub fn new(recent: Rc<RefCell<Recent>>, theme_fill: Rc<RefCell<String>>) -> ColoursPanel {
+        ColoursPanel { recent, picker: None, shown: String::new(), hex: String::new(), hex_bad: false, pct: String::new(), height: 560.0, menu: None, theme_fill }
+    }
+}
+
+impl Panel for ColoursPanel {
+    fn id(&self) -> &str {
+        "colors"
+    }
+    fn title(&self) -> &str {
+        "Colours"
+    }
+    fn icon(&self) -> &str {
+        "palette"
+    }
+    fn section_height(&self) -> Option<f32> {
+        Some(self.height)
+    }
+    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
+        let mut acts: Vec<Act> = Vec::new();
+        let before = self.height;
+        let mut used = 0.0;
+        let pal = cx.pal.clone();
+        themed_scroll(ui, &pal, "colours-scroll", |ui| {
+            let top = ui.cursor().top();
+            egui::Frame::NONE.inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| {
+                let skin = Skin::new(&pal, cx.look);
+                self.body(ui, cx, skin, &mut acts);
+            });
+            used = ui.min_rect().bottom() - top;
+        });
+        if used > 0.0 && (used - before).abs() > 0.5 {
+            self.height = used;
+            ui.ctx().request_repaint();
+        }
+        self.apply(acts, cx);
+    }
+}
+
+impl ColoursPanel {
+    fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
+        let (well, fill, color, stroke_on, swatches, tool) = {
+            let st = cx.store.borrow();
+            let ui_ = st.ui();
+            (ui_.active_well.clone(), ui_.fill_color.clone(), ui_.color.clone(), ui_.stroke_on, st.doc().get("swatches").and_then(Value::as_array).cloned().unwrap_or_default(), ui_.tool.clone())
+        };
+        let stroke = if stroke_on { Some(color.clone()) } else { None };
+        let now = if well == "fill" { fill.clone() } else { stroke.clone() };
+        // The picker shows the box in front; when that is none, the outline colour so there is somewhere to start.
+        let colour = now.clone().unwrap_or_else(|| color.clone());
+        let animated = cx.store.borrow().doc().get("length").and_then(Value::as_f64).unwrap_or(1.0) > 1.0;
+        let w = ui.available_width();
+
+        // ---- the boxes
+        ui.add_space(6.0);
+        let (row, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
+        let stack = Rect::from_min_size(pos2(row.left() + 6.0, row.top() + 2.0), vec2(58.0, 58.0));
+        paint::wells(ui, s, stack, fill.as_deref(), stroke.as_deref(), &well, acts, cx.shell.icons_mut());
+        let tx = stack.right() + 24.0;
+        let head = if well == "fill" { "Fill" } else { "Stroke" };
+        let blurb = if well == "fill" { "Shape insides and the paint bucket" } else { "Lines, and shape outlines" };
+        {
+            let p = ui.painter();
+            let g = layout(p, head, font(s.look, 800, s.look.metrics().fs), s.pal.text);
+            let h1 = g.size().y;
+            p.galley(pos2(tx, row.center().y - h1 - 1.0), g, Color32::PLACEHOLDER);
+            let g = p.layout(blurb.to_string(), font(s.look, 400, s.look.metrics().fs_small), s.pal.muted, (row.right() - tx).max(40.0));
+            p.galley(pos2(tx, row.center().y + 1.0), g, Color32::PLACEHOLDER);
+        }
+        ui.add_space(GAP);
+
+        // ---- what it is made of
+        paint::kinds(ui, s, &colour, now.is_none(), acts);
+        ui.add_space(GAP + 2.0);
+
+        // ---- the picker
+        self.picker_ui(ui, cx, s, &colour, acts, &tool);
+        ui.add_space(GAP + 4.0);
+
+        // ---- swatches
+        let n = swatches.len();
+        {
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
+            let p = ui.painter();
+            let g = layout(p, "Swatches", font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+            p.galley(pos2(hr.left(), hr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            let count = if w >= 260.0 { c::swatches_count(n) } else { String::new() };
+            let words = format!("{}{count}", c::swatches_where(n));
+            let g = layout(p, &words, font(s.look, 400, s.look.metrics().fs_small), s.pal.muted);
+            p.galley(pos2(hr.right() - g.size().x, hr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        }
+        ui.add_space(4.0);
+        let has = c::has_swatch(&swatches, &colour);
+        let mut open_menu: Option<(String, egui::Pos2)> = None;
+        paint::swatch_grid(ui, s, &swatches, &colour, has, acts, &mut open_menu);
+        if let Some((id, at)) = open_menu {
+            let name = swatches.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(id.as_str())).and_then(|x| x.get("name")).and_then(Value::as_str).unwrap_or("").to_string();
+            self.menu = Some(SwatchMenu { id, at, name });
+        }
+
+        // ---- used lately
+        let recent: Vec<String> = self.recent.borrow().list().to_vec();
+        if !recent.is_empty() {
+            ui.add_space(GAP + 4.0);
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
+            let g = layout(ui.painter(), "Recently used", font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+            ui.painter().galley(pos2(hr.left(), hr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            ui.add_space(4.0);
+            paint::recent_grid(ui, s, &recent, &colour, acts);
+        }
+
+        // ---- recolour the whole drawing (the recolour window is its own job: here it says so)
+        ui.add_space(GAP + 4.0);
+        let word = if animated { "Recolour the whole animation..." } else { "Recolour the whole drawing..." };
+        let r = controls::button(ui, s, "colours-recolour", word, false, true);
+        r.on_hover_text("Swap one colour for another everywhere, on every frame and every layer, vector and pixel (palette swap). This window is not in the native app yet.");
+        self.swatch_menu(ui, s, acts);
+    }
+
+    /// The picker: the square, the hue strip, the opacity strip and the hex box with the eyedropper.
+    fn picker_ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, colour: &str, acts: &mut Vec<Act>, tool: &str) {
+        let w = ui.available_width();
+        let picker = self.picker.get_or_insert_with(|| Picker::new(colour));
+        // The colour changed from outside (a swatch, the eyedropper, X): follow it unless it is the one the picker already shows.
+        if self.shown != colour {
+            picker.follow(colour);
+            self.shown = colour.to_string();
+        }
+        let alpha = true;
+        let byte = c::alpha_byte(colour);
+        let id = Id::unique("colours-picker");
+        // The square.
+        let (sq, _) = ui.allocate_exact_size(vec2(w, 128.0), Sense::hover());
+        let resp = ui.interact(sq, id.with("sv"), Sense::click_and_drag());
+        let mut sent: Option<String> = None;
+        let mut ended = false;
+        if resp.drag_started() || resp.dragged() || resp.clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                let (x, y) = (((p.x - sq.left()) / sq.width()).clamp(0.0, 1.0) as f64, ((p.y - sq.top()) / sq.height()).clamp(0.0, 1.0) as f64);
+                sent = Some(picker.drag_square(x, y, byte, alpha));
+            }
+        }
+        if resp.has_focus() {
+            let (l, r, u, d, sh) = ui.input(|i| (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.modifiers.shift));
+            let (dx, dy) = ((r as i32 - l as i32) as f64, (u as i32 - d as i32) as f64);
+            if dx != 0.0 || dy != 0.0 {
+                sent = Some(picker.key_square(dx, dy, sh, byte, alpha));
+                ended = true;
+            }
+        }
+        if resp.drag_stopped() || resp.clicked() {
+            ended = true;
+        }
+        if resp.drag_started() || resp.clicked() {
+            resp.request_focus();
+        }
+        paint::square(ui, s, sq, picker.hsv);
+        ui.add_space(10.0);
+        // The hue strip.
+        let (hr, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
+        let resp = ui.interact(hr.expand2(vec2(0.0, 3.0)), id.with("hue"), Sense::click_and_drag());
+        if resp.drag_started() || resp.dragged() || resp.clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                sent = Some(picker.drag_hue(((p.x - hr.left()) / hr.width()).clamp(0.0, 1.0) as f64, byte, alpha));
+            }
+        }
+        if resp.has_focus() {
+            let (l, r, sh) = ui.input(|i| (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight), i.modifiers.shift));
+            if l || r {
+                sent = Some(picker.key_hue(if r { 1 } else { -1 }, sh, byte, alpha));
+                ended = true;
+            }
+        }
+        if resp.drag_stopped() || resp.clicked() {
+            ended = true;
+        }
+        if resp.drag_started() || resp.clicked() {
+            resp.request_focus();
+        }
+        paint::hue_strip(ui, s, hr, picker.hsv);
+        ui.add_space(10.0);
+        // The opacity strip, with a number box.
+        let (or, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
+        let label_w = 52.0;
+        let box_w = 56.0;
+        {
+            let p = ui.painter();
+            let g = layout(p, "Opacity", font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+            p.galley(pos2(or.left(), or.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        }
+        let strip = Rect::from_min_max(pos2(or.left() + label_w + 6.0, or.center().y - 7.0), pos2(or.right() - box_w - 8.0, or.center().y + 7.0));
+        let resp = ui.interact(strip.expand2(vec2(0.0, 4.0)), id.with("opacity"), Sense::click_and_drag());
+        if resp.drag_started() || resp.dragged() || resp.clicked() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                sent = Some(picker.drag_opacity(((p.x - strip.left()) / strip.width()).clamp(0.0, 1.0) as f64));
+            }
+        }
+        if resp.has_focus() {
+            let (l, r, home, end, sh) = ui.input(|i| (i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::Home), i.key_pressed(egui::Key::End), i.modifiers.shift));
+            let to = if home { Some(c::OpacityKey::Home) } else if end { Some(c::OpacityKey::End) } else if r { Some(c::OpacityKey::More) } else if l { Some(c::OpacityKey::Less) } else { None };
+            if let Some(to) = to {
+                sent = Some(picker.key_opacity(c::alpha_percent(colour), to, sh));
+                ended = true;
+            }
+        }
+        if resp.drag_stopped() || resp.clicked() {
+            ended = true;
+        }
+        if resp.drag_started() || resp.clicked() {
+            resp.request_focus();
+        }
+        paint::opacity_strip(ui, s, strip, colour);
+        // The number box: a whole percent you can type; the arrows nudge it (Shift for ten).
+        let pct = c::alpha_percent(colour);
+        let bx = Rect::from_min_size(pos2(or.right() - box_w, or.center().y - 13.0), vec2(box_w, 26.0));
+        {
+            let id_t = id.with("pct");
+            let focused = ui.ctx().memory(|m| m.has_focus(id_t));
+            if !focused {
+                self.pct = format!("{pct}");
+            }
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bx));
+            let (r, _) = child.allocate_exact_size(bx.size(), Sense::hover());
+            child.painter().rect_filled(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.raised);
+            child.painter().rect_stroke(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
+            let mut inner = child.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(r.min, pos2(r.right() - 20.0, r.bottom()))));
+            let te = egui::TextEdit::singleline(&mut self.pct).id(id_t).frame(egui::Frame::NONE).font(font(s.look, 400, s.look.metrics().fs)).margin(egui::Margin::symmetric(4, 0)).min_size(vec2(r.width() - 20.0, r.height())).align(egui::Align2::RIGHT_CENTER).desired_width(r.width() - 20.0);
+            let te_r = inner.add(te);
+            child.painter().text(pos2(r.right() - 7.0, r.center().y), Align2::RIGHT_CENTER, "%", font(s.look, 400, s.look.metrics().fs_small), s.pal.muted);
+            if te_r.has_focus() {
+                let (up, down, sh) = ui.input(|i| (i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.modifiers.shift));
+                if up || down {
+                    let n = c::nudge_percent(pct, if up { 1 } else { -1 }, sh);
+                    self.pct = format!("{n}");
+                    sent = Some(picker.set_opacity(n));
+                    ended = true;
+                }
+            }
+            if te_r.changed() {
+                if let Some(n) = c::parse_percent(&self.pct) {
+                    sent = Some(picker.set_opacity(n));
+                }
+            }
+            if te_r.lost_focus() {
+                ended = true;
+            }
+        }
+        ui.add_space(10.0);
+        // The hex row: the colour, the word, the box and the eyedropper.
+        let (hr2, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+        let chip = Rect::from_min_size(hr2.left_top() + vec2(0.0, 1.0), vec2(28.0, 28.0));
+        let eye = Rect::from_min_size(pos2(hr2.right() - 30.0, hr2.top()), vec2(30.0, 30.0));
+        let mut x = hr2.left();
+        if w >= 259.0 {
+            let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+            let rgba = c::parse_hex(colour).unwrap_or([0, 0, 0, 255]);
+            controls::paint_chip(ui.painter(), chip, rad, rgba, s.pal);
+            ui.painter().rect_stroke(chip, rad, Stroke::new(1.0, with_alpha(s.pal.text, 0.25)), StrokeKind::Inside);
+            x = chip.right() + 8.0;
+        }
+        {
+            let p = ui.painter();
+            let g = layout(p, "Hex", font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+            let gw = g.size().x;
+            p.galley(pos2(x, hr2.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            x += gw + 8.0;
+        }
+        let box_r = Rect::from_min_max(pos2(x, hr2.top()), pos2(eye.left() - 8.0, hr2.bottom()));
+        let id_h = id.with("hex");
+        let focused = ui.ctx().memory(|m| m.has_focus(id_h));
+        if !focused {
+            self.hex = colour.to_string();
+            self.hex_bad = false;
+        }
+        {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
+            let r = controls::text_box(&mut child, s, id_h, &mut self.hex, box_r.width(), true, self.hex_bad, true);
+            if r.changed() {
+                let typed = self.hex.trim().to_string();
+                self.hex_bad = c::read_colour_text(&typed, true).is_none() && typed.len() > 3;
+                if c::is_whole_colour(&typed) {
+                    if let Some(h) = c::read_colour_text(&typed, alpha) {
+                        sent = Some(picker.set_hex(&h, alpha));
+                    }
+                }
+            }
+            if r.lost_focus() {
+                match c::read_colour_text(&self.hex, alpha) {
+                    Some(h) => {
+                        sent = Some(picker.set_hex(&h, alpha));
+                        self.hex = h;
+                        self.hex_bad = false;
+                        ended = true;
+                    }
+                    None => self.hex_bad = true,
+                }
+            }
+        }
+        // The eyedropper: picks the Eyedropper tool (key I).
+        let on = tool == "eyedropper";
+        let resp = ui.interact(eye, id.with("eye"), Sense::click());
+        {
+            let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+            let p = ui.painter();
+            p.rect_filled(eye, rad, if on { s.pal.chosen_bg } else if resp.hovered() { s.pal.hover_bg } else { s.pal.raised });
+            p.rect_stroke(eye, rad, Stroke::new(1.0, if on { s.pal.chosen_bg } else { s.pal.line }), StrokeKind::Inside);
+        }
+        let ink = if on { s.pal.chosen_fg } else { s.pal.text };
+        let tip = "Pick a colour from the drawing. This switches to the Eyedropper tool: click any colour you can see, then pick your drawing tool again.";
+        resp.clone().on_hover_text(tip);
+        if resp.clicked() {
+            acts.push(Act::Eyedropper);
+        }
+        cx.shell.icons_mut().paint_at(ui, "eyedropper", eye.center(), 15.0, ink);
+        if let Some(h) = sent {
+            acts.push(Act::Colour(h));
+        }
+        if ended {
+            acts.push(Act::Used);
+        }
+    }
+
+    /// The small menu a right-click on a swatch opens: rename it, or take it out.
+    fn swatch_menu(&mut self, ui: &mut Ui, s: Skin, acts: &mut Vec<Act>) {
+        let Some(m) = self.menu.as_mut() else { return };
+        let mut close = false;
+        let area = egui::Area::new(Id::unique("swatch-menu")).order(egui::Order::Foreground).fixed_pos(m.at).constrain(true).show(ui.ctx(), |ui| {
+            let (r, _) = ui.allocate_exact_size(vec2(190.0, 104.0), Sense::hover());
+            ui.painter().rect_filled(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.raised);
+            ui.painter().rect_stroke(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
+            let g = layout(ui.painter(), "Name", font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+            ui.painter().galley(pos2(r.left() + 10.0, r.top() + 8.0), g, Color32::PLACEHOLDER);
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 26.0), vec2(170.0, 30.0))));
+            let resp = controls::text_box(&mut child, s, Id::unique("swatch-name"), &mut m.name, 170.0, true, false, true);
+            if !resp.has_focus() && !resp.lost_focus() {
+                resp.request_focus();
+            }
+            let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let rm = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 64.0), vec2(170.0, 30.0));
+            let rr = ui.interact(rm, Id::unique("swatch-remove"), Sense::click());
+            if rr.hovered() {
+                ui.painter().rect_filled(rm, CornerRadius::same(4), s.pal.hover_bg);
+            }
+            let g = layout(ui.painter(), "Remove from swatches", font(s.look, 600, s.look.metrics().fs), s.pal.danger);
+            ui.painter().galley(pos2(rm.left() + 8.0, rm.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            (enter, rr.clicked())
+        });
+        let (enter, remove) = area.inner;
+        if enter {
+            acts.push(Act::RenameSwatch(m.id.clone(), m.name.clone()));
+            close = true;
+        }
+        if remove {
+            acts.push(Act::RemoveSwatch(m.id.clone()));
+            close = true;
+        }
+        let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        let away = ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
+        if esc || away {
+            // Leaving with a changed name keeps it, as the box does when it loses focus.
+            if away && !close {
+                acts.push(Act::RenameSwatch(m.id.clone(), m.name.clone()));
+            }
+            close = true;
+        }
+        if close {
+            self.menu = None;
+        }
+    }
+
+    /// Does what the controls asked, now the drawing of them is over.
+    fn apply(&mut self, acts: Vec<Act>, cx: &mut PanelCx<'_>) {
+        for a in acts {
+            match a {
+                Act::Well(w) => cx.store.borrow_mut().set_ui_with(|u| u.active_well = w.to_string()),
+                Act::Colour(h) => {
+                    cx.store.borrow_mut().set_ui_with(|u| {
+                        c::set_active_colour(u, &h);
+                    });
+                }
+                Act::Used => {
+                    let col = c::picker_colour(cx.store.borrow().ui());
+                    self.recent.borrow_mut().note(&col);
+                }
+                Act::Swap => cx.store.borrow_mut().set_ui_with(c::swap_colours),
+                Act::Reset => {
+                    let f = self.theme_fill.borrow().clone();
+                    cx.store.borrow_mut().set_ui_with(|u| c::reset_colours(u, &f));
+                }
+                Act::None => cx.store.borrow_mut().set_ui_with(c::set_active_none),
+                Act::Solid(col) => {
+                    cx.store.borrow_mut().set_ui_with(|u| {
+                        c::set_active_colour(u, &col);
+                    });
+                    self.recent.borrow_mut().note(&col);
+                }
+                Act::AddSwatch(col) => update_swatches(cx.store, "Add swatch", |v| v.push(c::new_swatch(&col))),
+                Act::RenameSwatch(id, name) => {
+                    let n = name.trim().to_string();
+                    let cur = cx.store.borrow().doc().get("swatches").and_then(Value::as_array).and_then(|a| a.iter().find(|x| x.get("id").and_then(Value::as_str) == Some(id.as_str())).and_then(|x| x.get("name")).and_then(Value::as_str).map(str::to_string));
+                    if !n.is_empty() && cur.as_deref() != Some(n.as_str()) && cur.is_some() {
+                        update_swatches(cx.store, "Rename swatch", |v| {
+                            if let Some(x) = v.iter_mut().find(|x| x.get("id").and_then(Value::as_str) == Some(id.as_str())) {
+                                x["name"] = Value::String(n.clone());
+                            }
+                        });
+                    }
+                }
+                Act::RemoveSwatch(id) => update_swatches(cx.store, "Remove swatch", |v| v.retain(|x| x.get("id").and_then(Value::as_str) != Some(id.as_str()))),
+                Act::Eyedropper => cx.shell.request("tools.eyedropper"),
+            }
+        }
+    }
+}
+
+/// A change to the drawing's swatches as one undo step (the recipes in `ColorsPanel.tsx`).
+fn update_swatches(store: &Rc<RefCell<Store>>, label: &str, edit: impl FnOnce(&mut Vec<Value>)) {
+    let mut st = store.borrow_mut();
+    let mut v = st.doc().get("swatches").and_then(Value::as_array).cloned().unwrap_or_default();
+    edit(&mut v);
+    st.update(label, |d| void(d.put_key(&[], "swatches", Some(Value::Array(v)))), Default::default());
+}
+
+fn void<T>(_: T) {}
+
+/// The commands the panel's keys run: X, Shift+X, Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`).
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill: Rc<RefCell<String>>) {
+    let on = |table: &mut CommandTable, id: &str, f: Rc<dyn Fn(&mut fl_doc::store::UiState)>| {
+        let st = store.clone();
+        table.register(id, Handler::new(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.set_ui_with(|u| f(u));
+            }
+        }));
+    };
+    on(table, "colors.toggleWell", Rc::new(c::toggle_well));
+    on(table, "colors.swap", Rc::new(c::swap_colours));
+    let tf = theme_fill.clone();
+    on(table, "colors.reset", Rc::new(move |u| c::reset_colours(u, &tf.borrow())));
+    on(table, "colors.none", Rc::new(c::set_active_none));
+    let (st, st2) = (store.clone(), store.clone());
+    table.register(
+        "tools.eyedropper",
+        Handler::new(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.set_ui(UiPatch { tool: Some("eyedropper".into()), ..Default::default() });
+            }
+        })
+        .checked(move || st2.try_borrow().map(|s| s.ui().tool == "eyedropper").unwrap_or(false)),
+    );
+}
+
+/// The fill the theme goes with: its highlight colour as `#rrggbb` (`themeFill`), so a new shape reads on white paper.
+pub fn theme_fill_of(pal: &crate::app::shell::theme::Palette) -> String {
+    format!("#{:02x}{:02x}{:02x}", pal.chosen_bg.r(), pal.chosen_bg.g(), pal.chosen_bg.b())
+}
