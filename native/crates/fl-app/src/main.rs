@@ -7,6 +7,7 @@ use app::canvas::args;
 use app::host::App;
 
 fn main() -> eframe::Result {
+    app::prof::mark_launch();
     // The line breaker has no dictionary for Thai or Japanese words and says so in every line; the text is still laid out right.
     env_logger::Builder::from_default_env().filter_module("icu_provider", log::LevelFilter::Off).init();
     // Exporting from the command line needs no window: `frameling drawing.frameling --export out.png`.

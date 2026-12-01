@@ -135,7 +135,7 @@ impl StrokeCtx<'_> {
         }
         let local = match cache.outline(local_key) {
             Some(p) => p,
-            None => match serde_json::from_value::<StrokeShape>(sh.clone()) {
+            None => match <StrokeShape as serde::Deserialize>::deserialize(sh) {
                 Ok(t) => {
                     let p = Arc::new(outline_path(&compute_outline(&t, false)));
                     fresh.outline(local_key, p.clone());
@@ -396,13 +396,13 @@ impl Builder<'_> {
                 self.stroke_op(sh, st);
             }
             "fill" => {
-                if let Ok(t) = serde_json::from_value::<FillShape>(sh.clone()) {
+                if let Ok(t) = <FillShape as serde::Deserialize>::deserialize(sh) {
                     let path = sub_paths(&t.paths, true);
                     self.fill_style(&path, t.gradient.as_ref(), &t.color, t.opacity, m);
                 }
             }
             "path" => {
-                if let Ok(t) = serde_json::from_value::<PathShape>(sh.clone()) {
+                if let Ok(t) = <PathShape as serde::Deserialize>::deserialize(sh) {
                     if has_line_style(t.stroke.as_ref()) {
                         for part in expand_stroke(&t, ExpandOptions::default()) {
                             self.plain_path(&part.shape, m);

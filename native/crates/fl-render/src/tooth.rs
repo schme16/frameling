@@ -184,7 +184,7 @@ fn box_kept(line_key: Key, sh: &Value) -> Option<(f64, f64, f64, f64)> {
 /// A box round the line's points, padded by the brush size, in document pixels (a guess, it ignores a trim).
 fn box_of(sh: &Value) -> Option<(f64, f64, f64, f64)> {
     let size = sh.get("brush")?.get("size")?.as_f64()?;
-    let t: StrokeShape = serde_json::from_value(sh.clone()).ok()?;
+    let t = <StrokeShape as serde::Deserialize>::deserialize(sh).ok()?;
     let pts = stroke_point_list(&t.points);
     if pts.is_empty() {
         return None;
@@ -319,7 +319,7 @@ struct Prepared {
 }
 
 fn prepare(sh: &Value, values: &Value) -> Option<Prepared> {
-    let t: StrokeShape = serde_json::from_value(sh.clone()).ok()?;
+    let t = <StrokeShape as serde::Deserialize>::deserialize(sh).ok()?;
     let all = stroke_point_list(&t.points);
     let cut = trim_stroke_points(&all, t.trim.as_ref())?;
     let simulate = t.real_pressure != Some(true) && all.iter().all(|p| p.p == 0.5);
