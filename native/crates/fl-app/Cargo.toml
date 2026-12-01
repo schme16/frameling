@@ -23,6 +23,7 @@ fl-export = { path = "../fl-export" }
 fl-audio = { path = "../fl-audio" }
 fl-lipsync = { path = "../fl-lipsync" }
 fl-import = { path = "../fl-import" }
+fl-share = { path = "../fl-share" }
 serde_json.workspace = true
 serde.workspace = true
 kurbo = "0.13"

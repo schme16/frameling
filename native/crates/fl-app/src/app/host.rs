@@ -116,6 +116,8 @@ pub struct App {
     sound: Rc<crate::app::sound::Sound>,
     /// Lip sync: the commands, the panel and its two windows (`lipsync/`).
     lipsync: Rc<crate::app::lipsync::LipSync>,
+    /// Send with a code, Receive with a code, live review and its card (`sharing/`).
+    sharing: crate::app::sharing::Sharing,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -173,6 +175,8 @@ impl App {
         export.register(&mut shell);
         let imports = crate::app::imports::Imports::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         imports.register(&mut shell);
+        let sharing = crate::app::sharing::Sharing::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
+        sharing.register(&mut shell);
         shell.enable_blur();
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
@@ -259,7 +263,7 @@ impl App {
         crate::app::dock::demo::apply(&mut dock);
         let store_for_dialogs = store.clone();
         let draw_cmds_for_dialogs = draw.cmds.clone();
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, sharing };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -731,6 +735,8 @@ impl eframe::App for App {
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state);
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
         self.lipsync.show(&ctx, &mut self.shell);
+        let acts = self.sharing.show(&ctx, &mut self.shell, &mut self.files, &self.canvas, self.dock.st.canvas);
+        self.do_acts(acts);
         // The help reads over every window that raises itself.
         self.shell.help.raise(&ctx);
         // The one tip that is wanted, drawn last so it sits over everything.

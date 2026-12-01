@@ -26,6 +26,7 @@ pub mod prof;
 pub mod prefs;
 pub mod rig;
 pub mod shell;
+pub mod sharing;
 pub mod snap;
 pub mod sound;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.

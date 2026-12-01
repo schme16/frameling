@@ -52,9 +52,6 @@ pub enum Cmd {
     Save,
     SaveAs,
     SendCopy,
-    /// Send with a code and Receive with a code: they need the peer network, so for now they say so and offer the file way.
-    ShareCode,
-    ReceiveCode,
     Close,
     Quit,
 }
@@ -238,7 +235,7 @@ impl Files {
 
     /// Hands the file commands to the shell, and the question for a choice that needs the person to answer.
     pub fn register(&self, shell: &mut Shell) {
-        let table: [(&str, Cmd); 13] = [
+        let table: [(&str, Cmd); 11] = [
             ("file.new", Cmd::NewSheet { custom: false }),
             ("file.newCustom", Cmd::NewSheet { custom: true }),
             ("file.openExample", Cmd::Examples),
@@ -249,8 +246,6 @@ impl Files {
             ("file.save", Cmd::Save),
             ("file.saveAs", Cmd::SaveAs),
             ("file.sendCopy", Cmd::SendCopy),
-            ("file.shareCode", Cmd::ShareCode),
-            ("file.receiveCode", Cmd::ReceiveCode),
             ("file.close", Cmd::Close),
         ];
         for (id, cmd) in table {
@@ -437,17 +432,6 @@ impl Files {
             }
             Cmd::SaveAs => self.begin(What::Save, true, None),
             Cmd::SendCopy => self.begin(What::Copy, true, None),
-            Cmd::ShareCode | Cmd::ReceiveCode => {
-                // A code is passed over the peer network Electron joins; the native app has no way onto it yet. Say so plainly, and
-                // offer the way that works now.
-                let shared = self.shared.clone();
-                let (msg, label, then) = if c == Cmd::ShareCode {
-                    ("Sending with a code needs the peer network, which the native app can't join yet. Send a copy saves a file you can hand over instead.", "Send a copy", Cmd::SendCopy)
-                } else {
-                    ("Receiving with a code needs the peer network, which the native app can't join yet. Ask them to send a copy, then open the file here.", "Open a file", Cmd::Open)
-                };
-                shell.asks.toast(msg, ToastOpts { action: Some(Action::new(label, move || shared.cmds.borrow_mut().push(then))), duration_ms: Some(12_000), ..Default::default() });
-            }
             Cmd::Close => self.guard(After::CloseDrawing, shell, acts),
             Cmd::Quit => self.guard(After::Quit, shell, acts),
         }
