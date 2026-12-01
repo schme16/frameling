@@ -7,9 +7,11 @@ use std::cell::Cell;
 use std::io::Read;
 use std::path::PathBuf;
 
-use fl_doc::jv::{self, list, num, obj, s};
+use fl_doc::jv::{self, f_or, list, num, obj, s};
 use fl_doc::pose::*;
 use fl_doc::rig::*;
+use fl_doc::rig_tools::*;
+use fl_doc::rig_weights::*;
 use fl_doc::symbols::Mat;
 use serde_json::{json, Value};
 
@@ -200,11 +202,210 @@ fn the_maths_matches() {
             }
             "unposeOnMesh" => unpose_on_mesh(&a[0], &floats(&a[1]), (n(&a[2]["x"]), n(&a[2]["y"]))).map_or(Value::Null, xy),
             "triangleTransform" => mat(triangle_transform(&floats(&a[0]), &floats(&a[1]))),
-            other => panic!("a case for {other}"),
+            other => tool_case(other, a),
         };
         check(&mut bad, format!("{f} {}", short(a)), got, &c["out"]);
     }
     println!("rig maths: {counts:?}");
-    assert!(counts.len() == 4 && counts.values().all(|c| *c >= 20), "{counts:?}");
+    assert!(counts.len() >= 40 && counts.values().all(|c| *c >= 1), "{counts:?}");
+    assert!(counts["rigState"] >= 20 && counts["solveIK"] >= 100 && counts["paintWeights"] >= 100, "{counts:?}");
     assert!(bad.is_empty(), "{} things differ; first ones:\n{}", bad.len(), bad.iter().take(8).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+fn pt(v: &Value) -> (f64, f64) {
+    (n(&v["x"]), n(&v["y"]))
+}
+
+fn pts(v: &Value) -> Vec<(f64, f64)> {
+    v.as_array().unwrap().iter().map(pt).collect()
+}
+
+fn xys(p: &[(f64, f64)]) -> Value {
+    Value::Array(p.iter().map(|q| xy(*q)).collect())
+}
+
+fn ids(v: &Value) -> Vec<String> {
+    v.as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
+}
+
+fn strs(v: &[String]) -> Value {
+    Value::Array(v.iter().map(|x| json!(x)).collect())
+}
+
+fn opt_str(v: Option<String>) -> Value {
+    v.map_or(Value::Null, |x| json!(x))
+}
+
+fn nums(v: &[f64]) -> Value {
+    Value::Array(v.iter().map(|x| num(*x)).collect())
+}
+
+fn box_of(v: &Value) -> Box4 {
+    Box4 { x: n(&v["x"]), y: n(&v["y"]), w: n(&v["w"]), h: n(&v["h"]) }
+}
+
+fn holds_of(v: &Value) -> Vec<(String, PinHold)> {
+    v.as_object().unwrap().iter().map(|(k, h)| (k.clone(), PinHold { base: pt(&h["base"]), angle: n(&h["angle"]) })).collect()
+}
+
+fn holds_value(h: &[(String, PinHold)]) -> Value {
+    Value::Object(h.iter().map(|(k, h)| (k.clone(), obj(vec![("base", xy(h.base)), ("angle", num(h.angle))]))).collect())
+}
+
+fn keep_of(name: &str) -> Option<Box<dyn Fn(f64, f64, f64, f64) -> bool>> {
+    match name {
+        "checker" => Some(Box::new(|x, y, w, h| ((x / w).floor() + (y / h).floor()).rem_euclid(2.0) == 0.0)),
+        "left" => Some(Box::new(|x, _y, w, _h| x + w / 2.0 < 60.0)),
+        "nothing" => Some(Box::new(|_, _, _, _| false)),
+        _ => None,
+    }
+}
+
+fn mesh_of(v: &Value) -> Mesh {
+    Mesh::from_value(v)
+}
+
+fn tool_case(f: &str, a: &Value) -> Value {
+    match f {
+        "mirrorName" => opt_str(mirror_name(a[0].as_str().unwrap())),
+        "wrapAngle" => num(wrap_angle(n(&a[0]))),
+        "distanceToSegment" => num(distance_to_segment(pt(&a[0]), pt(&a[1]), pt(&a[2]))),
+        "solvePoints" => xys(&solve_points(&pts(&a[0]), pt(&a[1]), n(&a[2]) as usize, n(&a[3]))),
+        "ikChain" => strs(&ik_chain(&a[0], a[1].as_str().unwrap(), n(&a[2]) as usize)),
+        "descendants" => strs(&descendants(&a[0], a[1].as_str().unwrap())),
+        "childrenOf" => strs(&children_of(&a[0], a[1].as_str()).iter().map(|b| s(b, "id").unwrap().to_string()).collect::<Vec<_>>()),
+        "stepBone" => opt_str(step_bone(&a[0], a[1].as_str().unwrap(), a[2] == "parent")),
+        "restTip" => xy(rest_tip(&a[0])),
+        "solveIK" => {
+            let chain = ids(&a[2]);
+            match a[4].as_str() {
+                Some(end) => {
+                    let end = end.to_string();
+                    let f = move |st: &RigState| st.get(&end).unwrap().base;
+                    solve_ik(&a[0], &a[1], &chain, pt(&a[3]), Some(&f))
+                }
+                None => solve_ik(&a[0], &a[1], &chain, pt(&a[3]), None),
+            }
+        }
+        "chainPoints" => xys(&chain_points(&rig_state(&a[0], &a[1]), &ids(&a[2]), None)),
+        "aimBone" => aim_bone(&a[0], &a[1], a[2].as_str().unwrap(), pt(&a[3]), pt(&a[4])),
+        "moveBone" => move_bone(&a[0], &a[1], a[2].as_str().unwrap(), n(&a[3]), n(&a[4])),
+        "stretchBone" => stretch_bone(&a[0], &a[1], a[2].as_str().unwrap(), pt(&a[3])),
+        "setStretch" => set_stretch(&a[0], a[1].as_str().unwrap(), n(&a[2])),
+        "swapSides" => swap_sides(&a[0], &a[1]),
+        "mirrorPose" => mirror_pose(&a[0], &a[1]),
+        "nearestBone" => opt_str(nearest_bone(&a[0], pt(&a[1])).map(|b| s(b, "id").unwrap().to_string())),
+        "boneForBox" => opt_str(bone_for_box(&a[0], &box_of(&a[1])).map(|b| s(b, "id").unwrap().to_string())),
+        "capturePins" => holds_value(&capture_pins(&a[0], &a[1])),
+        "applyPins" => apply_pins(&a[0], &a[1], &holds_of(&a[2]), &ids(&a[3])),
+        "autoWeights" => {
+            let segs: Vec<((f64, f64), (f64, f64))> = a[1].as_array().unwrap().iter().map(|s| (pt(&s["base"]), pt(&s["tip"]))).collect();
+            nums(&auto_weights(pt(&a[0]), &segs, n(&a[2]) as usize, n(&a[3])))
+        }
+        "gridMesh" => {
+            let keep = keep_of(a[2].as_str().unwrap_or("none"));
+            grid_mesh(&box_of(&a[0]), n(&a[1]), keep.as_deref()).to_value()
+        }
+        "skinMesh" => {
+            let g = Grid { points: floats(&a[1]["points"]), triangles: floats(&a[1]["triangles"]).iter().map(|x| *x as usize).collect() };
+            skin_mesh(&a[0], &g, n(&a[2]) as usize).to_value()
+        }
+        "boneBetween" => bone_between(a[0].as_str().unwrap(), a[1].as_str().unwrap(), pt(&a[2]), pt(&a[3]), a[4].as_str()),
+        "nextBoneFrom" => {
+            let (from, to) = next_bone_from(pt(&a[0]["base"]), pt(&a[0]["tip"]));
+            obj(vec![("from", xy(from)), ("to", xy(to))])
+        }
+        "denseWeights" => Value::Array(dense_weights(&mesh_of(&a[0])).iter().map(|r| nums(r)).collect()),
+        "sparseWeights" => {
+            let rows: Vec<Vec<f64>> = a[0].as_array().unwrap().iter().map(floats).collect();
+            Value::Array(sparse_weights(&rows).iter().map(|r| nums(r)).collect())
+        }
+        "meshNeighbours" => Value::Array(mesh_neighbours(&mesh_of(&a[0])).iter().map(|r| nums(&r.iter().map(|x| *x as f64).collect::<Vec<_>>())).collect()),
+        "boneWeights" => nums(&bone_weights(&mesh_of(&a[0]), a[1].as_str().unwrap())),
+        "normaliseWeights" => normalise_weights(&mesh_of(&a[0]), &a[1]).to_value(),
+        "smoothWeights" => smooth_weights(&mesh_of(&a[0]), &a[1], n(&a[2])).to_value(),
+        "withBone" => with_bone(&mesh_of(&a[0]), a[1].as_str().unwrap()).to_value(),
+        "paintWeights" => {
+            let d = &a[4];
+            let dab = Dab { at: pt(&d["at"]), radius: n(&d["radius"]), strength: n(&d["strength"]), mode: BrushMode::of(d["mode"].as_str().unwrap()).unwrap() };
+            paint_weights(&mesh_of(&a[0]), &a[1], a[2].as_str().unwrap(), &floats(&a[3]), &dab).map_or(Value::Null, |m| m.to_value())
+        }
+        "brushFalloff" => num(brush_falloff(n(&a[0]), n(&a[1]))),
+        "heatColour" => nums(&heat_colour(n(&a[0])).map(f64::from)),
+        other => panic!("a case for {other}"),
+    }
+}
+
+fn small_doc() -> Value {
+    let bones = json!([{"id": "b1", "name": "A", "parent": null, "x": 10, "y": 10, "angle": 0, "length": 20}]);
+    let rig_layer = |angle: f64| json!({"id": "rig", "kind": "vector", "rig": {"bones": bones}, "cels": [{"id": "c1", "start": 0, "length": 4, "drawingId": "pose"}], "angle": angle});
+    json!({
+        "layers": [
+            {"id": "art", "kind": "vector", "bind": {"rig": "rig", "bone": "b1"}, "cels": [{"id": "c2", "start": 0, "length": 4, "drawingId": "d1"}]},
+            rig_layer(0.0)
+        ],
+        "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": []}, "pose": {"id": "pose", "kind": "vector", "shapes": [], "pose": {}}},
+        "length": 4
+    })
+}
+
+#[test]
+fn a_part_on_a_bone_at_rest_is_not_copied() {
+    let doc = small_doc();
+    let kinds = Kinds::new();
+    let at_rest = pose_at(&kinds, &doc, &doc["layers"][0], 1.0, 0).unwrap();
+    assert!(matches!(at_rest, std::borrow::Cow::Borrowed(_)), "a layer on a bone at rest should show its own drawing, not a copy");
+    // Turned, it is a posed copy.
+    let mut turned = doc.clone();
+    turned["drawings"]["pose"]["pose"] = json!({"b1": {"r": 30}});
+    let moved = pose_at(&kinds, &turned, &turned["layers"][0], 1.0, 0).unwrap();
+    assert!(matches!(moved, std::borrow::Cow::Owned(_)));
+    assert!(jv::list(&moved, "shapes").len() == 1);
+}
+
+#[test]
+fn a_copy_of_a_layer_finds_the_bones_in_its_own_list() {
+    // Two artboards keep the layer ids of the stage; each has its own rig (and its own keys on the part, which is how a copy is told apart).
+    let mk = |len: f64| json!([
+        {"id": "art", "kind": "vector", "bind": {"rig": "rig", "bone": "b1"}, "cels": [{"id": format!("k{len}")}]},
+        {"id": "rig", "kind": "vector", "rig": {"bones": [{"id": "b1", "name": "B", "parent": null, "x": 0, "y": 0, "angle": 0, "length": len}]}, "cels": []}
+    ]);
+    let doc = json!({"layers": mk(10.0), "artboards": [{"id": "a1", "content": {"layers": mk(20.0)}}, {"id": "a2", "content": {"layers": mk(30.0)}}]});
+    let length_of = |r: Option<&Value>| r.map(|r| f_or(&r["rig"]["bones"][0], "length", 0.0));
+    // By reference into each list.
+    assert_eq!(length_of(any_layer(&doc, "rig", Some(&doc["artboards"][1]["content"]["layers"][0]))), Some(30.0));
+    assert_eq!(length_of(any_layer(&doc, "rig", Some(&doc["layers"][0]))), Some(10.0));
+    // By copy: a clone of the second artboard's layer still lands in the second artboard's list, not the first one with that id.
+    let copy = doc["artboards"][1]["content"]["layers"][0].clone();
+    assert_eq!(length_of(any_layer(&doc, "rig", Some(&copy))), Some(30.0));
+    let copy = doc["artboards"][0]["content"]["layers"][0].clone();
+    assert_eq!(length_of(any_layer(&doc, "rig", Some(&copy))), Some(20.0));
+    // A layer that is nowhere falls back to the first with that id.
+    let stray = json!({"id": "art", "kind": "vector", "bind": {"rig": "rig", "bone": "b1"}, "cels": [{"id": "x"}]});
+    assert_eq!(length_of(any_layer(&doc, "rig", Some(&stray))), Some(10.0));
+}
+
+/// What the rest path saves: a part with a big drawing on a bone at rest, shown over 300 frames (a scrub), against copying the drawing each time
+/// as the code did before. Prints both; run with `--nocapture`.
+#[test]
+fn rest_path_timing() {
+    let mut doc = small_doc();
+    let shapes: Vec<Value> = (0..4000).map(|i| json!({"id": format!("s{i}"), "type": "stroke", "points": (0..12).map(|k| json!({"x": k * 3 + i % 50, "y": k * 2, "p": 0.5})).collect::<Vec<_>>(), "color": "#223344", "size": 4})).collect();
+    doc["drawings"]["d1"]["shapes"] = Value::Array(shapes);
+    let kinds = Kinds::new();
+    let layer = &doc["layers"][0];
+    let t0 = std::time::Instant::now();
+    for f in 0..300 {
+        let d = pose_at(&kinds, &doc, layer, (f % 4) as f64, 0).unwrap();
+        assert!(matches!(d, std::borrow::Cow::Borrowed(_)));
+    }
+    let lean = t0.elapsed();
+    let t1 = std::time::Instant::now();
+    for _ in 0..10 {
+        let d = doc["drawings"]["d1"].clone();
+        assert!(d.get("shapes").is_some());
+    }
+    let copy = t1.elapsed();
+    println!("a part on a bone at rest, 4,000 lines: {:.2} ms a frame now, {:.1} ms a frame copying the drawing as before", lean.as_secs_f64() * 1000.0 / 300.0, copy.as_secs_f64() * 1000.0 / 10.0);
+    assert!(lean.as_secs_f64() / 300.0 < copy.as_secs_f64() / 10.0, "the rest path should be cheaper than a copy");
 }

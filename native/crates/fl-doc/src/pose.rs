@@ -46,6 +46,7 @@ impl Kinds {
     pub fn new() -> Kinds {
         let mut k = Kinds::default();
         k.layers.register_binder(crate::rig::binder());
+        k.layers.register_lean_binder(crate::rig::lean_binder());
         k
     }
 
@@ -272,7 +273,7 @@ pub fn pose_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, dept
 /// `poseAtPlain`: `pose_at` with brush tips left as the lines they were drawn as, for code that looks lines up by their id.
 pub fn pose_at_plain<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Cow<'a, Value>> {
     let d = pose_cel(k, doc, layer, frame, depth)?;
-    if jv::has(layer, "bind") { Some(Cow::Owned(k.layers.bind_layer(doc, layer, frame, &d))) } else { Some(d) }
+    if jv::has(layer, "bind") { Some(k.layers.bind_layer_lean(doc, layer, frame, d)) } else { Some(d) }
 }
 
 fn frames_of(doc: &Value, shapes: &[Value], local: f64) -> Vec<f64> {

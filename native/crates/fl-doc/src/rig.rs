@@ -311,8 +311,9 @@ pub fn is_rig_layer(l: Option<&Value>) -> bool {
 }
 
 /// `anyLayer`: a layer by id across the stage, open symbols and every symbol. Ids repeat across artboards (a variation keeps
-/// its original's layer ids), so a layer looks for its bones in its own list first (`near` is found in a list by identity: it
-/// has to be a reference into `doc`; a copy is looked up across all of them).
+/// its original's layer ids), so a layer looks for its bones in its own list first. `near` is found in a list by identity when it is a
+/// reference into `doc`; a copy of a layer (what a renderer builds to move or tint one) is found by what it is: the list holding a
+/// layer with its id that is equal to it. Only a layer that is in no list at all falls back to the first layer with that id.
 pub fn any_layer<'a>(doc: &'a Value, id: &str, near: Option<&Value>) -> Option<&'a Value> {
     let mut lists: Vec<&'a [Value]> = vec![list(doc, "layers")];
     lists.extend(list(doc, "editing").iter().map(|f| list(f, "layers")));
@@ -323,6 +324,11 @@ pub fn any_layer<'a>(doc: &'a Value, id: &str, near: Option<&Value>) -> Option<&
     let find = |l: &&'a [Value]| l.iter().find(|x| s(x, "id") == Some(id));
     if let Some(near) = near {
         if let Some(own) = lists.iter().find(|l| l.iter().any(|x| std::ptr::eq(x, near))) {
+            return find(own);
+        }
+        // A copy: the list that holds a layer just like it (checked by id first, so only the few layers it could be are compared).
+        let nid = s(near, "id");
+        if let Some(own) = lists.iter().find(|l| l.iter().any(|x| s(x, "id") == nid && x == near)) {
             return find(own);
         }
     }
@@ -385,9 +391,15 @@ fn wrap(d: &Value, matrix: &Mat, pixel_size: f64, mesh: Option<Value>) -> Value 
 /// `boundDrawing`: what an attached layer shows: its drawing moved by its bone (or bent by its mesh), as a drawing holding one
 /// posed group. Layers that are not attached come back as they are.
 pub fn bound_drawing(doc: &Value, layer: &Value, frame: f64, d: &Value) -> Value {
-    let Some(r) = bind_rig(doc, layer) else { return d.clone() };
+    bound_drawing_lean(doc, layer, frame, d).unwrap_or_else(|| d.clone())
+}
+
+/// `boundDrawing` without the copy of the drawing it hands back when nothing is changed: None means "as it is" (not attached, a
+/// tilemap, a bone that is not there, or a bone at rest).
+pub fn bound_drawing_lean(doc: &Value, layer: &Value, frame: f64, d: &Value) -> Option<Value> {
+    let r = bind_rig(doc, layer)?;
     if s(d, "kind") == Some("tilemap") {
-        return d.clone();
+        return None;
     }
     let bind = &layer["bind"];
     let st = rig_state_at(doc, r, frame);
@@ -396,17 +408,22 @@ pub fn bound_drawing(doc: &Value, layer: &Value, frame: f64, d: &Value) -> Value
         let dst = deform_mesh(mesh, &st);
         let to_list = |v: &[f64]| Value::Array(v.iter().map(|x| num(*x)).collect());
         let posed = obj(vec![("src", mesh["points"].clone()), ("dst", to_list(&dst)), ("triangles", mesh.get("triangles").cloned().unwrap_or(Value::Array(Vec::new())))]);
-        return wrap(d, &IDENTITY_MAT, pixel_size, Some(posed));
+        return Some(wrap(d, &IDENTITY_MAT, pixel_size, Some(posed)));
     }
     match st.get(s_or_empty(bind, "bone")).map(|b| b.skin) {
-        Some(m) if !is_identity(&m) => wrap(d, &m, pixel_size, None),
-        _ => d.clone(),
+        Some(m) if !is_identity(&m) => Some(wrap(d, &m, pixel_size, None)),
+        _ => None,
     }
 }
 
 /// The binder to register on `LayerKinds`: what `rig/index.ts` registers.
 pub fn binder() -> crate::layer_kinds::LayerBinder {
     Box::new(bound_drawing)
+}
+
+/// The same binder in its lean form (the drawing is not copied when the bone leaves it where it is).
+pub fn lean_binder() -> crate::layer_kinds::LayerBinderLean {
+    Box::new(bound_drawing_lean)
 }
 
 /// `layerMatrix`: rest space to stage space for an attached layer at a frame, composed with `outer`.

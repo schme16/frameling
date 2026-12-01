@@ -19,10 +19,15 @@ pub struct PosedMesh {
 /// Arguments: the document, the layer, the frame and the drawing.
 pub type LayerBinder = Box<dyn Fn(&Value, &Value, f64, &Value) -> Value>;
 
+/// The same, for a binder that can say "no change" (`None`): a layer attached to a bone at rest shows its drawing as it is, and the
+/// caller keeps the drawing it has rather than copying every shape in it, every frame.
+pub type LayerBinderLean = Box<dyn Fn(&Value, &Value, f64, &Value) -> Option<Value>>;
+
 /// The registry of one binder.
 #[derive(Default)]
 pub struct LayerKinds {
     binder: Option<LayerBinder>,
+    lean: Option<LayerBinderLean>,
 }
 
 impl LayerKinds {
@@ -34,6 +39,13 @@ impl LayerKinds {
     /// `registerLayerBinder`.
     pub fn register_binder(&mut self, f: LayerBinder) {
         self.binder = Some(f);
+        // A new plain binder replaces the lean one that went with the old.
+        self.lean = None;
+    }
+
+    /// The lean form of the binder (`bind_layer_lean` uses it when it is there, and the plain one when it is not).
+    pub fn register_lean_binder(&mut self, f: LayerBinderLean) {
+        self.lean = Some(f);
     }
 
     /// True when a binder is registered.
@@ -47,6 +59,19 @@ impl LayerKinds {
         match &self.binder {
             Some(b) => b(doc, layer, frame, d),
             None => d.clone(),
+        }
+    }
+}
+
+impl LayerKinds {
+    /// `bindLayer`, handing the drawing back untouched when the layer's attachment changes nothing (no copy of the drawing is made).
+    pub fn bind_layer_lean<'a>(&self, doc: &Value, layer: &Value, frame: f64, d: std::borrow::Cow<'a, Value>) -> std::borrow::Cow<'a, Value> {
+        match &self.lean {
+            Some(f) => match f(doc, layer, frame, &d) {
+                Some(v) => std::borrow::Cow::Owned(v),
+                None => d,
+            },
+            None => std::borrow::Cow::Owned(self.bind_layer(doc, layer, frame, &d)),
         }
     }
 }
