@@ -29,3 +29,7 @@ eframe.workspace = true
 egui.workspace = true
 log.workspace = true
 env_logger.workspace = true
+
+# Where the monitors are, so a floating panel left on a screen that is gone comes back onto one that isn't (X11 only: Wayland doesn't tell).
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", default-features = false, features = ["randr"] }

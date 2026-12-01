@@ -58,6 +58,8 @@ pub struct Prefs {
     pub dark_theme: String,
     pub light_theme: String,
     pub custom_themes: Vec<CustomTheme>,
+    /// The dock's layout, as the Electron dock saves it (`frameling.dock.v1`): kept as it is here, and read and tidied by the dock.
+    pub dock: Option<Value>,
     pub look: Look,
     pub sounds: bool,
     /// How loud the sounds are, 0 to 1.
@@ -130,6 +132,7 @@ impl Default for Prefs {
             dark_theme: KNOWN.default_dark.clone(),
             light_theme: KNOWN.default_light.clone(),
             custom_themes: Vec::new(),
+            dock: None,
             look: Look::Cosy,
             sounds: true,
             sound_volume: 0.6,
@@ -300,6 +303,7 @@ impl Prefs {
             new_pixel_size: num("newPixelSize").map(|n| clamp(js_round(n), NEW_PIXEL_MIN, NEW_PIXEL_MAX)).unwrap_or(d.new_pixel_size),
             recent: get("recentCommands").as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).take(8).collect()).unwrap_or_default(),
             custom_themes,
+            dock: v.get("dock").filter(|d| d.is_object()).cloned(),
         }
     }
 
@@ -308,6 +312,9 @@ impl Prefs {
         m.insert("theme".into(), json!(match self.theme { ModePref::System => "system", ModePref::Dark => "dark", ModePref::Light => "light" }));
         m.insert("darkTheme".into(), json!(self.dark_theme));
         m.insert("lightTheme".into(), json!(self.light_theme));
+        if let Some(d) = &self.dock {
+            m.insert("dock".into(), d.clone());
+        }
         m.insert("customThemes".into(), json!(self.custom_themes.iter().map(CustomTheme::to_json).collect::<Vec<_>>()));
         m.insert("look".into(), json!(self.look.name()));
         m.insert("sounds".into(), json!(self.sounds));

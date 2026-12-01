@@ -68,6 +68,16 @@ impl Icons {
         }
     }
 
+    /// Paints an icon with a painter of its own (a layer over the rest, which a `Ui` can't draw into).
+    pub fn paint_at_layer(&mut self, ctx: &Context, painter: &egui::Painter, name: &str, centre: egui::Pos2, size: f32, color: Color32) {
+        let ppp = ctx.pixels_per_point();
+        let px = (size * ppp).round().max(1.0) as u32;
+        if let Some(t) = self.texture(ctx, name, px) {
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            painter.image(t.id(), Rect::from_center_size(centre, Vec2::splat(size)), uv, color);
+        }
+    }
+
     /// Paints an icon of `size` points centred on a point.
     pub fn paint_at(&mut self, ui: &Ui, name: &str, centre: egui::Pos2, size: f32, color: Color32) {
         self.paint(ui, name, Rect::from_center_size(centre, Vec2::splat(size)), color);

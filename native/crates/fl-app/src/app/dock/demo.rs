@@ -1,0 +1,42 @@
+//! Layouts for pictures, asked for by the screenshot harness (`FRAMELING_DOCK_DEMO=split|float|drag|band|folded`, and
+//! `FRAMELING_FLOAT_AT=x,y` for where a window goes on the desktop). Nothing here runs unless that is set.
+
+use egui::ViewportId;
+
+use super::drag::{DragKind, DragState};
+use super::model::*;
+use super::ui::{Dock, Drag};
+
+pub fn apply(dock: &mut Dock) {
+    let Ok(name) = std::env::var("FRAMELING_DOCK_DEMO") else { return };
+    let at: (f64, f64) = std::env::var("FRAMELING_FLOAT_AT").ok().and_then(|s| s.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))).unwrap_or((300.0, 200.0));
+    {
+        let mut m = dock.model.borrow_mut();
+        for n in name.split('+') {
+            match n {
+                "split" => m.stack_panels_in("layers", "colors", Zone::Right, 0.4),
+                "float" => m.float_placement("layers", at.0, at.1, 360.0, 300.0),
+                "float2" => m.float_placement("preview", at.0 + 40.0, at.1 + 40.0, 320.0, 260.0),
+                "folded" => m.toggle_collapsed(Zone::Right, Some(true)),
+                "left" => {
+                    m.move_panel("notes", Zone::Left, None);
+                    m.move_panel("history", Zone::Left, None);
+                }
+                _ => {}
+            }
+        }
+        m.save_due = false;
+    }
+    let target = if name.contains("band") {
+        Some(DropTarget::zone(Zone::Left))
+    } else if name.contains("drag") {
+        Some(DropTarget::Zone { zone: Zone::Right, index: Some(2), group: None, split: None })
+    } else {
+        None
+    };
+    if name.contains("drag") || name.contains("band") {
+        let (x, y) = std::env::var("FRAMELING_POINTER").ok().and_then(|s| s.split_once(',').and_then(|(x, y)| Some((x.parse::<f64>().ok()?, y.parse::<f64>().ok()?)))).unwrap_or((1180.0, 72.0));
+        let state = DragState { kind: DragKind::Panel, panels: vec!["timeline".into()], label: "Timeline".into(), x, y, target, tools_at: None };
+        dock.st.drag = Some(Drag { state, from: ViewportId::from_hash_of("demo"), float: None });
+    }
+}

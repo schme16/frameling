@@ -1,11 +1,12 @@
-//! A window with only the canvas in it: opens a file from the command line, from the Open dialog or dropped on it, and shows it. This
-//! is what runs until the rest of the app's parts (the dock, the timeline, the tools) are in; they will take the canvas's place in
-//! this file, not change the canvas.
+//! The app's window: the shell around the dock, with the canvas in the middle of it. Opens a file from the command line, from the Open
+//! dialog or dropped on it. The rest of the app's parts (the timeline, the tools) plug into the dock as panels (`dock.plug`), and do
+//! not change this file beyond that line.
 
-use super::args::Args;
-use super::load::{Opened, Opening};
-use super::CanvasView;
-use super::commands::Act;
+use crate::app::canvas::args::Args;
+use crate::app::canvas::load::{Opened, Opening};
+use crate::app::canvas::CanvasView;
+use crate::app::canvas::commands::Act;
+use crate::app::dock::{Dock, Env};
 use fl_doc::owners::Owners;
 use fl_doc::registry::Registry;
 use fl_doc::store::{Store, UiPatch};
@@ -18,7 +19,8 @@ use std::sync::Arc;
 use crate::app::shell::prefs::{ModePref, Prefs};
 use crate::app::shell::Shell;
 use crate::app::shell::commands::Handler;
-use crate::app::timeline::{Env as TimelineEnv, TimelinePanel};
+use crate::app::timeline::TimelinePanel;
+use crate::app::dock::timeline_panel::TimelineDock;
 
 /// A page with nothing on it, for before a file is opened.
 pub fn blank_doc() -> serde_json::Value {
@@ -36,13 +38,17 @@ struct Shot {
     asked: bool,
 }
 
-pub struct CanvasApp {
+pub struct App {
     /// Shared with the shell's command handlers, which ask it whether a command is on or ticked. Never borrowed across a frame.
     pub store: Rc<RefCell<Store>>,
     pub shell: Shell,
     pub canvas: CanvasView,
-    /// The timeline strip under the canvas (until the dock takes it over).
-    pub timeline: TimelinePanel,
+    pub dock: Dock,
+    /// The window's height, for Fit layers.
+    window_h: Rc<std::cell::Cell<f32>>,
+    /// The timeline, which the dock shows as a panel (`TimelineDock`) and this window reads (its fit, its stats).
+    pub timeline: Rc<RefCell<TimelinePanel>>,
+    #[allow(dead_code)]
     pub registry: Registry,
     opening: Option<Opening>,
     /// What to tell the person about the file (opening it, or why it would not open).
@@ -74,8 +80,8 @@ struct Perf {
     done: bool,
 }
 
-impl CanvasApp {
-    pub fn new(cc: &eframe::CreationContext<'_>, args: Args) -> CanvasApp {
+impl App {
+    pub fn new(cc: &eframe::CreationContext<'_>, args: Args) -> App {
         let registry = Registry::new(Owners::new());
         let canvas = CanvasView::new();
         canvas.register(&registry);
@@ -90,13 +96,23 @@ impl CanvasApp {
             shell.register_demo(v == "all", |id| log::info!("ran {id}"));
         }
         hand_over(&registry, &mut shell, &store);
-        let timeline = TimelinePanel::new();
-        timeline.register(&mut shell.commands);
-        let mut app = CanvasApp { store, shell, canvas, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default() };
-        app.timeline.clean = args.clean;
+        let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
+        timeline.borrow().register(&mut shell.commands);
+        let mut dock = Dock::new(&shell.registry, shell.dock_pref());
+        dock.register_commands(&mut shell);
+        // A part with a panel of its own plugs it in here, in place of the placeholder.
+        dock.plug(Box::new(TimelineDock::new(timeline.clone())));
+        let window_h = Rc::new(std::cell::Cell::new(900.0));
+        dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
+        if let Some(h) = args.timeline_h {
+            dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
+        }
+        crate::app::dock::demo::apply(&mut dock);
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default() };
+        app.timeline.borrow_mut().clean = args.clean;
         app.canvas.stats_visible = args.stats;
         if args.perf {
-            let doc = super::perf_doc::perf_doc(600, 40);
+            let doc = crate::app::canvas::perf_doc::perf_doc(600, 40);
             app.store.borrow_mut().load(doc, Default::default(), Some("perf-600x40.frameling".into()), None);
         }
         if let Some(path) = args.path.clone() {
@@ -163,12 +179,12 @@ impl CanvasApp {
             self.canvas.zoom_to_at_open(&mut self.store.borrow_mut(), z);
         }
         if a.timeline_fit {
-            self.timeline.zoom_fit(length);
+            self.timeline.borrow_mut().zoom_fit(length);
         }
         if a.open_all {
             let ids: Vec<String> = fl_doc::jv::list(self.store.borrow().doc(), "layers").iter().filter_map(|l| fl_doc::jv::s(l, "id").map(str::to_string)).collect();
             for id in ids {
-                self.timeline.tl.toggle_open(&id, Some(true));
+                self.timeline.borrow_mut().tl.toggle_open(&id, Some(true));
             }
         }
         if a.play_ms.is_some() {
@@ -181,24 +197,6 @@ impl CanvasApp {
             }
             // A picture run has no window manager to hand the window the keyboard, which the search box wants.
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
-        }
-    }
-
-    /// The timeline along the bottom, shown once a file is open. The dock will hold it instead.
-    fn timeline_strip(&mut self, ui: &mut egui::Ui) {
-        if self.store.borrow().ui().file_path.is_none() {
-            return;
-        }
-        let pal = self.shell.palette().clone();
-        let look = self.shell.look();
-        let mut requests = Vec::new();
-        let height = self.args.timeline_h.unwrap_or(300.0);
-        egui::Panel::bottom("timeline").resizable(true).default_size(height).size_range(110.0..=640.0).frame(egui::Frame::NONE).show(ui, |ui| {
-            let mut env = TimelineEnv { pal: &pal, look, icons: self.shell.icons_mut(), requests: &mut requests };
-            self.timeline.ui(ui, &mut self.store.borrow_mut(), &mut env);
-        });
-        for id in requests {
-            self.shell.request(&id);
         }
     }
 
@@ -265,7 +263,7 @@ impl CanvasApp {
         self.store.borrow_mut().set_ui(UiPatch { frame: Some(at), playing: Some(false), ..Default::default() });
         if n >= length * 2.0 {
             self.perf.done = true;
-            let s = self.timeline.stats;
+            let s = self.timeline.borrow().stats;
             let scrubbed = (self.perf.frames - 20) as f64;
             eprintln!("perf: {scrubbed} frames scrubbed over 600 frames x 40 layers: whole frame mean {:.2} ms, worst {:.2} ms, {} over 20 ms; timeline alone worst {:.2} ms; working out the whole drawing once took {:.1} ms ({} time(s))", self.perf.total / scrubbed, self.perf.worst, self.perf.over20, s.worst_ms, s.rebuild_ms, s.rebuilds);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -317,7 +315,7 @@ fn save_png(path: &std::path::Path, image: &egui::ColorImage) -> anyhow::Result<
     Ok(())
 }
 
-impl eframe::App for CanvasApp {
+impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.take_opened();
@@ -342,22 +340,33 @@ impl eframe::App for CanvasApp {
         }
         let p = self.shell.palette();
         let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
-        self.canvas.colours = super::backdrop::CanvasColours::from_tokens(rgb(p.canvas_bg), rgb(p.raised), rgb(p.text), self.shell.mode() == crate::app::shell::theme::Mode::Dark);
+        self.canvas.colours = crate::app::canvas::backdrop::CanvasColours::from_tokens(rgb(p.canvas_bg), rgb(p.raised), rgb(p.text), self.shell.mode() == crate::app::shell::theme::Mode::Dark);
         let (text_col, faint) = (p.text, p.muted);
+        self.window_h.set(ctx.content_rect().height());
         self.shell.top_bar(ui);
         let state = frame.wgpu_render_state().cloned();
-        self.timeline_strip(ui);
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-            self.shell.env.pointer_over_canvas = ui.rect_contains_pointer(ui.max_rect());
-            self.canvas.show(ui, &mut self.store.borrow_mut(), state.as_ref());
-            if let Some(text) = &self.status {
-                let at = ui.max_rect().center();
-                ui.painter().text(at, egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(18.0), text_col);
-            } else if self.store.borrow().ui().file_path.is_none() && self.opening.is_none() {
-                let at = ui.max_rect().center_bottom() - egui::vec2(0.0, 28.0);
-                ui.painter().text(at, egui::Align2::CENTER_CENTER, "Open a drawing with Ctrl+O, or drop one here", egui::FontId::proportional(15.0), faint);
-            }
-        });
+        {
+            let status = self.status.clone();
+            let opening = self.opening.is_some();
+            let canvas = &mut self.canvas;
+            let store = &self.store;
+            let mut centre = |ui: &mut egui::Ui, rect: egui::Rect| {
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                child.set_clip_rect(rect);
+                canvas.show(&mut child, &mut store.borrow_mut(), state.as_ref());
+                if let Some(text) = &status {
+                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(18.0), text_col);
+                } else if store.borrow().ui().file_path.is_none() && !opening {
+                    ui.painter().text(rect.center_bottom() - egui::vec2(0.0, 28.0), egui::Align2::CENTER_CENTER, "Open a drawing with Ctrl+O, or drop one here", egui::FontId::proportional(15.0), faint);
+                }
+            };
+            let mut env = Env { shell: &mut self.shell, store: &self.store };
+            let avail = ui.available_rect_before_wrap();
+            let _ = avail;
+            self.dock.show(ui, &mut env, &mut centre);
+        }
+        let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
+        self.shell.env.pointer_over_canvas = over;
         self.shell.overlays(&ctx);
         // After the canvas has taken the new document (opening one gives it a straight view of its own).
         self.apply_args(&ctx);
@@ -373,7 +382,7 @@ impl eframe::App for CanvasApp {
 /// Gives the shell the canvas's commands: the palette, the menus and the keys then run them through the shell's one table, and
 /// the canvas's own key reading only sees what the shell left. On, ticked and greyed are asked of the shared store.
 fn hand_over(reg: &Registry, shell: &mut Shell, store: &Rc<RefCell<Store>>) {
-    for (act, id, ..) in super::commands::TABLE {
+    for (act, id, ..) in crate::app::canvas::commands::TABLE {
         let Some(c) = reg.get_command(id) else { continue };
         let run = c.clone();
         let mut h = Handler::new(move || (run.run)());
@@ -385,7 +394,7 @@ fn hand_over(reg: &Registry, shell: &mut Shell, store: &Rc<RefCell<Store>>) {
             let (c, st) = (c.clone(), store.clone());
             h = h.checked(move || st.try_borrow().map(|s| (c.checked.as_ref().unwrap())(&s)).unwrap_or(false));
         }
-        if super::commands::repeats(*act) {
+        if crate::app::canvas::commands::repeats(*act) {
             h = h.repeats();
         }
         shell.commands.register(id, h);

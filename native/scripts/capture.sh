@@ -38,7 +38,7 @@ cleanup() { [ -n "$APP" ] && kill "$APP" 2>/dev/null || true; }
 trap cleanup EXIT
 
 for attempt in 1 2; do
-    WGPU_BACKEND=vulkan "${BIN:-./target/debug/frameling}" "$@" > "$OUT/frameling.log" 2>&1 &
+    WGPU_BACKEND=${WGPU_BACKEND:-vulkan} "${BIN:-./target/debug/frameling}" "$@" > "$OUT/frameling.log" 2>&1 &
     APP=$!
     WIN=""
     for _ in $(seq 1 80); do
