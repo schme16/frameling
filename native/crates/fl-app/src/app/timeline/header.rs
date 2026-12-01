@@ -206,6 +206,11 @@ fn plan(env: &Env, p: &Painter, store: &Store, level: i32, panel_w: f32, clean: 
         let w = if wide { text_w(p, env, "Hold for", 400, env.small()) + 4.0 + 4.0 * 28.0 + 8.0 } else { text_w(p, env, if bp.roomy() { "Hold for 12" } else { "Hold 12" }, 400, env.small()) + 5.0 + 14.0 + 2.0 * bp.pad() + 2.0 };
         items.push(Placed { kind: Kind::Hold, w });
     }
+    // Today's audio part puts its Sound button here (the header slot). Drawn now, greyed until sound comes across, so the header
+    // folds at the same widths as today's.
+    if !folded.contains(&"sound") {
+        items.push(b(env, "sound", Some("sound"), None, Some("audio.import"), "Add a sound: speech, music or effects to line your drawings up with", false, false, false));
+    }
     if bp.seps() && bp.roomy() && !(folded.contains(&"onion") && folded.contains(&"hold")) {
         items.push(Placed { kind: Kind::Sep(2), w: 1.0 });
     }
@@ -259,6 +264,10 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
     let level = choose_fold(st.level, LEVELS, &|l| width_of(&plan(env, &p, store, l, panel_w, clean, cw), gap) as f64, panel_w as f64, FOLD_SLACK, true);
     st.level = level;
     let pl = plan(env, &p, store, level, panel_w, clean, cw);
+    if std::env::var_os("FRAMELING_LOG_HEADER").is_some() {
+        let names: Vec<String> = pl.items.iter().map(|i| format!("{}={:.1}", match &i.kind { Kind::Btn(b) => b.id.clone(), Kind::Counter => "counter".into(), Kind::Fps => "fps".into(), Kind::Range(..) => "range".into(), Kind::Light => "light".into(), Kind::Sep(n) => format!("sep{n}"), Kind::Hold => "hold".into(), Kind::Onion => "onion".into(), Kind::Grow => "grow".into(), Kind::More => "more".into(), Kind::Zoom => "zoom".into() }, i.w)).collect();
+        println!("HEADER w={panel_w} level={level} gap={gap} needed={:.1} at: {:?} | {}", width_of(&pl, gap), (0..LEVELS).map(|l| (width_of(&plan(env, &p, store, l, panel_w, clean, cw), gap) * 10.0).round() / 10.0).collect::<Vec<_>>(), names.join(" "));
+    }
     st.needed = width_of(&pl, gap);
     // Spare room goes to the spacer; none left and the items just keep their widths.
     let spare = (panel_w - width_of(&pl, gap)).max(0.0);
@@ -297,7 +306,8 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let a = p.layout_no_wrap("Frame ".into(), env.font(400, fs), pal.text);
                 let bnum = p.layout_no_wrap(format!("{}", frame as i64 + 1), env.font(700, fs), pal.text);
                 let rest = p.layout_no_wrap(format!(" / {}", length as i64), env.font(400, fs), pal.text);
-                let ty = r.top() + 1.0;
+                // With the time line under it the pair sits in the box; alone, the frame line is centred (`flex-direction: column`).
+                let ty = if bp.roomy() { r.top() + 1.0 } else { cy - a.size().y / 2.0 };
                 p.galley(pos2(x, ty), a.clone(), Color32::PLACEHOLDER);
                 p.galley(pos2(x + a.size().x, ty), bnum.clone(), Color32::PLACEHOLDER);
                 p.galley(pos2(x + a.size().x + bnum.size().x, ty), rest, Color32::PLACEHOLDER);
@@ -454,6 +464,7 @@ fn hold_of(doc: &Value, ui: &fl_doc::store::UiState) -> Option<f64> {
 /// The commands behind each folded step, for the "more" menu: `(command, step, words)`.
 pub const STEP_COMMANDS: &[(&str, &str, &str)] = &[
     ("timeline.togglePingPong", "pingpong", "Play back and forth"),
+    ("audio.import", "sound", "Import sound..."),
     ("view.cleanTimeline", "clean", "Clean timeline (simple blocks)"),
     ("timeline.zoomFit", "fit", "Fit the whole animation in the timeline"),
     ("timeline.newKey", "edit", "New drawing here (new key)"),

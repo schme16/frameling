@@ -37,6 +37,11 @@ impl Panel for TimelineDock {
             ui.painter().text(r.center(), Align2::CENTER_CENTER, "Open a drawing to see its timeline", font(cx.look, 600, 13.0), cx.pal.muted);
             return;
         }
+        // For pictures beside today's app (scripts/native/timeline-compare.py): where the panel is, in window points.
+        if std::env::var_os("FRAMELING_LOG_TIMELINE").is_some() {
+            let r = ui.max_rect();
+            println!("TIMELINE RECT {} {} {} {}", r.left(), r.top(), r.width(), r.height());
+        }
         let mut requests = Vec::new();
         {
             let pal = cx.pal.clone();

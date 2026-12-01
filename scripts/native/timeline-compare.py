@@ -53,20 +53,31 @@ def electron(name, doc, frame, theme, open_all, clean):
 
 
 def native(name, doc, size, frame, theme, open_all, clean):
+    """The native app with the dock: run once to find how wide the timeline panel comes out, then widen the window so it
+    matches Electron's panel, and crop to the panel's own rect."""
     w, h = size
     out = os.path.join(OUT, f'{name}-native.png')
-    win_h = h + 300
-    args = [os.path.join(NATIVE, 'target', 'debug', 'frameling'), os.path.join(DOCS, doc + '.frameling'), '--shot', out, '--size', f'{w}x{win_h}', '--frame', str(frame), '--theme', theme, '--timeline-h', str(h)]
-    if open_all:
-        args.append('--open-all')
-    if clean:
-        args.append('--clean')
-    p = subprocess.run(XVFB + args, capture_output=True, text=True, timeout=120)
-    if not os.path.exists(out):
-        sys.exit((p.stdout + p.stderr)[-600:])
+
+    def run(win_w, win_h):
+        args = [os.path.join(NATIVE, 'target', 'debug', 'frameling'), os.path.join(DOCS, doc + '.frameling'), '--shot', out, '--size', f'{win_w}x{win_h}', '--frame', str(frame), '--theme', theme, '--timeline-h', str(h)]
+        if open_all:
+            args.append('--open-all')
+        if clean:
+            args.append('--clean')
+        p = subprocess.run(XVFB + args, capture_output=True, text=True, timeout=120, env=dict(os.environ, FRAMELING_LOG_TIMELINE='1'))
+        rects = re.findall(r'TIMELINE RECT (\S+) (\S+) (\S+) (\S+)', p.stdout)
+        if not os.path.exists(out) or not rects:
+            sys.exit((p.stdout + p.stderr)[-600:])
+        return [float(v) for v in rects[-1]]
+
+    win_w, win_h = 1400, 900
+    x, y, rw, rh = run(win_w, win_h)
+    if round(rw) != w:
+        win_w += w - round(rw)
+        x, y, rw, rh = run(win_w, win_h)
     img = Image.open(out).convert('RGB')
-    iw, ih = img.size
-    img.crop((0, ih - h, iw, ih)).save(out)
+    x, y = round(x), round(y)
+    img.crop((x, y, x + round(rw), y + round(rh))).save(out)
 
 
 def main():
