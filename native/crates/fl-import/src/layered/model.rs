@@ -33,10 +33,49 @@ pub struct Group {
     pub children: Vec<Node>,
 }
 
+/// A text layer that came in as words, not a picture: one font, size, colour, spacing and alignment for the whole text, placed by where
+/// its first baseline starts (`TextNode`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextNode {
+    pub name: String,
+    pub hidden: bool,
+    pub opacity: f64,
+    pub blend: String,
+    pub clip: bool,
+    pub locked: bool,
+    /// The words, with `\n` between lines.
+    pub text: String,
+    /// The family to draw in (set to the nearest font here when the file's font is not on this computer).
+    pub font: String,
+    pub weight: f64,
+    pub italic: bool,
+    /// Document pixels.
+    pub size: f64,
+    pub color: String,
+    /// "left", "center" or "right".
+    pub align: &'static str,
+    /// A multiple of the size.
+    pub line_height: f64,
+    /// Document pixels between letters.
+    pub letter_spacing: f64,
+    /// Where the first baseline starts (for centred or right text, the middle or the right end), in document pixels.
+    pub x: f64,
+    pub y: f64,
+    /// Degrees.
+    pub rotation: f64,
+    /// Across stretch relative to the height (1 = none).
+    pub scale_x: f64,
+    /// The font as the file named it, e.g. "CenturyGothic-Bold".
+    pub font_file: String,
+    /// Paragraph text: the width of the box it wraps in, document pixels.
+    pub wrap: Option<f64>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Layer(Raster),
     Group(Group),
+    Text(TextNode),
 }
 
 impl Node {
@@ -44,6 +83,7 @@ impl Node {
         match self {
             Node::Layer(l) => &l.name,
             Node::Group(g) => &g.name,
+            Node::Text(t) => &t.name,
         }
     }
 }

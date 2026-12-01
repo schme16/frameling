@@ -175,9 +175,9 @@ impl VideoWin {
             start: "0".into(),
             end: fl_format::load::js::num_str((facts.duration * 100.0).round() / 100.0),
             rate: fl_format::load::js::num_str(doc_fps.round().clamp(1.0, 24.0)),
-            side: PIXEL_SIDE.min(own),
+            side: video::DEFAULT_SIDE.min(own),
             touched_side: false,
-            kind: VideoAs::Pixel,
+            kind: VideoAs::Reference,
             at: 0.0,
             shown_at: -1.0,
             tex: None,
@@ -344,7 +344,7 @@ pub fn video_window(ctx: &Context, shell: &mut Shell, w: &mut VideoWin) -> Video
                         }
                     });
                     ui::gap(ui, 4.0);
-                    let hint = if w.kind == VideoAs::Reference { "Smooth pictures behind your drawing. Never exported. They are kept in the file; this version cannot show them on the page yet.".to_string() } else if w.into { "Frames on a new pixel layer you can paint on.".to_string() } else { "Frames of a new pixel drawing you can paint on.".to_string() };
+                    let hint = if w.kind == VideoAs::Reference { "Smooth pictures behind your drawing to trace over. Never exported.".to_string() } else if w.into { "Frames on a new pixel layer you can paint on.".to_string() } else { "Frames of a new pixel drawing you can paint on.".to_string() };
                     text(ui, cx, &hint, 400, true, rw);
                 };
                 if two {
@@ -462,6 +462,8 @@ enum Cut {
     Whole,
     Grid,
     Auto,
+    /// The frames, animations and slices a data file next to the sheet describes.
+    Json,
 }
 
 pub struct PictureWin {
@@ -473,6 +475,18 @@ pub struct PictureWin {
     cell_w: String,
     cell_h: String,
     gutter: String,
+    by_count: bool,
+    cols: String,
+    rows_n: String,
+    margin: String,
+    spacing: String,
+    tight: bool,
+    order: u8,
+    align: u8,
+    skip_blank: bool,
+    json: Option<SheetData>,
+    json_note: Option<String>,
+    json_rev: u32,
     way: String,
     rows: bool,
     palette: bool,
@@ -481,11 +495,23 @@ pub struct PictureWin {
 }
 
 impl PictureWin {
-    pub fn new(ctx: &Context, name: String, picture: Picture, into: bool, doc_fps: f64) -> PictureWin {
+    pub fn new(ctx: &Context, name: String, picture: Picture, into: bool, doc_fps: f64, companion: Option<SheetData>) -> PictureWin {
         let tex = picture.frames.first().map(|f| texture(ctx, "import-picture", picture.width, picture.height, &f.pixels));
         let sheet = picture.frames.len() == 1 && looks_like_sheet(&RawImage { width: picture.width, height: picture.height, pixels: picture.frames[0].pixels.clone() });
         PictureWin {
-            cut: if sheet { Cut::Auto } else { Cut::Whole },
+            cut: if companion.is_some() && picture.frames.len() == 1 { Cut::Json } else if sheet { Cut::Auto } else { Cut::Whole },
+            by_count: false,
+            json_rev: 0,
+            cols: "4".into(),
+            rows_n: "4".into(),
+            margin: "0".into(),
+            spacing: "0".into(),
+            tight: false,
+            order: 0,
+            align: 2,
+            skip_blank: true,
+            json_note: companion.as_ref().map(|_| "The data file that came with the sheet is used.".to_string()),
+            json: companion,
             cell_w: picture.width.min(32).to_string(),
             cell_h: picture.height.min(32).to_string(),
             gutter: "1".into(),
@@ -505,10 +531,39 @@ impl PictureWin {
         let (w, h) = (self.picture.width, self.picture.height);
         let cutting = match self.cut {
             Cut::Whole => Cutting::Whole,
-            Cut::Grid => Cutting::Grid(GridSpec { cell_w: parse(&self.cell_w, 32.0), cell_h: parse(&self.cell_h, 32.0), ..default_grid(w, h) }),
-            Cut::Auto => Cutting::Auto(AutoSpec { gutter: parse(&self.gutter, 1.0), ..default_auto() }),
+            Cut::Grid => Cutting::Grid(GridSpec {
+                by: if self.by_count { GridBy::Count } else { GridBy::Size },
+                cell_w: parse(&self.cell_w, 32.0),
+                cell_h: parse(&self.cell_h, 32.0),
+                cols: parse(&self.cols, 1.0),
+                rows: parse(&self.rows_n, 1.0),
+                margin: parse(&self.margin, 0.0),
+                spacing: parse(&self.spacing, 0.0),
+            }),
+            Cut::Auto => Cutting::Auto(AutoSpec { gutter: parse(&self.gutter, 1.0), tight: self.tight, ..default_auto() }),
+            Cut::Json => match &self.json {
+                Some(d) => Cutting::Json(Box::new(d.clone())),
+                None => Cutting::Whole,
+            },
         };
-        CutOptions { cutting, ..default_cut() }
+        let order = [CellOrder::Rows, CellOrder::Columns, CellOrder::RowsBack, CellOrder::ColumnsBack][self.order as usize % 4];
+        let align = [Align::TopLeft, Align::Centre, Align::Bottom][self.align as usize % 3];
+        let _ = (w, h);
+        CutOptions { cutting, order, align, skip_blank: self.skip_blank }
+    }
+
+    /// Asks for the JSON that describes the sheet, and reads it.
+    fn pick_json(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("Sprite sheet data", &["json"]).set_title("Pick the JSON that comes with the sheet").pick_file() else { return };
+        match std::fs::read_to_string(&path).ok().and_then(|t| read_sheet_json(&t)) {
+            Some(d) => {
+                self.json = Some(d);
+                self.json_rev += 1;
+                self.json_note = None;
+                self.cut = Cut::Json;
+            }
+            None => self.json_note = Some("That file does not describe a sprite sheet. Frameling reads the JSON from Frameling, Aseprite, TexturePacker, Phaser and Pixi.".into()),
+        }
     }
 
     pub fn sprite(&self) -> Sprite {
@@ -529,7 +584,7 @@ impl PictureWin {
 pub fn picture_window(ctx: &Context, shell: &mut Shell, w: &mut PictureWin) -> PictureOut {
     let mut out = PictureOut::Open;
     // The cut, kept while the choices stay the same.
-    let key = format!("{}|{}|{}|{}", w.cut as u8, w.cell_w, w.cell_h, w.gutter);
+    let key = format!("{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}", w.json_rev, w.cut as u8, w.cell_w, w.cell_h, w.gutter, w.by_count, w.cols, w.rows_n, w.margin, w.spacing, w.tight, w.order, w.align, w.skip_blank);
     if w.sprite.as_ref().map(|s| &s.0) != Some(&key) {
         let s = w.sprite();
         w.sprite = Some((key, s));
@@ -571,19 +626,57 @@ pub fn picture_window(ctx: &Context, shell: &mut Shell, w: &mut PictureWin) -> P
                             ui::gap(ui, 4.0);
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                                for (c, label) in [(Cut::Whole, "One picture"), (Cut::Grid, "A grid"), (Cut::Auto, "By the gaps")] {
+                                for (c, label) in [(Cut::Whole, "One picture"), (Cut::Grid, "A grid"), (Cut::Auto, "By the gaps"), (Cut::Json, "From its data file")] {
                                     if choice(ui, cx, "cut", label, w.cut == c) {
                                         w.cut = c;
                                     }
                                 }
                             });
+                            if w.cut == Cut::Json {
+                                ui::gap(ui, 6.0);
+                                if let Some(d) = &w.json {
+                                    let what = if d.app.is_empty() { "a sprite sheet description".to_string() } else { d.app.clone() };
+                                    text(ui, cx, &format!("{} frames from {what}{}{}.", d.cells.len(), if d.tags.is_empty() { String::new() } else { format!(", {} animations", d.tags.len()) }, if d.slices.is_empty() { String::new() } else { format!(", {} slices", d.slices.len()) }), 400, true, rw);
+                                    ui::gap(ui, 4.0);
+                                }
+                                if ui::io_btn(ui, cx, Id::unique("pick-json"), if w.json.is_some() { "Pick another data file..." } else { "Pick the data file..." }, false, true) {
+                                    w.pick_json();
+                                }
+                                if let Some(n) = w.json_note.clone() {
+                                    ui::gap(ui, 4.0);
+                                    text(ui, cx, &n, 400, true, rw);
+                                }
+                            }
                             if w.cut == Cut::Grid {
                                 ui::gap(ui, 6.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                    for (by, label) in [(false, "By cell size"), (true, "By how many")] {
+                                        if choice(ui, cx, "gridby", label, w.by_count == by) {
+                                            w.by_count = by;
+                                        }
+                                    }
+                                });
+                                ui::gap(ui, 4.0);
                                 ui.horizontal(|ui| {
-                                    text(ui, cx, "Cell width", 400, true, 70.0);
-                                    number(ui, cx, "cw", &mut w.cell_w, 60.0);
-                                    text(ui, cx, "height", 400, true, 50.0);
-                                    number(ui, cx, "ch", &mut w.cell_h, 60.0);
+                                    if w.by_count {
+                                        text(ui, cx, "Columns", 400, true, 70.0);
+                                        number(ui, cx, "cols", &mut w.cols, 60.0);
+                                        text(ui, cx, "rows", 400, true, 50.0);
+                                        number(ui, cx, "rows", &mut w.rows_n, 60.0);
+                                    } else {
+                                        text(ui, cx, "Cell width", 400, true, 70.0);
+                                        number(ui, cx, "cw", &mut w.cell_w, 60.0);
+                                        text(ui, cx, "height", 400, true, 50.0);
+                                        number(ui, cx, "ch", &mut w.cell_h, 60.0);
+                                    }
+                                });
+                                ui::gap(ui, 4.0);
+                                ui.horizontal(|ui| {
+                                    text(ui, cx, "Border", 400, true, 70.0);
+                                    number(ui, cx, "margin", &mut w.margin, 60.0);
+                                    text(ui, cx, "gap", 400, true, 50.0);
+                                    number(ui, cx, "spacing", &mut w.spacing, 60.0);
                                 });
                             }
                             if w.cut == Cut::Auto {
@@ -591,6 +684,40 @@ pub fn picture_window(ctx: &Context, shell: &mut Shell, w: &mut PictureWin) -> P
                                 ui.horizontal(|ui| {
                                     text(ui, cx, "Empty rows or columns between sprites", 400, true, 240.0);
                                     number(ui, cx, "gut", &mut w.gutter, 50.0);
+                                });
+                                ui::gap(ui, 4.0);
+                                let mut tight = w.tight;
+                                ui::tick(ui, cx, Id::unique("import-tight"), &mut tight, "Cut each sprite down to its own pixels", 400, cx.pal.text, cx.look.metrics().fs);
+                                w.tight = tight;
+                            }
+                            if w.cut != Cut::Whole && w.cut != Cut::Json {
+                                ui::gap(ui, 8.0);
+                                text(ui, cx, "Order of the frames", 700, true, rw);
+                                ui::gap(ui, 4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                    for (i, label) in ["Across, then down", "Down, then across", "Across, from the end", "Down, from the end"].into_iter().enumerate() {
+                                        if choice(ui, cx, "order", label, w.order as usize == i) {
+                                            w.order = i as u8;
+                                        }
+                                    }
+                                });
+                                ui::gap(ui, 4.0);
+                                let mut skip = w.skip_blank;
+                                ui::tick(ui, cx, Id::unique("import-skip"), &mut skip, "Leave out empty cells", 400, cx.pal.text, cx.look.metrics().fs);
+                                w.skip_blank = skip;
+                            }
+                            if w.cut != Cut::Whole {
+                                ui::gap(ui, 8.0);
+                                text(ui, cx, "Cells of different sizes sit", 700, true, rw);
+                                ui::gap(ui, 4.0);
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                    for (i, label) in ["Top left", "In the middle", "On the bottom"].into_iter().enumerate() {
+                                        if choice(ui, cx, "align", label, w.align as usize == i) {
+                                            w.align = i as u8;
+                                        }
+                                    }
                                 });
                             }
                             ui::gap(ui, 8.0);
@@ -657,5 +784,190 @@ pub fn picture_window(ctx: &Context, shell: &mut Shell, w: &mut PictureWin) -> P
         });
     });
     let _ = font;
+    out
+}
+
+
+// ---------------------------------------------------------------- a folder or zip of pictures
+
+/// The pictures of a folder or zip, read, with what you can choose before they become frames (`SequenceDialog.tsx`).
+pub struct SequenceWin {
+    pub name: String,
+    pub decoded: Vec<fl_import::sequence::DecodedPicture>,
+    pub unreadable: Vec<(String, String)>,
+    pub plan: fl_import::sequence::SequencePlan,
+    /// A run of the folder's pictures (None is all of them).
+    pub run: Option<String>,
+    fps: String,
+    hold: String,
+    reverse: bool,
+    frame: usize,
+    playing: bool,
+    next_tick: f64,
+    tex: Option<(usize, TextureHandle)>,
+    /// A drawing is open, so the frame rate is its own.
+    pub into: bool,
+    doc_fps: f64,
+}
+
+pub enum SequenceOut {
+    Open,
+    Close,
+    Go,
+}
+
+impl SequenceWin {
+    pub fn new(name: String, decoded: Vec<fl_import::sequence::DecodedPicture>, unreadable: Vec<(String, String)>, plan: fl_import::sequence::SequencePlan, into: bool, doc_fps: f64) -> SequenceWin {
+        SequenceWin { name, decoded, unreadable, plan, run: None, fps: fl_format::load::js::num_str(doc_fps.round().clamp(1.0, 120.0)), hold: "1".into(), reverse: false, frame: 0, playing: false, next_tick: 0.0, tex: None, into, doc_fps }
+    }
+
+    /// The pictures of the chosen run, in order.
+    pub fn picked(&self) -> Vec<&fl_import::sequence::DecodedPicture> {
+        let paths = fl_import::sequence::pictures_of(&self.plan, self.run.as_deref());
+        paths.iter().filter_map(|p| self.decoded.iter().find(|d| &d.path == p)).collect()
+    }
+
+    pub fn timing(&self) -> fl_import::sequence::SequenceTiming {
+        fl_import::sequence::SequenceTiming { fps: if self.into { self.doc_fps } else { parse(&self.fps, 12.0).clamp(1.0, 120.0) }, hold: parse(&self.hold, 1.0).clamp(1.0, 240.0).round(), reverse: self.reverse }
+    }
+}
+
+pub fn sequence_window(ctx: &Context, shell: &mut Shell, w: &mut SequenceWin) -> SequenceOut {
+    use fl_import::sequence::{FoundFacts, found_summary, gaps_in, pictures_of};
+    let mut out = SequenceOut::Open;
+    let (pal, look) = (shell.palette().clone(), shell.look());
+    let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
+    ui::raise(ctx, "import-sequence");
+    if ui::backdrop(ctx, cx.pal, "import-sequence") || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        out = SequenceOut::Close;
+    }
+    let picked_paths = pictures_of(&w.plan, w.run.as_deref());
+    let (count, sizes, facts) = {
+        let pics = w.picked();
+        let unreadable: Vec<(String, String)> = w.unreadable.iter().filter(|u| picked_paths.contains(&u.0)).cloned().collect();
+        let mut shown_plan = w.plan.clone();
+        if w.run.is_some() {
+            shown_plan.gaps = gaps_in(&picked_paths);
+        }
+        let sizes: Vec<(usize, usize)> = pics.iter().map(|p| (p.width, p.height)).collect();
+        (pics.len(), sizes.clone(), found_summary(&shown_plan, &FoundFacts { picked: picked_paths.clone(), unreadable, sizes }))
+    };
+    let _ = sizes;
+    if count > 0 {
+        w.frame = w.frame.min(count - 1);
+    }
+    // Playing steps a picture at a time, at the frame rate and hold chosen.
+    if w.playing && count > 1 {
+        let t = w.timing();
+        let step = t.hold / t.fps;
+        let now = ctx.input(|i| i.time);
+        if now >= w.next_tick {
+            w.frame = (w.frame + 1) % count;
+            w.next_tick = now + step;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(16));
+    }
+    if w.tex.as_ref().map(|t| t.0) != Some(w.frame) || w.tex.is_none() {
+        let made = w.picked().get(w.frame).map(|p| (p.width, p.height, texture(ctx, "import-sequence", p.width, p.height, &p.pixels)));
+        w.tex = made.map(|m| (w.frame, m.2));
+    }
+    let size = w.picked().get(w.frame).map(|p| (p.width, p.height)).unwrap_or((1, 1));
+    let width = (ctx.content_rect().width() - 48.0).clamp(420.0, 820.0);
+    let inner = width - 2.0 * PAD;
+    let heading = if w.into { "Add the pictures as frames" } else { "Open the pictures as an animation" };
+    ui::window(ctx, &mut cx, "import-sequence", width, false, |ui, cx| {
+        title(ui, cx, heading, inner);
+        egui::Frame::new().inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 8, bottom: 8 }).show(ui, |ui| {
+            ui.set_width(inner);
+            let two = width >= 700.0;
+            let (lw, rw) = if two { (360.0, inner - 360.0 - 24.0) } else { (inner, inner) };
+            egui::ScrollArea::vertical().max_height((ctx.content_rect().height() - 220.0).clamp(200.0, 700.0)).auto_shrink([false, true]).show(ui, |ui| {
+                ui.set_width(inner);
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 24.0;
+                    ui.vertical(|ui| {
+                        ui.set_width(lw);
+                        let h = (lw * size.1 as f32 / size.0.max(1) as f32).clamp(60.0, 320.0);
+                        picture_box(ui, cx, w.tex.as_ref().map(|t| &t.1), lw, h, true);
+                        if count > 1 {
+                            ui::gap(ui, 6.0);
+                            ui.horizontal(|ui| {
+                                if ui::io_btn(ui, cx, Id::unique("seq-play"), if w.playing { "Pause" } else { "Play" }, false, true) {
+                                    w.playing = !w.playing;
+                                }
+                                let mut f = w.frame as f64;
+                                ui.spacing_mut().slider_width = (lw - 90.0).max(60.0);
+                                if ui.add(egui::Slider::new(&mut f, 0.0..=(count - 1) as f64).integer().show_value(false)).changed() {
+                                    w.playing = false;
+                                    w.frame = f as usize;
+                                }
+                            });
+                            let name = w.picked().get(w.frame).map(|p| p.path.clone()).unwrap_or_default();
+                            text(ui, cx, &format!("{} of {}: {}", w.frame + 1, count, name), 400, true, lw);
+                        }
+                    });
+                    ui.vertical(|ui| {
+                        ui.set_width(rw);
+                        text(ui, cx, &w.name, 700, false, rw);
+                        ui::gap(ui, 4.0);
+                        text(ui, cx, &facts.found, 400, false, rw);
+                        if w.plan.runs.len() > 1 {
+                            ui::gap(ui, 8.0);
+                            text(ui, cx, "Which pictures", 700, true, rw);
+                            ui::gap(ui, 4.0);
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+                                if choice(ui, cx, "run", &format!("All of them ({})", w.plan.pictures.len()), w.run.is_none()) {
+                                    w.run = None;
+                                }
+                                let runs: Vec<(String, String, usize)> = w.plan.runs.iter().map(|r| (r.key.clone(), r.label.clone(), r.paths.len())).collect();
+                                for (key, label, n) in runs {
+                                    if choice(ui, cx, "run", &format!("{label} ({n})"), w.run.as_deref() == Some(key.as_str())) {
+                                        w.run = Some(key);
+                                    }
+                                }
+                            });
+                        }
+                        ui::gap(ui, 8.0);
+                        if !w.into {
+                            ui.horizontal(|ui| {
+                                text(ui, cx, "Frames a second", 400, true, 120.0);
+                                number(ui, cx, "seqfps", &mut w.fps, 60.0);
+                            });
+                            ui::gap(ui, 4.0);
+                        }
+                        ui.horizontal(|ui| {
+                            text(ui, cx, "Hold each picture for", 400, true, 150.0);
+                            number(ui, cx, "seqhold", &mut w.hold, 50.0);
+                            text(ui, cx, "frames", 400, true, 50.0);
+                        });
+                        ui::gap(ui, 6.0);
+                        let mut rev = w.reverse;
+                        ui::tick(ui, cx, Id::unique("seq-reverse"), &mut rev, "Play them backwards", 400, cx.pal.text, cx.look.metrics().fs);
+                        w.reverse = rev;
+                        for list in [&facts.left, &facts.notes] {
+                            if !list.is_empty() {
+                                ui::gap(ui, 8.0);
+                                bullets(ui, cx, list, rw);
+                            }
+                        }
+                    });
+                });
+            });
+        });
+        ui::line(ui, cx.pal, width);
+        egui::Frame::new().inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 12, bottom: 16 }).show(ui, |ui| {
+            ui.set_width(inner);
+            ui::right_aligned(ui, inner, cx.look.metrics().control_h, |ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if count > 0 && ui::io_btn(ui, cx, Id::unique("seq-go"), if w.into { "Add them" } else { "Open them" }, true, true) {
+                    out = SequenceOut::Go;
+                }
+                if ui::io_btn(ui, cx, Id::unique("seq-cancel"), "Cancel", false, false) {
+                    out = SequenceOut::Close;
+                }
+            });
+        });
+    });
     out
 }

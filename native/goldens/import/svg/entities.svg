@@ -1,0 +1,1 @@
+<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY x "y">]><!-- hi --><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><title>A &amp; B &#65; &#x42; &bogus; &#9999999;</title><text x="1" y="10"><![CDATA[a < b]]></text></svg>

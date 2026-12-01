@@ -21,6 +21,7 @@ pub mod gpu;
 pub mod layers;
 pub mod mesh;
 pub mod pixels;
+pub mod reference;
 pub mod passes;
 pub mod samples;
 pub mod scene;

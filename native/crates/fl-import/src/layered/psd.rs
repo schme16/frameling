@@ -2,10 +2,12 @@
 //! blend mode, visibility, clipping, groups and layer masks. Smart objects, shape layers and the like come in as the pictures they show;
 //! adjustment layers and layer styles can't, and are counted and said. Bytes in, layers out.
 //!
-//! Text layers come in as the picture of their words here (the reason shown is "text settings Frameling couldn't read"): reading a type
-//! layer's settings into editable text is not ported yet.
+//! Text layers come in as editable words (`psdtype`, `psdtext`, `psdfonts`) unless they are warped, vertical, on a path or masked, when
+//! they stay the picture of their words and the reason is said.
 
 use super::model::*;
+use super::psdtext::{TextBase, TextLoss, picture_reason, text_node_from};
+use super::psdtype::parse_type_block;
 use crate::common::{Problem, Res, round};
 use flate2::read::ZlibDecoder;
 use std::io::Read;
@@ -116,6 +118,8 @@ struct Rec<'a> {
     keys: Vec<String>,
     mask: Option<MaskInfo>,
     fill_opacity: u8,
+    /// The bytes of a type layer's `TySh` block.
+    type_data: Option<Vec<u8>>,
     data: Vec<Data<'a>>,
 }
 
@@ -266,6 +270,7 @@ fn read_record<'a>(r: &mut Reader<'a>) -> Res<Rec<'a>> {
     let mut section = 0;
     let mut section_blend = None;
     let mut fill_opacity = 255;
+    let mut type_data: Option<Vec<u8>> = None;
     while r.pos + 12 <= extra_end {
         let sig = r.tag()?;
         if sig != "8BIM" && sig != "8B64" {
@@ -294,7 +299,7 @@ fn read_record<'a>(r: &mut Reader<'a>) -> Res<Rec<'a>> {
         } else if key == "iOpa" {
             fill_opacity = r.u8()?;
         } else if TEXT.contains(&key.as_str()) {
-            r.bytes(len)?;
+            type_data = Some(r.bytes(len)?.to_vec());
         }
         r.pos = end;
         // Blocks are padded; the next one starts with a signature, so step over padding until one does.
@@ -305,7 +310,7 @@ fn read_record<'a>(r: &mut Reader<'a>) -> Res<Rec<'a>> {
         }
     }
     r.pos = extra_end;
-    Ok(Rec { top, left, bottom, right, chans, blend, opacity, clip: clipping != 0, hidden: flags & 2 != 0, name, section, section_blend, keys, mask, fill_opacity, data: Vec::new() })
+    Ok(Rec { top, left, bottom, right, chans, blend, opacity, clip: clipping != 0, hidden: flags & 2 != 0, name, section, section_blend, keys, mask, fill_opacity, type_data, data: Vec::new() })
 }
 
 /// A layer's pixels on the canvas: the part that is inside the picture, with its layer mask applied.
@@ -445,6 +450,29 @@ fn picture_sentence(why: &str, n: usize, names: &[String]) -> String {
         "path" => format!("{layers} {} along a line or shape, which Frameling text can't, so {it} came in as {pic} of the words.", if n == 1 { "runs" } else { "run" }),
         "masked" => format!("{layers} {} a layer mask over {}, so {it} came in as {pic} of the words with the mask applied.", if n == 1 { "has" } else { "have" }, if n == 1 { "it" } else { "them" }),
         _ => format!("{layers} {} text settings Frameling couldn't read, so {it} came in as {pic} of the words.", if n == 1 { "has" } else { "have" }),
+    }
+}
+
+/// What a type layer held that a Frameling text shape can't, counted by name.
+fn note_text_loss(left: &mut Leftovers, loss: &TextLoss, name: &str) {
+    let it = |n: usize| if n == 1 { "it" } else { "they" };
+    if loss.mixed {
+        left.add("text:mixed", move |n, names| format!("{} ({}) mixed more than one font, size or colour in the same words. Frameling text has one style, so {} use{} the style of the longest part throughout.", plural(n, "text layer"), names_of(names, n), it(n), if n == 1 { "s" } else { "" }), name);
+    }
+    if loss.underline {
+        left.add("text:underline", |n, names| format!("Underlined words on {} ({}): Frameling text has no underline, so the line is missing.", plural(n, "text layer"), names_of(names, n)), name);
+    }
+    if loss.strike {
+        left.add("text:strike", |n, names| format!("Struck-through words on {} ({}): Frameling text has no strikethrough, so the line is missing.", plural(n, "text layer"), names_of(names, n)), name);
+    }
+    if loss.small_caps {
+        left.add("text:smallcaps", |n, names| format!("Small capitals on {} ({}) came in as ordinary letters.", plural(n, "text layer"), names_of(names, n)), name);
+    }
+    if loss.justify {
+        left.add("text:justify", |n, names| format!("{} ({}) had both edges straight (justified) and came in left aligned.", plural(n, "text layer"), names_of(names, n)), name);
+    }
+    if loss.caps {
+        left.add("text:caps", |n, names| format!("All capitals on {} ({}): the words were typed out in capitals, so they look the same, but the text itself is now capitals.", plural(n, "text layer"), names_of(names, n)), name);
     }
 }
 
@@ -611,18 +639,35 @@ pub fn read_psd(bytes: &[u8]) -> Res<LayeredFile> {
             left.add("huge", |n, names| format!("{} ({}) far too big to hold.", plural(n, "layer"), names_of(names, n)), &rec.name);
             continue;
         }
-        // A type layer would come in as words when it can; for now it comes in as the picture of them, and the reason is said.
+        // A type layer comes in as words when it can; otherwise as the picture of them, and the reason is said.
         let opacity = (rec.opacity as f64 / 255.0) * (rec.fill_opacity as f64 / 255.0);
+        let mut text_node: Option<TextNode> = None;
         if has(&TEXT) {
-            left.add("text:unread", |n, names| picture_sentence("unread", n, names), &rec.name);
+            let t = rec.type_data.as_deref().and_then(parse_type_block);
+            let masked = rec.mask.as_ref().is_some_and(|m| !m.disabled);
+            let why = if t.is_none() { Some("unread") } else { picture_reason(t.as_ref().unwrap()).or(if masked { Some("masked") } else { None }) };
+            match (&t, why) {
+                (Some(t), None) => {
+                    let blend = blend_of(&mut left, &rec.blend, &rec.name);
+                    let (node, loss) = text_node_from(t, TextBase { name: rec.name.clone(), hidden: rec.hidden, opacity, blend, clip: rec.clip });
+                    note_text_loss(&mut left, &loss, &rec.name);
+                    text_node = Some(node);
+                }
+                (_, why) => {
+                    let why = why.unwrap_or("unread");
+                    left.add(&format!("text:{why}"), move |n, names| picture_sentence(why, n, names), &rec.name);
+                }
+            }
         }
-        let mut node = match layer_pixels(rec, cw, ch, depth) {
-            Ok(n) => n,
-            Err(e) => return Err(e),
+        let node = if let Some(t) = text_node {
+            Node::Text(t)
+        } else {
+            let mut node = layer_pixels(rec, cw, ch, depth)?;
+            let mut raster = node.take().unwrap_or(Raster { name: rec.name.clone(), hidden: rec.hidden, locked: false, opacity: 1.0, blend: "normal".into(), clip: rec.clip, x: 0, y: 0, width: 0, height: 0, pixels: Vec::new() });
+            raster.opacity = opacity;
+            raster.blend = blend_of(&mut left, &rec.blend, &rec.name);
+            Node::Layer(raster)
         };
-        let mut raster = node.take().unwrap_or(Raster { name: rec.name.clone(), hidden: rec.hidden, locked: false, opacity: 1.0, blend: "normal".into(), clip: rec.clip, x: 0, y: 0, width: 0, height: 0, pixels: Vec::new() });
-        raster.opacity = opacity;
-        raster.blend = blend_of(&mut left, &rec.blend, &rec.name);
         if has(&SMART) {
             left.add("smart", |n, names| format!("{} ({}) came in as {} of what {} show{}, not as something you can open and edit.", plural(n, "smart object"), names_of(names, n), if n == 1 { "a picture" } else { "pictures" }, if n == 1 { "it" } else { "they" }, if n == 1 { "s" } else { "" }), &rec.name);
         }
@@ -632,7 +677,7 @@ pub fn read_psd(bytes: &[u8]) -> Res<LayeredFile> {
         if has(&STYLES) {
             styles_note(&mut left, &rec.name);
         }
-        stack.last_mut().unwrap().push(Node::Layer(raster));
+        stack.last_mut().unwrap().push(node);
     }
     while stack.len() > 1 {
         let children = stack.pop().unwrap();

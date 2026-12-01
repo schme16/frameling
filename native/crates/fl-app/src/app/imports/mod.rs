@@ -20,8 +20,11 @@ use fl_format::load::Loaded;
 use fl_import::aseprite::{self, Target, TargetTileset};
 use fl_import::common::Problem;
 use fl_import::layered::build::{count_nodes, count_text, layered_pieces};
-use fl_import::layered::read::{is_layered_name, read_layered};
+use fl_import::layered::read::{is_layered_name, read_layered_here};
 use fl_import::picture::{decode_picture, picture_ext};
+use fl_import::pieces::{VectorLayerIn, vector_pieces};
+use fl_import::craft::vectorcraft::{VectorcraftFile, read_vectorcraft};
+use fl_import::svg::convert::{SvgImport, import_svg, svg_text_of};
 use fl_import::pieces::{STILL_LENGTH, Stage as Page, add_pieces, centre_on, doc_from_pieces};
 use fl_import::reference::{NewPicture, add_reference_layer, jpeg_of, make_reference_layer, name_from_file};
 use fl_import::sequence::{DecodedPicture, NamedBytes, SequenceTiming, decode_all, is_sequence_picture, plan_sequence, read_zip_pictures, sequence_report, sequence_sprite};
@@ -34,7 +37,7 @@ use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use windows::{PictureWin, VideoWin};
+use windows::{PictureWin, SequenceWin, VideoWin};
 
 pub use windows::Report;
 
@@ -44,8 +47,15 @@ enum Cmd {
     AddAseprite,
     PaletteAseprite,
     Layered,
+    Photocraft,
     /// A layered file opened by name: always a drawing of its own.
     OpenLayered,
+    Svg,
+    OpenSvg,
+    Vectorcraft,
+    OpenVectorcraft,
+    /// Pictures to trace or copy from, put behind the drawing.
+    Reference,
     Video,
     OpenPicture,
     AddPicture,
@@ -71,8 +81,16 @@ enum Done {
     Palette { palette: Value, label: String, report: Report },
     /// A layered file that was read; where it goes is asked next.
     Layered { file: Box<fl_import::layered::LayeredFile>, name: String },
+    /// Reference pictures read from files, with what could not be.
+    References { pics: Vec<NewPicture>, problems: Vec<String> },
+    /// A VectorCraft file that was read; where it goes is asked next.
+    Craft { file: Box<VectorcraftFile>, name: String },
+    /// An SVG that was read; where it goes is asked next.
+    Svg { svg: Box<SvgImport>, name: String },
     /// A file for the picture window to be opened on.
-    Picture { name: String, picture: Box<fl_import::picture::Picture>, into: bool },
+    Picture { name: String, picture: Box<fl_import::picture::Picture>, into: bool, companion: Option<fl_import::sprite::SheetData> },
+    /// The pictures of a folder or zip, read; the window comes next.
+    SequenceRead { name: String, decoded: Vec<DecodedPicture>, unreadable: Vec<(String, String)>, plan: fl_import::sequence::SequencePlan },
     /// A sequence of pictures as a sprite, to open or add.
     Sprite { sprite: Box<Sprite>, name: String, extra: Vec<String>, report_left: Vec<String>, headline_frames: usize },
     /// A video that was probed, for its window.
@@ -84,6 +102,10 @@ enum Done {
 enum Then {
     /// A layered file's where: add to the drawing, or a new one.
     Layered { file: Box<fl_import::layered::LayeredFile>, name: String },
+    /// A VectorCraft file's where.
+    Craft { file: Box<VectorcraftFile>, name: String, several_asked: bool },
+    /// An SVG's where.
+    Svg { svg: Box<SvgImport>, name: String },
     /// An Aseprite file dropped on the window: open or add.
     AseDrop { paths: Vec<PathBuf> },
     /// A sequence: where it goes.
@@ -102,6 +124,8 @@ enum Stage {
     Asking { answer: Rc<RefCell<Option<String>>>, then: Box<Then> },
     Video(Box<VideoWin>),
     Picture(Box<PictureWin>),
+    /// The pictures of a folder or zip, with what to choose before they become frames.
+    Sequence(Box<SequenceWin>),
     /// A video is being read for pixel frames or a reference layer.
     Reading { rx: Receiver<VideoDone>, progress: Arc<Mutex<(usize, usize)>>, cancel: Arc<AtomicBool>, win: Box<VideoWin>, req: VideoRequest },
 }
@@ -121,6 +145,10 @@ pub struct Imports {
     report: Option<Report>,
     /// The commands waiting for the person to answer a file chooser, and where the choice was made from.
     start_dir: Option<PathBuf>,
+}
+
+fn is_svg_name(l: &str) -> bool {
+    l.ends_with(".svg") || l.ends_with(".svgz")
 }
 
 fn name_of(p: &Path) -> String {
@@ -159,6 +187,10 @@ impl Imports {
             ("file.importAseprite", Cmd::AddAseprite),
             ("palette.fromAseprite", Cmd::PaletteAseprite),
             ("file.importLayered", Cmd::Layered),
+            ("file.importPhotocraft", Cmd::Photocraft),
+            ("file.importSvg", Cmd::Svg),
+            ("file.importVectorcraft", Cmd::Vectorcraft),
+            ("file.importReference", Cmd::Reference),
             ("file.importVideo", Cmd::Video),
             ("file.openPicture", Cmd::OpenPicture),
             ("file.importPicture", Cmd::AddPicture),
@@ -174,7 +206,7 @@ impl Imports {
     pub fn handles(path: &Path) -> bool {
         let p = path.to_string_lossy();
         let l = p.to_lowercase();
-        l.ends_with(".aseprite") || l.ends_with(".ase") || is_layered_name(&p) && !l.ends_with(".pcraft") && !l.ends_with(".photocraft") || video::is_video_name(&p) || picture_ext(&p)
+        l.ends_with(".aseprite") || l.ends_with(".ase") || is_layered_name(&p) || video::is_video_name(&p) || picture_ext(&p) || is_svg_name(&l) || l.ends_with(".vectorcraft")
     }
 
     /// A file handed over by name (File > Open, Open recent, a double-click, the command line): it opens as a new drawing.
@@ -184,6 +216,10 @@ impl Imports {
             self.read_file(Cmd::OpenAseprite, path);
         } else if is_layered_name(&l) {
             self.read_file(Cmd::OpenLayered, path);
+        } else if is_svg_name(&l) {
+            self.read_file(Cmd::OpenSvg, path);
+        } else if l.ends_with(".vectorcraft") {
+            self.read_file(Cmd::OpenVectorcraft, path);
         } else if video::is_video_name(&l) {
             self.read_file(Cmd::Video, path);
         } else if picture_ext(&l) {
@@ -225,15 +261,19 @@ impl Imports {
             Cmd::OpenAseprite => ("Open an Aseprite file", vec![("Aseprite files", vec!["aseprite", "ase"])]),
             Cmd::AddAseprite => ("Add an Aseprite file to this drawing", vec![("Aseprite files", vec!["aseprite", "ase"])]),
             Cmd::PaletteAseprite => ("Use the palette from an Aseprite file", vec![("Aseprite files", vec!["aseprite", "ase"])]),
-            Cmd::Layered | Cmd::OpenLayered => ("Bring in a layered file", vec![("Layered files", vec!["psd", "ora"])]),
+            Cmd::Layered | Cmd::OpenLayered => ("Bring in a layered file", vec![("Layered files", vec!["psd", "ora", "pcraft", "photocraft"])]),
+            Cmd::Photocraft => ("Bring in a Photocraft file", vec![("Photocraft files", vec!["pcraft", "photocraft"])]),
+            Cmd::Reference => ("Pick the reference pictures", vec![("JPG and PNG pictures", vec!["jpg", "jpeg", "png"])]),
+            Cmd::Vectorcraft | Cmd::OpenVectorcraft => ("Bring in a VectorCraft file", vec![("VectorCraft files", vec!["vectorcraft"])]),
+            Cmd::Svg | Cmd::OpenSvg => ("Bring in an SVG", vec![("SVG files", vec!["svg", "svgz"])]),
             Cmd::Video => ("Open a video to trace over", vec![("Videos", vec!["mp4", "m4v", "mov", "webm", "mkv"])]),
-            Cmd::OpenPicture | Cmd::AddPicture => ("Pick a picture or sprite sheet", vec![("Pictures", vec!["png", "apng", "gif", "webp", "jpg", "jpeg"])]),
+            Cmd::OpenPicture | Cmd::AddPicture => ("Pick a picture or sprite sheet", vec![("Pictures", vec!["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"])]),
             Cmd::SequenceFiles => ("Pick the pictures (or a zip of them)", vec![("Pictures or a zip", vec!["png", "jpg", "jpeg", "webp", "bmp", "gif", "zip"])]),
             Cmd::SequenceFolder => ("Pick a folder of pictures", vec![]),
         };
         let (tx, rx) = channel();
         let (start, ctx) = (self.start_dir.clone(), self.ctx.clone());
-        let (title, folder, multi) = (title.to_string(), cmd == Cmd::SequenceFolder, cmd == Cmd::SequenceFiles);
+        let (title, folder, multi) = (title.to_string(), cmd == Cmd::SequenceFolder, cmd == Cmd::SequenceFiles || cmd == Cmd::Reference);
         let filters: Vec<(String, Vec<String>)> = filters.into_iter().map(|(n, e)| (n.to_string(), e.into_iter().map(String::from).collect())).collect();
         std::thread::spawn(move || {
             let mut d = rfd::FileDialog::new().set_title(&title);
@@ -285,11 +325,38 @@ impl Imports {
                     let _ = tx.send(read_aseprite(cmd, &path, target));
                 });
             }
-            Cmd::Layered | Cmd::OpenLayered => {
+            Cmd::Layered | Cmd::OpenLayered | Cmd::Photocraft => {
                 let label = format!("Reading \"{name}\"...");
                 self.spawn(cmd, &label, move |tx, _| {
-                    let _ = tx.send(match std::fs::read(&path).map_err(|_| Problem::new("Frameling couldn't read that file.")).and_then(|b| read_layered(&b, &path.to_string_lossy())) {
+                    let _ = tx.send(match std::fs::read(&path).map_err(|_| Problem::new("Frameling couldn't read that file.")).and_then(|b| read_layered_here(&b, &path.to_string_lossy())) {
                         Ok(file) => Done::Layered { file: Box::new(file), name: stem_of(&path) },
+                        Err(e) => Done::Failed(e.0),
+                    });
+                });
+            }
+            Cmd::Vectorcraft | Cmd::OpenVectorcraft => {
+                let label = format!("Reading \"{name}\"...");
+                self.spawn(cmd, &label, move |tx, _| {
+                    let stem = stem_of(&path);
+                    let read = std::fs::read(&path).map_err(|_| Problem::new("Frameling couldn't read that file.")).and_then(|b| read_vectorcraft(&b));
+                    let _ = tx.send(match read {
+                        Ok(f) if !f.boards.iter().any(|b| b.layers.iter().any(|l| !l.shapes.is_empty())) => Done::Failed(format!("There is nothing drawn in \"{name}\" that Frameling can bring in.{}", f.left.first().map(|l| format!(" {l}")).unwrap_or_default())),
+                        Ok(f) => {
+                            let title = f.title.trim().to_string();
+                            Done::Craft { name: if !title.is_empty() { title } else if !stem.is_empty() { stem } else { "Drawing".into() }, file: Box::new(f) }
+                        }
+                        Err(e) => Done::Failed(e.0),
+                    });
+                });
+            }
+            Cmd::Svg | Cmd::OpenSvg => {
+                let label = format!("Reading \"{name}\"...");
+                self.spawn(cmd, &label, move |tx, _| {
+                    let stem = stem_of(&path);
+                    let read = std::fs::read(&path).map_err(|_| Problem::new("Frameling couldn't read that file.")).and_then(|b| svg_text_of(&b)).and_then(|t| import_svg(&t, if stem.is_empty() { "Drawing" } else { &stem }));
+                    let _ = tx.send(match read {
+                        Ok(svg) if svg.counts.shapes == 0 => Done::Failed(format!("There is nothing drawn in \"{name}\" that Frameling can bring in.{}", svg.left.first().map(|l| format!(" {l}")).unwrap_or_default())),
+                        Ok(svg) => Done::Svg { svg: Box::new(svg), name: if stem.is_empty() { "Drawing".into() } else { stem } },
                         Err(e) => Done::Failed(e.0),
                     });
                 });
@@ -309,13 +376,34 @@ impl Imports {
                 let into = cmd == Cmd::AddPicture;
                 self.spawn(cmd, &label, move |tx, _| {
                     let _ = tx.send(match std::fs::read(&path).map_err(|_| Problem::new("Frameling couldn't read that file.")).and_then(|b| decode_picture(&b)) {
-                        Ok(p) => Done::Picture { name: stem_of(&path), picture: Box::new(p), into },
+                        Ok(p) => {
+                            // A sheet's data file sitting next to it (slime-sheet.png and slime-sheet.json) comes along.
+                            let companion = std::fs::read_to_string(path.with_extension("json")).ok().and_then(|t| fl_import::sprite::read_sheet_json(&t));
+                            Done::Picture { name: stem_of(&path), picture: Box::new(p), into, companion }
+                        }
                         Err(e) => Done::Failed(e.0),
                     });
                 });
             }
             Cmd::SequenceFiles | Cmd::SequenceFolder => self.read_sequence(vec![path.to_string_lossy().into_owned()]),
+            Cmd::Reference => self.read_references(vec![path]),
         }
+    }
+
+    /// JPG and PNG pictures to put behind the drawing, each as a layer of its own.
+    fn read_references(&mut self, paths: Vec<PathBuf>) {
+        let label = if paths.len() == 1 { format!("Reading \"{}\"...", name_of(&paths[0])) } else { "Reading the pictures...".to_string() };
+        self.spawn(Cmd::Reference, &label, move |tx, _| {
+            let (mut pics, mut problems) = (Vec::new(), Vec::new());
+            for p in &paths {
+                let name = name_of(p);
+                match std::fs::read(p).map_err(|_| format!("Frameling couldn't read \"{name}\".")).and_then(|b| fl_import::reference::reference_picture(b, &name)) {
+                    Ok(pic) => pics.push(pic),
+                    Err(e) => problems.push(e),
+                }
+            }
+            let _ = tx.send(Done::References { pics, problems });
+        });
     }
 
     /// A folder, a zip, or several pictures, as the frames of one animation.
@@ -368,14 +456,8 @@ impl Imports {
             if decoded.pictures.is_empty() {
                 return drop(tx.send(Done::Failed("None of those pictures could be read. They may be damaged, or not pictures.".into())));
             }
-            let sprite = match sequence_sprite(&decoded.pictures, SequenceTiming { fps, hold: 1.0, reverse: false }) {
-                Ok(s) => s,
-                Err(e) => return drop(tx.send(Done::Failed(e.0))),
-            };
-            let size = (sprite.width, sprite.height);
-            let rep = sequence_report(&name, false, sprite.frames.len(), size, &plan, &decoded.unreadable, &sprite.notes.clone());
-            let frames = sprite.frames.len();
-            let _ = tx.send(Done::Sprite { sprite: Box::new(sprite), name, extra: rep.info, report_left: rep.left, headline_frames: frames });
+            let _ = fps;
+            let _ = tx.send(Done::SequenceRead { name, decoded: decoded.pictures, unreadable: decoded.unreadable, plan });
         });
     }
 
@@ -401,6 +483,8 @@ impl Imports {
                         self.start_dir = first.parent().map(PathBuf::from);
                         if cmd == Cmd::SequenceFiles || cmd == Cmd::SequenceFolder {
                             self.read_sequence(paths.iter().map(|p| p.to_string_lossy().into_owned()).collect());
+                        } else if cmd == Cmd::Reference {
+                            self.read_references(paths);
                         } else {
                             self.read_file(cmd, first.clone());
                         }
@@ -441,6 +525,29 @@ impl Imports {
                 windows::PictureOut::Open => self.stage = Stage::Picture(w),
                 windows::PictureOut::Close => {}
                 windows::PictureOut::Go => self.finish_picture(*w, shell, files, &mut acts),
+            },
+            Stage::Sequence(mut w) => match windows::sequence_window(ctx, shell, &mut w) {
+                windows::SequenceOut::Open => self.stage = Stage::Sequence(w),
+                windows::SequenceOut::Close => {}
+                windows::SequenceOut::Go => {
+                    let pics: Vec<DecodedPicture> = w.picked().into_iter().map(|p| DecodedPicture { path: p.path.clone(), width: p.width, height: p.height, pixels: p.pixels.clone() }).collect();
+                    match sequence_sprite(&pics, w.timing()) {
+                        Err(e) => self.fail(shell, &e.0),
+                        Ok(sprite) => {
+                            let paths = fl_import::sequence::pictures_of(&w.plan, w.run.as_deref());
+                            let mut plan = w.plan.clone();
+                            plan.pictures = paths.clone();
+                            if w.run.is_some() {
+                                plan.gaps = fl_import::sequence::gaps_in(&paths);
+                            }
+                            let unreadable: Vec<(String, String)> = w.unreadable.iter().filter(|u| paths.contains(&u.0)).cloned().collect();
+                            let size = (sprite.width, sprite.height);
+                            let rep = sequence_report(&w.name, false, sprite.frames.len(), size, &plan, &unreadable, &sprite.notes.clone());
+                            let frames = sprite.frames.len();
+                            self.landed(Done::Sprite { sprite: Box::new(sprite), name: w.name.clone(), extra: rep.info, report_left: rep.left, headline_frames: frames }, Cmd::SequenceFiles, shell, files, &mut acts);
+                        }
+                    }
+                }
             },
             Stage::Reading { rx, progress, cancel, mut win, req } => match rx.try_recv() {
                 Ok(done) => self.video_read(done, win, req, shell, files, &mut acts),
@@ -503,6 +610,59 @@ impl Imports {
                 self.say(shell, report);
             }
             Done::Open { .. } => {}
+            Done::References { pics, problems } => {
+                for p in &problems {
+                    self.warn(shell, p);
+                }
+                let stage = {
+                    let st = self.store.borrow();
+                    (st.doc()["width"].as_f64().unwrap_or(1.0), st.doc()["height"].as_f64().unwrap_or(1.0))
+                };
+                let count = pics.len();
+                let mut last = String::new();
+                for pic in pics {
+                    last = name_from_file(&pic.name);
+                    let layer = fl_import::reference::single_reference_layer(pic, stage);
+                    self.put_blobs(&layer.blobs);
+                    self.store.borrow_mut().update(&format!("Add reference \"{last}\""), |d| add_reference_layer(d, &layer, None), Default::default());
+                }
+                if count == 1 {
+                    self.say(shell, Report { headline: format!("Added \"{last}\" behind your drawing as a reference. It is never exported."), left: Vec::new(), info: Vec::new() });
+                } else if count > 1 {
+                    self.say(shell, Report { headline: format!("Added {count} reference pictures behind your drawing. They are never exported."), left: Vec::new(), info: Vec::new() });
+                }
+            }
+            Done::Craft { file, name } => {
+                let several = file.boards.len() > 1;
+                let doc_has = has_drawing(self.store.borrow().doc());
+                let asked = cmd == Cmd::Vectorcraft;
+                let then = Then::Craft { file, name, several_asked: several && asked && doc_has };
+                if several || !doc_has || cmd == Cmd::OpenVectorcraft {
+                    self.answered(then, "new", shell, files, acts);
+                } else {
+                    let answer = Rc::new(RefCell::new(None));
+                    let a = answer.clone();
+                    if self.choices.choose("import.where", move |v| *a.borrow_mut() = Some(v)).is_err() {
+                        self.answered(then, "add", shell, files, acts);
+                    } else {
+                        self.stage = Stage::Asking { answer, then: Box::new(then) };
+                    }
+                }
+            }
+            Done::Svg { svg, name } => {
+                let then = Then::Svg { svg, name };
+                if !has_drawing(self.store.borrow().doc()) || cmd == Cmd::OpenSvg {
+                    self.answered(then, "new", shell, files, acts);
+                } else {
+                    let answer = Rc::new(RefCell::new(None));
+                    let a = answer.clone();
+                    if self.choices.choose("import.where", move |v| *a.borrow_mut() = Some(v)).is_err() {
+                        self.answered(then, "add", shell, files, acts);
+                    } else {
+                        self.stage = Stage::Asking { answer, then: Box::new(then) };
+                    }
+                }
+            }
             Done::Layered { file, name } => {
                 let then = Then::Layered { file, name };
                 let doc_has = has_drawing(self.store.borrow().doc());
@@ -539,10 +699,14 @@ impl Imports {
                 self.store.borrow_mut().update(&label, |d| { d.set(&[], "palette", palette.clone()); }, Default::default());
                 self.say(shell, report);
             }
-            Done::Picture { name, picture, into } => {
+            Done::Picture { name, picture, into, companion } => {
                 let doc_has = has_drawing(self.store.borrow().doc());
                 let into = into && doc_has;
-                self.stage = Stage::Picture(Box::new(PictureWin::new(&self.ctx, name, *picture, into, self.store.borrow().doc()["fps"].as_f64().unwrap_or(12.0))));
+                self.stage = Stage::Picture(Box::new(PictureWin::new(&self.ctx, name, *picture, into, self.store.borrow().doc()["fps"].as_f64().unwrap_or(12.0), companion)));
+            }
+            Done::SequenceRead { name, decoded, unreadable, plan } => {
+                let (fps, has) = { let st = self.store.borrow(); (st.doc()["fps"].as_f64().unwrap_or(12.0), has_drawing(st.doc())) };
+                self.stage = Stage::Sequence(Box::new(SequenceWin::new(name, decoded, unreadable, plan, has, fps)));
             }
             Done::Sprite { sprite, name, extra, report_left, headline_frames } => {
                 let _ = headline_frames;
@@ -584,6 +748,54 @@ impl Imports {
                     if value != "add" || i == 0 {
                         break;
                     }
+                }
+            }
+            Then::Craft { file, name, several_asked } => {
+                let add = value == "add";
+                let st_doc = self.store.borrow().doc().clone();
+                let boards = file.boards.len();
+                let (shapes, text) = fl_import::craft::build::craft_counts(&file, !add);
+                let mut bits = plural(shapes - text, "shape");
+                if text > 0 {
+                    bits = format!("{bits} and {}", if text == 1 { "1 piece of text".to_string() } else { format!("{text} pieces of text") });
+                }
+                let on = if boards > 1 && !add { plural(boards, "artboard") } else { plural(file.boards[0].layers.len(), "layer") };
+                let sw = if file.swatches.is_empty() { String::new() } else { format!(" {} joined the swatches.", plural(file.swatches.len(), "colour")) };
+                let mut info = file.info.clone();
+                if several_asked {
+                    info.insert(0, format!("The file has {boards} artboards, so it opened as a drawing of its own with each artboard kept, rather than being added to the one you had open."));
+                }
+                if add {
+                    let pieces = fl_import::craft::build::craft_pieces(&file, Some(Page { width: st_doc["width"].as_f64().unwrap_or(1.0), height: st_doc["height"].as_f64().unwrap_or(1.0) }), st_doc["length"].as_f64().unwrap_or(STILL_LENGTH));
+                    let scaled = pieces.scale.map(|s| format!(" It was made {}% of its size to fit.", fl_geom::js::round(s * 100.0))).unwrap_or_default();
+                    let report = Report { headline: format!("Added \"{name}\": {bits} on {on}.{sw}{scaled}"), left: file.left.clone(), info };
+                    self.landed(Done::AddLayers { pieces: Box::new(pieces), label: format!("Add \"{name}\""), report }, Cmd::Vectorcraft, shell, files, acts);
+                } else {
+                    let (doc, k, first) = fl_import::craft::build::craft_doc(&file, &name);
+                    let scaled = if k < 1.0 { format!(" It was made {}% of its size to fit.", fl_geom::js::round(k * 100.0)) } else { String::new() };
+                    let report = Report { headline: format!("Opened \"{name}\": {bits} on {on}.{sw}{scaled}"), left: file.left.clone(), info };
+                    self.landed(Done::Open { doc, blobs: first.blobs, report }, Cmd::Vectorcraft, shell, files, acts);
+                }
+            }
+            Then::Svg { svg, name } => {
+                let add = value == "add";
+                let st_doc = self.store.borrow().doc().clone();
+                let length = if add { st_doc["length"].as_f64().unwrap_or(STILL_LENGTH) } else { STILL_LENGTH };
+                let layers: Vec<VectorLayerIn> = svg.layers.iter().map(|l| VectorLayerIn { name: l.name.clone(), visible: l.visible, opacity: None, locked: false, shapes: l.shapes.clone() }).collect();
+                let stage = add.then(|| Page { width: st_doc["width"].as_f64().unwrap_or(1.0), height: st_doc["height"].as_f64().unwrap_or(1.0) });
+                let pieces = vector_pieces(&layers, Page { width: svg.width, height: svg.height }, stage, length);
+                let bits = {
+                    let shapes = plural(svg.counts.shapes - svg.counts.text, "shape");
+                    if svg.counts.text > 0 { format!("{shapes} and {}", if svg.counts.text == 1 { "1 piece of text".to_string() } else { format!("{} pieces of text", svg.counts.text) }) } else { shapes }
+                };
+                let scaled = pieces.scale.map(|s| format!(" It was made {}% of its size to fit.", fl_geom::js::round(s * 100.0))).unwrap_or_default();
+                let headline = format!("{} \"{name}\": {bits} on {}.{scaled}", if add { "Added" } else { "Opened" }, plural(svg.layers.len(), "layer"));
+                let report = Report { headline, left: svg.left.clone(), info: svg.info.clone() };
+                if add {
+                    self.landed(Done::AddLayers { pieces: Box::new(pieces), label: format!("Add SVG \"{name}\""), report }, Cmd::Svg, shell, files, acts);
+                } else {
+                    let doc = doc_from_pieces(&pieces, &name, None, None);
+                    self.landed(Done::Open { doc, blobs: pieces.blobs, report }, Cmd::Svg, shell, files, acts);
                 }
             }
             Then::Layered { file, name } => {
@@ -785,7 +997,7 @@ impl Imports {
             let mut pics = Vec::new();
             for (i, f) in frames.iter().take(keep).enumerate() {
                 match jpeg_of(f, size.0, size.1) {
-                    Ok(jpeg) => pics.push(NewPicture { name: format!("{name} {:04}", i + 1), width: size.0, height: size.1, jpeg }),
+                    Ok(jpeg) => pics.push(NewPicture { name: format!("{name} {:04}", i + 1), width: size.0, height: size.1, jpeg, mime: "image/jpeg" }),
                     Err(e) => return self.fail(shell, &e),
                 }
             }

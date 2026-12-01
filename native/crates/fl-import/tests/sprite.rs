@@ -40,7 +40,7 @@ fn strip(sp: &Sprite) -> Value {
     json!({
         "width": sp.width, "height": sp.height,
         "frames": sp.frames.iter().map(|f| json!({"w": f.image.width, "h": f.image.height, "fnv": fnv1a(&f.image.pixels), "delay": f.delay, "name": f.name, "row": f.row})).collect::<Vec<_>>(),
-        "tags": [], "groups": sp.groups.iter().map(|g| json!({"name": g.0, "frames": g.1})).collect::<Vec<_>>(), "notes": sp.notes,
+        "tags": sp.tags.iter().map(|t| { let mut o = json!({"name": t.name, "from": t.from, "to": t.to, "loop": t.lp}); if let Some(d) = &t.direction { o["direction"] = json!(d); } if let Some(r) = t.repeat { o["repeat"] = json!(r); } o }).collect::<Vec<_>>(), "groups": sp.groups.iter().map(|g| json!({"name": g.0, "frames": g.1})).collect::<Vec<_>>(), "notes": sp.notes,
     })
 }
 
@@ -61,7 +61,8 @@ fn every_picture_cuts_and_builds_the_way_today_does() {
             .map(|k| PictureFrame { pixels: blocks(8, 8, 4, 4, 0).iter().enumerate().map(|(i, v)| if i % 5 == k { 255 - v } else { *v }).collect(), delay: Some([100.0, 100.0, 200.0][k]) })
             .collect(),
     };
-    let pictures = [("sheet", still(24, 16, blocks(24, 16, 8, 8, 0))), ("gutters", still(26, 10, blocks(26, 10, 6, 6, 2))), ("animated", animated), ("odd", still(10, 6, blocks(10, 6, 3, 3, 1)))];
+    let many: Vec<u8> = (0..40usize).flat_map(|y| (0..40usize).flat_map(move |x| [(x * 6 + y % 3) as u8, (y * 6 + x % 5) as u8, ((x * y) & 255) as u8, 255])).collect();
+    let pictures = [("many", still(40, 40, many)), ("sheet", still(24, 16, blocks(24, 16, 8, 8, 0))), ("gutters", still(26, 10, blocks(26, 10, 6, 6, 2))), ("animated", animated), ("odd", still(10, 6, blocks(10, 6, 3, 3, 1)))];
     let grid = |by, cw: f64, ch: f64, cols: f64, rows: f64, m: f64, sp: f64| GridSpec { by, cell_w: cw, cell_h: ch, cols, rows, margin: m, spacing: sp };
     let cuts: Vec<(&str, CutOptions)> = vec![
         ("whole", default_cut()),
@@ -72,6 +73,9 @@ fn every_picture_cuts_and_builds_the_way_today_does() {
     let mut checked = 0;
     for (pn, pic) in &pictures {
         for (cn, cut) in &cuts {
+            if *pn == "many" && *cn != "whole" {
+                continue;
+            }
             let w = &want[&format!("{pn}/{cn}")];
             let sp = cut_picture(pic, cut);
             if let Some(d) = first_diff(&strip(&sp), &w["sprite"], "sprite") {
@@ -164,4 +168,92 @@ fn the_plan_for_a_folder_of_pictures_reads_the_same() {
     assert_eq!(json!(runs), w["runs"]);
     let g = gaps_in(&["a1.png", "a2.png", "a5.png", "a9.png"].map(String::from));
     assert_eq!(json!(g.iter().map(|g| json!({"from": g.from, "to": g.to})).collect::<Vec<_>>()), w["gaps"]);
+}
+
+fn slices_json(s: &[fl_import::sprite::SheetSlice]) -> Value {
+    use fl_import::sprite::sheet_json::{Pt, Rect};
+    let r = |r: &Rect| json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h});
+    let p = |p: &Pt| json!({"x": p.x, "y": p.y});
+    Value::Array(
+        s.iter()
+            .map(|s| {
+                let mut o = json!({"name": s.name, "x": s.r.x, "y": s.r.y, "w": s.r.w, "h": s.r.h});
+                if let Some(c) = &s.center { o["center"] = r(c); }
+                if let Some(v) = &s.pivot { o["pivot"] = p(v); }
+                if let Some(c) = &s.color { o["color"] = json!(c); }
+                if let Some(keys) = &s.keys {
+                    o["keys"] = Value::Array(keys.iter().map(|k| {
+                        let mut ko = json!({"frame": k.frame, "x": k.r.x, "y": k.r.y, "w": k.r.w, "h": k.r.h});
+                        if let Some(c) = &k.center { ko["center"] = r(c); }
+                        if let Some(v) = &k.pivot { ko["pivot"] = p(v); }
+                        ko
+                    }).collect());
+                }
+                o
+            })
+            .collect(),
+    )
+}
+
+#[test]
+fn a_sheets_json_cuts_and_builds_the_way_today_does() {
+    let all: Value = serde_json::from_str(&std::fs::read_to_string(goldens("sprite").join("sheets.json")).unwrap()).unwrap();
+    let sheet = still(24, 16, blocks(24, 16, 8, 8, 0));
+    let mut checked = 0;
+    for (name, text) in all["texts"].as_object().unwrap() {
+        let want = &all["out"][name];
+        let data = read_sheet_json(text.as_str().unwrap());
+        assert_eq!(data.is_some(), !want["data"].is_null(), "{name}: whether it reads");
+        let Some(data) = data else { continue };
+        let cells: Vec<Value> = data.cells.iter().map(|c| {
+            let mut o = json!({"x": c.x, "y": c.y, "w": c.w, "h": c.h, "row": c.row, "col": c.col, "name": c.name});
+            if c.rotated { o["rotated"] = json!(true); }
+            if let Some(s) = c.source { o["source"] = json!({"w": s.0, "h": s.1}); }
+            if let Some(s) = c.offset { o["offset"] = json!({"x": s.0, "y": s.1}); }
+            if let Some(d) = c.delay { o["delay"] = json!(d); }
+            o
+        }).collect();
+        let got = json!({"app": data.app, "cells": cells, "notes": data.notes});
+        let mut w = want["data"].clone();
+        for k in ["tags", "slices", "image", "size"] {
+            w.as_object_mut().unwrap().remove(k);
+        }
+        if let Some(d) = first_diff(&got, &w, "data") {
+            panic!("{name}: {d}");
+        }
+        let sp = cut_picture(&sheet, &CutOptions { cutting: Cutting::Json(Box::new(data)), ..default_cut() });
+        if let Some(d) = first_diff(&strip(&sp), &want["sprite"], "sprite") {
+            panic!("{name}: {d}");
+        }
+        if let Some(d) = first_diff(&slices_json(&sp.slices), &want["slices"], "slices") {
+            panic!("{name}: {d}");
+        }
+        for way in ["picture", "animation", "boards", "sheet"] {
+            for rows in [false, true] {
+                let mut o = BuildOptions::new(way, &format!("json {name}"));
+                o.rows_as_sprites = rows;
+                o.palette = true;
+                let k = format!("{way}|{rows}");
+                counter();
+                let (doc, blobs, notes) = sprite_doc(&sp, &o).unwrap();
+                let e = &want["docs"][&k];
+                if let Some(d) = first_diff(&plain(&doc, &blobs), &e["doc"], "doc") {
+                    panic!("{name} {k}: {d}");
+                }
+                assert_eq!(json!(notes), e["notes"], "{name} {k}: notes");
+                counter();
+                let mut host = fl_import::new_doc(&NewDoc { name: "Host".into(), width: 20.0, height: 12.0, fps: 12.0, length: 4.0, background: Some("#ffffff".into()), pixel_size: Some(1.0) });
+                let mut hb = Blobs::new();
+                let notes = sprite_into(&mut host, &mut hb, &sp, &o, 2);
+                let e = &want["docs"][&format!("{k}|into")];
+                assert_eq!(json!(notes), e["notes"], "{name} {k} into: notes");
+                if let Some(d) = first_diff(&plain(&host, &hb), &e["after"], "after") {
+                    panic!("{name} {k} into: {d}");
+                }
+                checked += 1;
+            }
+        }
+    }
+    fl_doc::doc::set_uid_source(None);
+    assert!(checked >= 48, "{checked} builds");
 }

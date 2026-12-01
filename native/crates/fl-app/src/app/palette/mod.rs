@@ -640,7 +640,7 @@ impl PalettePanel {
             }
             Act::FromPicture => {
                 drop(b);
-                let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png"]).set_title("Take the colours of a picture").pick_file() else { return };
+                let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Take the colours of a picture").pick_file() else { return };
                 match ops::picture_to_ask(&path) {
                     Ok(pic) => self.picture = Some(pic),
                     Err(m) => say(cx, &m),
@@ -663,10 +663,10 @@ impl PalettePanel {
             }
             Act::Load => {
                 drop(b);
-                let Some(path) = rfd::FileDialog::new().add_filter("Palettes and pictures", &["gpl", "hex", "pal", "txt", "ase", "png"]).set_title("Load palette").pick_file() else { return };
+                let Some(path) = rfd::FileDialog::new().add_filter("Palettes and pictures", &["gpl", "hex", "pal", "txt", "ase", "png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Load palette").pick_file() else { return };
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let lower = name.to_lowercase();
-                if lower.ends_with(".png") {
+                if fl_import::picture::picture_ext(&lower) {
                     match ops::picture_to_ask(&path) {
                         Ok(pic) => self.picture = Some(pic),
                         Err(m) => say(cx, &m),

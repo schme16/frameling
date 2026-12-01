@@ -24,12 +24,58 @@ pub fn name_from_file(name: &str) -> String {
     if b.is_empty() { "Reference".into() } else { b.into() }
 }
 
-/// A picture to show: its id, name, size and the JPEG bytes as they will be kept.
+/// A picture to show: its name, size and the bytes as they will be kept (JPEG or PNG).
 pub struct NewPicture {
     pub name: String,
     pub width: usize,
     pub height: usize,
     pub jpeg: Vec<u8>,
+    /// "image/jpeg" or "image/png".
+    pub mime: &'static str,
+}
+
+/// The biggest file taken, so a huge scan can't use up the memory.
+pub const MAX_PICTURE_BYTES: usize = 120 * 1024 * 1024;
+/// The most pixels one picture may hold (a 12000 by 12000 picture).
+pub const MAX_PICTURE_PIXELS: usize = 144_000_000;
+
+/// A picture's kind by its first bytes: a PNG or a JPEG.
+pub fn sniff_picture(b: &[u8]) -> Option<&'static str> {
+    if b.len() >= 8 && b[..8] == [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] {
+        Some("image/png")
+    } else if b.len() >= 3 && b[0] == 0xff && b[1] == 0xd8 && b[2] == 0xff {
+        Some("image/jpeg")
+    } else {
+        None
+    }
+}
+
+/// A file as a reference picture, kept just as it is (`makePicture`). A problem in plain words when it can't be one.
+pub fn reference_picture(bytes: Vec<u8>, name: &str) -> Result<NewPicture, String> {
+    if bytes.len() > MAX_PICTURE_BYTES {
+        return Err(format!("\"{name}\" is bigger than Frameling can hold as a reference (over {} MB).", MAX_PICTURE_BYTES / 1048576));
+    }
+    let Some(mime) = sniff_picture(&bytes) else { return Err(format!("\"{name}\" isn't a JPG or PNG, so it can't be a reference picture. Frameling reads those two.")) };
+    let Ok(p) = crate::picture::decode_picture(&bytes) else { return Err(format!("Frameling couldn't read \"{name}\". It may be damaged.")) };
+    if p.width * p.height > MAX_PICTURE_PIXELS {
+        return Err(format!("\"{name}\" is {} x {}, which is too big to hold as a reference. Shrink it first.", p.width, p.height));
+    }
+    Ok(NewPicture { name: name.to_string(), width: p.width, height: p.height, jpeg: bytes, mime })
+}
+
+/// One picture as a new reference layer, fitted in the stage and shown on every frame (`newLayerPicture`).
+pub fn single_reference_layer(pic: NewPicture, stage: (f64, f64)) -> ReferenceLayer {
+    let name = name_from_file(&pic.name);
+    let mut r = make_reference_layer(&name, vec![pic], &[0], 1, stage);
+    // No length on the shot: it shows on every frame.
+    if let Some(shots) = r.layer["picture"]["shots"].as_array_mut() {
+        for s in shots {
+            if let Some(o) = s.as_object_mut() {
+                o.remove("length");
+            }
+        }
+    }
+    r
 }
 
 /// Where the pictures go: the layer to add, the picture entries, and their bytes.
@@ -57,9 +103,9 @@ pub fn make_reference_layer(name: &str, pics: Vec<NewPicture>, starts: &[usize],
     let mut ids = Vec::new();
     for p in pics {
         let id = uid("p");
-        let key = format!("pictures/{id}.jpg");
+        let key = format!("pictures/{id}.{}", if p.mime == "image/png" { "png" } else { "jpg" });
         blobs.insert(key.clone(), p.jpeg);
-        entries.push(json!({"id": id, "name": p.name, "data": {"$blob": key}, "mime": "image/jpeg", "width": p.width, "height": p.height}));
+        entries.push(json!({"id": id, "name": p.name, "data": {"$blob": key}, "mime": p.mime, "width": p.width, "height": p.height}));
         ids.push((id, p.width, p.height));
     }
     let mut layer = new_vector_layer(name);

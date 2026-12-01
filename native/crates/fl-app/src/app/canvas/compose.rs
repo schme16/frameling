@@ -236,6 +236,8 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
 
     // Inside a symbol: the scene around it, dimmed, lined up with where the symbol sits.
     sc.ops.extend(extras::edit_backdrop_ops(f, &m, &scene_view, (tw, th)));
+    // Reference pictures sit at the very back, behind the ghosts and the drawing; exports never draw them.
+    sc.ops.extend(fl_render::reference::reference_ops(f.doc, f.blobs, f.frame, &fl_render::View { width: tw, height: th, transform: m.as_coeffs() }));
     let ghost_opts = RenderOptions { background: false, include_hidden: false, camera, flatten: 0.03, dither: false, seams: true };
     // Playing leaves the onion skins, ghosts and light table out.
     if !f.playing {

@@ -1,8 +1,6 @@
 //! What every importer shares: the error with words fit to show, the finished result, a fresh document, and the pixel helpers.
 
-use fl_doc::doc::uid;
 use fl_format::blobs::Blobs;
-use fl_format::load::js::n;
 use serde_json::{Map, Value, json};
 
 /// An error whose message is fit to show to a person (`AsepriteProblem`, `ImportProblem` and the like).
@@ -32,24 +30,7 @@ pub struct Made {
     pub notes: Vec<String>,
 }
 
-/// The swatches a new drawing starts with (`DEFAULT_SWATCHES` in `src/core/doc.ts`).
-pub const DEFAULT_SWATCHES: [(&str, &str); 10] = [
-    ("Ink", "#1d1b26"),
-    ("Paper", "#fffaf0"),
-    ("Sunny", "#ffc94a"),
-    ("Peach", "#ff9e6d"),
-    ("Rose", "#ff6f91"),
-    ("Grape", "#9b7bff"),
-    ("Sky", "#5ab8ff"),
-    ("Mint", "#4fd1a5"),
-    ("Leaf", "#6abf4b"),
-    ("Stone", "#8a8598"),
-];
-
-/// The format version a new drawing is made at (`FORMAT_VERSION`).
-pub const FORMAT_VERSION: i64 = 3;
-
-/// What `newDoc` takes, for the importers (the same as the one in fl-app's `new_doc.rs`, which cannot be used from here).
+/// What `new_doc` takes, for the importers: every part given, and a background of None meaning see-through.
 #[derive(Clone, Debug, Default)]
 pub struct NewDoc {
     pub name: String,
@@ -63,30 +44,18 @@ pub struct NewDoc {
     pub pixel_size: Option<f64>,
 }
 
-/// `newDoc`: an empty drawing with one layer and the usual swatches. The ids come in the same order as today's.
+/// `newDoc`: an empty drawing with one layer and the usual swatches, made by the one shared copy in `fl-doc`.
 pub fn new_doc(o: &NewDoc) -> Value {
-    let mut m = Map::new();
-    m.insert("format".into(), json!("frameling"));
-    m.insert("version".into(), json!(FORMAT_VERSION));
-    m.insert("lineage".into(), json!(true));
-    m.insert("id".into(), json!(uid("d")));
-    m.insert("name".into(), json!(o.name));
-    m.insert("width".into(), n(o.width));
-    m.insert("height".into(), n(o.height));
-    m.insert("fps".into(), n(o.fps));
-    m.insert("length".into(), n(o.length));
-    m.insert("background".into(), o.background.as_ref().map(|b| json!(b)).unwrap_or(Value::Null));
-    let swatches: Vec<Value> = DEFAULT_SWATCHES.iter().map(|(name, color)| json!({"id": uid("s"), "name": name, "color": color})).collect();
-    let layer = match o.pixel_size {
-        Some(ps) => fl_doc::doc::new_pixel_layer("Layer 1", ps),
-        None => fl_doc::doc::new_vector_layer("Layer 1"),
-    };
-    m.insert("layers".into(), json!([layer]));
-    m.insert("drawings".into(), json!({}));
-    m.insert("clips".into(), json!([]));
-    m.insert("markers".into(), json!([]));
-    m.insert("swatches".into(), Value::Array(swatches));
-    Value::Object(m)
+    fl_doc::new_doc::new_doc(&fl_doc::new_doc::NewDoc {
+        name: Some(o.name.clone()),
+        width: Some(o.width),
+        height: Some(o.height),
+        fps: Some(o.fps),
+        length: Some(o.length),
+        background: Some(o.background.clone()),
+        animated: None,
+        pixel_size: o.pixel_size,
+    })
 }
 
 /// A block of pixels placed on the page (`Placed` in `src/core/pixelBounds.ts`).
