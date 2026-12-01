@@ -153,7 +153,7 @@ pub fn tile_origin(doc: &Value, pixel_size: f64) -> (f64, f64) {
 }
 
 /// `tilemapGrid`: how many tiles fit across and down the stage on a tilemap layer.
-fn tilemap_grid(doc: &Value, layer: &Value) -> (f64, f64) {
+pub fn tilemap_grid(doc: &Value, layer: &Value) -> (f64, f64) {
     let ps = num(layer, "pixelSize");
     let ts = doc.get("tileset").filter(|t| t.is_object());
     let size = |k: &str| ts.and_then(|t| t.get(k)).and_then(Value::as_f64).unwrap_or(DEFAULT_TILE_SIZE) * ps;

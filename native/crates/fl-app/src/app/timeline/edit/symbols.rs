@@ -135,7 +135,7 @@ pub fn make_one(store: &mut Store, hub: &Rc<Hub>) -> bool {
     let out = made.clone();
     let mut tracing = None;
     let mut cx = EditCx { choices: &hub.choices, tracing: &mut tracing, answers: None };
-    let res = edit_active_drawing(store, &mut cx, "Make a symbol", EditOpts { coalesce: None, adds: false, pixel: false }, move |d, t| {
+    let res = edit_active_drawing(store, &mut cx, "Make a symbol", EditOpts { coalesce: None, adds: false, pixel: false, tilemap: false }, move |d, t| {
         // A held frame may have handed over a fresh copy, whose shapes have new ids: fall back to all of them.
         let have = list(&d.doc()["drawings"][&t.drawing_id], "shapes");
         let pick: Vec<String> = if have.iter().any(|x| ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) { ids.clone() } else { have.iter().filter_map(|x| s(x, "id").map(String::from)).collect() };

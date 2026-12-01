@@ -20,6 +20,8 @@ enum Key {
     Erased,
     Moved(u64),
     Pixels(usize),
+    /// A tile map being painted (not shared live).
+    Cells,
 }
 
 fn key_of(l: &Live) -> Key {
@@ -28,6 +30,7 @@ fn key_of(l: &Live) -> Key {
         Live::Erased { .. } => Key::Erased,
         Live::Moved { serial, .. } => Key::Moved(*serial),
         Live::Dab(s) => Key::Pixels(std::rc::Rc::as_ptr(s) as usize),
+        Live::Cells { .. } => Key::Cells,
     }
 }
 
@@ -132,6 +135,8 @@ impl InkOut {
                 }
             }
             Live::Dab(sess) => self.pixels(host, &mut sess.borrow_mut(), f),
+            // The others see a tile map once the stroke lands.
+            Live::Cells { .. } => {}
         }
         None
     }

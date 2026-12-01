@@ -43,6 +43,8 @@ pub struct ToolOptionsPanel {
     height: f32,
     /// What the rig tools' options act on (set once the rig is plugged in).
     rig: Option<Rc<crate::app::rig::actions::Acts>>,
+    /// The tile tools' options (`tiles/options.rs`), once the tile workspace is plugged in.
+    tiles: Option<crate::app::tiles::options::TileOptions>,
     /// The pixel brush's picker and sample (`pixel.rs`).
     pixel_ui: pixel::PixelUi,
     /// What the View menu has on (the perspective guides showing), for the "On a plane" choice.
@@ -55,7 +57,7 @@ pub struct ToolOptionsPanel {
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -81,6 +83,11 @@ impl ToolOptionsPanel {
     }
 
     /// Gives the panel the rig's options for the bone, pose and weights tools.
+    pub fn with_tiles(mut self, hub: crate::app::tiles::TileHub) -> ToolOptionsPanel {
+        self.tiles = Some(crate::app::tiles::options::TileOptions::new(hub));
+        self
+    }
+
     pub fn with_rig(mut self, acts: Rc<crate::app::rig::actions::Acts>) -> ToolOptionsPanel {
         self.rig = Some(acts);
         self
@@ -165,6 +172,11 @@ impl ToolOptionsPanel {
             "text" if !pixel => self.text(ui, cx, s),
             "text" => self.pixel_text(ui, s),
             id if crate::app::rig::handles_tool(id) && self.rig.is_some() => crate::app::rig::options::show(ui, cx, s, id, self.rig.as_ref().unwrap()),
+            id if crate::app::tiles::options::handles(id) && self.tiles.is_some() => {
+                let mut t = self.tiles.take().expect("checked");
+                t.show(ui, cx, s, id);
+                self.tiles = Some(t);
+            }
             "repeat" => controls::tip(ui, s, "Drag a ring\u{2019}s centre, a mirror line or a grid\u{2019}s step on the page, and every copy follows. Click a shape to see its repeat. Hold Ctrl to let go of snapping, and Shift to turn a mirror line in steps of 15 degrees. The Repeat section changes the same numbers with boxes."),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),

@@ -269,7 +269,7 @@ impl Ctx<'_> {
     fn edit_shapes(&mut self, label: &str, coalesce: String, f: impl FnOnce(&mut Vec<Value>) + 'static) -> bool {
         let mut tracing = None;
         let mut cx = EditCx { choices: self.choices, tracing: &mut tracing, answers: None };
-        let r = edit_active_drawing(self.store, &mut cx, label, EditOpts { coalesce: Some(&coalesce), adds: false, pixel: false }, move |d, t| {
+        let r = edit_active_drawing(self.store, &mut cx, label, EditOpts { coalesce: Some(&coalesce), adds: false, pixel: false, tilemap: false }, move |d, t| {
             if let Some(Value::Array(shapes)) = d.at(&fl_doc::path!["drawings", &t.drawing_id, "shapes"]) {
                 f(shapes);
             }

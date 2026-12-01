@@ -120,6 +120,8 @@ pub struct EditOpts<'a> {
     pub adds: bool,
     /// The edit is to a pixel layer's drawing (the pixel brush), not a vector one.
     pub pixel: bool,
+    /// The edit is to a tilemap layer's drawing (the tile tools).
+    pub tilemap: bool,
 }
 
 /// What the recipe is given: where the drawing is, in the draft.
@@ -175,7 +177,7 @@ pub fn prepare(store: &Store, opts: &EditOpts) -> Result<Prep, EditResult> {
     }
     let li = li.expect("a layer when there is no problem");
     let layer = list(store.doc(), "layers")[li].clone();
-    if s(&layer, "kind") != Some(if opts.pixel { "pixel" } else { "vector" }) {
+    if s(&layer, "kind") != Some(if opts.pixel { "pixel" } else if opts.tilemap { "tilemap" } else { "vector" }) {
         return Err(EditResult::WrongKind);
     }
     if jv::has(&layer, "rig") {

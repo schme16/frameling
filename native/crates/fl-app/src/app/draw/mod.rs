@@ -48,6 +48,7 @@ pub mod text_commands;
 pub mod text_panel;
 pub mod text_ops;
 pub mod swap_ui;
+pub mod tile;
 
 #[cfg(test)]
 mod tests;
@@ -125,6 +126,8 @@ pub enum Tool {
     PixelSelect(pixel::select::Pick),
     /// The soft paint tools and the chalk and charcoal tool (`media/`).
     Media(media::MediaTool),
+    /// The tile tools on a tilemap layer, and the Collision tool (`tile/`).
+    Tile(tile::TileTool),
 }
 
 impl Tool {
@@ -144,6 +147,7 @@ impl Tool {
             "gradient" => Some(Tool::Gradient),
             id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
+            id if tile::TileTool::of(id).is_some() => tile::TileTool::of(id).map(Tool::Tile),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
     }
@@ -162,6 +166,7 @@ impl Tool {
             Tool::Gradient => "The gradient tool",
             Tool::PixelSelect(_) => "Select",
             Tool::Media(t) => t.what(),
+            Tool::Tile(_) => "The tile tools",
             _ => "This tool",
         }
     }
@@ -200,6 +205,9 @@ pub enum Live {
     Moved { drawing_id: String, serial: u64, hide: Rc<HashSet<String>>, page: Option<Rc<Vec<Value>>>, moved: Rc<Vec<Value>>, bounds: fl_doc::shape_kinds::ShapeBox, shift: Option<(f64, f64)> },
     /// A pixel brush stroke: the tiles it has reached and its own picture of them, drawn over the page by the card (`dab/`).
     Dab(dab::DabLive),
+    /// A tile map as a tile tool has it so far: the drawing's cells in place of its own (`tile/`). `drawing_id` is None when the layer has no
+    /// drawing here yet (the first stroke makes one).
+    Cells { layer_id: String, drawing_id: Option<String>, frame: f64, columns: i64, rows: i64, cells: Rc<Vec<u32>> },
 }
 
 /// A shape being dragged out.
@@ -261,6 +269,8 @@ pub struct Draw {
     pub dab: dab::Dab,
     /// The text being typed into (`text.rs`).
     pub text: text::TextState,
+    /// The tile tools and the tile workspace's state (`tile/`).
+    pub tile: tile::TileDraw,
     /// The pixel tools (pencil, eraser, shading, dither, spray, shapes and the bucket on a pixel layer).
     pub px: pixel::Pixel,
     /// The soft paint and chalk tools' options, and their stroke while the pen is down.
@@ -321,6 +331,7 @@ impl Default for Draw {
             prep_wanted: false,
             dab: dab::Dab::default(),
             text: text::TextState::default(),
+            tile: tile::TileDraw::default(),
             px: pixel::Pixel::default(),
             grad_wells: None,
             media: media::Media::default(),
@@ -366,7 +377,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some() || self.px.busy() || self.tile.busy()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -446,7 +457,7 @@ impl Draw {
         self.psel_watch(cx);
         self.psel_follow(cx);
         self.sync_clip_flags();
-        if std::mem::take(&mut self.enter) && (self.close_open_lasso(cx) || self.psel_close_open(cx)) {
+        if std::mem::take(&mut self.enter) && (self.close_open_lasso(cx) || self.psel_close_open(cx) || (cx.store.ui().tool == "tile-shape" && self.tile_key("Enter", cx))) {
             self.live_changed = true;
         }
         self.run_cmds(cx);
@@ -542,6 +553,8 @@ impl Draw {
             Tool::Text => return self.text_down(e, cx),
             // The soft paint and chalk tools say their own reasons too.
             Tool::Media(t) => return self.media_down(t, e, cx),
+            // The tile tools say their own reasons too.
+            Tool::Tile(t) => return self.tile_down(t, e, cx),
             _ => {}
         }
         // The pixel tools take the pen on a pixel layer.
@@ -600,6 +613,8 @@ impl Draw {
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
         if self.text.dragging() {
             self.text_move(e, cx);
+        } else if self.tile.busy() {
+            self.tile_move(e, cx);
         } else if self.px.sg.is_some() {
             self.psel_move(e, cx);
         } else if self.px.busy() {
@@ -629,6 +644,8 @@ impl Draw {
         self.live_changed = true;
         if self.text.dragging() {
             self.text_up();
+        } else if self.tile.busy() {
+            self.tile_up(e, cx);
         } else if self.px.sg.is_some() {
             self.psel_up(e, cx);
         } else if self.px.busy() {
@@ -664,6 +681,7 @@ impl Draw {
         self.dab.gesture = None;
         self.pixel_cancel();
         self.psel_cancel();
+        self.tile_cancel();
         self.media.gesture = None;
         self.snap_show = SnapShow::default();
         self.select_cancel(cx);
@@ -676,6 +694,10 @@ impl Draw {
         let was = self.hover;
         self.sync_view_factor(cx);
         self.hover = Some((e.x, e.y));
+        if self.tile.alt_held != e.alt {
+            self.tile.alt_held = e.alt;
+            self.live_changed = true;
+        }
         // A polygon waiting for its next corner follows the pointer.
         self.px.rubber_to((e.x, e.y), self.cling, cx.zoom);
         self.cursor = Cursor::Default;
@@ -1036,6 +1058,9 @@ impl Draw {
     pub fn live_with(&self, store: &Store, fits: &dyn Fn(&fl_doc::shape_kinds::ShapeBox) -> bool) -> Option<Live> {
         if let Some(d) = self.dab_live().or_else(|| self.px.live()).or_else(|| self.media_live()) {
             return Some(Live::Dab(d));
+        }
+        if let Some(l) = self.tile_live(store) {
+            return Some(l);
         }
         if let Some((_, st)) = &self.stroke {
             return st.live_shape().map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));

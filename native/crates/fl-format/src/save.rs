@@ -119,7 +119,7 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
                 Some("pixel") => {
                     let whole = tile_frames.contains(id);
                     let pixels = blob_of(d.get("pixels"), blobs).unwrap_or(&[]);
-                    let t = if whole { (d.clone(), pixels.to_vec()) } else { trimmed_drawing(d, pixels) };
+                    let t = if whole { whole_tile_frame(d, pixels, doc.get("tileset")) } else { trimmed_drawing(d, pixels) };
                     let (mut t, px) = t;
                     if num(t.get("width"), 0.0) < 1.0 || num(t.get("height"), 0.0) < 1.0 {
                         // Nothing painted: no picture entry at all.
@@ -308,6 +308,41 @@ fn tile_frame_ids(doc: &Obj) -> HashSet<String> {
         }
     }
     out
+}
+
+/// A tile's frame, always the whole tile: a frame that holds only the painted part (a tile open on the canvas, saved as it is) is laid on a
+/// clear tile first. One that is whole already goes as it is.
+fn whole_tile_frame(d: &Obj, pixels: &[u8], tileset: Option<&Value>) -> (Obj, Vec<u8>) {
+    let ts = tileset.and_then(Value::as_object);
+    let (tw, th) = (num(ts.and_then(|t| t.get("tileWidth")), 0.0), num(ts.and_then(|t| t.get("tileHeight")), 0.0));
+    let (w, h) = (num(d.get("width"), 0.0), num(d.get("height"), 0.0));
+    let (x0, y0) = (num(d.get("x"), 0.0), num(d.get("y"), 0.0));
+    let whole = x0 == 0.0 && y0 == 0.0 && w == tw && h == th;
+    if whole || tw < 1.0 || th < 1.0 || pixels.len() as f64 != w * h * 4.0 {
+        return (d.clone(), pixels.to_vec());
+    }
+    let (tw_u, th_u) = (tw as i64, th as i64);
+    let mut out_px = vec![0u8; (tw_u * th_u * 4) as usize];
+    for y in 0..h as i64 {
+        let ty = y + y0 as i64;
+        if ty < 0 || ty >= th_u {
+            continue;
+        }
+        for x in 0..w as i64 {
+            let tx = x + x0 as i64;
+            if tx < 0 || tx >= tw_u {
+                continue;
+            }
+            let (si, di) = (((y * w as i64 + x) * 4) as usize, ((ty * tw_u + tx) * 4) as usize);
+            out_px[di..di + 4].copy_from_slice(&pixels[si..si + 4]);
+        }
+    }
+    let mut out = d.clone();
+    out.insert("width".into(), n(tw));
+    out.insert("height".into(), n(th));
+    out.shift_remove("x");
+    out.shift_remove("y");
+    (out, out_px)
 }
 
 /// `trimmedDrawing`: the drawing cut down to its painted part, with its pixels.
@@ -893,6 +928,26 @@ mod tests {
         assert_eq!(saved["drawings"]["p1"], json!({"id": "p1", "kind": "pixel", "x": 5, "width": 1, "height": 1, "pixels": "pixels/p1.png", "y": 1}));
         let back = load_file(&zip_entries(&files, WHEN).unwrap()).unwrap();
         assert_eq!(back.blobs["drawing:p1"], vec![255, 0, 0, 255]);
+    }
+
+    #[test]
+    fn a_tile_frame_that_holds_only_its_painted_part_is_saved_whole() {
+        // A tile open on the canvas holds the painted part of its picture: it is laid on a clear tile, so the file's tile is the whole tile.
+        let doc = doc_with(
+            json!({"p1": {"id": "p1", "kind": "pixel", "x": 2, "y": 1, "width": 1, "height": 1, "pixels": {"$blob": "drawing:p1"}}}),
+            json!({"tileset": {"tileWidth": 4, "tileHeight": 4, "nextKey": 2, "tiles": [{"key": 1, "name": "T", "frames": [{"drawingId": "p1", "duration": 1}]}]}}),
+        );
+        let blobs = Blobs::from([("drawing:p1".to_string(), vec![255, 0, 0, 255])]);
+        let files = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let saved: Value = serde_json::from_slice(&files.iter().find(|e| e.name == "doc.json").unwrap().bytes).unwrap();
+        assert_eq!(saved["drawings"]["p1"]["width"], json!(4));
+        assert_eq!(saved["drawings"]["p1"]["height"], json!(4));
+        assert!(saved["drawings"]["p1"].get("x").is_none());
+        let back = load_file(&zip_entries(&files, WHEN).unwrap()).unwrap();
+        let px = &back.blobs["drawing:p1"];
+        assert_eq!(px.len(), 64);
+        assert_eq!(&px[(1 * 4 + 2) * 4..(1 * 4 + 2) * 4 + 4], &[255, 0, 0, 255]);
+        assert_eq!(px.iter().filter(|b| **b != 0).count(), 2);
     }
 
     #[test]

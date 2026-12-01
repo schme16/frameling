@@ -71,6 +71,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         super::text::paint(painter, to_win, inks.ink, draw, store);
         super::pixel_text::paint(painter, to_win, inks.ink, draw, store);
     }
+    draw.tile_marks(painter, to_win, zoom, store, tool);
     let mut own_cursor = false;
     draw.hide_pointer = false;
     // The snap lines that just lit up.

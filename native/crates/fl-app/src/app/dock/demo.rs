@@ -24,6 +24,7 @@ pub fn apply(dock: &mut Dock) {
                 "front-effects" => m.show_panel("effects"),
                 "front-particles" => m.show_panel("particles"),
                 "front-rig" => m.show_panel("rig"),
+                "front-tileset" => m.show_panel("tileset"),
                 "front-lipsync" => m.show_panel("lipsync"),
                 "left-effects" => m.move_panel("effects", Zone::Left, None),
                 "folded" => m.toggle_collapsed(Zone::Right, Some(true)),
