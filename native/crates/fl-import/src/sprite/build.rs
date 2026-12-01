@@ -89,12 +89,37 @@ pub fn cut_picture(pic: &Picture, o: &CutOptions) -> Sprite {
     let mut slices = Vec::new();
     let mut cells = match &o.cutting {
         Cutting::Json(d) => {
-            let inside: Vec<Cell> = d.cells.iter().filter(|c| c.x >= 0 && c.y >= 0 && c.x + c.w <= img.width as i64 && c.y + c.h <= img.height as i64).cloned().collect();
+            let inside_ix: Vec<usize> = (0..d.cells.len()).filter(|i| { let c = &d.cells[*i]; c.x >= 0 && c.y >= 0 && c.x + c.w <= img.width as i64 && c.y + c.h <= img.height as i64 }).collect();
+            let inside: Vec<Cell> = inside_ix.iter().map(|i| d.cells[*i].clone()).collect();
             if inside.len() < d.cells.len() {
                 notes.push(format!("{} frames in the JSON are outside this picture and were left out.", d.cells.len() - inside.len()));
             }
             tags = d.tags.clone();
             slices = d.slices.clone();
+            if inside.len() < d.cells.len() {
+                // Tags and slice keys count frames, so they follow the frames that stay: a tag whose frames were all left out goes too.
+                tags = tags
+                    .into_iter()
+                    .filter_map(|t| {
+                        let kept: Vec<usize> = inside_ix.iter().copied().filter(|k| *k >= t.from && *k <= t.to).collect();
+                        let at = |k: usize| inside_ix.iter().position(|x| *x == k).unwrap();
+                        (!kept.is_empty()).then(|| SheetTag { from: at(kept[0]), to: at(kept[kept.len() - 1]), ..t })
+                    })
+                    .collect();
+                // A key on a frame that was left out starts on the next frame that stays.
+                let place = |f: i64| inside_ix.iter().filter(|k| (**k as i64) < f).count() as i64;
+                for sl in slices.iter_mut() {
+                    if let Some(keys) = sl.keys.as_mut() {
+                        for k in keys.iter_mut() {
+                            k.frame = place(k.frame);
+                        }
+                        let frames: Vec<i64> = keys.iter().map(|k| k.frame).collect();
+                        let last = keys.len().saturating_sub(1);
+                        let mut i = 0;
+                        keys.retain(|_| { let keep = i == last || frames[i + 1] != frames[i]; i += 1; keep });
+                    }
+                }
+            }
             notes.extend(d.notes.iter().cloned());
             inside
         }

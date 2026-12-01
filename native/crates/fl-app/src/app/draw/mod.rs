@@ -235,6 +235,8 @@ pub struct Draw {
     pub hints: Vec<String>,
     /// Notes for the toast at the bottom of the window (what the commands say when they cannot).
     pub says: Vec<String>,
+    /// A brush made from the selection, for the options to take as the pixel brush: its picture and size.
+    pub brush_made: Option<(serde_json::Value, usize)>,
     /// Panels to bring up (by id), after a repeat is made.
     pub requests: Vec<String>,
     /// Lines just tidied into shapes: what to say, and the history step to take back if the person keeps their line.
@@ -299,6 +301,7 @@ impl Default for Draw {
             tracing: None,
             hints: Vec::new(),
             says: Vec::new(),
+            brush_made: None,
             requests: Vec::new(),
             tidied: Vec::new(),
             tool_layers: Default::default(),
@@ -660,7 +663,7 @@ impl Draw {
         self.sync_view_factor(cx);
         self.hover = Some((e.x, e.y));
         // A polygon waiting for its next corner follows the pointer.
-        self.px.rubber_to((e.x, e.y));
+        self.px.rubber_to((e.x, e.y), self.cling, cx.zoom);
         self.cursor = Cursor::Default;
         match tool {
             Some(Tool::Brush | Tool::Pencil) => {

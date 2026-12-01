@@ -22,6 +22,17 @@ fn reach(v: f64) -> f64 {
 }
 
 impl ToolOptionsPanel {
+    /// How strongly the magnetic lasso clings (today's `select.cling`), the same on vector and pixel layers.
+    pub(super) fn cling_slider(&mut self, ui: &mut egui::Ui, s: Skin) {
+        let v = self.state.borrow().cling;
+        let o = slider(ui, s, "tool-cling", "How strongly it clings", v, &SliderSpec::new(1.0, 10.0).step(1.0), &format!("{} ({} px)", words(v), reach(v)), true);
+        if let Some(n) = o.value {
+            self.state.borrow_mut().set_cling(n);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "How far from an edge it still reaches for it. Light only catches an edge right under the pointer; Strong grabs one from further off, so a rough trace still lands on the outline.");
+    }
+
     pub(super) fn select(&mut self, ui: &mut egui::Ui, cx: &mut PanelCx<'_>, s: Skin, tool: &str) {
         let (count, merge) = {
             let st = cx.store.borrow();
@@ -39,13 +50,7 @@ impl ToolOptionsPanel {
             ui.add_space(GAP);
         }
         if tool == "select-magnetic" {
-            let v = self.state.borrow().cling;
-            let o = slider(ui, s, "tool-cling", "How strongly it clings", v, &SliderSpec::new(1.0, 10.0).step(1.0), &format!("{} ({} px)", words(v), reach(v)), true);
-            if let Some(n) = o.value {
-                self.state.borrow_mut().set_cling(n);
-            }
-            ui.add_space(4.0);
-            controls::tip(ui, s, "How far from an edge it still reaches for it. Light only catches an edge right under the pointer; Strong grabs one from further off, so a rough trace still lands on the outline.");
+            self.cling_slider(ui, s);
             ui.add_space(GAP);
         }
         let how = match tool {

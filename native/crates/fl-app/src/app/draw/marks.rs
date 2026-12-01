@@ -175,20 +175,26 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
             painter.rect_filled(r, 0.0, with_alpha(ink, 0.14));
             painter.rect_stroke(r, 0.0, Stroke::new(px, ink), egui::StrokeKind::Middle);
         }
-        if let Some((pts, rubber)) = m.lasso {
-            let mut w: Vec<Pos2> = pts.iter().map(|p| to_win(*p)).collect();
-            if let Some(r) = rubber {
-                w.push(to_win(r));
+        if let Some(l) = m.lasso {
+            let mut w: Vec<Pos2> = l.pts.iter().map(|p| to_win(*p)).collect();
+            if let Some(r) = &l.rubber {
+                w.extend(r.iter().map(|p| to_win(*p)));
             }
             if w.len() >= 3 {
                 painter.add(Shape::convex_polygon(w.clone(), with_alpha(ink, 0.12), Stroke::NONE));
             }
             poly(painter, &w, false, Stroke::new(2.5, white(0.8)));
             dashed(painter, &w, false, Stroke::new(1.25, ink), 5.0, 4.0);
-            if rubber.is_some() {
-                let c = to_win(pts[0]);
+            if l.rubber.is_some() {
+                let c = to_win(l.pts[0]);
                 painter.circle_filled(c, 4.0, Color32::WHITE);
                 painter.circle_stroke(c, 4.0, Stroke::new(1.25, ink));
+            }
+            if let Some(c) = l.cling {
+                // Where it has hold of an edge.
+                let c = to_win(c);
+                painter.circle_filled(c, 3.5, ink);
+                painter.circle_stroke(c, 3.5, Stroke::new(1.5, Color32::WHITE));
             }
         }
     }

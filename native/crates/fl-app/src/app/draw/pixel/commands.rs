@@ -95,7 +95,7 @@ fn on_pixel_layer(store: &Store) -> bool {
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, cmds: &Rc<RefCell<Vec<super::super::clip::ToolCmd>>>) {
     // Picking the tools only the pixel side has.
-    for id in ["pixel-brush", "shade", "dither", "spray", "gradient", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-wand"] {
+    for id in ["pixel-brush", "shade", "dither", "spray", "gradient", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand"] {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
         let h = Handler::new(move || {
@@ -112,6 +112,11 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
     for (id, cmd) in [("pixel.flipH", super::super::clip::ToolCmd::Flip { horizontal: true }), ("pixel.flipV", super::super::clip::ToolCmd::Flip { horizontal: false }), ("select.invert", super::super::clip::ToolCmd::Invert)] {
         let (q, c, st) = (cmds.clone(), cmd, store.clone());
         table.register(id, Handler::new(move || q.borrow_mut().push(c.clone())).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
+    }
+    // A brush made from the selected pixels (Ctrl+Alt+B).
+    {
+        let (q, st) = (cmds.clone(), store.clone());
+        table.register("brush.fromSelection", Handler::new(move || q.borrow_mut().push(super::super::clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::BrushFromSelection))).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
     }
     // A bigger or smaller brush for the tool in hand.
     for (id, dir) in [("pixel.sizeUp", 1), ("pixel.sizeDown", -1)] {

@@ -5,6 +5,7 @@
   "phaser": "{\"textures\":[{\"image\":\"x.png\",\"size\":{\"w\":24,\"h\":16},\"frames\":[{\"filename\":\"f1\",\"frame\":{\"x\":0,\"y\":0,\"w\":8,\"h\":8}},{\"filename\":\"f2\",\"frame\":{\"x\":8,\"y\":0,\"w\":8,\"h\":8}},{\"filename\":\"f3\",\"frame\":{\"x\":16,\"y\":0,\"w\":8,\"h\":8}}]}],\"meta\":{\"app\":\"phaser\"}}",
   "animations": "{\"frames\":{\"one\":{\"frame\":{\"x\":0,\"y\":0,\"w\":8,\"h\":8}},\"two\":{\"frame\":{\"x\":8,\"y\":0,\"w\":8,\"h\":8}},\"three\":{\"frame\":{\"x\":16,\"y\":0,\"w\":8,\"h\":8}},\"four\":{\"frame\":{\"x\":0,\"y\":8,\"w\":8,\"h\":8}}},\"animations\":{\"walk\":{\"frames\":[\"one\",\"two\",\"three\"],\"loop\":false,\"direction\":\"pingpong\",\"repeat\":3},\"jump\":{\"frames\":[3,3,2]},\"gap\":{\"frames\":[\"one\",\"three\"]},\"ghost\":{\"frames\":[\"nobody\"]},\"empty\":{\"frames\":[]},\"none\":{}},\"meta\":{}}",
   "outside": "{\"frames\":{\"a\":{\"frame\":{\"x\":0,\"y\":0,\"w\":8,\"h\":8}},\"b\":{\"frame\":{\"x\":20,\"y\":0,\"w\":8,\"h\":8}},\"c\":{\"frame\":{\"x\":0,\"y\":14,\"w\":8,\"h\":8}},\"d\":{\"frame\":{\"x\":-1,\"y\":0,\"w\":8,\"h\":8}}},\"meta\":{}}",
+  "outsideTags": "{\"frames\":{\"a\":{\"frame\":{\"x\":0,\"y\":0,\"w\":8,\"h\":8},\"duration\":100},\"b\":{\"frame\":{\"x\":20,\"y\":0,\"w\":8,\"h\":8},\"duration\":150},\"c\":{\"frame\":{\"x\":8,\"y\":0,\"w\":8,\"h\":8},\"duration\":200},\"d\":{\"frame\":{\"x\":0,\"y\":14,\"w\":8,\"h\":8},\"duration\":150},\"e\":{\"frame\":{\"x\":16,\"y\":0,\"w\":8,\"h\":8},\"duration\":300},\"f\":{\"frame\":{\"x\":-1,\"y\":0,\"w\":8,\"h\":8}}},\"meta\":{\"frameTags\":[{\"name\":\"lost\",\"from\":5,\"to\":5},{\"name\":\"past\",\"from\":4,\"to\":5},{\"name\":\"mid\",\"from\":1,\"to\":2},{\"name\":\"all\",\"from\":0,\"to\":5,\"direction\":\"reverse\"},{\"name\":\"gone\",\"from\":3,\"to\":3}],\"slices\":[{\"name\":\"box\",\"color\":\"#0000ffff\",\"keys\":[{\"frame\":0,\"bounds\":{\"x\":1,\"y\":1,\"w\":4,\"h\":4}},{\"frame\":1,\"bounds\":{\"x\":2,\"y\":2,\"w\":4,\"h\":4}},{\"frame\":3,\"bounds\":{\"x\":3,\"y\":3,\"w\":4,\"h\":4}},{\"frame\":4,\"bounds\":{\"x\":4,\"y\":4,\"w\":4,\"h\":4}}]}]}}",
   "nested": "{\"frames\":{\"only\":{\"x\":0,\"y\":0,\"width\":8,\"height\":8}}}",
   "notjson": "{nope",
   "array": "[1,2]",
@@ -20653,6 +20654,4273 @@
           }
          ],
          "clips": [],
+         "markers": []
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1"
+     }
+    }
+   }
+  },
+  "outsideTags": {
+   "data": {
+    "app": "",
+    "cells": [
+     {
+      "x": 0,
+      "y": 0,
+      "w": 8,
+      "h": 8,
+      "row": 0,
+      "col": 0,
+      "name": "a",
+      "delay": 100
+     },
+     {
+      "x": 20,
+      "y": 0,
+      "w": 8,
+      "h": 8,
+      "row": 1,
+      "col": 0,
+      "name": "b",
+      "delay": 150
+     },
+     {
+      "x": 8,
+      "y": 0,
+      "w": 8,
+      "h": 8,
+      "row": 2,
+      "col": 0,
+      "name": "c",
+      "delay": 200
+     },
+     {
+      "x": 0,
+      "y": 14,
+      "w": 8,
+      "h": 8,
+      "row": 3,
+      "col": 0,
+      "name": "d",
+      "delay": 150
+     },
+     {
+      "x": 16,
+      "y": 0,
+      "w": 8,
+      "h": 8,
+      "row": 4,
+      "col": 0,
+      "name": "e",
+      "delay": 300
+     },
+     {
+      "x": -1,
+      "y": 0,
+      "w": 8,
+      "h": 8,
+      "row": 5,
+      "col": 0,
+      "name": "f"
+     }
+    ],
+    "tags": [
+     {
+      "name": "lost",
+      "from": 5,
+      "to": 5,
+      "loop": true
+     },
+     {
+      "name": "past",
+      "from": 4,
+      "to": 5,
+      "loop": true
+     },
+     {
+      "name": "mid",
+      "from": 1,
+      "to": 2,
+      "loop": true
+     },
+     {
+      "name": "all",
+      "from": 0,
+      "to": 5,
+      "loop": true,
+      "direction": "reverse"
+     },
+     {
+      "name": "gone",
+      "from": 3,
+      "to": 3,
+      "loop": true
+     }
+    ],
+    "slices": [
+     {
+      "name": "box",
+      "x": 1,
+      "y": 1,
+      "w": 4,
+      "h": 4,
+      "color": "#0000ffff",
+      "keys": [
+       {
+        "frame": 0,
+        "x": 1,
+        "y": 1,
+        "w": 4,
+        "h": 4
+       },
+       {
+        "frame": 1,
+        "x": 2,
+        "y": 2,
+        "w": 4,
+        "h": 4
+       },
+       {
+        "frame": 3,
+        "x": 3,
+        "y": 3,
+        "w": 4,
+        "h": 4
+       },
+       {
+        "frame": 4,
+        "x": 4,
+        "y": 4,
+        "w": 4,
+        "h": 4
+       }
+      ]
+     }
+    ],
+    "notes": []
+   },
+   "sprite": {
+    "width": 8,
+    "height": 8,
+    "frames": [
+     {
+      "w": 8,
+      "h": 8,
+      "fnv": "448e3fc8",
+      "delay": 100,
+      "name": "a",
+      "row": 0
+     },
+     {
+      "w": 8,
+      "h": 8,
+      "fnv": "851820cc",
+      "delay": 200,
+      "name": "c",
+      "row": 2
+     },
+     {
+      "w": 8,
+      "h": 8,
+      "fnv": "c1749ac0",
+      "delay": 300,
+      "name": "e",
+      "row": 4
+     }
+    ],
+    "tags": [
+     {
+      "name": "past",
+      "from": 2,
+      "to": 2,
+      "loop": true
+     },
+     {
+      "name": "mid",
+      "from": 1,
+      "to": 1,
+      "loop": true
+     },
+     {
+      "name": "all",
+      "from": 0,
+      "to": 2,
+      "loop": true,
+      "direction": "reverse"
+     }
+    ],
+    "groups": [
+     {
+      "name": "past",
+      "frames": [
+       2
+      ]
+     },
+     {
+      "name": "mid",
+      "frames": [
+       1
+      ]
+     },
+     {
+      "name": "all",
+      "frames": [
+       0,
+       1,
+       2
+      ]
+     }
+    ],
+    "notes": [
+     "3 frames in the JSON are outside this picture and were left out."
+    ]
+   },
+   "slices": [
+    {
+     "name": "box",
+     "x": 1,
+     "y": 1,
+     "w": 4,
+     "h": 4,
+     "color": "#0000ffff",
+     "keys": [
+      {
+       "frame": 0,
+       "x": 1,
+       "y": 1,
+       "w": 4,
+       "h": 4
+      },
+      {
+       "frame": 1,
+       "x": 2,
+       "y": 2,
+       "w": 4,
+       "h": 4
+      },
+      {
+       "frame": 2,
+       "x": 4,
+       "y": 4,
+       "w": 4,
+       "h": 4
+      }
+     ]
+    }
+   ],
+   "docs": {
+    "picture|false": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 1,
+      "background": null,
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c14",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p13"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl15",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p13": {
+        "id": "p13",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "picture"
+      },
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out.",
+      "Only the first picture was used."
+     ]
+    },
+    "picture|false|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 4,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       },
+       {
+        "id": "l13",
+        "name": "json outsideTags",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 2,
+          "length": 1,
+          "drawingId": "p14"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl16",
+          "name": "box",
+          "x": 7,
+          "y": 3,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        },
+        "x": 6,
+        "y": 2
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "palette": {
+       "name": "Cosy Sixteen",
+       "colors": [
+        "#1d1b26",
+        "#4a4557",
+        "#8a8598",
+        "#e8e3ee",
+        "#5a1f33",
+        "#b33a4c",
+        "#ff6f91",
+        "#ffc2cf",
+        "#a8501f",
+        "#ff9e3d",
+        "#ffe066",
+        "#1f4d3a",
+        "#4f9a45",
+        "#a8e070",
+        "#2b4a9e",
+        "#6fb8ff",
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ],
+       "ramps": [
+        4,
+        8,
+        11,
+        14
+       ]
+      }
+     }
+    },
+    "picture|true": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 1,
+      "background": null,
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c14",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p13"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl15",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p13": {
+        "id": "p13",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "picture"
+      },
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out.",
+      "Only the first picture was used."
+     ]
+    },
+    "picture|true|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 4,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       },
+       {
+        "id": "l13",
+        "name": "json outsideTags",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 2,
+          "length": 1,
+          "drawingId": "p14"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl16",
+          "name": "box",
+          "x": 7,
+          "y": 3,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        },
+        "x": 6,
+        "y": 2
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "palette": {
+       "name": "Cosy Sixteen",
+       "colors": [
+        "#1d1b26",
+        "#4a4557",
+        "#8a8598",
+        "#e8e3ee",
+        "#5a1f33",
+        "#b33a4c",
+        "#ff6f91",
+        "#ffc2cf",
+        "#a8501f",
+        "#ff9e3d",
+        "#ffe066",
+        "#1f4d3a",
+        "#4f9a45",
+        "#a8e070",
+        "#2b4a9e",
+        "#6fb8ff",
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ],
+       "ramps": [
+        4,
+        8,
+        11,
+        14
+       ]
+      }
+     }
+    },
+    "animation|false": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 6,
+      "background": null,
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c14",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p13"
+         },
+         {
+          "id": "c16",
+          "start": 1,
+          "length": 2,
+          "drawingId": "p15"
+         },
+         {
+          "id": "c18",
+          "start": 3,
+          "length": 3,
+          "drawingId": "p17"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl22",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff",
+          "keys": [
+           {
+            "frame": 0,
+            "x": 1,
+            "y": 1,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 1,
+            "x": 2,
+            "y": 2,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 3,
+            "x": 4,
+            "y": 4,
+            "w": 4,
+            "h": 4
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p13": {
+        "id": "p13",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p15": {
+        "id": "p15",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p17": {
+        "id": "p17",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [
+       {
+        "id": "k19",
+        "name": "past",
+        "start": 3,
+        "end": 5,
+        "loop": true
+       },
+       {
+        "id": "k20",
+        "name": "mid",
+        "start": 1,
+        "end": 2,
+        "loop": true
+       },
+       {
+        "id": "k21",
+        "name": "all",
+        "start": 0,
+        "end": 5,
+        "loop": true,
+        "direction": "reverse"
+       }
+      ],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "animation"
+      },
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ]
+    },
+    "animation|false|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 9,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       },
+       {
+        "id": "l13",
+        "name": "json outsideTags",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 2,
+          "length": 1,
+          "drawingId": "p14"
+         },
+         {
+          "id": "c17",
+          "start": 3,
+          "length": 3,
+          "drawingId": "p16"
+         },
+         {
+          "id": "c19",
+          "start": 6,
+          "length": 3,
+          "drawingId": "p18"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl23",
+          "name": "box",
+          "x": 7,
+          "y": 3,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff",
+          "keys": [
+           {
+            "frame": 2,
+            "x": 7,
+            "y": 3,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 3,
+            "x": 8,
+            "y": 4,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 6,
+            "x": 10,
+            "y": 6,
+            "w": 4,
+            "h": 4
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        },
+        "x": 6,
+        "y": 2
+       },
+       "p16": {
+        "id": "p16",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        },
+        "x": 6,
+        "y": 2
+       },
+       "p18": {
+        "id": "p18",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        },
+        "x": 6,
+        "y": 2
+       }
+      },
+      "clips": [
+       {
+        "id": "k20",
+        "name": "past",
+        "start": 6,
+        "end": 8,
+        "loop": true
+       },
+       {
+        "id": "k21",
+        "name": "mid",
+        "start": 3,
+        "end": 5,
+        "loop": true
+       },
+       {
+        "id": "k22",
+        "name": "all",
+        "start": 2,
+        "end": 8,
+        "loop": true,
+        "direction": "reverse"
+       }
+      ],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "palette": {
+       "name": "Cosy Sixteen",
+       "colors": [
+        "#1d1b26",
+        "#4a4557",
+        "#8a8598",
+        "#e8e3ee",
+        "#5a1f33",
+        "#b33a4c",
+        "#ff6f91",
+        "#ffc2cf",
+        "#a8501f",
+        "#ff9e3d",
+        "#ffe066",
+        "#1f4d3a",
+        "#4f9a45",
+        "#a8e070",
+        "#2b4a9e",
+        "#6fb8ff",
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ],
+       "ramps": [
+        4,
+        8,
+        11,
+        14
+       ]
+      }
+     }
+    },
+    "animation|true": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 6,
+      "background": null,
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c14",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p13"
+         },
+         {
+          "id": "c16",
+          "start": 1,
+          "length": 2,
+          "drawingId": "p15"
+         },
+         {
+          "id": "c18",
+          "start": 3,
+          "length": 3,
+          "drawingId": "p17"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl22",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff",
+          "keys": [
+           {
+            "frame": 0,
+            "x": 1,
+            "y": 1,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 1,
+            "x": 2,
+            "y": 2,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 3,
+            "x": 4,
+            "y": 4,
+            "w": 4,
+            "h": 4
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p13": {
+        "id": "p13",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p15": {
+        "id": "p15",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p17": {
+        "id": "p17",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [
+       {
+        "id": "k19",
+        "name": "past",
+        "start": 3,
+        "end": 5,
+        "loop": true
+       },
+       {
+        "id": "k20",
+        "name": "mid",
+        "start": 1,
+        "end": 2,
+        "loop": true
+       },
+       {
+        "id": "k21",
+        "name": "all",
+        "start": 0,
+        "end": 5,
+        "loop": true,
+        "direction": "reverse"
+       }
+      ],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "animation"
+      },
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ]
+    },
+    "animation|true|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 9,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       },
+       {
+        "id": "l13",
+        "name": "json outsideTags",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 2,
+          "length": 1,
+          "drawingId": "p14"
+         },
+         {
+          "id": "c17",
+          "start": 3,
+          "length": 3,
+          "drawingId": "p16"
+         },
+         {
+          "id": "c19",
+          "start": 6,
+          "length": 3,
+          "drawingId": "p18"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl23",
+          "name": "box",
+          "x": 7,
+          "y": 3,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff",
+          "keys": [
+           {
+            "frame": 2,
+            "x": 7,
+            "y": 3,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 3,
+            "x": 8,
+            "y": 4,
+            "w": 4,
+            "h": 4
+           },
+           {
+            "frame": 6,
+            "x": 10,
+            "y": 6,
+            "w": 4,
+            "h": 4
+           }
+          ]
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        },
+        "x": 6,
+        "y": 2
+       },
+       "p16": {
+        "id": "p16",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        },
+        "x": 6,
+        "y": 2
+       },
+       "p18": {
+        "id": "p18",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        },
+        "x": 6,
+        "y": 2
+       }
+      },
+      "clips": [
+       {
+        "id": "k20",
+        "name": "past",
+        "start": 6,
+        "end": 8,
+        "loop": true
+       },
+       {
+        "id": "k21",
+        "name": "mid",
+        "start": 3,
+        "end": 5,
+        "loop": true
+       },
+       {
+        "id": "k22",
+        "name": "all",
+        "start": 2,
+        "end": 8,
+        "loop": true,
+        "direction": "reverse"
+       }
+      ],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "palette": {
+       "name": "Cosy Sixteen",
+       "colors": [
+        "#1d1b26",
+        "#4a4557",
+        "#8a8598",
+        "#e8e3ee",
+        "#5a1f33",
+        "#b33a4c",
+        "#ff6f91",
+        "#ffc2cf",
+        "#a8501f",
+        "#ff9e3d",
+        "#ffe066",
+        "#1f4d3a",
+        "#4f9a45",
+        "#a8e070",
+        "#2b4a9e",
+        "#6fb8ff",
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ],
+       "ramps": [
+        4,
+        8,
+        11,
+        14
+       ]
+      }
+     }
+    },
+    "boards|false": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 1,
+      "background": null,
+      "layers": [
+       {
+        "id": "l13",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p14"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl24",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p18": {
+        "id": "p18",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p22": {
+        "id": "p22",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "boards"
+      },
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "Frame 1",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab16",
+        "name": "Frame 2",
+        "x": 40,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "clips": [],
+         "markers": [],
+         "layers": [],
+         "cels": {
+          "l13": [
+           {
+            "id": "c19",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p18"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "id": "ab20",
+        "name": "Frame 3",
+        "x": 80,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "clips": [],
+         "markers": [],
+         "layers": [],
+         "cels": {
+          "l13": [
+           {
+            "id": "c23",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p22"
+           }
+          ]
+         }
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1",
+      "sharedLayers": true,
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ]
+    },
+    "boards|false|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out.",
+      "Slices were not added to the new boards."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 4,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p19": {
+        "id": "p19",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p24": {
+        "id": "p24",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "Artboard 1",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab17",
+        "name": "json outsideTags 1",
+        "x": 52,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l13",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c15",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p14"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab22",
+        "name": "json outsideTags 2",
+        "x": 92,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l18",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c20",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p19"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab27",
+        "name": "json outsideTags 3",
+        "x": 132,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l23",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c25",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p24"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1"
+     }
+    },
+    "boards|true": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 1,
+      "background": null,
+      "layers": [
+       {
+        "id": "l13",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p14"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl24",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p18": {
+        "id": "p18",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p22": {
+        "id": "p22",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "boards"
+      },
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "Frame 1",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab16",
+        "name": "Frame 2",
+        "x": 40,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "clips": [],
+         "markers": [],
+         "layers": [],
+         "cels": {
+          "l13": [
+           {
+            "id": "c19",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p18"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "id": "ab20",
+        "name": "Frame 3",
+        "x": 80,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "clips": [],
+         "markers": [],
+         "layers": [],
+         "cels": {
+          "l13": [
+           {
+            "id": "c23",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p22"
+           }
+          ]
+         }
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1",
+      "sharedLayers": true,
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ]
+    },
+    "boards|true|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out.",
+      "Slices were not added to the new boards."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 4,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p19": {
+        "id": "p19",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p24": {
+        "id": "p24",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "Artboard 1",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab17",
+        "name": "json outsideTags 1",
+        "x": 52,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l13",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c15",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p14"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab22",
+        "name": "json outsideTags 2",
+        "x": 92,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l18",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c20",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p19"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab27",
+        "name": "json outsideTags 3",
+        "x": 132,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l23",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c25",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p24"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1"
+     }
+    },
+    "sheet|false": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 1,
+      "background": null,
+      "layers": [
+       {
+        "id": "l13",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p14"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl26",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p17": {
+        "id": "p17",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p22": {
+        "id": "p22",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "sheet"
+      },
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "a",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab20",
+        "name": "c",
+        "x": 40,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l16",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c18",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p17"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab25",
+        "name": "e",
+        "x": 80,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l21",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c23",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p22"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1",
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ]
+    },
+    "sheet|false|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out.",
+      "Slices were not added to the new boards."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 4,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p19": {
+        "id": "p19",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p24": {
+        "id": "p24",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "Artboard 1",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab17",
+        "name": "a",
+        "x": 52,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l13",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c15",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p14"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab22",
+        "name": "c",
+        "x": 92,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l18",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c20",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p19"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab27",
+        "name": "e",
+        "x": 132,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l23",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c25",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p24"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1"
+     }
+    },
+    "sheet|true": {
+     "doc": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "json outsideTags",
+      "width": 8,
+      "height": 8,
+      "fps": 10,
+      "length": 1,
+      "background": null,
+      "layers": [
+       {
+        "id": "l13",
+        "name": "Sprite",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": [
+         {
+          "id": "c15",
+          "start": 0,
+          "length": 1,
+          "drawingId": "p14"
+         }
+        ],
+        "slices": [
+         {
+          "id": "sl31",
+          "name": "box",
+          "x": 1,
+          "y": 1,
+          "w": 4,
+          "h": 4,
+          "color": "#0000ffff"
+         }
+        ]
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       },
+       "p17": {
+        "id": "p17",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p22": {
+        "id": "p22",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p24": {
+        "id": "p24",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p26": {
+        "id": "p26",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "sprite": {
+       "way": "sheet"
+      },
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "past",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab20",
+        "name": "mid",
+        "x": 40,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l16",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c18",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p17"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab30",
+        "name": "all",
+        "x": 80,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 6,
+         "layers": [
+          {
+           "id": "l21",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c23",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p22"
+            },
+            {
+             "id": "c25",
+             "start": 1,
+             "length": 2,
+             "drawingId": "p24"
+            },
+            {
+             "id": "c27",
+             "start": 3,
+             "length": 3,
+             "drawingId": "p26"
+            }
+           ]
+          }
+         ],
+         "clips": [
+          {
+           "id": "k28",
+           "name": "all",
+           "start": 0,
+           "end": 5,
+           "loop": true
+          }
+         ],
+         "markers": []
+        }
+       }
+      ],
+      "activeArtboard": "artboard-1",
+      "palette": {
+       "name": "json outsideTags",
+       "colors": [
+        "#1e2814",
+        "#1e281e",
+        "#1e2828",
+        "#1e2832",
+        "#5a281e",
+        "#5a2828",
+        "#5a2832",
+        "#96280a",
+        "#962814",
+        "#96281e",
+        "#962828",
+        "#962832",
+        "#96283c",
+        "#5a2800",
+        "#5a280a",
+        "#5a2814",
+        "#962800",
+        "#1e2800",
+        "#1e280a",
+        "#1e283c",
+        "#1e2846",
+        "#1e2850",
+        "#1e285a",
+        "#1e2864",
+        "#1e286e",
+        "#1e2878",
+        "#1e2882",
+        "#1e288c",
+        "#1e2896",
+        "#1e28a0",
+        "#1e28aa",
+        "#1e28b4",
+        "#1e28be",
+        "#1e28c8",
+        "#1e28d2",
+        "#5a286e",
+        "#5a2878",
+        "#5a2882",
+        "#5a288c",
+        "#5a2896",
+        "#5a28a0",
+        "#5a28aa",
+        "#5a28b4",
+        "#5a28be",
+        "#5a28c8",
+        "#5a28d2",
+        "#9628be",
+        "#9628c8",
+        "#9628d2",
+        "#5a2850",
+        "#5a285a",
+        "#5a2864",
+        "#962882",
+        "#96288c",
+        "#962896",
+        "#9628a0",
+        "#9628aa",
+        "#9628b4",
+        "#5a283c",
+        "#5a2846",
+        "#962846",
+        "#962850",
+        "#96285a",
+        "#962864",
+        "#96286e",
+        "#962878"
+       ]
+      }
+     },
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out."
+     ]
+    },
+    "sheet|true|into": {
+     "notes": [
+      "3 frames in the JSON are outside this picture and were left out.",
+      "Slices were not added to the new boards."
+     ],
+     "after": {
+      "format": "frameling",
+      "version": 3,
+      "lineage": true,
+      "id": "d1",
+      "name": "Host",
+      "width": 20,
+      "height": 12,
+      "fps": 12,
+      "length": 4,
+      "background": "#ffffff",
+      "layers": [
+       {
+        "id": "l12",
+        "name": "Layer 1",
+        "kind": "pixel",
+        "pixelSize": 1,
+        "visible": true,
+        "locked": false,
+        "opacity": 1,
+        "cels": []
+       }
+      ],
+      "drawings": {
+       "p14": {
+        "id": "p14",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       },
+       "p19": {
+        "id": "p19",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p24": {
+        "id": "p24",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "448e3fc8"
+        }
+       },
+       "p26": {
+        "id": "p26",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "851820cc"
+        }
+       },
+       "p28": {
+        "id": "p28",
+        "kind": "pixel",
+        "width": 8,
+        "height": 8,
+        "pixels": {
+         "bytes": 256,
+         "fnv": "c1749ac0"
+        }
+       }
+      },
+      "clips": [],
+      "markers": [],
+      "swatches": [
+       {
+        "id": "s2",
+        "name": "Ink",
+        "color": "#1d1b26"
+       },
+       {
+        "id": "s3",
+        "name": "Paper",
+        "color": "#fffaf0"
+       },
+       {
+        "id": "s4",
+        "name": "Sunny",
+        "color": "#ffc94a"
+       },
+       {
+        "id": "s5",
+        "name": "Peach",
+        "color": "#ff9e6d"
+       },
+       {
+        "id": "s6",
+        "name": "Rose",
+        "color": "#ff6f91"
+       },
+       {
+        "id": "s7",
+        "name": "Grape",
+        "color": "#9b7bff"
+       },
+       {
+        "id": "s8",
+        "name": "Sky",
+        "color": "#5ab8ff"
+       },
+       {
+        "id": "s9",
+        "name": "Mint",
+        "color": "#4fd1a5"
+       },
+       {
+        "id": "s10",
+        "name": "Leaf",
+        "color": "#6abf4b"
+       },
+       {
+        "id": "s11",
+        "name": "Stone",
+        "color": "#8a8598"
+       }
+      ],
+      "artboards": [
+       {
+        "id": "artboard-1",
+        "name": "Artboard 1",
+        "x": 0,
+        "y": 0
+       },
+       {
+        "id": "ab17",
+        "name": "json outsideTags past",
+        "x": 52,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l13",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c15",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p14"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab22",
+        "name": "json outsideTags mid",
+        "x": 92,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 1,
+         "layers": [
+          {
+           "id": "l18",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c20",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p19"
+            }
+           ]
+          }
+         ],
+         "clips": [],
+         "markers": []
+        }
+       },
+       {
+        "id": "ab32",
+        "name": "json outsideTags all",
+        "x": 132,
+        "y": 0,
+        "content": {
+         "width": 8,
+         "height": 8,
+         "background": null,
+         "length": 7,
+         "layers": [
+          {
+           "id": "l23",
+           "name": "Sprite",
+           "kind": "pixel",
+           "pixelSize": 1,
+           "visible": true,
+           "locked": false,
+           "opacity": 1,
+           "cels": [
+            {
+             "id": "c25",
+             "start": 0,
+             "length": 1,
+             "drawingId": "p24"
+            },
+            {
+             "id": "c27",
+             "start": 1,
+             "length": 3,
+             "drawingId": "p26"
+            },
+            {
+             "id": "c29",
+             "start": 4,
+             "length": 3,
+             "drawingId": "p28"
+            }
+           ]
+          }
+         ],
+         "clips": [
+          {
+           "id": "k30",
+           "name": "json outsideTags all",
+           "start": 0,
+           "end": 6,
+           "loop": true
+          }
+         ],
          "markers": []
         }
        }

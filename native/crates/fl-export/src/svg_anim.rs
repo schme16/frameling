@@ -3,7 +3,7 @@
 //! (visibility keyframes that switch exactly on frame boundaries); symbol copies moved by classic tweens are written once and moved
 //! with transform keyframes, one per frame; the camera is a transform on each layer. How layers combine is the still SVG's (`svg.rs`).
 //!
-//! Effects are SVG filters whose settings that change are `<animate>`s switching on each frame (`svg/fx.rs`). Left for later, as in the still SVG: the looks inside a symbol.
+//! Effects are SVG filters whose settings that change are `<animate>`s switching on each frame (`svg/fx.rs`).
 
 use crate::svg::{esc, layer_id, n2, n4, op, paint, tint_attr, tint_defs, Ctx};
 use crate::trim_native::{native_trim, trim_span, NativeOptions};
@@ -214,8 +214,16 @@ impl Ctx<'_> {
 
     /// A posed instance's content at its posed frame.
     fn instance_content(&mut self, inst: &Value) -> String {
-        if inst["posed"].get("look").is_some_and(|l| !l.is_null()) {
-            self.note("Blend modes, masks and effects inside a symbol are written plainly for now.".into());
+        // A symbol whose layers have looks of their own is composed inside its group at the frame it is posed at, the way the still SVG does it.
+        if let Some(look) = inst["posed"].get("look").filter(|l| !l.is_null()) {
+            let anim = self.anim.take();
+            let was = std::mem::replace(&mut self.composing, true);
+            let looked = self.compose_symbol(look);
+            self.composing = was;
+            self.anim = anim;
+            if let Some(l) = looked {
+                return l;
+            }
         }
         let mut parts: Vec<String> = Vec::new();
         for l in list(&inst["posed"], "layers") {

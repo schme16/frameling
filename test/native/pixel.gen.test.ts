@@ -34,6 +34,10 @@ import { colorDistance, exactIndex, insertColor, luma, makeRamp, moveColor, near
 import { ditherInk, lockedInk, makeMirror, mirrorPoints, shadeInk, snapToPalette, solidInk, type Ink } from '../../src/pixel/ink';
 import { clearPixels, clipToMask, combineMasks, extractPixels, invertMask, maskBounds, maskCount, maskEdges, overlayPixels, polygonMask, rectMask, featherMask, growMask, shiftMask, wandMask, type Mask, type SelectOp } from '../../src/select/mask';
 import { applyInSelection } from '../../src/select/ops';
+import { hasColours, pixelStampFrom } from '../../src/brushes/stamps';
+import { dabFromPencil } from '../../src/dab/pencil';
+import { MagneticTrace, PixelEdges, pixelSource, snapToVertex, straighten, wireAlong } from '../../src/select/magnetic';
+import { decodeCover, describeSaved, encodeCover, maskOf, savePixels } from '../../src/select/saved';
 import { flipH, flipV } from '../../src/pixel/transform';
 import { parseGpl, parseHexList, parseJascPal, parsePaletteFile, sortForRamps, toGpl, toHexList, toJascPal } from '../../src/pixel/palette-io';
 import type { Doc, DocPalette, PixelDrawing } from '../../src/core/format';
@@ -684,6 +688,129 @@ describe('native pixel goldens', () => {
     writeFileSync(join(OUT, 'starters.json'), JSON.stringify({ groups: PIXEL_GROUPS, defaultDab: DEFAULT_DAB, starters, palettes: STARTER_PALETTES }));
     expect(starters.length).toBeGreaterThan(50);
     expect(u.ellipse.length).toBeGreaterThan(5);
+  });
+
+  it.skipIf(!run)('writes the pixel edges the magnetic lasso clings to', () => {
+    const r = seeded(31);
+    // A picture of blobs: a filled box, a ring, a faint patch and a see-through hole.
+    const make = (w: number, h: number): Uint8ClampedArray => {
+      const px = new Uint8ClampedArray(w * h * 4);
+      const put = (x: number, y: number, c: number[]) => px.set(c, (y * w + x) * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        if (x >= 3 && x < 10 && y >= 2 && y < 8) put(x, y, [200, 40, 40, 255]);
+        const d = Math.hypot(x - 20, y - 10);
+        if (d > 3 && d < 6) put(x, y, [30, 160, 80, 255]);
+        if (x >= 26 && x < 30 && y >= 3 && y < 12) put(x, y, [100, 100, 110, 20 + Math.floor(r() * 5)]);
+        if (x >= 12 && x < 15 && y >= 12 && y < 15) put(x, y, [10, 10, 200, 255]);
+      }
+      return px;
+    };
+    const W = 32;
+    const H = 18;
+    const wide = 140;
+    const pics = [
+      { w: W, h: H, pixels: make(W, H) },
+      { w: wide, h: 6, pixels: (() => { const p = new Uint8ClampedArray(wide * 6 * 4); for (let x = 0; x < wide; x++) for (let y = 1; y < 5; y++) p.set([255, 255, 255, 255], (y * wide + x) * 4); return p; })() },
+    ];
+    const pt = (x: number, y: number) => ({ x, y });
+    const out = pics.map((pic, n) => {
+      const e = new PixelEdges(pic.pixels, pic.w, pic.h);
+      const snaps: unknown[] = [];
+      for (let k = 0; k < 160; k++) {
+        const p = pt(r() * (pic.w + 4) - 2, r() * (pic.h + 4) - 2);
+        const reach = [0.5, 1, 2, 3.5, 6][k % 5];
+        snaps.push({ p, reach, got: snapToVertex(e, p, reach) });
+      }
+      const wires: unknown[] = [];
+      const corners = [pt(3, 2), pt(10, 2), pt(10, 8), pt(3, 8), pt(14, 10), pt(26, 3), pt(20, 4), pt(26, 12), pt(12, 12), pt(15, 15), pt(0, 0), pt(5, 5), pt(2.5, 2), pt(3, 2), pt(1, 1), pt(130, 1), pt(4, 4), pt(136, 5)];
+      const within = corners.filter((c) => c.x <= pic.w && c.y <= pic.h);
+      for (const a of within) for (const b of within) wires.push({ a, b, got: wireAlong(e, a, b) });
+      const sample = (n === 0 ? [] : []) as unknown[];
+      const strengths: number[] = [];
+      for (let j = 0; j <= pic.h; j++) for (let i = 0; i <= pic.w; i++) strengths.push(e.strength(i, j));
+      return { w: pic.w, h: pic.h, pixels: Buffer.from(pic.pixels).toString('base64'), snaps, wires, strengths, sample, n };
+    });
+    const straight = [[], [pt(0, 0)], [pt(0, 0), pt(1, 0), pt(2, 0), pt(2, 1), pt(2, 2), pt(3, 2)], [pt(0, 0), pt(1, 0), pt(1, 1)]].map((pts) => ({ pts, got: straighten(pts) }));
+    // Traces: a person drawing round the box and the ring, then going back and closing.
+    const e0 = new PixelEdges(pics[0].pixels, pics[0].w, pics[0].h);
+    const traces = [1, 4].map((size) => {
+      const src = pixelSource(e0, size);
+      const t = new MagneticTrace(src);
+      const log: unknown[] = [];
+      const snap = () => ({ pts: t.pts.map((p) => ({ ...p })), tail: t.tail.map((p) => ({ ...p })), target: t.target, fastened: t.fastened });
+      const steps: { op: string; p?: { x: number; y: number }; reach?: number; zoom?: number }[] = [{ op: 'begin', p: pt(2.2 * size, 1.4 * size), reach: 2 * size }];
+      for (let k = 0; k <= 20; k++) steps.push({ op: 'move', p: pt((2 + k * 0.4) * size, (1.6 + (k % 3) * 0.1) * size), reach: 2 * size, zoom: 1 });
+      steps.push({ op: 'place', p: pt(10.3 * size, 2.2 * size), reach: 2 * size, zoom: 1 });
+      for (let k = 0; k <= 12; k++) steps.push({ op: 'move', p: pt((10.4 - k * 0.1) * size, (3 + k * 0.5) * size), reach: 2 * size, zoom: 2 });
+      steps.push({ op: 'place', p: pt(9.8 * size, 8.4 * size), reach: 2 * size, zoom: 2 });
+      steps.push({ op: 'move', p: pt(30 * size, 16 * size), reach: 2 * size, zoom: 1 });
+      steps.push({ op: 'back' });
+      steps.push({ op: 'move', p: pt(5 * size, 8.3 * size), reach: 3 * size, zoom: 1 });
+      steps.push({ op: 'back' });
+      steps.push({ op: 'back' });
+      steps.push({ op: 'back' });
+      for (const st of steps) {
+        let back: boolean | undefined;
+        if (st.op === 'begin') t.begin(st.p!, st.reach!);
+        else if (st.op === 'move') t.move(st.p!, st.reach!, st.zoom!);
+        else if (st.op === 'place') t.place(st.p!, st.reach!, st.zoom!);
+        else back = t.back();
+        log.push({ ...st, back, after: snap(), outline: t.outline() });
+      }
+      return { size, log };
+    });
+    writeGz('magnetic.json.gz', { pics: out, straight, traces });
+    expect(out.length).toBe(2);
+  });
+
+  it.skipIf(!run)('writes brush pictures made from a selection', () => {
+    const r = seeded(5);
+    const cases: unknown[] = [];
+    const grid = (w: number, h: number, f: (x: number, y: number) => number[] | null): Uint8ClampedArray => {
+      const p = new Uint8ClampedArray(w * h * 4);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = f(x, y); if (c) p.set(c, (y * w + x) * 4); }
+      return p;
+    };
+    const add = (name: string, w: number, h: number, pixels: Uint8ClampedArray, m: Mask) => {
+      for (const keep of [false, true]) {
+        const got = pixelStampFrom(pixels, w, m, keep);
+        cases.push({ name, w, h, keep, pixels: Buffer.from(pixels).toString('base64'), bits: Buffer.from(m.bits).toString('base64'), got, hasColours: got.ok ? hasColours(got.stamp) : null, dab: got.ok ? dabFromPencil({ size: 1, shape: 'square', stamp: got.stamp }).picture : null, size: got.ok ? dabFromPencil({ size: 1, shape: 'square', stamp: got.stamp }).size : null });
+      }
+    };
+    const whole = (w: number, h: number): Mask => ({ width: w, height: h, bits: new Uint8Array(w * h).fill(1) });
+    add('one colour', 12, 10, grid(12, 10, (x, y) => (x > 2 && x < 8 && y > 1 && y < 7 ? [20, 40, 60, 255] : null)), rectMask(12, 10, 2, 1, 9, 8));
+    add('several colours and see-through', 12, 10, grid(12, 10, (x, y) => (x > 2 && x < 8 && y > 1 && y < 7 ? [(x * 30) & 255, (y * 25) & 255, 90, x === 5 ? 128 : 255] : null)), rectMask(12, 10, 0, 0, 11, 9));
+    add('only part selected', 12, 10, grid(12, 10, (x, y) => [x * 20, y * 20, 7, 255]), rectMask(12, 10, 4, 3, 6, 5));
+    add('nothing drawn there', 12, 10, new Uint8ClampedArray(12 * 10 * 4), whole(12, 10));
+    add('too big', 40, 40, grid(40, 40, () => [1, 2, 3, 255]), whole(40, 40));
+    add('just fits', 40, 40, grid(40, 40, () => [1, 2, 3, 255]), rectMask(40, 40, 3, 3, 34, 34));
+    add('too wide', 40, 40, grid(40, 40, () => [1, 2, 3, 255]), rectMask(40, 40, 3, 3, 35, 10));
+    add('scattered', 20, 20, grid(20, 20, () => (r() < 0.4 ? [Math.floor(r() * 4) * 60, 5, 5, 255] : null)), polygonMask(20, 20, [{ x: 2, y: 2 }, { x: 18, y: 4 }, { x: 10, y: 17 }]));
+    writeFileSync(join(OUT, 'stamps.json'), JSON.stringify({ cases }));
+    expect(cases.length).toBe(16);
+  });
+
+  it.skipIf(!run)('writes saved selections of pixels', () => {
+    const r = seeded(77);
+    const covers: { w: number; h: number; cover: number[] }[] = [];
+    const add = (w: number, h: number, f: (x: number, y: number, i: number) => number) => covers.push({ w, h, cover: Array.from({ length: w * h }, (_, i) => f(i % w, Math.floor(i / w), i)) });
+    add(1, 1, () => 255);
+    add(8, 6, () => 0);
+    add(8, 6, () => 255);
+    add(40, 30, (x, y) => ((x >> 2) + (y >> 2)) % 2 ? 255 : 0);
+    add(40, 30, (x, y) => Math.max(0, Math.min(255, Math.round(255 - Math.hypot(x - 20, y - 15) * 14))));
+    add(33, 17, () => Math.floor(r() * 256));
+    add(200, 200, () => 255);
+    add(300, 300, (x) => (x < 150 ? 255 : 0));
+    const out = covers.map(({ w, h, cover }) => {
+      const c = Uint8Array.from(cover);
+      const text = encodeCover(c);
+      const entry = savePixels('sel1', '  My   hair  ', maskOf({ id: 'a', name: 'a', kind: 'pixels', width: w, height: h, cover: text })!);
+      return { w, h, cover, text, entry, back: Array.from(decodeCover(text, w * h) ?? []), described: describeSaved(entry), mask: maskOut(maskOf(entry)!), wrongSize: decodeCover(text, w * h + 1) === null };
+    });
+    const bad = ['', '!!!', 'AAAA', encodeCover(Uint8Array.from([1, 2, 3])).slice(0, 2)].map((t) => ({ t, ok: decodeCover(t, 3) !== null }));
+    writeFileSync(join(OUT, 'saved.json'), JSON.stringify({ covers: out, bad }));
+    expect(out.length).toBe(8);
   });
 });
 

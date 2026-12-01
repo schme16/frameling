@@ -1,9 +1,11 @@
 //! Saved selections (`src/select/saved.ts`, `saved-commands.ts`, `SavedDialog.tsx`): a selection kept under a name, to bring back later, even
 //! after you've picked something else or reopened the file. Shapes are kept by their ids on the layer they were on; each save, rename and
-//! delete is an undo step on the document, since the list is saved in the file. Pixel selections come with the pixel work: they show in the
-//! list and can be deleted, but not brought back yet.
+//! delete is an undo step on the document, since the list is saved in the file. A pixel selection is kept as runs of cover (`fl_pixel::saved`),
+//! saved and brought back by the drawing tools, which hold the selection (`EditCmd::SavePixels`, `EditCmd::LoadPixels`).
 
+use super::cmds::EditCmd;
 use super::state::{Ask, EditState};
+use crate::app::draw::clip::ToolCmd;
 use crate::app::ask::ToastOpts;
 use crate::app::draw::clip::selected_shapes;
 use crate::app::files::ui;
@@ -51,7 +53,7 @@ pub fn describe(e: &Value) -> String {
         let n = list(e, "ids").len();
         return format!("{n} shape{}", if n == 1 { "" } else { "s" });
     }
-    "Pixels (come back with the pixel work)".into()
+    fl_pixel::saved::describe_pixels(e)
 }
 
 /// What the list holds now.
@@ -71,20 +73,29 @@ pub fn save_selection(store: &mut Store, name: &str) -> Result<Value, String> {
     }
     let taken: Vec<String> = all.iter().filter_map(|e| s(e, "name").map(String::from)).collect();
     let entry = json!({"id": uid("sel"), "name": free_name(&taken, name), "kind": "shapes", "layerId": store.ui().active_layer_id, "ids": ids});
-    let e2 = entry.clone();
+    push_saved(store, entry.clone());
+    Ok(entry)
+}
+
+/// Adds an entry to the document's list of saved selections, as one undo step.
+pub fn push_saved(store: &mut Store, entry: Value) {
     store.update(
         "Save selection",
         move |d| {
             let has = d.get(&[]).and_then(|r| r.get("selections")).is_some_and(Value::is_array);
             if has {
-                d.append(&fl_doc::path!["selections"], e2);
+                d.append(&fl_doc::path!["selections"], entry);
             } else {
-                d.put_key(&[], "selections", Some(json!([e2])));
+                d.put_key(&[], "selections", Some(json!([entry])));
             }
         },
         UpdateOpts::default(),
     );
-    Ok(entry)
+}
+
+/// Is the layer you're on a pixel layer (so a selection is made of pixels)?
+pub fn on_pixel_layer(store: &Store) -> bool {
+    fl_doc::doc::find_layer(store.doc(), store.ui().active_layer_id.as_deref()).is_some_and(|l| s(l, "kind") == Some("pixel"))
 }
 
 /// How a saved selection joins the one there now.
@@ -99,7 +110,7 @@ pub enum How {
 pub fn load_selection(store: &mut Store, id: &str, how: How) -> Result<Option<String>, String> {
     let Some(saved) = saved_list(store.doc()).into_iter().find(|e| s(e, "id") == Some(id)) else { return Err("That selection is not in this document any more.".into()) };
     if s(&saved, "kind") != Some("shapes") {
-        return Err("Pixel selections come back with the pixel work.".into());
+        return Err("Pick a pixel layer first: this selection is made of pixels.".into());
     }
     let layer_id = s(&saved, "layerId").map(String::from);
     let layer = layer_id.as_deref().and_then(|l| fl_doc::doc::find_layer(store.doc(), Some(l)));
@@ -156,6 +167,8 @@ fn void(_: bool) {}
 pub struct SavedWindow {
     store: Rc<RefCell<Store>>,
     open: Option<Form>,
+    /// The drawing tools' queue: pixel selections are saved and brought back there, where the selection lives.
+    cmds: super::commands::Queue,
 }
 
 struct Form {
@@ -177,11 +190,12 @@ enum Do {
 }
 
 impl SavedWindow {
-    pub fn new(store: Rc<RefCell<Store>>) -> SavedWindow {
-        SavedWindow { store, open: None }
+    pub fn new(store: Rc<RefCell<Store>>, cmds: super::commands::Queue) -> SavedWindow {
+        SavedWindow { store, open: None, cmds }
     }
 
-    pub fn show(&mut self, ctx: &Context, shell: &mut Shell, state: &EditState) {
+    /// `pixels_picked`: the drawing tools hold a pixel selection (or lifted pixels) now.
+    pub fn show(&mut self, ctx: &Context, shell: &mut Shell, state: &EditState, pixels_picked: bool) {
         let asks: Vec<Ask> = std::mem::take(&mut *state.asks.borrow_mut());
         for a in asks {
             match a {
@@ -203,13 +217,19 @@ impl SavedWindow {
                 act = Some(Do::Close);
             }
         }
-        let can_save = { let st = self.store.borrow(); !selected_shapes(&st).is_empty() };
+        let on_pixels = { let st = self.store.borrow(); on_pixel_layer(&st) };
+        let can_save = if on_pixels { pixels_picked } else { let st = self.store.borrow(); !selected_shapes(&st).is_empty() };
         let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
         ui::window(ctx, &mut cx, "saved-selections", 520.0, true, |ui, cx| body(ui, cx, &mut fm, &rows, can_save, &mut act));
         let mut keep_open = true;
         match act {
             None => {}
             Some(Do::Close) => keep_open = false,
+            Some(Do::Save) if on_pixels => {
+                self.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::SavePixels(fm.name.clone())));
+                fm.name.clear();
+                fm.naming = false;
+            }
             Some(Do::Save) => {
                 let r = save_selection(&mut self.store.borrow_mut(), &fm.name);
                 match r {
@@ -222,6 +242,10 @@ impl SavedWindow {
                         shell.asks.toast(&m, ToastOpts::default());
                     }
                 }
+            }
+            Some(Do::Load(id, how)) if saved_list(self.store.borrow().doc()).iter().any(|e| s(e, "id") == Some(id.as_str()) && s(e, "kind") == Some("pixels")) => {
+                self.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::LoadPixels { id, how }));
+                keep_open = false;
             }
             Some(Do::Load(id, how)) => match load_selection(&mut self.store.borrow_mut(), &id, how) {
                 Ok(note) => {
@@ -263,7 +287,7 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, rows: &[Value], can_save: bool,
         let sw = btn_size(ui, cx, &save_b).x;
         let box_r = Rect::from_min_size(row.min, vec2(inner - sw - 8.0, m.control_h + 2.0));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
-        let resp = ui::input(&mut child, cx, Id::unique("saved-name"), &mut fm.name, box_r.width(), if can_save { "Name this selection (or leave empty)" } else { "Select some shapes to save them" });
+        let resp = ui::input(&mut child, cx, Id::unique("saved-name"), &mut fm.name, box_r.width(), if can_save { "Name this selection (or leave empty)" } else { "Select pixels or shapes to save them" });
         if fm.naming && !fm.focused {
             resp.request_focus();
             fm.focused = true;
@@ -286,8 +310,8 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, rows: &[Value], can_save: bool,
             let (r, _) = ui.allocate_exact_size(vec2(inner, h), Sense::hover());
             ui.painter().rect_filled(r, cr(m.radius_small), pal.raised);
             ui.painter().rect_stroke(r, cr(m.radius_small), Stroke::new(1.0, pal.line_soft), StrokeKind::Inside);
-            let is_shapes = s(e, "kind") == Some("shapes");
-            let mut btns: Vec<(&str, Do)> = if is_shapes { vec![("Bring back", Do::Load(id.clone(), How::Replace)), ("Add", Do::Load(id.clone(), How::Add)), ("Take away", Do::Load(id.clone(), How::Subtract))] } else { Vec::new() };
+            // Shape and pixel selections alike can be brought back, added or taken away, and renamed.
+            let mut btns: Vec<(&str, Do)> = vec![("Bring back", Do::Load(id.clone(), How::Replace)), ("Add", Do::Load(id.clone(), How::Add)), ("Take away", Do::Load(id.clone(), How::Subtract))];
             btns.push(("Rename", Do::StartRename(id.clone(), s(e, "name").unwrap_or("Selection").to_string())));
             let mut x = r.right() - 10.0;
             let renaming_here = fm.renaming.as_ref().is_some_and(|(rid, _, _)| *rid == id);

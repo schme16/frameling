@@ -56,11 +56,7 @@ fn norm(text: &str) -> String {
 /// What this version leaves out, by case name prefix, with why. Everything else must match to the letter.
 const KNOWN_LOTTIE: &[(&str, &str)] = &[
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
-    ("kitchen-sink", "text (this file was written without a canvas, so today's left it out; text is held by text_exports.rs), Shadow's room, and effects Lottie has no word for (they need pictures drawn by the renderer)"),
-    ("fx-shadow", "Shadow's room: today's Lottie adds a rectangle round the layer for the shadow to fall on, which the Lottie writer does not do yet"),
-    ("fx-stack", "Shadow's room (as fx-shadow)"),
-    ("fx-folder", "Shadow's room (as fx-shadow)"),
-    ("fx-symbol", "Shadow's room, and the looks inside a symbol"),
+    ("kitchen-sink", "text (this file was written without a canvas, so today's left it out; text is held by text_exports.rs), and effects Lottie has no word for (they need pictures drawn by the renderer)"),
 ];
 
 fn first_diff(got: &str, want: &str) -> String {
@@ -166,8 +162,7 @@ fn normalise_ids(svg: &str) -> String {
 /// What the moving SVG leaves out by case name prefix, with why.
 const KNOWN_MOVING: &[(&str, &str)] = &[
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
-    ("kitchen-sink", "text (this file was written without a canvas, so today's left it out; text is held by text_exports.rs), and the looks inside a symbol"),
-    ("fx-symbol", "blend modes, clipping and effects inside a symbol: written plainly until the symbol's own looks are ported to SVG"),
+    ("kitchen-sink", "text (this file was written without a canvas, so today's left it out; text is held by text_exports.rs)"),
 ];
 
 #[test]

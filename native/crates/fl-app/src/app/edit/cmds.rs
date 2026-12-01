@@ -139,6 +139,14 @@ pub enum EditCmd {
     TidyStroke { id: String, shape: fl_geom::quickshape::QuickShape },
     /// "Tidy into a shape": every picked brush line that clearly is one.
     TidySelected,
+    /// Keep the pixel selection under this name (empty = a name of its own).
+    SavePixels(String),
+    /// Make a brush from the selected pixels (the pixel half of `makeBrushFromSelection`).
+    BrushFromSelection,
+    /// The answer to "own colours or mine": make the brush that way.
+    BrushStampKeep(bool),
+    /// Bring a saved pixel selection back.
+    LoadPixels { id: String, how: super::saved::How },
     /// Takes the last step back (what the "Change" button on a remembered answer does).
     Undo,
 }

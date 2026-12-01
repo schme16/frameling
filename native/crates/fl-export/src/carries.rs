@@ -354,6 +354,46 @@ pub fn carry_warnings(found: &DocFeatures, format: &str) -> Vec<String> {
     out
 }
 
+/// `flowExtrasWords`: the newer parts of the clip flow in words ("inputs, checks on arrows and Any clip arrows"), or "" when it uses none.
+pub fn flow_extras_words(doc: &Value) -> String {
+    let (inputs, conditions, any, blend) = fl_doc::flow::flow_extras(doc);
+    let parts: Vec<&str> = [(inputs, "inputs"), (conditions, "checks on arrows"), (any, "Any clip arrows"), (blend, "fade times")].into_iter().filter(|p| p.0).map(|p| p.1).collect();
+    if parts.len() < 2 {
+        return parts.join("");
+    }
+    format!("{} and {}", parts[..parts.len() - 1].join(", "), parts[parts.len() - 1])
+}
+
+/// What an export says about the clip flow's newer parts (`flowExportNotes`), where `target` is `godot`, `interactives` or `other`.
+/// Empty when the flow uses none.
+pub fn flow_export_notes(doc: &Value, target: &str) -> Vec<String> {
+    let words = flow_extras_words(doc);
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut notes: Vec<String> = Vec::new();
+    match target {
+        "godot" => {
+            notes.push(format!("The clip flow's {words} come along in the flow script. Set an input from your game with set_flow_input(\"speed\", 0.7)."));
+            if fl_doc::flow::flow_extras(doc).3 {
+                notes.push("Fades: Godot sprites cannot mix two clips, so the script fades a copy of the old clip out over the new one. It is a cross fade, and the old clip holds still while it goes.".into());
+            }
+        }
+        "interactives" => notes.push(format!("The clip flow's {words} are written into the package for Interactives to read. Frameling cannot check what your version of Interactives does with them.")),
+        _ => notes.push(format!("This clip flow has {words}. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.")),
+    }
+    notes.extend(fl_doc::flow::flow_problems(doc));
+    notes
+}
+
+/// `carryWarnings` as the Export window shows it: what the clip flow can't take along (a Godot sheet and an Interactives package say
+/// so themselves), then the lines about what in this drawing won't come across as it is.
+pub fn carry_lines(doc: &Value, found: &DocFeatures, format: &str) -> Vec<String> {
+    let mut out = if format == "interactives" || format == "sheet" { Vec::new() } else { flow_export_notes(doc, "other") };
+    out.extend(carry_warnings(found, format));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

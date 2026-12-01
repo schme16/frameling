@@ -81,7 +81,7 @@ impl ToolOptionsPanel {
             "rect" | "ellipse" | "line" => self.pixel_shapes(ui, cx, s, tool, grid, stroke_on),
             "fill" => self.pixel_bucket(ui, s),
             "brush" | "pixel-brush" => self.pixel_brush(ui, cx, s, tool == "brush", grid),
-            "pixel-select" | "pixel-select-lasso" | "pixel-select-polygon" | "pixel-select-wand" => self.pixel_select(ui, cx, s, tool),
+            "pixel-select" | "pixel-select-lasso" | "pixel-select-polygon" | "pixel-select-magnetic" | "pixel-select-wand" => self.pixel_select(ui, cx, s, tool),
             _ => return false,
         }
         true
@@ -361,8 +361,13 @@ impl ToolOptionsPanel {
             ui.add_space(4.0);
             controls::tip(ui, s, "On: just the patch you clicked. Off: that colour everywhere on the drawing.");
         }
+        if tool == "pixel-select-magnetic" {
+            ui.add_space(GAP);
+            self.cling_slider(ui, s);
+        }
         ui.add_space(GAP);
         let how = match tool {
+            "pixel-select-magnetic" => "Trace roughly round something and the outline clings to its edge. Click to place a point yourself, Backspace takes one back, Enter closes it.",
             "pixel-select-wand" => "Click a colour to pick it.",
             "pixel-select-polygon" => "Click each corner, then the first one again (or press Enter) to close it.",
             "pixel-select-lasso" => "Draw round what you want.",
@@ -450,6 +455,13 @@ impl ToolOptionsPanel {
                 // Pixel perfect only touches the plain Brush.
             }
         }
+        ui.add_space(GAP);
+        let picked = self.state.borrow().sel_count > 0;
+        if controls::button(ui, s, "px-brush-from-selection", "Brush from selection", true, picked).clicked() {
+            cx.shell.request("brush.fromSelection");
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "Turn the pixels you have selected into a brush: a small picture you stamp by clicking, or lay side by side by dragging.");
         ui.add_space(GAP);
         controls::fold(ui, s, "px-more-brush", "Shape, scatter and flow", "Angle, flat tips, turning with the line, scatter, size jitter, flow and opacity.", |ui| {
             let angle = num("angle", 0.0);

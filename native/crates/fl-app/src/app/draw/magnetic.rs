@@ -121,10 +121,49 @@ impl Outlines {
         out
     }
 
+}
+
+/// Where the edges come from: shape outlines or pixels. All in document pixels (`EdgeSource`).
+pub trait EdgeSource {
+    /// The point on an edge nearest `p` within `reach`, or None when there is none.
+    fn snap(&self, p: Pt, reach: f64) -> Option<Pt>;
+    /// The points to walk from `from` (left out) to `to` (kept) along the edge. `via` is where the pointer clung on the way.
+    fn link(&self, from: Pt, to: Pt, via: &[Pt]) -> Vec<Pt>;
+}
+
+impl EdgeSource for Outlines {
     fn snap(&self, p: Pt, reach: f64) -> Option<Pt> {
         let near = self.near(p, reach);
         let all: Vec<Ring> = near.iter().flat_map(|r| r.iter().cloned()).collect();
         snap_to_rings(&all, p, reach)
+    }
+
+    /// The stretch between two points along an outline: where the pointer clung on the way, then the end.
+    fn link(&self, _from: Pt, to: Pt, via: &[Pt]) -> Vec<Pt> {
+        match via.last() {
+            Some(l) if *l == to => via.to_vec(),
+            _ => [via, &[to][..]].concat(),
+        }
+    }
+}
+
+/// Pixels as an edge source (`pixelSource`). `size` is how many document pixels one art pixel covers.
+pub struct PixelSource {
+    pub edges: fl_pixel::edges::PixelEdges,
+    pub size: f64,
+}
+
+impl EdgeSource for PixelSource {
+    fn snap(&self, p: Pt, reach: f64) -> Option<Pt> {
+        let v = fl_pixel::edges::snap_to_vertex(&self.edges, (p.0 / self.size, p.1 / self.size), reach / self.size)?;
+        Some((v.0 * self.size, v.1 * self.size))
+    }
+
+    fn link(&self, from: Pt, to: Pt, _via: &[Pt]) -> Vec<Pt> {
+        match fl_pixel::edges::wire_along(&self.edges, (from.0 / self.size, from.1 / self.size), (to.0 / self.size, to.1 / self.size)) {
+            Some(w) => w.iter().skip(1).map(|v| (v.0 * self.size, v.1 * self.size)).collect(),
+            None => vec![to],
+        }
     }
 }
 
@@ -150,8 +189,8 @@ fn path_length(from: Pt, pts: &[Pt]) -> f64 {
 /// One magnetic trace. `begin` it at the first click, `move_to` it with every pointer move, `place` a point by hand with a click, take the
 /// last point `back`, and ask for the `outline` to close it. Points are fastened as you go (every so often along an edge, and on every
 /// click), and `back` takes away the last fastened stretch.
-pub struct MagneticTrace {
-    src: Outlines,
+pub struct MagneticTrace<S: EdgeSource = Outlines> {
+    src: S,
     /// The points fastened so far, in order.
     pub pts: Vec<Pt>,
     /// The stretch from the last point to the pointer, which is not fastened yet.
@@ -163,8 +202,8 @@ pub struct MagneticTrace {
     key: Option<[f64; 5]>,
 }
 
-impl MagneticTrace {
-    pub fn new(src: Outlines) -> MagneticTrace {
+impl<S: EdgeSource> MagneticTrace<S> {
+    pub fn new(src: S) -> MagneticTrace<S> {
         MagneticTrace { src, pts: Vec::new(), tail: Vec::new(), target: None, cuts: Vec::new(), via: Vec::new(), key: None }
     }
 
@@ -176,14 +215,6 @@ impl MagneticTrace {
         let at = self.src.snap(p, reach).unwrap_or(p);
         self.pts.push(at);
         self.cuts.push(1);
-    }
-
-    /// The stretch between two points along an edge: where the pointer clung on the way, then the end.
-    fn link(&self, to: Pt, via: &[Pt]) -> Vec<Pt> {
-        match via.last() {
-            Some(l) if *l == to => via.to_vec(),
-            _ => [via, &[to][..]].concat(),
-        }
     }
 
     /// The pointer is at `p`. `zoom` turns screen distances into document ones.
@@ -205,7 +236,7 @@ impl MagneticTrace {
         }
         let k = [t.0, t.1, from.0, from.1, self.via.len() as f64];
         if self.key != Some(k) {
-            self.tail = self.link(t, &self.via);
+            self.tail = self.src.link(from, t, &self.via);
             self.key = Some(k);
         }
         if path_length(from, &self.tail) >= FASTEN_PX / zoom {
@@ -251,7 +282,7 @@ impl MagneticTrace {
         }
         if let (Some(&first), Some(&last)) = (out.first(), out.last()) {
             if first != last {
-                for p in self.link(first, &[]) {
+                for p in self.src.link(last, first, &[]) {
                     if p != first {
                         out.push(p);
                     }
@@ -288,6 +319,52 @@ mod tests {
 
     fn square() -> Vec<Ring> {
         vec![Ring { pts: vec![(100.0, 100.0), (200.0, 100.0), (200.0, 200.0), (100.0, 200.0)], closed: true }]
+    }
+
+    /// The traces today's TypeScript makes over a picture (`native/goldens/pixel/magnetic.json.gz`), step by step.
+    #[test]
+    fn a_trace_over_pixels_goes_where_todays_goes() {
+        use std::io::Read;
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/pixel/magnetic.json.gz");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(path).unwrap()).read_to_string(&mut text).unwrap();
+        let all: Value = serde_json::from_str(&text).unwrap();
+        let pic = &all["pics"][0];
+        let raw = base64_bytes(pic["pixels"].as_str().unwrap());
+        let (w, h) = (pic["w"].as_u64().unwrap() as usize, pic["h"].as_u64().unwrap() as usize);
+        let pt = |v: &Value| (v["x"].as_f64().unwrap(), v["y"].as_f64().unwrap());
+        let pts = |v: &Value| v.as_array().unwrap().iter().map(pt).collect::<Vec<Pt>>();
+        for t in all["traces"].as_array().unwrap() {
+            let size = t["size"].as_f64().unwrap();
+            let mut m = MagneticTrace::new(PixelSource { edges: fl_pixel::edges::PixelEdges::new(raw.clone(), w, h), size });
+            for (n, st) in t["log"].as_array().unwrap().iter().enumerate() {
+                let (reach, zoom) = (st["reach"].as_f64().unwrap_or(0.0), st["zoom"].as_f64().unwrap_or(1.0));
+                match st["op"].as_str().unwrap() {
+                    "begin" => m.begin(pt(&st["p"]), reach),
+                    "move" => m.move_to(pt(&st["p"]), reach, zoom),
+                    "place" => m.place(pt(&st["p"]), reach, zoom),
+                    _ => assert_eq!(m.back(), st["back"].as_bool().unwrap(), "size {size} step {n}: back"),
+                }
+                let a = &st["after"];
+                assert_eq!(m.pts, pts(&a["pts"]), "size {size} step {n}: points");
+                assert_eq!(m.tail, pts(&a["tail"]), "size {size} step {n}: tail");
+                assert_eq!(m.target, if a["target"].is_null() { None } else { Some(pt(&a["target"])) }, "size {size} step {n}: target");
+                assert_eq!(m.outline(), pts(&st["outline"]), "size {size} step {n}: outline");
+            }
+        }
+    }
+
+    fn base64_bytes(t: &str) -> Vec<u8> {
+        const D: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let vals: Vec<u8> = t.bytes().filter(|b| *b != b'=').map(|b| D.iter().position(|d| *d == b).unwrap() as u8).collect();
+        let mut out = Vec::new();
+        for c in vals.chunks(4) {
+            let n = c.iter().enumerate().fold(0u32, |a, (i, v)| a | (*v as u32) << (18 - 6 * i));
+            out.push((n >> 16) as u8);
+            if c.len() > 2 { out.push((n >> 8) as u8); }
+            if c.len() > 3 { out.push(n as u8); }
+        }
+        out
     }
 
     #[test]

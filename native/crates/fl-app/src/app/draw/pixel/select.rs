@@ -4,10 +4,11 @@
 //!
 //! Moving lifts the pixels: the canvas shows the move (the edit's tiles, as every pixel tool does) and nothing in the document changes until
 //! they are dropped (a new selection, another tool, frame or layer). The whole move, however many drags and nudges it took, lands as one undo
-//! step. Left for later: the magnetic lasso, feathering, growing and shrinking, saved selections, copy and paste of pixels, and the selection
-//! coming back with Undo.
+//! step. Saved selections are kept and brought back here too (`save_pixel_selection`, `load_pixel_selection`), and the magnetic lasso
+//! clings to the edges of the drawing (`Pick::Magnetic`).
 
 use super::fill::place_on_grid;
+use crate::app::draw::magnetic::{MagneticTrace, PixelSource};
 use super::Pixel;
 use crate::app::draw::dab::session::{trim_pixels, Block, Session};
 use crate::app::draw::dab::{block_of, pixel_grid};
@@ -31,6 +32,7 @@ pub enum Pick {
     Box,
     Lasso,
     Polygon,
+    Magnetic,
     Wand,
 }
 
@@ -40,6 +42,7 @@ impl Pick {
             "pixel-select" => Pick::Box,
             "pixel-select-lasso" => Pick::Lasso,
             "pixel-select-polygon" => Pick::Polygon,
+            "pixel-select-magnetic" => Pick::Magnetic,
             "pixel-select-wand" => Pick::Wand,
             _ => return None,
         })
@@ -99,7 +102,8 @@ pub struct Floating {
 
 pub(in crate::app::draw) enum Gesture {
     Box { op: SelectOp, start: (f64, f64), cur: (f64, f64), size: f64 },
-    Lasso { op: SelectOp, pts: Vec<(f64, f64)>, cur: (f64, f64), size: f64, open: bool },
+    /// `mag` is the Magnetic way's trace, whose fastened points are `pts`.
+    Lasso { op: SelectOp, pts: Vec<(f64, f64)>, cur: (f64, f64), size: f64, open: bool, mag: Option<Box<MagneticTrace<PixelSource>>> },
     Move { start_cell: (i64, i64), from: (i64, i64), size: f64, lifted: bool, copy: bool },
 }
 
@@ -108,7 +112,15 @@ pub struct SelectMarks {
     pub edges: Vec<(f64, f64, f64, f64)>,
     pub pixel_size: f64,
     pub marquee: Option<(f64, f64, f64, f64)>,
-    pub lasso: Option<(Vec<(f64, f64)>, Option<(f64, f64)>)>,
+    pub lasso: Option<LassoMarks>,
+}
+
+/// The lasso as it stands: its points, the line from the last one to the pointer while it is left open (one or several points, a magnetic
+/// trace's being the stretch along the edge it clings to), and the edge point a magnetic trace holds.
+pub struct LassoMarks {
+    pub pts: Vec<(f64, f64)>,
+    pub rubber: Option<Vec<(f64, f64)>>,
+    pub cling: Option<(f64, f64)>,
 }
 
 /// The selection before and after each undo step, by the step's id, so Undo and Redo bring the outline back along with the pixels.
@@ -133,10 +145,38 @@ impl Pixel {
     }
 
     /// The pointer moved with nothing pressed: a polygon waiting for its next corner follows it.
-    pub(in crate::app::draw) fn rubber_to(&mut self, at: (f64, f64)) {
-        if let Some(Gesture::Lasso { cur, open: true, .. }) = self.sg.as_mut() {
+    pub(in crate::app::draw) fn rubber_to(&mut self, at: (f64, f64), cling: f64, zoom: f64) {
+        if let Some(Gesture::Lasso { cur, open: true, mag, pts, .. }) = self.sg.as_mut() {
             *cur = at;
+            // The magnetic trace follows the pointer to the edge it is near.
+            if let Some(m) = mag {
+                m.move_to(at, reach_of(cling, zoom), zoom);
+                *pts = m.pts.clone();
+            }
         }
+    }
+
+    /// Takes the last corner of an open polygon or magnetic trace back (Backspace). At the first one, it lets go of the whole thing. False
+    /// when there was no such polygon.
+    pub(in crate::app::draw) fn back_open(&mut self, cling: f64, zoom: f64) -> bool {
+        let Some(Gesture::Lasso { open: true, pts, cur, mag, .. }) = self.sg.as_mut() else { return false };
+        let keep = if let Some(m) = mag {
+            let kept = m.back();
+            if kept {
+                m.move_to(*cur, reach_of(cling, zoom), zoom);
+                *pts = m.pts.clone();
+            }
+            kept
+        } else if pts.len() <= 1 {
+            false
+        } else {
+            pts.pop();
+            true
+        };
+        if !keep {
+            self.sg = None;
+        }
+        true
     }
 
     /// The selection as painting sees it: where the lifted pixels are now, else the one that is set. None when it is not on this grid.
@@ -147,6 +187,11 @@ impl Pixel {
         self.sel.clone()
     }
 
+    /// Is anything selected (or lifted)?
+    pub fn has_selection(&self) -> bool {
+        self.float.is_some() || self.sel.is_some()
+    }
+
     pub fn is_floating(&self) -> bool {
         self.float.is_some()
     }
@@ -154,6 +199,11 @@ impl Pixel {
     pub(in crate::app::draw) fn float_live(&self) -> Option<Rc<RefCell<Session>>> {
         self.float.as_ref().map(|f| f.session.clone())
     }
+}
+
+/// How far (document pixels) the magnetic lasso reaches for an edge, from the cling setting (`clingReach`).
+fn reach_of(cling: f64, zoom: f64) -> f64 {
+    (3.0 + cling.round().clamp(1.0, 10.0) * 3.0) / zoom
 }
 
 fn op_for(e: &ToolPointer, base: SelectOp) -> SelectOp {
@@ -211,11 +261,17 @@ impl Draw {
         if let Some(Gesture::Lasso { open: true, .. }) = &self.px.sg {
             // A polygon waits for its next corner; back on the first one closes it.
             let zoom = cx.zoom;
-            if let Some(Gesture::Lasso { pts, cur, open, .. }) = self.px.sg.as_mut() {
+            let reach = reach_of(self.cling, zoom);
+            if let Some(Gesture::Lasso { pts, cur, open, mag, .. }) = self.px.sg.as_mut() {
                 *cur = (e.x, e.y);
                 let first = pts[0];
                 if ((e.x - first.0).powi(2) + (e.y - first.1).powi(2)).sqrt() * zoom < 8.0 && pts.len() >= 3 {
                     return self.psel_finish_lasso(cx);
+                }
+                if let Some(m) = mag {
+                    m.place((e.x, e.y), reach, zoom);
+                    *pts = m.pts.clone();
+                    return;
                 }
                 pts.push((e.x, e.y));
                 *open = true;
@@ -251,8 +307,15 @@ impl Draw {
             self.drop_floating(cx);
         }
         self.px.sg = Some(match mode {
-            Pick::Polygon => Gesture::Lasso { op, pts: vec![(e.x, e.y)], cur: (e.x, e.y), size, open: true },
-            Pick::Lasso => Gesture::Lasso { op, pts: vec![(e.x, e.y)], cur: (e.x, e.y), size, open: false },
+            Pick::Polygon => Gesture::Lasso { op, pts: vec![(e.x, e.y)], cur: (e.x, e.y), size, open: true, mag: None },
+            Pick::Lasso => Gesture::Lasso { op, pts: vec![(e.x, e.y)], cur: (e.x, e.y), size, open: false, mag: None },
+            Pick::Magnetic => {
+                // The pixels as they are now: the edges to cling to are where their colour changes.
+                let (pixels, _) = grid_pixels(cx, w, h);
+                let mut m = MagneticTrace::new(PixelSource { edges: fl_pixel::edges::PixelEdges::new(pixels, w, h), size });
+                m.begin((e.x, e.y), reach_of(self.cling, cx.zoom));
+                Gesture::Lasso { op, pts: m.pts.clone(), cur: (e.x, e.y), size, open: true, mag: Some(Box::new(m)) }
+            }
             _ => Gesture::Box { op, start: (e.x, e.y), cur: (e.x, e.y), size },
         });
     }
@@ -262,9 +325,12 @@ impl Draw {
         let Some(g) = self.px.sg.as_mut() else { return };
         match g {
             Gesture::Box { cur, .. } => *cur = (e.x, e.y),
-            Gesture::Lasso { pts, cur, open, .. } => {
+            Gesture::Lasso { pts, cur, open, mag, .. } => {
                 *cur = (e.x, e.y);
-                if !*open {
+                if let Some(m) = mag {
+                    m.move_to((e.x, e.y), reach_of(self.cling, cx.zoom), cx.zoom);
+                    *pts = m.pts.clone();
+                } else if !*open {
                     let last = *pts.last().expect("a lasso has a first point");
                     if ((e.x - last.0).powi(2) + (e.y - last.1).powi(2)).sqrt() * cx.zoom >= 3.0 {
                         pts.push((e.x, e.y));
@@ -338,8 +404,12 @@ impl Draw {
 
     /// Closes a lasso or polygon and picks what it covers.
     pub(in crate::app::draw) fn psel_finish_lasso(&mut self, cx: &mut Cx) {
-        let Some(Gesture::Lasso { op, pts, size, .. }) = self.px.sg.take() else { return };
+        let Some(Gesture::Lasso { op, pts, size, mag, .. }) = self.px.sg.take() else { return };
         let Some((_, w, h)) = grid_of(cx) else { return };
+        let pts = match &mag {
+            Some(m) => m.outline(),
+            None => pts,
+        };
         let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0 / size, p.1 / size)).collect();
         if pts.len() < 3 {
             if op == SelectOp::Replace {
@@ -546,6 +616,104 @@ impl Draw {
     }
 
     /// Invert selection.
+    /// Makes a brush from the selected pixels (`makePixelBrush`): a small picture the pixel brush paints with. More than one colour in it asks
+    /// once whether it keeps them, then remembers.
+    pub fn make_pixel_brush(&mut self, cx: &mut Cx) {
+        let (layer, _) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+        let kind = layer.and_then(|i| list(cx.store.doc(), "layers").get(i)).and_then(|l| s(l, "kind")).map(String::from);
+        match kind.as_deref() {
+            None => return self.says.push("Pick a layer with something selected on it first.".into()),
+            Some("pixel") => {}
+            Some("vector") => return self.says.push("A stamp made from shapes comes to the new Frameling later. On a pixel layer, select some pixels and make the brush from them.".into()),
+            Some(_) => return self.says.push("Brushes can be made from a drawing layer or a pixel layer.".into()),
+        }
+        let Some(first) = self.pixel_stamp_now(cx, false) else { return };
+        let q = self.cmds.clone();
+        let opts = fl_doc::choices::AskOpts { matters: Some(first.0.colours.len() > 1), gently: None };
+        let _ = cx.choices.with_choice("brush.pixelStampColours", move |v| q.borrow_mut().push(super::super::clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::BrushStampKeep(v == "own"))), &opts);
+    }
+
+    /// The selected pixels as a brush picture, or None with the plain words for why not.
+    fn pixel_stamp_now(&mut self, cx: &mut Cx, keep: bool) -> Option<(fl_dab::stamp::PixelStamp, usize)> {
+        let Some((_, w, h)) = grid_of(cx) else {
+            self.says.push("Select some pixels first (the Select tool), then make the brush.".into());
+            return None;
+        };
+        let Some(m) = self.px.selection().filter(|m| m.width == w && m.height == h) else {
+            self.says.push("Select some pixels first (the Select tool), then make the brush.".into());
+            return None;
+        };
+        let (pixels, _) = grid_pixels(cx, w, h);
+        match fl_pixel::stamp_from::pixel_stamp_from(&pixels, w, &m, keep) {
+            Ok(r) => Some(r),
+            Err(fl_pixel::stamp_from::NoStamp::Big) => {
+                self.says.push(format!("That selection is too big for a brush. Brushes can be up to {0} by {0} pixels.", fl_dab::stamp::MAX_STAMP));
+                None
+            }
+            Err(fl_pixel::stamp_from::NoStamp::Empty) => {
+                self.says.push("Nothing is drawn in that selection, so there is no brush to make. Select some pixels with colour in them.".into());
+                None
+            }
+        }
+    }
+
+    /// Hands the pixel brush its new picture (`dabFromPencil`: the usual brush with this picture, as big as the picture, side by side).
+    pub fn finish_pixel_brush(&mut self, cx: &mut Cx, keep: bool) {
+        let Some((st, _)) = self.pixel_stamp_now(cx, keep) else { return };
+        self.brush_made = Some((fl_pixel::stamp_from::stamp_json(&st), st.w.max(st.h)));
+        cx.store.set_ui(fl_doc::store::UiPatch { tool: Some("brush".into()), ..Default::default() });
+        self.requests.push("tool-options".into());
+        self.says.push(if st.keep { "Made a brush from your selection. Click to stamp it; drag to lay copies side by side." } else { "Made a brush from your selection, painting in your colour." }.into());
+    }
+
+    /// Keeps the pixel selection under a name (`saveSelection`, the pixel half). One undo step on the document, since the list is saved.
+    pub fn save_pixel_selection(&mut self, cx: &mut Cx, name: &str) {
+        let list = crate::app::edit::saved::saved_list(cx.store.doc());
+        if list.len() >= crate::app::edit::saved::MAX_SAVED {
+            return self.says.push(format!("A document keeps up to {} saved selections. Delete one you don't need first.", crate::app::edit::saved::MAX_SAVED));
+        }
+        let Some(m) = self.px.selection() else {
+            return self.says.push("Select something first (pixels with the Select tool, or shapes on a vector layer), then save it.".into());
+        };
+        let taken: Vec<String> = list.iter().filter_map(|e| s(e, "name").map(String::from)).collect();
+        let nm = crate::app::edit::saved::free_name(&taken, if name.trim().is_empty() { "" } else { name });
+        let entry = fl_pixel::saved::save_pixels(&fl_doc::doc::uid("sel"), &nm, &m);
+        crate::app::edit::saved::push_saved(cx.store, entry);
+        self.says.push(format!("Saved the selection as \"{nm}\"."));
+    }
+
+    /// Brings a saved pixel selection back, instead of, added to or taken from the one there now (`loadSelection`, the pixel half).
+    pub fn load_pixel_selection(&mut self, cx: &mut Cx, id: &str, how: crate::app::edit::saved::How) {
+        use crate::app::edit::saved::How;
+        let Some(saved) = crate::app::edit::saved::saved_list(cx.store.doc()).into_iter().find(|e| s(e, "id") == Some(id)) else {
+            return self.says.push("That selection is not in this document any more.".into());
+        };
+        let Some((_, w, h)) = grid_of(cx) else {
+            return self.says.push("Pick a pixel layer first: this selection is made of pixels.".into());
+        };
+        let Some(m) = fl_pixel::saved::mask_of(&saved) else {
+            return self.says.push("That saved selection could not be read.".into());
+        };
+        let fitted = resize_mask(&m, w, h);
+        if self.px.is_floating() {
+            self.drop_floating(cx);
+        }
+        let op = match how {
+            How::Replace => SelectOp::Replace,
+            How::Add => SelectOp::Add,
+            How::Subtract => SelectOp::Subtract,
+        };
+        let next = combine_masks(self.px.sel.as_ref(), fitted, op);
+        if mask_count(&next) == 0 {
+            self.set_pixel_selection(None, cx);
+            return self.says.push("Nothing is left selected.".into());
+        }
+        self.set_pixel_selection(Some(next), cx);
+        if (m.width, m.height) != (w, h) {
+            self.says.push(format!("It was saved on a {} x {} drawing and this one is {w} x {h}, so it sits at the top left.", m.width, m.height));
+        }
+    }
+
     pub fn invert_selection(&mut self, cx: &mut Cx) {
         let Some((_, w, h)) = grid_of(cx) else { return };
         if self.px.is_floating() {
@@ -725,7 +893,14 @@ impl Draw {
                 let (x, y) = (p.0.min(q.0) as f64 * size, p.1.min(q.1) as f64 * size);
                 marquee = Some((x, y, (p.0.max(q.0) - p.0.min(q.0) + 1) as f64 * size, (p.1.max(q.1) - p.1.min(q.1) + 1) as f64 * size));
             }
-            Some(Gesture::Lasso { pts, cur, open, .. }) => lasso = Some((pts.clone(), open.then_some(*cur))),
+            Some(Gesture::Lasso { pts, cur, open, mag, .. }) => {
+                let rubber = match (mag, open) {
+                    (_, false) => None,
+                    (Some(m), true) if m.target.is_some() => Some(m.tail.clone()),
+                    (_, true) => Some(vec![*cur]),
+                };
+                lasso = Some(LassoMarks { pts: pts.clone(), rubber, cling: mag.as_ref().and_then(|m| m.target) });
+            }
             _ => {}
         }
         (!edges.is_empty() || marquee.is_some() || lasso.is_some()).then_some(SelectMarks { edges, pixel_size: ps, marquee, lasso })

@@ -142,7 +142,8 @@ fn sprite_sheets_have_the_same_files_as_todays() {
         let sheet: SheetSettings = serde_json::from_value(c["sheet"].clone()).unwrap();
         let doc = serde_json::json!({"name": "Kitchen sink", "clips": c["clips"], "markers": c["markers"], "fps": c["fps"]});
         let last = frames.len() - 1;
-        let out = build_sheet_files(&SheetJob { doc: &doc, sheet: &sheet, frames, range: (0, last), whole: c["whole"].as_bool().unwrap(), clip_id: c["clipId"].as_str(), scale: c["scale"].as_f64().unwrap(), name: "Kitchen sink", max_side: c["maxSide"].as_u64().unwrap() as u32, pixel_art: c["pixelArt"].as_bool().unwrap_or(false), native_bounce: false }).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let slices: Vec<fl_export::slices::ExportSlice> = c.get("slices").map(|v| serde_json::from_value(v.clone()).unwrap()).unwrap_or_default();
+        let out = build_sheet_files(&SheetJob { slices: &slices, doc: &doc, sheet: &sheet, frames, range: (0, last), whole: c["whole"].as_bool().unwrap(), clip_id: c["clipId"].as_str(), scale: c["scale"].as_f64().unwrap(), name: "Kitchen sink", max_side: c["maxSide"].as_u64().unwrap() as u32, pixel_art: c["pixelArt"].as_bool().unwrap_or(false), native_bounce: false }).unwrap_or_else(|e| panic!("{name}: {e}"));
         let want_names: Vec<&str> = c["files"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
         assert_eq!(out.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), want_names, "{name}: files");
         assert_eq!(out.main, c["main"].as_str().unwrap(), "{name}: main file");
@@ -158,6 +159,34 @@ fn sprite_sheets_have_the_same_files_as_todays() {
         n += 1;
     }
     assert!(n >= 10);
+}
+
+#[test]
+fn slices_are_found_on_pixel_layers_as_todays_finds_them() {
+    let all = read_json("slices-for-export.json");
+    let layers = all["layers"].as_array().unwrap();
+    for c in all["cases"].as_array().unwrap() {
+        let range = c.get("range").filter(|r| !r.is_null()).map(|r| (r["start"].as_u64().unwrap() as usize, r["end"].as_u64().unwrap() as usize));
+        let got = fl_export::slices::slices_for_export(layers, c["scale"].as_f64().unwrap(), range);
+        let want: Vec<fl_export::slices::ExportSlice> = serde_json::from_value(c["out"].clone()).unwrap();
+        assert_eq!(got, want, "scale {} range {:?}", c["scale"], range);
+    }
+}
+
+#[test]
+fn the_clip_flow_carry_lines_are_todays() {
+    use fl_export::carries::{carry_lines, doc_features, flow_export_notes};
+    let all = read_json("carry-lines.json");
+    let lines = |v: &Value| -> Vec<String> { v.as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect() };
+    for c in all["cases"].as_array().unwrap() {
+        let doc = &all["docs"][c["doc"].as_str().unwrap()];
+        let format = c["format"].as_str().unwrap();
+        assert_eq!(carry_lines(doc, &doc_features(doc), format), lines(&c["lines"]), "{} on {format}", c["doc"]);
+    }
+    for t in all["targets"].as_array().unwrap() {
+        let doc = &all["docs"][t["doc"].as_str().unwrap()];
+        assert_eq!(flow_export_notes(doc, t["target"].as_str().unwrap()), lines(&t["lines"]), "{} for {}", t["doc"], t["target"]);
+    }
 }
 
 // ---------------------------------------------------------------- SVG

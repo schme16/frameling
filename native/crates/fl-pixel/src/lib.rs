@@ -6,6 +6,7 @@
 
 pub mod ase;
 pub mod dither;
+pub mod edges;
 pub mod gradient;
 pub mod ink;
 pub mod mask;
@@ -14,6 +15,8 @@ pub mod palette_io;
 pub mod px;
 pub mod quantise;
 pub mod raster;
+pub mod saved;
 pub mod spray;
+pub mod stamp_from;
 pub mod thick;
 pub mod transform;

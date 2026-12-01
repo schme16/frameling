@@ -1,0 +1,1540 @@
+{
+ "docs": {
+  "none": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ]
+  },
+  "plain": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ],
+   "flow": {
+    "transitions": [
+     {
+      "id": "t1",
+      "from": "a",
+      "to": "b",
+      "when": "end"
+     }
+    ]
+   }
+  },
+  "inputs": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ],
+   "flow": {
+    "inputs": [
+     {
+      "name": "speed",
+      "kind": "number"
+     }
+    ],
+    "transitions": [
+     {
+      "id": "t1",
+      "from": "a",
+      "to": "b",
+      "when": "end"
+     }
+    ]
+   }
+  },
+  "checks": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ],
+   "flow": {
+    "inputs": [
+     {
+      "name": "speed",
+      "kind": "number"
+     },
+     {
+      "name": "grounded",
+      "kind": "toggle"
+     }
+    ],
+    "transitions": [
+     {
+      "id": "t1",
+      "from": "a",
+      "to": "b",
+      "when": "now",
+      "conditions": [
+       {
+        "input": "speed",
+        "op": ">",
+        "value": 0.5
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "any": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ],
+   "flow": {
+    "transitions": [
+     {
+      "id": "t1",
+      "from": "*",
+      "to": "c",
+      "when": "trigger",
+      "trigger": "hit"
+     }
+    ]
+   }
+  },
+  "fades": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ],
+   "flow": {
+    "transitions": [
+     {
+      "id": "t1",
+      "from": "a",
+      "to": "b",
+      "when": "end",
+      "blend": 0.2
+     }
+    ]
+   }
+  },
+  "everything": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ],
+   "flow": {
+    "inputs": [
+     {
+      "name": "speed",
+      "kind": "number"
+     }
+    ],
+    "transitions": [
+     {
+      "id": "t1",
+      "from": "a",
+      "to": "b",
+      "when": "now",
+      "conditions": [
+       {
+        "input": "speed",
+        "op": ">=",
+        "value": 1
+       }
+      ],
+      "blend": 0.1
+     },
+     {
+      "id": "t2",
+      "from": "*",
+      "to": "c",
+      "when": "trigger",
+      "trigger": "hit"
+     }
+    ]
+   }
+  },
+  "problems": {
+   "format": "frameling",
+   "version": 3,
+   "lineage": true,
+   "id": "d4lrjte002d5wvx",
+   "name": "Flowing",
+   "width": 64,
+   "height": 64,
+   "fps": 12,
+   "length": 10,
+   "background": "#ffffff",
+   "layers": [
+    {
+     "id": "l4lrjte002ovcuj",
+     "name": "Layer 1",
+     "kind": "vector",
+     "visible": true,
+     "locked": false,
+     "opacity": 1,
+     "cels": []
+    }
+   ],
+   "drawings": {},
+   "clips": [
+    {
+     "id": "a",
+     "name": "Idle",
+     "start": 0,
+     "end": 3,
+     "loop": true
+    },
+    {
+     "id": "b",
+     "name": "Run",
+     "start": 4,
+     "end": 7,
+     "loop": true
+    },
+    {
+     "id": "c",
+     "name": "Hurt",
+     "start": 8,
+     "end": 9,
+     "loop": false
+    }
+   ],
+   "markers": [],
+   "swatches": [
+    {
+     "id": "s4lrjte002ew82h",
+     "name": "Ink",
+     "color": "#1d1b26"
+    },
+    {
+     "id": "s4lrjte002fkyb1",
+     "name": "Paper",
+     "color": "#fffaf0"
+    },
+    {
+     "id": "s4lrjte002gfgqh",
+     "name": "Sunny",
+     "color": "#ffc94a"
+    },
+    {
+     "id": "s4lrjte002hax39",
+     "name": "Peach",
+     "color": "#ff9e6d"
+    },
+    {
+     "id": "s4lrjte002ib7ta",
+     "name": "Rose",
+     "color": "#ff6f91"
+    },
+    {
+     "id": "s4lrjte002jop2w",
+     "name": "Grape",
+     "color": "#9b7bff"
+    },
+    {
+     "id": "s4lrjte002ka0er",
+     "name": "Sky",
+     "color": "#5ab8ff"
+    },
+    {
+     "id": "s4lrjte002ltmzc",
+     "name": "Mint",
+     "color": "#4fd1a5"
+    },
+    {
+     "id": "s4lrjte002m6ero",
+     "name": "Leaf",
+     "color": "#6abf4b"
+    },
+    {
+     "id": "s4lrjte002ninyt",
+     "name": "Stone",
+     "color": "#8a8598"
+    }
+   ],
+   "flow": {
+    "inputs": [
+     {
+      "name": "speed",
+      "kind": "number"
+     }
+    ],
+    "transitions": [
+     {
+      "id": "t1",
+      "from": "a",
+      "to": "b",
+      "when": "now"
+     },
+     {
+      "id": "t2",
+      "from": "b",
+      "to": "c",
+      "when": "now",
+      "conditions": [
+       {
+        "input": "nope",
+        "op": "==",
+        "value": 1
+       },
+       {
+        "input": "speed",
+        "op": "==",
+        "value": true
+       }
+      ]
+     }
+    ]
+   }
+  }
+ },
+ "cases": [
+  {
+   "doc": "none",
+   "format": "gif",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "png",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "svg",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "pdf",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "lottie",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "svganim",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "stickers",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "format": "apng",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "gif",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "png",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "svg",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "pdf",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "lottie",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "svganim",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "stickers",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "format": "apng",
+   "lines": []
+  },
+  {
+   "doc": "inputs",
+   "format": "gif",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "format": "png",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "format": "svg",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "format": "pdf",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "format": "lottie",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "format": "svganim",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "inputs",
+   "format": "stickers",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "format": "apng",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "gif",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "png",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "svg",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "pdf",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "lottie",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "svganim",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "checks",
+   "format": "stickers",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "format": "apng",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "gif",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "png",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "svg",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "pdf",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "lottie",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "svganim",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "any",
+   "format": "stickers",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "format": "apng",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "gif",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "png",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "svg",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "pdf",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "lottie",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "svganim",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "fades",
+   "format": "stickers",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "format": "apng",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "gif",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "png",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "svg",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "pdf",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "lottie",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "svganim",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "everything",
+   "format": "stickers",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "format": "apng",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "gif",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "png",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "svg",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "pdf",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "lottie",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "svganim",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "sheet",
+   "lines": []
+  },
+  {
+   "doc": "problems",
+   "format": "stickers",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "format": "apng",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  }
+ ],
+ "targets": [
+  {
+   "doc": "none",
+   "target": "godot",
+   "lines": []
+  },
+  {
+   "doc": "none",
+   "target": "other",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "target": "godot",
+   "lines": []
+  },
+  {
+   "doc": "plain",
+   "target": "other",
+   "lines": []
+  },
+  {
+   "doc": "inputs",
+   "target": "godot",
+   "lines": [
+    "The clip flow's inputs come along in the flow script. Set an input from your game with set_flow_input(\"speed\", 0.7)."
+   ]
+  },
+  {
+   "doc": "inputs",
+   "target": "other",
+   "lines": [
+    "This clip flow has inputs. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "checks",
+   "target": "godot",
+   "lines": [
+    "The clip flow's inputs and checks on arrows come along in the flow script. Set an input from your game with set_flow_input(\"speed\", 0.7)."
+   ]
+  },
+  {
+   "doc": "checks",
+   "target": "other",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "any",
+   "target": "godot",
+   "lines": [
+    "The clip flow's Any clip arrows come along in the flow script. Set an input from your game with set_flow_input(\"speed\", 0.7)."
+   ]
+  },
+  {
+   "doc": "any",
+   "target": "other",
+   "lines": [
+    "This clip flow has Any clip arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "fades",
+   "target": "godot",
+   "lines": [
+    "The clip flow's fade times come along in the flow script. Set an input from your game with set_flow_input(\"speed\", 0.7).",
+    "Fades: Godot sprites cannot mix two clips, so the script fades a copy of the old clip out over the new one. It is a cross fade, and the old clip holds still while it goes."
+   ]
+  },
+  {
+   "doc": "fades",
+   "target": "other",
+   "lines": [
+    "This clip flow has fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "everything",
+   "target": "godot",
+   "lines": [
+    "The clip flow's inputs, checks on arrows, Any clip arrows and fade times come along in the flow script. Set an input from your game with set_flow_input(\"speed\", 0.7).",
+    "Fades: Godot sprites cannot mix two clips, so the script fades a copy of the old clip out over the new one. It is a cross fade, and the old clip holds still while it goes."
+   ]
+  },
+  {
+   "doc": "everything",
+   "target": "other",
+   "lines": [
+    "This clip flow has inputs, checks on arrows, Any clip arrows and fade times. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them."
+   ]
+  },
+  {
+   "doc": "problems",
+   "target": "godot",
+   "lines": [
+    "The clip flow's inputs and checks on arrows come along in the flow script. Set an input from your game with set_flow_input(\"speed\", 0.7).",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  },
+  {
+   "doc": "problems",
+   "target": "other",
+   "lines": [
+    "This clip flow has inputs and checks on arrows. They only go out with a Godot sprite sheet or an Interactives package: this format has no clip flow, so the clips come out without them.",
+    "The arrow from Idle to Run says \"as soon as\" but has no check, so it never goes.",
+    "The arrow from Run to Hurt checks \"nope\", but there is no input with that name, so it never goes.",
+    "The arrow from Run to Hurt checks \"speed\" against the wrong kind of value, so it never goes."
+   ]
+  }
+ ]
+}

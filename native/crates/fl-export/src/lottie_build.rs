@@ -1199,16 +1199,36 @@ struct Look<'a> {
     bm: f64,
     o: f64,
     ef: &'a [Json],
+    /// The box a Drop Shadow needs room for (x, y, w, h), when the effects hold one.
+    room: Option<Room>,
 }
+
+/// A box in stage (or symbol) pixels.
+type Room = (f64, f64, f64, f64);
 
 /// Puts a blend mode, opacity and effects on pieces: straight on them when that's the same, else on a precomp.
 fn with_look(ctx: &mut Ctx, pieces: Vec<Json>, look: Look, name: &str, r: Range) -> Vec<Json> {
     if pieces.is_empty() || (look.bm == 0.0 && look.o >= 1.0 && look.ef.is_empty()) {
         return pieces;
     }
+    // Effects on a shape layer act on all of it, so one piece at a time can take everything directly. A shadow needs room in the layer: shape
+    // layers get it in themselves, anything else goes in a precomp with a layer that has it.
+    let room = if look.ef.iter().any(|e| e["ty"].as_f64() == Some(25.0)) { look.room } else { None };
     let bent = !look.ef.is_empty() && camera_bends_effects(ctx, r);
-    let direct = !bent && one_at_a_time(&pieces) && pieces.iter().all(|p| !truthy(p.get("tt")) && !truthy(p.get("td")));
-    let mut targets = if direct { pieces } else { vec![wrap(ctx, pieces, name, r)] };
+    let direct = !bent && one_at_a_time(&pieces) && pieces.iter().all(|p| !truthy(p.get("tt")) && !truthy(p.get("td")) && (room.is_none() || plain_shape_layer(p)));
+    let mut targets = if direct {
+        pieces
+    } else {
+        let content = match room {
+            Some(rm) => {
+                let mut all = pieces.clone();
+                all.extend(room_layers(ctx, &pieces, rm, r));
+                all
+            }
+            None => pieces,
+        };
+        vec![wrap(ctx, content, name, r)]
+    };
     for t in targets.iter_mut() {
         if look.bm != 0.0 {
             set(t, "bm", num(look.bm));
@@ -1220,8 +1240,40 @@ fn with_look(ctx: &mut Ctx, pieces: Vec<Json>, look: Look, name: &str, r: Range)
         if !look.ef.is_empty() {
             set(t, "ef", Value::Array(look.ef.to_vec()));
         }
+        if let (Some(rm), true) = (room, direct) {
+            if let Some(sh) = t.get_mut("shapes").and_then(Value::as_array_mut) {
+                sh.push(room_shape(rm));
+            }
+        }
     }
     targets
+}
+
+/// The invisible shape that gives a Drop Shadow room (lottie-web's SVG player cuts a shadow off at the layer's own box, so a shadow thrown past
+/// a small drawing vanishes; a rectangle the size of the drawing's box plus the shadow's reach, painting nothing, makes the layer that big).
+fn room_shape(a: Room) -> Json {
+    json!({"ty": "gr", "nm": ROOM, "it": [{"ty": "rc", "p": stat_n(&[a.0 + a.2 / 2.0, a.1 + a.3 / 2.0]), "s": stat_n(&[a.2, a.3]), "r": stat_1(0.0)}, {"ty": "fl", "c": stat_n(&[0.0, 0.0, 0.0, 1.0]), "o": stat_1(0.0)}, no_tr()]})
+}
+
+/// Is this a shape layer with no transform of its own (so a shape in it sits in stage or symbol space)?
+fn plain_shape_layer(l: &Json) -> bool {
+    l["ty"].as_f64() == Some(4.0) && same(&l["ks"]["p"], &stat_n(&[0.0, 0.0])) && same(&l["ks"]["a"], &stat_n(&[0.0, 0.0])) && same(&l["ks"]["s"], &stat_n(&[100.0, 100.0])) && same(&l["ks"]["r"], &stat_1(0.0)) && l["ks"].get("sk").is_none_or(|v| !truthy(Some(v)))
+}
+
+/// The invisible shape layers that give a precomp's shadow room, one for each camera depth the pieces hang off (so they move with them).
+fn room_layers(ctx: &Ctx, pieces: &[Json], room: Room, r: Range) -> Vec<Json> {
+    let mut kinds: Vec<(String, &Json)> = Vec::new();
+    for p in pieces {
+        let key = if truthy(p["frameling"].get("noCam")) { "fixed".to_string() } else { num_to_js(depth_of(ctx, p)) };
+        match kinds.iter_mut().find(|k| k.0 == key) {
+            Some(k) => k.1 = p,
+            None => kinds.push((key, p)),
+        }
+    }
+    kinds
+        .iter()
+        .map(|(_, p)| json!({"ty": 4, "nm": ROOM, "ip": r.from - r.offset, "op": r.to + 1.0 - r.offset, "st": 0, "sr": 1, "ks": {"a": stat_n(&[0.0, 0.0]), "p": stat_n(&[0.0, 0.0]), "s": stat_n(&[100.0, 100.0]), "r": stat_1(0.0), "o": stat_1(100.0)}, "shapes": [room_shape(room)], "frameling": p["frameling"].clone()}))
+        .collect()
 }
 
 fn look_of_node<'a>(node: &PNode<'a>) -> &'a Value {
@@ -1310,7 +1362,7 @@ pub fn effect_active(e: &Value, frame: f64) -> bool {
 }
 
 /// A layer or folder with its effects: native ones as Lottie effects, the rest left out (they need the renderer's pictures).
-fn node_picture(ctx: &mut Ctx, node: &PNode, r: Range) -> (Vec<Json>, Vec<Json>) {
+fn node_picture(ctx: &mut Ctx, node: &PNode, r: Range) -> (Vec<Json>, Vec<Json>, Option<Room>) {
     let look = look_of_node(node);
     let frames = range_frames(r.from, r.to);
     let times: Vec<f64> = frames.iter().map(|fr| fr - r.offset).collect();
@@ -1323,13 +1375,213 @@ fn node_picture(ctx: &mut Ctx, node: &PNode, r: Range) -> (Vec<Json>, Vec<Json>)
     }
     let native = native_effects(&active, &frames, &times);
     if let Some(native) = native {
-        return (node_content(ctx, node, r), native);
+        let room = shadow_room(ctx, node, &native, &frames);
+        return (node_content(ctx, node, r), native, room);
     }
     let name = node_name(node);
     ctx.note(format!("The effects on \"{name}\" were left out (they need the app to draw them)."));
     let kept: Vec<&Value> = active.iter().copied().filter(|e| matches!(s(e, "kind"), Some("blur" | "shadow"))).collect();
     let left = native_effects(&kept, &frames, &times).unwrap_or_default();
-    (node_content(ctx, node, r), left)
+    let room = shadow_room(ctx, node, &left, &frames);
+    (node_content(ctx, node, r), left, room)
+}
+
+/// The box a layer or folder's shadow needs room for (what it draws over these frames, and the shadow's reach), or none.
+fn shadow_room(ctx: &Ctx, node: &PNode, ef: &[Json], frames: &[f64]) -> Option<Room> {
+    if !ef.iter().any(|e| e["ty"].as_f64() == Some(25.0)) {
+        return None;
+    }
+    let ids: Vec<String> = match node {
+        PNode::Layer(l) => vec![s(l, "id").unwrap_or("").to_string()],
+        PNode::Folder { steps, .. } => plan_layers(steps).iter().map(|l| s(l, "id").unwrap_or("").to_string()).collect(),
+    };
+    layers_box(ctx, &ids, frames)
+}
+
+/// The layers a plan draws, in order (`planLayers`).
+fn plan_layers<'a>(steps: &[PStep<'a>]) -> Vec<&'a Value> {
+    let mut out: Vec<&Value> = Vec::new();
+    for st in steps {
+        match st {
+            PStep::Mask(l) => out.push(l),
+            PStep::Draw { node, clips } => {
+                match node {
+                    PNode::Layer(l) => out.push(l),
+                    PNode::Folder { steps, .. } => out.extend(plan_layers(steps)),
+                }
+                out.extend(clips.iter().copied());
+            }
+        }
+    }
+    out
+}
+
+type Box4 = (f64, f64, f64, f64);
+
+fn grow(b: &mut Box4, x: f64, y: f64, r: f64) {
+    b.0 = b.0.min(x - r);
+    b.1 = b.1.min(y - r);
+    b.2 = b.2.max(x + r);
+    b.3 = b.3.max(y + r);
+}
+
+const EMPTY_BOX: Box4 = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+
+/// How far past the drawing an effect can paint, in document pixels (`effectReach`).
+fn effect_reach(kind: &str, v: &serde_json::Map<String, Value>) -> f64 {
+    let n = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0).abs();
+    match kind {
+        "blur" => n("radius") * 3.0,
+        "glow" => n("size") * 1.5,
+        "shadow" => n("x").max(n("y")) + n("softness") * 3.0,
+        "outline" => n("width") + 1.0,
+        "pixelate" => n("size"),
+        "wave" => n("amount") * 1.0f64.hypot(n("ripple") / 100.0) + 1.0,
+        "fringe" => n("distance") + 1.0,
+        "motionblur" => n("length") + 1.0,
+        _ => 0.0,
+    }
+}
+
+fn reach_of(effects: &[Value], frame: f64) -> f64 {
+    fl_doc::effects::active_effects(effects, frame, true).iter().map(|e| effect_reach(&e.kind, &e.v)).sum()
+}
+
+/// The box a posed drawing covers, in its own space (a little generous: curve handles count) (`drawingBox`).
+fn drawing_box(ctx: &Ctx, d: &Value, pixel_size: f64) -> Box4 {
+    let mut b = EMPTY_BOX;
+    match s(d, "kind") {
+        Some("pixel") => {
+            let (w, h) = (f(d, "width"), f(d, "height"));
+            if w > 0.0 && h > 0.0 {
+                let (x, y) = (f_or(d, "x", 0.0) * pixel_size, f_or(d, "y", 0.0) * pixel_size);
+                grow(&mut b, x, y, 0.0);
+                grow(&mut b, x + w * pixel_size, y + h * pixel_size, 0.0);
+            }
+        }
+        Some("vector") => {
+            let mut fx_pad = 0.0f64;
+            for sh in list(d, "shapes") {
+                let fx = list(sh, "effects");
+                if !fx.is_empty() {
+                    fx_pad = fx_pad.max(reach_of(fx, 0.0));
+                }
+                match s(sh, "type") {
+                    Some("stroke") => {
+                        if let Some(t) = fl_doc::shape_geom::typed_stroke(sh) {
+                            let reach = fl_geom::tip::tip_reach(&t.brush);
+                            for p in stroke_outline(&t) {
+                                grow(&mut b, p[0], p[1], reach);
+                            }
+                        }
+                    }
+                    Some("fill" | "path") => {
+                        let r = if s(sh, "type") == Some("path") { sh.get("stroke").filter(|v| v.is_object()).map_or(0.0, |st| f(st, "width")) } else { 0.0 };
+                        for sp in list(sh, "paths") {
+                            for p in list(sp, "points") {
+                                grow(&mut b, f(p, "x"), f(p, "y"), r);
+                                for h in ["c1", "c2"] {
+                                    if let Some(c) = p.get(h).filter(|c| c.is_object()) {
+                                        grow(&mut b, f(c, "x"), f(c, "y"), r);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Some("instance") => {
+                        if is_posed(sh) {
+                            let ib = instance_box(ctx, sh);
+                            if ib.2 >= ib.0 {
+                                let m: Vec<f64> = list(&sh["posed"], "matrix").iter().map(|v| v.as_f64().unwrap_or(0.0)).collect();
+                                if m.len() >= 6 {
+                                    for (x, y) in [(ib.0, ib.1), (ib.2, ib.1), (ib.0, ib.3), (ib.2, ib.3)] {
+                                        grow(&mut b, m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5], 0.0);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    _ => {
+                        let sb = fl_doc::shape_geom::shape_bounds(ctx.doc, &fl_doc::shape_kinds::ShapeKinds::new(), sh);
+                        grow(&mut b, sb.x, sb.y, 0.0);
+                        grow(&mut b, sb.x + sb.w, sb.y + sb.h, 0.0);
+                    }
+                }
+            }
+            if fx_pad > 0.0 && b.2 >= b.0 {
+                b = (b.0 - fx_pad, b.1 - fx_pad, b.2 + fx_pad, b.3 + fx_pad);
+            }
+        }
+        _ => {}
+    }
+    b
+}
+
+/// What a posed instance's layers cover in symbol space, its effects' reach included (`instanceBox`).
+fn instance_box(ctx: &Ctx, inst: &Value) -> Box4 {
+    let posed = &inst["posed"];
+    let mut b = EMPTY_BOX;
+    for l in list(posed, "layers") {
+        if let Some(mesh) = l.get("mesh").filter(|m| m.is_object()) {
+            let dst: Vec<f64> = list(mesh, "dst").iter().map(|v| v.as_f64().unwrap_or(0.0)).collect();
+            for p in dst.chunks(2) {
+                if p.len() == 2 {
+                    grow(&mut b, p[0], p[1], 2.0);
+                }
+            }
+        } else {
+            let d = drawing_box(ctx, &l["drawing"], f_or(l, "pixelSize", 1.0));
+            if d.2 >= d.0 {
+                b = (b.0.min(d.0), b.1.min(d.1), b.2.max(d.2), b.3.max(d.3));
+            }
+        }
+    }
+    let pad = posed.get("look").filter(|l| l.is_object()).map_or(0.0, look_reach);
+    if b.2 < b.0 { b } else { (b.0 - pad, b.1 - pad, b.2 + pad, b.3 + pad) }
+}
+
+/// The furthest any effect inside the symbol paints past its drawing (a layer's, plus its folder's) (`lookReach`).
+fn look_reach(look: &Value) -> f64 {
+    let frame = f(look, "frame");
+    let (mut layer, mut folder) = (0.0f64, 0.0f64);
+    for l in list(look, "layers") {
+        layer = layer.max(reach_of(list(l, "effects"), frame));
+        let chain: f64 = folder_chain(look.get("folders"), s(l, "folder")).iter().map(|fo| reach_of(list(fo, "effects"), frame)).sum();
+        folder = folder.max(chain);
+    }
+    layer + folder + 1.0
+}
+
+/// The box some layers cover over these frames, effects' reach included, in whole pixels (None when empty) (`layersBox`).
+fn layers_box(ctx: &Ctx, ids: &[String], frames: &[f64]) -> Option<Room> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut reach = 0.0f64;
+    let layers: Vec<Value> = ctx.symbol_layers.clone().unwrap_or_else(|| list(ctx.doc, "layers").to_vec());
+    for l in &layers {
+        if !ids.iter().any(|i| Some(i.as_str()) == s(l, "id")) {
+            continue;
+        }
+        let around = folder_chain(ctx.doc.get("folders"), s(l, "folder"));
+        for fr in frames {
+            let mut r = reach_of(list(l, "effects"), *fr);
+            for fo in &around {
+                r += reach_of(list(fo, "effects"), *fr);
+            }
+            reach = reach.max(r);
+            let Some(d) = pose_at(&ctx.kinds, ctx.doc, l, *fr, 0) else { continue };
+            let b = drawing_box(ctx, &d, if s(l, "kind") == Some("pixel") { f_or(l, "pixelSize", 1.0) } else { 1.0 });
+            x0 = x0.min(b.0);
+            y0 = y0.min(b.1);
+            x1 = x1.max(b.2);
+            y1 = y1.max(b.3);
+        }
+    }
+    if !(x1 > x0 && y1 > y0) {
+        return None;
+    }
+    let x = (x0 - reach - 2.0).floor();
+    let y = (y0 - reach - 2.0).floor();
+    Some((x, y, (x1 + reach + 2.0 - x).ceil(), (y1 + reach + 2.0 - y).ceil()))
 }
 
 /// One draw step: the layer or folder, its clipped layers kept inside it, then its blend mode and opacity.
@@ -1353,11 +1605,11 @@ fn draw_step(ctx: &mut Ctx, node: &PNode, clips: &[&Value], r: Range) -> Vec<Jso
             return level_content(ctx, steps, r);
         }
     }
-    let (pieces, ef) = node_picture(ctx, node, r);
+    let (pieces, ef, room) = node_picture(ctx, node, r);
     if clips.is_empty() {
-        return with_look(ctx, pieces, Look { bm, o: opacity, ef: &ef }, &name, r);
+        return with_look(ctx, pieces, Look { bm, o: opacity, ef: &ef, room }, &name, r);
     }
-    let mut group = with_look(ctx, pieces, Look { bm: 0.0, o: 1.0, ef: &ef }, &name, r);
+    let mut group = with_look(ctx, pieces, Look { bm: 0.0, o: 1.0, ef: &ef, room }, &name, r);
     for cl in clips {
         if f_or(cl, "opacity", 1.0) <= 0.0 {
             continue;
@@ -1367,15 +1619,15 @@ fn draw_step(ctx: &mut Ctx, node: &PNode, clips: &[&Value], r: Range) -> Vec<Jso
             continue;
         }
         let mut clipped = wrap(ctx, clip_pic, s(cl, "name").unwrap_or(""), r);
-        let (again, ef2) = node_picture(ctx, node, r);
-        let looked = with_look(ctx, again, Look { bm: 0.0, o: 1.0, ef: &ef2 }, &name, r);
+        let (again, ef2, room2) = node_picture(ctx, node, r);
+        let looked = with_look(ctx, again, Look { bm: 0.0, o: 1.0, ef: &ef2, room: room2 }, &name, r);
         let mut matte = wrap(ctx, looked, &format!("{name} (clip shape)"), r);
         set(&mut matte, "td", num(1.0));
         set(&mut clipped, "tt", num(1.0));
         group.push(clipped);
         group.push(matte);
     }
-    with_look(ctx, group, Look { bm, o: opacity, ef: &[] }, &name, r)
+    with_look(ctx, group, Look { bm, o: opacity, ef: &[], room: None }, &name, r)
 }
 
 /// A level (the stage or a folder): its steps bottom first, masks cutting everything under them.
@@ -1385,7 +1637,7 @@ fn level_content(ctx: &mut Ctx, steps: &[PStep], r: Range) -> Vec<Json> {
         match st {
             PStep::Mask(l) => {
                 let hide = s(l, "mask") == Some("hide");
-                let (pieces, ef) = node_picture(ctx, &PNode::Layer(l), r);
+                let (pieces, ef, room) = node_picture(ctx, &PNode::Layer(l), r);
                 if acc.is_empty() {
                     continue;
                 }
@@ -1397,7 +1649,7 @@ fn level_content(ctx: &mut Ctx, steps: &[PStep], r: Range) -> Vec<Json> {
                 }
                 let name = s(l, "name").unwrap_or("").to_string();
                 let mut under = wrap(ctx, std::mem::take(&mut acc), &format!("Under {name}"), r);
-                let looked = with_look(ctx, pieces, Look { bm: 0.0, o: 1.0, ef: &ef }, &name, r);
+                let looked = with_look(ctx, pieces, Look { bm: 0.0, o: 1.0, ef: &ef, room }, &name, r);
                 let mut matte = wrap(ctx, looked, &name, r);
                 set(&mut matte, "td", num(1.0));
                 set(&mut under, "tt", num(if hide { 2.0 } else { 1.0 }));

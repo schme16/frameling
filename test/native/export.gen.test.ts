@@ -29,6 +29,10 @@ import { loadFile } from '../../src/io/file';
 import { encodeApng } from '../../src/export/apng';
 import { buildPalette, encodeGif, gifDelays, sampleFrames } from '../../src/export/gif';
 import { buildSheetFiles } from '../../src/export/engines';
+import { carryWarnings, docFeatures } from '../../src/export/carries';
+import { flowExportNotes } from '../../src/core/flow';
+import { slicesForExport, type ExportSlice } from '../../src/pixel/slices/model';
+import type { Layer, Slice } from '../../src/core/format';
 import { defaultSettings, planExport } from '../../src/export/plan';
 import { loadShapeExports } from '../../src/export/shapeExport';
 import { frameSvgExport } from '../../src/export/svg';
@@ -163,6 +167,30 @@ interface SheetCase {
   sheet: SheetSettings;
   maxSide: number;
   pixelArt?: boolean;
+  slices?: ExportSlice[];
+}
+
+/** Slices in pixels of the exported picture: a plain one, a 9-patch with a pivot, a hand that moves (a 9-patch on one key), a clashing and an odd name. */
+function sliceFixtures(): ExportSlice[] {
+  const at = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+  return [
+    { id: 's1', name: 'Coin', ...at(10, 12, 24, 24), pivot: { x: 22, y: 24 }, layerName: 'Art' },
+    { id: 's2', name: 'Button', ...at(40, 8, 60, 30), center: at(48, 14, 44, 18), color: '#ff8800', layerName: 'Art' },
+    { id: 's3', name: 'Button', ...at(120, 50, 30, 20), layerName: 'UI' },
+    {
+      id: 's4',
+      name: 'Hand: left!',
+      ...at(200, 20, 20, 20),
+      pivot: { x: 205, y: 38 },
+      layerName: 'Art',
+      keys: [
+        { frame: 0, ...at(200, 20, 20, 20), pivot: { x: 205, y: 38 } },
+        { frame: 2, ...at(210, 30, 24, 22), center: at(214, 34, 16, 14), pivot: { x: 214, y: 50 } },
+        { frame: 3, ...at(220, 40, 20, 20) },
+      ],
+    },
+    { id: 's5', name: 'Hand: left!', ...at(2, 100, 16, 16), layerName: 'Art' },
+  ] as ExportSlice[];
 }
 
 function sheetCases(see: string[]): SheetCase[] {
@@ -193,6 +221,14 @@ function sheetCases(see: string[]): SheetCase[] {
     { name: 'godot-scene-json-pixel', ...base, frames: see, pixelArt: true, sheet: s({ engine: 'godot', json: true, godotScene: true, godotPath: 'art\\hero\\Run Cycle.png', trim: true }) },
     { name: 'godot-res-path-separate', ...base, sheet: s({ engine: 'godot', json: false, content: 'separate', godotPath: 'res://sprites/heroes/face.png' }) },
     { name: 'godot-one-clip', ...base, whole: false, clipId: 'run', sheet: s({ engine: 'godot', json: false, godotScene: true }) },
+    { name: 'slices-json', ...base, slices: sliceFixtures(), sheet: s({ engine: 'json', trim: true }) },
+    { name: 'slices-phaser', ...base, slices: sliceFixtures(), sheet: s({ engine: 'phaser', padding: 2, trim: true }) },
+    { name: 'slices-pixi', ...base, slices: sliceFixtures(), sheet: s({ engine: 'pixi', layout: 'packed', trim: true }) },
+    { name: 'slices-unity', ...base, slices: sliceFixtures(), pixelArt: true, sheet: s({ engine: 'unity', json: false, trim: true }) },
+    { name: 'slices-css', ...base, slices: sliceFixtures(), pixelArt: true, sheet: s({ engine: 'css', json: true }) },
+    { name: 'slices-godot', ...base, slices: sliceFixtures(), pixelArt: true, sheet: s({ engine: 'godot', json: true, godotScene: true, trim: true }) },
+    { name: 'slices-godot-one-clip', ...base, whole: false, clipId: 'run', slices: sliceFixtures(), sheet: s({ engine: 'godot', json: false }) },
+    { name: 'slices-godot-separate', ...base, slices: sliceFixtures().slice(0, 2), sheet: s({ engine: 'godot', json: false, content: 'separate' }) },
   ];
 }
 
@@ -286,7 +322,7 @@ describe.skipIf(!run)('native export goldens', () => {
         name: 'Kitchen sink',
         pixelArt: c.pixelArt ?? false,
         maxSide: c.maxSide,
-        slices: [],
+        slices: c.slices ?? [],
       });
       for (const f of out.files) write(`sheet/${c.name}/${f.name}`, f.bytes);
       index.push({ ...c, files: out.files.map((f) => f.name), main: out.main, width: out.width, height: out.height });
@@ -294,6 +330,53 @@ describe.skipIf(!run)('native export goldens', () => {
     write('sheet.json', JSON.stringify({ cases: index }, null, 1));
     write('unity-importer/FramelingSheetImporter.cs', UNITY_SCRIPT);
     write('unity-importer/FramelingSheetImporter.asmdef', UNITY_ASMDEF);
+  });
+
+  it('writes the slices an export finds on pixel layers', () => {
+    const sl = (id: string, name: string, x: number, y: number, w: number, h: number, extra: Partial<Slice> = {}): Slice => ({ id, name, x, y, w, h, ...extra }) as Slice;
+    const px = (id: string, name: string, pixelSize: number, slices: Slice[], extra: Record<string, unknown> = {}) => ({ id, kind: 'pixel', name, visible: true, pixelSize, slices, ...extra }) as unknown as Layer;
+    const layers: Layer[] = [
+      px('a', 'Art', 2, [
+        sl('1', 'Coin', 5, 6, 12, 12, { pivot: { x: 11, y: 12 } }),
+        sl('2', 'Panel', 20, 4, 30, 15, { center: { x: 24, y: 7, w: 22, h: 8 }, color: '#00aa55' }),
+        sl('3', 'Hand', 100, 10, 10, 10, { keys: [{ frame: 0, x: 100, y: 10, w: 10, h: 10 }, { frame: 4, x: 104, y: 14, w: 12, h: 10, pivot: { x: 106, y: 20 } }, { frame: 9, x: 90, y: 2, w: 8, h: 8, center: { x: 92, y: 4, w: 4, h: 4 } }] }),
+      ]),
+      px('b', 'UI', 1, [sl('4', 'Coin', 3, 3, 7, 5), sl('5', 'coin', 1, 1, 1, 1)]),
+      px('c', 'Hidden', 1, [sl('6', 'Nope', 1, 1, 4, 4)], { visible: false }),
+      px('d', 'Ref', 1, [sl('7', 'Nope too', 1, 1, 4, 4)], { reference: true }),
+      { id: 'e', kind: 'vector', name: 'Shapes', visible: true } as unknown as Layer,
+    ];
+    const cases = [
+      { scale: 1, range: undefined },
+      { scale: 3, range: { start: 0, end: 12 } },
+      { scale: 1.5, range: { start: 2, end: 6 } },
+      { scale: 1, range: { start: 5, end: 5 } },
+    ].map((c) => ({ ...c, out: slicesForExport(layers, c.scale, c.range) }));
+    write('slices-for-export.json', JSON.stringify({ layers, cases }, null, 1));
+  });
+
+  it('writes the carry lines the clip flow adds', () => {
+    const clips = [
+      { id: 'a', name: 'Idle', start: 0, end: 3, loop: true },
+      { id: 'b', name: 'Run', start: 4, end: 7, loop: true },
+      { id: 'c', name: 'Hurt', start: 8, end: 9, loop: false },
+    ];
+    const base = { ...newDoc({ name: 'Flowing', width: 64, height: 64, length: 10 }), clips } as unknown as Doc;
+    const withFlow = (flow: unknown): Doc => ({ ...base, flow }) as unknown as Doc;
+    const docs: Record<string, Doc> = {
+      none: base,
+      plain: withFlow({ transitions: [{ id: 't1', from: 'a', to: 'b', when: 'end' }] }),
+      inputs: withFlow({ inputs: [{ name: 'speed', kind: 'number' }], transitions: [{ id: 't1', from: 'a', to: 'b', when: 'end' }] }),
+      checks: withFlow({ inputs: [{ name: 'speed', kind: 'number' }, { name: 'grounded', kind: 'toggle' }], transitions: [{ id: 't1', from: 'a', to: 'b', when: 'now', conditions: [{ input: 'speed', op: '>', value: 0.5 }] }] }),
+      any: withFlow({ transitions: [{ id: 't1', from: '*', to: 'c', when: 'trigger', trigger: 'hit' }] }),
+      fades: withFlow({ transitions: [{ id: 't1', from: 'a', to: 'b', when: 'end', blend: 0.2 }] }),
+      everything: withFlow({ inputs: [{ name: 'speed', kind: 'number' }], transitions: [{ id: 't1', from: 'a', to: 'b', when: 'now', conditions: [{ input: 'speed', op: '>=', value: 1 }], blend: 0.1 }, { id: 't2', from: '*', to: 'c', when: 'trigger', trigger: 'hit' }] }),
+      problems: withFlow({ inputs: [{ name: 'speed', kind: 'number' }], transitions: [{ id: 't1', from: 'a', to: 'b', when: 'now' }, { id: 't2', from: 'b', to: 'c', when: 'now', conditions: [{ input: 'nope', op: '==', value: 1 }, { input: 'speed', op: '==', value: true }] }] }),
+    };
+    const formats = ['gif', 'png', 'svg', 'pdf', 'lottie', 'svganim', 'sheet', 'stickers', 'apng'];
+    const cases = Object.entries(docs).flatMap(([key, doc]) => formats.map((format) => ({ doc: key, format, lines: carryWarnings(doc, format as never, docFeatures(doc)) })));
+    const targets = Object.entries(docs).flatMap(([key, doc]) => (['godot', 'other'] as const).map((target) => ({ doc: key, target, lines: flowExportNotes(doc, target) })));
+    write('carry-lines.json', JSON.stringify({ docs, cases, targets }, null, 1));
   });
 
   it('writes the moving WebP packing', () => {

@@ -51,6 +51,10 @@ impl Draw {
                     n => format!("Tidied {n} lines into clean shapes."),
                 });
             }
+            EditCmd::BrushFromSelection => self.make_pixel_brush(cx),
+            EditCmd::BrushStampKeep(keep) => self.finish_pixel_brush(cx, keep),
+            EditCmd::SavePixels(name) => self.save_pixel_selection(cx, &name),
+            EditCmd::LoadPixels { id, how } => self.load_pixel_selection(cx, &id, how),
             EditCmd::Undo => {
                 cx.store.undo();
             }

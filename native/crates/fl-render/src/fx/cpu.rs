@@ -427,35 +427,87 @@ fn outline(src: &Img, offsets: &[[f32; 2]], rgba: [f32; 4], win: (usize, usize, 
     out
 }
 
-/// The squares of `cell` pixels from (`ox`, `oy`): each is the average of the picture under it (counting what is past the edge as
-/// see-through), and every pixel takes the square it is in.
+/// Which halving of the picture a shrink to one pixel a square is made from: the nearest to the shrink (Skia's "nearest mip").
+pub fn mip_level(cell: f32) -> usize {
+    (cell.max(1.0).log2().round() as usize).min(12)
+}
+
+/// Each half size of the picture (every pixel the average of the four it stands for), as many as a shrink to `cell` needs. The first is
+/// the picture halved once; the picture itself is level 0 and is not copied.
+fn mip_chain(src: &Img, cell: f32) -> Vec<Img> {
+    let levels = mip_level(cell);
+    let mut chain: Vec<Img> = Vec::new();
+    for _ in 0..levels {
+        let prev = chain.last().unwrap_or(src);
+        if prev.w <= 1 && prev.h <= 1 {
+            break;
+        }
+        let (w, h) = ((prev.w / 2).max(1), (prev.h / 2).max(1));
+        let mut next = Img::new(w, h);
+        next.px.par_chunks_mut(w * 4).enumerate().for_each(|(y, row)| {
+            for x in 0..w {
+                let mut acc = [0.0f32; 4];
+                let (x0, y0) = (x * 2, y * 2);
+                let (x1, y1) = ((x0 + 1).min(prev.w - 1), (y0 + 1).min(prev.h - 1));
+                for (sx, sy) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+                    let p = prev.at(sx, sy);
+                    for c in 0..4 {
+                        acc[c] += p[c] * 0.25;
+                    }
+                }
+                row[x * 4..x * 4 + 4].copy_from_slice(&acc);
+            }
+        });
+        chain.push(next);
+    }
+    chain
+}
+
+/// One bilinear look at a level of the chain, at (`x`, `y`) in the picture's own pixels.
+fn mip_bilinear(level: &Img, scale: f32, x: f32, y: f32) -> [f32; 4] {
+    let (u, v) = (x / scale - 0.5, y / scale - 0.5);
+    let (i0, j0) = (u.floor(), v.floor());
+    let (fx, fy) = (u - i0, v - j0);
+    let at = |i: f32, j: f32| -> [f32; 4] {
+        let (i, j) = ((i.max(0.0) as usize).min(level.w - 1), (j.max(0.0) as usize).min(level.h - 1));
+        let p = level.at(i, j);
+        [p[0], p[1], p[2], p[3]]
+    };
+    let (a, b, c, d) = (at(i0, j0), at(i0 + 1.0, j0), at(i0, j0 + 1.0), at(i0 + 1.0, j0 + 1.0));
+    let mut out = [0.0f32; 4];
+    for k in 0..4 {
+        out[k] = (a[k] * (1.0 - fx) + b[k] * fx) * (1.0 - fy) + (c[k] * (1.0 - fx) + d[k] * fx) * fy;
+    }
+    out
+}
+
+/// What a canvas shrink to `1 / cell` finds at a point: the level of the chain nearest the shrink, looked at with a bilinear filter.
+fn mip_sample(src: &Img, chain: &[Img], cell: f32, x: f32, y: f32) -> [f32; 4] {
+    let n = mip_level(cell);
+    // A picture of one pixel has no smaller halving: the last one there is stands for every level after it.
+    match n {
+        0 => mip_bilinear(src, 1.0, x, y),
+        _ => mip_bilinear(&chain[(n - 1).min(chain.len() - 1)], (1usize << n) as f32, x, y),
+    }
+}
+
+/// The squares of `cell` pixels from (`ox`, `oy`): each is what a canvas shrink finds at its middle (the picture halved to nearly the
+/// square's size, looked at with a bilinear filter, which is a little softer than the plain average and spreads a colour a little into the
+/// squares beside it), and every pixel takes the square it is in.
 fn pixelate(src: &Img, cell: f32, ox: f32, oy: f32, win: (usize, usize, usize, usize)) -> Img {
     let cw = ((src.w as f32 - ox) / cell).ceil().max(1.0) as usize;
     let ch = ((src.h as f32 - oy) / cell).ceil().max(1.0) as usize;
     let (c0x, c0y) = (((win.0 as f32 - ox) / cell).floor().max(0.0) as usize, ((win.1 as f32 - oy) / cell).floor().max(0.0) as usize);
     let (c1x, c1y) = ((((win.2 as f32 - ox) / cell).ceil() as usize).min(cw), (((win.3 as f32 - oy) / cell).ceil() as usize).min(ch));
     let mut cells = vec![[0.0f32; 4]; cw * ch];
+    let chain = mip_chain(src, cell);
     cells.par_chunks_mut(cw).enumerate().for_each(|(j, row)| {
         if j < c0y || j >= c1y {
             return;
         }
         for (i, cellpx) in row.iter_mut().enumerate().take(c1x).skip(c0x) {
-            let (xa, xb) = (ox + i as f32 * cell, ox + (i + 1) as f32 * cell);
-            let (ya, yb) = (oy + j as f32 * cell, oy + (j + 1) as f32 * cell);
-            let mut acc = [0.0f32; 4];
-            for y in (ya.floor().max(0.0) as usize)..(yb.ceil().max(0.0) as usize).min(src.h) {
-                let wy = (yb.min(y as f32 + 1.0) - ya.max(y as f32)).max(0.0);
-                for x in (xa.floor().max(0.0) as usize)..(xb.ceil().max(0.0) as usize).min(src.w) {
-                    let wx = (xb.min(x as f32 + 1.0) - xa.max(x as f32)).max(0.0);
-                    let p = src.at(x, y);
-                    let k = wx * wy;
-                    for c in 0..4 {
-                        acc[c] += p[c] * k;
-                    }
-                }
-            }
-            let inv = 1.0 / (cell * cell);
-            *cellpx = [acc[0] * inv, acc[1] * inv, acc[2] * inv, acc[3] * inv];
+            let (cx, cy) = (ox + (i as f32 + 0.5) * cell, oy + (j as f32 + 0.5) * cell);
+            *cellpx = if cx < 0.0 || cy < 0.0 || cx > src.w as f32 || cy > src.h as f32 { [0.0; 4] } else { mip_sample(src, &chain, cell, cx, cy) };
         }
     });
     let mut out = Img::new(src.w, src.h);
