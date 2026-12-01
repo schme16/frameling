@@ -262,6 +262,24 @@ impl More {
 /// program again.
 pub static RESTARTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+static QUIT_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Called every frame with whether a quit is waiting on something (the question about unsaved work, a save in progress). A restart
+/// that was asked for stands only while its quit does: when the quit is dropped (Cancel at the question, or the Save as window shut
+/// without saving), the restart is dropped too, so the next time the window closes the program does not start again by itself.
+pub fn watch_restart(quit_waiting: bool) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let asked = RESTARTING.load(SeqCst) || crate::app::perf::report::RESTART.load(SeqCst);
+    if !asked {
+        QUIT_SEEN.store(false, SeqCst);
+    } else if quit_waiting {
+        QUIT_SEEN.store(true, SeqCst);
+    } else if QUIT_SEEN.swap(false, SeqCst) {
+        RESTARTING.store(false, SeqCst);
+        crate::app::perf::report::RESTART.store(false, SeqCst);
+    }
+}
+
 static REOPEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// The drawing to open again after a restart (the saved file the person was in).
@@ -337,4 +355,31 @@ pub fn register_reference(table: &mut CommandTable, store: &Rc<std::cell::RefCel
                 .unwrap_or(true)
         }),
     );
+}
+
+#[cfg(test)]
+mod restart_tests {
+    use super::*;
+    use std::sync::atomic::Ordering::SeqCst;
+
+    #[test]
+    fn a_restart_stands_only_while_its_quit_is_waiting() {
+        let perf = &crate::app::perf::report::RESTART;
+        RESTARTING.store(true, SeqCst);
+        perf.store(true, SeqCst);
+        // Nothing waiting yet (the quit has not got as far as its question): the restart stays.
+        watch_restart(false);
+        assert!(RESTARTING.load(SeqCst) && perf.load(SeqCst));
+        // The question about unsaved work is up, and still stands.
+        watch_restart(true);
+        watch_restart(true);
+        assert!(RESTARTING.load(SeqCst) && perf.load(SeqCst));
+        // Cancel: nothing waits any more, so neither restart does.
+        watch_restart(false);
+        assert!(!RESTARTING.load(SeqCst) && !perf.load(SeqCst));
+        // And a later quit that is not a restart does not start the program again.
+        watch_restart(true);
+        watch_restart(false);
+        assert!(!RESTARTING.load(SeqCst) && !perf.load(SeqCst));
+    }
 }

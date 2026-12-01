@@ -217,6 +217,12 @@ pub fn count_notes(doc: &Value) -> (usize, usize, usize) {
     (all, all - done, done)
 }
 
+/// Whether the marks over the picture (a reviewer's arrows, circles and words) are kept out of sight (`MarksLayer`'s `quiet`): while it plays,
+/// and while you look through the camera, where what you see is what an export would be, and marks are never part of an export.
+pub fn marks_quiet(playing: bool, looking_through: bool) -> bool {
+    playing || looking_through
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +284,13 @@ mod tests {
         assert!(frames_with_notes(&inside).is_empty());
         assert_eq!(board_of(&json!({"artboards": [{"id": "x", "content": {}}, {"id": "y"}]})), Some("y".to_string()));
         assert_eq!(board_of(&json!({})), None);
+    }
+
+    #[test]
+    fn marks_stay_out_of_sight_while_it_plays_and_through_the_camera() {
+        assert!(!marks_quiet(false, false));
+        assert!(marks_quiet(true, false));
+        assert!(marks_quiet(false, true));
+        assert!(marks_quiet(true, true));
     }
 }

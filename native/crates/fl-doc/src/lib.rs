@@ -36,6 +36,7 @@ pub mod ease;
 pub mod folders;
 pub mod gradient;
 pub mod jv;
+pub mod lost;
 pub mod layer_kinds;
 pub mod motion_path;
 pub mod pose;

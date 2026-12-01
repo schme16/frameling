@@ -11,6 +11,7 @@ pub mod job;
 pub mod link;
 pub mod live;
 pub mod net;
+pub mod patience;
 pub mod proto;
 pub mod review;
 pub mod spake2;

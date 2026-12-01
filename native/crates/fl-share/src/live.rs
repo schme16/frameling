@@ -281,7 +281,7 @@ pub struct HostOptions {
 
 impl HostOptions {
     pub fn new(w: [u8; 32]) -> HostOptions {
-        HostOptions { w, max_wrong: crate::code::MAX_WRONG, handshake_ms: 20_000, knock_ms: 120_000, max_seats: MAX_REVIEWERS }
+        HostOptions { w, max_wrong: crate::code::MAX_WRONG, handshake_ms: crate::patience::ms(20_000), knock_ms: crate::patience::ms(120_000), max_seats: MAX_REVIEWERS }
     }
 }
 
@@ -302,6 +302,8 @@ struct HostState {
     stopped: bool,
     seq: u32,
     open: usize,
+    /// Links that proved the code and are still up.
+    linked: usize,
 }
 
 pub struct LiveHost {
@@ -330,7 +332,7 @@ impl LiveHost {
         LiveHost {
             w: Arc::new(Mutex::new(o.w)),
             o: Arc::new(o),
-            st: Arc::new(Mutex::new(HostState { seats: (0..n).map(|_| None).collect(), knocks: HashMap::new(), wrong: 0, burned: false, stopped: false, seq: 0, open: 0 })),
+            st: Arc::new(Mutex::new(HostState { seats: (0..n).map(|_| None).collect(), knocks: HashMap::new(), wrong: 0, burned: false, stopped: false, seq: 0, open: 0, linked: 0 })),
             emit: Arc::new(emit),
             next_conn: Arc::new(AtomicU64::new(1)),
             kill: Arc::new(watch::channel(0).0),
@@ -481,13 +483,22 @@ impl LiveHost {
         if !already {
             self.say(HostEvent::Stopped);
         }
-        let kill = self.kill.clone();
-        // Give the goodbyes a moment to go before the connections are let go. (A thread of its own: the window calls this with no
-        // runtime in hand.)
+        let (kill, st) = (self.kill.clone(), self.st.clone());
+        // Let the goodbyes go before the connections are let go: each reviewer hangs up when they have read theirs, so wait for the links to
+        // be gone, and only let go of what is left after a few seconds (a reviewer whose connection has died would never hang up). (A thread
+        // of its own: the window calls this with no runtime in hand.)
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(400));
+            let end = std::time::Instant::now() + crate::patience::duration(Duration::from_secs(3));
+            while st.lock().unwrap().linked > 0 && std::time::Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
+            }
             kill.send_modify(|n| *n += 1);
         });
+    }
+
+    /// How many reviewers are still linked. After `stop`, this falls to none as each one reads their goodbye and hangs up.
+    pub fn links(&self) -> usize {
+        self.st.lock().unwrap().linked
     }
 
     fn wrong_try(&self) {
@@ -522,9 +533,14 @@ impl LiveHost {
             Proved::Yes { reader, writer, .. } => {
                 let mut kill = self.kill.subscribe();
                 let seated: Arc<Mutex<Option<(u64, usize, String, Arc<Lanes>)>>> = Default::default();
+                self.st.lock().unwrap().linked += 1;
                 tokio::select! {
                     _ = self.serve(reader, writer, seated.clone()) => {}
                     _ = kill.changed() => {}
+                }
+                {
+                    let mut st = self.st.lock().unwrap();
+                    st.linked = st.linked.saturating_sub(1);
                 }
                 // However it ended, the seat is let go (a returning reviewer's new connection owns it by then, and is left alone).
                 let gone = seated.lock().unwrap().take();
@@ -551,7 +567,7 @@ impl LiveHost {
     async fn serve(&self, mut reader: Reader, writer: Writer, seated: Arc<Mutex<Option<(u64, usize, String, Arc<Lanes>)>>>) {
         let conn = self.next_conn.fetch_add(1, Ordering::SeqCst);
         // The first thing a reviewer says is who they are.
-        let first = tokio::time::timeout(Duration::from_secs(15), read_frame(&mut reader, LIVE_MAX)).await;
+        let first = tokio::time::timeout(crate::patience::duration(Duration::from_secs(15)), read_frame(&mut reader, LIVE_MAX)).await;
         let Ok(Ok((K_JSON, body))) = first else { return };
         let Some(Value::Object(_)) = unpack_json(&body) else { return };
         let Some(FromReviewer::Join { name, gid }) = read_from_reviewer(&unpack_json(&body).unwrap(), now_ms()) else { return };
@@ -734,7 +750,7 @@ pub enum LinkEnd {
 
 impl GuestCore {
     pub fn new(name: &str, gid: &str, w: [u8; 32]) -> GuestCore {
-        GuestCore { name: name.into(), gid: gid.into(), w, from_code: None, max_tries: crate::code::MAX_WRONG, handshake_ms: 20_000 }
+        GuestCore { name: name.into(), gid: gid.into(), w, from_code: None, max_tries: crate::code::MAX_WRONG, handshake_ms: crate::patience::ms(20_000) }
     }
 }
 

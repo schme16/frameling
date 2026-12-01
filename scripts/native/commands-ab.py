@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 NATIVE = os.path.join(ROOT, 'native')
-OUT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, 'brand', 'ab', 'native-commands-4')
+OUT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, 'brand', 'ab', 'native-commands-6')
 ONLY = set(sys.argv[2].split(',')) if len(sys.argv) > 2 else None
 DOCS = os.path.join(NATIVE, 'goldens', 'render', 'docs')
 W, H = 1400, 900
@@ -28,6 +28,12 @@ CROPS = {
     'grid-settings-window': ((450, 120, 950, 780), (450, 120, 950, 780)),
     'save-template-window': ((450, 60, 950, 860), (450, 60, 950, 860)),
     'snapping-options': ((380, 0, 840, 900), (480, 0, 940, 900)),
+    'save-version-window': ((450, 200, 950, 700), (450, 200, 950, 700)),
+    'versions-window': ((150, 60, 1250, 840), (150, 60, 1250, 840)),
+    'where-did-it-go': ((350, 640, 1050, 900), (350, 640, 1050, 900)),
+    'tool-builder': ((0, 40, 640, 892), (0, 40, 640, 892)),
+    'reference-place': ((250, 20, 1150, 480), (250, 20, 1150, 480)),
+    'pen-check-window': ((350, 100, 1050, 800), (350, 100, 1050, 800)),
 }
 
 SHOTS = [
@@ -44,6 +50,20 @@ SHOTS = [
      'View > Grid and perspective settings: none, squares or isometric, the size, the slope, snapping, and the perspective guides.'),
     ('save-template-window', 'stroke-taper.frameling', "__frameling.run('file.saveAsTemplate'); true", ['--run', 'file.saveAsTemplate'],
      'File > Save as template: name, what it is, tags, who made it, licence, and a copy to share.'),
+    ('save-version-window', 'stroke-taper.frameling', "__frameling.run('file.saveVersion'); true", ['--run', 'file.saveVersion'],
+     'File > Save a version: a name box. Your file is not changed.'),
+    ('versions-window', 'stroke-taper.frameling', "__frameling.run('file.versions'); true", ['--run', 'file.versions'],
+     'File > Versions with nothing kept yet. Once there are some: the list down the left, a picture of the one picked with a slider through its frames, and Bring this back, Open as a copy, Name it and Delete.'),
+    ('where-did-it-go', 'stroke-taper.frameling+hidden', "__frameling.run('view.whereDidItGo'); true", ['--run', 'view.whereDidItGo'],
+     'View > Where did my drawing go? on a drawing whose layer is hidden: Quill says why, with a button that brings it back.'),
+    ('tool-builder', 'stroke-taper.frameling', "__frameling.run('view.toolbarBuilder'); true", ['--run', 'view.toolbarBuilder'],
+     'View > Change the tools: the shelf of put-away tools, the button size, group names, tools that do not work on this layer, the rail style, Put the tools back and Done, beside the tool rail.'),
+    ('reference-place', 'stroke-taper.frameling+reference', "(() => { const s = __frameling.store(); const d = s.get().doc; const l = d.layers.find((x) => x.picture); s.setUi({ activeLayerId: l.id }); __frameling.run('reference.place'); return true; })()", ['--run', 'reference.place'],
+     'View > Move, size and turn the reference picture: the box with a handle at each corner and a knob above to turn it, and the bar with the exact numbers, Fit, Fill, Own size, Lock and Done.'),
+    ('quill-house-room', 'stroke-taper.frameling', "(() => { __frameling.showPanel('quill-pet'); return true; })()", ['--run', 'quillPet.open'],
+     "Quill's house, on the Room tab: how he is, how close you two are, a scratch, and a way to give him this drawing. His things and Presents are the other two tabs. Native does not walk him about the room or make crayon presents yet."),
+    ('pen-check-window', 'stroke-taper.frameling', "__frameling.run('pen.check'); true", ['--run', 'pen.check'],
+     'Help > Check my pen with Quill: the nine steps ticked off as the pen shows them, the pad, Next and Skip this one, then Save the report.'),
     ('symbol-and-motion-picked', 'tween-classic.frameling', PICK, ['--run', 'select.all', '--run', 'view.panel.symbol-props'],
      'Symbol and motion with one symbol picked: which symbol it shows, see-through, colour wash, how its own animation plays, and the in-betweens on the key (move or morph, easing, spins, take off). The curve drawer, shape hints and drawing a path wait for their tools.'),
     ('symbol-and-motion-none', 'tween-classic.frameling', NONE, ['--run', 'view.panel.symbol-props'],
@@ -59,6 +79,22 @@ def made_doc(name):
     out = os.path.join(tempfile.gettempdir(), f'ab-{base}-{extra}.frameling')
     src = zipfile.ZipFile(os.path.join(DOCS, base))
     doc = json.loads(src.read('doc.json'))
+    if extra == 'reference':
+        import struct, zlib
+        w, h = 160, 100
+        raw = b''.join(b'\x00' + b''.join(bytes((int(255 * x / w), int(200 * y / h), 160)) for x in range(w)) for y in range(h))
+        def chunk(t, d):
+            c = struct.pack('>I', len(d)) + t + d
+            return c + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+        png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+        doc.setdefault('pictures', []).append({'id': 'pic1', 'name': 'Sketch', 'width': w, 'height': h, 'mime': 'image/png', 'data': 'pictures/pic1.png'})
+        doc['layers'].insert(0, {'id': 'lref', 'name': 'Sketch', 'kind': 'vector', 'visible': True, 'locked': False, 'opacity': 0.6, 'reference': True, 'cels': [], 'picture': {'x': doc['width'] / 2, 'y': doc['height'] / 2, 'scale': 0.7, 'turn': 12, 'shots': [{'picture': 'pic1', 'start': 0}]}})
+        extra_files = {'pictures/pic1.png': png}
+    else:
+        extra_files = {}
+    if extra == 'hidden':
+        for l in doc['layers']:
+            l['visible'] = False
     if extra == 'notes':
         lid = doc['layers'][0]['id']
         doc['notes'] = [
@@ -69,6 +105,8 @@ def made_doc(name):
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
         for i in src.infolist():
             z.writestr(i, json.dumps(doc) if i.filename == 'doc.json' else src.read(i.filename))
+        for k, v in extra_files.items():
+            z.writestr(k, v)
     return out
 
 

@@ -212,7 +212,7 @@ pub struct SenderOptions {
 
 impl SenderOptions {
     pub fn new(bytes: Vec<u8>, w: [u8; 32]) -> SenderOptions {
-        SenderOptions { bytes: Arc::new(bytes), w, max_wrong: crate::code::MAX_WRONG, max_open: 4, handshake_ms: 20_000, idle_ms: 30_000 }
+        SenderOptions { bytes: Arc::new(bytes), w, max_wrong: crate::code::MAX_WRONG, max_open: 4, handshake_ms: crate::patience::ms(20_000), idle_ms: crate::patience::ms(30_000) }
     }
 }
 
@@ -376,7 +376,7 @@ pub struct ReceiverOptions {
 
 impl ReceiverOptions {
     pub fn new(w: [u8; 32]) -> ReceiverOptions {
-        ReceiverOptions { w, max_tries: crate::code::MAX_WRONG, max_bytes: MAX_BYTES, handshake_ms: 20_000, idle_ms: 30_000 }
+        ReceiverOptions { w, max_tries: crate::code::MAX_WRONG, max_bytes: MAX_BYTES, handshake_ms: crate::patience::ms(20_000), idle_ms: crate::patience::ms(30_000) }
     }
 }
 
@@ -392,6 +392,8 @@ enum RState {
 struct RInner {
     state: RState,
     tries: u32,
+    /// Connections that are part-way through the code check right now.
+    checking: u32,
 }
 
 #[derive(Clone)]
@@ -404,12 +406,19 @@ pub struct ShareReceiver {
 
 impl ShareReceiver {
     pub fn new(o: ReceiverOptions, emit: impl Fn(ReceiveEvent) + Send + Sync + 'static) -> ShareReceiver {
-        ShareReceiver { o: Arc::new(o), inner: Arc::new(Mutex::new(RInner { state: RState::Looking, tries: 0 })), emit: Arc::new(emit), kill: Arc::new(watch::channel(0).0) }
+        ShareReceiver { o: Arc::new(o), inner: Arc::new(Mutex::new(RInner { state: RState::Looking, tries: 0, checking: 0 })), emit: Arc::new(emit), kill: Arc::new(watch::channel(0).0) }
     }
 
     /// Whether the right sender has been found and the drawing is coming.
     pub fn receiving(&self) -> bool {
         self.inner.lock().unwrap().state == RState::Receiving
+    }
+
+    /// Whether somebody is being talked to right now: the drawing is coming, or the code is being checked with them. The time to find
+    /// a sender is for finding one, so it never cuts off a conversation that has begun.
+    pub fn in_touch(&self) -> bool {
+        let s = self.inner.lock().unwrap();
+        s.state == RState::Receiving || (s.state == RState::Looking && s.checking > 0)
     }
 
     pub fn finished(&self) -> bool {
@@ -444,6 +453,7 @@ impl ShareReceiver {
         let inner = self.inner.clone();
         let max = self.o.max_tries;
         let emit = self.emit.clone();
+        self.inner.lock().unwrap().checking += 1;
         let checked = tokio::select! {
             c = prove_as_receiver(ch, self.o.w, self.o.handshake_ms, move || {
                 let mut s = inner.lock().unwrap();
@@ -455,8 +465,16 @@ impl ShareReceiver {
                 emit(ReceiveEvent::Checking);
                 true
             }) => c,
-            _ = kill.changed() => return,
+            _ = kill.changed() => {
+                let mut s = self.inner.lock().unwrap();
+                s.checking = s.checking.saturating_sub(1);
+                return;
+            }
         };
+        {
+            let mut s = self.inner.lock().unwrap();
+            s.checking = s.checking.saturating_sub(1);
+        }
         match checked {
             Checked::Failed => {}
             Checked::Wrong => {
@@ -533,8 +551,10 @@ impl ShareReceiver {
             (self.emit)(ReceiveEvent::Progress { done: got.len() as u64, total });
         }
         write_frame(&mut writer, t::DONE, &[]).await?;
-        // Let the DONE reach the sender before the connection goes.
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        // Let the DONE reach the sender before the connection goes: wait for the sender to hang up (it does, the moment it has it) rather
+        // than for a fixed moment, which a busy machine can use up before the message is even sent. A sender that does not hang up is let
+        // go after two seconds, with the drawing already in hand.
+        let _ = within(crate::patience::ms(2_000), read_frame(&mut reader, POST_AUTH_MAX)).await;
         Ok(got)
     }
 }
