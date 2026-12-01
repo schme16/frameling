@@ -46,7 +46,6 @@ fn on(c: &Sto, f: impl Fn(&Store) -> bool + 'static) -> impl Fn() -> bool + 'sta
 /// Registers every command here. `register` is the shell's table.
 pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hub>) {
     super::motions::register(table, store, hubp);
-    super::motions::register_tween(table, store, hubp);
     // A command with a plain run, an optional rule for when it is on and an optional tick.
     let mut add = |id: &str, h: Handler| table.register(id, h);
     let run_say = {

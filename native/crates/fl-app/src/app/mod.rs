@@ -1,5 +1,6 @@
 //! The app, one folder per part: the shell (themes, menus, palette, keys) in `shell/`, the canvas in `canvas/`, the timeline in `timeline/`.
 
+pub mod about;
 pub mod boards;
 pub mod canvas;
 pub mod colours;
@@ -15,12 +16,15 @@ pub mod files;
 pub mod help;
 pub mod flow;
 pub mod history;
+pub mod help_cmds;
 pub mod host;
 pub mod brush_import;
 pub mod imports;
 pub mod layers;
 pub mod lipsync;
 pub mod mascot;
+pub mod notes;
+pub mod nudge;
 pub mod onboarding;
 pub mod palette;
 pub mod particles;

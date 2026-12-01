@@ -191,7 +191,4 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, cmds: &Que
     table.register("select.save", Handler::new(move || st1.ask(Ask::SaveSelection)).enabled(can(store, edge_ready)).reason(|| Some(NEED_SOMETHING_PICKED.to_string())));
     let st1 = st.clone();
     table.register("select.saved", Handler::new(move || st1.ask(Ask::Saved)));
-
-    // Invert works on pixel selections, which come with the pixel work: until then it says so.
-    table.register("select.invert", Handler::new(|| {}).enabled(|| false).reason(|| Some("Inverting a selection works on a pixel layer. Pick one first.".to_string())));
 }

@@ -22,9 +22,12 @@ pub mod prop_keys;
 pub mod refs;
 pub mod retime;
 pub mod motions;
-pub mod tween_ops;
+pub mod notes_ops;
+pub mod symbol_ops;
 pub mod symbols_make;
+pub mod reference_ops;
 pub mod tidy;
+pub mod trim_ops;
 
 use serde_json::{Map, Value};
 
