@@ -34,11 +34,26 @@ fn main() -> eframe::Result {
     if std::env::var_os("FRAMELING_NO_VSYNC").is_some() {
         wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
     }
+    // Hardware drawing switched off (the setting, the gpu-off file or FRAMELING_GPU=off): ask for a software adapter when there is one.
+    if app::perf::report::started_off() {
+        if let eframe::egui_wgpu::WgpuSetup::CreateNew(c) = &mut wgpu_options.wgpu_setup {
+            c.native_adapter_selector = Some(std::sync::Arc::new(|adapters, _| {
+                adapters.iter().find(|a| a.get_info().device_type == eframe::wgpu::DeviceType::Cpu).or_else(|| adapters.first()).cloned().ok_or_else(|| "no graphics adapter found".to_string())
+            }));
+        }
+    }
     let options = eframe::NativeOptions {
         wgpu_options,
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default().with_inner_size([w, h]).with_title("Frameling"),
         ..Default::default()
     };
-    eframe::run_native("Frameling", options, Box::new(move |cc| Ok(Box::new(App::new(cc, args.clone())))))
+    let out = eframe::run_native("Frameling", options, Box::new(move |cc| Ok(Box::new(App::new(cc, args.clone())))));
+    // Restart now (Preferences > Performance): the same program, with the same arguments, once this one has closed.
+    if app::perf::report::RESTART.load(std::sync::atomic::Ordering::SeqCst) {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).args(std::env::args_os().skip(1)).spawn();
+        }
+    }
+    out
 }

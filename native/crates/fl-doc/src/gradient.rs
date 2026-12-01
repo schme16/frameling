@@ -106,3 +106,146 @@ pub fn blend_gradient(a: Option<&Value>, b: Option<&Value>, t: f64) -> Option<Va
         ("to", jv::xy(l(f(at_, "x"), f(bt, "x")), l(f(at_, "y"), f(bt, "y")))),
     ]))
 }
+
+// ---------------------------------------------------------------- what the colour boxes hold
+
+/// `GradientStyle`: the colours and the direction a colour box holds, but no position (that comes from the shape).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Style {
+    /// `linear`, `radial`, `angular` or `diamond`.
+    pub kind: String,
+    pub stops: Vec<Stop>,
+    /// Degrees, 0 = left to right, 90 = top to bottom. For angular, the direction the sweep starts in.
+    pub angle: f64,
+}
+
+impl Style {
+    /// A style from its saved form, or None when it isn't one (a kind we don't know, fewer than two stops, a stop that isn't right).
+    pub fn from_json(v: &Value) -> Option<Style> {
+        let kind = s(v, "kind").filter(|k| matches!(*k, "linear" | "radial" | "angular" | "diamond"))?;
+        let stops = v.get("stops").and_then(Value::as_array).filter(|a| a.len() >= 2)?;
+        if !stops.iter().all(|x| x.get("at").is_some_and(Value::is_number) && x.get("color").is_some_and(Value::is_string)) {
+            return None;
+        }
+        let angle = v.get("angle").and_then(Value::as_f64).filter(|a| a.is_finite()).unwrap_or(0.0);
+        Some(Style { kind: kind.to_string(), stops: sorted_stops(stops), angle })
+    }
+
+    pub fn to_json(&self) -> Value {
+        obj(vec![("kind", Value::String(self.kind.clone())), ("stops", stops_json(&self.stops)), ("angle", num(self.angle))])
+    }
+
+    /// `firstColor`: the colour the box's plain colour follows.
+    pub fn first_color(&self) -> String {
+        first_color(&self.stops)
+    }
+}
+
+pub fn stops_json(stops: &[Stop]) -> Value {
+    Value::Array(stops.iter().map(|x| obj(vec![("at", num(x.at)), ("color", Value::String(x.color.clone()))])).collect())
+}
+
+/// `firstColor`: the colour of the first stop in order.
+pub fn first_color(stops: &[Stop]) -> String {
+    let mut v: Vec<Stop> = stops.to_vec();
+    v.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
+    v.first().map_or("#000000".to_string(), |x| x.color.clone())
+}
+
+/// `placeGradient`: lays a style over a box (x0, y0, x1, y1). Linear runs edge to edge through the middle at the style's angle, radial
+/// starts in the middle and reaches the furthest corner's side, and an angular or diamond one starts in the middle too.
+pub fn place_gradient(style: &Style, b: (f64, f64, f64, f64)) -> Value {
+    let (cx, cy) = ((b.0 + b.2) / 2.0, (b.1 + b.3) / 2.0);
+    let a = style.angle * std::f64::consts::PI / 180.0;
+    let (dx, dy) = (fl_geom::jsmath::cos(a), fl_geom::jsmath::sin(a));
+    let (hw, hh) = ((b.2 - b.0) / 2.0, (b.3 - b.1) / 2.0);
+    let stops: Vec<Stop> = {
+        let mut v = style.stops.clone();
+        v.iter_mut().for_each(|x| x.at = clamp01(x.at));
+        v.sort_by(|a, b| a.at.partial_cmp(&b.at).unwrap_or(std::cmp::Ordering::Equal));
+        v
+    };
+    if matches!(style.kind.as_str(), "radial" | "angular" | "diamond") {
+        let r = max(max(hw, hh), 0.5);
+        return obj(vec![("kind", Value::String(style.kind.clone())), ("stops", stops_json(&stops)), ("from", jv::xy(cx, cy)), ("to", jv::xy(cx + dx * r, cy + dy * r))]);
+    }
+    // Half the box's extent along the direction, so the first and last colours land exactly on the edges.
+    let reach = max(0.5, dx.abs() * hw + dy.abs() * hh);
+    obj(vec![("kind", "linear".into()), ("stops", stops_json(&stops)), ("from", jv::xy(cx - dx * reach, cy - dy * reach)), ("to", jv::xy(cx + dx * reach, cy + dy * reach))])
+}
+
+/// `styleOf`: the style (no position) of a placed gradient.
+pub fn style_of(g: &Value) -> Style {
+    let (fr, to) = (&g["from"], &g["to"]);
+    let angle = round(fl_geom::jsmath::atan2(f(to, "y") - f(fr, "y"), f(to, "x") - f(fr, "x")) * 180.0 / std::f64::consts::PI);
+    Style { kind: s(g, "kind").unwrap_or("linear").to_string(), stops: sorted_stops(list(g, "stops")), angle }
+}
+
+/// `stopsKey`: the colours and kind of a gradient, in a stable string. Where the ends sit is left out: it belongs to each shape.
+pub fn stops_key(g: &Value) -> String {
+    let parts: Vec<String> = sorted_stops(list(g, "stops")).iter().map(|x| format!("{}={}", fl_geom::js::num_to_string(round(x.at * 1000.0) / 1000.0), x.color.to_lowercase())).collect();
+    format!("{}:{}", s(g, "kind").unwrap_or(""), parts.join(","))
+}
+
+/// What a set of shapes holds for one side (fill or stroke): nothing to edit, plain colours, one shared gradient, or a mix.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SharedPaint {
+    None,
+    Plain,
+    Same(Style),
+    Differ(usize),
+}
+
+/// `sharedPaint`: `list` has one entry per shape that can have that paint (a gradient, or None for a plain colour). Shapes with the same
+/// colours count as one gradient, wherever their ends sit.
+pub fn shared_paint(list_: &[Option<&Value>]) -> SharedPaint {
+    if list_.is_empty() {
+        return SharedPaint::None;
+    }
+    let Some(first) = list_.iter().find_map(|g| g.filter(|g| jv::truthy(Some(g)))) else { return SharedPaint::Plain };
+    let key = stops_key(first);
+    if list_.iter().all(|g| g.filter(|g| jv::truthy(Some(g))).is_some_and(|g| stops_key(g) == key)) {
+        return SharedPaint::Same(style_of(first));
+    }
+    SharedPaint::Differ(list_.len())
+}
+
+/// What a set of shapes holds for one side when it is a plain colour: nothing, one shared colour, or a mix.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SharedColour {
+    None,
+    Same(String),
+    Differ(usize),
+}
+
+/// `sharedColour`: the same colour in any letter case counts as the same.
+pub fn shared_colour(list_: &[String]) -> SharedColour {
+    let Some(first) = list_.first() else { return SharedColour::None };
+    let key = first.to_lowercase();
+    if list_.iter().all(|c| c.to_lowercase() == key) {
+        return SharedColour::Same(first.clone());
+    }
+    SharedColour::Differ(list_.len())
+}
+
+/// `starterStops`: two stops, the other colour to the base one, as a first gradient to start from.
+pub fn starter_stops(base: &str, other: &str) -> Vec<Stop> {
+    vec![Stop { at: 0.0, color: other.to_string() }, Stop { at: 1.0, color: base.to_string() }]
+}
+
+/// A lighter version of a colour, for the second colour of a new gradient (65 percent of the way to white).
+pub fn lighter(c: &str) -> String {
+    let base: String = c.chars().take(7).collect();
+    color_at(&[Stop { at: 0.0, color: base }, Stop { at: 1.0, color: "#ffffff".into() }], 0.65)
+}
+
+/// A new two-colour style that starts from one plain colour. An angular one comes back to its first colour, so the sweep has no seam.
+pub fn new_style(kind: &str, plain: &str) -> Style {
+    let (p, l) = (plain.to_string(), lighter(plain));
+    let stops = match kind {
+        "angular" => vec![Stop { at: 0.0, color: p.clone() }, Stop { at: 0.5, color: l }, Stop { at: 1.0, color: p }],
+        "radial" | "diamond" => vec![Stop { at: 0.0, color: l }, Stop { at: 1.0, color: p }],
+        _ => vec![Stop { at: 0.0, color: p }, Stop { at: 1.0, color: l }],
+    };
+    Style { kind: kind.to_string(), stops, angle: 0.0 }
+}

@@ -497,6 +497,9 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
   t.pressSide = (side: 'pixel' | 'vector') => void E.mode.pressSide(side);
   t.goToSide = (side: 'pixel' | 'vector') => void E.mode.goToSide(side);
   t.makeTween = (layerId?: string, frame?: number, kind?: 'classic' | 'shape') => E.symops.makeTween(layerId, frame, kind);
+  // Symbols made from a layer's drawings (the commands Make a symbol from the whole animation, and from a pixel drawing).
+  t.makeSymbolFromFrames = (layerId?: string, celIds?: string[], name?: string) => E.symops.makeSymbolFromFrames({ layerId, celIds, name });
+  t.makeSymbolFromPixels = (layerId?: string, name?: string) => E.symops.makeSymbolFromPixels(layerId, name);
   return t;
 }
 
@@ -1418,6 +1421,15 @@ function handScripts(): void {
   S('tween-pixels', 'h-tween', { frame: 0, layer: 'Pix' }, {}, [op('makeTween', 'Pix', 0), undo, redo, undo, op('makeTween', 'Pix', 4), op('makeTween', 'Pix', 10), undo, undo]);
   S('tween-pixels-a-lone-key', 'h-tween', { frame: 0, layer: 'PixOne' }, {}, [op('makeTween', 'PixOne', 0), undo, op('makeTween', 'PixOne', 3), undo, redo]);
   S('tween-pixels-shared-and-locked-palette', 'h-tween', { frame: 0, layer: 'PixShared' }, {}, [op('makeTween', 'PixShared', 0), undo, op('makeTween', 'PixShared', 4), op('makeTween', 'PixShared', 8), undo, undo]);
+
+  // ---- symbols made from a layer's drawings
+  S('symbols-frames-vector', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [op('makeSymbolFromFrames'), undo, redo, undo, op('makeSymbolFromFrames', 'Vec', ['v2']), undo, op('makeSymbolFromFrames', 'Vec', ['v1', 'v2'], 'Walk')]);
+  S('symbols-frames-vector-keys-with-symbols', 'h-tween', { frame: 0, layer: 'Sym' }, {}, [op('makeSymbolFromFrames'), undo, op('makeSymbolFromFrames', 'Sym', ['s2k', 's3k']), undo]);
+  S('symbols-frames-vector-shared-drawing', 'h-tween', { frame: 0, layer: 'Same' }, {}, [op('makeSymbolFromFrames'), undo, op('makeSymbolFromFrames', 'Same', ['m1']), undo, op('makeSymbolFromFrames', 'One'), op('makeSymbolFromFrames', 'Lone')]);
+  S('symbols-frames-pixels', 'h-tween', { frame: 0, layer: 'Pix' }, {}, [op('makeSymbolFromFrames'), undo, redo, undo, op('makeSymbolFromFrames', 'Pix', ['x1', 'x2']), undo, op('makeSymbolFromFrames', 'Pix', ['x3']), undo]);
+  S('symbols-frames-pixels-one-and-shared', 'h-tween', { frame: 0, layer: 'PixOne' }, {}, [op('makeSymbolFromFrames'), undo, op('makeSymbolFromFrames', 'PixShared'), undo, op('makeSymbolFromFrames', 'PixShared', ['w1']), undo, op('makeSymbolFromFrames', 'PixBlank'), undo]);
+  S('symbols-frames-refused', 'h-tween', { frame: 0, layer: 'Blank' }, {}, [op('makeSymbolFromFrames'), op('makeSymbolFromFrames', 'Lk'), op('makeSymbolFromFrames', 'Rig'), op('makeSymbolFromFrames', 'Cam'), op('makeSymbolFromFrames', 'nope')]);
+  S('symbols-pixel-drawing', 'h-tween', { frame: 0, layer: 'Pix' }, {}, [op('makeSymbolFromPixels'), undo, op('makeSymbolFromPixels', 'PixOne'), undo, op('makeSymbolFromPixels', 'PixShared', 'Brick'), undo, redo, op('makeSymbolFromPixels', 'PixBlank'), op('makeSymbolFromPixels', 'Vec'), op('makeSymbolFromPixels', 'Lk')]);
 
   // ---- pasting keys between vector and pixel layers, and between pixel sizes
   S('cross-vector-to-pixel', 'h-cross', { frame: 0, layer: 'Mid' }, {}, [

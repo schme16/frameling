@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use fl_format::load::js::Obj;
 use fl_format::load::Blobs;
 use fl_format::variations::{alias_id, resolve_content};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use super::*;
 use crate::doc::BlobCopy;
@@ -279,4 +279,80 @@ pub fn change_variation(d: &mut Value, vid: &str, change: &dyn Fn(&Value) -> Val
         }
     }
     true
+}
+
+// ---------------------------------------------------------------- sizing a variation
+
+/// The id of the layer a variation makes to frame a different size when its original has no camera (`framingLayerId`).
+pub fn framing_layer_id(vid: &str) -> String {
+    format!("frame-{vid}")
+}
+
+/// `setVariationSize`: gives a variation another size, and frames the original's picture in it with a camera layer made for the purpose.
+/// `Fill` covers the new picture and crops what hangs over; `Bars` shows the whole original. The original's own size takes the framing
+/// back off. Ok(false) when it isn't a variation. The error is a plain sentence: a variation of an original that has a camera of its own
+/// frames by zooming each of the camera's keys, which the native app does not do yet.
+pub fn set_variation_size(d: &mut Value, vid: &str, w: f64, h: f64, mode: super::fit::FitMode) -> Result<bool, String> {
+    let Some(a) = find_artboard(d, vid).filter(|a| has(a, "variationOf")) else { return Ok(false) };
+    let Some(src) = source_of(d, &a) else { return Ok(false) };
+    let Some(base) = base_of(d, &src) else { return Ok(false) };
+    let (nw, nh) = (w.round().max(1.0), h.round().max(1.0));
+    let (bw, bh) = (f(&base, "width"), f(&base, "height"));
+    let same = nw == bw && nh == bh;
+    if !same && list(&base, "layers").iter().any(|l| s(l, "kind") == Some("camera") && has(l, "visible")) {
+        return Err("This animation has a camera of its own, so cutting a variation to another size needs each of the camera's keys zoomed. That comes later in the native app. The speed and the background work now.".to_string());
+    }
+    let k = if same { 1.0 } else { super::fit::fit_placement(bw, bh, nw, nh, mode).k };
+    let fid = framing_layer_id(vid);
+    let cur = if has(&a, "content") { a["content"].clone() } else { take_content(d) };
+    let old_drawing = list(&cur, "layers").iter().find(|l| s(l, "id") == Some(fid.as_str())).and_then(|l| list(l, "cels").first().cloned()).and_then(|c| s(&c, "drawingId").map(String::from));
+    // A closed variation is worked on with a drawing of its own for every key, so the framing's key is the variation's own copy of it.
+    let closed = has(&a, "content");
+    let drawing_id = match old_drawing {
+        Some(o) if closed && d["drawings"].get(&o).is_some() && fl_format::variations::split_alias(&o).map(|x| x.1) != Some(vid) => alias_id(&o, vid),
+        Some(o) => o,
+        None => crate::doc::uid("v"),
+    };
+    let length = f(&cur, "length").max(1.0);
+    if !same {
+        // The camera key the framing is made of lives in the document's drawings under its own id. Today's writes it the first time, and after
+        // that only when it is the variation's own copy of another drawing and has changed; kept so both apps agree (a variation framed again
+        // on the open stage keeps the zoom it was first given).
+        let cam = json!({"id": drawing_id, "kind": "camera", "view": {"x": bw / 2.0, "y": bh / 2.0, "zoom": k, "rotation": 0}});
+        if let Some(Value::Object(ds)) = d.as_object_mut().map(|o| o.entry("drawings").or_insert_with(|| json!({}))) {
+            if !ds.contains_key(&drawing_id) {
+                ds.insert(drawing_id.clone(), cam);
+            } else if let Some((orig, _)) = fl_format::variations::split_alias(&drawing_id).filter(|x| x.1 == vid) {
+                if ds.get(orig).map(|o| &o["view"]) != Some(&cam["view"]) {
+                    ds.insert(drawing_id.clone(), cam);
+                }
+            }
+        }
+    }
+    let (did, fid2) = (drawing_id.clone(), fid.clone());
+    let change = move |c: &Value| -> Value {
+        let mut out = c.clone();
+        set_key(&mut out, "width", crate::jv::num(nw));
+        set_key(&mut out, "height", crate::jv::num(nh));
+        let mut layers: Vec<Value> = list(c, "layers").iter().filter(|l| s(l, "id") != Some(fid2.as_str())).cloned().collect();
+        if !same {
+            layers.push(json!({"id": fid2, "name": "Framing", "kind": "camera", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": format!("{fid2}-key"), "start": 0, "length": crate::jv::num(length), "drawingId": did}]}));
+        }
+        set_key(&mut out, "layers", Value::Array(layers));
+        out
+    };
+    if !change_variation(d, vid, &change) {
+        return Ok(false);
+    }
+    let Some(i) = idx_of(d, vid) else { return Ok(false) };
+    let t = &mut boards_mut(d)[i];
+    if same {
+        del_key(t, "framing");
+    } else {
+        let num = fl_geom::js::num_to_string;
+        let view = format!("{{\"x\":{},\"y\":{},\"zoom\":{},\"rotation\":0}}", num(bw / 2.0), num(bh / 2.0), num(k));
+        let sig = format!("[[\"{fid}\",true,[[\"{fid}-key\",0,{},{view}]]]]", num(length));
+        set_key(t, "framing", json!({"mode": if mode == super::fit::FitMode::Fill { "fill" } else { "bars" }, "sig": sig}));
+    }
+    Ok(true)
 }

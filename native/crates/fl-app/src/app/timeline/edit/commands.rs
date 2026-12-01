@@ -57,6 +57,59 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
     };
     let run_say = Rc::new(run_say);
 
+    // ---- symbols (Make a symbol, Draw inside it, Back out)
+    {
+        let hub = hubp.clone();
+        let (st, pn) = (store.clone(), panel.clone());
+        add("symbols.make", Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            let keys = pn.try_borrow().map(|p| p.tl.keys.clone()).unwrap_or_default();
+            super::symbols::make_from_selection(&mut s, &hub, &keys);
+        }));
+        let (st, pn, hub) = (store.clone(), panel.clone(), hubp.clone());
+        add("symbols.makeFrames", Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            let lid = active(&s).map(|l| s_or_empty(l, "id").to_string());
+            let picked = lid.as_deref().zip(pn.try_borrow().ok()).map(|(l, p)| super::symbols::picked_keys(&p.tl.keys, l)).unwrap_or_default();
+            super::symbols::make_frames(&mut s, &hub, None, &picked);
+        }).enabled({
+            let pn = panel.clone();
+            on(store, move |s| {
+                let picked = active(s).zip(pn.try_borrow().ok()).map(|(l, p)| super::symbols::picked_keys(&p.tl.keys, s_or_empty(l, "id"))).unwrap_or_default();
+                super::symbols::animation_here(s, &picked)
+            })
+        }));
+        let (st, hub) = (store.clone(), hubp.clone());
+        add("symbols.makeOne", Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            super::symbols::make_one(&mut s, &hub);
+        }).enabled({
+            let pn = panel.clone();
+            on(store, move |s| {
+                let picked = active(s).zip(pn.try_borrow().ok()).map(|(l, p)| super::symbols::picked_keys(&p.tl.keys, s_or_empty(l, "id"))).unwrap_or_default();
+                super::symbols::animation_here(s, &picked)
+            })
+        }));
+        let (st, hub) = (store.clone(), hubp.clone());
+        add("symbols.edit", Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            super::symbols::edit_instance(&mut s, &hub);
+        }).enabled(on(store, super::symbols::can_edit_instance)));
+        for (id, levels) in [("symbols.exit", 1usize), ("symbols.exitAll", usize::MAX)] {
+            let st = store.clone();
+            add(id, Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    super::symbols::leave(&mut s, levels);
+                }
+            }).enabled(on(store, super::symbols::inside)));
+        }
+        let (st, hub) = (store.clone(), hubp.clone());
+        add("symbols.deleteUnused", Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            super::symbols::delete_unused(&mut s, &hub, &st);
+        }).enabled(on(store, super::symbols::has_symbols)));
+    }
+
     // ---- keys and frames
     {
         let (st, hub) = (store.clone(), hubp.clone());

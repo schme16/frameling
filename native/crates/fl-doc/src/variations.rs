@@ -858,6 +858,12 @@ fn only_added_swatches(before: &Value, next: &Value) -> bool {
     b.len() >= a.len() && a.iter().zip(b).all(|(x, y)| eq(x, y))
 }
 
+/// `sharedEditNote`: the sentence to say when the open artboard is a variation and something it shares (`symbols`, `swatches`, `folders`,
+/// `tileset`, `palette`) is about to be changed, else None.
+pub fn shared_edit_note(doc: &Value, what: &str) -> Option<&'static str> {
+    doc.as_object().filter(|o| editing_variation(o)).and_then(|_| shared_note(what))
+}
+
 /// The guard: a change that writes what a variation shares is refused whole, with the sentence, so no edit is lost or
 /// leaks into the original. Adding a swatch is let through (it is shared and harmless: the original gets it too);
 /// changing or removing one is not.

@@ -89,6 +89,7 @@ pub fn apply_edit(r: &Value, e: &RepeatEdit, bbox: Option<(f64, f64, f64, f64)>,
                 out["dy"] = json!(round(b.3));
             }
         }
+        RepeatEdit::Drag { id, to, from, steps, .. } => return super::repeat_tool::dragged(r, *id, *to, *from, *steps),
         RepeatEdit::SwitchTo(to) => {
             if kind != to {
                 if let Some(b) = bbox {

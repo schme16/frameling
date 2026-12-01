@@ -182,6 +182,7 @@ pub mod widgets;
 pub mod state;
 pub mod repeat_ops;
 pub mod repeat_panel;
+pub mod repeat_tool;
 pub mod saved;
 #[cfg(test)]
 mod tests;

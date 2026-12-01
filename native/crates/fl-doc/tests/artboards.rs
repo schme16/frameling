@@ -165,6 +165,10 @@ fn run_scene(sc: &Value) {
                 "variation" => {
                     ops.make_variation(opt_id().as_deref());
                 }
+                "size" => {
+                    let mode = if a.get("frame").and_then(Value::as_str) == Some("bars") { fl_doc::boards::fit::FitMode::Bars } else { fl_doc::boards::fit::FitMode::Fill };
+                    let _ = ops.size_variation(opt_id().as_deref(), a["w"].as_f64().unwrap(), a["h"].as_f64().unwrap(), mode, a["label"].as_str().unwrap());
+                }
                 "detach" => {
                     ops.detach(opt_id().as_deref());
                 }

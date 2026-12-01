@@ -230,13 +230,19 @@ impl PageSettings {
         if nothing {
             return true;
         }
-        if size_changed && fm.on_variation {
-            // A variation's size is only its picture (a camera frames the art): that comes with the variations work.
-            shell.asks.toast("Changing the size of a variation comes with the variations work. Open its original to change the page. The speed, the dots per inch and the background work now.", ToastOpts::default());
-            self.form = Some(fm);
-            return false;
+        // A variation's size is only its picture (a camera frames the art), so it goes the way dragging its edge does, framed on its original.
+        let open_variation = (size_changed && fm.on_variation).then(|| fl_doc::boards::active_id(&doc));
+        let frame_mode = fl_doc::boards::fit::FitMode::from_word(&shell.prefs_win.choices.current_choice("variations.frame").unwrap_or_else(|| "fill".into()));
+        if let Some(open) = &open_variation {
+            // Tried on a copy first, so a refusal leaves the window open with the drawing untouched.
+            let mut probe = doc.clone();
+            if let Err(why) = fl_doc::boards::variation_ops::set_variation_size(&mut probe, open, w, h, frame_mode) {
+                shell.asks.toast(&why, ToastOpts::default());
+                self.form = Some(fm);
+                return false;
+            }
         }
-        let resized = size_changed.then(|| {
+        let resized = (size_changed && open_variation.is_none()).then(|| {
             let blobs = &self.store.borrow().blobs;
             if fm.mode == Mode::Canvas { resize_canvas_with(&doc, &self.kinds, w, h, ANCHORS[fm.anchor], blobs) } else { scale_artwork_with(&doc, &self.kinds, w, h, blobs) }
         });
@@ -250,6 +256,9 @@ impl PageSettings {
         st.update(
             label,
             |d| {
+                if let Some(open) = &open_variation {
+                    let _ = fl_doc::boards::variation_ops::set_variation_size(d.root(), open, w, h, frame_mode);
+                }
                 if let Some(n) = &next {
                     for key in ["width", "height", "layers", "drawings", "folders", "guides"] {
                         if let Some(v) = n.get(key) {
@@ -272,6 +281,9 @@ impl PageSettings {
         if let Some(n) = next {
             shell.request("view.fit");
             shell.asks.toast(&format!("The page is now {}.", eo::format_size(f(&n, "width"), f(&n, "height"), &shell.prefs.units, dpi)), ToastOpts::default());
+        } else if open_variation.is_some() {
+            shell.request("view.fit");
+            shell.asks.toast(&format!("The page is now {}.", eo::format_size(w, h, &shell.prefs.units, dpi)), ToastOpts::default());
         }
         true
     }

@@ -5,6 +5,8 @@
 //!
 //! Left for the gradient tool: the Linear, Radial, Angular and Diamond tiles (they are shown and greyed), and recolouring selected shapes.
 
+mod gradient_ui;
+pub mod gradients;
 mod paint;
 mod recent;
 
@@ -46,6 +48,16 @@ enum Act {
     RenameSwatch(String, String),
     RemoveSwatch(String),
     Eyedropper,
+    /// A tile of the kinds row: `solid`, `linear`, `radial`, `angular` or `diamond`.
+    Kind(&'static str),
+    StopSelect(usize),
+    StopMove(usize, f64),
+    StopAdd(f64),
+    StopRemove(usize),
+    Reverse,
+    Angle(f64),
+    MatchGradients,
+    MatchColours,
 }
 
 pub struct ColoursPanel {
@@ -61,6 +73,12 @@ pub struct ColoursPanel {
     menu: Option<SwatchMenu>,
     /// The fill colour that goes with the theme, for the default pair.
     theme_fill: Rc<RefCell<String>>,
+    /// What the boxes hold as gradients, shared with the commands and the drawing tools.
+    wells: gradients::Handle,
+    /// The Pixel workspace's plain Paint and Back wells are on (no gradients there).
+    pixel_wells: Rc<std::cell::Cell<bool>>,
+    /// The marker being dragged along the gradient bar.
+    drag: Option<usize>,
 }
 
 struct SwatchMenu {
@@ -70,8 +88,8 @@ struct SwatchMenu {
 }
 
 impl ColoursPanel {
-    pub fn new(recent: Rc<RefCell<Recent>>, theme_fill: Rc<RefCell<String>>) -> ColoursPanel {
-        ColoursPanel { recent, picker: None, shown: String::new(), hex: String::new(), hex_bad: false, pct: String::new(), height: 560.0, menu: None, theme_fill }
+    pub fn new(recent: Rc<RefCell<Recent>>, theme_fill: Rc<RefCell<String>>, wells: gradients::Handle, pixel_wells: Rc<std::cell::Cell<bool>>) -> ColoursPanel {
+        ColoursPanel { recent, picker: None, shown: String::new(), hex: String::new(), hex_bad: false, pct: String::new(), height: 560.0, menu: None, theme_fill, wells, pixel_wells, drag: None }
     }
 }
 
@@ -120,8 +138,16 @@ impl ColoursPanel {
         };
         let stroke = if stroke_on { Some(color.clone()) } else { None };
         let now = if well == "fill" { fill.clone() } else { stroke.clone() };
-        // The picker shows the box in front; when that is none, the outline colour so there is somewhere to start.
-        let colour = now.clone().unwrap_or_else(|| color.clone());
+        // What the picked shapes (or the box) hold on this side: a gradient, a colour, a mix, or nothing.
+        let wid = gradients::Well::of(&well);
+        let (view, stop) = {
+            let mut st = cx.store.borrow_mut();
+            let ctx = gradients::Ctx { store: &mut st, choices: &cx.shell.prefs_win.choices, wells: &self.wells, pixel_wells: self.pixel_wells.get() };
+            (ctx.view(wid), ctx.wells.borrow().stop[usize::from(wid == gradients::Well::Stroke)])
+        };
+        // The picker shows the box in front; when that is none, the outline colour so there is somewhere to start. On a gradient it shows the marker being edited.
+        let stop_colour = view.style().map(|g| g.stops[stop.min(g.stops.len() - 1)].color.clone());
+        let colour = stop_colour.or_else(|| if let gradients::View::Colour { color, .. } = &view { Some(color.clone()) } else { None }).unwrap_or_else(|| now.clone().unwrap_or_else(|| color.clone()));
         let animated = cx.store.borrow().doc().get("length").and_then(Value::as_f64).unwrap_or(1.0) > 1.0;
         let w = ui.available_width();
 
@@ -144,8 +170,12 @@ impl ColoursPanel {
         ui.add_space(GAP);
 
         // ---- what it is made of
-        paint::kinds(ui, s, &colour, now.is_none(), acts);
+        paint::kinds(ui, s, &colour, now.is_none() && !matches!(view, gradients::View::Colour { .. } | gradients::View::Selection { .. } | gradients::View::Colours { .. } | gradients::View::Differ { .. }), view.kind(), self.pixel_wells.get(), acts);
         ui.add_space(GAP + 2.0);
+        if !self.pixel_wells.get() {
+            gradient_ui::editor(ui, s, &view, wid, stop, &mut self.drag, acts);
+            ui.add_space(GAP);
+        }
 
         // ---- the picker
         self.picker_ui(ui, cx, s, &colour, acts, &tool);
@@ -444,30 +474,63 @@ impl ColoursPanel {
     }
 
     /// Does what the controls asked, now the drawing of them is over.
+    fn well_of(ctx: &gradients::Ctx) -> gradients::Well {
+        gradients::Well::of(&ctx.store.ui().active_well.clone())
+    }
+
+    /// Runs something that changes the colours and the picked shapes (the store is free while the panel is not drawing).
+    fn with_ctx(&self, cx: &mut PanelCx<'_>, f: impl FnOnce(&mut gradients::Ctx)) {
+        let mut st = cx.store.borrow_mut();
+        let mut ctx = gradients::Ctx { store: &mut st, choices: &cx.shell.prefs_win.choices, wells: &self.wells, pixel_wells: self.pixel_wells.get() };
+        f(&mut ctx);
+    }
+
     fn apply(&mut self, acts: Vec<Act>, cx: &mut PanelCx<'_>) {
         for a in acts {
             match a {
                 Act::Well(w) => cx.store.borrow_mut().set_ui_with(|u| u.active_well = w.to_string()),
-                Act::Colour(h) => {
-                    cx.store.borrow_mut().set_ui_with(|u| {
-                        c::set_active_colour(u, &h);
-                    });
-                }
+                Act::Colour(h) => self.with_ctx(cx, |ctx| ctx.pick_colour(&h)),
                 Act::Used => {
                     let col = c::picker_colour(cx.store.borrow().ui());
                     self.recent.borrow_mut().note(&col);
+                    self.wells.borrow_mut().end_gesture();
                 }
-                Act::Swap => cx.store.borrow_mut().set_ui_with(c::swap_colours),
+                Act::Swap => self.with_ctx(cx, |ctx| ctx.swap_boxes()),
                 Act::Reset => {
                     let f = self.theme_fill.borrow().clone();
-                    cx.store.borrow_mut().set_ui_with(|u| c::reset_colours(u, &f));
+                    self.with_ctx(cx, |ctx| ctx.reset_boxes(&f));
                 }
-                Act::None => cx.store.borrow_mut().set_ui_with(c::set_active_none),
+                Act::None => self.with_ctx(cx, |ctx| ctx.set_none()),
                 Act::Solid(col) => {
-                    cx.store.borrow_mut().set_ui_with(|u| {
-                        c::set_active_colour(u, &col);
-                    });
+                    self.with_ctx(cx, |ctx| ctx.pick_colour(&col));
                     self.recent.borrow_mut().note(&col);
+                }
+                Act::Kind(kind) => {
+                    self.with_ctx(cx, |ctx| {
+                        let w = gradients::Well::of(&ctx.store.ui().active_well.clone());
+                        ctx.set_paint_kind(w, kind);
+                    });
+                    self.wells.borrow_mut().end_gesture();
+                }
+                Act::StopSelect(i) => self.with_ctx(cx, |ctx| ctx.select_stop(Self::well_of(ctx), i)),
+                Act::StopMove(i, at) => {
+                    let mut now = i;
+                    self.with_ctx(cx, |ctx| now = ctx.move_stop(Self::well_of(ctx), i, at));
+                    if self.drag.is_some() {
+                        self.drag = Some(now);
+                    }
+                }
+                Act::StopAdd(at) => self.with_ctx(cx, |ctx| ctx.add_stop(Self::well_of(ctx), at)),
+                Act::StopRemove(i) => self.with_ctx(cx, |ctx| ctx.remove_stop(Self::well_of(ctx), i)),
+                Act::Reverse => self.with_ctx(cx, |ctx| ctx.reverse_stops(Self::well_of(ctx))),
+                Act::Angle(a) => self.with_ctx(cx, |ctx| ctx.set_angle(Self::well_of(ctx), a)),
+                Act::MatchGradients => {
+                    self.with_ctx(cx, |ctx| ctx.match_gradients(Self::well_of(ctx)));
+                    self.wells.borrow_mut().end_gesture();
+                }
+                Act::MatchColours => {
+                    self.with_ctx(cx, |ctx| ctx.match_colours(Self::well_of(ctx)));
+                    self.wells.borrow_mut().end_gesture();
                 }
                 Act::AddSwatch(col) => update_swatches(cx.store, "Add swatch", |v| v.push(c::new_swatch(&col))),
                 Act::RenameSwatch(id, name) => {
@@ -498,8 +561,18 @@ fn update_swatches(store: &Rc<RefCell<Store>>, label: &str, edit: impl FnOnce(&m
 
 fn void<T>(_: T) {}
 
-/// The commands the panel's keys run: X, Shift+X, Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`).
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill: Rc<RefCell<String>>) {
+/// The commands the panel's keys run: X, Shift+X, Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`), and the
+/// gradient commands (an angular or a diamond box, and making picked shapes match).
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill: Rc<RefCell<String>>, wells: &gradients::Handle, choices: &fl_doc::choices::Choices, pixel_wells: &Rc<std::cell::Cell<bool>>) {
+    let run = |table: &mut CommandTable, id: &str, f: Rc<dyn Fn(&mut gradients::Ctx)>| {
+        let (st, wl, ch, px) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
+        table.register(id, Handler::new(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                let mut ctx = gradients::Ctx { store: &mut s, choices: &ch, wells: &wl, pixel_wells: px.get() };
+                f(&mut ctx);
+            }
+        }));
+    };
     let on = |table: &mut CommandTable, id: &str, f: Rc<dyn Fn(&mut fl_doc::store::UiState)>| {
         let st = store.clone();
         table.register(id, Handler::new(move || {
@@ -509,10 +582,53 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill
         }));
     };
     on(table, "colors.toggleWell", Rc::new(c::toggle_well));
-    on(table, "colors.swap", Rc::new(c::swap_colours));
+    run(table, "colors.swap", Rc::new(|ctx| ctx.swap_boxes()));
     let tf = theme_fill.clone();
-    on(table, "colors.reset", Rc::new(move |u| c::reset_colours(u, &tf.borrow())));
-    on(table, "colors.none", Rc::new(c::set_active_none));
+    run(table, "colors.reset", Rc::new(move |ctx| ctx.reset_boxes(&tf.borrow())));
+    run(table, "colors.none", Rc::new(|ctx| ctx.set_none()));
+    for kind in ["angular", "diamond"] {
+        let (st, wl, ch, px) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
+        let (st2, wl2, ch2, px2) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
+        table.register(
+            &format!("colors.{kind}"),
+            Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    let mut ctx = gradients::Ctx { store: &mut s, choices: &ch, wells: &wl, pixel_wells: px.get() };
+                    let w = gradients::Well::of(&ctx.store.ui().active_well.clone());
+                    ctx.set_paint_kind(w, kind);
+                    wl.borrow_mut().end_gesture();
+                }
+            })
+            .enabled(move || st2.try_borrow_mut().map(|mut s| {
+                let ctx = gradients::Ctx { store: &mut s, choices: &ch2, wells: &wl2, pixel_wells: px2.get() };
+                let w = gradients::Well::of(&ctx.store.ui().active_well.clone());
+                !px2.get() && !matches!(ctx.view(w), gradients::View::Nothing { .. }) || false
+            }).unwrap_or(false))
+            .reason(|| Some("Pick a shape that has a fill or an outline first, or click a colour so there is something to blend.".to_string())),
+        );
+    }
+    for (id, gradient, words) in [("colors.matchGradients", true, "Pick shapes with different gradients first."), ("colors.matchColours", false, "Pick shapes with different colours first.")] {
+        let (st, wl, ch, px) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
+        let (st2, wl2, ch2, px2) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
+        table.register(
+            id,
+            Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    let mut ctx = gradients::Ctx { store: &mut s, choices: &ch, wells: &wl, pixel_wells: px.get() };
+                    let w = gradients::Well::of(&ctx.store.ui().active_well.clone());
+                    if gradient { ctx.match_gradients(w) } else { ctx.match_colours(w) }
+                    wl.borrow_mut().end_gesture();
+                }
+            })
+            .enabled(move || st2.try_borrow_mut().map(|mut s| {
+                let many = s.ui().selection.len() > 1;
+                let ctx = gradients::Ctx { store: &mut s, choices: &ch2, wells: &wl2, pixel_wells: px2.get() };
+                let w = gradients::Well::of(&ctx.store.ui().active_well.clone());
+                many && match ctx.view(w) { gradients::View::Differ { .. } => gradient, gradients::View::Colours { .. } => !gradient, _ => false }
+            }).unwrap_or(false))
+            .reason(move || Some(words.to_string())),
+        );
+    }
     let (st, st2) = (store.clone(), store.clone());
     table.register(
         "tools.eyedropper",

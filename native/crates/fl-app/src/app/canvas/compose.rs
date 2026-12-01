@@ -29,11 +29,13 @@ pub struct ViewSettings {
     pub empty_ghost: bool,
     /// Tile mode is on (a copy of the page on every side): how strongly the copies show, 1 being as strong as the page.
     pub tile_copy_alpha: Option<f64>,
+    /// Dragging along the timeline with quick scrubbing on: the onion skins, ghosts and light table are left out until you let go.
+    pub rough: bool,
 }
 
 impl Default for ViewSettings {
     fn default() -> Self {
-        ViewSettings { through_camera: false, camera_while_playing: true, empty_ghost: true, tile_copy_alpha: None }
+        ViewSettings { through_camera: false, camera_while_playing: true, empty_ghost: true, tile_copy_alpha: None, rough: false }
     }
 }
 
@@ -239,8 +241,8 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     // Reference pictures sit at the very back, behind the ghosts and the drawing; exports never draw them.
     sc.ops.extend(fl_render::reference::reference_ops(f.doc, f.blobs, f.frame, &fl_render::View { width: tw, height: th, transform: m.as_coeffs() }));
     let ghost_opts = RenderOptions { background: false, include_hidden: false, camera, flatten: 0.03, dither: false, seams: true };
-    // Playing leaves the onion skins, ghosts and light table out.
-    if !f.playing {
+    // Playing, or a quick scrub, leaves the onion skins, ghosts and light table out.
+    if !f.playing && !f.settings.rough {
         let lt_items = onion::light_table_items(f.doc, f.light_table, f.frame);
         if !lt_items.is_empty() {
             let alpha = f.light_table.map_or(LIGHT_TABLE_OPACITY, |l| l.opacity);

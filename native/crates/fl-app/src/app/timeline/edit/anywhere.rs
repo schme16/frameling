@@ -168,7 +168,12 @@ pub fn can_morph(store: &Store) -> bool {
 
 /// `tween.morph` where in-betweens already are: they turn into a morph (`setTweenKind`).
 pub fn switch_to_morph(store: &mut Store, hub: &Rc<Hub>) {
-    if let Err(why) = hub.run(store, |ops| ops.set_tween_kind(true)) {
+    set_kind(store, hub, true);
+}
+
+/// `setTweenKind`: the in-betweens here become a morph of the shapes (`shape`), or move as whole pieces again. Says why when it can't.
+pub fn set_kind(store: &mut Store, hub: &Rc<Hub>, shape: bool) {
+    if let Err(why) = hub.run(store, |ops| ops.set_tween_kind(shape)) {
         hub.warn(&why);
     }
 }
