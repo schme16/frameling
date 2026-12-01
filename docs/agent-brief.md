@@ -43,6 +43,10 @@ scripts/shoot.cjs (screenshots: off-screen window, `?debug` exposes window.__fra
 - Run every screenshot, recording, Electron check and test inside xvfb, never on the user's desktop:
   `xvfb-run -a -s "-screen 0 1600x1000x24" <command>` (add `SHOT_SHOW=1` for scripts/shoot.cjs and scripts/docs/record.cjs).
   If a harness fails under xvfb, fix the harness rather than using the live display.
+- Every run of the native app (shots, clips, harnesses, manual checks) sets `FRAMELING_CONFIG_DIR` to a throwaway
+  folder of your own, so nothing lands in the user's real `~/.config/frameling` (settings, recent files, crash notes,
+  plugins, keys). Never wrap cargo in `timeout`: a kill mid-build corrupts the incremental cache.
+- Never switch the gh account. If the commit hook blocks you, stage everything and say so.
 - Videos must be H.264 (libx264, yuv420p, even dimensions); the user can't play AV1.
 - Clean up only your OWN runs. Never `pkill Xvfb`, `pkill -f electron` or anything else that sweeps by name: other
   agents are working on this machine at the same time, and a blanket kill takes their harness down mid-run. Kill the
