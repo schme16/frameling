@@ -127,7 +127,26 @@ pub struct Context<'a> {
     pub hand: bool,
     /// Four numbers in 0 to 1 for this stroke's tremor.
     pub phases: [f64; 4],
+    /// What an Alt press does with the tool in hand.
+    pub alt_press: AltUse,
 }
+
+/// What a press with Alt held does with the tool picked (`altTurnPress`, `altPicks`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum AltUse {
+    /// Alt is the tool's own (shapes draw from the middle, selections take away).
+    #[default]
+    Tool,
+    /// A free tool: the press waits, a drag turns the view, a click is the tool's own press.
+    Turn,
+    /// A free tool on a pixel layer: as above, but the click picks a colour instead.
+    Pick,
+}
+
+/// How far a mouse may wobble during a press and still be a click, in screen pixels.
+pub const TURN_SLOP_MOUSE: f64 = 6.0;
+/// The same for a pen: a hand holding a pen in the air above a tablet shakes a little more than a mouse does.
+pub const TURN_SLOP_PEN: f64 = 9.0;
 
 /// What happened, for the canvas to act on.
 #[derive(Clone, Debug, PartialEq)]
@@ -155,6 +174,10 @@ pub enum Out {
 enum Gesture {
     Tool { tool: String, restore: Option<String> },
     Pan,
+    /// Alt is down on a free tool: the press is held back until it is a click or a turn (`altwait`).
+    AltWait { down: PointerEvent },
+    /// The wait became a turn of the view, which the canvas does; the tool never sees this press.
+    AltTurn,
 }
 
 /// The state a stroke needs between events. One per canvas.
@@ -165,12 +188,14 @@ pub struct PenStream {
     filter: Option<PenFilter>,
     last: Option<ToolPointer>,
     pen_pressed: bool,
+    /// An Alt press is being made again as a plain one.
+    replaying: bool,
 }
 
 impl PenStream {
     /// `guess_eraser`: work out the eraser end from the device when no eraser bit comes (X11).
     pub fn new(guess_eraser: bool) -> PenStream {
-        PenStream { guess: ToolGuess::new(guess_eraser), gesture: None, filter: None, last: None, pen_pressed: false }
+        PenStream { guess: ToolGuess::new(guess_eraser), gesture: None, filter: None, last: None, pen_pressed: false, replaying: false }
     }
 
     pub fn set_guess(&mut self, on: bool) {
@@ -242,6 +267,11 @@ impl PenStream {
             out.push(Out::Ignored("button"));
             return;
         }
+        if !self.replaying && !pen_eraser && !pick && !right_click && cx.alt_press != AltUse::Tool && e.alt && !e.shift && !e.modifier && button == 0 && e.pointer_type != PointerType::Touch {
+            self.gesture = Some(Gesture::AltWait { down: e.clone() });
+            out.push(Out::Ignored("alt wait"));
+            return;
+        }
         let tool = if pen_eraser {
             "eraser".to_string()
         } else if pick {
@@ -285,6 +315,20 @@ impl PenStream {
                     out.push(self.hover(e, cx));
                     return;
                 }
+                if let Gesture::AltWait { down } = g {
+                    // Not yet a drag: the first move past the small distance makes it one, and the tool never hears of it.
+                    let slop = if e.pointer_type == PointerType::Pen { TURN_SLOP_PEN } else { TURN_SLOP_MOUSE };
+                    let turned = (e.x - down.x).hypot(e.y - down.y) * cx.zoom > slop;
+                    if turned {
+                        self.gesture = Some(Gesture::AltTurn);
+                    }
+                    out.push(Out::Ignored("alt wait"));
+                    return;
+                }
+                if matches!(self.gesture, Some(Gesture::AltTurn)) {
+                    out.push(Out::Ignored("alt turn"));
+                    return;
+                }
                 if !is_tool {
                     out.push(Out::PanMove);
                     return;
@@ -322,6 +366,21 @@ impl PenStream {
         }
     }
 
+    /// Makes a waiting Alt press as the plain press it was: down at the first point, up at the release. A pick says so with the
+    /// eyedropper, and without Alt, which is what asked for the pick and not "this layer only".
+    fn replay(&mut self, down: &PointerEvent, up: &PointerEvent, cx: &Context, out: &mut Vec<Out>) {
+        self.replaying = true;
+        let (mut d, mut u, mut c) = (down.clone(), up.clone(), *cx);
+        if cx.alt_press == AltUse::Pick {
+            (d.alt, u.alt, c.tool) = (false, false, "eyedropper");
+        }
+        self.down(&d, &c, out);
+        if self.gesture.is_some() {
+            self.finish(Some(&u), &c, out);
+        }
+        self.replaying = false;
+    }
+
     /// Ends the open gesture the way a release does, so what was drawn is kept. `e` is the release; without one (the release
     /// never came) the stroke ends where the last sample was.
     fn finish(&mut self, e: Option<&PointerEvent>, cx: &Context, out: &mut Vec<Out>) {
@@ -355,6 +414,14 @@ impl PenStream {
                 self.filter = None;
             }
             Gesture::Pan => out.push(Out::PanEnd),
+            Gesture::AltTurn => {}
+            Gesture::AltWait { down } => {
+                // Let go without moving far: not a turn after all, so the press is made as the tool would have taken it (a pick on a
+                // pixel layer). One that never got its release does nothing.
+                if let Some(up) = e {
+                    self.replay(&down, up, cx, out);
+                }
+            }
         }
         self.last = None;
     }

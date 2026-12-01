@@ -34,12 +34,14 @@ async function runSteps(win, steps) {
   for (const s of steps) {
     if (s.eval) await wc.executeJavaScript(s.eval);
     else if (s.wait) await sleep(s.wait);
-    else if (s.click) {
-      const [x, y] = s.click;
-      send({ type: 'mouseMove', x, y });
-      send({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    else if (s.click || s.clickAt) {
+      // `clickAt` is a JS expression that gives [x, y], for a spot that depends on the layout.
+      const [x, y] = s.click ?? (await wc.executeJavaScript(s.clickAt)).map(Math.round);
+      const modifiers = s.mods ?? [];
+      send({ type: 'mouseMove', x, y, modifiers });
+      send({ type: 'mouseDown', x, y, button: 'left', clickCount: 1, modifiers });
       await sleep(30);
-      send({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+      send({ type: 'mouseUp', x, y, button: 'left', clickCount: 1, modifiers });
       await sleep(80);
     } else if (s.drag) {
       const pts = s.drag;

@@ -1072,7 +1072,11 @@ impl App {
         let canvas = &self.canvas;
         let hand = canvas.space_held() || !drawing;
         let pen_effect = crate::app::stream::pen::active();
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, modifiers };
+        let alt_press = {
+            let store = self.store.borrow();
+            crate::app::canvas::wheel::alt_use(&tool, crate::app::draw::on_pixel_layer(&store).then_some("pixel"))
+        };
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, alt_press, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
         self.draw_frame(ctx, frame);
         // The Artboard tool takes the same samples (with the store free: it changes the boards through the shared store).

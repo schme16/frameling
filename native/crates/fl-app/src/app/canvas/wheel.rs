@@ -277,10 +277,7 @@ impl SpaceTap {
     }
 }
 
-/// How far a mouse may wobble during a press and still be a click, in screen (CSS) pixels.
-pub const TURN_SLOP_MOUSE: f64 = 6.0;
-/// The same for a pen: a hand holding a pen in the air above a tablet shakes a little more than a mouse does.
-pub const TURN_SLOP_PEN: f64 = 9.0;
+pub use fl_pen::stream::{TURN_SLOP_MOUSE, TURN_SLOP_PEN};
 
 pub fn turn_slop(pointer_type: &str) -> f64 {
     if pointer_type == "pen" { TURN_SLOP_PEN } else { TURN_SLOP_MOUSE }
@@ -319,6 +316,21 @@ pub const ALT_TURN_TOOLS: [&str; 15] = ["pencil", "brush", "eraser", "fill", "sh
 /// Does this press start the pick-or-turn wait? Alt on its own (no Shift, Ctrl or Cmd), the main button, a free tool.
 pub fn alt_turn_press(alt: bool, shift: bool, modifier: bool, button: i32, tool: &str, pointer_type: &str) -> bool {
     alt && !shift && !modifier && button == 0 && pointer_type != "touch" && ALT_TURN_TOOLS.contains(&tool)
+}
+
+/// The painting tools where Alt on a pixel layer picks a colour instead of painting (`ALT_PICK_TOOLS`; the gradient tool keeps its press).
+pub const ALT_PICK_TOOLS: [&str; 14] = ["pencil", "brush", "eraser", "fill", "shade", "dither", "spray", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal", "pixel-brush"];
+
+/// What an Alt press does with `tool` on a layer of this kind (`altTurnPress` and `altPicks`, as the pen path needs them).
+pub fn alt_use(tool: &str, layer_kind: Option<&str>) -> fl_pen::stream::AltUse {
+    use fl_pen::stream::AltUse;
+    if layer_kind == Some("pixel") && ALT_PICK_TOOLS.contains(&tool) {
+        AltUse::Pick
+    } else if ALT_TURN_TOOLS.contains(&tool) {
+        AltUse::Turn
+    } else {
+        AltUse::Tool
+    }
 }
 
 #[cfg(test)]
@@ -442,5 +454,17 @@ mod tests {
                 other => panic!("unknown {other}"),
             }
         }
+    }
+
+    #[test]
+    fn alt_picks_on_pixel_layers_and_turns_on_free_tools_only() {
+        use fl_pen::stream::AltUse;
+        assert_eq!(alt_use("pencil", Some("pixel")), AltUse::Pick);
+        assert_eq!(alt_use("pencil", Some("vector")), AltUse::Turn);
+        assert_eq!(alt_use("pixel-brush", Some("pixel")), AltUse::Pick);
+        // The gradient tool turns but never picks; shapes and selections keep Alt for themselves.
+        assert_eq!(alt_use("gradient", Some("pixel")), AltUse::Turn);
+        assert_eq!(alt_use("rectangle", Some("pixel")), AltUse::Tool);
+        assert_eq!(alt_use("select", None), AltUse::Tool);
     }
 }

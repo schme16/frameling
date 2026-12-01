@@ -75,6 +75,8 @@ pub struct ProcessCtx<'a> {
     pub paint_wells: bool,
     /// The Hand tool, or Space held: the tip moves the page.
     pub hand: bool,
+    /// What an Alt press does with this tool: wait to see if it turns the view, and pick a colour on a click.
+    pub alt_press: fl_pen::stream::AltUse,
     pub modifiers: egui::Modifiers,
 }
 
@@ -345,7 +347,7 @@ impl PenInput {
         let phases = self.next_phases();
         let host = PenHost::default();
         let mut outs = Vec::new();
-        let cx = Context { pen: &self.settings, host, tool: p.tool, zoom: p.zoom, effect: p.effect, hover_drag: p.hover_drag, paint_wells: p.paint_wells, hand: p.hand, phases };
+        let cx = Context { pen: &self.settings, host, tool: p.tool, zoom: p.zoom, effect: p.effect, hover_drag: p.hover_drag, paint_wells: p.paint_wells, hand: p.hand, phases, alt_press: p.alt_press };
         for e in &self.frame.events {
             let Some(pos) = e.raw.pos else { continue };
             // A press the gate refuses, and the moves and the lift that go with it, never reach the strokes.

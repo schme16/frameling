@@ -602,7 +602,7 @@ impl CanvasView {
         self.gesture = if button == egui::PointerButton::Primary && self.space_down && m.shift {
             // Shift and Space together, then drag: turn the view about the middle of the window, in 15 degree steps.
             Some(Gesture::Turn { button, from: self.pointer_angle(pos, rect), swung: 0.0, start: self.turn })
-        } else if button == egui::PointerButton::Primary && m.alt && !m.shift && !m.ctrl && !m.mac_cmd {
+        } else if button == egui::PointerButton::Primary && m.alt && !m.shift && !m.ctrl && !m.mac_cmd && wheel::ALT_TURN_TOOLS.contains(&store.ui().tool.as_str()) {
             // Alt on a free tool: a click is the tool's own, a drag turns.
             Some(Gesture::AltWait { start: pos })
         } else if button == egui::PointerButton::Middle || (button == egui::PointerButton::Primary && (self.space_down || self.hand_tool)) {
