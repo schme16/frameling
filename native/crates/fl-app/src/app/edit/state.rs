@@ -18,6 +18,8 @@ pub enum Ask {
     Edge,
     /// Turn the pixel drawing by any angle, with the card.
     Rotate,
+    /// Curves (true) or Levels (false), with the card.
+    Tone(bool),
     /// Saved selections.
     Saved,
     /// Name and keep the selection.

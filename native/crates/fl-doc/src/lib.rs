@@ -53,6 +53,8 @@ pub mod symbols;
 pub mod trim_tween;
 pub mod tween_cut;
 pub mod slice;
+pub mod brush_flatten;
+pub mod pixel_slices;
 
 pub use draft::{Draft, produce};
 pub use store::{Store, UiPatch, UiState, UpdateOpts};

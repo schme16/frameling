@@ -1,0 +1,12 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+clone-stamp-options-dark.png: The Clone stamp options on a pixel layer: where it copies from, what lifting the pen does, and its own size, hardness, spacing and flow.
+slices-panel-dark.png: The Slices panel with three slices on the layer: a plain one, a 9-patch and one with a pivot, and the same rectangles drawn over the picture.
+preview-panel-dark.png: The Preview panel: the animation playing at real size, with Play, Loop, the size and what it plays.
+parts-of-this-brush-dark.png: Parts of this brush on the pixel panel: the Tip as Round, Square or a Picture, saying as it comes or changed.
+change-way-dark.png: Change how this sprite is built: the four ways, what each would do to this sprite, and why one cannot be chosen.
+clone-stamp-options-light.png: The Clone stamp options on a pixel layer: where it copies from, what lifting the pen does, and its own size, hardness, spacing and flow.
+slices-panel-light.png: The Slices panel with three slices on the layer: a plain one, a 9-patch and one with a pivot, and the same rectangles drawn over the picture.
+preview-panel-light.png: The Preview panel: the animation playing at real size, with Play, Loop, the size and what it plays.
+parts-of-this-brush-light.png: Parts of this brush on the pixel panel: the Tip as Round, Square or a Picture, saying as it comes or changed.
+change-way-light.png: Change how this sprite is built: the four ways, what each would do to this sprite, and why one cannot be chosen.

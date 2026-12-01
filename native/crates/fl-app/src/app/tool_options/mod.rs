@@ -13,6 +13,7 @@ pub mod misc_cmds;
 mod select_ui;
 pub mod mirror_ui;
 mod media;
+mod retouch;
 mod preview;
 mod shapes;
 pub mod state;
@@ -162,6 +163,8 @@ impl ToolOptionsPanel {
             "rect" | "ellipse" | "line" | "polygon" | "star" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
             "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             id if media::handles(id) => self.media(ui, cx, s, id, pixel),
+            "clone-stamp" => self.clone_stamp(ui, cx, s, pixel),
+            "slice" => self.slice_options(ui, cx, s, pixel),
             "text" if !pixel => self.text(ui, cx, s),
             "text" => self.pixel_text(ui, s),
             id if crate::app::rig::handles_tool(id) && self.rig.is_some() => crate::app::rig::options::show(ui, cx, s, id, self.rig.as_ref().unwrap()),
@@ -184,6 +187,7 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         if let Some(lib) = self.library.clone() {
             crate::app::brushes::picker::button(&lib, ui, cx, s);
+            crate::app::brushes::picker::kept_note(&lib, ui, s);
             ui.add_space(4.0);
             crate::app::brushes::picker::tip_button(&lib, ui, cx, s);
         } else {
@@ -195,6 +199,9 @@ impl ToolOptionsPanel {
         if let Some(v) = out.value {
             let v = t::typed_size(v, false);
             *edit = Some(Box::new(move |b| b.size = v));
+        }
+        if let Some(lib) = self.library.clone() {
+            crate::app::brushes::picker::actions(&lib, ui, s);
         }
         ui.add_space(GAP);
         let id = "tool-more-brush";

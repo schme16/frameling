@@ -55,6 +55,12 @@ pub struct ToolState {
     /// The soft paint tools' options and the chalk and charcoal tool's (`soft-paint.json`, `dry-media.json`).
     pub soft: fl_media::settings::SoftSettings,
     pub dry: fl_media::settings::DrySettings,
+    /// The clone stamp's own brush and where it copies from (`clone-stamp.json`).
+    pub clone_stamp: fl_dab::retouch::CloneSettings,
+    clone_file: Option<PathBuf>,
+    /// The spot the clone stamp copies from, in art pixels (the window keeps it current, for the options to say), and a wish to forget it.
+    pub clone_source: Option<(f64, f64)>,
+    pub clone_forget: bool,
     /// The pixel tools' options (pencil size and shape, pixel perfect, eraser, shading, dither, spray).
     pub pixel: PixelOpts,
     /// The pixel brush in hand, as saved (`frameling.pixelBrush.v1`): the dab brush's own fields.
@@ -88,13 +94,15 @@ impl ToolState {
         let media_files = config_dir().map(|d| (d.join("soft-paint.json"), d.join("dry-media.json")));
         let read = |p: Option<&PathBuf>| p.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
         let (soft, dry) = (fl_media::settings::clean_soft(&read(media_files.as_ref().map(|f| &f.0))), fl_media::settings::clean_dry(&read(media_files.as_ref().map(|f| &f.1))));
-        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, brush_file, soft, dry, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        let clone_file = config_dir().map(|d| d.join("clone-stamp.json"));
+        let clone_stamp = fl_dab::retouch::CloneSettings::clean(&read(clone_file.as_ref()));
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, brush_file, soft, dry, clone_stamp, clone_file, clone_source: None, clone_forget: false, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
 #[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), clone_stamp: Default::default(), clone_file: None, clone_source: None, clone_forget: false, version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
     /// What was remembered of the brush, colours, looping and onion skin (`remembered` in `tools.json`).
@@ -172,6 +180,19 @@ impl ToolState {
         }
     }
 
+    /// A change to the clone stamp's brush or where it copies from, kept between launches.
+    pub fn set_clone(&mut self, f: impl FnOnce(&mut fl_dab::retouch::CloneSettings)) {
+        let was = self.clone_stamp.clone();
+        f(&mut self.clone_stamp);
+        self.clone_stamp = fl_dab::retouch::CloneSettings::clean(&self.clone_stamp.to_json());
+        if self.clone_stamp != was {
+            self.version += 1;
+            if let Some(p) = &self.clone_file {
+                write_atomic(p, self.clone_stamp.to_json().to_string().as_bytes());
+            }
+        }
+    }
+
     /// A change to the chalk and charcoal tool's options (the medium, the paper, each medium's own), kept between launches.
     pub fn set_dry(&mut self, f: impl FnOnce(&mut fl_media::settings::DrySettings)) {
         let was = self.dry.clone();
@@ -237,6 +258,34 @@ impl ToolState {
                     d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
                 });
                 Some("charcoal")
+            }
+        }
+    }
+
+    /// Puts a saved pixel brush where it lives: a dab swaps the pixel brush in hand (None: the tool stays), a soft paint tool or a stick puts its
+    /// settings where that tool keeps them and says which tool it is (`putSpec`, `specTool`).
+    pub fn use_spec(&mut self, spec: &Value) -> Option<&'static str> {
+        match spec["kind"].as_str() {
+            Some("soft") => {
+                let k = spec["tool"].as_str().and_then(fl_media::soft::SoftKind::of)?;
+                let (size, hardness, flow) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["flow"].as_f64()?);
+                self.set_soft(|st| st.set_tool(k, |o| (o.size, o.hardness, o.flow) = (size, hardness, flow)));
+                Some(k.id())
+            }
+            Some("dry") => {
+                let m = spec["medium"].as_str().and_then(fl_media::dry::medium_of)?;
+                let (size, hardness, press) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["press"].as_f64()?);
+                self.set_dry(|d| {
+                    d.medium = m.id;
+                    d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
+                });
+                Some("charcoal")
+            }
+            _ => {
+                if spec["dab"].is_object() {
+                    self.set_brush(crate::app::brush_import::library::as_brush_in_hand(&spec["dab"]));
+                }
+                None
             }
         }
     }

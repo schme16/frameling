@@ -461,8 +461,12 @@ impl ToolOptionsPanel {
         ui.add_space(GAP);
         controls::head(ui, s, "Brush", None);
         ui.add_space(4.0);
-        self.brush_picker(ui, cx, s, &brush);
+        self.pixel_brush_picker(ui, cx, s, &brush);
         ui.add_space(GAP);
+        if let Some(lib) = self.library.clone() {
+            crate::app::brushes::parts_ui::show(&lib, ui, cx, s, &brush);
+            ui.add_space(GAP);
+        }
         let num = |k: &str, d: f64| brush.get(k).and_then(Value::as_f64).unwrap_or(d);
         let flag = |k: &str| brush.get(k).and_then(Value::as_bool).unwrap_or(false);
         let set = |me: &mut Self, k: &str, v: Value| me.state.borrow_mut().set_brush_fields(&[(k, v)]);
@@ -639,6 +643,18 @@ impl ToolOptionsPanel {
             let at = egui::Rect::from_center_size(r.center(), size);
             ui.painter().with_clip_rect(r.shrink(1.0)).image(tex.id(), at, egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
         }
+    }
+
+    /// The one brush picker the vector Brush has, with what this kind of layer cannot draw of the brush and what you can do to it. Without the
+    /// library (the text panel's own options) the old list of pixel starters stands in.
+    pub(super) fn pixel_brush_picker(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush: &Value) {
+        let Some(lib) = self.library.clone() else {
+            self.brush_picker(ui, cx, s, brush);
+            return;
+        };
+        crate::app::brushes::picker::button(&lib, ui, cx, s);
+        crate::app::brushes::picker::kept_note(&lib, ui, s);
+        crate::app::brushes::picker::actions(&lib, ui, s);
     }
 
     /// The button that says which starter brush is in hand, and the list of them by group.

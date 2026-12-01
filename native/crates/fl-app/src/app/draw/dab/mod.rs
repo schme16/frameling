@@ -10,6 +10,7 @@
 //! brush in hand is `Draw::dab.brush`, and `--dab-demo` sets it for pictures).
 
 pub mod demo;
+pub mod retouch;
 pub mod session;
 pub mod starters;
 
@@ -47,6 +48,10 @@ pub struct Gesture {
     meter: SpeedMeter,
     pixel_size: f64,
     brush: DabBrush,
+    /// What the undo step is called.
+    label: String,
+    /// The clone stamp's gap and last spot, when this stroke is one.
+    run: Option<retouch::CloneRun>,
 }
 
 /// What is being drawn, for the canvas to show over the page.
@@ -123,7 +128,7 @@ impl Draw {
         p.back = back;
         p.wrap = self.px.opts.tile_mode;
         let stroke = DabStroke::new(SessionSurface(session.clone()), p);
-        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush };
+        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: "Draw with the pixel brush".into(), run: None };
         g.add(e, cx);
         self.dab.gesture = Some(g);
         self.live_changed = true;
@@ -147,7 +152,10 @@ impl Draw {
         }
         let placed = session.finish();
         drop(session);
-        self.commit_block(cx, "Draw with the pixel brush", placed, true, g.from.clone());
+        self.commit_block(cx, &g.label, placed, true, g.from.clone());
+        if let Some(r) = &g.run {
+            self.clone_done(r.offset, cx);
+        }
     }
 
     /// Writes a finished block into the active drawing as one undo step (the pixel brush and the pixel tools). `adds`: the edit paints, so a
@@ -207,8 +215,11 @@ impl Draw {
 
 impl Gesture {
     fn add(&mut self, e: &ToolPointer, cx: &Cx) {
-        let tp = cx.pen.tool(TOOL_ID).copied().unwrap_or_else(ToolPen::plain);
+        let tp = cx.pen.tool(if self.run.is_some() { retouch::TOOL } else { TOOL_ID }).copied().unwrap_or_else(ToolPen::plain);
         let (x, y) = (e.x / self.pixel_size, e.y / self.pixel_size);
+        if let Some(r) = &mut self.run {
+            r.last = fl_dab::retouch::Pt { x, y };
+        }
         let sense = sense_of(&fields(e), self.meter.push(x, y, e.time));
         self.stroke.move_to(fl_dab::path::Pt { x, y }, width_for(&self.brush, &tp, cx.pen.pen.tilt_amount, e), flow_for(&self.brush, &tp, e), &sense);
     }
@@ -218,6 +229,8 @@ impl Gesture {
 #[derive(Default)]
 pub struct Dab {
     pub brush: DabBrush,
+    /// The clone stamp: its settings, the spot it copies from.
+    pub clone: retouch::CloneState,
     pub(super) gesture: Option<Gesture>,
     /// The scripted pen, when `FRAMELING_DAB_DEMO` asked for one.
     pub demo: Option<demo::Demo>,

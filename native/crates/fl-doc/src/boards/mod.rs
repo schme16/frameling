@@ -10,6 +10,7 @@ pub mod join;
 pub mod ops;
 pub mod rates;
 pub mod shared;
+pub mod way;
 pub mod variation_ops;
 
 use std::borrow::Cow;

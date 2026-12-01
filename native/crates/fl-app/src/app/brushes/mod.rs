@@ -2,21 +2,30 @@
 //! pick, save, update, rename, delete, step through, share and take apart a brush. The rules are `fl_doc::brush_library`, held to today's.
 //!
 //! A brush has two halves: a vector one for vector layers (`ui.brush`) and a pixel one for pixel layers (the pixel brush in the tool
-//! options). A starter that comes in a pair has both; one that doesn't is only for its own kind of layer, and says so on the other.
-//! Saving brushes made on a pixel layer keeps the pixel brush (the dab); soft paint and chalk starters can be picked but not kept yet.
+//! options). A starter that comes in a pair has both; one that doesn't has the other half worked out from the one it has (`translate`), as
+//! close as that kind of layer draws it, and the brush stays picked as you move between a pixel layer and a vector layer.
 
 pub mod card;
+pub mod paste_card;
 pub mod commands;
+#[cfg(test)]
+mod parity;
+pub mod parts;
+pub mod parts_ui;
 pub mod picker;
+pub mod pictures;
+pub mod samples;
+pub mod translate;
 
 use crate::app::ask::{Action, Queue, ToastOpts};
 use crate::app::draw::dab::starters as pixel_starters;
 use crate::app::tool_options::ToolState;
 use fl_doc::brush_library as lib;
+use fl_doc::choices::{AskOpts, Choices};
 use fl_doc::jv::{list, s};
 use fl_doc::store::{Store, UiPatch};
 use serde_json::{json, Value};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -55,7 +64,12 @@ struct Memory {
     picked: Option<String>,
     favourites: Vec<String>,
     recent: Vec<String>,
+    /// How tall the picker's rows are, 0.6 to 1.5 (`rowScale`).
+    row_scale: f64,
 }
+
+/// How tall the picker's rows can be made.
+pub const ROW_SCALE: (f64, f64) = (0.6, 1.5);
 
 pub struct Library {
     store: Rc<RefCell<Store>>,
@@ -66,8 +80,26 @@ pub struct Library {
     starters: Vec<Listed>,
     starter_names: Vec<String>,
     pub card: RefCell<card::Card>,
+    /// The "Add brushes from pasted text" box.
+    pub paste: RefCell<paste_card::PasteCard>,
     pub picker: RefCell<picker::State>,
     pub ctx: egui::Context,
+    pub choices: Choices,
+    /// Which brush each kind of layer last had put in it, so a kind that already has the picked brush keeps what it has.
+    applied: RefCell<[Option<String>; 2]>,
+    seen_side: Cell<Option<Side>>,
+    /// The tool that was changed for you when a swap went to a pixel layer, so a swap back puts it right.
+    swap_tool: RefCell<Option<(String, String)>>,
+    pub samples: RefCell<samples::Cache>,
+    /// Moves when the list changes, so a picture kept for a row is made again.
+    version: Cell<u64>,
+    halves: RefCell<std::collections::HashMap<String, (Value, Value)>>,
+}
+
+/// A brush's half for one kind of layer, to draw.
+pub enum Half2 {
+    Vector(Value),
+    Pixel(Value),
 }
 
 const RECENT_KEPT: usize = 8;
@@ -94,32 +126,30 @@ fn starters_list() -> (Vec<Listed>, Vec<String>) {
     (out, names)
 }
 
-/// The groups the starters sit in, in the order the picker lists them: the vector ones, then the pixel ones that are not already there.
-pub fn starter_groups() -> Vec<String> {
+/// The groups the vector starters sit in, in their own order.
+pub fn vector_groups() -> Vec<String> {
     let v: Value = serde_json::from_str(VECTOR_STARTERS).expect("the vector starters read");
-    let mut g: Vec<String> = v["groups"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-    for p in &pixel_starters::all().groups {
-        if !g.contains(p) {
-            g.push(p.clone());
-        }
-    }
-    g
+    v["groups"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect()
 }
 
 impl Library {
-    pub fn new(store: Rc<RefCell<Store>>, tools: Rc<RefCell<ToolState>>, asks: Queue, ctx: egui::Context) -> Rc<Library> {
+    pub fn new(store: Rc<RefCell<Store>>, tools: Rc<RefCell<ToolState>>, asks: Queue, ctx: egui::Context, choices: Choices) -> Rc<Library> {
         let file = crate::app::shell::prefs::config_dir().map(|d| d.join("brushes.json"));
         let (starters, starter_names) = starters_list();
         let raw = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
         let strs = |k: &str| -> Vec<String> { raw[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
-        let mem = Memory { mine: lib::sanitize_list(&raw["presets"], &starter_names), picked: raw["picked"].as_str().map(String::from), favourites: strs("favourites"), recent: strs("recent") };
-        Rc::new(Library { store, tools, asks, file, mem: RefCell::new(mem), starters, starter_names, card: Default::default(), picker: Default::default(), ctx })
+        let row_scale = raw["rowScale"].as_f64().filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(ROW_SCALE.0, ROW_SCALE.1));
+        let mem = Memory { mine: lib::sanitize_list(&raw["presets"], &starter_names), picked: raw["picked"].as_str().map(String::from), favourites: strs("favourites"), recent: strs("recent"), row_scale };
+        let applied = [mem.picked.clone(), mem.picked.clone()];
+        Rc::new(Library { store, tools, asks, file, mem: RefCell::new(mem), starters, starter_names, card: Default::default(), paste: Default::default(), picker: Default::default(), ctx, choices, applied: RefCell::new(applied), seen_side: Cell::new(None), swap_tool: RefCell::new(None), samples: Default::default(), version: Cell::new(0), halves: Default::default() })
     }
 
     fn save(&self) {
+        self.version.set(self.version.get() + 1);
+        self.halves.borrow_mut().clear();
         let Some(f) = &self.file else { return };
         let m = self.mem.borrow();
-        let v = json!({"presets": m.mine, "picked": m.picked, "favourites": m.favourites, "recent": m.recent});
+        let v = json!({"presets": m.mine, "picked": m.picked, "favourites": m.favourites, "recent": m.recent, "rowScale": m.row_scale});
         crate::app::shell::prefs::write_atomic(f, serde_json::to_string(&v).unwrap_or_default().as_bytes());
     }
 
@@ -142,6 +172,10 @@ impl Library {
         let mut all = self.starters.clone();
         for p in &self.mem.borrow().mine {
             all.push(own_listed(p));
+        }
+        // The brushes brought in from other programs' files are pixel brushes of yours too, drawn on vectors as close as a line can.
+        for b in crate::app::brush_import::library::lib().list() {
+            all.push(Listed { id: format!("imp:{}", b.id), name: b.name.clone(), group: b.group.clone(), builtin: false, vector: None, pixel: Some(Half::Spec(json!({"kind": "dab", "dab": crate::app::brush_import::library::as_brush_in_hand(&b.dab)}))) });
         }
         all
     }
@@ -184,8 +218,130 @@ impl Library {
         self.store.try_borrow().map(|s| serde_json::to_value(&s.ui().brush).unwrap_or(Value::Null)).unwrap_or(Value::Null)
     }
 
-    fn pixel_brush(&self) -> Value {
-        self.tools.try_borrow().map(|t| t.brush.clone()).unwrap_or(Value::Null)
+    // ---------------------------------------------------------------- the two halves
+
+    /// The brush as it is drawn on a vector layer: its own vector half, or the pixel one worked out as a vector brush.
+    pub fn vector_half(&self, p: &Listed) -> Value {
+        if let Some(v) = &p.vector {
+            return v.clone();
+        }
+        if let Some((v, _)) = self.halves.borrow().get(&p.id) {
+            return v.clone();
+        }
+        let v = made_pixel(p).map(|s| translate::to_vector(&s)).unwrap_or_else(|| serde_json::to_value(fl_doc::store::default_brush()).unwrap_or(Value::Null));
+        self.halves.borrow_mut().entry(p.id.clone()).or_insert((v.clone(), Value::Null)).0 = v.clone();
+        v
+    }
+
+    /// The brush as it is drawn on a pixel layer: its own pixel half, or the vector one worked out as a pixel brush.
+    pub fn pixel_half(&self, p: &Listed) -> Value {
+        if let Some(s) = made_pixel(p) {
+            return s;
+        }
+        if let Some((_, s)) = self.halves.borrow().get(&p.id).filter(|(_, s)| !s.is_null()) {
+            return s.clone();
+        }
+        let s = translate::to_pixel(&p.vector.clone().unwrap_or_else(|| serde_json::to_value(fl_doc::store::default_brush()).unwrap_or(Value::Null)));
+        self.halves.borrow_mut().entry(p.id.clone()).or_insert((Value::Null, Value::Null)).1 = s.clone();
+        s
+    }
+
+    /// The half of a brush to draw a picture of it on a kind of layer: the brush in use shows how it is now, so its picture follows the sliders.
+    pub fn pick_half(&self, p: &Listed, side: Side, on: bool, live_spec: &Value, live_brush: &Value) -> Half2 {
+        match side {
+            Side::Vector => Half2::Vector(if on { live_brush.clone() } else { self.vector_half(p) }),
+            Side::Pixel => {
+                let half = self.pixel_half(p);
+                Half2::Pixel(if on && parts::spec_tool(&half) == parts::spec_tool(live_spec) { live_spec.clone() } else { half })
+            }
+        }
+    }
+
+    pub fn list_version(&self) -> u64 {
+        self.version.get()
+    }
+
+    pub fn ui_brush_value(&self) -> Value {
+        self.ui_brush()
+    }
+
+    /// The paper the sheet is on, for a stick's picture.
+    pub fn sheet_paper(&self) -> fl_dab::paper::PaperKind {
+        self.tools.try_borrow().map(|t| t.dry.paper).unwrap_or(fl_dab::paper::PaperKind::Fine)
+    }
+
+    pub fn set_smoothing(&self, v: f64) {
+        let mut b = self.ui_brush();
+        b["streamline"] = json!(v);
+        b["smoothing"] = json!(v);
+        self.set_ui_brush(&b);
+    }
+
+    /// True when the pixel brush draws with a picture (one made from a selection, or a picture tip).
+    pub fn has_picture_tip(&self) -> bool {
+        self.tools.try_borrow().is_ok_and(|t| t.brush["tip"] == "picture")
+    }
+
+    /// Back to the usual pixel brush: a one pixel square, with the rest of what the brush had left as it was (`clearPixelStamp`).
+    pub fn pixel_reset(&self) {
+        let spacing = pixel_starters::all().default_dab["spacing"].clone();
+        if let Ok(mut t) = self.tools.try_borrow_mut() {
+            t.set_brush_fields(&[("tip", json!("square")), ("picture", Value::Null), ("size", json!(1)), ("spacing", spacing)]);
+        }
+    }
+
+    pub fn mine_count(&self) -> usize {
+        self.mem.borrow().mine.len()
+    }
+
+    /// Stars or un-stars a brush by id (the star on its row).
+    pub fn star(&self, id: &str) {
+        let name = self.find(id).map(|p| p.name).unwrap_or_default();
+        let on = {
+            let mut m = self.mem.borrow_mut();
+            if let Some(at) = m.favourites.iter().position(|x| x == id) {
+                m.favourites.remove(at);
+                false
+            } else {
+                m.favourites.push(id.to_string());
+                true
+            }
+        };
+        self.save();
+        self.asks.toast(&if on { format!("\"{name}\" is in your Favourites.") } else { format!("\"{name}\" is out of your Favourites.") }, ToastOpts { duration_ms: Some(1600), ..Default::default() });
+    }
+
+    /// What a layer of this kind cannot draw of the brush, when its half for it is worked out and not made. Empty when nothing is lost.
+    pub fn kept_for(&self, p: &Listed, side: Side) -> Vec<translate::Kept> {
+        if p.made_on(side) {
+            return vec![];
+        }
+        match side {
+            Side::Pixel => p.vector.as_ref().map(translate::kept_on_pixels).unwrap_or_default(),
+            Side::Vector => made_pixel(p).map(|s| translate::kept_on_vectors(&s)).unwrap_or_default(),
+        }
+    }
+
+    /// The brush that is picked, if one is.
+    pub fn picked_listed(&self) -> Option<Listed> {
+        self.picked().and_then(|id| self.find(&id))
+    }
+
+    /// The pixel brush in use: the soft tool or stick in hand, or else the dab brush (`currentSpec`).
+    pub fn current_spec(&self) -> Value {
+        let tool = self.store.try_borrow().map(|s| s.ui().tool.clone()).unwrap_or_default();
+        let Ok(t) = self.tools.try_borrow() else { return json!({"kind": "dab", "dab": Value::Null}) };
+        if let Some(k) = fl_media::soft::SoftKind::of(&tool) {
+            let o = t.soft.tool(k);
+            return json!({"kind": "soft", "tool": k.id(), "size": o.size, "hardness": o.hardness, "flow": o.flow});
+        }
+        if tool == "charcoal" {
+            let id = t.dry.medium;
+            let o = t.dry.tool(id);
+            let name = fl_media::dry::MEDIA.iter().find(|m| m.id == id).map_or("chalk", |m| m.name);
+            return json!({"kind": "dry", "medium": name, "size": o.size, "hardness": o.hardness, "press": o.press});
+        }
+        json!({"kind": "dab", "dab": t.brush})
     }
 
     /// The lit brush for this kind of layer: which one is in use and whether it has been changed since.
@@ -195,18 +351,21 @@ impl Library {
         match side {
             Side::Vector => {
                 let live = typed(&self.ui_brush());
-                if let Some(p) = picked.filter(|p| p.vector.is_some()) {
-                    return (Some(p.id.clone()), !lib::same_brush(&typed(p.vector.as_ref().unwrap()), &live));
+                if let Some(p) = picked {
+                    return (Some(p.id.clone()), !lib::same_brush(&typed(&self.vector_half(&p)), &live));
                 }
-                (all.iter().find(|p| p.vector.as_ref().is_some_and(|v| lib::same_brush(&typed(v), &live))).map(|p| p.id.clone()), false)
+                // Yours first, so a copy of a starter reads as yours.
+                let hit = |p: &&Listed| p.vector.as_ref().is_some_and(|v| lib::same_brush(&typed(v), &live));
+                (all.iter().filter(|p| !p.builtin).find(hit).or_else(|| all.iter().find(hit)).map(|p| p.id.clone()), false)
             }
             Side::Pixel => {
-                let live = self.pixel_brush();
-                let same = |p: &Listed| half_dab(p).is_some_and(|d| crate::app::tool_options::state::brush_value(&d, &live) == live);
-                if let Some(p) = picked.filter(|p| p.pixel.is_some()) {
-                    return (Some(p.id.clone()), !same(&p));
+                let live = self.current_spec();
+                // The one you picked only stays lit while you are still on its tool (a charcoal brush is not lit on the airbrush).
+                if let Some(p) = picked.filter(|p| parts::spec_tool(&self.pixel_half(p)) == parts::spec_tool(&live)) {
+                    return (Some(p.id.clone()), !parts::same_spec(&self.pixel_half(&p), &live));
                 }
-                (all.iter().find(|p| same(p)).map(|p| p.id.clone()), false)
+                let hit = |p: &&Listed| made_pixel(p).is_some_and(|s| parts::same_spec(&s, &live));
+                (all.iter().filter(|p| !p.builtin).find(hit).or_else(|| all.iter().find(hit)).map(|p| p.id.clone()), false)
             }
         }
     }
@@ -220,60 +379,131 @@ impl Library {
 
     // ---------------------------------------------------------------- picking
 
-    /// Puts one half of a brush in the settings that kind of layer draws with. False when the brush has none for this kind.
-    fn put_half(&self, p: &Listed, side: Side) -> bool {
-        match side {
-            Side::Vector => {
-                let Some(v) = &p.vector else { return false };
-                let b = typed_opt(v);
-                let Some(b) = b else { return false };
-                if let Ok(mut st) = self.store.try_borrow_mut() {
-                    st.set_ui_with(|ui| ui.brush = b);
-                    if st.ui().tool != "brush" {
-                        st.set_ui(UiPatch { tool: Some("brush".into()), ..Default::default() });
-                    }
-                }
-                true
+    fn set_tool(&self, tool: &str) {
+        if let Ok(mut s) = self.store.try_borrow_mut() {
+            if s.ui().tool != tool {
+                s.set_ui(UiPatch { tool: Some(tool.to_string()), ..Default::default() });
             }
-            Side::Pixel => match &p.pixel {
-                Some(Half::Starter(id)) => {
-                    let Some(st) = pixel_starters::all().list.iter().find(|x| x.id == *id) else { return false };
-                    let tool = self.tools.try_borrow_mut().ok().and_then(|mut t| t.use_starter(st));
-                    let tool = tool.unwrap_or(pixel_starters_tool());
-                    if let Ok(mut s) = self.store.try_borrow_mut() {
-                        s.set_ui(UiPatch { tool: Some(tool.to_string()), ..Default::default() });
-                    }
-                    true
-                }
-                Some(Half::Spec(spec)) if spec["kind"] == "dab" => {
-                    if let Ok(mut t) = self.tools.try_borrow_mut() {
-                        t.set_brush(spec["dab"].clone());
-                    }
-                    if let Ok(mut s) = self.store.try_borrow_mut() {
-                        s.set_ui(UiPatch { tool: Some(crate::app::draw::dab::TOOL_ID.to_string()), ..Default::default() });
-                    }
-                    true
-                }
-                _ => false,
-            },
         }
     }
 
-    /// Uses a brush: its half for the kind of layer you are on goes to the brush in use. Says why when it has none.
+    fn tool_now(&self) -> String {
+        self.store.try_borrow().map(|s| s.ui().tool.clone()).unwrap_or_default()
+    }
+
+    /// Puts a pixel brush where it lives: a dab in the pixel brush, a soft tool or a stick in that tool's own settings. `pick` also picks its tool
+    /// (the plain Brush on a pixel layer keeps its tool for a dab: it draws with it).
+    fn apply_spec(&self, spec: &Value, pick: bool) {
+        let own_tool = self.tools.try_borrow_mut().ok().and_then(|mut t| t.use_spec(spec));
+        if !pick {
+            return;
+        }
+        match own_tool {
+            Some(t) => self.set_tool(t),
+            None => {
+                let now = self.tool_now();
+                if now != "brush" && now != pixel_starters_tool() {
+                    self.set_tool(pixel_starters_tool());
+                }
+            }
+        }
+    }
+
+    /// Puts one half of a brush in the settings that kind of layer draws with, worked out when the brush was made for the other kind.
+    fn put_half(&self, p: &Listed, side: Side, pick: bool, on_swap: bool) {
+        match side {
+            Side::Vector => {
+                if let Some(b) = typed_opt(&self.vector_half(p)) {
+                    if let Ok(mut st) = self.store.try_borrow_mut() {
+                        st.set_ui_with(|ui| ui.brush = b);
+                    }
+                    if pick {
+                        self.set_tool("brush");
+                    }
+                }
+            }
+            Side::Pixel => {
+                let before = self.tool_now();
+                self.apply_spec(&self.pixel_half(p), pick);
+                let after = self.tool_now();
+                // Only a swap puts the tool back on the way out; picking a brush yourself on a pixel layer is you choosing to paint with it.
+                if on_swap && after != before {
+                    *self.swap_tool.borrow_mut() = Some((before, after));
+                }
+            }
+        }
+        self.applied.borrow_mut()[side.index()] = Some(p.id.clone());
+    }
+
+    /// No brush is picked: what each kind of layer has stays as it is, and nothing follows the layer until one is picked.
+    pub fn pick_none(&self) {
+        self.set_picked(None);
+        *self.applied.borrow_mut() = [None, None];
+        *self.swap_tool.borrow_mut() = None;
+    }
+
+    /// Uses a brush: its half for the kind of layer you are on goes to the brush in use.
     pub fn pick(&self, id: &str) -> bool {
         let id = canonical(id, &self.starters);
         let Some(p) = self.find(&id) else { return false };
-        let side = self.side();
-        if !self.put_half(&p, side) {
-            self.say(&match side {
-                Side::Vector => format!("{} is a pixel brush, so it needs a pixel layer. Pick one in the timeline first.", p.name),
-                Side::Pixel => format!("{} is a brush for vector layers and has no pixel version yet. Pick a vector layer, or a pixel brush.", p.name),
-            });
-            return false;
-        }
         self.set_picked(Some(p.id.clone()));
+        *self.swap_tool.borrow_mut() = None;
+        self.put_half(&p, self.side(), true, false);
         self.note_recent(&p.id);
         true
+    }
+
+    /// The brush stays picked and its half for the new kind of layer is put in: the layer decides the side (`followLayer`).
+    pub fn follow_layer(self: &Rc<Self>, kind: Side) {
+        let Some(p) = self.picked_listed() else { return };
+        if kind == Side::Vector {
+            // A swap to pixels changed the tool for the brush's sake: a swap back puts it as it was.
+            let back = self.swap_tool.borrow_mut().take();
+            if let Some((from, to)) = back {
+                if self.tool_now() == to {
+                    self.set_tool(&from);
+                }
+            }
+        }
+        if self.applied.borrow()[kind.index()].as_deref() == Some(p.id.as_str()) {
+            return;
+        }
+        let tool = self.tool_now();
+        let pick = tool == "brush" || is_pixel_brush_tool(&tool);
+        let kept = self.kept_for(&p, kind);
+        if !translate::big_loss(&kept) {
+            self.put_half(&p, kind, pick, true);
+            return;
+        }
+        let me = self.clone();
+        let id = if kind == Side::Pixel { SWAP_PIXELS } else { SWAP_VECTORS };
+        let _ = self.choices.with_choice(
+            id,
+            move |answer| {
+                if answer == "close" || answer.is_empty() {
+                    if let Some(p) = me.picked_listed() {
+                        me.put_half(&p, kind, pick, true);
+                    }
+                } else {
+                    // Not this brush on this kind: the layer keeps the brush it has, and the picker opens to pick one for it.
+                    me.pick_none();
+                    me.picker.borrow_mut().wanted = 40;
+                }
+            },
+            &AskOpts::default(),
+        );
+    }
+
+    /// Called every frame: when the layer in use changes kind, the picked brush follows it.
+    pub fn follow(self: &Rc<Self>) {
+        let side = self.side();
+        if self.seen_side.get() == Some(side) {
+            return;
+        }
+        let first = self.seen_side.replace(Some(side)).is_none();
+        if !first {
+            self.follow_layer(side);
+        }
     }
 
     /// Moves to the next (or previous) brush in the list.
@@ -285,6 +515,66 @@ impl Library {
         if let Some(i) = lib::step_index(&ids, active.as_deref(), by) {
             if self.pick(&ids[i]) {
                 self.asks.toast(&all[i].name, ToastOpts { duration_ms: Some(1400), ..Default::default() });
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- the picker's own memory
+
+    pub fn row_scale(&self) -> f64 {
+        self.mem.borrow().row_scale
+    }
+
+    pub fn set_row_scale(&self, v: f64) {
+        let n = ((v * 20.0).round() / 20.0).clamp(ROW_SCALE.0, ROW_SCALE.1);
+        if (self.mem.borrow().row_scale - n).abs() < 1e-9 {
+            return;
+        }
+        self.mem.borrow_mut().row_scale = n;
+        self.save();
+    }
+
+    /// Whether the picker shows its rows in one wide column ("tip") or two denser ones.
+    pub fn two_columns(&self) -> bool {
+        self.choices.current_choice("brushes.rows").as_deref() == Some("two")
+    }
+
+    pub fn flip_rows(&self) {
+        self.choices.set_choice("brushes.rows", Some(if self.two_columns() { "tip" } else { "two" }));
+    }
+
+    /// How wide the brush in use is, and the range its kind can be (`sizeRange`).
+    pub fn size_now(&self, side: Side) -> (f64, (f64, f64)) {
+        match side {
+            Side::Vector => (self.ui_brush()["size"].as_f64().unwrap_or(8.0), (1.0, 300.0)),
+            Side::Pixel => {
+                let s = self.current_spec();
+                match s["kind"].as_str() {
+                    Some("soft") => (s["size"].as_f64().unwrap_or(12.0), (1.0, 300.0)),
+                    Some("dry") => (s["size"].as_f64().unwrap_or(12.0), (1.0, 300.0)),
+                    _ => (s["dab"]["size"].as_f64().unwrap_or(6.0), fl_dab::spec::SIZE_RANGE),
+                }
+            }
+        }
+    }
+
+    pub fn set_size(&self, side: Side, v: f64) {
+        match side {
+            Side::Vector => {
+                let mut b = self.ui_brush();
+                b["size"] = json!(v);
+                self.set_ui_brush(&b);
+            }
+            Side::Pixel => {
+                let mut s = self.current_spec();
+                if s["kind"] == "dab" {
+                    s["dab"]["size"] = json!(v.round());
+                } else {
+                    s["size"] = json!(v.round());
+                }
+                if let Ok(mut t) = self.tools.try_borrow_mut() {
+                    t.use_spec(&s);
+                }
             }
         }
     }
@@ -323,7 +613,7 @@ impl Library {
             let m = self.mem.borrow();
             match side {
                 Side::Vector => lib::save_preset(&m.mine, &self.starter_names, name, &self.ui_brush(), &self.new_id(), group),
-                Side::Pixel => lib::save_pixel_preset(&m.mine, &self.starter_names, name, &json!({"kind": "dab", "dab": self.pixel_brush()}), &self.new_id(), group),
+                Side::Pixel => lib::save_pixel_preset(&m.mine, &self.starter_names, name, &self.current_spec(), &self.new_id(), group),
             }
         };
         let Some(r) = r else {
@@ -346,7 +636,7 @@ impl Library {
             let m = self.mem.borrow();
             match self.side() {
                 Side::Vector => lib::update_preset(&m.mine, &id, &self.ui_brush()),
-                Side::Pixel => lib::update_pixel_preset(&m.mine, &id, &json!({"kind": "dab", "dab": self.pixel_brush()})),
+                Side::Pixel => lib::update_pixel_preset(&m.mine, &id, &self.current_spec()),
             }
         };
         self.mem.borrow_mut().mine = next;
@@ -445,15 +735,24 @@ impl Library {
 
     // ---------------------------------------------------------------- tips and parts (vector brushes)
 
-    /// What the lit brush came as, for a vector layer: the picked brush's vector half, when one is lit.
+    /// The brush that is picked, for the vector Brush: its vector half as it came (made, or worked out from its pixel half).
     fn was(&self) -> Option<Value> {
         let (id, _) = self.state(Side::Vector);
-        self.find(&id?)?.vector
+        let p = self.find(&id?)?;
+        Some(self.vector_half(&p))
     }
 
+    /// The brush that is picked, for a pixel brush tool: it counts while you are on a tool of the kind its pixel half is.
+    fn was_pixel(&self) -> Option<Value> {
+        let p = self.picked_listed()?;
+        let half = self.pixel_half(&p);
+        (parts::spec_tool(&half) == parts::spec_tool(&self.current_spec())).then_some(half)
+    }
+
+    /// What differs from how the picked brush came, part by part, on the side you are on.
     pub fn parts(&self) -> lib::Parts {
-        if self.side() != Side::Vector {
-            return lib::Parts::default();
+        if self.side() == Side::Pixel {
+            return parts::pixel_parts_of(self.was_pixel().as_ref(), Some(&self.current_spec()));
         }
         self.was().map(|w| lib::parts_of(&w, &self.ui_brush())).unwrap_or_default()
     }
@@ -464,18 +763,31 @@ impl Library {
         }
     }
 
+    /// Puts one part of the brush back as it came (`tip`, `stick` or `paper`), on the side you are on. Says so when it already is.
     pub fn reset(&self, what: &str) -> bool {
-        let Some(was) = self.was() else { return false };
-        let live = self.ui_brush();
+        let pixel = self.side() == Side::Pixel;
+        let p = self.parts();
         let ok = match what {
-            "tip" => self.parts().tip,
-            "stick" => self.parts().stick,
-            _ => self.parts().paper,
+            "tip" => p.tip,
+            "stick" => p.stick,
+            _ => p.paper,
         };
         if !ok {
             self.asks.toast(&format!("The {what} is already as the brush comes."), ToastOpts { duration_ms: Some(1600), ..Default::default() });
             return false;
         }
+        if pixel {
+            let (Some(was), live) = (self.was_pixel(), self.current_spec()) else { return false };
+            let next = match what {
+                "tip" => parts::with_pixel_tip_of(&live, &was),
+                "stick" => parts::with_pixel_stick_of(&live, &was),
+                _ => parts::with_pixel_paper_of(&live, &was),
+            };
+            self.apply_spec(&next, false);
+            return true;
+        }
+        let Some(was) = self.was() else { return false };
+        let live = self.ui_brush();
         let next = match what {
             "tip" => lib::with_tip_of(&live, &was),
             "stick" => lib::with_stick_of(&live, &was),
@@ -483,6 +795,15 @@ impl Library {
         };
         self.set_ui_brush(&next);
         true
+    }
+
+    /// The whole brush back as it came.
+    pub fn back_to_how_it_came(&self) -> bool {
+        if !self.parts().changed {
+            self.asks.toast("The brush is already as the brush comes.", ToastOpts { duration_ms: Some(1600), ..Default::default() });
+            return false;
+        }
+        self.revert_active()
     }
 
     /// Picks the tip a brush draws with: none for a plain line. A chalk or charcoal stays chalk or charcoal if it already is.
@@ -538,6 +859,43 @@ fn canonical(id: &str, starters: &[Listed]) -> String {
     starters.iter().find(|p| matches!(&p.pixel, Some(Half::Starter(x)) if x == id) && p.vector.is_some()).map_or_else(|| id.to_string(), |p| p.id.clone())
 }
 
+impl Listed {
+    /// True when this side's half of the brush was made, not worked out.
+    pub fn made_on(&self, side: Side) -> bool {
+        match side {
+            Side::Vector => self.vector.is_some(),
+            Side::Pixel => self.pixel.is_some(),
+        }
+    }
+}
+
+impl Side {
+    fn index(self) -> usize {
+        match self {
+            Side::Vector => 0,
+            Side::Pixel => 1,
+        }
+    }
+}
+
+/// The pixel half a brush was made with, as a pixel brush spec (`{kind: "dab", dab}`, a soft tool or a stick).
+fn made_pixel(p: &Listed) -> Option<Value> {
+    match p.pixel.as_ref()? {
+        Half::Starter(id) => pixel_starters::all().list.iter().find(|x| x.id == *id).map(|x| if x.kind == pixel_starters::Kind::Dab { json!({"kind": "dab", "dab": x.spec}) } else { x.spec.clone() }),
+        Half::Spec(v) if v.get("kind").is_some() => Some(v.clone()),
+        Half::Spec(_) => None,
+    }
+}
+
+/// The tools that paint pixels with a brush: the Pixel brush, the soft paint tools and Chalk and charcoal.
+pub fn is_pixel_brush_tool(tool: &str) -> bool {
+    tool == pixel_starters_tool() || tool == "charcoal" || fl_media::soft::SoftKind::of(tool).is_some()
+}
+
+/// What to do when a brush made for the other kind of layer would look quite different here: draw it as close as this kind can, or pick another.
+pub const SWAP_PIXELS: &str = "brushes.swap.pixels";
+pub const SWAP_VECTORS: &str = "brushes.swap.vectors";
+
 /// One of your saved brushes as a listed brush.
 fn own_listed(p: &Value) -> Listed {
     let tool = p.get("tool").and_then(Value::as_str).unwrap_or("brush");
@@ -549,14 +907,5 @@ fn own_listed(p: &Value) -> Listed {
         builtin: false,
         vector: (tool == "brush").then(|| p["brush"].clone()),
         pixel: if tool == "pixel" { Some(Half::Spec(p["pixel"].clone())) } else { pair.map(Half::Spec) },
-    }
-}
-
-/// The dab a listed brush draws with on pixels, when its pixel half is one.
-fn half_dab(p: &Listed) -> Option<Value> {
-    match p.pixel.as_ref()? {
-        Half::Starter(id) => pixel_starters::all().list.iter().find(|x| x.id == *id).filter(|x| x.kind == pixel_starters::Kind::Dab).map(|x| x.spec.clone()),
-        Half::Spec(v) if v["kind"] == "dab" => Some(v["dab"].clone()),
-        _ => None,
     }
 }

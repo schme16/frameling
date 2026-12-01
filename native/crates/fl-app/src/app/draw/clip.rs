@@ -37,6 +37,10 @@ pub enum PixelOp {
     /// Any angle in degrees, clockwise, crisply.
     Angle(f64),
     Outline { inside: bool },
+    /// Levels and Curves: the tone the card left in `select::set_pending_tone`.
+    Tone,
+    /// Stretch the tones to use the whole range.
+    AutoLevels,
 }
 
 /// A command for the tools to run on their next frame.
@@ -62,6 +66,10 @@ pub enum ToolCmd {
     Edit(crate::app::edit::cmds::EditCmd),
     /// Type into this text on the canvas (the Text panel's "Type on the canvas"): the Text tool takes over with the caret at the end.
     TypeInto(String),
+    /// The clone stamp's source spot: choose the one under the pointer, or forget it.
+    Clone(super::dab::retouch::CloneCmd),
+    /// Turn the picked brush lines into plain shapes (`brush.flatten`).
+    Flatten,
 }
 
 #[derive(Default)]
@@ -181,11 +189,21 @@ impl Draw {
         }
     }
 
-    fn set_selection(&mut self, cx: &mut Cx, ids: Vec<String>) {
+    pub(super) fn set_selection(&mut self, cx: &mut Cx, ids: Vec<String>) {
         cx.store.set_ui(UiPatch { selection: Some(ids), ..Default::default() });
     }
 
     pub fn run_cmd(&mut self, c: ToolCmd, cx: &mut Cx) {
+        // Delete removes the picked slice while the Slice tool is in hand.
+        if c == ToolCmd::Delete && cx.store.ui().tool == "slice" {
+            if let Some(id) = self.slice.picked_id() {
+                if super::pixel::slices::delete_slice(cx.store, &id) {
+                    self.slice.pick(None);
+                    self.live_changed = true;
+                    return;
+                }
+            }
+        }
         // On a pixel layer the selection is of pixels.
         if self.pixel_cmd(&c, cx) {
             return;
@@ -222,6 +240,8 @@ impl Draw {
             ToolCmd::Style(req) => self.style_selected(cx, &req),
             ToolCmd::Edit(c) => self.run_edit(c, cx),
             ToolCmd::TypeInto(id) => self.type_into(cx, &id),
+            ToolCmd::Clone(c) => self.clone_cmd(c, cx),
+            ToolCmd::Flatten => self.flatten_brush(cx),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);
