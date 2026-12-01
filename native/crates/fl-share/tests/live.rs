@@ -156,3 +156,62 @@ async fn the_wrong_code_gets_nothing_and_three_wrong_tries_close_the_door() {
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert!(!glog2.lock().unwrap().iter().any(|e| matches!(e, GuestEvent::Admitted { .. })));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stroke_in_progress_reaches_the_reviewer_newest_first_and_its_end_comes_before_the_patch() {
+    use fl_share::ink::{PixHead, Rect, pack_rects};
+    let (h, hlog) = host(7);
+    let (_g, glog) = guest(&h, 7, "Sam", "gid-sam");
+    h.admit(until("a knock", || (knock(&hlog, 0) != 0).then(|| knock(&hlog, 0))).await);
+    until("a request for the drawing", || hlog.lock().unwrap().iter().any(|e| matches!(e, HostEvent::NeedDoc { seat: Some(0) })).then_some(())).await;
+    h.send_doc(Some(0), &[1, 2, 3]);
+    until("the drawing", || glog.lock().unwrap().iter().any(|e| matches!(e, GuestEvent::Doc { .. })).then_some(())).await;
+
+    // A line that grows: each message is the whole line so far, and the newest is the one that counts.
+    for n in 1..=5 {
+        assert!(h.ink(&json!({"t": "ink", "g": 1, "shapes": [{"n": n}]})).is_some());
+    }
+    // Blocks of a pixel stroke arrive in order, every one.
+    let head = PixHead { g: 2, f: 0.0, ps: 1.0, w: 64, h: 64, hide: None };
+    for x in 0..4u32 {
+        assert!(h.ink_pixels(&pack_rects(&head, &[Rect { x: x * 4, y: 0, w: 4, h: 4, rgba: vec![9; 64] }])));
+    }
+    // Whatever the link has room for arrives (the newest line, every block); then the stroke lands.
+    until("the newest line and the blocks", || {
+        let log = glog.lock().unwrap();
+        let newest = log.iter().any(|e| matches!(e, GuestEvent::Ink(m) if m["shapes"][0]["n"] == json!(5)));
+        let blocks = log.iter().filter(|e| matches!(e, GuestEvent::InkPixels(_))).count();
+        (newest && blocks == 4).then_some(())
+    })
+    .await;
+    // Its end goes ahead of the patch, so the picture is never drawn twice.
+    h.ink_end(1);
+    h.send_patches(json!([{"op": "replace", "path": ["name"], "value": "Hero"}]));
+    until("the patch", || glog.lock().unwrap().iter().any(|e| matches!(e, GuestEvent::Patch { .. })).then_some(())).await;
+    let log = glog.lock().unwrap().clone();
+    let last_line = log.iter().rev().find_map(|e| if let GuestEvent::Ink(m) = e { m["shapes"][0]["n"].as_u64() } else { None }).expect("a line");
+    assert_eq!(last_line, 5, "the newest is never lost behind an older one");
+    let pix: Vec<u32> = log.iter().filter_map(|e| if let GuestEvent::InkPixels(b) = e { fl_share::ink::unpack_rects(b).map(|(_, r)| r[0].x) } else { None }).collect();
+    assert_eq!(pix, [0, 4, 8, 12]);
+    let at = |f: &dyn Fn(&GuestEvent) -> bool| log.iter().position(f).unwrap();
+    assert!(at(&|e| matches!(e, GuestEvent::Ink(m) if m["end"] == json!(true))) < at(&|e| matches!(e, GuestEvent::Patch { .. })));
+    h.stop();
+}
+
+#[test]
+fn a_reviewer_far_behind_on_a_pixel_stroke_is_asked_to_be_told_again() {
+    let l = fl_share::live::Lanes::new();
+    // Nothing is queued for somebody who has not been given the drawing.
+    assert!(l.ink_pixels(vec![0; 10]));
+    l.doc(&[1], 0);
+    for _ in 0..fl_share::live::MAX_INK_QUEUE {
+        assert!(l.ink_pixels(vec![0; 10]));
+    }
+    assert!(!l.ink_pixels(vec![0; 10]), "the queue is cleared and the sender is told to say the stroke again");
+    assert!(l.ink_pixels(vec![0; 10]));
+    // Too big for a frame: not sent.
+    assert!(!l.ink_pixels(vec![0; fl_share::live::LIVE_MAX + 1]));
+    assert!(l.ink(&json!({"t": "ink", "g": 1, "shapes": []})).is_some());
+    let huge: Vec<u32> = (0..60_000).collect();
+    assert!(l.ink(&json!({"t": "ink", "g": 1, "shapes": [{"pts": huge}]})).is_none(), "a message too big to send is left for the patch");
+}

@@ -229,13 +229,13 @@ impl Export {
             return;
         }
         let (tx, rx) = channel();
-        let (format, name, dir) = (settings.format.clone(), plan.clone(), self.saved.dir());
+        let (picked, name, dir) = (settings.clone(), plan.clone(), self.saved.dir());
         let ctx = self.ctx.clone();
         let _ = shell;
         std::thread::Builder::new()
             .name("export-where".into())
             .spawn(move || {
-                let _ = tx.send(pick_target(&format, &name, &dir));
+                let _ = tx.send(pick_target(&picked, &name, &dir));
                 ctx.request_repaint();
             })
             .expect("a thread to ask on");

@@ -3,6 +3,7 @@
 turns a known word into Japanese (nihon, sushi, kaki) or upper case, Backspace edits it, Escape drops it. Registered as the engine
 `frameling-test`."""
 import os
+import time
 import gi
 
 gi.require_version("IBus", "1.0")
@@ -14,7 +15,7 @@ LOG = os.environ.get("FRAMELING_IME_LOG")
 def log(*a):
     if LOG:
         with open(LOG, "a") as f:
-            f.write(" ".join(str(x) for x in a) + "\n")
+            f.write("%.3f " % (time.time() % 1000) + " ".join(str(x) for x in a) + "\n")
 
 
 WORDS = {"nihon": "日本", "sushi": "寿司", "kaki": "柿"}
@@ -59,6 +60,7 @@ class Engine(IBus.Engine):
             out = WORDS.get(self.buf, self.buf.upper())
             self.buf = ""
             self.hide_preedit_text()
+            log("commit", out)
             self.commit_text(IBus.Text.new_from_string(out))
             return True
         return False
@@ -76,7 +78,7 @@ class Engine(IBus.Engine):
         log("reset")
 
     def do_focus_out(self):
-        log("focus out")
+        log("focus out", repr(self.buf))
         self.buf = ""
         self.hide_preedit_text()
 

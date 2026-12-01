@@ -83,37 +83,3 @@ pub fn register(table: &mut CommandTable, store: &Sto, hub: &Rc<Hub>) {
         );
     }
 }
-
-/// `tween.remove` and the eight `tween.ease.*` (`src/symbols/commands.ts`): take in-betweens off, or pick how they speed up and slow down.
-/// A change on a key with no in-betweens yet makes them first, the way the person likes for a plain drawing (`tween.plainDrawing`).
-pub fn register_tween(table: &mut CommandTable, store: &Sto, hub: &Rc<Hub>) {
-    let (st, hb, st2) = (store.clone(), hub.clone(), store.clone());
-    table.register(
-        "tween.remove",
-        Handler::new(move || {
-            if let Ok(mut s) = st.try_borrow_mut() {
-                if let Err(why) = hb.run(&mut s, |ops| ops.remove_tween(None, None)) {
-                    hb.warn(&why);
-                }
-            }
-        })
-        .enabled(move || st2.try_borrow().map(|s| super::anywhere::tween_here(&s)).unwrap_or(true)),
-    );
-    for p in fl_doc::ease::PRESETS.iter() {
-        let (st, hb, st2) = (store.clone(), hub.clone(), store.clone());
-        let id = p.id;
-        table.register(
-            &format!("tween.ease.{id}"),
-            Handler::new(move || {
-                if let Ok(mut s) = st.try_borrow_mut() {
-                    let morph = hb.choices.current_choice("tween.plainDrawing").as_deref() == Some("morph");
-                    let kinds = crate::app::draw::kinds::kinds();
-                    if let Err(why) = hb.run(&mut s, |ops| ops.set_ease(&kinds, Value::String(id.to_string()), morph, None)) {
-                        hb.warn(&why);
-                    }
-                }
-            })
-            .enabled(move || st2.try_borrow().map(|s| super::anywhere::tween_here(&s)).unwrap_or(true)),
-        );
-    }
-}

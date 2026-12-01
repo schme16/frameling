@@ -275,6 +275,11 @@ impl App {
             crate::app::flow::commands::register(&mut shell.commands, &flow, Rc::new(move || model.borrow_mut().show_panel("clip-flow")));
         }
         dock.plug(Box::new(crate::app::flow::panel::FlowPanel::new(flow.clone())));
+        dock.plug(Box::new(crate::app::edit::symbol_panel::SymbolPanel::new(store.clone(), hub.clone())));
+        {
+            let model = dock.model.clone();
+            crate::app::timeline::edit::symbols::register(&mut shell.commands, &store, &timeline, &hub, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
+        }
         dock.plug(Box::new(crate::app::draw::text_panel::TextPanel::new(crate::app::tool_options::ToolOptionsPanel::for_text_panel(tool_state.clone(), shell.prefs_win.choices.clone()), draw.cmds.clone())));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
@@ -286,7 +291,6 @@ impl App {
         crate::app::edit::commands::register(&mut shell.commands, &store, &draw.cmds, &dock.model, &edit_state, &shell.asks.clone(), &cc.egui_ctx);
         dock.plug(Box::new(crate::app::edit::panels::AlignPanel::new(store.clone(), draw.cmds.clone(), edit_state.clone())));
         dock.plug(Box::new(crate::app::edit::panels::PositionPanel::new(store.clone(), draw.cmds.clone(), edit_state.clone())));
-        dock.plug(Box::new(crate::app::timeline::edit::motion_panel::MotionPanel::new(store.clone(), hub.clone())));
         dock.plug(Box::new(crate::app::edit::repeat_panel::RepeatPanel::new(store.clone(), draw.cmds.clone())));
         crate::app::tool_options::line_cmds::register(&mut shell.commands, &store, &tool_state);
         let quests = crate::app::quests::runtime::Quests::new(store.clone(), crate::app::quests::runtime::Hooks { tool_state: tool_state.clone(), dock: dock.model.clone() });
@@ -381,6 +385,9 @@ impl App {
         if std::env::var_os("FRAMELING_AUDIT_ALL").is_some() {
             for line in crate::app::edit::audit::missing(&app.shell) {
                 println!("MISSING {line}");
+            }
+            for id in app.shell.commands.registered_twice() {
+                println!("TWICE {id}");
             }
         }
         if let Some(path) = args.save_test.clone() {
@@ -847,6 +854,8 @@ impl eframe::App for App {
         self.lipsync.frame();
         self.plugins.frame(&mut self.shell, &ctx);
         self.stream.frame(&mut self.canvas, self.shell.prefs.reduce_motion);
+        // Reviewers' names stay covered while the audience can see (native has no OBS link yet, so on air is never claimed).
+        self.sharing.set_streaming_signals(self.stream.audience_on(), false);
         // What a plugin added to the tool rail or to Properties, and what it took away.
         self.dock.sync_tools(&self.shell.registry);
         if let Some(on) = self.plugins.take_section_change() {

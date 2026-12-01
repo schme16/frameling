@@ -237,15 +237,44 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
             step(1, "Writing the animation".into());
             return Ok(Made { output: Output::File { name, bytes: crate::lottie::js(&out.data).into_bytes() }, notes: out.notes });
         }
-        "pdf" => {
+        "pdf" | "ai" => {
+            let ai = st.format == "ai";
+            let how = crate::settings::ai_frames_of(st);
             let doc = export_doc(ctx.doc, back);
             let frames = plan_frames(&plan);
             let background = if back == Back::None { None } else { Some(doc.get("background").and_then(Value::as_str).filter(|b| !b.is_empty()).unwrap_or("#ffffff").to_string()) };
             let title = Some(doc_name_of(ctx.doc)).filter(|n| !n.is_empty()).unwrap_or("Untitled").to_string();
             let total = plan.count;
+            let crisp = is_crisp(ctx.doc);
+            if ai && how == "files" {
+                // Each frame as an Illustrator file of its own, together in a zip.
+                let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+                let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+                let mut notes: Vec<String> = Vec::new();
+                for (i, frame) in frames.iter().enumerate() {
+                    if ctx.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                        return Err(Stop::Cancelled);
+                    }
+                    step(i, format!("Writing frame {} of {}", i + 1, plan.count));
+                    let one = crate::pdf::PdfOptions { frames: vec![*frame], scale: st.scale, background: background.clone(), title: title.clone(), crisp, threads: ctx.threads, native: true, ai: true };
+                    let out = crate::pdf::write_pdf(&doc, ctx.blobs, &one, &|_| {});
+                    for n in out.notes {
+                        if !notes.contains(&n) {
+                            notes.push(n);
+                        }
+                    }
+                    let _ = zip.start_file(format!("{}-{}.ai", plan.name, frame_number(i, plan.count)), o);
+                    let _ = std::io::Write::write_all(&mut zip, &out.bytes);
+                }
+                step(plan.count, "Packing the zip".into());
+                let bytes = zip.finish().map(|c| c.into_inner()).unwrap_or_default();
+                return Ok(Made { output: Output::File { name: format!("{}.zip", plan.name), bytes }, notes });
+            }
+            // Illustrator's own data (real layers and artboards) goes in unless each frame is to stay a PDF page.
+            let native = ai && how != "pages";
             step(0, "Writing the pages".into());
-            let out = crate::pdf::write_pdf(&doc, ctx.blobs, &crate::pdf::PdfOptions { frames, scale: st.scale, background, title, crisp: is_crisp(ctx.doc), threads: ctx.threads }, &|i| (ctx.progress)(Progress { done: i + 1, total, label: format!("Writing page {} of {total}", i + 1) }));
-            return Ok(Made { output: Output::File { name: format!("{}.pdf", plan.name), bytes: out.bytes }, notes: out.notes });
+            let out = crate::pdf::write_pdf(&doc, ctx.blobs, &crate::pdf::PdfOptions { frames, scale: st.scale, background, title, crisp, threads: ctx.threads, native, ai }, &|i| (ctx.progress)(Progress { done: i + 1, total, label: format!("Writing page {} of {total}", i + 1) }));
+            return Ok(Made { output: Output::File { name: format!("{}.{}", plan.name, if ai { "ai" } else { "pdf" }), bytes: out.bytes }, notes: out.notes });
         }
         "svganim" => {
             step(0, "Writing the animation".into());

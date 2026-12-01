@@ -6,6 +6,7 @@
 pub mod code;
 pub mod derive;
 pub mod events;
+pub mod ink;
 pub mod job;
 pub mod link;
 pub mod live;

@@ -413,16 +413,29 @@ pub fn bound_drawing_lean(doc: &Value, layer: &Value, frame: f64, d: &Value) -> 
     let bind = &layer["bind"];
     let st = rig_state_at(doc, &r, frame);
     let pixel_size = if s(layer, "kind") == Some("pixel") { f_or(layer, "pixelSize", f64::NAN) } else { 1.0 };
-    if let Some(mesh) = bind.get("mesh").filter(|m| jv::truthy(Some(m)) && !list(m, "points").is_empty()) {
-        let dst = deform_mesh(mesh, &st);
-        let to_list = |v: &[f64]| Value::Array(v.iter().map(|x| num(*x)).collect());
-        let posed = obj(vec![("src", mesh["points"].clone()), ("dst", to_list(&dst)), ("triangles", mesh.get("triangles").cloned().unwrap_or(Value::Array(Vec::new())))]);
+    if let Some(posed) = bent_mesh_in(bind, &st) {
         return Some(wrap(d, &IDENTITY_MAT, pixel_size, Some(posed)));
     }
     match st.get(s_or_empty(bind, "bone")).map(|b| b.skin) {
         Some(m) if !is_identity(&m) => Some(wrap(d, &m, pixel_size, None)),
         _ => None,
     }
+}
+
+/// The mesh a bent layer's drawing is drawn through now: `{ src, dst, triangles }` (rest points, posed points, three indices a
+/// triangle), and the layer's pixel size. None when the layer isn't attached with a mesh.
+pub fn bent_mesh(doc: &Value, layer: &Value, frame: f64) -> Option<(Value, f64)> {
+    let r = bind_rig(doc, layer)?;
+    let mesh = bent_mesh_in(&layer["bind"], &rig_state_at(doc, &r, frame))?;
+    let pixel_size = if s(layer, "kind") == Some("pixel") { f_or(layer, "pixelSize", f64::NAN) } else { 1.0 };
+    Some((mesh, pixel_size))
+}
+
+fn bent_mesh_in(bind: &Value, st: &RigState) -> Option<Value> {
+    let mesh = bind.get("mesh").filter(|m| jv::truthy(Some(m)) && !list(m, "points").is_empty())?;
+    let dst = deform_mesh(mesh, st);
+    let to_list = |v: &[f64]| Value::Array(v.iter().map(|x| num(*x)).collect());
+    Some(obj(vec![("src", mesh["points"].clone()), ("dst", to_list(&dst)), ("triangles", mesh.get("triangles").cloned().unwrap_or(Value::Array(Vec::new())))]))
 }
 
 /// The binder to register on `LayerKinds`: what `rig/index.ts` registers.

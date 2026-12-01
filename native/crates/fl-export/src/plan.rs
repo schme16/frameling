@@ -2,7 +2,7 @@
 //! Pure functions on the document.
 
 use crate::clip_play::{baked_positions, clip_direction, clip_plays, has_play_settings, is_back_and_forth, js_round, still_positions};
-use crate::settings::{format_info, one_frame_only, ExportSettings, RangeKind, Layout, SheetSettings};
+use crate::settings::{ai_frames_of, format_info, one_frame_only, ExportSettings, RangeKind, Layout, SheetSettings};
 use fl_doc::jv::{f_or, list, s};
 use serde_json::Value;
 
@@ -344,6 +344,11 @@ pub fn extension_for(format: &str) -> &'static str {
     format_info(format).ext
 }
 
+/// The same for these settings: Illustrator files, one per frame, come in a zip (`extensionFor`).
+pub fn extension_of(st: &ExportSettings) -> &'static str {
+    if st.format == "ai" && ai_frames_of(st) == "files" { "zip" } else { extension_for(&st.format) }
+}
+
 /// Whether the sheet layout settings can be honoured (packed layouts need trim to be worthwhile, but never fail).
 pub fn sheet_layout(st: &ExportSettings) -> Layout {
     st.sheet.layout
@@ -394,8 +399,8 @@ mod tests {
         let d = doc();
         let big = plan_export(&d, &ExportSettings { format: "gif".into(), scale: 100.0, ..Default::default() }, 0);
         assert!(big.problem.unwrap().starts_with("That is bigger than 8192"));
-        let pdf = plan_export(&d, &ExportSettings { format: "ai".into(), ..Default::default() }, 0);
-        assert!(pdf.problem.unwrap().contains("later version"));
+        let video = plan_export(&d, &ExportSettings { format: "prores".into(), ..Default::default() }, 0);
+        assert!(video.problem.unwrap().contains("later version"));
         let mp4 = plan_export(&d, &ExportSettings { format: "mp4".into(), range: RangeKind::Frame, ..Default::default() }, 0);
         assert!(mp4.problem.unwrap().contains("A video needs at least two frames"));
         assert_eq!((mp4.width % 2, mp4.height % 2), (0, 0));

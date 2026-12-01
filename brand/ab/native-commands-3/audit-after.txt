@@ -280,7 +280,6 @@ MISSING stream.obsLink | Going live with OBS on or off | View
 MISSING stream.obsLook | Look for OBS now | View
 MISSING stream.obsSettings | OBS connection settings | View
 MISSING streamdoor.firebotSetup | Save the Firebot setup file | Audience
-MISSING symbols.swap | Swap symbol... | Draw
 MISSING tiles.addLayer | Add a tilemap layer | Layers
 MISSING tiles.addTerrain | Add a terrain (grass, water, walls...) | Tiles
 MISSING tiles.addValue | Add a custom value to tiles... | Tiles

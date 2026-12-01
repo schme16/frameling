@@ -33,6 +33,29 @@ fn note_of(list: &[(&'static str, &'static str, &'static str)], id: &str) -> &'s
     list.iter().find(|c| c.0 == id).map_or("", |c| c.2)
 }
 
+const AI_FRAME_NOTES: &[(&str, &str, &str)] = &[
+    ("one", "This frame", "Illustrator opens the frame you are looking at, with your layers and folders as real Illustrator layers."),
+    ("files", "One file per frame", "A zip with a .ai file for every frame, each with real layers."),
+    ("artboards", "One artboard per frame", "Every frame sits side by side as an artboard in one Illustrator file, with the same layers all the way through."),
+    ("pages", "Pages", "One PDF page per frame in a single file. Illustrator asks which page to open and brings it in as groups, without the layer names."),
+];
+
+/// What a format asks before "What to export": Illustrator's choice of what a several-frame animation becomes (`IllustratorFrames`).
+/// True when it drew something.
+pub fn before(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) -> bool {
+    if d.st.format != "ai" || fl_export::plan::doc_length(&d.doc) <= 1 {
+        return false;
+    }
+    heading(ui, cx, "Several frames in Illustrator", w);
+    let how = fl_export::settings::ai_frames_of(&d.st).to_string();
+    if let Some(v) = seg(ui, cx, "ai-frames", w, &choices(AI_FRAME_NOTES), &how) {
+        d.st.ai_frames = (v != "one").then_some(v);
+    }
+    let how = fl_export::settings::ai_frames_of(&d.st).to_string();
+    note(ui, cx, note_of(AI_FRAME_NOTES, &how), w);
+    true
+}
+
 /// A format's own Size part, when it has one (Lottie has no size: shapes stay shapes). True when it drew something.
 pub fn size_section(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w: f32) -> bool {
     if d.st.format == "stickers" {
@@ -103,7 +126,7 @@ pub fn after(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w: f32) {
 
 /// Formats whose "What carries over" comes from the table (the ones whose writers keep to it).
 pub fn carries_from_table(format: &str) -> bool {
-    matches!(format, "lottie" | "svganim" | "pdf" | "stickers")
+    matches!(format, "lottie" | "svganim" | "pdf" | "ai" | "stickers")
 }
 
 /// The summary of what the format keeps, then a line for each thing in this drawing that won't come across as it is.

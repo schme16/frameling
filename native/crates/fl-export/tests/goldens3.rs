@@ -59,6 +59,10 @@ const KNOWN_LOTTIE: &[(&str, &str)] = &[
     ("kitchen-sink", "text (this file was written without a canvas, so today's left it out; text is held by text_exports.rs), and effects Lottie has no word for (they need pictures drawn by the renderer)"),
 ];
 
+/// The documents with effects Lottie has no word for. Today's file here was written without a canvas, so it left them out; this version
+/// bakes them into pictures, and those are held to today's written in Chromium (`pictures.rs`).
+const BAKED_LOTTIE: &[&str] = &["fx-glow", "fx-adjust", "fx-outline", "fx-pixelate", "fx-grain", "fx-wave", "fx-fringe", "fx-vignette", "fx-motionblur", "fx-stack", "fx-shape", "fx-symbol", "fx-tooth-layer"];
+
 fn first_diff(got: &str, want: &str) -> String {
     let at = got.bytes().zip(want.bytes()).position(|(a, b)| a != b).unwrap_or(got.len().min(want.len()));
     let ctx = |s: &str| s.chars().skip(at.saturating_sub(70)).take(160).collect::<String>();
@@ -84,7 +88,7 @@ fn lottie_is_the_same_text_as_todays() {
         };
         let out = lottie_export(&loaded.doc, &loaded.blobs, &opts);
         let (got, want) = (norm(&js(&out.data)), norm(c["json"].as_str().unwrap()));
-        let why = KNOWN_LOTTIE.iter().find(|k| name.starts_with(k.0)).map(|k| k.1);
+        let why = KNOWN_LOTTIE.iter().find(|k| name.starts_with(k.0)).map(|k| k.1).or_else(|| BAKED_LOTTIE.iter().any(|b| docname.starts_with(b)).then_some("effects baked into pictures; today's here has none (no canvas), see pictures.rs"));
         if got == want {
             same += 1;
             report += &format!("{name:<40} same\n");
@@ -264,7 +268,7 @@ fn pdfs_have_the_same_objects_as_todays() {
         let transparent = o["transparent"].as_bool().unwrap();
         let background = if transparent { None } else { Some(loaded.doc.get("background").and_then(|b| b.as_str()).map(String::from).unwrap_or_else(|| "#ffffff".into())) };
         let title = loaded.doc.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or("Untitled").to_string();
-        let out = write_pdf(&loaded.doc, &loaded.blobs, &PdfOptions { frames, scale: o["scale"].as_f64().unwrap(), background, title, crisp: false, threads: 0 }, &|_| {});
+        let out = write_pdf(&loaded.doc, &loaded.blobs, &PdfOptions { frames, scale: o["scale"].as_f64().unwrap(), background, title, crisp: false, threads: 0, native: false, ai: false }, &|_| {});
         let ours = pdf_objects(&out.bytes);
         let want = pdf_objects(&base64_decode(c["pdf"].as_str().unwrap()));
         let why = KNOWN_PDF.iter().find(|k| docname.starts_with(k.0)).map(|k| k.1);
@@ -312,7 +316,7 @@ fn pdf_pages_look_like_the_render_goldens() {
         let loaded = load_doc(docname);
         let frame = c["frame"].as_u64().unwrap() as usize;
         let bg = loaded.doc.get("background").and_then(|b| b.as_str()).map(String::from).unwrap_or_else(|| "#ffffff".into());
-        let out = write_pdf(&loaded.doc, &loaded.blobs, &PdfOptions { frames: vec![frame], scale: 1.0, background: Some(bg), title: "t".into(), crisp: false, threads: 0 }, &|_| {});
+        let out = write_pdf(&loaded.doc, &loaded.blobs, &PdfOptions { frames: vec![frame], scale: 1.0, background: Some(bg), title: "t".into(), crisp: false, threads: 0, native: false, ai: false }, &|_| {});
         let pdf = tmp.join(format!("{name}.pdf"));
         std::fs::write(&pdf, &out.bytes).unwrap();
         let png_base = tmp.join(name);
