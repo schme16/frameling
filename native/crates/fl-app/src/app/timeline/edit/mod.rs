@@ -10,6 +10,7 @@
 //! (the host calls it every frame, and a command calls it as soon as it has run).
 
 pub mod commands;
+pub mod convert;
 pub mod menu;
 
 use super::state::Editing;

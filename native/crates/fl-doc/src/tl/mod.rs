@@ -8,16 +8,20 @@
 //! whole document.
 
 pub mod edit;
+pub mod anywhere;
 pub mod blend;
+pub mod convert;
 pub mod effects_edit;
 pub mod effects_list;
 pub mod frame_clip;
 pub mod ops;
 pub mod offset_core;
 pub mod pairs_edit;
+pub mod pixels;
 pub mod prop_keys;
 pub mod refs;
 pub mod retime;
+pub mod symbols_make;
 pub mod tidy;
 
 use serde_json::{Map, Value};

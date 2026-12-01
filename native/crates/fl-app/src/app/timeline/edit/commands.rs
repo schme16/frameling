@@ -12,6 +12,7 @@ use fl_doc::doc::{cel_at, find_layer};
 use fl_doc::jv::{f, has, list, s_or_empty};
 use fl_doc::store::{Store, UiPatch};
 use fl_doc::tl::edit::{Clash, Repeat};
+use fl_doc::tl::convert::{say_converted, KeyConverter};
 use fl_doc::tl::effects_edit::Node;
 use fl_doc::tl::frame_clip::{self, frames_words, keys_words, FrameClip};
 use fl_doc::tl::ops::{is_solo, Ops};
@@ -232,8 +233,8 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         let (st2, pan2) = (store.clone(), panel.clone());
         add("timeline.copyKeys", Handler::new(move || {
             let refs = picked_refs(&pan);
-            if let Ok(s) = st.try_borrow() {
-                copy_keys(&s, &hub, &refs);
+            if let Ok(mut s) = st.try_borrow_mut() {
+                copy_keys(&mut s, &hub, &refs);
             }
         })
         .enabled(move || can_copy(&st2, &pan2)));
@@ -242,7 +243,7 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         add("timeline.cutKeys", Handler::new(move || {
             let refs = picked_refs(&pan);
             let Ok(mut s) = st.try_borrow_mut() else { return };
-            let Some(made) = copy_keys(&s, &hub, &refs) else { return };
+            let Some(made) = copy_keys(&mut s, &hub, &refs) else { return };
             let refs = fl_doc::tl::ops::cut_refs(s.doc(), &made);
             let r: Vec<&str> = refs.iter().map(String::as_str).collect();
             let out = hub.run(&mut s, |ops| ops.delete_keys(&r));
@@ -601,7 +602,7 @@ fn can_copy(st: &Sto, pan: &Pan) -> bool {
 }
 
 /// `copyKeys`: copies the keys (the picked ones, or the drawing at the playhead when none are picked).
-pub fn copy_keys(store: &Store, hub: &Rc<Hub>, refs: &[String]) -> Option<FrameClip> {
+pub fn copy_keys(store: &mut Store, hub: &Rc<Hub>, refs: &[String]) -> Option<FrameClip> {
     let mut cx = fl_doc::tl::Cx::default();
     let layer = active(store).map(|l| id_of(l).to_string());
     let (made, skipped) = match fl_doc::tl::ops::plan_copy(store.doc(), refs, layer.as_deref(), store.ui().frame, &mut cx) {
@@ -611,6 +612,10 @@ pub fn copy_keys(store: &Store, hub: &Rc<Hub>, refs: &[String]) -> Option<FrameC
             return None;
         }
     };
+    // The copy of a pixel drawing holds its own bytes, so a paste still has them when the drawing is changed or cut away.
+    for c in cx.copies.drain(..) {
+        c.apply(&mut store.blobs);
+    }
     *hub.clip.borrow_mut() = Some(made.clone());
     let (n, lay) = (made.items.len(), made.layers.len());
     let left_out = if skipped == 0 { String::new() } else { format!(" {} left out: only drawing keys are copied.", if skipped == 1 { "One picked key was".to_string() } else { format!("{skipped} picked keys were") }) };
@@ -632,7 +637,12 @@ pub fn paste_keys(store: &mut Store, hub: &Rc<Hub>, in_place: bool, at_end: bool
     let go = {
         let (c, layers) = (c.clone(), layers.clone());
         move |store: &mut Store, hub: &Rc<Hub>, clash: Clash| {
-            let result = hub.run(store, |ops| ops.paste_keys(&c, &layers, at, clash));
+            // Drawings go between vector and pixel layers, and between pixel sizes, as they are pasted.
+            let (before, kinds, raster) = (store.doc().clone(), crate::app::draw::kinds::kinds(), super::convert::CpuRaster::new(&store.blobs));
+            let mut conv = KeyConverter::new(&before, &kinds, &raster);
+            let mut convert = |clip: &FrameClip, di: usize, from: &frame_clip::ClipLayer, to: &Value, block: &fl_doc::tl::pixels::Block| conv.convert(clip, di, from, to, block);
+            let result = hub.run(store, |ops| ops.paste_keys_carrying(&c, &layers, at, clash, &mut convert));
+            let notes = conv.notes;
             let Some(r) = result else { return };
             if r.made.is_empty() {
                 return hub.warn("Nothing could be pasted there.");
@@ -640,7 +650,8 @@ pub fn paste_keys(store: &mut Store, hub: &Rc<Hub>, in_place: bool, at_end: bool
             store.set_ui(UiPatch { frame: Some(at), active_layer_id: Some(layers.first().cloned()), ..Default::default() });
             hub.pick_keys(r.made.iter().map(|(l, c)| cel_ref(l, c)).collect(), false);
             let left = if r.left == 0 { String::new() } else { format!(" {} couldn't be converted and was left out.", if r.left == 1 { "One key".to_string() } else { format!("{} keys", r.left) }) };
-            let words = format!("Pasted {} on {}.{left}", keys_words(r.made.len()), frames_words(at, c.span));
+            let turned = say_converted(&r.converted, &notes);
+            let words = format!("Pasted {} on {}.{}{left}", keys_words(r.made.len()), frames_words(at, c.span), if turned.is_empty() { String::new() } else { format!(" {turned}") });
             if r.left > 0 { hub.warn(&words) } else { hub.say(&words) }
         }
     };

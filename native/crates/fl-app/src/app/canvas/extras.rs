@@ -3,14 +3,14 @@
 //! (`backdrop.ts`, `Underlay.tsx`, `pipeline.ts` `paintOnion`, `paintStage` and `paintPasteboard`). Each gives ops for `compose.rs` to
 //! put in the right place in the scene; none of them touches the document.
 
-use super::backdrop::{colour, mix, polygon, shadow_bands};
-use super::boards::{self, Board};
+use super::backdrop::{colour, mix, polygon};
+use super::boards;
 use super::compose::{faint, CanvasFrame};
 use fl_doc::camera::{camera_frame_corners, camera_layer_of, camera_view_on};
 use fl_doc::symbols::{editing_matrix, invert, root_doc};
 use fl_render::scene::{Op, Paint, RenderOptions, View as SceneView};
 use fl_render::{build_scene_blobs, build_scene_leaving, Leave, Scene};
-use kurbo::{Affine, BezPath, Rect, RoundedRect, Shape};
+use kurbo::{Affine, BezPath, Rect, Shape};
 use serde_json::Value;
 use std::collections::HashSet;
 use vello::peniko::{BlendMode, Fill};
@@ -24,6 +24,10 @@ fn opts(camera: bool) -> RenderOptions {
 
 fn fill(path: BezPath, paint: Paint) -> Op {
     Op::Fill { path: path.into(), rule: Fill::NonZero, paint }
+}
+
+fn solid_of(c: [f64; 4]) -> Paint {
+    Paint::Solid(colour([c[0] as u8, c[1] as u8, c[2] as u8], c[3] / 255.0))
 }
 
 fn num(v: &Value, k: &str) -> f64 {
@@ -70,82 +74,6 @@ pub fn edit_backdrop_ops(f: &CanvasFrame, m: &Affine, view: &SceneView, size: (u
         faint(&mut ops, s, BACKDROP_ALPHA, None, size);
     }
     ops
-}
-
-/// A board's box in the turn box's device pixels, given the open page's box there and the pixels per document pixel.
-fn board_rect(b: &Board, open: &Board, page: Rect, scale: f64) -> Rect {
-    let (x, y) = (page.x0 + (b.x - open.x) * scale, page.y0 + (b.y - open.y) * scale);
-    Rect::new(x, y, x + b.w * scale, y + b.h * scale)
-}
-
-/// The other artboards, behind the open one: each with a soft shadow, its background (or the checkerboard that says it has none), and its
-/// picture. `page` is the open page's box in the turn box, `to_view` takes the box to the window, `scale` is device pixels per document
-/// pixel. Names are written over them by the overlays.
-#[allow(clippy::too_many_arguments)]
-pub fn underlay_ops(f: &CanvasFrame, page: Rect, to_view: &Affine, scale: f64, window: (f64, f64), dpr: f64, raised: [u8; 3]) -> Vec<Op> {
-    let mut ops = Vec::new();
-    if !boards::has_artboards(f.doc) || f.doc.get("editing").and_then(Value::as_array).is_some_and(|e| !e.is_empty()) {
-        return ops;
-    }
-    let list = boards::boards(f.doc);
-    let Some(open) = list.iter().find(|b| b.open) else { return ops };
-    for b in list.iter().filter(|b| !b.open) {
-        let r = board_rect(b, open, page, scale);
-        let corners = [(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)].map(|(x, y)| *to_view * kurbo::Point::new(x, y));
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for c in corners {
-            (x0, y0, x1, y1) = (x0.min(c.x), y0.min(c.y), x1.max(c.x), y1.max(c.y));
-        }
-        if x0 >= window.0 || y0 >= window.1 || x1 <= 0.0 || y1 <= 0.0 {
-            continue;
-        }
-        // The shadow: black at 35%, blurred 8 pixels.
-        for (reach, a) in shadow_bands(0.35, 8.0) {
-            if a <= 0.0 {
-                continue;
-            }
-            let e = reach * dpr;
-            let band = Rect::new(r.x0 - e, r.y0 - e, r.x1 + e, r.y1 + e);
-            let path = if e > 0.5 { RoundedRect::from_rect(band, e).to_path(0.1) } else { band.to_path(0.1) };
-            ops.push(fill(*to_view * path, Paint::Solid(colour([0, 0, 0], a))));
-        }
-        let bd = boards::board_doc(f.doc, &b.id);
-        let bg = bd.get("background").and_then(Value::as_str).filter(|s| !s.is_empty());
-        let rect_p = polygon(&[(r.x0, r.y0), (r.x1, r.y0), (r.x1, r.y1), (r.x0, r.y1)], to_view);
-        match bg {
-            Some(c) => ops.push(fill(rect_p.clone(), solid_of(fl_doc::gradient::rgba(c)))),
-            None => {
-                ops.push(fill(rect_p.clone(), Paint::Solid(colour(raised, 1.0))));
-                // A faint checkerboard in 8 pixel squares.
-                let s = 8.0 * dpr;
-                let mut squares = BezPath::new();
-                let (cols, rows) = ((r.width() / s).ceil() as i64, (r.height() / s).ceil() as i64);
-                for j in 0..rows.min(2000) {
-                    for i in ((j % 2)..cols.min(2000)).step_by(2) {
-                        let (ax, ay) = (r.x0 + i as f64 * s, r.y0 + j as f64 * s);
-                        let (bx, by) = ((ax + s).min(r.x1), (ay + s).min(r.y1));
-                        for (k, (px, py)) in [(ax, ay), (bx, ay), (bx, by), (ax, by)].into_iter().enumerate() {
-                            let q = *to_view * kurbo::Point::new(px, py);
-                            if k == 0 { squares.move_to(q) } else { squares.line_to(q) }
-                        }
-                        squares.close_path();
-                    }
-                }
-                ops.push(fill(squares, Paint::Solid(colour([128, 128, 128], 0.18))));
-            }
-        }
-        let t = *to_view * Affine::new([scale, 0.0, 0.0, scale, r.x0, r.y0]);
-        let view = SceneView { width: window.0 as u32, height: window.1 as u32, transform: t.as_coeffs() };
-        let scene = build_scene_blobs(&bd, f.blobs, 0.0, &opts(b.variation), &view);
-        ops.push(Op::PushLayer { clip: Some(rect_p), blend: BlendMode::default(), alpha: 1.0 });
-        ops.extend(scene.ops);
-        ops.push(Op::PopLayer);
-    }
-    ops
-}
-
-fn solid_of(c: [f64; 4]) -> Paint {
-    Paint::Solid(colour([c[0] as u8, c[1] as u8, c[2] as u8], c[3] / 255.0))
 }
 
 /// The boards either side of the open one, as ghosts under this shot's own (the onion skin's "boards" choice): each board's picture

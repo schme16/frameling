@@ -11,9 +11,13 @@ use std::rc::Rc;
 use fl_doc::doc::set_uid_source;
 use fl_doc::settle::add_app_settlers;
 use fl_doc::store::{Store, UiPatch};
+use fl_doc::tl::anywhere::{self, DrawIntent, Pressed, Side};
+use fl_doc::tl::convert::{KeyConverter, Raster};
 use fl_doc::tl::edit::{Clash, Repeat};
 use fl_doc::tl::effects_edit::{Drop, Node};
-use fl_doc::tl::frame_clip::FrameClip;
+use fl_doc::tl::frame_clip::{ClipLayer, FrameClip};
+use fl_doc::tl::pixels::Block;
+use fl_doc::tl::symbols_make::TweenKind;
 use fl_doc::tl::ops::{Behave, KeysOutcome, Ops, Outcome, SoloMemory};
 use fl_doc::tl::Cx;
 use fl_format::load::{fnv1a, Blobs};
@@ -56,7 +60,22 @@ fn materialise(v: &mut Value, blobs: &mut Blobs) {
         Value::Object(o) => {
             if o.get("kind").and_then(Value::as_str) == Some("pixel") {
                 if let Some(Value::Object(fill)) = o.get("pixels") {
-                    if let Some(Value::Array(a)) = fill.get("$fill") {
+                    if let Some(Value::Array(a)) = fill.get("$fillIn") {
+                        let n: Vec<usize> = a.iter().map(|v| v.as_u64().unwrap() as usize).collect();
+                        let (w, h, seed, x0, y0, x1, y1) = (n[0], n[1], n[2] as u64, n[3], n[4], n[5], n[6]);
+                        let mut bytes = vec![0u8; w * h * 4];
+                        for y in y0..y1 {
+                            for x in x0..x1 {
+                                for c in 0..4 {
+                                    let i = ((y * w + x) * 4 + c) as u64;
+                                    bytes[i as usize] = ((i * 31 + seed) & 255) as u8;
+                                }
+                            }
+                        }
+                        let key = format!("drawing:{}", o["id"].as_str().unwrap());
+                        blobs.insert(key.clone(), bytes);
+                        o.insert("pixels".into(), json!({"$blob": key}));
+                    } else if let Some(Value::Array(a)) = fill.get("$fill") {
                         let (len, seed) = (a[0].as_u64().unwrap() as usize, a[1].as_u64().unwrap());
                         let id = o["id"].as_str().unwrap().to_string();
                         let bytes: Vec<u8> = (0..len as u64).map(|i| ((i * 31 + seed) & 255) as u8).collect();
@@ -208,6 +227,8 @@ struct Keep {
     clip: Option<FrameClip>,
     solo: SoloMemory,
     choices: HashMap<String, String>,
+    /// What the next stroke is (the side of the Pixels | Vectors switch you pressed on a layer).
+    intent: DrawIntent,
 }
 
 impl Keep {
@@ -381,6 +402,36 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             }
             Value::Null
         }
+        "addHalfNow" => {
+            anywhere::add_half_now(&mut ops, &mut keep.intent, 8.0);
+            Value::Null
+        }
+        "beginStroke" => {
+            let make = keep.choice("toggle.makeLayer", "make");
+            match anywhere::begin_stroke(&mut ops, &mut keep.intent, a.st(0), &a.strings(1), &make, 8.0) {
+                anywhere::Began::Refused(why) => json!({ "refused": why }),
+                _ => json!({}),
+            }
+        }
+        "pressSide" | "goToSide" => {
+            let side = if a.st(0) == "pixel" { Side::Pixel } else { Side::Vector };
+            let p = if op == "pressSide" { anywhere::press_side(&mut ops, &mut keep.intent, side, None) } else { anywhere::go_to_side(&mut ops, side, None) };
+            // No layer of that kind: asked whether to make one, and the answer is the remembered one, or the usual (make).
+            if let Pressed::AskToMake(side) = p {
+                if keep.choice("toggle.makeLayer", "make") == "make" {
+                    anywhere::make_layer_for(&mut ops, side, 8.0);
+                }
+            }
+            Value::Null
+        }
+        "makeTween" => {
+            let kind = if a.s(2) == Some("shape") { TweenKind::Shape } else { TweenKind::Classic };
+            match ops.make_tween(&fl_doc::shape_kinds::ShapeKinds::new(), a.s(0), a.n(1), kind) {
+                Ok(_) => Value::Null,
+                Err(why) if why.is_empty() => Value::Null,
+                Err(why) => Value::String(why),
+            }
+        }
         "copyKeys" | "cutKeys" | "pasteKeys" => {
             let f = ops.follow.clone();
             drop(ops);
@@ -394,6 +445,37 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
     drop(ops);
     settle_follow(store, keep, follow);
     ret
+}
+
+/// The stand-in for the canvas the generator uses (`StubCanvas` there): a made-up picture that is a function of its size alone, laid on the
+/// grid the way `shapesToPixels` does it.
+struct StubRaster;
+
+impl Raster for StubRaster {
+    fn draw(&self, _doc: &Value, _shapes: &[Value], gw: usize, gh: usize, pixel_size: f64) -> Vec<u8> {
+        let (bw, bh) = (gw as f64 * pixel_size, gh as f64 * pixel_size);
+        let scale = 1.0 / pixel_size;
+        let (w, h) = (((bw * scale).ceil() as usize).max(1), ((bh * scale).ceil() as usize).max(1));
+        let mut pic = vec![0u8; w * h * 4];
+        for i in 0..w * h {
+            pic[i * 4] = ((i * 7) & 255) as u8;
+            pic[i * 4 + 1] = ((i * 13 + 5) & 255) as u8;
+            pic[i * 4 + 2] = ((i * 29 + 9) & 255) as u8;
+            pic[i * 4 + 3] = ((i * 53 + 17) & 255) as u8;
+        }
+        if w == gw && h == gh {
+            return pic;
+        }
+        let mut fixed = vec![0u8; gw * gh * 4];
+        for y in 0..gh.min(h) {
+            let n = gw.min(w) * 4;
+            fixed[y * gw * 4..y * gw * 4 + n].copy_from_slice(&pic[y * w * 4..y * w * 4 + n]);
+        }
+        fixed
+    }
+    fn to_palette(&self, _doc: &Value, pixels: Vec<u8>) -> (Vec<u8>, usize) {
+        (pixels, 0)
+    }
 }
 
 /// `copyKeys`, `cutKeys` and `pasteKeys` as the commands do them (`frameClipCommands.ts`), without the saying.
@@ -412,6 +494,10 @@ fn run_clipboard(store: &mut Store, keep: &mut Keep, op: &str, opts: Option<&Val
         let frame = frame_opt.unwrap_or(store.ui().frame);
         match fl_doc::tl::ops::plan_copy(store.doc(), &refs, layer.as_deref(), frame, &mut cx) {
             Ok((c, _)) => {
+                // The copy of a pixel drawing holds its own bytes.
+                for b in cx.copies.drain(..) {
+                    b.apply(&mut store.blobs);
+                }
                 keep.clip = Some(c.clone());
                 Some(c)
             }
@@ -447,7 +533,11 @@ fn run_clipboard(store: &mut Store, keep: &mut Keep, op: &str, opts: Option<&Val
             } else {
                 Clash::Push
             };
-            let r = Ops::new(store, behave(&keep.choices)).paste_keys(&c, &layers, at, clash);
+            let before = store.doc().clone();
+            let kinds = fl_doc::shape_kinds::ShapeKinds::new();
+            let mut conv = KeyConverter::new(&before, &kinds, &StubRaster);
+            let mut convert = |clip: &FrameClip, di: usize, from: &ClipLayer, to: &Value, block: &Block| conv.convert(clip, di, from, to, block);
+            let r = Ops::new(store, behave(&keep.choices)).paste_keys_carrying(&c, &layers, at, clash, &mut convert);
             let Some(r) = r else { return Value::Null };
             if r.made.is_empty() {
                 return Value::Null;
@@ -482,7 +572,7 @@ fn run_script(name: &str, file: &Value) {
     // Starting the view off is not a change to the file.
     s.set_ui(UiPatch { dirty: Some(false), ..Default::default() });
     let choices: HashMap<String, String> = file["choices"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
-    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices };
+    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices, intent: DrawIntent::default() };
     for (i, step) in file["steps"].as_array().unwrap().iter().enumerate() {
         let at = format!("{name}, step {i} ({})", {
             let mut t = step.clone();
@@ -525,6 +615,7 @@ fn run_script(name: &str, file: &Value) {
         assert_eq!(s.ui().dirty, want["dirty"].as_bool().unwrap(), "{at}: dirty");
         assert!(same(&number_or_null(Some(s.ui().frame)), &want["ui"]["frame"]), "{at}: frame is {} but today's is {}", s.ui().frame, want["ui"]["frame"]);
         assert_eq!(s.ui().active_layer_id.clone().map_or(Value::Null, Value::from), want["ui"]["activeLayerId"], "{at}: active layer");
+        assert_eq!(Value::from(s.ui().selection.clone()), want["ui"]["selection"], "{at}: the selection");
         let mut picked = keep.picked.clone();
         picked.sort();
         let mut want_picked: Vec<String> = want["ui"]["picked"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();

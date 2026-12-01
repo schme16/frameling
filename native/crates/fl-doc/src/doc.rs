@@ -97,11 +97,28 @@ fn base36(mut x: u64) -> String {
 pub struct BlobCopy {
     pub to: String,
     pub from: Option<String>,
+    /// Bytes the edit worked out itself (a trimmed block, a drawing made from shapes, a refitted grid): they go in whole,
+    /// as a new key, so the key an older step points at still holds what it held.
+    pub made: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl BlobCopy {
+    /// A copy of the bytes under `from`, or an empty array when `from` is None.
+    pub fn copy(to: impl Into<String>, from: Option<String>) -> BlobCopy {
+        BlobCopy { to: to.into(), from, made: None }
+    }
+
+    /// Bytes the edit made.
+    pub fn made(to: impl Into<String>, bytes: Vec<u8>) -> BlobCopy {
+        BlobCopy { to: to.into(), from: None, made: Some(std::sync::Arc::new(bytes)) }
+    }
+
     /// Puts the bytes where the request says.
     pub fn apply(&self, blobs: &mut Blobs) {
+        if let Some(m) = &self.made {
+            blobs.insert(self.to.clone(), m.clone());
+            return;
+        }
         let bytes = self.from.as_ref().and_then(|f| blobs.get_shared(f).cloned()).unwrap_or_default();
         blobs.insert(self.to.clone(), bytes);
     }
@@ -152,7 +169,7 @@ pub fn new_drawing_for(doc: &Value, layer: &Value, copies: &mut Vec<BlobCopy>) -
         Some("pixel") => {
             let id = uid("p");
             let key = format!("drawing:{id}");
-            copies.push(BlobCopy { to: key.clone(), from: None });
+            copies.push(BlobCopy::copy(key.clone(), None));
             json!({"id": id, "kind": "pixel", "width": 0, "height": 0, "pixels": {"$blob": key}})
         }
         Some("tilemap") => {

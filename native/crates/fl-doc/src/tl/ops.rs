@@ -551,6 +551,42 @@ impl<'a> Ops<'a> {
         })
     }
 
+    /// `makeHalf` as one undo step: the other half of a layer, just above it with the same blank keys, joined as a pair. The id of the new
+    /// layer, or None when the layer can't have one.
+    pub fn make_half(&mut self, label: &str, layer_id: &str, kind: &str, pixel_size: f64) -> Option<String> {
+        self.plain(label, None, |d, cx| pairs_edit::make_half(d, cx, layer_id, kind, pixel_size))
+    }
+
+    /// `makeTween` (the change half): in-betweens from the key at `frame` to the next one, as one undo step called "Make in-betweens".
+    /// The reasons it can't are plain sentences. What changed on the screen (where to go, what to pick) is in what it gives back.
+    pub fn make_tween(&mut self, kinds: &crate::shape_kinds::ShapeKinds, layer_id: Option<&str>, frame: Option<f64>, kind: symbols_make::TweenKind) -> Result<symbols_make::TweenMade, String> {
+        let plan = {
+            let (doc, ui) = (self.store.doc(), self.store.ui());
+            symbols_make::plan_tween(doc, ui.active_layer_id.as_deref(), ui.frame, layer_id, frame, kind)?
+        };
+        let blocks: symbols_make::Blocks = symbols_make::plan_pixel_drawings(self.store.doc(), &plan)
+            .into_iter()
+            .filter_map(|id| {
+                let b = pixels::block_of(self.store.doc()["drawings"].get(&id)?, &self.store.blobs);
+                Some((id, b))
+            })
+            .collect();
+        let mut did: Option<(f64, String, bool)> = None;
+        self.plain("Make in-betweens", None, |d, cx| did = symbols_make::make_tween_edit(d, cx, kinds, &blocks, &plan));
+        let Some((end_frame, layer_now, wrapped)) = did else { return Err(String::new()) };
+        let first_instance = symbols_make::first_instance_at(self.store.doc(), &layer_now, end_frame);
+        // Then to the end key, where the next thing to do is: move the camera, reshape the drawing, or move the symbol.
+        let patch = if plan.camera {
+            UiPatch { frame: Some(end_frame), active_layer_id: Some(Some(layer_now.clone())), selection: Some(Vec::new()), playing: Some(false), ..Default::default() }
+        } else if plan.kind == symbols_make::TweenKind::Shape {
+            UiPatch { frame: Some(end_frame), active_layer_id: Some(Some(plan.layer_id.clone())), selection: Some(Vec::new()), playing: Some(false), ..Default::default() }
+        } else {
+            UiPatch { frame: Some(end_frame), active_layer_id: Some(Some(layer_now.clone())), selection: Some(first_instance.iter().cloned().collect()), tool: Some("select".into()), playing: Some(false), ..Default::default() }
+        };
+        self.store.set_ui(patch);
+        Ok(symbols_make::TweenMade { end_frame, layer_now, wrapped, camera: plan.camera, kind: plan.kind, first_instance })
+    }
+
     /// `unpairLayers`: makes the two halves of a pair two plain layers again. They keep their keys and drawings.
     pub fn unpair_layers(&mut self, layer_id: Option<&str>) -> Outcome {
         let Some(id) = layer_id.map(str::to_string).or_else(|| self.current_layer_id()) else { return Outcome::no(Reason::NothingHere) };
@@ -964,6 +1000,14 @@ impl<'a> Ops<'a> {
     pub fn paste_keys(&mut self, clip: &frame_clip::FrameClip, layers: &[String], at: f64, clash: Clash) -> Option<frame_clip::PasteResult> {
         let label = if clip.items.len() == 1 { "Paste a key" } else { "Paste keys" };
         Some(self.plain(label, None, |d, cx| frame_clip::paste_clip(d, cx, clip, layers, at, clash)))
+    }
+
+    /// `pasteKeys`'s edit with a way to carry drawings between vector and pixel layers and between pixel sizes: `convert` makes one clip
+    /// drawing for a layer of the other kind (see `frame_clip::Carry`). One undo step, as `paste_keys` is.
+    pub fn paste_keys_carrying(&mut self, clip: &frame_clip::FrameClip, layers: &[String], at: f64, clash: Clash, convert: &mut frame_clip::ConvertFn) -> Option<frame_clip::PasteResult> {
+        let label = if clip.items.len() == 1 { "Paste a key" } else { "Paste keys" };
+        let blocks = frame_clip::clip_blocks(clip, &self.store.blobs);
+        Some(self.plain(label, None, |d, cx| frame_clip::paste_clip_with(d, cx, clip, layers, at, clash, Some(frame_clip::Carry { blocks: &blocks, convert }))))
     }
 
     // ------------------------------------------------------------ keys picked on the timeline

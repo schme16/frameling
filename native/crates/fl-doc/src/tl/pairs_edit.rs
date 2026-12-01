@@ -4,8 +4,9 @@
 use serde_json::Value;
 
 use super::*;
+use crate::doc::{new_drawing_for, new_pixel_layer, new_vector_layer, uid};
 use crate::draft::Draft;
-use crate::jv::s;
+use crate::jv::{f, has, list, s, s_or_empty};
 use crate::path;
 use crate::settle::pairs::pair_of;
 
@@ -100,4 +101,78 @@ pub fn sibling_name(name: &str, kind: &str) -> String {
     let base = fl_format::load::js::trim(&stripped);
     let base = if base.is_empty() { "Layer" } else { base };
     format!("{base} ({})", if kind == "pixel" { "pixels" } else { "vectors" })
+}
+
+/// `whyNoHalf`: why a layer cannot be given another half, or None when it can.
+pub fn why_no_half(layer: Option<&Value>) -> Option<&'static str> {
+    let Some(layer) = layer else { return Some("There is no layer to pair with.") };
+    if !is_draw_kind(layer) {
+        return Some("Only a vector layer and a pixel layer can be a pair.");
+    }
+    if s(layer, "kind") == Some("vector") && has(layer, "rig") {
+        return Some("This layer holds a skeleton, so it cannot take a pixel layer beside it.");
+    }
+    if has(layer, "mask") {
+        return Some("This layer is a mask, so it cannot take another layer beside it. Pick the layer you want to draw on.");
+    }
+    if has(layer, "bind") {
+        return Some("This layer is attached to a bone, and a new layer beside it would not move with the bone. Add the layer yourself and attach it too.");
+    }
+    None
+}
+
+/// `makeHalf`: makes the other half of a layer: a layer of `kind` just above it, in the same folder, named after it, with the same keys
+/// (blank). The two are joined as a pair. Returns the new layer's id, or None when the layer cannot have one.
+pub fn make_half(d: &mut Draft, cx: &mut Cx, layer_id: &str, kind: &str, pixel_size: f64) -> Option<String> {
+    let i = super::layer_index(d.doc(), layer_id)?;
+    let src = d.doc()["layers"][i].clone();
+    if s(&src, "kind") == Some(kind) || why_no_half(Some(&src)).is_some() {
+        return None;
+    }
+    let name = sibling_name(s_or_empty(&src, "name"), kind);
+    let mut half = if kind == "pixel" { new_pixel_layer(&name, pixel_size) } else { new_vector_layer(&name) };
+    if f(&src, "opacity") != 1.0 {
+        set_val(&mut half, "opacity", src["opacity"].clone());
+    }
+    for key in ["blend", "label", "folder", "depth"] {
+        if crate::jv::truthy(src.get(key)) {
+            set_val(&mut half, key, src[key].clone());
+        }
+    }
+    if src.get("onion") == Some(&Value::Bool(false)) {
+        set_val(&mut half, "onion", Value::Bool(false));
+    }
+    if crate::jv::truthy(src.get("reference")) {
+        set_val(&mut half, "reference", Value::Bool(true));
+    }
+    let mut made: Vec<(String, String)> = Vec::new();
+    let mut cels: Vec<Value> = Vec::new();
+    for c in list(&src, "cels") {
+        let from = s_or_empty(c, "drawingId").to_string();
+        let drawing = match made.iter().find(|(k, _)| *k == from) {
+            Some((_, v)) => v.clone(),
+            None => {
+                let blank = new_drawing_for(d.doc(), &half, &mut cx.copies);
+                let id = id_of(&blank).to_string();
+                super::add_drawing(d, blank);
+                made.push((from, id.clone()));
+                id
+            }
+        };
+        let mut cel = serde_json::json!({"id": uid("c"), "start": c["start"], "length": c["length"], "drawingId": drawing});
+        if crate::jv::truthy(c.get("autoHold")) {
+            set_val(&mut cel, "autoHold", Value::Bool(true));
+        }
+        if crate::jv::truthy(c.get("offset")) {
+            set_val(&mut cel, "offset", c["offset"].clone());
+        }
+        cels.push(cel);
+    }
+    set_val(&mut half, "cels", Value::Array(cels));
+    let half_id = id_of(&half).to_string();
+    if let Some(Value::Array(a)) = d.at(&crate::path!["layers"]) {
+        a.insert(i + 1, half);
+    }
+    link_pair(d, layer_id, &half_id);
+    Some(half_id)
 }

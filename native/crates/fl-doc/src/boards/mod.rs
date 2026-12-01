@@ -522,7 +522,7 @@ fn clone_content(d: &mut Value, c: &Value, copies: &mut Vec<BlobCopy>) -> Value 
                     set_key(&mut copy, "id", Value::String(nd.clone()));
                     if let Some(from) = copy.get("pixels").and_then(crate::doc::blob_key).map(str::to_string) {
                         let key = format!("drawing:{nd}");
-                        copies.push(BlobCopy { to: key.clone(), from: Some(from) });
+                        copies.push(BlobCopy::copy(key.clone(), Some(from)));
                         set_key(&mut copy, "pixels", serde_json::json!({"$blob": key}));
                     }
                     if let Some(Value::Object(ds)) = d.get_mut("drawings") {
@@ -828,7 +828,7 @@ pub fn copy_drawing_as(src: &Value, nd: &str, copies: &mut Vec<BlobCopy>) -> Val
     set_key(&mut copy, "id", Value::String(nd.to_string()));
     if let Some(from) = copy.get("pixels").and_then(crate::doc::blob_key).map(str::to_string) {
         let key = format!("drawing:{nd}");
-        copies.push(BlobCopy { to: key.clone(), from: Some(from) });
+        copies.push(BlobCopy::copy(key.clone(), Some(from)));
         set_key(&mut copy, "pixels", serde_json::json!({"$blob": key}));
     }
     copy

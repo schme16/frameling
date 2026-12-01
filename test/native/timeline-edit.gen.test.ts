@@ -62,6 +62,13 @@ function mat(v: any): any {
       for (let i = 0; i < len; i++) a[i] = (i * 31 + seed) & 255;
       return a;
     }
+    // A w x h block that is filled (as $fill is) inside the rectangle and clear outside it.
+    if ('$fillIn' in v) {
+      const [w, h, seed, x0, y0, x1, y1] = v.$fillIn as number[];
+      const a = new Uint8ClampedArray(w * h * 4);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) for (let c = 0; c < 4; c++) a[(y * w + x) * 4 + c] = (((y * w + x) * 4 + c) * 31 + seed) & 255;
+      return a;
+    }
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mat(x)]));
   }
   return v;
@@ -322,6 +329,55 @@ function hProps(): any {
   });
 }
 
+/** A pixel drawing of w x h pixels at (x, y) on the grid, painted only inside a rectangle of it. */
+const pdb = (id: string, seed: number, w: number, h: number, rect: [number, number, number, number], at: { x?: number; y?: number } = {}) => ({ id, kind: 'pixel', ...(at.x ? { x: at.x } : {}), ...(at.y ? { y: at.y } : {}), width: w, height: h, pixels: { $fillIn: [w, h, seed, ...rect] } });
+
+/** A stroke with a brush, the way the drawing tools make one (what a shape's size and bounds are read from). */
+const bstroke = (id: string, x = 0) => ({ id, type: 'stroke', points: [{ x, y: 4, p: 0.5 }, { x: x + 10, y: 12, p: 0.6 }, { x: x + 20, y: 6, p: 0.5 }], color: '#1d1b26', opacity: 1, brush: { size: 4, thinning: 0.4, smoothing: 0.5, streamline: 0.5, taperStart: 0, taperEnd: 0, capStart: true, capEnd: true } });
+const vdb = (id: string, n = 1) => ({ id, kind: 'vector', shapes: Array.from({ length: n }, (_, i) => bstroke(`${id}s${i + 1}`, i * 12)) });
+
+/** What making in-betweens reads: plain drawings, symbols, a one-frame key, a lone long key, an empty drawing, one drawing on two keys, pixel art, a camera, a skeleton, a locked layer. */
+function hTween(): any {
+  const bones = [{ id: 'b1', name: 'Spine', x: 0, y: 0, angle: 0, length: 20 }];
+  return base('Tweens here', 20, [
+    VL('Vec', 'Vec', [K('v1', 0, 4, 'va'), K('v2', 4, 4, 'vb'), K('v3', 10, 3, 'vc')]),
+    VL('Sym', 'Sym', [K('s1k', 0, 4, 'sa'), K('s2k', 4, 4, 'sb', { tween: { ease: 'linear', spin: 1 } }), K('s3k', 8, 4, 'sc')]),
+    VL('One', 'One', [K('o1', 3, 1, 'oa')]),
+    VL('Lone', 'Lone', [K('l1', 0, 6, 'la')]),
+    VL('Blank', 'Blank', [K('b1', 0, 4, 'ba')]),
+    VL('Same', 'Same', [K('m1', 0, 4, 'ma'), K('m2', 4, 4, 'ma')]),
+    PL('Pix', 'Pix', [K('x1', 0, 4, 'xa'), K('x2', 4, 4, 'xb'), K('x3', 10, 3, 'xc')], { onion: false }),
+    PL('PixOne', 'PixOne', [K('y1', 0, 6, 'ya')], { opacity: 0.5 }),
+    PL('PixBlank', 'PixBlank', [K('z1', 0, 4, 'za'), K('z2', 4, 4, 'zb')]),
+    PL('PixShared', 'PixShared', [K('w1', 0, 4, 'wa'), K('w2', 4, 4, 'wa'), K('w3', 8, 4, 'wb')], { paletteLock: true }),
+    VL('Cam', 'Camera', [K('c1', 0, 6, 'ck1'), K('c2', 6, 6, 'ck2'), K('c3', 12, 6, 'ck3')], { kind: 'camera', onion: false }),
+    VL('Rig', 'Puppet', [K('g1', 0, 6, 'gd1'), K('g2', 6, 6, 'gd2')], { rig: { bones } }),
+    VL('Lk', 'Locked', [K('lk1', 0, 4, 'lkd1'), K('lk2', 4, 4, 'lkd2')], { locked: true }),
+  ], [
+    vdb('va', 2), vdb('vb'), vdb('vc', 3),
+    vdraw('sa', [IN('sia', 's1', 10, 10), bstroke('ss1', 30)]), vdraw('sb', [IN('sib', 's1', 40, 20, { rot: 30 })]), vdraw('sc', [IN('sic', 's1', 20, 30)]),
+    vdb('oa'), vdb('la', 2), vdraw('ba', []), vdb('ma'),
+    pdb('xa', 3, 8, 6, [1, 1, 6, 5]), pdb('xb', 5, 6, 4, [0, 0, 4, 3], { x: 2, y: 1 }), pdb('xc', 7, 8, 6, [2, 2, 5, 4]),
+    pdb('ya', 9, 8, 6, [0, 0, 8, 6]),
+    { id: 'za', kind: 'pixel', width: 0, height: 0, pixels: px(0, 0) }, pdb('zb', 11, 8, 6, [0, 0, 3, 3]),
+    pdb('wa', 13, 4, 4, [0, 0, 4, 4], { x: 3, y: 2 }), pdb('wb', 15, 8, 6, [1, 0, 7, 6]),
+    camDraw('ck1', 32, 24, 1, 0), camDraw('ck2', 20, 12, 2, 30), camDraw('ck3', 40, 30, 0.5, -45),
+    vdraw('gd1', [bstroke('gs1')], { pose: { b1: { r: 10 } } }), vdraw('gd2', [bstroke('gs1')], { pose: { b1: { r: 40 } } }),
+    vdb('lkd1'), vdb('lkd2'), vdb('syd'),
+  ], {
+    symbols: { s1: { id: 's1', name: 'Square', length: 6, origin: { x: 0, y: 0 }, layers: [VL('SYL', 'Sq', [K('sy1', 0, 6, 'syd')])] } },
+    swatches: [{ id: 'sw1', name: 'Ink', color: '#1d1b26' }],
+  });
+}
+
+/** The pairs document with strokes made the way the tools make them (a paste across kinds draws them). */
+function hCross(): any {
+  const d = hPair();
+  d.name = 'Across kinds';
+  for (const [id, dr] of Object.entries<any>(d.drawings)) if (dr.kind === 'vector') d.drawings[id] = vdb(id, dr.shapes.length);
+  return d;
+}
+
 interface DocDef {
   name: string;
   start: any;
@@ -366,6 +422,8 @@ function buildDocs(): void {
   add('h-editing', hEditing);
   add('h-shared', hShared);
   add('h-props', hProps);
+  add('h-tween', hTween);
+  add('h-cross', hCross);
   when.mockRestore();
   rnd.mockRestore();
 }
@@ -408,11 +466,14 @@ async function fresh() {
   const frameClip = await import('../../src/timeline/frameClip');
   const tracks = await import('../../src/timeline/tracks');
   const scope = await import('../../src/core/clipScope');
+  const anywhere = await import('../../src/ui/drawAnywhere');
+  const mode = await import('../../src/ui/drawingMode');
+  const symops = await import('../../src/symbols/ops');
   const ids = () => {
     let n = 0;
     docm.setUidSource((prefix) => `${prefix}#${++n}`);
   };
-  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras };
+  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras, anywhere, mode, symops };
 }
 
 /** Every op a script can name, by name. */
@@ -430,6 +491,12 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
   take(E.range, ['setIn', 'setOut', 'clearInOut', 'setInOut']);
   take(E.clipc, ['copyKeys', 'cutKeys', 'pasteKeys']);
   take(E.extras, ['toggleSolo']);
+  // Draw anywhere, the Pixels | Vectors switch and in-betweens: the app's own functions, by the names they have there.
+  t.addHalfNow = () => void E.anywhere.addHalfNow();
+  t.beginStroke = (tool: string, layers: string[]) => E.anywhere.beginStroke({ id: tool, layers: layers as never });
+  t.pressSide = (side: 'pixel' | 'vector') => void E.mode.pressSide(side);
+  t.goToSide = (side: 'pixel' | 'vector') => void E.mode.goToSide(side);
+  t.makeTween = (layerId?: string, frame?: number, kind?: 'classic' | 'shape') => E.symops.makeTween(layerId, frame, kind);
   return t;
 }
 
@@ -480,8 +547,40 @@ interface Done {
   steps: number;
 }
 
+/**
+ * A stand-in for the canvas that draws shapes into pixels on a paste across kinds. A real canvas draws curves a little differently on
+ * every machine, so what is held here is everything round the drawing (the grid it is laid on, hardening, trimming, the keys that come
+ * out): the stand-in answers with a made-up picture, a function of its size alone, that has solid, clear and part see-through pixels.
+ * The Rust side makes the same picture (`StubRaster` in `fl-doc/tests/timeline_edit.rs`).
+ */
+function stubPicture(w: number, h: number): Uint8ClampedArray {
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    out[i * 4] = (i * 7) & 255;
+    out[i * 4 + 1] = (i * 13 + 5) & 255;
+    out[i * 4 + 2] = (i * 29 + 9) & 255;
+    out[i * 4 + 3] = (i * 53 + 17) & 255;
+  }
+  return out;
+}
+class StubCanvas {
+  constructor(
+    public width: number,
+    public height: number,
+  ) {}
+  getContext(): unknown {
+    const self = this;
+    return new Proxy({}, {
+      get: (_t, k) => (k === 'getImageData' ? (_x: number, _y: number, w: number, h: number) => ({ data: stubPicture(w, h), width: w, height: h }) : k === 'canvas' ? self : () => undefined),
+      set: () => true,
+    });
+  }
+}
+
 /** Runs a script on a fresh store, and writes down what the store held after every step. */
 async function runSpec(spec: ScriptSpec): Promise<Done> {
+  vi.stubGlobal('OffscreenCanvas', StubCanvas);
+  vi.stubGlobal('Path2D', class { addPath() {} moveTo() {} lineTo() {} quadraticCurveTo() {} bezierCurveTo() {} closePath() {} arc() {} rect() {} ellipse() {} });
   const E = await fresh();
   E.ids();
   let now = 1_000_000;
@@ -520,7 +619,7 @@ async function runSpec(spec: ScriptSpec): Promise<Done> {
         }
       } catch (e) {
         // A walk may pick something that throws; it is left out. A written script must not.
-        if (!g) throw new Error(`script ${spec.name} step ${i} (${JSON.stringify(step)}): ${(e as Error).message}`);
+        if (!g) throw new Error(`script ${spec.name} step ${i} (${JSON.stringify(step)}): ${(e as Error).message}\n${(e as Error).stack}`);
         threw++;
         continue;
       }
@@ -546,6 +645,7 @@ async function runSpec(spec: ScriptSpec): Promise<Done> {
   } finally {
     spyNow.mockRestore();
     spyRnd.mockRestore();
+    vi.unstubAllGlobals();
     E.docm.setUidSource(null);
   }
   return { file: { name: spec.name, start, ui: spec.ui, choices: spec.choices, steps }, steps: steps.length };
@@ -1246,6 +1346,101 @@ function handScripts(): void {
   S('puppet-edits', 'template-puppet', { frame: 4, layer: null }, {}, [
     op('newBlankKey', U, 6), op('duplicateKey'), op('insertFrame'), op('setExposure', 3), op('nudgeKey', 2, 2), op('duplicateLayer'), op('toggleSolo', U), undo, undo, undo, redo,
   ]);
+  // ---- the other half of a layer (draw anywhere)
+  S('pairs-add-half', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('addHalfNow'), undo, redo,
+    op('addHalfNow'),
+    at({ activeLayerId: 'B' }), op('addHalfNow'),
+    at({ activeLayerId: 'C' }), op('addHalfNow'),
+    at({ activeLayerId: 'D' }), op('addHalfNow'),
+    at({ activeLayerId: 'E' }), op('addHalfNow'), undo, undo, undo,
+    op('addHalfNow'),
+  ]);
+  S('pairs-add-half-pixel-size', 'h-pair', { frame: 0, layer: 'Mid' }, {}, [
+    op('addHalfNow'), undo,
+    at({ activeLayerId: 'Solo' }), op('addHalfNow'),
+    at({ activeLayerId: 'IP' }), op('addHalfNow'),
+    at({ activeLayerId: 'Back' }), op('addHalfNow'), undo, redo,
+  ]);
+  S('pairs-add-half-cannot', 'h-props', { frame: 0, layer: 'Rig' }, {}, [
+    op('addHalfNow'), at({ activeLayerId: 'Cam' }), op('addHalfNow'), at({ activeLayerId: 'Lk' }), op('addHalfNow'), at({ activeLayerId: 'P' }), op('addHalfNow'),
+  ]);
+  S('pairs-stroke-makes-the-half', 'h-pair', { frame: 1, layer: 'Mid' }, {}, [
+    op('beginStroke', 'pencil', ['vector', 'pixel']),
+    op('pressSide', 'pixel'), op('beginStroke', 'brush', ['vector', 'pixel']), op('newBlankKey', U, 6), undo, redo, undo,
+    op('beginStroke', 'shade', ['pixel']), op('beginStroke', 'shade', ['pixel']), op('beginStroke', 'shade', ['pixel']), undo,
+    at({ activeLayerId: 'IV' }), op('beginStroke', 'shade', ['pixel']), op('beginStroke', 'spray', ['pixel']),
+    at({ activeLayerId: 'IP' }), op('beginStroke', 'rect', ['vector']), op('beginStroke', 'eraser', ['vector', 'pixel']), op('beginStroke', 'select', ['vector', 'pixel']),
+  ]);
+  S('pairs-stroke-refused', 'h-props', { frame: 0, layer: 'Lk' }, {}, [
+    op('beginStroke', 'pencil', ['vector', 'pixel']), op('pressSide', 'pixel'), op('beginStroke', 'pencil', ['vector', 'pixel']),
+    at({ activeLayerId: 'Rig' }), op('pressSide', 'pixel'), op('beginStroke', 'brush', ['vector', 'pixel']), op('beginStroke', 'shade', ['pixel']),
+    at({ activeLayerId: 'Cam' }), op('beginStroke', 'brush', ['vector', 'pixel']),
+    at({ activeLayerId: 'P' }), op('pressSide', 'pixel'), op('beginStroke', 'pencil', ['vector', 'pixel']),
+  ]);
+  S('pairs-stroke-told-no', 'h-pair', { frame: 0, layer: 'Mid' }, { 'toggle.makeLayer': 'tell' }, [
+    op('pressSide', 'pixel'), op('beginStroke', 'brush', ['vector', 'pixel']), op('beginStroke', 'shade', ['pixel']),
+    at({ activeLayerId: 'IV' }), op('beginStroke', 'shade', ['pixel']), op('pressSide', 'vector'),
+  ]);
+  S('pairs-the-switch', 'h-pair', { frame: 0, layer: 'Back' }, {}, [
+    op('pressSide', 'pixel'), op('pressSide', 'vector'), op('pressSide', 'pixel'), op('beginStroke', 'pencil', ['vector', 'pixel']), undo,
+    at({ activeLayerId: 'IV' }), op('pressSide', 'pixel'), op('pressSide', 'vector'), op('pressSide', 'vector'),
+    at({ activeLayerId: 'IP' }), op('pressSide', 'vector'), op('goToSide', 'pixel'), op('goToSide', 'vector'),
+    at({ activeLayerId: 'Solo' }), op('pressSide', 'vector'), op('pressSide', 'pixel'),
+  ]);
+  S('pairs-the-switch-makes-a-layer', 'h-single', { frame: 0, layer: 'Only' }, {}, [
+    op('goToSide', 'pixel'), undo, redo, op('goToSide', 'vector'), op('goToSide', 'pixel'),
+  ]);
+  S('pairs-the-switch-asked-no', 'h-single', { frame: 0, layer: 'Only' }, { 'toggle.makeLayer': 'tell' }, [op('goToSide', 'pixel'), op('pressSide', 'pixel'), op('goToSide', 'vector')]);
+  S('pairs-the-switch-from-a-camera', 'h-props', { frame: 0, layer: 'Cam' }, {}, [
+    op('pressSide', 'vector'), at({ activeLayerId: 'Cam' }), op('pressSide', 'pixel'), undo, at({ activeLayerId: 'Cam' }), op('goToSide', 'pixel'),
+  ]);
+
+  // ---- in-betweens
+  S('tween-plain-vector', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [
+    op('makeTween', 'Vec', 0), undo, redo,
+    op('makeTween', 'Vec', 5), undo, undo,
+    op('makeTween', 'Vec', 10, 'shape'), undo,
+    op('makeTween', U, 4, 'shape'), op('makeTween', U, 10),
+  ]);
+  S('tween-plain-vector-the-active-layer', 'h-tween', { frame: 10, layer: 'Vec' }, {}, [op('makeTween'), op('makeTween', U, 0, 'shape')]);
+  S('tween-symbols', 'h-tween', { frame: 0, layer: 'Sym' }, {}, [op('makeTween', 'Sym', 0), op('makeTween', 'Sym', 4), op('makeTween', 'Sym', 8), undo, redo, op('makeTween', 'Sym', 8, 'shape')]);
+  S('tween-room-to-move', 'h-tween', { frame: 3, layer: 'One' }, {}, [
+    op('makeTween', 'One', 3), undo, op('makeTween', 'One', 3, 'shape'), undo,
+    op('makeTween', 'Lone', 2), undo, op('makeTween', 'Lone', 0), undo, op('makeTween', 'Lone', 5, 'shape'),
+  ]);
+  S('tween-same-drawing-on-both-keys', 'h-tween', { frame: 0, layer: 'Same' }, {}, [op('makeTween', 'Same', 0), undo, op('makeTween', 'Same', 0, 'shape'), undo, op('makeTween', 'Same', 4)]);
+  S('tween-cannot', 'h-tween', { frame: 0, layer: 'Blank' }, {}, [
+    op('makeTween', 'Blank', 0), op('makeTween', 'Lk', 0), op('makeTween', 'nope', 0), op('makeTween', 'Vec', 7), op('makeTween', 'Vec', 15), op('makeTween', 'Pix', 0, 'shape'), op('makeTween', 'PixBlank', 0), op('makeTween', 'PixBlank', 4),
+  ]);
+  S('tween-camera', 'h-tween', { frame: 0, layer: 'Cam' }, {}, [op('makeTween', 'Cam', 0), op('makeTween', 'Cam', 6, 'shape'), op('makeTween', 'Cam', 12), undo, undo, redo]);
+  S('tween-puppet-layer', 'h-tween', { frame: 0, layer: 'Rig' }, {}, [op('makeTween', 'Rig', 0), undo, op('makeTween', 'Rig', 6, 'shape')]);
+  S('tween-pixels', 'h-tween', { frame: 0, layer: 'Pix' }, {}, [op('makeTween', 'Pix', 0), undo, redo, undo, op('makeTween', 'Pix', 4), op('makeTween', 'Pix', 10), undo, undo]);
+  S('tween-pixels-a-lone-key', 'h-tween', { frame: 0, layer: 'PixOne' }, {}, [op('makeTween', 'PixOne', 0), undo, op('makeTween', 'PixOne', 3), undo, redo]);
+  S('tween-pixels-shared-and-locked-palette', 'h-tween', { frame: 0, layer: 'PixShared' }, {}, [op('makeTween', 'PixShared', 0), undo, op('makeTween', 'PixShared', 4), op('makeTween', 'PixShared', 8), undo, undo]);
+
+  // ---- pasting keys between vector and pixel layers, and between pixel sizes
+  S('cross-vector-to-pixel', 'h-cross', { frame: 0, layer: 'Mid' }, {}, [
+    op('copyKeys', { layerId: 'Mid', frame: 3 }), op('pasteKeys', { layerId: 'Solo', frame: 2 }), undo, redo,
+    op('pasteKeys', { layerId: 'IP', frame: 12 }), op('pasteKeys', { layerId: 'XP', inPlace: true }), undo, undo,
+    op('copyKeys', { refs: ['c:Back:bk1', 'c:Mid:M1'] }), op('pasteKeys', { layerId: 'Solo', frame: 1 }), op('pasteKeys', { layerId: 'XP', frame: 4 }), undo,
+    op('copyKeys', { refs: ['c:IV:V1', 'c:IV:V2'] }), op('pasteKeys', { layerId: 'Solo', atEnd: true }), op('pasteKeys', { layerId: 'Mid', frame: 9 }),
+  ]);
+  S('cross-pixel-to-vector', 'h-cross', { frame: 0, layer: 'Solo' }, {}, [
+    op('copyKeys', { layerId: 'Solo', frame: 0 }), op('pasteKeys', { layerId: 'Mid', frame: 10 }), undo, redo,
+    op('pasteKeys', { layerId: 'Back', frame: 2 }), op('pasteKeys', { layerId: 'Gap', frame: 5 }), undo, undo,
+    op('copyKeys', { refs: ['c:XP:XP1', 'c:XP:XP2'] }), op('pasteKeys', { layerId: 'Gap', frame: 8 }), op('pasteKeys', { layerId: 'Back', inPlace: true }),
+    op('newBlankKey', 'Solo', 12), op('copyKeys', { layerId: 'Solo', frame: 12 }), op('pasteKeys', { layerId: 'Mid', frame: 12 }), undo,
+  ]);
+  S('cross-another-pixel-size', 'h-cross', { frame: 0, layer: 'Solo' }, {}, [
+    op('copyKeys', { layerId: 'Solo', frame: 0 }), op('pasteKeys', { layerId: 'XP', frame: 0 }), undo, redo, op('pasteKeys', { layerId: 'Solo', frame: 4 }),
+    op('copyKeys', { layerId: 'XP', frame: 0 }), op('pasteKeys', { layerId: 'Solo', frame: 8 }), undo,
+    op('copyKeys', { refs: ['c:Solo:S1', 'c:XP:XP1', 'c:Back:bk1'] }), op('pasteKeys', { layerId: 'Solo', frame: 3 }), op('pasteKeys', { layerId: 'XP', frame: 6 }),
+  ]);
+  S('cross-onto-a-pair', 'h-cross', { frame: 0, layer: 'IV' }, {}, [
+    op('copyKeys', { layerId: 'Mid', frame: 3 }), op('pasteKeys', { layerId: 'IV', frame: 12 }), undo,
+    op('copyKeys', { layerId: 'IP', frame: 4 }), op('pasteKeys', { layerId: 'Mid', frame: 12 }), op('pasteKeys', { layerId: 'Solo', frame: 12 }),
+  ]);
 }
 
 // ---------------------------------------------------------------- the pure functions
@@ -1342,6 +1537,7 @@ class PG {
     }
     return [...out];
   }
+
 }
 
 const find = (d: any, id: string) => d.layers.find((l: any) => l.id === id);
