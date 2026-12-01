@@ -386,7 +386,11 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, id: Id, text: &RowText, show_words: bool, c
     if let (Some(h), false) = (text.hint, show_words) {
         let c = pos2(rect.left() + name.size().x + 4.0 + 10.0, top + 10.0);
         let r = Rect::from_center_size(c, vec2(20.0, 20.0));
-        let resp = ui.interact(r, id.with("explain"), Sense::hover());
+        // Pressing the `?` opens the page about Preferences, as the link at the end of today's tip does.
+        let resp = ui.interact(r, id.with("explain"), Sense::click());
+        if resp.clicked() {
+            crate::app::help::ask(ui.ctx(), "preferences", None);
+        }
         let col = if resp.hovered() { pal.text } else { pal.faint };
         cx.icons.paint_at(ui, "help", c, 13.0, with_alpha(col, fade));
         if resp.hovered() {

@@ -41,6 +41,8 @@ pub struct Args {
     pub timeline_fit: bool,
     /// Open Preferences at this page (`general`, `keyboard`...), with `page:words` typing the words in the search box.
     pub prefs: Option<String>,
+    /// Opens the help window for a picture: a topic (`undo`, `undo#history`), a search (`?onion skin`), or `contents`.
+    pub help: Option<String>,
     /// Draw what the pen sent and what the brush is told over the canvas, with the numbers (`--pen-debug`).
     pub pen_debug: bool,
     /// Put a remembered-answer question as the app would the first time it comes up: `choice.id` for the sheet, `choice.id:toast` for the usual thing with a toast.
@@ -84,6 +86,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--scrub-dir" => out.scrub_dir = Some(it.next().ok_or("--scrub-dir needs a folder")?.into()),
             "--scrub-steps" => out.scrub_steps = Some(number("--scrub-steps", it.next())? as usize),
             "--ask" => out.ask = Some(it.next().ok_or("--ask needs a question, like draw.heldFrame or draw.heldFrame:toast")?),
+            "--help-page" => out.help = Some(it.next().ok_or("--help-page needs a topic, like undo or undo#history, ?words to search, or contents")?),
             "--prefs" => out.prefs = Some(it.next().ok_or("--prefs needs a page, like general or keyboard:undo")?),
             "--size" => {
                 let v = it.next().ok_or("--size needs a size like 1400x900")?;

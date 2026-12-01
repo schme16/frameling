@@ -308,7 +308,7 @@ impl Export {
                     Out::Open => self.stage = Stage::Dialog(d),
                     Out::Close => {}
                     Out::Help => {
-                        shell.asks.toast("The help pages are not in the native app yet.", Default::default());
+                        crate::app::help::ask(ctx, "exporting", None);
                         self.stage = Stage::Dialog(d);
                     }
                     Out::Export => self.ask_where(d, shell),

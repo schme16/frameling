@@ -320,6 +320,8 @@ impl Window {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(page_area.shrink2(vec2(18.0, 0.0))).layout(egui::Layout::top_down(egui::Align::Min)));
             child.set_clip_rect(page_area.intersect(ui.clip_rect()));
             let page = self.page;
+            // F1 over a page reads the page's own help topic.
+            crate::app::help::point_at_rect(ctx, page_area, page.info().help);
             let scroll_id = ("prefs-page", page.id());
             let reset_top = std::mem::take(&mut self.page_changed);
             let lit = self.lit;
