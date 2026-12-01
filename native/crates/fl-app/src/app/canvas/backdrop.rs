@@ -102,7 +102,7 @@ fn normal_cdf(x: f64) -> f64 {
 /// size in device pixels and `dpr` the screen scaling (the shadow's offset and blur are CSS pixels).
 pub fn backdrop_ops(c: &CanvasColours, page: Rect, to_view: &Affine, window: (f64, f64), dpr: f64) -> Vec<Op> {
     let mut ops = Vec::new();
-    let fill = |path: BezPath, paint: AlphaColor<Srgb>| Op::Fill { path, rule: Fill::NonZero, paint: Paint::Solid(paint) };
+    let fill = |path: BezPath, paint: AlphaColor<Srgb>| Op::Fill { path: path.into(), rule: Fill::NonZero, paint: Paint::Solid(paint) };
     ops.push(fill(Rect::new(0.0, 0.0, window.0, window.1).to_path(0.1), colour(c.canvas_bg, 1.0)));
     let shifted = page + kurbo::Vec2::new(0.0, 6.0 * dpr);
     for (reach, a) in shadow_bands(c.shadow_alpha, 30.0) {
@@ -122,7 +122,7 @@ pub fn backdrop_ops(c: &CanvasColours, page: Rect, to_view: &Affine, window: (f6
 /// The checkerboard over the page: `check_b` all over, and `check_a` on two of the four quarters of each 16 pixel tile (top right and
 /// bottom left), tiles starting at the page's top left. Only the part that shows in the window is made.
 pub fn checker_ops(c: &CanvasColours, page: Rect, to_view: &Affine, window: (f64, f64), dpr: f64) -> Vec<Op> {
-    let mut ops = vec![Op::Fill { path: *to_view * page.to_path(0.1), rule: Fill::NonZero, paint: Paint::Solid(colour(c.check_b, 1.0)) }];
+    let mut ops = vec![Op::Fill { path: (*to_view * page.to_path(0.1)).into(), rule: Fill::NonZero, paint: Paint::Solid(colour(c.check_b, 1.0)) }];
     // The part of the page the window shows, in the box.
     let back = to_view.inverse();
     let corners = [(0.0, 0.0), (window.0, 0.0), (window.0, window.1), (0.0, window.1)].map(|(x, y)| back * kurbo::Point::new(x, y));
@@ -160,7 +160,7 @@ pub fn checker_ops(c: &CanvasColours, page: Rect, to_view: &Affine, window: (f64
             square(tx, ty + half);
         }
     }
-    ops.push(Op::Fill { path, rule: Fill::NonZero, paint: Paint::Solid(colour(c.check_a, 1.0)) });
+    ops.push(Op::Fill { path: path.into(), rule: Fill::NonZero, paint: Paint::Solid(colour(c.check_a, 1.0)) });
     ops
 }
 

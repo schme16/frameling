@@ -58,7 +58,7 @@ fn a_big_map_drawn_a_tile_at_a_time_is_the_same_picture() {
         let id = layer["cels"][0]["drawingId"].as_str().unwrap();
         let d = &doc["drawings"][id];
         let draw = |max: u64| {
-            let ops: Vec<Op> = pixels::tilemap_with(doc, &loaded.blobs, d, c.frame as f64, ps, &Affine::IDENTITY, (w as f64, h as f64), max).into_iter().map(|(image, transform)| Op::Image { image, transform }).collect();
+            let ops: Vec<Op> = pixels::tilemap_with(doc, &loaded.blobs, d, c.frame as f64, ps, &Affine::IDENTITY, (w as f64, h as f64), max, None).into_iter().map(|(image, transform)| Op::Image { image, transform }).collect();
             render_cpu(&Scene { width: w, height: h, ops, ..Default::default() }, CpuOptions::default()).unwrap()
         };
         let (one, many) = (draw(u64::MAX), draw(0));

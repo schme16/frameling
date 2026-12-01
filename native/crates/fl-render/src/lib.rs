@@ -9,6 +9,7 @@
 //! and particles come later: a frame that has them is drawn without them and says so in `Scene::unsupported`.
 
 pub mod build;
+pub mod cache;
 pub mod composite;
 pub mod cpu;
 pub mod dither;

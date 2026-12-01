@@ -23,6 +23,7 @@ use vello::peniko::color::{AlphaColor, Srgb};
 use vello::peniko::{BlendMode, Compose, Fill, Mix};
 
 use kurbo::{BezPath, PathEl, Point};
+use rayon::slice::ParallelSliceMut;
 
 use crate::scene::{Op, Paint};
 
@@ -42,6 +43,8 @@ fn snap(p: Point) -> Key {
 
 /// A straight piece of one shape's outline, as seen by the shape (which way it runs and which side its inside is on).
 struct Piece {
+    /// The piece by its end points, the smaller first, so the two sides of an edge land together.
+    key: (Key, Key),
     shape: usize,
     /// +1 when the shape's inside is on the left of the piece as walked, -1 on the right.
     inside: i8,
@@ -52,33 +55,41 @@ struct Piece {
 }
 
 /// Adds a band under the shared edges of the opaque flat fills of ops `start..` (their top level only: fills inside a nested
-/// layer are left alone). Nothing changes when no two of them share an edge.
-pub fn fix(ops: &mut Vec<Op>, start: usize) {
+/// layer are left alone, and so are the brush strokes, which are in `strokes` by op number: a freehand mark does not share an
+/// exact edge with another, and 5,000 of them have a million pieces to look through). Nothing changes when no two of them share
+/// an edge.
+pub fn fix(ops: &mut Vec<Op>, start: usize, strokes: &[usize]) {
     // The fills to look at: opaque, flat colour, straight pieces, not inside a nested layer.
     let mut fills: Vec<(usize, [f32; 4])> = Vec::new();
     let mut depth = 0usize;
     for (i, op) in ops.iter().enumerate().skip(start) {
         match op {
-            Op::PushLayer { .. } | Op::PushPixelLayer { .. } => depth += 1,
+            Op::PushLayer { .. } | Op::PushPassLayer { .. } => depth += 1,
             Op::PopLayer => depth = depth.saturating_sub(1),
-            Op::Fill { paint: Paint::Solid(c), .. } if depth == 0 && c.components[3] >= 1.0 => fills.push((i, c.components)),
+            Op::Fill { paint: Paint::Solid(c), .. } if depth == 0 && c.components[3] >= 1.0 && strokes.binary_search(&i).is_err() => fills.push((i, c.components)),
             Op::Fill { .. } | Op::Image { .. } => {}
         }
     }
     if fills.len() < 2 {
         return;
     }
-    // Every piece of every fill, by its end points (the smaller first), so the two sides of an edge land together.
-    let mut by_edge: HashMap<(Key, Key), Vec<Piece>> = HashMap::new();
+    // Every piece of every fill, in one list sorted by its end points, so the two sides of an edge are next to each other.
+    let mut pieces: Vec<Piece> = Vec::new();
     for (n, (i, _)) in fills.iter().enumerate() {
         let Op::Fill { path, .. } = &ops[*i] else { continue };
-        collect_pieces(path, n, &mut by_edge);
+        collect_pieces(path, n, &mut pieces);
+    }
+    // A stable sort keeps the pieces of one edge in the order of their shapes.
+    if pieces.len() >= 100_000 {
+        pieces.par_sort_by_key(|p| p.key);
+    } else {
+        pieces.sort_by_key(|p| p.key);
     }
     // Pairs of shapes that meet along an edge: one inside on each side of the same piece.
     let mut pairs: HashMap<(usize, usize), BezPath> = HashMap::new();
-    for pieces in by_edge.values() {
-        for (x, p) in pieces.iter().enumerate() {
-            for q in &pieces[x + 1..] {
+    for edge in pieces.chunk_by(|p, q| p.key == q.key).filter(|e| e.len() > 1) {
+        for (x, p) in edge.iter().enumerate() {
+            for q in &edge[x + 1..] {
                 if p.shape == q.shape || p.inside * dir(p) == q.inside * dir(q) {
                     continue;
                 }
@@ -107,7 +118,7 @@ pub fn fix(ops: &mut Vec<Op>, start: usize) {
     let mut bands = vec![Op::PushLayer { clip: None, blend: BlendMode::new(Mix::Normal, Compose::DestOver), alpha: 1.0 }, Op::PushLayer { clip: Some(together), blend: BlendMode::default(), alpha: 1.0 }];
     for k in keys {
         let c = fills[k.0].1;
-        bands.push(Op::Fill { path: pairs.remove(&k).unwrap(), rule: Fill::NonZero, paint: Paint::Solid(AlphaColor::<Srgb>::new(c)) });
+        bands.push(Op::Fill { path: pairs.remove(&k).unwrap().into(), rule: Fill::NonZero, paint: Paint::Solid(AlphaColor::<Srgb>::new(c)) });
     }
     bands.push(Op::PopLayer);
     bands.push(Op::PopLayer);
@@ -122,10 +133,10 @@ fn dir(p: &Piece) -> i8 {
     if p.forward { 1 } else { -1 }
 }
 
-fn collect_pieces(path: &BezPath, shape: usize, out: &mut HashMap<(Key, Key), Vec<Piece>>) {
+fn collect_pieces(path: &BezPath, shape: usize, out: &mut Vec<Piece>) {
     // Walk each outline; its signed area says which side its inside is on.
     let mut outline: Vec<Point> = Vec::new();
-    let flush = |outline: &mut Vec<Point>, out: &mut HashMap<(Key, Key), Vec<Piece>>| {
+    let flush = |outline: &mut Vec<Point>, out: &mut Vec<Piece>| {
         if outline.len() >= 3 {
             let area: f64 = outline.iter().zip(outline.iter().cycle().skip(1)).map(|(p, q)| p.x * q.y - q.x * p.y).sum();
             if area.abs() > 1e-9 {
@@ -138,7 +149,7 @@ fn collect_pieces(path: &BezPath, shape: usize, out: &mut HashMap<(Key, Key), Ve
                     }
                     let forward = ka < kb;
                     let key = if forward { (ka, kb) } else { (kb, ka) };
-                    out.entry(key).or_default().push(Piece { shape, inside, a: *p, b: *q, forward });
+                    out.push(Piece { key, shape, inside, a: *p, b: *q, forward });
                 }
             }
         }
@@ -190,13 +201,13 @@ mod tests {
         p.line_to((x1, y1));
         p.line_to((x0, y1));
         p.close_path();
-        Op::Fill { path: p, rule: Fill::NonZero, paint: Paint::Solid(AlphaColor::new(c)) }
+        Op::Fill { path: p.into(), rule: Fill::NonZero, paint: Paint::Solid(AlphaColor::new(c)) }
     }
 
     #[test]
     fn two_rects_that_share_an_edge_get_one_band_pair() {
         let mut ops = vec![rect(0.0, 0.0, 10.3, 10.0, [1.0, 0.0, 0.0, 1.0]), rect(10.3, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 1.0])];
-        fix(&mut ops, 0);
+        fix(&mut ops, 0, &[]);
         // [push, fill, fill, push(dest-over), push(clip), band, pop, pop, pop]
         assert_eq!(ops.len(), 9, "{ops:?}");
         let Op::Fill { paint: Paint::Solid(c), .. } = &ops[5] else { panic!("{ops:?}") };
@@ -207,15 +218,40 @@ mod tests {
     fn overlapping_apart_translucent_or_same_side_shapes_are_left_alone() {
         // Apart.
         let mut ops = vec![rect(0.0, 0.0, 10.0, 10.0, [1.0, 0.0, 0.0, 1.0]), rect(12.0, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 1.0])];
-        fix(&mut ops, 0);
+        fix(&mut ops, 0, &[]);
         assert_eq!(ops.len(), 2);
         // Touching but see-through.
         let mut ops = vec![rect(0.0, 0.0, 10.0, 10.0, [1.0, 0.0, 0.0, 1.0]), rect(10.0, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 0.5])];
-        fix(&mut ops, 0);
+        fix(&mut ops, 0, &[]);
         assert_eq!(ops.len(), 2);
         // The same rectangle twice (same side of every edge).
         let mut ops = vec![rect(0.0, 0.0, 10.0, 10.0, [1.0, 0.0, 0.0, 1.0]), rect(0.0, 0.0, 10.0, 10.0, [0.0, 0.0, 1.0, 1.0])];
-        fix(&mut ops, 0);
+        fix(&mut ops, 0, &[]);
         assert_eq!(ops.len(), 2);
+    }
+
+    #[test]
+    fn brush_strokes_are_left_out_of_the_search() {
+        let mut ops = vec![rect(0.0, 0.0, 10.3, 10.0, [1.0, 0.0, 0.0, 1.0]), rect(10.3, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 1.0])];
+        fix(&mut ops, 0, &[1]);
+        assert_eq!(ops.len(), 2);
+        fix(&mut ops, 0, &[]);
+        assert_eq!(ops.len(), 9);
+    }
+
+    #[test]
+    fn a_big_grid_is_paired_edge_by_edge() {
+        // 170 x 170 rectangles: over a hundred thousand pieces, so the sort runs on many threads. Every neighbour pair is a band.
+        let n = 170;
+        let mut ops = Vec::new();
+        for j in 0..n {
+            for i in 0..n {
+                let (x, y) = (i as f64 * 17.37, j as f64 * 13.61);
+                ops.push(rect(x, y, x + 17.37, y + 13.61, [(i % 2) as f32, (j % 2) as f32, 0.5, 1.0]));
+            }
+        }
+        fix(&mut ops, 0, &[]);
+        let pairs = 2 * n * (n - 1);
+        assert_eq!(ops.len(), 1 + n * n + 2 + pairs + 3);
     }
 }

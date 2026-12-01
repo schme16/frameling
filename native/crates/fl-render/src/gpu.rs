@@ -3,16 +3,15 @@
 
 use anyhow::{Context, Result, anyhow, bail};
 use kurbo::{Affine, Rect, Shape};
-use vello::peniko::{Blob, BlendMode, Brush, Extend, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality, ImageSampler};
+use vello::peniko::{BlendMode, Brush, Extend, Fill, ImageBrush, ImageData, ImageQuality, ImageSampler};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions};
 
 use crate::golden::Image;
-use crate::passes::{render_in_passes, Item, Pass};
-use crate::scene::{Op, Paint, Scene};
+use crate::passes::{pass_plan, Item};
+use crate::scene::{Op, PassBlend, Paint, Scene};
 
 /// A straight-alpha picture as a brush, drawn 1:1 (nearest) from its own top left.
-fn image_brush(width: u32, height: u32, rgba: Vec<u8>) -> ImageBrush {
-    let image = ImageData { data: Blob::from(rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width, height };
+fn image_brush(image: ImageData) -> ImageBrush {
     ImageBrush { image, sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } }
 }
 
@@ -26,7 +25,26 @@ pub struct GpuRenderer {
     target: Option<(u32, u32, wgpu::Texture)>,
     /// The strip a banded draw renders into before copying it across (see `bands`).
     band: Option<(u32, u32, wgpu::Texture)>,
+    /// Whole-picture textures that are free to use again, each already known to Vello as an image (so a layer's picture can be
+    /// laid into the next pass without a trip through the CPU).
+    pool: Vec<Surface>,
+    /// The blend for Linear dodge, Subtract and Divide, made the first time a scene needs it.
+    blend: Option<BlendPipeline>,
 }
+
+/// A whole-picture texture, registered with Vello as an image.
+struct Surface {
+    tex: wgpu::Texture,
+    image: ImageData,
+}
+
+struct BlendPipeline {
+    pipeline: wgpu::ComputePipeline,
+    layout: wgpu::BindGroupLayout,
+}
+
+/// How many free pictures the renderer keeps for the next frame.
+const POOL_MAX: usize = 6;
 
 impl GpuRenderer {
     /// Opens an adapter of its own (the one named in `FL_GPU_ADAPTER`, else the fastest) and starts Vello on it. `Ok(None)`
@@ -49,18 +67,24 @@ impl GpuRenderer {
     /// Vello on a device the caller already has (the app's own, so the picture can go straight into its textures).
     pub fn from_device(device: wgpu::Device, queue: wgpu::Queue, adapter: String) -> Result<GpuRenderer> {
         let renderer = Renderer::new(&device, RendererOptions { use_cpu: false, antialiasing_support: AaSupport::area_only(), num_init_threads: None, pipeline_cache: None }).map_err(|e| anyhow!("start vello: {e:?}"))?;
-        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None })
+        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None, pool: Vec::new(), blend: None })
     }
 
-    fn vello_scene(width: u32, height: u32, items: &[Item<'_>], pictures: &[Vec<u8>], shift: Affine) -> vello::Scene {
+    fn vello_scene(width: u32, height: u32, items: &[Item<'_>], pictures: &[ImageData], shift: Affine) -> vello::Scene {
         let mut sc = vello::Scene::new();
         let view = Rect::new(0.0, 0.0, width as f64, height as f64);
+        // Vello throws its image atlas away when it draws a scene that has no images or gradients in it (it reads the atlas size as
+        // nothing), and the pictures kept from frame to frame then come out blank in the next scene that uses them. One gradient,
+        // invisible and a pixel big, in every scene stops that.
+        let clear = vello::peniko::color::AlphaColor::<vello::peniko::color::Srgb>::new([0.0, 0.0, 0.0, 0.0]);
+        let keep_atlas = vello::peniko::Gradient::new_linear((0.0, 0.0), (1.0, 0.0)).with_stops([clear, clear]);
+        sc.fill(Fill::NonZero, Affine::IDENTITY, &Brush::Gradient(keep_atlas), None, &Rect::new(0.0, 0.0, 1.0, 1.0));
         for item in items {
             match item {
                 Item::Op(Op::Fill { path, rule, paint }) => match paint {
-                    Paint::Solid(c) => sc.fill(*rule, shift, &Brush::Solid(*c), None, path),
-                    Paint::Gradient { gradient, transform } => sc.fill(*rule, shift, &Brush::Gradient(gradient.clone()), *transform, path),
-                    Paint::Picture(p) => sc.fill(*rule, shift, &Brush::Image(image_brush(p.width, p.height, p.rgba.clone())), Some(Affine::translate((p.x as f64, p.y as f64))), path),
+                    Paint::Solid(c) => sc.fill(*rule, shift, &Brush::Solid(*c), None, &**path),
+                    Paint::Gradient { gradient, transform } => sc.fill(*rule, shift, &Brush::Gradient(gradient.clone()), *transform, &**path),
+                    Paint::Picture(p) => sc.fill(*rule, shift, &Brush::Image(image_brush(p.image.clone())), Some(Affine::translate((p.x as f64, p.y as f64))), &**path),
                 },
                 Item::Op(Op::Image { image, transform }) => {
                     let mut rect = kurbo::BezPath::new();
@@ -80,9 +104,9 @@ impl GpuRenderer {
                     None => sc.push_layer(Fill::NonZero, *blend, *alpha, shift, &view.to_path(0.1)),
                 },
                 // A pixel layer is cut out into a pass of its own before it gets here; if one is left it is drawn plainly.
-                Item::Op(Op::PushPixelLayer { alpha, .. }) => sc.push_layer(Fill::NonZero, BlendMode::default(), *alpha, shift, &view.to_path(0.1)),
+                Item::Op(Op::PushPassLayer { alpha, .. }) => sc.push_layer(Fill::NonZero, BlendMode::default(), *alpha, shift, &view.to_path(0.1)),
                 Item::Op(Op::PopLayer) => sc.pop_layer(),
-                Item::Picture(i) => sc.fill(Fill::NonZero, shift, &Brush::Image(image_brush(width, height, pictures[*i].clone())), None, &view),
+                Item::Picture(i) => sc.fill(Fill::NonZero, shift, &Brush::Image(image_brush(pictures[*i].clone())), None, &view),
             }
         }
         sc
@@ -93,23 +117,139 @@ impl GpuRenderer {
     }
 
     /// Draws the scene into `view` (an Rgba8Unorm texture with storage binding, the scene's size). A scene with a layer that
-    /// needs a pass of its own (Linear dodge, Subtract, Divide) is drawn in passes and read back, then put in the texture.
+    /// needs a pass of its own (Linear dodge, Subtract, Divide) is drawn in passes, each on the card, and the mix is done by a
+    /// shader there too: nothing comes back to the CPU.
     pub fn render_to_view(&mut self, scene: &Scene, view: &wgpu::TextureView) -> Result<()> {
-        if scene.ops.iter().any(|o| matches!(o, Op::PushPixelLayer { .. })) {
-            let rgba = render_in_passes(self, scene)?;
-            let tex = view.texture();
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                &rgba,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(scene.width * 4), rows_per_image: Some(scene.height) },
-                wgpu::Extent3d { width: scene.width, height: scene.height, depth_or_array_layers: 1 },
-            );
+        if scene.ops.iter().any(|o| matches!(o, Op::PushPassLayer { .. })) {
+            self.run_passes(scene, view)?;
             return Ok(());
         }
         self.draw_items(scene.width, scene.height, &Self::scene_items(scene), &[], view)
     }
 
-    fn draw_items(&mut self, width: u32, height: u32, items: &[Item<'_>], pictures: &[Vec<u8>], view: &wgpu::TextureView) -> Result<()> {
+    /// A free whole-picture texture of this size (or a new one).
+    fn take_surface(&mut self, w: u32, h: u32) -> Surface {
+        // Pictures of another size are of no use any more.
+        let (keep, drop): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pool).into_iter().partition(|s| (s.tex.width(), s.tex.height()) == (w, h));
+        self.pool = keep;
+        for s in drop {
+            self.renderer.unregister_texture(s.image);
+        }
+        if let Some(s) = self.pool.pop() {
+            return s;
+        }
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("fl-render pass picture"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let image = self.renderer.register_texture(tex.clone());
+        Surface { tex, image }
+    }
+
+    fn give_back(&mut self, s: Surface) {
+        if self.pool.len() < POOL_MAX {
+            self.pool.push(s);
+        } else {
+            self.renderer.unregister_texture(s.image);
+        }
+    }
+
+    fn blend_pipeline(&mut self) -> &BlendPipeline {
+        if self.blend.is_none() {
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("fl-render blend"), source: wgpu::ShaderSource::Wgsl(include_str!("blend.wgsl").into()) });
+            let tex = |binding| wgpu::BindGroupLayoutEntry {
+                binding,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: false }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                count: None,
+            };
+            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("fl-render blend"),
+                entries: &[
+                    tex(0),
+                    tex(1),
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::StorageTexture { access: wgpu::StorageTextureAccess::WriteOnly, format: wgpu::TextureFormat::Rgba8Unorm, view_dimension: wgpu::TextureViewDimension::D2 },
+                        count: None,
+                    },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 3,
+                        visibility: wgpu::ShaderStages::COMPUTE,
+                        ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                        count: None,
+                    },
+                ],
+            });
+            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("fl-render blend"), bind_group_layouts: &[Some(&layout)], immediate_size: 0 });
+            let pipeline = self.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                label: Some("fl-render blend"),
+                layout: Some(&pl),
+                module: &module,
+                entry_point: Some("main"),
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                cache: None,
+            });
+            self.blend = Some(BlendPipeline { pipeline, layout });
+        }
+        self.blend.as_ref().unwrap()
+    }
+
+    /// Mixes `src` onto `back` with `mode` and `alpha` into `out`, all on the card.
+    fn blend_surfaces(&mut self, back: &Surface, src: &Surface, out: &Surface, mode: PassBlend, alpha: f32) {
+        let (w, h) = (out.tex.width(), out.tex.height());
+        let params: [u32; 4] = [
+            match mode {
+                PassBlend::LinearDodge => 0,
+                PassBlend::Subtract => 1,
+                PassBlend::Divide => 2,
+            },
+            alpha.to_bits(),
+            w,
+            h,
+        ];
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("fl-render blend params"), size: 16, usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+        self.queue.write_buffer(&buf, 0, &params.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+        let bp = self.blend_pipeline();
+        let (pipeline, layout) = (bp.pipeline.clone(), bp.layout.clone());
+        let view = |t: &wgpu::Texture| t.create_view(&wgpu::TextureViewDescriptor::default());
+        let (vb, vs, vo) = (view(&back.tex), view(&src.tex), view(&out.tex));
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("fl-render blend"),
+            layout: &layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&vb) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&vs) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&vo) },
+                wgpu::BindGroupEntry { binding: 3, resource: buf.as_entire_binding() },
+            ],
+        });
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+            pass.set_pipeline(&pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        }
+        self.queue.submit([enc.finish()]);
+    }
+
+    /// Draws a scene that has pass-blended layers into `view`, pass by pass on the card (the plan is `passes.rs`'s).
+    fn run_passes(&mut self, scene: &Scene, view: &wgpu::TextureView) -> Result<()> {
+        let plan = pass_plan(scene);
+        let mut run = GpuRun { g: self, ops: &scene.ops, plan, w: scene.width, h: scene.height };
+        run.surface(0, scene.ops.len(), Some(view))?;
+        Ok(())
+    }
+
+    fn draw_items(&mut self, width: u32, height: u32, items: &[Item<'_>], pictures: &[ImageData], view: &wgpu::TextureView) -> Result<()> {
         let bands = bands(width, height, items);
         if bands <= 1 {
             let sc = Self::vello_scene(width, height, items, pictures, Affine::IDENTITY);
@@ -192,7 +332,10 @@ impl GpuRenderer {
 
     /// Draws the scene and reads the picture back. Vello writes straight (not premultiplied) alpha, which is what the goldens hold.
     pub fn render(&mut self, scene: &Scene) -> Result<Image> {
-        let rgba = render_in_passes(self, scene)?;
+        let view = self.target_view(scene.width, scene.height)?;
+        let tex = self.target.as_ref().unwrap().2.clone();
+        self.render_to_view(scene, &view)?;
+        let rgba = self.read_back(&tex, scene.width, scene.height)?;
         Image::new(scene.width, scene.height, rgba)
     }
 
@@ -246,7 +389,7 @@ pub(crate) fn bands(width: u32, height: u32, items: &[Item<'_>]) -> u32 {
                     };
                 }
             }
-            Item::Op(Op::PushPixelLayer { .. }) => {
+            Item::Op(Op::PushPassLayer { .. }) => {
                 depth += 1;
                 if depth > 4 {
                     spilled += view_tiles;
@@ -262,12 +405,81 @@ pub(crate) fn bands(width: u32, height: u32, items: &[Item<'_>]) -> u32 {
     (by_blend.max(by_size).max(1.0) as u32).min((height / 16).max(1)).min(32)
 }
 
-impl Pass for GpuRenderer {
-    fn draw(&mut self, width: u32, height: u32, items: &[Item<'_>], pictures: &[Vec<u8>]) -> Result<Vec<u8>> {
-        let view = self.target_view(width, height)?;
-        let tex = self.target.as_ref().unwrap().2.clone();
-        self.draw_items(width, height, items, pictures, &view)?;
-        self.read_back(&tex, width, height)
+/// The passes of a scene on the card: what [`crate::passes::render_in_passes`] does with bytes, done with textures.
+struct GpuRun<'a> {
+    g: &'a mut GpuRenderer,
+    ops: &'a [Op],
+    plan: crate::passes::Plan,
+    w: u32,
+    h: u32,
+}
+
+impl<'a> GpuRun<'a> {
+    /// Draws `ops[from..to]` on a clear surface: into `into` when there is one, else into a texture of the pool (given back).
+    fn surface(&mut self, from: usize, to: usize, into: Option<&wgpu::TextureView>) -> Result<Option<Surface>> {
+        let ops: &'a [Op] = self.ops;
+        let mut items: Vec<Item<'a>> = Vec::new();
+        let mut pictures: Vec<Surface> = Vec::new();
+        let mut i = from;
+        while i < to {
+            let e = self.plan.end[i];
+            match &ops[i] {
+                Op::PushPassLayer { mode, alpha } if e < to => {
+                    let src = self.surface(i + 1, e, None)?.expect("a picture");
+                    let back = self.draw(&items, &pictures, None)?.expect("a picture");
+                    let result = self.g.take_surface(self.w, self.h);
+                    self.g.blend_surfaces(&back, &src, &result, *mode, *alpha);
+                    for s in pictures.drain(..) {
+                        self.g.give_back(s);
+                    }
+                    self.g.give_back(back);
+                    self.g.give_back(src);
+                    pictures.push(result);
+                    items = vec![Item::Picture(0)];
+                    i = e + 1;
+                }
+                Op::PushLayer { .. } if e < to && self.plan.pass_before[e] > self.plan.pass_before[i + 1] => {
+                    let inner = self.surface(i + 1, e, None)?.expect("a picture");
+                    pictures.push(inner);
+                    items.push(Item::Op(&ops[i]));
+                    items.push(Item::Picture(pictures.len() - 1));
+                    items.push(Item::Op(&ops[e]));
+                    i = e + 1;
+                }
+                op => {
+                    items.push(Item::Op(op));
+                    i += 1;
+                }
+            }
+        }
+        let out = self.draw(&items, &pictures, into)?;
+        for s in pictures {
+            self.g.give_back(s);
+        }
+        Ok(out)
+    }
+
+    fn draw(&mut self, items: &[Item<'_>], pictures: &[Surface], into: Option<&wgpu::TextureView>) -> Result<Option<Surface>> {
+        // The pictures were written by the card since Vello last saw them.
+        let images: Vec<ImageData> = pictures
+            .iter()
+            .map(|p| {
+                self.g.renderer.mark_override_image_dirty(&p.image);
+                p.image.clone()
+            })
+            .collect();
+        match into {
+            Some(v) => {
+                self.g.draw_items(self.w, self.h, items, &images, v)?;
+                Ok(None)
+            }
+            None => {
+                let s = self.g.take_surface(self.w, self.h);
+                let v = s.tex.create_view(&wgpu::TextureViewDescriptor::default());
+                self.g.draw_items(self.w, self.h, items, &images, &v)?;
+                Ok(Some(s))
+            }
+        }
     }
 }
 

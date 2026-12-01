@@ -98,7 +98,9 @@
   "background-colour": "docs/background-colour.frameling",
   "background-transparent": "docs/background-transparent.frameling",
   "kitchen-sink-no-effects": "docs/kitchen-sink-no-effects.frameling",
-  "kitchen-sink": "docs/kitchen-sink.frameling"
+  "kitchen-sink": "docs/kitchen-sink.frameling",
+  "tilemap-non-square": "docs/tilemap-non-square.frameling",
+  "symbol-pixel-layer": "docs/symbol-pixel-layer.frameling"
  },
  "cases": [
   {
@@ -2266,6 +2268,60 @@
    "height": 192,
    "png": "kitchen-sink-effects-f12.png",
    "rgbaFnv": "db8064d1"
+  },
+  {
+   "name": "tilemap-non-square",
+   "group": "tilemaps",
+   "doc": "tilemap-non-square",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "A map of 12 x 8 tiles (not square): the flag tile in all eight flip and turn combinations, and one more on its diagonal at the right edge. A tile turned a quarter way is 8 wide and 12 tall in its 12 x 8 slot.",
+   "width": 64,
+   "height": 40,
+   "png": "tilemap-non-square.png",
+   "rgbaFnv": "85ad0172"
+  },
+  {
+   "name": "tilemap-non-square-scale-2",
+   "group": "tilemaps",
+   "doc": "tilemap-non-square",
+   "frame": 0,
+   "scale": 2,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 3,
+    "maxShare": 0
+   },
+   "phase": 3,
+   "note": "The same map at scale 2.",
+   "width": 128,
+   "height": 80,
+   "png": "tilemap-non-square-scale-2.png",
+   "rgbaFnv": "fbe1e7ed"
+  },
+  {
+   "name": "symbol-pixel-layer",
+   "group": "symbols",
+   "doc": "symbol-pixel-layer",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "A symbol that holds a pixel layer (pixel size 3), six copies: plain, doubled, turned, half see-through, tinted, and grown and turned. The pixels stay hard blocks inside the symbol.",
+   "width": 128,
+   "height": 96,
+   "png": "symbol-pixel-layer.png",
+   "rgbaFnv": "4e68351b"
   }
  ],
  "skipped": [

@@ -17,3 +17,4 @@ vello = "0.12"
 vello_cpu = { version = "0.4", default-features = false, features = ["std", "png", "u8_pipeline", "f32_pipeline", "multithreading"] }
 wgpu = "30"
 pollster.workspace = true
+rayon = "1.10"

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use kurbo::{Affine, BezPath};
 use vello::peniko::color::{AlphaColor, Srgb};
-use vello::peniko::{BlendMode, Fill, Gradient};
+use vello::peniko::{BlendMode, Blob, Fill, Gradient, ImageAlphaType, ImageData, ImageFormat};
 
 use crate::pixels::Bitmap;
 
@@ -32,7 +32,55 @@ pub struct Picture {
     pub y: i32,
     pub width: u32,
     pub height: u32,
-    pub rgba: Vec<u8>,
+    pub rgba: Arc<Vec<u8>>,
+    /// The same bytes for Vello, as a blob made once: the card knows a blob it has seen by its id, so a picture that is kept from
+    /// frame to frame is uploaded once and not again, and one that is let go is let go of.
+    pub image: ImageData,
+}
+
+impl Picture {
+    pub fn new(x: i32, y: i32, width: u32, height: u32, rgba: Vec<u8>) -> Picture {
+        let rgba = Arc::new(rgba);
+        let image = ImageData { data: Blob::new(rgba.clone()), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width, height };
+        Picture { x, y, width, height, rgba, image }
+    }
+}
+
+/// A view-space path that can be shared: the builder keeps the paths of strokes it has already worked out (`cache.rs`) and hands
+/// the same one to every frame that draws it, so a scene of thousands of strokes is mostly reference counts. Reads like a
+/// `BezPath`; a plain `BezPath` turns into one with `.into()`.
+#[derive(Clone, Debug, Default)]
+pub struct SharedPath(Arc<BezPath>);
+
+impl SharedPath {
+    /// The path to change: the others that share it keep theirs.
+    pub fn make_mut(&mut self) -> &mut BezPath {
+        Arc::make_mut(&mut self.0)
+    }
+
+    /// How many bytes the path takes (what the caches count).
+    pub fn bytes(&self) -> usize {
+        self.0.elements().len() * std::mem::size_of::<kurbo::PathEl>()
+    }
+}
+
+impl std::ops::Deref for SharedPath {
+    type Target = BezPath;
+    fn deref(&self) -> &BezPath {
+        &self.0
+    }
+}
+
+impl From<BezPath> for SharedPath {
+    fn from(p: BezPath) -> SharedPath {
+        SharedPath(Arc::new(p))
+    }
+}
+
+impl From<Arc<BezPath>> for SharedPath {
+    fn from(p: Arc<BezPath>) -> SharedPath {
+        SharedPath(p)
+    }
 }
 
 /// One thing to draw. (Fills are the big variant; a scene is built once and walked once, so boxing would only add a hop.)
@@ -40,17 +88,17 @@ pub struct Picture {
 #[derive(Clone, Debug)]
 pub enum Op {
     /// Fill a path (view space).
-    Fill { path: BezPath, rule: Fill, paint: Paint },
+    Fill { path: SharedPath, rule: Fill, paint: Paint },
     /// Lay a bitmap (a pixel layer, a tilemap) on the picture: `transform` takes its pixels to view space (composed in f64, over
     /// the part in view only). Sampled nearest neighbour, so every pixel is a hard block at any scale.
     Image { image: Arc<Bitmap>, transform: Affine },
     /// Start a layer: what follows is drawn on its own, then laid on what is under it with `blend` and `alpha`, cut to `clip`
     /// (the whole view when None).
     PushLayer { clip: Option<BezPath>, blend: BlendMode, alpha: f32 },
-    /// Start a layer laid on what is under it with a blend mode Vello has no mix for (see [`PixelBlend`]), pixel by pixel. It
+    /// Start a layer laid on what is under it with a blend mode Vello has no mix for (see [`PassBlend`]), pixel by pixel. It
     /// covers the whole view and ends with the next unmatched `PopLayer`, like any layer. The back ends cut the scene into passes
     /// around it (`passes.rs`).
-    PushPixelLayer { mode: PixelBlend, alpha: f32 },
+    PushPassLayer { mode: PassBlend, alpha: f32 },
     /// End the newest layer.
     PopLayer,
 }
@@ -58,7 +106,7 @@ pub enum Op {
 /// The three layer blend modes that Vello (and the canvas) have no operation for: Linear dodge, Subtract and Divide.
 /// Mixed with the W3C compositing formula, as `src/effects/pixelBlend.ts` does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PixelBlend {
+pub enum PassBlend {
     LinearDodge,
     Subtract,
     Divide,

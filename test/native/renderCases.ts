@@ -729,6 +729,54 @@ export function renderCases(): { docs: Record<string, Doc>; cases: RenderCase[];
     for (const f of [0, 12]) C(`kitchen-sink-effects-f${f}`, 'kitchen-sink', { doc: 'kitchen-sink', frame: f, tolerance: LOOSE, phase: 8, note: `Frame ${f} of the whole kitchen sink, effects on (outline, shadow, glow, blur, adjust): waits for phase 8.` });
   }
 
+  // ------------------------------------------------------------------------------------------ added later (last, so the ids in the documents above stay as they were)
+  {
+    // A tile that is not square (12 x 8), turned on its diagonal: the turned tile is 8 wide and 12 tall in a slot 12 wide and 8 tall.
+    const d = mk('tilemap-non-square', 64, 40, { length: 1 });
+    ensureTileset(d, 12, 8);
+    const t = addTile(d, { name: 'flag' });
+    const pd = d.drawings[t.frames[0].drawingId] as PixelDrawing;
+    pd.width = 12;
+    pd.height = 8;
+    pd.pixels = new Uint8ClampedArray(12 * 8 * 4);
+    for (let y = 0; y < 8; y++)
+      for (let x = 0; x < 12; x++) {
+        const c: [number, number, number, number] = x === 0 || y === 0 ? [229, 72, 77, 255] : x * 2 === y * 3 ? [29, 27, 38, 255] : x * 2 > y * 3 ? [245, 197, 66, 255] : x < 4 ? [62, 99, 221, 255] : [0, 0, 0, 0];
+        pd.pixels.set(c, (y * 12 + x) * 4);
+      }
+    const layer = newTilemapLayer('map', 1);
+    d.layers.push(layer);
+    const map = newTilemapDrawing(5, 4);
+    const flips = [0, TILE_FLIP_X, TILE_FLIP_Y, TILE_FLIP_X | TILE_FLIP_Y, TILE_FLIP_D, TILE_FLIP_D | TILE_FLIP_X, TILE_FLIP_D | TILE_FLIP_Y, TILE_FLIP_D | TILE_FLIP_X | TILE_FLIP_Y];
+    flips.forEach((f, i) => (map.cells[Math.floor(i / 4) * 5 + (i % 4)] = makeCell(t.key, f)));
+    map.cells[2 * 5 + 4] = makeCell(t.key, TILE_FLIP_D);
+    d.drawings[map.id] = map;
+    hold(layer, map.id, 0, 1);
+    add('tilemap-non-square', d);
+    C('tilemap-non-square', 'tilemaps', { tolerance: FLAT, note: 'A map of 12 x 8 tiles (not square): the flag tile in all eight flip and turn combinations, and one more on its diagonal at the right edge. A tile turned a quarter way is 8 wide and 12 tall in its 12 x 8 slot.' });
+    C('tilemap-non-square-scale-2', 'tilemaps', { doc: 'tilemap-non-square', scale: 2, tolerance: FLAT, note: 'The same map at scale 2.' });
+  }
+  {
+    // A symbol whose layer is a pixel layer (pixel size 3, a 6 x 6 drawing): the blocks stay hard-edged inside the symbol.
+    const d = mk('symbol-pixel-layer', 128, 96);
+    const art = newPixelDrawing(6, 6);
+    for (let y = 0; y < 6; y++)
+      for (let x = 0; x < 6; x++) {
+        const edge = x === 0 || y === 0 || x === 5 || y === 5;
+        const c: [number, number, number, number] = edge ? [29, 27, 38, 255] : x === y ? [229, 72, 77, 255] : (x + y) % 2 ? [62, 99, 221, 255] : x > 3 ? [48, 164, 108, 128] : [0, 0, 0, 0];
+        art.pixels.set(c, (y * 6 + x) * 4);
+      }
+    art.x = -3;
+    art.y = -3;
+    d.drawings[art.id] = art;
+    const sl: Layer = { ...newPixelLayer('inside', 3), cels: [] };
+    hold(sl, art.id, 0, 4);
+    d.symbols = { sym: { id: 'sym', name: 'Thing', layers: [sl], length: 4, origin: { x: 0, y: 0 } } };
+    vec(d, 'insts', [inst(30, 30), inst(64, 30, { scale: 2 }), inst(100, 30, { rotation: 30 }), inst(30, 70, { opacity: 0.5 }), inst(64, 70, { tint: { color: YELLOW, amount: 0.5 } }), inst(100, 70, { scale: 1.5, rotation: -20 })]);
+    add('symbol-pixel-layer', d);
+    C('symbol-pixel-layer', 'symbols', { tolerance: LOOSE, note: 'A symbol that holds a pixel layer (pixel size 3), six copies: plain, doubled, turned, half see-through, tinted, and grown and turned. The pixels stay hard blocks inside the symbol.' });
+  }
+
   skipped.push(
     { name: 'onion skins', why: 'RenderOptions has no onion setting: onion skins are drawn by the editor canvas (src/canvas), not by render.ts, so there is nothing for the renderer to be checked against.' },
     { name: 'layerFilter option', why: 'It is a function, so it cannot be written down in cases.json. Its effect is the same as hiding layers, which layer-hidden covers.' },

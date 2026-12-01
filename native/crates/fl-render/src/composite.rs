@@ -24,7 +24,7 @@ use vello::peniko::color::{palette, AlphaColor, Srgb};
 use vello::peniko::{BlendMode, Compose, Fill, Mix};
 
 use crate::build::{rect_path, Builder};
-use crate::scene::{Op, Paint, PixelBlend, RenderOptions};
+use crate::scene::{Op, Paint, PassBlend, RenderOptions};
 
 /// What a layer blend name turns into.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,7 +32,7 @@ pub enum Mode {
     /// Something Vello's blend stage does.
     Mix(BlendMode),
     /// Something it does not: mixed pixel by pixel in a pass of its own.
-    Pixel(PixelBlend),
+    Pass(PassBlend),
 }
 
 /// The blend of a layer or folder from its name (`BlendMode` in format.ts). Unknown names and 'normal' are plain.
@@ -58,9 +58,9 @@ pub fn mode_of(name: Option<&str>) -> Mode {
         "color" => mix(Mix::Color),
         "luminosity" => mix(Mix::Luminosity),
         "add" => Mode::Mix(BlendMode::new(Mix::Normal, Compose::PlusLighter)),
-        "linear-dodge" => Mode::Pixel(PixelBlend::LinearDodge),
-        "subtract" => Mode::Pixel(PixelBlend::Subtract),
-        "divide" => Mode::Pixel(PixelBlend::Divide),
+        "linear-dodge" => Mode::Pass(PassBlend::LinearDodge),
+        "subtract" => Mode::Pass(PassBlend::Subtract),
+        "divide" => Mode::Pass(PassBlend::Divide),
         _ => Mode::Mix(BlendMode::default()),
     }
 }
@@ -274,7 +274,7 @@ impl Builder<'_> {
         let alpha = alpha.clamp(0.0, 1.0) as f32;
         self.scene.ops.push(match mode_of(name) {
             Mode::Mix(blend) => Op::PushLayer { clip: None, blend, alpha },
-            Mode::Pixel(mode) => Op::PushPixelLayer { mode, alpha },
+            Mode::Pass(mode) => Op::PushPassLayer { mode, alpha },
         });
     }
 
@@ -290,7 +290,7 @@ impl Builder<'_> {
     fn dest_in(&mut self, f: impl FnOnce(&mut Self)) {
         let black: AlphaColor<Srgb> = palette::css::BLACK;
         self.push_compose(Compose::DestOut);
-        self.scene.ops.push(Op::Fill { path: rect_path(0.0, 0.0, self.w, self.h), rule: Fill::NonZero, paint: Paint::Solid(black) });
+        self.scene.ops.push(Op::Fill { path: rect_path(0.0, 0.0, self.w, self.h).into(), rule: Fill::NonZero, paint: Paint::Solid(black) });
         self.push_compose(Compose::DestOut);
         f(self);
         self.pop();
@@ -306,7 +306,7 @@ mod tests {
     fn every_blend_name_has_a_mode() {
         for n in ["normal", "multiply", "screen", "add", "overlay", "soft-light", "hard-light", "darken", "lighten", "color-dodge", "color-burn", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "linear-dodge", "subtract", "divide"] {
             let m = mode_of(Some(n));
-            assert!(matches!(m, Mode::Pixel(_)) == matches!(n, "linear-dodge" | "subtract" | "divide"), "{n}");
+            assert!(matches!(m, Mode::Pass(_)) == matches!(n, "linear-dodge" | "subtract" | "divide"), "{n}");
             if n != "normal" {
                 assert_ne!(m, Mode::Mix(BlendMode::default()), "{n} is plain");
             }

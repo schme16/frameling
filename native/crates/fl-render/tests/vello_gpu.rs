@@ -6,10 +6,11 @@ use fl_render::golden::{self, Cases, Tolerance};
 use fl_render::tolerance::limits_for;
 use fl_render::{build_scene, build_scene_blobs, render_cpu, CpuOptions, GpuRenderer, RenderOptions, View};
 
-/// How far the GPU may stray from the CPU picture: gradients are looked up in a coarse ramp on the GPU, a couple of levels of
-/// 255 off everywhere, and sweeps are off by more on the one ray where they start (a few pixels).
-const AGREE: Tolerance = Tolerance { max_channel: 24, max_share: 0.002 };
-const AGREE_MEAN: f64 = 2.5;
+/// How far the GPU may stray from the CPU picture. Gradients are dithered pictures drawn the same by both now, so what is left is
+/// the two engines' own rounding: measured over every drawn golden (`--example gpu-agreement`, on the card and on llvmpipe) the
+/// worst pixel is 2 levels of 255 off and the worst mean 0.74, so 3 levels and a mean of 1 leave a little room.
+const AGREE: Tolerance = Tolerance { max_channel: 3, max_share: 0.0005 };
+const AGREE_MEAN: f64 = 1.0;
 
 #[test]
 fn gpu_agrees_with_cpu() {
@@ -41,7 +42,7 @@ fn gpu_agrees_with_cpu() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// The GPU picture is also held to the goldens, by the same limits as the CPU one (a little looser for the ramp).
+/// The GPU picture is also held to the goldens, by the same limits as the CPU one.
 #[test]
 fn gpu_matches_the_goldens() {
     let Some(mut gpu) = GpuRenderer::new().expect("open the GPU") else {
@@ -57,15 +58,7 @@ fn gpu_matches_the_goldens() {
         let opts = RenderOptions { background: c.options.background.unwrap_or(true), include_hidden: c.options.include_hidden.unwrap_or(false), camera: c.options.camera.unwrap_or(true), ..Default::default() };
         let scene = build_scene_blobs(doc, &loaded.blobs, c.frame as f64, &opts, &View::export(doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap(), c.scale));
         let img = gpu.render(&scene).unwrap();
-        let mut lim = limits_for(c);
-        // The exact tier assumed dithered gradients and no ramp: allow the GPU's few levels there.
-        if lim.tol.max_channel < 16 {
-            lim.tol.max_channel = 8;
-        }
-        // The blends are over a ramp, and Colour burn divides by what is under it, so the ramp's few levels become sixteen.
-        if name.starts_with("blend-") {
-            lim.tol = AGREE;
-        }
+        let lim = limits_for(c);
         if let Err((_, why)) = golden::check(&format!("gpu-{name}"), &c.golden().unwrap(), &img, &lim.tol) {
             bad.push(why);
         }
@@ -120,4 +113,30 @@ fn art_far_from_the_origin_still_draws() {
     } else {
         println!("SKIPPED the GPU half: no adapter");
     }
+}
+
+/// A picture the builder keeps from frame to frame (a dithered gradient) must still draw after a frame with no pictures in it, and
+/// a scene with a pass-blended layer must draw the same the second time as the first: Vello's image atlas has to survive both.
+#[test]
+fn kept_pictures_and_passes_draw_the_same_every_frame() {
+    let Some(mut gpu) = GpuRenderer::new().expect("open the GPU") else {
+        println!("SKIPPED: no GPU adapter on this machine");
+        return;
+    };
+    let cases = Cases::load().unwrap();
+    let scene_of = |name: &str| {
+        let c = cases.case(name).unwrap();
+        let loaded = c.load_doc(&cases).unwrap();
+        let doc = &loaded.doc;
+        build_scene_blobs(doc, &loaded.blobs, c.frame as f64, &RenderOptions::default(), &View::export(doc["width"].as_f64().unwrap(), doc["height"].as_f64().unwrap(), c.scale))
+    };
+    let (with_pictures, plain, with_pass) = (scene_of("gradient-linear"), scene_of("fill-shape"), scene_of("blend-linear-dodge"));
+    let first = gpu.render(&with_pictures).unwrap();
+    gpu.render(&plain).unwrap();
+    let again = gpu.render(&with_pictures).unwrap();
+    assert_eq!(first.rgba, again.rgba, "a kept picture came out different after a scene with none");
+    let a = gpu.render(&with_pass).unwrap();
+    gpu.render(&plain).unwrap();
+    let b = gpu.render(&with_pass).unwrap();
+    assert_eq!(a.rgba, b.rgba, "a pass-blended scene came out different the second time");
 }

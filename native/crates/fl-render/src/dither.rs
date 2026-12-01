@@ -16,10 +16,11 @@ use kurbo::{Affine, Point};
 use vello::peniko::color::Srgb;
 use vello::peniko::{Extend, Gradient, GradientKind, InterpolationAlphaSpace};
 
+use crate::cache::{Fresh, Hasher, Reader};
 use crate::scene::{Op, Paint, Picture, Scene};
 
 /// Turns every gradient fill in the scene into a dithered picture fill (where it can).
-pub fn dither_gradients(scene: &mut Scene) {
+pub fn dither_gradients(scene: &mut Scene, cache: &Reader, fresh: &mut Fresh) {
     let (w, h) = (scene.width as i32, scene.height as i32);
     for op in &mut scene.ops {
         let Op::Fill { path, paint, .. } = op else { continue };
@@ -32,10 +33,24 @@ pub fn dither_gradients(scene: &mut Scene) {
         if x1 <= x0 || y1 <= y0 {
             continue;
         }
-        let Some(ramp) = Ramp::new(gradient, *transform) else { continue };
         let (pw, ph) = ((x1 - x0) as u32, (y1 - y0) as u32);
-        let rgba = ramp.picture(x0, y0, pw, ph);
-        *paint = Paint::Picture(Arc::new(Picture { x: x0, y: y0, width: pw, height: ph, rgba }));
+        // The picture is worked out from the gradient, where it is and how big it is: the same again is the same picture.
+        let mut h = Hasher::default();
+        h.str(&format!("{gradient:?} {transform:?}"));
+        for n in [x0, y0, pw as i32, ph as i32] {
+            h.u64(n as u64);
+        }
+        let key = h.key();
+        let pic = match cache.picture(key).or_else(|| fresh.find_picture(key)) {
+            Some(p) => p,
+            None => {
+                let Some(ramp) = Ramp::new(gradient, *transform) else { continue };
+                let p = Arc::new(Picture::new(x0, y0, pw, ph, ramp.picture(x0, y0, pw, ph)));
+                fresh.picture(key, p.clone());
+                p
+            }
+        };
+        *paint = Paint::Picture(pic);
     }
 }
 

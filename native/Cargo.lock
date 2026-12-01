@@ -1229,6 +1229,7 @@ dependencies = [
  "kurbo",
  "png",
  "pollster",
+ "rayon",
  "serde",
  "serde_json",
  "vello",
