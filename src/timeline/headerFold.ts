@@ -6,12 +6,12 @@ export type FoldStep = (typeof FOLD_STEPS)[number];
 
 /**
  * The words beside icons, in the order they drop as the header gets narrower (before anything folds away): the least
- * needed first, so "New drawing" keeps its word longest.
+ * needed first. (New drawing and Copy never have words: they are icons at every width.)
  */
-export const WORD_STEPS = ['onion', 'frame', 'copy', 'new'] as const;
+export const WORD_STEPS = ['onion', 'frame'] as const;
 export type WordStep = (typeof WORD_STEPS)[number];
 
-/** The words dropped at a level: levels 0 to 3 drop one more word each, and the folding steps come after them. */
+/** The words dropped at a level: levels 0 to 1 drop one more word each, and the folding steps come after them. */
 export const droppedAt = (level: number): WordStep[] => WORD_STEPS.slice(0, Math.max(0, Math.min(WORD_STEPS.length, level)));
 
 /** How many levels there are in all: every word drops, then every step folds. */
