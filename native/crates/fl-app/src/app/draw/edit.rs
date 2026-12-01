@@ -20,7 +20,7 @@ use fl_doc::store::{Store, UpdateOpts};
 use fl_doc::symbols::next_key;
 use fl_doc::tween_cut::{cut_problem, cut_tween, take_turns, OVERSHOOT_CUT_WHY};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// What an edit came to: done, or why it was not (`EditResult`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +95,11 @@ fn auto_held_at(layer: &Value, frame: f64) -> Option<usize> {
     (jv::has(c, "autoHold") && !jv::has(c, "tween") && f(c, "start") < frame).then_some(ci)
 }
 
+/// True on a later frame of an automatic hold (a paste there starts a new drawing).
+pub fn auto_held_at_frame(layer: &Value, frame: f64) -> bool {
+    auto_held_at(layer, frame).is_some()
+}
+
 /// `newKeySpan`: how long a new key on the empty `frame` is. Holding until the next drawing, an automatic hold before it stretches
 /// to meet it (that change is returned as the cel index and its new length) and the new key reaches the next key or the end.
 fn new_key_span(doc: &Value, layer: &Value, frame: f64, hold: bool) -> (f64, bool, Option<(usize, f64)>) {
@@ -127,10 +132,15 @@ pub struct Tracing {
     pub layers: HashSet<String>,
 }
 
+/// The answers given to the questions an edit asks (`draw.heldFrame`, `draw.tweenFrame`, `draw.sharedDrawing`), by choice id.
+pub type Answers = HashMap<String, String>;
+
 /// What an edit needs from outside the document.
 pub struct EditCx<'a> {
     pub choices: &'a Choices,
     pub tracing: &'a mut Option<Tracing>,
+    /// Answers already given (by the sheet): they win over what the choices remember. None asks nothing new: the remembered or usual one.
+    pub answers: Option<&'a Answers>,
 }
 
 fn mark_tracing(t: &mut Option<Tracing>, layer: &str, frame: f64) {
@@ -140,40 +150,97 @@ fn mark_tracing(t: &mut Option<Tracing>, layer: &str, frame: f64) {
     t.as_mut().unwrap().layers.insert(layer.to_string());
 }
 
-/// `editActiveDrawing` for a vector drawing: changes it in one undo step. Returns why nothing happened, if nothing did.
-pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts: EditOpts, recipe: impl FnOnce(&mut Draft, &Target)) -> EditResult {
+/// What an edit found out about the frame it lands on, before anything is asked or changed.
+pub struct Prep {
+    pub frame: f64,
+    pub li: usize,
+    pub layer: Value,
+    pub held: Option<Value>,
+    /// On an in-between of a tween.
+    pub tweened: bool,
+    /// What shows there, for an in-between.
+    shown: Option<Value>,
+    /// Adding to a later frame of an automatic hold: a new drawing starts, nothing else shows it.
+    auto_new: bool,
+}
+
+/// `editActiveDrawing`'s first checks: the layer can take the edit, and the frame is not inside a morph or a tween that cannot be cut.
+pub fn prepare(store: &Store, opts: &EditOpts) -> Result<Prep, EditResult> {
     let (active, frame) = (store.ui().active_layer_id.clone(), store.ui().frame);
     let (li, problem) = active_layer(store.doc(), active.as_deref());
     if let Some(p) = problem {
-        return p;
+        return Err(p);
     }
     let li = li.expect("a layer when there is no problem");
     let layer = list(store.doc(), "layers")[li].clone();
     if s(&layer, "kind") != Some("vector") {
-        return EditResult::WrongKind;
+        return Err(EditResult::WrongKind);
     }
     if jv::has(&layer, "rig") {
-        return EditResult::Bones;
+        return Err(EditResult::Bones);
     }
-    let lid = s(&layer, "id").unwrap_or("").to_string();
     let held_i = cel_at(&layer, frame);
     let held = held_i.map(|i| list(&layer, "cels")[i].clone());
     // On an in-between the new key starts from what shows there, not from the key before.
     let tweened = is_in_between(store.doc(), &layer, frame);
     let shown: Option<Value> = if tweened { shown_drawing(store.doc(), &layer, frame).map(|d| d.into_owned()) } else { None };
     let auto_new = opts.adds && auto_held_at(&layer, frame).is_some();
-
-    // Ask first (the answer is the remembered one, or the usual): which way to go about it.
-    let shared = |split: bool| -> bool { held.as_ref().is_some_and(|h| !auto_new && !(split && f(h, "start") < frame) && places_of(store.doc(), s(h, "drawingId").unwrap_or("")) > 1) };
-    let choose = |id: &str| cx.choices.current_choice(id).unwrap_or_default();
-    let (split, own) = match &held {
-        Some(h) if f(h, "start") != frame && !auto_new => {
+    if let Some(h) = &held {
+        if f(h, "start") != frame && !auto_new {
             if s(h.get("tween").unwrap_or(&Value::Null), "kind") == Some("shape") && frame > f(h, "start") && next_key(&layer, held_i.unwrap()).is_some() {
-                return EditResult::Morph;
+                return Err(EditResult::Morph);
             }
             if tweened && cut_problem(h.get("tween"), (frame - f(h, "start")) / f(h, "length"), f(h, "length")).is_some() {
-                return EditResult::Overshoot;
+                return Err(EditResult::Overshoot);
             }
+        }
+    }
+    Ok(Prep { frame, li, layer, held, tweened, shown, auto_new })
+}
+
+impl Prep {
+    /// The question that asks whether to cut a new key here (a held frame or an in-between), if this frame needs one.
+    fn split_question(&self) -> Option<&'static str> {
+        match &self.held {
+            Some(h) if f(h, "start") != self.frame && !self.auto_new => Some(if self.tweened { "draw.tweenFrame" } else { "draw.heldFrame" }),
+            _ => None,
+        }
+    }
+
+    /// Is the drawing shown in more places than this one (so changing it would change them too)?
+    fn shared(&self, store: &Store, split: bool) -> bool {
+        self.held.as_ref().is_some_and(|h| !self.auto_new && !(split && f(h, "start") < self.frame) && places_of(store.doc(), s(h, "drawingId").unwrap_or("")) > 1)
+    }
+}
+
+/// The next question this edit has to ask, given the answers so far (the held-frame or in-between question first, then the shared-drawing one).
+/// None when it can go ahead.
+pub fn next_question(store: &Store, prep: &Prep, got: &Answers) -> Option<&'static str> {
+    let split = match prep.split_question() {
+        Some(q) => match got.get(q) {
+            Some(v) => v == "new-key",
+            None => return Some(q),
+        },
+        None => false,
+    };
+    (prep.shared(store, split) && !got.contains_key("draw.sharedDrawing")).then_some("draw.sharedDrawing")
+}
+
+/// `editActiveDrawing` for a vector drawing: changes it in one undo step. Returns why nothing happened, if nothing did. The answers to
+/// its questions are the ones given in `cx.answers`, else the remembered or the usual (asking is `pending::Editor`'s job).
+pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts: EditOpts, recipe: impl FnOnce(&mut Draft, &Target)) -> EditResult {
+    let prep = match prepare(store, &opts) {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    let Prep { frame, li, layer, held, tweened, shown, auto_new } = prep;
+    let lid = s(&layer, "id").unwrap_or("").to_string();
+
+    // The answer the person gave, or the remembered one, or the usual.
+    let choose = |id: &str| cx.answers.and_then(|a| a.get(id).cloned()).or_else(|| cx.choices.current_choice(id)).unwrap_or_default();
+    let shared = |split: bool| -> bool { held.as_ref().is_some_and(|h| !auto_new && !(split && f(h, "start") < frame) && places_of(store.doc(), s(h, "drawingId").unwrap_or("")) > 1) };
+    let (split, own) = match &held {
+        Some(h) if f(h, "start") != frame && !auto_new => {
             let split = if tweened { choose("draw.tweenFrame") == "new-key" } else { choose("draw.heldFrame") == "new-key" };
             (split, shared(split) && choose("draw.sharedDrawing") == "own")
         }

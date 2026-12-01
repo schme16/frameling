@@ -61,11 +61,13 @@ pub struct Draft<'a> {
     saved: Vec<(Vec<Seg>, Value)>,
     /// Keys put in or taken out by [`Draft::put_key`], each with what it held before (None: it was not there).
     keyed: Vec<(Vec<Seg>, Option<Value>)>,
+    /// Items added at the end of an array by [`Draft::append`], each with the length the array had before.
+    appended: Vec<(Vec<Seg>, usize)>,
 }
 
 impl<'a> Draft<'a> {
     pub fn new(doc: &'a mut Value) -> Self {
-        Draft { doc, saved: Vec::new(), keyed: Vec::new() }
+        Draft { doc, saved: Vec::new(), keyed: Vec::new(), appended: Vec::new() }
     }
 
     /// The document as the recipe has left it so far.
@@ -161,6 +163,21 @@ impl<'a> Draft<'a> {
         true
     }
 
+    /// Adds `value` at the end of the array at `parent` without putting the rest of the array aside: the way to add one shape to a
+    /// drawing of thousands for the price of the one. The patches are the same as `at` and a push would make. False when there is
+    /// no array there.
+    pub fn append(&mut self, parent: &[Seg], value: Value) -> bool {
+        // Inside a place the recipe already asked for, the final comparison sees it.
+        let covered = self.saved.iter().any(|(p, _)| starts_with(parent, p)) || self.keyed.iter().any(|(p, _)| starts_with(parent, p));
+        let Some(Value::Array(a)) = get_mut(self.doc, parent) else { return false };
+        let before = a.len();
+        a.push(value);
+        if !covered {
+            self.appended.push((parent.to_vec(), before));
+        }
+        true
+    }
+
     /// The patches the recipe made, and the ones that take them back.
     pub fn finish(self) -> (Vec<Patch>, Vec<Patch>) {
         let mut patches = Vec::new();
@@ -184,6 +201,26 @@ impl<'a> Draft<'a> {
             if let Some(new) = get(self.doc, &path) {
                 let mut p = path.clone();
                 diff(&mut p, &old, new, &mut patches, &mut inverse);
+            }
+        }
+        // Items added at the end of an array, one add each (and, taking them back, a remove each from the last).
+        let mut ends: Vec<(Vec<Seg>, usize)> = Vec::new();
+        for (path, before) in &self.appended {
+            if !ends.iter().any(|(p, _)| p == path) {
+                ends.push((path.clone(), *before));
+            }
+        }
+        for (path, before) in ends {
+            let Some(Value::Array(now)) = get(self.doc, &path) else { continue };
+            for (i, v) in now.iter().enumerate().skip(before) {
+                let mut p = path.clone();
+                p.push(Seg::Index(i as i64));
+                add(&mut patches, &p, v);
+            }
+            for i in (before..now.len()).rev() {
+                let mut p = path.clone();
+                p.push(Seg::Index(i as i64));
+                inverse.push(Patch::remove(p));
             }
         }
         (patches, inverse)
@@ -320,6 +357,31 @@ mod tests {
         apply_patches(&mut back, &inv).unwrap();
         assert_eq!(back, start, "the inverse takes it back");
         (p, inv)
+    }
+
+    #[test]
+    fn appending_costs_the_new_items_and_makes_the_same_patches_a_push_does() {
+        let start = json!({"d": {"shapes": [{"id": "a"}, {"id": "b"}]}});
+        let (p, inv) = check(start.clone(), |d| {
+            d.append(&path!["d", "shapes"], json!({"id": "c"}));
+            d.append(&path!["d", "shapes"], json!({"id": "e"}));
+        }, json!({"d": {"shapes": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "e"}]}}));
+        assert_eq!(p.len(), 2);
+        assert_eq!(inv.len(), 2);
+        // The same as pushing inside `at`.
+        let mut doc = start.clone();
+        let (p2, inv2) = produce(&mut doc, |d| {
+            if let Some(Value::Array(a)) = d.at(&path!["d", "shapes"]) {
+                a.push(json!({"id": "c"}));
+                a.push(json!({"id": "e"}));
+            }
+        });
+        assert_eq!((p, inv), (p2, inv2));
+        // Mixed with a change inside the same array.
+        check(start, |d| {
+            d.at(&path!["d", "shapes", 0usize]).unwrap()["x"] = json!(1);
+            d.append(&path!["d", "shapes"], json!({"id": "c"}));
+        }, json!({"d": {"shapes": [{"id": "a", "x": 1}, {"id": "b"}, {"id": "c"}]}}));
     }
 
     #[test]

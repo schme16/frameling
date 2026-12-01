@@ -4,12 +4,12 @@
 
 use serde_json::{json, Value};
 
-/// A one-stroke document the size of `doc`'s page, for the renderer.
-pub fn stroke_doc(doc: &Value, shape: Value) -> Value {
+/// A one-frame document the size of `doc`'s page holding just these shapes, for the renderer.
+pub fn shapes_doc(doc: &Value, shapes: Vec<Value>) -> Value {
     let n = |k: &str, d: f64| doc.get(k).and_then(Value::as_f64).unwrap_or(d);
     json!({
         "format": "frameling", "version": 5, "id": "live", "name": "live", "width": n("width", 1.0), "height": n("height", 1.0), "fps": 12, "length": 1,
         "background": "", "layers": [{"id": "live", "name": "live", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c", "start": 0, "length": 1, "drawingId": "live"}]}],
-        "drawings": {"live": {"id": "live", "kind": "vector", "shapes": [shape]}}, "clips": [], "markers": [], "swatches": []
+        "drawings": {"live": {"id": "live", "kind": "vector", "shapes": shapes}}, "clips": [], "markers": [], "swatches": []
     })
 }

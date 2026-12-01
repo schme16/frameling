@@ -1,38 +1,61 @@
-//! The first drawing tools: the vector brush, the pencil and the vector eraser, end to end. What the pen sends (`PenInput::frame().outs`,
-//! already through the stabiliser and the pen's settings) becomes a stroke in the document through the store, one undo step per stroke,
-//! on the same steps today's tools make (`src/tools/brush.ts`, `pencil.ts`, `eraser.ts`, `vectorStroke.ts`, `edit.ts`). The logic here
-//! is held to `native/goldens/draw` (`test/native/draw.gen.test.ts`): the document after every stroke, and what Undo and Redo hold.
+//! The drawing tools: the vector brush, the pencil and the eraser; the shapes (rectangle, ellipse, line, polygon, star); the selection
+//! tools with their commands; and the paint bucket. What the pen sends (`PenInput::frame().outs`, already through the stabiliser and
+//! the pen's settings) becomes a change in the document through the store, one undo step per gesture, on the same steps today's tools
+//! make (`src/tools/`). The logic here is held to `native/goldens/draw` (`test/native/draw.serial.test.ts`): the document after every
+//! action, and what Undo and Redo hold.
 //!
-//! One file per part: `edit.rs` is the one way the tools change a drawing, `stroke.rs` a line in progress, `erase.rs` a rub-out,
-//! `hit.rs` and `shapes.rs` what the eraser leans on, `live.rs` the picture of what is being drawn, `commands.rs` the tools' commands.
+//! One file per part: `edit.rs` is the one way the tools change a drawing and `pending.rs` the questions it asks first (held frame, tween,
+//! shared drawing: the sheet over the window), `stroke.rs` a line in progress, `erase.rs` a rub-out, `hit.rs` and `shapes.rs` what the
+//! eraser and the selection lean on, `shape_tool.rs` the shapes, `bucket.rs` the fill, `select.rs` with `pick.rs`, `handles.rs` and
+//! `clip.rs` the selection, `marks.rs` what is drawn over the page (handles, marquee, ring), `live.rs` the picture of what is being
+//! drawn, `commands.rs` the tools' commands.
 //!
 //! Left for later waves: pixel layers (the brush and pencil there are the pixel pencil and the dab engine), mirror drawing, Hold to
-//! tidy, pulling the ends onto other lines, the pencil's clean line, and the tips and effects that need the dry media.
+//! tidy, the pencil's clean line, gradient wells, the magnetic lasso, and the tips and effects that need the dry media.
 
+pub mod bucket;
+pub mod clip;
 pub mod commands;
 pub mod edit;
 pub mod erase;
+pub mod handles;
 pub mod hit;
+pub mod kinds;
 pub mod live;
+pub mod marks;
+pub mod pending;
+pub mod pick;
+pub mod select;
+pub mod shape_tool;
 pub mod shapes;
 pub mod stroke;
 
 #[cfg(test)]
 mod tests;
 
-use edit::{active_drawing, active_layer, edit_active_drawing, EditCx, EditOpts, EditResult, Tracing};
-use erase::{Done, EraserWay, Gesture};
+use crate::app::snap::{find_draw_snap, snap_line_end, snap_pt, SnapCx, SnapSettings, SnapShow};
+use bucket::FillOptions;
+use clip::{Clipboard, ToolCmd};
+use edit::{active_drawing, active_layer, EditOpts, EditResult, Tracing};
+use erase::{Done as ErasedDone, EraserWay, Gesture};
 use fl_doc::choices::Choices;
+use fl_doc::draft::Draft;
 use fl_doc::jv::{list, s};
 use fl_doc::path;
-use fl_doc::store::Store;
+use fl_doc::shape_kinds::ShapeKinds;
+use fl_doc::store::{Store, UiPatch};
 use fl_geom::tip::brush_for_line;
 use fl_pen::dynamics::{size_factor, VectorDynamics, VectorTool};
 use fl_pen::settings::PenSettings;
 use fl_pen::stream::{Out, ToolPointer};
+use pending::{Done, Editor, Then};
+use select::{Cursor, SelectState, Way};
 use serde_json::Value;
+use shape_tool::{Colours, Kind as ShapeKind, ShapeSettings};
 use shapes::{with_env, ItemCache, Shapes};
+use std::cell::RefCell;
 use std::collections::HashSet;
+use std::rc::Rc;
 use stroke::VectorStroke;
 
 /// The drawing tools' own settings (`ToolSettings`: the ones that belong to a tool, not the document).
@@ -55,6 +78,9 @@ pub enum Tool {
     Brush,
     Pencil,
     Eraser,
+    Shape(ShapeKind),
+    Select(Way),
+    Fill,
 }
 
 impl Tool {
@@ -63,14 +89,17 @@ impl Tool {
             "brush" => Some(Tool::Brush),
             "pencil" => Some(Tool::Pencil),
             "eraser" => Some(Tool::Eraser),
-            _ => None,
+            "fill" => Some(Tool::Fill),
+            _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
     }
+
     fn what(self) -> &'static str {
         match self {
             Tool::Brush => "The brush",
             Tool::Pencil => "The pencil",
             Tool::Eraser => "The eraser",
+            _ => "This tool",
         }
     }
 }
@@ -86,7 +115,7 @@ pub struct Cx<'a> {
 
 /// Where the last stroke or rub-out ended, for Shift+click straight lines: one layer of one document.
 #[derive(Clone, Debug, PartialEq)]
-struct End {
+pub struct End {
     doc: String,
     layer: String,
     x: f64,
@@ -95,64 +124,211 @@ struct End {
 
 /// What is being made right now, for the canvas to show on top of the picture.
 pub enum Live {
-    /// The line so far, as the stroke it would be committed as.
+    /// The line (or shape) so far, as the shape it would be committed as.
     Stroke(Value),
-    /// The drawing the eraser is working on, with its shapes as they will be after the rub-out.
+    /// The drawing the eraser or a move is working on, with its shapes as they will be after it.
     Erased { drawing_id: String, shapes: Vec<Value> },
+    /// A move, resize or turn: the page without the shapes being moved (`hide`: the same for the whole move, so the page is drawn once) and those
+    /// shapes as they are now, with the box they cover.
+    Moved { drawing_id: String, serial: u64, hide: Rc<HashSet<String>>, moved: Vec<Value>, bounds: fl_doc::shape_kinds::ShapeBox },
 }
 
-#[derive(Default)]
+/// A shape being dragged out.
+struct ShapeDrag {
+    kind: ShapeKind,
+    start: (f64, f64),
+    cur: ToolPointer,
+}
+
+/// The little ring the bucket sends out where it poured.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pop {
+    pub x: f64,
+    pub y: f64,
+    pub color: String,
+    pub at: std::time::Instant,
+}
+
 pub struct Draw {
     stroke: Option<(Tool, VectorStroke)>,
     erase: Option<Gesture>,
+    drag: Option<ShapeDrag>,
     last_end: Option<End>,
     last_erase: Option<End>,
     pub settings: DrawSettings,
+    /// The shape tools' settings (outline thickness, corner radius, sides and points, dashes and arrows).
+    pub shape: ShapeSettings,
+    /// The paint bucket's options.
+    pub fill: FillOptions,
+    /// What snaps to what (View > Snapping).
+    pub snap: SnapSettings,
+    /// What snapped last, for the canvas to draw.
+    pub snap_show: SnapShow,
     /// Layers a new drawing was started on over the last one (the canvas keeps the ghost for them), and the frame that is for.
     pub tracing: Option<Tracing>,
     /// The friendly reasons a stroke did not happen, for the canvas to say.
     pub hints: Vec<String>,
+    /// Notes for the toast at the bottom of the window (what the commands say when they cannot).
+    pub says: Vec<String>,
     /// Something changed that the picture of the stroke needs drawing again for.
     pub live_changed: bool,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
-    items: ItemCache,
+    items: Rc<RefCell<ItemCache>>,
     seed: u64,
+    editor: Editor,
+    pub sel: SelectState,
+    clip: Clipboard,
+    kinds: ShapeKinds,
+    /// Commands for the tools to run on the next frame (the shell's table puts them here).
+    pub cmds: Rc<RefCell<Vec<ToolCmd>>>,
+    /// Something is copied (the Paste command is greyed until it is).
+    pub clip_has: Rc<std::cell::Cell<bool>>,
+    pub pop: Option<Pop>,
+    /// Where the pointer is over the canvas with nothing pressed, for the brush ring and where a stroke would start.
+    pub hover: Option<(f64, f64)>,
+    hover_spot: Option<(f64, f64)>,
+    pub cursor: Cursor,
+    live_gen: u64,
+    /// Enter was pressed this frame (it closes a polygon or lasso left open).
+    pub enter: bool,
+}
+
+impl Default for Draw {
+    fn default() -> Self {
+        Draw {
+            stroke: None,
+            erase: None,
+            drag: None,
+            last_end: None,
+            last_erase: None,
+            settings: DrawSettings::default(),
+            shape: ShapeSettings::default(),
+            fill: FillOptions::default(),
+            snap: SnapSettings::default(),
+            snap_show: SnapShow::default(),
+            tracing: None,
+            hints: Vec::new(),
+            says: Vec::new(),
+            live_changed: false,
+            items: Rc::default(),
+            seed: 0,
+            editor: Editor::default(),
+            sel: SelectState::default(),
+            clip: Clipboard::default(),
+            kinds: kinds::kinds(),
+            cmds: Rc::default(),
+            clip_has: Rc::default(),
+            pop: None,
+            hover: None,
+            hover_spot: None,
+            cursor: Cursor::Default,
+            live_gen: 0,
+            enter: false,
+        }
+    }
 }
 
 fn key(store: &Store) -> (String, String) {
     (store.doc().get("id").and_then(Value::as_str).unwrap_or("").to_string(), store.ui().active_layer_id.clone().unwrap_or_default())
 }
 
+/// What the colour boxes say shapes are drawn with.
+fn colours_of(store: &Store) -> Colours {
+    let ui = store.ui();
+    Colours { fill: ui.fill_color.clone().filter(|c| !c.is_empty()), stroke: ui.stroke_on.then(|| ui.color.clone()), line: ui.color.clone() }
+}
+
+/// `shapes.ts` and `polystar.ts` refuse a shape that would be invisible.
+const INVISIBLE: &str = "Fill and stroke are both set to none, so the shape would be invisible. Pick a colour for one of them.";
+
 impl Draw {
     pub fn new() -> Draw {
         Draw::default()
     }
 
-    /// True while a stroke or a rub-out is open.
+    /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy()
+    }
+
+    fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
+        SnapCx::new(store.doc(), store.ui().frame, &store.ui().selection, store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds)
     }
 
     /// Tells the tools what the frame's pen events came to, in order.
     pub fn apply(&mut self, outs: &[Out], cx: &mut Cx) {
         for o in outs {
-            match o {
-                Out::Down { ptr, tool, .. } => {
-                    if let Some(t) = Tool::of(tool) {
-                        self.down(t, ptr, cx);
-                    }
+            self.apply_one(o, cx);
+        }
+    }
+
+    fn apply_one(&mut self, o: &Out, cx: &mut Cx) {
+        match o {
+            Out::Down { ptr, tool, .. } => {
+                if let Some(t) = Tool::of(tool) {
+                    self.down(t, ptr, cx);
                 }
-                Out::Move { ptr, .. } => self.move_to(ptr, cx),
-                Out::Up { ptr, .. } => self.up(ptr, cx),
-                Out::Cancel { .. } => self.cancel(),
-                _ => {}
             }
+            Out::Move { ptr, .. } => self.move_to(ptr, cx),
+            Out::Up { ptr, .. } => self.up(ptr, cx),
+            Out::Cancel { .. } => self.cancel(cx),
+            Out::Hover { ptr, .. } => self.hover_to(ptr, cx),
+            _ => {}
+        }
+    }
+
+    /// Once a frame: the commands the shell queued, the answers that came, and a tool's pointer.
+    pub fn frame(&mut self, cx: &mut Cx) {
+        let done = self.editor.pump(cx.store, cx.choices, &mut self.tracing);
+        for d in done {
+            self.live_changed = true;
+            self.finish(d, cx.store);
+        }
+        self.pump_select(cx);
+        if std::mem::take(&mut self.enter) && self.close_open_lasso(cx) {
+            self.live_changed = true;
+        }
+        self.run_cmds(cx);
+        if self.pop.as_ref().is_some_and(|p| p.at.elapsed().as_millis() > 420) {
+            self.pop = None;
+            self.live_changed = true;
         }
     }
 
     fn say(&mut self, r: EditResult) {
         if let Some(h) = r.hint() {
             self.hints.push(h.to_string());
+        }
+    }
+
+    /// What an edit that went through (or did not) leaves behind.
+    fn finish(&mut self, d: Done, store: &mut Store) {
+        if d.result != EditResult::Ok {
+            return self.say(d.result);
+        }
+        match d.then {
+            Then::Nothing => {}
+            Then::StrokeEnd(e) => self.last_end = Some(e),
+            Then::Select(ids) => store.set_ui(UiPatch { selection: Some(ids), ..Default::default() }),
+            Then::Pasted(ids) => {
+                self.note_pasted(store);
+                store.set_ui(UiPatch { selection: Some(ids), ..Default::default() });
+            }
+            Then::Pop { x, y, color } => self.pop = Some(Pop { x, y, color, at: std::time::Instant::now() }),
+        }
+    }
+
+    /// `editActiveDrawing`: changes the active drawing in one undo step, asking first (the sheet) when the frame needs a question answered.
+    pub(super) fn edit(&mut self, cx: &mut Cx, label: &str, opts: EditOpts, then: Then, recipe: impl FnOnce(&mut Draft, &edit::Target) + 'static) {
+        if let Some(d) = self.editor.submit(cx.store, cx.choices, &mut self.tracing, label, opts, Box::new(recipe), then) {
+            self.finish(d, cx.store);
+        }
+    }
+
+    pub(super) fn edit_with(&mut self, cx: &mut Cx, label: &str, coalesce: Option<String>, then: Then, recipe: impl FnOnce(&mut Draft, &edit::Target) + 'static) {
+        let opts = EditOpts { coalesce: coalesce.as_deref(), adds: false };
+        if let Some(d) = self.editor.submit(cx.store, cx.choices, &mut self.tracing, label, opts, Box::new(recipe), then) {
+            self.finish(d, cx.store);
         }
     }
 
@@ -165,17 +341,30 @@ impl Draw {
         }
         let kind = li.and_then(|i| s(&list(store.doc(), "layers")[i], "kind"));
         if kind != Some("vector") {
-            self.hints.push(format!("{} draws on vector layers for now. Pick a vector layer in the timeline first.", t.what()));
+            self.hints.push(match t {
+                Tool::Shape(k) => format!("{} draw on vector layers. Pick a vector layer in the timeline first.", k.what()),
+                _ => format!("{} draws on vector layers for now. Pick a vector layer in the timeline first.", t.what()),
+            });
             return false;
         }
         true
     }
 
     pub fn down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) {
+        match t {
+            // Select says its own reason for a layer it cannot work on.
+            Tool::Select(way) => return self.select_down(way, e, cx),
+            // The bucket says its own reasons too.
+            Tool::Fill => return self.bucket_down(e, cx),
+            _ => {}
+        }
         if !self.can_edit(cx.store, t) {
             return;
         }
         self.live_changed = true;
+        if let Tool::Shape(k) = t {
+            return self.shape_down(k, e, cx);
+        }
         if t == Tool::Eraser {
             return self.erase_down(e, cx);
         }
@@ -195,84 +384,225 @@ impl Draw {
         // A stamp line gets a seed of its own, so its jitter is the same every time it is drawn.
         self.seed = self.seed.wrapping_add(0x9E37_79B9_7F4A_7C15) ^ (e.time.to_bits());
         let brush = if t == Tool::Brush { brush_for_line(&brush, 1.0 + (self.seed % (1 << 30)) as f64) } else { brush };
-        let mut stroke = VectorStroke::new(brush, &ui.color, dynamics);
+        let color = ui.color.clone();
         let from = self.last_end.as_ref().filter(|l| (l.doc.as_str(), l.layer.as_str()) == (key(cx.store).0.as_str(), key(cx.store).1.as_str())).map(|l| (l.x, l.y));
-        stroke.start_from_last(e, from, cx.zoom);
+        let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
+        let mut stroke = VectorStroke::new(brush, &color, dynamics, &sc);
+        stroke.start_from_last(e, from, cx.zoom, &sc);
+        self.snap_show = stroke.snap.show.clone();
+        self.hover_spot = None;
         self.stroke = Some((t, stroke));
     }
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
-        if let Some((_, st)) = &mut self.stroke {
-            st.add(e, cx.zoom);
+        if self.stroke.is_some() {
+            let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
+            let (_, st) = self.stroke.as_mut().expect("checked");
+            st.add(e, cx.zoom, &sc);
+            self.snap_show = st.snap.show.clone();
             self.live_changed = true;
         } else if self.erase.is_some() {
             self.erase_sweep(e, cx);
+        } else if self.drag.is_some() {
+            self.shape_move(e, cx);
+        } else if self.sel.busy() {
+            self.select_move(e, cx);
         }
     }
 
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.live_changed = true;
         if let Some((_, mut st)) = self.stroke.take() {
-            st.finish(e, cx.zoom);
+            let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
+            st.finish(e, cx.zoom, &sc);
+            self.snap_show = SnapShow::default();
             self.commit_stroke(st, cx);
         } else if self.erase.is_some() {
             self.erase_up(e, cx);
+        } else if self.drag.is_some() {
+            self.shape_up(e, cx);
+        } else if self.sel.busy() {
+            self.select_up(e, cx);
         }
     }
 
-    pub fn cancel(&mut self) {
+    pub fn cancel(&mut self, cx: &mut Cx) {
         if self.busy() {
             self.live_changed = true;
         }
         self.stroke = None;
         self.erase = None;
+        self.drag = None;
+        self.snap_show = SnapShow::default();
+        self.select_cancel(cx);
+    }
+
+    /// The pointer over the canvas with nothing pressed: the ring, where a stroke would start, and what the selection tool is over.
+    pub fn hover_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        let tool = Tool::of(&cx.store.ui().tool);
+        let was = self.hover;
+        self.hover = Some((e.x, e.y));
+        self.cursor = Cursor::Default;
+        match tool {
+            Some(Tool::Brush | Tool::Pencil) => {
+                self.cursor = Cursor::Crosshair;
+                // Where the next stroke would start, when that is not under the pointer.
+                let on_vector = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(cx.store.doc(), "layers")[i], "kind") == Some("vector"));
+                let sc = self.snap_cx(cx.store);
+                let hit = (on_vector && crate::app::snap::draw_snap_on(&sc)).then(|| find_draw_snap(&sc, (e.x, e.y), cx.zoom, e.modifier, None)).flatten();
+                self.snap_show = hit.as_ref().map(|h| h.show()).unwrap_or_default();
+                self.hover_spot = hit.map(|h| h.pt);
+            }
+            Some(Tool::Eraser) => self.cursor = Cursor::Crosshair,
+            Some(Tool::Select(_)) => self.cursor = self.select_hover(e, cx),
+            Some(_) => self.cursor = Cursor::Crosshair,
+            None => {}
+        }
+        if was != self.hover {
+            self.live_changed = true;
+        }
+    }
+
+    /// The pointer left the canvas.
+    pub fn hover_gone(&mut self) {
+        if self.hover.take().is_some() {
+            self.hover_spot = None;
+            self.snap_show = SnapShow::default();
+            self.live_changed = true;
+        }
+    }
+
+    pub fn hover_spot(&self) -> Option<(f64, f64)> {
+        self.hover_spot
     }
 
     // ---------------------------------------------------------------- strokes
 
     fn commit_stroke(&mut self, st: VectorStroke, cx: &mut Cx) {
         let Some(shape) = st.commit_shape() else { return };
-        let r = self.add_drawn(cx, "Draw stroke", shape);
-        if r == EditResult::Ok {
-            if let Some((x, y)) = st.end() {
+        let then = match st.end() {
+            Some((x, y)) => {
                 let (doc, layer) = key(cx.store);
-                self.last_end = Some(End { doc, layer, x, y });
+                Then::StrokeEnd(End { doc, layer, x, y })
             }
-        } else {
-            self.say(r);
-        }
+            None => Then::Nothing,
+        };
+        self.add_drawn_then(cx, "Draw stroke", vec![shape], then);
     }
 
     /// Adds what was drawn: pushed on top on a normal layer, merged in on a merge layer (`addShapes`).
-    fn add_drawn(&mut self, cx: &mut Cx, label: &str, shape: Value) -> EditResult {
-        let mut ec = EditCx { choices: cx.choices, tracing: &mut self.tracing };
+    pub(super) fn add_drawn_then(&mut self, cx: &mut Cx, label: &str, shapes: Vec<Value>, then: Then) {
         if !is_merge(cx.store) {
-            return edit_active_drawing(cx.store, &mut ec, label, EditOpts { adds: true, ..Default::default() }, |d, t| {
-                if let Some(Value::Array(shapes)) = d.at(&path!["drawings", &t.drawing_id, "shapes"]) {
-                    shapes.push(shape);
+            return self.edit(cx, label, EditOpts { adds: true, ..Default::default() }, then, move |d, t| {
+                // Only the new shapes are put in, so a drawing of thousands costs what the one stroke does.
+                for sh in shapes {
+                    d.append(&path!["drawings", &t.drawing_id, "shapes"], sh);
                 }
             });
         }
         let before = active_shapes(cx.store);
-        let next = match (Shapes::read(&before, &self.items), Shapes::read(&[shape], &self.items)) {
-            (Some(have), Some(incoming)) => {
-                let r = with_env(|env| fl_geom::merge::merge_shapes(&have.items, &incoming.items, &fl_geom::merge::MergeOptions::default(), env));
-                // The merge made new items; the ones that came through untouched keep their values.
-                merge_values(&have, &incoming, &r.shapes, &mut self.items)
+        let next = {
+            let cache = self.items.borrow();
+            match (Shapes::read(&before, &cache), Shapes::read(&shapes, &cache)) {
+                (Some(have), Some(incoming)) => {
+                    let r = with_env(|env| fl_geom::merge::merge_shapes(&have.items, &incoming.items, &fl_geom::merge::MergeOptions::default(), env));
+                    drop(cache);
+                    let next = merge_values(&have, &incoming, &r.shapes, &mut self.items.borrow_mut());
+                    Some((next, r.added.iter().map(|i| i.to_string()).collect::<Vec<String>>()))
+                }
+                _ => None,
             }
-            _ => return EditResult::WrongKind,
         };
-        self.set_shapes(cx, label, next)
+        let Some((next, added)) = (match next { Some(n) => Some(n), None => return self.say(EditResult::WrongKind) }) else { return };
+        // What gets selected is the shapes that hold the new paint.
+        let then = match then {
+            Then::Select(_) => Then::Select(added),
+            Then::Pasted(_) => Then::Pasted(added),
+            other => other,
+        };
+        self.set_shapes(cx, label, next, then);
     }
 
     /// `editActiveDrawing(label, 'vector', d => d.shapes = next)`.
-    fn set_shapes(&mut self, cx: &mut Cx, label: &str, next: Vec<Value>) -> EditResult {
-        let mut ec = EditCx { choices: cx.choices, tracing: &mut self.tracing };
-        edit_active_drawing(cx.store, &mut ec, label, EditOpts::default(), |d, t| {
+    pub(super) fn set_shapes(&mut self, cx: &mut Cx, label: &str, next: Vec<Value>, then: Then) {
+        self.set_shapes_with(cx, label, next, then, None)
+    }
+
+    pub(super) fn set_shapes_with(&mut self, cx: &mut Cx, label: &str, next: Vec<Value>, then: Then, coalesce: Option<&str>) {
+        self.edit_with(cx, label, coalesce.map(String::from), then, move |d, t| {
             if let Some(slot) = d.at(&path!["drawings", &t.drawing_id, "shapes"]) {
                 *slot = Value::Array(next);
             }
-        })
+        });
+    }
+
+    // ---------------------------------------------------------------- the shapes
+
+    fn shape_down(&mut self, kind: ShapeKind, e: &ToolPointer, cx: &mut Cx) {
+        let ui = cx.store.ui();
+        if kind != ShapeKind::Line && ui.fill_color.as_deref().is_none_or(str::is_empty) && !ui.stroke_on {
+            self.hints.push(INVISIBLE.into());
+            return;
+        }
+        let sc = self.snap_cx(cx.store);
+        let (start, show) = snap_pt(&sc, (e.x, e.y), cx.zoom, e.modifier, false, None);
+        self.snap_show = show;
+        self.snap_show = SnapShow::default();
+        self.drag = Some(ShapeDrag { kind, start, cur: *e });
+    }
+
+    /// Where the drag ends: a line's end can follow the guides (and Shift picks from their directions too).
+    fn end_at(&mut self, start: (f64, f64), kind: ShapeKind, e: &ToolPointer, cx: &Cx) -> ToolPointer {
+        let sc = self.snap_cx(cx.store);
+        let (mut out, show) = (*e, SnapShow::default());
+        let _ = show;
+        match kind {
+            ShapeKind::Line => {
+                let (p, constrained, show) = snap_line_end(&sc, start, (e.x, e.y), cx.zoom, e.modifier, e.shift);
+                out.x = p.0;
+                out.y = p.1;
+                if constrained {
+                    out.shift = false;
+                }
+                self.snap_show = show;
+            }
+            // The polygon and the star snap their corner without knowing where they started.
+            ShapeKind::Polygon | ShapeKind::Star => {
+                let (p, show) = snap_pt(&sc, (e.x, e.y), cx.zoom, e.modifier, false, None);
+                out.x = p.0;
+                out.y = p.1;
+                self.snap_show = show;
+            }
+            _ => {
+                let (p, show) = snap_pt(&sc, (e.x, e.y), cx.zoom, e.modifier, false, Some(start));
+                out.x = p.0;
+                out.y = p.1;
+                self.snap_show = show;
+            }
+        }
+        out
+    }
+
+    fn shape_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        let Some(d) = &self.drag else { return };
+        let (start, kind) = (d.start, d.kind);
+        let cur = self.end_at(start, kind, e, cx);
+        if let Some(d) = &mut self.drag {
+            d.cur = cur;
+        }
+        self.live_changed = true;
+    }
+
+    fn shape_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        let Some(d) = self.drag.take() else { return };
+        let cur = self.end_at(d.start, d.kind, e, cx);
+        self.snap_show = SnapShow::default();
+        let colours = colours_of(cx.store);
+        let shape = shape_tool::make_shape(d.kind, d.start, (cur.x, cur.y), cur.shift, cur.alt, &colours, &self.shape, None);
+        if let Some(shape) = shape {
+            let label = format!("Draw {}", d.kind.label().to_lowercase());
+            self.add_drawn_then(cx, &label, vec![shape], Then::Nothing);
+        }
     }
 
     // ---------------------------------------------------------------- the eraser
@@ -283,41 +613,39 @@ impl Draw {
     }
 
     /// Half the eraser size (more or less with a pen's pressure or tilt), but never so small it's hard to hit a thin line.
-    fn reach(&self, zoom: f64, pen: f64) -> f64 {
+    pub fn reach(&self, zoom: f64, pen: f64) -> f64 {
         (self.settings.eraser_size * pen / 2.0).max(3.0 / zoom)
     }
 
     fn erase_down(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let ui = cx.store.ui();
-        let layer_id = ui.active_layer_id.clone().unwrap_or_default();
         let (li, _) = active_layer(cx.store.doc(), ui.active_layer_id.as_deref());
         let lid = li.and_then(|i| s(&list(cx.store.doc(), "layers")[i], "id")).unwrap_or("").to_string();
         let drawing = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector"));
         let shapes: Option<Vec<Value>> = drawing.map(|d| list(d, "shapes").to_vec()).filter(|s| !s.is_empty());
+        let way = if cx.choices.current_choice("eraser.vectorWay").as_deref() == Some("whole") { EraserWay::Whole } else { EraserWay::Bit };
         let Some(shapes) = shapes else {
             // Nothing on this frame to erase. A gesture with no drawing just does nothing.
-            self.erase = Some(Gesture::start(&lid, None, false, EraserWay::Bit, Vec::new(), &self.items));
+            self.erase = Some(Gesture::start(&lid, None, false, EraserWay::Bit, Vec::new(), &self.items.borrow(), cx.store.doc(), &self.kinds));
             return;
         };
-        let way = if cx.choices.current_choice("eraser.vectorWay").as_deref() == Some("whole") { EraserWay::Whole } else { EraserWay::Bit };
         let (doc, _) = key(cx.store);
         // Shift+click rubs out in a straight line from where the last rub ended: the sweep walks the whole way there.
         let lasts = match (&self.last_erase, e.shift) {
             (Some(l), true) if l.doc == doc && l.layer == lid => vec![Some((l.x, l.y))],
             _ => Vec::new(),
         };
-        let mut g = Gesture::start(&lid, Some(&shapes), is_merge(cx.store), way, lasts, &self.items);
+        let mut g = Gesture::start(&lid, Some(&shapes), is_merge(cx.store), way, lasts, &self.items.borrow(), cx.store.doc(), &self.kinds);
         let reach = self.reach(cx.zoom, self.eraser_pen(e, cx));
-        g.sweep(e.x, e.y, reach);
+        g.sweep(e.x, e.y, reach, cx.store.doc(), &self.kinds);
         self.last_erase = Some(End { doc, layer: lid, x: e.x, y: e.y });
-        let _ = layer_id;
         self.erase = Some(g);
     }
 
     fn erase_sweep(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let reach = self.reach(cx.zoom, self.eraser_pen(e, cx));
         let Some(g) = &mut self.erase else { return };
-        if g.sweep(e.x, e.y, reach) {
+        if g.sweep(e.x, e.y, reach, cx.store.doc(), &self.kinds) {
             self.live_changed = true;
         }
         let (doc, _) = key(cx.store);
@@ -327,21 +655,18 @@ impl Draw {
     fn erase_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.erase_sweep(e, cx);
         let Some(g) = self.erase.take() else { return };
-        match g.done(&mut self.items) {
-            Done::Shapes(shapes, label) => {
-                let r = self.set_shapes(cx, label, shapes);
-                if r != EditResult::Ok {
-                    self.say(r);
-                }
+        let done = g.done(&mut self.items.borrow_mut());
+        match done {
+            ErasedDone::Shapes(shapes, label) => self.set_shapes(cx, label, shapes, Then::Nothing),
+            ErasedDone::Lines(gone) => {
+                // The shapes as the edit finds them, so a new key made first (a held frame) is taken out of too.
+                self.edit_with(cx, "Erase lines", None, Then::Nothing, move |d, t| {
+                    if let Some(Value::Array(shapes)) = d.at(&path!["drawings", &t.drawing_id, "shapes"]) {
+                        shapes.retain(|v| !gone.contains(s(v, "id").unwrap_or("")));
+                    }
+                });
             }
-            Done::Lines(gone) => {
-                let (active, frame) = (cx.store.ui().active_layer_id.clone(), cx.store.ui().frame);
-                let now: Vec<Value> = active_drawing(cx.store.doc(), active.as_deref(), frame).map(|d| list(d, "shapes").to_vec()).unwrap_or_default();
-                let keep: Vec<Value> = now.into_iter().filter(|v| !gone.contains(s(v, "id").unwrap_or(""))).collect();
-                let r = self.set_shapes(cx, "Erase lines", keep);
-                self.say(r);
-            }
-            Done::Nothing => {}
+            ErasedDone::Nothing => {}
         }
     }
 
@@ -351,6 +676,13 @@ impl Draw {
     pub fn live(&self, store: &Store) -> Option<Live> {
         if let Some((_, st)) = &self.stroke {
             return st.shape("live".to_string()).map(Live::Stroke);
+        }
+        if let Some(d) = &self.drag {
+            let colours = colours_of(store);
+            return shape_tool::make_shape(d.kind, d.start, (d.cur.x, d.cur.y), d.cur.shift, d.cur.alt, &colours, &self.shape, Some("live")).map(Live::Stroke);
+        }
+        if let Some(l) = self.select_live(store) {
+            return Some(l);
         }
         let g = self.erase.as_ref()?;
         let shapes = g.live_shapes()?;
@@ -373,7 +705,7 @@ pub fn pencil_brush(size: f64) -> fl_format::types::BrushSettings {
     serde_json::from_value(serde_json::json!({"size": size, "thinning": 0.1, "smoothing": 0.4, "streamline": 0.4, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true})).expect("the pencil's brush reads")
 }
 
-fn is_merge(store: &Store) -> bool {
+pub(super) fn is_merge(store: &Store) -> bool {
     let (li, _) = active_layer(store.doc(), store.ui().active_layer_id.as_deref());
     li.is_some_and(|i| {
         let l = &list(store.doc(), "layers")[i];
@@ -381,14 +713,14 @@ fn is_merge(store: &Store) -> bool {
     })
 }
 
-fn active_shapes(store: &Store) -> Vec<Value> {
+pub(super) fn active_shapes(store: &Store) -> Vec<Value> {
     let ui = store.ui();
     active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").to_vec()).unwrap_or_default()
 }
 
 /// The merged list as values: shapes that came through as they were keep their values, new ones are written out.
-fn merge_values(have: &Shapes, incoming: &Shapes, merged: &[fl_geom::merge::Item], cache: &mut ItemCache) -> Vec<Value> {
+pub(super) fn merge_values(have: &Shapes, incoming: &Shapes, merged: &[fl_geom::merge::Item], cache: &mut ItemCache) -> Vec<Value> {
     // `settle` writes anything it does not know out afresh; the incoming stroke is known to `incoming`.
     let first = have.settle(merged, cache);
-    merged.iter().zip(first).map(|(it, v)| if incoming.items.iter().any(|x| std::rc::Rc::ptr_eq(x, it)) { incoming.values(std::slice::from_ref(it)).remove(0) } else { v }).collect()
+    merged.iter().zip(first).map(|(it, v)| if incoming.items.iter().any(|x| Rc::ptr_eq(x, it)) { incoming.values(std::slice::from_ref(it)).remove(0) } else { v }).collect()
 }

@@ -22,12 +22,23 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Doc } from '../../src/core/format';
 import { setUidSource } from '../../src/core/doc';
 import { setChoice, setChoiceAsker } from '../../src/core/choices';
+import { getCommand } from '../../src/core/registry';
+import { clearToasts, toasts } from '../../src/ui/toast';
 import type { Tool, ToolContext, ToolPointer } from '../../src/core/registry';
 import { resetStore, store } from '../../src/core/store';
 import { resetPen, setToolPen, setPenDevice } from '../../src/tablet/settings';
 import { brushTool } from '../../src/tools/brush';
 import { eraserTool } from '../../src/tools/eraser';
 import { pencilTool } from '../../src/tools/pencil';
+import { ellipseTool, lineTool, rectTool } from '../../src/tools/shapes';
+import { polygonTool, starTool } from '../../src/tools/polystar';
+import { selectTools } from '../../src/tools/select';
+import { fillTool } from '../../src/tools/fill';
+import { setFillOptions } from '../../src/tools/fill-options';
+import '../../src/tools/edit-commands';
+import { clearClipboard } from '../../src/tools/clipboard';
+import { clearParts } from '../../src/select/scope';
+import { setCut } from '../../src/tools/merge-mode';
 import { forgetLastVectorEnd } from '../../src/tools/vectorStroke';
 import { resetToolSettings, setToolSettings } from '../../src/tools/settings';
 import { setHistorySteps } from '../../src/core/store';
@@ -77,8 +88,13 @@ const penWave = (n: number, x0: number, y0: number, x1: number, y1: number, amp:
 // The scenes
 
 type Action =
-  | { do: 'stroke'; tool: 'brush' | 'pencil' | 'eraser'; ptrs: Ptr[]; zoom?: number }
-  | { do: 'cancel'; tool: 'brush' | 'pencil' | 'eraser'; ptrs: Ptr[]; zoom?: number }
+  | { do: 'stroke'; tool: string; ptrs: Ptr[]; zoom?: number }
+  | { do: 'cancel'; tool: string; ptrs: Ptr[]; zoom?: number }
+  | { do: 'cmd'; id: string }
+  | { do: 'view'; patch: Record<string, unknown> }
+  | { do: 'fillOptions'; patch: Record<string, unknown> }
+  /** What the sheet answers when a question is put: by choice id (null closes it without an answer). */
+  | { do: 'asker'; answers: Record<string, { value: string; remember: boolean } | null> | null }
   | { do: 'ui'; patch: Record<string, unknown> }
   | { do: 'toolSettings'; patch: Record<string, unknown> }
   | { do: 'penTool'; id: string; patch: Record<string, unknown> }
@@ -389,20 +405,527 @@ function scenes(): Scene[] {
     { do: 'redo' },
     { do: 'redo' },
   ]);
+
+  toolScenes(add);
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The shape tools, the selection tools and the paint bucket
+
+const drag = (x0: number, y0: number, x1: number, y1: number, extra: Partial<Ptr> = {}, n = 5): Ptr[] =>
+  Array.from({ length: n }, (_, i) => mouse(x0 + ((x1 - x0) * i) / (n - 1), y0 + ((y1 - y0) * i) / (n - 1), i * 8, extra));
+const click = (x: number, y: number, extra: Partial<Ptr> = {}): Ptr[] => [mouse(x, y, 0, extra), mouse(x, y, 4, extra)];
+
+const T = (x: number, y: number) => ({ x, y, scaleX: 1, scaleY: 1, rotation: 0, skew: 0 });
+
+/** A page of one layer with one drawing holding these shapes. */
+const withShapes = (id: string, shapes: unknown[], extra: Partial<DocOpts> & { guides?: unknown[]; symbols?: unknown; drawMode?: string } = {}): Doc => {
+  const { guides, symbols, drawMode, drawings, ...rest } = extra;
+  const d = mkDoc({
+    id,
+    cels: [{ id: 'c1', start: 0, length: 24, drawingId: 'fx1' }],
+    ...rest,
+    drawings: { fx1: { id: 'fx1', kind: 'vector', shapes }, ...(drawings ?? {}) },
+  });
+  if (drawMode) (d.layers[0] as unknown as { drawMode: string }).drawMode = drawMode;
+  if (guides) (d as unknown as { guides: unknown[] }).guides = guides;
+  if (symbols) (d as unknown as { symbols: unknown }).symbols = symbols;
+  return d;
+};
+
+const outlineBox = (id: string, x: number, y: number, w: number, h: number, extra: Record<string, unknown> = {}) => ({
+  id,
+  type: 'path',
+  paths: [{ closed: true, points: [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }] }],
+  fill: null,
+  stroke: { color: '#000000', width: 4, join: 'miter', cap: 'round' },
+  opacity: 1,
+  ...extra,
+});
+
+function toolScenes(add: (name: string, doc: Doc, actions: Action[]) => void): void {
+  const blank = (id: string) => mkDoc({ id });
+  const rect = (a: Partial<Ptr> = {}) => ({ do: 'stroke' as const, tool: 'rect', ptrs: drag(60, 50, 180, 130, a) });
+
+  // The shapes: a drag, with Shift and Alt, backwards, and too small to count.
+  add('shape-rect', blank('d-rect'), [
+    rect(),
+    { do: 'stroke', tool: 'rect', ptrs: drag(220, 60, 340, 100, { shift: true }) },
+    { do: 'stroke', tool: 'rect', ptrs: drag(120, 220, 160, 190, { alt: true }) },
+    { do: 'stroke', tool: 'rect', ptrs: drag(300, 260, 250, 200, { shift: true, alt: true }) },
+    { do: 'stroke', tool: 'rect', ptrs: drag(30, 280, 30.4, 280.4) },
+    { do: 'undo' },
+    { do: 'undo' },
+    { do: 'redo' },
+  ]);
+  add('shape-ellipse', blank('d-ellipse'), [
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(60, 50, 180, 130) },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(220, 60, 340, 100, { shift: true }) },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(120, 220, 160, 190, { alt: true }) },
+    { do: 'ui', patch: { fillColor: null } },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(250, 180, 350, 270) },
+    { do: 'ui', patch: { fillColor: '#33aa66', strokeOn: false } },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(20, 180, 100, 270) },
+  ]);
+  add('shape-line', blank('d-line'), [
+    { do: 'stroke', tool: 'line', ptrs: drag(50, 50, 200, 90) },
+    { do: 'stroke', tool: 'line', ptrs: drag(50, 120, 200, 160, { shift: true }) },
+    { do: 'stroke', tool: 'line', ptrs: drag(250, 120, 300, 200, { shift: true }) },
+    { do: 'stroke', tool: 'line', ptrs: drag(150, 250, 190, 230, { alt: true }) },
+    { do: 'stroke', tool: 'line', ptrs: drag(30, 280, 30.2, 280.2) },
+    { do: 'ui', patch: { strokeOn: false } },
+    { do: 'stroke', tool: 'line', ptrs: drag(250, 40, 350, 40) },
+    { do: 'toolSettings', patch: { shapeStroke: 9, lineDash: 'dashed', arrowEnd: 'arrow' } },
+    { do: 'stroke', tool: 'line', ptrs: drag(250, 80, 350, 90) },
+  ]);
+  add('shape-polygon-star', blank('d-poly'), [
+    { do: 'stroke', tool: 'polygon', ptrs: drag(40, 40, 160, 130) },
+    { do: 'stroke', tool: 'polygon', ptrs: drag(220, 40, 340, 100, { shift: true }) },
+    { do: 'toolSettings', patch: { polygonSides: 3, starPoints: 7, starInner: 30 } },
+    { do: 'stroke', tool: 'polygon', ptrs: drag(40, 160, 130, 250, { alt: true }) },
+    { do: 'stroke', tool: 'star', ptrs: drag(180, 160, 280, 270) },
+    { do: 'stroke', tool: 'star', ptrs: drag(330, 200, 360, 240, { shift: true }) },
+    { do: 'undo' },
+  ]);
+  add('shape-settings', blank('d-shape-set'), [
+    { do: 'toolSettings', patch: { cornerRadius: 14, shapeStroke: 7 } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(40, 40, 200, 130) },
+    { do: 'toolSettings', patch: { cornerRadius: 500 } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(220, 60, 300, 110) },
+    { do: 'ui', patch: { color: '#aa2244', fillColor: '#ffeecc' } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(40, 160, 200, 250) },
+  ]);
+  // Fill and stroke both none: a rectangle would be invisible, a line is still fine.
+  add('shape-invisible', blank('d-invisible'), [
+    { do: 'ui', patch: { fillColor: null, strokeOn: false } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(40, 40, 200, 130) },
+    { do: 'stroke', tool: 'star', ptrs: drag(40, 40, 200, 130) },
+    { do: 'stroke', tool: 'line', ptrs: drag(40, 40, 200, 130) },
+  ]);
+  add('shape-cancel', blank('d-shape-cancel'), [{ do: 'cancel', tool: 'rect', ptrs: drag(40, 40, 200, 130) }, { do: 'stroke', tool: 'ellipse', ptrs: drag(40, 40, 200, 130) }]);
+  add('shape-layers', mkDoc({ id: 'd-shape-lock', layers: [{ id: 'L1', name: 'Layer 1', kind: 'vector', visible: true, locked: true, opacity: 1, cels: [] }] }), [
+    { do: 'stroke', tool: 'rect', ptrs: drag(40, 40, 200, 130) },
+    { do: 'stroke', tool: 'polygon', ptrs: drag(40, 40, 200, 130) },
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+    { do: 'stroke', tool: 'select', ptrs: click(100, 100) },
+  ]);
+  // The ends pull onto the page, guides and other shapes, unless Ctrl is held.
+  add('shape-snap', withShapes('d-shape-snap', [box('b1', 220, 150, 100, 80)], { guides: [{ id: 'g1', axis: 'x', at: 120 }, { id: 'g2', axis: 'y', at: 100 }] }), [
+    { do: 'stroke', tool: 'rect', ptrs: drag(3, 4, 118, 98) },
+    { do: 'stroke', tool: 'rect', ptrs: drag(10.5, 150, 199, 296) },
+    { do: 'stroke', tool: 'rect', ptrs: drag(10, 160, 120, 224, { mod: true }) },
+    { do: 'stroke', tool: 'line', ptrs: drag(40, 20, 119, 99.5) },
+    { do: 'stroke', tool: 'line', ptrs: drag(40, 20, 118, 50, { shift: true }) },
+    { do: 'stroke', tool: 'polygon', ptrs: drag(250, 20, 321, 128) },
+    { do: 'view', patch: { snap: false } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(3, 4, 118, 98) },
+  ]);
+  add('shape-merge', withShapes('d-shape-merge', [box('b1', 100, 100, 150, 90)], { drawMode: 'merge' }), [
+    { do: 'ui', patch: { fillColor: '#00aa00' } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(180, 150, 300, 250) },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(60, 60, 160, 130) },
+    { do: 'undo' },
+  ]);
+
+  // The questions a held frame, an in-between and a shared drawing ask: the sheet's answer decides, and remembering stops the asking.
+  const held = (id: string) => mkDoc({ id, cels: [{ id: 'c1', start: 0, length: 8, drawingId: 'fx1' }], drawings: { fx1: { id: 'fx1', kind: 'vector', shapes: [stroke('s1', 50, 50, 300, 60)] } } });
+  add('ask-held', held('d-ask-held'), [
+    { do: 'asker', answers: { 'draw.heldFrame': { value: 'new-key', remember: false } } },
+    { do: 'ui', patch: { frame: 3 } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(10, 40, 120, 360, 130, 10, 50) },
+    { do: 'undo' },
+    { do: 'asker', answers: { 'draw.heldFrame': { value: 'edit-held', remember: true } } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(60, 150, 160, 220) },
+    { do: 'ui', patch: { frame: 5 } },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(160, 150, 260, 220) },
+    { do: 'asker', answers: { 'draw.heldFrame': null } },
+    { do: 'choice', id: 'draw.heldFrame', value: null },
+    { do: 'stroke', tool: 'line', ptrs: drag(20, 20, 120, 90) },
+    { do: 'stroke', tool: 'line', ptrs: drag(20, 120, 120, 190) },
+    { do: 'stroke', tool: 'line', ptrs: drag(20, 220, 120, 290) },
+  ]);
+  const tweened = (id: string, kind: string) =>
+    mkDoc({
+      id,
+      cels: [
+        { id: 'c1', start: 0, length: 8, drawingId: 'fx1', tween: { kind, ease: 'linear' } },
+        { id: 'c2', start: 8, length: 4, drawingId: 'fx2' },
+      ],
+      drawings: { fx1: { id: 'fx1', kind: 'vector', shapes: [stroke('s1', 50, 50, 300, 60)] }, fx2: { id: 'fx2', kind: 'vector', shapes: [stroke('s2', 50, 150, 300, 160)] } },
+    });
+  // Two keys with a symbol that moves between them: the frames between show it part of the way.
+  const glide = (id: string) =>
+    mkDoc({
+      id,
+      cels: [
+        { id: 'c1', start: 0, length: 8, drawingId: 'fx1', tween: { kind: 'classic', ease: 'linear' } },
+        { id: 'c2', start: 8, length: 4, drawingId: 'fx2' },
+      ],
+      drawings: {
+        fx1: { id: 'fx1', kind: 'vector', shapes: [{ id: 'i1', type: 'instance', symbolId: 'sy', transform: T(100, 100), opacity: 1, play: 'loop', firstFrame: 0 }, stroke('s1', 50, 50, 300, 60)] },
+        fx2: { id: 'fx2', kind: 'vector', shapes: [{ id: 'i1', type: 'instance', symbolId: 'sy', transform: T(300, 100), opacity: 1, play: 'loop', firstFrame: 0 }, stroke('s1', 50, 150, 300, 160)] },
+        sd: { id: 'sd', kind: 'vector', shapes: [box('sb', 0, 0, 20, 20)] },
+      },
+    });
+  const glideSyms = {
+    sy: { id: 'sy', name: 'Sy', layers: [{ id: 'sl', name: 'l', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [{ id: 'sc', start: 0, length: 1, drawingId: 'sd' }] }], length: 1, origin: { x: 10, y: 10 } },
+  };
+  const glideDoc = (id: string) => {
+    const d = glide(id);
+    (d as unknown as { symbols: unknown }).symbols = glideSyms;
+    return d;
+  };
+  add('ask-tween', glideDoc('d-ask-tween'), [
+    { do: 'asker', answers: { 'draw.tweenFrame': { value: 'new-key', remember: true } } },
+    { do: 'ui', patch: { frame: 4 } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(60, 200, 160, 260) },
+    { do: 'undo' },
+    { do: 'choice', id: 'draw.tweenFrame', value: null },
+    { do: 'asker', answers: { 'draw.tweenFrame': { value: 'edit-key', remember: false } } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(60, 200, 160, 260) },
+  ]);
+  const shared = (id: string) =>
+    mkDoc({
+      id,
+      cels: [
+        { id: 'c1', start: 0, length: 4, drawingId: 'fx1' },
+        { id: 'c2', start: 8, length: 4, drawingId: 'fx1' },
+      ],
+      drawings: { fx1: { id: 'fx1', kind: 'vector', shapes: [stroke('s1', 50, 50, 300, 60)] } },
+    });
+  add('ask-shared', shared('d-ask-shared'), [
+    { do: 'asker', answers: { 'draw.sharedDrawing': { value: 'own', remember: false } } },
+    { do: 'ui', patch: { frame: 8 } },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(60, 120, 200, 200) },
+    { do: 'undo' },
+    { do: 'asker', answers: { 'draw.sharedDrawing': { value: 'everywhere', remember: true } } },
+    { do: 'stroke', tool: 'ellipse', ptrs: drag(60, 120, 200, 200) },
+    { do: 'ui', patch: { frame: 0 } },
+    { do: 'stroke', tool: 'rect', ptrs: drag(60, 120, 200, 200) },
+  ]);
+  // Both questions for one stroke, in order; closing the first without an answer takes the usual one.
+  add('ask-both', mkDoc({ id: 'd-ask-both', cels: [{ id: 'c1', start: 0, length: 4, drawingId: 'fx1' }, { id: 'c2', start: 6, length: 6, drawingId: 'fx1' }], drawings: { fx1: { id: 'fx1', kind: 'vector', shapes: [stroke('s1', 50, 50, 300, 60)] } } }), [
+    { do: 'asker', answers: { 'draw.heldFrame': { value: 'edit-held', remember: false }, 'draw.sharedDrawing': { value: 'own', remember: false } } },
+    { do: 'ui', patch: { frame: 2 } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(10, 40, 120, 360, 130, 10, 51) },
+    { do: 'undo' },
+    { do: 'asker', answers: { 'draw.heldFrame': null, 'draw.sharedDrawing': null } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(10, 40, 120, 360, 130, 10, 52) },
+  ]);
+
+  // Snapping while drawing: the start and the end of a line are pulled onto the page, a guide, the grid and other lines' ends.
+  const snapOn = (name: string, doc: Doc, actions: Action[]) => add(name, doc, [{ do: 'view', patch: { snapDraw: true } }, ...actions]);
+  snapOn('snap-draw', withShapes('d-snap-draw', [stroke('s1', 100, 150, 300, 150), box('b1', 250, 200, 80, 60)], { guides: [{ id: 'g1', axis: 'x', at: 200 }, { id: 'g2', axis: 'y', at: 80 }] }), [
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(20, 3, 60, 197, 76, 6, 53) },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(20, 20, 250, 99, 148, 6, 54) },
+    { do: 'stroke', tool: 'pencil', ptrs: mouseWave(20, 30, 20, 398, 300, 6, 55) },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(20, 20, 250, 99, 148, 6, 56, { mod: true }) },
+    { do: 'view', patch: { grid: 'square', gridSize: 40 } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(20, 22, 22, 118, 41, 3, 57) },
+    { do: 'view', patch: { snap: false } },
+    { do: 'stroke', tool: 'brush', ptrs: mouseWave(20, 3, 60, 197, 76, 6, 58) },
+  ]);
+  // A long loop that comes back to where it began closes on its own start.
+  const loop = Array.from({ length: 60 }, (_, i) => {
+    const a = (i / 59) * Math.PI * 2;
+    return mouse(200 + Math.cos(a) * 60 + (i === 59 ? 3 : 0), 150 + Math.sin(a) * 60, i * 8);
+  });
+  snapOn('snap-loop', blank('d-snap-loop'), [{ do: 'stroke', tool: 'brush', ptrs: loop }]);
+
+  // The whole-line eraser also takes symbols and emitters.
+  const sym = {
+    sy: { id: 'sy', name: 'Sy', layers: [{ id: 'sl', name: 'l', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [{ id: 'sc', start: 0, length: 1, drawingId: 'sd' }] }], length: 1, origin: { x: 10, y: 10 } },
+  };
+  const inst = { id: 'i1', type: 'instance', symbolId: 'sy', transform: T(100, 200), opacity: 1, play: 'loop', firstFrame: 0 };
+  const emitter = { id: 'pa1', type: 'particles', emitter: 'point', rate: 5, life: 10, width: 0, height: 0, speed: 3, direction: 90, spread: 20, gravity: 0, wind: 0, drag: 0, sizeStart: 4, sizeEnd: 0, opacityStart: 1, opacityEnd: 0, spin: 0, colorStart: '#ff8800', colorEnd: '#ff000080', seed: 5, opacity: 1, transform: T(300, 80), wobble: 2 };
+  const symDrawing = { sd: { id: 'sd', kind: 'vector', shapes: [box('sb', 0, 0, 20, 20)] } };
+  add('erase-whole-kinds', withShapes('d-erase-kinds', [stroke('s1', 50, 50, 350, 60), inst, emitter, box('b1', 200, 150, 60, 60)], { symbols: sym, drawings: symDrawing }), [
+    { do: 'choice', id: 'eraser.vectorWay', value: 'whole' },
+    { do: 'stroke', tool: 'eraser', ptrs: [mouse(100, 205, 0), mouse(104, 207, 8), mouse(108, 207, 16)] },
+    { do: 'stroke', tool: 'eraser', ptrs: [mouse(298, 78, 0), mouse(302, 80, 8)] },
+    { do: 'undo' },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'eraser', ptrs: [mouse(60, 200, 0), mouse(100, 210, 8), mouse(140, 212, 16)] },
+  ]);
+
+  // ------------------------------------------------------------ the paint bucket
+  const walls = [outlineBox('w1', 40, 40, 160, 120), outlineBox('w2', 220, 40, 140, 120), stroke('s9', 40, 200, 360, 200)];
+  add('fill-basic', withShapes('d-fill', walls), [
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+    { do: 'ui', patch: { fillColor: '#3377dd' } },
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+    { do: 'stroke', tool: 'fill', ptrs: click(290, 100) },
+    { do: 'stroke', tool: 'fill', ptrs: click(40, 100) },
+    { do: 'stroke', tool: 'fill', ptrs: click(500, 500) },
+    { do: 'stroke', tool: 'fill', ptrs: click(300, 250) },
+    { do: 'undo' },
+    { do: 'undo' },
+    { do: 'ui', patch: { fillColor: null } },
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+  ]);
+  add('fill-options', withShapes('d-fill-opt', [outlineBox('w1', 40, 40, 160, 120), { id: 'gap', type: 'path', paths: [{ closed: false, points: [{ x: 220, y: 40 }, { x: 360, y: 40 }, { x: 360, y: 160 }, { x: 220, y: 160 }, { x: 220, y: 100 }] }], fill: null, stroke: { color: '#000000', width: 4, join: 'miter', cap: 'butt' }, opacity: 1 }]), [
+    { do: 'fillOptions', patch: { onTop: true } },
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+    { do: 'fillOptions', patch: { onTop: false, gap: 'none' } },
+    { do: 'stroke', tool: 'fill', ptrs: click(290, 100) },
+    { do: 'fillOptions', patch: { gap: 'large' } },
+    { do: 'stroke', tool: 'fill', ptrs: click(290, 100) },
+    { do: 'ui', patch: { brush: { size: 30, thinning: 0.5, smoothing: 0.5, streamline: 0.5, taperStart: 0, taperEnd: 0, capStart: true, capEnd: true } } },
+    { do: 'fillOptions', patch: { gap: 'medium' } },
+    { do: 'stroke', tool: 'fill', ptrs: click(250, 60) },
+  ]);
+  add(
+    'fill-layers',
+    mkDoc({
+      id: 'd-fill-layers',
+      layers: [
+        { id: 'L1', name: 'Colour', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [] },
+        { id: 'L2', name: 'Lines', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [{ id: 'c1', start: 0, length: 24, drawingId: 'fx1' }] },
+      ],
+      drawings: { fx1: { id: 'fx1', kind: 'vector', shapes: [outlineBox('w1', 40, 40, 160, 120)] } },
+    }),
+    [
+      { do: 'ui', patch: { activeLayerId: 'L1' } },
+      { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+      { do: 'fillOptions', patch: { allLayers: true } },
+      { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+      { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+      { do: 'stroke', tool: 'fill', ptrs: click(300, 250) },
+    ],
+  );
+  add('fill-merge', withShapes('d-fill-merge', [outlineBox('w1', 40, 40, 160, 120), box('b1', 250, 60, 100, 80)], { drawMode: 'merge' }), [
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+    { do: 'ui', patch: { fillColor: '#33cc66' } },
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+    { do: 'stroke', tool: 'fill', ptrs: click(300, 100) },
+    { do: 'undo' },
+  ]);
+  add('fill-held', mkDoc({ id: 'd-fill-held', cels: [{ id: 'c1', start: 0, length: 8, drawingId: 'fx1' }], drawings: { fx1: { id: 'fx1', kind: 'vector', shapes: [outlineBox('w1', 40, 40, 160, 120)] } } }), [
+    { do: 'ui', patch: { frame: 3 } },
+    { do: 'stroke', tool: 'fill', ptrs: click(100, 100) },
+  ]);
+
+  // ------------------------------------------------------------ select
+  const things = () =>
+    withShapes('d-sel', [
+      box('b1', 60, 60, 80, 60),
+      stroke('s1', 180, 80, 320, 100),
+      { ...box('b2', 60, 180, 70, 70), fill: '#33aa66', group: 'g1' },
+      { ...box('b3', 150, 180, 70, 70), fill: '#3366cc', group: 'g1' },
+      outlineBox('o1', 260, 180, 100, 70),
+    ]);
+  add('select-click', things(), [
+    { do: 'stroke', tool: 'select', ptrs: click(100, 90) },
+    { do: 'stroke', tool: 'select', ptrs: click(250, 90, { shift: true }) },
+    { do: 'stroke', tool: 'select', ptrs: click(100, 90, { shift: true }) },
+    { do: 'stroke', tool: 'select', ptrs: click(95, 215) },
+    { do: 'stroke', tool: 'select', ptrs: click(310, 100) },
+    { do: 'stroke', tool: 'select', ptrs: click(310, 180) },
+    { do: 'stroke', tool: 'select', ptrs: click(380, 20) },
+    { do: 'cmd', id: 'select.all' },
+    { do: 'cmd', id: 'select.none' },
+  ]);
+  add('select-marquee', things(), [
+    { do: 'stroke', tool: 'select', ptrs: drag(40, 40, 160, 140) },
+    { do: 'stroke', tool: 'select', ptrs: drag(170, 60, 340, 120, { shift: true }) },
+    { do: 'stroke', tool: 'select', ptrs: drag(10, 160, 240, 270) },
+    { do: 'cancel', tool: 'select', ptrs: drag(10, 10, 390, 290) },
+    { do: 'stroke', tool: 'select', ptrs: drag(10, 10, 20, 20) },
+  ]);
+  // A box over only part of a shape asks whole or the bit, and remembers.
+  const none = { do: 'cmd' as const, id: 'select.none' };
+  add('select-scope', things(), [
+    { do: 'asker', answers: { 'select.vectorScope': { value: 'parts', remember: true } } },
+    { do: 'stroke', tool: 'select', ptrs: drag(40, 40, 100, 100) },
+    none,
+    { do: 'stroke', tool: 'select', ptrs: drag(40, 40, 100, 100, { mod: true }) },
+    none,
+    { do: 'stroke', tool: 'select', ptrs: drag(30, 30, 160, 140) },
+    none,
+    { do: 'choice', id: 'select.vectorScope', value: 'whole' },
+    { do: 'stroke', tool: 'select', ptrs: drag(40, 40, 100, 100) },
+    none,
+    { do: 'stroke', tool: 'select', ptrs: drag(40, 40, 100, 100, { mod: true }) },
+    none,
+    { do: 'stroke', tool: 'select', ptrs: drag(170, 70, 240, 100) },
+    { do: 'stroke', tool: 'select', ptrs: drag(270, 40, 380, 120, { shift: true }) },
+    none,
+    { do: 'choice', id: 'select.vectorScope', value: null },
+    { do: 'asker', answers: { 'select.vectorScope': { value: 'whole', remember: false } } },
+    { do: 'stroke', tool: 'select', ptrs: drag(40, 40, 100, 100) },
+    { do: 'stroke', tool: 'select', ptrs: drag(20, 20, 380, 280, { shift: true }) },
+  ]);
+  add('select-parts', things(), [
+    { do: 'choice', id: 'select.vectorScope', value: 'parts' },
+    { do: 'stroke', tool: 'select', ptrs: drag(50, 50, 100, 90) },
+    { do: 'stroke', tool: 'select', ptrs: drag(60, 60, 90, 70) },
+    { do: 'cmd', id: 'select.nudgeRight' },
+    { do: 'stroke', tool: 'select', ptrs: drag(58, 58, 70, 70) },
+    { do: 'cmd', id: 'select.flipH' },
+    { do: 'cmd', id: 'edit.delete' },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(160, 60, 250, 120) },
+    { do: 'stroke', tool: 'select', ptrs: drag(185, 85, 200, 92) },
+    { do: 'cmd', id: 'edit.delete' },
+  ]);
+  add('select-move', things(), [
+    { do: 'stroke', tool: 'select', ptrs: drag(100, 90, 150, 130) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(100, 90, 150, 140, { shift: true }) },
+    { do: 'stroke', tool: 'select', ptrs: drag(150, 100, 151, 101) },
+    { do: 'stroke', tool: 'select', ptrs: drag(95, 215, 20, 60) },
+    { do: 'stroke', tool: 'select', ptrs: drag(95, 215, 120, 260, { mod: true }) },
+    { do: 'view', patch: { snap: false } },
+    { do: 'stroke', tool: 'select', ptrs: drag(95, 215, 120, 260) },
+    { do: 'cancel', tool: 'select', ptrs: drag(95, 215, 120, 260) },
+  ]);
+  // Moving with snapping: the box lands on the page edge, a guide, another shape's edge.
+  add('select-snap', withShapes('d-sel-snap', [box('b1', 60, 60, 80, 60), box('b2', 220, 160, 90, 70), outlineBox('o1', 60, 200, 100, 60)], { guides: [{ id: 'g1', axis: 'x', at: 200 }] }), [
+    { do: 'stroke', tool: 'select', ptrs: drag(100, 90, 63, 93) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(100, 90, 160, 93) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(100, 90, 240, 150) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(100, 90, 240, 150, { mod: true }) },
+  ]);
+  add('select-scale', things(), [
+    { do: 'cmd', id: 'select.all' },
+    { do: 'stroke', tool: 'select', ptrs: drag(360, 250, 380, 280) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(360, 250, 380, 290, { shift: true }) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(360, 250, 330, 220, { alt: true }) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(60, 60, 400, 20) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(360, 250, 20, 20) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(60, 250, 70, 255, { mod: true }) },
+  ]);
+  add('select-rotate', things(), [
+    { do: 'cmd', id: 'select.all' },
+    { do: 'stroke', tool: 'select', ptrs: drag(210, 32, 300, 60) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(210, 32, 300, 60, { shift: true }) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'select', ptrs: drag(210, 32, 10, 200) },
+  ]);
+  add('select-lasso', things(), [
+    { do: 'stroke', tool: 'select-lasso', ptrs: [mouse(40, 40, 0), mouse(160, 40, 8), mouse(170, 140, 16), mouse(50, 150, 24), mouse(40, 45, 32)] },
+    { do: 'stroke', tool: 'select-lasso', ptrs: [mouse(170, 60, 0), mouse(340, 70, 8), mouse(330, 130, 16), mouse(175, 125, 24)], },
+    { do: 'stroke', tool: 'select-lasso', ptrs: [mouse(40, 160, 0), mouse(240, 165, 8), mouse(250, 270, 16), mouse(35, 270, 24)] },
+    { do: 'asker', answers: { 'select.vectorScope': { value: 'parts', remember: false } } },
+    { do: 'stroke', tool: 'select-lasso', ptrs: [mouse(170, 60, 0), mouse(240, 70, 8), mouse(240, 125, 16), mouse(175, 125, 24)] },
+    // An Alt lasso is left open between clicks, and the next click adds a straight side.
+    { do: 'stroke', tool: 'select-lasso', ptrs: [mouse(40, 40, 0, { alt: true }), mouse(100, 42, 8, { alt: true }), mouse(150, 45, 16, { alt: true })] },
+    { do: 'stroke', tool: 'select-lasso', ptrs: click(150, 140, { alt: true }) },
+    { do: 'stroke', tool: 'select-lasso', ptrs: click(41, 41) },
+  ]);
+  add('select-polygon', things(), [
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(40, 40) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(160, 40) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(160, 140) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(40, 140) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(41, 41) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(200, 60, { shift: true }) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(340, 60) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(340, 130) },
+    { do: 'stroke', tool: 'select-polygon', ptrs: click(200, 60) },
+  ]);
+  // Held frames and in-betweens ask before a move changes them.
+  add('select-held', held('d-sel-held'), [
+    { do: 'ui', patch: { frame: 3 } },
+    { do: 'stroke', tool: 'select', ptrs: click(150, 52) },
+    { do: 'asker', answers: { 'draw.heldFrame': { value: 'new-key', remember: false } } },
+    { do: 'stroke', tool: 'select', ptrs: drag(150, 52, 190, 92) },
+    { do: 'undo' },
+    { do: 'asker', answers: { 'draw.heldFrame': { value: 'edit-held', remember: false } } },
+    { do: 'stroke', tool: 'select', ptrs: drag(150, 52, 190, 92) },
+  ]);
+  add('select-tween', glideDoc('d-sel-tween'), [
+    { do: 'ui', patch: { frame: 4 } },
+    { do: 'stroke', tool: 'select', ptrs: click(200, 100) },
+    { do: 'asker', answers: { 'draw.tweenFrame': { value: 'new-key', remember: false } } },
+    { do: 'stroke', tool: 'select', ptrs: drag(200, 100, 170, 125) },
+    { do: 'undo' },
+    { do: 'cmd', id: 'select.nudgeDown' },
+  ]);
+  add('select-merge', withShapes('d-sel-merge', [box('b1', 100, 100, 150, 90), { ...box('b2', 200, 150, 120, 100), fill: '#0000ff' }], { drawMode: 'merge' }), [
+    { do: 'stroke', tool: 'select', ptrs: click(120, 120) },
+    { do: 'stroke', tool: 'select', ptrs: drag(120, 120, 180, 150) },
+    { do: 'undo' },
+    // (A box over part of a merged shape cuts that part out: not in the native tools yet, so no scene.)
+    { do: 'cmd', id: 'select.nudgeLeft' },
+  ]);
+
+  // ------------------------------------------------------------ what you do with the selection
+  add('commands', things(), [
+    { do: 'cmd', id: 'edit.paste' },
+    { do: 'stroke', tool: 'select', ptrs: click(100, 90) },
+    { do: 'cmd', id: 'edit.copy' },
+    { do: 'cmd', id: 'edit.paste' },
+    { do: 'cmd', id: 'edit.paste' },
+    { do: 'undo' },
+    { do: 'ui', patch: { frame: 30 } },
+    { do: 'cmd', id: 'edit.paste' },
+    { do: 'ui', patch: { frame: 0 } },
+    { do: 'cmd', id: 'select.all' },
+    { do: 'cmd', id: 'edit.duplicate' },
+    { do: 'cmd', id: 'select.flipV' },
+    { do: 'cmd', id: 'edit.cut' },
+    { do: 'cmd', id: 'edit.paste' },
+    // (Bringing to the front what is at the front is a step of nothing in today's, which the native store does not keep: not here.)
+    { do: 'stroke', tool: 'select', ptrs: click(65, 65) },
+    { do: 'cmd', id: 'arrange.front' },
+    { do: 'cmd', id: 'arrange.back' },
+    { do: 'cmd', id: 'arrange.forward' },
+    { do: 'cmd', id: 'arrange.backward' },
+    { do: 'cmd', id: 'select.nudgeLeft' },
+    { do: 'cmd', id: 'select.nudgeLeft' },
+    { do: 'cmd', id: 'select.nudgeUpMore' },
+    { do: 'cmd', id: 'edit.delete' },
+    { do: 'undo' },
+    { do: 'cmd', id: 'select.none' },
+    { do: 'cmd', id: 'edit.delete' },
+  ]);
+  add('commands-groups', things(), [
+    { do: 'stroke', tool: 'select', ptrs: click(95, 215) },
+    { do: 'cmd', id: 'edit.copy' },
+    { do: 'cmd', id: 'edit.paste' },
+    { do: 'cmd', id: 'edit.duplicate' },
+    { do: 'cmd', id: 'select.flipH' },
+  ]);
+  add('commands-merge', withShapes('d-cmd-merge', [box('b1', 100, 100, 150, 90), { ...box('b2', 200, 150, 120, 100), fill: '#0000ff' }], { drawMode: 'merge' }), [
+    { do: 'stroke', tool: 'select', ptrs: click(120, 120) },
+    { do: 'cmd', id: 'edit.duplicate' },
+    { do: 'cmd', id: 'select.nudgeRightMore' },
+    { do: 'cmd', id: 'edit.cut' },
+    { do: 'cmd', id: 'edit.paste' },
+  ]);
+  add('commands-layers', mkDoc({ id: 'd-cmd-layers', layers: [{ id: 'L1', name: 'Layer 1', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [{ id: 'c1', start: 0, length: 24, drawingId: 'fx1' }] }, { id: 'L2', name: 'Layer 2', kind: 'vector', visible: true, locked: true, opacity: 1, cels: [] }], drawings: { fx1: { id: 'fx1', kind: 'vector', shapes: [box('b1', 60, 60, 80, 60)] } } }), [
+    { do: 'cmd', id: 'select.all' },
+    { do: 'cmd', id: 'edit.copy' },
+    { do: 'ui', patch: { activeLayerId: 'L2' } },
+    { do: 'cmd', id: 'edit.paste' },
+    { do: 'ui', patch: { activeLayerId: 'L1' } },
+    { do: 'cmd', id: 'edit.duplicate' },
+  ]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Running one
 
-const tools: Record<string, Tool> = { brush: brushTool, pencil: pencilTool, eraser: eraserTool };
+const tools: Record<string, Tool> = { brush: brushTool, pencil: pencilTool, eraser: eraserTool, rect: rectTool, ellipse: ellipseTool, line: lineTool, polygon: polygonTool, star: starTool, fill: fillTool, ...Object.fromEntries(selectTools.map((t) => [t.id, t])) };
 
 function ctxFor(zoom: number, hints: string[]): ToolContext {
   return { zoom, requestOverlay: () => {}, hint: (m) => void hints.push(m) };
 }
 
 /** What the store holds, as plain JSON. */
-function snapshot(hints: string[]) {
+function snapshot(hints: string[], asked: string[]) {
   const s = store();
   const { done, undone } = s.historyList();
   const st = s.get();
@@ -417,10 +940,15 @@ function snapshot(hints: string[]) {
     selection: st.ui.selection,
     dirty: st.ui.dirty,
     hints: [...hints],
+    says: toasts.get().map((t) => t.message),
+    asked: [...asked],
   };
 }
 
-function runScene(sc: Scene) {
+/** Lets what waits on an answer (a sheet's promise) go ahead. */
+const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+async function runScene(sc: Scene) {
   let now = 1_000_000;
   const spy = vi.spyOn(Date, 'now').mockImplementation(() => now);
   // The same ids the Rust side hands out: the prefix then a count.
@@ -430,15 +958,22 @@ function runScene(sc: Scene) {
   resetPen();
   resetToolSettings();
   forgetLastVectorEnd();
-  // Pulling a stroke's ends onto the page, guides and other lines is not in the native tools yet, so the scenes run with it off.
-  setViewSettings({ snapDraw: false });
-  for (const id of ['draw.heldFrame', 'draw.sharedDrawing', 'draw.tweenFrame', 'eraser.vectorWay', 'timeline.newKeyHold']) setChoice(id, undefined);
+  clearClipboard();
+  clearParts();
+  setCut(null);
+  setFillOptions({ gap: 'small', onTop: false, allOfColour: false, allLayers: false, tolerance: 0 });
+  // Pulling a stroke's ends onto the page, guides and other lines is only on in the scenes that say so.
+  setViewSettings({ snap: true, snapDraw: false, snapAllLayers: true, grid: 'off', gridSize: 32, guides: true });
+  for (const id of ['draw.heldFrame', 'draw.sharedDrawing', 'draw.tweenFrame', 'eraser.vectorWay', 'timeline.newKeyHold', 'select.vectorScope']) setChoice(id, undefined);
   const s = resetStore(structuredClone(sc.doc));
   const after: unknown[] = [];
   const hints: string[] = [];
+  const asked: string[] = [];
   try {
     for (const a of sc.actions) {
       hints.length = 0;
+      asked.length = 0;
+      clearToasts();
       switch (a.do) {
         case 'stroke':
         case 'cancel': {
@@ -474,12 +1009,28 @@ function runScene(sc: Scene) {
         case 'wait':
           now += a.ms;
           break;
+        case 'cmd':
+          getCommand(a.id)!.run();
+          break;
+        case 'view':
+          setViewSettings(a.patch as never);
+          break;
+        case 'fillOptions':
+          setFillOptions(a.patch as never);
+          break;
+        case 'asker': {
+          const table = a.answers;
+          setChoiceAsker(table ? async (def) => (asked.push(def.id), table[def.id] ?? null) : null);
+          break;
+        }
       }
-      after.push(snapshot(hints));
+      await settle();
+      after.push(snapshot(hints, asked));
     }
   } finally {
     spy.mockRestore();
     setUidSource(null);
+    setChoiceAsker(null);
   }
   return { name: sc.name, doc: sc.doc, actions: sc.actions, after };
 }
@@ -491,15 +1042,16 @@ describe('native draw goldens', () => {
   afterAll(() => {
     setUidSource(null);
   });
-  it.skipIf(!run)('writes the drawing tools reference runs', () => {
+  it.skipIf(!run)('writes the drawing tools reference runs', async () => {
     void setPenDevice;
     rmSync(OUT, { recursive: true, force: true });
     mkdirSync(OUT, { recursive: true });
-    const all = scenes().map(runScene);
+    const all: Awaited<ReturnType<typeof runScene>>[] = [];
+    for (const sc of scenes()) all.push(await runScene(sc));
     writeFileSync(join(OUT, 'scenes.json.gz'), gzipSync(Buffer.from(JSON.stringify({ scenes: all })), { level: 9 }));
     // Guards: the scenes did something (strokes landed, steps were made, the refusals said why).
     const by = (n: string) => all.find((s) => s.name === n)!;
-    const shapesOf = (s: ReturnType<typeof runScene>) => Object.values((s.after[s.after.length - 1] as { doc: Doc }).doc.drawings).flatMap((d) => (d as { shapes: unknown[] }).shapes ?? []);
+    const shapesOf = (s: Awaited<ReturnType<typeof runScene>>) => Object.values((s.after[s.after.length - 1] as { doc: Doc }).doc.drawings).flatMap((d) => (d as { shapes: unknown[] }).shapes ?? []);
     expect(shapesOf(by('mouse-brush-empty')).length).toBe(2);
     expect(shapesOf(by('pen-brush')).length).toBe(2);
     expect((by('locked').after[0] as { hints: string[] }).hints.length).toBe(1);
