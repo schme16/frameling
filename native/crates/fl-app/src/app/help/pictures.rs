@@ -1,6 +1,6 @@
 //! The picture or clip at the top of a topic (`media.tsx`, the drawing half): a still is a texture; a clip shows its poster until the
 //! player has a picture, then the pictures as they come, with a play and pause button. The files are read from the disk when a topic is
-//! opened (`media::media_dir`), never kept in the program.
+//! opened (`media::find`), never kept in the program.
 
 use std::path::PathBuf;
 
@@ -39,10 +39,9 @@ impl Media {
     /// Loads a topic's media for a mode. `calm`: the person asked for less motion, so a clip waits to be pressed.
     pub fn load(ctx: &Context, topic: &str, media: &str, mode: HelpMode, calm: bool) -> Media {
         let key = (topic.to_string(), mode);
-        let Some(dir) = media::media_dir() else { return Media { key, shown: Shown::Missing } };
         let file = media::mode_file(media, mode);
         if !media::is_video(media) {
-            return match read_png(&dir.join(&file)) {
+            return match media::find(&file).and_then(|p| read_png(&p)) {
                 Some(img) => {
                     let size = vec2(img.size[0] as f32, img.size[1] as f32);
                     Media { key, shown: Shown::Still { tex: ctx.load_texture(format!("help-{file}"), img, TextureOptions::LINEAR), size } }
@@ -50,10 +49,10 @@ impl Media {
                 None => Media { key, shown: Shown::Missing },
             };
         }
-        let Some(img) = read_png(&dir.join(media::poster_for(&file))) else { return Media { key, shown: Shown::Missing } };
+        let Some(img) = media::find(&media::poster_for(&file)).and_then(|p| read_png(&p)) else { return Media { key, shown: Shown::Missing } };
         let size = vec2(img.size[0] as f32, img.size[1] as f32);
         let poster = ctx.load_texture(format!("help-{file}-poster"), img, TextureOptions::LINEAR);
-        let path = dir.join(&file);
+        let Some(path) = media::find(&file) else { return Media { key, shown: Shown::Missing } };
         let player = (!calm).then(|| Player::start(ctx, path.clone(), (size.x as usize, size.y as usize)));
         Media { key, shown: Shown::Clip(Box::new(Clip { poster, live: None, player, file: path, size })) }
     }
