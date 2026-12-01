@@ -344,6 +344,25 @@ pub fn apply(ctx: &egui::Context, p: &Palette, look: Look) {
     style.spacing.interact_size = Vec2::new(30.0, m.control_h);
     style.spacing.menu_margin = Margin::same(6);
     style.spacing.window_margin = Margin::same(12);
+    // `scrollbar-width: thin`: a slim bar that is always there when the list runs long, no track. Its colour is set by
+    // `widgets::scroll_area`, since egui paints the handle in the button fill.
+    style.spacing.scroll = egui::style::ScrollStyle {
+        floating: true,
+        bar_width: 6.0,
+        floating_width: 6.0,
+        floating_allocated_width: 6.0,
+        bar_inner_margin: 2.0,
+        bar_outer_margin: 2.0,
+        handle_min_length: 24.0,
+        foreground_color: false,
+        dormant_background_opacity: 0.0,
+        active_background_opacity: 0.0,
+        interact_background_opacity: 0.0,
+        dormant_handle_opacity: 1.0,
+        active_handle_opacity: 1.0,
+        interact_handle_opacity: 1.0,
+        ..egui::style::ScrollStyle::floating()
+    };
     style.text_styles.insert(TextStyle::Body, font(look, 400, m.fs));
     style.text_styles.insert(TextStyle::Button, font(look, 600, m.fs));
     style.text_styles.insert(TextStyle::Small, font(look, 400, m.fs_small));

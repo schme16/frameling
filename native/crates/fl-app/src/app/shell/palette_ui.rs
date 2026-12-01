@@ -160,7 +160,7 @@ pub fn show(ctx: &Context, st: &mut State, rows: &[Row], pal: &Palette, look: Lo
 fn draw_list(ui: &mut egui::Ui, st: &mut State, rows: &[Row], pal: &Palette, look: Look, icons: &mut Icons, out: &mut Outcome) {
     let m = look.metrics();
     let typing = !st.query.trim().is_empty();
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    super::widgets::scroll_area(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), pal, |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         ui.add_space(6.0);
         let inner_w = ui.available_width() - 12.0;

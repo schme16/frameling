@@ -268,10 +268,11 @@ fn menu_box(ctx: &Context, at: &Placed, rows: &[Node], focus: Option<usize>, ope
         let inner = Rect::from_min_max(rect.min + vec2(7.0, 7.0), rect.max - vec2(7.0, 7.0));
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(inner.intersect(ui.clip_rect()));
-        egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(at.id).show(&mut child, |ui| {
+        super::widgets::scroll_area(&mut child, egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(at.id), pal, |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            let row_w = ui.available_width();
             for (i, n) in rows.iter().enumerate() {
-                let (r, _) = ui.allocate_exact_size(vec2(inner.width(), node_h(n, i == 0)), Sense::hover());
+                let (r, _) = ui.allocate_exact_size(vec2(row_w, node_h(n, i == 0)), Sense::hover());
                 rects.push(r);
                 match n {
                     Node::Separator => {

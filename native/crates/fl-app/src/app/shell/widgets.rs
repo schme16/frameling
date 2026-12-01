@@ -8,6 +8,24 @@ use egui::{Color32, FontId, Galley, Painter, Rect, Shape, Stroke, Vec2, pos2, ve
 
 use super::theme::{Look, Palette, font, mono};
 
+/// A scroll area whose bar is drawn in the theme's line colour (`scrollbar-color: var(--line) transparent`). egui paints
+/// the handle in the widget fill, so the fill is swapped for the bar and put back for the contents.
+pub fn scroll_area<R>(ui: &mut egui::Ui, area: egui::ScrollArea, pal: &Palette, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+    let before = ui.style().clone();
+    {
+        let w = &mut ui.style_mut().visuals.widgets;
+        w.inactive.bg_fill = pal.line;
+        w.hovered.bg_fill = pal.faint;
+        w.active.bg_fill = pal.faint;
+    }
+    let out = area.show(ui, |ui| {
+        ui.set_style(before.clone());
+        add(ui)
+    });
+    ui.set_style(before);
+    out
+}
+
 pub fn with_alpha(c: Color32, a: f32) -> Color32 {
     let [r, g, b, a0] = c.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(r, g, b, (a0 as f32 * a).round() as u8)
