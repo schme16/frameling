@@ -38,11 +38,19 @@ pub struct ToolOptionsPanel {
     state: Rc<RefCell<ToolState>>,
     choices: Choices,
     height: f32,
+    /// What the rig tools' options act on (set once the rig is plugged in).
+    rig: Option<Rc<crate::app::rig::actions::Acts>>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0 }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None }
+    }
+
+    /// Gives the panel the rig's options for the bone, pose and weights tools.
+    pub fn with_rig(mut self, acts: Rc<crate::app::rig::actions::Acts>) -> ToolOptionsPanel {
+        self.rig = Some(acts);
+        self
     }
 }
 
@@ -112,6 +120,7 @@ impl ToolOptionsPanel {
             "rect" | "ellipse" | "line" | "polygon" | "star" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
             "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             id if media::handles(id) => self.media(ui, cx, s, id, pixel),
+            id if crate::app::rig::handles_tool(id) && self.rig.is_some() => crate::app::rig::options::show(ui, cx, s, id, self.rig.as_ref().unwrap()),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),
             _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil, the eraser, the shapes, the paint bucket and the eyedropper are the ones here so far."),

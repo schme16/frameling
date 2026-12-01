@@ -20,7 +20,8 @@ import { setUidSource } from '../../src/core/doc';
 import { setGeometryDoc } from '../../src/canvas/geometry';
 import * as sym from '../../src/core/symbols';
 import { bindMatrixAt, bindRig, isRigLayer, layerMatrix, meshAt, overlayMatrix, placementAt, rigPoseAt, rigStateAt, toLayerSpace } from '../../src/rig/pose';
-import { deformMesh, rigState, triangleTransform, unposeOnMesh } from '../../src/rig/math';
+import { aimBone, applyPins, autoWeights, boneBetween, boneForBox, capturePins, childrenOf, chainPoints, deformMesh, descendants, distanceToSegment, gridMesh, ikChain, mirrorName, mirrorPose, moveBone, nearestBone, nextBoneFrom, restTip, rigState, setStretch, skinMesh, solveIK, solvePoints, stepBone, stretchBone, swapSides, triangleTransform, unposeOnMesh, wrapAngle } from '../../src/rig/math';
+import { boneWeights, brushFalloff, denseWeights, heatColour, meshNeighbours, normaliseWeights, paintWeights, smoothWeights, sparseWeights, withBone } from '../../src/rig/weights';
 import { seeded } from './geomShared';
 import { resetIds } from './poseCases';
 import { docChain, docRigSymbol } from './rigCases';
@@ -188,6 +189,145 @@ describe.skipIf(!run)('native rig goldens', () => {
       }
       add('triangleTransform', [src, dst], triangleTransform(src, dst));
     }
+    // ---------------------------------------------- the tools' maths (src/rig/math.ts past posing, weights.ts)
+    const rp = (a: number, b: number) => a + rnd() * (b - a);
+    const names = ['Left arm', 'Right arm', 'left leg', 'RIGHT LEG', 'arm.L', 'arm.R', 'L thigh', 'R thigh', 'Spine', 'Head', 'hand_L', 'Hand-R', 'leftover', 'Left right', 'LeFt foot', 'x L y', 'Bone 3', '', 'L', 'R', ' L', 'a-R-b', 'Rightarm', 'wing left.R'];
+    for (const nm of names) add('mirrorName', [nm], mirrorName(nm) ?? null);
+    for (const a of [-720, -541, -360, -181, -180, -179.5, -1e-9, 0, 90, 179, 180, 180.0001, 181, 360, 540, 1000.25]) add('wrapAngle', [a], wrapAngle(a));
+    for (let k = 0; k < 30; k++) {
+      const a = { x: rp(-50, 50), y: rp(-50, 50) };
+      const b = k % 7 === 0 ? { ...a } : { x: rp(-50, 50), y: rp(-50, 50) };
+      const q = { x: rp(-60, 60), y: rp(-60, 60) };
+      add('distanceToSegment', [q, a, b], distanceToSegment(q, a, b));
+    }
+    for (let k = 0; k < 24; k++) {
+      const n = 1 + (k % 5);
+      const pts: any[] = [{ x: rp(-20, 20), y: rp(-20, 20) }];
+      for (let i = 0; i < n; i++) pts.push({ x: pts[i].x + rp(-30, 30), y: pts[i].y + rp(-30, 30) });
+      if (k % 6 === 5) pts[1] = { ...pts[0] };
+      if (k % 8 === 7 && n >= 2) pts[2] = { x: pts[0].x + (pts[1].x - pts[0].x) * 2, y: pts[0].y + (pts[1].y - pts[0].y) * 2 };
+      const target = k % 9 === 8 ? { ...pts[0] } : { x: rp(-80, 80), y: rp(-80, 80) };
+      const hint = [0, 1, -1][k % 3];
+      add('solvePoints', [pts, target, 24, hint], solvePoints(pts, target, 24, hint));
+    }
+    for (const rig of rigs) {
+      const ids: string[] = rig.bones.map((b: any) => b.id);
+      for (const id of ids) {
+        add('ikChain', [rig, id, 3], ikChain(rig, id));
+        add('ikChain', [rig, id, 5], ikChain(rig, id, 5));
+        add('descendants', [rig, id], [...descendants(rig, id)]);
+        add('childrenOf', [rig, id], childrenOf(rig, id).map((b: any) => b.id));
+        add('stepBone', [rig, id, 'parent'], stepBone(rig, id, 'parent') ?? null);
+        add('stepBone', [rig, id, 'child'], stepBone(rig, id, 'child') ?? null);
+        add('restTip', [rig.bones.find((b: any) => b.id === id)], restTip(rig.bones.find((b: any) => b.id === id)));
+      }
+      add('childrenOf', [rig, null], childrenOf(rig, null).map((b: any) => b.id));
+      add('stepBone', [rig, 'ghost', 'parent'], stepBone(rig, 'ghost', 'parent') ?? null);
+      for (let k = 0; k < 40; k++) {
+        const pose = k % 5 === 0 ? {} : poseFor(rig);
+        const id = ids[Math.floor(rnd() * ids.length)];
+        const target = { x: rp(-30, 200), y: rp(-30, 160) };
+        const chain = ikChain(rig, id, k % 3 === 0 ? 2 : k % 3 === 1 ? 3 : 4);
+        add('solveIK', [rig, pose, chain, target, null], solveIK(rig, pose, chain, target));
+        const end = ids[Math.floor(rnd() * ids.length)];
+        add('solveIK', [rig, pose, chain, target, end], solveIK(rig, pose, chain, target, (st) => st.get(end)!.base));
+        const st = rigState(rig, pose);
+        add('chainPoints', [rig, pose, chain, null], chainPoints(st, chain));
+        const from = { x: rp(-30, 200), y: rp(-30, 160) };
+        add('aimBone', [rig, pose, id, from, target], aimBone(rig, pose, id, from, target));
+        const mx = rp(-40, 40);
+        const my = rp(-40, 40);
+        add('moveBone', [rig, pose, id, mx, my], moveBone(rig, pose, id, mx, my));
+        add('stretchBone', [rig, pose, id, target], stretchBone(rig, pose, id, target));
+        const sv = rp(0.05, 4);
+        add('setStretch', [pose, id, sv], setStretch(pose, id, sv));
+        add('swapSides', [rig, pose], swapSides(rig, pose));
+        add('mirrorPose', [rig, pose], mirrorPose(rig, pose));
+        add('nearestBone', [rig, target], nearestBone(rig, target)?.id ?? null);
+        const box = { x: rp(0, 150), y: rp(0, 120), w: rp(1, 80), h: rp(1, 80) };
+        add('boneForBox', [rig, box], boneForBox(rig, box)?.id ?? null);
+      }
+      // Pins: some bones pinned, then dragged by IK and put back.
+      for (let k = 0; k < 24; k++) {
+        const pinned = JSON.parse(JSON.stringify(rig));
+        for (const b of pinned.bones) if (rnd() < 0.35) b.pin = true;
+        const pose0 = k % 4 === 0 ? {} : poseFor(pinned);
+        const holds = capturePins(pinned, pose0);
+        const id = pinned.bones[Math.floor(rnd() * pinned.bones.length)].id;
+        const chain = ikChain(pinned, id);
+        const moved = solveIK(pinned, pose0, chain, { x: rp(-20, 200), y: rp(-20, 160) });
+        const skip = k % 3 === 0 ? [...descendants(pinned, chain[0])] : [];
+        add('capturePins', [pinned, pose0], holds);
+        add('applyPins', [pinned, moved, Object.fromEntries(holds), skip], applyPins(pinned, moved, holds, new Set(skip)));
+      }
+    }
+    // Weights, meshes and bones.
+    for (const rig of rigs) {
+      const rest = rigState(rig);
+      const segs = [...rest.values()].map((s) => ({ base: s.base, tip: s.tip }));
+      for (let k = 0; k < 30; k++) {
+        const p = { x: rp(-20, 200), y: rp(-20, 160) };
+        add('autoWeights', [p, segs, [4, 2, 1, 6][k % 4], [3, 2, 1.5][k % 3]], autoWeights(p, segs, [4, 2, 1, 6][k % 4], [3, 2, 1.5][k % 3]));
+      }
+      add('autoWeights', [{ x: 1, y: 2 }, [], 4, 3], autoWeights({ x: 1, y: 2 }, []));
+      const keeps: Record<string, ((x: number, y: number, w: number, h: number) => boolean) | undefined> = {
+        none: undefined,
+        checker: (x, y, w, h) => (Math.floor(x / w) + Math.floor(y / h)) % 2 === 0,
+        left: (x, _y, w) => x + w / 2 < 60,
+        nothing: () => false,
+      };
+      for (let k = 0; k < 16; k++) {
+        const box = { x: rp(0, 100), y: rp(0, 80), w: rp(2, 120), h: rp(2, 120) };
+        const keepName = Object.keys(keeps)[k % 4];
+        const cells = [12, 14, 5, 1, 30][k % 5];
+        const grid = gridMesh(box, cells, keeps[keepName]);
+        add('gridMesh', [box, cells, keepName], grid);
+        add('skinMesh', [rig, grid, [4, 2][k % 2]], skinMesh(rig, grid, [4, 2][k % 2]));
+      }
+      add('gridMesh', [{ x: 0, y: 0, w: 0, h: 10 }, 12, 'none'], gridMesh({ x: 0, y: 0, w: 0, h: 10 }, 12));
+      const a = { x: rp(0, 100), y: rp(0, 100) };
+      const b2 = { x: rp(0, 100), y: rp(0, 100) };
+      add('boneBetween', ['bX', 'Bone X', a, b2, null], boneBetween('bX', 'Bone X', a, b2, null));
+      add('boneBetween', ['bY', 'Bone Y', a, a, 'bX'], boneBetween('bY', 'Bone Y', a, a, 'bX'));
+      for (let k = 0; k < 10; k++) {
+        const bs = [...rest.values()][k % rest.size];
+        add('nextBoneFrom', [{ base: bs.base, tip: bs.tip }], nextBoneFrom(bs));
+      }
+      add('nextBoneFrom', [{ base: { x: 5, y: 5 }, tip: { x: 5, y: 5 } }], nextBoneFrom({ base: { x: 5, y: 5 }, tip: { x: 5, y: 5 } } as any));
+    }
+    // Painting: meshes from the documents and from fresh grids, dabs in every mode over posed positions.
+    const meshes: { rig: any; mesh: any }[] = [];
+    for (const { doc } of docs) for (const layer of doc.layers) {
+      const r = bindRig(doc, layer);
+      if (r && layer.bind?.mesh?.points.length) meshes.push({ rig: r.rig, mesh: layer.bind.mesh });
+    }
+    for (const rig of rigs) meshes.push({ rig, mesh: skinMesh(rig, gridMesh({ x: 20, y: 20, w: 90, h: 120 }, 9)) });
+    for (const { rig, mesh } of meshes) {
+      add('denseWeights', [mesh], denseWeights(mesh));
+      add('sparseWeights', [denseWeights(mesh)], sparseWeights(denseWeights(mesh)));
+      add('meshNeighbours', [mesh], meshNeighbours(mesh));
+      for (const id of [...mesh.bones, 'nope-bone']) add('boneWeights', [mesh, id], boneWeights(mesh, id));
+      add('normaliseWeights', [mesh, rig], normaliseWeights(mesh, rig));
+      add('smoothWeights', [mesh, rig, 0.5], smoothWeights(mesh, rig));
+      add('smoothWeights', [mesh, rig, 0.9], smoothWeights(mesh, rig, 0.9));
+      const ids: string[] = rig.bones.map((b: any) => b.id);
+      add('withBone', [mesh, 'extra'], withBone(mesh, 'extra'));
+      let cur = mesh;
+      for (let k = 0; k < 24; k++) {
+        const pose = k % 3 === 0 ? {} : poseFor(rig);
+        const st = rigState(rig, pose);
+        const posed = deformMesh(cur, st);
+        const i = Math.floor(rnd() * (posed.length / 2)) * 2;
+        const dab = { at: k % 5 === 4 ? { x: -900, y: -900 } : { x: posed[i] + rp(-5, 5), y: posed[i + 1] + rp(-5, 5) }, radius: rp(5, 60), strength: [0.35, 1, 0.02, 0.7][k % 4], mode: (['more', 'less', 'smooth'] as const)[k % 3] };
+        const id = k % 11 === 10 ? 'extra' : ids[Math.floor(rnd() * ids.length)];
+        const next = paintWeights(cur, rig, id, posed, dab);
+        add('paintWeights', [cur, rig, id, posed, dab], next === cur ? null : next);
+        if (next !== cur) cur = next;
+      }
+    }
+    for (const d of [-1, 0, 0.1, 5, 29.9, 30, 31]) add('brushFalloff', [d, 30], brushFalloff(d, 30));
+    add('brushFalloff', [3, 0], brushFalloff(3, 0));
+    for (const w of [-1, 0, 0.1, 0.25, 0.3, 0.5, 0.62, 0.75, 0.9, 1, 1.5]) add('heatColour', [w], heatColour(w));
     write('pure', cases);
     console.log(`rig goldens: ${cases.length} pure cases`);
     setGeometryDoc(null);

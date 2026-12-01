@@ -1,0 +1,10 @@
+Bones in the native app (Electron on the left, native on the right), made by native/scripts/rig-ab.sh <dark|light> brand/ab/native-rig-2.
+The same puppet (native/scripts/rig-parts-doc.py) is opened in both, each on a hidden X display, and the same moves are made with
+xdotool in document pixels, so a real pointer and real keys reach each window. The scenes carry on from one another.
+
+  rig-bones    K, then drag out a spine, an arm each side and two legs (the bone tool; a bone from the middle of another branches off it)
+  rig-bind     "Bend this layer with the bones" from the palette on the top layer (the left arm), then Shift+A attaches the rest
+  rig-weights  "Paint how much it bends" from the palette, then strokes over the elbow (heat map: red follows the bone, blue doesn't)
+  rig-pose     Shift+K, then drag the hand's tip: the arm bends at the elbow (IK) and the bent layer follows through its mesh
+
+Each is an H.264 clip (yuv420p, 2000x642) and a picture of how the scene ends, in dark and light.

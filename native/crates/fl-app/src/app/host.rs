@@ -66,6 +66,9 @@ pub struct App {
     pub pen: crate::app::pen::PenInput,
     /// The brush, the pencil and the eraser (`draw/`): they read what the pen path made of the frame's samples.
     pub draw: crate::app::draw::Draw,
+    /// The bone, pose and weights tools (`rig/`): they read what the pen path made of the frame's samples, as the drawing tools do.
+    pub rig: crate::app::rig::Rig,
+    rig_acts: Rc<crate::app::rig::actions::Acts>,
     /// Moves whenever what is being drawn changed, so the canvas draws it again.
     live_ver: u64,
     /// A stroke was just lifted: its numbers are printed once the frame that settled it is over (with `--stats`).
@@ -155,7 +158,12 @@ impl App {
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         dock.plug(Box::new(crate::app::history::HistoryPanel));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
-        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
+        // Bones: the commands, the Rig panel and the tools' options (the tools themselves are fed from the pen, below).
+        let rig = crate::app::rig::Rig::new();
+        let rig_acts = crate::app::rig::actions::Acts::new(store.clone(), rig.tools.clone(), shell.prefs_win.choices.clone(), hub.clone(), crate::app::draw::kinds::kinds());
+        crate::app::rig::commands::register(&mut shell.commands, &rig_acts);
+        dock.plug(Box::new(crate::app::rig::panel::RigPanel::new(rig_acts.clone())));
+        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));
         dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
         dock.register_drawings(&mut shell, find_drawing);
@@ -168,7 +176,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, recent, theme_fill, tool_state, tool_version: 0, lasso_open };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, recent, theme_fill, tool_state, tool_version: 0, lasso_open };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -545,7 +553,7 @@ impl App {
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };
         let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());
-        let drawing = crate::app::draw::Tool::of(&tool).is_some();
+        let drawing = crate::app::draw::Tool::of(&tool).is_some() || crate::app::rig::handles_tool(&tool);
         // The Hand tool and Space move the page; the other tools are not here yet, and the page moves for them as well.
         self.canvas.hand_tool = !drawing;
         // A tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what a brush stroke would be told.
@@ -629,6 +637,11 @@ impl App {
             self.draw.apply(&outs, &mut cx);
             // What came since the last frame: the answers to a question, and the commands the shell queued.
             self.draw.frame(&mut cx);
+            // The bone tools take what the pen did as well; the words they have for the canvas show near the cursor.
+            let kinds = &self.rig_acts.kinds;
+            for hint in self.rig.apply(&outs, cx.store, kinds, cx.choices, zoom) {
+                self.canvas.hint(hint);
+            }
             // A held airbrush builds up on a clock of its own.
             if self.draw.media.holding() {
                 ctx.request_repaint_after(std::time::Duration::from_millis(16));
@@ -659,6 +672,7 @@ impl App {
         }
         if !self.shell.env.pointer_over_canvas {
             self.draw.hover_gone();
+            self.rig.leave();
         }
         // The layers a drawing was just started on over the last one keep the ghost showing under them.
         let frame = store.ui().frame;
@@ -699,7 +713,10 @@ impl App {
             let tool = store.ui().tool.clone();
             let _p = crate::app::prof::span("overlay");
             crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
-            if self.shell.env.pointer_over_canvas {
+            self.rig.paint(&painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &self.shell.prefs_win.choices);
+            if self.shell.env.pointer_over_canvas && crate::app::rig::Rig::cursor(&tool).is_some() {
+                ctx.set_cursor_icon(crate::app::rig::Rig::cursor(&tool).unwrap());
+            } else if self.shell.env.pointer_over_canvas {
                 ctx.set_cursor_icon(match self.draw.cursor {
                     crate::app::draw::select::Cursor::Crosshair => egui::CursorIcon::Crosshair,
                     crate::app::draw::select::Cursor::Move => egui::CursorIcon::Move,
