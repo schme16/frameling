@@ -1,0 +1,1806 @@
+/**
+ * Reference runs for the native (Rust) timeline editing: today's TypeScript, written to native/goldens/timeline-edit/.
+ *
+ * - script-<name>.json.gz: { name, start, ui, choices, steps }. `start` is a document (pixel bytes written as
+ *   { $fill: [length, seed] }, byte i is (i * 31 + seed) & 255), `ui` the playhead and active layer to begin with,
+ *   `choices` the remembered answers set first, `steps` the actions, each with what the store held after it.
+ *   A step is { do: 'op', op, args } (op names are the exported functions of src/timeline/ops.ts, keys.ts, range.ts,
+ *   layerExtras.ts, frameClipCommands.ts and src/effects/ops.ts; "$undef" stands for an undefined argument, trailing
+ *   undefined ones are left off), { do: 'undo' }, { do: 'redo' }, { do: 'wait', ms } or { do: 'setUi', frame?, activeLayerId? }.
+ *   `after`: { doc, ui: { frame, activeLayerId, selection, picked, clipId }, done, undone, dirty, ret?, clip? }, with the
+ *   labels in the order the store lists them (done: oldest first, newest last; undone: the step the next Redo
+ *   brings back first, then the ones after it, which is the order they were first done in) and byte arrays as { bytes, fnv }.
+ * - core.json.gz: the pure functions called on plain documents: { fn, choices, doc, args, ret, doc_out }. `fn` is
+ *   "<module>.<name>"; layers, cels and drawings are named by id in `args` and `ret` where the function takes or gives
+ *   the object itself (see the notes beside each one below).
+ * - index.json.gz: what is in the folder.
+ *
+ * Ids made while running come from a counter, `${prefix}#${n}`, started again for every script and case. The documents
+ * made by the app (kitchen sink, templates) use `${prefix}~${n}`, so the two never meet. Date.now is a fake clock.
+ *
+ * Only runs with NATIVE_GOLDENS=1 (it writes into native/goldens/timeline-edit):
+ *   NATIVE_GOLDENS=1 npx vitest run test/native/timeline-edit.gen.test.ts
+ */
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { produce } from 'immer';
+import { describe, it, vi } from 'vitest';
+import { FORMAT_VERSION } from '../../src/core/format';
+import { newPixelDrawing, setUidSource } from '../../src/core/doc';
+import { enterSymbol } from '../../src/core/symbols';
+import { kitchenSinkDoc } from '../../src/export/kitchenSink';
+import { TEMPLATES } from '../../src/templates';
+import { newSpriteDoc } from '../../src/pixel/way';
+import { seeded } from './geomShared';
+import { docCamera, docDeep, docNested, docOffsets, docTweens, resetIds } from './poseCases';
+
+const OUT = join(__dirname, '../../native/goldens/timeline-edit');
+const run = process.env.NATIVE_GOLDENS === '1';
+
+// ---------------------------------------------------------------- bytes in, bytes out
+
+/** FNV-1a, 32 bits, as hex: a short stand-in for a pixel array that the Rust side computes the same way. */
+function fnv(bytes: ArrayLike<number>): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) {
+    h ^= bytes[i];
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+const px = (len: number, seed: number) => ({ $fill: [len, seed] });
+
+/** The data a script is written in, with its byte arrays made. */
+function mat(v: any): any {
+  if (Array.isArray(v)) return v.map(mat);
+  if (v && typeof v === 'object') {
+    if ('$fill' in v) {
+      const [len, seed] = v.$fill as [number, number];
+      const a = new Uint8ClampedArray(len);
+      for (let i = 0; i < len; i++) a[i] = (i * 31 + seed) & 255;
+      return a;
+    }
+    return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, mat(x)]));
+  }
+  return v;
+}
+
+/** What the store holds as plain JSON: byte arrays become { bytes, fnv }, a set its members. */
+function plain<T>(v: T): any {
+  const text = JSON.stringify(v, (_k, x) => {
+    if (x instanceof Uint8ClampedArray || x instanceof Uint8Array) return { bytes: x.length, fnv: fnv(x) };
+    if (x instanceof Uint32Array) return Array.from(x);
+    if (x instanceof Set) return [...x];
+    if (typeof x === 'number' && !Number.isFinite(x)) return String(x);
+    return x;
+  });
+  return text === undefined ? null : JSON.parse(text);
+}
+
+/** A document made by the app as data a script can start from: byte arrays become { $fill }. */
+function fillify(v: any, seed = { n: 0 }): any {
+  if (v instanceof Uint8ClampedArray || v instanceof Uint8Array) return { $fill: [v.length, (seed.n++ * 37 + 5) & 255] };
+  if (v instanceof Uint32Array) return Array.from(v);
+  if (Array.isArray(v)) return v.map((x) => fillify(x, seed));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined).map(([k, x]) => [k, fillify(x, seed)]));
+  return v;
+}
+
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+
+// ---------------------------------------------------------------- documents to start from
+
+const stroke = (id: string, x = 0) => ({ id, type: 'stroke', points: [{ x, y: 0, p: 0.5 }, { x: x + 10, y: 5, p: 0.5 }], color: '#1d1b26', size: 4 });
+/** A vector drawing with `n` strokes. */
+const vd = (id: string, n = 1) => ({ id, kind: 'vector', shapes: Array.from({ length: n }, (_, i) => stroke(`${id}s${i + 1}`, i * 20)) });
+/** A pixel drawing of w x h pixels, painted. */
+const pd = (id: string, seed: number, w = 8, h = 6) => ({ id, kind: 'pixel', width: w, height: h, pixels: px(w * h * 4, seed) });
+const K = (id: string, start: number, length: number, drawingId: string, extra: Record<string, unknown> = {}) => ({ id, start, length, drawingId, ...extra });
+const VL = (id: string, name: string, cels: unknown[], extra: Record<string, unknown> = {}) => ({ id, name, kind: 'vector', visible: true, locked: false, opacity: 1, cels, ...extra });
+const PL = (id: string, name: string, cels: unknown[], extra: Record<string, unknown> = {}, pixelSize = 8) => ({ id, name, kind: 'pixel', pixelSize, visible: true, locked: false, opacity: 1, cels, ...extra });
+
+function base(name: string, length: number, layers: unknown[], drawings: any[], extra: Record<string, unknown> = {}): any {
+  return {
+    format: 'frameling',
+    version: FORMAT_VERSION,
+    lineage: true,
+    id: 'd1',
+    name,
+    width: 64,
+    height: 48,
+    fps: 12,
+    length,
+    background: '#ffffff',
+    layers,
+    drawings: Object.fromEntries(drawings.map((d) => [d.id, d])),
+    clips: [],
+    markers: [],
+    swatches: [{ id: 'sw1', name: 'Ink', color: '#1d1b26' }],
+    ...extra,
+  };
+}
+
+/** Cels that hold, an automatic hold, tweens, offsets, names, an empty layer, a locked one, shared drawings, clips, markers, a play range. */
+function hBasic(): any {
+  return base('Basic', 24, [
+    VL('A', 'Held', [K('A1', 0, 6, 'a1'), K('A2', 6, 3, 'a2', { name: 'Hello' }), K('A3', 9, 5, 'a3', { autoHold: true }), K('A4', 16, 8, 'a4', { offset: { x: 3, y: -2 } })]),
+    VL('B', 'Tweens', [K('B1', 0, 4, 'b1', { tween: { ease: 'easeInOut' } }), K('B2', 4, 4, 'b2', { tween: { ease: 'linear' } }), K('B3', 8, 4, 'b3'), K('B4', 12, 12, 'b4', { autoHold: true })], { label: 'red' }),
+    VL('C', 'Empty', [], { onion: false }),
+    VL('D', 'Locked', [K('D1', 2, 4, 'd1'), K('D2', 10, 2, 'd2')], { locked: true, opacity: 0.5 }),
+    VL('E', 'Sparse', [K('E1', 0, 1, 'e1'), K('E2', 5, 1, 'a1'), K('E3', 11, 1, 'e3'), K('E4', 20, 1, 'e4')], { reference: true }),
+  ], [vd('a1', 2), vd('a2'), vd('a3', 3), vd('a4'), vd('b1'), vd('b2'), vd('b3'), vd('b4'), vd('d1'), vd('d2'), vd('e1'), vd('e3'), vd('e4')], {
+    clips: [{ id: 'k1', name: 'Idle', start: 0, end: 7, loop: true }, { id: 'k2', name: 'Run', start: 8, end: 15, loop: false, repeat: 2, direction: 'reverse' }],
+    markers: [{ id: 'm1', name: 'Start', frame: 0 }, { id: 'm2', name: 'Hit', frame: 11 }],
+    inOut: { start: 2, end: 18 },
+  });
+}
+
+/** Two pairs (one side by side, one split apart), a plain vector layer, a plain pixel layer with another pixel size. */
+function hPair(): any {
+  return base('Pairs', 16, [
+    VL('Back', 'Back', [K('bk1', 0, 16, 'bk')]),
+    PL('IP', 'Ink (pixels)', [K('P1', 0, 4, 'ip1'), K('P2', 4, 4, 'ip2'), K('P3', 8, 8, 'ip2')], { pair: 'IV' }),
+    VL('IV', 'Ink (vectors)', [K('V1', 0, 4, 'iv1'), K('V2', 4, 4, 'iv2'), K('V3', 8, 8, 'iv2')], { pair: 'IP' }),
+    VL('Mid', 'Mid', [K('M1', 2, 6, 'm1d')]),
+    VL('XV', 'Far (vectors)', [K('XV1', 0, 8, 'xv1'), K('XV2', 8, 8, 'xv2')], { pair: 'XP' }),
+    VL('Gap', 'Gap', [K('G1', 0, 3, 'bk')]),
+    PL('XP', 'Far (pixels)', [K('XP1', 0, 8, 'xp1'), K('XP2', 8, 8, 'xp2')], { pair: 'XV' }),
+    PL('Solo', 'Solo', [K('S1', 0, 8, 'so1'), K('S2', 8, 8, 'so2')], {}, 4),
+  ], [vd('bk'), pd('ip1', 1), pd('ip2', 2), vd('iv1'), vd('iv2'), vd('m1d'), vd('xv1'), vd('xv2'), pd('xp1', 4), pd('xp2', 5), pd('so1', 6, 16, 12), pd('so2', 7, 16, 12)]);
+}
+
+/** Folders in folders, masks (show and hide), clip to below, a hidden folder and layers on the stage. */
+function hFolders(): any {
+  const two = (p: string, d1: string, d2: string) => [K(`${p}1`, 0, 6, d1), K(`${p}2`, 6, 6, d2)];
+  return base('Folders', 12, [
+    VL('Bg', 'Bg', two('Bg', 'bg1', 'bg2')),
+    VL('FO', 'In outer', two('FO', 'fo1', 'fo2'), { folder: 'F1' }),
+    VL('FA', 'In inner A', two('FA', 'fa1', 'fa2'), { folder: 'F2' }),
+    VL('FB', 'In inner B', two('FB', 'fb1', 'fb2'), { folder: 'F2', clipToBelow: true }),
+    VL('FM', 'Inner mask', two('FM', 'fm1', 'fm2'), { folder: 'F2', mask: 'show' }),
+    VL('O1', 'Other 1', two('O1', 'o11', 'o12'), { folder: 'F3' }),
+    VL('O2', 'Other 2', two('O2', 'o21', 'o22'), { folder: 'F3' }),
+    VL('St', 'Stage', two('St', 'st1', 'st2')),
+    VL('SM', 'Stage mask', two('SM', 'sm1', 'sm2'), { mask: 'hide' }),
+    VL('Cl', 'Clipped', two('Cl', 'cl1', 'cl2'), { clipToBelow: true }),
+  ], ['bg1', 'bg2', 'fo1', 'fo2', 'fa1', 'fa2', 'fb1', 'fb2', 'fm1', 'fm2', 'o11', 'o12', 'o21', 'o22', 'st1', 'st2', 'sm1', 'sm2', 'cl1', 'cl2'].map((id) => vd(id)), {
+    folders: {
+      F1: { id: 'F1', name: 'Outer', visible: true, opacity: 0.8 },
+      F2: { id: 'F2', name: 'Inner', visible: true, opacity: 1, parent: 'F1' },
+      F3: { id: 'F3', name: 'Other', visible: false, opacity: 1 },
+    },
+  });
+}
+
+/** Effect keys, animated values, and effects with no keys. */
+function hEffects(): any {
+  return base('Effects', 20, [
+    VL('Plain', 'Plain', [K('Pl1', 0, 10, 'pl1'), K('Pl2', 10, 10, 'pl2')]),
+    VL('Fx', 'Fx', [K('Fx1', 0, 20, 'fx1')], {
+      effects: [
+        { id: 'fxa', kind: 'blur', on: true, values: { radius: 4 }, keys: [{ frame: 0, values: { radius: 2 } }, { frame: 10, values: { radius: 8.25 } }, { frame: 19, values: { radius: 0 } }] },
+        { id: 'fxb', kind: 'blur', on: true, values: { radius: 1 }, keys: [{ frame: 3, values: { radius: 1 } }, { frame: 7, values: { radius: 3 } }] },
+        { id: 'fxc', kind: 'glow', on: true, values: {}, keys: [{ frame: 5, values: { radius: 2, amount: 0.5 } }, { frame: 12, values: { radius: 6, amount: 1 } }] },
+        { id: 'fxd', kind: 'blur', on: true, values: { radius: 1 } },
+      ],
+    }),
+    VL('Fx2', 'Fx 2', [K('Fy1', 0, 8, 'fy1'), K('Fy2', 12, 8, 'fy2')], { effects: [{ id: 'fxe', kind: 'shadow', on: true, values: { x: 2 }, keys: [{ frame: 2, values: { x: 2 } }, { frame: 4, values: { x: 6 } }, { frame: 18, values: { x: 0 } }] }] }),
+  ], [vd('pl1'), vd('pl2'), vd('fx1'), vd('fy1'), vd('fy2')]);
+}
+
+/** One layer, a play range on it and a marker at the end: a frame on it is a frame of the whole animation. */
+function hSingle(): any {
+  return base('Single layer', 10, [VL('Only', 'Only', [K('o1', 0, 3, 'od1'), K('o2', 3, 3, 'od2'), K('o3', 6, 2, 'od3')])], [vd('od1'), vd('od2'), vd('od3')], {
+    markers: [{ id: 'm1', name: 'End', frame: 9 }],
+    inOut: { start: 2, end: 6 },
+  });
+}
+
+/** Content that ends long before the animation does, with a marker and a clip in the way. */
+function hTail(): any {
+  return base('Tail', 30, [
+    VL('T1', 'T1', [K('t1', 0, 4, 'ta1'), K('t2', 4, 4, 'ta2'), K('t3', 8, 6, 'ta3')]),
+    VL('T2', 'T2', [K('u1', 2, 3, 'tb1'), K('u2', 10, 4, 'tb2')]),
+  ], [vd('ta1'), vd('ta2'), vd('ta3'), vd('tb1'), vd('tb2')], {
+    markers: [{ id: 'm1', name: 'Mark', frame: 10 }],
+    clips: [{ id: 'k1', name: 'Part', start: 0, end: 12, loop: true }],
+  });
+}
+
+/** A still: one frame, a drawing, an empty layer. */
+function hStill(): any {
+  return base('Still', 1, [VL('S1', 'Picture', [K('st1', 0, 1, 'sd1')]), VL('S2', 'Empty', [])], [vd('sd1', 2)], {
+    markers: [{ id: 'm1', name: 'Only', frame: 0 }],
+    clips: [{ id: 'k1', name: 'All', start: 0, end: 0, loop: true }],
+  });
+}
+
+/** A symbol opened for editing in place: the layers are the symbol's, the scene's are set aside. */
+function hEditing(): any {
+  const scene = base('Editing', 12, [VL('Scene', 'Scene', [K('sc1', 0, 12, 'scd')])], [vd('scd'), vd('sy1', 2), vd('sy2'), vd('sy3')], {
+    clips: [{ id: 'k1', name: 'Scene clip', start: 0, end: 5, loop: true }],
+    markers: [{ id: 'm1', name: 'Scene marker', frame: 4 }],
+    symbols: { s1: { id: 's1', name: 'Walker', length: 8, origin: { x: 0, y: 0 }, layers: [VL('SY1', 'Body', [K('y1', 0, 4, 'sy1'), K('y2', 4, 4, 'sy2')]), VL('SY2', 'Arm', [K('y3', 0, 8, 'sy3')])] } },
+  });
+  return produce(scene, (d: any) => void enterSymbol(d, 's1', { frame: 0, activeLayerId: null, matrix: [1, 0, 0, 1, 0, 0] }));
+}
+
+/** Frames on boards sharing one stack of layers: the open board's cels on the layer, the other boards' in `content.cels`. */
+function hShared(): any {
+  const d: any = newSpriteDoc({ way: 'boards', width: 8, height: 6 });
+  const grid = { w: Math.ceil(d.width / d.layers[0].pixelSize), h: Math.ceil(d.height / d.layers[0].pixelSize) };
+  d.length = 6;
+  d.drawings = {};
+  let n = 0;
+  const add = (): string => {
+    const p = newPixelDrawing(grid.w, grid.h);
+    p.id = `sp${++n}`;
+    p.pixels.fill((n * 41) & 255);
+    d.drawings[p.id] = p;
+    return p.id;
+  };
+  d.layers[0].id = 'SL1';
+  d.layers[0].cels = [K('sh1', 0, 3, add()), K('sh2', 3, 3, add())];
+  d.layers.push(VL('SL2', 'Notes', [K('sh3', 1, 4, (d.drawings.nv = vd('nv')).id)]));
+  let c = 0;
+  for (const a of d.artboards ?? []) {
+    if (!a.content) continue;
+    a.content.length = 6;
+    a.content.cels = { SL1: [K(`ac${++c}`, 0, 2, add()), K(`ac${++c}`, 2, 4, add())], SL2: [K(`ac${++c}`, 3, 2, 'nv')] };
+  }
+  return d;
+}
+
+interface DocDef {
+  name: string;
+  start: any;
+  /** Small enough for the pure cases, which carry the document in and out. */
+  small: boolean;
+}
+const DOCS: DocDef[] = [];
+
+function buildDocs(): void {
+  DOCS.length = 0;
+  const when = vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 10, 30));
+  const rnd = vi.spyOn(Math, 'random').mockImplementation(seeded(99));
+  const withCounter = (f: () => any): any => {
+    let n = 0;
+    setUidSource((p) => `${p}~${++n}`);
+    resetIds();
+    try {
+      return fillify(f());
+    } finally {
+      setUidSource(null);
+    }
+  };
+  const add = (name: string, make: () => any) => {
+    const start = withCounter(make);
+    const size = JSON.stringify(start).length;
+    DOCS.push({ name, start, small: size <= SMALL_BYTES });
+  };
+  add('kitchen-sink', kitchenSinkDoc);
+  for (const t of ['run-cycle', 'sparkle-fx', 'hero-sprites', 'puppet', 'camera-parallax', 'blink']) add(`template-${t}`, () => TEMPLATES.find((x) => x.id === t)!.make());
+  add('tweens', docTweens);
+  add('offsets', docOffsets);
+  add('camera', docCamera);
+  add('nested', docNested);
+  add('deep', docDeep);
+  add('h-basic', hBasic);
+  add('h-pair', hPair);
+  add('h-folders', hFolders);
+  add('h-effects', hEffects);
+  add('h-single', hSingle);
+  add('h-tail', hTail);
+  add('h-still', hStill);
+  add('h-editing', hEditing);
+  add('h-shared', hShared);
+  when.mockRestore();
+  rnd.mockRestore();
+}
+
+const SMALL_BYTES = 11000;
+const docOf = (name: string): any => DOCS.find((d) => d.name === name)!.start;
+
+// ---------------------------------------------------------------- the same code the app runs, fresh, in the app's order
+
+type Env = Awaited<ReturnType<typeof fresh>>;
+
+async function fresh() {
+  vi.resetModules();
+  const store = await import('../../src/core/store');
+  const docm = await import('../../src/core/doc');
+  // The settlers, in the order the app registers them.
+  await import('../../src/artboards/variations');
+  await import('../../src/timeline/pairs');
+  await import('../../src/animation/settle');
+  await import('../../src/text/onPathSettle');
+  const tlops = await import('../../src/timeline/ops');
+  await import('../../src/timeline/choices');
+  const choices = await import('../../src/core/choices');
+  // Where `effects.maskLeavesFolder` and `draw.newLayerMode` are registered.
+  await import('../../src/effects/commands');
+  await import('../../src/tools/merge-mode');
+  const keys = await import('../../src/timeline/keys');
+  const effOps = await import('../../src/effects/ops');
+  const range = await import('../../src/timeline/range');
+  const state = await import('../../src/timeline/state');
+  const clipc = await import('../../src/timeline/frameClipCommands');
+  const extras = await import('../../src/timeline/layerExtras');
+  const core = await import('../../src/timeline/edit-core');
+  const offset = await import('../../src/timeline/offset-core');
+  const tidy = await import('../../src/timeline/tidyEnd');
+  const inout = await import('../../src/timeline/inout');
+  const effEdit = await import('../../src/effects/edit');
+  const pairs = await import('../../src/core/pairs');
+  const frameClip = await import('../../src/timeline/frameClip');
+  const tracks = await import('../../src/timeline/tracks');
+  const ids = () => {
+    let n = 0;
+    docm.setUidSource((prefix) => `${prefix}#${++n}`);
+  };
+  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, pairs, frameClip, tracks, keys, range, ids, tlops, effOps, extras };
+}
+
+/** Every op a script can name, by name. */
+function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
+  const t: Record<string, (...a: any[]) => unknown> = {};
+  const take = (mod: any, names: string[]) => {
+    for (const n of names) {
+      if (typeof mod[n] !== 'function') throw new Error(`no op ${n}`);
+      t[n] = mod[n];
+    }
+  };
+  take(E.tlops, ['newBlankKey', 'duplicateKey', 'makeOwnDrawing', 'clearKey', 'deleteKey', 'insertFrame', 'removeFrame', 'insertFrameAll', 'removeFrameAll', 'setExposure', 'moveCel', 'resizeCel', 'addVectorLayer', 'addPixelLayer', 'deleteLayer', 'deletePair', 'renamePair', 'unpairLayers', 'duplicateLayer', 'renameLayer', 'reorderLayer', 'stepLayer', 'setLayerVisible', 'setPairVisible', 'setPairLocked', 'swapPairOrder', 'setLayerLocked', 'setLayerOnion', 'setLayerReference', 'toggleLayerReference', 'setLayerOpacity', 'toggleLayerVisible', 'toggleLayerLocked', 'setFps', 'setDocLength', 'addClip', 'duplicateClip', 'renameCel', 'renameClip', 'setClipRange', 'setClipLoop', 'setClipDirection', 'setClipRepeat', 'removeClip', 'addMarker', 'renameMarker', 'moveMarker', 'removeMarker', 'nudgeKey', 'resetKeyOffset', 'setKeyOffset', 'nudgeFolder', 'resetFolderOffset', 'tidyEnd']);
+  take(E.keys, ['moveKeys', 'scaleKeys', 'deleteKeys']);
+  take(E.effOps, ['setClip', 'setMask', 'useAsMask', 'setMaskOn', 'flipMask', 'addMask', 'makeFolder', 'ungroupFolder', 'renameFolder', 'setFolderVisible', 'setFolderOpacity', 'moveLayerInto', 'moveNode', 'stepNode', 'nestNode', 'outdentNode']);
+  take(E.range, ['setIn', 'setOut', 'clearInOut', 'setInOut']);
+  take(E.clipc, ['copyKeys', 'cutKeys', 'pasteKeys']);
+  take(E.extras, ['toggleSolo']);
+  return t;
+}
+
+// ---------------------------------------------------------------- steps and scripts
+
+type Step =
+  | { do: 'op'; op: string; args: unknown[] }
+  | { do: 'undo' }
+  | { do: 'redo' }
+  | { do: 'wait'; ms: number }
+  | { do: 'setUi'; frame?: number; activeLayerId?: string | null };
+
+interface UiStart {
+  frame: number;
+  activeLayerId: string | null;
+}
+
+interface ScriptSpec {
+  name: string;
+  doc: string;
+  ui: UiStart;
+  choices: Record<string, string>;
+  /** Steps written by hand, or a generator that chooses each from the document as it is. */
+  steps?: Step[];
+  walk?: { seed: number; count: number };
+}
+
+const U = '$undef';
+const op = (name: string, ...args: unknown[]): Step => ({ do: 'op', op: name, args: trimArgs(args) });
+const undo: Step = { do: 'undo' };
+const redo: Step = { do: 'redo' };
+const wait = (ms: number): Step => ({ do: 'wait', ms });
+const at = (patch: { frame?: number; activeLayerId?: string | null }): Step => ({ do: 'setUi', ...patch });
+
+function trimArgs(args: unknown[]): unknown[] {
+  const out = [...args];
+  while (out.length && (out[out.length - 1] === U || out[out.length - 1] === undefined)) out.pop();
+  return out.map((a) => (a === undefined ? U : a));
+}
+
+const unArg = (a: unknown) => (a === U ? undefined : a);
+
+let randomCalls = 0;
+let threw = 0;
+
+interface Done {
+  file: any;
+  steps: number;
+}
+
+/** Runs a script on a fresh store, and writes down what the store held after every step. */
+async function runSpec(spec: ScriptSpec): Promise<Done> {
+  const E = await fresh();
+  E.ids();
+  let now = 1_000_000;
+  const spyNow = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const spyRnd = vi.spyOn(Math, 'random').mockImplementation(() => {
+    randomCalls++;
+    return 0.5;
+  });
+  E.store.setHistorySteps(300);
+  const ops = opTable(E);
+  const start = clone(docOf(spec.doc));
+  const steps: any[] = [];
+  try {
+    for (const [id, v] of Object.entries(spec.choices)) E.choices.setChoice(id, v);
+    E.store.resetStore(mat(clone(start)));
+    E.store.store().setUi({ frame: spec.ui.frame, activeLayerId: spec.ui.activeLayerId });
+    const g = spec.walk ? new Walker(E, spec.walk.seed) : null;
+    const hand = spec.steps ?? [];
+    for (let i = 0; g ? i < spec.walk!.count : i < hand.length; i++) {
+      const step: Step | null = g ? g.next() : hand[i];
+      if (!step) continue;
+      let ret: unknown;
+      let hasRet = false;
+      try {
+        if (step.do === 'op') {
+          const fn = ops[step.op];
+          if (!fn) throw new Error(`no op ${step.op}`);
+          ret = fn(...step.args.map(unArg));
+          hasRet = true;
+        } else if (step.do === 'undo') E.store.store().undo();
+        else if (step.do === 'redo') E.store.store().redo();
+        else if (step.do === 'wait') now += step.ms;
+        else {
+          const { do: _do, ...patch } = step;
+          E.store.store().setUi(patch);
+        }
+      } catch (e) {
+        // A walk may pick something that throws; it is left out. A written script must not.
+        if (!g) throw new Error(`script ${spec.name} step ${i} (${JSON.stringify(step)}): ${(e as Error).message}`);
+        threw++;
+        continue;
+      }
+      now += 10;
+      const s = E.store.store();
+      const st = s.get();
+      const { done, undone } = s.historyList();
+      const clip = E.clipc.frameClipForTests();
+      steps.push({
+        ...step,
+        after: {
+          doc: plain(st.doc),
+          ui: { frame: st.ui.frame, activeLayerId: st.ui.activeLayerId, selection: [...st.ui.selection], picked: [...E.state.tl().keys], clipId: E.state.tl().clipId ?? null },
+          done: done.map((e) => e.label),
+          undone: undone.map((e) => e.label),
+          dirty: st.ui.dirty,
+          ...(hasRet ? { ret: ret === undefined ? null : plain(ret) } : {}),
+          ...(clip ? { clip: plain(clip) } : {}),
+        },
+      });
+      if (g) g.after(step, hasRet ? ret : undefined);
+    }
+  } finally {
+    spyNow.mockRestore();
+    spyRnd.mockRestore();
+    E.docm.setUidSource(null);
+  }
+  return { file: { name: spec.name, start, ui: spec.ui, choices: spec.choices, steps }, steps: steps.length };
+}
+
+// ---------------------------------------------------------------- random walks
+
+class Walker {
+  rnd: () => number;
+  E: Env;
+  ops: Record<string, (...a: any[]) => unknown>;
+  lastOk = true;
+  constructor(E: Env, seed: number) {
+    this.E = E;
+    this.rnd = seeded(seed);
+    this.ops = opTable(E);
+  }
+  int(a: number, b: number) {
+    return a + Math.floor(this.rnd() * (b - a + 1));
+  }
+  chance(p: number) {
+    return this.rnd() < p;
+  }
+  pick(list: readonly any[]): any {
+    return list[Math.floor(this.rnd() * list.length)];
+  }
+  get doc(): any {
+    return this.E.store.store().get().doc;
+  }
+  get ui(): any {
+    return this.E.store.store().get().ui;
+  }
+  after(_step: Step, _ret: unknown) {}
+
+  layer(filter: (l: any) => boolean = () => true, missing = 0.04): string {
+    const list = this.doc.layers.filter(filter);
+    if (!list.length || this.chance(missing)) return 'nope';
+    return this.pick(list).id;
+  }
+  /** The active layer most of the time, or one of the others. */
+  layerOrActive(filter: (l: any) => boolean = () => true): string {
+    const a = this.doc.layers.find((l: any) => l.id === this.ui.activeLayerId && filter(l));
+    return a && this.chance(0.4) ? a.id : this.layer(filter);
+  }
+  optLayer(filter: (l: any) => boolean = () => true): string {
+    return this.chance(0.3) ? U : this.layerOrActive(filter);
+  }
+  find(id: string): any {
+    return this.doc.layers.find((l: any) => l.id === id);
+  }
+  cel(layerId: string): any {
+    const l = this.find(layerId);
+    return l?.cels.length ? this.pick(l.cels) : null;
+  }
+  frame(layerId?: string, missing = 0.06): number {
+    const d = this.doc;
+    const l = layerId ? this.find(layerId) : null;
+    const r = this.rnd();
+    if (l?.cels.length && r < 0.55) {
+      const c = this.pick(l.cels) as any;
+      return c.start + this.int(0, c.length - 1);
+    }
+    if (r < 0.8) return this.int(0, Math.max(0, d.length - 1));
+    if (r < 0.9) return d.length + this.int(0, 3);
+    return this.chance(missing * 8) ? -1 : 0;
+  }
+  optFrame(layerId?: string): number | string {
+    return this.chance(0.25) ? U : this.frame(layerId);
+  }
+  folderId(): string {
+    const f = Object.keys(this.doc.folders ?? {});
+    return f.length && !this.chance(0.04) ? this.pick(f) : 'nope';
+  }
+  node(): any {
+    if (this.chance(0.3) && Object.keys(this.doc.folders ?? {}).length) return { folder: this.folderId() };
+    return { layer: this.layer() };
+  }
+  keyRefs(max = 3): string[] {
+    const out: string[] = [];
+    const n = this.int(1, max);
+    for (let i = 0; i < n; i++) {
+      const l = this.doc.layers[this.int(0, this.doc.layers.length - 1)];
+      if (!l) continue;
+      const fxs = (l.effects ?? []).filter((e: any) => e.keys?.length);
+      if (fxs.length && this.chance(0.3)) {
+        const e = this.pick(fxs) as any;
+        out.push(`e:${l.id}:${e.id}:${this.pick(e.keys as any[]).frame}`);
+      } else if (l.cels.length) {
+        out.push(`c:${l.id}:${(this.pick(l.cels) as any).id}`);
+      }
+    }
+    return [...new Set(out)];
+  }
+
+  next(): Step {
+    const r = this.rnd();
+    const s = this.E.store.store();
+    if (r < 0.07 && s.canUndo()) return undo;
+    if (r < 0.1 && s.canRedo()) return redo;
+    if (r < 0.14) return wait(this.pick([30, 400, 1500, 4000]));
+    if (r < 0.2) {
+      const patch: { frame?: number; activeLayerId?: string } = {};
+      if (this.chance(0.7)) patch.frame = this.int(0, Math.max(0, this.doc.length - 1));
+      if (this.chance(0.6) && this.doc.layers.length) patch.activeLayerId = this.pick(this.doc.layers as any[]).id;
+      return at(patch);
+    }
+    for (let tries = 0; tries < 12; tries++) {
+      const total = GENS.reduce((a, g) => a + g.w, 0);
+      let x = this.rnd() * total;
+      let pickGen = GENS[0];
+      for (const g of GENS) {
+        x -= g.w;
+        if (x < 0) {
+          pickGen = g;
+          break;
+        }
+      }
+      const args = pickGen.args(this);
+      if (args) return op(pickGen.name, ...args);
+    }
+    return wait(10);
+  }
+}
+
+const isVec = (l: any) => l.kind === 'vector';
+const unlocked = (l: any) => !l.locked;
+const drawKind = (l: any) => l.kind === 'vector' || l.kind === 'pixel';
+
+interface Gen {
+  w: number;
+  name: string;
+  args: (g: Walker) => unknown[] | null;
+}
+
+const CLASH = ['push', 'trim'] as const;
+const NAMES = ['Ink', 'Colour', '  Trim me  ', '', ' ', 'Back', 'Walk 1', 'A very long name for a layer that goes on and on'];
+
+const GENS: Gen[] = [
+  { w: 5, name: 'newBlankKey', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l), g.chance(0.3)]; } },
+  { w: 4, name: 'duplicateKey', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l)]; } },
+  { w: 2, name: 'makeOwnDrawing', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l)]; } },
+  { w: 2, name: 'clearKey', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l)]; } },
+  { w: 3, name: 'deleteKey', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l)]; } },
+  { w: 4, name: 'insertFrame', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l)]; } },
+  { w: 4, name: 'removeFrame', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l)]; } },
+  { w: 2, name: 'insertFrameAll', args: (g) => [g.optFrame()] },
+  { w: 2, name: 'removeFrameAll', args: (g) => [g.optFrame()] },
+  { w: 4, name: 'setExposure', args: (g) => { const l = g.optLayer(); return [g.int(0, 7), l, g.optFrame(l), g.pick(CLASH)]; } },
+  { w: 4, name: 'moveCel', args: (g) => { const l = g.layer(); const c = g.cel(l); if (!c) return null; const to = g.chance(0.3) ? g.layer() : U; return [l, c.id, g.int(-1, g.doc.length + 3), g.pick(CLASH), to]; } },
+  { w: 4, name: 'resizeCel', args: (g) => { const l = g.layer(); const c = g.cel(l); if (!c) return null; return [l, c.id, g.int(0, 9), g.pick(CLASH)]; } },
+  { w: 2, name: 'addVectorLayer', args: (g) => (g.doc.layers.length > 14 ? null : [g.pick([U, null, g.layer()])]) },
+  { w: 2, name: 'addPixelLayer', args: (g) => (g.doc.layers.length > 14 ? null : [g.pick([U, null, g.layer()]), g.pick([U, 4, 8, 16])]) },
+  { w: 1, name: 'deleteLayer', args: (g) => (g.doc.layers.length < 3 ? null : [g.optLayer()]) },
+  { w: 1, name: 'deletePair', args: (g) => (g.doc.layers.length < 4 ? null : [g.optLayer((l) => !!l.pair)]) },
+  { w: 2, name: 'renamePair', args: (g) => [g.layer((l) => !!l.pair), g.pick(NAMES)] },
+  { w: 1, name: 'unpairLayers', args: (g) => [g.optLayer((l) => !!l.pair)] },
+  { w: 2, name: 'duplicateLayer', args: (g) => (g.doc.layers.length > 12 ? null : [g.optLayer()]) },
+  { w: 2, name: 'renameLayer', args: (g) => [g.layer(), g.pick(NAMES)] },
+  { w: 3, name: 'reorderLayer', args: (g) => [g.layer(), g.int(-1, g.doc.layers.length + 1)] },
+  { w: 4, name: 'stepLayer', args: (g) => [g.pick(['up', 'down']), g.optLayer()] },
+  { w: 2, name: 'setLayerVisible', args: (g) => [g.layer(), g.chance(0.5)] },
+  { w: 1, name: 'setPairVisible', args: (g) => [g.layer((l) => !!l.pair), g.chance(0.5)] },
+  { w: 1, name: 'setPairLocked', args: (g) => [g.layer((l) => !!l.pair), g.chance(0.5)] },
+  { w: 1, name: 'swapPairOrder', args: (g) => [g.layer((l) => !!l.pair)] },
+  { w: 1, name: 'setLayerLocked', args: (g) => [g.chance(0.5) ? g.layer((l) => l.locked) : g.layer(), g.chance(0.4)] },
+  { w: 1, name: 'setLayerOnion', args: (g) => [g.layer(), g.chance(0.5)] },
+  { w: 1, name: 'setLayerReference', args: (g) => [g.layer(), g.chance(0.5)] },
+  { w: 1, name: 'toggleLayerReference', args: (g) => [g.optLayer()] },
+  { w: 2, name: 'setLayerOpacity', args: (g) => { const l = g.layer(); return [l, g.pick([0, 0.25, 0.5, 0.75, 1, 1.5, -1])]; } },
+  { w: 1, name: 'toggleLayerVisible', args: (g) => [g.optLayer()] },
+  { w: 1, name: 'toggleLayerLocked', args: (g) => [g.chance(0.6) ? g.layer((l) => l.locked) : g.optLayer()] },
+  { w: 1, name: 'setFps', args: (g) => [g.pick([0, 1, 8, 12, 24, 30, 60, 120, 300, 12.4])] },
+  { w: 2, name: 'setDocLength', args: (g) => [g.pick([0, 1, 4, g.doc.length, g.doc.length + 3, g.doc.length - 3, Math.min(80, g.doc.length * 2), 99999])] },
+  { w: 2, name: 'addClip', args: (g) => (g.doc.clips.length > 8 ? null : [g.int(-1, g.doc.length + 2), g.int(-1, g.doc.length + 2), g.pick([U, 'Run', '  ', 'Idle'])]) },
+  { w: 1, name: 'duplicateClip', args: (g) => (g.doc.clips.length && g.doc.length < 70 ? [g.pick(g.doc.clips).id] : g.chance(0.2) ? ['nope'] : null) },
+  { w: 2, name: 'renameCel', args: (g) => { const l = g.layer(); const c = g.cel(l); if (!c) return null; return [l, c.id, g.pick(['Hello', '  spaced  ', '', 'Pose 2'])]; } },
+  { w: 1, name: 'renameClip', args: (g) => (g.doc.clips.length ? [g.pick(g.doc.clips).id, g.pick(NAMES)] : null) },
+  { w: 1, name: 'setClipRange', args: (g) => (g.doc.clips.length ? [g.pick(g.doc.clips).id, g.int(-1, g.doc.length + 2), g.int(-1, g.doc.length + 2)] : null) },
+  { w: 1, name: 'setClipLoop', args: (g) => (g.doc.clips.length ? [g.pick(g.doc.clips).id, g.chance(0.5)] : null) },
+  { w: 1, name: 'setClipDirection', args: (g) => (g.doc.clips.length ? [g.pick(g.doc.clips).id, g.pick(['forward', 'reverse', 'pingpong', 'pingpong-reverse'])] : null) },
+  { w: 1, name: 'setClipRepeat', args: (g) => (g.doc.clips.length ? [g.pick(g.doc.clips).id, g.pick(['forever', 1, 2, 3, 0, 0.5, -2])] : null) },
+  { w: 1, name: 'removeClip', args: (g) => (g.doc.clips.length ? [g.pick(g.doc.clips).id] : null) },
+  { w: 2, name: 'addMarker', args: (g) => (g.doc.markers.length > 8 ? null : [g.optFrame(), g.pick([U, 'Hit', '  '])]) },
+  { w: 1, name: 'renameMarker', args: (g) => (g.doc.markers.length ? [g.pick(g.doc.markers).id, g.pick(NAMES)] : null) },
+  { w: 1, name: 'moveMarker', args: (g) => (g.doc.markers.length ? [g.pick(g.doc.markers).id, g.int(-1, g.doc.length + 2)] : null) },
+  { w: 1, name: 'removeMarker', args: (g) => (g.doc.markers.length ? [g.pick(g.doc.markers).id] : null) },
+  { w: 3, name: 'nudgeKey', args: (g) => { const l = g.optLayer(); return [g.int(-3, 3), g.int(-3, 3), l, g.optFrame(l)]; } },
+  { w: 1, name: 'resetKeyOffset', args: (g) => { const l = g.optLayer(); return [l, g.optFrame(l)]; } },
+  { w: 2, name: 'setKeyOffset', args: (g) => { const l = g.optLayer(); return [g.int(-9, 9), g.int(-9, 9), l, g.optFrame(l)]; } },
+  { w: 2, name: 'nudgeFolder', args: (g) => [g.int(-3, 3), g.int(-3, 3), g.optFrame()] },
+  { w: 1, name: 'resetFolderOffset', args: (g) => [g.optFrame()] },
+  { w: 2, name: 'tidyEnd', args: () => [] },
+  { w: 4, name: 'moveKeys', args: (g) => { const refs = g.keyRefs(3); return refs.length ? [refs, g.pick([-3, -2, -1, 1, 2, 3, 4, 0]), ...(g.chance(0.25) ? ['drag'] : [])] : null; } },
+  { w: 2, name: 'scaleKeys', args: (g) => { const refs = g.keyRefs(4); return refs.length ? [refs, g.pick([0.5, 0.75, 1.5, 2, 3, 1, -1]), ...(g.chance(0.4) ? [g.int(0, 8)] : [])] : null; } },
+  { w: 3, name: 'deleteKeys', args: (g) => { const refs = g.keyRefs(3); return refs.length ? [refs] : null; } },
+  { w: 2, name: 'setClip', args: (g) => [g.layer(), g.chance(0.6)] },
+  { w: 2, name: 'setMask', args: (g) => [g.layer(), g.pick(['show', 'hide', null])] },
+  { w: 2, name: 'useAsMask', args: (g) => [g.layer(), g.pick(['below', 'all']), ...(g.chance(0.5) ? [g.pick(['show', 'hide'])] : [])] },
+  { w: 1, name: 'setMaskOn', args: (g) => [g.layer((l) => !!l.mask), g.chance(0.5)] },
+  { w: 1, name: 'flipMask', args: (g) => [g.layer((l) => !!l.mask)] },
+  { w: 2, name: 'addMask', args: (g) => (g.doc.layers.length > 13 ? null : [g.layer(), g.pick(['show', 'hide'])]) },
+  { w: 2, name: 'makeFolder', args: (g) => { const n = g.int(1, 3); const ids: string[] = []; for (let i = 0; i < n; i++) ids.push(g.layer()); return [[...new Set(ids)]]; } },
+  { w: 2, name: 'ungroupFolder', args: (g) => [g.folderId()] },
+  { w: 1, name: 'renameFolder', args: (g) => [g.folderId(), g.pick(NAMES)] },
+  { w: 1, name: 'setFolderVisible', args: (g) => [g.folderId(), g.chance(0.5)] },
+  { w: 1, name: 'setFolderOpacity', args: (g) => [g.folderId(), g.pick([0, 0.4, 1, 2])] },
+  { w: 2, name: 'moveLayerInto', args: (g) => [g.layer(), g.int(-1, g.doc.layers.length), g.chance(0.4) ? null : g.folderId()] },
+  { w: 3, name: 'moveNode', args: (g) => [g.node(), g.node(), g.pick(['above', 'below', 'into', 'into-bottom'])] },
+  { w: 3, name: 'stepNode', args: (g) => [g.node(), g.pick(['up', 'down'])] },
+  { w: 2, name: 'nestNode', args: (g) => [g.node()] },
+  { w: 2, name: 'outdentNode', args: (g) => [g.node()] },
+  { w: 1, name: 'setIn', args: (g) => [g.optFrame()] },
+  { w: 1, name: 'setOut', args: (g) => [g.optFrame()] },
+  { w: 1, name: 'clearInOut', args: () => [] },
+  { w: 1, name: 'setInOut', args: (g) => [g.int(-1, g.doc.length + 1), g.int(-1, g.doc.length + 1)] },
+  { w: 1, name: 'toggleSolo', args: (g) => [g.layer()] },
+  // Copy and paste: vector layers that are not half of a pair, so no key is turned into the other kind.
+  { w: 2, name: 'copyKeys', args: (g) => copyArgs(g) },
+  { w: 1, name: 'cutKeys', args: (g) => copyArgs(g) },
+  { w: 3, name: 'pasteKeys', args: (g) => pasteArgs(g) },
+];
+
+/** The layers copy and paste may use: vector, and not a pair. */
+const plainVec = (g: Walker) => (l: any) => isVec(l) && !l.pair && !g.E.pairs.pairOf(g.doc.layers, l);
+
+function copyArgs(g: Walker): unknown[] | null {
+  const ok = plainVec(g);
+  if (g.chance(0.5)) {
+    const l = g.layer(ok);
+    if (l === 'nope') return null;
+    return [{ layerId: l, frame: g.frame(l) }];
+  }
+  const refs: string[] = [];
+  for (let i = g.int(1, 3); i > 0; i--) {
+    const l = g.layer(ok, 0);
+    const c = g.cel(l);
+    if (c) refs.push(`c:${l}:${c.id}`);
+  }
+  return refs.length ? [{ refs: [...new Set(refs)] }] : null;
+}
+
+function pasteArgs(g: Walker): unknown[] | null {
+  const clip = g.E.clipc.frameClipForTests();
+  if (!clip) return null;
+  const l = g.layer(plainVec(g), 0);
+  if (l === 'nope') return null;
+  const o: Record<string, unknown> = { layerId: l, frame: g.frame(l) };
+  const r = g.rnd();
+  if (r < 0.2) o.inPlace = true;
+  else if (r < 0.4) o.atEnd = true;
+  // Every layer it lands on has to be a plain vector layer too.
+  const t = o.inPlace ? g.E.frameClip.sourceLayers(g.doc, clip) : g.E.frameClip.targetLayers(g.doc, clip, l);
+  if (!t.ok || t.layers.some((x: any) => !plainVec(g)(x)) || t.layers.some((x: any) => x.locked)) return g.chance(0.3) ? [o] : null;
+  return [o];
+}
+
+// ---------------------------------------------------------------- the hand-written scripts
+
+const SCRIPTS: ScriptSpec[] = [];
+const S = (name: string, doc: string, ui: { frame?: number; layer?: string | null }, choices: Record<string, string>, steps: Step[]) =>
+  SCRIPTS.push({ name, doc, ui: { frame: ui.frame ?? 0, activeLayerId: ui.layer === undefined ? null : ui.layer }, choices, steps });
+
+function handScripts(): void {
+  SCRIPTS.length = 0;
+  S('keys-new-blank-until-next', 'h-basic', { frame: 0, layer: 'C' }, {}, [
+    op('newBlankKey', 'C', 5), undo, redo,
+    op('newBlankKey', 'C', 10),
+    op('newBlankKey', 'A', 14),
+    op('newBlankKey', 'A', 2),
+    op('newBlankKey', 'A', 0),
+    op('newBlankKey', 'B', 6),
+    op('newBlankKey', 'C', 40),
+    op('newBlankKey', 'D', 0),
+    op('newBlankKey', 'nope', 0),
+    op('newBlankKey', 'A', -1),
+    op('newBlankKey', U, U),
+    undo, undo, undo, redo,
+  ]);
+  S('keys-new-blank-one-frame', 'h-basic', { frame: 3, layer: 'C' }, { 'timeline.newKeyHold': 'one-frame' }, [
+    op('newBlankKey', 'C', 5), op('newBlankKey', 'C', 10), op('newBlankKey', 'A', 14), op('newBlankKey', 'E', 2),
+    op('newBlankKey', U, U), undo, undo, redo, op('newBlankKey', 'C', 30), undo,
+  ]);
+  S('keys-new-blank-copy', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('newBlankKey', 'A', 3, true), op('newBlankKey', 'A', 6, true), op('newBlankKey', 'A', 17, true), op('newBlankKey', 'B', 2, true),
+    op('newBlankKey', 'A', 15, true), op('newBlankKey', 'C', 3, true), undo, undo, redo, op('newBlankKey', 'A', 0), undo,
+  ]);
+  S('keys-duplicate', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('duplicateKey', 'A', 0), undo, redo,
+    op('duplicateKey', 'A', 8), op('duplicateKey', 'A', 15), op('duplicateKey', 'A', 14), op('duplicateKey', 'B', 7),
+    op('duplicateKey', 'C', 3), op('duplicateKey', 'D', 2), op('duplicateKey', 'E', 5), op('duplicateKey', 'A', 23), op('duplicateKey', 'nope', 1), undo, undo,
+  ]);
+  S('keys-own-clear-delete', 'h-basic', { frame: 5, layer: 'E' }, {}, [
+    op('makeOwnDrawing', 'E', 5), op('makeOwnDrawing', 'A', 0), op('makeOwnDrawing', 'E', 5), op('makeOwnDrawing', 'C', 0), op('makeOwnDrawing', 'D', 2), undo, redo,
+    op('clearKey', 'A', 7), op('clearKey', 'A', 15), op('clearKey', 'D', 2), op('clearKey', 'nope', 0), undo,
+    op('deleteKey', 'A', 10), op('deleteKey', 'A', 14), op('deleteKey', 'B', 5), op('deleteKey', 'E', 20), op('deleteKey', 'D', 3), undo, undo, redo, op('deleteKey', U, U),
+  ]);
+  S('keys-own-drawing-pair-and-shared', 'h-pair', { frame: 9, layer: 'IV' }, {}, [
+    op('makeOwnDrawing', 'IV', 9), undo, redo, op('makeOwnDrawing', 'IP', 5), op('makeOwnDrawing', 'IV', 5), op('makeOwnDrawing', 'Gap', 1), op('makeOwnDrawing', 'Back', 1), op('makeOwnDrawing', 'Back', 1), op('makeOwnDrawing', 'XV', 20),
+    op('clearKey', 'IV', 2), op('clearKey', 'IP', 6), op('clearKey', 'Mid', 4), undo, undo,
+  ]);
+  S('frames-insert-remove', 'h-basic', { frame: 1, layer: 'A' }, {}, [
+    op('insertFrame', 'A', 1), op('insertFrame', 'A', 15), op('insertFrame', 'B', 5), op('insertFrame', 'C', 3), op('insertFrame', 'D', 2), op('insertFrame', 'A', -1), op('insertFrame', 'nope', 0),
+    undo, undo, redo,
+    op('removeFrame', 'A', 1), op('removeFrame', 'E', 5), op('removeFrame', 'A', 15), op('removeFrame', 'C', 3), op('removeFrame', 'E', 21), op('removeFrame', 'B', 11), op('removeFrame', 'D', 2), undo,
+  ]);
+  S('frames-single-layer-play-range', 'h-single', { frame: 4, layer: 'Only' }, {}, [
+    op('insertFrame', U, 1), op('insertFrame', U, 4), op('insertFrame', U, 8), undo, undo, undo,
+    op('removeFrame', U, 1), op('removeFrame', U, 4), op('removeFrame', U, 9), undo, undo, redo,
+    op('insertFrameAll', 1), op('insertFrameAll', 4), op('insertFrameAll', 20), op('removeFrameAll', 4), op('removeFrameAll', 0), undo, undo,
+  ]);
+  S('frames-all-layers', 'h-basic', { frame: 3, layer: 'A' }, {}, [
+    op('insertFrameAll', 3), op('insertFrameAll', U), undo, redo,
+    op('removeFrameAll', 3), op('removeFrameAll', 12), op('removeFrameAll', 30), op('removeFrameAll', U), undo, undo,
+  ]);
+  S('frames-all-layers-tidy-keep', 'h-tail', { frame: 3, layer: 'T1' }, { 'timeline.tidyEnd': 'keep' }, [
+    op('removeFrameAll', 3), op('removeFrameAll', 3), op('insertFrameAll', 0), undo, undo, undo,
+  ]);
+  S('exposure-push', 'h-basic', { frame: 0, layer: 'A' }, { 'timeline.holdLonger': 'push' }, [
+    op('setExposure', 2, 'A', 0), op('setExposure', 4, 'A', 6), op('setExposure', 1, 'A', 6), op('setExposure', 3, 'B', 8, 'push'), op('setExposure', 6, 'B', 4, 'push'),
+    op('setExposure', 2, 'C', 0), op('setExposure', 2, 'D', 2), op('setExposure', 2, 'A', 14), op('setExposure', 0, 'A', 0), op('setExposure', 30, 'E', 5), undo, undo, redo,
+  ]);
+  S('exposure-trim', 'h-basic', { frame: 0, layer: 'A' }, { 'timeline.holdLonger': 'cover' }, [
+    op('setExposure', 4, 'A', 0, 'trim'), op('setExposure', 9, 'A', 0, 'trim'), op('setExposure', 6, 'B', 4, 'trim'), op('setExposure', 12, 'B', 0, 'trim'),
+    op('setExposure', 3, 'E', 5, 'trim'), op('setExposure', 40, 'A', 16, 'trim'), undo, undo, redo,
+  ]);
+  S('cel-move-push-trim', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('moveCel', 'A', 'A1', 7), op('moveCel', 'A', 'A1', 7), op('moveCel', 'A', 'A2', 0, 'trim'), op('moveCel', 'B', 'B3', 2, 'trim'), op('moveCel', 'B', 'B3', 2, 'push'),
+    op('moveCel', 'A', 'A4', 30), op('moveCel', 'E', 'E1', 10, 'push', 'C'), op('moveCel', 'E', 'E3', 3, 'trim', 'B'), op('moveCel', 'A', 'A3', 1, 'push', 'D'), op('moveCel', 'D', 'D1', 0),
+    op('moveCel', 'A', 'nocel', 2), op('moveCel', 'nope', 'A1', 2), op('moveCel', 'A', 'A4', -3), undo, undo, undo, redo,
+  ]);
+  S('cel-move-between-kinds', 'h-pair', { frame: 0, layer: 'Mid' }, {}, [
+    op('moveCel', 'Mid', 'M1', 4, 'push', 'IP'), op('moveCel', 'Mid', 'M1', 4, 'push', 'Back'), op('moveCel', 'Mid', 'M1', 12, 'trim', 'Gap'), op('moveCel', 'IP', 'P1', 2, 'push', 'XP'), op('moveCel', 'XV', 'XV1', 3),
+    undo, undo,
+  ]);
+  S('cel-resize-push-trim', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('resizeCel', 'A', 'A1', 8), op('resizeCel', 'A', 'A1', 8), op('resizeCel', 'A', 'A2', 1, 'trim'), op('resizeCel', 'B', 'B1', 7, 'trim'), op('resizeCel', 'B', 'B1', 9, 'push'),
+    op('resizeCel', 'E', 'E1', 6, 'trim'), op('resizeCel', 'A', 'A4', 40), op('resizeCel', 'D', 'D1', 3), op('resizeCel', 'A', 'A1', 0), op('resizeCel', 'A', 'A1', 2.6), op('resizeCel', 'A', 'none', 2), undo, undo, redo,
+  ]);
+  S('tidy-end-tidy', 'h-tail', { frame: 5, layer: 'T1' }, { 'timeline.tidyEnd': 'tidy' }, [
+    op('deleteKey', 'T1', 9), op('deleteKey', 'T2', 11), undo, redo, op('removeFrame', 'T1', 5), op('moveCel', 'T1', 't2', 7, 'trim'),
+    op('resizeCel', 'T2', 'u1', 9), op('removeMarker', 'm1'), op('removeClip', 'k1'), op('newBlankKey', 'T1', 25), op('tidyEnd'), op('tidyEnd'), undo, undo, undo,
+  ]);
+  S('tidy-end-keep', 'h-tail', { frame: 5, layer: 'T1' }, { 'timeline.tidyEnd': 'keep' }, [
+    op('deleteKey', 'T1', 9), op('deleteKey', 'T2', 11), op('removeMarker', 'm1'), op('removeClip', 'k1'), op('tidyEnd'), undo, redo, op('setDocLength', 30), op('tidyEnd'), undo,
+  ]);
+  S('tidy-end-delete-keys', 'h-tail', { frame: 20, layer: 'T1' }, { 'timeline.tidyEnd': 'tidy' }, [
+    op('deleteKeys', ['c:T1:t3']), op('deleteKeys', ['c:T2:u2', 'c:T1:t2']), undo, undo, redo,
+    op('moveKeys', ['c:T1:t3'], 5), op('moveKeys', ['c:T1:t3'], -4), op('scaleKeys', ['c:T1:t1', 'c:T1:t2', 'c:T1:t3'], 0.5), undo,
+  ]);
+  S('tidy-end-play-range', 'h-single', { frame: 4, layer: 'Only' }, { 'timeline.tidyEnd': 'tidy' }, [
+    op('deleteKey', 'Only', 7), op('clearInOut'), op('deleteKey', 'Only', 4), op('removeMarker', 'm1'), undo, undo, redo, op('tidyEnd'),
+  ]);
+  S('layers-add-delete', 'h-basic', { frame: 2, layer: 'B' }, {}, [
+    op('addVectorLayer'), op('addVectorLayer', null), op('addVectorLayer', 'A'), op('addVectorLayer', 'nope'), op('addPixelLayer', 'B', 4), op('addPixelLayer'), op('addPixelLayer', null, 16),
+    undo, undo, redo,
+    op('deleteLayer', 'C'), op('deleteLayer', 'nope'), op('deleteLayer'), op('deleteLayer', 'E'), undo, undo, redo,
+  ]);
+  S('layers-add-merge-mode', 'h-basic', { frame: 0, layer: 'A' }, { 'draw.newLayerMode': 'merge' }, [
+    op('addVectorLayer'), op('addVectorLayer', 'A'), op('addPixelLayer', 'A'), undo, redo,
+  ]);
+  S('layers-last-layer', 'h-still', { frame: 0, layer: 'S1' }, {}, [
+    op('deleteLayer', 'S2'), op('deleteLayer', 'S1'), op('deleteLayer'), op('addVectorLayer'), op('deleteLayer', 'S1'), op('deleteLayer', 'S1'), undo, undo, undo,
+  ]);
+  S('layers-pairs', 'h-pair', { frame: 2, layer: 'IV' }, {}, [
+    op('renamePair', 'IV', 'Fresh'), op('renamePair', 'IP', 'Fresh'), op('renamePair', 'Back', 'Renamed'), op('renamePair', 'IV', '   '), op('renamePair', 'IV', 'Fresh'),
+    op('setPairVisible', 'IV', false), op('setPairVisible', 'IP', true), op('setPairVisible', 'Back', false), undo, undo, redo,
+    op('setPairLocked', 'IV', true), op('newBlankKey', 'IP', 3), op('insertFrame', 'IV', 2), op('setPairLocked', 'IP', false), op('newBlankKey', 'IP', 3),
+    op('swapPairOrder', 'IV'), op('swapPairOrder', 'Back'), op('swapPairOrder', 'XV'), undo, undo, undo,
+    op('unpairLayers', 'IV'), op('unpairLayers', 'IV'), op('unpairLayers'), undo, undo,
+  ]);
+  S('layers-pair-delete-duplicate', 'h-pair', { frame: 2, layer: 'IV' }, {}, [
+    op('duplicateLayer', 'IV'), op('duplicateLayer', 'XP'), op('duplicateLayer', 'Back'), op('duplicateLayer', 'nope'), undo, undo, redo,
+    op('deletePair', 'IV'), op('deletePair', 'XV'), op('deletePair', 'Back'), op('deletePair', 'nope'), undo, undo, undo, redo,
+  ]);
+  S('layers-pair-locked', 'h-pair', { frame: 2, layer: 'IV' }, {}, [
+    op('setLayerLocked', 'IP', true), op('newBlankKey', 'IV', 2), op('duplicateKey', 'IV', 2), op('clearKey', 'IV', 2), op('deleteKey', 'IV', 2), op('insertFrame', 'IV', 1), op('removeFrame', 'IV', 1),
+    op('setExposure', 3, 'IV', 0), op('moveCel', 'IV', 'V1', 1), op('resizeCel', 'IV', 'V1', 2), op('nudgeKey', 1, 1, 'IV', 0), op('resetKeyOffset', 'IV', 0), op('setKeyOffset', 1, 1, 'IV', 0),
+    op('makeOwnDrawing', 'IV', 0), op('renameCel', 'IV', 'V1', 'Named'), op('newBlankKey', 'IP', 2), op('setLayerLocked', 'IP', false), op('newBlankKey', 'IV', 2),
+  ]);
+  S('layers-pair-keys-in-step', 'h-pair', { frame: 2, layer: 'IV' }, {}, [
+    op('newBlankKey', 'IV', 2), op('duplicateKey', 'IV', 5), op('insertFrame', 'IV', 9), op('setExposure', 2, 'IP', 0), op('moveCel', 'IV', 'V3', 12, 'trim'), op('clearKey', 'IP', 9), op('deleteKey', 'IV', 5), undo, undo, redo,
+    op('newBlankKey', 'XV', 3), op('removeFrame', 'XP', 3),
+  ]);
+  S('layers-misc', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('renameLayer', 'A', 'Renamed'), op('renameLayer', 'A', 'Renamed'), op('renameLayer', 'A', '  '), op('renameLayer', 'nope', 'X'), op('renameLayer', 'D', ' Locked but named '),
+    op('reorderLayer', 'A', 3), op('reorderLayer', 'A', 3), op('reorderLayer', 'E', -4), op('reorderLayer', 'C', 99), op('reorderLayer', 'nope', 1), undo, undo, redo,
+    op('stepLayer', 'up', 'A'), op('stepLayer', 'down', 'A'), op('stepLayer', 'down', 'A'), op('stepLayer', 'up', 'E'), op('stepLayer', 'up'), op('stepLayer', 'down', 'nope'), undo, undo,
+  ]);
+  S('layers-flags', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('setLayerVisible', 'A', false), op('setLayerVisible', 'A', false), op('setLayerVisible', 'A', true), op('setLayerVisible', 'nope', true),
+    op('setLayerOnion', 'A', false), op('setLayerOnion', 'A', false), op('setLayerOnion', 'C', true), op('setLayerOnion', 'C', false),
+    op('setLayerReference', 'A', true), op('setLayerReference', 'E', false), op('setLayerReference', 'E', false),
+    op('toggleLayerReference', 'A'), op('toggleLayerReference'), op('toggleLayerReference', 'nope'),
+    op('toggleLayerVisible', 'B'), op('toggleLayerVisible'), op('toggleLayerVisible', 'nope'),
+    op('toggleLayerLocked', 'B'), op('newBlankKey', 'B', 2), op('toggleLayerLocked', 'B'), op('toggleLayerLocked', 'D'), op('setLayerLocked', 'D', false), op('setLayerLocked', 'D', false), op('toggleLayerLocked', 'nope'),
+    undo, undo, undo, redo,
+  ]);
+  S('layers-opacity-coalesce', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('setLayerOpacity', 'A', 0.9), op('setLayerOpacity', 'A', 0.8), op('setLayerOpacity', 'A', 0.7), wait(2000), op('setLayerOpacity', 'A', 0.6), op('setLayerOpacity', 'B', 0.3), op('setLayerOpacity', 'B', 0.2),
+    op('setLayerOpacity', 'B', 2), op('setLayerOpacity', 'B', -4), op('setLayerOpacity', 'B', 0), op('setLayerOpacity', 'nope', 0.5), undo, undo, undo, redo,
+  ]);
+  S('layers-folders-step-reorder', 'h-folders', { frame: 0, layer: 'St' }, {}, [
+    op('stepLayer', 'down', 'St'), op('stepLayer', 'down', 'St'), op('stepLayer', 'down', 'St'), op('stepLayer', 'up', 'St'), op('stepLayer', 'up', 'FO'), op('stepLayer', 'up', 'FO'), op('stepLayer', 'down', 'FA'),
+    op('stepLayer', 'down', 'Bg'), op('stepLayer', 'up', 'Cl'), undo, undo, undo, redo,
+    op('reorderLayer', 'Cl', 0), op('reorderLayer', 'FO', 7), op('reorderLayer', 'O1', 3), op('duplicateLayer', 'FA'), op('duplicateLayer', 'FM'), op('deleteLayer', 'FO'), undo, undo,
+  ]);
+  S('doc-settings', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('setFps', 24), op('setFps', 25), op('setFps', 24), op('setFps', 0), op('setFps', 500), op('setFps', 12.6), undo, undo, redo,
+    op('setDocLength', 30), op('setDocLength', 36), op('setDocLength', 20), op('setDocLength', 20), op('setDocLength', 0), op('setDocLength', 99999), op('setDocLength', 12.4), wait(2000), op('setDocLength', 24), undo, undo,
+  ]);
+  S('doc-length-follow-end', 'h-basic', { frame: 20, layer: 'B' }, {}, [
+    op('setDocLength', 40), op('setDocLength', 30), op('setDocLength', 12), op('setDocLength', 24), op('setDocLength', 24), undo, undo, undo,
+  ]);
+  S('clips-markers', 'h-basic', { frame: 4, layer: 'A' }, {}, [
+    op('addClip', 3, 9), op('addClip', 9, 3, 'Backwards'), op('addClip', -4, 99, '  Wide  '), op('addClip', 5, 5, ''), undo, undo, redo,
+    op('renameClip', 'k1', 'Breathe'), op('renameClip', 'k1', 'Breathe'), op('renameClip', 'k1', ' '), op('renameClip', 'nope', 'X'),
+    op('setClipRange', 'k1', 2, 6), op('setClipRange', 'k1', 6, 2), op('setClipRange', 'k1', -3, 400), op('setClipRange', 'nope', 1, 2),
+    op('setClipLoop', 'k1', false), op('setClipLoop', 'k1', false), op('setClipLoop', 'k2', true), op('setClipLoop', 'nope', true),
+    op('setClipDirection', 'k1', 'pingpong'), op('setClipDirection', 'k1', 'forward'), op('setClipDirection', 'k1', 'forward'), op('setClipDirection', 'k2', 'pingpong-reverse'), op('setClipDirection', 'k2', 'reverse'),
+    op('setClipRepeat', 'k1', 'forever'), op('setClipRepeat', 'k1', 3), op('setClipRepeat', 'k1', 1), op('setClipRepeat', 'k1', 1), op('setClipRepeat', 'k2', 2), op('setClipRepeat', 'k2', 0), op('setClipRepeat', 'k2', 'forever'), op('setClipRepeat', 'k2', 0.5),
+    undo, undo, undo, redo,
+    op('removeClip', 'k2'), op('removeClip', 'k2'), undo,
+    op('addMarker', 6), op('addMarker', U, 'Named'), op('addMarker', 300), op('addMarker', -5, '  Spaced '), op('addMarker', 6), op('addMarker'),
+    op('renameMarker', 'm1', 'Begin'), op('renameMarker', 'm1', 'Begin'), op('renameMarker', 'm1', ''), op('renameMarker', 'zz', 'x'),
+    op('moveMarker', 'm2', 3), op('moveMarker', 'm2', 3), op('moveMarker', 'm2', 99), op('moveMarker', 'm2', -4), op('moveMarker', 'zz', 1),
+    op('removeMarker', 'm1'), op('removeMarker', 'm1'), undo, undo, redo,
+  ]);
+  S('clips-duplicate', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('duplicateClip', 'k1'), op('duplicateClip', 'k2'), op('duplicateClip', 'k1'), op('duplicateClip', 'nope'), undo, undo, redo,
+    op('setDocLength', 9990), op('duplicateClip', 'k1'), op('duplicateClip', 'k2'), op('setDocLength', 9999), op('duplicateClip', 'k1'),
+  ]);
+  S('clips-duplicate-pair-markers', 'h-pair', { frame: 0, layer: 'IV' }, {}, [
+    op('addClip', 2, 9, 'Mid part'), op('addMarker', 4, 'In the clip'), op('addMarker', 14, 'Outside'), op('duplicateClip', 'k#9'), op('duplicateClip', 'k#1'), op('duplicateClip', 'k#1'), undo, undo,
+  ]);
+  S('cel-names', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('renameCel', 'A', 'A1', 'Pose one'), op('renameCel', 'A', 'A1', 'Pose one'), op('renameCel', 'A', 'A1', ''), op('renameCel', 'A', 'A2', ''), op('renameCel', 'A', 'A2', '  padded  '),
+    op('renameCel', 'D', 'D1', 'Locked can be named'), op('renameCel', 'nope', 'A1', 'x'), op('renameCel', 'A', 'none', 'x'), op('renameCel', 'A', 'A3', 'x'.repeat(80)), undo, undo, redo,
+  ]);
+  S('offsets-nudge-reset', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('nudgeKey', 1, 0, 'A', 0), op('nudgeKey', 1, 0, 'A', 0), wait(2000), op('nudgeKey', 0, 2, 'A', 0), op('nudgeKey', 2, 2, 'A', 3), op('nudgeKey', 1, 1, 'A', 7), op('nudgeKey', -1, 0, 'A', 17),
+    op('nudgeKey', 1, 1, 'A', 14), op('nudgeKey', 1, 1, 'D', 3), op('nudgeKey', 1, 1, 'C', 3), op('nudgeKey', 1, 1, 'nope', 3), undo, undo, undo, redo,
+    op('resetKeyOffset', 'A', 16), op('resetKeyOffset', 'A', 0), op('resetKeyOffset', 'A', 18), op('resetKeyOffset', 'A', 14), op('resetKeyOffset', 'nope', 0), undo,
+    op('setKeyOffset', 5, 6, 'A', 0), op('setKeyOffset', 5, 6, 'A', 0), op('setKeyOffset', 5.4, -2.6, 'A', 10), op('setKeyOffset', 0, 0, 'A', 10), op('setKeyOffset', 1, 1, 'B', 2), op('setKeyOffset', 1, 1, 'B', 6), op('setKeyOffset', 1, 1, 'D', 3), undo, undo,
+  ]);
+  S('offsets-pixel-step', 'h-pair', { frame: 0, layer: 'Solo' }, {}, [
+    op('nudgeKey', 1, 1, 'Solo', 0), op('nudgeKey', 1, 1, 'Solo', 3), op('nudgeKey', 1, 1, 'IP', 0), op('setKeyOffset', 5, 5, 'Solo', 9), op('setKeyOffset', 3, 7, 'IP', 5), op('resetKeyOffset', 'Solo', 3), op('nudgeKey', 1, 0, 'IV', 2), undo, undo, undo,
+  ]);
+  S('offsets-cannot-move', 'camera', { frame: 0, layer: null }, {}, [
+    op('nudgeKey', 1, 1), op('nudgeKey', 1, 1, 'nope'), op('resetKeyOffset'), op('setKeyOffset', 1, 1), undo,
+  ]);
+  S('offsets-kitchen-sink-kinds', 'kitchen-sink', { frame: 0, layer: null }, {}, [
+    op('nudgeKey', 1, 1), op('nudgeKey', 2, 0, U, 3), op('nudgeKey', 2, 0, U, 12), op('setKeyOffset', 3, 3), op('resetKeyOffset'), op('nudgeFolder', 1, 1), op('resetFolderOffset'), undo, undo,
+  ]);
+  S('offsets-folder', 'h-folders', { frame: 2, layer: 'FA' }, {}, [
+    op('nudgeFolder', 2, 3), op('nudgeFolder', 2, 3), wait(2000), op('nudgeFolder', 1, 0, 3), op('nudgeFolder', 1, 0, 8), op('resetFolderOffset'), op('resetFolderOffset', 3), op('resetFolderOffset', 20), undo, undo, undo, redo,
+    at({ activeLayerId: 'St' }), op('nudgeFolder', 1, 1), op('resetFolderOffset'), at({ activeLayerId: 'O1' }), op('nudgeFolder', 1, 1),
+    at({ activeLayerId: 'FO' }), op('nudgeFolder', 4, 4), at({ activeLayerId: 'nope' }), op('nudgeFolder', 1, 1),
+  ]);
+  S('keys-move-scale-delete', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('moveKeys', ['c:A:A4'], -1), op('moveKeys', ['c:A:A4'], 1), op('moveKeys', ['c:A:A4'], 5), op('moveKeys', ['c:A:A1', 'c:A:A2'], 3), op('moveKeys', ['c:A:A2'], -6),
+    op('moveKeys', ['c:A:A2', 'c:B:B2'], 2, 'drag'), op('moveKeys', ['c:A:A2', 'c:B:B2'], 1, 'drag'), wait(2000), op('moveKeys', ['c:A:A2'], 1, 'drag'),
+    op('moveKeys', [], 2), op('moveKeys', ['c:A:A1'], 0), op('moveKeys', ['c:D:D1'], 1), op('moveKeys', ['c:E:E4'], 5), op('moveKeys', ['c:E:E4'], 30), op('moveKeys', ['c:E:none'], 1), op('moveKeys', ['junk'], 1), undo, undo, undo, redo,
+    op('scaleKeys', ['c:E:E1', 'c:E:E2', 'c:E:E3'], 2), op('scaleKeys', ['c:E:E1', 'c:E:E2', 'c:E:E3'], 0.5), op('scaleKeys', ['c:E:E1', 'c:E:E2', 'c:E:E3'], 0.2), op('scaleKeys', ['c:E:E1', 'c:E:E2', 'c:E:E3'], 1.5, 4),
+    op('scaleKeys', ['c:E:E1'], 2), op('scaleKeys', ['c:E:E1', 'c:E:E2'], 1), op('scaleKeys', ['c:E:E1', 'c:E:E2'], -1), op('scaleKeys', ['c:D:D1', 'c:D:D2'], 2), op('scaleKeys', ['c:E:E2', 'c:E:E3'], 40), undo, undo,
+    op('deleteKeys', ['c:A:A2']), op('deleteKeys', ['c:A:A3', 'c:B:B4']), op('deleteKeys', ['c:E:E1', 'c:E:E2', 'c:E:E3', 'c:E:E4']), op('deleteKeys', ['c:D:D1']), op('deleteKeys', ['c:A:none']), op('deleteKeys', []), undo, undo, redo,
+  ]);
+  S('keys-effect-keys', 'h-effects', { frame: 0, layer: 'Fx' }, {}, [
+    op('moveKeys', ['e:Fx:fxa:10'], 3), op('moveKeys', ['e:Fx:fxa:10'], 9), op('moveKeys', ['e:Fx:fxa:0'], 10), op('moveKeys', ['e:Fx:fxa:0', 'e:Fx:fxa:10', 'e:Fx:fxa:19'], 1), op('moveKeys', ['e:Fx:fxb:3', 'c:Fx2:Fy1'], 2),
+    op('moveKeys', ['e:Fx2:fxe:2', 'e:Fx2:fxe:4'], 3), op('moveKeys', ['e:Fx2:fxe:18'], 5), op('moveKeys', ['e:Fx:fxd:1'], 1), undo, undo, redo,
+    op('scaleKeys', ['e:Fx:fxc:5', 'e:Fx:fxc:12'], 0.5), op('scaleKeys', ['e:Fx:fxa:0', 'e:Fx:fxa:10', 'e:Fx:fxa:19'], 0.1), op('scaleKeys', ['e:Fx:fxa:0', 'e:Fx:fxa:10'], 2),
+    op('deleteKeys', ['e:Fx:fxa:10']), op('deleteKeys', ['e:Fx:fxb:3']), op('deleteKeys', ['e:Fx:fxb:7']), op('deleteKeys', ['e:Fx2:fxe:2', 'e:Fx2:fxe:4', 'c:Fx2:Fy2']), op('deleteKeys', ['e:Fx:fxc:99']), undo, undo, undo, redo,
+  ]);
+  S('keys-locked-and-mixed', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('moveKeys', ['c:D:D1'], 1), op('scaleKeys', ['c:D:D1', 'c:D:D2'], 2), op('deleteKeys', ['c:D:D1']), op('moveKeys', ['c:A:A1', 'c:D:D1'], 1), op('deleteKeys', ['c:A:A1', 'c:D:D1']),
+    op('setLayerLocked', 'A', true), op('moveKeys', ['c:A:A1'], 1), op('setLayerLocked', 'A', false), op('moveKeys', ['c:A:A1'], 1),
+  ]);
+  S('effects-clip-mask', 'h-folders', { frame: 0, layer: 'St' }, {}, [
+    op('setClip', 'St', true), op('setClip', 'St', true), op('setClip', 'Cl', false), op('setClip', 'SM', true), op('setClip', 'nope', true), undo, undo, redo,
+    op('setMask', 'St', 'show'), op('setMask', 'St', 'show'), op('setMask', 'St', 'hide'), op('setMask', 'Cl', 'show'), op('setMask', 'St', null), op('setMask', 'St', null), op('setMask', 'nope', 'show'), undo, undo,
+    op('setMaskOn', 'SM', false), op('setMaskOn', 'SM', false), op('setMaskOn', 'SM', true), op('setMaskOn', 'St', false), op('flipMask', 'SM'), op('flipMask', 'FM'), op('flipMask', 'St'), undo, undo, undo,
+  ]);
+  S('effects-use-as-mask', 'h-folders', { frame: 0, layer: 'St' }, {}, [
+    op('useAsMask', 'St', 'below'), undo, redo, op('useAsMask', 'Cl', 'all', 'hide'), op('useAsMask', 'FB', 'below'), op('useAsMask', 'FA', 'all'), op('useAsMask', 'Bg', 'below'), op('useAsMask', 'nope', 'all'),
+    op('useAsMask', 'O2', 'all', 'show'), undo, undo, undo,
+  ]);
+  S('effects-add-mask', 'h-folders', { frame: 0, layer: 'St' }, {}, [
+    op('addMask', 'St', 'show'), op('addMask', 'Bg', 'hide'), op('addMask', 'FA', 'show'), op('addMask', 'FO', 'hide'), op('addMask', 'SM', 'show'), op('addMask', 'nope', 'show'), undo, undo, redo,
+  ]);
+  S('effects-add-mask-pixel', 'h-pair', { frame: 0, layer: 'Solo' }, {}, [
+    op('addMask', 'Solo', 'show'), op('addMask', 'IP', 'hide'), op('addMask', 'Back', 'show'), undo, undo, undo,
+  ]);
+  S('folders-make-ungroup', 'h-folders', { frame: 0, layer: 'St' }, {}, [
+    op('makeFolder', ['St', 'SM']), op('makeFolder', ['Bg']), op('makeFolder', ['FA', 'FB']), op('makeFolder', ['FA']), op('makeFolder', ['FO', 'O1']), op('makeFolder', []), op('makeFolder', ['nope']), undo, undo, redo,
+    op('ungroupFolder', 'F2'), op('ungroupFolder', 'F1'), op('ungroupFolder', 'F3'), op('ungroupFolder', 'nope'), undo, undo, undo, redo,
+  ]);
+  S('folders-make-pair', 'h-pair', { frame: 0, layer: 'IV' }, {}, [
+    op('makeFolder', ['IV']), op('makeFolder', ['Mid', 'Gap']), op('makeFolder', ['XP']), undo, undo, redo,
+  ]);
+  S('folders-props', 'h-folders', { frame: 0, layer: 'FA' }, {}, [
+    op('renameFolder', 'F1', 'Renamed'), op('renameFolder', 'F1', 'Renamed'), op('renameFolder', 'F1', '  '), op('renameFolder', 'nope', 'x'),
+    op('setFolderVisible', 'F3', true), op('setFolderVisible', 'F3', true), op('setFolderVisible', 'F1', false), op('setFolderVisible', 'nope', false),
+    op('setFolderOpacity', 'F1', 0.5), op('setFolderOpacity', 'F1', 0.4), wait(2000), op('setFolderOpacity', 'F1', 0.3), op('setFolderOpacity', 'F1', 4), op('setFolderOpacity', 'F1', -1), op('setFolderOpacity', 'nope', 0.2),
+    undo, undo, undo, redo,
+  ]);
+  S('folders-move', 'h-folders', { frame: 0, layer: 'FA' }, {}, [
+    op('moveLayerInto', 'St', 4, 'F2'), op('moveLayerInto', 'St', 4, null), op('moveLayerInto', 'Bg', 0, null), op('moveLayerInto', 'Bg', 3, 'F1'), op('moveLayerInto', 'O1', 8, null), op('moveLayerInto', 'FA', 99, 'F3'), op('moveLayerInto', 'nope', 1, null), op('moveLayerInto', 'Cl', 5, 'nope'), undo, undo, undo, redo,
+    op('moveNode', { layer: 'St' }, { folder: 'F1' }, 'above'), op('moveNode', { layer: 'St' }, { folder: 'F1' }, 'into'), op('moveNode', { layer: 'Bg' }, { folder: 'F2' }, 'into-bottom'), op('moveNode', { folder: 'F3' }, { folder: 'F2' }, 'into'),
+    op('moveNode', { folder: 'F1' }, { folder: 'F2' }, 'into'), op('moveNode', { folder: 'F2' }, { folder: 'F3' }, 'below'), op('moveNode', { layer: 'FA' }, { layer: 'FA' }, 'above'), op('moveNode', { layer: 'FA' }, { layer: 'St' }, 'into'), op('moveNode', { layer: 'Cl' }, { layer: 'Bg' }, 'below'),
+    op('moveNode', { folder: 'F2' }, { layer: 'St' }, 'above'), undo, undo, undo, redo,
+  ]);
+  S('folders-step-nest-outdent', 'h-folders', { frame: 0, layer: 'FA' }, {}, [
+    op('stepNode', { layer: 'FA' }, 'down'), op('stepNode', { layer: 'FA' }, 'down'), op('stepNode', { layer: 'FM' }, 'up'), op('stepNode', { folder: 'F3' }, 'down'), op('stepNode', { folder: 'F3' }, 'up'), op('stepNode', { folder: 'F2' }, 'down'), op('stepNode', { folder: 'F2' }, 'up'), op('stepNode', { layer: 'Bg' }, 'down'), op('stepNode', { layer: 'Cl' }, 'up'), undo, undo, undo, redo,
+    op('nestNode', { layer: 'St' }), op('nestNode', { layer: 'Bg' }), op('nestNode', { folder: 'F3' }), op('nestNode', { layer: 'Cl' }), op('nestNode', { layer: 'nope' }), undo, undo,
+    op('outdentNode', { layer: 'FA' }), op('outdentNode', { folder: 'F2' }), op('outdentNode', { layer: 'Bg' }), op('outdentNode', { layer: 'O1' }), op('outdentNode', { folder: 'F1' }), op('outdentNode', { layer: 'FM' }), undo, undo, undo, redo,
+  ]);
+  S('folders-mask-leaves-keep', 'h-folders', { frame: 0, layer: 'FM' }, { 'effects.maskLeavesFolder': 'keep' }, [
+    op('outdentNode', { layer: 'FM' }), op('moveLayerInto', 'FM', 7, null), op('ungroupFolder', 'F2'), op('stepNode', { layer: 'FM' }, 'up'), undo, undo, undo, redo,
+  ]);
+  S('folders-mask-leaves-plain', 'h-folders', { frame: 0, layer: 'FM' }, { 'effects.maskLeavesFolder': 'plain' }, [
+    op('outdentNode', { layer: 'FM' }), undo, redo, op('moveLayerInto', 'FM', 7, null), op('ungroupFolder', 'F2'), op('stepNode', { layer: 'FM' }, 'up'), op('moveNode', { layer: 'SM' }, { folder: 'F3' }, 'into'), op('stepLayer', 'down', 'FM'), undo, undo, undo, undo,
+  ]);
+  S('folders-mask-leaves-unasked', 'h-folders', { frame: 0, layer: 'FM' }, {}, [
+    op('outdentNode', { layer: 'FM' }), op('moveLayerInto', 'FM', 7, null), undo, undo,
+  ]);
+  S('play-range', 'h-basic', { frame: 5, layer: 'A' }, {}, [
+    op('setIn'), op('setOut'), at({ frame: 12 }), op('setOut'), op('setIn', 20), op('setOut', 3), op('setIn', -4), op('setOut', 99), op('clearInOut'), op('clearInOut'), undo, undo, undo,
+    op('setInOut', 4, 9), op('setInOut', 9, 4), op('setInOut', 0, 23), op('setInOut', -3, 99), op('setIn', 0), op('setOut', 23), undo, undo, redo,
+  ]);
+  S('play-range-from-nothing', 'h-effects', { frame: 7, layer: 'Fx' }, {}, [
+    op('clearInOut'), op('setIn'), op('setOut', 3), op('setOut', 15), op('setIn', 19), op('setOut', 0), op('clearInOut'), undo, undo, undo, redo,
+  ]);
+  S('play-range-still', 'h-still', { frame: 0, layer: 'S1' }, {}, [op('setIn'), op('setOut'), op('setInOut', 0, 0), op('clearInOut')]);
+  S('copy-paste-keys', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('copyKeys', { refs: ['c:A:A1', 'c:A:A2'] }), op('pasteKeys', { layerId: 'A', frame: 14 }), op('pasteKeys', { layerId: 'C', frame: 3 }), op('pasteKeys', { layerId: 'A', frame: 20 }), undo, undo, undo, redo,
+    op('pasteKeys', { layerId: 'A', inPlace: true }), op('pasteKeys', { layerId: 'B', atEnd: true }), op('pasteKeys', { layerId: 'D', frame: 0 }), op('pasteKeys', { layerId: 'nope', frame: 0 }), op('pasteKeys', { layerId: 'B', frame: 99999 }), undo, undo,
+    op('copyKeys', { layerId: 'B', frame: 9 }), op('pasteKeys', { layerId: 'C', frame: 0 }), op('pasteKeys', { layerId: 'E', frame: 0 }), op('copyKeys', { layerId: 'C', frame: 3 }), op('copyKeys', { refs: ['e:Fx:x:1'] }), op('copyKeys', { refs: [] }),
+  ]);
+  S('copy-paste-keys-cover', 'h-basic', { frame: 0, layer: 'A' }, { 'timeline.pasteOver': 'cover' }, [
+    op('copyKeys', { refs: ['c:A:A1', 'c:A:A2'] }), op('pasteKeys', { layerId: 'A', frame: 3 }), op('pasteKeys', { layerId: 'B', frame: 5 }), undo, undo,
+    op('copyKeys', { refs: ['c:B:B1', 'c:B:B2', 'c:A:A1'] }), op('pasteKeys', { layerId: 'E', frame: 6 }), op('pasteKeys', { layerId: 'B', frame: 0 }), op('pasteKeys', { layerId: 'C', frame: 2 }), undo,
+  ]);
+  S('copy-paste-keys-insert', 'h-basic', { frame: 0, layer: 'A' }, { 'timeline.pasteOver': 'insert' }, [
+    op('copyKeys', { refs: ['c:A:A1', 'c:A:A2'] }), op('pasteKeys', { layerId: 'A', frame: 3 }), op('pasteKeys', { layerId: 'B', frame: 5 }), undo, undo,
+    op('copyKeys', { refs: ['c:B:B1', 'c:B:B2', 'c:A:A1'] }), op('pasteKeys', { layerId: 'E', frame: 6 }), op('pasteKeys', { layerId: 'B', frame: 0 }), op('pasteKeys', { layerId: 'C', frame: 2 }), undo,
+  ]);
+  S('cut-paste-keys', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('cutKeys', { refs: ['c:A:A2'] }), op('pasteKeys', { layerId: 'C', frame: 4 }), undo, undo, redo,
+    op('cutKeys', { layerId: 'B', frame: 5 }), op('pasteKeys', { layerId: 'A', frame: 20 }), op('cutKeys', { refs: ['c:D:D1'] }), op('cutKeys', { layerId: 'C', frame: 0 }), op('cutKeys', { refs: ['c:E:E2', 'c:E:E3'] }), op('pasteKeys', { inPlace: true }),
+  ]);
+  S('copy-paste-pair-keys', 'h-pair', { frame: 0, layer: 'IV' }, {}, [
+    op('copyKeys', { refs: ['c:Mid:M1'] }), op('pasteKeys', { layerId: 'Gap', frame: 6 }), op('pasteKeys', { layerId: 'Back', frame: 2 }), op('pasteKeys', { layerId: 'Mid', inPlace: true }), undo, undo, undo,
+    op('copyKeys', { refs: ['c:Back:bk1', 'c:Gap:G1'] }), op('pasteKeys', { layerId: 'Gap', frame: 4 }), op('pasteKeys', { layerId: 'Mid', frame: 8 }), op('pasteKeys', { layerId: 'Back', frame: 0 }),
+  ]);
+  S('solo-layers', 'h-basic', { frame: 0, layer: 'A' }, {}, [
+    op('toggleSolo', 'A'), op('toggleSolo', 'A'), op('toggleSolo', 'B'), op('toggleSolo', 'C'), op('toggleSolo', 'nope'), op('setLayerVisible', 'D', false), op('toggleSolo', 'D'), op('toggleSolo', 'D'), undo, undo, redo,
+  ]);
+  S('solo-cameras', 'camera', { frame: 0, layer: null }, {}, [op('toggleSolo', 'l1'), op('toggleSolo', 'l2'), op('toggleSolo', 'l2'), undo, undo]);
+  S('undo-redo-chains', 'h-basic', { frame: 3, layer: 'A' }, {}, [
+    op('newBlankKey', 'C', 2), op('insertFrame', 'A', 2), op('setExposure', 3, 'B', 9), undo, undo, undo, undo, redo, redo, op('addMarker', 3), redo, undo, redo, redo, redo, redo, undo,
+    op('renameLayer', 'A', 'One'), op('renameLayer', 'A', 'Two'), undo, undo, undo, redo, redo, redo,
+  ]);
+  S('in-symbol-refusals', 'h-editing', { frame: 0, layer: 'SY1' }, {}, [
+    op('addClip', 0, 3), op('duplicateClip', 'k1'), op('renameClip', 'k1', 'x'), op('setClipRange', 'k1', 0, 2), op('setClipLoop', 'k1', false), op('setClipDirection', 'k1', 'reverse'), op('setClipRepeat', 'k1', 2), op('removeClip', 'k1'),
+    op('addMarker', 2), op('renameMarker', 'm1', 'x'), op('moveMarker', 'm1', 2), op('removeMarker', 'm1'),
+  ]);
+  S('in-symbol-edits', 'h-editing', { frame: 0, layer: 'SY1' }, { 'timeline.tidyEnd': 'tidy' }, [
+    op('newBlankKey', 'SY1', 2), op('insertFrame', 'SY2', 3), op('deleteKey', 'SY1', 5), op('setDocLength', 12), op('tidyEnd'), op('setDocLength', 4), op('addVectorLayer'), op('duplicateLayer', 'SY2'), op('deleteLayer', 'SY2'),
+    op('moveCel', 'SY1', 'y1', 5), op('nudgeKey', 1, 1, 'SY1', 0), op('deleteKeys', ['c:SY1:y2']), op('setIn', 2), op('copyKeys', { layerId: 'SY1', frame: 0 }), op('pasteKeys', { layerId: 'SY2', frame: 8 }), undo, undo, undo,
+  ]);
+  S('shared-layers', 'h-shared', { frame: 0, layer: 'SL1' }, {}, [
+    op('addVectorLayer'), op('addPixelLayer', 'SL1'), op('duplicateLayer', 'SL1'), op('duplicateLayer', 'SL2'), op('deleteLayer', 'SL1'), op('reorderLayer', 'SL2', 0), undo, undo, undo, redo,
+    op('newBlankKey', 'SL1', 4), op('deleteKey', 'SL2', 2), op('setExposure', 2, 'SL1', 0), op('makeOwnDrawing', 'SL1', 0), op('insertFrameAll', 1), op('removeFrameAll', 1),
+  ]);
+  S('still-edits', 'h-still', { frame: 0, layer: 'S1' }, {}, [
+    op('newBlankKey', 'S2', 0), op('insertFrame', 'S1', 0), op('removeFrame', 'S1', 0), op('removeFrame', 'S1', 0), op('deleteKey', 'S1', 0), op('setDocLength', 4), op('newBlankKey', 'S2', 2), op('tidyEnd'), op('setDocLength', 1), undo, undo, undo,
+    op('addMarker', 5), op('addClip', 0, 9), op('setClipRange', 'k1', 0, 3), op('moveMarker', 'm1', 4), undo,
+  ]);
+  S('kitchen-sink-edits', 'kitchen-sink', { frame: 3, layer: null }, {}, [
+    op('newBlankKey', U, 7), op('duplicateKey', U, 2), op('insertFrameAll', 5), op('removeFrameAll', 5), op('tidyEnd'), op('setDocLength', 30), op('addClip', 2, 8), op('addMarker', 4), op('toggleSolo', U), undo, undo, undo, redo,
+    op('stepLayer', 'up'), op('stepLayer', 'down'), op('reorderLayer', 'nope', 1), op('duplicateLayer'), op('deleteLayer'), undo,
+  ]);
+  S('puppet-edits', 'template-puppet', { frame: 4, layer: null }, {}, [
+    op('newBlankKey', U, 6), op('duplicateKey'), op('insertFrame'), op('setExposure', 3), op('nudgeKey', 2, 2), op('duplicateLayer'), op('toggleSolo', U), undo, undo, undo, redo,
+  ]);
+}
+
+// ---------------------------------------------------------------- the pure functions
+
+interface PureCase {
+  fn: string;
+  choices: Record<string, string>;
+  doc: any;
+  args: unknown[];
+  ret: unknown;
+  doc_out: any;
+}
+
+interface Made {
+  args: unknown[];
+  call: (d: any) => unknown;
+  choices?: Record<string, string>;
+  /** Changes the starting document (the data form, before its bytes are made) first, for functions that fix up what is off. */
+  prep?: (doc: any) => void;
+}
+type PureGen = (g: PG, d: any) => Made | null;
+
+/** The picks a pure case makes from the document itself. */
+class PG {
+  rnd: () => number;
+  E: Env;
+  constructor(E: Env, seed: number) {
+    this.E = E;
+    this.rnd = seeded(seed);
+  }
+  int(a: number, b: number) {
+    return a + Math.floor(this.rnd() * (b - a + 1));
+  }
+  chance(p: number) {
+    return this.rnd() < p;
+  }
+  pick(list: readonly any[]): any {
+    return list[Math.floor(this.rnd() * list.length)];
+  }
+  layer(d: any, f: (l: any) => boolean = () => true): any {
+    const list = d.layers.filter(f);
+    return list.length ? this.pick(list) : null;
+  }
+  /** A layer id, or now and then one that is not there. */
+  layerId(d: any, f: (l: any) => boolean = () => true): string {
+    const l = this.layer(d, f);
+    return !l || this.chance(0.04) ? 'nope' : l.id;
+  }
+  cel(l: any): any {
+    return l?.cels.length ? this.pick(l.cels) : null;
+  }
+  frame(d: any, l?: any): number {
+    const r = this.rnd();
+    if (l?.cels.length && r < 0.6) {
+      const c = this.pick(l.cels) as any;
+      return c.start + this.int(0, c.length - 1);
+    }
+    if (r < 0.8) return this.int(0, Math.max(0, d.length - 1));
+    if (r < 0.9) return d.length + this.int(0, 3);
+    return this.chance(0.5) ? -1 : 0;
+  }
+  folderId(d: any): string {
+    const f = Object.keys(d.folders ?? {});
+    return f.length && !this.chance(0.04) ? this.pick(f) : 'nope';
+  }
+  node(d: any): any {
+    return this.chance(0.3) && Object.keys(d.folders ?? {}).length ? { folder: this.folderId(d) } : { layer: this.layerId(d) };
+  }
+  refs(d: any, max = 3): string[] {
+    const out = new Set<string>();
+    for (let i = this.int(1, max); i > 0; i--) {
+      const l = this.layer(d);
+      if (!l) continue;
+      const fxs = (l.effects ?? []).filter((e: any) => e.keys?.length);
+      if (fxs.length && this.chance(0.3)) {
+        const e = this.pick(fxs) as any;
+        out.add(`e:${l.id}:${e.id}:${this.pick(e.keys as any[]).frame}`);
+      } else if (l.cels.length) out.add(`c:${l.id}:${(this.pick(l.cels) as any).id}`);
+    }
+    return [...out];
+  }
+}
+
+const find = (d: any, id: string) => d.layers.find((l: any) => l.id === id);
+const nameOf = (x: any) => (x ? x.id : null);
+
+/** One generator per function: it picks arguments from the document (as it is before) and says how to call. */
+function pureGens(E: Env): Record<string, PureGen> {
+  const C = E.core;
+  const O = E.offset;
+  const T = E.tidy;
+  const I = E.inout;
+  const F = E.effEdit;
+  const P = E.pairs;
+  const FC = E.frameClip;
+  const KY = E.keys;
+  const layerFrame = (name: keyof typeof C, extra: (g: PG, d: any) => unknown[] = () => []): PureGen => (g, d) => {
+    const l = g.layerId(d);
+    const f = g.frame(d, find(d, l));
+    const rest = extra(g, d);
+    return { args: [l, f, ...rest], call: (x) => (C[name] as any)(x, l, f, ...rest), choices: name === 'newBlankKey' ? { 'timeline.newKeyHold': g.pick(['until-next', 'one-frame']) } : undefined };
+  };
+  const layerOnly = (fnc: (x: any, l: string, ...r: any[]) => unknown, extra: (g: PG, d: any) => unknown[] = () => []): PureGen => (g, d) => {
+    const l = g.layerId(d);
+    const rest = extra(g, d);
+    return { args: [l, ...rest], call: (x) => fnc(x, l, ...rest) };
+  };
+  /** One layer, a half of a pair most of the time where there is one. */
+  const pairLayer = (fnc: (x: any, l: string) => unknown): PureGen => (g, d) => {
+    const l = g.chance(0.75) && d.layers.some((y: any) => y.pair) ? g.layerId(d, (y) => !!y.pair) : g.layerId(d);
+    return { args: [l], call: (x) => fnc(x, l) };
+  };
+  const clipOf = (d: any, picks: any[]) => E.frameClip.clipFromCels(d, picks);
+  /** A clip made from vector layers that are not a pair (so every drawing in it can be stored in the case). */
+  const vecClip = (g: PG, d: any) => {
+    const ok = (l: any) => l.kind === 'vector' && !P.pairOf(d.layers, l) && l.cels.length > 0;
+    const picks: any[] = [];
+    for (let i = g.int(1, 3); i > 0; i--) {
+      const l = g.layer(d, ok);
+      if (!l) break;
+      for (let j = g.int(1, 3); j > 0; j--) picks.push({ layerId: l.id, celId: g.pick(l.cels as any[]).id });
+    }
+    return picks.length ? { clip: clipOf(structuredClone(d), picks), picks } : null;
+  };
+  const toIds = (x: any) => nameOf(x);
+  const targets = (t: any) => (t.ok ? { ok: true, layers: t.layers.map((l: any) => l.id) } : { ok: false, why: t.why });
+  const NAMEPOOL = ['Ink', '', '  ', '  Trim me  ', 'Run', 'Run copy', 'Run copy 2', 'Back', 'x'.repeat(70)];
+  const g_: Record<string, PureGen> = {
+    'edit-core.cloneDrawing': (g, d) => {
+      const ids = Object.keys(d.drawings);
+      if (!ids.length) return null;
+      const id = g.pick(ids);
+      return { args: [id], call: (x) => C.cloneDrawing(x.drawings[id]) };
+    },
+    'edit-core.ensureLength': (g, d) => {
+      const n = g.int(0, d.length + 12);
+      return { args: [n], call: (x) => void C.ensureLength(x, n) };
+    },
+    'edit-core.holdsUntilNext': (g) => ({ args: [], call: () => C.holdsUntilNext(), choices: { 'timeline.newKeyHold': g.pick(['until-next', 'one-frame']) } }),
+    'edit-core.newKeySpan': (g, d) => {
+      const l = g.layerId(d);
+      const f = g.frame(d, find(d, l));
+      const hold = g.pick([true, false, U]);
+      return { args: [l, f, hold], call: (x) => C.newKeySpan(x, find(x, l), f, hold === U ? undefined : (hold as boolean)), choices: { 'timeline.newKeyHold': g.pick(['until-next', 'one-frame']) } };
+    },
+    'edit-core.autoHeldAt': (g, d) => {
+      const held = g.layer(d, (y) => y.cels.some((c: any) => c.autoHold));
+      const l = held && g.chance(0.7) ? held : g.layer(d);
+      if (!l) return null;
+      const c = l.cels.filter((y: any) => y.autoHold);
+      const f = c.length && g.chance(0.8) ? (g.pick(c) as any).start + g.int(1, 4) : g.frame(d, l);
+      return { args: [l.id, f], call: (x) => toIds(C.autoHeldAt(find(x, l.id), f)) };
+    },
+    'edit-core.splitAutoHold': (g, d) => {
+      const l = g.layer(d, (y) => y.cels.length > 0);
+      if (!l) return null;
+      const held = l.cels.filter((c: any) => c.autoHold);
+      const c = held.length && g.chance(0.8) ? g.pick(held) : g.pick(l.cels);
+      const f = g.chance(0.8) ? c.start + g.int(1, Math.max(1, c.length - 1)) : g.frame(d, l);
+      const dr = g.pick([...Object.keys(d.drawings), 'newdraw']);
+      return { args: [l.id, c.id, f, dr], call: (x) => toIds(C.splitAutoHold(find(x, l.id), find(x, l.id).cels.find((y: any) => y.id === c.id), f, dr)) };
+    },
+    'edit-core.followEnd': (g, d) => {
+      // As it is called: the length has just changed, and `old` is what it was.
+      const was = d.length;
+      const now = Math.max(1, was + g.int(-3, 6));
+      return { args: [was], call: (x) => void C.followEnd(x, was), prep: (j) => void (j.length = now) };
+    },
+    'edit-core.newBlankKey': (g, d) => {
+      const l = g.layerId(d);
+      const f = g.frame(d, find(d, l));
+      const copy = g.chance(0.3);
+      return { args: [l, f, copy], call: (x) => C.newBlankKey(x, l, f, copy), choices: { 'timeline.newKeyHold': g.pick(['until-next', 'one-frame']) } };
+    },
+    'edit-core.duplicateKey': layerFrame('duplicateKey'),
+    'edit-core.copyEarlierKey': layerFrame('copyEarlierKey', () => []),
+    'edit-core.clearKey': layerFrame('clearKey'),
+    'edit-core.makeOwnDrawing': layerFrame('makeOwnDrawing'),
+    'edit-core.deleteKey': layerFrame('deleteKey'),
+    'edit-core.insertFrame': layerFrame('insertFrame'),
+    'edit-core.removeFrame': layerFrame('removeFrame'),
+    'edit-core.setExposure': (g, d) => {
+      const l = g.layerId(d);
+      const f = g.frame(d, find(d, l));
+      const n = g.int(0, 7);
+      const clash = g.pick(['push', 'trim', U]);
+      return { args: [l, f, n, clash], call: (x) => C.setExposure(x, l, f, n, clash === U ? undefined : (clash as any)) };
+    },
+    'edit-core.resizeCel': (g, d) => {
+      const l = g.layer(d, (y) => y.cels.length > 0);
+      if (!l) return null;
+      const c = g.pick(l.cels as any[]);
+      const n = g.pick([g.int(0, 9), 1, c.length, c.length + 1, 2.6]);
+      const clash = g.pick(['push', 'trim', U]);
+      const cid = g.chance(0.04) ? 'nocel' : c.id;
+      return { args: [l.id, cid, n, clash], call: (x) => C.resizeCel(x, l.id, cid, n, clash === U ? undefined : (clash as any)) };
+    },
+    'edit-core.moveCel': (g, d) => {
+      const l = g.layer(d, (y) => y.cels.length > 0);
+      if (!l) return null;
+      const c = g.pick(l.cels as any[]);
+      const start = g.pick([g.int(-1, d.length + 3), c.start, c.start + 1]);
+      const clash = g.pick(['push', 'trim', U]);
+      const to = g.chance(0.4) ? g.layerId(d) : U;
+      return { args: [l.id, c.id, start, clash, to], call: (x) => C.moveCel(x, l.id, c.id, start, clash === U ? undefined : (clash as any), to === U ? undefined : (to as string)) };
+    },
+    'edit-core.addVectorLayer': (g, d) => {
+      const a = g.pick([U, null, g.layerId(d)]);
+      const name = g.pick([U, 'Named', '']);
+      return { args: [a, name], call: (x) => C.addVectorLayer(x, a === U ? undefined : (a as any), name === U ? undefined : (name as string)), choices: { 'draw.newLayerMode': g.pick(['object', 'merge']) } };
+    },
+    'edit-core.defaultPixelSize': (g, d) => {
+      const a = g.pick([U, null, g.layerId(d)]);
+      return { args: [a], call: (x) => C.defaultPixelSize(x, a === U ? undefined : (a as any)) };
+    },
+    'edit-core.addPixelLayer': (g, d) => {
+      const a = g.pick([U, null, g.layerId(d)]);
+      const name = g.pick([U, 'Named']);
+      const ps = g.pick([U, 4, 16, 0]);
+      return { args: [a, name, ps], call: (x) => C.addPixelLayer(x, a === U ? undefined : (a as any), name === U ? undefined : (name as string), ps === U ? undefined : (ps as number)) };
+    },
+    'edit-core.deleteLayer': layerOnly((x, l) => C.deleteLayer(x, l)),
+    'edit-core.duplicateLayer': layerOnly((x, l) => C.duplicateLayer(x, l)),
+    'edit-core.renameLayer': layerOnly((x, l, n) => C.renameLayer(x, l, n), (g) => [g.pick(NAMEPOOL)]),
+    'edit-core.reorderLayer': layerOnly((x, l, to) => C.reorderLayer(x, l, to), (g, d) => [g.int(-2, d.layers.length + 2)]),
+    'edit-core.stepLayer': layerOnly((x, l, dir) => C.stepLayer(x, l, dir), (g) => [g.pick(['up', 'down'])]),
+    'edit-core.setLayerVisible': layerOnly((x, l, v) => C.setLayerVisible(x, l, v), (g) => [g.chance(0.5)]),
+    'edit-core.setLayerLocked': layerOnly((x, l, v) => C.setLayerLocked(x, l, v), (g) => [g.chance(0.5)]),
+    'edit-core.setLayerOnion': layerOnly((x, l, v) => C.setLayerOnion(x, l, v), (g) => [g.chance(0.5)]),
+    'edit-core.setLayerReference': layerOnly((x, l, v) => C.setLayerReference(x, l, v), (g) => [g.chance(0.5)]),
+    'edit-core.setLayerOpacity': layerOnly((x, l, v) => C.setLayerOpacity(x, l, v), (g) => [g.pick([0, 0.25, 0.5, 1, 1.5, -1])]),
+    'edit-core.setFps': (g) => {
+      const n = g.pick([0, 1, 12, 24, 60, 120, 300, 12.4, 12.6, -5]);
+      return { args: [n], call: (x) => C.setFps(x, n) };
+    },
+    'edit-core.setDocLength': (g, d) => {
+      const n = g.pick([0, 1, 5, d.length, d.length + 7, d.length - 3, 99999, 12.5]);
+      return { args: [n], call: (x) => C.setDocLength(x, n) };
+    },
+    'edit-core.addClip': (g, d) => {
+      const a = g.int(-2, d.length + 3);
+      const b = g.int(-2, d.length + 3);
+      const name = g.pick([U, 'Run', '  ', ' Spaced ']);
+      const loop = g.pick([U, true, false]);
+      return { args: [a, b, name, loop], call: (x) => C.addClip(x, a, b, name === U ? undefined : (name as string), loop === U ? undefined : (loop as boolean)) };
+    },
+    'edit-core.copyName': (g, d) => {
+      const n = g.chance(0.5) && d.clips.length ? g.pick(d.clips as any[]).name : g.pick(NAMEPOOL);
+      return { args: [n], call: (x) => C.copyName(x, n) };
+    },
+    'edit-core.duplicateClip': (g, d) => {
+      const id = d.clips.length && !g.chance(0.05) ? g.pick(d.clips as any[]).id : 'nope';
+      return { args: [id], call: (x) => C.duplicateClip(x, id) };
+    },
+    'edit-core.renameCel': (g, d) => {
+      const l = g.layer(d, (y) => y.cels.length > 0);
+      if (!l) return null;
+      const c = g.pick(l.cels as any[]);
+      const n = g.pick(['Hello', '  spaced  ', '', c.name ?? 'same', 'x'.repeat(80)]);
+      return { args: [l.id, c.id, n], call: (x) => C.renameCel(x, l.id, c.id, n) };
+    },
+    'edit-core.renameClip': (g, d) => {
+      const id = d.clips.length ? g.pick(d.clips as any[]).id : 'nope';
+      const n = g.pick(NAMEPOOL);
+      return { args: [id, n], call: (x) => C.renameClip(x, id, n) };
+    },
+    'edit-core.setClipRange': (g, d) => {
+      const id = d.clips.length ? g.pick(d.clips as any[]).id : 'nope';
+      const a = g.int(-2, d.length + 3);
+      const b = g.int(-2, d.length + 3);
+      return { args: [id, a, b], call: (x) => C.setClipRange(x, id, a, b) };
+    },
+    'edit-core.setClipLoop': (g, d) => {
+      const id = d.clips.length ? g.pick(d.clips as any[]).id : 'nope';
+      const v = g.chance(0.5);
+      return { args: [id, v], call: (x) => C.setClipLoop(x, id, v) };
+    },
+    'edit-core.setClipDirection': (g, d) => {
+      const id = d.clips.length ? g.pick(d.clips as any[]).id : 'nope';
+      const v = g.pick(['forward', 'reverse', 'pingpong', 'pingpong-reverse']);
+      return { args: [id, v], call: (x) => C.setClipDirection(x, id, v as any) };
+    },
+    'edit-core.setClipRepeat': (g, d) => {
+      const id = d.clips.length ? g.pick(d.clips as any[]).id : 'nope';
+      const v = g.pick(['forever', 1, 2, 3, 0, 0.5, -2, 2.4]);
+      return { args: [id, v], call: (x) => C.setClipRepeat(x, id, v as any) };
+    },
+    'edit-core.removeClip': (g, d) => {
+      const id = d.clips.length && !g.chance(0.1) ? g.pick(d.clips as any[]).id : 'nope';
+      return { args: [id], call: (x) => C.removeClip(x, id) };
+    },
+    'edit-core.addMarker': (g, d) => {
+      const f = g.int(-2, d.length + 3);
+      const n = g.pick([U, 'Hit', '  ']);
+      return { args: [f, n], call: (x) => C.addMarker(x, f, n === U ? undefined : (n as string)) };
+    },
+    'edit-core.renameMarker': (g, d) => {
+      const id = d.markers.length ? g.pick(d.markers as any[]).id : 'nope';
+      const n = g.pick(NAMEPOOL);
+      return { args: [id, n], call: (x) => C.renameMarker(x, id, n) };
+    },
+    'edit-core.moveMarker': (g, d) => {
+      const id = d.markers.length ? g.pick(d.markers as any[]).id : 'nope';
+      const f = g.int(-2, d.length + 3);
+      return { args: [id, f], call: (x) => C.moveMarker(x, id, f) };
+    },
+    'edit-core.removeMarker': (g, d) => {
+      const id = d.markers.length && !g.chance(0.1) ? g.pick(d.markers as any[]).id : 'nope';
+      return { args: [id], call: (x) => C.removeMarker(x, id) };
+    },
+    // offset-core
+    'offset-core.stepOf': layerOnly((x, l) => (find(x, l) ? O.stepOf(find(x, l)) : null)),
+    'offset-core.setOffset': (g, d) => {
+      const l = g.layerId(d);
+      const f = g.frame(d, find(d, l));
+      const to = g.pick([U, { x: g.int(-9, 9), y: g.int(-9, 9) }, { x: 0, y: 0 }, { x: 2.5, y: -3.5 }]);
+      return { args: [l, f, to], call: (x) => O.setOffset(x, l, f, to === U ? undefined : (to as any)) };
+    },
+    'offset-core.nudge': (g, d) => {
+      const l = g.layerId(d);
+      const f = g.frame(d, find(d, l));
+      const dx = g.int(-3, 3);
+      const dy = g.int(-3, 3);
+      return { args: [l, f, dx, dy], call: (x) => O.nudge(x, l, f, dx, dy) };
+    },
+    'offset-core.folderLayers': (g, d) => {
+      const fo = g.folderId(d);
+      const f = g.frame(d);
+      return { args: [fo, f], call: (x) => O.folderLayers(x, fo, f).map((l: any) => l.id) };
+    },
+    'offset-core.nudgeFolder': (g, d) => {
+      const fo = g.folderId(d);
+      const f = g.frame(d);
+      const dx = g.int(-3, 3);
+      const dy = g.int(-3, 3);
+      return { args: [fo, f, dx, dy], call: (x) => O.nudgeFolder(x, fo, f, dx, dy) };
+    },
+    'offset-core.resetFolder': (g, d) => {
+      const fo = g.folderId(d);
+      const f = g.frame(d);
+      return { args: [fo, f], call: (x) => O.resetFolder(x, fo, f) };
+    },
+    // tidyEnd
+    'tidyEnd.fitLength': () => ({ args: [], call: (x) => T.fitLength(x) }),
+    'tidyEnd.endCameIn': (g, d) => {
+      const was = g.int(0, d.length + 6);
+      return { args: [was], call: (x) => T.endCameIn(x, was) };
+    },
+    'tidyEnd.emptyTail': () => ({ args: [], call: (x) => T.emptyTail(x) }),
+    'tidyEnd.tidyEnd': () => ({ args: [], call: (x) => T.tidyEnd(x) }),
+    // inout and the play range
+    'inout.inOutRange': () => ({ args: [], call: (x) => I.inOutRange(x) }),
+    'inout.shiftInOut': (g, d) => {
+      const f = g.int(-1, d.length + 2);
+      const delta = g.pick([1, -1, 0, 2]);
+      return { args: [f, delta], call: (x) => void I.shiftInOut(x, f, delta) };
+    },
+    'range.withEnd': (g) => {
+      const length = g.int(1, 40);
+      const cur = g.pick([U, { start: g.int(0, length), end: g.int(0, length) }, { start: 0, end: length - 1 }]);
+      const end = g.pick(['in', 'out']);
+      const f = g.pick([g.int(-3, length + 3), 2.5, 0]);
+      return { args: [cur, length, end, f], call: () => E.range.withEnd(cur === U ? undefined : (cur as any), length, end as any, f) };
+    },
+    // keys
+    'keys.retimeKeys': (g, d) => {
+      const refs = g.refs(d);
+      const how = g.chance(0.6) ? { shift: g.pick([-4, -2, -1, 1, 2, 3, 6]) } : { scale: { anchor: g.int(0, 8), factor: g.pick([0.5, 0.75, 1.5, 2, 3, 1]) } };
+      const h: any = how;
+      const map = 'shift' in h ? (f: number) => f + h.shift : KY.scaleMap(h.scale.anchor, h.scale.factor);
+      return { args: [refs, how], call: (x) => KY.retimeKeys(x, refs, map) };
+    },
+    'keys.removeKeys': (g, d) => {
+      const refs = g.refs(d);
+      return { args: [refs], call: (x) => KY.removeKeys(x, refs) };
+    },
+    'keys.canShift': (g, d) => {
+      const refs = g.refs(d);
+      const by = g.pick([-3, -1, 1, 2, 5, 0]);
+      return { args: [refs, by], call: (x) => KY.canShift(x, refs, by) };
+    },
+    'keys.clampShift': (g, d) => {
+      const refs = g.refs(d);
+      const by = g.pick([-8, -3, -1, 1, 3, 9, 0]);
+      return { args: [refs, by], call: (x) => KY.clampShift(x, refs, by) };
+    },
+    'keys.firstFrameOf': (g, d) => {
+      const refs = [...g.refs(d), ...(g.chance(0.1) ? ['junk', 'c:nope:nope'] : [])];
+      return { args: [refs], call: (x) => KY.firstFrameOf(x, refs) ?? null };
+    },
+    'keys.layersOf': (g, d) => {
+      const refs = [...g.refs(d), ...(g.chance(0.1) ? ['junk'] : [])];
+      return { args: [refs], call: () => [...KY.layersOf(refs)] };
+    },
+    'keys.scaleMap': (g) => {
+      const anchor = g.int(0, 10);
+      const factor = g.pick([0.5, 0.75, 1.5, 2, 3, 1, 0.33]);
+      const frames = Array.from({ length: 8 }, () => g.int(0, 20));
+      return { args: [anchor, factor, frames], call: () => frames.map(KY.scaleMap(anchor, factor)) };
+    },
+    // effects: clip, masks, folders
+    'effects.setClip': layerOnly((x, l, on) => F.setClip(x, l, on), (g) => [g.chance(0.6)]),
+    'effects.setMask': layerOnly((x, l, m) => F.setMask(x, l, m), (g) => [g.pick(['show', 'hide', null])]),
+    'effects.useAsMask': layerOnly((x, l, s, m) => F.useAsMask(x, l, s, m), (g) => [g.pick(['below', 'all']), g.pick(['show', 'hide'])]),
+    'effects.addMask': layerOnly((x, l, m) => F.addMask(x, l, m), (g) => [g.pick(['show', 'hide'])]),
+    'effects.setMaskOn': (g, d) => {
+      const l = g.layerId(d, (y) => !!y.mask);
+      const on = g.chance(0.5);
+      return { args: [l, on], call: (x) => F.setMaskOn(x, l, on) };
+    },
+    'effects.flipMask': (g, d) => {
+      const l = g.layerId(d, (y) => !!y.mask);
+      return { args: [l], call: (x) => F.flipMask(x, l) };
+    },
+    'effects.makeFolder': (g, d) => {
+      const ids = [...new Set(Array.from({ length: g.int(1, 3) }, () => g.layerId(d)))];
+      const name = g.pick([U, 'Named']);
+      return { args: [ids, name], call: (x) => F.makeFolder(x, ids, name === U ? undefined : (name as string)) };
+    },
+    'effects.ungroupFolder': (g, d) => {
+      const f = g.folderId(d);
+      return { args: [f], call: (x) => F.ungroupFolder(x, f) };
+    },
+    'effects.setFolderProps': (g, d) => {
+      const f = g.folderId(d);
+      const props = g.pick([{ name: 'Renamed' }, { name: '  ' }, { visible: false }, { visible: true }, { opacity: 0.4 }, { opacity: 3 }, { name: 'N', visible: false, opacity: 0.5 }, {}]);
+      return { args: [f, props], call: (x) => F.setFolderProps(x, f, props) };
+    },
+    'effects.moveLayerInto': (g, d) => {
+      const l = g.layerId(d);
+      const to = g.int(-2, d.layers.length + 2);
+      const fo = g.chance(0.4) ? null : g.folderId(d);
+      return { args: [l, to, fo], call: (x) => F.moveLayerInto(x, l, to, fo) };
+    },
+    'effects.moveNode': (g, d) => {
+      const a = g.node(d);
+      const b = g.node(d);
+      const w = g.pick(['above', 'below', 'into', 'into-bottom']);
+      return { args: [a, b, w], call: (x) => F.moveNode(x, a, b, w as any) };
+    },
+    'effects.siblingOf': (g, d) => {
+      const n = g.node(d);
+      const dir = g.pick(['up', 'down']);
+      return { args: [n, dir], call: (x) => F.siblingOf(x, n, dir as any) };
+    },
+    'effects.stepNode': (g, d) => {
+      const n = g.node(d);
+      const dir = g.pick(['up', 'down']);
+      return { args: [n, dir], call: (x) => F.stepNode(x, n, dir as any) };
+    },
+    'effects.outdentNode': (g, d) => {
+      const n = g.node(d);
+      return { args: [n], call: (x) => F.outdentNode(x, n) };
+    },
+    'effects.nestNode': (g, d) => {
+      const n = g.node(d);
+      return { args: [n], call: (x) => F.nestNode(x, n) };
+    },
+    'effects.pruneFolders': (g, d) => {
+      const i = g.int(0, d.layers.length - 1);
+      const how = g.int(0, 3);
+      return {
+        args: [],
+        call: (x) => void F.pruneFolders(x),
+        prep: (j) => {
+          if (how === 0 && j.layers[i]) delete j.layers[i].folder;
+          if (how === 1) (j.folders ??= {}).ghost = { id: 'ghost', name: 'Ghost', visible: true, opacity: 1 };
+          if (how === 2 && j.folders) for (const f of Object.values(j.folders) as any[]) f.parent = f.parent ?? (g.chance(0.5) ? 'missing' : undefined);
+        },
+      };
+    },
+    'effects.stepLayerThroughFolders': (g, d) => {
+      const l = g.layerId(d);
+      const dir = g.pick(['up', 'down']);
+      return { args: [l, dir], call: (x) => F.stepLayerThroughFolders(x, l, dir as any) };
+    },
+    'effects.tidyFolders': (g, d) => {
+      const l = g.pick([U, g.layerId(d)]);
+      const a = g.int(0, d.layers.length - 1);
+      const b = g.int(0, d.layers.length - 1);
+      const swap = g.chance(0.75);
+      // Now and then two layers trade places first, so a folder is in more than one piece.
+      return {
+        args: [l],
+        call: (x) => void F.tidyFolders(x, l === U ? undefined : (l as string)),
+        prep: (j) => {
+          if (swap && j.layers[a] && j.layers[b]) [j.layers[a], j.layers[b]] = [j.layers[b], j.layers[a]];
+        },
+      };
+    },
+    // pairs
+    'pairs.pairOf': pairLayer((x, l) => nameOf(P.pairOf(x.layers, find(x, l)))),
+    'pairs.halvesOf': pairLayer((x, l) => {
+      const h = P.halvesOf(x.layers, find(x, l));
+      return h ? { vector: h.vector.id, pixel: h.pixel.id } : null;
+    }),
+    'pairs.sitTogether': (g, d) => {
+      const a = g.layerId(d);
+      const b = g.chance(0.6) ? (find(d, a)?.pair ?? g.layerId(d)) : g.layerId(d);
+      return { args: [a, b], call: (x) => (find(x, a) && find(x, b) ? P.sitTogether(x.layers, find(x, a), find(x, b)) : null) };
+    },
+    'pairs.topAndBottom': (g, d) => {
+      const a = g.layerId(d);
+      const b = g.chance(0.6) ? (find(d, a)?.pair ?? g.layerId(d)) : g.layerId(d);
+      return { args: [a, b], call: (x) => (find(x, a) && find(x, b) ? (({ top, bottom }) => ({ top: top.id, bottom: bottom.id }))(P.topAndBottom(x.layers, find(x, a), find(x, b))) : null) };
+    },
+    'pairs.allPairs': () => ({ args: [], call: (x) => P.allPairs(x.layers).map(({ top, bottom }: any) => ({ top: top.id, bottom: bottom.id })) }),
+    'pairs.siblingName': (g) => {
+      const name = g.pick(['Ink', 'Ink (pixels)', 'Ink (vectors)  ', '', '(pixels)', 'Far (VECTORS)', 'a (b) (pixels)']);
+      const kind = g.pick(['vector', 'pixel']);
+      return { args: [name, kind], call: () => P.siblingName(name, kind as any) };
+    },
+    'pairs.linkPair': (g, d) => {
+      const a = g.layerId(d, (y) => y.kind === 'vector');
+      const b = g.chance(0.7) ? g.layerId(d, (y) => y.kind === 'pixel') : g.layerId(d, drawKind);
+      return { args: [a, b], call: (x) => (find(x, a) && find(x, b) ? P.linkPair(find(x, a), find(x, b)) : null) };
+    },
+    'pairs.unlinkPair': (g, d) => {
+      const l = g.layerId(d, (y) => !!y.pair);
+      return { args: [l], call: (x) => P.unlinkPair(x.layers, l) };
+    },
+    'pairs.sanitisePairs': (g, d) => {
+      const picks = Array.from({ length: g.int(1, 3) }, () => [g.int(0, d.layers.length - 1), g.pick(['gone', 'self', 'other'])] as const);
+      const other = g.int(0, d.layers.length - 1);
+      return {
+        args: [],
+        call: (x) => void P.sanitisePairs(x.layers),
+        // Links that are not real pairs: a name that is not there, itself, a layer that does not link back.
+        prep: (j) => {
+          for (const [i, how] of picks) {
+            const l = j.layers[i];
+            if (!l) continue;
+            l.pair = how === 'gone' ? 'gone' : how === 'self' ? l.id : (j.layers[other]?.id ?? 'gone');
+          }
+        },
+      };
+    },
+    'pairs.withHalf': pairLayer((x, l) => P.withHalf(x.layers, l)),
+    'pairs.hasPairs': () => ({ args: [], call: (x) => P.hasPairs(x) }),
+    'pairs.halfTogether': pairLayer((x, l) => nameOf(P.halfTogether(x.layers, find(x, l)))),
+    'pairs.gatherHalf': (g, d) => {
+      const moved = g.layerId(d);
+      const other = g.chance(0.7) ? (find(d, moved)?.pair ?? g.layerId(d)) : g.layerId(d);
+      const side = g.pick(['below', 'above']);
+      return { args: [moved, other, side], call: (x) => void P.gatherHalf(x.layers, moved, other, side as any) };
+    },
+    // frame clips
+    'frameClip.clipFromCels': (g, d) => {
+      const picks: any[] = [];
+      for (let i = g.int(1, 3); i > 0; i--) {
+        const l = g.layer(d, (y) => y.cels.length > 0);
+        if (!l) break;
+        for (let j = g.int(1, 3); j > 0; j--) picks.push({ layerId: l.id, celId: g.pick(l.cels as any[]).id });
+      }
+      if (g.chance(0.05)) picks.push({ layerId: 'nope', celId: 'nope' });
+      return { args: [picks], call: (x) => FC.clipFromCels(x, picks) };
+    },
+    'frameClip.clipFromRefs': (g, d) => {
+      const refs = [...g.refs(d, 4), ...(g.chance(0.15) ? ['p:L:prop:cel', 'junk'] : [])];
+      return { args: [refs], call: (x) => FC.clipFromRefs(x, refs) };
+    },
+    'frameClip.clipFromFrame': (g, d) => {
+      const l = g.layerId(d);
+      const f = g.frame(d, find(d, l));
+      return { args: [l, f], call: (x) => FC.clipFromFrame(x, l, f) };
+    },
+    'frameClip.targetLayers': (g, d) => {
+      const v = vecClip(g, d);
+      if (!v?.clip) return null;
+      const start = g.pick([g.layerId(d), U, null]);
+      return { args: [v.clip, start], call: (x) => targets(FC.targetLayers(x, structuredClone(v.clip!), start === U ? undefined : (start as any))) };
+    },
+    'frameClip.sourceLayers': (g, d) => {
+      const v = vecClip(g, d);
+      if (!v?.clip) return null;
+      return { args: [v.clip], call: (x) => targets(FC.sourceLayers(x, structuredClone(v.clip!))) };
+    },
+    'frameClip.landsOnKeys': (g, d) => {
+      const v = vecClip(g, d);
+      if (!v?.clip) return null;
+      const ids = v.clip.layers.map(() => g.layerId(d, isVecLayer));
+      const at = g.int(-1, d.length + 2);
+      return { args: [v.clip, ids, at], call: (x) => FC.landsOnKeys(structuredClone(v.clip!), ids.map((i) => find(x, i)).filter(Boolean), at) };
+    },
+    'frameClip.pasteClip': (g, d) => {
+      const v = vecClip(g, d);
+      if (!v?.clip) return null;
+      const ids: string[] = [];
+      const start = d.layers.map((l: any) => l.id).indexOf(g.layerId(d, isVecLayer));
+      for (let i = 0; i < v.clip.layers.length; i++) {
+        const l = d.layers[start - i];
+        if (!l || l.kind !== 'vector') return null;
+        ids.push(l.id);
+      }
+      const at = g.int(-1, d.length + 3);
+      const clash = g.pick(['push', 'trim']);
+      return { args: [v.clip, ids, at, clash], call: (x) => FC.pasteClip(x, structuredClone(v.clip!), ids.map((i) => find(x, i)), at, clash as any) };
+    },
+  };
+  return g_;
+}
+
+const isVecLayer = (l: any) => l.kind === 'vector';
+
+/** Functions that only have something to do in some documents get more cases from those. */
+function boost(fn: string, doc: string): number {
+  const f = fn.replace(/^[^.]*\./, '');
+  const m = fn.split('.')[0];
+  if (m === 'pairs' || f === 'clipFromCels' || f === 'stepLayer' || f === 'duplicateLayer' || f === 'reorderLayer') return doc === 'h-pair' ? 14 : 0;
+  if (m === 'frameClip') return doc === 'h-basic' ? 8 : doc === 'h-pair' ? 4 : 0;
+  if (['setMaskOn', 'flipMask', 'setClip', 'setMask', 'useAsMask', 'addMask'].includes(f)) return doc === 'h-folders' ? 14 : doc === 'kitchen-sink' ? 5 : 0;
+  if (m === 'effects' || m === 'offset-core') return doc === 'h-folders' ? 16 : doc === 'kitchen-sink' || doc === 'nested' ? 4 : 0;
+  if (m === 'keys') return doc === 'h-effects' ? 10 : doc === 'h-basic' ? 6 : 0;
+  if (m === 'tidyEnd') return doc === 'h-tail' ? 14 : doc === 'h-single' || doc === 'h-basic' ? 6 : 0;
+  if (m === 'inout' || m === 'range') return doc === 'h-single' ? 10 : doc === 'h-basic' ? 8 : 0;
+  if (['makeOwnDrawing', 'splitAutoHold', 'newBlankKey', 'autoHeldAt', 'followEnd', 'setExposure', 'resizeCel', 'moveCel'].includes(f)) return doc === 'h-basic' ? 8 : 0;
+  if (/Clip|Marker|copyName/.test(f)) return doc === 'h-basic' ? 8 : doc === 'h-editing' ? 2 : 0;
+  return 0;
+}
+
+/** How many cases a function gets from each document (docs are cycled through, so each function sees them all). */
+const PER_DOC = 3;
+
+async function pureCases(): Promise<PureCase[]> {
+  const out: PureCase[] = [];
+  const small = DOCS.filter((d) => d.small);
+  const E0 = await fresh();
+  const names = Object.keys(pureGens(E0));
+  let skipped = 0;
+  let fnIndex = 0;
+  for (const fn of names) {
+    fnIndex++;
+    for (const [di, def] of small.entries()) {
+      for (let k = 0; k < PER_DOC + boost(fn, def.name); k++) {
+        const E = await freshOnce();
+        E.choices.resetChoices();
+        E.ids();
+        const gen = pureGens(E)[fn];
+        const g = new PG(E, 1000 * fnIndex + 17 * di + k + 1);
+        let pristine = mat(clone(def.start));
+        let made: Made | null = null;
+        // A few tries: some picks have nothing to work on in this document.
+        for (let t = 0; t < 4 && !made; t++) made = gen(g, pristine);
+        if (!made) {
+          skipped++;
+          continue;
+        }
+        let docJ = def.start;
+        if (made.prep) {
+          docJ = clone(def.start);
+          made.prep(docJ);
+          pristine = mat(clone(docJ));
+        }
+        const choices = made.choices ?? {};
+        for (const [id, v] of Object.entries(choices)) E.choices.setChoice(id, v);
+        E.ids();
+        const work = structuredClone(pristine);
+        let ret: unknown;
+        try {
+          ret = made.call(work);
+        } catch (e) {
+          skipped++;
+          thrown.add(`${fn}: ${(e as Error).message}`);
+          continue;
+        }
+        out.push({ fn, choices, doc: docJ, args: made.args, ret: ret === undefined ? null : plain(ret), doc_out: plain(work) });
+      }
+    }
+  }
+  E0.docm.setUidSource(null);
+  skipCount = skipped;
+  return out;
+}
+
+let skipCount = 0;
+const thrown = new Set<string>();
+let cachedEnv: Env | null = null;
+/** One fresh module graph for the whole pure run (the cases do not share state: choices are set each time and ids restart). */
+async function freshOnce(): Promise<Env> {
+  if (!cachedEnv) cachedEnv = await fresh();
+  return cachedEnv;
+}
+
+// ---------------------------------------------------------------- walk plan
+
+/** Seeded walks: [document, how many of them]. */
+const WALKS: [string, number][] = [
+  ['kitchen-sink', 9], ['template-run-cycle', 3], ['template-sparkle-fx', 2], ['template-hero-sprites', 3], ['template-puppet', 2], ['template-camera-parallax', 2], ['template-blink', 2],
+  ['tweens', 3], ['offsets', 3], ['camera', 2], ['nested', 2], ['deep', 1],
+  ['h-basic', 9], ['h-pair', 8], ['h-folders', 8], ['h-effects', 5], ['h-single', 3], ['h-tail', 3], ['h-still', 2], ['h-editing', 3], ['h-shared', 3],
+];
+
+const CHOICE_SETS: Record<string, string>[] = [
+  {},
+  { 'timeline.tidyEnd': 'keep' },
+  { 'timeline.tidyEnd': 'tidy', 'timeline.newKeyHold': 'one-frame' },
+  { 'timeline.newKeyHold': 'one-frame', 'timeline.pasteOver': 'cover' },
+  { 'timeline.holdLonger': 'cover', 'effects.maskLeavesFolder': 'plain' },
+  { 'effects.maskLeavesFolder': 'keep', 'draw.newLayerMode': 'merge' },
+];
+
+function walkScripts(): ScriptSpec[] {
+  const out: ScriptSpec[] = [];
+  let seed = 4000;
+  for (const [doc, n] of WALKS) {
+    const layers: any[] = docOf(doc).layers;
+    for (let i = 0; i < n; i++) {
+      seed++;
+      const r = seeded(seed);
+      const active = layers.length ? layers[Math.floor(r() * layers.length)].id : null;
+      const frame = Math.floor(r() * Math.max(1, docOf(doc).length));
+      const choices = CHOICE_SETS[Math.floor(r() * CHOICE_SETS.length)];
+      out.push({ name: `walk-${doc}-${i + 1}`, doc, ui: { frame, activeLayerId: active }, choices, walk: { seed, count: 25 + Math.floor(r() * 16) } });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- writing
+
+const write = (file: string, data: unknown) => writeFileSync(join(OUT, `${file}.json.gz`), gzipSync(JSON.stringify(data) + '\n', { level: 9, mtime: 0 } as never));
+
+describe.skipIf(!run)('native timeline editing goldens', () => {
+  it('writes them', async () => {
+    rmSync(OUT, { recursive: true, force: true });
+    mkdirSync(OUT, { recursive: true });
+    buildDocs();
+    handScripts();
+    const all = [...SCRIPTS, ...walkScripts()];
+    const index: any = { scripts: [], docs: DOCS.map((d) => ({ name: d.name, bytes: JSON.stringify(d.start).length })) };
+    let steps = 0;
+    for (const spec of all) {
+      const done = await runSpec(spec);
+      steps += done.steps;
+      write(`script-${spec.name}`, done.file);
+      index.scripts.push({ name: spec.name, doc: spec.doc, steps: done.steps, walk: !!spec.walk });
+    }
+    const cases = await pureCases();
+    write('core', cases);
+    const perFn: Record<string, number> = {};
+    for (const c of cases) perFn[c.fn] = (perFn[c.fn] ?? 0) + 1;
+    index.core = perFn;
+    write('index', index);
+    process.stderr.write(`timeline-edit goldens: ${all.length} scripts (${SCRIPTS.length} written, ${all.length - SCRIPTS.length} walks), ${steps} steps, ${cases.length} pure cases over ${Object.keys(perFn).length} functions, ${skipCount} skipped, ${threw} walk steps threw, Math.random called ${randomCalls} times\nfunctions that threw on some inputs (those cases are left out): ${[...thrown].join(' | ')}\n`);
+  }, 1_200_000);
+});

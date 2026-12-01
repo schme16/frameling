@@ -107,6 +107,8 @@ pub struct CanvasView {
     pub unsupported: Vec<String>,
     /// Show the drawing times in the corner.
     pub stats_visible: bool,
+    /// The clip picked in the timeline: playing, and First and Last frame, keep to it. The host sets it each frame.
+    pub clip_id: Option<String>,
     shared: Rc<Shared>,
     queue: Queue,
     wheel: WheelStream,
@@ -175,6 +177,7 @@ impl CanvasView {
             wants_open: false,
             unsupported: Vec::new(),
             stats_visible: false,
+            clip_id: None,
             shared: Rc::new(Shared::default()),
             queue: Default::default(),
             wheel: WheelStream::new(NotchLearner::default()),
@@ -373,11 +376,11 @@ impl CanvasView {
             Act::PrevFrame => self.go_to(store, store.ui().frame - 1.0),
             Act::NextFrame => self.go_to(store, store.ui().frame + 1.0),
             Act::FirstFrame => {
-                let r = playback::play_range(store.doc(), None);
+                let r = playback::play_range(store.doc(), self.clip_id.as_deref());
                 self.go_to(store, r.start);
             }
             Act::LastFrame => {
-                let r = playback::play_range(store.doc(), None);
+                let r = playback::play_range(store.doc(), self.clip_id.as_deref());
                 self.go_to(store, r.end);
             }
             Act::PrevKey | Act::NextKey => {
@@ -583,7 +586,7 @@ impl CanvasView {
             return;
         }
         let doc = store.doc().clone_for_play();
-        let st = PlayState { doc: &doc, clip_id: None, loop_playback, ping_pong, frame };
+        let st = PlayState { doc: &doc, clip_id: self.clip_id.as_deref(), loop_playback, ping_pong, frame };
         let u = if self.playback.is_running() { self.playback.tick(&st, self.now_ms) } else { self.playback.begin(&st, self.now_ms) };
         if u.frame.is_some() || u.stopped {
             store.set_ui(UiPatch { frame: u.frame, playing: u.stopped.then_some(false), ..Default::default() });

@@ -34,11 +34,30 @@ pub struct TlState {
     pub keys: BTreeSet<String>,
     /// Folders shut in the layer list (this session only).
     pub shut: BTreeSet<String>,
+    /// A name box that is open right now (a new clip or marker, a layer or a drawing being renamed).
+    pub editing: Option<Editing>,
+    /// Moving a drawing (Ctrl+Alt+arrows) moves the whole folder it is in instead, so the group moves together.
+    pub move_folder: bool,
+}
+
+/// What a name box is for: a clip, a marker, a layer or a drawing (a key), and which one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Editing {
+    pub kind: EditKind,
+    pub id: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditKind {
+    Clip,
+    Marker,
+    Layer,
+    Cel,
 }
 
 impl Default for TlState {
     fn default() -> TlState {
-        TlState { cw: DEFAULT_CW, clip_id: None, open: BTreeSet::new(), keys: BTreeSet::new(), shut: BTreeSet::new() }
+        TlState { cw: DEFAULT_CW, clip_id: None, open: BTreeSet::new(), keys: BTreeSet::new(), shut: BTreeSet::new(), editing: None, move_folder: false }
     }
 }
 
