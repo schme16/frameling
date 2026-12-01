@@ -76,9 +76,33 @@ describe('built-in themes', () => {
     }
   });
 
-  it('only a few themes have non-gold chosen states and a surround pattern, and copies keep it', () => {
-    expect(CHOSEN_FROM_PALETTE.size).toBeLessThan(BUILT_IN_THEMES.length / 2);
+  it('keeps gold for the two defaults and the extra-contrast pair; every other gold-free theme is listed as taking its own colour', () => {
+    for (const id of [DEFAULT_DARK, DEFAULT_LIGHT, 'lantern-night', 'sunbeam']) expect(CHOSEN_FROM_PALETTE.has(id), id).toBe(false);
     for (const id of CHOSEN_FROM_PALETTE) expect(getBuiltIn(id), id).toBeDefined();
+    // Gold (hue 35 to 50, bright) only for themes not in the list: the list and the colours agree.
+    for (const t of BUILT_IN_THEMES) {
+      const [h, s, l] = hexToHsl(t.tokens['chosen-bg']);
+      const gold = h >= 35 && h <= 50 && s > 0.8 && l > 0.5;
+      if (CHOSEN_FROM_PALETTE.has(t.id)) expect(gold, `${t.id} is listed as its own colour but is gold`).toBe(false);
+    }
+  });
+
+  it('gives every theme an accent of its own: no two share one, and the two defaults differ in hue', () => {
+    const seen = new Map<string, string>();
+    for (const t of BUILT_IN_THEMES) {
+      const a = t.tokens.accent.toLowerCase();
+      expect(seen.get(a), `${t.id} and ${seen.get(a)} share ${a}`).toBeUndefined();
+      seen.set(a, t.id);
+    }
+    const dark = hexToHsl(getBuiltIn(DEFAULT_DARK)!.tokens.accent)[0];
+    const light = hexToHsl(getBuiltIn(DEFAULT_LIGHT)!.tokens.accent)[0];
+    const apart = Math.min(Math.abs(dark - light), 360 - Math.abs(dark - light));
+    expect(apart).toBeGreaterThan(40);
+    // The lit row in a drop-down is the accent: it stands apart from the panel behind the list, in every theme.
+    for (const t of BUILT_IN_THEMES) expect(contrast(t.tokens.accent, t.tokens['panel-2']), t.id).toBeGreaterThanOrEqual(3);
+  });
+
+  it('only a few themes have a surround pattern, and copies keep it', () => {
     expect(surroundFor({ id: 'ice-camo' })).toBe('camo');
     expect(surroundFor({ id: 'custom-1', basedOn: 'glacier-grid' })).toBe('camo');
     expect(surroundFor({ id: 'lavender-hum' })).toBeNull();

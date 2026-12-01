@@ -94,7 +94,7 @@
     --shadow: 0 8px 28px rgb(60 40 20 / 16%);
     --shadow-small: 0 2px 8px rgb(60 40 20 / 12%);
     --danger: #c93d3d;
-    --accent: #6f4de6;
+    --accent: #b04f22;
     --focus: #a86200;
     --ok: #2f9e79;
     --cel-key: #8a68f2;
@@ -121,7 +121,7 @@
   --shadow: 0 8px 28px rgb(60 40 20 / 16%);
   --shadow-small: 0 2px 8px rgb(60 40 20 / 12%);
   --danger: #c93d3d;
-  --accent: #6f4de6;
+  --accent: #b04f22;
   --focus: #a86200;
   --ok: #2f9e79;
   --cel-key: #8a68f2;
@@ -200,30 +200,40 @@ select {
      room; one that must shrink with a narrow column says min-width: 0 for itself. */
   min-width: var(--fit-w, 0px);
 }
-/* A drop-down nobody styled keeps the browser's own box (square, grey, one line) rather than the rounded, see-through one
-   base-select starts from. A rule that styles it overrides these, as before. */
-select {
-  min-height: 0;
-  padding: 0;
+/* Every drop-down is one themed box: rounded, the second panel shade for its fill, the line colour for its border, a chevron, the
+   focus ring. The words sit in the middle of the box from top to bottom, and the room before the words is the room after the
+   arrow (--sel-px), so the box reads the same wherever it sits. Its height follows its own font size (so a small drop-down in a
+   tight row is a small box, a normal one a normal box). The selector carries an id's weight on purpose: it beats every
+   component's own select rule, so no drop-down is left plain or square. A component still says where the box goes and how wide
+   it is (width, flex, min-width), just not what it looks like. */
+select:not(#_, .sb-select select) {
+  --sel-px: 10px;
+  box-sizing: border-box;
+  align-items: center;
   gap: 0;
-  border: 1px solid light-dark(#767676, #858585);
-  border-radius: 0;
-  background-color: light-dark(#fff, #3b3b3b);
+  height: auto;
+  min-height: 0;
+  /* Half a pixel more above than below: the words of a font sit a little high in their line, so this puts them in the middle. */
+  padding: calc(0.4em + 0.5px) var(--sel-px) calc(0.4em - 0.5px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background-color: var(--panel-2);
+  color: var(--text);
+  line-height: 1.3;
   white-space: nowrap;
   overflow: clip;
+}
+select:not(#_, .sb-select select):hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--text) 35%, var(--line));
+}
+select:not(#_, .sb-select select):focus-visible {
+  border-color: var(--focus);
 }
 select:disabled {
   opacity: 0.6;
 }
-/* The room the browser's own box leaves before the words (4px) and above and below them (the box is a line and 2px tall). */
-select::before {
-  content: '';
-  flex: none;
-  width: 4px;
-  height: calc(1lh + 2px);
-}
-/* Words too long for the box are cut at the arrow, as the browser's own box did, instead of running under it: a patch the
-   colour of the box sits over the end of the words, and the arrow sits over the patch. */
+/* Words too long for the box are cut at the arrow instead of running under it: a patch the colour of the box sits over the end of
+   the words, and the arrow sits over the patch. */
 select {
   position: relative;
 }
@@ -232,22 +242,24 @@ select::after {
   position: absolute;
   inset-block: 0;
   inset-inline-end: 0;
-  width: 16px;
+  width: calc(var(--sel-px, 10px) + 16px);
   background-color: inherit;
   border-radius: inherit;
   pointer-events: none;
 }
 select::picker-icon {
-  position: relative;
+  /* Fixed to the end of the box, so a box too narrow for its words cuts the words and never pushes the arrow out. It ends as far
+     from the edge as the words begin (the box's padding). */
+  position: absolute;
+  inset-inline-end: var(--sel-px, 10px);
+  top: 50%;
+  translate: 0 -50%;
   z-index: 1;
   content: '';
   display: block;
-  flex: none;
-  align-self: center;
   width: 10px;
   height: 10px;
-  /* The arrow sits 5px in from the edge whatever the box's own padding is (src/ui/selectFit.ts hands over --pad-end). */
-  margin-inline-end: calc(4px - var(--pad-end, 8px));
+  margin: 0;
   background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 3.2 5 6.8l3.5-3.6' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
   transition: none;
@@ -263,9 +275,9 @@ select::picker-icon {
      it on whichever side has more room, which flipped it up for a box in the middle of the window). */
   position-try-order: normal;
   position-try-fallbacks: flip-block;
-  padding: 0;
+  padding: 4px;
   border: 1px solid var(--line);
-  border-radius: 0;
+  border-radius: var(--radius-small);
   background: var(--panel-2);
   color: var(--text);
   box-shadow: var(--shadow-small);
@@ -276,8 +288,10 @@ select optgroup {
 select option {
   display: flex;
   align-items: center;
-  min-height: 26px;
-  padding: 0 12px;
+  min-height: 28px;
+  /* The words start where they do in the closed box: the list's border and padding, then this, add up to the box's. */
+  padding: 0 calc(var(--sel-px, 10px) - 4px);
+  border-radius: 5px;
   background: transparent;
   color: inherit;
   white-space: nowrap;
