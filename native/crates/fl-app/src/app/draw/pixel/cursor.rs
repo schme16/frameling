@@ -6,7 +6,7 @@ use fl_dab::path::sampler_for;
 use fl_dab::spec::{DabBrush, TipShape};
 use fl_doc::jv::{f_or, s};
 use fl_doc::store::Store;
-use fl_pixel::px::{brush_spans, doc_to_pixel};
+use fl_pixel::px::{brush_spans_at, doc_to_pixel};
 
 /// Past this many rows a footprint is one smooth outline, not a square for each pixel.
 const GRID_ROWS: usize = 24;
@@ -53,7 +53,7 @@ impl Draw {
         let size = |n: f64| fl_pixel::px::pixel_size_through_camera(n, o.view_factor) as f64;
         let colour = Some(store.ui().color.clone());
         let cells = |n: f64, fill: Option<String>| {
-            let spans = brush_spans(n, o.brush_shape);
+            let spans = brush_spans_at(n, o.brush_shape, o.even_anchor);
             let mut out = Vec::new();
             for sp in &spans {
                 for x in sp.x0..=sp.x1 {

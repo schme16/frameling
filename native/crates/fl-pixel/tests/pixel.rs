@@ -478,6 +478,7 @@ fn gradients_work_out_the_same_positions_ramps_and_colours() {
             dither: fl_pixel::dither::GradientDither::Classic,
             palette: strs(&c["palette"]),
             painted_only: false,
+            keep_under: false,
         };
         let r = spec.ramp();
         let wc: Vec<[u8; 4]> = c["out"]["colors"].as_array().unwrap().iter().map(rgba).collect();
@@ -502,6 +503,7 @@ fn gradients_work_out_the_same_positions_ramps_and_colours() {
             dither: fl_pixel::dither::GradientDither::of(s["dither"].as_str().unwrap()).unwrap(),
             palette: strs(&s["palette"]),
             painted_only: s["paintedOnly"].as_bool().unwrap(),
+            keep_under: false,
         };
         let mut ink = Ink::gradient(spec);
         let mut i = 0;
@@ -685,5 +687,91 @@ fn selection_edges_grow_shrink_and_feather_the_same() {
             (Some(s), Some(w)) => assert_eq!(*s, b64(&json!(w)), "{name} {way} {r} cover"),
             (g, w) => panic!("{name} {way} {r}: soft {:?} vs {w:?}", g.as_ref().map(|s| s.len())),
         }
+    }
+}
+
+// fb-brush-anchor: an even brush puts the pointer's pixel in its lower right quarter, as Aseprite and Piskel do; odd ones stay centred.
+#[test]
+fn an_even_brush_reaches_up_and_left_of_the_pointer() {
+    use fl_pixel::px::{brush_spans, brush_spans_at, EvenAnchor};
+    let cells = |sp: &[fl_pixel::px::Span]| -> Vec<(i64, i64)> { sp.iter().flat_map(|s| (s.x0..=s.x1).map(move |x| (x, s.y))).collect() };
+    let two = cells(&brush_spans_at(2.0, BrushShape::Square, EvenAnchor::LowerRight));
+    assert_eq!(two, vec![(-1, -1), (0, -1), (-1, 0), (0, 0)], "2x2: the pointer's pixel (0, 0) is the lower right one");
+    let four = cells(&brush_spans_at(4.0, BrushShape::Square, EvenAnchor::LowerRight));
+    assert_eq!((four.iter().map(|c| c.0).min(), four.iter().map(|c| c.0).max()), (Some(-2), Some(1)), "4x4 reaches two up and left, one down and right");
+    // The old way is still there, and odd sizes and a brush of 1 don't move.
+    assert_eq!(brush_spans_at(2.0, BrushShape::Square, EvenAnchor::UpperLeft), brush_spans(2.0, BrushShape::Square));
+    for n in [1.0, 3.0, 5.0, 9.0] {
+        assert_eq!(brush_spans_at(n, BrushShape::Round, EvenAnchor::LowerRight), brush_spans(n, BrushShape::Round), "size {n}");
+    }
+    // A round brush keeps its shape, only moved.
+    let r = brush_spans_at(6.0, BrushShape::Round, EvenAnchor::LowerRight);
+    let o = brush_spans(6.0, BrushShape::Round);
+    assert!(r.iter().zip(&o).all(|(a, b)| a.y == b.y - 1 && a.x0 == b.x0 - 1 && a.x1 == b.x1 - 1));
+}
+
+// fb-gradient-keep-under: a see-through step of the gradient leaves the pixel under it alone, unless it is told to replace.
+#[test]
+fn a_see_through_gradient_step_keeps_what_is_underneath() {
+    use fl_pixel::gradient::*;
+    let spec = |keep: bool| GradientSpec {
+        shape: GradientShape::Linear,
+        line: GradientLine { x0: 0.0, y0: 0.0, x1: 10.0, y1: 0.0 },
+        from: [200, 0, 0, 255],
+        to: [0, 0, 200, 0],
+        colours: GradientColours::of("blend"),
+        dither: fl_pixel::dither::GradientDither::Classic,
+        palette: vec![],
+        painted_only: false,
+        keep_under: keep,
+    };
+    let under = [10, 20, 30, 255];
+    let (kept, replaced) = (spec(true), spec(false));
+    let ramp = kept.ramp();
+    // At the far end the colour is the see-through one: kept leaves the pixel, replace writes it clear.
+    assert_eq!(kept.colour(&ramp, 10, 0, under), None);
+    assert_eq!(replaced.colour(&replaced.ramp(), 10, 0, under).map(|c| c[3]), Some(0));
+    // Where it is coloured both paint.
+    assert!(kept.colour(&ramp, 0, 0, under).is_some());
+}
+
+/// Writes the raw pixels of the keep-under picture (`FRAMELING_PICTURE_DIR=dir cargo test -p fl-pixel make_the_gradient_picture -- --ignored`):
+/// 64 x 24, RGBA, a striped base with a gradient to a see-through colour over it, kept and replaced.
+#[test]
+#[ignore]
+fn make_the_gradient_picture() {
+    use fl_pixel::gradient::*;
+    let Ok(dir) = std::env::var("FRAMELING_PICTURE_DIR") else { return };
+    let (w, h) = (64usize, 24usize);
+    let mut base = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let c: [u8; 4] = if (x / 8 + y / 8) % 2 == 0 { [120, 90, 190, 255] } else { [236, 112, 99, 255] };
+            base[(y * w + x) * 4..(y * w + x) * 4 + 4].copy_from_slice(&c);
+        }
+    }
+    for (name, keep) in [("kept", true), ("replaced", false)] {
+        let spec = GradientSpec {
+            shape: GradientShape::Linear,
+            line: GradientLine { x0: 0.0, y0: 0.0, x1: w as f64, y1: 0.0 },
+            from: [255, 201, 74, 255],
+            to: [255, 201, 74, 0],
+            colours: GradientColours::of("two"),
+            dither: fl_pixel::dither::GradientDither::Classic,
+            palette: vec![],
+            painted_only: false,
+            keep_under: keep,
+        };
+        let ramp = spec.ramp();
+        let mut out = base.clone();
+        for y in 0..h {
+            for x in 0..w {
+                let i = (y * w + x) * 4;
+                if let Some(c) = spec.colour(&ramp, x as i64, y as i64, [out[i], out[i + 1], out[i + 2], out[i + 3]]) {
+                    out[i..i + 4].copy_from_slice(&c);
+                }
+            }
+        }
+        std::fs::write(std::path::Path::new(&dir).join(format!("grad-{name}.rgba")), out).unwrap();
     }
 }

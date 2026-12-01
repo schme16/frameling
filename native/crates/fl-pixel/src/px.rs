@@ -119,6 +119,45 @@ pub fn brush_spans(size: f64, shape: BrushShape) -> Vec<Span> {
         .collect()
 }
 
+/// Which way an even sized brush sits round the pointer's pixel. A brush of 2 has no middle pixel, so the pointer's pixel is one of its
+/// four: the lower right one in Aseprite and Piskel (the brush reaches up and left), the upper left one in Frameling until now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum EvenAnchor {
+    UpperLeft,
+    #[default]
+    LowerRight,
+}
+
+impl EvenAnchor {
+    pub fn id(self) -> &'static str {
+        match self {
+            EvenAnchor::UpperLeft => "upper-left",
+            EvenAnchor::LowerRight => "lower-right",
+        }
+    }
+    pub fn of(id: &str) -> Option<EvenAnchor> {
+        match id {
+            "upper-left" => Some(EvenAnchor::UpperLeft),
+            "lower-right" => Some(EvenAnchor::LowerRight),
+            _ => None,
+        }
+    }
+}
+
+/// `brush_spans` with the even size placed as `anchor` says. Odd sizes are centred either way, and so is a brush of 1.
+pub fn brush_spans_at(size: f64, shape: BrushShape, anchor: EvenAnchor) -> Vec<Span> {
+    let mut spans = brush_spans(size, shape);
+    let n = 1.0f64.max(js_round(size)) as i64;
+    if anchor == EvenAnchor::LowerRight && n % 2 == 0 {
+        for sp in &mut spans {
+            sp.y -= 1;
+            sp.x0 -= 1;
+            sp.x1 -= 1;
+        }
+    }
+    spans
+}
+
 /// The pixels a brush covers around its centre pixel, as offsets.
 pub fn brush_offsets(size: f64, shape: BrushShape) -> Vec<Px> {
     let mut out = Vec::new();

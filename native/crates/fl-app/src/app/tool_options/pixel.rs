@@ -46,6 +46,7 @@ impl ToolOptionsPanel {
                 ui.add_space(4.0);
                 controls::tip(ui, s, "Rubs out pixels as you drag.");
                 ui.add_space(GAP);
+                self.pixel_even_anchor(ui, s, size);
                 self.pixel_mirror(ui, s, grid);
                 ui.add_space(GAP);
                 self.pen_options(ui, cx, s, "eraser", true, false, false);
@@ -102,17 +103,30 @@ impl ToolOptionsPanel {
         controls::head(ui, s, "Preview", None);
         ui.add_space(4.0);
         if let (Some(from), Some(to)) = (paint, back) {
-            gradient_strip(ui, from, to, palette, colours, dither);
+            gradient_strip(ui, from, to, palette.clone(), colours, dither);
         } else {
             ui.add_space(8.0);
         }
         ui.add_space(GAP);
+        if let (Some(from), Some(to), true) = (paint, back, colours != GradientColours::Blend) {
+            use fl_pixel::gradient::{GradientLine, GradientSpec};
+            let spec = GradientSpec { shape: GradientShape::Linear, line: GradientLine { x0: 0.0, y0: 0.0, x1: 1.0, y1: 0.0 }, from, to, colours, dither, palette: palette.clone(), painted_only: false, keep_under: false };
+            let steps = spec.ramp().colors;
+            controls::head(ui, s, &format!("Steps it uses ({})", steps.len()), None);
+            ui.add_space(4.0);
+            step_swatches(ui, s, &steps);
+            ui.add_space(GAP);
+        }
         let names: Vec<&str> = GradientColours::ALL.iter().map(|g| g.2).collect();
         if let Some(i) = controls::choice(ui, s, "px-grad-colours", "Colours", &names, GradientColours::ALL.iter().position(|g| g.0 == colours).unwrap_or(0), true) {
             self.state.borrow_mut().set_pixel(|p| p.gradient_colours = GradientColours::ALL[i].1.to_string());
         }
         ui.add_space(4.0);
         controls::tip(ui, s, GradientColours::ALL.iter().find(|g| g.0 == colours).map_or("", |g| g.3));
+        if colours == GradientColours::Palette {
+            ui.add_space(4.0);
+            controls::tip(ui, s, "It starts at Paint and ends at Back, and for each stretch in between uses the palette colour nearest the smooth mix of the two. Change Paint or Back to steer it, or add colours to the Palette for more steps.");
+        }
         ui.add_space(GAP);
         if colours != GradientColours::Blend {
             let names: Vec<&str> = fl_pixel::dither::GradientDither::ALL.iter().map(|g| g.2).collect();
@@ -136,7 +150,28 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         controls::tip(ui, s, if painted { "Only the pixels that already have paint change colour. Empty ones stay empty." } else { "The whole selection, or the whole canvas when nothing is selected." });
         ui.add_space(GAP);
+        let keep = self.state.borrow().pixel.gradient_keep_under;
+        if let Some(i) = controls::choice(ui, s, "px-grad-keep", "Where it's see-through", &["Keep", "Replace"], usize::from(!keep), true) {
+            self.state.borrow_mut().set_pixel(|p| p.gradient_keep_under = i == 0);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, if keep { "A see-through colour in the gradient leaves the pixel under it alone, so dithering with a clear step doesn't rub your drawing out." } else { "A see-through colour in the gradient clears the pixel under it." });
+        ui.add_space(GAP);
         controls::tip(ui, s, "Drag across the picture. The colours run from Paint to Back, stepping through your palette. Select first to keep it to one spot. Shift keeps 45 degree steps.");
+    }
+
+    /// For an even sized brush only: which of its four middle pixels sits under the pointer. Odd sizes have a middle, so nothing to pick.
+    fn pixel_even_anchor(&mut self, ui: &mut Ui, s: Skin, size: f64) {
+        if (size.round() as i64) < 2 || (size.round() as i64) % 2 != 0 {
+            return;
+        }
+        let lower = self.state.borrow().pixel.even_anchor == fl_pixel::px::EvenAnchor::LowerRight;
+        if let Some(i) = controls::choice(ui, s, "px-even-anchor", "Pointer sits at the brush's", &["Lower right", "Upper left"], usize::from(!lower), true) {
+            self.state.borrow_mut().set_pixel(|p| p.even_anchor = if i == 0 { fl_pixel::px::EvenAnchor::LowerRight } else { fl_pixel::px::EvenAnchor::UpperLeft });
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "An even brush has no middle pixel, so one of its four middle ones goes under the pointer. Lower right is how Aseprite and Piskel do it.");
+        ui.add_space(GAP);
     }
 
     fn pixel_size_and_perfect(&mut self, ui: &mut Ui, s: Skin, grid: (f64, f64)) {
@@ -158,6 +193,7 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         controls::tip(ui, s, "Tidies the corners of hand-drawn lines so they stay one pixel thick (no doubled L-shaped corners).");
         ui.add_space(GAP);
+        self.pixel_even_anchor(ui, s, size);
     }
 
     fn pixel_pencil(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, grid: (f64, f64)) {
@@ -165,6 +201,13 @@ impl ToolOptionsPanel {
         self.pixel_mirror(ui, s, grid);
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "pencil", true, false, false);
+        ui.add_space(GAP);
+        let pointer = self.state.borrow().pixel.pencil_cursor;
+        if controls::toggle(ui, s, "px-pencil-pointer", "Pencil pointer", pointer, true) {
+            self.state.borrow_mut().set_pixel(|p| p.pencil_cursor = !pointer);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "Shows a little pencil, its tip on the pixel you are about to paint, for the pencil, shading, dither, line, rectangle and ellipse tools. Off gives the crosshair.");
         ui.add_space(GAP);
         controls::tip(ui, s, "Size 1 is the plain pencil, and bigger sizes are the same pencil with a thicker tip. Hold Shift and click to draw a straight line from where you last stopped.");
     }
@@ -647,13 +690,27 @@ pub fn sample_image(brush: &Value, colour: [u8; 4]) -> egui::ColorImage {
     egui::ColorImage { size: [W, H], source_size: vec2(W as f32, H as f32), pixels: rgba }
 }
 
+/// The colours a gradient steps through, first to last, as a row of swatches that wraps.
+fn step_swatches(ui: &mut Ui, s: Skin, steps: &[[u8; 4]]) {
+    const K: f32 = 20.0;
+    const GAPS: f32 = 3.0;
+    let per = (((ui.available_width() + GAPS) / (K + GAPS)).floor() as usize).max(1);
+    let rows = steps.len().div_ceil(per).max(1);
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), rows as f32 * (K + GAPS) - GAPS), Sense::hover());
+    for (i, c) in steps.iter().enumerate() {
+        let cell = egui::Rect::from_min_size(pos2(r.left() + (i % per) as f32 * (K + GAPS), r.top() + (i / per) as f32 * (K + GAPS)), vec2(K, K));
+        ui.painter().rect_filled(cell, 3.0, Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]));
+        ui.painter().rect_stroke(cell, 3.0, Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
+    }
+}
+
 /// A small picture of what the gradient makes from Paint to Back, as the tool would paint it: 48 pixels by 8, each drawn 4 wide.
 fn gradient_strip(ui: &mut Ui, from: [u8; 4], to: [u8; 4], palette: Vec<String>, colours: fl_pixel::gradient::GradientColours, dither: fl_pixel::dither::GradientDither) {
     use fl_pixel::gradient::{GradientLine, GradientShape, GradientSpec};
     const W: usize = 48;
     const H: usize = 8;
     const K: f32 = 4.0;
-    let spec = GradientSpec { shape: GradientShape::Linear, line: GradientLine { x0: 0.0, y0: 0.0, x1: W as f64, y1: 0.0 }, from, to, colours, dither, palette, painted_only: false };
+    let spec = GradientSpec { shape: GradientShape::Linear, line: GradientLine { x0: 0.0, y0: 0.0, x1: W as f64, y1: 0.0 }, from, to, colours, dither, palette, painted_only: false, keep_under: false };
     let ramp = spec.ramp();
     let (r, _) = ui.allocate_exact_size(vec2(W as f32 * K, H as f32 * K), Sense::hover());
     for y in 0..H {

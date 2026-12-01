@@ -1088,6 +1088,10 @@ impl App {
             eprintln!("prof: {}", crate::app::prof::take_line());
         }
         let Some(rect) = self.dock.st.canvas else { return };
+        // For a picture of the pointer's marks: `FRAMELING_SHOT_HOVER=x,y` holds the pointer at that spot on the page (document pixels).
+        if let Some(at) = std::env::var("FRAMELING_SHOT_HOVER").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?)))) {
+            self.draw.hover = Some(at);
+        }
         {
             // What the tools draw over the page: the selection's box and handles, the ring, the snap lines.
             let p = self.shell.palette();
@@ -1105,6 +1109,8 @@ impl App {
                 ctx.set_cursor_icon(crate::app::rig::Rig::cursor(&tool).unwrap());
             } else if self.shell.env.pointer_over_canvas && tool == "artboard" {
                 ctx.set_cursor_icon(self.boards.tool.borrow().cursor());
+            } else if self.shell.env.pointer_over_canvas && self.draw.hide_pointer {
+                ctx.set_cursor_icon(egui::CursorIcon::None);
             } else if self.shell.env.pointer_over_canvas {
                 ctx.set_cursor_icon(match self.draw.cursor {
                     crate::app::draw::select::Cursor::Crosshair => egui::CursorIcon::Crosshair,

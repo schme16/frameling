@@ -52,6 +52,8 @@ The lines can be pixels or vector shapes on any visible layer. A layer that cove
 
 Both work with **Fill all of this colour**, mirror drawing, tile mode, a selection (the colour stays inside it) and a locked palette.
 
+**Swapping a colour in other frames and layers:** with **Fill all of this colour** on, hold **Shift** as you click to reach every frame of the layer, **Ctrl** (Cmd on a Mac) to reach every pixel layer on this frame, or both for every layer and every frame. The colour you click is swapped for your Paint colour in one undo step. It ignores a selection and leaves locked layers alone.
+
 ## Good to know
 
 - Lines on the layer you are filling still stop the fill, as they always did.

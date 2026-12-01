@@ -53,6 +53,7 @@ pub fn gradient_spec(opts: &super::settings::PixelOpts, doc: &Value, painted_onl
         dither: opts.gradient_dither,
         palette: doc_palette(doc).colors,
         painted_only,
+        keep_under: opts.gradient_keep_under,
     }
 }
 

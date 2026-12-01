@@ -95,17 +95,27 @@ pub fn layers_under<'a>(doc: &'a Value, folder_id: &str) -> Vec<&'a Value> {
     jv::list(doc, "layers").iter().filter(|l| layer_is_under(doc, l, folder_id)).collect()
 }
 
-/// `folderHeight`: how many levels of folders are inside `id` (0 for a folder with no folder in it).
+/// `folderHeight`: how many levels of folders are inside `id` (0 for a folder with no folder in it). A damaged file whose folders are
+/// each other's parent can't loop it: a folder already on the way down counts as nothing (the TypeScript ran out of stack here).
 pub fn folder_height(folders: Option<&Value>, id: &str) -> usize {
-    let Some(Value::Object(all)) = folders else { return 0 };
-    let mut h = 0;
-    for f in all.values() {
-        if jv::s(f, "parent") != Some(id) {
-            continue;
+    fn go<'a>(all: &'a serde_json::Map<String, Value>, id: &'a str, way: &mut Vec<&'a str>) -> usize {
+        way.push(id);
+        let mut h = 0;
+        for f in all.values() {
+            if jv::s(f, "parent") != Some(id) {
+                continue;
+            }
+            let own = jv::s_or_empty(f, "id");
+            if way.contains(&own) {
+                continue;
+            }
+            h = h.max(1 + go(all, own, way));
         }
-        h = h.max(1 + folder_height(folders, jv::s_or_empty(f, "id")));
+        way.pop();
+        h
     }
-    h
+    let Some(Value::Object(all)) = folders else { return 0 };
+    go(all, id, &mut Vec::new())
 }
 
 // ---------------------------------------------------------------- the tree
@@ -189,5 +199,30 @@ pub fn walk_tree<'a>(nodes: &[TreeNode<'a>], f: &mut dyn FnMut(&TreeNode<'a>)) {
         if let TreeNode::Folder { children, .. } = n {
             walk_tree(children, f);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn height_counts_levels() {
+        let f = json!({ "a": { "id": "a" }, "b": { "id": "b", "parent": "a" }, "c": { "id": "c", "parent": "b" } });
+        assert_eq!(folder_height(Some(&f), "a"), 2);
+        assert_eq!(folder_height(Some(&f), "c"), 0);
+        assert_eq!(folder_height(None, "a"), 0);
+    }
+
+    // A damaged file whose folders name each other as parent used to run the TypeScript out of stack (bug-folder-cycle).
+    #[test]
+    fn height_of_folders_that_are_each_others_parent_ends() {
+        let two = json!({ "a": { "id": "a", "parent": "b" }, "b": { "id": "b", "parent": "a" } });
+        assert_eq!(folder_height(Some(&two), "a"), 1);
+        let own = json!({ "a": { "id": "a", "parent": "a" } });
+        assert_eq!(folder_height(Some(&own), "a"), 0);
+        let ring = json!({ "a": { "id": "a", "parent": "c" }, "b": { "id": "b", "parent": "a" }, "c": { "id": "c", "parent": "b" } });
+        assert_eq!(folder_height(Some(&ring), "a"), 2);
     }
 }

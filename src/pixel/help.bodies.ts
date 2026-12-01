@@ -44,9 +44,11 @@ On pixel art a gradient is never a smooth blur. It is a few real colours that me
 ## The options
 
 - **Colours.** **Palette steps** walks through the palette colours that sit between Paint and Back, so every pixel is a colour you already have. **Two colours** uses only Paint and Back. **Smooth** is a plain blend of the two, for pictures with no palette to keep to.
+- **Steps it uses.** With Palette steps or Two colours, a row of swatches shows the colours the gradient will use, first to last. Paint is where it starts and Back is where it ends, and for each stretch between them it takes the palette colour nearest the smooth mix of the two. To steer it, change Paint or Back; to give it more steps, add colours to the [palette](help:palette).
 - **Dither.** **Classic** is the usual pattern. **Smooth** is finer and softer. **Chunky** is bold and retro. **Grainy** is scattered like film grain. **Bands** has no dots at all: hard steps.
 - **Shape.** **Linear** runs along the line you drag. **Radial** spreads out from where you press, and the end of the drag sets how far it reaches.
 - **Covers.** **Everywhere** paints the whole canvas, empty pixels too (good for a sky). **Painted pixels** colours only what is already drawn and leaves empty pixels empty (good for shading a sprite).
+- **Where it's see-through.** **Keep** (the usual) leaves what's underneath alone wherever the gradient's own colour is see-through, so dithering with a clear step doesn't rub your drawing out. **Replace** clears it instead.
 
 A small strip at the top of the options shows what you will get.
 

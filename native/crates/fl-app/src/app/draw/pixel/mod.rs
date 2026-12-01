@@ -229,7 +229,7 @@ impl Draw {
         };
         let adds = ink.is_none() && colour[3] > 0;
         let pe = PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), adds);
-        let mut stroke = Box::new(PixelStroke::new(pe, colour, size, o.brush_shape, perfect, ink));
+        let mut stroke = Box::new(PixelStroke::new(pe, colour, size, o.brush_shape, perfect, ink).anchored(o.even_anchor));
         let tp = self.tool_pen(cx, pencil_tool_id(t));
         stroke.scale(size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()));
         let here = stroke.cell(e.x, e.y);

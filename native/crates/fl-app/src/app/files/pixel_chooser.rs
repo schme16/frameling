@@ -1,5 +1,5 @@
 //! "Pixel time! What are we making?" (`src/pixel/Chooser.tsx`): four ways to start a pixel drawing, and a size. Without Quill it
-//! reads as today's does with him turned off. The two ways that put frames on artboards wait for artboards.
+//! reads as today's does with him turned off.
 
 use super::new_doc::{self, SIZE_CHOICES, WAYS, Way};
 use super::quill::{self, Qx};
@@ -129,19 +129,18 @@ pub fn way_cards(ui: &mut Ui, cx: &mut Cx, body_w: f32, chosen: Option<Way>) -> 
         .iter()
         .map(|w| {
             let blurb = ui::measure(ui, w.blurb, 400, m.fs_small, look, cw - 20.0);
-            20.0 + way_art::art_height(cw - 20.0) + 6.0 + 20.0 + if w.tag.is_some() { 6.0 + 20.0 } else { 0.0 } + 6.0 + blurb.size().y + 4.0 + if matches!(w.way, Way::Boards | Way::Sheet) { 40.0 } else { 0.0 }
+            20.0 + way_art::art_height(cw - 20.0) + 6.0 + 20.0 + if w.tag.is_some() { 6.0 + 20.0 } else { 0.0 } + 6.0 + blurb.size().y + 4.0
         })
         .collect();
     let tall = heights.iter().cloned().fold(0.0, f32::max);
     let (area, _) = ui.allocate_exact_size(vec2(body_w, tall), Sense::hover());
     for (i, w) in WAYS.iter().enumerate() {
         let r = Rect::from_min_size(area.min + vec2(i as f32 * (cw + gap), 0.0), vec2(cw, tall));
-        let blocked = matches!(w.way, Way::Boards | Way::Sheet);
-        let resp = ui.interact(r, Id::unique(("files-way", i)), if blocked { Sense::hover() } else { Sense::click() });
+        let resp = ui.interact(r, Id::unique(("files-way", i)), Sense::click());
         let on = chosen == Some(w.way);
-        let hot = resp.hovered() && !blocked;
+        let hot = resp.hovered();
         let rr = if hot { r.translate(vec2(0.0, -2.0)) } else { r };
-        let fade = if blocked { 0.5 } else { 1.0 };
+        let fade = 1.0;
         let p = ui.painter().clone();
         p.rect_filled(rr, cr(m.radius), pal.raised);
         if on {
@@ -164,10 +163,6 @@ pub fn way_cards(ui: &mut Ui, cx: &mut Cx, body_w: f32, chosen: Option<Way>) -> 
         }
         let blurb = p.layout_job(egui::text::LayoutJob { wrap: egui::epaint::text::TextWrapping::wrap_at_width(cw - 20.0), ..egui::text::LayoutJob::simple_format(w.blurb.to_string(), egui::text::TextFormat { font_id: font(look, 400, m.fs_small), color: ui::dim(pal.muted, fade), line_height: Some(16.2), ..Default::default() }) });
         p.galley(pos2(art.left(), y), blurb, Color32::PLACEHOLDER);
-        if blocked {
-            let note = p.layout_job(egui::text::LayoutJob { wrap: egui::epaint::text::TextWrapping::wrap_at_width(cw - 20.0), ..egui::text::LayoutJob::simple_format("Needs artboards, which are not in the native app yet.".to_string(), egui::text::TextFormat { font_id: font(look, 600, 11.0), color: pal.faint, ..Default::default() }) });
-            p.galley(pos2(art.left(), rr.bottom() - 10.0 - note.size().y), note, Color32::PLACEHOLDER);
-        }
         if hot {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
