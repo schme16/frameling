@@ -450,7 +450,7 @@ impl TimelinePanel {
         let btns = layers::corner_buttons(env, &cp, corner);
         let mut marked = Vec::new();
         for b in btns {
-            let id = ui.id().with(("tl-corner", b.id.as_str()));
+            let id = ui.scope_id().with(("tl-corner", b.id.as_str()));
             let resp = ui.interact(b.rect, id, Sense::click()).on_hover_text(b.tip.clone());
             if resp.clicked() {
                 if let Some(cmd) = b.cmd {
@@ -551,7 +551,7 @@ impl TimelinePanel {
         };
         let kind = self.pop;
         let mut close = false;
-        let area = egui::Area::new(egui::Id::new("tl-popup")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
+        let area = egui::Area::new(egui::Id::unique("tl-popup")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
             egui::Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_min_width(220.0);
                 match kind {
@@ -669,7 +669,7 @@ fn paint_card(env: &mut Env, ui: &mut Ui, rect: Rect) {
     p.text(pos2(c.x - 140.0, c.y - 9.0), Align2::LEFT_CENTER, "This drawing is a still picture.", env.font(700, env.small() + 1.0), pal.text);
     p.text(pos2(c.x - 140.0, c.y + 9.0), Align2::LEFT_CENTER, "Add animation to give it frames, a timeline, playback and onion skin.", env.font(400, env.small()), pal.muted);
     let b = Rect::from_center_size(pos2(c.x + 230.0, c.y), vec2(110.0, 30.0));
-    let resp = ui.interact(b, ui.id().with("tl-add-animation"), Sense::click());
+    let resp = ui.interact(b, ui.scope_id().with("tl-add-animation"), Sense::click());
     p.rect_filled(b, env.radius(), if resp.hovered() { pal.accent } else { pal.chosen_bg });
     p.text(b.center(), Align2::CENTER_CENTER, "Add animation", env.font(700, env.small()), pal.chosen_fg);
     if resp.clicked() {

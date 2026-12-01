@@ -5,6 +5,7 @@
 
 use std::io::Read;
 
+use fl_doc::choices::ChoiceDef;
 use fl_doc::owners::Owners;
 use fl_doc::registry::{Command, HelpTopic, PanelDef, Registry, Tool};
 use serde_json::Value;
@@ -12,6 +13,7 @@ use serde_json::Value;
 pub static CATALOGUE: &[u8] = include_bytes!("../../../../../goldens/registry/catalogue.json.gz");
 pub static THEMES: &str = include_str!("../../../../../goldens/shell/themes.json");
 pub static MENUS: &str = include_str!("../../../../../goldens/shell/menus.json");
+pub static PREFS_TABLES: &str = include_str!("../../../../../goldens/prefs/tables.json");
 pub static ICONS: &str = include_str!("../../../../../goldens/shell/icons.json");
 
 pub fn gunzip_json(bytes: &[u8]) -> Value {
@@ -23,6 +25,11 @@ pub fn gunzip_json(bytes: &[u8]) -> Value {
 /// The registry with everything the Electron app registers in it, as data. A command has no `run` yet: the handler table
 /// (`commands.rs`) says which ones the native app can do.
 pub fn load_registry() -> Registry {
+    load_catalogue().0
+}
+
+/// The registry, and the remembered-answer definitions beside it (what Preferences > Behaviour lists).
+pub fn load_catalogue() -> (Registry, Vec<ChoiceDef>) {
     let cat = gunzip_json(CATALOGUE);
     let reg = Registry::new(Owners::new());
     for v in cat["commands"].as_array().into_iter().flatten() {
@@ -45,5 +52,6 @@ pub fn load_registry() -> Registry {
             reg.register_tool(t);
         }
     }
-    reg
+    let choices = cat["choices"].as_array().into_iter().flatten().filter_map(ChoiceDef::from_json).collect();
+    (reg, choices)
 }

@@ -54,6 +54,9 @@ pub enum Builtin {
     ToggleTheme,
     NextTheme,
     ToggleLook,
+    /// Opens Preferences (the Preferences command), or Preferences with the search box ready (Search settings).
+    OpenPrefs,
+    SearchSettings,
 }
 
 #[derive(Clone)]
@@ -71,7 +74,7 @@ impl CommandTable {
     /// The table with what the shell itself can do.
     pub fn with_builtins() -> CommandTable {
         let mut t = CommandTable::default();
-        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook)] {
+        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook), ("view.preferences", Builtin::OpenPrefs), ("view.searchSettings", Builtin::SearchSettings)] {
             t.map.insert(id.into(), Action::Builtin(b));
         }
         t

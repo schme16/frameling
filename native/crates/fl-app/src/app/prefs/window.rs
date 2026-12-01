@@ -1,0 +1,398 @@
+//! The Preferences window (`PrefsModal.tsx`): a dim wash over the app, a box with a title, the search box, the page tabs down the
+//! left and the page on the right. It is the shell's: the shell opens it (the Preferences command, or a setting picked in the
+//! palette), hands it the preferences to change, and applies what changed. A page lives in its own file.
+
+use std::rc::Rc;
+use std::time::Instant;
+
+use egui::{Align2, Area, Color32, Context, Id, Key, Modifiers, Order, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use fl_doc::choices::{ChoiceDef, Choices};
+use fl_doc::keys;
+use fl_doc::registry::Registry;
+
+use crate::app::shell::icons::Icons;
+use crate::app::shell::prefs::Prefs;
+use crate::app::shell::theme::{Look, Palette, Themes, font};
+use crate::app::shell::widgets::{layout, shadow_shape, themed_scroll};
+
+use super::index::{self, PrefRow};
+use super::page::PageCx;
+use super::pages::{PAGES, Page};
+use super::palette_link::{self, Slot};
+use super::search::{DEFAULT_LIMIT, Hit, Index};
+use super::widgets::{self, Cx, cr};
+use super::{behaviour, choices as store, general, keyboard, later, light, search_box, themes};
+
+/// Everything the window reads and changes, lent by the shell for one frame.
+pub struct Model<'a> {
+    pub prefs: &'a mut Prefs,
+    pub registry: &'a Registry,
+    pub themes: &'a Themes,
+    pub pal: &'a Palette,
+    pub look: Look,
+    pub icons: &'a mut Icons,
+    pub mac: bool,
+}
+
+/// What happened, for the shell to act on.
+#[derive(Default)]
+pub struct Outcome {
+    pub close: bool,
+    /// A preference changed, so it should be saved and applied.
+    pub changed: bool,
+    pub say: Option<String>,
+    /// The person asked the search to look in the help instead.
+    pub help_for: Option<String>,
+}
+
+pub struct Window {
+    pub open: bool,
+    pub page: Page,
+    query: String,
+    at: usize,
+    scroll_hit: bool,
+    focus_search: bool,
+    /// Words to find on the page once it has drawn, and light.
+    light: Option<String>,
+    lit: Option<(usize, Instant)>,
+    want_scroll: bool,
+    focus_cmd: Option<String>,
+    key: keyboard::State,
+    /// The words on the page as it drew last frame.
+    said: Vec<String>,
+    index: Option<Index>,
+    palette_index: Option<Index>,
+    defs: Vec<Rc<ChoiceDef>>,
+    pub choices: Choices,
+    /// The keymap the index's command rows were made with.
+    index_for: Option<(String, keys::Overrides)>,
+    page_changed: bool,
+}
+
+impl Window {
+    /// `persist`: the remembered answers are kept in the settings folder (tests keep them in memory).
+    pub fn new(defs: Vec<ChoiceDef>, persist: bool) -> Window {
+        let choices = store::load(&defs, persist);
+        Window {
+            open: false,
+            page: Page::General,
+            query: String::new(),
+            at: 0,
+            scroll_hit: false,
+            focus_search: false,
+            light: None,
+            lit: None,
+            want_scroll: false,
+            focus_cmd: None,
+            key: keyboard::State::default(),
+            said: Vec::new(),
+            index: None,
+            palette_index: None,
+            defs: defs.into_iter().map(Rc::new).collect(),
+            choices,
+            index_for: None,
+            page_changed: false,
+        }
+    }
+
+    /// Opens at a page, optionally scrolled to a command (Keyboard) or lighting a row by its words.
+    pub fn open_at(&mut self, page: Page, command: Option<&str>, light: Option<&str>) {
+        self.open = true;
+        self.page = page;
+        self.query.clear();
+        self.at = 0;
+        self.focus_cmd = command.map(str::to_string);
+        self.light = light.map(str::to_string);
+        self.lit = None;
+        self.want_scroll = command.is_some() || light.is_some();
+        self.key = keyboard::State::default();
+        self.page_changed = true;
+        // The search box takes the keyboard when it opens (`data-autofocus`).
+        self.focus_search = true;
+    }
+
+    /// Opens with the search box ready to type in (the Search settings command).
+    pub fn open_search(&mut self) {
+        self.open_at(self.page, None, None);
+        self.focus_search = true;
+    }
+
+    /// Types into the search box (for a harness).
+    pub fn set_query(&mut self, q: &str) {
+        self.query = q.to_string();
+        self.at = 0;
+    }
+
+    pub fn close(&mut self) {
+        self.open = false;
+        self.key.rec = None;
+        self.key.clash = None;
+    }
+
+    /// The words on the page as it drew last frame.
+    #[allow(dead_code)]
+    pub fn said(&self) -> &[String] {
+        &self.said
+    }
+
+    /// Which of those words is lit now.
+    #[allow(dead_code)]
+    pub fn lit_row(&self) -> Option<usize> {
+        self.lit.map(|(i, _)| i)
+    }
+
+    /// A key is being recorded, so the shortcut handler stands back.
+    pub fn recording(&self) -> bool {
+        self.open && self.key.rec.is_some()
+    }
+
+    fn ensure_index(&mut self, registry: &Registry, prefs: &Prefs) {
+        let now = (prefs.keymap_set.clone(), prefs.keymap.clone());
+        if self.index.is_some() && self.index_for.as_ref() == Some(&now) {
+            return;
+        }
+        let commands = registry.all_commands();
+        let layered = keys::layered_overrides(&prefs.keymap_set, &commands, &prefs.keymap);
+        let defs: Vec<ChoiceDef> = self.defs.iter().map(|d| (**d).clone()).collect();
+        let rows = index::all_rows(&commands, &defs, &layered);
+        if self.palette_index.is_none() {
+            self.palette_index = Some(Index::new(palette_link::palette_rows(&rows)));
+        }
+        self.index = Some(Index::new(rows));
+        self.index_for = Some(now);
+    }
+
+    /// The palette's list with a few settings let in (`withSettings`): where each of `hits` goes, and the settings between them.
+    pub fn palette_slots(&mut self, registry: &Registry, prefs: &Prefs, query: &str, hits: usize) -> Vec<Slot> {
+        if super::fields::js_trim(query).is_empty() {
+            return (0..hits).map(Slot::Hit).collect();
+        }
+        self.ensure_index(registry, prefs);
+        palette_link::with_settings(self.palette_index.as_ref().expect("built above"), hits, query, 6, 3)
+    }
+
+    /// A row the palette found, as the window needs it to open there.
+    pub fn palette_row(&self, row: usize) -> Option<&PrefRow> {
+        self.palette_index.as_ref().and_then(|i| i.rows.get(row))
+    }
+
+    /// Opens at a row found in the palette.
+    pub fn open_row(&mut self, row: &PrefRow) {
+        self.open_at(row.page, row.command_id.as_deref(), if row.command_id.is_some() { None } else { Some(row.find.as_deref().unwrap_or(&row.label)) });
+    }
+
+    /// Draws the window over everything and reports what happened.
+    pub fn show(&mut self, ctx: &Context, m: &mut Model) -> Outcome {
+        let mut out = Outcome::default();
+        if !self.open {
+            return out;
+        }
+        self.ensure_index(m.registry, m.prefs);
+        let screen = ctx.content_rect();
+        let look = m.look;
+        let metrics = look.metrics();
+        let pal = m.pal.clone();
+
+        // A key being recorded takes everything, so Escape cancels that first.
+        let all = m.registry.all_commands();
+        let env = keyboard::Env { all: &all, mac: m.mac };
+        if self.key.rec.is_some() {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                self.key.rec = None;
+            } else if let Some(say) = keyboard::listen(ctx, m.prefs, &mut self.key, &env) {
+                out.say = Some(say);
+            }
+            out.changed = true;
+        } else if self.query.trim().is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            out.close = true;
+        }
+
+        // The dim wash behind: a press on it closes the window.
+        Area::new(Id::unique("prefs-backdrop")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
+            let r = ui.allocate_rect(screen, Sense::click());
+            ui.painter().rect_filled(screen, 0.0, pal.backdrop());
+            if r.clicked() {
+                out.close = true;
+            }
+        });
+
+        let width = (screen.width() - 48.0).min(900.0);
+        let height = (screen.height() - 48.0).min(640.0);
+        let rect = Rect::from_center_size(screen.center(), vec2(width, height));
+        let radius = metrics.radius + if look == Look::Cosy { 4.0 } else { 0.0 };
+        let mut tip: Option<(egui::Pos2, String, String)> = None;
+
+        Area::new(Id::unique("prefs-window")).order(Order::Foreground).fixed_pos(rect.min).show(ctx, |ui| {
+            ui.set_clip_rect(rect.expand(40.0));
+            let (_, _) = ui.allocate_exact_size(rect.size(), Sense::click());
+            let p = ui.painter().clone();
+            p.add(shadow_shape(rect, radius, &pal.shadow));
+            p.rect_filled(rect, cr(radius), pal.panel);
+            p.rect_stroke(rect, cr(radius), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+            let mut cx = Cx { pal: &pal, look, icons: &mut *m.icons };
+
+            // The title and the close button.
+            let head_h = 55.0;
+            let head = Rect::from_min_size(rect.min, vec2(width, head_h));
+            let t = layout(&p, "Preferences", font(look, 800, 17.0), pal.text);
+            p.galley(pos2(head.left() + 20.0, head.center().y - t.size().y / 2.0), t, Color32::PLACEHOLDER);
+            p.line_segment([pos2(head.left() + 1.0, head.bottom()), pos2(head.right() - 1.0, head.bottom())], Stroke::new(1.0, pal.line_soft));
+            let close = Rect::from_center_size(pos2(head.right() - 14.0 - 15.0, head.center().y), vec2(30.0, 30.0));
+            let cr_ = ui.interact(close, Id::unique("prefs-close"), Sense::click());
+            if cr_.hovered() {
+                p.rect_filled(close, cr(metrics.radius_small), pal.hover_bg);
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            cx.icons.paint_at(ui, "close", close.center(), 16.0, pal.muted);
+            if cr_.clicked() {
+                out.close = true;
+            }
+
+            // The search row.
+            let srow = Rect::from_min_size(pos2(rect.left(), head.bottom() + 1.0), vec2(width, metrics.control_h + 22.0));
+            let hits: Vec<Hit> = self.index.as_ref().map(|i| i.search(&self.query, DEFAULT_LIMIT)).unwrap_or_default();
+            let sid = Id::unique("prefs-search");
+            let sb = search_box::draw_box(ui, &mut cx, srow, &mut self.query, &mut self.focus_search, hits.len(), &mut self.at, sid);
+            if sb.changed {
+                self.scroll_hit = true;
+            }
+            p.line_segment([pos2(srow.left() + 1.0, srow.bottom()), pos2(srow.right() - 1.0, srow.bottom())], Stroke::new(1.0, pal.line_soft));
+            let body = Rect::from_min_max(pos2(rect.left() + 1.0, srow.bottom() + 1.0), pos2(rect.right() - 1.0, rect.bottom() - 1.0));
+            let searching = !self.query.trim().is_empty();
+
+            if searching {
+                let index = self.index.as_ref().expect("built above");
+                let rows = &index.rows;
+                let keys_of = |r: &PrefRow| -> Vec<String> {
+                    let Some(id) = &r.command_id else { return Vec::new() };
+                    let layered = keys::layered_overrides(&m.prefs.keymap_set, &all, &m.prefs.keymap);
+                    all.iter().find(|c| &c.id == id).and_then(|c| keys::effective_keys(c.as_ref(), &layered).first().map(|k| keys::combo_parts(k, m.mac))).unwrap_or_default()
+                };
+                let r = search_box::draw_results(ui, &mut cx, body, rows, &hits, &keys_of, &mut self.at, &self.query, &mut self.scroll_hit);
+                if r.help_instead || sb.help_instead {
+                    out.help_for = Some(self.query.trim().to_string());
+                }
+                if let Some(i) = r.go.or(sb.go) {
+                    if let Some(h) = hits.get(i) {
+                        let row = rows[h.row].clone();
+                        self.query.clear();
+                        self.open_row(&row);
+                    }
+                }
+                return;
+            }
+
+            // The page tabs.
+            let nav = Rect::from_min_max(body.min, pos2(body.min.x + 200.0, body.max.y));
+            p.rect_filled(nav, egui::CornerRadius { nw: 0, ne: 0, sw: cr(radius).sw, se: 0 }, pal.panel_2);
+            p.line_segment([pos2(nav.right(), nav.top()), pos2(nav.right(), nav.bottom())], Stroke::new(1.0, pal.line_soft));
+            let mut y = nav.top() + 12.0;
+            for info in PAGES {
+                let r = Rect::from_min_size(pos2(nav.left() + 12.0, y), vec2(nav.width() - 24.0, 34.0));
+                let resp = ui.interact(r, Id::unique(("prefs-tab", info.id)), Sense::click());
+                let chosen = self.page == info.page;
+                if chosen {
+                    p.rect_filled(r, cr(metrics.radius_small), pal.chosen_bg);
+                } else if resp.hovered() {
+                    p.rect_filled(r, cr(metrics.radius_small), pal.hover_bg);
+                }
+                let fg = if chosen { pal.chosen_fg } else { pal.text };
+                cx.icons.paint_at(ui, info.icon, pos2(r.left() + 12.0 + 8.0, r.center().y), 16.0, fg);
+                let g = layout(&p, info.label, font(look, 700, metrics.fs), fg);
+                p.galley(pos2(r.left() + 12.0 + 16.0 + 8.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                if resp.clicked() && !chosen {
+                    self.page = info.page;
+                    self.light = None;
+                    self.lit = None;
+                    self.focus_cmd = None;
+                    self.page_changed = true;
+                }
+                y += 38.0;
+            }
+
+            // The page.
+            let page_area = Rect::from_min_max(pos2(nav.right() + 1.0, body.top()), pos2(body.right() - 5.0, body.bottom() - 5.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(page_area.shrink2(vec2(18.0, 0.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+            child.set_clip_rect(page_area.intersect(ui.clip_rect()));
+            let page = self.page;
+            let scroll_id = ("prefs-page", page.id());
+            let reset_top = std::mem::take(&mut self.page_changed);
+            let lit = self.lit;
+            let scroll_now = self.want_scroll && (lit.is_some() || self.focus_cmd.is_some());
+            let focus_cmd = self.focus_cmd.clone();
+            let (said, page_out, explain, scrolled) = {
+                let defs = &self.defs;
+                let choices = &self.choices;
+                let key_state = &mut self.key;
+                let prefs = &mut *m.prefs;
+                let theme_list = m.themes;
+                let mut result = None;
+                let _ = reset_top;
+                themed_scroll(&mut child, &pal, scroll_id, |ui| {
+                    ui.add_space(8.0);
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    let salt = Id::unique(("prefs", page.id()));
+                    let show_words = prefs.show_explanations;
+                    let mut pc = PageCx::new(ui, &mut cx, show_words, lit, scroll_now, salt);
+                    let po = match page {
+                        Page::General => general::show(&mut pc, prefs),
+                        Page::Themes => themes::show(&mut pc, theme_list, prefs),
+                        Page::Behaviour => {
+                            let say = behaviour::show(&mut pc, defs, choices);
+                            general::PageOut { say, ..Default::default() }
+                        }
+                        Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),
+                        other => {
+                            later::show(&mut pc, other, defs, choices);
+                            general::PageOut::default()
+                        }
+                    };
+                    pc.ui.add_space(24.0);
+                    result = Some((std::mem::take(&mut pc.said), po, pc.explain.take(), scroll_now && !pc.scroll));
+                });
+                result.expect("the page drew")
+            };
+            self.said = said;
+            if scrolled {
+                self.want_scroll = false;
+            }
+            tip = explain;
+            if page_out.changed {
+                out.changed = true;
+            }
+            if let Some(say) = page_out.say {
+                out.say = Some(say);
+            }
+            if let Some(go) = page_out.go {
+                self.page = go;
+                self.page_changed = true;
+            }
+        });
+
+        // Words to light, found once the page has said what is on it.
+        if let Some(words) = self.light.clone() {
+            if !self.said.is_empty() {
+                self.light = None;
+                if let Some(i) = light::find_on_page(&self.said, &words) {
+                    self.lit = Some((i, Instant::now()));
+                    self.want_scroll = true;
+                } else {
+                    self.want_scroll = false;
+                }
+                ctx.request_repaint();
+            }
+        }
+        if let Some((at, title, words)) = tip {
+            let mut icons_unused = ();
+            let _ = &mut icons_unused;
+            let cx = Cx { pal: &pal, look, icons: &mut *m.icons };
+            widgets::tip(ctx, &cx, at, &title, &words);
+        }
+        // Keep the choices' answers in the canvas's hands: the shell reads them each frame.
+        let _ = Align2::CENTER_CENTER;
+        if out.close {
+            self.close();
+        }
+        out
+    }
+}

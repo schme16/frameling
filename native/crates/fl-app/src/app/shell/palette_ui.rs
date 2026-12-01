@@ -16,6 +16,8 @@ pub struct Row {
     /// The heading to list it under when nothing is typed.
     pub group: String,
     pub is_help: bool,
+    /// A row of Preferences, found from the palette.
+    pub is_setting: bool,
     pub enabled: bool,
     /// What would turn a greyed command on (or that the native app doesn't do it yet), shown where its description would be.
     pub why: Option<String>,
@@ -160,7 +162,7 @@ pub fn show(ctx: &Context, st: &mut State, rows: &[Row], pal: &Palette, look: Lo
 fn draw_list(ui: &mut egui::Ui, st: &mut State, rows: &[Row], pal: &Palette, look: Look, icons: &mut Icons, out: &mut Outcome) {
     let m = look.metrics();
     let typing = !st.query.trim().is_empty();
-    super::widgets::scroll_area(ui, egui::ScrollArea::vertical().auto_shrink([false, false]), pal, |ui| {
+    super::widgets::themed_scroll(ui, pal, "palette-list", |ui| {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         ui.add_space(6.0);
         let inner_w = ui.available_width() - 12.0;
@@ -230,8 +232,8 @@ fn draw_row(ui: &egui::Ui, rr: Rect, row: &Row, active: bool, typing: bool, pal:
         right -= g.size().x + 12.0;
     }
     let mut x = rr.left() + 10.0;
-    if row.is_help {
-        icons.paint_at(ui, "help", pos2(x + 7.5, cy), 15.0, fg);
+    if row.is_help || row.is_setting {
+        icons.paint_at(ui, if row.is_help { "help" } else { "sliders" }, pos2(x + 7.5, cy), 15.0, fg);
         x += 15.0 + 10.0;
     }
     let label = layout(p, &row.label, font(look, 700, m.fs), fg);

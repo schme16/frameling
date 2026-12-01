@@ -8,24 +8,6 @@ use egui::{Color32, FontId, Galley, Painter, Rect, Shape, Stroke, Vec2, pos2, ve
 
 use super::theme::{Look, Palette, font, mono};
 
-/// A scroll area whose bar is drawn in the theme's line colour (`scrollbar-color: var(--line) transparent`). egui paints
-/// the handle in the widget fill, so the fill is swapped for the bar and put back for the contents.
-pub fn scroll_area<R>(ui: &mut egui::Ui, area: egui::ScrollArea, pal: &Palette, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
-    let before = ui.style().clone();
-    {
-        let w = &mut ui.style_mut().visuals.widgets;
-        w.inactive.bg_fill = pal.line;
-        w.hovered.bg_fill = pal.faint;
-        w.active.bg_fill = pal.faint;
-    }
-    let out = area.show(ui, |ui| {
-        ui.set_style(before.clone());
-        add(ui)
-    });
-    ui.set_style(before);
-    out
-}
-
 pub fn with_alpha(c: Color32, a: f32) -> Color32 {
     let [r, g, b, a0] = c.to_srgba_unmultiplied();
     Color32::from_rgba_unmultiplied(r, g, b, (a0 as f32 * a).round() as u8)
@@ -115,4 +97,64 @@ pub fn small_caps_font(look: Look) -> FontId {
 /// The soft shadow under a floating box (`box-shadow: var(--shadow)`).
 pub fn shadow_shape(rect: Rect, rounding: f32, d: &super::theme::Drop) -> Shape {
     Shape::from(d.egui().as_shape(rect, egui::CornerRadius::same(rounding.round().clamp(0.0, 255.0) as u8)))
+}
+
+/// A vertical scroll area with Frameling's scroll bar (`scrollbar-width: thin; scrollbar-color: var(--line) transparent`): a slim
+/// thumb in the line colour on no track, a little brighter under the pointer. egui reads the bar's colours from the widget
+/// colours, so they are set for this area only.
+pub fn themed_scroll<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+    ui.scope(|ui| {
+        let s = ui.style_mut();
+        s.spacing.scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, handle_min_length: 28.0, ..egui::style::ScrollStyle::solid() };
+        s.visuals.extreme_bg_color = Color32::TRANSPARENT;
+        s.visuals.widgets.inactive.bg_fill = pal.line;
+        s.visuals.widgets.hovered.bg_fill = pal.faint;
+        s.visuals.widgets.active.bg_fill = pal.faint;
+        for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active] {
+            w.corner_radius = egui::CornerRadius::same(4);
+        }
+        egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, add)
+    })
+    .inner
+}
+
+#[cfg(test)]
+mod scroll_tests {
+    use super::*;
+    use egui::{Rect, pos2, vec2};
+
+    fn bar_drawn(menu_like: bool) -> bool {
+        let ctx = egui::Context::default();
+        let pal = Palette::from_theme(&super::super::theme::Themes::from_json(&serde_json::from_str(super::super::data::THEMES).unwrap()).list[0]);
+        let mut found = false;
+        for i in 0..6 {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0))), time: Some(i as f64 * 0.5), ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let ctx = ui.ctx().clone();
+                egui::Area::new(egui::Id::new("t")).order(egui::Order::Foreground).fixed_pos(pos2(100.0, 50.0)).show(&ctx, |ui| {
+                    let rect = Rect::from_min_size(pos2(100.0, 50.0), vec2(300.0, 200.0));
+                    ui.allocate_exact_size(rect.size(), egui::Sense::hover());
+                    let inner = rect.shrink(7.0);
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+                    child.set_clip_rect(inner.intersect(ui.clip_rect()));
+                    themed_scroll(&mut child, &pal, "s", |ui| {
+                        for _ in 0..30 {
+                            let w = if menu_like { inner.width() } else { ui.available_width() };
+                            ui.allocate_exact_size(vec2(w, 20.0), egui::Sense::hover());
+                        }
+                    });
+                });
+            });
+            out.textures_delta.clear();
+            found = out.shapes.iter().any(|s| format!("{:?}", s.shape).contains(&format!("{:?}", pal.line)));
+        }
+        found
+    }
+
+    #[test]
+    fn the_scroll_bar_is_drawn_in_the_line_colour() {
+        assert!(bar_drawn(false));
+        // A row as wide as the whole box hides the bar in egui; the menu's rows take the room the bar leaves instead.
+        assert!(!bar_drawn(true));
+    }
 }

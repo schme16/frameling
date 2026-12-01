@@ -140,7 +140,7 @@ impl CanvasApp {
     }
 
     /// The command line's own wishes for the view (the screenshot run), once a file is in.
-    fn apply_args(&mut self) {
+    fn apply_args(&mut self, ctx: &egui::Context) {
         if !self.pending_args || self.opening.is_some() {
             return;
         }
@@ -173,6 +173,14 @@ impl CanvasApp {
         }
         if a.play_ms.is_some() {
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(true), ..Default::default() });
+        }
+        if let Some(p) = &a.prefs {
+            match p.split_once(':') {
+                Some((page, words)) => self.shell.open_prefs(page, Some(words)),
+                None => self.shell.open_prefs(p, None),
+            }
+            // A picture run has no window manager to hand the window the keyboard, which the search box wants.
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
     }
 
@@ -323,6 +331,15 @@ impl eframe::App for CanvasApp {
             self.shell.env.animated = store.doc().get("animated").and_then(serde_json::Value::as_bool).unwrap_or(false);
         }
         self.shell.begin(&ctx);
+        // What Preferences holds for the canvas: the wheel, Ctrl, zoom speed, the Space tap and the person's own keys; and the undo length.
+        crate::app::prefs::canvas_link::CanvasSettings::read(&self.shell.prefs_win.choices).apply(&mut self.canvas, self.shell.layered_overrides());
+        {
+            let steps = self.shell.prefs.history_steps;
+            let mut store = self.store.borrow_mut();
+            if store.history_steps() as f64 != steps {
+                store.set_history_steps(steps);
+            }
+        }
         let p = self.shell.palette();
         let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
         self.canvas.colours = super::backdrop::CanvasColours::from_tokens(rgb(p.canvas_bg), rgb(p.raised), rgb(p.text), self.shell.mode() == crate::app::shell::theme::Mode::Dark);
@@ -343,7 +360,7 @@ impl eframe::App for CanvasApp {
         });
         self.shell.overlays(&ctx);
         // After the canvas has taken the new document (opening one gives it a straight view of its own).
-        self.apply_args();
+        self.apply_args(&ctx);
         if std::mem::take(&mut self.canvas.wants_open) {
             self.open_dialog(&ctx);
         }

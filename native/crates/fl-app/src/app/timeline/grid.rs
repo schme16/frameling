@@ -387,7 +387,7 @@ pub fn paint_shared_mark(env: &mut Env, p: &Painter, use_: &DrawingUse, x: f32, 
 fn names(env: &mut Env, p: &Painter, c: &GridCtx, layer: &Value, pieces: &[(CelPiece, usize)], ox: f32, y: f32, h: f32) {
     let cels = list(layer, "cels");
     let det: Vec<&(CelPiece, usize)> = pieces.iter().filter(|(pc, _)| !pc.dense).collect();
-    for (k, (pc, ci)) in det.iter().enumerate() {
+    for (k, (_pc, ci)) in det.iter().enumerate() {
         let cel = &cels[*ci];
         let name = s_or_empty(cel, "name");
         if name.is_empty() {

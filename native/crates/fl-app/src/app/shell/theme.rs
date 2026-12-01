@@ -251,10 +251,11 @@ impl Themes {
         self.list.iter().find(|t| t.id == id)
     }
 
-    /// The theme to use in a mode: the picked one if it is for that mode, else the mode's default.
+    /// The theme for a slot: the one picked, whatever mode it says it is for, so a light theme put in the dark slot shows
+    /// (`themeForMode`). Only a pick that has gone falls back to the slot's default.
     pub fn pick(&self, mode: Mode, wanted: &str) -> &Theme {
         let default = if mode == Mode::Dark { &self.default_dark } else { &self.default_light };
-        self.get(wanted).filter(|t| t.mode == mode).or_else(|| self.get(default)).unwrap_or(&self.list[0])
+        self.get(wanted).or_else(|| self.get(default)).unwrap_or(&self.list[0])
     }
 
     /// The next theme for a mode after `current`, round the list (the Next theme command).
@@ -346,8 +347,8 @@ pub fn apply(ctx: &egui::Context, p: &Palette, look: Look) {
     style.spacing.interact_size = Vec2::new(30.0, m.control_h);
     style.spacing.menu_margin = Margin::same(6);
     style.spacing.window_margin = Margin::same(12);
-    // `scrollbar-width: thin`: a slim bar that is always there when the list runs long, no track. Its colour is set by
-    // `widgets::scroll_area`, since egui paints the handle in the button fill.
+    // `scrollbar-width: thin`: a slim bar that is always there when the list runs long, no track. Lists that should
+    // match today's colour go through `widgets::themed_scroll`, since egui paints the handle in the button fill.
     style.spacing.scroll = egui::style::ScrollStyle {
         floating: true,
         bar_width: 6.0,

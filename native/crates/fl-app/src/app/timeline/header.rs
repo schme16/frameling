@@ -274,7 +274,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let h = if b.mini { 22.0 } else { 28.0 };
                 let mut bn = b.clone();
                 bn.rect = Rect::from_min_size(pos2(x, cy - h / 2.0), vec2(w, h));
-                let id = ui.id().with(("tl-header", b.id.as_str()));
+                let id = ui.scope_id().with(("tl-header", b.id.as_str()));
                 let resp = ui.interact(bn.rect, id, Sense::click()).on_hover_text(bn.tip.clone()).on_hover_cursor(CursorIcon::PointingHand);
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
@@ -304,7 +304,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 if bp.roomy() {
                     p.text(pos2(x, ty + 14.0), Align2::LEFT_TOP, format!("{}s of {}s", seconds(frame, fps), seconds(length, fps)), env.font(400, 11.0), pal.muted);
                 }
-                ui.interact(r, ui.id().with("tl-counter"), Sense::hover()).on_hover_text("The frame you are on, out of all the frames. Frames are counted from 1, like flipbook pages.");
+                ui.interact(r, ui.scope_id().with("tl-counter"), Sense::hover()).on_hover_text("The frame you are on, out of all the frames. Frames are counted from 1, like flipbook pages.");
             }
             Kind::Fps => {
                 let fps = f(doc, "fps");
@@ -315,7 +315,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 if bp.roomy() {
                     p.text(pos2(box_.right() + 4.0, box_.center().y), Align2::LEFT_CENTER, "fps", env.font(400, env.small()), pal.muted);
                 }
-                ui.interact(box_, ui.id().with("tl-fps"), Sense::hover()).on_hover_text("How many frames play each second (fps). 12 is a classic hand-drawn pace, 24 is smooth film.");
+                ui.interact(box_, ui.scope_id().with("tl-fps"), Sense::hover()).on_hover_text("How many frames play each second (fps). 12 is a classic hand-drawn pace, 24 is smooth film.");
             }
             Kind::Range(long, short) => {
                 let r = Rect::from_min_size(pos2(x, cy - 14.0), vec2(w, 28.0));
@@ -325,12 +325,12 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let t = if bp.long_chip() { long } else { short };
                 p.text(pos2(r.left() + 8.0 + 14.0 + 5.0, r.center().y), Align2::LEFT_CENTER, t, env.font(400, env.small()), pal.text);
                 let xr = Rect::from_center_size(pos2(r.right() - 4.0 - 11.0, r.center().y), vec2(22.0, 22.0));
-                let resp = ui.interact(xr, ui.id().with("tl-range-x"), Sense::click()).on_hover_text("Play everything again");
+                let resp = ui.interact(xr, ui.scope_id().with("tl-range-x"), Sense::click()).on_hover_text("Play everything again");
                 if resp.hovered() {
                     p.rect_filled(xr, env.radius(), pal.hover_bg);
                 }
                 env.icon(&p, "close", xr.center(), 12.0, pal.text);
-                ui.interact(r, ui.id().with("tl-range"), Sense::hover()).on_hover_text("Only the play range plays. Drag its ends on the ruler, or Shift and drag along the ruler to mark a new one.");
+                ui.interact(r, ui.scope_id().with("tl-range"), Sense::hover()).on_hover_text("Only the play range plays. Drag its ends on the ruler, or Shift and drag along the ruler to mark a new one.");
                 if resp.clicked() {
                     out.clear_range = true;
                 }
@@ -342,7 +342,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                     p.rect_stroke(r, 999.0, Stroke::new(1.0, soft(pal.sky, 0.55)), StrokeKind::Inside);
                     env.icon(&p, "image", pos2(r.left() + 16.0, r.center().y), 14.0, pal.text);
                     p.text(pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, format!("Light table: frame {}", lt.frame as i64 + 1), env.font(400, env.small()), pal.text);
-                    ui.interact(r, ui.id().with("tl-light"), Sense::hover()).on_hover_text("Shown faintly on every frame, to trace over (light table).");
+                    ui.interact(r, ui.scope_id().with("tl-light"), Sense::hover()).on_hover_text("Shown faintly on every frame, to trace over (light table).");
                 }
             }
             Kind::Sep(_) => {
@@ -356,7 +356,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                     let mut bx = x + text_w(&p, env, "Hold for", 400, env.small()) + 4.0;
                     for k in 1..=4 {
                         let bn = Btn { id: format!("hold{k}"), rect: Rect::from_min_size(pos2(bx, cy - 14.0), vec2(26.0, 28.0)), icon: None, text: Some(k.to_string()), cmd: None, tip: String::new(), on: len == Some(k as f64), mini: false, pill: false, bordered: false };
-                        let resp = ui.interact(bn.rect, ui.id().with(("hold", k)), Sense::click()).on_hover_text(format!("Hold this drawing for {k} frame{} (on {})", if k == 1 { "" } else { "s" }, ["", "ones", "twos", "threes", "fours"][k]));
+                        let resp = ui.interact(bn.rect, ui.scope_id().with(("hold", k)), Sense::click()).on_hover_text(format!("Hold this drawing for {k} frame{} (on {})", if k == 1 { "" } else { "s" }, ["", "ones", "twos", "threes", "fours"][k]));
                         draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                         if resp.clicked() {
                             env.requests.push(format!("timeline.hold{k}"));
@@ -368,7 +368,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                     let t = format!("{} {}", if bp.roomy() { "Hold for" } else { "Hold" }, len.map_or("none".to_string(), |l| (l as i64).to_string()));
                     p.text(pos2(r.left() + 8.0, cy), Align2::LEFT_CENTER, t, env.font(400, env.small()), pal.text);
                     env.icon(&p, "chevron-down", pos2(r.right() - 16.0, cy), 14.0, pal.text);
-                    let resp = ui.interact(r, ui.id().with("tl-hold-menu"), Sense::click()).on_hover_text("How many frames this drawing stays on screen before the next one (exposure)");
+                    let resp = ui.interact(r, ui.scope_id().with("tl-hold-menu"), Sense::click()).on_hover_text("How many frames this drawing stays on screen before the next one (exposure)");
                     if resp.clicked() {
                         out.open_hold = Some(pos2(r.left(), r.bottom() + 4.0));
                     }
@@ -378,7 +378,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let t = word_onion(level);
                 let bw = btn_w(&p, env, true, t, false, bp.pad());
                 let mut bn = Btn { id: "onion".into(), rect: Rect::from_min_size(pos2(x, cy - 14.0), vec2(bw, 28.0)), icon: Some("onion"), text: t.map(String::from), cmd: Some("timeline.toggleOnion"), tip: "See the frames around this one (onion skin)".into(), on: ui_state.onion.enabled, mini: false, pill: false, bordered: false };
-                let resp = ui.interact(bn.rect, ui.id().with("tl-onion"), Sense::click()).on_hover_text(bn.tip.clone());
+                let resp = ui.interact(bn.rect, ui.scope_id().with("tl-onion"), Sense::click()).on_hover_text(bn.tip.clone());
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
                     env.requests.push("timeline.toggleOnion".into());
@@ -388,7 +388,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 bn.text = None;
                 bn.on = false;
                 bn.mini = true;
-                let resp = ui.interact(bn.rect, ui.id().with("tl-onion-set"), Sense::click()).on_hover_text("Onion skin settings");
+                let resp = ui.interact(bn.rect, ui.scope_id().with("tl-onion-set"), Sense::click()).on_hover_text("Onion skin settings");
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
                     out.open_onion = Some(pos2(bn.rect.left(), bn.rect.bottom() + 4.0));
@@ -398,7 +398,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
             Kind::More => {
                 let on = false;
                 let bn = Btn { id: "more".into(), rect: Rect::from_min_size(pos2(x, cy - 14.0), vec2(w, 28.0)), icon: Some("more"), text: None, cmd: None, tip: "More timeline buttons".into(), on, mini: false, pill: false, bordered: false };
-                let resp = ui.interact(bn.rect, ui.id().with("tl-more"), Sense::click()).on_hover_text("More timeline buttons");
+                let resp = ui.interact(bn.rect, ui.scope_id().with("tl-more"), Sense::click()).on_hover_text("More timeline buttons");
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
                     out.open_more = Some(pos2(bn.rect.left(), bn.rect.bottom() + 4.0));
@@ -408,7 +408,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let mut zx = x;
                 if !pl.folded.contains(&"fit") {
                     let bn = Btn { id: "fit".into(), rect: Rect::from_min_size(pos2(zx, cy - 11.0), vec2(22.0, 22.0)), icon: Some("zoom"), text: None, cmd: Some("timeline.zoomFit"), tip: "Fit the whole animation in view".into(), on: false, mini: true, pill: false, bordered: false };
-                    let resp = ui.interact(bn.rect, ui.id().with("tl-fit"), Sense::click()).on_hover_text(bn.tip.clone());
+                    let resp = ui.interact(bn.rect, ui.scope_id().with("tl-fit"), Sense::click()).on_hover_text(bn.tip.clone());
                     draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                     if resp.clicked() {
                         out.fit = true;
@@ -418,7 +418,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 if !pl.folded.contains(&"zoom") {
                     let sw = (x + w) - zx;
                     let track = Rect::from_min_size(pos2(zx, cy - 8.0), vec2(sw, 16.0));
-                    let resp = ui.interact(track, ui.id().with("tl-zoom"), Sense::click_and_drag()).on_hover_text("Zoom the timeline (or hold Ctrl and scroll)");
+                    let resp = ui.interact(track, ui.scope_id().with("tl-zoom"), Sense::click_and_drag()).on_hover_text("Zoom the timeline (or hold Ctrl and scroll)");
                     let v = cw_to_slider(cw) as f32;
                     p.rect_filled(Rect::from_center_size(track.center(), vec2(sw, 4.0)), 2.0, pal.raised);
                     p.rect_filled(Rect::from_min_max(pos2(track.left(), cy - 2.0), pos2(track.left() + v * sw, cy + 2.0)), 2.0, pal.accent);
