@@ -113,6 +113,27 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
     })
     .checked(move || c2.current_choice("eraser.vectorWay").as_deref() != Some("whole"));
     table.register("eraser.bit", h);
+    // Hold to tidy: on or off for good (`draw.holdToTidy`), and tidying picked lines now (`arrange.tidyStroke`).
+    let (c1, c2, q) = (choices.clone(), choices.clone(), asks.clone());
+    table.register(
+        "draw.holdToTidy",
+        Handler::new(move || {
+            let on = c1.remembered_choice(super::quick::TIDY_CHOICE).as_deref() == Some("on");
+            c1.set_choice(super::quick::TIDY_CHOICE, Some(if on { "off" } else { "on" }));
+            q.toast(if on { "Hold to tidy is off. Your lines stay as you draw them." } else { "Hold to tidy is on. Keep the pen still at the end of a line, circle or box." }, ToastOpts::default());
+        })
+        .checked(move || c2.remembered_choice(super::quick::TIDY_CHOICE).as_deref() == Some("on")),
+    );
+    let (st, q) = (store.clone(), cmds.clone());
+    table.register(
+        "arrange.tidyStroke",
+        Handler::new({
+            let q = q.clone();
+            move || q.borrow_mut().push(ToolCmd::Edit(crate::app::edit::cmds::EditCmd::TidySelected))
+        })
+        .enabled(move || st.try_borrow().map(|s| super::clip::selected_shapes(&s).iter().any(|v| v.get("type").and_then(|t| t.as_str()) == Some("stroke"))).unwrap_or(false))
+        .reason(|| Some("Select a brush line first.".to_string())),
+    );
     // J: the layer's drawing mode (merge or object drawing).
     let (st, st2, q) = (store.clone(), store.clone(), asks.clone());
     let h = Handler::new(move || {

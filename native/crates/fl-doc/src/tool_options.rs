@@ -227,6 +227,10 @@ pub struct ToolSettings {
     pub arrow_end: String,
     /// Eyedropper: pick from the layer you are on only.
     pub pick_active_layer_only: bool,
+    /// Hold to tidy: how long the pen stays still before the line is tidied, in milliseconds (300 to 1200).
+    pub quick_hold_ms: f64,
+    /// Rectangles and ellipses with perspective guides showing: which plane they lie on (`auto`, `flat`, `floor`, `wall`, `left` or `right`).
+    pub perspective_plane: String,
 }
 
 impl Default for ToolSettings {
@@ -245,6 +249,8 @@ impl Default for ToolSettings {
             arrow_start: "none".into(),
             arrow_end: "none".into(),
             pick_active_layer_only: false,
+            quick_hold_ms: 600.0,
+            perspective_plane: "auto".into(),
         }
     }
 }
@@ -270,6 +276,8 @@ impl ToolSettings {
             arrow_start: word("arrowStart", &d.arrow_start),
             arrow_end: word("arrowEnd", &d.arrow_end),
             pick_active_layer_only: flag("pickActiveLayerOnly", d.pick_active_layer_only),
+            quick_hold_ms: num("quickHoldMs", d.quick_hold_ms),
+            perspective_plane: Some(word("perspectivePlane", &d.perspective_plane)).filter(|w| matches!(w.as_str(), "auto" | "flat" | "floor" | "wall" | "left" | "right")).unwrap_or(d.perspective_plane),
         }
     }
 
@@ -289,6 +297,8 @@ impl ToolSettings {
         o.insert("arrowStart".into(), json!(self.arrow_start));
         o.insert("arrowEnd".into(), json!(self.arrow_end));
         o.insert("pickActiveLayerOnly".into(), json!(self.pick_active_layer_only));
+        o.insert("quickHoldMs".into(), json!(self.quick_hold_ms));
+        o.insert("perspectivePlane".into(), json!(self.perspective_plane));
         Value::Object(o)
     }
 }

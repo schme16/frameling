@@ -56,6 +56,8 @@ pub struct SnapSettings {
     pub snap_all_layers: bool,
     /// Show the document's guide lines (they only snap while they show).
     pub guides: bool,
+    /// The document's perspective guides show (they only snap, and shapes only follow them, while they do).
+    pub perspective: bool,
     /// A grid over the page: none, or squares.
     pub grid: Grid,
     /// Grid spacing in document pixels.
@@ -73,6 +75,8 @@ impl Default for SnapSettings {
             snap_draw_distance: DRAW_DISTANCE.2,
             snap_all_layers: true,
             guides: true,
+            // The canvas's View setting says (the window copies it in each frame).
+            perspective: false,
             grid: Grid::Off,
             grid_size: 32.0,
             picks: SnapPicks::default(),
@@ -165,8 +169,16 @@ impl<'a> SnapCx<'a> {
 /// The snap targets in force for the gesture in hand: none when snapping is off or Ctrl (Cmd) is held (`active`).
 fn active(cx: &SnapCx, bypass: bool, ctx: Option<SnapContext>) -> TargetSet {
     let v = cx.settings;
-    let scene = SnapScene { guides: v.guides, grid: v.grid, perspective: false };
+    let scene = SnapScene { guides: v.guides, grid: v.grid, perspective: v.perspective };
     active_targets(v.snap, &v.picks, ctx.unwrap_or_else(|| cx.context()), bypass, scene)
+}
+
+/// The vanishing points shapes and lines can follow: only while the perspective guides show and that target is on (`vanishingPoints`).
+pub fn vanishing_points(cx: &SnapCx, bypass: bool) -> Vec<(f64, f64)> {
+    if !active(cx, bypass, None).has(SnapTarget::Perspective) {
+        return Vec::new();
+    }
+    cx.doc.get("perspective").and_then(|p| p.get("points")).and_then(Value::as_array).map(|a| a.iter().filter_map(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?))).collect()).unwrap_or_default()
 }
 
 /// Are Shift angle steps on (for lines, rotations and the pixel line)? Not stopped by Ctrl or the master switch.

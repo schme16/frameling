@@ -254,6 +254,18 @@ impl ToolState {
         }
     }
 
+    /// The Pen and tablet page changed the settings: the pen path takes them on the next frame, and they are kept.
+    pub fn set_pen_settings(&mut self, next: PenSettings) {
+        if self.pen == next {
+            return;
+        }
+        self.pen = next;
+        self.version += 1;
+        if self.save_pen {
+            pen_prefs::save(&self.pen);
+        }
+    }
+
     /// A pen was used: the pen switches show from now on (`markPenSeen`). Once only.
     pub fn mark_pen_seen(&mut self) {
         if self.pen.seen {

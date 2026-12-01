@@ -4,7 +4,7 @@
 //! The first point and the tip are pulled onto the end of another line, a guide, the grid or the page (`EndSnap`, `src/tools/endSnap.ts`).
 //!
 //! A chalk or charcoal tip on a dry medium carries a Paper tooth effect (`toothEffects`), which the renderer draws as pigment on paper
-//! (`fl_render::tooth`). Left out for now: Hold to tidy, and the matte effects of gouache tips.
+//! (`fl_render::tooth`). Hold to tidy (`quick.rs`) watches the line while it is drawn. Left out for now: the matte effects of gouache tips.
 
 use fl_doc::doc::uid;
 use fl_doc::jv::{num, obj};
@@ -90,6 +90,10 @@ pub struct VectorStroke {
     tooth_seed: u32,
     /// The sheet's paper, for a dry tip that keeps none of its own.
     pub sheet_paper: fl_dab::paper::PaperKind,
+    /// Hold to tidy: watches for the pen staying still at the end of the line.
+    pub hold: Option<super::quick::QuickHold>,
+    /// The pencil's Clean line: the line's width, when the hand's path is to become a few smooth curves of an even width (`clean_line.rs`).
+    pub clean: Option<f64>,
 }
 
 /// A number the way the document keeps it: whole numbers as integers (what JSON written by JavaScript has).
@@ -108,7 +112,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, sheet_paper: fl_dab::paper::PaperKind::Medium }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -128,6 +132,10 @@ impl VectorStroke {
     }
 
     pub fn add(&mut self, e: &ToolPointer, zoom: f64, sc: &SnapCx) {
+        // Every move counts for the hold, including the ones too small to add a point.
+        if let Some(h) = self.hold.as_mut() {
+            h.moved(e.x, e.y, e.shift, super::quick::now());
+        }
         // The first point may be pulled onto something; after it only the tip is aimed, the middle stays where the hand put it.
         let mut e = *e;
         if self.points.is_empty() {
@@ -139,7 +147,7 @@ impl VectorStroke {
         }
         let e = &e;
         if let Some(last) = self.points.last() {
-            if (e.x - last.x).hypot(e.y - last.y) * zoom < MIN_STEP_SCREEN {
+            if (e.x - last.x).hypot(e.y - last.y) * zoom < if self.clean.is_some() { 0.5 } else { MIN_STEP_SCREEN } {
                 return;
             }
         }
@@ -163,6 +171,11 @@ impl VectorStroke {
     /// The line as it ends now: the pen lifting at `e` counts as a last point of its own.
     pub fn finish(&mut self, e: &ToolPointer, zoom: f64, sc: &SnapCx) {
         self.add(e, zoom, sc);
+        if self.clean.is_some() {
+            // Where the line is to end (the end of another line, a guide, the grid or the page) becomes its last point.
+            self.snap.tip = self.snap.landing;
+            return;
+        }
         // The very last point always counts, so the stroke ends where the pen lifted (or where it was pulled to).
         let end = self.snap.landing;
         if let (Some(end), Some(last)) = (end, self.points.last().copied()) {
@@ -222,9 +235,41 @@ impl VectorStroke {
         Some(obj(o))
     }
 
+    /// Has the pen held still long enough to tidy the line? True when the clean shape just came up.
+    pub fn poll_hold(&mut self, now: f64) -> bool {
+        let pts: Vec<fl_geom::quickshape::QPt> = self.points.iter().map(|p| fl_geom::quickshape::QPt { x: p.x, y: p.y }).collect();
+        self.hold.as_mut().is_some_and(|h| h.poll(&pts, now))
+    }
+
+    /// The line as the preview shows it: the clean shape once the pen has held, else the line as drawn.
+    pub fn live_shape(&self) -> Option<Value> {
+        if let Some(w) = self.clean {
+            return super::clean_line::preview_shape(&self.clean_points(), &self.color, w);
+        }
+        let line = self.shape("live".to_string())?;
+        match self.hold.as_ref().and_then(|h| h.shape.as_ref()) {
+            Some(q) => Some(super::quick::stroke_to_shape(&line, q)),
+            None => Some(line),
+        }
+    }
+
     /// The finished stroke, with its id (made now: the preview never takes one).
     pub fn commit_shape(&self) -> Option<Value> {
+        if let Some(w) = self.clean {
+            return super::clean_line::clean_line_shape(&self.clean_points(), &self.color, w);
+        }
         self.shape_with_new_id()
+    }
+
+    /// The hand's points, and the pulled tip as the line's last point while it shows (`shown`).
+    fn clean_points(&self) -> Vec<fl_geom::bezier::V> {
+        let mut pts: Vec<fl_geom::bezier::V> = self.points.iter().map(|p| fl_geom::bezier::V { x: p.x, y: p.y }).collect();
+        if let (Some(t), Some(last)) = (self.snap.tip, pts.last().copied()) {
+            if (t.0 - last.x).hypot(t.1 - last.y) > 1e-6 {
+                pts.push(fl_geom::bezier::V { x: t.0, y: t.1 });
+            }
+        }
+        pts
     }
 
     fn shape_with_new_id(&self) -> Option<Value> {

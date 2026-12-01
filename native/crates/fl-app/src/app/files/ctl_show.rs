@@ -40,12 +40,32 @@ impl Files {
                 dialogs::AskOut::Answered(ans) => a.reply(Some(ans)),
             }
         }
-        let blocked = self.unsaved.is_some() || self.ask.is_some();
+        if let Some(q) = self.remove_template.take() {
+            let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
+            match dialogs::remove_template(ctx, &mut cx, &q) {
+                None => self.remove_template = Some(q),
+                Some(false) => {}
+                Some(true) => {
+                    if let Ok(bytes) = std::fs::read(&q.path) {
+                        let _ = std::fs::remove_file(&q.path);
+                        crate::app::files::yours::bump();
+                        let (name, path) = (q.name.clone(), q.path.clone());
+                        let undo = Action::new("Undo", move || {
+                            let _ = crate::app::files::disk::write_atomic(&path, &bytes);
+                            crate::app::files::yours::bump();
+                        });
+                        shell.asks.toast(&format!("Removed \"{name}\" from your templates."), ToastOpts { action: Some(undo), ..Default::default() });
+                    }
+                }
+            }
+        }
+        let blocked = self.unsaved.is_some() || self.ask.is_some() || self.remove_template.is_some();
         self.modal_closed = false;
         let mut modal = std::mem::replace(&mut self.modal, Modal::None);
         match &mut modal {
             Modal::None => {}
             Modal::Sheet(sheet) => {
+                sheet.units = shell.prefs.units.clone();
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
                 let found = self.found.as_ref();
                 match sheet::show(ctx, &mut cx, sheet, found, &tz, now, Qx { on, here: on, q: &self.quill }) {
@@ -69,13 +89,7 @@ impl Files {
                     SheetOut::Say { msg, warn } => {
                         shell.asks.toast(&msg, ToastOpts { kind: Some(if warn { AskKind::Warn } else { AskKind::Success }), ..Default::default() });
                     }
-                    SheetOut::TemplateRemoved { name, path, bytes } => {
-                        let undo = Action::new("Undo", move || {
-                            let _ = crate::app::files::disk::write_atomic(&path, &bytes);
-                            crate::app::files::yours::bump();
-                        });
-                        shell.asks.toast(&format!("Removed \"{name}\" from your templates."), ToastOpts { action: Some(undo), ..Default::default() });
-                    }
+                    SheetOut::AskRemove { name, path } => self.remove_template = Some(dialogs::RemoveTemplate { name, path }),
                     SheetOut::Removed { fav, at } => {
                         let msg = format!("Removed {} from your favourites.", fav.name);
                         let undo = Action::new("Undo", move || favourites::save(&favourites::restore(&favourites::load(), &fav, at)));

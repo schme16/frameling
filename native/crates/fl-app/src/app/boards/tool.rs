@@ -290,7 +290,7 @@ impl BoardTool {
                 }
                 let kinds = &b.kinds;
                 if b.with(|o| o.resize(&id, now.w, now.h, handle.opposite(), Some((now.x, now.y)), kinds)).is_none() {
-                    b.say("This artboard has pixel art, and resizing those comes with the pixel work. Its size is the same for now.");
+                    b.say("That artboard is gone, so its size stays as it was.");
                 }
             }
             Drag::Move { .. } => {}

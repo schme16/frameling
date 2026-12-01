@@ -344,6 +344,10 @@ impl Panel for PositionPanel {
                     let g = ui.painter().layout(format!("Size on the page: {}", eo::format_size(b.w, b.h, &unit, dpi)), font(s.look, 400, m.fs_small), s.pal.muted, ui.available_width());
                     let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
                     ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+                    ui.add_space(8.0);
+                    if crate::app::controls::button(ui, s, "inst-reset", "Reset size and turn", false, true).on_hover_text("Back to full size and straight, where it stands").clicked() {
+                        send(EditCmd::ResetInstance);
+                    }
                 }
             }
         });

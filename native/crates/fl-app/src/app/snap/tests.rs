@@ -32,6 +32,7 @@ fn settings_of(v: &Value) -> SnapSettings {
         snap_draw_distance: n("snapDrawDistance"),
         snap_all_layers: b("snapAllLayers"),
         guides: b("guides"),
+        perspective: false,
         grid: if v["grid"] == "square" { Grid::Square } else { Grid::Off },
         grid_size: n("gridSize"),
         picks: SnapPicks { vector: picks_of(&v["snapPicks"]["vector"]), pixel: picks_of(&v["snapPicks"]["pixel"]), artboard: picks_of(&v["snapPicks"]["artboard"]) },

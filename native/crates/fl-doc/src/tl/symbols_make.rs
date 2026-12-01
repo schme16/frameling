@@ -416,6 +416,24 @@ fn truthy_v(v: &Value) -> bool {
     truthy(Some(v))
 }
 
+/// `setTweenKind`: switches the in-betweens on the key at the playhead between moving symbols (`shape` false: the morph's kind and
+/// hints go) and morphing shapes. The plain sentence when it can't: no in-betweens here, or a drawing with no symbol to move as one piece.
+pub fn set_tween_kind_edit(d: &mut Draft, layer_id: &str, cel_id: &str, shape: bool) -> bool {
+    let Some(li) = super::layer_index(d.doc(), layer_id) else { return false };
+    let Some(ci) = list(&d.doc()["layers"][li], "cels").iter().position(|c| s(c, "id") == Some(cel_id)) else { return false };
+    let path = crate::path!["layers", li, "cels", ci, "tween"];
+    if d.get(&path).is_none_or(|t| !truthy_v(t)) {
+        return false;
+    }
+    if shape {
+        d.set(&path, "kind", json!("shape"))
+    } else {
+        let a = d.put_key(&path, "kind", None);
+        let b = d.put_key(&path, "hints", None);
+        a || b
+    }
+}
+
 /// After the edit: the symbol on the end key, to select.
 pub fn first_instance_at(doc: &Value, layer_id: &str, frame: f64) -> Option<String> {
     let l = crate::doc::find_layer(doc, Some(layer_id))?;

@@ -44,11 +44,19 @@ pub struct ToolOptionsPanel {
     rig: Option<Rc<crate::app::rig::actions::Acts>>,
     /// The pixel brush's picker and sample (`pixel.rs`).
     pixel_ui: pixel::PixelUi,
+    /// What the View menu has on (the perspective guides showing), for the "On a plane" choice.
+    view: Option<Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, pixel_ui: Default::default() }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, pixel_ui: Default::default(), view: None }
+    }
+
+    /// Gives the panel what the View menu has on.
+    pub fn with_view(mut self, view: Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>) -> ToolOptionsPanel {
+        self.view = Some(view);
+        self
     }
 
     /// Gives the panel the rig's options for the bone, pose and weights tools.
@@ -196,7 +204,7 @@ impl ToolOptionsPanel {
                 e2 = Some(Box::new(move |b| b.taper_end = v));
             }
             ui.add_space(GAP);
-            controls::toggle(ui, s, "tool-hold-tidy", "Hold to tidy lines into shapes", false, false);
+            self.hold_options(ui, s);
             ui.add_space(GAP);
             self.pen_options(ui, cx, s, "brush", false, true, false);
             ui.add_space(GAP);
@@ -208,6 +216,27 @@ impl ToolOptionsPanel {
         }
     }
 
+    /// Hold to tidy: a switch, and how long to hold when it is on. Shared by the brush and the pencil (`HoldToTidyOptions`).
+    fn hold_options(&mut self, ui: &mut Ui, s: Skin) {
+        let on = self.choices.remembered_choice(crate::app::draw::quick::TIDY_CHOICE).as_deref() == Some("on");
+        if controls::toggle(ui, s, "tool-hold-tidy", "Hold to tidy", on, true) {
+            self.choices.set_choice(crate::app::draw::quick::TIDY_CHOICE, Some(if on { "off" } else { "on" }));
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "Keep the pen still at the end of a line and it becomes a clean line, circle, box or triangle. Undo gives your line back.");
+        if on {
+            use crate::app::draw::quick::{hold_ms, HOLD_MS_MAX, HOLD_MS_MIN};
+            ui.add_space(GAP);
+            let ms = hold_ms(self.state.borrow().settings.quick_hold_ms);
+            let o = slider(ui, s, "tool-hold-time", "Hold time", ms, &SliderSpec::new(HOLD_MS_MIN, HOLD_MS_MAX).step(50.0), &format!("{} s", format!("{:.2}", ms / 1000.0).trim_end_matches('0').trim_end_matches('.')), true);
+            if let Some(v) = o.value {
+                self.state.borrow_mut().set_settings(|t| t.quick_hold_ms = hold_ms(v));
+            }
+            ui.add_space(4.0);
+            controls::tip(ui, s, "How long the pen stays still before it tidies. Longer is safer for slow, careful drawing.");
+        }
+    }
+
     fn pencil(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, color: &str) {
         let (size, clean) = {
             let st = self.state.borrow();
@@ -216,11 +245,7 @@ impl ToolOptionsPanel {
         let range = t::brush_range(w, h, 1.0);
         let pick = controls::choice(ui, s, "tool-pencil-line", "Line", &["Hand-drawn", "Clean line"], usize::from(clean), true);
         if let Some(i) = pick {
-            if i == 1 {
-                cx.shell.say("The clean line comes to the native pencil with the tidy-line work.".to_string());
-            } else {
-                self.state.borrow_mut().set_settings(|t| t.pencil_clean = false);
-            }
+            self.state.borrow_mut().set_settings(|t| t.pencil_clean = i == 1);
         }
         ui.add_space(GAP);
         preview::show(ui, s, size, 0.0, color);
@@ -233,6 +258,8 @@ impl ToolOptionsPanel {
         }
         ui.add_space(GAP);
         controls::tip(ui, s, "The pencil keeps an even, thin line. For lines that swell with pressure, use the brush.");
+        ui.add_space(GAP);
+        self.hold_options(ui, s);
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "pencil", true, true, false);
         ui.add_space(GAP);

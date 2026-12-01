@@ -57,11 +57,36 @@ pub fn begin_stroke(store: &mut Store, choices: &Choices, tool_id: &str, tool_la
         Began::Refused(why) => Begun { refused: Some(why), says: Vec::new() },
         Began::Made { name, from, kind, size, .. } => {
             // The first time a stroke makes a layer, say so, naming it. After that it just happens.
-            let first = TOLD.with(|t| !std::mem::replace(&mut *t.borrow_mut(), true));
+            let first = !told_before();
+            if first {
+                mark_told();
+            }
             Begun { refused: None, says: if first { vec![anywhere::told_once(&name, &from, kind, size)] } else { Vec::new() } }
         }
         _ => Begun { refused: None, says: Vec::new() },
     }
+}
+
+/// Whether the first-layer toast was said before, in this window or in any earlier one (`toldBefore`, kept like today's
+/// `frameling.told.siblingLayer`). Without a settings folder it is only remembered for this run.
+fn told_before() -> bool {
+    if TOLD.with(|t| *t.borrow()) {
+        return true;
+    }
+    !cfg!(test) && told_path().and_then(|p| std::fs::read_to_string(p).ok()).is_some_and(|t| t.contains("siblingLayer"))
+}
+
+fn mark_told() {
+    TOLD.with(|t| *t.borrow_mut() = true);
+    if !cfg!(test) {
+        if let Some(p) = told_path() {
+            crate::app::shell::prefs::write_atomic(&p, b"{\"siblingLayer\": true}\n");
+        }
+    }
+}
+
+fn told_path() -> Option<std::path::PathBuf> {
+    crate::app::shell::prefs::config_dir().map(|d| d.join("told.json"))
 }
 
 /// Forgets that the first-layer toast was said (tests, and the help page's replay).

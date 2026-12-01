@@ -216,7 +216,7 @@ impl ToolOptionsPanel {
         controls::tip(ui, s, "The dark squares above take the stroke colour, the light ones the fill colour. Set the fill to none to leave those pixels as they are.");
     }
 
-    fn pixel_shapes(&mut self, ui: &mut Ui, _cx: &mut PanelCx<'_>, s: Skin, tool: &str, grid: (f64, f64), stroke_on: bool) {
+    fn pixel_shapes(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, tool: &str, grid: (f64, f64), stroke_on: bool) {
         let (wells, filled, thick, width) = {
             let st = self.state.borrow();
             (st.pixel.paint_wells, st.pixel.shape_filled, st.pixel.thick_outlines, st.pixel.outline_width)
@@ -243,6 +243,9 @@ impl ToolOptionsPanel {
                 }
                 ui.add_space(GAP);
             }
+        }
+        if tool != "line" {
+            self.plane_options(ui, cx, s);
         }
         self.pixel_mirror(ui, s, grid);
         ui.add_space(GAP);

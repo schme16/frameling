@@ -32,6 +32,7 @@ impl Draw {
             EditCmd::Spread { axis, gap } => self.spread(cx, axis, gap),
             EditCmd::Number(n) => self.number(cx, n),
             EditCmd::Instance { field, value } => self.instance(cx, field, value),
+            EditCmd::ResetInstance => self.reset_instance(cx),
             EditCmd::RepeatGrid => self.put_repeat(cx, "Repeat in rows and columns", "grid", Some(false)),
             EditCmd::RepeatRing { upright } => self.put_repeat(cx, "Repeat round a ring", "ring", upright),
             EditCmd::RepeatMirror => self.put_repeat(cx, "Repeat as a mirror image", "mirror", Some(false)),
@@ -39,6 +40,17 @@ impl Draw {
             EditCmd::RepeatOff => self.repeat_off(cx),
             EditCmd::RepeatExpand => self.repeat_expand(cx),
             EditCmd::Edge { way, px } => self.edge(cx, way, px),
+            EditCmd::TidyStroke { id, shape } => {
+                self.tidy_by_id(cx, &id, &shape);
+            }
+            EditCmd::TidySelected => {
+                let n = self.tidy_selected(cx);
+                self.says.push(match n {
+                    0 => "That doesn\u{2019}t look clearly like a line, circle, box or triangle, so it stays as you drew it.".to_string(),
+                    1 => "Tidied into a clean shape.".to_string(),
+                    n => format!("Tidied {n} lines into clean shapes."),
+                });
+            }
             EditCmd::Undo => {
                 cx.store.undo();
             }
@@ -115,6 +127,20 @@ impl Draw {
             for sh in shapes.iter_mut().filter(|x| s(x, "id") == Some(id.as_str())) {
                 if sh.get("transform").is_some() {
                     sh["transform"][key] = json!(value);
+                }
+            }
+        });
+    }
+
+    /// Back to full size and straight, where it stands (`resetTransform`: one undo step, "Reset size and angle").
+    fn reset_instance(&mut self, cx: &mut Cx) {
+        let sel = self.selected_now(cx.store);
+        let Some(id) = sel.first().filter(|_| sel.len() == 1).and_then(|v| s(v, "id")).map(String::from) else { return };
+        self.change_with(cx, "Reset size and angle", None, Then::Nothing, move |shapes| {
+            for sh in shapes.iter_mut().filter(|x| s(x, "id") == Some(id.as_str())) {
+                if let Some(t) = sh.get("transform") {
+                    let (x, y) = (t.get("x").and_then(Value::as_f64).unwrap_or(0.0), t.get("y").and_then(Value::as_f64).unwrap_or(0.0));
+                    sh["transform"] = fl_doc::symbols::identity_transform(x, y);
                 }
             }
         });

@@ -44,11 +44,13 @@ pub struct ViewOpts {
     pub iso_30: bool,
     /// Tile mode: the page shown repeated on every side (not kept between sessions).
     pub tile_mode: bool,
+    /// Show the document's perspective guides (the vanishing points and their rays).
+    pub perspective: bool,
 }
 
 impl Default for ViewOpts {
     fn default() -> Self {
-        ViewOpts { pixel_grid: true, rulers: false, guides: true, lock_guides: false, grid: Grid::Off, grid_size: 32.0, iso_30: false, tile_mode: false }
+        ViewOpts { pixel_grid: true, rulers: false, guides: true, lock_guides: false, grid: Grid::Off, grid_size: 32.0, iso_30: false, tile_mode: false, perspective: true }
     }
 }
 
@@ -71,6 +73,7 @@ impl ViewOpts {
             iso_30: v.get("isoStyle").and_then(Value::as_str) == Some("30"),
             // Not kept between sessions; a settings file may ask for it for a picture.
             tile_mode: flag("tileMode", false),
+            perspective: flag("perspective", d.perspective),
         }
     }
 
@@ -78,7 +81,7 @@ impl ViewOpts {
         json!({
             "pixelGrid": self.pixel_grid, "rulers": self.rulers, "guides": self.guides, "lockGuides": self.lock_guides,
             "grid": match self.grid { Grid::Off => "off", Grid::Square => "square", Grid::Iso => "iso" },
-            "gridSize": self.grid_size, "isoStyle": if self.iso_30 { "30" } else { "2:1" },
+            "gridSize": self.grid_size, "isoStyle": if self.iso_30 { "30" } else { "2:1" }, "perspective": self.perspective,
         })
     }
 
@@ -202,6 +205,39 @@ pub fn register(commands: &mut crate::app::shell::commands::CommandTable, overla
         let (a, b) = (opts.clone(), opts.clone());
         commands.register(id, Handler::new(move || Overlays::set(&a, |o| o.grid = if o.grid == kind { Grid::Off } else { kind })).checked(move || b.get().grid == kind));
     }
+    // Perspective guides: one point or two, shown or hidden, or taken off (`gridView.ts`).
+    for (id, count) in [("view.perspective1", 1usize), ("view.perspective2", 2)] {
+        let (o, st, o2, st2, ov) = (opts.clone(), store.clone(), opts.clone(), store.clone(), overlays.todo.clone());
+        let _ = ov;
+        commands.register(
+            id,
+            Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    set_perspective(&mut s, count);
+                }
+                Overlays::set(&o, |v| v.perspective = true);
+            })
+            .checked(move || o2.get().perspective && st2.try_borrow().map(|s| perspective_points(s.doc()).len() == count).unwrap_or(false)),
+        );
+    }
+    let (o, o2, st) = (opts.clone(), opts.clone(), store.clone());
+    let st2 = store.clone();
+    commands.register(
+        "view.showPerspective",
+        Handler::new(move || Overlays::set(&o, |v| v.perspective = !v.perspective)).checked(move || o2.get().perspective).enabled(move || st.try_borrow().map(|s| s.doc().get("perspective").is_some()).unwrap_or(false)),
+    );
+    commands.register(
+        "view.removePerspective",
+        Handler::new({
+            let st = st2.clone();
+            move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    set_perspective(&mut s, 0);
+                }
+            }
+        })
+        .enabled(move || st2.try_borrow().map(|s| s.doc().get("perspective").is_some()).unwrap_or(false)),
+    );
     // Tile mode: the page repeated on every side.
     let (a, b) = (opts.clone(), opts.clone());
     commands.register("tiles.tileMode", Handler::new(move || { let mut o = a.get(); o.tile_mode = !o.tile_mode; a.set(o); }).checked(move || b.get().tile_mode));
@@ -224,6 +260,67 @@ pub fn register(commands: &mut crate::app::shell::commands::CommandTable, overla
         })
         .enabled(move || b.try_borrow().map(|s| s.doc().get("guides").and_then(Value::as_array).is_some_and(|g| !g.is_empty())).unwrap_or(false)),
     );
+}
+
+/// The document's vanishing points, as the points it holds them.
+pub fn perspective_points(doc: &Value) -> Vec<(f64, f64)> {
+    doc.get("perspective").and_then(|p| p.get("points")).and_then(Value::as_array).map(|a| a.iter().filter_map(|p| Some((p.get("x")?.as_f64()?, p.get("y")?.as_f64()?))).collect()).unwrap_or_default()
+}
+
+/// Where new vanishing points go: one in the middle, or two on the horizon near the page's sides (`defaultVanishing`).
+pub fn default_vanishing(count: usize, w: f64, h: f64) -> Vec<(f64, f64)> {
+    let y = (h * 0.42 + 0.5).floor();
+    let r = |v: f64| (v + 0.5).floor();
+    if count == 1 { vec![(r(w / 2.0), y)] } else { vec![(r(w * 0.08), y), (r(w * 0.92), y)] }
+}
+
+/// `setPerspective`: one or two vanishing points (going from one to two keeps the horizon where it was), or none (taken off). One undo step.
+pub fn set_perspective(store: &mut Store, count: usize) {
+    let cur = perspective_points(store.doc());
+    if count == 0 {
+        if store.doc().get("perspective").is_some() {
+            store.update("Remove perspective guides", |d| { d.put_key(&[], "perspective", None); }, Default::default());
+        }
+        return;
+    }
+    if cur.len() == count {
+        return;
+    }
+    let (w, h) = (store.doc().get("width").and_then(Value::as_f64).unwrap_or(1.0), store.doc().get("height").and_then(Value::as_f64).unwrap_or(1.0));
+    let mut points = default_vanishing(count, w, h);
+    if let Some(first) = cur.first() {
+        points = if count == 1 { vec![*first] } else { points.into_iter().map(|p| (p.0, first.1)).collect() };
+    }
+    let value = json!({"points": points.iter().map(|p| json!({"x": p.0, "y": p.1})).collect::<Vec<_>>()});
+    store.update(if count == 1 { "One point perspective" } else { "Two point perspective" }, |d| { d.put_key(&[], "perspective", Some(value.clone())); }, Default::default());
+}
+
+/// How many rays leave each vanishing point, and how big its handle is.
+const RAYS: usize = 28;
+const HANDLE_PX: f32 = 7.0;
+
+/// Points around the page's edge, evenly spaced, that the rays from a vanishing point aim at, starting at the top left corner and going
+/// clockwise (`rayTargets`).
+pub fn ray_targets(w: f64, h: f64, count: usize) -> Vec<(f64, f64)> {
+    let per = 2.0 * (w + h);
+    (0..count)
+        .map(|i| {
+            let mut d = i as f64 / count as f64 * per;
+            if d < w {
+                return (d, 0.0);
+            }
+            d -= w;
+            if d < h {
+                return (w, d);
+            }
+            d -= h;
+            if d < w {
+                return (w - d, h);
+            }
+            d -= w;
+            (0.0, h - d)
+        })
+        .collect()
 }
 
 /// What the overlays ask the host to do.
@@ -334,6 +431,11 @@ impl Overlays {
             }
         }
 
+        // The perspective guides: rays from each vanishing point across the page, the horizon, and the round handles.
+        if o.perspective {
+            self.perspective(&p, canvas, rect, store, pal, (dw, dh), zoom);
+        }
+
         // Tile mode: a dashed frame round the real page, so you can tell it from its copies.
         if o.tile_mode {
             let corners = [to_win(canvas, 0.0, 0.0), to_win(canvas, dw, 0.0), to_win(canvas, dw, dh), to_win(canvas, 0.0, dh), to_win(canvas, 0.0, 0.0)];
@@ -350,6 +452,46 @@ impl Overlays {
             self.drag = None;
         }
         out
+    }
+
+    /// The perspective guides (`drawPerspective`): 28 rays from each vanishing point, kept inside the page, the horizon right across, and a round
+    /// handle on each point.
+    #[allow(clippy::too_many_arguments)]
+    fn perspective(&self, p: &Painter, canvas: &CanvasView, rect: Rect, store: &Store, pal: &Palette, doc: (f64, f64), zoom: f64) {
+        let pts = perspective_points(store.doc());
+        if pts.is_empty() {
+            return;
+        }
+        let (w, h) = doc;
+        let colours = [pal.sky, pal.rose];
+        let page = Rect::from_points(&[canvas.doc_to_window((0.0, 0.0), rect), canvas.doc_to_window((w, 0.0), rect), canvas.doc_to_window((w, h), rect), canvas.doc_to_window((0.0, h), rect)]).intersect(rect);
+        let inside = p.with_clip_rect(page);
+        let reach = (w + h) * 4.0;
+        for (i, vp) in pts.iter().enumerate() {
+            let stroke = Stroke::new(1.0, faded(colours[i % 2], 0.4));
+            for t in ray_targets(w, h, RAYS) {
+                let (dx, dy) = (t.0 - vp.0, t.1 - vp.1);
+                let len = dx.hypot(dy).max(1e-9);
+                let a = canvas.doc_to_window((vp.0, vp.1), rect);
+                let b = canvas.doc_to_window((vp.0 + dx / len * reach, vp.1 + dy / len * reach), rect);
+                inside.line_segment([a, b], stroke);
+            }
+        }
+        let far = (w + h) * 40.0;
+        let horizon = if pts.len() == 1 {
+            ((-far, pts[0].1), (far, pts[0].1))
+        } else {
+            let (a, b) = (pts[0], pts[1]);
+            let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+            let len = dx.hypot(dy).max(1e-9);
+            ((a.0 - dx / len * far, a.1 - dy / len * far), (a.0 + dx / len * far, a.1 + dy / len * far))
+        };
+        p.line_segment([canvas.doc_to_window(horizon.0, rect), canvas.doc_to_window(horizon.1, rect)], Stroke::new(1.5, faded(pal.sunny, 0.9)));
+        for (i, vp) in pts.iter().enumerate() {
+            let c = canvas.doc_to_window(*vp, rect);
+            p.circle(c, HANDLE_PX, colours[i % 2], Stroke::new(2.0, Color32::WHITE));
+        }
+        let _ = zoom;
     }
 
     /// Each artboard's name above its top left corner; the open board's in the theme's gold, the others muted (both moved only as far as
@@ -678,7 +820,7 @@ mod tests {
 
     #[test]
     fn the_options_round_trip_and_repair() {
-        let o = ViewOpts { rulers: true, grid: Grid::Iso, grid_size: 24.0, iso_30: true, guides: false, lock_guides: true, pixel_grid: false, tile_mode: false };
+        let o = ViewOpts { rulers: true, grid: Grid::Iso, grid_size: 24.0, iso_30: true, guides: false, lock_guides: true, pixel_grid: false, tile_mode: false, perspective: true };
         assert_eq!(ViewOpts::from_json(&o.to_json()), o);
         assert_eq!(ViewOpts::from_json(&json!({"grid": "nonsense", "gridSize": 99999, "rulers": "yes"})), ViewOpts::default());
     }

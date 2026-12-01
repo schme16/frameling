@@ -131,6 +131,8 @@ pub struct Files {
     forced_path: Option<PathBuf>,
     pub unsaved: Option<Unsaved>,
     pub ask: Option<ChoiceAsk>,
+    /// Removing one of Yours is being asked (`removeTemplate`).
+    pub remove_template: Option<dialogs::RemoveTemplate>,
     pub modal: Modal,
     tz: jiff::tz::TimeZone,
     pub found: Option<Found>,
@@ -209,6 +211,7 @@ impl Files {
             forced_path: None,
             unsaved: None,
             ask: None,
+            remove_template: None,
             modal: Modal::None,
             tz: jiff::tz::TimeZone::system(),
             found: None,

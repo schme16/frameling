@@ -235,7 +235,7 @@ impl App {
             crate::app::flow::commands::register(&mut shell.commands, &flow, Rc::new(move || model.borrow_mut().show_panel("clip-flow")));
         }
         dock.plug(Box::new(crate::app::flow::panel::FlowPanel::new(flow.clone())));
-        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone())));
+        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));
         dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
@@ -717,7 +717,15 @@ impl eframe::App for App {
         }
         let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
         self.shell.env.pointer_over_canvas = over;
+        // The Pen and tablet page reads the pen's samples and settings, and says what the person changed.
+        if self.shell.prefs_win.open {
+            self.shell.pen_link.settings = self.pen.settings.clone();
+            self.shell.pen_link.samples = self.pen.frame().raw.clone();
+        }
         self.shell.overlays(&ctx);
+        if let Some(changed) = self.shell.pen_link.changed.take() {
+            self.tool_state.borrow_mut().set_pen_settings(changed);
+        }
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
         self.export.show(&ctx, &mut self.shell);
@@ -860,6 +868,9 @@ impl App {
             self.draw.settings.pencil_size = st.settings.pencil_size;
             self.draw.settings.eraser_size = st.settings.eraser_size;
             self.draw.settings.pick_active_layer_only = st.settings.pick_active_layer_only;
+            self.draw.settings.hold_ms = st.settings.quick_hold_ms;
+            self.draw.settings.pencil_clean = st.settings.pencil_clean;
+            self.draw.shape.plane = fl_geom::perspective_plane::PlaneChoice::from_word(&st.settings.perspective_plane);
             self.draw.shape.stroke = st.settings.shape_stroke;
             self.draw.shape.corner_radius = st.settings.corner_radius;
             self.draw.shape.polygon_sides = st.settings.polygon_sides;
@@ -894,6 +905,7 @@ impl App {
 
     /// Tells the drawing tools what the frame's pen events came to, and the canvas what is being drawn.
     fn draw_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        self.draw.snap.perspective = self.overlays.opts.get().perspective;
         crate::app::draw::anywhere::set_config(crate::app::draw::anywhere::Config { new_pixel_size: self.shell.prefs.new_pixel_size });
         let zoom = self.canvas.zoom();
         let mut store = self.store.borrow_mut();
@@ -959,6 +971,23 @@ impl App {
             }
             for m in self.draw.says.drain(..) {
                 self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+            }
+            // A line tidied into a shape says so, with a button that takes it back (Undo does the same).
+            for m in self.draw.tidied.drain(..) {
+                let (st, after) = (self.store.clone(), store.history_ids().0);
+                let keep = crate::app::ask::Action::new("Keep my line", move || {
+                    if let Ok(mut s) = st.try_borrow_mut() {
+                        // Only if the tidy is still the last thing done.
+                        if s.history_ids().0 == after {
+                            s.undo();
+                        }
+                    }
+                });
+                self.shell.asks.toast(&m, crate::app::ask::ToastOpts { action: Some(keep), duration_ms: Some(6000), ..Default::default() });
+            }
+            // The pen is holding still on a line: look again when the wait is over.
+            if let Some(wait) = self.draw.hold_wait() {
+                ctx.request_repaint_after(wait);
             }
             for id in self.draw.requests.drain(..) {
                 self.dock.model.borrow_mut().show_panel(&id);

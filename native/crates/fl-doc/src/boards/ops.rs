@@ -300,8 +300,8 @@ impl<'a> BoardOps<'a> {
     }
 
     /// `resizeArtboard`: makes an artboard a new size. The anchor says which side the drawing stays on; `at` is its new corner on the
-    /// pasteboard (so dragging the left edge keeps the drawing where it is). Boards with pixel or tile art are left alone (None says
-    /// so), as the page size is.
+    /// pasteboard (so dragging the left edge keeps the drawing where it is). Pixel and tile layers move by whole pixels and tiles, as
+    /// the page size does.
     pub fn resize(&mut self, id: &str, w: f64, h: f64, anchor: &str, at: Option<(f64, f64)>, kinds: &ShapeKinds) -> Option<bool> {
         if !is_top(self.store) {
             return Some(false);
@@ -318,17 +318,20 @@ impl<'a> BoardOps<'a> {
         let (nx, ny) = (round(at.map_or(f(&a, "x"), |p| p.0)), round(at.map_or(f(&a, "y"), |p| p.1)));
         let (ox, oy) = (f(&a, "x"), f(&a, "y"));
         let view = artboard_doc(doc, id);
-        if crate::page_resize::has_pixel_art(&view) {
-            return None;
-        }
         let reframe = list(doc, "artboards").iter().any(|b| s(b, "variationOf") == Some(id));
         let _ = reframe;
         let mut with_drawings = view.clone();
         if let Some(ds) = doc.get("drawings") {
             crate::jv::with(&with_drawings, "drawings", ds.clone()).clone_into(&mut with_drawings);
         }
-        let out = if w2 == sw && h2 == sh { with_drawings } else { crate::page_resize::resize_canvas(&with_drawings, kinds, w2, h2, anchor).doc };
-        self.update("Artboard size", None, |d, _| {
+        let (out, made) = if w2 == sw && h2 == sh {
+            (with_drawings, Vec::new())
+        } else {
+            let r = crate::page_resize::resize_canvas_with(&with_drawings, kinds, w2, h2, anchor, &self.store.blobs);
+            (r.doc, r.copies)
+        };
+        self.update("Artboard size", None, |d, copies| {
+            copies.extend(made);
             ensure_artboards(d);
             let c = take_content(&out);
             let i = idx_of(d, id);

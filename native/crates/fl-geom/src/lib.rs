@@ -7,6 +7,7 @@ pub mod hit;
 pub mod pen;
 pub mod morph;
 pub mod quickshape;
+pub mod perspective_plane;
 pub mod trim;
 pub mod repeat;
 pub mod flood;
