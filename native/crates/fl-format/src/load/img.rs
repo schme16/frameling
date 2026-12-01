@@ -55,9 +55,9 @@ pub fn decode_png(bytes: &[u8]) -> Result<Raw, ()> {
     Ok(Raw { width: w, height: h, pixels: out })
 }
 
-/// The smallest block holding every pixel that is not fully see-through: (x, y, w, h, pixels), placed at (ox, oy).
-/// A blank picture gives 0 x 0 at 0, 0.
-pub fn trim_pixels(pixels: &[u8], w: usize, h: usize, ox: i64, oy: i64) -> (i64, i64, usize, usize, Vec<u8>) {
+/// The smallest block holding every pixel that is not fully see-through: (x, y, width, height) inside the picture, or None when
+/// every pixel is see-through.
+pub fn painted_bounds(pixels: &[u8], w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1i64, -1i64);
     for y in 0..h {
         let row = y * w;
@@ -72,17 +72,27 @@ pub fn trim_pixels(pixels: &[u8], w: usize, h: usize, ox: i64, oy: i64) -> (i64,
         y1 = y as i64;
     }
     if x1 < 0 {
-        return (0, 0, 0, 0, Vec::new());
+        return None;
     }
-    let bw = (x1 as usize) - x0 + 1;
-    let bh = (y1 as usize) - y0 + 1;
-    if bw == w && bh == h {
-        return (ox, oy, w, h, pixels.to_vec());
-    }
+    Some((x0, y0, (x1 as usize) - x0 + 1, (y1 as usize) - y0 + 1))
+}
+
+/// `bounds` of `pixels` (a picture `w` wide) cut out, as a new block.
+pub fn crop_pixels(pixels: &[u8], w: usize, (x0, y0, bw, bh): (usize, usize, usize, usize)) -> Vec<u8> {
     let mut out = Vec::with_capacity(bw * bh * 4);
     for y in 0..bh {
         let a = ((y0 + y) * w + x0) * 4;
         out.extend_from_slice(&pixels[a..a + bw * 4]);
     }
-    (ox + x0 as i64, oy + y0 as i64, bw, bh, out)
+    out
+}
+
+/// The smallest block holding every pixel that is not fully see-through: (x, y, w, h, pixels), placed at (ox, oy).
+/// A blank picture gives 0 x 0 at 0, 0.
+pub fn trim_pixels(pixels: &[u8], w: usize, h: usize, ox: i64, oy: i64) -> (i64, i64, usize, usize, Vec<u8>) {
+    let Some(b) = painted_bounds(pixels, w, h) else { return (0, 0, 0, 0, Vec::new()) };
+    if b.2 == w && b.3 == h {
+        return (ox, oy, w, h, pixels.to_vec());
+    }
+    (ox + b.0 as i64, oy + b.1 as i64, b.2, b.3, crop_pixels(pixels, w, b))
 }

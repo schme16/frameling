@@ -11,4 +11,6 @@ serde_json.workspace = true
 zip.workspace = true
 png.workspace = true
 ryu-js.workspace = true
+flate2 = "1"
+rayon = "1.10"
 indexmap = { version = "2", features = ["serde"] }

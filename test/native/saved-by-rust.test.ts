@@ -44,3 +44,17 @@ describe.skipIf(!files.length)('files the native writer saved', () => {
     else expect(loaded.history).toBeUndefined();
   });
 });
+
+// Files saved the second time, from what the first save kept (pictures already made, pieces of doc.json already squeezed):
+// written by `cargo test -p fl-format --test reuse`, each next to what the Rust reader made of it.
+const REUSED = join(__dirname, '../../native/target/saved-by-rust-reuse');
+const reused = existsSync(REUSED) ? readdirSync(REUSED).filter((f) => f.endsWith('.frameling')) : [];
+
+describe.skipIf(!reused.length)('files the native writer saved from what the last save kept', () => {
+  it.each(reused)('%s opens in today\'s Frameling as the same document', (f) => {
+    const loaded = loadFile(new Uint8Array(readFileSync(join(REUSED, f))));
+    const rust = JSON.parse(readFileSync(join(REUSED, f.replace(/\.frameling$/, '.loaded.json')), 'utf8'));
+    expect(plain(loaded.doc)).toEqual(rust.doc);
+    expect(loaded.warnings).toEqual([]);
+  });
+});

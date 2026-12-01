@@ -2020,8 +2020,10 @@ name = "fl-format"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
  "indexmap",
  "png",
+ "rayon",
  "ryu-js",
  "serde",
  "serde_json",
