@@ -288,6 +288,67 @@ fn fonts_register_every_weight() {
     assert_eq!(theme::family_name(Look::Crisp, 900), "inter-800");
 }
 
+/// Every script the interface looks for a font for, the letters a person might type, and an emoji.
+const SAMPLES: &[(&str, &str)] = &[
+    ("Japanese", "日本語のひらがなカタカナ"),
+    ("Chinese", "中文简体字"),
+    ("Korean", "한국어를씁니다"),
+    ("Arabic", "العربية"),
+    ("Hebrew", "עברית"),
+    ("Thai", "ภาษาไทย"),
+    ("Devanagari", "हिन्दी"),
+    ("Emoji", "😀🎉👍"),
+];
+
+#[test]
+fn the_fallback_chain_covers_what_the_computer_can_draw() {
+    let found = fl_text::interface_fonts::find(&fl_text::interface_fonts::order_for(""));
+    let defs = super::fonts::definitions_with(&found);
+    // The frame that takes the fonts in, with and without the computer's: what the first frame after they arrive costs.
+    for (label, d) in [("ours only", super::fonts::definitions()), ("with the computer's", defs.clone())] {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(d);
+        let t = std::time::Instant::now();
+        let mut out = ctx.run_ui(Default::default(), |_| {});
+        out.textures_delta.clear();
+        eprintln!("first frame, {label}: {:?}", t.elapsed());
+    }
+    let ctx = egui::Context::default();
+    ctx.set_fonts(defs.clone());
+    // Fonts load on the first frame.
+    let mut out = ctx.run_ui(Default::default(), |_| {});
+    out.textures_delta.clear();
+    let mut covered = Vec::new();
+    for (name, text) in SAMPLES {
+        let have = found.iter().any(|f| fl_text::interface_fonts::maps(f.bytes.as_ref(), f.index, text));
+        let mut all = true;
+        for look in [Look::Cosy, Look::Crisp] {
+            for w in theme::WEIGHTS {
+                let id = egui::FontId::new(14.0, egui::FontFamily::Name(theme::family_name(look, w).into()));
+                all &= ctx.fonts_mut(|f| f.has_glyphs(&id, text));
+            }
+        }
+        let plain = ctx.fonts_mut(|f| f.has_glyphs(&egui::FontId::proportional(14.0), text));
+        if have {
+            assert!(all && plain, "{name} should draw as letters in every family");
+            covered.push(*name);
+        }
+    }
+    eprintln!("covered here: {covered:?}");
+}
+
+#[test]
+fn the_computers_fonts_sit_behind_ours() {
+    let found = fl_text::interface_fonts::find(&fl_text::interface_fonts::order_for(""));
+    let defs = super::fonts::definitions_with(&found);
+    let plain = super::fonts::definitions();
+    for (family, chain) in &plain.families {
+        let with = &defs.families[family];
+        assert_eq!(&with[..chain.len()], &chain[..], "{family:?}: the letters we already had keep their fonts");
+    }
+    assert_eq!(defs.families[&egui::FontFamily::Name("nunito-400".into())][0], "nunito-400");
+}
+
 // ---------------------------------------------------------------- the icons
 
 #[test]

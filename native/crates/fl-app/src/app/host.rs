@@ -772,6 +772,9 @@ impl App {
         if self.opening.is_some() || self.pending_args || self.canvas.stats.drawn == 0 || self.plugins.demo_busy() || self.brush_import.busy() {
             return;
         }
+        if self.shell.fonts_pending() {
+            return;
+        }
         shot.settled += 1;
         if shot.settled == 8 && !shot.asked {
             shot.asked = true;

@@ -47,6 +47,8 @@ resvg = { version = "0.48", default-features = false }
 anyhow.workspace = true
 eframe.workspace = true
 egui.workspace = true
+# Colour emoji from the computer's own emoji font (COLR, bitmap) in egui text.
+epaint = { version = "0.37", default-features = false, features = ["color_fonts"] }
 raw-window-handle = "0.6"
 log.workspace = true
 env_logger.workspace = true
