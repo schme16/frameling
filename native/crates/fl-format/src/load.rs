@@ -7,7 +7,7 @@
 //! The undo and redo steps a file carries come back in `Loaded::history` (`readHistory`, see [`crate::history`]).
 
 mod build;
-pub(crate) mod img;
+pub mod img;
 pub mod js;
 pub mod read;
 mod shapes;

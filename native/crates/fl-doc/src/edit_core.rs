@@ -15,7 +15,7 @@ pub fn clone_drawing(src: &Value, copies: &mut Vec<BlobCopy>) -> Value {
             let id = uid("p");
             let key = format!("drawing:{id}");
             if let Some(from) = src.get("pixels").and_then(blob_key) {
-                copies.push(BlobCopy { to: key.clone(), from: Some(from.to_string()) });
+                copies.push(BlobCopy::copy(key.clone(), Some(from.to_string())));
             }
             out["id"] = Value::String(id);
             if src.get("pixels").is_some() {

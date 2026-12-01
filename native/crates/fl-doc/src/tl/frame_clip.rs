@@ -5,8 +5,9 @@
 //! from. A paste makes new drawings from those copies, so changing a pasted drawing never changes the original. Several layers
 //! copied together land on the layer you paste on and the ones below it, in the same order.
 //!
-//! Not here yet: a drawing carried from a vector layer to a pixel layer (or back) is not converted, and a pixel drawing pasted on a
-//! layer with a different pixel size is not refitted. The paste says so and leaves them out.
+//! A drawing carried between a vector layer and a pixel layer is converted by what the caller hands in (`Convert`: shapes to pixels needs
+//! the renderer, which is not here), and a pixel drawing pasted on a layer with another pixel size is refitted (`fitPixelDrawing`: kept at
+//! the top left, cut at the edge). A paste with nothing handed in leaves those keys out, and says so.
 
 use serde_json::Value;
 
@@ -14,7 +15,8 @@ use super::edit::{ensure_length, Clash};
 use super::pairs_edit::{half_together, top_and_bottom};
 use super::refs::{parse_ref, ParsedRef};
 use super::*;
-use crate::doc::{find_layer, uid};
+use super::pixels::{drawing_from_grid, place_on_grid, resize_pixels, Block};
+use crate::doc::{find_layer, uid, BlobCopy};
 use crate::draft::Draft;
 use crate::edit_core::clone_drawing;
 use crate::jv::{f, list, s, s_or_empty};
@@ -56,6 +58,47 @@ pub struct FrameClip {
 /// `pixelGrid`: the art grid size of a pixel layer.
 pub fn pixel_grid(doc: &Value, layer: &Value) -> (f64, f64) {
     ((f(doc, "width") / f(layer, "pixelSize")).ceil(), (f(doc, "height") / f(layer, "pixelSize")).ceil())
+}
+
+/// What a converter makes of one clip drawing for a layer of another kind (`Converted`): the drawing itself, and what it brings along: the
+/// symbols it uses, other drawings (a symbol's pictures), and the byte arrays the pixel ones need.
+#[derive(Clone, Debug, Default)]
+pub struct Converted {
+    pub drawing: Value,
+    pub symbols: Vec<(String, Value)>,
+    pub drawings: Vec<Value>,
+    pub blobs: Vec<BlobCopy>,
+}
+
+/// A way to turn a clip's drawing into one for the other kind of layer (`Convert`): the clip, which of its drawings, which of its layers
+/// it came from, the layer it is going to, and the pixel block it holds (blank for a vector drawing). None when it can't be.
+pub type ConvertFn<'a> = dyn FnMut(&FrameClip, usize, &ClipLayer, &Value, &Block) -> Option<Converted> + 'a;
+
+/// What a paste is given to carry drawings across: the pixel blocks of the clip's drawings (aligned with `clip.drawings`, read from the
+/// store's bytes before the edit begins) and the converter.
+pub struct Carry<'a> {
+    pub blocks: &'a [Block],
+    pub convert: &'a mut ConvertFn<'a>,
+}
+
+/// The blocks of a clip's pixel drawings, in the order of `clip.drawings` (blank for the others).
+pub fn clip_blocks(clip: &FrameClip, blobs: &fl_format::load::Blobs) -> Vec<Block> {
+    clip.drawings.iter().map(|d| super::pixels::block_of(d, blobs)).collect()
+}
+
+/// `fitPixelDrawing` and `cloneDrawing` together: a pixel drawing laid on another layer's art grid (kept at the top left, cut at the edge)
+/// as a drawing of its own. Its bytes are asked for in `copies`.
+fn fitted(src: &Value, block: &Block, from: (f64, f64), to: (f64, f64), copies: &mut Vec<BlobCopy>) -> Value {
+    let (fw, fh, tw, th) = (from.0 as usize, from.1 as usize, to.0 as usize, to.1 as usize);
+    let grid = resize_pixels(&place_on_grid(block, fw, fh), fw, fh, tw, th);
+    let id = uid("p");
+    let key = super::symbols_make::made_key();
+    let (mut d, trimmed) = drawing_from_grid(&id, &key, &grid, tw, th);
+    copies.push(BlobCopy::made(key, trimmed.pixels));
+    if let Some(pose) = src.get("pose") {
+        d["pose"] = pose.clone();
+    }
+    d
 }
 
 /// `clipFromCels`: builds a clip from keys given as layer and cel ids. None when none of them is there.
@@ -199,8 +242,8 @@ pub fn source_layers(doc: &Value, clip: &FrameClip) -> Targets {
     Ok(out)
 }
 
-/// `whyNotKind`: why a key from one kind of layer can't go on another, or "" when it can. (Carrying a drawing between vector and
-/// pixel layers is not in the native app yet, so that says so too.)
+/// `whyNotKind`: why a key from one kind of layer can't go on another (tilemap and camera keys only fit their own kind), or "" when it
+/// can be converted.
 pub fn why_not_kind(from: &ClipLayer, to: &Value) -> String {
     let to_kind = s_or_empty(to, "kind");
     if from.kind == to_kind {
@@ -208,7 +251,7 @@ pub fn why_not_kind(from: &ClipLayer, to: &Value) -> String {
     }
     let drawn = |k: &str| k == "vector" || k == "pixel";
     if drawn(&from.kind) && drawn(to_kind) {
-        return "Carrying a drawing between a vector layer and a pixel layer is not in the native app yet. Paste on a layer of the same kind.".into();
+        return String::new();
     }
     let name = |k: &str| if k == "tilemap" { "tile".to_string() } else if k == "camera" { "camera".to_string() } else { k.to_string() };
     format!("Keys from a {} layer can only go on a {} layer. Pick one.", name(&from.kind), name(&from.kind))
@@ -277,12 +320,20 @@ pub struct PasteResult {
     pub made: Vec<(String, String)>,
     /// Keys left out because they couldn't be converted.
     pub left: usize,
+    /// How many drawings were turned into the other kind: (from, to, count), in the order each pair first came up.
+    pub converted: Vec<(String, String, usize)>,
 }
 
 /// `pasteClip`: pastes the clip with its first key at `at`, on `layers` (one per clip layer, from `target_layers` or
 /// `source_layers`). Nothing is checked about locks here (the caller does that).
 pub fn paste_clip(d: &mut Draft, cx: &mut Cx, clip: &FrameClip, layers: &[String], at: f64, clash: Clash) -> PasteResult {
+    paste_clip_with(d, cx, clip, layers, at, clash, None)
+}
+
+/// `pasteClip` with a way to carry drawings between kinds of layer and between pixel sizes.
+pub fn paste_clip_with(d: &mut Draft, cx: &mut Cx, clip: &FrameClip, layers: &[String], at: f64, clash: Clash, mut carry: Option<Carry>) -> PasteResult {
     let mut result = PasteResult::default();
+    let mut new_symbols: Vec<(String, Value)> = Vec::new();
     // Per layer: the working copy, which of its cels are the new ones.
     struct Work {
         index: usize,
@@ -305,13 +356,37 @@ pub fn paste_clip(d: &mut Draft, cx: &mut Cx, clip: &FrameClip, layers: &[String
             Some((_, id)) => Some(id.clone()),
             None => {
                 let mut out = None;
+                let to_layer = d.doc()["layers"][li].clone();
+                let src = &clip.drawings[it.drawing];
                 if from.kind == to_kind {
-                    let src = &clip.drawings[it.drawing];
-                    let fits = !(s(src, "kind") == Some("pixel") && from.grid.is_some() && from.grid != Some(pixel_grid(d.doc(), &d.doc()["layers"][li])));
-                    if fits {
+                    let to_grid = pixel_grid(d.doc(), &to_layer);
+                    let same_grid = !(s(src, "kind") == Some("pixel") && from.grid.is_some() && from.grid != Some(to_grid));
+                    if same_grid {
                         let nd = clone_drawing(src, &mut cx.copies);
                         let id = id_of(&nd).to_string();
                         new_drawings.push(nd);
+                        out = Some(id);
+                    } else if let (Some(c), Some(fg)) = (carry.as_ref(), from.grid) {
+                        // Another pixel size: the picture is laid on the other grid, kept at the top left and cut at the edge.
+                        let nd = fitted(src, &c.blocks[it.drawing], fg, to_grid, &mut cx.copies);
+                        let id = id_of(&nd).to_string();
+                        new_drawings.push(nd);
+                        out = Some(id);
+                    }
+                } else if let Some(c) = carry.as_mut() {
+                    if let Some(conv) = (c.convert)(clip, it.drawing, from, &to_layer, &c.blocks[it.drawing]) {
+                        let id = id_of(&conv.drawing).to_string();
+                        new_symbols.extend(conv.symbols);
+                        for x in conv.drawings {
+                            new_drawings.push(x);
+                        }
+                        cx.copies.extend(conv.blobs);
+                        new_drawings.push(conv.drawing);
+                        let k = (from.kind.clone(), to_kind.clone());
+                        match result.converted.iter_mut().find(|(a, b, _)| *a == k.0 && *b == k.1) {
+                            Some(e) => e.2 += 1,
+                            None => result.converted.push((k.0, k.1, 1)),
+                        }
                         out = Some(id);
                     }
                 }
@@ -359,6 +434,14 @@ pub fn paste_clip(d: &mut Draft, cx: &mut Cx, clip: &FrameClip, layers: &[String
     }
     for nd in new_drawings {
         add_drawing(d, nd);
+    }
+    if !new_symbols.is_empty() {
+        if !d.doc().get("symbols").is_some_and(Value::is_object) {
+            d.set(&[], "symbols", serde_json::json!({}));
+        }
+        for (id, def) in new_symbols {
+            d.put_key(&crate::path!["symbols"], &id, Some(def));
+        }
     }
     ensure_length(d, furthest);
     prune_drawings(d);

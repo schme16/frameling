@@ -833,6 +833,15 @@ impl TimelinePanel {
                         return Hover { pointer: Some(Pointer::EwResize), tip: Some((strip(r, 8.0), format!("Play range ends at frame {}. Drag to move it.", b as i64 + 1))) };
                     }
                 }
+                // A dot where a frame has notes says how many, and whether they are all done.
+                let dot_y = top + g.sizes.ruler_h - 1.0 - 3.5;
+                for (fr, n) in fl_doc::notes::frames_with_notes(doc) {
+                    let x = g.fx(fr as f64) + g.cw / 2.0 + 0.5;
+                    if (pt.x - x).abs() <= 4.0_f32.max(g.cw / 2.0) && (pt.y - dot_y).abs() <= 6.0 {
+                        let words = notes_dot_tip(n.total, fr, n.open > 0);
+                        return Hover { pointer: Some(Pointer::Pointer), tip: Some((Rect::from_center_size(pos2(x, dot_y), vec2(8.0_f32.max(g.cw), 12.0)), words)) };
+                    }
+                }
                 Hover { pointer: Some(Pointer::Pointer), tip: None }
             }
             Region::Markers if !Self::in_symbol(store) => {
@@ -898,4 +907,9 @@ impl TimelinePanel {
             _ => Hover::default(),
         }
     }
+}
+
+/// What a dot on the ruler says when you hover it: how many notes the frame has, and when they are all done.
+pub fn notes_dot_tip(total: u32, frame: i64, open: bool) -> String {
+    format!("{total} note{} on frame {}{}", if total == 1 { "" } else { "s" }, frame + 1, if open { "" } else { " (done)" })
 }
