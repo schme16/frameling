@@ -59,6 +59,8 @@ pub struct App {
     pending_args: bool,
     scrub: Scrub,
     perf: Perf,
+    /// Every raw sample the pen sends, read once a frame (`pen/`): the drawing tools read it; `--pen-debug` draws it.
+    pub pen: crate::app::pen::PenInput,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -108,7 +110,12 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default() };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx) };
+        app.pen.set_debug(args.pen_debug);
+        // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
+        if args.pen_debug {
+            app.canvas.hand_tool = false;
+        }
         app.timeline.borrow_mut().clean = args.clean;
         app.canvas.stats_visible = args.stats;
         if args.perf {
@@ -316,8 +323,14 @@ fn save_png(path: &std::path::Path, image: &egui::ColorImage) -> anyhow::Result<
 }
 
 impl eframe::App for App {
+    /// The mouse and finger events, before egui reads them: each is a sample of the pen's queue.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        self.pen.raw_input_hook(raw);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.pen_frame(&ctx, frame);
         self.take_opened();
         // A file dropped on the window opens.
         if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| Some(f.path().to_path_buf()))) {
@@ -376,6 +389,35 @@ impl eframe::App for App {
         self.shoot(&ctx);
         self.scrub_shots(&ctx);
         self.perf_run(&ctx, frame);
+        self.pen_overlay(&ctx);
+    }
+}
+
+impl App {
+    /// The pen's frame: take every sample since the last frame and run them through the pen path. The tools will read what comes out
+    /// (`self.pen.frame().outs`); until they are here it is only checked by eye, with `--pen-debug`.
+    fn pen_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        self.pen.begin_frame(ctx, frame);
+        // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
+        let Some(rect) = self.dock.st.canvas else { return };
+        let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());
+        // Until the drawing tools are here, a tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what
+        // a brush stroke would be told. (The canvas pans on its own; the pen path's own Hand reading is left off.)
+        let tool = if fl_pen::settings::PEN_TOOLS.contains(&tool.as_str()) { tool } else { "brush".to_string() };
+        let canvas = &self.canvas;
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: false, hand: false, modifiers };
+        self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
+    }
+
+    fn pen_overlay(&mut self, ctx: &egui::Context) {
+        self.pen.end_frame();
+        if !self.pen.debug_on() {
+            return;
+        }
+        let Some(rect) = self.dock.st.canvas else { return };
+        let canvas = &self.canvas;
+        let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("pen debug"))).with_clip_rect(rect);
+        self.pen.paint_debug(&painter, rect, &|d| canvas.doc_to_window((d[0], d[1]), rect));
     }
 }
 

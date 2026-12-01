@@ -41,6 +41,8 @@ pub struct Args {
     pub timeline_fit: bool,
     /// Open Preferences at this page (`general`, `keyboard`...), with `page:words` typing the words in the search box.
     pub prefs: Option<String>,
+    /// Draw what the pen sent and what the brush is told over the canvas, with the numbers (`--pen-debug`).
+    pub pen_debug: bool,
 }
 
 /// Reads the arguments after the program's name. A word that is not a flag is the file.
@@ -62,6 +64,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--perf" => out.perf = true,
             "--open-all" => out.open_all = true,
             "--timeline-fit" => out.timeline_fit = true,
+            "--pen-debug" => out.pen_debug = true,
             "--timeline-h" => out.timeline_h = Some(number("--timeline-h", it.next())? as f32),
             "--theme" => out.theme = Some(it.next().ok_or("--theme needs dark or light")?),
             "--scrub-dir" => out.scrub_dir = Some(it.next().ok_or("--scrub-dir needs a folder")?.into()),

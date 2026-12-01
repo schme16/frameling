@@ -239,6 +239,27 @@ impl CanvasView {
         self.relayout(store, true);
     }
 
+    /// A window position to the document's own pixels, as a tool sees it (the pen's samples come this way). `rect` is the canvas's
+    /// area in the window.
+    pub fn window_to_doc(&self, p: egui::Pos2, rect: egui::Rect) -> (f64, f64) {
+        let q = self.rel(p, rect);
+        let d = view::screen_to_doc(&self.ctl.view, q.x, q.y);
+        (d.x, d.y)
+    }
+
+    /// A document point to where it is in the window: the other way round.
+    pub fn doc_to_window(&self, doc: (f64, f64), rect: egui::Rect) -> egui::Pos2 {
+        let b = view::doc_to_screen(&self.ctl.view, doc.0, doc.1);
+        let (bw, bh) = turn_box(self.win.0, self.win.1, &self.turn);
+        let v = turn::turn_vector(&self.turn, b.x - bw / 2.0, b.y - bh / 2.0);
+        egui::pos2(rect.min.x + (self.win.0 / 2.0 + v.x) as f32, rect.min.y + (self.win.1 / 2.0 + v.y) as f32)
+    }
+
+    /// Screen pixels per document pixel.
+    pub fn zoom(&self) -> f64 {
+        self.ctl.view.zoom
+    }
+
     /// A pointer position in the window to the turn box's own frame, which the pan and zoom use.
     fn rel(&self, p: egui::Pos2, rect: egui::Rect) -> Pt {
         window_to_box(&self.turn, self.win.0, self.win.1, (p.x - rect.min.x) as f64, (p.y - rect.min.y) as f64)
