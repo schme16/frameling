@@ -191,12 +191,12 @@ pub(crate) struct Builder<'a> {
     pub(crate) w: f64,
     pub(crate) h: f64,
     flatten: Option<f64>,
-    seams: bool,
+    pub(crate) seams: bool,
     cache: &'a cache::Reader,
     /// What this frame worked out that the caches did not have, added to them when the frame is done.
     pub(crate) fresh: Fresh,
     /// The ops (of the layer being drawn) that are brush strokes, which the seam fix leaves alone.
-    strokes: Vec<usize>,
+    pub(crate) strokes: Vec<usize>,
     /// When this frame began, for the time paper tooth may spend (`tooth.rs`).
     tooth_started: std::time::Instant,
     tooth_slice_ms: f64,

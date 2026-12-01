@@ -153,9 +153,13 @@ impl Draw {
                 self.live_changed = true;
                 return;
             }
-            // A click away finishes the words. (Today's asks once whether the click should also start new ones; it finishes.)
+            // A click away finishes the words, and, when the remembered choice `text.pixelClickAway` is "new", starts new ones where it
+            // landed. (Today's choice is silent: it is changed in Preferences, under Behaviour, and never asked.)
+            let again = cx.choices.current_choice("text.pixelClickAway").as_deref() == Some("new");
             self.pixel_text_stop(cx);
-            return;
+            if !again {
+                return;
+            }
         }
         let (_, problem) = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
         if let Some(p) = problem {

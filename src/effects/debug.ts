@@ -32,6 +32,35 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).has(
       for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
       return { width: c.width, height: c.height, rgba: btoa(s) };
     },
+    /**
+     * Milliseconds to draw a frame of a saved `.frameling` file (base64 bytes): the first draw (which makes whatever is kept between
+     * frames, like a bent layer's picture) and the average of `n` more of the same document at each of `frames` in turn.
+     */
+    renderSavedMs(fileBase64: string, frames: number[], n = 5, scale = 1) {
+      const bin = atob(fileBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const doc = loadFile(bytes).doc;
+      const once = (f: number) => {
+        const c = renderFrameToCanvas(doc, f, scale);
+        c.getContext('2d')!.getImageData(0, 0, 1, 1);
+      };
+      const t0 = performance.now();
+      once(frames[0]);
+      const first = performance.now() - t0;
+      const t1 = performance.now();
+      let count = 0;
+      let best = Infinity;
+      for (let i = 0; i < n; i++) {
+        for (const f of frames) {
+          const t = performance.now();
+          once(f);
+          best = Math.min(best, performance.now() - t);
+          count++;
+        }
+      }
+      return { first, warm: (performance.now() - t1) / count, best };
+    },
     /** Loads the document into the editor and reads its canvas at document pixels [x, y] (RGBA), after it paints. */
     async editorPixels(doc: Parameters<typeof renderFrameToCanvas>[0], frame: number, points: [number, number][], activeLayerId?: string) {
       store().load(doc);

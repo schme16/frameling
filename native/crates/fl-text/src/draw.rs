@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::anim::{active_animators, glyph_looks, is_animated};
 use crate::layout::{hit_glyphs, layout_text, Rect, TextLayout};
-use crate::outline::{colour_glyphs, text_path};
+use crate::outline::{colour_glyphs_in, text_path};
 use crate::shape::measure;
 use crate::style::TextStyle;
 
@@ -174,9 +174,10 @@ pub struct ColourPiece {
 /// The colour letters of a text shape (the outlines of `pieces` have none of them: an emoji font holds pictures, not shapes).
 pub fn colour_pieces(shape: &Value) -> Vec<ColourPiece> {
     let spec = prepared(shape).style.spec();
+    let fg = s(shape, "color").and_then(fl_doc::colour::parse_hex).map(|c| [c[0], c[1], c[2]]).unwrap_or([0, 0, 0]);
     let mut out = Vec::new();
     for r in runs(shape) {
-        for g in colour_glyphs(&r.text, &spec).iter() {
+        for g in colour_glyphs_in(&r.text, &spec, fg).iter() {
             out.push(ColourPiece { rgba: g.rgba.clone(), width: g.width, height: g.height, m: r.m * g.to_run, alpha: r.alpha });
         }
     }

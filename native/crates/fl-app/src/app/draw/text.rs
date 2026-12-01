@@ -163,6 +163,20 @@ impl Draw {
         true
     }
 
+    /// Types into the text with this id on the canvas: the Text tool takes over with the caret at the end of the words.
+    pub(super) fn type_into(&mut self, cx: &mut Cx, id: &str) {
+        let shapes = active_shapes(cx.store);
+        let Some(sh) = shapes.iter().find(|v| s(v, "type") == Some("text") && s(v, "id") == Some(id)).cloned() else { return };
+        if !self.can_edit(cx.store, Tool::Text) {
+            return;
+        }
+        let words = s(&sh, "text").unwrap_or("").to_string();
+        let at = fl_text::edit::len(&words);
+        cx.store.set_ui(UiPatch { selection: Some(vec![id.to_string()]), tool: Some("text".into()), ..Default::default() });
+        self.text.session = Some(Session { id: Some(id.to_string()), pending: None, text: words, caret: at, anchor: at, stick: None, preedit: String::new(), moved: std::time::Instant::now() });
+        self.live_changed = true;
+    }
+
     pub(super) fn text_down(&mut self, e: &ToolPointer, cx: &mut Cx) {
         // On a pixel layer the words are pixels (`pixel_text`).
         let layer = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref()).0.map(|i| list(cx.store.doc(), "layers")[i].clone()).filter(|l| s(l, "kind") == Some("pixel"));

@@ -8,6 +8,7 @@
 //! Held to `native/goldens/text` (`test/native/text.gen.test.ts`): today's layout with Chromium measuring, and today's pictures.
 
 pub mod anim;
+pub mod colr;
 pub mod convert;
 pub mod draw;
 pub mod edit;

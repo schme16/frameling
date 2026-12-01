@@ -2212,6 +2212,7 @@ dependencies = [
  "serde_json",
  "skrifa 0.44.0",
  "unicode-segmentation",
+ "vello_cpu 0.4.0",
 ]
 
 [[package]]
