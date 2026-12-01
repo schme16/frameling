@@ -22,6 +22,15 @@ function sources(dir: string): string[] {
 }
 const code = sources(path.join(root, 'src')).map((f) => fs.readFileSync(f, 'utf8'));
 
+/** The native app's Rust files, for the few lines only it says (his house window and his tricks). */
+function rustSources(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => {
+    const p = path.join(dir, d.name);
+    return d.isDirectory() ? rustSources(p) : d.name.endsWith('.rs') ? [p] : [];
+  });
+}
+const rust = rustSources(path.join(root, 'native/crates/fl-app/src')).map((f) => fs.readFileSync(f, 'utf8'));
+
 /** Ids in the first argument of every line()/lines()/lineParts() call (a plain id or a ? : between two). */
 function usedIds(): Set<string> {
   const ids = new Set<string>();
@@ -33,6 +42,9 @@ function usedIds(): Set<string> {
   }
   // The Great work card's words are looked up by quest and step (src/quests/did.ts), so the code never spells the ids out.
   if (code.some((src) => src.includes('quests.did.'))) for (const id of lineIds()) if (id.startsWith('quests.did.')) ids.add(id);
+  // A line only the native app says is spelled out in a Rust string.
+  const known = new Set(lineIds() as string[]);
+  for (const src of rust) for (const m of src.matchAll(/"([a-z][\w.-]*\.[\w.-]+)"/g)) if (known.has(m[1])) ids.add(m[1]);
   return ids;
 }
 

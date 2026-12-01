@@ -10,8 +10,11 @@ mod goldens;
 pub mod gifts;
 pub mod model;
 pub mod panel;
+pub mod house;
 pub mod potter;
+pub mod presence;
 pub mod room;
+pub mod tricks;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -28,6 +31,7 @@ pub use self::panel::QuillPetPanel;
 use self::gifts::{LATELY_CHOICE, PRESENTS_CHOICE, YOURS_CHOICE};
 use self::model::*;
 use self::potter::Spot;
+use self::tricks::Trick;
 use crate::app::ask::{Action, Queue, ToastOpts};
 use crate::app::mascot::lines::lines;
 use crate::app::mascot::timing::Beat;
@@ -65,6 +69,10 @@ pub struct Shared {
     tz: TimeZone,
     /// A command wants the house opened (the window does it: it holds the dock).
     pub open_house: Cell<bool>,
+    /// His house is open as a window of its own, so the docked panel leaves him to it: there is one of him.
+    pub window_open: Cell<bool>,
+    /// A command wants him to show a trick: Some(None) is whichever he fancies, Some(Some(t)) is that one.
+    pub trick_req: Cell<Option<Option<Trick>>>,
     /// A command wants this frame given to him.
     pub give: Cell<bool>,
     pub pat: Cell<bool>,
@@ -108,6 +116,8 @@ impl Shared {
             fuss: Cell::new(None),
             tz: TimeZone::system(),
             open_house: Cell::new(false),
+            window_open: Cell::new(false),
+            trick_req: Cell::new(None),
             give: Cell::new(false),
             pat: Cell::new(false),
             said: RefCell::new(lines("pet.hello", &[]).into_iter().next().unwrap_or_default()),
@@ -282,6 +292,16 @@ impl Shared {
         self.nap.set(None);
     }
 
+    /// He has learned something since you last looked: he says so, and it is marked as told, so it's news only once. Gives back the one he
+    /// shows off. Nothing here ever says how long you were gone, only that he has a new trick.
+    pub fn announce_tricks(&self) -> Option<Trick> {
+        let (next, newest) = tricks::announce(&self.pet.borrow())?;
+        *self.pet.borrow_mut() = next;
+        self.save();
+        *self.said.borrow_mut() = self.pick_line("pet.trick.learned", &[("name", newest.name())]);
+        Some(newest)
+    }
+
     /// Remembers that the news has been looked at.
     pub fn note_lately_seen(&self) {
         let next = away::mark_lately_seen(&self.pet.borrow());
@@ -346,6 +366,16 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
             }),
         );
     }
+    // Not tied to Show Quill: with him switched off the window opens and says so, which tells you more than a command that does nothing.
+    let s = shared.clone();
+    table.register(
+        "quillPet.trick",
+        Handler::new(move || {
+            s.trick_req.set(Some(None));
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
+        }),
+    );
     let (s, on) = (shared.clone(), show_quill.clone());
     table.register("quillPet.pat", Handler::new(move || s.pat.set(true)).enabled(move || on()));
     let (s, on) = (shared.clone(), show_quill);
