@@ -17,11 +17,11 @@ describe('fold order', () => {
 });
 
 describe('words before folding', () => {
-  it('drops the words first, Onion skin first and New drawing last, and folds nothing meanwhile', () => {
-    expect(WORD_STEPS).toEqual(['onion', 'frame', 'copy', 'new']);
+  it('drops the words first, Onion skin first and Add a frame last, and folds nothing meanwhile', () => {
+    expect(WORD_STEPS).toEqual(['onion', 'frame']);
     expect(droppedAt(0)).toEqual([]);
     expect(droppedAt(1)).toEqual(['onion']);
-    expect(droppedAt(3)).toEqual(['onion', 'frame', 'copy']);
+    expect(droppedAt(2)).toEqual(['onion', 'frame']);
     expect(droppedAt(99)).toEqual([...WORD_STEPS]);
     for (let l = 0; l <= WORD_STEPS.length; l++) expect(foldedAtLevel(l)).toEqual([]);
   });

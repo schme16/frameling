@@ -29,6 +29,8 @@ pub mod style;
 pub mod tracks;
 
 #[cfg(test)]
+mod header_widths;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod testutil;
@@ -258,6 +260,16 @@ impl TimelinePanel {
             let old = self.tl.cw;
             self.tl.set_cw(cw);
             self.scroll.0 = geometry::zoom_scroll(self.scroll.0 as f64, (self.grid_w / 2.0) as f64, old, self.tl.cw) as f32;
+        }
+        if let Some(fr) = out.go_to {
+            store.set_ui(fl_doc::store::UiPatch { frame: Some(fr), ..Default::default() });
+        }
+        if let Some(o) = out.light_opacity {
+            store.set_ui_with(|u| {
+                if let Some(lt) = u.light_table.as_mut() {
+                    lt.opacity = o;
+                }
+            });
         }
         if out.clear_range {
             env.requests.push("timeline.clearInOut".into());

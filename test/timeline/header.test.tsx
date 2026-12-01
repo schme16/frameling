@@ -76,14 +76,14 @@ function menu(): string[] {
 
 describe('words beside the icons', () => {
   const wordsShowing = () => [...host.querySelectorAll<HTMLElement>('[data-word]')].filter((w) => showing(w)).map((w) => w.textContent);
-  it('shows New drawing, Copy, Add a frame and Onion skin when there is room, and nothing is folded', () => {
+  it('shows Add a frame and Onion skin when there is room (New drawing and Copy are icons only), and nothing is folded', () => {
     mount();
     expect(bare()).toEqual([]);
-    expect(wordsShowing()).toEqual(['New drawing', 'Copy', 'Add a frame', 'Onion skin']);
+    expect(wordsShowing()).toEqual(['Add a frame', 'Onion skin']);
     expect(folded()).toEqual([]);
   });
 
-  it('drops the words one at a time, Onion skin first and New drawing last, before folding any button', () => {
+  it('drops the words one at a time, Onion skin first and Add a frame last, before folding any button', () => {
     // Every group is 40px plus 30 for each word, so each word dropped frees 30px. Find the width where one word has gone.
     const seen: string[][] = [];
     for (let w = 2000; w >= 100; w -= 10) {
@@ -98,7 +98,6 @@ describe('words beside the icons', () => {
     expect(seen.map((b) => b.length)).toContain(1);
     expect(seen.find((b) => b.length === 1)).toEqual(['onion']);
     expect(seen.find((b) => b.length === 2)).toEqual(['onion', 'frame']);
-    expect(seen.find((b) => b.length === 3)).toEqual(['onion', 'frame', 'copy']);
   });
 
   it('keeps every button reachable with no words: the icons stay, with names for speech and tips', () => {
@@ -120,8 +119,6 @@ describe('words beside the icons', () => {
 
   it('is named the same in the palette as on the button', () => {
     const label = (id: string) => getCommand(id)!.label;
-    expect(label('timeline.newKey')).toMatch(/^New drawing/);
-    expect(label('timeline.duplicateKey')).toMatch(/^Copy/);
     expect(label('timeline.insertFrame')).toMatch(/^Add a frame/);
     expect(label('timeline.toggleOnion')).toMatch(/onion skin/i);
   });

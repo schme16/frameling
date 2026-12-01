@@ -441,8 +441,8 @@ export function Header() {
       <LightTableChip />
       <span className="tl-sep" data-sep="1" aria-hidden="true" />
       <span className="tl-group" role="group" aria-label="Drawings and frames" data-step="edit">
-        <Btn id="timeline.newKey" icon="key" text="New drawing" word="new" title="Start a new blank drawing on this frame (new key)" />
-        <Btn id="timeline.duplicateKey" icon="duplicate" text="Copy" word="copy" title="Copy this drawing to the next frame (duplicate key)" />
+        <Btn id="timeline.newKey" icon="key" title="Add a new keyframe" />
+        <Btn id="timeline.duplicateKey" icon="duplicate" title="Copy this drawing to the next frame (duplicate key)" />
         <Btn id="timeline.insertFrame" icon="plus" text="Add a frame" word="frame" title="Add a frame: hold this drawing one frame longer" />
         <Btn id="timeline.removeFrame" icon="minus" title="Remove a frame: take one frame out" />
       </span>

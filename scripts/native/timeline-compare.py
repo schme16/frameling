@@ -17,7 +17,8 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 NATIVE = os.path.join(ROOT, 'native')
 OUT = os.path.join(NATIVE, 'target', 'timeline-compare')
 DOCS = os.path.join(NATIVE, 'goldens', 'render', 'docs')
-XVFB = ['xvfb-run', '-a', '-s', '-screen 0 1600x1000x24']
+# TL_WINDOW_W picks the Electron window's width (so the timeline panel's), TL_SCREEN_W the virtual screen's.
+XVFB = ['xvfb-run', '-a', '-s', f"-screen 0 {os.environ.get('TL_SCREEN_W', '1600')}x1000x24"]
 
 DEFAULTS = ['sink-dark=kitchen-sink-no-effects:7:dark:0', 'sink-light=kitchen-sink-no-effects:7:light:0', 'tween-dark=tween-classic:5:dark:1', 'tween-light=tween-classic:5:light:1']
 
@@ -39,7 +40,7 @@ def electron(name, doc, frame, theme, open_all, clean):
     ]
     with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
         json.dump(steps, f)
-    env = dict(os.environ, SHOT_SHOW='1', SHOT_LOG='1', SHOT_W='1400', SHOT_H='900')
+    env = dict(os.environ, SHOT_SHOW='1', SHOT_LOG='1', SHOT_W=os.environ.get('TL_WINDOW_W', '1400'), SHOT_H='900')
     p = subprocess.run(XVFB + ['npx', 'electron', 'scripts/shoot.cjs', OUT, f'{name}-electron:cosy:{theme}:{f.name}'], cwd=ROOT, env=env, capture_output=True, text=True, timeout=240)
     os.unlink(f.name)
     m = re.search(r'LOG RECT (\{.*?\})', p.stdout + p.stderr)

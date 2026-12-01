@@ -5,9 +5,9 @@
 pub const FOLD_STEPS: [&str; 8] = ["pingpong", "sound", "clean", "fit", "edit", "hold", "onion", "zoom"];
 
 /// The words beside icons, in the order they drop as the header gets narrower (before anything folds away).
-pub const WORD_STEPS: [&str; 4] = ["onion", "frame", "copy", "new"];
+pub const WORD_STEPS: [&str; 2] = ["onion", "frame"];
 
-/// The words dropped at a level: levels 0 to 3 drop one more word each.
+/// The words dropped at a level: levels 0 to 1 drop one more word each.
 pub fn dropped_at(level: i32) -> &'static [&'static str] {
     &WORD_STEPS[..level.clamp(0, WORD_STEPS.len() as i32) as usize]
 }
