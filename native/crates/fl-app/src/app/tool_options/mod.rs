@@ -184,6 +184,7 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         if let Some(lib) = self.library.clone() {
             crate::app::brushes::picker::button(&lib, ui, cx, s);
+            crate::app::brushes::picker::kept_note(&lib, ui, s);
             ui.add_space(4.0);
             crate::app::brushes::picker::tip_button(&lib, ui, cx, s);
         } else {
@@ -195,6 +196,9 @@ impl ToolOptionsPanel {
         if let Some(v) = out.value {
             let v = t::typed_size(v, false);
             *edit = Some(Box::new(move |b| b.size = v));
+        }
+        if let Some(lib) = self.library.clone() {
+            crate::app::brushes::picker::actions(&lib, ui, s);
         }
         ui.add_space(GAP);
         let id = "tool-more-brush";

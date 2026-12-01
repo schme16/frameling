@@ -98,7 +98,6 @@ impl Library {
         Library::default()
     }
 
-    #[cfg(test)]
     pub fn list(&self) -> &[Saved] {
         &self.list
     }

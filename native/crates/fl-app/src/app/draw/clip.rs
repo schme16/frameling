@@ -37,6 +37,10 @@ pub enum PixelOp {
     /// Any angle in degrees, clockwise, crisply.
     Angle(f64),
     Outline { inside: bool },
+    /// Levels and Curves: the tone the card left in `select::set_pending_tone`.
+    Tone,
+    /// Stretch the tones to use the whole range.
+    AutoLevels,
 }
 
 /// A command for the tools to run on their next frame.

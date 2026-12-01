@@ -76,6 +76,14 @@ impl ToolOptionsPanel {
             fl_doc::doc::find_layer(doc, id.as_deref()).or_else(|| doc.get("layers").and_then(|l| l.as_array()).and_then(|l| l.last())).is_some_and(|l| jstr(l, "kind") == Some("pixel") && fl_doc::jv::has(l, "paletteLock"))
         };
         let crisp = self.choices.current_choice("soft.edge").as_deref().unwrap_or("crisp") == "crisp";
+        if let Some(lib) = self.library.clone() {
+            controls::head(ui, s, "Brush", None);
+            ui.add_space(4.0);
+            crate::app::brushes::picker::button(&lib, ui, cx, s);
+            crate::app::brushes::picker::kept_note(&lib, ui, s);
+            crate::app::brushes::picker::actions(&lib, ui, s);
+            ui.add_space(GAP);
+        }
         match SoftKind::of(tool) {
             Some(k) => self.soft_options(ui, cx, s, k, locked, crisp),
             None => self.dry_options(ui, cx, s, locked, crisp),

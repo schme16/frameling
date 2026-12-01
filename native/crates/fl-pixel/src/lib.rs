@@ -20,5 +20,6 @@ pub mod recolour;
 pub mod saved;
 pub mod spray;
 pub mod stamp_from;
+pub mod tone;
 pub mod thick;
 pub mod transform;

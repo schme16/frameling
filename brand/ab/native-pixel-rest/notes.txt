@@ -1,0 +1,14 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+brush-picker-vector-dark.png: The brush picker open on a vector layer: a stroke drawn across every brush (the half this kind of layer draws), the live size and smoothing, search, and the Row size slider.
+brush-picker-pixel-dark.png: The same picker on a pixel layer: the same brushes, drawn as the pixels they make. A brush made for vectors is drawn on pixels as close as pixels can.
+brush-options-vector-dark.png: The Brush options on a vector layer: the picker, the Tip, the sliders and the buttons to keep, update and rename a brush.
+brush-options-pixel-dark.png: The Brush options on a pixel layer: the same picker and the same buttons as the vector layer, and what pixels cannot draw of the brush said in a line.
+levels-dark.png: Levels: a histogram with the darkest, middle and lightest to set, and a live look at the picture.
+curves-dark.png: Curves: a graph to bend, presets, and a live look at the picture.
+brush-picker-vector-light.png: The brush picker open on a vector layer: a stroke drawn across every brush (the half this kind of layer draws), the live size and smoothing, search, and the Row size slider.
+brush-picker-pixel-light.png: The same picker on a pixel layer: the same brushes, drawn as the pixels they make. A brush made for vectors is drawn on pixels as close as pixels can.
+brush-options-vector-light.png: The Brush options on a vector layer: the picker, the Tip, the sliders and the buttons to keep, update and rename a brush.
+brush-options-pixel-light.png: The Brush options on a pixel layer: the same picker and the same buttons as the vector layer, and what pixels cannot draw of the brush said in a line.
+levels-light.png: Levels: a histogram with the darkest, middle and lightest to set, and a live look at the picture.
+curves-light.png: Curves: a graph to bend, presets, and a live look at the picture.

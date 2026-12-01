@@ -25,6 +25,16 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
+thread_local! {
+    /// The tone the Levels and Curves card left for `PixelOp::Tone` to apply (the op itself is a plain marker).
+    static PENDING_TONE: RefCell<Option<fl_pixel::tone::Tone>> = const { RefCell::new(None) };
+}
+
+/// Leaves the tone for the next `PixelOp::Tone`.
+pub fn set_pending_tone(t: fl_pixel::tone::Tone) {
+    PENDING_TONE.with(|p| *p.borrow_mut() = Some(t));
+}
+
 /// A drag shorter than this (screen pixels) is a click.
 const DRAG_PX: f64 = 3.0;
 
@@ -756,6 +766,7 @@ impl Draw {
 
     /// Turns the drawing (or just the selected pixels) by a quarter or any angle, or outlines it (`editPixels` in `src/pixel/commands.ts`).
     pub fn pixel_op(&mut self, op: super::super::clip::PixelOp, cx: &mut Cx) -> bool {
+        use fl_pixel::tone;
         use super::super::clip::PixelOp;
         use fl_pixel::transform::{apply_in_selection, outline, rotate_quarter, rotate_smooth, Around, OutlineWhere, SelectionKind};
         if self.px.is_floating() {
@@ -775,7 +786,33 @@ impl Draw {
             PixelOp::Quarter(_) => ("Turn round".into(), SelectionKind::Transform),
             PixelOp::Angle(a) => (format!("Turn {}°", if a.fract() == 0.0 { format!("{}", a as i64) } else { format!("{a}") }), SelectionKind::Transform),
             PixelOp::Outline { inside } => (if inside { "Add inside outline" } else { "Add outline" }.into(), SelectionKind::Outline),
+            PixelOp::Tone => {
+                let (levels, curves) = PENDING_TONE.with(|t| t.borrow().as_ref().map(tone::what_changed)).unwrap_or((true, false));
+                (if levels && curves { "Levels and curves" } else if curves { "Curves" } else { "Levels" }.into(), SelectionKind::Clip)
+            }
+            PixelOp::AutoLevels => ("Auto levels".into(), SelectionKind::Clip),
         };
+        // Levels and Curves: the tables, and for Auto levels the tables the picture's own histogram asks for.
+        let sel_now = self.px.selection().filter(|m| m.width == w && m.height == h);
+        let luts = match op {
+            PixelOp::Tone => PENDING_TONE.with(|t| t.borrow_mut().take()).map(|t| tone::tone_luts(&t)),
+            PixelOp::AutoLevels => {
+                let hist = tone::histograms(&pixels, sel_now.as_ref().map(|m| m.bits.as_slice()));
+                match tone::auto_points(&hist[0], tone::AUTO_CLIP) {
+                    Some((b, wt)) => {
+                        let mut t = tone::neutral_tone();
+                        t.levels[0] = tone::clean_levels(b, wt, 1.0);
+                        Some(tone::tone_luts(&t))
+                    }
+                    None => {
+                        self.hints.push("There is nothing to stretch here: the picture has one tone, or nothing painted.".into());
+                        return true;
+                    }
+                }
+            }
+            _ => None,
+        };
+        let palette_lock = fl_doc::jv::has(&layer, "paletteLock").then(|| crate::app::palette::ops::doc_palette(cx.store.doc()));
         let colour = match op {
             PixelOp::Outline { .. } => {
                 let Some(c) = parse_hex(&ui.color) else { return true };
@@ -795,6 +832,13 @@ impl Draw {
             Some(match op {
                 PixelOp::Quarter(n) => rotate_quarter(px, w, h, n, around(b)),
                 PixelOp::Angle(a) => rotate_smooth(px, w, h, a, around(b)),
+                PixelOp::Tone | PixelOp::AutoLevels => {
+                    let out = tone::apply_luts(px, luts.as_ref()?);
+                    match &palette_lock {
+                        Some(p) if !p.colors.is_empty() => fl_pixel::palette::reduce_to_palette(&out, &fl_pixel::palette::palette_rgb(&p.colors), Some(&fl_pixel::palette::palette_alpha(&p.colors))).0,
+                        _ => out,
+                    }
+                }
                 PixelOp::Outline { inside } => {
                     let (out, changed) = outline(px, w, h, colour?, if inside { OutlineWhere::Inside } else { OutlineWhere::Outside }, false);
                     if changed == 0 {

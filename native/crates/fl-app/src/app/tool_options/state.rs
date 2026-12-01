@@ -241,6 +241,34 @@ impl ToolState {
         }
     }
 
+    /// Puts a saved pixel brush where it lives: a dab swaps the pixel brush in hand (None: the tool stays), a soft paint tool or a stick puts its
+    /// settings where that tool keeps them and says which tool it is (`putSpec`, `specTool`).
+    pub fn use_spec(&mut self, spec: &Value) -> Option<&'static str> {
+        match spec["kind"].as_str() {
+            Some("soft") => {
+                let k = spec["tool"].as_str().and_then(fl_media::soft::SoftKind::of)?;
+                let (size, hardness, flow) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["flow"].as_f64()?);
+                self.set_soft(|st| st.set_tool(k, |o| (o.size, o.hardness, o.flow) = (size, hardness, flow)));
+                Some(k.id())
+            }
+            Some("dry") => {
+                let m = spec["medium"].as_str().and_then(fl_media::dry::medium_of)?;
+                let (size, hardness, press) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["press"].as_f64()?);
+                self.set_dry(|d| {
+                    d.medium = m.id;
+                    d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
+                });
+                Some("charcoal")
+            }
+            _ => {
+                if spec["dab"].is_object() {
+                    self.set_brush(crate::app::brush_import::library::as_brush_in_hand(&spec["dab"]));
+                }
+                None
+            }
+        }
+    }
+
     /// Swaps in a whole brush (a starter picked from the list).
     pub fn set_brush(&mut self, brush: Value) {
         let next = brush_value(&brush, &self.brush);
