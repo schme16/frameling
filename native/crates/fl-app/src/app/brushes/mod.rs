@@ -6,8 +6,12 @@
 //! close as that kind of layer draws it, and the brush stays picked as you move between a pixel layer and a vector layer.
 
 pub mod card;
+pub mod paste_card;
 pub mod commands;
+#[cfg(test)]
+mod parity;
 pub mod parts;
+pub mod parts_ui;
 pub mod picker;
 pub mod pictures;
 pub mod samples;
@@ -76,6 +80,8 @@ pub struct Library {
     starters: Vec<Listed>,
     starter_names: Vec<String>,
     pub card: RefCell<card::Card>,
+    /// The "Add brushes from pasted text" box.
+    pub paste: RefCell<paste_card::PasteCard>,
     pub picker: RefCell<picker::State>,
     pub ctx: egui::Context,
     pub choices: Choices,
@@ -135,7 +141,7 @@ impl Library {
         let row_scale = raw["rowScale"].as_f64().filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(ROW_SCALE.0, ROW_SCALE.1));
         let mem = Memory { mine: lib::sanitize_list(&raw["presets"], &starter_names), picked: raw["picked"].as_str().map(String::from), favourites: strs("favourites"), recent: strs("recent"), row_scale };
         let applied = [mem.picked.clone(), mem.picked.clone()];
-        Rc::new(Library { store, tools, asks, file, mem: RefCell::new(mem), starters, starter_names, card: Default::default(), picker: Default::default(), ctx, choices, applied: RefCell::new(applied), seen_side: Cell::new(None), swap_tool: RefCell::new(None), samples: Default::default(), version: Cell::new(0), halves: Default::default() })
+        Rc::new(Library { store, tools, asks, file, mem: RefCell::new(mem), starters, starter_names, card: Default::default(), paste: Default::default(), picker: Default::default(), ctx, choices, applied: RefCell::new(applied), seen_side: Cell::new(None), swap_tool: RefCell::new(None), samples: Default::default(), version: Cell::new(0), halves: Default::default() })
     }
 
     fn save(&self) {

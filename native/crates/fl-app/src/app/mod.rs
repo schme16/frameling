@@ -3,6 +3,8 @@
 pub mod about;
 pub mod more6;
 pub mod boards;
+pub mod preview;
+pub mod ways;
 pub mod brushes;
 pub mod canvas;
 pub mod cmd_feed;

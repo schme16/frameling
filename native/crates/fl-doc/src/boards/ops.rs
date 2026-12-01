@@ -439,6 +439,11 @@ impl<'a> BoardOps<'a> {
         self.update("Share one stack of layers", None, |d, _| shared::share_layers(d, fresh))
     }
 
+    /// Changes how the sprite is built, as one undo step. The caller says what came of it.
+    pub fn change_way(&mut self, to: super::way::Way) -> super::way::Change {
+        self.update("Change how this sprite is built", None, |d, copies| super::way::convert_way(d, to, copies))
+    }
+
     pub fn unshare_layers(&mut self) -> shared::SharedChange {
         self.update("Give each board its own layers", None, |d, _| shared::unshare_layers(d))
     }

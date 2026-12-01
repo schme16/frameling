@@ -404,3 +404,76 @@ pub fn with_stick_of(live: &Value, was: &Value) -> Value {
     }
     with_tip(live, Some(&t))
 }
+
+/// The most a shared brushes file may hold, in characters (`MAX_BRUSHES_BYTES`).
+pub const MAX_BRUSHES_BYTES: usize = 1024 * 1024;
+
+/// What reading shared text gave: the brushes in it, and how many could not be read.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Parsed {
+    Ok { presets: Vec<Value>, skipped: usize },
+    Bad(String),
+}
+
+/// `parseBrushesText`: the brushes in a shared file or pasted text, each read safely (nothing in it is trusted), or the reason it is not one.
+pub fn parse_brushes_text(text: &str) -> Parsed {
+    let bad = |m: &str| Parsed::Bad(m.to_string());
+    if text.encode_utf16().count() > MAX_BRUSHES_BYTES {
+        return bad("That is too big to be a set of brushes.");
+    }
+    let Ok(raw) = serde_json::from_str::<Value>(text.strip_prefix('\u{feff}').unwrap_or(text)) else {
+        return bad("That is not a set of brushes. It should be a file or text copied from Frameling.");
+    };
+    if !raw.is_object() || raw.get("format").and_then(Value::as_str) != Some(BRUSHES_FORMAT) {
+        return bad("That is not a set of Frameling brushes.");
+    }
+    if raw.get("version").and_then(Value::as_f64).is_some_and(|v| v > BRUSHES_VERSION as f64) {
+        return bad("Those brushes are from a newer Frameling. Update Frameling to use them.");
+    }
+    let Some(items) = raw.get("presets").and_then(Value::as_array) else { return bad("There are no brushes in that.") };
+    let mut presets: Vec<Value> = Vec::new();
+    let mut skipped = 0;
+    for item in items {
+        let one = if presets.len() < MAX_PRESETS { sanitize_preset(item, "in") } else { None };
+        match one {
+            Some(p) => {
+                let mut out = Map::new();
+                for k in ["name", "brush", "pixel", "pair", "group"] {
+                    if let Some(v) = p.get(k) {
+                        out.insert(k.into(), v.clone());
+                    }
+                }
+                presets.push(Value::Object(out));
+            }
+            None => skipped += 1,
+        }
+    }
+    if presets.is_empty() {
+        return bad("There are no brushes in that.");
+    }
+    Parsed::Ok { presets, skipped }
+}
+
+/// `addShared`: adds shared brushes to your list under fresh ids, with names that don't clash with the starters' or yours. Stops at the limit.
+pub fn add_shared(list: &[Value], starters: &[String], incoming: &[Value], mut new_id: impl FnMut() -> String) -> (Vec<Value>, usize) {
+    let mut out = list.to_vec();
+    let mut added = 0;
+    for it in incoming {
+        if out.len() >= MAX_PRESETS {
+            break;
+        }
+        let taken: Vec<String> = starters.iter().cloned().chain(out.iter().map(|p| name_of(p).to_string())).collect();
+        let pixel = it.get("pixel").filter(|v| !v.is_null());
+        let mut p = json!({"id": new_id(), "name": unique_name(name_of(it), &taken), "tool": if pixel.is_some() { "pixel" } else { "brush" }, "brush": it.get("brush").cloned().unwrap_or(Value::Null)});
+        if let Some(px) = pixel {
+            p["pixel"] = px.clone();
+        }
+        if let Some(pair) = it.get("pair").filter(|v| !v.is_null()) {
+            p["pair"] = pair.clone();
+        }
+        set_group(&mut p, it.get("group").and_then(Value::as_str));
+        out.push(p);
+        added += 1;
+    }
+    (out, added)
+}

@@ -21,6 +21,7 @@ pub mod dynamics;
 pub mod packed;
 pub mod paper;
 pub mod path;
+pub mod retouch;
 pub mod rng;
 pub mod sense;
 pub mod soft;

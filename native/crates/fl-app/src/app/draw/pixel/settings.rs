@@ -39,6 +39,8 @@ pub struct PixelOpts {
     pub gradient_keep_under: bool,
     /// Pixel shapes are filled in Paint (false: outline only). Only in the Pixel workspace, where shapes use Paint.
     pub shape_filled: bool,
+    /// Slices (named rectangles) are drawn over the picture (`showSlices`).
+    pub show_slices: bool,
     /// Outlines of pixel shapes as thick as the brush (preferences `pixelThickOutlines` and `pixelOutlineWidth`).
     pub thick_outlines: bool,
     pub outline_width: f64,
@@ -74,6 +76,7 @@ impl Default for PixelOpts {
             gradient_shape: "linear".into(),
             gradient_keep_under: true,
             shape_filled: false,
+            show_slices: true,
             thick_outlines: false,
             outline_width: 2.0,
             paint_wells: false,
@@ -115,6 +118,7 @@ impl PixelOpts {
             gradient_shape: word(&ps, "gradientShape", "linear"),
             gradient_keep_under: flag(&ps, "gradientKeepUnder", d.gradient_keep_under),
             shape_filled: flag(&ps, "shapeFilled", d.shape_filled),
+            show_slices: flag(&ps, "showSlices", d.show_slices),
             ..d
         }
     }
@@ -143,6 +147,7 @@ impl PixelOpts {
         ps.insert("gradientShape".into(), json!(self.gradient_shape));
         ps.insert("gradientKeepUnder".into(), json!(self.gradient_keep_under));
         ps.insert("shapeFilled".into(), json!(self.shape_filled));
+        ps.insert("showSlices".into(), json!(self.show_slices));
         o.insert("pixelSettings".into(), Value::Object(ps));
         Value::Object(o)
     }

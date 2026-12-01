@@ -109,6 +109,8 @@ pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, 
     cmd("brush.pixelReset", Box::new(move || lb.pixel_reset()), Some(Box::new(move || lb2.has_picture_tip())));
     let (lb, lb2) = (l.clone(), l.clone());
     cmd("brush.copyText", Box::new(move || lb.copy_text()), Some(Box::new(move || lb2.has_mine())));
+    let lb = l.clone();
+    cmd("brush.pasteText", Box::new(move || lb.paste.borrow_mut().start()), None);
     let (lb, lb2) = (l.clone(), l.clone());
     cmd("brush.saveFile", Box::new(move || lb.save_file()), Some(Box::new(move || lb2.has_mine())));
     // The pixel brush's picture tip, and a grain or dual tip from a picture file.

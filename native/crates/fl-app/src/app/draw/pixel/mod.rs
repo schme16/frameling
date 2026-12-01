@@ -16,6 +16,8 @@ pub mod gradient;
 pub mod select;
 pub mod settings;
 pub mod shapes;
+pub mod slices;
+pub mod slices_panel;
 pub mod stroke;
 
 #[cfg(test)]

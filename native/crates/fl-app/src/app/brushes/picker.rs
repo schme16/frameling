@@ -30,6 +30,29 @@ pub struct State {
     first: bool,
     /// Bring the group the brush in use is in into view, once, when the list opens.
     scroll: bool,
+    /// The row the arrow keys are on (not picked until Enter), the rows as last drawn from top to bottom, and whether to bring the row into view.
+    hot: Option<String>,
+    order: Vec<String>,
+    scroll_hot: bool,
+    search_focus: bool,
+}
+
+/// Where the arrow keys, Page Up and Down, Home and End take the hot row among `n` rows (`moveHot`). None when the key is not one of them.
+pub fn move_hot(at: Option<usize>, n: usize, key: Key, search_focus: bool) -> Option<usize> {
+    if n == 0 {
+        return None;
+    }
+    let last = n - 1;
+    let at = at.unwrap_or(usize::MAX);
+    Some(match key {
+        Key::ArrowDown => if at == usize::MAX { 0 } else { (at + 1).min(last) },
+        Key::ArrowUp => if at == usize::MAX { 0 } else { at.saturating_sub(1) },
+        Key::PageDown => if at == usize::MAX { 0 } else { (at + 8).min(last) },
+        Key::PageUp => if at == usize::MAX { 0 } else { at.saturating_sub(8) },
+        Key::Home if !search_focus => 0,
+        Key::End if !search_focus => last,
+        _ => return None,
+    })
 }
 
 /// With this many brushes or fewer the picker is a plain list: no search, no groups.
@@ -173,6 +196,9 @@ struct RowEnv<'a> {
     ink: [u8; 3],
     sheet: fl_dab::paper::PaperKind,
     ppp: f32,
+    /// The row the arrow keys are on, and whether to bring it into view.
+    hot: Option<&'a str>,
+    scroll_hot: bool,
 }
 
 enum RowAct {
@@ -195,6 +221,12 @@ fn row(ui: &mut Ui, e: &RowEnv, p: &Listed, w: f32, fav: bool, section: &str) ->
     painter.rect_filled(r, rad, back);
     if !on {
         painter.rect_stroke(r, rad, Stroke::new(1.0, pal.line_soft), StrokeKind::Inside);
+    }
+    if e.hot == Some(p.id.as_str()) {
+        painter.rect_stroke(r, rad, Stroke::new(2.0, pal.focus), StrokeKind::Inside);
+        if e.scroll_hot {
+            ui.scroll_to_rect(r, None);
+        }
     }
     let size_txt;
     if ui.is_rect_visible(r) {
@@ -266,6 +298,22 @@ fn popup(lib_: &Rc<Library>, ctx: &egui::Context, anchor: Rect, cx: &mut PanelCx
     let mut picked = false;
     let mut shut = false;
     let mut act: Option<RowAct> = None;
+    // The arrow keys, Page Up and Down, Home and End move a ring over the rows; Enter picks the one it is on.
+    let enter_hot = {
+        let mut st = lib_.picker.borrow_mut();
+        let order = st.order.clone();
+        let at = st.hot.as_ref().and_then(|h| order.iter().position(|x| x == h));
+        for key in [Key::ArrowDown, Key::ArrowUp, Key::PageDown, Key::PageUp, Key::Home, Key::End] {
+            if let Some(to) = move_hot(at, order.len(), key, st.search_focus) {
+                if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                    st.hot = order.get(to).cloned();
+                    st.scroll_hot = true;
+                    break;
+                }
+            }
+        }
+        st.hot.clone().filter(|h| order.contains(h)).filter(|_| ctx.input(|i| i.key_pressed(Key::Enter)))
+    };
     let width = WIDTH.min(ctx.content_rect().width() - 16.0).max(300.0);
     let screen_h = ctx.content_rect().height();
     let below = ctx.content_rect().bottom() - anchor.bottom();
@@ -297,6 +345,7 @@ fn popup(lib_: &Rc<Library>, ctx: &egui::Context, anchor: Rect, cx: &mut PanelCx
                 ui.horizontal(|ui| {
                     let te = egui::TextEdit::singleline(&mut st.query).hint_text("Search brushes").desired_width((width - 20.0 - 190.0).max(80.0));
                     let r = ui.add(te);
+                    st.search_focus = r.has_focus();
                     if st.first {
                         r.request_focus();
                         st.first = false;
@@ -318,7 +367,9 @@ fn popup(lib_: &Rc<Library>, ctx: &egui::Context, anchor: Rect, cx: &mut PanelCx
             let favs = lib_.favourites();
             let fav_list: Vec<Listed> = favs.iter().filter_map(|id| all.iter().find(|p| p.id == *id).cloned()).collect();
             let recent_list: Vec<Listed> = lib_.recent().iter().filter_map(|id| all.iter().find(|p| p.id == *id).cloned()).take(RECENT_SHOWN).collect();
-            let env = RowEnv { lib: lib_, side, skin, scale, two, lit: lit.as_deref(), live_spec: &live_spec, live_brush: &live_brush, ink, sheet, ppp: ctx.pixels_per_point() };
+            let (hot_now, scroll_hot) = { let mut st = lib_.picker.borrow_mut(); (st.hot.clone(), std::mem::take(&mut st.scroll_hot)) };
+            let seen: std::cell::RefCell<Vec<String>> = Default::default();
+            let env = RowEnv { lib: lib_, side, skin, scale, two, lit: lit.as_deref(), live_spec: &live_spec, live_brush: &live_brush, ink, sheet, ppp: ctx.pixels_per_point(), hot: hot_now.as_deref(), scroll_hot: scroll_hot };
             egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
                 let colw = if two { (ui.available_width() - 4.0) / 2.0 } else { ui.available_width() };
@@ -329,6 +380,7 @@ fn popup(lib_: &Rc<Library>, ctx: &egui::Context, anchor: Rect, cx: &mut PanelCx
                                 ui.spacing_mut().item_spacing.x = 4.0;
                                 for p in pair {
                                     let grp = if show_group { group_of(p) } else { String::new() };
+                                    seen.borrow_mut().push(p.id.clone());
                                     if let Some(a) = row(ui, &env, p, colw, favs.contains(&p.id), &grp) {
                                         act = Some(a);
                                     }
@@ -339,6 +391,7 @@ fn popup(lib_: &Rc<Library>, ctx: &egui::Context, anchor: Rect, cx: &mut PanelCx
                         for p in list {
                             ui.push_id(section_key, |ui| {
                                 let grp = if show_group { group_of(p) } else { String::new() };
+                                seen.borrow_mut().push(p.id.clone());
                                 if let Some(a) = row(ui, &env, p, colw, favs.contains(&p.id), &grp) {
                                     act = Some(a);
                                 }
@@ -388,6 +441,10 @@ fn popup(lib_: &Rc<Library>, ctx: &egui::Context, anchor: Rect, cx: &mut PanelCx
                     }
                 }
             });
+            lib_.picker.borrow_mut().order = seen.into_inner();
+            if let Some(h) = enter_hot {
+                act = Some(RowAct::Pick(h));
+            }
             // The row size.
             let o = controls::slider(ui, skin, "picker-row-size", "Row size", (scale as f64 * 100.0).round(), &SliderSpec::new(ROW_PCT.0, ROW_PCT.1).step(5.0), &format!("{}%", (scale * 100.0).round()), true);
             if let Some(v) = o.value {
@@ -545,3 +602,30 @@ pub fn tip_button(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin
 
 #[allow(dead_code)]
 fn _unused(_: Align2) {}
+
+#[cfg(test)]
+mod hot_tests {
+    use super::*;
+
+    #[test]
+    fn the_arrow_keys_move_a_ring_over_the_rows_and_stop_at_the_ends() {
+        assert_eq!(move_hot(None, 5, Key::ArrowDown, false), Some(0));
+        assert_eq!(move_hot(Some(0), 5, Key::ArrowDown, false), Some(1));
+        assert_eq!(move_hot(Some(4), 5, Key::ArrowDown, false), Some(4));
+        assert_eq!(move_hot(Some(0), 5, Key::ArrowUp, false), Some(0));
+        assert_eq!(move_hot(Some(3), 5, Key::ArrowUp, false), Some(2));
+        assert_eq!(move_hot(Some(1), 30, Key::PageDown, false), Some(9));
+        assert_eq!(move_hot(Some(20), 30, Key::PageUp, false), Some(12));
+        assert_eq!(move_hot(Some(2), 30, Key::End, false), Some(29));
+        assert_eq!(move_hot(Some(2), 30, Key::Home, false), Some(0));
+        assert_eq!(move_hot(Some(2), 0, Key::ArrowDown, false), None);
+        assert_eq!(move_hot(Some(2), 30, Key::A, false), None);
+    }
+
+    #[test]
+    fn home_and_end_belong_to_the_search_box_while_it_has_the_keys() {
+        assert_eq!(move_hot(Some(2), 30, Key::Home, true), None);
+        assert_eq!(move_hot(Some(2), 30, Key::End, true), None);
+        assert_eq!(move_hot(Some(2), 30, Key::ArrowDown, true), Some(3));
+    }
+}
