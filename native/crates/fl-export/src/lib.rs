@@ -3,19 +3,29 @@
 //! with `fl-render` and feeds them to the writers, on a worker thread, with progress and cancel.
 
 pub mod apng;
+pub mod carries;
 pub mod clip_play;
 pub mod contact;
+pub mod dotlottie;
 pub mod engines;
+pub mod flow;
 pub mod engines_more;
 pub mod gif;
 pub mod gifenc;
 pub mod icons;
+pub mod lottie;
+pub mod lottie_build;
 pub mod pack;
+pub mod pdf;
 pub mod plan;
 pub mod pngio;
 pub mod run;
 pub mod settings;
 pub mod sheet;
+pub mod stickers;
 pub mod stills;
 pub mod svg;
+pub mod svg_anim;
+pub mod trim_native;
 pub mod video;
+pub mod ways;

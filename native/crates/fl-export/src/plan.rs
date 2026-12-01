@@ -323,6 +323,8 @@ pub fn plan_export(doc: &Value, st: &ExportSettings, current_frame: usize) -> Pl
         Some(info.later.to_string())
     } else if info.video && count < 2 {
         Some(if is_animated(doc) { "A video needs at least two frames. Try the whole animation or a clip.".to_string() } else { "A video needs at least two frames, and this drawing is a picture. Add animation first, then export again.".to_string() })
+    } else if st.format == "stickers" && crate::stickers::sticker_pick(st.sticker_for.as_deref()).is_empty() {
+        Some("Pick at least one app.".to_string())
     } else if st.format == "contact" {
         crate::contact::contact_problem(&crate::contact::contact_sheet_size(doc, count, st).1)
     } else {
@@ -392,7 +394,7 @@ mod tests {
         let d = doc();
         let big = plan_export(&d, &ExportSettings { format: "gif".into(), scale: 100.0, ..Default::default() }, 0);
         assert!(big.problem.unwrap().starts_with("That is bigger than 8192"));
-        let pdf = plan_export(&d, &ExportSettings { format: "pdf".into(), ..Default::default() }, 0);
+        let pdf = plan_export(&d, &ExportSettings { format: "ai".into(), ..Default::default() }, 0);
         assert!(pdf.problem.unwrap().contains("later version"));
         let mp4 = plan_export(&d, &ExportSettings { format: "mp4".into(), range: RangeKind::Frame, ..Default::default() }, 0);
         assert!(mp4.problem.unwrap().contains("A video needs at least two frames"));

@@ -268,6 +268,17 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
                 }
             } else {
                 files.push((format!("{base}.tres"), godot_sprite_frames(&texture_path, &md, job.native_bounce).into_bytes()));
+                // The clip flow: which clip follows which, as JSON plus a small script that plays it.
+                let in_range = |c: &Value| {
+                    let (a, b) = (f_or(c, "start", 0.0), f_or(c, "end", 0.0));
+                    (start as f64).max(a.min(b)) <= (end as f64).min(a.max(b))
+                };
+                let clip_names = crate::flow::export_clip_names(&clips, &in_range, true);
+                let flow = if job.whole { crate::flow::flow_manifest(job.doc, &|c| clip_names.get(s(c, "id").unwrap_or("")).cloned()) } else { None };
+                if let Some(flow) = flow {
+                    files.push((format!("{base}-flow.json"), json_text(&flow)));
+                    files.push((format!("{base}_flow.gd"), crate::flow::godot_flow_script(&flow, &format!("{base}.tres")).into_bytes()));
+                }
                 if sheet.godot_scene {
                     let scene = godot_scene(&godot_resource_path(&texture_path), &godot_node_name(doc_name), &animations[0].name, job.pixel_art);
                     files.push((format!("{base}.tscn"), scene.into_bytes()));

@@ -1,0 +1,331 @@
+{
+ "cases": [
+  {
+   "name": "flow-0",
+   "doc": {
+    "clips": [
+     {
+      "id": "a",
+      "name": "Idle",
+      "start": 0,
+      "end": 5,
+      "loop": true
+     },
+     {
+      "id": "b",
+      "name": "Run",
+      "start": 6,
+      "end": 11,
+      "loop": true,
+      "direction": "pingpong"
+     },
+     {
+      "id": "c",
+      "name": " Jump ",
+      "start": 12,
+      "end": 17,
+      "loop": false,
+      "repeat": 2
+     },
+     {
+      "id": "d",
+      "name": "Jump",
+      "start": 18,
+      "end": 19,
+      "loop": false
+     },
+     {
+      "id": "e",
+      "name": "Outside",
+      "start": 40,
+      "end": 45,
+      "loop": false
+     }
+    ],
+    "flow": {
+     "start": "b",
+     "transitions": [
+      {
+       "id": "t1",
+       "from": "a",
+       "to": "b",
+       "when": "end"
+      },
+      {
+       "id": "t2",
+       "from": "b",
+       "to": "c",
+       "when": "trigger",
+       "trigger": "jump"
+      },
+      {
+       "id": "t3",
+       "from": "c",
+       "to": "a",
+       "when": "end",
+       "blend": 0.25
+      }
+     ]
+    },
+    "length": 30
+   },
+   "manifest": {
+    "start": "Run",
+    "states": [
+     {
+      "name": "Idle",
+      "loop": true,
+      "frames": 6
+     },
+     {
+      "name": "Run",
+      "loop": true,
+      "frames": 6,
+      "direction": "pingpong"
+     },
+     {
+      "name": "Jump",
+      "loop": false,
+      "frames": 6,
+      "repeat": 2
+     },
+     {
+      "name": "Jump_",
+      "loop": false,
+      "frames": 2
+     }
+    ],
+    "transitions": [
+     {
+      "from": "Idle",
+      "to": "Run",
+      "on": "end"
+     },
+     {
+      "from": "Run",
+      "to": "Jump",
+      "on": "trigger",
+      "trigger": "jump"
+     },
+     {
+      "from": "Jump",
+      "to": "Idle",
+      "on": "end",
+      "blend": 0.25
+     }
+    ]
+   },
+   "script": "# Made by Frameling. Attach to the AnimatedSprite2D that plays hero.tres.\n# It plays the clips the way the clip flow says: the start clip first, then on to the next one when a clip ends,\n# fire(\"trigger name\") follows a trigger (a jump, a hit), and set_flow_input(\"speed\", 0.7) sets an input (on/off\n# inputs take true or false). Arrows can check inputs, start from any clip, and fade. clip_changed tells you when\n# it moves on.\nextends AnimatedSprite2D\n\nsignal clip_changed(clip: String)\n\nconst FLOW := {\n\t\"start\": \"Run\",\n\t\"states\": [\n\t\t{\n\t\t\t\"name\": \"Idle\",\n\t\t\t\"loop\": true,\n\t\t\t\"frames\": 6\n\t\t},\n\t\t{\n\t\t\t\"name\": \"Run\",\n\t\t\t\"loop\": true,\n\t\t\t\"frames\": 6,\n\t\t\t\"direction\": \"pingpong\"\n\t\t},\n\t\t{\n\t\t\t\"name\": \"Jump\",\n\t\t\t\"loop\": false,\n\t\t\t\"frames\": 6,\n\t\t\t\"repeat\": 2\n\t\t},\n\t\t{\n\t\t\t\"name\": \"Jump_\",\n\t\t\t\"loop\": false,\n\t\t\t\"frames\": 2\n\t\t}\n\t],\n\t\"transitions\": [\n\t\t{\n\t\t\t\"from\": \"Idle\",\n\t\t\t\"to\": \"Run\",\n\t\t\t\"on\": \"end\"\n\t\t},\n\t\t{\n\t\t\t\"from\": \"Run\",\n\t\t\t\"to\": \"Jump\",\n\t\t\t\"on\": \"trigger\",\n\t\t\t\"trigger\": \"jump\"\n\t\t},\n\t\t{\n\t\t\t\"from\": \"Jump\",\n\t\t\t\"to\": \"Idle\",\n\t\t\t\"on\": \"end\",\n\t\t\t\"blend\": 0.25\n\t\t}\n\t]\n}\n\nvar _values := {}\n\nfunc _ready() -> void:\n\tfor i in FLOW.get(\"inputs\", []):\n\t\t_values[i[\"name\"]] = i[\"start\"]\n\tanimation_finished.connect(_on_clip_end)\n\tanimation_looped.connect(_on_clip_end)\n\tgo_to(FLOW[\"start\"])\n\t_settle()\n\n## Plays a clip by name. Blend is seconds of cross fade from the clip that was playing (0 is a straight cut).\nfunc go_to(clip: String, blend := 0.0) -> void:\n\tif blend > 0.0 and sprite_frames != null and sprite_frames.has_animation(animation):\n\t\t_fade_out_copy(blend)\n\tplay(clip)\n\tclip_changed.emit(clip)\n\n## Follows a trigger from the clip playing now. Returns false when it leads nowhere from here.\nfunc fire(trigger: String) -> bool:\n\tvar t := _first_ready(\"trigger\", trigger)\n\tif t.is_empty():\n\t\treturn false\n\t_take(t)\n\treturn true\n\n## Sets an input (true or false, or a number) and takes any \"as soon as\" arrow that is now ready.\nfunc set_flow_input(input_name: String, value) -> void:\n\t_values[input_name] = value\n\t_settle()\n\nfunc get_flow_input(input_name: String):\n\treturn _values.get(input_name)\n\nfunc _on_clip_end() -> void:\n\tvar t := _first_ready(\"end\")\n\tif not t.is_empty():\n\t\t_take(t)\n\nfunc _take(t: Dictionary) -> void:\n\tgo_to(t[\"to\"], t.get(\"blend\", 0.0))\n\t_settle()\n\n# The first arrow, in file order, that leaves the clip playing now (or any clip), is about this event and has its checks holding.\nfunc _first_ready(event: String, trigger := \"\") -> Dictionary:\n\tfor t in FLOW[\"transitions\"]:\n\t\tvar any: bool = t.get(\"any\", false)\n\t\tif not any and t[\"from\"] != animation:\n\t\t\tcontinue\n\t\tif any and t[\"to\"] == animation:\n\t\t\tcontinue\n\t\tif t[\"on\"] != event:\n\t\t\tcontinue\n\t\tif event == \"trigger\" and t.get(\"trigger\", \"\") != trigger:\n\t\t\tcontinue\n\t\tif event == \"now\" and t.get(\"conditions\", []).is_empty():\n\t\t\tcontinue\n\t\tif _holds(t):\n\t\t\treturn t\n\treturn {}\n\nfunc _holds(t: Dictionary) -> bool:\n\tfor c in t.get(\"conditions\", []):\n\t\tif not _values.has(c[\"input\"]):\n\t\t\treturn false\n\t\tvar v = _values[c[\"input\"]]\n\t\tvar w = c[\"value\"]\n\t\tif (typeof(v) == TYPE_BOOL) != (typeof(w) == TYPE_BOOL):\n\t\t\treturn false\n\t\tmatch c[\"op\"]:\n\t\t\t\">\":\n\t\t\t\tif not (v > w):\n\t\t\t\t\treturn false\n\t\t\t\">=\":\n\t\t\t\tif not (v >= w):\n\t\t\t\t\treturn false\n\t\t\t\"<\":\n\t\t\t\tif not (v < w):\n\t\t\t\t\treturn false\n\t\t\t\"<=\":\n\t\t\t\tif not (v <= w):\n\t\t\t\t\treturn false\n\t\t\t\"==\":\n\t\t\t\tif not (v == w):\n\t\t\t\t\treturn false\n\t\t\t\"!=\":\n\t\t\t\tif not (v != w):\n\t\t\t\t\treturn false\n\treturn true\n\n# Takes \"as soon as\" arrows that are ready, one after another. At most a few, so two that point at each other can't spin.\nfunc _settle() -> void:\n\tfor _i in 8:\n\t\tvar t := _first_ready(\"now\")\n\t\tif t.is_empty():\n\t\t\treturn\n\t\tgo_to(t[\"to\"], t.get(\"blend\", 0.0))\n\n# A cross fade: a still copy of the old clip sits on top and fades away while the new clip plays.\nfunc _fade_out_copy(seconds: float) -> void:\n\tvar ghost := AnimatedSprite2D.new()\n\tghost.sprite_frames = sprite_frames\n\tghost.animation = animation\n\tghost.frame = frame\n\tghost.centered = centered\n\tghost.offset = offset\n\tghost.flip_h = flip_h\n\tghost.flip_v = flip_v\n\tadd_child(ghost)\n\tvar tween := create_tween()\n\ttween.tween_property(ghost, \"modulate:a\", 0.0, seconds)\n\ttween.tween_callback(ghost.queue_free)\n"
+  },
+  {
+   "name": "flow-1",
+   "doc": {
+    "clips": [
+     {
+      "id": "a",
+      "name": "Idle",
+      "start": 0,
+      "end": 5,
+      "loop": true
+     },
+     {
+      "id": "b",
+      "name": "Run",
+      "start": 6,
+      "end": 11,
+      "loop": true,
+      "direction": "pingpong"
+     },
+     {
+      "id": "c",
+      "name": " Jump ",
+      "start": 12,
+      "end": 17,
+      "loop": false,
+      "repeat": 2
+     },
+     {
+      "id": "d",
+      "name": "Jump",
+      "start": 18,
+      "end": 19,
+      "loop": false
+     },
+     {
+      "id": "e",
+      "name": "Outside",
+      "start": 40,
+      "end": 45,
+      "loop": false
+     }
+    ],
+    "flow": {
+     "transitions": [
+      {
+       "id": "t1",
+       "from": "*",
+       "to": "d",
+       "when": "trigger",
+       "trigger": ""
+      },
+      {
+       "id": "t2",
+       "from": "a",
+       "to": "b",
+       "when": "now",
+       "conditions": [
+        {
+         "input": "speed",
+         "op": ">",
+         "value": 0.5
+        },
+        {
+         "input": "grounded",
+         "op": "==",
+         "value": true
+        }
+       ]
+      },
+      {
+       "id": "t3",
+       "from": "zz",
+       "to": "a",
+       "when": "end"
+      }
+     ],
+     "inputs": [
+      {
+       "id": "i1",
+       "name": "speed",
+       "kind": "number",
+       "start": 0.2
+      },
+      {
+       "id": "i2",
+       "name": "grounded",
+       "kind": "toggle",
+       "start": true
+      }
+     ],
+     "anyFirst": false
+    },
+    "length": 30
+   },
+   "manifest": {
+    "start": "Idle",
+    "states": [
+     {
+      "name": "Idle",
+      "loop": true,
+      "frames": 6
+     },
+     {
+      "name": "Run",
+      "loop": true,
+      "frames": 6,
+      "direction": "pingpong"
+     },
+     {
+      "name": "Jump",
+      "loop": false,
+      "frames": 6,
+      "repeat": 2
+     },
+     {
+      "name": "Jump_",
+      "loop": false,
+      "frames": 2
+     }
+    ],
+    "inputs": [
+     {
+      "name": "speed",
+      "kind": "number",
+      "start": 0.2
+     },
+     {
+      "name": "grounded",
+      "kind": "toggle",
+      "start": true
+     }
+    ],
+    "transitions": [
+     {
+      "from": "Idle",
+      "to": "Run",
+      "on": "now",
+      "conditions": [
+       {
+        "input": "speed",
+        "op": ">",
+        "value": 0.5
+       },
+       {
+        "input": "grounded",
+        "op": "==",
+        "value": true
+       }
+      ]
+     },
+     {
+      "any": true,
+      "to": "Jump_",
+      "on": "trigger",
+      "trigger": "go"
+     }
+    ]
+   },
+   "script": "# Made by Frameling. Attach to the AnimatedSprite2D that plays hero.tres.\n# It plays the clips the way the clip flow says: the start clip first, then on to the next one when a clip ends,\n# fire(\"trigger name\") follows a trigger (a jump, a hit), and set_flow_input(\"speed\", 0.7) sets an input (on/off\n# inputs take true or false). Arrows can check inputs, start from any clip, and fade. clip_changed tells you when\n# it moves on.\nextends AnimatedSprite2D\n\nsignal clip_changed(clip: String)\n\nconst FLOW := {\n\t\"start\": \"Idle\",\n\t\"states\": [\n\t\t{\n\t\t\t\"name\": \"Idle\",\n\t\t\t\"loop\": true,\n\t\t\t\"frames\": 6\n\t\t},\n\t\t{\n\t\t\t\"name\": \"Run\",\n\t\t\t\"loop\": true,\n\t\t\t\"frames\": 6,\n\t\t\t\"direction\": \"pingpong\"\n\t\t},\n\t\t{\n\t\t\t\"name\": \"Jump\",\n\t\t\t\"loop\": false,\n\t\t\t\"frames\": 6,\n\t\t\t\"repeat\": 2\n\t\t},\n\t\t{\n\t\t\t\"name\": \"Jump_\",\n\t\t\t\"loop\": false,\n\t\t\t\"frames\": 2\n\t\t}\n\t],\n\t\"inputs\": [\n\t\t{\n\t\t\t\"name\": \"speed\",\n\t\t\t\"kind\": \"number\",\n\t\t\t\"start\": 0.2\n\t\t},\n\t\t{\n\t\t\t\"name\": \"grounded\",\n\t\t\t\"kind\": \"toggle\",\n\t\t\t\"start\": true\n\t\t}\n\t],\n\t\"transitions\": [\n\t\t{\n\t\t\t\"from\": \"Idle\",\n\t\t\t\"to\": \"Run\",\n\t\t\t\"on\": \"now\",\n\t\t\t\"conditions\": [\n\t\t\t\t{\n\t\t\t\t\t\"input\": \"speed\",\n\t\t\t\t\t\"op\": \">\",\n\t\t\t\t\t\"value\": 0.5\n\t\t\t\t},\n\t\t\t\t{\n\t\t\t\t\t\"input\": \"grounded\",\n\t\t\t\t\t\"op\": \"==\",\n\t\t\t\t\t\"value\": true\n\t\t\t\t}\n\t\t\t]\n\t\t},\n\t\t{\n\t\t\t\"any\": true,\n\t\t\t\"to\": \"Jump_\",\n\t\t\t\"on\": \"trigger\",\n\t\t\t\"trigger\": \"go\"\n\t\t}\n\t]\n}\n\nvar _values := {}\n\nfunc _ready() -> void:\n\tfor i in FLOW.get(\"inputs\", []):\n\t\t_values[i[\"name\"]] = i[\"start\"]\n\tanimation_finished.connect(_on_clip_end)\n\tanimation_looped.connect(_on_clip_end)\n\tgo_to(FLOW[\"start\"])\n\t_settle()\n\n## Plays a clip by name. Blend is seconds of cross fade from the clip that was playing (0 is a straight cut).\nfunc go_to(clip: String, blend := 0.0) -> void:\n\tif blend > 0.0 and sprite_frames != null and sprite_frames.has_animation(animation):\n\t\t_fade_out_copy(blend)\n\tplay(clip)\n\tclip_changed.emit(clip)\n\n## Follows a trigger from the clip playing now. Returns false when it leads nowhere from here.\nfunc fire(trigger: String) -> bool:\n\tvar t := _first_ready(\"trigger\", trigger)\n\tif t.is_empty():\n\t\treturn false\n\t_take(t)\n\treturn true\n\n## Sets an input (true or false, or a number) and takes any \"as soon as\" arrow that is now ready.\nfunc set_flow_input(input_name: String, value) -> void:\n\t_values[input_name] = value\n\t_settle()\n\nfunc get_flow_input(input_name: String):\n\treturn _values.get(input_name)\n\nfunc _on_clip_end() -> void:\n\tvar t := _first_ready(\"end\")\n\tif not t.is_empty():\n\t\t_take(t)\n\nfunc _take(t: Dictionary) -> void:\n\tgo_to(t[\"to\"], t.get(\"blend\", 0.0))\n\t_settle()\n\n# The first arrow, in file order, that leaves the clip playing now (or any clip), is about this event and has its checks holding.\nfunc _first_ready(event: String, trigger := \"\") -> Dictionary:\n\tfor t in FLOW[\"transitions\"]:\n\t\tvar any: bool = t.get(\"any\", false)\n\t\tif not any and t[\"from\"] != animation:\n\t\t\tcontinue\n\t\tif any and t[\"to\"] == animation:\n\t\t\tcontinue\n\t\tif t[\"on\"] != event:\n\t\t\tcontinue\n\t\tif event == \"trigger\" and t.get(\"trigger\", \"\") != trigger:\n\t\t\tcontinue\n\t\tif event == \"now\" and t.get(\"conditions\", []).is_empty():\n\t\t\tcontinue\n\t\tif _holds(t):\n\t\t\treturn t\n\treturn {}\n\nfunc _holds(t: Dictionary) -> bool:\n\tfor c in t.get(\"conditions\", []):\n\t\tif not _values.has(c[\"input\"]):\n\t\t\treturn false\n\t\tvar v = _values[c[\"input\"]]\n\t\tvar w = c[\"value\"]\n\t\tif (typeof(v) == TYPE_BOOL) != (typeof(w) == TYPE_BOOL):\n\t\t\treturn false\n\t\tmatch c[\"op\"]:\n\t\t\t\">\":\n\t\t\t\tif not (v > w):\n\t\t\t\t\treturn false\n\t\t\t\">=\":\n\t\t\t\tif not (v >= w):\n\t\t\t\t\treturn false\n\t\t\t\"<\":\n\t\t\t\tif not (v < w):\n\t\t\t\t\treturn false\n\t\t\t\"<=\":\n\t\t\t\tif not (v <= w):\n\t\t\t\t\treturn false\n\t\t\t\"==\":\n\t\t\t\tif not (v == w):\n\t\t\t\t\treturn false\n\t\t\t\"!=\":\n\t\t\t\tif not (v != w):\n\t\t\t\t\treturn false\n\treturn true\n\n# Takes \"as soon as\" arrows that are ready, one after another. At most a few, so two that point at each other can't spin.\nfunc _settle() -> void:\n\tfor _i in 8:\n\t\tvar t := _first_ready(\"now\")\n\t\tif t.is_empty():\n\t\t\treturn\n\t\tgo_to(t[\"to\"], t.get(\"blend\", 0.0))\n\n# A cross fade: a still copy of the old clip sits on top and fades away while the new clip plays.\nfunc _fade_out_copy(seconds: float) -> void:\n\tvar ghost := AnimatedSprite2D.new()\n\tghost.sprite_frames = sprite_frames\n\tghost.animation = animation\n\tghost.frame = frame\n\tghost.centered = centered\n\tghost.offset = offset\n\tghost.flip_h = flip_h\n\tghost.flip_v = flip_v\n\tadd_child(ghost)\n\tvar tween := create_tween()\n\ttween.tween_property(ghost, \"modulate:a\", 0.0, seconds)\n\ttween.tween_callback(ghost.queue_free)\n"
+  },
+  {
+   "name": "flow-2",
+   "doc": {
+    "clips": [
+     {
+      "id": "a",
+      "name": "Idle",
+      "start": 0,
+      "end": 5,
+      "loop": true
+     },
+     {
+      "id": "b",
+      "name": "Run",
+      "start": 6,
+      "end": 11,
+      "loop": true,
+      "direction": "pingpong"
+     },
+     {
+      "id": "c",
+      "name": " Jump ",
+      "start": 12,
+      "end": 17,
+      "loop": false,
+      "repeat": 2
+     },
+     {
+      "id": "d",
+      "name": "Jump",
+      "start": 18,
+      "end": 19,
+      "loop": false
+     },
+     {
+      "id": "e",
+      "name": "Outside",
+      "start": 40,
+      "end": 45,
+      "loop": false
+     }
+    ],
+    "flow": {
+     "transitions": []
+    },
+    "length": 30
+   },
+   "manifest": null,
+   "script": null
+  }
+ ]
+}

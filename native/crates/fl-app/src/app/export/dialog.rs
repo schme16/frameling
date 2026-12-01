@@ -30,13 +30,35 @@ pub struct Dialog {
     columns: String,
     padding: String,
     extrude: String,
+    features: std::cell::OnceCell<fl_export::carries::DocFeatures>,
+    /// The named ways out this drawing keeps (what the window shows; the store gets the same change through `way_cmd`).
+    pub ways: Vec<Value>,
+    /// A way being named (the box is open) and what has been typed.
+    pub naming: bool,
+    pub way_name: String,
+    /// What the person asked for with the ways, for the owner of the window to put into the drawing.
+    pub way_cmd: Option<WayCmd>,
+}
+
+/// A change to the drawing's saved ways.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WayCmd {
+    /// Keep the current choices under this name.
+    Save(String),
+    Forget(String),
 }
 
 impl Dialog {
     pub fn new(mut snap: Snapshot, st: ExportSettings, error: Option<String>) -> Dialog {
         let more = !format_info(&st.format).popular.is_some();
         let doc = Rc::new(std::mem::take(&mut snap.doc));
-        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), snap, st, more, error }
+        let ways = fl_export::ways::ways_of(doc.get("exports"));
+        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None }
+    }
+
+    /// What this drawing uses that some formats can't carry (worked out once).
+    pub fn features(&self) -> &fl_export::carries::DocFeatures {
+        self.features.get_or_init(|| fl_export::carries::doc_features(&self.doc))
     }
 
     /// The settings as they go out: a sprite sheet for an engine, made of pixel art, is at real size whatever the buttons last said.
@@ -72,6 +94,8 @@ pub enum Out {
     Open,
     Close,
     Export,
+    /// The help icon beside the title was pressed.
+    Help,
 }
 
 const W: f32 = 860.0;
@@ -510,9 +534,11 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         sheet_where(ui, cx, d, w);
         ui::gap(ui, 12.0);
     }
+    super::third::ways_block(ui, cx, d, w);
+    ui::gap(ui, 12.0);
     what_to_export(ui, cx, d, w);
     ui::gap(ui, 12.0);
-    if !super::more::size_section(ui, cx, d, &plan, w) {
+    if !(super::more::size_section(ui, cx, d, &plan, w) || super::third::size_section(ui, cx, d, &plan, w)) {
         size_options(ui, cx, d, w);
     }
     ui::gap(ui, 12.0);
@@ -532,7 +558,11 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         "svg" => "This frame as vector shapes, with blend modes, masks and clipping kept, inside symbols too. Effects, text and a few other things are left out of the new Frameling's SVG for now, and it says so after.",
         _ => "Everything looks exactly as it does on the canvas: each frame is a finished picture.",
     };
-    note(ui, cx, summary, w);
+    if super::third::carries_from_table(&id) {
+        super::third::carry_block(ui, cx, d, w);
+    } else {
+        note(ui, cx, summary, w);
+    }
     match id.as_str() {
         "gif" | "apng" => {
             ui::gap(ui, 12.0);
@@ -542,7 +572,10 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
             ui::gap(ui, 12.0);
             sheet_layout(ui, cx, d, w);
         }
-        _ => super::more::after(ui, cx, d, &plan, w),
+        _ => {
+            super::more::after(ui, cx, d, &plan, w);
+            super::third::after(ui, cx, d, &plan, w);
+        }
     }
 }
 
@@ -582,7 +615,19 @@ pub fn show(ctx: &Context, cx: &mut Cx, d: &mut Dialog, can_export: bool) -> Out
         let inner = width - 2.0 * PAD;
         egui::Frame::new().inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 16, bottom: 4 }).show(ui, |ui| {
             ui.set_width(inner);
-            ui::words(ui, "Export", 800, 18.0, pal.text, look, inner);
+            ui.horizontal(|ui| {
+                let r = ui::words(ui, "Export", 800, 18.0, pal.text, look, inner - 34.0);
+                // The dialog's help icon, beside its title like every panel's.
+                let rect = Rect::from_center_size(pos2(r.right() + 8.0 + 13.0, r.center().y), vec2(26.0, 26.0));
+                let resp = ui.interact(rect, Id::unique("export-help"), Sense::click());
+                if resp.hovered() {
+                    ui.painter().rect_filled(rect, cr(m.radius_small), pal.hover_bg);
+                }
+                cx.icons.paint_at(ui, "help", rect.center(), 14.0, if resp.hovered() { pal.text } else { pal.muted });
+                if resp.on_hover_text("About these options").clicked() {
+                    out = Out::Help;
+                }
+            });
         });
         egui::Frame::new().inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 8, bottom: 16 }).show(ui, |ui| {
             ui.set_width(inner);
@@ -700,7 +745,7 @@ fn backdrop(ctx: &Context, cx: &Cx) -> bool {
 // ---------------------------------------------------------------- while it runs
 
 /// The window that shows how far an export has got, with Cancel.
-pub fn progress(ctx: &Context, cx: &mut Cx, title: &str, done: usize, total: usize, label: &str, summary: &str) -> bool {
+pub fn progress(ctx: &Context, cx: &mut Cx, title: &str, done: usize, total: usize, label: &str, summary: &str, quill: Option<&crate::app::files::quill::Quill>) -> bool {
     let mut cancel = false;
     ui::raise(ctx, "export-run");
     ui::backdrop(ctx, cx.pal, "export-run");
@@ -716,6 +761,13 @@ pub fn progress(ctx: &Context, cx: &mut Cx, title: &str, done: usize, total: usi
         });
         egui::Frame::new().inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 16, bottom: 8 }).show(ui, |ui| {
             ui.set_width(420.0);
+            if let Some(q) = quill {
+                // Quill thinking, in the middle above the bar.
+                let side = q.drawn(96.0);
+                let (r, _) = ui.allocate_exact_size(vec2(420.0, side), Sense::hover());
+                q.paint(ui.painter(), egui::pos2(r.center().x - side / 2.0, r.top()), "think", 96.0);
+                ui::gap(ui, 10.0);
+            }
             let pct = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
             let (bar, _) = ui.allocate_exact_size(vec2(420.0, 12.0), Sense::hover());
             ui.painter().rect_filled(bar, cr(6.0), pal.panel_2);

@@ -212,7 +212,51 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
             step(1, "Writing the drawing".into());
             return Ok(Made { output: Output::File { name: format!("{}.svg", plan.name), bytes: out.svg.into_bytes() }, notes: out.notes });
         }
-        "png" | "pngseq" | "gif" | "apng" | "sheet" | "jpeg" | "webp" | "contact" | "icons" | "favicon" | "mp4" | "webm" => {}
+        "lottie" => {
+            step(0, "Writing the animation".into());
+            let doc = export_doc(ctx.doc, back);
+            let opts = crate::lottie_build::LottieOptions {
+                range: Some((plan.range.start as f64, plan.range.end as f64)),
+                transparent: back == Back::None,
+                pictures: match st.lottie_pictures.as_deref() {
+                    Some("sharp") => crate::lottie_build::PictureLook::Sharp,
+                    Some("small") => crate::lottie_build::PictureLook::Small,
+                    _ => crate::lottie_build::PictureLook::Balanced,
+                },
+                soft_as_pictures: st.lottie_soft.as_deref() == Some("pictures"),
+                order: plan.order.clone(),
+            };
+            let out = crate::lottie_build::lottie_export(&doc, ctx.blobs, &opts);
+            let name = if st.lottie_file.as_deref() == Some("dotlottie") {
+                let version = if st.dot_lottie_version == Some(1.0) { 1 } else { 2 };
+                let bytes = crate::dotlottie::dot_lottie_bytes(&out.data, &crate::dotlottie::DotLottieOptions { generator: "Frameling".into(), r#loop: plan.r#loop, version });
+                step(1, "Writing the animation".into());
+                return Ok(Made { output: Output::File { name: format!("{}.lottie", plan.name), bytes }, notes: out.notes });
+            } else {
+                format!("{}.json", plan.name)
+            };
+            step(1, "Writing the animation".into());
+            return Ok(Made { output: Output::File { name, bytes: crate::lottie::js(&out.data).into_bytes() }, notes: out.notes });
+        }
+        "pdf" => {
+            let doc = export_doc(ctx.doc, back);
+            let frames = plan_frames(&plan);
+            let background = if back == Back::None { None } else { Some(doc.get("background").and_then(Value::as_str).filter(|b| !b.is_empty()).unwrap_or("#ffffff").to_string()) };
+            let title = Some(doc_name_of(ctx.doc)).filter(|n| !n.is_empty()).unwrap_or("Untitled").to_string();
+            let total = plan.count;
+            step(0, "Writing the pages".into());
+            let out = crate::pdf::write_pdf(&doc, ctx.blobs, &crate::pdf::PdfOptions { frames, scale: st.scale, background, title, crisp: is_crisp(ctx.doc), threads: ctx.threads }, &|i| (ctx.progress)(Progress { done: i + 1, total, label: format!("Writing page {} of {total}", i + 1) }));
+            return Ok(Made { output: Output::File { name: format!("{}.pdf", plan.name), bytes: out.bytes }, notes: out.notes });
+        }
+        "svganim" => {
+            step(0, "Writing the animation".into());
+            let doc = export_doc(ctx.doc, back);
+            let opts = crate::svg_anim::AnimatedSvgOptions { range: Some((plan.range.start, plan.range.end)), order: plan.order.clone(), scale: st.scale, transparent: back == Back::None, r#loop: plan.r#loop };
+            let out = crate::svg_anim::animated_svg_export(&doc, ctx.blobs, &opts);
+            step(1, "Writing the animation".into());
+            return Ok(Made { output: Output::File { name: format!("{}.svg", plan.name), bytes: out.svg.into_bytes() }, notes: out.notes });
+        }
+        "png" | "pngseq" | "gif" | "apng" | "sheet" | "jpeg" | "webp" | "contact" | "icons" | "favicon" | "stickers" | "mp4" | "webm" => {}
         other => return Err(Stop::Problem(format!("{} is not made by this version yet.", format_info(other).title))),
     }
     let drawer = Drawer {
@@ -460,6 +504,55 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
                 }
             }
             let bytes = zip.finish().map_err(|e| anyhow!("zip: {e}"))?.into_inner();
+            Ok(Output::File { name: format!("{}.zip", plan.name), bytes })
+        }
+        "stickers" => {
+            let services = crate::stickers::sticker_pick(st.sticker_for.as_deref());
+            let base = slug(doc_name_of(ctx.doc), "sticker");
+            let fit = fit_of(st);
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            let mut over: Vec<&crate::stickers::StickerService> = Vec::new();
+            let total = plan.count * services.len();
+            let mut done = 0;
+            for (i, f) in frames.iter().enumerate() {
+                let mut drawn: HashMap<(u32, u32), Image> = HashMap::new();
+                for sv in &services {
+                    check(ctx.cancel)?;
+                    step(done, format!("Making {} {} of {}", sv.title, i + 1, plan.count));
+                    done += 1;
+                    // Apps that want the same shape share one drawing, so LINE's 370 x 320 doesn't reuse a 370 square.
+                    let shape = (sv.size, sv.tall());
+                    if !drawn.contains_key(&shape) {
+                        drawn.insert(shape, drawer.draw_box(*f, shape.0, shape.1, fit, back)?);
+                    }
+                    let img = &drawn[&shape];
+                    let bytes = match sv.kind {
+                        crate::stickers::StickerType::Webp => {
+                            let (b, fits) = crate::stickers::webp_under(img, sv.max_bytes)?;
+                            if !fits && !over.iter().any(|x| x.id == sv.id) {
+                                over.push(sv);
+                            }
+                            b
+                        }
+                        crate::stickers::StickerType::Png => {
+                            let b = encode_png(img)?;
+                            if b.len() > sv.max_bytes && !over.iter().any(|x| x.id == sv.id) {
+                                over.push(sv);
+                            }
+                            b
+                        }
+                    };
+                    let name = if plan.count == 1 { base.clone() } else { format!("{base}-{}", crate::plan::frame_number(i, plan.count)) };
+                    zip.start_file(format!("{}/{name}.{}", sv.id, sv.kind.ext()), o).map_err(|e| anyhow!("zip: {e}"))?;
+                    zip.write_all(&bytes).map_err(|e| anyhow!("zip: {e}"))?;
+                }
+            }
+            step(total, "Packing the zip".into());
+            let bytes = zip.finish().map_err(|e| anyhow!("zip: {e}"))?.into_inner();
+            if !over.is_empty() {
+                drawer.notes.lock().unwrap().push(format!("Over the size limit for {}. Try a simpler drawing or fewer colours.", over.iter().map(|s| format!("{} ({})", s.title, crate::stickers::kilobytes(s.max_bytes))).collect::<Vec<_>>().join(", ")));
+            }
             Ok(Output::File { name: format!("{}.zip", plan.name), bytes })
         }
         _ => Err(Stop::Problem("That kind of export is not made by this version yet.".into())),

@@ -55,6 +55,8 @@ pub struct Cmd {
     pub fill: bool,
     pub mobile: bool,
     pub codec: Option<String>,
+    /// Stickers: the apps to make them for, as a comma list (every app when missing).
+    pub apps: Option<String>,
 }
 
 fn number(flag: &str, v: Option<String>) -> Result<f64, String> {
@@ -73,7 +75,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cmd>, Stri
     while let Some(a) = it.next() {
         match a.as_str() {
             "--export" => out = Some(it.next().ok_or("--export needs a file to write, like out.png")?.into()),
-            "--format" => c.format = Some(it.next().ok_or("--format needs png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons or favicon")?),
+            "--format" => c.format = Some(it.next().ok_or("--format needs png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf or stickers")?),
             "--scale" => c.scale = Some(number("--scale", it.next())?),
             "--frame" => c.frame = Some(number("--frame", it.next())?),
             "--clip" => c.clip = Some(it.next().ok_or("--clip needs the name of a clip")?),
@@ -97,6 +99,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cmd>, Stri
             "--no-labels" => c.no_labels = true,
             "--fill" => c.fill = true,
             "--mobile" => c.mobile = true,
+            "--apps" => c.apps = Some(it.next().ok_or("--apps needs a list of apps, like slack,line")?),
             "--codec" => c.codec = Some(it.next().ok_or("--codec needs av1 or vp9")?),
             "--threads" => c.threads = Some(number("--threads", it.next())? as u16),
             flag if flag.starts_with("--") => return Err(format!("I don't know {flag}")),
@@ -118,6 +121,9 @@ pub fn format_of(out: &std::path::Path) -> Option<&'static str> {
         "mp4" => Some("mp4"),
         "webm" => Some("webm"),
         "zip" => Some("pngseq"),
+        "pdf" => Some("pdf"),
+        "json" => Some("lottie"),
+        "lottie" => Some("lottie"),
         _ => None,
     }
 }
@@ -129,10 +135,10 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
         (None, Some(f)) => f.to_string(),
         // A folder (no ending) is where a sprite sheet goes.
         (None, None) if c.out.extension().is_none() => "sheet".into(),
-        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons or favicon.", c.out.display())),
+        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf or stickers.", c.out.display())),
     };
     if !has_format(&format) || !format_info(&format).live {
-        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons and favicon."));
+        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf and stickers."));
     }
     let mut s = fl_export::plan::default_settings(doc);
     s.format = format;
@@ -160,6 +166,14 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
         s.icon_files = Some(fl_export::settings::IconParts { mobile: true, ..Default::default() });
     }
     s.webm_codec = c.codec.clone();
+    s.sticker_for = c.apps.clone().filter(|_| s.format == "stickers");
+    // A `.lottie` file is the dotLottie kind (the current layout).
+    if s.format == "lottie" && c.out.extension().is_some_and(|e| e.eq_ignore_ascii_case("lottie")) {
+        s.lottie_file = Some("dotlottie".into());
+    }
+    if s.format == "lottie" || s.format == "pdf" {
+        s.scale = c.scale.unwrap_or(1.0);
+    }
     let sheet = &mut s.sheet;
     if let Some(e) = &c.engine {
         if !fl_export::settings::ENGINES.iter().any(|x| x.0 == e && x.4) {
@@ -287,11 +301,14 @@ mod tests {
         assert_eq!(s("x --export o.gif --clip Run").unwrap().range, RangeKind::Clip);
         assert!(s("x --export o.gif --clip Nope").unwrap_err().contains("no clip called"));
         assert_eq!(s("x --export o.mp4").unwrap().format, "mp4");
+        assert_eq!(s("x --export o.pdf").unwrap().format, "pdf");
+        assert_eq!(s("x --export o.json").unwrap().format, "lottie");
+        assert_eq!(s("x --export o.svg --format svganim").unwrap().format, "svganim");
         assert_eq!(s("x --export o.jpg --quality 70").unwrap().jpeg_quality, Some(70.0));
         assert_eq!(s("x --export o.webp --lossless").unwrap().webp_lossless, Some(true));
         assert_eq!(s("x --export o.zip --format icons --mobile --fill").unwrap().icon_files.map(|p| p.mobile), Some(true));
         assert_eq!(s("x --export o.png --format contact --page dark --no-labels --columns 4").unwrap().contact_columns, Some(4.0));
         assert!(s("x --export o.xyz").unwrap_err().contains("can't tell the format"));
-        assert!(s("x --export o.gif --format pdf").unwrap_err().contains("not a format this version makes"));
+        assert!(s("x --export o.gif --format ai").unwrap_err().contains("not a format this version makes"));
     }
 }

@@ -10,6 +10,7 @@ pub mod cli;
 pub mod dialog;
 pub mod job;
 mod more;
+mod third;
 
 #[cfg(test)]
 mod tests;
@@ -100,6 +101,8 @@ pub struct Export {
     worst_ms: f64,
     frames: u32,
     slow: u32,
+    /// Quill, standing still beside the bar while the worker runs (his moving comes with the dialogue phase).
+    quill: crate::app::files::quill::Quill,
 }
 
 impl Export {
@@ -108,7 +111,7 @@ impl Export {
     }
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
-        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0 }
+        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default() }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
@@ -139,6 +142,27 @@ impl Export {
         self.demo = name.split_once(':').map(|(_, f)| f.to_string());
         self.demo_wait = 20;
         self.shared.cmds.borrow_mut().push(Cmd::Open);
+    }
+
+    /// Puts a change to the saved ways into the drawing (one step in the history, like today's).
+    fn apply_way(&mut self, d: &mut Dialog, cmd: dialog::WayCmd) {
+        use fl_export::ways::{plain_settings, with_way, without_way};
+        let cur = self.store.borrow().doc().get("exports").cloned();
+        let (label, next) = match cmd {
+            dialog::WayCmd::Save(name) => {
+                let id = format!("w{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis() as u64).unwrap_or(0) % 1_000_000_000);
+                let settings = plain_settings(&serde_json::to_value(d.settings()).unwrap_or_default());
+                ("Save export choices", with_way(cur.as_ref(), &name, &settings, &id))
+            }
+            dialog::WayCmd::Forget(id) => ("Remove saved export", without_way(cur.as_ref(), &id)),
+        };
+        d.ways = fl_export::ways::ways_of(next.as_ref());
+        if next == cur {
+            return;
+        }
+        self.store.borrow_mut().update(label, |dr| {
+            dr.put_key(&[], "exports", next.clone());
+        }, Default::default());
     }
 
     fn start_copy(&mut self, again: bool) {
@@ -276,9 +300,17 @@ impl Export {
             }
             Stage::Dialog(mut d) => {
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-                match dialog::show(ctx, &mut cx, &mut d, true) {
+                let out = dialog::show(ctx, &mut cx, &mut d, true);
+                if let Some(cmd) = d.way_cmd.take() {
+                    self.apply_way(&mut d, cmd);
+                }
+                match out {
                     Out::Open => self.stage = Stage::Dialog(d),
                     Out::Close => {}
+                    Out::Help => {
+                        shell.asks.toast("The help pages are not in the native app yet.", Default::default());
+                        self.stage = Stage::Dialog(d);
+                    }
                     Out::Export => self.ask_where(d, shell),
                 }
             }
@@ -293,7 +325,8 @@ impl Export {
             Stage::Running(run, keep) => {
                 let p = run.progress.lock().unwrap().clone();
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-                if dialog::progress(ctx, &mut cx, &run.title, p.done, p.total, &p.label, &run.summary) {
+                self.quill.ensure(ctx);
+                if dialog::progress(ctx, &mut cx, &run.title, p.done, p.total, &p.label, &run.summary, Some(&self.quill)) {
                     run.cancel.store(true, Ordering::Relaxed);
                 }
                 match run.rx.try_recv() {
