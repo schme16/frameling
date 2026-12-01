@@ -92,7 +92,7 @@ impl CommandTable {
     /// The table with what the shell itself can do.
     pub fn with_builtins() -> CommandTable {
         let mut t = CommandTable::default();
-        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook), ("view.preferences", Builtin::OpenPrefs), ("view.searchSettings", Builtin::SearchSettings), ("view.penTablet", Builtin::OpenPrefsAt("pen")), ("view.performance", Builtin::OpenPrefsAt("performance")), ("help.contents", Builtin::Help)] {
+        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook), ("view.preferences", Builtin::OpenPrefs), ("view.searchSettings", Builtin::SearchSettings), ("view.penTablet", Builtin::OpenPrefsAt("pen")), ("tablet.learn", Builtin::OpenPrefsAt("pen")), ("view.performance", Builtin::OpenPrefsAt("performance")), ("help.contents", Builtin::Help)] {
             t.map.insert(id.into(), Action::Builtin(b));
         }
         t

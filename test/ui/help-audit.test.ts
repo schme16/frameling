@@ -15,6 +15,7 @@ import { hiddenFeatureHelp } from '../../src/features/host';
 import { KEYMAP_SETS } from '../../src/ui/keymapSets';
 import { wordsTree } from '../helpers/menuTree';
 import { menuPathDrift, menuPathProblem, menuPathsIn, type MenuNode } from '../../src/ui/help/menuPaths';
+import { nativeOnlyHelpFiles } from './nativeOnlyHelp';
 
 const helpDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/help');
 
@@ -22,7 +23,7 @@ const helpDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../.
 // Plus every key a shortcut set gives (the shortcut-sets topic names them).
 const EXTRA_KEYS = ['Mod+W', 'Mod+T', 'F2', ...KEYMAP_SETS.flatMap((s) => Object.values(s.keys).flat())];
 
-const run = () => auditHelp({ menus: wordsTree(), topics: allHelp(), keptOut: hiddenFeatureHelp(), commands: allCommands(), panels: allPanels(), tools: allTools(), files: readdirSync(helpDir), extraKeys: EXTRA_KEYS });
+const run = () => auditHelp({ menus: wordsTree(), topics: allHelp(), keptOut: hiddenFeatureHelp(), commands: allCommands(), panels: allPanels(), tools: allTools(), files: readdirSync(helpDir).filter((f) => !nativeOnlyHelpFiles().has(f)), extraKeys: EXTRA_KEYS });
 
 describe('help audit (the real app)', () => {
   // The topics' words load on demand, so the audit waits for them.

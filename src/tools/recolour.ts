@@ -190,6 +190,9 @@ function recolourDrawing(d: Drawing, map: (rgb: RGB) => RGB | null, f: (c: Color
   return { d, pixels: 0 };
 }
 
+/** A setting of an effect that is a colour: text starting with # (so a word like "add" is never read as a colour). */
+const isColourValue = (v: unknown): v is string => typeof v === 'string' && v.startsWith('#');
+
 /** An effect stack with its colour settings swapped, the same array when nothing changed. */
 function recolourEffects(fx: LayerEffect[] | undefined, f: (c: Color) => Color): LayerEffect[] | undefined {
   if (!fx?.length) return fx;
@@ -197,7 +200,7 @@ function recolourEffects(fx: LayerEffect[] | undefined, f: (c: Color) => Color):
   const out = fx.map((e) => {
     let values: LayerEffect['values'] | null = null;
     for (const [k, v] of Object.entries(e.values)) {
-      if (typeof v !== 'string') continue;
+      if (!isColourValue(v)) continue;
       const n = f(v);
       if (n === v) continue;
       values ??= { ...e.values };
@@ -349,7 +352,7 @@ export function usedColours(doc: Doc, limit = 32, only: RecolourScope | null = n
     }
   }
   const noteFx = (fx: LayerEffect[] | undefined) => {
-    for (const e of fx ?? []) for (const v of Object.values(e.values)) if (typeof v === 'string') note(v);
+    for (const e of fx ?? []) for (const v of Object.values(e.values)) if (isColourValue(v)) note(v);
   };
   for (const l of doc.layers) if (!only || only.layers.has(l.id)) noteFx(l.effects);
   if (!only) {

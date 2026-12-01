@@ -11,6 +11,7 @@ import { allHelp } from '../../src/core/registry';
 import { HELP_MODES, isVideo, mediaFiles, modeFile, posterFor, useHelpMode } from '../../src/ui/help/media';
 import '../../src/renderer/features';
 import { hiddenFeatureHelp } from '../../src/features/host';
+import { nativeOnlyHelpFiles } from './nativeOnlyHelp';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const helpDir = path.resolve(here, '../../public/help');
@@ -49,7 +50,7 @@ describe('help media', () => {
 
   it('every file in public/help is used', () => {
     const used = new Set(withMedia().flatMap((t) => mediaFiles(t.media!)));
-    const files = readdirSync(helpDir).filter((f) => !f.startsWith('.'));
+    const files = readdirSync(helpDir).filter((f) => !f.startsWith('.') && !nativeOnlyHelpFiles().has(f));
     for (const f of files) expect(used.has(f), `${f} isn't used by any topic`).toBe(true);
   });
 

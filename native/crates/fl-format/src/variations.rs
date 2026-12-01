@@ -263,7 +263,7 @@ fn recolour_gradient(g: &Value, f: &dyn Fn(&str) -> String) -> Option<Value> {
 }
 
 /// `recolourShape`: None when nothing about the shape changes.
-fn recolour_shape(s: &Obj, f: &dyn Fn(&str) -> String) -> Option<Obj> {
+pub fn recolour_shape(s: &Obj, f: &dyn Fn(&str) -> String) -> Option<Obj> {
     let swap = |o: &mut Obj, key: &str| -> bool {
         let Some(c) = string(o.get(key)) else { return false };
         let to = f(c);

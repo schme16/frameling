@@ -27,6 +27,10 @@ pub struct PixelOpts {
     pub dither_pattern: DitherPattern,
     pub dither_size: f64,
     pub spray_size: f64,
+    /// Jumble: how many pixels across the brush is, how many of the pixels under it move each time (percent), and whether empty ones move too.
+    pub jumble_size: f64,
+    pub jumble_strength: f64,
+    pub jumble_empty: bool,
     /// The Gradient tool: how its steps are dithered, which colours it steps through, and its shape.
     pub gradient_dither: GradientDither,
     pub gradient_colours: String,
@@ -62,6 +66,9 @@ impl Default for PixelOpts {
             dither_pattern: DitherPattern::Checker,
             dither_size: 4.0,
             spray_size: 8.0,
+            jumble_size: fl_pixel::jumble::DEFAULT_SIZE,
+            jumble_strength: fl_pixel::jumble::DEFAULT_STRENGTH,
+            jumble_empty: true,
             gradient_dither: GradientDither::Classic,
             gradient_colours: "palette".into(),
             gradient_shape: "linear".into(),
@@ -100,6 +107,9 @@ impl PixelOpts {
             dither_pattern: DitherPattern::of(&word(&ps, "ditherPattern", "checker")).unwrap_or(d.dither_pattern),
             dither_size: num(&ps, "ditherSize", d.dither_size),
             spray_size: num(&ps, "spraySize", d.spray_size),
+            jumble_size: num(&ps, "jumbleSize", d.jumble_size).clamp(1.0, fl_pixel::jumble::MAX_SIZE),
+            jumble_strength: num(&ps, "jumbleStrength", d.jumble_strength).clamp(1.0, 100.0),
+            jumble_empty: ps.get("jumbleEmpty").and_then(Value::as_bool).unwrap_or(d.jumble_empty),
             gradient_dither: GradientDither::of(&word(&ps, "gradientDither", "classic")).unwrap_or(d.gradient_dither),
             gradient_colours: word(&ps, "gradientColours", "palette"),
             gradient_shape: word(&ps, "gradientShape", "linear"),
@@ -125,6 +135,9 @@ impl PixelOpts {
         ps.insert("ditherPattern".into(), json!(self.dither_pattern.id()));
         ps.insert("ditherSize".into(), json!(self.dither_size));
         ps.insert("spraySize".into(), json!(self.spray_size));
+        ps.insert("jumbleSize".into(), json!(self.jumble_size));
+        ps.insert("jumbleStrength".into(), json!(self.jumble_strength));
+        ps.insert("jumbleEmpty".into(), json!(self.jumble_empty));
         ps.insert("gradientDither".into(), json!(self.gradient_dither.id()));
         ps.insert("gradientColours".into(), json!(self.gradient_colours));
         ps.insert("gradientShape".into(), json!(self.gradient_shape));

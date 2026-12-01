@@ -478,6 +478,19 @@ impl Shell {
 
     // ------------------------------------------------------------ every frame
 
+    /// Adds what only the native app has (the Timers panel, the Jumble tool, the tablet page's command): its commands, panel, tool and help
+    /// topics, its remembered answers and its icons. The registry stays today's until this is called, so what is held to today's stays held.
+    pub fn add_native_features(&mut self) {
+        crate::app::extras::add(&self.registry);
+        for d in crate::app::extras::choices() {
+            self.prefs_win.choices.register_choice(d);
+        }
+        self.icons.add_native();
+        self.keymap = Keymap::build(&self.registry, &self.prefs.keymap_set, &self.prefs.keymap);
+        self.overrides = Self::layered(&self.registry, &self.prefs);
+        self.publish_keys();
+    }
+
     /// The start of a frame: the keys, the commands they and the menus asked for, and the theme.
     pub fn begin(&mut self, ctx: &Context) {
         self.take_menu_undo();
@@ -1027,6 +1040,13 @@ impl Shell {
         if let Some(q) = search {
             self.prefs_win.set_query(q);
         }
+    }
+
+    /// Opens Preferences on a page scrolled to the row with these words and lit (the same as picking it in the search, for pictures).
+    pub fn open_prefs_lit(&mut self, page: &str, words: &str) {
+        self.menu.close();
+        self.palette.open = false;
+        self.prefs_win.open_at(PrefsPage::from_id(page).unwrap_or(PrefsPage::General), None, Some(words));
     }
 
     /// For tests: the place of the first setting among the palette's rows.

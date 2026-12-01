@@ -38,8 +38,14 @@ export interface SettleContext {
   before: Doc;
 }
 const settlers: Settler[] = [];
-export function registerSettler(fn: Settler): void {
-  if (!settlers.includes(fn)) settlers.push(fn);
+const lastSettlers: Settler[] = [];
+/**
+ * `last` puts the settler after all the others, whatever order the modules loaded in, and hands it the patches of the
+ * change plus everything the earlier settlers did (variations needs to see what pairs did to the original).
+ */
+export function registerSettler(fn: Settler, opts: { last?: boolean } = {}): void {
+  const list = opts.last ? lastSettlers : settlers;
+  if (!settlers.includes(fn) && !lastSettlers.includes(fn)) list.push(fn);
 }
 
 /**
@@ -346,8 +352,9 @@ export class Store {
     }
     const own = patches;
     let settled = false;
-    for (const settle of settlers) {
-      const fix = settle(next, { patches: own, before });
+    const line = [...settlers, ...lastSettlers];
+    for (const settle of line) {
+      const fix = settle(next, { patches: lastSettlers.includes(settle) ? patches : own, before });
       if (!fix) continue;
       const [n2, p2, i2] = produceWithPatches(next, fix);
       if (!p2.length) continue;

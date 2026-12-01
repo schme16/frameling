@@ -26,6 +26,7 @@ pub enum SizeOf {
     Eraser,
     Dither,
     Spray,
+    Jumble,
 }
 
 pub fn size_setting_for(tool: &str) -> Option<SizeOf> {
@@ -35,6 +36,7 @@ pub fn size_setting_for(tool: &str) -> Option<SizeOf> {
         "eraser" => SizeOf::Eraser,
         "dither" => SizeOf::Dither,
         "spray" => SizeOf::Spray,
+        "jumble" => SizeOf::Jumble,
         _ => return None,
     })
 }
@@ -48,7 +50,7 @@ pub fn brush_step(now: f64, dir: i32) -> f64 {
 /// The new size one step bigger (dir 1) or smaller (-1), or none when nothing changes. `reach` is how far the brush slider goes on this canvas.
 pub fn step_size(which: SizeOf, now: f64, dir: i32, reach: f64) -> Option<f64> {
     let max = match which {
-        SizeOf::Dither | SizeOf::Spray => MAX_DITHER,
+        SizeOf::Dither | SizeOf::Spray | SizeOf::Jumble => MAX_DITHER,
         SizeOf::Brush | SizeOf::Dab => reach,
         SizeOf::Eraser => MAX_BRUSH,
     };
@@ -95,7 +97,7 @@ fn on_pixel_layer(store: &Store) -> bool {
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, cmds: &Rc<RefCell<Vec<super::super::clip::ToolCmd>>>) {
     // Picking the tools only the pixel side has.
-    for id in ["pixel-brush", "shade", "dither", "spray", "gradient", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand"] {
+    for id in ["pixel-brush", "shade", "dither", "spray", "jumble", "gradient", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand"] {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
         let h = Handler::new(move || {
@@ -132,6 +134,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
                 SizeOf::Eraser => t.pixel.eraser_size,
                 SizeOf::Dither => t.pixel.dither_size,
                 SizeOf::Spray => t.pixel.spray_size,
+                SizeOf::Jumble => t.pixel.jumble_size,
             };
             step_size(which, now, dir, reach).map(|n| (which, n))
         };
@@ -145,6 +148,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
                 SizeOf::Eraser => t.set_pixel(|p| p.eraser_size = n),
                 SizeOf::Dither => t.set_pixel(|p| p.dither_size = n),
                 SizeOf::Spray => t.set_pixel(|p| p.spray_size = n),
+                SizeOf::Jumble => t.set_pixel(|p| p.jumble_size = n),
             }
         })
         .enabled(move || match (st2.try_borrow(), ts2.try_borrow()) {

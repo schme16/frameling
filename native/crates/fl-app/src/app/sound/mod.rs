@@ -257,6 +257,12 @@ impl Sound {
         f(eng)
     }
 
+    /// Rings a chime (the Timers panel) at `gain` (0 to 1), on top of whatever else is sounding.
+    pub fn ring(&self, kind: fl_audio::chime::Chime, gain: f64) {
+        let sound = Arc::new(fl_audio::chime::chime(kind, gain));
+        self.engine(|e| e.start_voices(fl_audio::mixer::Group::Snippet, &[VoiceSpec { sound, delay: 0.0, offset: 0.0, gain: 1.0, length: None }]));
+    }
+
     /// Which output is in use, once it has been opened.
     #[allow(dead_code)]
     pub fn output(&self) -> Option<fl_audio::engine::Running> {

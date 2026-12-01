@@ -884,7 +884,8 @@ pub fn guard_variations(before: &Before, next: &Value, patches: &[Patch]) -> Opt
 
 /// Puts the variations' settler and guard on a store.
 pub fn install(store: &mut Store) {
-    store.add_settler(Box::new(|doc: &Value, ctx: &SettleContext| settle_variations(doc, Some(ctx.patches), Some(ctx.before))));
+    // Last of all, seeing the others' patches too (src/artboards/variations.ts registers it with `last`).
+    store.add_last_settler(Box::new(|doc: &Value, ctx: &SettleContext| settle_variations(doc, Some(ctx.patches), Some(ctx.before))));
     store.add_guard(Box::new(guard_variations));
 }
 

@@ -34,6 +34,24 @@ pub const PIXEL_TOOLS: [&str; 31] = [
     "pencil", "eraser", "fill", "shade", "dither", "gradient", "spray", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal", "pixel-brush", "clone-stamp", "blur-brush", "sharpen-brush", "line", "rect", "ellipse", "polygon", "star", "text",
     "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand", "eyedropper", "hand", "zoom",
 ];
+/// The tools only the native app has, and the tool each sits after on the Pixel workspace's strip.
+pub const NATIVE_PIXEL_TOOLS: [(&str, &str); 1] = [("jumble", "spray")];
+
+/// The Pixel workspace's own list of tools with the native-only ones placed beside their neighbours, when the list is the untouched one (a
+/// strip somebody arranged is left as they made it).
+pub fn with_native_tools(list: Vec<String>) -> Vec<String> {
+    if list.iter().map(String::as_str).ne(PIXEL_TOOLS) {
+        return list;
+    }
+    let mut out = list;
+    for (tool, after) in NATIVE_PIXEL_TOOLS {
+        if let Some(i) = out.iter().position(|t| t == after) {
+            out.insert(i + 1, tool.to_string());
+        }
+    }
+    out
+}
+
 /// Panels the Pixel workspace starts with closed.
 pub const PIXEL_HIDDEN: [&str; 6] = ["rig", "lipsync", "text", "particles", "camera", "symbol-props"];
 

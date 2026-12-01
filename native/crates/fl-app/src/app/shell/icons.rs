@@ -19,6 +19,13 @@ impl Icons {
         Icons { svgs, textures: HashMap::new() }
     }
 
+    /// Adds the icons only the native app has (`extras.rs`).
+    pub fn add_native(&mut self) {
+        for (name, svg) in crate::app::extras::icons() {
+            self.svgs.entry(name.to_string()).or_insert(svg);
+        }
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.svgs.contains_key(name)
     }

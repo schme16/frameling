@@ -68,6 +68,7 @@ impl Draw {
             "shade" => Some(cells(size(o.brush_size), None)),
             "dither" => Some(cells(size(o.dither_size), colour)),
             "spray" => Some(cells(size(o.spray_size).max(1.0), None)),
+            "jumble" => Some(cells(size(o.jumble_size).max(1.0), None)),
             "rect" | "ellipse" | "line" | "fill" | "gradient" => Some(cells(1.0, None)),
             "pixel-brush" | "brush" => Some(dab_footprint(&self.dab.brush, (hx, hy), ps)),
             _ => None,

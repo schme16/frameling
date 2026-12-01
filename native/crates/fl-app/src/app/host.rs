@@ -151,6 +151,12 @@ pub struct App {
     plugins: Rc<crate::app::plugins::Plugins>,
     /// The streaming parts: the audience gate, votes, guesses, the prompt jar, dares, Twitch and Stream control (`stream/`).
     stream: Rc<crate::app::stream::Stream>,
+    /// Recolour the whole drawing: the window with the palette beside its picker (`colours/recolour.rs`).
+    recolour: crate::app::colours::recolour::RecolourWindow,
+    /// The Timers panel's clock, chime and cheer (`timers/`).
+    timers: crate::app::timers::Timers,
+    /// A tablet's buttons, keys and dials, and what they do (`tablet/`).
+    tablet: Rc<RefCell<crate::app::tablet::Tablet>>,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -189,6 +195,7 @@ impl App {
         if let Some(v) = std::env::var_os("FRAMELING_SHELL_DEMO") {
             shell.register_demo(v == "all", |id| log::info!("ran {id}"));
         }
+        shell.add_native_features();
         hand_over(&registry, &mut shell, &store);
         let mut draw = crate::app::draw::Draw::new();
         draw.tool_layers = registry.all_tools().iter().map(|t| (t.id.clone(), t.layers.clone())).collect();
@@ -330,7 +337,15 @@ impl App {
         crate::app::stream::commands::register(&mut shell.commands, &stream);
         release.set_rescue(files.rescuer());
         draw.grad_wells = Some(grad_wells.clone());
-        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default() };
+        // What only the native app has: Recolour with the palette beside the picker, the Timers panel, and the tablet's own buttons.
+        let recolour = crate::app::colours::recolour::RecolourWindow::new(store.clone(), recent.clone());
+        recolour.register(&mut shell.commands);
+        let timers = crate::app::timers::Timers::new(shell.prefs_win.choices.clone(), shell.asks.clone(), sound.clone(), stream.timer.clone());
+        timers.register(&mut shell.commands);
+        dock.plug(Box::new(crate::app::timers::TimersPanel::new(timers.st.clone())));
+        let tablet = Rc::new(RefCell::new(crate::app::tablet::load()));
+        shell.pen_link.tablet = tablet.clone();
+        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default(), recolour, timers, tablet };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -646,9 +661,11 @@ impl App {
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         if let Some(p) = &a.prefs {
-            match p.split_once(':') {
-                Some((page, words)) => self.shell.open_prefs(page, Some(words)),
-                None => self.shell.open_prefs(p, None),
+            match (p.split_once('#'), p.split_once(':')) {
+                // `pen#words`: the page, scrolled to the row with those words and lit.
+                (Some((page, words)), _) => self.shell.open_prefs_lit(page, words),
+                (None, Some((page, words))) => self.shell.open_prefs(page, Some(words)),
+                (None, None) => self.shell.open_prefs(p, None),
             }
             // A picture run has no window manager to hand the window the keyboard, which the search box wants.
             ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
@@ -830,6 +847,15 @@ impl App {
 impl eframe::App for App {
     /// The mouse and finger events, before egui reads them: each is a sample of the pen's queue.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // A tablet's learned buttons, keys and dials first: what they send never reaches the pen path, the shortcuts or the canvas.
+        let pad: Vec<u8> = self.pen.take_buttons().0.into_iter().filter_map(|b| if let crate::app::pen::sample::PenButton::Express(n) = b { Some(n) } else { None }).collect();
+        let ran = self.tablet.borrow_mut().intercept(&mut raw.events, &pad);
+        for id in ran {
+            self.shell.request(&id);
+        }
+        if std::mem::take(&mut self.tablet.borrow_mut().dirty) {
+            crate::app::tablet::save(&self.tablet.borrow());
+        }
         self.pen.raw_input_hook(raw);
     }
 
@@ -849,6 +875,7 @@ impl eframe::App for App {
         self.canvas.clip_id = self.timeline.borrow().tl.clip_id.clone();
         self.hub.run_pending(&mut self.store.borrow_mut());
         self.sound.frame(&ctx);
+        self.timers.frame(&ctx);
         self.lipsync.frame();
         self.plugins.frame(&mut self.shell, &ctx);
         self.stream.frame(&mut self.canvas, self.shell.prefs.reduce_motion);
@@ -1020,6 +1047,7 @@ impl eframe::App for App {
             self.edge_card.give_source(src);
         }
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
+        self.recolour.show(&ctx, &mut self.shell, self.draw.px.selection());
         self.lipsync.show(&ctx, &mut self.shell);
         self.stream.show(&ctx, &self.shell);
         {

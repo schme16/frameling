@@ -1,0 +1,240 @@
+//! What only the native app has, put into the registry beside everything it takes from today's: the Timers panel, the Jumble tool, and the
+//! words for them and for the Recolour window's palette and the tablet's buttons. Each is a command with a help topic (the palette, the
+//! menus and F1 find them like any other), and the ones that have two reasonable answers have a remembered choice.
+
+use fl_doc::choices::ChoiceDef;
+use fl_doc::registry::{Command, HelpTopic, PanelDef, Registry, Tool};
+use serde_json::json;
+
+/// The icons only the native app has, as the same kind of SVG `icons.json` holds.
+pub fn icons() -> Vec<(&'static str, String)> {
+    let wrap = |inner: &str| format!(r#"<svg class="ui-icon" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{inner}</svg>"#);
+    vec![
+        // A stopwatch: a round face, a button on top, and a hand.
+        ("timer", wrap(r#"<circle cx="12" cy="13.5" r="7.5"></circle><path d="M12 13.5V9.5M9.5 3h5M12 3v3M18.2 6.8l1.3-1.3"></path>"#)),
+        // The spray's tile with its pixels tangled up: two crossing arrows.
+        ("jumble", wrap(r#"<rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M8 9h2.5c2.5 0 3 6 5.5 6M8 15h2.5c2.5 0 3-6 5.5-6"></path><path d="M14.5 7.5L16.5 9l-2 1.5M14.5 13.5L16.5 15l-2 1.5"></path>"#)),
+    ]
+}
+
+/// The remembered answers only the native app asks.
+pub fn choices() -> Vec<ChoiceDef> {
+    vec![crate::app::timers::next_choice()]
+}
+
+fn command(id: &str, label: &str, category: &str, description: &str, help: &str, keywords: &[&str], keys: &[&str]) -> Command {
+    let mut v = json!({"id": id, "label": label, "category": category, "description": description, "help": help, "keywords": keywords, "hasEnabled": false, "hasReason": false, "hasChecked": false});
+    if !keys.is_empty() {
+        v["keys"] = json!(keys);
+    }
+    Command::from_json(&v).expect("a command")
+}
+
+fn topic(id: &str, title: &str, summary: &str, section: &str, keywords: &[&str], media: Option<&str>, body: &str) -> HelpTopic {
+    let mut v = json!({"id": id, "title": title, "summary": summary, "section": section, "keywords": keywords});
+    if let Some(m) = media {
+        v["media"] = json!(m);
+    }
+    let mut t = HelpTopic::from_json(&v).expect("a topic");
+    t.body = Some(body.to_string());
+    t
+}
+
+/// Adds the native-only commands, panel, tool and help topics to the registry.
+pub fn add(reg: &Registry) {
+    let timers = [
+        ("timers.startPause", "Start or pause the timer", "Starts the timer you are on, or pauses it.", &["timer", "pomodoro", "stopwatch", "start", "pause", "stop"][..], &[][..]),
+        ("timers.reset", "Reset the timer", "Puts the timer you are on back to the start.", &["timer", "pomodoro", "stopwatch", "countdown", "clear", "zero"], &[]),
+        ("timers.skip", "Skip to the next pomodoro round", "Moves the pomodoro on to its next round or break without waiting.", &["timer", "pomodoro", "next", "break", "skip"], &[]),
+        ("timers.split", "Take a split", "Notes the time on the stopwatch as a split, the way a speedrun does.", &["stopwatch", "lap", "split", "speedrun", "time"], &[]),
+        ("timers.pomodoro", "Pomodoro timer", "Work in focused rounds with a break after each.", &["timer", "pomodoro", "focus", "break", "rounds", "tomato"], &[]),
+        ("timers.stopwatch", "Stopwatch with splits", "Time a drawing step by step, and race your best run.", &["timer", "stopwatch", "splits", "speedrun", "lap", "time"], &[]),
+        ("timers.countdown", "Countdown timer", "Counts down from a time you set and rings at the end.", &["timer", "countdown", "alarm", "egg timer"], &[]),
+        ("timers.onOverlay", "Show the timer on the stream overlay", "Puts the timer you are on in a corner of your stream overlay.", &["timer", "stream", "overlay", "obs", "streamboard"], &[]),
+    ];
+    for (id, label, desc, kw, keys) in timers {
+        reg.register_command(command(id, label, "View", desc, "timers", kw, keys));
+    }
+    reg.register_command(command("view.panel.timers", "Timers", "View", "Show or hide the Timers panel.", "timers", &["panel", "window", "show", "hide", "timer", "pomodoro", "stopwatch"], &[]));
+    reg.register_panel(PanelDef::from_json(&json!({"id": "timers", "title": "Timers", "icon": "timer", "zone": "right", "order": 92, "startsAway": true, "help": "timers"})).expect("a panel"));
+    reg.register_command(command("tools.jumble", "Jumble", "Tools", "Switch to the jumble tool.", "tool-jumble", &["tool", "shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise"], &["Alt+Shift+J"]));
+    reg.register_tool(
+        Tool::from_json(&json!({"id": "jumble", "label": "Jumble", "icon": "jumble", "key": "Alt+Shift+J", "layers": ["pixel"], "order": 27, "group": "extras", "groupAt": 6, "help": "tool-jumble", "cursor": "crosshair",
+            "hasOptions": true, "hasDown": true, "hasMove": true, "hasUp": true, "hasHover": false, "hasCancel": true, "hasOverlay": true, "hasOnKey": false, "hasLeave": false}))
+        .expect("a tool"),
+    );
+    reg.register_command(command("tablet.learn", "Learn my tablet's buttons and dials...", "View", "Opens the Pen and tablet page, where you press a button or turn a dial and say what it does.", "tablet-buttons", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver"], &[]));
+    for t in help_topics() {
+        reg.register_help(t);
+    }
+}
+
+pub fn help_topics() -> Vec<HelpTopic> {
+    vec![
+        topic(
+            "timers",
+            "Timers",
+            "A pomodoro, a stopwatch with splits and a countdown, with a soft chime and a cheer from Quill.",
+            "Getting around",
+            &["timer", "pomodoro", "stopwatch", "splits", "speedrun", "countdown", "break", "focus", "alarm", "chime", "tomato", "stream"],
+            Some("timers.png"),
+            TIMERS_HELP,
+        ),
+        topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture"], Some("pixel-jumble.png"), JUMBLE_HELP),
+        topic("recolour-palette", "Pick the new colour from your palette", "The Recolour window shows your swatches and palette beside the picker, so the new colour is one click.", "Drawing", &["recolour", "palette swap", "swatches", "palette", "new colour", "picker"], Some("recolour-palette.png"), RECOLOUR_PALETTE_HELP),
+        topic("tablet-buttons", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each one does.", "Settings", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver", "shortcut"], Some("tablet-buttons.png"), TABLET_HELP),
+    ]
+}
+
+pub const TIMERS_HELP: &str = "Timers keep a session honest: work in focused rounds, time a drawing step by step, or count down a break. Open them from **View > Panels > Timers**, or press **Ctrl+K** and type \"timer\".
+
+**Pomodoro:** work in rounds with a break after each. The usual is 25 minutes of focus and 5 off, with a longer 15 after four rounds, and you can slide each length to suit you. When a round ends you hear a soft chime and Quill cheers. **Skip** moves on early, without counting the round.
+
+**Stopwatch:** press **Start**, then **Split** at each step of a drawing. Type names for the splits, one a line, and the run ends on the last one. Frameling keeps your fastest finished run and shows how far ahead (**-**) or behind (**+**) each split is. A lap in the accent colour is the quickest that step has ever been.
+
+**Countdown:** set the minutes, press **Start**, and it rings when the time is up.
+
+**On your stream:** turn on **Show on the stream overlay** and the timer you're looking at sits in a corner of the overlay (turn the overlay on in **Streaming**). Only the time, the round and the split names go there.
+
+Good to know:
+- The first time a round ends, Frameling asks whether the next one should start by itself or wait for you. Change it any time in **Preferences > Behaviour**.
+- The chime and Quill have their own switches at the bottom of the panel.
+- Timers keep going while you draw, and while the panel is hidden.
+
+See also: [Stream overlay](help:stream-overlay).";
+
+pub const JUMBLE_HELP: &str = "**Jumble** stirs pixels around. Pick it from the tool strip (or press **Alt+Shift+J**), then drag over pixels: the ones under the brush swap places with each other. Nothing is added and nothing is lost, the same colours just end up somewhere else. It's good for roughing up a flat area, making grit and breaking up a hard edge.
+
+- **Size** is how many pixels across the brush is. **[** and **]** change it.
+- **Strength** is how many of the pixels under the brush move each time. Low strength nudges a few; full strength moves every one.
+- **Mix in empty pixels** lets see-through pixels move too, so painted pixels drift into the gaps. Off, only painted pixels swap with each other.
+- Go slowly to mix a little, or back and forth over the same spot to scramble it for good.
+
+Good to know: Jumble works on pixel layers, and stays inside a pixel selection if you have one. A stroke is one step in **History**, so **Undo** takes the whole thing back.
+
+For a tidy sprinkle of colour instead, try [Spray](help:tool-spray).";
+
+pub const RECOLOUR_PALETTE_HELP: &str = "When you pick what a colour **becomes** in **Recolour the whole drawing**, your own colours sit beside the picker, so you don't have to find them again by eye.
+
+- **Swatches** are the ones in your Colours panel.
+- **Palette** is the colours of your pixel palette.
+- **Recently used** are the colours you've painted with lately.
+
+Click any of them and it's the new colour. Use the square and strips beside them for something that isn't there yet, or type a hex colour. **Use my current colour** takes the one in the box in front of the Colours panel.
+
+Good to know: the picker never changes the transparency of what you recolour. Anything see-through stays exactly as see-through as it was.
+
+The rest of the window is in [Recolour the whole animation](help:recolour-animation).";
+
+pub const TABLET_HELP: &str = "Some tablets send their buttons, keys and dials as ordinary key presses, scrolling or mouse buttons, and a driver decides which. Frameling can't know in advance, so you teach it.
+
+1. Open **Preferences > Pen and tablet** (or press **Ctrl+K** and type \"tablet\") and find **Your tablet's buttons and dials**.
+2. On a row, press **Learn**, then press that button or turn that dial. Frameling shows what arrived, for example **Ctrl+Z**, **Scroll up** or **Middle button**.
+3. Pick what it should do from the list beside it. **Clear** takes it away again.
+
+While **Learn** is waiting, nothing else happens, so a button that normally undoes won't undo.
+
+Good to know:
+- A key a button sends is only taken over while it's assigned here. Tick **Also do its usual job** on a row to keep both.
+- Pad buttons the system lists as tablet buttons (on Linux with X11) are found too.
+- It works the same on Windows, macOS and Linux, since it reads what arrives.
+
+The pen's own settings are in [Pen and tablet](help:pen-tablet).";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::help::media::{mode_file, HELP_MODES};
+
+    fn registry() -> Registry {
+        let (reg, _) = crate::app::shell::data::load_catalogue();
+        add(&reg);
+        reg
+    }
+
+    #[test]
+    fn what_is_added_is_there_and_today_s_is_left_as_it_was() {
+        let (base, _) = crate::app::shell::data::load_catalogue();
+        let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
+        let reg = registry();
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1, "eight timer commands, the panel, the tool and the tablet page");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 4, n_panels + 1, n_tools + 1));
+        assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
+        // Nothing of today's was replaced.
+        for c in base.all_commands() {
+            assert_eq!(reg.get_command(&c.id).map(|x| x.label.clone()), Some(c.label.clone()), "{}", c.id);
+        }
+    }
+
+    #[test]
+    fn every_command_points_at_a_help_topic_that_exists_and_has_words_for_it() {
+        let reg = registry();
+        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn"] {
+            let c = reg.get_command(id).unwrap_or_else(|| panic!("{id}"));
+            let topic = c.help.clone().unwrap_or_else(|| panic!("{id} has no help"));
+            let t = reg.get_help(&topic).unwrap_or_else(|| panic!("{id}: no topic {topic}"));
+            assert!(!reg.help_body(&t).is_empty());
+        }
+    }
+
+    #[test]
+    fn the_words_are_short_plain_and_have_no_em_dashes() {
+        for t in help_topics() {
+            let body = t.body.clone().unwrap();
+            let words = body.split_whitespace().count();
+            assert!(words > 40 && words < 400, "{}: {words} words", t.id);
+            for text in [&body, &t.title, &t.summary] {
+                assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{}", t.id);
+            }
+        }
+        for c in registry().all_commands().iter().filter(|c| c.id.starts_with("timers.") || c.id == "tools.jumble" || c.id == "tablet.learn" || c.id == "view.panel.timers") {
+            for text in [Some(c.label.as_str()), c.description.as_deref()].into_iter().flatten() {
+                assert!(!text.contains('\u{2014}'), "{}", c.id);
+            }
+        }
+    }
+
+    #[test]
+    fn links_in_the_words_go_to_topics_that_exist() {
+        let reg = registry();
+        for t in help_topics() {
+            let body = t.body.clone().unwrap();
+            for part in body.split("](help:").skip(1) {
+                let id: String = part.chars().take_while(|c| *c != ')').collect();
+                assert!(reg.get_help(&id).is_some(), "{}: link to {id}", t.id);
+            }
+        }
+    }
+
+    #[test]
+    fn every_picture_a_topic_names_is_on_disk_in_both_themes() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../public/help");
+        for t in help_topics() {
+            let media = t.media.clone().unwrap();
+            for m in HELP_MODES {
+                let f = mode_file(&media, m);
+                assert!(dir.join(&f).exists(), "{}: {f} is missing from public/help", t.id);
+            }
+        }
+    }
+
+    #[test]
+    fn the_icons_are_drawings_the_rasteriser_can_make() {
+        for (name, svg) in icons() {
+            let img = crate::app::shell::icons::rasterise(&svg, 24).unwrap_or_else(|| panic!("{name}"));
+            assert!(img.pixels.iter().any(|p| p.a() > 0), "{name} draws something");
+        }
+    }
+
+    #[test]
+    fn the_jumble_tool_is_a_pixel_tool_beside_the_spray_with_a_key_nothing_else_has() {
+        let reg = registry();
+        let t = reg.all_tools().into_iter().find(|t| t.id == "jumble").expect("the tool");
+        assert_eq!(t.layers, ["pixel"]);
+        let key = t.key.clone().unwrap();
+        let others = reg.all_tools().into_iter().filter(|o| o.id != "jumble" && o.key.as_deref() == Some(key.as_str())).count();
+        assert_eq!(others, 0, "{key} is taken");
+        let clash = reg.all_commands().iter().filter(|c| c.id != "tools.jumble" && c.keys.as_ref().is_some_and(|k| k.iter().any(|x| *x == key))).count();
+        assert_eq!(clash, 0, "{key} is taken by a command");
+    }
+}

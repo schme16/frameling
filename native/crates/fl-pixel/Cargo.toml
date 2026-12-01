@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
 fl-pen = { path = "../fl-pen" }
 fl-dab = { path = "../fl-dab" }
 fl-geom = { path = "../fl-geom" }

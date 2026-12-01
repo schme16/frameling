@@ -15,6 +15,7 @@ import { layeredOverrides } from '../../src/ui/keys';
 import { MENUS, resolveMenu } from '../../src/ui/menus';
 import { paletteItems } from '../../src/ui/palette';
 import '../../src/renderer/features';
+import { nativeOnlyHelpFiles } from '../ui/nativeOnlyHelp';
 
 const helpDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../public/help');
 const EXTRA_KEYS = ['Mod+W', 'Mod+T', 'F2', ...KEYMAP_SETS.flatMap((s) => Object.values(s.keys).flat())];
@@ -64,7 +65,7 @@ describe('every optional feature turned off', () => {
   });
 
   it('the help audit is clean', () => {
-    const a = auditHelp({ topics: allHelp(), keptOut: hiddenFeatureHelp(), hiddenTopics: hiddenHelp().map((h) => h.topic), commands: allCommands(), panels: allPanels(), tools: allTools(), files: readdirSync(helpDir), extraKeys: EXTRA_KEYS });
+    const a = auditHelp({ topics: allHelp(), keptOut: hiddenFeatureHelp(), hiddenTopics: hiddenHelp().map((h) => h.topic), commands: allCommands(), panels: allPanels(), tools: allTools(), files: readdirSync(helpDir).filter((f) => !nativeOnlyHelpFiles().has(f)), extraKeys: EXTRA_KEYS });
     expect(a.commandsWithoutHelp).toEqual([]);
     expect(a.topicsWithoutMedia).toEqual([]);
     expect(a.missingMedia).toEqual([]);

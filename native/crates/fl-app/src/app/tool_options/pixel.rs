@@ -78,6 +78,27 @@ impl ToolOptionsPanel {
                 ui.add_space(GAP);
                 self.pen_options(ui, cx, s, "spray", true, false, true);
             }
+            "jumble" => {
+                let (size, strength, empty) = {
+                    let o = &self.state.borrow().pixel;
+                    (o.jumble_size, o.jumble_strength, o.jumble_empty)
+                };
+                let o = slider(ui, s, "px-jumble-size", "Size", size, &SliderSpec::new(2.0, fl_pixel::jumble::MAX_SIZE), &format!("{} pixels across", fmt(size)), true);
+                if let Some(v) = o.value {
+                    self.state.borrow_mut().set_pixel(|p| p.jumble_size = v.round());
+                }
+                ui.add_space(GAP);
+                let o = slider(ui, s, "px-jumble-strength", "Strength", strength, &SliderSpec::new(1.0, 100.0), &format!("{}% of the pixels move", fmt(strength)), true);
+                if let Some(v) = o.value {
+                    self.state.borrow_mut().set_pixel(|p| p.jumble_strength = v.round());
+                }
+                ui.add_space(GAP);
+                if controls::toggle(ui, s, "px-jumble-empty", "Mix in empty pixels", empty, true) {
+                    self.state.borrow_mut().set_pixel(|p| p.jumble_empty = !empty);
+                }
+                ui.add_space(4.0);
+                controls::tip(ui, s, "Drag over pixels and they swap places inside the brush. Nothing is added or lost. Go slowly to mix a little, or back and forth to scramble.");
+            }
             "gradient" => self.pixel_gradient(ui, cx, s),
             "rect" | "ellipse" | "line" => self.pixel_shapes(ui, cx, s, tool, grid, stroke_on),
             "fill" => self.pixel_bucket(ui, s),
