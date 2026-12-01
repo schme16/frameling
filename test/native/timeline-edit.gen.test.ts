@@ -6,7 +6,7 @@
  *   `choices` the remembered answers set first, `steps` the actions, each with what the store held after it.
  *   A step is { do: 'op', op, args } (op names are the exported functions of src/timeline/ops.ts, keys.ts, range.ts,
  *   layerExtras.ts, frameClipCommands.ts and src/effects/ops.ts; "$undef" stands for an undefined argument, trailing
- *   undefined ones are left off), { do: 'undo' }, { do: 'redo' }, { do: 'wait', ms } or { do: 'setUi', frame?, activeLayerId? }.
+ *   undefined ones are left off), { do: 'undo' }, { do: 'redo' }, { do: 'wait', ms } or { do: 'setUi', frame?, activeLayerId?, selection? }.
  *   `after`: { doc, ui: { frame, activeLayerId, selection, picked, clipId }, done, undone, dirty, ret?, clip? }, with the
  *   labels in the order the store lists them (done: oldest first, newest last; undone: the step the next Redo
  *   brings back first, then the ones after it, which is the order they were first done in) and byte arrays as { bytes, fnv }.
@@ -370,6 +370,21 @@ function hTween(): any {
   });
 }
 
+/** Symbols to make, open, swap and tidy, and in-betweens to ease and take off: the Sym row's symbols, a frame by frame row, a row that shares a drawing, a bones row, a locked row. */
+function hSymbols(): any {
+  const d = hTween();
+  d.name = 'Symbols here';
+  d.symbols.s2 = { id: 's2', name: 'Ring', length: 4, origin: { x: 5, y: 5 }, layers: [VL('SY2L', 'Ring', [K('sy2', 0, 4, 'syd2')])] };
+  d.symbols.s3 = { id: 's3', name: 'Spare', length: 2, origin: { x: 0, y: 0 }, layers: [VL('SY3L', 'Spare', [K('sy3', 0, 2, 'syd3')])] };
+  d.layers.push(
+    VL('Anim', 'Anim', [K('a1', 0, 2, 'aa'), K('a2', 2, 2, 'ab', { tween: { ease: 'easeIn' } }), K('a3', 4, 3, 'ac')]),
+    VL('Echo', 'Echo', [K('e1', 0, 3, 'ab')]),
+    VL('Gaps', 'Gaps', [K('g1', 1, 2, 'ga', { autoHold: true }), K('g2', 6, 2, 'gb')]),
+  );
+  for (const x of [vdb('aa', 2), vdb('ab', 3), vdb('ac'), vdb('ga'), vdb('gb', 2), vdb('syd2'), vdb('syd3')]) d.drawings[x.id] = x;
+  return d;
+}
+
 /** The pairs document with strokes made the way the tools make them (a paste across kinds draws them). */
 function hCross(): any {
   const d = hPair();
@@ -423,6 +438,7 @@ function buildDocs(): void {
   add('h-shared', hShared);
   add('h-props', hProps);
   add('h-tween', hTween);
+  add('h-symbols', hSymbols);
   add('h-cross', hCross);
   when.mockRestore();
   rnd.mockRestore();
@@ -497,6 +513,16 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
   t.pressSide = (side: 'pixel' | 'vector') => void E.mode.pressSide(side);
   t.goToSide = (side: 'pixel' | 'vector') => void E.mode.goToSide(side);
   t.makeTween = (layerId?: string, frame?: number, kind?: 'classic' | 'shape') => E.symops.makeTween(layerId, frame, kind);
+  t.makeSymbolFromFrames = (layerId?: string, celIds?: string[], name?: string) => E.symops.makeSymbolFromFrames({ layerId, celIds, name });
+  t.makeSymbolFromPixels = (layerId?: string, name?: string) => E.symops.makeSymbolFromPixels(layerId, name);
+  t.editInstance = (id?: string) => E.symops.editInstance(id);
+  t.editSymbol = (id: string) => E.symops.editSymbol(id);
+  t.leaveSymbol = (levels?: number) => E.symops.leaveSymbol(levels);
+  t.swapSymbol = (to: string) => E.symops.swapSymbol(to);
+  t.resetTransform = () => E.symops.resetTransform();
+  t.deleteUnused = (id?: string) => E.symops.deleteUnused(id);
+  t.removeTween = (layerId?: string, frame?: number) => E.symops.removeTween(layerId, frame);
+  t.setEase = (e: unknown) => E.symops.setEase(e as never);
   return t;
 }
 
@@ -507,7 +533,7 @@ type Step =
   | { do: 'undo' }
   | { do: 'redo' }
   | { do: 'wait'; ms: number }
-  | { do: 'setUi'; frame?: number; activeLayerId?: string | null };
+  | { do: 'setUi'; frame?: number; activeLayerId?: string | null; selection?: string[] };
 
 interface UiStart {
   frame: number;
@@ -529,7 +555,7 @@ const op = (name: string, ...args: unknown[]): Step => ({ do: 'op', op: name, ar
 const undo: Step = { do: 'undo' };
 const redo: Step = { do: 'redo' };
 const wait = (ms: number): Step => ({ do: 'wait', ms });
-const at = (patch: { frame?: number; activeLayerId?: string | null }): Step => ({ do: 'setUi', ...patch });
+const at = (patch: { frame?: number; activeLayerId?: string | null; selection?: string[] }): Step => ({ do: 'setUi', ...patch });
 
 function trimArgs(args: unknown[]): unknown[] {
   const out = [...args];
@@ -1408,6 +1434,44 @@ function handScripts(): void {
   S('tween-room-to-move', 'h-tween', { frame: 3, layer: 'One' }, {}, [
     op('makeTween', 'One', 3), undo, op('makeTween', 'One', 3, 'shape'), undo,
     op('makeTween', 'Lone', 2), undo, op('makeTween', 'Lone', 0), undo, op('makeTween', 'Lone', 5, 'shape'),
+  ]);
+  // ---- symbols and easing
+  S('symbols-from-frames', 'h-symbols', { frame: 0, layer: 'Anim' }, {}, [
+    op('makeSymbolFromFrames', 'Anim'), undo, redo, undo,
+    op('makeSymbolFromFrames', 'Anim', ['a2', 'a3']), undo,
+    op('makeSymbolFromFrames', 'Echo'), undo,
+    op('makeSymbolFromFrames', 'Gaps'), undo,
+    op('makeSymbolFromFrames', 'Gaps', ['g2'], 'Blink'), undo,
+    op('makeSymbolFromFrames', 'Rig'), op('makeSymbolFromFrames', 'Lk'), op('makeSymbolFromFrames', 'Blank'), op('makeSymbolFromFrames', 'Cam'), op('makeSymbolFromFrames', 'nope'),
+    op('makeSymbolFromFrames'),
+  ]);
+  S('symbols-from-pixel-art', 'h-symbols', { frame: 0, layer: 'Pix' }, {}, [
+    op('makeSymbolFromPixels'), undo, redo, undo, op('makeSymbolFromPixels', 'PixOne', 'Sprite'), undo, op('makeSymbolFromPixels', 'PixBlank'), op('makeSymbolFromPixels', 'Vec'), op('makeSymbolFromPixels', 'nope'),
+    at({ frame: 4 }), op('makeSymbolFromPixels', 'PixBlank'), undo, op('makeSymbolFromPixels', 'PixShared'), undo, at({ frame: 5 }), op('makeSymbolFromPixels', 'PixShared'),
+    op('makeSymbolFromFrames', 'Pix'), undo, op('makeSymbolFromFrames', 'PixOne'), undo, op('makeSymbolFromFrames', 'PixShared'), undo, op('makeSymbolFromFrames', 'PixBlank'), undo,
+    op('makeSymbolFromFrames', 'PixBlank', ['z1']), op('makeSymbolFromFrames', 'Pix', ['x2', 'x3'], 'Run'), undo, redo,
+  ]);
+  S('symbols-open-and-back-out', 'h-symbols', { frame: 0, layer: 'Sym' }, {}, [
+    op('editInstance'), at({ selection: ['sia'] }), op('editInstance'), op('leaveSymbol'), undo, undo,
+    at({ selection: ['sia'] }), op('editInstance', 'sia'), op('editInstance', 'sia'), op('editSymbol', 's2'), op('leaveSymbol', 1), op('leaveSymbol', 99), undo, undo, redo,
+    op('editSymbol', 'nope'), op('editSymbol', 's3'), op('editSymbol', 's3'), op('leaveSymbol', 99), op('leaveSymbol'),
+  ]);
+  S('symbols-open-a-moving-one', 'h-symbols', { frame: 6, layer: 'Sym' }, {}, [
+    op('makeTween', 'Sym', 4), at({ frame: 6, selection: ['sib'] }), op('editInstance'), op('leaveSymbol'), at({ frame: 2, selection: ['sia'] }), op('editInstance', 'sia'), op('leaveSymbol'),
+  ]);
+  S('symbols-swap-and-reset', 'h-symbols', { frame: 0, layer: 'Sym' }, {}, [
+    op('swapSymbol', 's2'), at({ selection: ['sia'] }), op('swapSymbol', 's2'), undo, redo, op('swapSymbol', 'nope'), op('swapSymbol', 's1'),
+    op('resetTransform'), at({ frame: 4, selection: ['sib'] }), op('resetTransform'), undo, at({ selection: [] }), op('resetTransform'),
+    at({ selection: ['sib'], activeLayerId: 'Lk' }), op('swapSymbol', 's2'), at({ activeLayerId: 'Sym', selection: ['sia'] }), op('editInstance'), op('swapSymbol', 's1'), op('swapSymbol', 's3'), op('leaveSymbol'),
+  ]);
+  S('symbols-delete-unused', 'h-symbols', { frame: 0, layer: 'Sym' }, {}, [
+    op('deleteUnused', 's3'), undo, op('deleteUnused', 's1'), op('deleteUnused'), undo, redo, op('deleteUnused'), op('deleteUnused', 'nope'),
+  ]);
+  S('tween-ease-and-remove', 'h-symbols', { frame: 4, layer: 'Sym' }, {}, [
+    op('setEase', 'backOut'), undo, redo, op('setEase', [0.2, 0.4, 0.6, 1]), op('setEase', 'linear'), op('removeTween'), undo, op('removeTween'), op('removeTween'),
+    at({ frame: 0 }), op('setEase', 'bounceOut'), op('removeTween', 'Sym', 4), op('removeTween', 'Vec', 0), op('removeTween', 'nope'),
+    at({ frame: 2, activeLayerId: 'Anim' }), op('setEase', 'elasticOut'), at({ activeLayerId: 'Lk', frame: 0 }), op('setEase', 'easeIn'), op('removeTween'),
+    at({ activeLayerId: 'Vec', frame: 12 }), op('setEase', 'easeOut'), at({ activeLayerId: 'Vec', frame: 0 }), op('setEase', 'easeInOut'),
   ]);
   S('tween-same-drawing-on-both-keys', 'h-tween', { frame: 0, layer: 'Same' }, {}, [op('makeTween', 'Same', 0), undo, op('makeTween', 'Same', 0, 'shape'), undo, op('makeTween', 'Same', 4)]);
   S('tween-cannot', 'h-tween', { frame: 0, layer: 'Blank' }, {}, [

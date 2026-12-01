@@ -33,6 +33,7 @@ impl Draw {
             EditCmd::Number(n) => self.number(cx, n),
             EditCmd::Instance { field, value } => self.instance(cx, field, value),
             EditCmd::ResetInstance => self.reset_instance(cx),
+            EditCmd::MakeSymbol => self.make_symbol_here(cx),
             EditCmd::RepeatGrid => self.put_repeat(cx, "Repeat in rows and columns", "grid", Some(false)),
             EditCmd::RepeatRing { upright } => self.put_repeat(cx, "Repeat round a ring", "ring", upright),
             EditCmd::RepeatMirror => self.put_repeat(cx, "Repeat as a mirror image", "mirror", Some(false)),
@@ -146,6 +147,35 @@ impl Draw {
                     let (x, y) = (t.get("x").and_then(Value::as_f64).unwrap_or(0.0), t.get("y").and_then(Value::as_f64).unwrap_or(0.0));
                     sh["transform"] = fl_doc::symbols::identity_transform(x, y);
                 }
+            }
+        });
+    }
+
+    /// Turns the picked shapes (or the whole drawing) into a new symbol, with one instance where they were (`makeSymbolFromDrawing`, vector layers).
+    fn make_symbol_here(&mut self, cx: &mut Cx) {
+        let (shapes, picked) = {
+            let (doc, ui) = (cx.store.doc(), cx.store.ui());
+            let layer = fl_doc::doc::find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| fl_doc::doc::layers(doc).last());
+            let drawing = layer.and_then(|l| fl_doc::doc::cel_at(l, ui.frame).map(|i| fl_doc::jv::list(l, "cels")[i].clone())).and_then(|c| doc["drawings"].get(s(&c, "drawingId").unwrap_or("")).cloned()).filter(|d| s(d, "kind") == Some("vector"));
+            let all: Vec<Value> = drawing.as_ref().map(|d| fl_doc::jv::list(d, "shapes").to_vec()).unwrap_or_default();
+            let chosen: Vec<Value> = all.iter().filter(|x| ui.selection.iter().any(|i| Some(i.as_str()) == s(x, "id"))).cloned().collect();
+            (all.clone(), if chosen.is_empty() { all } else { chosen })
+        };
+        if shapes.is_empty() {
+            self.says.push(fl_doc::tl::symbol_ops::NOTHING_DRAWN.into());
+            return;
+        }
+        let origin = fl_doc::shape_geom::shapes_bounds(cx.store.doc(), &self.kinds, &picked).map_or((0.0, 0.0), |b| (b.x + b.w / 2.0, b.y + b.h / 2.0));
+        let ids: Vec<String> = picked.iter().filter_map(|x| s(x, "id").map(String::from)).collect();
+        let made: std::rc::Rc<std::cell::RefCell<Option<(String, String)>>> = Default::default();
+        let out = made.clone();
+        self.edit_with(cx, "Make a symbol", None, Then::Symbol(made), move |d, t| {
+            // Held frames may have handed us a fresh copy, whose shapes have new ids: fall back to all of them.
+            let here: Vec<String> = fl_doc::jv::list(&d.doc()["drawings"][t.drawing_id.as_str()], "shapes").iter().filter_map(|x| s(x, "id").map(String::from)).collect();
+            let pick = if here.iter().any(|i| ids.contains(i)) { ids.clone() } else { here };
+            if let Some(m) = fl_doc::tl::symbols_make::make_symbol(d, &t.drawing_id, &pick, origin, None) {
+                let name = d.doc()["symbols"][m.symbol_id.as_str()]["name"].as_str().unwrap_or("symbol").to_string();
+                *out.borrow_mut() = Some((name, m.instance_id));
             }
         });
     }

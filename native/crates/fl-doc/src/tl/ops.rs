@@ -252,7 +252,7 @@ impl<'a> Ops<'a> {
     }
 
     /// A plain update with no watching of the end (`store().update`).
-    fn plain<R>(&mut self, label: &str, coalesce: Option<String>, recipe: impl FnOnce(&mut Draft, &mut Cx) -> R) -> R {
+    pub(crate) fn plain<R>(&mut self, label: &str, coalesce: Option<String>, recipe: impl FnOnce(&mut Draft, &mut Cx) -> R) -> R {
         let mut cx = self.cx();
         let mut out: Option<R> = None;
         let version = self.store.doc_version;

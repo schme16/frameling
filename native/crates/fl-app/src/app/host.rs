@@ -250,6 +250,11 @@ impl App {
             crate::app::flow::commands::register(&mut shell.commands, &flow, Rc::new(move || model.borrow_mut().show_panel("clip-flow")));
         }
         dock.plug(Box::new(crate::app::flow::panel::FlowPanel::new(flow.clone())));
+        dock.plug(Box::new(crate::app::edit::symbol_panel::SymbolPanel::new(store.clone(), hub.clone())));
+        {
+            let model = dock.model.clone();
+            crate::app::timeline::edit::symbols::register(&mut shell.commands, &store, &timeline, &hub, &draw.cmds, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
+        }
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));
@@ -324,6 +329,11 @@ impl App {
         if std::env::var_os("FRAMELING_AUDIT_EDIT").is_some() {
             for line in crate::app::edit::audit::report(&app.shell) {
                 println!("AUDIT {line}");
+            }
+        }
+        if std::env::var_os("FRAMELING_AUDIT_ALL").is_some() {
+            for line in crate::app::edit::audit::missing(&app.shell) {
+                println!("MISSING {line}");
             }
         }
         if let Some(path) = args.save_test.clone() {
@@ -1231,6 +1241,14 @@ fn hand_over(reg: &Registry, shell: &mut Shell, store: &Rc<RefCell<Store>>) {
             h = h.repeats();
         }
         shell.commands.register(id, h);
+    }
+    // Keys 1 to 6 on a pixel layer zoom to a pixel size: the same hand-over.
+    for n in 1..=fl_pixel::px::ART_ZOOM_PRESETS.len() {
+        let id = format!("pixel.zoom{n}");
+        let Some(c) = reg.get_command(&id) else { continue };
+        let (run, c2, st) = (c.clone(), c.clone(), store.clone());
+        let h = Handler::new(move || (run.run)()).enabled(move || st.try_borrow().map(|s| c2.enabled.as_ref().is_none_or(|f| f(&s))).unwrap_or(true));
+        shell.commands.register(&id, h);
     }
 }
 

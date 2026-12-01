@@ -127,6 +127,8 @@ pub enum EditCmd {
     Instance { field: InstanceField, value: f64 },
     /// "Reset size and turn" on a lone symbol: back to full size and straight, staying where it is (`resetTransform`).
     ResetInstance,
+    /// "Make a symbol" from the picked shapes (or the whole drawing) at the playhead (`makeSymbolFromDrawing` on a vector layer).
+    MakeSymbol,
     RepeatGrid,
     /// A ring, with whether the copies turn with it (`repeat.ringTurn`: upright is the other answer).
     RepeatRing { upright: Option<bool> },

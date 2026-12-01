@@ -465,6 +465,12 @@ impl Draw {
                 store.set_ui(UiPatch { selection: Some(ids), ..Default::default() });
             }
             Then::Pop { x, y, color } => self.pop = Some(Pop { x, y, color, at: std::time::Instant::now() }),
+            Then::Symbol(made) => {
+                if let Some((name, instance)) = made.borrow_mut().take() {
+                    store.set_ui(UiPatch { selection: Some(vec![instance]), tool: Some("select".into()), ..Default::default() });
+                    self.says.push(format!("Made \"{name}\". Double-click it to draw inside, or find it in the Library."));
+                }
+            }
         }
     }
 

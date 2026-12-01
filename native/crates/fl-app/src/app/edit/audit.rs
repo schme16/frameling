@@ -38,3 +38,11 @@ pub fn report(shell: &Shell) -> Vec<String> {
         })
         .collect()
 }
+
+/// Every command the registry lists that nothing in the native app answers yet, one line each: its id, its label and its category.
+/// Printed with `FRAMELING_AUDIT_ALL=1`.
+pub fn missing(shell: &Shell) -> Vec<String> {
+    let mut rows: Vec<String> = shell.registry.all_commands().into_iter().filter(|c| !shell.commands.has(&c.id)).map(|c| format!("{} | {} | {}", c.id, shell.label_of(&c), c.category)).collect();
+    rows.sort();
+    rows
+}

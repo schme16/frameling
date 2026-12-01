@@ -27,6 +27,8 @@ pub enum Then {
     Pasted(Vec<String>),
     /// The bucket poured this colour here: a little ring pops out.
     Pop { x: f64, y: f64, color: String },
+    /// A symbol was made from the drawing: when it lands, its name and the instance to pick (the recipe fills this in).
+    Symbol(std::rc::Rc<std::cell::RefCell<Option<(String, String)>>>),
 }
 
 /// An edit that is finished: what came of it, and what the tool wanted next.
