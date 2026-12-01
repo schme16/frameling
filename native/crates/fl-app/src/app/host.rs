@@ -74,6 +74,12 @@ pub struct App {
     dock_ms: f64,
     /// New, Open, Save, the unsaved-changes question, Open recent and Recover unsaved work (`files/`).
     pub files: Files,
+    /// The colours used lately and the fill the theme goes with (the Colours panel and the tools share them).
+    recent: Rc<RefCell<crate::app::colours::Recent>>,
+    theme_fill: Rc<RefCell<String>>,
+    /// The pencil's and eraser's sizes and the pen options the Tool options panel changes, and the version of them last copied over.
+    tool_state: Rc<RefCell<crate::app::tool_options::ToolState>>,
+    tool_version: u64,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -121,13 +127,21 @@ impl App {
         dock.register_commands(&mut shell);
         // A part with a panel of its own plugs it in here, in place of the placeholder.
         dock.plug(Box::new(TimelineDock::new(timeline.clone())));
+        let recent = Rc::new(RefCell::new(crate::app::colours::Recent::load()));
+        let theme_fill = Rc::new(RefCell::new(crate::app::colours::theme_fill_of(shell.palette())));
+        crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
+        dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone())));
+        crate::app::layers::register(&mut shell.commands, &store, &shell.prefs_win.choices);
+        dock.plug(Box::new(crate::app::layers::LayersPanel::new(shell.prefs_win.choices.clone())));
+        let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
+        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
         if let Some(h) = args.timeline_h {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw: crate::app::draw::Draw::new(), live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw: crate::app::draw::Draw::new(), live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, recent, theme_fill, tool_state, tool_version: 0 };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -461,6 +475,7 @@ impl App {
     /// (`self.pen.frame().outs`); until they are here it is only checked by eye, with `--pen-debug`.
     fn pen_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         self.pen.begin_frame(ctx, frame);
+        self.sync_tool_options();
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };
         let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());
@@ -475,6 +490,25 @@ impl App {
         let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: false, hand, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
         self.draw_frame();
+    }
+
+    /// Copies what the Tool options panel changed into the drawing tools and the pen path, and keeps the colours' shared bits current.
+    fn sync_tool_options(&mut self) {
+        let fill = crate::app::colours::theme_fill_of(self.shell.palette());
+        if *self.theme_fill.borrow() != fill {
+            *self.theme_fill.borrow_mut() = fill;
+        }
+        let mut st = self.tool_state.borrow_mut();
+        // A pen was used: the pressure switches show from now on.
+        if self.pen.frame().pen_active {
+            st.mark_pen_seen();
+        }
+        if st.version != self.tool_version {
+            self.tool_version = st.version;
+            self.draw.settings.pencil_size = st.settings.pencil_size;
+            self.draw.settings.eraser_size = st.settings.eraser_size;
+            self.pen.settings = st.pen.clone();
+        }
     }
 
     /// Tells the drawing tools what the frame's pen events came to, and the canvas what is being drawn.
@@ -493,6 +527,10 @@ impl App {
             self.draw.apply(&outs, &mut cx);
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
                 self.settle_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                // The colour a line was drawn in counts as used.
+                if crate::app::draw::Tool::of(&store.ui().tool).is_some_and(|t| t != crate::app::draw::Tool::Eraser) {
+                    self.recent.borrow_mut().note(&store.ui().color);
+                }
             }
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
                 self.summary_due = true;

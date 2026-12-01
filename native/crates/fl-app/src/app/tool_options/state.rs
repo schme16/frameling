@@ -1,0 +1,173 @@
+//! The tool settings the Tool options panel changes and the rest of the app reads: the pencil's and eraser's sizes (`ToolSettings`, kept in
+//! `tools.json` with the Electron app's field names), and each tool's pen options and stabilizer (`PenSettings`, kept in `pen.json`, see
+//! `pen/prefs.rs`). The panel writes here; the window copies what changed into the drawing tools and the pen path once a frame.
+
+use crate::app::pen::prefs as pen_prefs;
+use crate::app::shell::prefs::{config_dir, write_atomic};
+use fl_doc::tool_options::ToolSettings;
+use fl_pen::settings::{PenSettings, StabMode};
+use serde_json::Value;
+use std::path::PathBuf;
+
+/// A change to one tool's pen options (`setToolPen`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PenPatch {
+    pub size: Option<bool>,
+    pub opacity: Option<bool>,
+    pub flow: Option<bool>,
+    pub tilt: Option<bool>,
+    pub stabilizer: Option<f64>,
+    pub stab_mode: Option<StabMode>,
+}
+
+/// `setToolPen`: choosing a stabilizer amount, even 0, is a choice: from here on the number is theirs.
+pub fn set_tool_pen(p: &mut PenSettings, tool: &str, patch: PenPatch) {
+    let Some(t) = p.tool_mut(tool) else { return };
+    if let Some(v) = patch.size {
+        t.size = v;
+    }
+    if let Some(v) = patch.opacity {
+        t.opacity = v;
+    }
+    if let Some(v) = patch.flow {
+        t.flow = v;
+    }
+    if let Some(v) = patch.tilt {
+        t.tilt = v;
+    }
+    if let Some(v) = patch.stabilizer {
+        t.stabilizer = (v.clamp(0.0, 100.0) + 0.5).floor();
+        t.stab_set = true;
+    }
+    if let Some(v) = patch.stab_mode {
+        t.stab_mode = v;
+    }
+}
+
+pub struct ToolState {
+    pub settings: ToolSettings,
+    pub pen: PenSettings,
+    /// Moves when either changed, so the window copies them over.
+    pub version: u64,
+    file: Option<PathBuf>,
+    /// What the file held, so fields this app does not own are written back as they were.
+    kept: Value,
+    save_pen: bool,
+}
+
+impl ToolState {
+    pub fn load() -> ToolState {
+        let file = config_dir().map(|d| d.join("tools.json"));
+        let kept = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), version: 1, file, kept, save_pen: true }
+    }
+
+    #[cfg(test)]
+    /// Settings that are not saved (tests, pictures).
+    pub fn unsaved() -> ToolState {
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), version: 1, file: None, kept: Value::Null, save_pen: false }
+    }
+
+    pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {
+        let was = self.settings;
+        f(&mut self.settings);
+        if self.settings == was {
+            return;
+        }
+        self.version += 1;
+        if let Some(file) = &self.file {
+            self.kept = self.settings.to_json(&self.kept);
+            write_atomic(file, serde_json::to_string(&self.kept).unwrap_or_default().as_bytes());
+        }
+    }
+
+    pub fn set_pen(&mut self, tool: &str, patch: PenPatch) {
+        let was = self.pen.clone();
+        set_tool_pen(&mut self.pen, tool, patch);
+        if self.pen == was {
+            return;
+        }
+        self.version += 1;
+        if self.save_pen {
+            pen_prefs::save(&self.pen);
+        }
+    }
+
+    /// A pen was used: the pen switches show from now on (`markPenSeen`). Once only.
+    pub fn mark_pen_seen(&mut self) {
+        if self.pen.seen {
+            return;
+        }
+        self.pen.seen = true;
+        self.version += 1;
+        if self.save_pen {
+            pen_prefs::save(&self.pen);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn choosing_a_stabilizer_is_a_choice_and_the_number_is_kept_to_a_whole_percent() {
+        let mut s = ToolState::unsaved();
+        s.set_pen("brush", PenPatch { stabilizer: Some(33.6), ..Default::default() });
+        let t = *s.pen.tool("brush").unwrap();
+        assert_eq!((t.stabilizer, t.stab_set), (34.0, true));
+        s.set_pen("brush", PenPatch { stabilizer: Some(150.0), ..Default::default() });
+        assert_eq!(s.pen.tool("brush").unwrap().stabilizer, 100.0);
+        s.set_pen("brush", PenPatch { stabilizer: Some(0.0), ..Default::default() });
+        assert_eq!(s.pen.tool("brush").unwrap().stabilizer, 0.0);
+        assert!(s.pen.tool("brush").unwrap().stab_set);
+    }
+
+    #[test]
+    fn a_change_that_changes_nothing_does_not_move_the_version() {
+        let mut s = ToolState::unsaved();
+        let v = s.version;
+        s.set_settings(|t| t.pencil_size = 2.0);
+        s.set_pen("pencil", PenPatch { tilt: Some(false), ..Default::default() });
+        assert_eq!(s.version, v);
+        s.set_settings(|t| t.pencil_size = 3.0);
+        assert!(s.version > v);
+    }
+}
+
+#[cfg(test)]
+mod golden {
+    use super::*;
+
+    /// The pen options held to what today's `setToolPen` then `cleanPen` make (`native/goldens/panels/tool-options.json`).
+    #[test]
+    fn the_pen_options_match_today() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/panels/tool-options.json");
+        let g: Value = serde_json::from_str(&std::fs::read_to_string(path).expect("the golden is there")).unwrap();
+        for m in g["penMoves"].as_array().unwrap() {
+            let id = m["id"].as_str().unwrap();
+            let patch = &m["patch"];
+            let mut p = PenSettings::default();
+            set_tool_pen(
+                &mut p,
+                id,
+                PenPatch {
+                    size: patch["size"].as_bool(),
+                    opacity: patch["opacity"].as_bool(),
+                    flow: patch["flow"].as_bool(),
+                    tilt: patch["tilt"].as_bool(),
+                    stabilizer: patch["stabilizer"].as_f64(),
+                    stab_mode: patch["stabMode"].as_str().and_then(StabMode::from_id),
+                },
+            );
+            let got = p.tool(id).unwrap().to_json();
+            let want = &m["tool"];
+            for (k, v) in want.as_object().unwrap() {
+                match (got[k].as_f64(), v.as_f64()) {
+                    (Some(a), Some(b)) => assert_eq!(a, b, "{id} {patch}: {k}"),
+                    _ => assert_eq!(&got[k], v, "{id} {patch}: {k}"),
+                }
+            }
+        }
+    }
+}

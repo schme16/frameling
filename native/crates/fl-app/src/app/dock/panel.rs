@@ -35,6 +35,11 @@ pub trait Panel {
     fn is_stand_in(&self) -> bool {
         false
     }
+    /// How tall a section of Properties makes this panel: what it drew last frame, so a section is as tall as its panel needs.
+    /// None gives the standard height.
+    fn section_height(&self) -> Option<f32> {
+        None
+    }
 }
 
 /// The stand-in for a panel the native app doesn't have a body for yet.
@@ -100,6 +105,9 @@ impl Panels {
     }
     pub fn is_stand_in(&self, id: &str) -> bool {
         self.by_id.get(id).is_none_or(|p| p.is_stand_in())
+    }
+    pub fn section_height(&self, id: &str) -> Option<f32> {
+        self.by_id.get(id).and_then(|p| p.section_height())
     }
     pub fn has(&self, id: &str) -> bool {
         self.by_id.contains_key(id)

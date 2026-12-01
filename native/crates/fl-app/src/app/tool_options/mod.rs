@@ -1,0 +1,299 @@
+//! The Tool options panel (`src/canvas/panels/ToolOptionsPanel.tsx`, `src/tools/options/BrushOptions.tsx`, `PencilOptions.tsx`,
+//! `EraserOptions.tsx`, `src/tablet/PenOptions.tsx`): the options of the brush, the pencil and the eraser that exist natively, reading and
+//! writing the fields today's do. The brush's own settings are the store's (`ui.brush`, as in the file's remembered brush); the pencil's
+//! and eraser's sizes are `ToolSettings`; each tool's pressure switches and stabilizer are the pen settings; "Rub out" is the choice
+//! `eraser.vectorWay`. The sums are `fl_doc::tool_options`, held to today's.
+//!
+//! Left for the brush feel work (phase 6): the brush library, the tip and its parts, the dab settings and the textures, the pixel layer
+//! options, mirror drawing, Hold to tidy and the clean pencil line. They are shown greyed with a note, so nothing seems to be missing.
+
+mod preview;
+pub mod state;
+
+pub use state::{PenPatch, ToolState};
+
+use crate::app::controls::{self, slider, SliderSpec, Skin};
+use crate::app::dock::panel::{Panel, PanelCx};
+use crate::app::shell::theme::font;
+use crate::app::shell::widgets::{layout, themed_scroll};
+use egui::{pos2, vec2, Color32, Sense, Ui};
+use fl_doc::choices::Choices;
+use fl_doc::doc::find_layer;
+use fl_doc::store::Store;
+use fl_doc::tool_options as t;
+use fl_pen::settings::StabMode;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+const PAD: f32 = 12.0;
+const GAP: f32 = controls::FIELD_GAP;
+
+pub struct ToolOptionsPanel {
+    state: Rc<RefCell<ToolState>>,
+    choices: Choices,
+    height: f32,
+}
+
+impl ToolOptionsPanel {
+    pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
+        ToolOptionsPanel { state, choices, height: 420.0 }
+    }
+}
+
+impl Panel for ToolOptionsPanel {
+    fn id(&self) -> &str {
+        "tool-options"
+    }
+    fn title(&self) -> &str {
+        "Tool options"
+    }
+    fn icon(&self) -> &str {
+        "sliders"
+    }
+    fn section_height(&self) -> Option<f32> {
+        Some(self.height)
+    }
+    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
+        let pal = cx.pal.clone();
+        let before = self.height;
+        let mut used = 0.0;
+        themed_scroll(ui, &pal, "tool-options-scroll", |ui| {
+            let top = ui.cursor().top();
+            egui::Frame::NONE.inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| {
+                let skin = Skin::new(&pal, cx.look);
+                self.body(ui, cx, skin);
+            });
+            used = ui.min_rect().bottom() - top;
+        });
+        if used > 0.0 && (used - before).abs() > 0.5 {
+            self.height = used;
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
+/// What a control wants to change in the document's brush.
+type BrushEdit = Box<dyn FnOnce(&mut fl_format::types::BrushSettings)>;
+
+impl ToolOptionsPanel {
+    fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        let (tool, w, h, pixel, color, brush, pixel_size) = {
+            let st = cx.store.borrow();
+            let u = st.ui();
+            let doc = st.doc();
+            let layer = find_layer(doc, u.active_layer_id.as_deref()).or_else(|| doc.get("layers").and_then(|l| l.as_array()).and_then(|l| l.last()));
+            let pixel = layer.and_then(|l| l.get("kind")).and_then(|k| k.as_str()) == Some("pixel");
+            let ps = layer.and_then(|l| l.get("pixelSize")).and_then(|v| v.as_f64()).unwrap_or(1.0);
+            (u.tool.clone(), doc.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0), doc.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0), pixel, u.color.clone(), u.brush.clone(), ps)
+        };
+        let label = cx.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_else(|| tool.clone());
+        {
+            let p = ui.painter();
+            let g = layout(p, &label, font(s.look, 800, 14.0), s.pal.text);
+            let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 2.0), Sense::hover());
+            ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+        }
+        ui.add_space(8.0);
+        let mut edit: Option<BrushEdit> = None;
+        match tool.as_str() {
+            "brush" if !pixel => self.brush(ui, cx, s, w, h, &brush, &color, &mut edit),
+            "pencil" if !pixel => self.pencil(ui, cx, s, w, h, &color),
+            "eraser" if !pixel => self.eraser(ui, cx, s, w, h),
+            "brush" | "pencil" | "eraser" => {
+                let _ = pixel_size;
+                controls::tip(ui, s, "This layer is a pixel layer. The brush, the pencil and the eraser for pixels, with their sizes and shapes, come to the native app with the pixel work.");
+            }
+            _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil and the eraser are the ones here so far."),
+        }
+        if let Some(e) = edit {
+            apply_brush(cx.store, e);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn brush(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, brush: &fl_format::types::BrushSettings, color: &str, edit: &mut Option<BrushEdit>) {
+        let range = t::brush_range(w, h, 1.0);
+        preview::show(ui, s, brush.size, brush.thinning, color);
+        ui.add_space(GAP);
+        // The brush library, the tip and its parts come with the brush feel work.
+        controls::head(ui, s, "Brush", None);
+        ui.add_space(4.0);
+        greyed_select(ui, s, "Plain brush", "Brush libraries come to the native app with the brush work.");
+        ui.add_space(GAP);
+        let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max);
+        let out = slider(ui, s, "tool-brush-size", "Size", brush.size, &spec, &format!("{}px", fmt(brush.size)), true);
+        if let Some(v) = out.value {
+            let v = t::typed_size(v, false);
+            *edit = Some(Box::new(move |b| b.size = v));
+        }
+        ui.add_space(GAP);
+        let id = "tool-more-brush";
+        let mut e2: Option<BrushEdit> = None;
+        controls::fold(ui, s, id, "More brush options", "Merge shapes together, smoothing, pressure, pointy ends, the stabilizer and mirror drawing.", |ui| {
+            let smooth = t::smoothing_percent(brush);
+            let o = slider(ui, s, "tool-smoothing", "Smoothing", smooth, &SliderSpec::new(0.0, 100.0), &format!("{}%", fmt(smooth)), true);
+            if let Some(v) = o.value {
+                e2 = Some(Box::new(move |b| t::set_smoothing(b, v)));
+            }
+            ui.add_space(GAP);
+            let on = t::pressure_thickness_on(brush);
+            if controls::toggle(ui, s, "tool-thickness", "Pressure changes thickness", on, true) {
+                e2 = Some(Box::new(move |b| t::set_pressure_thickness(b, !on)));
+            }
+            if on {
+                ui.add_space(4.0);
+                controls::tip(ui, s, "With a pen, pressing harder draws thicker. With a mouse, faster draws thinner.");
+                ui.add_space(GAP);
+                let amount = (brush.thinning * 100.0 + 0.5).floor();
+                let o = slider(ui, s, "tool-amount", "How much", amount, &SliderSpec::new(5.0, 100.0), &format!("{}%", fmt(amount)), true);
+                if let Some(v) = o.value {
+                    e2 = Some(Box::new(move |b| t::set_pressure_amount(b, v)));
+                }
+            }
+            ui.add_space(GAP);
+            let o = slider(ui, s, "tool-taper-start", "Pointy start", brush.taper_start, &SliderSpec::new(0.0, 120.0), &t::taper_words(brush.taper_start), true);
+            if let Some(v) = o.value {
+                e2 = Some(Box::new(move |b| b.taper_start = v));
+            }
+            ui.add_space(GAP);
+            let o = slider(ui, s, "tool-taper-end", "Pointy end", brush.taper_end, &SliderSpec::new(0.0, 120.0), &t::taper_words(brush.taper_end), true);
+            if let Some(v) = o.value {
+                e2 = Some(Box::new(move |b| b.taper_end = v));
+            }
+            ui.add_space(GAP);
+            controls::toggle(ui, s, "tool-hold-tidy", "Hold to tidy lines into shapes", false, false);
+            ui.add_space(GAP);
+            self.pen_options(ui, cx, s, "brush", false, true, false);
+            ui.add_space(GAP);
+            controls::tip(ui, s, "Merging shapes, mirror drawing and tips come to the native app with the brush work.");
+        });
+        if e2.is_some() {
+            *edit = e2;
+        }
+    }
+
+    fn pencil(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, color: &str) {
+        let (size, clean) = {
+            let st = self.state.borrow();
+            (st.settings.pencil_size, st.settings.pencil_clean)
+        };
+        let range = t::brush_range(w, h, 1.0);
+        let pick = controls::choice(ui, s, "tool-pencil-line", "Line", &["Hand-drawn", "Clean line"], usize::from(clean), true);
+        if let Some(i) = pick {
+            if i == 1 {
+                cx.shell.say("The clean line comes to the native pencil with the tidy-line work.".to_string());
+            } else {
+                self.state.borrow_mut().set_settings(|t| t.pencil_clean = false);
+            }
+        }
+        ui.add_space(GAP);
+        preview::show(ui, s, size, 0.0, color);
+        ui.add_space(GAP);
+        let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
+        let o = slider(ui, s, "tool-pencil-size", "Thickness", size, &spec, &format!("{}px", fmt(size)), true);
+        if let Some(v) = o.value {
+            let v = t::typed_size(v, false);
+            self.state.borrow_mut().set_settings(|t| t.pencil_size = v);
+        }
+        ui.add_space(GAP);
+        controls::tip(ui, s, "The pencil keeps an even, thin line. For lines that swell with pressure, use the brush.");
+        ui.add_space(GAP);
+        self.pen_options(ui, cx, s, "pencil", true, true, false);
+    }
+
+    fn eraser(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, _w: f64, _h: f64) {
+        let size = self.state.borrow().settings.eraser_size;
+        let way = self.choices.current_choice("eraser.vectorWay").unwrap_or_else(|| "bit".into());
+        let bit = way != "whole";
+        let pick = controls::choice(ui, s, "tool-eraser-way", "Rub out", &["Just the bit", "Whole lines"], usize::from(!bit), true);
+        if let Some(i) = pick {
+            self.choices.set_choice("eraser.vectorWay", Some(if i == 0 { "bit" } else { "whole" }));
+        }
+        ui.add_space(GAP);
+        let o = slider(ui, s, "tool-eraser-size", if bit { "Size" } else { "Reach" }, size, &SliderSpec::new(2.0, 120.0), &format!("{}px", fmt(size)), true);
+        if let Some(v) = o.value {
+            self.state.borrow_mut().set_settings(|t| t.eraser_size = v);
+        }
+        ui.add_space(GAP);
+        controls::tip(
+            ui,
+            s,
+            if bit {
+                "Rubs out just the part under the circle. Drag across a line to cut it in two, or along its end to nibble it away. Symbols and text are left alone."
+            } else {
+                "This erases whole lines. Anything the circle touches disappears, so one swipe removes a stroke or a shape. Undo brings it back."
+            },
+        );
+        ui.add_space(GAP);
+        self.pen_options(ui, cx, s, "eraser", true, false, false);
+    }
+
+    /// The pen section of a drawing tool's options: the stabilizer for everyone, the pressure and tilt switches once a pen has been used.
+    #[allow(clippy::too_many_arguments)]
+    fn pen_options(&mut self, ui: &mut Ui, _cx: &mut PanelCx<'_>, s: Skin, tool: &str, size: bool, opacity: bool, flow: bool) {
+        let (tp, seen) = {
+            let st = self.state.borrow();
+            (st.pen.tool(tool).copied(), st.pen.seen)
+        };
+        let Some(tp) = tp else { return };
+        let o = slider(ui, s, ("tool-stabilizer", tool), "Stabilizer", tp.stabilizer, &SliderSpec::new(0.0, 100.0), &if tp.stabilizer > 0.0 { format!("{}%", fmt(tp.stabilizer)) } else { "Off".to_string() }, true);
+        if let Some(v) = o.value {
+            self.state.borrow_mut().set_pen(tool, PenPatch { stabilizer: Some(v), ..Default::default() });
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "Steadies a shaky hand. More makes smoother lines that lag a little behind your pen.");
+        if tp.stabilizer > 0.0 {
+            ui.add_space(GAP);
+            let pick = controls::choice(ui, s, ("tool-stab-style", tool), "Stabilizer style", &["Pull string", "Average"], usize::from(tp.stab_mode == StabMode::Average), true);
+            if let Some(i) = pick {
+                self.state.borrow_mut().set_pen(tool, PenPatch { stab_mode: Some(if i == 0 { StabMode::String } else { StabMode::Average }), ..Default::default() });
+            }
+        }
+        if !seen {
+            return;
+        }
+        let sw = |ui: &mut Ui, id: &str, label: &str, on: bool, hint: &str, patch: &dyn Fn(bool) -> PenPatch| {
+            ui.add_space(GAP);
+            if controls::toggle(ui, s, (id, tool), label, on, true) {
+                self.state.borrow_mut().set_pen(tool, patch(!on));
+            }
+            if on {
+                ui.add_space(4.0);
+                controls::tip(ui, s, hint);
+            }
+        };
+        if size {
+            sw(ui, "pen-size", "Pressure changes size", tp.size, "Press harder for a bigger mark. Set how pressure feels in Preferences, Pen and tablet.", &|v| PenPatch { size: Some(v), ..Default::default() });
+        }
+        if opacity {
+            sw(ui, "pen-strength", "Pressure changes strength", tp.opacity, "A light touch makes a fainter line. It applies to the whole line.", &|v| PenPatch { opacity: Some(v), ..Default::default() });
+        }
+        if flow {
+            sw(ui, "pen-flow", "Pressure changes how much", tp.flow, "Press harder to spray more.", &|v| PenPatch { flow: Some(v), ..Default::default() });
+        }
+        sw(ui, "pen-tilt", "Leaning changes size", tp.tilt, "Lean the pen over for a bigger mark, like shading with the side of a pencil.", &|v| PenPatch { tilt: Some(v), ..Default::default() });
+    }
+}
+
+/// A box that looks like a drop-down but is greyed, with a reason on hover.
+fn greyed_select(ui: &mut Ui, s: Skin, words: &str, why: &str) {
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(w, crate::app::shell::widgets::select_height(s.look)), Sense::hover());
+    let resp = ui.interact(r, egui::Id::unique("greyed-select"), Sense::hover());
+    let p = ui.painter();
+    let rad = egui::CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+    p.rect_filled(r, rad, crate::app::shell::widgets::with_alpha(s.pal.panel_2, 0.5));
+    p.rect_stroke(r, rad, egui::Stroke::new(1.0, crate::app::shell::widgets::with_alpha(s.pal.line, 0.5)), egui::StrokeKind::Inside);
+    let g = layout(p, words, font(s.look, 400, s.look.metrics().fs), crate::app::shell::widgets::with_alpha(s.pal.text, 0.5));
+    p.galley(pos2(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    resp.on_hover_text(why);
+}
+
+fn fmt(v: f64) -> String {
+    if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v}") }
+}
+
+/// A change to the brush the store holds (no undo step: the brush is a setting, not part of the drawing).
+fn apply_brush(store: &Rc<RefCell<Store>>, e: BrushEdit) {
+    store.borrow_mut().set_ui_with(|u| e(&mut u.brush));
+}

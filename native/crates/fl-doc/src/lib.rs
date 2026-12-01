@@ -18,6 +18,9 @@ pub mod store;
 pub mod variations;
 
 pub mod camera;
+pub mod colour;
+pub mod layer_ops;
+pub mod tool_options;
 pub mod ease;
 pub mod folders;
 pub mod gradient;
