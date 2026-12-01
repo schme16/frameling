@@ -210,6 +210,8 @@ pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     let scene_view = SceneView { width: tw, height: th, transform: m.as_coeffs() };
     let mut sc = Scene { width: tw, height: th, ..Default::default() };
     sc.ops = backdrop_ops(f.colours, page, &to_view, (tw as f64, th as f64), f.dpr);
+    // The other artboards, lying on the pasteboard round the page.
+    crate::app::boards::underlay::ops(f, &scene_view, &m, page, &to_view, (tw, th), &mut sc);
 
     // Everything on the page is cut to the page.
     let page_path = polygon(&[(page.x0, page.y0), (page.x1, page.y0), (page.x1, page.y1), (page.x0, page.y1)], &to_view);

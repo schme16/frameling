@@ -1,0 +1,127 @@
+//! The `artboards.*` commands (`src/artboards/commands.ts`) and the Artboard tool's pick, in the shell's table with today's ids. Their
+//! keys, labels and words come from the registry; this is what each one does.
+
+use std::rc::Rc;
+
+use fl_doc::boards::rates::mixed_rates;
+use fl_doc::boards::variation_ops::{family_of, source_of};
+use fl_doc::boards::{active_artboard, active_id, artboards_of, has_artboards};
+use fl_doc::jv::{has, list, s_or_empty};
+use fl_doc::store::{Store, UiPatch};
+
+use super::{Ask, Boards};
+use crate::app::shell::commands::{CommandTable, Handler};
+
+/// Registers the commands the native app can do.
+pub fn register(table: &mut CommandTable, b: &Rc<Boards>) {
+    let top = |st: &Store| list(st.doc(), "editing").is_empty() && st.nested_tag().is_none();
+    let many = move |st: &Store| top(st) && has_artboards(st.doc());
+    let can_vary = move |st: &Store| top(st) && !has(st.doc(), "sharedLayers");
+    let on_variation = move |st: &Store| top(st) && has(&active_artboard(st.doc()), "variationOf");
+    let has_family = move |st: &Store| top(st) && family_of(st.doc(), &active_id(st.doc())).len() > 1;
+    let ok = |b: &Rc<Boards>, f: fn(&Store) -> bool| {
+        let st = b.store.clone();
+        move || st.try_borrow().map(|s| f(&s)).unwrap_or(true)
+    };
+    let _ = (&ok, &many, &can_vary);
+    let gate = |b: &Rc<Boards>, f: Rc<dyn Fn(&Store) -> bool>| {
+        let st = b.store.clone();
+        move || st.try_borrow().map(|s| f(&s)).unwrap_or(true)
+    };
+    let mut add = |id: &str, h: Handler| table.register(id, h);
+    let run = |b: &Rc<Boards>, f: fn(&Rc<Boards>)| {
+        let b = b.clone();
+        Handler::new(move || f(&b))
+    };
+
+    // The tool on the rail.
+    {
+        let (st, st2) = (b.store.clone(), b.store.clone());
+        let h = Handler::new(move || {
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.set_ui(UiPatch { tool: Some("artboard".into()), ..Default::default() });
+            }
+        })
+        .checked(move || st2.try_borrow().map(|s| s.ui().tool == "artboard").unwrap_or(false));
+        add("tools.artboard", h);
+    }
+
+    add("artboards.new", run(b, |b| {
+        b.with(|o| o.new_artboard(&Default::default(), true));
+        b.reveal();
+    }).enabled(gate(b, Rc::new(top))));
+    add("artboards.duplicate", run(b, |b| {
+        b.with(|o| o.duplicate(None));
+    }).enabled(gate(b, Rc::new(top))));
+    add("artboards.delete", run(b, |b| {
+        b.with(|o| o.delete(None));
+    }).enabled(gate(b, Rc::new(many))));
+    add("artboards.next", run(b, |b| step(b, 1)).enabled(gate(b, Rc::new(many))));
+    add("artboards.previous", run(b, |b| step(b, -1)).enabled(gate(b, Rc::new(many))));
+    add("artboards.find", run(b, |b| {
+        b.find.set(true);
+        b.ask(Ask::Panel("artboards"));
+    }).enabled(gate(b, Rc::new(top))));
+    add("artboards.zoomTo", run(b, |b| b.zoom_to(None)).enabled(gate(b, Rc::new(top))));
+    add("artboards.fitAll", run(b, |b| b.ask(Ask::FitAll)).enabled(gate(b, Rc::new(many))));
+    add("artboards.lineUp", run(b, |b| b.with(|o| o.arrange_all(0))).enabled(gate(b, Rc::new(many))));
+    add("artboards.sameSpeed", run(b, |b| {
+        let n = b.with(|o| o.same_speed_for_all());
+        b.say(&format!("Every artboard now plays at {n} fps."));
+    }).enabled(gate(b, Rc::new(move |s: &Store| many(s) && !has(s.doc(), "sharedLayers") && mixed_rates(s.doc())))));
+
+    // Variations.
+    add("artboards.makeVariation", run(b, |b| make_variation(b)).enabled(gate(b, Rc::new(can_vary))));
+    for (preset, _) in [("square", ()), ("wide", ()), ("tall", ())] {
+        // A cut of another size is framed by a camera, which comes with the camera work.
+        let b2 = b.clone();
+        add(&format!("artboards.variation.{preset}"), Handler::new(move || b2.say("Cutting a variation to another size is not in the native app yet. Make a variation, then change its size.")).enabled(gate(b, Rc::new(can_vary))));
+    }
+    add("artboards.resetVariation", run(b, |b| {
+        b.with(|o| o.reset(None));
+    }).enabled(gate(b, Rc::new(on_variation))));
+    add("artboards.detachVariation", run(b, |b| {
+        let doc = b.store.borrow().doc().clone();
+        let name = s_or_empty(&active_artboard(&doc), "name").to_string();
+        if b.with(|o| o.detach(None)) {
+            b.say(&format!("\"{name}\" is a plain artboard now. It keeps what it shows, and no longer follows the original."));
+        }
+    }).enabled(gate(b, Rc::new(on_variation))));
+    add("artboards.goToOriginal", run(b, |b| {
+        let doc = b.store.borrow().doc().clone();
+        if let Some(src) = source_of(&doc, &active_artboard(&doc)) {
+            b.go(s_or_empty(&src, "id"));
+        }
+    }).enabled(gate(b, Rc::new(on_variation))));
+    add("artboards.exportVariations", run(b, |b| b.ask(Ask::Panel("export-artboards"))).enabled(gate(b, Rc::new(has_family))));
+
+    // Export.
+    add("artboards.export", run(b, |b| b.ask(Ask::Panel("export-artboards"))).enabled(gate(b, Rc::new(many))));
+    let _ = artboards_of;
+}
+
+/// The artboard `by` steps along the list from the open one, round the end.
+fn step(b: &Rc<Boards>, by: i64) {
+    let doc = b.store.borrow().doc().clone();
+    let l = artboards_of(&doc);
+    let open = active_id(&doc);
+    let i = l.iter().position(|a| s_or_empty(a, "id") == open).unwrap_or(0) as i64;
+    let n = l.len() as i64;
+    let to = s_or_empty(&l[(((i + by) % n + n) % n) as usize], "id").to_string();
+    b.go(&to);
+}
+
+fn make_variation(b: &Rc<Boards>) {
+    if let Some(why) = fl_doc::boards::shared::why_no_variation(b.store.borrow().doc()) {
+        b.say(why);
+        return;
+    }
+    if let Some(id) = b.with(|o| o.make_variation(None)) {
+        b.go(&id);
+        let doc = b.store.borrow().doc().clone();
+        if let Some(a) = fl_doc::boards::find_artboard(&doc, &id) {
+            let root = fl_doc::boards::find_artboard(&doc, s_or_empty(&a, "variationOf")).map(|r| s_or_empty(&r, "name").to_string()).unwrap_or_default();
+            b.say(&format!("Made \"{}\". It follows \"{root}\": change things here and only those things differ.", s_or_empty(&a, "name")));
+        }
+    }
+}

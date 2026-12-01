@@ -6,6 +6,7 @@
 //! The pose maths a bones layer's keys need (`src/rig/math.ts`: `bonePose`, `stretchOf`, `lerpPose`, `tidyPose`; `src/rig/pose.ts`:
 //! `poseKeyAt`, `rigPoseAt`). A pose is an object of bone id to `{ r, x?, y?, s? }`, as a value.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use fl_geom::jsmath::{atan2, cos, sin};
@@ -310,29 +311,37 @@ pub fn is_rig_layer(l: Option<&Value>) -> bool {
     l.is_some_and(|l| s(l, "kind") == Some("vector") && jv::truthy(l.get("rig")))
 }
 
-/// `anyLayer`: a layer by id across the stage, open symbols and every symbol. Ids repeat across artboards (a variation keeps
+/// `anyLayer`: a layer by id across the stage, open symbols and every symbol and artboard. Ids repeat across artboards (a variation keeps
 /// its original's layer ids), so a layer looks for its bones in its own list first. `near` is found in a list by identity when it is a
 /// reference into `doc`; a copy of a layer (what a renderer builds to move or tint one) is found by what it is: the list holding a
 /// layer with its id that is equal to it. Only a layer that is in no list at all falls back to the first layer with that id.
-pub fn any_layer<'a>(doc: &'a Value, id: &str, near: Option<&Value>) -> Option<&'a Value> {
-    let mut lists: Vec<&'a [Value]> = vec![list(doc, "layers")];
-    lists.extend(list(doc, "editing").iter().map(|f| list(f, "layers")));
+///
+/// With shared layers a closed board has no layers of its own: its list is the document's stack holding that board's cels, built on
+/// the spot (`symbols::board_layers`), so what comes back for one is an owned copy, as today's `siblings` map is a list made per call.
+pub fn any_layer<'a>(doc: &'a Value, id: &str, near: Option<&Value>) -> Option<Cow<'a, Value>> {
+    let mut lists: Vec<Cow<'a, [Value]>> = vec![Cow::Borrowed(list(doc, "layers"))];
+    lists.extend(list(doc, "editing").iter().map(|f| Cow::Borrowed(list(f, "layers"))));
     if let Some(sy) = doc.get("symbols").and_then(Value::as_object) {
-        lists.extend(sy.values().map(|s| list(s, "layers")));
+        lists.extend(sy.values().map(|s| Cow::Borrowed(list(s, "layers"))));
     }
-    lists.extend(list(doc, "artboards").iter().filter_map(|a| a.get("content")).map(|c| list(c, "layers")));
-    let find = |l: &&'a [Value]| l.iter().find(|x| s(x, "id") == Some(id));
+    lists.extend(list(doc, "artboards").iter().filter(|a| a.get("content").is_some_and(|c| jv::truthy(Some(c)))).map(|a| crate::symbols::board_layers(doc, a)));
+    let pick = |l: &Cow<'a, [Value]>| -> Option<Cow<'a, Value>> {
+        match l {
+            Cow::Borrowed(sl) => sl.iter().find(|x| s(x, "id") == Some(id)).map(Cow::Borrowed),
+            Cow::Owned(v) => v.iter().find(|x| s(x, "id") == Some(id)).map(|x| Cow::Owned(x.clone())),
+        }
+    };
     if let Some(near) = near {
         if let Some(own) = lists.iter().find(|l| l.iter().any(|x| std::ptr::eq(x, near))) {
-            return find(own);
+            return pick(own);
         }
         // A copy: the list that holds a layer just like it (checked by id first, so only the few layers it could be are compared).
         let nid = s(near, "id");
         if let Some(own) = lists.iter().find(|l| l.iter().any(|x| s(x, "id") == nid && x == near)) {
-            return find(own);
+            return pick(own);
         }
     }
-    lists.iter().find_map(find)
+    lists.iter().find_map(pick)
 }
 
 /// `rigStateAt`: where every bone of a bones layer is at `frame`.
@@ -341,10 +350,10 @@ pub fn rig_state_at(doc: &Value, layer: &Value, frame: f64) -> RigState {
 }
 
 /// `bindRig`: the bones layer a layer is attached to, if it still exists.
-pub fn bind_rig<'a>(doc: &'a Value, layer: &Value) -> Option<&'a Value> {
+pub fn bind_rig<'a>(doc: &'a Value, layer: &Value) -> Option<Cow<'a, Value>> {
     let b = layer.get("bind").filter(|b| jv::truthy(Some(b)))?;
     let r = any_layer(doc, s_or_empty(b, "rig"), Some(layer))?;
-    (is_rig_layer(Some(r)) && !std::ptr::eq(r, layer)).then_some(r)
+    (is_rig_layer(Some(&r)) && !std::ptr::eq(&*r, layer)).then_some(r)
 }
 
 /// `bindMatrixAt`: rest art to where it is at `frame`, for a layer attached rigidly (None when it is not, or bends with a mesh).
@@ -354,14 +363,14 @@ pub fn bind_matrix_at(doc: &Value, layer: &Value, frame: f64) -> Option<Mat> {
     if jv::truthy(bind.get("mesh")) {
         return None;
     }
-    rig_state_at(doc, r, frame).get(s_or_empty(bind, "bone")).map(|b| b.skin)
+    rig_state_at(doc, &r, frame).get(s_or_empty(bind, "bone")).map(|b| b.skin)
 }
 
 /// `meshAt`: a mesh layer's points where they are at `frame` (None when the layer has no mesh).
 pub fn mesh_at(doc: &Value, layer: &Value, frame: f64) -> Option<Vec<f64>> {
     let r = bind_rig(doc, layer)?;
     let mesh = layer["bind"].get("mesh").filter(|m| jv::truthy(Some(m)))?;
-    Some(deform_mesh(mesh, &rig_state_at(doc, r, frame)))
+    Some(deform_mesh(mesh, &rig_state_at(doc, &r, frame)))
 }
 
 fn is_identity(m: &Mat) -> bool {
@@ -402,7 +411,7 @@ pub fn bound_drawing_lean(doc: &Value, layer: &Value, frame: f64, d: &Value) -> 
         return None;
     }
     let bind = &layer["bind"];
-    let st = rig_state_at(doc, r, frame);
+    let st = rig_state_at(doc, &r, frame);
     let pixel_size = if s(layer, "kind") == Some("pixel") { f_or(layer, "pixelSize", f64::NAN) } else { 1.0 };
     if let Some(mesh) = bind.get("mesh").filter(|m| jv::truthy(Some(m)) && !list(m, "points").is_empty()) {
         let dst = deform_mesh(mesh, &st);
@@ -466,7 +475,7 @@ pub fn to_layer_space(doc: &Value, layer_id: Option<&str>, frame: f64, tool: &st
         return p;
     }
     let Some(r) = bind_rig(doc, layer) else { return p };
-    let st = rig_state_at(doc, r, frame);
+    let st = rig_state_at(doc, &r, frame);
     if let Some(mesh) = layer["bind"].get("mesh").filter(|m| jv::truthy(Some(m))) {
         if let Some(at) = unpose_on_mesh(mesh, &deform_mesh(mesh, &st), p) {
             return at;

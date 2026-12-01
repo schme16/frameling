@@ -21,6 +21,9 @@ pub mod settle;
 pub mod store;
 pub mod tl;
 pub mod variations;
+pub mod boards;
+pub mod flow;
+pub mod flow_ops;
 
 pub mod camera;
 pub mod colour;

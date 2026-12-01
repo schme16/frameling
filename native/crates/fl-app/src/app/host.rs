@@ -69,6 +69,10 @@ pub struct App {
     /// The bone, pose and weights tools (`rig/`): they read what the pen path made of the frame's samples, as the drawing tools do.
     pub rig: crate::app::rig::Rig,
     rig_acts: Rc<crate::app::rig::actions::Acts>,
+    /// The artboards (`boards/`): the panel, the Artboard tool, the pasteboard and the `artboards.*` commands.
+    boards: Rc<crate::app::boards::Boards>,
+    /// The clip flow (`flow/`): the panel and Try it.
+    flow: Rc<crate::app::flow::Flow>,
     /// Moves whenever what is being drawn changed, so the canvas draws it again.
     live_ver: u64,
     /// A stroke was just lifted: its numbers are printed once the frame that settled it is over (with `--stats`).
@@ -179,6 +183,16 @@ impl App {
         let rig_acts = crate::app::rig::actions::Acts::new(store.clone(), rig.tools.clone(), shell.prefs_win.choices.clone(), hub.clone(), crate::app::draw::kinds::kinds());
         crate::app::rig::commands::register(&mut shell.commands, &rig_acts);
         dock.plug(Box::new(crate::app::rig::panel::RigPanel::new(rig_acts.clone())));
+        // Artboards and the clip flow: their commands, panels and the tool.
+        let boards = crate::app::boards::Boards::new(store.clone(), crate::app::draw::kinds::kinds());
+        crate::app::boards::commands::register(&mut shell.commands, &boards);
+        dock.plug(Box::new(crate::app::boards::panel::ArtboardsPanel::new(boards.clone())));
+        let flow = crate::app::flow::Flow::new(fl_doc::flow_ops::FlowOps::new(store.clone(), shell.prefs_win.choices.clone()), timeline.clone());
+        {
+            let model = dock.model.clone();
+            crate::app::flow::commands::register(&mut shell.commands, &flow, Rc::new(move || model.borrow_mut().show_panel("clip-flow")));
+        }
+        dock.plug(Box::new(crate::app::flow::panel::FlowPanel::new(flow.clone())));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));
@@ -203,7 +217,7 @@ impl App {
         crate::app::dock::demo::apply(&mut dock);
         let store_for_dialogs = store.clone();
         let draw_cmds_for_dialogs = draw.cmds.clone();
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -481,6 +495,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.pen_frame(&ctx, frame);
         self.take_opened();
+        self.boards_frame(&ctx);
         // What answers to questions left to do, and what edits asked of the timeline panel's own state.
         self.timeline.borrow_mut().apply_wants();
         self.canvas.clip_id = self.timeline.borrow().tl.clip_id.clone();
@@ -592,7 +607,7 @@ impl App {
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };
         let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());
-        let drawing = crate::app::draw::Tool::of(&tool).is_some() || crate::app::rig::handles_tool(&tool);
+        let drawing = crate::app::draw::Tool::of(&tool).is_some() || crate::app::rig::handles_tool(&tool) || tool == "artboard";
         // The Hand tool and Space move the page; the other tools are not here yet, and the page moves for them as well.
         self.canvas.hand_tool = !drawing;
         // A tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what a brush stroke would be told.
@@ -603,6 +618,66 @@ impl App {
         let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
         self.draw_frame(ctx, frame);
+        // The Artboard tool takes the same samples (with the store free: it changes the boards through the shared store).
+        let outs = self.pen.frame().outs.clone();
+        self.boards.apply(&outs, self.canvas.zoom());
+    }
+
+    /// What the artboards and the clip flow do each frame: keep what the view remembers about each board, hand over the canvas's size,
+    /// carry out what the panels and commands asked of the window, and move a flow being tried on.
+    fn boards_frame(&mut self, ctx: &egui::Context) {
+        use crate::app::boards::Ask;
+        if let Some(r) = self.dock.st.canvas {
+            self.boards.vp.set((r.width() as f64, r.height() as f64));
+        }
+        self.boards.sync();
+        crate::app::boards::underlay::set_frames(self.boards.view.borrow().frames());
+        self.flow.tick(self.canvas.came_round());
+        for m in std::mem::take(&mut self.flow.tried.borrow_mut().says) {
+            self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+        }
+        if self.flow.trying().is_some() {
+            ctx.request_repaint();
+        }
+        let asks: Vec<Ask> = std::mem::take(&mut *self.boards.asks.borrow_mut());
+        for a in asks {
+            match a {
+                Ask::FitAll => {
+                    if let Some((zoom, pan_x, pan_y)) = self.boards.fit_all_view() {
+                        self.boards.set_view(zoom, pan_x, pan_y);
+                    } else {
+                        self.canvas.run(crate::app::canvas::commands::Act::Fit);
+                    }
+                }
+                Ask::ZoomToOpen => self.canvas.run(crate::app::canvas::commands::Act::Fit),
+                Ask::Export(doc) => self.export.open_doc(doc),
+                Ask::Panel("export-artboards") => {
+                    let st = self.store.borrow();
+                    let ids: Vec<String> = fl_doc::boards::artboards_of(st.doc()).iter().map(|a| fl_doc::jv::s_or_empty(a, "id").to_string()).collect();
+                    let opts = fl_doc::boards::join::JoinOptions {
+                        fit: fl_doc::boards::fit::FitMode::from_word(&self.shell.prefs_win.choices.current_choice("artboards.fit").unwrap_or_default()),
+                        picture: (fl_doc::boards::fit::PictureSize::from_word(&self.shell.prefs_win.choices.current_choice("artboards.pictureSize").unwrap_or_default()), None),
+                        bar_choice: self.shell.prefs_win.choices.current_choice("artboards.barColor").unwrap_or_else(|| "background".into()),
+                        ..Default::default()
+                    };
+                    match fl_doc::boards::join::join_shots(st.doc(), &ids, &opts) {
+                        Ok(j) => {
+                            drop(st);
+                            self.shell.asks.toast("Every artboard, one after another, as one film. Each artboard's own Export is in its menu in the Artboards panel.", Default::default());
+                            self.export.open_doc(j.doc);
+                        }
+                        Err(why) => {
+                            drop(st);
+                            self.shell.asks.toast(&why, Default::default());
+                        }
+                    }
+                }
+                Ask::Panel(id) => self.dock.model.borrow_mut().show_panel(id),
+                Ask::Say(m) => {
+                    self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+                }
+            }
+        }
     }
 
     /// Copies what the Tool options panel changed into the drawing tools and the pen path, and keeps the colours' shared bits current.
@@ -778,9 +853,12 @@ impl App {
             let _p = crate::app::prof::span("overlay");
             crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
             crate::app::draw::text::focus_and_ime(ctx, rect, &|d| canvas.doc_to_window(d, rect), &self.draw, &store);
+            crate::app::boards::overlay::paint(&self.boards, &painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), self.shell.look(), &store);
             self.rig.paint(&painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &self.shell.prefs_win.choices);
             if self.shell.env.pointer_over_canvas && crate::app::rig::Rig::cursor(&tool).is_some() {
                 ctx.set_cursor_icon(crate::app::rig::Rig::cursor(&tool).unwrap());
+            } else if self.shell.env.pointer_over_canvas && tool == "artboard" {
+                ctx.set_cursor_icon(self.boards.tool.borrow().cursor());
             } else if self.shell.env.pointer_over_canvas {
                 ctx.set_cursor_icon(match self.draw.cursor {
                     crate::app::draw::select::Cursor::Crosshair => egui::CursorIcon::Crosshair,

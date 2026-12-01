@@ -744,7 +744,7 @@ pub fn paint_target(doc: &Value, active: Option<&str>) -> Option<PaintTarget> {
         return None;
     }
     let rig = bind_rig(doc, layer)?;
-    Some(PaintTarget { layer_id: s_or_empty(layer, "id").to_string(), rig_id: s_or_empty(rig, "id").to_string() })
+    Some(PaintTarget { layer_id: s_or_empty(layer, "id").to_string(), rig_id: s_or_empty(&rig, "id").to_string() })
 }
 
 /// `paintBone`: the bone being painted: the picked one if it's in this rig, else the one the layer mostly follows.

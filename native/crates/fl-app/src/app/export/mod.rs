@@ -27,6 +27,7 @@ use fl_export::plan::{plan_export, with_real_size, Plan};
 use fl_export::run::{run_export, Progress, RunCtx, Stop};
 use fl_export::settings::{format_info, ExportSettings};
 use job::{pick_target, starting_settings, write_made, Saved, Target, Written};
+use serde_json::Value;
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -49,6 +50,8 @@ const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.e
 #[derive(Default)]
 struct Shared {
     cmds: RefCell<Vec<Cmd>>,
+    /// A document to export in place of the open one (an artboard, or the artboards joined into a film).
+    other: RefCell<Option<Value>>,
 }
 
 /// What the worker found.
@@ -126,6 +129,12 @@ impl Export {
             let cmd = Cmd::Format(format);
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
         }
+    }
+
+    /// Opens the window on a document of its own, such as one artboard or every artboard joined into one film.
+    pub fn open_doc(&mut self, doc: Value) {
+        *self.shared.other.borrow_mut() = Some(doc);
+        self.ctx.request_repaint();
     }
 
     /// Notes how long a frame of the window took while the worker is running (the window must keep turning).
@@ -276,6 +285,15 @@ impl Export {
             self.demo_wait -= 1;
             ctx.request_repaint();
             return;
+        }
+        let other = self.shared.other.borrow_mut().take();
+        if let Some(doc) = other {
+            if matches!(self.stage, Stage::Idle) {
+                let st = self.store.borrow();
+                let snap = Snapshot { doc, blobs: st.blobs.clone(), steps: None, version: st.doc_version, frame: 0.0, slices: 0, worst_slice_ms: 0.0, restarts: 0 };
+                drop(st);
+                self.open_dialog(snap, None, false, shell);
+            }
         }
         let cmds: Vec<Cmd> = std::mem::take(&mut *self.shared.cmds.borrow_mut());
         for c in cmds {

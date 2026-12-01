@@ -237,6 +237,11 @@ impl CanvasView {
         self.queue.borrow_mut().push(act);
     }
 
+    /// A repeating clip came round to its start again on the last tick (the clip flow takes its "at the end" arrows then).
+    pub fn came_round(&self) -> bool {
+        self.playback.came_round
+    }
+
     pub fn adapter(&self) -> Option<&str> {
         self.surface.as_ref().map(Surface::adapter)
     }
