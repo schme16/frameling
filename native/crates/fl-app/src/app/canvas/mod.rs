@@ -256,6 +256,11 @@ impl CanvasView {
         self.queue.borrow_mut().push(act);
     }
 
+    /// What is being drawn right now, and which picture of it this is (for a live review to mirror).
+    pub fn live_ink(&self) -> (Option<&Live>, u64) {
+        (self.live.as_ref(), self.live_ver)
+    }
+
     /// A repeating clip came round to its start again on the last tick (the clip flow takes its "at the end" arrows then).
     pub fn came_round(&self) -> bool {
         self.playback.came_round

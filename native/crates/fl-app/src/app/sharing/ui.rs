@@ -217,13 +217,22 @@ fn body(ui: &mut egui::Ui, inner: f32, add: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
+/// The row of buttons at the bottom of a window. It sits inside the window's padding with room to spare: the strip is the width of the
+/// text above it (the window less its two paddings), the buttons are kept apart so a gold keyboard ring has room, and nothing can reach
+/// the window's edge however many buttons there are.
 fn foot(ui: &mut egui::Ui, cx: &mut Cx, inner: f32, add: impl FnOnce(&mut egui::Ui, &mut Cx)) {
     fui::line(ui, cx.pal, W);
     egui::Frame::new().inner_margin(egui::Margin { left: PAD as i8, right: PAD as i8, top: 12, bottom: 16 }).show(ui, |ui| {
         ui.set_width(inner);
-        fui::right_aligned(ui, inner, cx.look.metrics().control_h, |ui| add(ui, cx));
+        ui.spacing_mut().item_spacing.x = BUTTON_GAP;
+        // A ring is drawn a few points outside its button: the strip is that much narrower, so the ring stays inside the padding too.
+        fui::right_aligned(ui, inner - RING, cx.look.metrics().control_h, |ui| add(ui, cx));
     });
 }
+
+/// The room between two buttons in a row, and what a keyboard ring takes outside the button.
+const BUTTON_GAP: f32 = 10.0;
+const RING: f32 = 6.0;
 
 fn network_line(ui: &mut egui::Ui, cx: &Cx, n: &Network, inner: f32) {
     text(ui, cx, &format!("Going through {}.", n.describe()), 400, true, inner);
@@ -292,7 +301,7 @@ fn modal(sh: &mut Sharing, ctx: &Context, shell: &mut Shell, files: &mut Files, 
     match &mut w.modal {
         Modal::None => {}
         Modal::Send { stage, .. } => {
-            fui::window(ctx, &mut cx, "share-send", W - 2.0, false, |ui, cx| {
+            fui::window(ctx, &mut cx, "share-send", W, false, |ui, cx| {
                 title(ui, cx, "Send with a code", inner);
                 body(ui, inner, |ui| {
                     match stage {
@@ -345,7 +354,7 @@ fn modal(sh: &mut Sharing, ctx: &Context, shell: &mut Shell, files: &mut Files, 
             });
         }
         Modal::Receive { stage, text: code, .. } => {
-            fui::window(ctx, &mut cx, "share-receive", W - 2.0, false, |ui, cx| {
+            fui::window(ctx, &mut cx, "share-receive", W, false, |ui, cx| {
                 title(ui, cx, "Receive with a code", inner);
                 body(ui, inner, |ui| match stage {
                     RecvStage::Typing(err) => {
@@ -415,7 +424,7 @@ fn modal(sh: &mut Sharing, ctx: &Context, shell: &mut Shell, files: &mut Files, 
             });
         }
         Modal::Join { text: code, name, error, status } => {
-            fui::window(ctx, &mut cx, "share-join", W - 2.0, false, |ui, cx| {
+            fui::window(ctx, &mut cx, "share-join", W, false, |ui, cx| {
                 title(ui, cx, "Join a live review", inner);
                 body(ui, inner, |ui| {
                     text(ui, cx, "Type the code you were given, or paste their link. You can look, point and leave notes. You cannot change their drawing.", 400, false, inner);
@@ -525,15 +534,20 @@ fn size_words(n: usize) -> String {
 
 // ----------------------------------------------------------------------------------------------------------- the card
 
-fn describe(e: &InboxEntry) -> String {
+fn describe(e: &InboxEntry, name: &str, words: bool) -> String {
     let cut = |s: &str| {
         let s: String = s.chars().take(70).collect();
         s
     };
     match &e.item {
-        ReviewItem::Note(n) => format!("{}{}: {}", e.by, n.frame.map(|f| format!(", frame {}", f + 1)).unwrap_or_default(), cut(&n.text)),
-        ReviewItem::Reply(r) => format!("{} answered: {}", e.by, cut(&r.text)),
-        ReviewItem::Tick(t) => format!("{} {} a note", e.by, if t.done { "ticked off" } else { "reopened" }),
+        ReviewItem::Note(n) => {
+            let frame = n.frame.map(|f| format!(", frame {}", f + 1)).unwrap_or_default();
+            if words { format!("{name}{frame}: {}", cut(&n.text)) } else { format!("{name} left a note{frame}") }
+        }
+        ReviewItem::Reply(r) => {
+            if words { format!("{name} answered: {}", cut(&r.text)) } else { format!("{name} answered a note") }
+        }
+        ReviewItem::Tick(t) => format!("{name} {} a note", if t.done { "ticked off" } else { "reopened" }),
         ReviewItem::Mark(m) => {
             let kind = m.mark.get("kind").and_then(|k| k.as_str()).unwrap_or("mark");
             let what = match kind {
@@ -542,9 +556,14 @@ fn describe(e: &InboxEntry) -> String {
                 "scribble" => "a sketch",
                 _ => "some words",
             };
-            format!("{} drew {}", e.by, what)
+            format!("{name} drew {what}")
         }
     }
+}
+
+/// Whether an entry carries words somebody typed (what stays covered until it is read).
+fn has_words(e: &InboxEntry) -> bool {
+    matches!(&e.item, ReviewItem::Note(_) | ReviewItem::Reply(_))
 }
 
 /// The review card: the code, who is here, who is knocking, and what has been said. A floating card that stays out of the way.
@@ -559,8 +578,12 @@ fn card(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
     let waiting: Vec<InboxEntry> = sh.inbox.entries().iter().filter(|e| !e.kept).cloned().collect();
     // The last few comments, in or out of the drawing yet, newest last.
     let recent: Vec<InboxEntry> = sh.inbox.entries().iter().rev().take(5).rev().cloned().collect();
-    let adds_at_once = sh.shared.adds_at_once.get();
+    let adds_at_once = sh.shared.chose_all.get();
+    let covered = sh.shared.covered.get();
+    let revealed: std::collections::HashSet<String> = sh.revealed.keys().cloned().collect();
+    let shown_name = |n: &str| if covered { super::cover::COVERED_NAME.to_string() } else { n.to_string() };
     enum Act {
+        Reveal(String),
         None,
         Stop,
         Hide,
@@ -604,7 +627,7 @@ fn card(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
                 }
                 for (n, (conn, name)) in h.knocks.iter().enumerate() {
                     fui::gap(ui, 4.0);
-                    fui::words(ui, &format!("{name} would like to look."), 700, m.fs, pal.text, look, inner);
+                    fui::words(ui, &format!("{} would like to look.", shown_name(name)), 700, m.fs, pal.text, look, inner);
                     ui.horizontal(|ui| {
                         let _ = n;
                         if fui::io_btn(ui, &mut cx, Id::unique(("card-admit", conn)), "Let in", true, false) {
@@ -621,7 +644,7 @@ fn card(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
                         let (r, _) = ui.allocate_exact_size(vec2(12.0, 12.0), egui::Sense::hover());
                         let c = parse_hex(POINTER_COLOURS[i]);
                         ui.painter().circle_filled(r.center(), 5.0, if s.present { c } else { pal.faint });
-                        fui::words(ui, &format!("{}{}", s.name, if s.present { "" } else { " (away)" }), 600, m.fs, if s.present { pal.text } else { pal.muted }, look, 200.0);
+                        fui::words(ui, &format!("{}{}", shown_name(&s.name), if s.present { "" } else { " (away)" }), 600, m.fs, if s.present { pal.text } else { pal.muted }, look, 200.0);
                         if s.present && fui::io_btn(ui, &mut cx, Id::unique(("card-remove", i)), "Send away", false, false) {
                             act = Act::Remove(i);
                         }
@@ -633,6 +656,8 @@ fn card(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
                 fui::line(ui, &pal, inner);
                 let head = if recent.is_empty() {
                     "No comments yet.".to_string()
+                } else if covered && !waiting.is_empty() {
+                    super::cover::covered_count(waiting.len())
                 } else if waiting.is_empty() {
                     "Comments, all in your drawing".to_string()
                 } else {
@@ -642,9 +667,19 @@ fn card(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
                 egui::ScrollArea::vertical().max_height(170.0).show(ui, |ui| {
                     for e in &recent {
                         let tag = if e.kept { "" } else { "  (waiting)" };
-                        fui::words(ui, &format!("{}{tag}", describe(e)), 400, m.fs - 1.0, if e.kept { pal.muted } else { pal.text }, look, inner - 10.0);
+                        let open = !covered || revealed.contains(&e.key);
+                        fui::words(ui, &format!("{}{tag}", describe(e, &shown_name(&e.by), open)), 400, m.fs - 1.0, if e.kept { pal.muted } else { pal.text }, look, inner - 10.0);
+                        if !open && has_words(e) && fui::io_btn(ui, &mut cx, Id::unique(("card-read", &e.key)), "Read it", false, false) {
+                            act = Act::Reveal(e.key.clone());
+                        }
                     }
                 });
+                if covered {
+                    fui::words(ui, super::cover::COVER_NOTE, 400, m.fs - 1.0, pal.muted, look, inner);
+                    if adds_at_once && !waiting.is_empty() {
+                        fui::words(ui, "They are covered while you stream, and go in when it is safe.", 400, m.fs - 1.0, pal.muted, look, inner);
+                    }
+                }
                 let mut on = adds_at_once;
                 if fui::tick(ui, &cx, Id::unique("card-addnow"), &mut on, "Add comments to my drawing as they come", 400, pal.text, m.fs) {
                     act = Act::Toggle;
@@ -701,6 +736,11 @@ fn card(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
                 host.remove(i);
             }
         }
+        Act::Reveal(key) => {
+            sh.inbox.mark_read(Some(key.as_str()));
+            sh.revealed.insert(key, std::time::Instant::now());
+            ctx.request_repaint_after(super::cover::REVEAL);
+        }
         Act::Keep => sh.shared.cmds.borrow_mut().push(Cmd::Keep),
         Act::Toggle => sh.shared.cmds.borrow_mut().push(Cmd::AddAsTheyCome),
     }
@@ -712,7 +752,7 @@ pub fn parse_hex(h: &str) -> Color32 {
 }
 
 /// Each reviewer's pointer, as a dot in their colour with their name, over the page.
-pub fn paint_pointers(ctx: &Context, h: &Hosting, canvas: &crate::app::canvas::CanvasView, rect: Rect) {
+pub fn paint_pointers(ctx: &Context, h: &Hosting, canvas: &crate::app::canvas::CanvasView, rect: Rect, covered: bool) {
     let any = h.seats.iter().flatten().any(|s| s.present && s.pointer.is_some());
     if !any {
         return;
@@ -725,6 +765,10 @@ pub fn paint_pointers(ctx: &Context, h: &Hosting, canvas: &crate::app::canvas::C
         let c = parse_hex(POINTER_COLOURS[i]);
         painter.circle_filled(at, 7.0, c);
         painter.circle_stroke(at, 7.0, Stroke::new(2.0, Color32::WHITE));
+        // A covered pointer is a dot with no name: the colour alone says which of them it is.
+        if covered {
+            continue;
+        }
         let g = painter.layout_no_wrap(s.name.clone(), egui::FontId::proportional(12.0), Color32::WHITE);
         let tag = Rect::from_min_size(at + vec2(10.0, 6.0), g.size() + vec2(10.0, 4.0));
         painter.rect_filled(tag, cr(4.0), c);

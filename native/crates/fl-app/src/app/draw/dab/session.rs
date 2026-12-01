@@ -73,6 +73,10 @@ pub struct Session {
     /// The stroke alone, premultiplied: what the card draws over the page.
     overlay: Vec<Option<Box<[u8]>>>,
     dirty: BTreeMap<usize, (u16, u16, u16, u16)>,
+    /// The same rows, kept for a live review (`take_share_dirty`), which asks at its own pace and must not take what the card is waiting for.
+    share_dirty: BTreeMap<usize, (u16, u16, u16, u16)>,
+    /// Whether a live review is following this stroke (`share_start`).
+    share_on: bool,
     /// What changed in each tile since the stroke began (the part of `dirty` that is not forgotten each frame).
     changed_in: Vec<Option<(u16, u16, u16, u16)>>,
     /// A copy of the old block, made on another thread while the stroke is drawn, so the lift only lays the changed tiles onto it.
@@ -97,7 +101,7 @@ impl Session {
             let from = src.pixels.clone();
             std::thread::spawn(move || (*from).clone())
         });
-        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0, hide: None }
+        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), share_dirty: BTreeMap::new(), share_on: false, changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0, hide: None }
     }
 
     /// Makes this an edit that replaces pixels: every tile the old picture reaches is made now, with the old picture in both pictures of it,
@@ -137,6 +141,14 @@ impl Session {
 
     /// Puts everything back to how it was when the edit began (for a shape that is dragged out).
     pub fn reset(&mut self) {
+        // A live review is told the rows that go back to how they were (a shape dragged out is made again at every move).
+        if self.share_on {
+            for ti in 0..self.changed_in.len() {
+                if let Some(c) = self.changed_in[ti] {
+                    self.share_dirty.insert(ti, c);
+                }
+            }
+        }
         for ti in 0..self.result.len() {
             if self.result[ti].is_some() {
                 self.fill_whole(ti);
@@ -234,6 +246,9 @@ impl Session {
         self.version += 1;
         let (lx, ly) = ((x % TILE) as u16, (y % TILE) as u16);
         self.dirty.entry(ti).and_modify(|d| *d = (d.0.min(lx), d.1.min(ly), d.2.max(lx), d.3.max(ly))).or_insert((lx, ly, lx, ly));
+        if self.share_on {
+            self.share_dirty.entry(ti).and_modify(|d| *d = (d.0.min(lx), d.1.min(ly), d.2.max(lx), d.3.max(ly))).or_insert((lx, ly, lx, ly));
+        }
         let c = &mut self.changed_in[ti];
         *c = Some(match *c {
             Some(d) => (d.0.min(lx), d.1.min(ly), d.2.max(lx), d.3.max(ly)),
@@ -249,6 +264,31 @@ impl Session {
     /// The tiles' changed rows since the last call, and forgets them.
     pub fn take_dirty(&mut self) -> Vec<Dirty> {
         std::mem::take(&mut self.dirty).into_iter().map(|(tile, (x0, y0, x1, y1))| Dirty { tile, x0, y0, x1, y1 }).collect()
+    }
+
+    /// A live review starts following this stroke: from now its changes are kept for it, and everything so far counts as changed (a
+    /// reviewer who comes in mid-stroke, or one that fell behind, is told it all). Calling it again does nothing.
+    pub fn share_start(&mut self) {
+        if self.share_on {
+            return;
+        }
+        self.share_on = true;
+        self.share_all();
+    }
+
+    /// Everything the stroke has changed so far counts as changed for the live review (it is told the stroke from the start). What a
+    /// reviewer has of the old picture they have already: only the rows the stroke touched are ever sent.
+    pub fn share_all(&mut self) {
+        for (ti, c) in self.changed_in.iter().enumerate() {
+            if let Some(c) = c {
+                self.share_dirty.insert(ti, *c);
+            }
+        }
+    }
+
+    /// The tiles' changed rows since the live review last asked, and forgets them.
+    pub fn take_share_dirty(&mut self) -> Vec<Dirty> {
+        std::mem::take(&mut self.share_dirty).into_iter().map(|(tile, (x0, y0, x1, y1))| Dirty { tile, x0, y0, x1, y1 }).collect()
     }
 
     /// The stroke's own picture of a tile (premultiplied RGBA, `TILE` square).

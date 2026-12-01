@@ -25,6 +25,8 @@ use tokio::sync::{Notify, oneshot, watch};
 pub const K_JSON: u8 = 0x20;
 /// A piece of the whole drawing: a flag byte (1 = first, 2 = last), the patch counter it is current to (4 bytes), then the bytes.
 pub const K_DOC: u8 = 0x21;
+/// A pixel brush's stroke so far, as blocks of its own picture (see `ink::pack_rects`).
+pub const K_PIX: u8 = 0x22;
 /// The most a frame carries after the code is proved.
 pub const LIVE_MAX: usize = 64 * 1024;
 /// A piece of the drawing.
@@ -33,6 +35,8 @@ pub const DOC_CHUNK: usize = 16 * 1024;
 pub const COMPRESS_FROM: usize = 256;
 /// A reviewer that falls this far behind is sent a whole drawing instead of the backlog.
 pub const MAX_BACKLOG: usize = 400;
+/// A reviewer this far behind on a pixel stroke is sent it again from the start.
+pub const MAX_INK_QUEUE: usize = 48;
 
 fn pack_json(v: &Value) -> Vec<u8> {
     let raw = serde_json::to_vec(v).unwrap_or_default();
@@ -75,6 +79,11 @@ type Out = (u8, Vec<u8>);
 struct LanesQ {
     urgent: VecDeque<Out>,
     pointer: Option<Out>,
+    /// What a stroke in progress needs to arrive: the setup of a move, and the blocks of a pixel brush. Every one goes, in order, until
+    /// the queue is longer than `MAX_INK_QUEUE` (the reviewer is far behind): it is then dropped and the stroke starts over.
+    ink_q: VecDeque<Out>,
+    /// How a stroke in progress looks now: the newest replaces the one before.
+    ink: Option<Out>,
     ordered: VecDeque<Out>,
     look: Option<Out>,
     /// A seat that has not yet been given the whole drawing is sent no patches (they would apply to nothing).
@@ -104,6 +113,65 @@ impl Lanes {
         self.q.lock().unwrap().look = Some((K_JSON, pack_json(m)));
         self.wake.notify_one();
     }
+    /// How a stroke in progress looks now (the newest wins). Dropped while the whole drawing is still to come. How many bytes it took
+    /// on the link, or None when it was too big to send.
+    pub fn ink(&self, m: &Value) -> Option<usize> {
+        let out = (K_JSON, pack_json(m));
+        let n = out.1.len();
+        if n > crate::ink::MAX_MESSAGE {
+            return None;
+        }
+        let mut q = self.q.lock().unwrap();
+        if q.awaiting_doc {
+            return Some(0);
+        }
+        q.ink = Some(out);
+        drop(q);
+        self.wake.notify_one();
+        Some(n)
+    }
+    /// Something about a stroke that must arrive, in order (a move's setup). The bytes it took, or None when it was too big to send.
+    pub fn ink_setup(&self, m: &Value) -> Option<usize> {
+        let out = (K_JSON, pack_json(m));
+        let n = out.1.len();
+        if n > crate::ink::MAX_MESSAGE {
+            return None;
+        }
+        self.push_ink_q(out).then_some(n)
+    }
+    /// Blocks of a pixel brush's stroke, already packed. False when the reviewer is too far behind (the queue was cleared: say it all again).
+    pub fn ink_pixels(&self, packed: Vec<u8>) -> bool {
+        if packed.len() > LIVE_MAX {
+            return false;
+        }
+        self.push_ink_q((K_PIX, packed))
+    }
+    fn push_ink_q(&self, out: Out) -> bool {
+        let mut q = self.q.lock().unwrap();
+        if q.awaiting_doc {
+            return true;
+        }
+        if q.ink_q.len() >= MAX_INK_QUEUE {
+            q.ink_q.clear();
+            return false;
+        }
+        q.ink_q.push_back(out);
+        drop(q);
+        self.wake.notify_one();
+        true
+    }
+    /// The stroke is over: what was waiting about it is forgotten, and the end goes in order with the patch that lands it.
+    pub fn ink_end(&self, g: u64) {
+        let mut q = self.q.lock().unwrap();
+        q.ink = None;
+        q.ink_q.clear();
+        if q.awaiting_doc {
+            return;
+        }
+        q.ordered.push_back((K_JSON, pack_json(&json!({"t": "ink", "g": g, "end": true}))));
+        drop(q);
+        self.wake.notify_one();
+    }
     /// A change, in order. Dropped while the whole drawing is still to come; false means the backlog was too long and the caller should
     /// send the whole drawing (the backlog is cleared).
     pub fn ordered(&self, m: &Value) -> bool {
@@ -125,6 +193,8 @@ impl Lanes {
     pub fn doc(&self, bytes: &[u8], seq: u32) {
         let mut q = self.q.lock().unwrap();
         q.ordered.clear();
+        q.ink_q.clear();
+        q.ink = None;
         q.awaiting_doc = false;
         let n = bytes.len().div_ceil(DOC_CHUNK).max(1);
         for i in 0..n {
@@ -143,7 +213,8 @@ impl Lanes {
     }
     fn next(&self) -> Option<Option<Out>> {
         let mut q = self.q.lock().unwrap();
-        if let Some(o) = q.urgent.pop_front().or_else(|| q.pointer.take()).or_else(|| q.ordered.pop_front()).or_else(|| q.look.take()) {
+        // A stroke's own messages go before the drawing's patches (so the blocks come before the patch that lands them), the newest look last.
+        if let Some(o) = q.urgent.pop_front().or_else(|| q.pointer.take()).or_else(|| q.ink_q.pop_front()).or_else(|| q.ink.take()).or_else(|| q.ordered.pop_front()).or_else(|| q.look.take()) {
             return Some(Some(o));
         }
         if q.closed { None } else { Some(None) }
@@ -235,6 +306,8 @@ struct HostState {
 
 pub struct LiveHost {
     o: Arc<HostOptions>,
+    /// The password number. Worked out slowly, so a review may start with it still to come (`set_secret`); nobody is let in before it is.
+    w: Arc<Mutex<[u8; 32]>>,
     st: Arc<Mutex<HostState>>,
     emit: Arc<dyn Fn(HostEvent) + Send + Sync>,
     next_conn: Arc<AtomicU64>,
@@ -243,7 +316,7 @@ pub struct LiveHost {
 
 impl Clone for LiveHost {
     fn clone(&self) -> LiveHost {
-        LiveHost { o: self.o.clone(), st: self.st.clone(), emit: self.emit.clone(), next_conn: self.next_conn.clone(), kill: self.kill.clone() }
+        LiveHost { o: self.o.clone(), w: self.w.clone(), st: self.st.clone(), emit: self.emit.clone(), next_conn: self.next_conn.clone(), kill: self.kill.clone() }
     }
 }
 
@@ -255,12 +328,18 @@ impl LiveHost {
     pub fn new(o: HostOptions, emit: impl Fn(HostEvent) + Send + Sync + 'static) -> LiveHost {
         let n = o.max_seats;
         LiveHost {
+            w: Arc::new(Mutex::new(o.w)),
             o: Arc::new(o),
             st: Arc::new(Mutex::new(HostState { seats: (0..n).map(|_| None).collect(), knocks: HashMap::new(), wrong: 0, burned: false, stopped: false, seq: 0, open: 0 })),
             emit: Arc::new(emit),
             next_conn: Arc::new(AtomicU64::new(1)),
             kill: Arc::new(watch::channel(0).0),
         }
+    }
+
+    /// The password number, once it has been worked out (see `start_host`).
+    pub fn set_secret(&self, w: [u8; 32]) {
+        *self.w.lock().unwrap() = w;
     }
 
     fn say(&self, e: HostEvent) {
@@ -348,6 +427,29 @@ impl LiveHost {
         }
     }
 
+    /// How the stroke in progress looks now, to every reviewer: the most bytes it took on any one link, or None when it was too big to
+    /// send (it is then left for the patch that lands the stroke).
+    pub fn ink(&self, m: &Value) -> Option<usize> {
+        self.lanes().iter().try_fold(0usize, |top, l| l.ink(m).map(|n| top.max(n)))
+    }
+
+    /// Something about the stroke that must arrive, in order (the setup of a move). The same answer as `ink`.
+    pub fn ink_setup(&self, m: &Value) -> Option<usize> {
+        self.lanes().iter().try_fold(0usize, |top, l| l.ink_setup(m).map(|n| top.max(n)))
+    }
+
+    /// Blocks of a pixel brush's stroke (`ink::pack_rects`). False when a reviewer was too far behind, and the stroke should be said again.
+    pub fn ink_pixels(&self, packed: &[u8]) -> bool {
+        self.lanes().iter().fold(true, |ok, l| l.ink_pixels(packed.to_vec()) && ok)
+    }
+
+    /// The stroke `g` is over: it was drawn, or taken back.
+    pub fn ink_end(&self, g: u64) {
+        for l in self.lanes() {
+            l.ink_end(g);
+        }
+    }
+
     /// These ids arrived and are safe: the reviewer's outbox may forget them.
     pub fn ack(&self, seat: usize, ids: &[String]) {
         let l = self.st.lock().unwrap().seats.get(seat).and_then(|s| s.as_ref().map(|s| s.lanes.clone()));
@@ -411,7 +513,8 @@ impl LiveHost {
             }
             st.open += 1;
         }
-        let proved = prove_as_sender(ch, self.o.w, self.o.handshake_ms).await;
+        let w = *self.w.lock().unwrap();
+        let proved = prove_as_sender(ch, w, self.o.handshake_ms).await;
         self.st.lock().unwrap().open -= 1;
         match proved {
             Proved::Failed => {}
@@ -556,6 +659,10 @@ pub enum GuestEvent {
     /// A piece of the whole drawing has all arrived: the `.frameling` bytes and the patch counter they are current to.
     Doc { bytes: Vec<u8>, seq: u32 },
     Patch { seq: u32, patches: Value },
+    /// How the sharer's stroke in progress looks, or that it ended (`t: "ink"`).
+    Ink(Value),
+    /// Blocks of a pixel brush's stroke in progress.
+    InkPixels(Vec<u8>),
     Look(Value),
     Pointer { n: f64, x: f64, y: f64, off: bool },
     /// The link dropped and is being found again.
@@ -609,6 +716,8 @@ pub struct GuestCore {
     pub name: String,
     pub gid: String,
     pub w: [u8; 32],
+    /// A code whose password number is still to be worked out: `run_guest` does it first, off the thread that started the guest.
+    pub from_code: Option<crate::code::ShareCode>,
     pub max_tries: u32,
     pub handshake_ms: u64,
 }
@@ -625,12 +734,12 @@ pub enum LinkEnd {
 
 impl GuestCore {
     pub fn new(name: &str, gid: &str, w: [u8; 32]) -> GuestCore {
-        GuestCore { name: name.into(), gid: gid.into(), w, max_tries: crate::code::MAX_WRONG, handshake_ms: 20_000 }
+        GuestCore { name: name.into(), gid: gid.into(), w, from_code: None, max_tries: crate::code::MAX_WRONG, handshake_ms: 20_000 }
     }
 }
 
 /// Runs a guest over a source of connections (`dial` makes the next one). Reconnects after a drop until the review ends.
-pub fn run_guest<F, Fut>(rt: &tokio::runtime::Handle, core: GuestCore, mut dial: F, emit: impl Fn(GuestEvent) + Send + Sync + 'static, find_ms: u64) -> GuestHandle
+pub fn run_guest<F, Fut>(rt: &tokio::runtime::Handle, mut core: GuestCore, mut dial: F, emit: impl Fn(GuestEvent) + Send + Sync + 'static, find_ms: u64) -> GuestHandle
 where
     F: FnMut() -> Fut + Send + 'static,
     Fut: std::future::Future<Output = Option<Channel>> + Send + 'static,
@@ -643,6 +752,11 @@ where
     rt.spawn(async move {
         emit(GuestEvent::Starting);
         emit(GuestEvent::Looking);
+        if let Some(code) = core.from_code.take() {
+            // Scrypt is slow on purpose: it runs on a thread for blocking work, never on the window's.
+            let Ok(w) = tokio::task::spawn_blocking(move || crate::derive::secret_to_w(&code)).await else { return emit(GuestEvent::Offline) };
+            core.w = w;
+        }
         let tries = Arc::new(Mutex::new(0u32));
         // What was written and not yet acknowledged, by id, in order.
         let mut held: Vec<(String, Value)> = Vec::new();
@@ -790,6 +904,10 @@ async fn guest_link(
                     if flags & 2 != 0 { emit(GuestEvent::Doc { bytes: std::mem::take(&mut doc), seq }); }
                     continue;
                 }
+                if kind == K_PIX {
+                    emit(GuestEvent::InkPixels(body));
+                    continue;
+                }
                 if kind != K_JSON { break LinkEnd::Broken; }
                 let Some(m) = unpack_json(&body) else { break LinkEnd::Broken };
                 match m.get("t").and_then(Value::as_str) {
@@ -804,6 +922,7 @@ async fn guest_link(
                     Some("bye") => break LinkEnd::Bye(m["why"].as_str().and_then(ByeWhy::from_name).unwrap_or(ByeWhy::Ended)),
                     Some("pointer") => emit(GuestEvent::Pointer { n: m["n"].as_f64().unwrap_or(0.0), x: m["x"].as_f64().unwrap_or(0.0), y: m["y"].as_f64().unwrap_or(0.0), off: m["off"] == json!(true) }),
                     Some("look") => emit(GuestEvent::Look(m["look"].clone())),
+                    Some("ink") => emit(GuestEvent::Ink(m)),
                     Some("patch") => emit(GuestEvent::Patch { seq: m["seq"].as_u64().unwrap_or(0) as u32, patches: m["patches"].clone() }),
                     _ => {}
                 }

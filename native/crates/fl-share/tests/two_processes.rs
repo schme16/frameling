@@ -9,8 +9,15 @@ use std::time::Duration;
 const CLI: &str = env!("CARGO_BIN_EXE_share_cli");
 
 fn spawn(args: &[&str], direct: Option<&std::path::Path>) -> (Child, Receiver<String>) {
+    spawn_with(args, direct, &[])
+}
+
+fn spawn_with(args: &[&str], direct: Option<&std::path::Path>, env: &[(&str, &str)]) -> (Child, Receiver<String>) {
     let mut c = Command::new(CLI);
     c.args(args).stdout(Stdio::piped()).stderr(Stdio::null());
+    for (k, v) in env {
+        c.env(k, v);
+    }
     match direct {
         Some(d) => c.env("FRAMELING_SHARE_DIRECT", d),
         None => c.env_remove("FRAMELING_SHARE_DIRECT"),
@@ -89,4 +96,55 @@ fn two_processes_share_and_review_over_the_public_relays() {
         return;
     }
     run(false);
+}
+
+/// Two real processes over the loopback: the host draws a line for a second and a half and then a pixel stroke, and the guest must see
+/// the line grow while it is being drawn (not all at once at the end), at a rate that cannot flood the link.
+#[test]
+fn two_processes_see_a_stroke_grow_as_it_is_drawn() {
+    let dir = std::env::temp_dir().join(format!("fl-two-ink-{}", std::process::id()));
+    let book = dir.join("book");
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, _) = drawing(&dir);
+    let (mut host, hrx) = spawn_with(&["host", file.to_str().unwrap()], Some(&book), &[("FL_SHARE_INK", "1")]);
+    let code = wait_for(&hrx, "CODE ")["CODE ".len()..].to_string();
+    let (mut guest, grx) = spawn(&["join", &code, "Sam"], Some(&book));
+    // Everything the guest printed, until the review ends.
+    let mut lines = Vec::new();
+    let end = std::time::Instant::now() + Duration::from_secs(60);
+    while std::time::Instant::now() < end {
+        match grx.recv_timeout(Duration::from_millis(200)) {
+            Ok(l) => {
+                let over = l.starts_with("GUEST Bye");
+                lines.push(l);
+                if over {
+                    break;
+                }
+            }
+            Err(_) => {}
+        }
+    }
+    for c in [&mut host, &mut guest] {
+        let _ = c.kill();
+        let _ = c.wait();
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+
+    // The line: (when it came in ms, how many points it had so far).
+    let ink: Vec<(f64, u32)> = lines.iter().filter_map(|l| l.strip_prefix("INK ")).filter(|r| !r.ends_with("end")).map(|r| {
+        let p: Vec<&str> = r.split(' ').collect();
+        (p[0].parse().unwrap(), p[2].parse().unwrap())
+    }).collect();
+    let ended = lines.iter().position(|l| l.starts_with("INK ") && l.ends_with(" end")).expect("the end of the line");
+    let n_before_end = lines[..ended].iter().filter(|l| l.starts_with("INK ")).count();
+    assert!(n_before_end >= 15, "only {n_before_end} updates arrived while the line was being drawn: {lines:?}");
+    assert!(ink.windows(2).all(|w| w[0].1 <= w[1].1 && w[0].0 <= w[1].0), "the line grows and time goes on: {ink:?}");
+    let (first, last) = (ink.first().unwrap(), ink.last().unwrap());
+    assert!(last.0 - first.0 > 1000.0, "the updates were spread over the stroke, not bunched at the end: {} ms", last.0 - first.0);
+    assert!(last.1 > first.1 + 100, "it grew from {} to {} points", first.1, last.1);
+    // A second and a half of stroke at 25 a second is about 38 messages; a flood would be hundreds.
+    assert!(ink.len() <= 45, "{} messages is too many for a second and a half", ink.len());
+    // The pixel stroke came block by block too, and in order.
+    let pix: Vec<u32> = lines.iter().filter_map(|l| l.strip_prefix("PIX ")).map(|r| r.split(' ').nth(2).unwrap().parse().unwrap()).collect();
+    assert!(pix.len() >= 30 && pix.windows(2).all(|w| w[0] < w[1]), "pixel blocks: {pix:?}");
 }
