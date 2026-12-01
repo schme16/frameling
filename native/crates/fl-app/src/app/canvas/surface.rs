@@ -15,6 +15,8 @@ pub struct Surface {
     target: Option<Target>,
     /// What is being drawn right now (a stroke the pen has not lifted from), on its own transparent picture over the page's.
     live: Option<Target>,
+    /// A second picture of the page, drawn ahead (the page without the shapes about to be moved) and swapped in when it is wanted.
+    spare: Option<Target>,
     /// How long the last draw took to build on the card's side (encoding and submit, not the card's own time), in ms.
     pub last_ms: f64,
     /// The same for the live picture.
@@ -32,7 +34,7 @@ impl Surface {
     pub fn new(state: &RenderState) -> Result<Surface> {
         let name = state.adapter.get_info().name;
         let renderer = GpuRenderer::from_device(state.device.clone(), state.queue.clone(), name).map_err(|e| anyhow!("start the picture's renderer: {e}"))?;
-        Ok(Surface { renderer, state: state.clone(), target: None, live: None, last_ms: 0.0, live_ms: 0.0 })
+        Ok(Surface { renderer, state: state.clone(), target: None, live: None, spare: None, last_ms: 0.0, live_ms: 0.0 })
     }
 
     pub fn adapter(&self) -> &str {
@@ -100,6 +102,30 @@ impl Surface {
         self.renderer.render_to_view(scene, &view)?;
         self.live_ms = t0.elapsed().as_secs_f64() * 1000.0;
         Ok(id)
+    }
+
+    /// Draws the scene into the spare picture, to be swapped in later (`promote_spare`). The page on show is not touched.
+    pub fn draw_spare(&mut self, scene: &Scene) -> Result<()> {
+        let size = (scene.width, scene.height);
+        let mut slot = self.spare.take();
+        Self::make(&self.state, &mut slot, size);
+        self.spare = slot;
+        let view = self.spare.as_ref().unwrap().texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.renderer.render_to_view(scene, &view)?;
+        Ok(())
+    }
+
+    /// Shows the spare picture as the page (what was the page becomes the spare). False if there is none of the page's size.
+    pub fn promote_spare(&mut self) -> bool {
+        let fits = match (&self.spare, &self.target) {
+            (Some(sp), Some(t)) => sp.size == t.size,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if fits {
+            std::mem::swap(&mut self.spare, &mut self.target);
+        }
+        fits
     }
 
     /// The texture egui has for the picture, if one was drawn.

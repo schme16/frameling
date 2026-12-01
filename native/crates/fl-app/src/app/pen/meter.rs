@@ -47,6 +47,10 @@ pub struct Meter {
     pub worst_frame: f64,
     /// How long each frame's work took since the last `restart_frames`, in seconds (the first twenty thousand).
     pub frame_times: Vec<f64>,
+    /// How long between each frame's start and the one before, since the last `restart_frames`, in seconds (what a person sees as
+    /// smoothness: it includes the drawing after the frame's own work, and any wait for the card).
+    pub gaps: Vec<f64>,
+    last_began: Option<f64>,
     pub samples: u64,
     /// The rate the last stroke ran at, held until the next one (the live rate falls to 0 the moment the pen stops).
     held_rate: f64,
@@ -72,8 +76,19 @@ impl Meter {
         }
     }
 
+    /// A frame began at `now` (our clock, seconds): the time since the last one's start is a gap.
+    pub fn began(&mut self, now: f64) {
+        if let Some(last) = self.last_began {
+            if self.gaps.len() < 20_000 {
+                self.gaps.push(now - last);
+            }
+        }
+        self.last_began = Some(now);
+    }
+
     /// Starts the frame counts over (a stroke or a drag begins).
     pub fn restart_frames(&mut self) {
+        self.gaps.clear();
         self.worst_frame = 0.0;
         (self.frames, self.slow_frames) = (0, 0);
         self.frame_times.clear();

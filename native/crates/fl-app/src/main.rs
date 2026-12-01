@@ -28,7 +28,14 @@ fn main() -> eframe::Result {
     // FRAMELING_WINDOW=WxH is the shell's screenshot harness asking for a size.
     let env = std::env::var("FRAMELING_WINDOW").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))));
     let (w, h) = args.size.or(env).unwrap_or((1400.0, 900.0));
+    // FRAMELING_NO_VSYNC=1 shows frames as soon as they are made, for measuring what the app can do apart from the screen's own pace
+    // (a virtual screen under xvfb paces the swap chain; nothing else sets this).
+    let mut wgpu_options = eframe::egui_wgpu::WgpuConfiguration::default();
+    if std::env::var_os("FRAMELING_NO_VSYNC").is_some() {
+        wgpu_options.surface.present_mode = eframe::wgpu::PresentMode::AutoNoVsync;
+    }
     let options = eframe::NativeOptions {
+        wgpu_options,
         renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default().with_inner_size([w, h]).with_title("Frameling"),
         ..Default::default()

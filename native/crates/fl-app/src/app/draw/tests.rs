@@ -572,6 +572,39 @@ fn moving_many_shapes_costs() {
     eprintln!("moving N of 4,000 strokes (MOVE_N, default 280), median ms a frame: the gesture {:.2}, the live shapes {:.2}, the live picture's scene {:.2}, the overlay {:.2}", med(&mut pick), med(&mut live), med(&mut scene), med(&mut over));
 }
 
+/// The page drawn ahead of a move is the page the move asks for: the same shapes left out, under the same name, so the canvas can show it
+/// as it stands; and a small drawing is not drawn ahead at all.
+#[test]
+fn the_page_drawn_ahead_of_a_move_is_the_one_the_move_asks_for() {
+    use crate::app::canvas::compose::leave_tests::crowded;
+    let mut run = Run::new(&crowded(400));
+    let ids: Vec<String> = (0..30).map(|i| format!("s{i}")).collect();
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(ids), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    let (mut cx, draw) = run.cx(1.0);
+    let (_, ahead_ids, name) = draw.move_ahead(cx.store).map(|a| (a.0, a.1, a.2)).expect("400 shapes are worth drawing ahead");
+    assert_eq!(ahead_ids.len(), 30);
+    // Asked again for the same picking, it is the same (and was made once).
+    assert_eq!(draw.move_ahead(cx.store).map(|a| a.2), Some(name));
+    draw.down(Tool::of("select").unwrap(), &mouse(21.0, 20.0), &mut cx);
+    assert_eq!(draw.move_ahead(cx.store).map(|a| a.2), Some(name), "a press on what is picked asks for the same page");
+    draw.move_to(&mouse(80.0, 60.0), &mut cx);
+    match draw.live(cx.store) {
+        Some(Live::Moved { serial, hide, shift: Some(_), .. }) => {
+            assert_eq!(serial, name, "the move names its page as the one drawn ahead");
+            assert_eq!(*hide, *ahead_ids);
+        }
+        _ => panic!("a plain move of whole shapes is a slid picture"),
+    }
+    assert!(draw.move_ahead(cx.store).is_none(), "once it is moving there is nothing to draw ahead");
+    // Another pick is another page.
+    let mut small = Run::new(&crowded(50));
+    small.store.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["s1".into()]), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    small.store.set_ui_with(|u| u.tool = "select".into());
+    let (cx, draw) = small.cx(1.0);
+    assert!(draw.move_ahead(cx.store).is_none(), "a small drawing's page costs nothing to make when the move starts");
+}
+
 fn mouse(x: f64, y: f64) -> ToolPointer {
     ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: 0.0, tilt_x: None, tilt_y: None, twist: None }
 }

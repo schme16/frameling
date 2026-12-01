@@ -227,6 +227,8 @@ pub struct Draw {
     pub requests: Vec<String>,
     /// Something changed that the picture of the stroke needs drawing again for.
     pub live_changed: bool,
+    /// The selection tool has something to get ready in a quiet frame (the host asks for one).
+    pub prep_wanted: bool,
     /// The pixel brush in hand, and its stroke while the pen is down.
     pub dab: dab::Dab,
     /// The text being typed into (`text.rs`).
@@ -282,6 +284,7 @@ impl Default for Draw {
             says: Vec::new(),
             requests: Vec::new(),
             live_changed: false,
+            prep_wanted: false,
             dab: dab::Dab::default(),
             text: text::TextState::default(),
             px: pixel::Pixel::default(),
@@ -391,6 +394,7 @@ impl Draw {
         }
         self.run_cmds(cx);
         self.media_tick();
+        self.prep_wanted = matches!(Tool::of(&cx.store.ui().tool), Some(Tool::Select(_))) && self.prep_select(cx);
         if self.pop.as_ref().is_some_and(|p| p.at.elapsed().as_millis() > 420) {
             self.pop = None;
             self.live_changed = true;
