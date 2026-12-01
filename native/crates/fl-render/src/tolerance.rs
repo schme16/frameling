@@ -102,6 +102,27 @@ pub fn limits_for(c: &Case) -> Limits {
         // The rest of the effects share the maths of the page's own kernels, so what differs is the edge of the shapes under them (a third
         // of the range, as in the edge tier) and, in Colour adjust and Dark corners, a level of rounding.
         n if n.starts_with("fx-") => Limits { tol: Tolerance { max_channel: 32, max_share: 0.0005 }, max_mean: 1.0 },
+        // Particles: many small shapes, so a lot of edge, but each is a plain fill, a thin line or a soft puff, so the difference is only the edge
+        // smoothing (Skia's against ours): up to 24 of 255 on a twinkle, 185 on thin snowflake lines (a one pixel line is all edge), a level or
+        // two on a soft puff. Each case is held a little above what it measures, so a particle a quarter pixel out, or the wrong size or
+        // colour, shows. The pictures with soft puffs have a mean of about a half because every puff's rim is long and faint.
+        "particles-looks-f4" => Limits { tol: Tolerance { max_channel: 80, max_share: 0.0005 }, max_mean: 0.7 },
+        "particles-looks-f10" => Limits { tol: Tolerance { max_channel: 72, max_share: 0.0005 }, max_mean: 0.8 },
+        "particles-looks-f18" => Limits { tol: Tolerance { max_channel: 100, max_share: 0.001 }, max_mean: 0.6 },
+        "particles-sparkle-f2" => Limits { tol: Tolerance { max_channel: 32, max_share: 0.0 }, max_mean: 0.25 },
+        "particles-sparkle-f8" => Limits { tol: Tolerance { max_channel: 16, max_share: 0.0 }, max_mean: 0.04 },
+        "particles-smoke-f0" | "particles-smoke-f12" => Limits { tol: Tolerance { max_channel: 16, max_share: 0.0 }, max_mean: 0.8 },
+        "particles-rain-f0" | "particles-rain-f6" => Limits { tol: Tolerance { max_channel: 24, max_share: 0.0 }, max_mean: 0.12 },
+        "particles-snow-f0" | "particles-snow-f12" => Limits { tol: Tolerance { max_channel: 200, max_share: 0.002 }, max_mean: 1.0 },
+        "particles-confetti-f3" | "particles-confetti-f12" => Limits { tol: Tolerance { max_channel: 64, max_share: 0.0 }, max_mean: 0.3 },
+        "particles-dust-f0" | "particles-dust-f12" => Limits { tol: Tolerance { max_channel: 8, max_share: 0.0 }, max_mean: 0.01 },
+        "particles-transform-f3" => Limits { tol: Tolerance { max_channel: 16, max_share: 0.0 }, max_mean: 0.05 },
+        "particles-transform-f9" => Limits { tol: Tolerance { max_channel: 16, max_share: 0.0 }, max_mean: 0.06 },
+        "particles-transform-f20" => Limits { tol: Tolerance { max_channel: 12, max_share: 0.0 }, max_mean: 0.02 },
+        "particles-symbol-f3" => Limits { tol: Tolerance { max_channel: 32, max_share: 0.0 }, max_mean: 0.08 },
+        "particles-symbol-f9" => Limits { tol: Tolerance { max_channel: 32, max_share: 0.0 }, max_mean: 0.1 },
+        "particles-showcase-f14" => Limits { tol: Tolerance { max_channel: 80, max_share: 0.0005 }, max_mean: 0.6 },
+        "particles-quiet-f3" | "particles-quiet-f9" => Limits { tol: Tolerance { max_channel: 8, max_share: 0.0 }, max_mean: 0.02 },
         // Skia measures the length of a curve roughly, so dashes round a circle drift by up to half a pixel by the far side.
         "linestyle-closed-dash" => Limits { tol: Tolerance { max_channel: 112, max_share: 0.001 }, max_mean: 1.2 },
         // Thousands of hairs: a lot of edge.

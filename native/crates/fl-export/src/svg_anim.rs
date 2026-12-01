@@ -3,14 +3,14 @@
 //! (visibility keyframes that switch exactly on frame boundaries); symbol copies moved by classic tweens are written once and moved
 //! with transform keyframes, one per frame; the camera is a transform on each layer. How layers combine is the still SVG's (`svg.rs`).
 //!
-//! Effects are SVG filters whose settings that change are `<animate>`s switching on each frame (`svg/fx.rs`). Left for later, as in the still SVG: particles and the looks inside a symbol.
+//! Effects are SVG filters whose settings that change are `<animate>`s switching on each frame (`svg/fx.rs`). Left for later, as in the still SVG: the looks inside a symbol.
 
 use crate::svg::{esc, layer_id, n2, n4, op, paint, tint_attr, tint_defs, Ctx};
 use crate::trim_native::{native_trim, trim_span, NativeOptions};
 use fl_doc::camera::{camera_view_at, layer_camera_matrix};
 use fl_doc::folders::layer_tree;
 use fl_doc::jv::{f, f_or, list, s, truthy};
-use fl_doc::pose::{pose_at, Kinds};
+use fl_doc::pose::pose_at;
 use fl_doc::symbols::{is_instance, is_posed, symbol_content, symbol_frame};
 use fl_format::load::Blobs;
 use fl_geom::js::num_to_string;
@@ -245,7 +245,7 @@ impl Ctx<'_> {
     /// One key of a layer over its moments.
     fn cel_svg(&mut self, layer: &Value, cel: &Value, frames: &[usize], doc_frames: &[usize]) -> Vec<String> {
         let doc = self.doc;
-        let kinds = Kinds::new();
+        let kinds = fl_particles::kind::kinds();
         let drawings: Vec<Option<Value>> = doc_frames.iter().map(|fr| pose_at(&kinds, doc, layer, *fr as f64, 0).map(|d| d.into_owned())).collect();
         let mut out: Vec<String> = Vec::new();
         // Frames that show the very same picture share one copy of it.
@@ -398,7 +398,7 @@ pub fn animated_svg_export(doc: &Value, blobs: &Blobs, opts: &AnimatedSvgOptions
     let all_frames: Vec<usize> = (0..count).map(|i| from + order.map_or(i, |o| o[i])).collect();
     let views: Vec<Option<Value>> = all_frames.iter().map(|fr| camera_view_at(doc, *fr as f64)).collect();
     let state = AnimState { count, duration: count as f64 / fps, looping: opts.r#loop, from, to, all_frames, views, styles: Vec::new(), n: 0 };
-    let mut cx = Ctx { doc, blobs, frame: from as f64, kinds: Kinds::new(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: Some(state) };
+    let mut cx = Ctx { doc, blobs, frame: from as f64, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: Some(state), shared: Some(crate::svg::Shared::default()) };
     let tree = layer_tree(doc);
     let include = |l: &Value| truthy(l.get("visible")) && !truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);
@@ -416,6 +416,7 @@ pub fn animated_svg_export(doc: &Value, blobs: &Blobs, opts: &AnimatedSvgOptions
     let styles = cx.anim.take().map(|a| a.styles).unwrap_or_default();
     let style = if styles.is_empty() { String::new() } else { format!("<style>\n{}\n</style>\n", styles.join("\n")) };
     let mut defs = cx.defs.clone();
+    defs.extend(cx.shared.as_ref().map(crate::svg::Shared::defs).unwrap_or_default());
     let joined = format!("{content}{}", defs.join(""));
     defs.extend(tint_defs(&joined));
     let defs_block = if defs.is_empty() { String::new() } else { format!("<defs>\n{}\n</defs>\n", defs.join("\n")) };

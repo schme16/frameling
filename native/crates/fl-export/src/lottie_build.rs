@@ -4,7 +4,7 @@
 //!
 //! Left for later, and said in the notes that come back: effects that Lottie has no word for baked into pictures (they need the
 //! renderer's pictures, so they are left out), Shadow's room (an invisible shape that stops a player cutting the shadow off),
-//! text and particles (the text and particle kinds' own exports), and layers on bones (the rig).
+//! text (its own export), and layers on bones (the rig).
 
 use crate::lottie::*;
 use fl_doc::camera::{active_camera, camera_view_at, camera_view_on, clamp_zoom, depth_anchor, depth_scale, parallax_factor};
@@ -707,10 +707,23 @@ fn layer_pieces(ctx: &mut Ctx, layer: &Value, from: f64, to: f64, offset: f64, w
 
 // ---------------------------------------------------------------- sprites: a line that only draws itself, a line with a style
 
+mod particles;
+
 #[derive(Clone)]
 enum Item {
     Shape(Value),
     Look(ShapeLook),
+    /// A symbol used as a particle sprite, on one frame.
+    Sym(SymSprite),
+}
+
+#[derive(Clone)]
+struct SymSprite {
+    symbol_id: String,
+    m: [f64; 6],
+    alpha: f64,
+    /// The symbol's own frame.
+    inner: f64,
 }
 
 fn expand_line(tints: &[Tint], frames: &[&Value]) -> Vec<Vec<Vec<Item>>> {
@@ -766,6 +779,10 @@ fn expand_sprites(ctx: &mut Ctx, shapes: &[Vec<Value>]) -> Vec<Vec<Item>> {
     for k in 0..n {
         let col: Vec<&Value> = shapes.iter().map(|l| &l[k]).collect();
         let ty = s(col[0], "type").unwrap_or("");
+        if ty == "particles" {
+            cols.push(particles::particles_to_lottie(&ctx.tints, &col));
+            continue;
+        }
         if !matches!(ty, "stroke" | "fill" | "path" | "instance") {
             ctx.note(format!("{} shapes were left out of the Lottie file for now.", ty));
         }
@@ -822,6 +839,7 @@ fn vector_runs(ctx: &mut Ctx, layer: &Value, cel: &Value, frames: &[f64], raw_sh
             let looks: Vec<ShapeLook> = items.iter().map(|list| match &list[*k] {
                 Item::Look(l) => l.clone(),
                 Item::Shape(sh) => look_of(sh, &ctx.tints, still),
+                Item::Sym(_) => ShapeLook::default(),
             }).collect();
             shape_group(&looks, &times, &format!("Shape {}", k + 1))
         }).collect();
@@ -841,6 +859,27 @@ fn vector_runs(ctx: &mut Ctx, layer: &Value, cel: &Value, frames: &[f64], raw_sh
     let pairs: Vec<Option<usize>> = if to_d.is_some_and(|d| s(d, "kind") == Some("vector")) { pair_instances(&from_inst, &to_inst) } else { vec![] };
     let mut inst_index = 0;
     for k in 0..n {
+        if let Item::Sym(s0) = &items[0][k] {
+            // A particle that is a symbol: a precomp layer of the symbol, moved, turned and faded by the particle.
+            flush(ctx, &mut run, &mut out);
+            let sps: Vec<&SymSprite> = items.iter().filter_map(|l| match &l[k] { Item::Sym(x) => Some(x), _ => None }).collect();
+            let Some(c) = symbol_content(doc, &s0.symbol_id) else { continue };
+            let tints = ctx.tints.clone();
+            let Some(rf) = symbol_asset(ctx, &s0.symbol_id, &tints) else { continue };
+            let origin = fl_doc::symbols::origin_of(c.def);
+            let ts: Vec<Value> = sps.iter().map(|x| decompose(&x.m, origin)).collect();
+            let g = |t: &Value, k: &str| f(t, k);
+            let mut ks = o(vec![("a", stat_n(&[r3(origin.0 + ctx.pad), r3(origin.1 + ctx.pad)]))]);
+            set(&mut ks, "p", position_track(&ts.iter().map(|t| vec![r3(g(t, "x")), r3(g(t, "y"))]).collect::<Vec<_>>(), &times, POS_TOL));
+            set(&mut ks, "s", smooth_n(&ts.iter().map(|t| vec![r3(g(t, "scaleX") * 100.0), r3(g(t, "scaleY") * 100.0)]).collect::<Vec<_>>(), &times, SCALE_TOL));
+            set(&mut ks, "r", smooth_1(&unwrapped(&ts.iter().map(|t| r3(g(t, "rotation"))).collect::<Vec<_>>()), &times, ANGLE_TOL));
+            set(&mut ks, "sk", smooth_1(&ts.iter().map(|t| r3(-g(t, "skew"))).collect::<Vec<_>>(), &times, ANGLE_TOL));
+            set(&mut ks, "sa", stat_1(0.0));
+            set(&mut ks, "o", smooth_1(&sps.iter().map(|x| r3(x.alpha * 100.0)).collect::<Vec<_>>(), &times, OPACITY_TOL));
+            let vals: Vec<Json> = sps.iter().map(|x| num(r3((x.inner + 0.001) / f(doc, "fps")))).collect();
+            out.push(precomp_layer(ctx, &rf, track(&vals, &times, false), ks, ip, op_end));
+            continue;
+        }
         let is_inst = matches!(&items[0][k], Item::Shape(sh) if is_instance(sh));
         if !is_inst {
             run.push(k);
@@ -851,7 +890,7 @@ fn vector_runs(ctx: &mut Ctx, layer: &Value, cel: &Value, frames: &[f64], raw_sh
         inst_index += 1;
         let insts: Vec<Value> = items.iter().map(|l| match &l[k] {
             Item::Shape(sh) => sh.clone(),
-            Item::Look(_) => Value::Null,
+            Item::Look(_) | Item::Sym(_) => Value::Null,
         }).collect();
         let first = &insts[0];
         let symbol_id = s(first, "symbolId").unwrap_or("").to_string();
@@ -1404,7 +1443,7 @@ pub fn lottie_export(doc: &Value, blobs: &Blobs, opts: &LottieOptions) -> Lottie
     let to = opts.range.map_or(length - 1.0, |r| r.1).min(length - 1.0);
     let count = (to - from + 1.0) as usize;
     let pad = f(doc, "width").max(f(doc, "height")) * 2.0;
-    let mut ctx = Ctx { doc, blobs, kinds: Kinds::new(), assets: vec![], symbol_assets: HashMap::new(), shared: HashMap::new(), images: HashMap::new(), pad, tints: vec![], notes: vec![], comps: 0, symbol_layers: None, bake_soft: opts.soft_as_pictures };
+    let mut ctx = Ctx { doc, blobs, kinds: fl_particles::kind::kinds(), assets: vec![], symbol_assets: HashMap::new(), shared: HashMap::new(), images: HashMap::new(), pad, tints: vec![], notes: vec![], comps: 0, symbol_layers: None, bake_soft: opts.soft_as_pictures };
     let _ = ctx.bake_soft;
     let tree = layer_tree(doc);
     let include = |l: &Value| truthy(l.get("visible")) && !truthy(l.get("reference")) && s(l, "kind") != Some("camera");

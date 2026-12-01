@@ -127,7 +127,18 @@
   "fx-shape": "docs/fx-shape.frameling",
   "fx-mask-soft": "docs/fx-mask-soft.frameling",
   "fx-tooth-layer": "docs/fx-tooth-layer.frameling",
-  "fx-symbol": "docs/fx-symbol.frameling"
+  "fx-symbol": "docs/fx-symbol.frameling",
+  "particles-looks": "docs/particles-looks.frameling",
+  "particles-sparkle": "docs/particles-sparkle.frameling",
+  "particles-smoke": "docs/particles-smoke.frameling",
+  "particles-rain": "docs/particles-rain.frameling",
+  "particles-snow": "docs/particles-snow.frameling",
+  "particles-confetti": "docs/particles-confetti.frameling",
+  "particles-dust": "docs/particles-dust.frameling",
+  "particles-transform": "docs/particles-transform.frameling",
+  "particles-symbol": "docs/particles-symbol.frameling",
+  "particles-quiet": "docs/particles-quiet.frameling",
+  "particles-showcase": "docs/particles-showcase.frameling"
  },
  "cases": [
   {
@@ -2889,6 +2900,420 @@
    "height": 96,
    "png": "fx-symbol.png",
    "rgbaFnv": "77a714c5"
+  },
+  {
+   "name": "particles-looks-f4",
+   "group": "particles",
+   "doc": "particles-looks",
+   "frame": 4,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Every look a particle can have, as a burst of fourteen: dot, soft puff, square, star, twinkle, streak, paper bit and snowflake.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-looks-f4.png",
+   "rgbaFnv": "4448663a"
+  },
+  {
+   "name": "particles-looks-f10",
+   "group": "particles",
+   "doc": "particles-looks",
+   "frame": 10,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Every look a particle can have, as a burst of fourteen: dot, soft puff, square, star, twinkle, streak, paper bit and snowflake.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-looks-f10.png",
+   "rgbaFnv": "c7a71387"
+  },
+  {
+   "name": "particles-looks-f18",
+   "group": "particles",
+   "doc": "particles-looks",
+   "frame": 18,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "Every look a particle can have, as a burst of fourteen: dot, soft puff, square, star, twinkle, streak, paper bit and snowflake.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-looks-f18.png",
+   "rgbaFnv": "0452b5f3"
+  },
+  {
+   "name": "particles-sparkle-f2",
+   "group": "particles",
+   "doc": "particles-sparkle",
+   "frame": 2,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The sparkle burst preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-sparkle-f2.png",
+   "rgbaFnv": "552ca543"
+  },
+  {
+   "name": "particles-sparkle-f8",
+   "group": "particles",
+   "doc": "particles-sparkle",
+   "frame": 8,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The sparkle burst preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-sparkle-f8.png",
+   "rgbaFnv": "609646fa"
+  },
+  {
+   "name": "particles-smoke-f0",
+   "group": "particles",
+   "doc": "particles-smoke",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The smoke preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-smoke-f0.png",
+   "rgbaFnv": "2e873a09"
+  },
+  {
+   "name": "particles-smoke-f12",
+   "group": "particles",
+   "doc": "particles-smoke",
+   "frame": 12,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The smoke preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-smoke-f12.png",
+   "rgbaFnv": "f9904af5"
+  },
+  {
+   "name": "particles-rain-f0",
+   "group": "particles",
+   "doc": "particles-rain",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The rain preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-rain-f0.png",
+   "rgbaFnv": "51cc0ef3"
+  },
+  {
+   "name": "particles-rain-f6",
+   "group": "particles",
+   "doc": "particles-rain",
+   "frame": 6,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The rain preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-rain-f6.png",
+   "rgbaFnv": "503de55e"
+  },
+  {
+   "name": "particles-snow-f0",
+   "group": "particles",
+   "doc": "particles-snow",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The snow preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-snow-f0.png",
+   "rgbaFnv": "66983ac8"
+  },
+  {
+   "name": "particles-snow-f12",
+   "group": "particles",
+   "doc": "particles-snow",
+   "frame": 12,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The snow preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-snow-f12.png",
+   "rgbaFnv": "52e5bac5"
+  },
+  {
+   "name": "particles-confetti-f3",
+   "group": "particles",
+   "doc": "particles-confetti",
+   "frame": 3,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The confetti preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-confetti-f3.png",
+   "rgbaFnv": "0fd949ad"
+  },
+  {
+   "name": "particles-confetti-f12",
+   "group": "particles",
+   "doc": "particles-confetti",
+   "frame": 12,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The confetti preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-confetti-f12.png",
+   "rgbaFnv": "811deeaf"
+  },
+  {
+   "name": "particles-dust-f0",
+   "group": "particles",
+   "doc": "particles-dust",
+   "frame": 0,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The dust preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-dust-f0.png",
+   "rgbaFnv": "82f04dd6"
+  },
+  {
+   "name": "particles-dust-f12",
+   "group": "particles",
+   "doc": "particles-dust",
+   "frame": 12,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "The dust preset, as it comes.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-dust-f12.png",
+   "rgbaFnv": "d2ab6831"
+  },
+  {
+   "name": "particles-transform-f3",
+   "group": "particles",
+   "doc": "particles-transform",
+   "frame": 3,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "A box emitter turned 30 degrees, squashed and skewed, with a cap of 20 particles, a stop after half a second and see-through colours.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-transform-f3.png",
+   "rgbaFnv": "ee7f5ef9"
+  },
+  {
+   "name": "particles-transform-f9",
+   "group": "particles",
+   "doc": "particles-transform",
+   "frame": 9,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "A box emitter turned 30 degrees, squashed and skewed, with a cap of 20 particles, a stop after half a second and see-through colours.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-transform-f9.png",
+   "rgbaFnv": "b4ac5b24"
+  },
+  {
+   "name": "particles-transform-f20",
+   "group": "particles",
+   "doc": "particles-transform",
+   "frame": 20,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "A box emitter turned 30 degrees, squashed and skewed, with a cap of 20 particles, a stop after half a second and see-through colours.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-transform-f20.png",
+   "rgbaFnv": "80d0c483"
+  },
+  {
+   "name": "particles-symbol-f3",
+   "group": "particles",
+   "doc": "particles-symbol",
+   "frame": 3,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "A little animated symbol (a ball that turns into a square) standing in for each particle.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-symbol-f3.png",
+   "rgbaFnv": "e248f9d4"
+  },
+  {
+   "name": "particles-symbol-f9",
+   "group": "particles",
+   "doc": "particles-symbol",
+   "frame": 9,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "A little animated symbol (a ball that turns into a square) standing in for each particle.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-symbol-f9.png",
+   "rgbaFnv": "81dce35b"
+  },
+  {
+   "name": "particles-quiet-f3",
+   "group": "particles",
+   "doc": "particles-quiet",
+   "frame": 3,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "An emitter at no opacity (draws nothing) beside a thin trickle of smoke.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-quiet-f3.png",
+   "rgbaFnv": "1c3bb5aa"
+  },
+  {
+   "name": "particles-quiet-f9",
+   "group": "particles",
+   "doc": "particles-quiet",
+   "frame": 9,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "An emitter at no opacity (draws nothing) beside a thin trickle of smoke.",
+   "width": 320,
+   "height": 200,
+   "png": "particles-quiet-f9.png",
+   "rgbaFnv": "a3ad36bc"
+  },
+  {
+   "name": "particles-showcase-f14",
+   "group": "particles",
+   "doc": "particles-showcase",
+   "frame": 14,
+   "scale": 1,
+   "options": {},
+   "tolerance": {
+    "maxChannel": 56,
+    "maxShare": 0.1
+   },
+   "phase": 3,
+   "note": "All six effects at once on one wide page: dust, rain, snow, smoke, sparkles and confetti.",
+   "width": 384,
+   "height": 216,
+   "png": "particles-showcase-f14.png",
+   "rgbaFnv": "ce38b402"
   }
  ],
  "skipped": [
@@ -2899,10 +3324,6 @@
   {
    "name": "layerFilter option",
    "why": "It is a function, so it cannot be written down in cases.json. Its effect is the same as hiding layers, which layer-hidden covers."
-  },
-  {
-   "name": "text, particles",
-   "why": "Phase 8 (text and particles are not drawn by the native renderer yet)."
   },
   {
    "name": "reference layers and layer pictures",

@@ -25,7 +25,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
         "text.toShapes",
         Handler::new(move || {
             let Ok(mut s) = st.try_borrow_mut() else { return };
-            let said = ops::convert_selected(&mut s, &fl_text::kind::kinds());
+            let said = ops::convert_selected(&mut s, &fl_particles::kind::kinds());
             if !said.is_empty() {
                 q.toast(&said, ToastOpts::default());
             }

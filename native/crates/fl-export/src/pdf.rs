@@ -4,7 +4,7 @@
 //! picture with its alpha. One page per frame. Streams are Flate compressed.
 //!
 //! The text of every object (the page's drawing operators, the layers, the transparency groups, the shadings) is held to today's.
-//! Left for later: text and particles (their own exports), layers on bones, the Illustrator extras, and a symbol's own looks.
+//! Left for later: text (its own export), layers on bones, the Illustrator extras, and a symbol's own looks.
 
 use crate::lottie::{get_f, js};
 use crate::lottie_build::{effect_active, layer_has_shape_fx};
@@ -643,6 +643,8 @@ impl Default for Content {
 
 // ---------------------------------------------------------------- drawing a frame
 
+mod particles;
+
 /// What one frame's drawing needs to know.
 struct Frame<'a> {
     w: PdfWriter,
@@ -696,8 +698,12 @@ impl Frame<'_> {
             }
             return;
         }
+        if ty == "particles" {
+            self.draw_particles(cx, sh);
+            return;
+        }
         if !matches!(ty, "stroke" | "fill" | "path") {
-            self.note("Text and particles were left out of the PDF for now.");
+            self.note("Text was left out of the PDF for now.");
             return;
         }
         let washes = self.washes.clone();
@@ -1199,7 +1205,7 @@ pub fn write_pdf(doc: &Value, blobs: &Blobs, opts: &PdfOptions, progress: &dyn F
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));
     // Pictures of flattened layers are drawn at twice the page size (at least the stage size), so they print sharp.
     let picture_scale = 4.0f64.min(1.0f64.max(opts.scale * 2.0)).min(8192.0 / dw.max(dh));
-    let mut fr = Frame { w: PdfWriter::new(), doc, blobs, kinds: Kinds::new(), frame: 0.0, washes: vec![], view: None, picture_scale, crisp: opts.crisp, notes: vec![], cpu_threads: opts.threads };
+    let mut fr = Frame { w: PdfWriter::new(), doc, blobs, kinds: fl_particles::kind::kinds(), frame: 0.0, washes: vec![], view: None, picture_scale, crisp: opts.crisp, notes: vec![], cpu_threads: opts.threads };
     let exported: Vec<Value> = list(doc, "layers").iter().filter(|l| !truthy(l.get("reference")) && s(l, "kind") != Some("camera")).cloned().collect();
     let shown = with(doc, "layers", Value::Array(exported));
     let mut pages: Vec<(String, f64, f64)> = Vec::new();
@@ -1217,7 +1223,7 @@ pub fn write_pdf(doc: &Value, blobs: &Blobs, opts: &PdfOptions, progress: &dyn F
             fr.w.end_layer();
         }
         fr.view = camera_view_at(doc, *frame as f64);
-        let kinds = Kinds::new();
+        let kinds = fl_particles::kind::kinds();
         let units = flat_plan(&kinds, doc, &shown, *frame as f64);
         for u in &units {
             draw_unit(&mut fr, &mut cx, u, &shown);

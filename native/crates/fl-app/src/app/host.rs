@@ -172,6 +172,8 @@ impl App {
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         dock.plug(Box::new(crate::app::effects::EffectsPanel::new(hub.clone())));
         crate::app::effects::commands::register(&mut shell.commands, &store, &hub, &dock.model);
+        dock.plug(Box::new(crate::app::particles::panel::ParticlesPanel::new()));
+        crate::app::particles::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &dock.model);
         dock.plug(Box::new(crate::app::history::HistoryPanel));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         // Bones: the commands, the Rig panel and the tools' options (the tools themselves are fed from the pen, below).
