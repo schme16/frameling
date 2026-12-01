@@ -31,7 +31,7 @@ pub fn direction_name(d: Dir) -> &'static str {
     }
 }
 
-fn clean_repeat(v: Option<&Value>) -> Option<f64> {
+pub(crate) fn clean_repeat(v: Option<&Value>) -> Option<f64> {
     let x = v?.as_f64()?;
     if !x.is_finite() {
         return None;

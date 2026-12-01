@@ -37,7 +37,7 @@ pub fn n2(v: f64) -> String {
     clean_zero(js_round(v * 100.0) / 100.0)
 }
 
-fn op(v: f64) -> String {
+pub(crate) fn op(v: f64) -> String {
     num_to_string(js_round(v * 1000.0) / 1000.0)
 }
 
@@ -61,7 +61,7 @@ pub fn split_color(c: &str) -> (String, f64) {
     (format!("#{}", &h[..h.len().min(6)]), 1.0)
 }
 
-fn paint(attr: &str, color: &str, opacity: f64) -> String {
+pub(crate) fn paint(attr: &str, color: &str, opacity: f64) -> String {
     let (c, alpha) = split_color(color);
     let o = alpha * opacity;
     let mut out = format!(" {attr}=\"{}\"", esc(&c));
@@ -277,16 +277,18 @@ impl Default for SvgOptions {
     }
 }
 
-struct Ctx<'a> {
-    doc: &'a Value,
-    blobs: &'a Blobs,
-    frame: f64,
-    kinds: Kinds,
-    defs: Vec<String>,
-    notes: Vec<String>,
-    ids: HashSet<String>,
-    uid_n: u32,
-    view: Option<Value>,
+pub(crate) struct Ctx<'a> {
+    pub(crate) doc: &'a Value,
+    pub(crate) blobs: &'a Blobs,
+    pub(crate) frame: f64,
+    pub(crate) kinds: Kinds,
+    pub(crate) defs: Vec<String>,
+    pub(crate) notes: Vec<String>,
+    pub(crate) ids: HashSet<String>,
+    pub(crate) uid_n: u32,
+    pub(crate) view: Option<Value>,
+    /// Set while writing the moving SVG: layers are written through `anim_body` instead.
+    pub(crate) anim: Option<crate::svg_anim::AnimState>,
 }
 
 /// A layer name made safe as an id, unique among `used`.
@@ -328,7 +330,7 @@ impl<'a> Ctx<'a> {
         id
     }
 
-    fn note(&mut self, text: String) {
+    pub(crate) fn note(&mut self, text: String) {
         if !self.notes.contains(&text) {
             self.notes.push(text);
         }
@@ -342,7 +344,7 @@ impl<'a> Ctx<'a> {
         format!(" {attr}=\"url(#{id})\"{}", if opacity < 1.0 { format!(" {attr}-opacity=\"{}\"", op(opacity)) } else { String::new() })
     }
 
-    fn shape_to_svg(&mut self, sh: &Value) -> String {
+    pub(crate) fn shape_to_svg(&mut self, sh: &Value) -> String {
         if list(sh, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) && s(sh, "type") != Some("stroke") {
             self.note("Effects on a shape were left out of the SVG for now.".into());
         }
@@ -480,7 +482,7 @@ impl<'a> Ctx<'a> {
         out
     }
 
-    fn posed_layer_svg(&mut self, l: &Value) -> String {
+    pub(crate) fn posed_layer_svg(&mut self, l: &Value) -> String {
         let Some(dr) = l.get("drawing") else { return String::new() };
         let ps = f_or(l, "pixelSize", 1.0);
         if let Some(mesh) = l.get("mesh").filter(|m| !m.is_null()) {
@@ -498,7 +500,7 @@ impl<'a> Ctx<'a> {
         parts.concat()
     }
 
-    fn instance_to_svg(&mut self, sh: &Value) -> String {
+    pub(crate) fn instance_to_svg(&mut self, sh: &Value) -> String {
         let posed = &sh["posed"];
         let opacity = f_or(sh, "opacity", 1.0);
         let mut inner: Vec<String> = Vec::new();
@@ -560,7 +562,7 @@ impl<'a> Ctx<'a> {
 
     // ------------------------------------------------------------ layers
 
-    fn drawing_to_svg(&mut self, layer: &Value, d: &Value, frame: f64) -> Vec<String> {
+    pub(crate) fn drawing_to_svg(&mut self, layer: &Value, d: &Value, frame: f64) -> Vec<String> {
         let ps = if s(layer, "kind") == Some("vector") || s(layer, "kind").is_none() { 1.0 } else { f_or(layer, "pixelSize", 1.0) };
         match s(d, "kind") {
             Some("pixel") => self.pixel_rects(d, if s(layer, "kind") == Some("pixel") { f_or(layer, "pixelSize", 1.0) } else { 1.0 }),
@@ -589,6 +591,9 @@ impl<'a> Ctx<'a> {
 
     /// A layer's content: its drawings and camera move, without its own opacity, blend or effects.
     fn body(&mut self, layer: &Value) -> String {
+        if self.anim.is_some() {
+            return self.anim_body(layer);
+        }
         let mut ids = std::mem::take(&mut self.ids);
         let id = layer_id(s(layer, "name").unwrap_or(""), &mut ids, "layer");
         self.ids = ids;
@@ -707,7 +712,7 @@ impl<'a> Ctx<'a> {
         look_group(&parts.concat(), &Look { opacity: Some(opacity), blend, ..Look::default() })
     }
 
-    fn level(&mut self, steps: &[PStep]) -> String {
+    pub(crate) fn level(&mut self, steps: &[PStep]) -> String {
         let mut acc = String::new();
         for st in steps {
             match st {
@@ -769,7 +774,7 @@ fn look_group(inner: &str, look: &Look) -> String {
     if a.is_empty() { inner.to_string() } else { format!("<g{a}>{inner}</g>") }
 }
 
-fn tint_attr(tint: Option<&Value>) -> String {
+pub(crate) fn tint_attr(tint: Option<&Value>) -> String {
     let Some(t) = tint.filter(|t| t.is_object() && f_or(t, "amount", 0.0) > 0.0) else { return String::new() };
     let (c, alpha) = split_color(s(t, "color").unwrap_or("#000000"));
     let a = js_round((f_or(t, "amount", 0.0) * alpha).min(1.0) * 1000.0);
@@ -777,7 +782,7 @@ fn tint_attr(tint: Option<&Value>) -> String {
 }
 
 /// The tint filters a finished SVG refers to (`url(#tint-rrggbb-aaaa)`), as <filter> definitions.
-fn tint_defs(svg: &str) -> Vec<String> {
+pub(crate) fn tint_defs(svg: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut rest = svg;
     while let Some(i) = rest.find("url(#tint-") {
@@ -860,7 +865,7 @@ pub fn frame_svg_export(doc: &Value, blobs: &Blobs, frame: f64, opts: SvgOptions
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));
     let w = js_round(dw * opts.scale).max(1.0);
     let h = js_round(dh * opts.scale).max(1.0);
-    let mut cx = Ctx { doc, blobs, frame, kinds: Kinds::new(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame) };
+    let mut cx = Ctx { doc, blobs, frame, kinds: Kinds::new(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame), anim: None };
     let tree = layer_tree(doc);
     let include = |l: &Value| jv::truthy(l.get("visible")) && !jv::truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);

@@ -53,15 +53,15 @@ pub const FORMATS: &[FormatInfo] = &[
     FormatInfo { popular: Some(3), baked: true, stills: true, live: true, ..f("pngseq", "PNG sequence", ".zip", "Video editors and other tools that want one picture per frame.", "grid", "zip", true, true) },
     FormatInfo { live: true, ..f("svg", "SVG drawing", "This frame", "Vector art that stays sharp at any size.", "image", "svg", false, true) },
     FormatInfo { popular: Some(4), live: true, ..f("sheet", "Sprite sheet", "For games", "Godot, Unity, Phaser, PixiJS or a web page: every frame on one picture.", "grid", "png", true, true) },
-    FormatInfo { baked: true, loops: true, ..f("lottie", "Lottie animation", "JSON", "Apps and websites: a small vector animation that plays at any size.", "play", "json", true, true) },
-    FormatInfo { baked: true, loops: true, ..f("svganim", "Moving SVG", "Animated SVG", "A web page or an <img> tag: one file that plays by itself, sharp at any size.", "image", "svg", true, true) },
+    FormatInfo { baked: true, loops: true, live: true, ..f("lottie", "Lottie animation", "JSON", "Apps and websites: a small vector animation that plays at any size.", "play", "json", true, true) },
+    FormatInfo { baked: true, loops: true, live: true, ..f("svganim", "Moving SVG", "Animated SVG", "A web page or an <img> tag: one file that plays by itself, sharp at any size.", "image", "svg", true, true) },
     FormatInfo { video: true, baked: true, later: VIDEO_LATER, ..f("prores", "ProRes video", ".mov 4444", "Video editors (Premiere, Final Cut, Resolve), with a see-through background.", "film", "mov", true, true) },
     FormatInfo { ..f("psd", "Photoshop layers", "PSD", "This frame with every layer kept: names, blend modes, folders.", "layers", "psd", false, true) },
-    FormatInfo { baked: true, stills: true, ..f("pdf", "PDF", "Vector", "Printing and sharing sharp vector art. A page per frame, layers kept.", "vector", "pdf", true, true) },
+    FormatInfo { baked: true, stills: true, live: true, ..f("pdf", "PDF", "Vector", "Printing and sharing sharp vector art. A page per frame, layers kept.", "vector", "pdf", true, true) },
     FormatInfo { ..f("ai", "Illustrator", ".ai", "Opens in Adobe Illustrator with real layers and every shape editable.", "vector", "ai", true, true) },
     FormatInfo { live: true, name_suffix: Some("-icons"), ..f("icons", "App icon set", ".zip", "An icon at every size: PNGs, a Windows .ico, a Mac .icns and the phone sizes.", "grid", "zip", false, true) },
     FormatInfo { live: true, name_suffix: Some("-favicon"), ..f("favicon", "Favicon set", ".zip", "The icon files a website needs, with the lines to paste into the page.", "image", "zip", false, true) },
-    FormatInfo { baked: true, stills: true, name_suffix: Some("-stickers"), ..f("stickers", "Sticker and emoji pack", ".zip", "Slack, Teams, Discord, Telegram, WhatsApp, Signal, iMessage and LINE sizes, a folder for each.", "grid", "zip", true, true) },
+    FormatInfo { baked: true, stills: true, live: true, name_suffix: Some("-stickers"), ..f("stickers", "Sticker and emoji pack", ".zip", "Slack, Teams, Discord, Telegram, WhatsApp, Signal, iMessage and LINE sizes, a folder for each.", "grid", "zip", true, true) },
     FormatInfo { baked: true, stills: true, live: true, name_suffix: Some("-contact-sheet"), no_alpha_why: "A contact sheet is a page of pictures, so each picture has a background (the page colour, or white).", ..f("contact", "Contact sheet", "All frames", "Every frame on one numbered page, for a review or a quick look.", "grid", "png", true, false) },
 ];
 
@@ -225,6 +225,9 @@ pub struct ExportSettings {
     pub dot_lottie_version: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lottie_soft: Option<String>,
+    /// Stickers: the apps picked, as a comma list (missing = every app).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sticker_for: Option<String>,
 }
 
 /// `IconParts` in icons.ts: which parts of an app icon set to make.
@@ -269,6 +272,7 @@ impl Default for ExportSettings {
             lottie_file: None,
             dot_lottie_version: None,
             lottie_soft: None,
+            sticker_for: None,
         }
     }
 }

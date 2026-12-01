@@ -189,7 +189,7 @@ mod tests {
         let s = repaired(&last, &doc());
         assert_eq!((s.range, s.clip_id.as_deref(), s.scale), (RangeKind::Clip, Some("a"), 2.0));
         // A format this version doesn't make yet starts the drawing's own way.
-        let pdf = ExportSettings { format: "pdf".into(), ..Default::default() };
+        let pdf = ExportSettings { format: "ai".into(), ..Default::default() };
         assert_eq!(repaired(&pdf, &doc()).format, default_settings(&doc()).format);
     }
 

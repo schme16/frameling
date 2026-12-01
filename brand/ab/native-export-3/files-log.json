@@ -1,0 +1,56 @@
+{
+ "native": {
+  "lottie": {
+   "out": "wrote /tmp/tmpq5b43zxu/native/lottie/kitchen.json (1 file, 24 frames, 320 x 192, 67 KB, 55 ms)",
+   "seconds": 0.212
+  },
+  "dotlottie": {
+   "out": "wrote /tmp/tmpq5b43zxu/native/dotlottie/kitchen.lottie (1 file, 24 frames, 320 x 192, 9 KB, 53 ms)",
+   "seconds": 0.201
+  },
+  "svganim": {
+   "out": "wrote /tmp/tmpq5b43zxu/native/svganim/kitchen.svg (1 file, 24 frames, 320 x 192, 23 KB, 7 ms)",
+   "seconds": 0.105
+  },
+  "pdf": {
+   "out": "wrote /tmp/tmpq5b43zxu/native/pdf/kitchen.pdf (1 file, 1 frame, 320 x 192, 15 KB, 31 ms)\nA tile map inside a symbol was left out of the PDF for now.",
+   "seconds": 0.185
+  },
+  "stickers": {
+   "out": "wrote /tmp/tmpq5b43zxu/native/stickers/kitchen.zip (1 file, 1 frame, 320 x 192, 18 KB, 53 ms)",
+   "seconds": 0.156
+  }
+ },
+ "electron": {
+  "lottie": {
+   "outcome": "done",
+   "ms": 80,
+   "progress": 1,
+   "wall": 80
+  },
+  "dotlottie": {
+   "outcome": "done",
+   "ms": 22,
+   "progress": 1,
+   "wall": 24
+  },
+  "svganim": {
+   "outcome": "done",
+   "ms": 8,
+   "progress": 1,
+   "wall": 8
+  },
+  "pdf": {
+   "outcome": "done",
+   "ms": 89,
+   "progress": 2,
+   "wall": 89
+  },
+  "stickers": {
+   "outcome": "done",
+   "ms": 109,
+   "progress": 4,
+   "wall": 110
+  }
+ }
+}

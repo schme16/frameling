@@ -28,7 +28,7 @@ pub fn alpha_support(d: &Dialog, info: &FormatInfo) -> (bool, &'static str) {
 /// What picking a card does to the settings besides the format (`picked` in `builtin.ts`).
 pub fn picked(d: &mut Dialog, id: &str) {
     match id {
-        "contact" | "icons" | "favicon" => d.st.scale = 1.0,
+        "contact" | "icons" | "favicon" | "stickers" => d.st.scale = 1.0,
         "mp4" | "webm" => {
             if d.st.range == fl_export::settings::RangeKind::Frame {
                 d.st.range = fl_export::settings::RangeKind::All;
@@ -55,7 +55,7 @@ fn quality_slider(ui: &mut Ui, cx: &Cx, id: &str, value: u32, enabled: bool) -> 
     out.value.map(|v| v.round().clamp(1.0, 100.0) as u32)
 }
 
-fn fit_pick(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32, square: bool) {
+pub(super) fn fit_pick(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32, square: bool) {
     let v = if d.st.icon_fit.as_deref() == Some("fill") { "fill" } else { "fit" };
     if let Some(n) = seg(ui, cx, "icon-fit", w, &[("fit", "Show it all"), ("fill", "Fill the square")], v) {
         d.st.icon_fit = (n == "fill").then_some(n);
@@ -226,6 +226,10 @@ pub fn summary(d: &Dialog, plan: &Plan) -> Option<String> {
         "favicon" => {
             let f = plan_favicon();
             Some(format!("{} files in a zip, {} to {} pixels, from frame {}", f.pngs.len() + 4, f.sizes.first()?, f.sizes.last()?, plan.range.start + 1))
+        }
+        "stickers" => {
+            let n = fl_export::stickers::sticker_pick(d.st.sticker_for.as_deref()).len();
+            Some(format!("{} picture{} for each of {n} app{}, {} in all", plan.count, if plan.count == 1 { "" } else { "s" }, if n == 1 { "" } else { "s" }, plan.count * n))
         }
         "contact" => {
             let (_, l) = contact_sheet_size(&d.doc, plan.count, &d.st);
