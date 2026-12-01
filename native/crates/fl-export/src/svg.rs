@@ -3,8 +3,8 @@
 //! lost. Layers combine with opacity, blend modes, clipping and masks, and folders become named groups.
 //!
 //! Effects are SVG filters (`fx.rs`): Soften, Glow, Shadow, Colour adjust and Outline; the rest have no SVG equivalent and are left out, said
-//! in the notes. Left for a later version, and said in the notes that come back: bent (skinned) drawings, angular
-//! and diamond gradients, and the blend modes, masks and effects inside a symbol.
+//! in the notes. A symbol whose layers have blend modes, effects, clipping or masks is composed inside its own group (`compose_symbol`), as today's
+//! is. Left for a later version, and said in the notes that come back: bent (skinned) drawings, and (in the moving SVG) the looks inside a symbol.
 
 mod fx;
 mod particles;
@@ -296,6 +296,11 @@ pub(crate) struct Ctx<'a> {
     /// What particles share while a file is being written: soft puff gradients by colour and symbol sprites by their picture (None: each
     /// particle carries its own, as in Copy as SVG).
     pub(crate) shared: Option<Shared>,
+    /// True while a whole stage is being composed (the still SVG), so a symbol with looks of its own on its layers can be composed inside
+    /// its group: its filters and masks go in the file's defs.
+    pub(crate) composing: bool,
+    /// While a symbol's layers are being composed: the drawings its layers show, by layer id.
+    pub(crate) sym: Option<Value>,
 }
 
 /// The definitions particles share (see [`Ctx::shared`]): `(id, definition)` for the puffs, `(picture, id)` for the sprites.
@@ -523,20 +528,50 @@ impl<'a> Ctx<'a> {
         parts.concat()
     }
 
+    /// A symbol whose layers have looks of their own (blend modes, effects, clipping, masks, folders), composed inside its group the way
+    /// the canvas does it (`composeSymbol`): one isolated group, its filters and masks in the file's defs. None outside a whole-stage
+    /// composition, where the layers are written plainly instead.
+    fn compose_symbol(&mut self, look: &Value) -> Option<String> {
+        if !self.composing {
+            return None;
+        }
+        let sub = serde_json::json!({"layers": look.get("layers").cloned().unwrap_or(Value::Null), "folders": look.get("folders").cloned().unwrap_or(Value::Null)});
+        let tree = layer_tree(&sub);
+        let include = |l: &Value| jv::truthy(l.get("visible")) && !jv::truthy(l.get("reference"));
+        let steps = build_plan_with(&tree, &include, false);
+        let frame = std::mem::replace(&mut self.frame, f_or(look, "frame", 0.0));
+        let outer = self.sym.replace(look.get("drawings").cloned().unwrap_or(Value::Null));
+        let out = self.level(&steps);
+        self.frame = frame;
+        self.sym = outer;
+        Some(if out.is_empty() { out } else { format!("<g style=\"isolation:isolate\">{out}</g>") })
+    }
+
     pub(crate) fn instance_to_svg(&mut self, sh: &Value) -> String {
         let posed = &sh["posed"];
         let opacity = f_or(sh, "opacity", 1.0);
         let mut inner: Vec<String> = Vec::new();
-        if posed.get("look").is_some_and(|l| !l.is_null()) {
+        let look = posed.get("look").filter(|l| !l.is_null());
+        let looked = look.and_then(|l| self.compose_symbol(l));
+        if look.is_some() && looked.is_none() {
             self.note("Blend modes, masks and effects inside a symbol are written plainly for now.".into());
         }
-        for l in list(posed, "layers") {
-            let body = self.posed_layer_svg(l);
-            if body.is_empty() {
-                continue;
+        match looked {
+            Some(l) => {
+                if !l.is_empty() {
+                    inner.push(l);
+                }
             }
-            let lo = f_or(l, "opacity", 1.0);
-            inner.push(if lo < 1.0 { format!("<g opacity=\"{}\">{body}</g>", op(lo)) } else { body });
+            None => {
+                for l in list(posed, "layers") {
+                    let body = self.posed_layer_svg(l);
+                    if body.is_empty() {
+                        continue;
+                    }
+                    let lo = f_or(l, "opacity", 1.0);
+                    inner.push(if lo < 1.0 { format!("<g opacity=\"{}\">{body}</g>", op(lo)) } else { body });
+                }
+            }
         }
         if inner.is_empty() || opacity <= 0.0 {
             return String::new();
@@ -614,6 +649,11 @@ impl<'a> Ctx<'a> {
 
     /// A layer's content: its drawings and camera move, without its own opacity, blend or effects.
     fn body(&mut self, layer: &Value) -> String {
+        // Inside a symbol's own composition a layer is just the drawing its symbol shows (no camera, no group of its own).
+        if let Some(drawings) = &self.sym {
+            let pl = s(layer, "id").and_then(|id| drawings.get(id)).cloned();
+            return pl.map(|pl| self.posed_layer_svg(&pl)).unwrap_or_default();
+        }
         if self.anim.is_some() {
             return self.anim_body(layer);
         }
@@ -890,7 +930,7 @@ pub fn shapes_to_svg(doc: &Value, blobs: &Blobs, shapes: &[Value], bounds: (f64,
     if w <= 0.0 || h <= 0.0 {
         return None;
     }
-    let mut cx = Ctx { doc, blobs, frame: 0.0, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: None, shared: None };
+    let mut cx = Ctx { doc, blobs, frame: 0.0, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: None, shared: None, composing: false, sym: None };
     let (mut body, mut left) = (Vec::new(), 0usize);
     for sh in shapes {
         let el = cx.shape_to_svg(sh);
@@ -912,7 +952,7 @@ pub fn frame_svg_export(doc: &Value, blobs: &Blobs, frame: f64, opts: SvgOptions
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));
     let w = js_round(dw * opts.scale).max(1.0);
     let h = js_round(dh * opts.scale).max(1.0);
-    let mut cx = Ctx { doc, blobs, frame, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame), anim: None, shared: Some(Shared::default()) };
+    let mut cx = Ctx { doc, blobs, frame, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame), anim: None, shared: Some(Shared::default()), composing: true, sym: None };
     let tree = layer_tree(doc);
     let include = |l: &Value| jv::truthy(l.get("visible")) && !jv::truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);

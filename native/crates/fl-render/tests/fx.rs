@@ -198,3 +198,62 @@ fn effects_on_a_mask_layer_soften_the_cut() {
 }
 
 
+
+// ---------------------------------------------------------------- effects inside a symbol that is stretched, leaned or turned
+
+/// A symbol whose one layer is a rectangle with `effects`, copied once with `transform` into a 160 x 120 stage.
+fn symbol_doc(effects: Value, transform: Value) -> Value {
+    let sym_layer = layer("face", "sd", json!({ "effects": effects }));
+    let mut d = doc(vec![layer("insts", "id", json!({}))], json!({
+        "sd": { "id": "sd", "kind": "vector", "shapes": [rect("r", -10.0, -8.0, 20.0, 16.0, "#3e63dd")] },
+        "id": { "id": "id", "kind": "vector", "shapes": [{ "id": "i1", "type": "instance", "symbolId": "sym", "transform": transform, "opacity": 1, "play": "loop", "firstFrame": 0 }] }
+    }), json!({ "width": 160, "height": 120 }));
+    d["symbols"] = json!({ "sym": { "id": "sym", "name": "Box", "layers": [sym_layer], "length": 4, "origin": { "x": 0, "y": 0 } } });
+    d
+}
+
+fn render_symbol(effects: Value, transform: Value) -> fl_render::golden::Image {
+    let d = symbol_doc(effects, transform);
+    let scene = build_scene_blobs(&d, &fl_format::load::Blobs::new(), 0.0, &RenderOptions::default(), &View::export(160.0, 120.0, 1.0));
+    render_cpu(&scene, CpuOptions::default()).unwrap()
+}
+
+/// How many pixels the picture takes to go from nearly clear to nearly solid along one line of it, the middle row or column.
+fn edge_width(img: &fl_render::golden::Image, horizontal: bool) -> f64 {
+    let (w, h) = (img.width as usize, img.height as usize);
+    // The box is blue on a white stage: how far the red channel has fallen from 255 to the box's own (0x3e).
+    let at = |x: usize, y: usize| (255.0 - img.rgba[(y * w + x) * 4] as f64) / (255.0 - 62.0);
+    let line: Vec<f64> = if horizontal { (0..w).map(|x| at(x, h / 2)).collect() } else { (0..h).map(|y| at(w / 2, y)).collect() };
+    let first_solid = line.iter().position(|v| *v > 0.9).unwrap_or(0);
+    let first_hint = line.iter().position(|v| *v > 0.1).unwrap_or(0);
+    (first_solid as f64 - first_hint as f64).abs()
+}
+
+#[test]
+fn a_blur_in_a_stretched_copy_is_stretched_with_it() {
+    let blur = json!([{ "id": "e", "kind": "blur", "values": { "radius": 2 } }]);
+    let even = render_symbol(blur.clone(), json!({ "x": 80, "y": 60, "scaleX": 2, "scaleY": 2, "rotation": 0, "skew": 0 }));
+    let (ex, ey) = (edge_width(&even, true), edge_width(&even, false));
+    assert!((ex - ey).abs() <= 1.5, "evenly grown: a round blur ({ex} wide, {ey} tall)");
+    let wide = render_symbol(blur, json!({ "x": 80, "y": 60, "scaleX": 3, "scaleY": 1, "rotation": 0, "skew": 0 }));
+    let (wx, wy) = (edge_width(&wide, true), edge_width(&wide, false));
+    assert!(wx > wy * 2.0, "stretched three times across: the soft edge is stretched too ({wx} across, {wy} down)");
+}
+
+#[test]
+fn a_pixelate_grid_turns_with_a_turned_copy() {
+    let pix = json!([{ "id": "e", "kind": "pixelate", "values": { "size": 4 } }]);
+    let plain = render_symbol(pix.clone(), json!({ "x": 80, "y": 60, "scaleX": 2, "scaleY": 2, "rotation": 0, "skew": 0 }));
+    let turned = render_symbol(pix, json!({ "x": 80, "y": 60, "scaleX": 2, "scaleY": 2, "rotation": 30, "skew": 0 }));
+    // Unturned, the blocks are square to the stage, so most rows are the same as the one above them. Turned with the copy, the blocks are
+    // turned, so a row is nearly always different from the one above it.
+    let same_as_above = |img: &fl_render::golden::Image| {
+        let (w, h) = (img.width as usize, img.height as usize);
+        let row = |y: usize| &img.rgba[y * w * 4..(y + 1) * w * 4];
+        let busy: Vec<usize> = (1..h).filter(|y| row(*y).chunks(4).any(|p| (255 - p[0] as i32) > 100)).collect();
+        busy.iter().filter(|y| row(**y) == row(**y - 1)).count() as f64 / busy.len().max(1) as f64
+    };
+    let (flat, tilted) = (same_as_above(&plain), same_as_above(&turned));
+    assert!(flat > 0.6, "square to the stage: {flat}");
+    assert!(tilted < 0.35, "turned with the copy: {tilted}");
+}

@@ -25,6 +25,7 @@ pub mod passes;
 pub mod samples;
 pub mod scene;
 pub mod seams;
+pub mod symbol_space;
 pub mod tolerance;
 pub mod tooth;
 

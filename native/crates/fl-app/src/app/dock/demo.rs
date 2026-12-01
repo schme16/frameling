@@ -22,6 +22,9 @@ pub fn apply(dock: &mut Dock) {
                 "front-colors" => m.show_panel("colors"),
                 "front-tool-options" => m.show_panel("tool-options"),
                 "front-effects" => m.show_panel("effects"),
+                "front-particles" => m.show_panel("particles"),
+                "front-rig" => m.show_panel("rig"),
+                "front-lipsync" => m.show_panel("lipsync"),
                 "left-effects" => m.move_panel("effects", Zone::Left, None),
                 "folded" => m.toggle_collapsed(Zone::Right, Some(true)),
                 "rail-float" => m.place_tools(ToolsPlace::Float, Some((at.0, at.1)), false),
@@ -31,6 +34,12 @@ pub fn apply(dock: &mut Dock) {
                 "left" => {
                     m.move_panel("notes", Zone::Left, None);
                     m.move_panel("history", Zone::Left, None);
+                }
+                // The right side's width, for narrow and wide pictures (`right-200`).
+                w if w.starts_with("right-") => {
+                    if let Ok(n) = w["right-".len()..].parse::<f64>() {
+                        m.resize_zone(Zone::Right, n, false);
+                    }
                 }
                 _ => {}
             }

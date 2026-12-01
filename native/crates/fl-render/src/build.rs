@@ -188,6 +188,12 @@ pub(crate) struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
+    /// A builder of its own for a picture of a different size (a symbol drawn in its own space, `symbol_space.rs`): the same document,
+    /// pixels and caches, an empty scene.
+    pub(crate) fn sub_builder(&self, width: u32, height: u32, frame: f64) -> Builder<'a> {
+        Builder { doc: self.doc, leave: None, blobs: self.blobs, frame, sym_lin: None, kinds: kinds(), scene: Scene { width, height, ..Default::default() }, w: width as f64, h: height as f64, flatten: self.flatten, seams: self.seams, cache: self.cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: self.tooth_started, tooth_slice_ms: self.tooth_slice_ms, tooth_hold: self.tooth_hold }
+    }
+
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
         Builder { doc, leave: None, blobs, frame, sym_lin: None, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms(), tooth_hold: crate::tooth::hold() }
     }
@@ -665,7 +671,7 @@ impl Builder<'_> {
     }
 
     /// Lays a bitmap; `smooth` blends between its pixels (a stretched overview) instead of showing each one hard.
-    fn image_as(&mut self, (image, transform): pixels::Placed, smooth: bool) {
+    pub(crate) fn image_as(&mut self, (image, transform): pixels::Placed, smooth: bool) {
         let q = pixels::image_quad(&image, &transform);
         let (x0, x1) = (q.iter().map(|p| p.x).fold(f64::MAX, f64::min), q.iter().map(|p| p.x).fold(f64::MIN, f64::max));
         let (y0, y1) = (q.iter().map(|p| p.y).fold(f64::MAX, f64::min), q.iter().map(|p| p.y).fold(f64::MIN, f64::max));

@@ -112,7 +112,7 @@ impl LipSyncPanel {
         let layers = mouth_layers(&doc);
         if layers.is_empty() {
             drop(st);
-            self.empty(ui, skin, w);
+            self.empty(ui, cx, skin, w);
             return;
         }
         let layer = layers.iter().find(|l| l["id"].as_str() == self.chosen.as_deref()).copied().or_else(|| pick_mouth_layer(&doc, active.as_deref())).expect("there is a mouth layer").clone();
@@ -143,7 +143,8 @@ impl LipSyncPanel {
                     self.chosen = Some(layers[i]["id"].as_str().unwrap_or("").to_string());
                 }
             } else {
-                let g = ui.painter().layout_no_wrap(layer["name"].as_str().unwrap_or("Layer").to_string(), font(look, 700, m.fs_small), pal.text);
+                let auto_w = ui.painter().layout_no_wrap("Auto lip sync".to_string(), font(look, 600, m.fs), pal.text).size().x + 22.0;
+                let g = layout_fit(ui.painter(), layer["name"].as_str().unwrap_or("Layer"), font(look, 700, m.fs_small), pal.text, (w - auto_w - 8.0 - 20.0).max(20.0), false);
                 let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 24.0), Sense::hover());
                 cx.shell.icons_mut().paint(ui, "mouth", Rect::from_center_size(pos2(r.left() + 7.0, r.center().y), vec2(14.0, 14.0)), pal.text);
                 ui.painter().galley(pos2(r.left() + 18.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
@@ -173,9 +174,10 @@ impl LipSyncPanel {
             p.rect_filled(r, radius, with_alpha(bg, fade));
             p.rect_stroke(r, radius, Stroke::new(1.0, with_alpha(pal.line_soft, fade)), StrokeKind::Inside);
             if inside {
-                let n = p.layout_no_wrap(format!("{}", f + 1), font(look, 400, 9.0), pal.muted);
+                // What does not fit its cell is cut (a narrow panel has narrow cells), never run into the next one.
+                let n = layout_fit(p, &format!("{}", f + 1), font(look, 400, 9.0), pal.muted, r.width() - 2.0, false);
                 p.galley(pos2(r.center().x - n.size().x / 2.0, r.top() + 6.0), n, Color32::PLACEHOLDER);
-                let b = p.layout_no_wrap(short_label(&label), font(look, 700, 11.0), pal.text);
+                let b = layout_fit(p, &short_label(&label), font(look, 700, 11.0), pal.text, r.width() - 2.0, false);
                 p.galley(pos2(r.center().x - b.size().x / 2.0, r.top() + 19.0), b, Color32::PLACEHOLDER);
             }
             if f == frame as i64 {
@@ -287,12 +289,14 @@ impl LipSyncPanel {
         plain(ui, "Click a frame in the strip, then a mouth. Playing the animation shows how it reads.", pal.muted, look, w);
         let mut go_words = false;
         {
-            let g = ui.painter().layout_no_wrap("Know what they say? Type the words...".to_string(), font(look, 400, m.fs_small), if has_sound { pal.accent } else { with_alpha(pal.accent, 0.5) });
+            let g = ui.painter().layout("Know what they say? Type the words...".to_string(), font(look, 400, m.fs_small), if has_sound { pal.accent } else { with_alpha(pal.accent, 0.5) }, w);
             let (r, resp) = ui.allocate_exact_size(g.size() + vec2(0.0, 4.0), Sense::click());
             let resp = crate::app::shell::tip::TipExt::tip(resp, "Type what is said, and the mouths line up with the words");
             let colr = if has_sound { pal.accent } else { with_alpha(pal.accent, 0.5) };
             ui.painter().galley(pos2(r.left(), r.top() + 2.0), g.clone(), Color32::PLACEHOLDER);
-            ui.painter().line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.left() + g.size().x, r.bottom() - 1.0)], Stroke::new(1.0, colr));
+            // The underline goes under the last line, as far as it reaches.
+            let last = g.rows.last().map_or(g.size().x, |row| row.rect().right());
+            ui.painter().line_segment([pos2(r.left(), r.bottom() - 1.0), pos2(r.left() + last, r.bottom() - 1.0)], Stroke::new(1.0, colr));
             if has_sound {
                 crate::app::shell::pointer::hand(&resp);
                 go_words = resp.clicked();
@@ -319,12 +323,17 @@ impl LipSyncPanel {
         }
     }
 
-    fn empty(&mut self, ui: &mut Ui, skin: Skin, w: f32) {
+    fn empty(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, skin: Skin, w: f32) {
         let (pal, look) = (skin.pal, skin.look);
         let m = look.metrics();
         let (r, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
-        let _ = r;
-        let g = ui.painter().layout("No mouth yet. A mouth is a symbol whose frames have names, like A, E, O and M B P. The quickest way to get one is the Lip sync template.".to_string(), font(look, 400, m.fs_small), pal.muted, w);
+        cx.shell.icons_mut().paint(ui, "mouth", r, pal.muted);
+        let fmt = |weight: u16| egui::text::TextFormat { font_id: font(look, weight, m.fs_small), color: pal.muted, ..Default::default() };
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = w;
+        job.append("No mouth yet.", 0.0, fmt(700));
+        job.append(" A mouth is a symbol whose frames have names, like A, E, O and M B P. The quickest way to get one is the Lip sync template.", 0.0, fmt(400));
+        let g = ui.painter().layout_job(job);
         let (r2, _) = ui.allocate_exact_size(g.size(), Sense::hover());
         ui.painter().galley(r2.min, g, Color32::PLACEHOLDER);
         ui.horizontal_wrapped(|ui| {

@@ -297,6 +297,15 @@ impl Builder<'_> {
     /// A symbol whose layers have blend modes, effects, clipping, masks or folders (`posed.look`): the layers composed by the same plan as the
     /// stage's, as one picture of their own, in the symbol's space and at the symbol's own frame.
     pub(crate) fn symbol_look(&mut self, look: &Value, view: Affine) {
+        // A copy stretched unevenly, leaned, or turned with a grid effect inside gets the symbol drawn in its own space first.
+        if crate::symbol_space::needs_symbol_space(look, &view) && self.symbol_picture(look, view, |b, l, v| b.symbol_look_here(l, v)) {
+            return;
+        }
+        self.symbol_look_here(look, view);
+    }
+
+    /// The symbol's layers composed straight onto this builder's scene, in the view given.
+    pub(crate) fn symbol_look_here(&mut self, look: &Value, view: Affine) {
         let like = serde_json::json!({ "layers": look.get("layers").cloned().unwrap_or(Value::Null), "folders": look.get("folders").cloned().unwrap_or(Value::Null) });
         let tree = fl_doc::folders::layer_tree(&like);
         let steps = build_plan_with(&tree, &|l: &Value| jv::has(l, "visible") && !jv::has(l, "reference"), false);
@@ -353,6 +362,12 @@ impl Builder<'_> {
         self.pop();
         self.pop();
     }
+}
+
+/// The linear part of a matrix, `[a, b, c, d]`.
+pub(crate) fn lin_of(m: &Affine) -> [f64; 4] {
+    let c = m.as_coeffs();
+    [c[0], c[1], c[2], c[3]]
 }
 
 #[cfg(test)]

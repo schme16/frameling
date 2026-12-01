@@ -2,7 +2,9 @@
 //! With nothing selected it is a row of effects to add; with one emitter selected it is that emitter's settings, each change one undo step
 //! named as today's names it, and a run of drags on one slider one step.
 
-use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
+use std::sync::Arc;
+
+use egui::{pos2, vec2, Color32, CornerRadius, Galley, Id, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::jv::{f_or, list, s, truthy};
 use fl_particles::model::{preset_by_id, PARTICLE_PRESETS, SPRITES};
 use serde_json::{json, Value};
@@ -12,7 +14,7 @@ use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::theme::font;
 use crate::app::shell::tip::TipExt;
-use crate::app::shell::widgets::{layout, themed_scroll, with_alpha};
+use crate::app::shell::widgets::{layout, layout_fit, themed_scroll, with_alpha};
 
 const PAD: f32 = 12.0;
 
@@ -150,18 +152,32 @@ fn heading(ui: &mut Ui, s: Skin, text: &str) {
     ui.add_space(4.0);
 }
 
-/// The effects as a grid of tiles with their pictures. `current` is the picked emitter's preset (lit).
+/// The effects as a grid of tiles with their pictures. `current` is the picked emitter's preset (lit). As many tiles across as fit
+/// (`auto-fill` of 84 or 96 px), and a name too long for its tile wraps onto a second line instead of running into the next tile.
 fn presets(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, current: Option<&str>, acts: &mut Vec<Act>) {
     let gap = 6.0;
-    // Bigger tiles to add one from; small ones, three across, to change the picked one.
+    // Bigger tiles, the picture over the name, to add one from; small ones, the picture beside the name, to change the picked one.
     let compact = current.is_some();
-    let per = if compact { 3 } else { 2 };
-    let (h, icon) = if compact { (28.0, 16.0) } else { (34.0, 20.0) };
-    let w = (ui.available_width() - gap * (per as f32 - 1.0)) / per as f32;
+    let min_w = if compact { 84.0 } else { 96.0 };
+    let avail = ui.available_width();
+    let per = (((avail + gap) / (min_w + gap)).floor() as usize).max(1);
+    let w = (avail - gap * (per as f32 - 1.0)) / per as f32;
+    let icon = if compact { 16.0 } else { 20.0 };
+    let f = if compact { font(s.look, 600, s.look.metrics().fs_small) } else { font(s.look, 700, s.look.metrics().fs) };
+    let text_w = if compact { w - 8.0 - icon - 6.0 - 8.0 } else { w - 12.0 }.max(20.0);
     for pair in PARTICLE_PRESETS.chunks(per) {
+        let galleys: Vec<_> = pair
+            .iter()
+            .map(|p| {
+                let ink = if current == Some(p.id) { s.pal.chosen_fg } else { s.pal.text };
+                ui.painter().layout(p.label.to_string(), f.clone(), ink, text_w)
+            })
+            .collect();
+        let text_h = galleys.iter().map(|g| g.size().y).fold(0.0, f32::max);
+        let h = if compact { icon.max(text_h) + 10.0 } else { 10.0 + icon + 4.0 + text_h + 10.0 };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing = vec2(gap, gap);
-            for p in pair {
+            for (p, g) in pair.iter().zip(galleys) {
                 let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
                 let resp = ui.interact(r, Id::unique(("pt-preset", p.id)), Sense::click());
                 crate::app::shell::pointer::hand(&resp);
@@ -171,9 +187,13 @@ fn presets(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, current: Option<&str>, ac
                 paint.rect_filled(r, rad, if on { with_alpha(s.pal.chosen_bg, 0.9) } else if resp.hovered() { s.pal.hover_bg } else { s.pal.raised });
                 paint.rect_stroke(r, rad, Stroke::new(1.0, if on { s.pal.chosen_bg } else { s.pal.line }), StrokeKind::Inside);
                 let ink = if on { s.pal.chosen_fg } else { s.pal.text };
-                cx.shell.icons_mut().paint(ui, p.icon, Rect::from_center_size(pos2(r.left() + 6.0 + icon / 2.0, r.center().y), vec2(icon, icon)), ink);
-                let g = layout(ui.painter(), p.label, font(s.look, 600, s.look.metrics().fs_small), ink);
-                ui.painter().galley(pos2(r.left() + 12.0 + icon, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                if compact {
+                    cx.shell.icons_mut().paint(ui, p.icon, Rect::from_center_size(pos2(r.left() + 8.0 + icon / 2.0, r.center().y), vec2(icon, icon)), ink);
+                    ui.painter().galley(pos2(r.left() + 8.0 + icon + 6.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                } else {
+                    cx.shell.icons_mut().paint(ui, p.icon, Rect::from_center_size(pos2(r.center().x, r.top() + 10.0 + icon / 2.0), vec2(icon, icon)), ink);
+                    ui.painter().galley(pos2(r.center().x - g.size().x / 2.0, r.top() + 10.0 + icon + 4.0), g, Color32::PLACEHOLDER);
+                }
                 let tip = if current.is_some() { format!("{} Click to use these settings on the selected particles.", p.description) } else { format!("{} Click to add it.", p.description) };
                 if resp.tip(tip).clicked() {
                     acts.push(Act::Preset(p.id));
@@ -182,6 +202,11 @@ fn presets(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, current: Option<&str>, ac
         });
         ui.add_space(gap);
     }
+}
+
+/// How many choices to a row: `most` when the panel is wide enough for their names (`each` px apiece), fewer when it is narrow.
+fn across(ui: &Ui, most: usize, each: f32) -> usize {
+    ((ui.available_width() / each).floor() as usize).clamp(1, most)
 }
 
 fn shown(v: f64, step: f64, unit: &str) -> String {
@@ -205,28 +230,57 @@ fn s_id(shape: &Value) -> String {
     s(shape, "id").unwrap_or("").to_string()
 }
 
-/// A colour well and its name; says the new colour (kept see-through if it was) when it was changed.
-fn colour_well(ui: &mut Ui, s: Skin, label: &str, current: &str, key: &str, acts: &mut Vec<Act>) {
+/// One colour well and its name. Says the new colour (kept see-through if it was) when it was changed.
+fn colour_well(ui: &mut Ui, label: Arc<Galley>, current: &str, key: &str, acts: &mut Vec<Act>) {
     let parsed = fl_doc::colour::parse_hex(current).unwrap_or([255, 255, 255, 255]);
     let mut rgb = [parsed[0], parsed[1], parsed[2]];
-    if ui.color_edit_button_srgb(&mut rgb).changed() {
-        let hex = format!("#{:02x}{:02x}{:02x}{}", rgb[0], rgb[1], rgb[2], if parsed[3] < 255 { format!("{:02x}", parsed[3]) } else { String::new() });
-        acts.push(Act::Set { key: key.to_string(), value: Value::String(hex), label: "Particle colour".to_string() });
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 6.0;
+        if ui.color_edit_button_srgb(&mut rgb).changed() {
+            let hex = format!("#{:02x}{:02x}{:02x}{}", rgb[0], rgb[1], rgb[2], if parsed[3] < 255 { format!("{:02x}", parsed[3]) } else { String::new() });
+            acts.push(Act::Set { key: key.to_string(), value: Value::String(hex), label: "Particle colour".to_string() });
+        }
+        let (r, _) = ui.allocate_exact_size(label.size(), Sense::hover());
+        ui.painter().galley(r.min, label, Color32::PLACEHOLDER);
+    });
+}
+
+/// Two colour wells side by side (`.pt-colors`, 12 px apart), the second under the first when they do not both fit across.
+fn colour_pair(ui: &mut Ui, s: Skin, first: (&str, &str, &str), second: (&str, &str, &str), acts: &mut Vec<Act>) {
+    let avail = ui.available_width();
+    let well = ui.spacing().interact_size.x;
+    let f = font(s.look, 700, s.look.metrics().fs_small);
+    let name = |ui: &Ui, t: &str| layout_fit(ui.painter(), t, f.clone(), s.pal.muted, (avail - well - 6.0).max(20.0), false);
+    let (g0, g1) = (name(ui, first.0), name(ui, second.0));
+    let together = well + 6.0 + g0.size().x + 12.0 + well + 6.0 + g1.size().x <= avail;
+    if together {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            colour_well(ui, g0, first.1, first.2, acts);
+            colour_well(ui, g1, second.1, second.2, acts);
+        });
+    } else {
+        colour_well(ui, g0, first.1, first.2, acts);
+        ui.add_space(6.0);
+        colour_well(ui, g1, second.1, second.2, acts);
     }
-    let g = layout(ui.painter(), label, font(s.look, 600, s.look.metrics().fs_small), s.pal.text);
-    let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
-    ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
 }
 
 fn editor(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, shape: &Value, symbols: &[(String, String)], acts: &mut Vec<Act>) {
     let preset = preset_by_id(self::s(shape, "preset"));
+    // The picture, the name, and Shuffle at the right edge; a long name is cut rather than pushing Shuffle off the panel.
+    let shuffle_w = layout(ui.painter(), "Shuffle", font(s.look, 600, s.look.metrics().fs), s.pal.text).size().x + 22.0;
     ui.horizontal(|ui| {
-        cx.shell.icons_mut().paint(ui, preset.map_or("particles", |p| p.icon), Rect::from_min_size(ui.cursor().min, vec2(20.0, 20.0)), s.pal.text);
-        ui.add_space(24.0);
-        let g = layout(ui.painter(), preset.map_or("Particles", |p| p.label), font(s.look, 800, s.look.metrics().fs), s.pal.text);
-        let (r, _) = ui.allocate_exact_size(g.size(), Sense::hover());
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let full = ui.available_width();
+        let (ir, _) = ui.allocate_exact_size(vec2(20.0, 20.0), Sense::hover());
+        cx.shell.icons_mut().paint(ui, preset.map_or("particles", |p| p.icon), ir, s.pal.text);
+        let name_w = (full - 20.0 - shuffle_w - 16.0).max(20.0);
+        let g = layout_fit(ui.painter(), preset.map_or("Particles", |p| p.label), font(s.look, 800, s.look.metrics().fs), s.pal.text, name_w, false);
+        let gw = g.size().x;
+        let (r, _) = ui.allocate_exact_size(vec2(gw, g.size().y), Sense::hover());
         ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
-        ui.add_space(8.0);
+        ui.add_space((name_w - gw).max(0.0));
         if controls::button(ui, s, "pt-shuffle", "Shuffle", false, true).tip("Same settings, a new random spread of particles (new seed)").clicked() {
             acts.push(Act::Shuffle);
         }
@@ -238,7 +292,7 @@ fn editor(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, shape: &Value, symbols: &[
     let sprites: Vec<(&str, &str)> = SPRITES.iter().copied().filter(|(v, _)| *v != "symbol" || !symbols.is_empty()).collect();
     let labels: Vec<&str> = sprites.iter().map(|x| x.1).collect();
     let at = sprites.iter().position(|x| Some(x.0) == self::s(shape, "sprite")).unwrap_or(0);
-    if let Some(i) = controls::choice_rows(ui, s, "pt-sprite", "Each particle is", &labels, at, true, 3) {
+    if let Some(i) = controls::choice_rows(ui, s, "pt-sprite", "Each particle is", &labels, at, true, across(ui, 3, 70.0)) {
         acts.push(Act::Set { key: "sprite".into(), value: json!(sprites[i].0), label: "Particle look".into() });
         if sprites[i].0 == "symbol" && self::s(shape, "symbolId").is_none() {
             if let Some(first) = symbols.first() {
@@ -251,19 +305,21 @@ fn editor(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, shape: &Value, symbols: &[
     if is_symbol {
         let names: Vec<&str> = symbols.iter().map(|x| x.1.as_str()).collect();
         let cur = symbols.iter().position(|x| Some(x.0.as_str()) == self::s(shape, "symbolId")).unwrap_or(0);
-        if let Some(i) = controls::choice_rows(ui, s, "pt-symbol", "Symbol", &names, cur, true, 2) {
+        if let Some(i) = controls::choice_rows(ui, s, "pt-symbol", "Symbol", &names, cur, true, across(ui, 2, 90.0)) {
             acts.push(Act::Set { key: "symbolId".into(), value: json!(symbols[i].0), label: "Particle symbol".into() });
         }
         ui.add_space(6.0);
     } else {
         let random = self::s(shape, "colorBy") == Some("random");
-        ui.horizontal(|ui| {
-            colour_well(ui, s, if random { "Colours between" } else { "Colour at the start" }, self::s(shape, "colorStart").unwrap_or("#ffffff"), "colorStart", acts);
-            ui.add_space(8.0);
-            colour_well(ui, s, if random { "and" } else { "at the end" }, self::s(shape, "colorEnd").unwrap_or("#ffffff"), "colorEnd", acts);
-        });
+        colour_pair(
+            ui,
+            s,
+            (if random { "Colours between" } else { "Colour at the start" }, self::s(shape, "colorStart").unwrap_or("#ffffff"), "colorStart"),
+            (if random { "and" } else { "at the end" }, self::s(shape, "colorEnd").unwrap_or("#ffffff"), "colorEnd"),
+            acts,
+        );
         ui.add_space(6.0);
-        if let Some(i) = controls::choice_rows(ui, s, "pt-colorby", "Colours", &["Change as they age", "A mix for each"], usize::from(random), true, 2) {
+        if let Some(i) = controls::choice_rows(ui, s, "pt-colorby", "Colours", &["Change as they age", "A mix for each"], usize::from(random), true, across(ui, 2, 135.0)) {
             if i == 1 {
                 acts.push(Act::Set { key: "colorBy".into(), value: json!("random"), label: "Particle colours".into() });
             } else {
@@ -294,7 +350,7 @@ fn editor(ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, shape: &Value, symbols: &[
             Some("area") => 2,
             _ => 0,
         };
-        if let Some(i) = controls::choice_rows(ui, s, "pt-emitter", "Start from", &kinds, at, true, 3) {
+        if let Some(i) = controls::choice_rows(ui, s, "pt-emitter", "Start from", &kinds, at, true, across(ui, 3, 70.0)) {
             let name = ["point", "line", "area"][i];
             acts.push(Act::Set { key: "emitter".into(), value: json!(name), label: "Emitter shape".into() });
             if i > 0 && f_or(shape, "width", 0.0) < 10.0 {

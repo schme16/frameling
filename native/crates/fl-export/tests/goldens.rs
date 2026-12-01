@@ -182,9 +182,6 @@ fn normalise(svg: &str) -> String {
 
 /// What this version leaves out of an SVG, by document, with why. Everything else must match to the letter.
 const KNOWN: &[(&str, &str)] = &[
-    ("kitchen-sink-effects-f0", "effects inside a symbol"),
-    ("kitchen-sink-effects-f12", "effects inside a symbol"),
-    ("fx-symbol", "blend modes, clipping and effects inside a symbol: written plainly until the symbol's own looks are ported to SVG"),
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
 ];
 
@@ -192,8 +189,14 @@ const KNOWN: &[(&str, &str)] = &[
 /// that wrote these files has no canvas, so its SVGs have nothing there. Ours is vector (a clipped, mapped group for each triangle of
 /// the mesh), so it is cut out of ours before comparing: everything else, the hand that follows a bone included, must match.
 fn without_sleeve(svg: &str) -> String {
-    let start = r#"<g style="mix-blend-mode:multiply"><g id="Sleeve-bends">"#;
-    let Some(at) = svg.find(start) else { return svg.to_string() };
+    let plain = r#"<g style="mix-blend-mode:multiply"><g id="Sleeve-bends">"#;
+    let re = regex::Regex::new(r##"<g style="mix-blend-mode:multiply"><g filter="url\(#([0-9a-z]+)\)"><g id="Sleeve-bends">"##).unwrap();
+    // The sleeve's own effects filter is defined too (today's has no sleeve, so no such filter): it is cut out with it.
+    let (at, filter) = match (svg.find(plain), re.captures(svg)) {
+        (Some(at), _) => (at, None),
+        (None, Some(c)) => (c.get(0).unwrap().start(), Some(c[1].to_string())),
+        (None, None) => return svg.to_string(),
+    };
     let (mut depth, mut i) = (0i32, at);
     let bytes = svg.as_bytes();
     while i < svg.len() {
@@ -209,7 +212,20 @@ fn without_sleeve(svg: &str) -> String {
         i += 1;
         let _ = bytes;
     }
-    format!("{}{}", &svg[..at], &svg[i..])
+    let mut out = format!("{}{}", &svg[..at], &svg[i..]);
+    if let Some(id) = filter {
+        let def = format!(r#"<filter id="{id}""#);
+        if let Some(d) = out.find(&def) {
+            if let Some(end) = out[d..].find("</filter>") {
+                let mut stop = d + end + "</filter>".len();
+                if out[stop..].starts_with('\n') {
+                    stop += 1;
+                }
+                out.replace_range(d..stop, "");
+            }
+        }
+    }
+    out
 }
 
 #[test]
@@ -225,11 +241,12 @@ fn svgs_are_the_same_text_as_todays() {
         let bytes = std::fs::read(render.join("docs").join(format!("{docname}.frameling"))).unwrap();
         let loaded = fl_format::load::load_file(&bytes).unwrap();
         let out = frame_svg_export(&loaded.doc, &loaded.blobs, c["frame"].as_f64().unwrap(), SvgOptions { scale: 1.0, transparent: c["transparent"].as_bool().unwrap() });
-        let mut got = normalise(&out.svg);
-        if docname == "kitchen-sink-no-effects" {
-            assert!(got.contains(r#"<g id="Sleeve-bends">"#) && got.contains("clip-path"), "{name}: the bent sleeve is there");
-            got = without_sleeve(&got);
+        let mut raw = out.svg.clone();
+        if docname.starts_with("kitchen-sink") {
+            assert!(raw.contains(r#"<g id="Sleeve-bends">"#) && raw.contains("clip-path"), "{name}: the bent sleeve is there");
+            raw = without_sleeve(&raw);
         }
+        let got = normalise(&raw);
         let want = normalise(c["svg"].as_str().unwrap());
         let why = KNOWN.iter().find(|k| k.0 == name).map(|k| k.1);
         if got == want {

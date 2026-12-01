@@ -398,7 +398,7 @@ pub fn animated_svg_export(doc: &Value, blobs: &Blobs, opts: &AnimatedSvgOptions
     let all_frames: Vec<usize> = (0..count).map(|i| from + order.map_or(i, |o| o[i])).collect();
     let views: Vec<Option<Value>> = all_frames.iter().map(|fr| camera_view_at(doc, *fr as f64)).collect();
     let state = AnimState { count, duration: count as f64 / fps, looping: opts.r#loop, from, to, all_frames, views, styles: Vec::new(), n: 0 };
-    let mut cx = Ctx { doc, blobs, frame: from as f64, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: Some(state), shared: Some(crate::svg::Shared::default()) };
+    let mut cx = Ctx { doc, blobs, frame: from as f64, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: Some(state), shared: Some(crate::svg::Shared::default()), composing: false, sym: None };
     let tree = layer_tree(doc);
     let include = |l: &Value| truthy(l.get("visible")) && !truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);
