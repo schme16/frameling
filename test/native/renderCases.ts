@@ -6,9 +6,10 @@
  * Left out, and why, is listed in `skipped` and written into cases.json.
  */
 import { newDoc, newPixelDrawing, newTilemapDrawing, newTilemapLayer, newPixelLayer, uid } from '../../src/core/doc';
-import type { BlendMode, CameraView, Doc, FillShape, Gradient, InstanceShape, Layer, LayerFolder, PathShape, PathStroke, PixelDrawing, Shape, StrokeShape, SubPath, SymbolDef, Tween } from '../../src/core/format';
+import type { BlendMode, CameraView, LayerEffect, Doc, FillShape, Gradient, InstanceShape, Layer, LayerFolder, PathShape, PathStroke, PixelDrawing, Shape, StrokeShape, SubPath, SymbolDef, Tween } from '../../src/core/format';
 import { TILE_FLIP_D, TILE_FLIP_X, TILE_FLIP_Y } from '../../src/core/format';
 import { kitchenSinkDoc } from '../../src/export/kitchenSink';
+import { defaultValues } from '../../src/effects/model';
 import { addTile, ensureTileset, makeCell } from '../../src/tiles/model';
 import { addVectorLayer, ellipsePath, emptyOf, hold, linePath, rectPath, smoothClosed, stroke, vectorDrawing } from '../../src/templates/build';
 
@@ -726,7 +727,7 @@ export function renderCases(): { docs: Record<string, Doc>; cases: RenderCase[];
     add('kitchen-sink-no-effects', plain);
     add('kitchen-sink', full);
     for (const f of [0, 6, 12, 18]) C(`kitchen-sink-f${f}`, 'kitchen-sink', { doc: 'kitchen-sink-no-effects', frame: f, tolerance: LOOSE, note: `Frame ${f} of the kitchen sink with the effects taken off: tiles, folders, a mask, a clip, blend modes, symbols and tweens, a skeleton and a skinned sleeve.` });
-    for (const f of [0, 12]) C(`kitchen-sink-effects-f${f}`, 'kitchen-sink', { doc: 'kitchen-sink', frame: f, tolerance: LOOSE, phase: 8, note: `Frame ${f} of the whole kitchen sink, effects on (outline, shadow, glow, blur, adjust): waits for phase 8.` });
+    for (const f of [0, 12]) C(`kitchen-sink-effects-f${f}`, 'kitchen-sink', { doc: 'kitchen-sink', frame: f, tolerance: LOOSE, note: `Frame ${f} of the whole kitchen sink, effects on (outline, shadow, glow, blur, adjust).` });
   }
 
   // ------------------------------------------------------------------------------------------ added later (last, so the ids in the documents above stay as they were)
@@ -777,10 +778,119 @@ export function renderCases(): { docs: Record<string, Doc>; cases: RenderCase[];
     C('symbol-pixel-layer', 'symbols', { tolerance: LOOSE, note: 'A symbol that holds a pixel layer (pixel size 3), six copies: plain, doubled, turned, half see-through, tinted, and grown and turned. The pixels stay hard blocks inside the symbol.' });
   }
 
+  // ------------------------------------------------------------------------------------------ effects (phase 8, in the native renderer's `fx`)
+  {
+    const fx = (kind: LayerEffect['kind'], values: Record<string, number | string> = {}, extra: Partial<LayerEffect> = {}): LayerEffect => ({ id: uid('fx'), kind, values: { ...defaultValues(kind), ...values }, ...extra });
+    /** A small picture with straight and curved edges, a see-through part and a thin line: what every effect is tried on. */
+    const art = (d: Doc, effects: LayerEffect[], extra: Partial<Layer> = {}): Layer => {
+      const blob: PathShape = { id: uid('s'), type: 'path', paths: [ellipsePath(84, 40, 22, 22)], fill: RED, stroke: null, opacity: 1 };
+      const tri: PathShape = { id: uid('s'), type: 'path', paths: [poly([[60, 90], [86, 62], [112, 90]])], fill: YELLOW, stroke: null, opacity: 0.7 };
+      return vec(d, 'art', [rect(14, 18, 40, 30, BLUE), blob, tri, line([[10, 84], [50, 66]], { color: INK, width: 4 })], { effects, ...extra });
+    };
+    const DARK = '#2a2740';
+    // How much each effect may differ from Canvas2D (the numbers are in `tolerance.rs`, with the reason): the blur is a true gaussian where Skia
+    // uses three box blurs, so its soft edge differs by a few levels; the rest is the same maths as the page's own kernels.
+    const SOFT: Tolerance = { maxChannel: 40, maxShare: 0.05 };
+    const note = (what: string) => `${what}`;
+    const one = (name: string, bg: string | null, effects: LayerEffect[], o: Partial<Omit<RenderCase, 'name' | 'group'>> & { note?: string; w?: number; h?: number; length?: number; frame?: number } = {}) => {
+      const d = mk(name, o.w ?? 128, o.h ?? 96, { bg, length: o.length });
+      art(d, effects);
+      add(name, d);
+      C(name, 'effects', { tolerance: SOFT, ...o });
+    };
+    one('fx-blur', '#ffffff', [fx('blur', { radius: 4 })], { note: note('Soften at 4 px: every edge goes soft, colour and see-through alike.') });
+    one('fx-blur-wide', '#ffffff', [fx('blur', { radius: 20 })], { note: note('Soften at 20 px: the wide blur, done on a smaller picture on the card.') });
+    C('fx-blur-scale-2', 'effects', { doc: 'fx-blur', scale: 2, tolerance: SOFT, note: 'Soften at 4 px drawn at scale 2: the radius grows with the picture (8 px on screen).' });
+    one('fx-glow', DARK, [fx('glow', { color: '#ffd76a', size: 12, strength: 1 })], { note: note('Glow: a soft yellow light round the drawing.') });
+    one('fx-glow-strong', DARK, [fx('glow', { color: '#6ad7ff', size: 8, strength: 2.5 })], { note: note('Glow at strength 2.5: stacked, so it gets denser and not only wider.') });
+    one('fx-shadow', '#ffffff', [fx('shadow', { color: '#000000', opacity: 0.5, x: 6, y: 6, softness: 5 })], { note: note('Shadow: 6 px across and down, 5 px soft, half strength.') });
+    one('fx-shadow-hard', '#ffffff', [fx('shadow', { color: '#8e4ec6', opacity: 1, x: -5, y: 4, softness: 0 })], { note: note('A shadow with no softness, up and to the left, in purple.') });
+    one('fx-adjust', '#ffffff', [fx('adjust', { hue: 70, saturation: 140, brightness: 110, contrast: 120 })], { note: note('Colour adjust: hue turned 70 degrees, a little more colourful, brighter and punchier.') });
+    one('fx-adjust-grey', '#ffffff', [fx('adjust', { hue: 0, saturation: 0, brightness: 100, contrast: 100 })], { note: note('Colourfulness 0: the whole picture goes grey (the page stays white).') });
+    one('fx-outline', '#ffffff', [fx('outline', { color: '#1d1b26', width: 3 })], { note: note('Outline 3 px round every shape, the see-through triangle and the thin line too.') });
+    one('fx-outline-wide', DARK, [fx('outline', { color: '#ffffff', width: 9 })], { note: note('Outline 9 px, white, on a dark page: three rings of stamps, so no gaps.') });
+    one('fx-pixelate', '#ffffff', [fx('pixelate', { size: 10 })], { note: note('Pixelate with 10 px squares lined up on the stage corner.') });
+    one('fx-pixelate-odd', '#ffffff', [fx('pixelate', { size: 7 })], { note: note('Squares of 7 px at scale 1.5 (10.5 px): they do not land on whole pixels.'), scale: 1.5 });
+    one('fx-grain', '#ffffff', [fx('grain', { amount: 40, size: 2, colour: 50, change: 1, seed: 3 })], { note: note('Film grain, 40 percent, 2 px specks, half of them coloured. Only where there is drawing.'), tolerance: { maxChannel: 6, maxShare: 0.02 } });
+    one('fx-wave', '#ffffff', [fx('wave', { amount: 5, length: 30, phase: 40, angle: 20, ripple: 40 })], { note: note('Wave: 5 px bend every 30 px, turned 20 degrees, with a little ripple up and down.') });
+    one('fx-fringe', '#ffffff', [fx('fringe', { distance: 4, angle: 25 })], { note: note('Colour fringe: red and blue pulled 4 px apart, along 25 degrees.') });
+    one('fx-vignette', '#ffffff', [fx('vignette', { amount: 70, size: 55, softness: 60, color: '#000000' })], { note: note('Dark corners, 70 percent: it also fills see-through parts, so the page darkens too.') });
+    one('fx-vignette-tint', '#ffffff', [fx('vignette', { amount: 60, size: 40, softness: 80, color: '#e5484d' })], { note: note('Dark corners tinted red.') });
+    one('fx-motionblur', '#ffffff', [fx('motionblur', { length: 24, angle: 30, trail: 0 })], { note: note('Motion blur 24 px along 30 degrees, both ways.') });
+    one('fx-motionblur-trail', '#ffffff', [fx('motionblur', { length: 24, angle: 0, trail: 100 })], { note: note('Motion blur with the whole smear trailing behind.') });
+    one('fx-stack', '#ffffff', [fx('adjust', { hue: 0, saturation: 60, brightness: 100, contrast: 100 }), fx('outline', { color: '#1d1b26', width: 2 }), fx('shadow', { color: '#000000', opacity: 0.4, x: 5, y: 5, softness: 4 })], { note: note('A stack, in order: less colourful, then outlined, then the shadow of the outlined drawing.') });
+    one('fx-off', '#ffffff', [fx('blur', { radius: 10 }, { on: false }), fx('glow', { size: 0, strength: 0 })], { tolerance: FLAT, note: note('An effect that is switched off and one that does nothing: the plain picture.') });
+    {
+      // Animated: radius 0 at frame 0, 12 at frame 8, so frame 4 is half way.
+      const d = mk('fx-animated-blur', 128, 96, { bg: '#ffffff', length: 9 });
+      art(d, [fx('blur', { radius: 2 }, { keys: [{ frame: 0, values: { radius: 0 } }, { frame: 8, values: { radius: 12 } }] })]);
+      add('fx-animated-blur', d);
+      for (const f of [0, 4, 8]) C(`fx-animated-blur-f${f}`, 'effects', { doc: 'fx-animated-blur', frame: f, tolerance: SOFT, note: `An animated Soften (0 px at frame 0, 12 px at frame 8), at frame ${f}.` });
+    }
+    {
+      // A folder that softens its two layers as one picture, and a layer under it that does not.
+      const d = mk('fx-folder', 128, 96, { bg: '#ffffff' });
+      vec(d, 'under', [rect(0, 70, 128, 12, GREEN)]);
+      const a = vec(d, 'a', [rect(20, 14, 50, 40, BLUE)]);
+      const b = vec(d, 'b', [{ id: uid('s'), type: 'path', paths: [ellipsePath(70, 44, 24, 24)], fill: RED, stroke: null, opacity: 1 }]);
+      const fid = uid('f');
+      d.folders = { [fid]: { id: fid, name: 'Soft', visible: true, opacity: 1, effects: [fx('blur', { radius: 3 }), fx('shadow', { color: '#000000', opacity: 0.4, x: 4, y: 4, softness: 3 })] } };
+      a.folder = fid;
+      b.folder = fid;
+      add('fx-folder', d);
+      C('fx-folder', 'effects', { tolerance: SOFT, note: 'A folder with Soften and Shadow: its two layers are one picture, so the blue and the red blur into each other and the shadow follows the pair.' });
+    }
+    {
+      // A shape with its own effects among shapes without, and a layer effect on top of that.
+      const d = mk('fx-shape', 128, 96, { bg: '#ffffff' });
+      const glowing: PathShape = { id: uid('s'), type: 'path', paths: [ellipsePath(40, 48, 22, 22)], fill: YELLOW, stroke: null, opacity: 1 };
+      (glowing as { effects?: LayerEffect[] }).effects = [fx('shadow', { color: '#000000', opacity: 0.5, x: 5, y: 5, softness: 4 }), fx('outline', { color: '#1d1b26', width: 2 })];
+      const plain = rect(70, 20, 40, 50, BLUE);
+      const soft: PathShape = { id: uid('s'), type: 'path', paths: [rectPath(84, 40, 34, 30)], fill: GREEN, stroke: null, opacity: 1 };
+      (soft as { effects?: LayerEffect[] }).effects = [fx('blur', { radius: 3 })];
+      vec(d, 'shapes', [glowing, plain, soft]);
+      add('fx-shape', d);
+      C('fx-shape', 'effects', { tolerance: SOFT, note: 'Effects on single shapes: the yellow circle has an outline and a shadow (shape effects run in order), the green square is soft, the blue one is plain and sits between them.' });
+    }
+    {
+      // A soft mask: the mask layer has Soften on it, so the cut has a soft edge. And a clipped layer with an effect.
+      const d = mk('fx-mask-soft', 96, 64, { bg: '#ffffff' });
+      const base = vec(d, 'base', [rect(0, 0, 96, 64, BLUE)]);
+      const m = vec(d, 'mask', [{ id: uid('s'), type: 'path', paths: [ellipsePath(48, 32, 22, 22)], fill: INK, stroke: null, opacity: 1 }], { mask: 'show', effects: [fx('blur', { radius: 6 })] });
+      const fid = uid('f');
+      d.folders = { [fid]: { id: fid, name: 'Masked', visible: true, opacity: 1 } };
+      base.folder = fid;
+      m.folder = fid;
+      add('fx-mask-soft', d);
+      C('fx-mask-soft', 'effects', { tolerance: SOFT, note: 'A mask layer with Soften on it: the blue shows through a soft-edged circle.' });
+    }
+    {
+      // Paper tooth on a whole layer: the picture catches on the paper.
+      one('fx-tooth-layer', '#ffffff', [fx('tooth', { press: 60, tooth: 100, paper: 2, grain: 1, seed: 4 })], { note: note('Paper tooth on a whole layer: solid parts are pressed hard and fill, the see-through triangle only catches the paper\'s peaks.'), tolerance: { maxChannel: 8, maxShare: 0.02 } });
+    }
+  }
+
+  {
+    // A symbol whose layers carry a look: an outline on one, a multiply layer over it, a clipped layer. Three copies, one turned and grown.
+    const d = mk('fx-symbol', 128, 96, { bg: '#ffffff', length: 4 });
+    const fxo = (kind: LayerEffect['kind'], values: Record<string, number | string>): LayerEffect => ({ id: uid('fx'), kind, values: { ...defaultValues(kind), ...values } });
+    const base = vectorDrawing(d, [{ id: uid('s'), type: 'path', paths: [ellipsePath(0, 0, 14, 14)], fill: YELLOW, stroke: null, opacity: 1 }]);
+    const shade = vectorDrawing(d, [rect(-20, 0, 40, 24, BLUE)]);
+    const a: Layer = { id: uid('l'), name: 'face', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [], effects: [fxo('outline', { color: '#1d1b26', width: 2 }), fxo('shadow', { color: '#000000', opacity: 0.4, x: 3, y: 3, softness: 2 })] };
+    const b: Layer = { id: uid('l'), name: 'shade', kind: 'vector', visible: true, locked: false, opacity: 1, cels: [], clipToBelow: true, blend: 'multiply' };
+    hold(a, base.id, 0, 4);
+    hold(b, shade.id, 0, 4);
+    d.symbols = { sym: { id: 'sym', name: 'Face', layers: [a, b], length: 4, origin: { x: 0, y: 0 } } };
+    const mkInst = (x: number, y: number, scale: number, rotation: number): InstanceShape => ({ id: uid('i'), type: 'instance', symbolId: 'sym', transform: { x, y, scaleX: scale, scaleY: scale, rotation, skew: 0 }, opacity: 1, play: 'loop', firstFrame: 0 });
+    vec(d, 'insts', [mkInst(30, 40, 1, 0), mkInst(76, 40, 1.4, 25), mkInst(110, 70, 0.7, -20)]);
+    add('fx-symbol', d);
+    C('fx-symbol', 'effects', { tolerance: LOOSE, note: 'Effects, a blend and a clip inside a symbol: its layers are composed as one picture of their own (outline and shadow on the face, a multiply shade clipped to it), then placed three times, one grown and turned.' });
+  }
+
   skipped.push(
     { name: 'onion skins', why: 'RenderOptions has no onion setting: onion skins are drawn by the editor canvas (src/canvas), not by render.ts, so there is nothing for the renderer to be checked against.' },
     { name: 'layerFilter option', why: 'It is a function, so it cannot be written down in cases.json. Its effect is the same as hiding layers, which layer-hidden covers.' },
-    { name: 'layer effects, shape effects, text, particles, paper tooth (dry media)', why: 'Phase 8. Effects are in the kitchen-sink-effects cases (phase 8).' },
+    { name: 'text, particles', why: 'Phase 8 (text and particles are not drawn by the native renderer yet).' },
     { name: 'reference layers and layer pictures', why: 'Drawn by the editor canvas only; render.ts never shows them.' },
   );
 

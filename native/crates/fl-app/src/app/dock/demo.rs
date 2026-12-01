@@ -21,6 +21,8 @@ pub fn apply(dock: &mut Dock) {
                 "front-layers" => m.show_panel("layers"),
                 "front-colors" => m.show_panel("colors"),
                 "front-tool-options" => m.show_panel("tool-options"),
+                "front-effects" => m.show_panel("effects"),
+                "left-effects" => m.move_panel("effects", Zone::Left, None),
                 "folded" => m.toggle_collapsed(Zone::Right, Some(true)),
                 "rail-float" => m.place_tools(ToolsPlace::Float, Some((at.0, at.1)), false),
                 "rail-top" => m.place_tools(ToolsPlace::Zone(Zone::Top), None, false),

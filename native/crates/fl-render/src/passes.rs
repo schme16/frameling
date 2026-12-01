@@ -5,7 +5,8 @@
 //! mixed here pixel by pixel (the W3C compositing formula, byte for byte as `src/effects/pixelBlend.ts`), and the result is what
 //! the drawing carries on from, as an image laid at the start of the next pass. A group (a folder that fades, a clipped layer's
 //! kept part) with such a layer anywhere inside is drawn as a picture first for the same reason, then laid on with its own
-//! blend and opacity. A scene with none of these is one pass, with nothing added.
+//! blend and opacity. A group with effects (`Op::PushFx`) is cut out the same way: drawn on its own, put through its chain
+//! (`fx`), and laid on as a picture. A scene with none of these is one pass, with nothing added.
 //!
 //! The CPU back end draws a list of [`Item`]s into straight-alpha bytes ([`Pass::draw`]) and mixes with [`blend_pictures`]; the GPU
 //! back end keeps every pass in a texture and mixes in a shader (`blend.wgsl`, same formula). Both take the passes from
@@ -41,9 +42,9 @@ pub fn pass_plan(scene: &Scene) -> Plan {
     let mut pass_before = vec![0usize; ops.len() + 1];
     let mut open = Vec::new();
     for (i, op) in ops.iter().enumerate() {
-        pass_before[i + 1] = pass_before[i] + usize::from(matches!(op, Op::PushPassLayer { .. }));
+        pass_before[i + 1] = pass_before[i] + usize::from(matches!(op, Op::PushPassLayer { .. } | Op::PushFx { .. }));
         match op {
-            Op::PushLayer { .. } | Op::PushPassLayer { .. } => open.push(i),
+            Op::PushLayer { .. } | Op::PushPassLayer { .. } | Op::PushFx { .. } => open.push(i),
             Op::PopLayer => {
                 if let Some(s) = open.pop() {
                     end[s] = i;
@@ -85,6 +86,13 @@ impl<P: Pass> Run<'_, P> {
                     let back = self.pass.draw(self.w, self.h, &items, &pictures)?;
                     pictures = vec![blend_pictures(&back, &src, *mode, *alpha)];
                     items = vec![Item::Picture(0)];
+                    i = e + 1;
+                }
+                // A group with effects: drawn on its own, put through its chain, and laid on whole.
+                Op::PushFx { chain } if e < to => {
+                    let inner = self.surface(i + 1, e)?;
+                    pictures.push(crate::fx::cpu::apply(chain, &inner, self.w as usize, self.h as usize));
+                    items.push(Item::Picture(pictures.len() - 1));
                     i = e + 1;
                 }
                 Op::PushLayer { .. } if e < to && self.pass_before[e] > self.pass_before[i + 1] => {

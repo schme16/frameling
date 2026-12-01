@@ -167,7 +167,9 @@ pub(crate) struct Builder<'a> {
     /// Shapes of one drawing not to draw.
     leave: Option<Leave<'a>>,
     blobs: &'a Blobs,
-    frame: f64,
+    pub(crate) frame: f64,
+    /// Inside a symbol with a look: the linear part of the matrix from its space to the view (see `fx::Frame::lin`).
+    pub(crate) sym_lin: Option<[f64; 4]>,
     kinds: Kinds,
     pub(crate) scene: Scene,
     pub(crate) w: f64,
@@ -186,7 +188,7 @@ pub(crate) struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, leave: None, blobs, frame, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
+        Builder { doc, leave: None, blobs, frame, sym_lin: None, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
     }
 }
 
@@ -238,9 +240,6 @@ impl Builder<'_> {
         if kind == "camera" {
             return;
         }
-        if list(l, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
-            self.flag("layer effects");
-        }
         let m = match layer_camera_matrix(self.doc, l, cam) {
             Some(c) => view * Affine::new(c),
             None => view,
@@ -262,7 +261,10 @@ impl Builder<'_> {
         match s(d, "kind") {
             Some("vector") => {
                 let shapes = self.shapes_of(d);
+                // Shape effects work at the drawing's own frame (a symbol's inside a symbol).
+                let saved = std::mem::replace(&mut self.frame, frame);
                 self.shapes_drawn(&shapes, m);
+                self.frame = saved;
             }
             Some("pixel") => {
                 if let Some(p) = pixels::pixel_drawing_cached(d, self.blobs, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh))) {
@@ -294,18 +296,47 @@ impl Builder<'_> {
         let tooth = self.tooths_of(shapes, m);
         let strokes = self.strokes_of(shapes, m);
         for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
-            match (tt, st) {
-                (Some(placed), _) => self.tooth_op(sh, placed),
-                (None, Some(st)) => self.stroke_op(sh, st),
-                (None, None) => self.shape(sh, m),
-            }
+            let chain = self.shape_chain(sh, m, self.frame);
+            self.fx_group(chain, |b| match (tt, st) {
+                (Some(placed), _) => b.tooth_op(placed),
+                (None, Some(st)) => b.stroke_op(sh, st),
+                (None, None) => b.shape(sh, m),
+            });
         }
     }
 
-    fn flag_effects(&mut self, sh: &Value) {
-        if list(sh, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
-            self.flag("shape effects");
+    /// The effects of a layer or folder at this frame, as the chain its group is put through (None when none does anything). They are
+    /// worked out against the view the level is drawn in: how big a document pixel is on it, where the stage's corner is, how big the stage is.
+    pub(crate) fn chain_of(&self, look: &Value, view: &Affine) -> Option<Arc<crate::fx::Chain>> {
+        let list = list(look, "effects");
+        if list.is_empty() {
+            return None;
         }
+        self.chain_for(fl_doc::effects::active_effects(list, self.frame, true), view)
+    }
+
+    fn chain_for(&self, active: Vec<fl_doc::effects::Active>, m: &Affine) -> Option<Arc<crate::fx::Chain>> {
+        if active.is_empty() {
+            return None;
+        }
+        let c = m.as_coeffs();
+        let scale = Some(scale_of(m)).filter(|s| *s > 0.0 && s.is_finite()).unwrap_or(1.0);
+        let fr = crate::fx::Frame { scale, origin: (c[4], c[5]), stage: (f_or(self.doc, "width", 0.0), f_or(self.doc, "height", 0.0)), lin: self.sym_lin };
+        crate::fx::Chain::new(&active, &fr).map(Arc::new)
+    }
+
+    /// A shape's own effects, never animated, at the matrix it is drawn with; the first Paper tooth of a line is left out (the line's
+    /// picture already is it).
+    fn shape_chain(&self, sh: &Value, m: &Affine, frame: f64) -> Option<Arc<crate::fx::Chain>> {
+        let list = list(sh, "effects");
+        if list.is_empty() {
+            return None;
+        }
+        let mut active = fl_doc::effects::active_effects(list, frame, false);
+        if crate::tooth::first_tooth(sh).is_some() && !active.is_empty() {
+            active.remove(0);
+        }
+        self.chain_for(active, m)
     }
 
     fn shape(&mut self, sh: &Value, m: &Affine) {
@@ -315,9 +346,6 @@ impl Builder<'_> {
                 self.instance(sh, m);
             }
             return;
-        }
-        if ty != "stroke" {
-            self.flag_effects(sh);
         }
         match ty {
             "stroke" => {
@@ -436,10 +464,7 @@ impl Builder<'_> {
     }
 
     /// Lays a line's paper tooth picture, and says so when its other effects (which run on the picture) are left out.
-    fn tooth_op(&mut self, sh: &Value, placed: crate::tooth::Placed) {
-        if crate::tooth::first_tooth(sh).is_some_and(|(_, rest)| rest) {
-            self.flag("shape effects");
-        }
+    fn tooth_op(&mut self, placed: crate::tooth::Placed) {
         let Some((pic, transform)) = placed else { return };
         let image = Arc::new(pixels::Bitmap { width: pic.width, height: pic.height, rgba: pic.rgba.clone(), image: pic.image.clone(), links: None, anchor: None });
         let at = self.scene.ops.len();
@@ -451,7 +476,6 @@ impl Builder<'_> {
 
     /// Adds a stroke worked out by [`StrokeCtx::path_of`].
     fn stroke_op(&mut self, sh: &Value, st: Stroke1) {
-        self.flag_effects(sh);
         let (Some(path), Some(color), Some(opacity)) = (st, s(sh, "color"), sh.get("opacity").and_then(Value::as_f64)) else { return };
         let c = colour(color, opacity);
         if c.components[3] <= 0.0 {
@@ -555,7 +579,8 @@ impl Builder<'_> {
         let opacity = f_or(sh, "opacity", 1.0);
         let posed = &sh["posed"];
         let layers = list(posed, "layers");
-        if opacity <= 0.0 || layers.is_empty() {
+        let look = posed.get("look").filter(|l| !l.is_null());
+        if opacity <= 0.0 || (layers.is_empty() && look.is_none()) {
             return;
         }
         let mat = posed.get("matrix").and_then(Value::as_array).map(|a| a.iter().map(|v| v.as_f64().unwrap_or(0.0)).collect::<Vec<_>>());
@@ -563,31 +588,33 @@ impl Builder<'_> {
             Some([a, b, c, d, e, f]) => *m * Affine::new([*a, *b, *c, *d, *e, *f]),
             _ => *m,
         };
-        if posed.get("look").is_some_and(|l| !l.is_null()) {
-            self.flag("blend modes, effects, clipping or masks inside a symbol");
-        }
         let tint = sh.get("tint").filter(|t| jv::truthy(Some(t)) && f_or(t, "amount", 0.0) > 0.0);
         let group = opacity < 1.0 || tint.is_some();
         if group {
             self.push_group(opacity);
         }
-        for l in layers {
-            let lo = f_or(l, "opacity", 1.0);
-            if lo <= 0.0 {
-                continue;
-            }
-            if lo < 1.0 {
-                self.push_group(lo);
-            }
-            if let Some(d) = l.get("drawing") {
-                let (ps, at) = (f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
-                match l.get("mesh").filter(|x| !x.is_null()) {
-                    Some(mesh) => self.mesh_drawing(d, &inner, ps, at, mesh),
-                    None => self.drawing(d, &inner, ps, at),
+        if let Some(look) = look {
+            // A symbol whose layers have blend modes, effects, clipping, masks or folders: composed as one picture of its own.
+            self.symbol_look(look, inner);
+        } else {
+            for l in layers {
+                let lo = f_or(l, "opacity", 1.0);
+                if lo <= 0.0 {
+                    continue;
                 }
-            }
-            if lo < 1.0 {
-                self.scene.ops.push(Op::PopLayer);
+                if lo < 1.0 {
+                    self.push_group(lo);
+                }
+                if let Some(d) = l.get("drawing") {
+                    let (ps, at) = (f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
+                    match l.get("mesh").filter(|x| !x.is_null()) {
+                        Some(mesh) => self.mesh_drawing(d, &inner, ps, at, mesh),
+                        None => self.drawing(d, &inner, ps, at),
+                    }
+                }
+                if lo < 1.0 {
+                    self.scene.ops.push(Op::PopLayer);
+                }
             }
         }
         if let Some(t) = tint {

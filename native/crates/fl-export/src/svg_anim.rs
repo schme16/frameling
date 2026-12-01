@@ -3,7 +3,7 @@
 //! (visibility keyframes that switch exactly on frame boundaries); symbol copies moved by classic tweens are written once and moved
 //! with transform keyframes, one per frame; the camera is a transform on each layer. How layers combine is the still SVG's (`svg.rs`).
 //!
-//! Left for later, as in the still SVG: effects as filters, text and particles, and the looks inside a symbol.
+//! Effects are SVG filters whose settings that change are `<animate>`s switching on each frame (`svg/fx.rs`). Left for later, as in the still SVG: particles and the looks inside a symbol.
 
 use crate::svg::{esc, layer_id, n2, n4, op, paint, tint_attr, tint_defs, Ctx};
 use crate::trim_native::{native_trim, trim_span, NativeOptions};
@@ -91,6 +91,17 @@ pub struct AnimState {
 }
 
 impl AnimState {
+    /// The document frame each moment shows, the length of the whole thing in seconds and whether it loops (what an animated effect is laid out by).
+    pub(crate) fn all_frames(&self) -> &[usize] {
+        &self.all_frames
+    }
+    pub(crate) fn duration(&self) -> f64 {
+        self.duration
+    }
+    pub(crate) fn looping(&self) -> bool {
+        self.looping
+    }
+
     fn anim(&self, name: &str, timing: &str) -> String {
         format!("animation:{name} {}s {timing} {}", n4(self.duration), if self.looping { "infinite" } else { "1 forwards" })
     }

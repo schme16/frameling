@@ -5,14 +5,17 @@
 //! This wave draws the vector picture: background, fills, brush strokes, line styles and dashes, trims, tips, gradients,
 //! symbols, tweens, repeats, the camera, scale, folders and layer opacity, and pixel layers and tilemaps (`pixels`, as
 //! images sampled nearest neighbour). Layer and folder blend modes, clipping to the layer
-//! below and masks are in (`composite`, `passes`), and so are the seam fix (`seams`) and gradient dither (`dither`). Effects, text
-//! and particles come later: a frame that has them is drawn without them and says so in `Scene::unsupported`.
+//! below and masks are in (`composite`, `passes`), and so are the seam fix (`seams`) and gradient dither (`dither`), and the effects of
+//! layers, folders, masks, single shapes and the layers inside a symbol (`fx`: soften, glow, shadow, colour adjust, outline, pixelate, film
+//! grain, wave, colour fringe, dark corners, motion blur and paper tooth, on the card and on the CPU). Text and particles come later: a
+//! frame that has them is drawn without them and says so in `Scene::unsupported`.
 
 pub mod build;
 pub mod cache;
 pub mod composite;
 pub mod cpu;
 pub mod dither;
+pub mod fx;
 pub mod golden;
 pub mod gpu;
 pub mod layers;

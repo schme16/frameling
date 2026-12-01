@@ -57,6 +57,10 @@ fn norm(text: &str) -> String {
 const KNOWN_LOTTIE: &[(&str, &str)] = &[
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
     ("kitchen-sink", "text and particles (their own exports, with the text and effects work), Shadow's room, and effects Lottie has no word for (they need pictures drawn by the renderer)"),
+    ("fx-shadow", "Shadow's room: today's Lottie adds a rectangle round the layer for the shadow to fall on, which the Lottie writer does not do yet"),
+    ("fx-stack", "Shadow's room (as fx-shadow)"),
+    ("fx-folder", "Shadow's room (as fx-shadow)"),
+    ("fx-symbol", "Shadow's room, and the looks inside a symbol"),
 ];
 
 fn first_diff(got: &str, want: &str) -> String {
@@ -162,7 +166,8 @@ fn normalise_ids(svg: &str) -> String {
 /// What the moving SVG leaves out by case name prefix, with why.
 const KNOWN_MOVING: &[(&str, &str)] = &[
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
-    ("kitchen-sink", "effects as filters, text and particles, and the looks inside a symbol (the effects and text work)"),
+    ("kitchen-sink", "text and particles, and the looks inside a symbol (the text work)"),
+    ("fx-symbol", "blend modes, clipping and effects inside a symbol: written plainly until the symbol's own looks are ported to SVG"),
 ];
 
 #[test]

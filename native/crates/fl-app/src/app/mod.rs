@@ -8,6 +8,7 @@ pub mod dock;
 pub mod draw;
 pub mod edit;
 pub mod drawings;
+pub mod effects;
 pub mod export;
 pub mod files;
 pub mod history;

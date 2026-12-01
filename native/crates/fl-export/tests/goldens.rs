@@ -182,8 +182,9 @@ fn normalise(svg: &str) -> String {
 
 /// What this version leaves out of an SVG, by document, with why. Everything else must match to the letter.
 const KNOWN: &[(&str, &str)] = &[
-    ("kitchen-sink-effects-f0", "effects as SVG filters"),
-    ("kitchen-sink-effects-f12", "effects as SVG filters"),
+    ("kitchen-sink-effects-f0", "effects inside a symbol"),
+    ("kitchen-sink-effects-f12", "effects inside a symbol"),
+    ("fx-symbol", "blend modes, clipping and effects inside a symbol: written plainly until the symbol's own looks are ported to SVG"),
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
 ];
 

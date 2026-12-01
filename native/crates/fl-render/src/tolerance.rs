@@ -81,6 +81,27 @@ pub fn limits_for(c: &Case) -> Limits {
         // Colour burn, which divides by a small number). The tier is the gap between "rounding" (4 at its widest in the exact
         // tier) and the first real error, a wrong mode or a wrong share of alpha, which is dozens of levels.
         m if m.starts_with("blend-") => Limits { tol: Tolerance { max_channel: 8, max_share: 0.0 }, max_mean: 0.5 },
+        // Effects (`fx`). The soft ones: Skia's blur is three box blurs where ours is a true gaussian (the card's way, halved first for a wide
+        // one), so a soft edge differs by a few levels everywhere it is soft: 9 to 16 of 255 at the worst, about 1.5 on average over a
+        // picture that is mostly edge. Nothing near a real error (a radius that is off by a pixel is 30 or more).
+        "fx-blur" | "fx-blur-wide" | "fx-blur-scale-2" | "fx-glow" | "fx-glow-strong" | "fx-mask-soft" | "fx-animated-blur-f4" | "fx-animated-blur-f8" | "fx-folder" => Limits { tol: Tolerance { max_channel: 24, max_share: 0.0 }, max_mean: 2.0 },
+        // Pixelate: Skia shrinks the picture with a mip chain and a smoothing filter, which spreads a square's colour into its neighbours
+        // a little (a faint column beside an edge), where ours is the plain average of the square: up to 30 of 255 in whole squares, 7 on
+        // average. A grid that was a pixel out or a square that was the wrong one is far more. Squares that do not land on whole pixels
+        // (7 px at scale 1.5) also put single rows and columns on the other side of a boundary, a few hundred pixels of 28,000.
+        "fx-pixelate" => Limits { tol: Tolerance { max_channel: 32, max_share: 0.0 }, max_mean: 8.0 },
+        "fx-pixelate-odd" => Limits { tol: Tolerance { max_channel: 200, max_share: 0.03 }, max_mean: 8.0 },
+        // Effects inside a symbol: today's renderer composes the symbol in its own space at a scale it rounds up to a quarter step, runs the
+        // effects there, then lays that picture on turned and grown (resampled, so everything is a little softer, and an outline or a shadow on a
+        // turned copy lands half a pixel differently). Ours runs them on the view with the copy's turn put into the shadow's offset and the
+        // effects' angles. 58 of 255 at the worst on a turned, grown copy, on edges only; 1.4 on average.
+        "fx-symbol" => Limits { tol: Tolerance { max_channel: 64, max_share: 0.01 }, max_mean: 2.0 },
+        // Paper tooth on a layer: the paper decides what each pixel keeps from the picture's own see-through, so a pixel on a shape's edge,
+        // where the edge's see-through differs by a third of the range, keeps a different share of its colour (up to 90 of 255 on a dozen pixels).
+        "fx-tooth-layer" => Limits { tol: Tolerance { max_channel: 100, max_share: 0.002 }, max_mean: 1.0 },
+        // The rest of the effects share the maths of the page's own kernels, so what differs is the edge of the shapes under them (a third
+        // of the range, as in the edge tier) and, in Colour adjust and Dark corners, a level of rounding.
+        n if n.starts_with("fx-") => Limits { tol: Tolerance { max_channel: 32, max_share: 0.0005 }, max_mean: 1.0 },
         // Skia measures the length of a curve roughly, so dashes round a circle drift by up to half a pixel by the far side.
         "linestyle-closed-dash" => Limits { tol: Tolerance { max_channel: 112, max_share: 0.001 }, max_mean: 1.2 },
         // Thousands of hairs: a lot of edge.
