@@ -275,6 +275,8 @@ pub struct Draw {
     pub hover: Option<(f64, f64)>,
     hover_spot: Option<(f64, f64)>,
     pub cursor: Cursor,
+    /// The pointer is drawn by the overlay (a pencil) this frame, so the system's is hidden over the canvas.
+    pub hide_pointer: bool,
     live_gen: u64,
     /// Enter was pressed this frame (it closes a polygon or lasso left open).
     pub enter: bool,
@@ -327,6 +329,7 @@ impl Default for Draw {
             hover: None,
             hover_spot: None,
             cursor: Cursor::Default,
+            hide_pointer: false,
             live_gen: 0,
             enter: false,
             picking: false,

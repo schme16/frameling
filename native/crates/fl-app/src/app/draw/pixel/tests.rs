@@ -73,6 +73,8 @@ impl Run {
         });
         let mut draw = Draw::new();
         draw.snap.snap_draw = false;
+        // Today's goldens put an even brush's pointer pixel in its upper left; the app's own default is the lower right.
+        draw.px.opts.even_anchor = fl_pixel::px::EvenAnchor::UpperLeft;
         Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new() }
     }
 
@@ -607,4 +609,123 @@ fn a_click_away_from_pixel_text_finishes_it_and_starts_new_words_only_when_the_c
         }
         assert_eq!(run.store.undo_label(), Some("Type pixel text"), "the first words were painted either way");
     }
+}
+
+// fb-brush-anchor: a 2x2 pencil puts the pointer's pixel in its lower right quarter (as Aseprite and Piskel do), unless the setting says the old way.
+#[test]
+fn a_two_by_two_pencil_reaches_up_and_left_of_the_pointer_pixel() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 16, "height": 16, "fps": 12, "length": 2, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}],
+        "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    let painted = |anchor: fl_pixel::px::EvenAnchor, tool: &str, size: f64| {
+        let mut run = Run::new(&doc);
+        run.store.set_ui_with(|ui| ui.active_layer_id = Some("l1".into()));
+        run.draw.px.opts.brush_size = size;
+        run.draw.px.opts.even_anchor = anchor;
+        run.draw.px.opts.perfect = false;
+        run.stroke(tool, &[mk(8.5, 8.5, 0.0), mk(8.5, 8.5, 4.0)], false);
+        let grid = base64_grid(&run.cels()[0]["grid"]);
+        let mut on: Vec<(usize, usize)> = (0..16 * 16).filter(|i| grid[i * 4 + 3] > 0).map(|i| (i % 16, i / 16)).collect();
+        on.sort();
+        on
+    };
+    use fl_pixel::px::EvenAnchor::{LowerRight, UpperLeft};
+    assert_eq!(painted(LowerRight, "pencil", 2.0), vec![(7, 7), (7, 8), (8, 7), (8, 8)], "the pointer's pixel (8, 8) is the lower right one");
+    assert_eq!(painted(UpperLeft, "pencil", 2.0), vec![(8, 8), (8, 9), (9, 8), (9, 9)], "the old way: it is the upper left one");
+    assert_eq!(painted(LowerRight, "pencil", 3.0), painted(UpperLeft, "pencil", 3.0), "an odd brush is centred either way");
+    assert_eq!(painted(LowerRight, "pencil", 3.0).len(), 9);
+}
+
+// fb-recolour-bucket: with "Fill all of this colour" on, Shift reaches every frame of the layer, Ctrl every pixel layer on the frame, both
+// together all of both; a plain click stays on this layer and this frame.
+#[test]
+fn the_recolour_bucket_reaches_other_frames_and_layers_with_shift_and_ctrl() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 64, "height": 64, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [
+            {"id": "l1", "name": "A", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []},
+            {"id": "l2", "name": "B", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []},
+            {"id": "l3", "name": "C (locked)", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": true, "opacity": 1, "cels": []}],
+        "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mk = |x: f64, y: f64, t: f64, shift: bool, ctrl: bool| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift, alt: false, modifier: ctrl, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    let at = |run: &mut Run, layer: &str, frame: f64| run.store.set_ui_with(|ui| {
+        ui.active_layer_id = Some(layer.into());
+        ui.frame = frame;
+    });
+    // A red pixel at (4, 4) on A frame 0 and 1, B frame 0, and the locked C frame 0 (made before it was locked).
+    let setup = || {
+        let mut run = Run::new(&doc);
+        run.store.set_ui_with(|ui| ui.color = "#ff0000".into());
+        for (layer, frame) in [("l1", 0.0), ("l1", 1.0), ("l2", 0.0), ("l3", 0.0)] {
+            if layer == "l3" {
+                run.store.update("unlock", |d| { d.put_key(&fl_doc::path!["layers", 2usize], "locked", Some(json!(false))); }, Default::default());
+            }
+            at(&mut run, layer, frame);
+            run.stroke("pencil", &[mk(4.5, 4.5, 0.0, false, false), mk(4.5, 4.5, 4.0, false, false)], false);
+            if layer == "l3" {
+                run.store.update("lock", |d| { d.put_key(&fl_doc::path!["layers", 2usize], "locked", Some(json!(true))); }, Default::default());
+            }
+        }
+        run
+    };
+    let pixel = |run: &Run, layer: usize, frame: f64| -> [u8; 4] {
+        let doc = run.store.doc();
+        let l = &doc["layers"][layer];
+        let Some(c) = l["cels"].as_array().unwrap().iter().find(|c| frame >= c["start"].as_f64().unwrap() && frame < c["start"].as_f64().unwrap() + c["length"].as_f64().unwrap()) else { return [0; 4] };
+        let d = &doc["drawings"][c["drawingId"].as_str().unwrap()];
+        let grid = fill::place_on_grid(&block_placed(d, &run.store.blobs), 64, 64);
+        let i = (4 * 64 + 4) * 4;
+        [grid[i], grid[i + 1], grid[i + 2], grid[i + 3]]
+    };
+    let (red, blue) = ([255, 0, 0, 255], [0, 0, 255, 255]);
+    let swap = |shift: bool, ctrl: bool, all: bool| {
+        let mut run = setup();
+        run.draw.fill.all_of_colour = all;
+        run.store.set_ui_with(|ui| ui.fill_color = Some("#0000ff".into()));
+        at(&mut run, "l1", 0.0);
+        run.stroke("fill", &[mk(4.5, 4.5, 0.0, shift, ctrl), mk(4.5, 4.5, 4.0, shift, ctrl)], false);
+        let got = [pixel(&run, 0, 0.0), pixel(&run, 0, 1.0), pixel(&run, 1, 0.0), pixel(&run, 2, 0.0)];
+        let undo_steps = run.store.history_list().0.len();
+        (got, undo_steps)
+    };
+    let base_steps = { let run = setup(); run.store.history_list().0.len() };
+    // Plain: this layer, this frame. The clicked pixel is a single red one, so the other copies stay red.
+    let (g, steps) = swap(false, false, true);
+    assert_eq!(g, [blue, red, red, red], "plain");
+    assert_eq!(steps, base_steps + 1);
+    let (g, steps) = swap(true, false, true);
+    assert_eq!(g, [blue, blue, red, red], "Shift: every frame of this layer");
+    assert_eq!(steps, base_steps + 1, "one undo step");
+    let (g, _) = swap(false, true, true);
+    assert_eq!(g, [blue, red, blue, red], "Ctrl: every pixel layer on this frame, not the locked one");
+    let (g, _) = swap(true, true, true);
+    assert_eq!(g, [blue, blue, blue, red], "both: every layer and every frame, the locked layer left alone");
+    // The keys only mean this when the bucket is set to recolour a whole colour.
+    let (g, _) = swap(true, true, false);
+    assert_eq!(g[1..], [red, red, red], "with the option off the other frames and layers are left alone");
+}
+
+// fb-flip-selection: Flip left-right and Flip up-down turn only the selected pixels over, and everything outside the selection stays put.
+#[test]
+fn flip_turns_only_the_selected_pixels() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 40, "height": 40, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mut run = Run::new(&doc);
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    run.draw.px.opts.perfect = false;
+    run.store.set_ui_with(|ui| ui.color = "#ff0000".into());
+    run.stroke("pencil", &[mk(11.5, 12.5, 0.0), mk(11.5, 12.5, 4.0)], false);
+    run.store.set_ui_with(|ui| ui.color = "#0000ff".into());
+    run.stroke("pencil", &[mk(30.5, 12.5, 0.0), mk(30.5, 12.5, 4.0)], false);
+    let on = |run: &Run| -> Vec<(usize, usize, [u8; 3])> {
+        let grid = base64_grid(&run.cels()[0]["grid"]);
+        (0..40 * 40).filter(|i| grid[i * 4 + 3] > 0).map(|i| (i % 40, i / 40, [grid[i * 4], grid[i * 4 + 1], grid[i * 4 + 2]])).collect()
+    };
+    assert_eq!(on(&run), vec![(11, 12, [255, 0, 0]), (30, 12, [0, 0, 255])]);
+    // Select the box x 10 to 14, y 10 to 14, which holds only the red pixel, then flip it across.
+    run.stroke("pixel-select", &[mk(10.5, 10.5, 0.0), mk(14.5, 14.5, 8.0), mk(14.5, 14.5, 12.0)], false);
+    run.command("pixel.flipH");
+    assert_eq!(on(&run), vec![(13, 12, [255, 0, 0]), (30, 12, [0, 0, 255])], "the red pixel went to the other side of the box, the blue one did not move");
+    run.command("pixel.flipV");
+    assert_eq!(on(&run), vec![(13, 12, [255, 0, 0]), (30, 12, [0, 0, 255])], "up-down around the box's middle row leaves a pixel on that row where it was");
 }

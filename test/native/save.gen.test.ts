@@ -324,7 +324,7 @@ describe('save goldens', () => {
       ways: WAYS,
       sizeChoices: SIZE_CHOICES,
       pixelSizeFor: [[1, 1], [16, 16], [24, 24], [32, 32], [48, 48], [64, 64], [512, 512], [600, 20], [3, 700], [0, 0]].map(([w, h]) => ({ w, h, ps: pixelSizeFor(w, h) })),
-      sprites: (['picture', 'animation'] as const).flatMap((way) => [[16, 16], [32, 32], [64, 48], [512, 512], [7, 300]].map(([width, height]) => ({ way, width, height, doc: plainDoc(fresh(() => newSpriteDoc({ way, width, height }))) }))),
+      sprites: (['picture', 'animation', 'boards', 'sheet'] as const).flatMap((way) => [[16, 16], [32, 32], [64, 48], [512, 512], [7, 300]].map(([width, height]) => ({ way, width, height, doc: plainDoc(fresh(() => newSpriteDoc({ way, width, height }))) }))),
       blank: PRESETS.map((p) => { const d = fresh(() => docFromPreset(p)); return { id: p.id, blank: isBlankDoc(d), label: sizeLabel(d) }; }),
     });
   });

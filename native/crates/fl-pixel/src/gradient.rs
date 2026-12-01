@@ -235,6 +235,9 @@ pub struct GradientSpec {
     pub palette: Vec<String>,
     /// Leave clear pixels clear, and keep the alpha of painted ones.
     pub painted_only: bool,
+    /// Where the gradient's own colour is see-through, leave the pixel as it was instead of clearing it (Aseprite paints only the coloured
+    /// pixels). Off replaces whatever was there, see-through and all.
+    pub keep_under: bool,
 }
 
 impl GradientSpec {
@@ -256,6 +259,9 @@ impl GradientSpec {
         }
         let t = gradient_position(self.shape, &self.line, x, y);
         let c = if self.colours == GradientColours::Blend { mix_colors(self.from, self.to, t) } else { ramp_colour(ramp, t, gradient_threshold(self.dither, x, y)) };
+        if self.keep_under && c[3] == 0 {
+            return None;
+        }
         Some([c[0], c[1], c[2], if self.painted_only { base[3] } else { c[3] }])
     }
 }

@@ -168,6 +168,37 @@ pub fn flood_fill_pixels(src: &[u8], width: usize, height: usize, x: i64, y: i64
     PixelFillResult { pixels: out, changed }
 }
 
+/// Every pixel that is the `target` colour (or close to it, by `tolerance` per channel; see-through pixels all count as one colour) takes
+/// `color`, joined up or not. The same rule as a fill of `FillMode::All`, for a colour read from somewhere other than this picture
+/// (the recolour bucket reaching other frames and layers).
+pub fn recolour_like(src: &[u8], target: Rgba, color: Rgba, tolerance: f64) -> PixelFillResult {
+    let [tr, tg, tb, ta] = target;
+    let [nr, ng, nb, na] = color;
+    let tol = max(0.0, min(255.0, round(tolerance)));
+    let diff = |a: u8, b: u8| (a as f64 - b as f64).abs();
+    let same = |p: &[u8]| -> bool {
+        if tol == 0.0 {
+            return if ta == 0 { p[3] == 0 } else { p[0] == tr && p[1] == tg && p[2] == tb && p[3] == ta };
+        }
+        if ta == 0 && p[3] == 0 {
+            return true;
+        }
+        if ta == 0 || p[3] == 0 {
+            return diff(p[3], ta) <= tol;
+        }
+        diff(p[0], tr) <= tol && diff(p[1], tg) <= tol && diff(p[2], tb) <= tol && diff(p[3], ta) <= tol
+    };
+    let mut out = src.to_vec();
+    let mut changed = 0usize;
+    for p in out.chunks_exact_mut(4) {
+        if same(p) && !(p[0] == nr && p[1] == ng && p[2] == nb && p[3] == na) {
+            p.copy_from_slice(&[nr, ng, nb, na]);
+            changed += 1;
+        }
+    }
+    PixelFillResult { pixels: out, changed }
+}
+
 /// Flood fills from several points in turn (a click and its mirror images), each on the result of the one before.
 /// Points off the grid are skipped. `changed` is the total.
 pub fn flood_fill_points(src: &[u8], width: usize, height: usize, points: &[(i64, i64)], color: Rgba, opts: &PixelFillOptions) -> PixelFillResult {
