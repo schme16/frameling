@@ -6,7 +6,7 @@
 //! held drawing, or change the held drawing itself. A drawing shown in several places asks `draw.sharedDrawing`, and an in-between
 //! of a tween asks `draw.tweenFrame`. The answers come from the choices (the remembered one, or the usual one: nothing asks yet).
 //!
-//! Only vector drawings are edited here for now: pixel layers and tilemaps are a later wave, and say so (`WrongKind`).
+//! Vector drawings are edited here, and pixel drawings by the pixel brush (`EditOpts::pixel`); tilemaps are a later wave, and say so (`WrongKind`).
 
 use crate::app::timeline::shared::places_of;
 use fl_doc::choices::Choices;
@@ -118,6 +118,8 @@ pub struct EditOpts<'a> {
     pub coalesce: Option<&'a str>,
     /// The edit adds to the drawing, so a later frame of an automatic hold starts a new drawing.
     pub adds: bool,
+    /// The edit is to a pixel layer's drawing (the pixel brush), not a vector one.
+    pub pixel: bool,
 }
 
 /// What the recipe is given: where the drawing is, in the draft.
@@ -173,7 +175,7 @@ pub fn prepare(store: &Store, opts: &EditOpts) -> Result<Prep, EditResult> {
     }
     let li = li.expect("a layer when there is no problem");
     let layer = list(store.doc(), "layers")[li].clone();
-    if s(&layer, "kind") != Some("vector") {
+    if s(&layer, "kind") != Some(if opts.pixel { "pixel" } else { "vector" }) {
         return Err(EditResult::WrongKind);
     }
     if jv::has(&layer, "rig") {

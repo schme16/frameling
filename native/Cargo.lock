@@ -1208,6 +1208,7 @@ dependencies = [
  "eframe",
  "egui",
  "env_logger",
+ "fl-dab",
  "fl-doc",
  "fl-format",
  "fl-geom",
@@ -1232,6 +1233,16 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
  "zip",
+]
+
+[[package]]
+name = "fl-dab"
+version = "0.1.0"
+dependencies = [
+ "fl-pen",
+ "flate2",
+ "libm",
+ "serde_json",
 ]
 
 [[package]]

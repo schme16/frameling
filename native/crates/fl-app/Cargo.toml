@@ -13,6 +13,7 @@ fl-format = { path = "../fl-format" }
 fl-render = { path = "../fl-render" }
 fl-doc = { path = "../fl-doc" }
 fl-pen = { path = "../fl-pen" }
+fl-dab = { path = "../fl-dab" }
 fl-geom = { path = "../fl-geom" }
 serde_json.workspace = true
 kurbo = "0.13"

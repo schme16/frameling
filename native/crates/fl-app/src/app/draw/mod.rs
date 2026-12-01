@@ -10,12 +10,13 @@
 //! `clip.rs` the selection, `marks.rs` what is drawn over the page (handles, marquee, ring), `live.rs` the picture of what is being
 //! drawn, `commands.rs` the tools' commands.
 //!
-//! Left for later waves: pixel layers (the brush and pencil there are the pixel pencil and the dab engine), mirror drawing, Hold to
+//! `dab/` is the pixel brush: the Brush on a pixel layer, and `pixel-brush`, drawn by the dab engine (`fl-dab`). Left for later waves: the pixel pencil, mirror drawing, Hold to
 //! tidy, the pencil's clean line, gradient wells, the magnetic lasso, and the tips and effects that need the dry media.
 
 pub mod bucket;
 pub mod clip;
 pub mod commands;
+pub mod dab;
 pub mod edit;
 pub mod erase;
 pub mod handles;
@@ -81,6 +82,8 @@ pub enum Tool {
     Shape(ShapeKind),
     Select(Way),
     Fill,
+    /// The pixel brush: dabs on a pixel layer (`dab/`).
+    Dab,
 }
 
 impl Tool {
@@ -90,6 +93,7 @@ impl Tool {
             "pencil" => Some(Tool::Pencil),
             "eraser" => Some(Tool::Eraser),
             "fill" => Some(Tool::Fill),
+            dab::TOOL_ID => Some(Tool::Dab),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
     }
@@ -99,6 +103,7 @@ impl Tool {
             Tool::Brush => "The brush",
             Tool::Pencil => "The pencil",
             Tool::Eraser => "The eraser",
+            Tool::Dab => "The pixel brush",
             _ => "This tool",
         }
     }
@@ -131,6 +136,8 @@ pub enum Live {
     /// A move, resize or turn: the page without the shapes being moved (`hide`: the same for the whole move, so the page is drawn once) and those
     /// shapes as they are now, with the box they cover.
     Moved { drawing_id: String, serial: u64, hide: Rc<HashSet<String>>, moved: Vec<Value>, bounds: fl_doc::shape_kinds::ShapeBox },
+    /// A pixel brush stroke: the tiles it has reached and its own picture of them, drawn over the page by the card (`dab/`).
+    Dab(dab::DabLive),
 }
 
 /// A shape being dragged out.
@@ -172,6 +179,8 @@ pub struct Draw {
     pub says: Vec<String>,
     /// Something changed that the picture of the stroke needs drawing again for.
     pub live_changed: bool,
+    /// The pixel brush in hand, and its stroke while the pen is down.
+    pub dab: dab::Dab,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
     items: Rc<RefCell<ItemCache>>,
     seed: u64,
@@ -210,6 +219,7 @@ impl Default for Draw {
             hints: Vec::new(),
             says: Vec::new(),
             live_changed: false,
+            dab: dab::Dab::default(),
             items: Rc::default(),
             seed: 0,
             editor: Editor::default(),
@@ -248,7 +258,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -326,7 +336,7 @@ impl Draw {
     }
 
     pub(super) fn edit_with(&mut self, cx: &mut Cx, label: &str, coalesce: Option<String>, then: Then, recipe: impl FnOnce(&mut Draft, &edit::Target) + 'static) {
-        let opts = EditOpts { coalesce: coalesce.as_deref(), adds: false };
+        let opts = EditOpts { coalesce: coalesce.as_deref(), adds: false, ..Default::default() };
         if let Some(d) = self.editor.submit(cx.store, cx.choices, &mut self.tracing, label, opts, Box::new(recipe), then) {
             self.finish(d, cx.store);
         }
@@ -357,6 +367,10 @@ impl Draw {
             // The bucket says its own reasons too.
             Tool::Fill => return self.bucket_down(e, cx),
             _ => {}
+        }
+        // The pixel brush, and the Brush on a pixel layer, paint dabs.
+        if t == Tool::Dab || (t == Tool::Brush && on_pixel_layer(cx.store)) {
+            return self.dab_down(e, cx);
         }
         if !self.can_edit(cx.store, t) {
             return;
@@ -395,7 +409,9 @@ impl Draw {
     }
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
-        if self.stroke.is_some() {
+        if self.dab.gesture.is_some() {
+            self.dab_move(e, cx);
+        } else if self.stroke.is_some() {
             let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
             let (_, st) = self.stroke.as_mut().expect("checked");
             st.add(e, cx.zoom, &sc);
@@ -412,7 +428,9 @@ impl Draw {
 
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.live_changed = true;
-        if let Some((_, mut st)) = self.stroke.take() {
+        if self.dab.gesture.is_some() {
+            self.dab_up(e, cx);
+        } else if let Some((_, mut st)) = self.stroke.take() {
             let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
             st.finish(e, cx.zoom, &sc);
             self.snap_show = SnapShow::default();
@@ -433,6 +451,7 @@ impl Draw {
         self.stroke = None;
         self.erase = None;
         self.drag = None;
+        self.dab.gesture = None;
         self.snap_show = SnapShow::default();
         self.select_cancel(cx);
     }
@@ -453,7 +472,7 @@ impl Draw {
                 self.snap_show = hit.as_ref().map(|h| h.show()).unwrap_or_default();
                 self.hover_spot = hit.map(|h| h.pt);
             }
-            Some(Tool::Eraser) => self.cursor = Cursor::Crosshair,
+            Some(Tool::Eraser | Tool::Dab) => self.cursor = Cursor::Crosshair,
             Some(Tool::Select(_)) => self.cursor = self.select_hover(e, cx),
             Some(_) => self.cursor = Cursor::Crosshair,
             None => {}
@@ -674,6 +693,9 @@ impl Draw {
 
     /// What is being made, for the canvas to draw over (or, for the eraser, in place of) the picture.
     pub fn live(&self, store: &Store) -> Option<Live> {
+        if let Some(d) = self.dab_live() {
+            return Some(Live::Dab(d));
+        }
         if let Some((_, st)) = &self.stroke {
             return st.shape("live".to_string()).map(Live::Stroke);
         }
@@ -703,6 +725,11 @@ impl Draw {
 /// `pencilBrush`: thin, even and close to the hand.
 pub fn pencil_brush(size: f64) -> fl_format::types::BrushSettings {
     serde_json::from_value(serde_json::json!({"size": size, "thinning": 0.1, "smoothing": 0.4, "streamline": 0.4, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true})).expect("the pencil's brush reads")
+}
+
+/// The active layer is a pixel layer, so the Brush paints dabs on it.
+fn on_pixel_layer(store: &Store) -> bool {
+    active_layer(store.doc(), store.ui().active_layer_id.as_deref()).0.is_some_and(|i| s(&list(store.doc(), "layers")[i], "kind") == Some("pixel"))
 }
 
 pub(super) fn is_merge(store: &Store) -> bool {

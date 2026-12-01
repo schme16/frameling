@@ -1,0 +1,188 @@
+//! The pixel brush: a stroke of stamped dabs on a pixel layer (`src/dab/painter.ts`, `tools.ts`), drawn by the dab engine in `fl-dab`.
+//!
+//! The plain Brush on a pixel layer and the Pixel brush (`pixel-brush`) draw the same way, with the brush in hand (`Draw::dab`). The
+//! stroke is kept apart from the layer, as Umber's brush is: `session.rs` holds the tiles the stroke has reached and its own picture of
+//! them, the canvas shows only that over the page (`canvas/dab_overlay.rs`, a texture per tile on the card, only the rows that changed
+//! uploaded), and when the pen lifts the layer's block is written once, as one undo step.
+//!
+//! Left for later: the mirror lines (symmetry drawing), a palette-locked layer (the stroke would need the palette), tile mode, the
+//! brush ring, the pen modifier's size and the camera's (`viewSizeFactor`), and the picker and options that choose the brush (the
+//! brush in hand is `Draw::dab.brush`, and `--dab-demo` sets it for pictures).
+
+pub mod demo;
+pub mod session;
+
+#[cfg(test)]
+mod tests;
+
+use super::edit::{active_drawing, active_layer, auto_held_at_frame, EditOpts};
+use super::pending::Then;
+use super::{Cx, Draw};
+use fl_dab::dynamics::{drives_from, DynSource, DynTarget};
+use fl_dab::sense::{sense_of, PenFields, SpeedMeter};
+use fl_dab::soft::EdgeMode;
+use fl_dab::spec::{DabBrush, SIZE_RANGE};
+use fl_dab::stroke::{DabParams, DabStroke};
+use fl_doc::jv::{f_or, list, s};
+use fl_doc::path;
+use fl_pen::dynamics::{flow_factor, size_factor};
+use fl_pen::settings::ToolPen;
+use fl_pen::stream::ToolPointer;
+use serde_json::{json, Value};
+use session::{Block, Session, SessionSurface};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+/// The tool's id, for the pen's settings (pressure and tilt) and the toolbar.
+pub const TOOL_ID: &str = "pixel-brush";
+
+/// A stroke in progress.
+pub struct Gesture {
+    stroke: DabStroke<SessionSurface>,
+    pub session: Rc<RefCell<Session>>,
+    meter: SpeedMeter,
+    pixel_size: f64,
+    brush: DabBrush,
+}
+
+/// What is being drawn, for the canvas to show over the page.
+pub type DabLive = Rc<RefCell<Session>>;
+
+/// The width to paint with, in art pixels, for the pointer (pen pressure and tilt change it when the Pen page says so).
+fn width_for(brush: &DabBrush, tp: &ToolPen, tilt: f64, e: &ToolPointer) -> f64 {
+    // A brush that sends the pen to its size itself does not get the Pen page's pressure on top, so it never counts twice.
+    let k = if drives_from(&brush.dynamics, DynTarget::Size, &[DynSource::Pressure, DynSource::Tilt]) { 1.0 } else { size_factor(tp, tilt, &e.reading()) };
+    (brush.size * k).max(1.0).min(SIZE_RANGE.1)
+}
+
+fn flow_for(brush: &DabBrush, tp: &ToolPen, e: &ToolPointer) -> f64 {
+    let k = if drives_from(&brush.dynamics, DynTarget::Flow, &[DynSource::Pressure, DynSource::Tilt]) { 1.0 } else { flow_factor(tp, &e.reading()) };
+    (brush.flow * k).min(1.0)
+}
+
+fn fields(e: &ToolPointer) -> PenFields {
+    PenFields { has_pressure: e.has_pressure, pressure: e.pressure, tilt_x: e.tilt_x, tilt_y: e.tilt_y, twist: e.twist }
+}
+
+/// How the edge is made on a layer: an aliased brush is always crisp, the rest smooth.
+pub fn edge_for(aliased: bool) -> EdgeMode {
+    if aliased { EdgeMode::Crisp } else { EdgeMode::Smooth }
+}
+
+/// The grid a pixel layer is drawn on, in art pixels (`pixelGrid`).
+pub fn pixel_grid(doc: &Value, layer: &Value) -> (usize, usize) {
+    let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+    ((f_or(doc, "width", 1.0) / ps).ceil().max(1.0) as usize, (f_or(doc, "height", 1.0) / ps).ceil().max(1.0) as usize)
+}
+
+/// The drawing a stroke starts from, as its block: none when the frame holds nothing yet or starts a new drawing over an automatic hold.
+fn block_of(d: Option<&Value>, blobs: &fl_format::load::Blobs, fresh: bool) -> Block {
+    let Some(d) = d.filter(|d| !fresh && s(d, "kind") == Some("pixel")) else { return Block::default() };
+    let (w, h) = (f_or(d, "width", 0.0) as usize, f_or(d, "height", 0.0) as usize);
+    let key = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str);
+    let bytes = key.and_then(|k| blobs.get(k));
+    match bytes {
+        Some(b) if w > 0 && h > 0 && b.len() == w * h * 4 => Block { x: f_or(d, "x", 0.0) as i64, y: f_or(d, "y", 0.0) as i64, width: w, height: h, pixels: Arc::new(b.clone()) },
+        _ => Block::default(),
+    }
+}
+
+impl Draw {
+    /// The pen came down with the pixel brush (or the Brush on a pixel layer).
+    pub(super) fn dab_down(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        let (li, problem) = active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
+        if let Some(p) = problem {
+            return self.say(p);
+        }
+        let layer = list(cx.store.doc(), "layers")[li.expect("a layer when there is no problem")].clone();
+        if s(&layer, "kind") != Some("pixel") {
+            self.hints.push("The pixel brush paints pixels, so it needs a pixel layer. Pick one in the timeline first.".into());
+            return;
+        }
+        if fl_doc::jv::has(&layer, "paletteLock") {
+            self.hints.push("This layer keeps to its palette, which the pixel brush doesn't follow yet. Unlock the palette on the layer to paint with it.".into());
+            return;
+        }
+        let ui = cx.store.ui();
+        let Some(colour) = fl_doc::colour::parse_hex(&ui.color) else {
+            self.hints.push("That colour isn't something I can paint with. Pick one from the Colours panel.".into());
+            return;
+        };
+        let back = ui.fill_color.as_deref().and_then(fl_doc::colour::parse_hex).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64, c[3] as f64]);
+        let (w, h) = pixel_grid(cx.store.doc(), &layer);
+        let fresh = auto_held_at_frame(&layer, ui.frame);
+        let block = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
+        let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
+        let brush = self.dab.brush.clone();
+        let mut p = DabParams::new(brush.clone(), colour, edge_for(brush.aliased));
+        p.back = back;
+        let stroke = DabStroke::new(SessionSurface(session.clone()), p);
+        let mut g = Gesture { stroke, session, meter: SpeedMeter::new(), pixel_size: ps, brush };
+        g.add(e, cx);
+        self.dab.gesture = Some(g);
+        self.live_changed = true;
+    }
+
+    pub(super) fn dab_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        if let Some(g) = &mut self.dab.gesture {
+            g.add(e, cx);
+            self.live_changed = true;
+        }
+    }
+
+    pub(super) fn dab_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        let Some(mut g) = self.dab.gesture.take() else { return };
+        self.live_changed = true;
+        g.add(e, cx);
+        g.stroke.finish();
+        let session = g.session.borrow();
+        if !session.changed {
+            return;
+        }
+        let placed = session.finish();
+        drop(session);
+        // The finished block goes in as a new blob, so Undo has the old one to go back to.
+        let key = format!("stroke:{}", fl_doc::doc::uid("s"));
+        let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
+        cx.store.blobs.insert(key.clone(), placed.pixels);
+        self.edit(cx, "Draw with the pixel brush", EditOpts { adds: true, pixel: true, ..Default::default() }, Then::Nothing, move |d, t| {
+            if let Some(Value::Object(o)) = d.at(&path!["drawings", &t.drawing_id]) {
+                o.insert("width".into(), json!(w));
+                o.insert("height".into(), json!(h));
+                o.insert("pixels".into(), json!({"$blob": key}));
+                for (k, v) in [("x", x), ("y", y)] {
+                    if v != 0 {
+                        o.insert(k.into(), json!(v));
+                    } else {
+                        o.shift_remove(k);
+                    }
+                }
+            }
+        });
+    }
+
+    /// What the stroke in progress looks like, for the canvas to draw over the page.
+    pub(super) fn dab_live(&self) -> Option<DabLive> {
+        self.dab.gesture.as_ref().map(|g| g.session.clone())
+    }
+}
+
+impl Gesture {
+    fn add(&mut self, e: &ToolPointer, cx: &Cx) {
+        let tp = cx.pen.tool(TOOL_ID).copied().unwrap_or_else(ToolPen::plain);
+        let (x, y) = (e.x / self.pixel_size, e.y / self.pixel_size);
+        let sense = sense_of(&fields(e), self.meter.push(x, y, e.time));
+        self.stroke.move_to(fl_dab::path::Pt { x, y }, width_for(&self.brush, &tp, cx.pen.pen.tilt_amount, e), flow_for(&self.brush, &tp, e), &sense);
+    }
+}
+
+/// The brush in hand and the stroke in progress.
+#[derive(Default)]
+pub struct Dab {
+    pub brush: DabBrush,
+    pub(super) gesture: Option<Gesture>,
+    /// The scripted pen, when `FRAMELING_DAB_DEMO` asked for one.
+    pub demo: Option<demo::Demo>,
+}
