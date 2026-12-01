@@ -13,6 +13,7 @@ pub mod anywhere;
 pub mod commands;
 pub mod convert;
 pub mod menu;
+pub mod motions;
 pub mod motion_panel;
 pub mod symbols;
 

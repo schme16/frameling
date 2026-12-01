@@ -315,3 +315,38 @@ pub fn draw_targets(set: &TargetSet) -> TargetSet {
     }
     out
 }
+
+/// The ticks as saved: `{ vector: { page: true, ... }, pixel: {...}, artboard: {...} }` with every target that means something there.
+pub fn picks_to_json(p: &SnapPicks) -> serde_json::Value {
+    let one = |ctx: SnapContext| {
+        let picks = p.for_ctx(ctx);
+        let mut m = serde_json::Map::new();
+        for t in SNAP_TARGETS {
+            if t.applies_in(ctx) {
+                m.insert(t.id().to_string(), picks.get(t).into());
+            }
+        }
+        serde_json::Value::Object(m)
+    };
+    serde_json::json!({ "vector": one(SnapContext::Vector), "pixel": one(SnapContext::Pixel), "artboard": one(SnapContext::Artboard) })
+}
+
+/// Saved ticks made safe: anything missing or odd takes the default, unknown targets are dropped (`sanitizePicks`).
+pub fn picks_from_json(raw: Option<&serde_json::Value>) -> SnapPicks {
+    let mut out = SnapPicks::default();
+    let Some(raw) = raw.filter(|r| r.is_object()) else { return out };
+    for (ctx, name) in [(SnapContext::Vector, "vector"), (SnapContext::Pixel, "pixel"), (SnapContext::Artboard, "artboard")] {
+        let Some(saved) = raw.get(name).filter(|s| s.is_object()) else { continue };
+        let picks = match ctx {
+            SnapContext::Vector => &mut out.vector,
+            SnapContext::Pixel => &mut out.pixel,
+            SnapContext::Artboard => &mut out.artboard,
+        };
+        for t in SNAP_TARGETS {
+            if let Some(v) = saved.get(t.id()).and_then(serde_json::Value::as_bool).filter(|_| t.applies_in(ctx)) {
+                picks.set(t, v);
+            }
+        }
+    }
+    out
+}

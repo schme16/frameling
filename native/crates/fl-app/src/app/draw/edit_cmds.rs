@@ -51,6 +51,10 @@ impl Draw {
                     n => format!("Tidied {n} lines into clean shapes."),
                 });
             }
+            EditCmd::Group => self.arrange_group(cx),
+            EditCmd::Ungroup => self.arrange_ungroup(cx),
+            EditCmd::BreakApart { keep } => self.arrange_break_apart(cx, keep),
+            EditCmd::Combine { op, look } => self.arrange_combine(cx, &op, look.map(|t| if t { fl_geom::boolean::LookFrom::Top } else { fl_geom::boolean::LookFrom::Bottom })),
             EditCmd::BrushFromSelection => self.make_pixel_brush(cx),
             EditCmd::BrushStampKeep(keep) => self.finish_pixel_brush(cx, keep),
             EditCmd::SavePixels(name) => self.save_pixel_selection(cx, &name),

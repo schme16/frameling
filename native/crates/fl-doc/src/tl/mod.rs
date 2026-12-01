@@ -21,6 +21,8 @@ pub mod pixels;
 pub mod prop_keys;
 pub mod refs;
 pub mod retime;
+pub mod motions;
+pub mod tween_ops;
 pub mod symbols_make;
 pub mod tidy;
 

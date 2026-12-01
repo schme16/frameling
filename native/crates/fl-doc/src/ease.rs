@@ -155,3 +155,33 @@ pub fn is_easing(v: &Value) -> bool {
         _ => false,
     }
 }
+
+/// One of the easing presets in plain words (`EASE_PRESETS`): the id, the plain label, the industry term, what it does.
+pub struct EasePreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub term: &'static str,
+    pub description: &'static str,
+}
+
+/// `EASE_PRESETS`, in the order the panel lists them.
+pub const PRESETS: [EasePreset; 8] = [
+    EasePreset { id: "linear", label: "Steady", term: "linear", description: "The same speed all the way." },
+    EasePreset { id: "easeIn", label: "Gentle start", term: "ease in", description: "Starts slowly and speeds up." },
+    EasePreset { id: "easeOut", label: "Gentle stop", term: "ease out", description: "Moves off quickly and slows to a stop." },
+    EasePreset { id: "easeInOut", label: "Gentle start and stop", term: "ease in and out", description: "Slow at both ends, quickest in the middle." },
+    EasePreset { id: "backIn", label: "Wind up", term: "anticipation", description: "Pulls back a little before it goes." },
+    EasePreset { id: "backOut", label: "Overshoot", term: "back out", description: "Goes a bit too far, then settles back." },
+    EasePreset { id: "elasticOut", label: "Springy", term: "elastic", description: "Wobbles like a spring before it settles." },
+    EasePreset { id: "bounceOut", label: "Bouncy", term: "bounce", description: "Lands and bounces, like a dropped ball." },
+];
+
+/// `presetOf`.
+pub fn preset_of(e: &Value) -> Option<&'static EasePreset> {
+    e.as_str().and_then(|id| PRESETS.iter().find(|p| p.id == id))
+}
+
+/// `easeLabel`: the plain-words name of an easing ("Gentle stop", or "Custom curve").
+pub fn ease_label(e: &Value) -> &'static str {
+    preset_of(e).map_or("Custom curve", |p| p.label)
+}

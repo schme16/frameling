@@ -11,11 +11,13 @@
 //!
 //! Held to goldens written by `test/native/snap.gen.test.ts` (`native/goldens/snap`).
 
-// Nothing in the app calls it yet (the canvas wires it in next), so the whole public surface reads as unused.
+// The drawing tools call it and `commands` and `options` drive the settings; a few pieces are only for the tests so far.
 #![allow(dead_code, unused_imports)]
 
+pub mod commands;
 mod lines;
 mod model;
+pub mod options;
 mod points;
 mod shapes;
 mod spacing;
@@ -23,7 +25,7 @@ mod spacing;
 mod tests;
 
 pub use lines::{add_lines, guide_drop, no_targets, snap_box, snap_point, with_guide, Axis, SnapLine, SnapTargets};
-pub use model::{
+pub use model::{picks_from_json, picks_to_json, 
     active_targets, clamp_distance, clamp_draw_distance, describe_snap, draw_targets, nothing_ticked, snap_note_parts, Grid, Picks, SnapContext, SnapPicks, SnapScene, SnapTarget, TargetSet, DRAW_DISTANCE, DRAW_TARGETS, SNAP_DISTANCE, SNAP_TARGETS,
 };
 pub use points::{far_enough_to_close, nearest_of, point_index_for, pull_to_lines, DrawLines, PointIndex, MAX_SNAP_POINTS};

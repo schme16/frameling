@@ -151,6 +151,12 @@ pub enum EditCmd {
     BrushStampKeep(bool),
     /// Bring a saved pixel selection back.
     LoadPixels { id: String, how: super::saved::How },
+    /// Group, Ungroup and Break apart (`arrange.group` and the others). `keep` is the answer to whether pieces keep their effects.
+    Group,
+    Ungroup,
+    BreakApart { keep: Option<bool> },
+    /// Join, Cut out, Keep the overlap or Punch a hole (`shapes.<op>`); `look` is the answer to whose colours it wears (true: the top shape's).
+    Combine { op: String, look: Option<bool> },
     /// Takes the last step back (what the "Change" button on a remembered answer does).
     Undo,
 }

@@ -469,11 +469,12 @@ async function fresh() {
   const anywhere = await import('../../src/ui/drawAnywhere');
   const mode = await import('../../src/ui/drawingMode');
   const symops = await import('../../src/symbols/ops');
+  const motionops = await import('../../src/symbols/motion-ops');
   const ids = () => {
     let n = 0;
     docm.setUidSource((prefix) => `${prefix}#${++n}`);
   };
-  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras, anywhere, mode, symops };
+  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras, anywhere, mode, symops, motionops };
 }
 
 /** Every op a script can name, by name. */
@@ -496,6 +497,9 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
   t.beginStroke = (tool: string, layers: string[]) => E.anywhere.beginStroke({ id: tool, layers: layers as never });
   t.pressSide = (side: 'pixel' | 'vector') => void E.mode.pressSide(side);
   t.goToSide = (side: 'pixel' | 'vector') => void E.mode.goToSide(side);
+  t.removeTween = (layerId?: string, frame?: number) => E.symops.removeTween(layerId, frame);
+  t.setEase = (e: unknown) => E.symops.setEase(e as never);
+  t.makeMotion = (id: string, layerId?: string, frame?: number) => E.motionops.makeMotion(id as never, layerId, frame);
   t.makeTween = (layerId?: string, frame?: number, kind?: 'classic' | 'shape') => E.symops.makeTween(layerId, frame, kind);
   // Symbols made from a layer's drawings (the commands Make a symbol from the whole animation, and from a pixel drawing).
   t.makeSymbolFromFrames = (layerId?: string, celIds?: string[], name?: string) => E.symops.makeSymbolFromFrames({ layerId, celIds, name });
@@ -1397,6 +1401,31 @@ function handScripts(): void {
   S('pairs-the-switch-asked-no', 'h-single', { frame: 0, layer: 'Only' }, { 'toggle.makeLayer': 'tell' }, [op('goToSide', 'pixel'), op('pressSide', 'pixel'), op('goToSide', 'vector')]);
   S('pairs-the-switch-from-a-camera', 'h-props', { frame: 0, layer: 'Cam' }, {}, [
     op('pressSide', 'vector'), at({ activeLayerId: 'Cam' }), op('pressSide', 'pixel'), undo, at({ activeLayerId: 'Cam' }), op('goToSide', 'pixel'),
+  ]);
+
+  // ---- easing and taking in-betweens off
+  S('tween-ease-and-remove', 'h-tween', { frame: 0, layer: 'Sym' }, {}, [
+    op('makeTween', 'Sym', 0), op('setEase', 'backOut'), undo, redo, op('setEase', [0.2, 0.4, 0.6, 1]), op('setEase', 'linear'), op('removeTween'), undo, op('removeTween'), op('removeTween'),
+    op('setEase', 'bounceOut'), op('removeTween', 'Sym', 4), op('removeTween', 'Vec', 0), op('removeTween', 'nope'),
+    at({ activeLayerId: 'Lk', frame: 0 }), op('setEase', 'easeIn'), op('removeTween'),
+    at({ activeLayerId: 'Vec', frame: 12 }), op('setEase', 'easeOut'), at({ activeLayerId: 'Vec', frame: 0 }), op('setEase', 'easeInOut'), op('setEase', 'elasticOut'),
+  ]);
+  S('tween-ease-asks-morph', 'h-tween', { frame: 0, layer: 'Vec' }, { 'tween.plainDrawing': 'morph' }, [op('setEase', 'easeIn'), undo, at({ activeLayerId: 'Vec', frame: 0 }), op('setEase', 'linear')]);
+
+  // ---- one-click motions
+  S('motions-vector-plain-shapes', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [
+    op('makeMotion', 'bounce'), undo, redo, undo, op('makeMotion', 'wobble'), undo, op('makeMotion', 'float'), undo, op('makeMotion', 'popIn'), undo, op('makeMotion', 'shake'), undo, op('makeMotion', 'fadeIn'),
+  ]);
+  S('motions-symbols-and-holds', 'h-tween', { frame: 0, layer: 'Sym' }, {}, [
+    op('makeMotion', 'bounce'), undo, op('makeMotion', 'shake', 'Sym', 3), undo, op('makeMotion', 'popIn', 'Sym', 6), op('makeMotion', 'fadeIn', 'Sym', 6), undo,
+  ]);
+  S('motions-room-squeezed', 'h-tween', { frame: 0, layer: 'Vec' }, { 'motion.room': 'squeeze' }, [op('makeMotion', 'float', 'Vec', 0), undo, op('makeMotion', 'bounce', 'Vec', 5), op('makeMotion', 'wobble', 'Vec', 10)]);
+  S('motions-room-pushed', 'h-tween', { frame: 0, layer: 'Vec' }, { 'motion.room': 'push' }, [op('makeMotion', 'float', 'Vec', 0), undo, op('makeMotion', 'bounce', 'Vec', 5), op('makeMotion', 'wobble', 'Vec', 10)]);
+  S('motions-shared-and-single-keys', 'h-tween', { frame: 0, layer: 'Same' }, {}, [op('makeMotion', 'bounce', 'Same', 0), undo, op('makeMotion', 'shake', 'Same', 4), undo, op('makeMotion', 'wobble', 'One', 3), undo, op('makeMotion', 'float', 'Lone', 2)]);
+  S('motions-pixels', 'h-tween', { frame: 0, layer: 'Pix' }, {}, [op('makeMotion', 'bounce', 'Pix', 0), undo, redo, undo, op('makeMotion', 'popIn', 'Pix', 4), undo, op('makeMotion', 'fadeIn', 'PixOne', 0), op('makeMotion', 'shake', 'PixShared', 0)]);
+  S('motions-refused', 'h-tween', { frame: 0, layer: 'Blank' }, {}, [
+    op('makeMotion', 'bounce', 'Blank', 0), op('makeMotion', 'bounce', 'Lk', 0), op('makeMotion', 'bounce', 'nope', 0), op('makeMotion', 'bounce', 'Cam', 0), op('makeMotion', 'bounce', 'Rig', 0), op('makeMotion', 'bounce', 'PixBlank', 0),
+    op('makeTween', 'Vec', 0), op('makeMotion', 'float', 'Vec', 0), op('makeMotion', 'float', 'Vec', 20),
   ]);
 
   // ---- in-betweens
