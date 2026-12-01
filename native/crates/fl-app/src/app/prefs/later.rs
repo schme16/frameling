@@ -47,8 +47,13 @@ pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choice
     let was = pc.show_words;
     pc.show_words = true;
     pc.title(heading(page));
-    pc.intro(&format!("This page comes with {}. Everything it will hold is here, greyed, so you can see what is on the way.", waits_for(page)));
-    let n = note(page);
+    // Snapping is on the canvas and its choices are in their own window, so these rows only point there.
+    if page == Page::Snapping {
+        pc.intro("Snapping is set in its own window, so you can change it while you draw: View > Snapping options. These are the choices it holds. Hold Ctrl while dragging to skip snapping for a moment.");
+    } else {
+        pc.intro(&format!("This page comes with {}. Everything it will hold is here, greyed, so you can see what is on the way.", waits_for(page)));
+    }
+    let n = if page == Page::Snapping { "Set it in View > Snapping options.".to_string() } else { note(page) };
     // Features first (the Features and Streaming pages list them), then the fixed rows.
     for f in tables().features.iter().filter(|f| (f.streaming && page == Page::Streaming) || (!f.streaming && page == Page::Features)) {
         pc.row(&format!("feature.{}", f.id), &f.name, Some(&f.about), Some(Control::Switch { on: !f.streaming }), Some(&n));

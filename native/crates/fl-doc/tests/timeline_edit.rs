@@ -424,6 +424,18 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             }
             Value::Null
         }
+        "removeTween" => ops.remove_tween(a.s(0), a.n(1)).map_or_else(Value::String, |_| Value::Null),
+        "setEase" => {
+            let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
+            ops.set_ease(&fl_doc::shape_kinds::ShapeKinds::new(), a.get(0).cloned().unwrap(), morph, None).map_or_else(Value::String, |_| Value::Null)
+        }
+        "makeMotion" => {
+            let Some(id) = a.s(0).and_then(fl_doc::tl::motions::MotionId::from_id) else { return Value::Null };
+            let room = if keep.choice("motion.room", "squeeze") == "push" { fl_doc::tl::motions::Room::Push } else { fl_doc::tl::motions::Room::Squeeze };
+            // Today's says why in a toast and gives nothing back.
+            let _ = ops.make_motion(&fl_doc::shape_kinds::ShapeKinds::new(), id, a.s(1), a.n(2), room);
+            Value::Null
+        }
         "makeTween" => {
             let kind = if a.s(2) == Some("shape") { TweenKind::Shape } else { TweenKind::Classic };
             match ops.make_tween(&fl_doc::shape_kinds::ShapeKinds::new(), a.s(0), a.n(1), kind) {
@@ -630,9 +642,6 @@ fn run_script(name: &str, file: &Value) {
                 p.frame = step["frame"].as_f64();
                 if let Some(a) = step.get("activeLayerId") {
                     p.active_layer_id = Some(a.as_str().map(str::to_string));
-                }
-                if let Some(sel) = step.get("selection").and_then(Value::as_array) {
-                    p.selection = Some(sel.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
                 }
                 s.set_ui(p);
             }

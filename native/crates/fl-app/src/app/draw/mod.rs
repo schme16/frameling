@@ -14,6 +14,7 @@
 //! tidy, the pencil's clean line, gradient wells, the magnetic lasso, and the tips and effects that need the dry media.
 
 pub mod anywhere;
+pub mod arrange_cmds;
 pub mod bucket;
 pub mod clip;
 pub mod cut;

@@ -46,11 +46,18 @@ pub struct ViewOpts {
     pub tile_mode: bool,
     /// Show the document's perspective guides (the vanishing points and their rays).
     pub perspective: bool,
+    /// Snapping (`View > Snapping`): the master switch, what the pen, pencil and brush do about it, how far it reaches, and the ticks.
+    pub snap: bool,
+    pub snap_draw: bool,
+    pub snap_all_layers: bool,
+    pub snap_distance: f64,
+    pub snap_draw_distance: f64,
+    pub snap_picks: crate::app::snap::SnapPicks,
 }
 
 impl Default for ViewOpts {
     fn default() -> Self {
-        ViewOpts { pixel_grid: true, rulers: false, guides: true, lock_guides: false, grid: Grid::Off, grid_size: 32.0, iso_30: false, tile_mode: false, perspective: true }
+        ViewOpts { pixel_grid: true, rulers: false, guides: true, lock_guides: false, grid: Grid::Off, grid_size: 32.0, iso_30: false, tile_mode: false, perspective: true, snap: true, snap_draw: true, snap_all_layers: true, snap_distance: crate::app::snap::SNAP_DISTANCE.2, snap_draw_distance: crate::app::snap::DRAW_DISTANCE.2, snap_picks: crate::app::snap::SnapPicks::default() }
     }
 }
 
@@ -74,6 +81,12 @@ impl ViewOpts {
             // Not kept between sessions; a settings file may ask for it for a picture.
             tile_mode: flag("tileMode", false),
             perspective: flag("perspective", d.perspective),
+            snap: flag("snap", d.snap),
+            snap_draw: flag("snapDraw", d.snap_draw),
+            snap_all_layers: flag("snapAllLayers", d.snap_all_layers),
+            snap_distance: v.get("snapDistance").and_then(Value::as_f64).map_or(d.snap_distance, crate::app::snap::clamp_distance),
+            snap_draw_distance: v.get("snapDrawDistance").and_then(Value::as_f64).map_or(d.snap_draw_distance, crate::app::snap::clamp_draw_distance),
+            snap_picks: crate::app::snap::picks_from_json(v.get("snapPicks")),
         }
     }
 
@@ -82,6 +95,8 @@ impl ViewOpts {
             "pixelGrid": self.pixel_grid, "rulers": self.rulers, "guides": self.guides, "lockGuides": self.lock_guides,
             "grid": match self.grid { Grid::Off => "off", Grid::Square => "square", Grid::Iso => "iso" },
             "gridSize": self.grid_size, "isoStyle": if self.iso_30 { "30" } else { "2:1" }, "perspective": self.perspective,
+            "snap": self.snap, "snapDraw": self.snap_draw, "snapAllLayers": self.snap_all_layers, "snapDistance": self.snap_distance, "snapDrawDistance": self.snap_draw_distance,
+            "snapPicks": crate::app::snap::picks_to_json(&self.snap_picks),
         })
     }
 
@@ -898,7 +913,7 @@ mod tests {
 
     #[test]
     fn the_options_round_trip_and_repair() {
-        let o = ViewOpts { rulers: true, grid: Grid::Iso, grid_size: 24.0, iso_30: true, guides: false, lock_guides: true, pixel_grid: false, tile_mode: false, perspective: true };
+        let o = ViewOpts { rulers: true, grid: Grid::Iso, grid_size: 24.0, iso_30: true, guides: false, lock_guides: true, pixel_grid: false, tile_mode: false, perspective: true, ..Default::default() };
         assert_eq!(ViewOpts::from_json(&o.to_json()), o);
         assert_eq!(ViewOpts::from_json(&json!({"grid": "nonsense", "gridSize": 99999, "rulers": "yes"})), ViewOpts::default());
     }

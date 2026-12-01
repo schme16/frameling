@@ -7,6 +7,7 @@
 
 pub mod approve;
 pub mod export;
+pub mod feature_cmds;
 pub mod features;
 pub mod hooks;
 pub mod options_ui;

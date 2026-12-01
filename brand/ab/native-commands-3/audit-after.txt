@@ -1,0 +1,362 @@
+MISSING animation.add | Add animation | Animation
+MISSING animation.remove | Turn animation off | Animation
+MISSING app.restart | Restart Frameling | File
+MISSING arrange.strokeToLine | Turn into an editable line... | Arrange
+MISSING artboards.exportAtlas | Pack artboards into one sprite sheet... | Export
+MISSING artboards.playAll | Play all artboards in order | Artboards
+MISSING artboards.recolourVariation | Recolour this variation... | Artboards
+MISSING audience.walk | Walk me through going live | Audience
+MISSING brush.addFile | Add brushes from a file... | Draw
+MISSING brush.backToHowItCame | Back to how the brush came | Draw
+MISSING brush.copyText | Copy my brushes as text | Draw
+MISSING brush.delete | Delete the saved brush | Draw
+MISSING brush.edged.end | Edged brush: end from the selection | Draw
+MISSING brush.edged.inner | Edged brush: inside corner from the selection | Draw
+MISSING brush.edged.outer | Edged brush: outside corner from the selection | Draw
+MISSING brush.edged.sides | Edged brush: sides from the selection | Draw
+MISSING brush.edged.start | Edged brush: start from the selection | Draw
+MISSING brush.favourite | Add the brush to Favourites (or take it out) | Draw
+MISSING brush.flatten | Turn brush lines into plain shapes | Draw
+MISSING brush.kept | Show what this layer cannot draw of the brush | Draw
+MISSING brush.makeAlong | Make a brush that goes along the line, from the selection | Draw
+MISSING brush.next | Next saved brush | Draw
+MISSING brush.pasteText | Add brushes from pasted text | Draw
+MISSING brush.pick.starter:ballpoint | Brush: Ballpoint pen | Draw
+MISSING brush.pick.starter:battlements | Brush: Battlements | Draw
+MISSING brush.pick.starter:block-marker | Brush: Block marker | Draw
+MISSING brush.pick.starter:bristle | Brush: Bristle brush | Draw
+MISSING brush.pick.starter:broad | Brush: Broad nib | Draw
+MISSING brush.pick.starter:brush-marker | Brush: Brush marker | Draw
+MISSING brush.pick.starter:brush-pen | Brush: Brush pen | Draw
+MISSING brush.pick.starter:chain | Brush: Chain | Draw
+MISSING brush.pick.starter:chain-links | Brush: Beads and links | Draw
+MISSING brush.pick.starter:chalk | Brush: Chalk | Draw
+MISSING brush.pick.starter:charcoal | Brush: Charcoal | Draw
+MISSING brush.pick.starter:colour-pencil | Brush: Colour pencil | Draw
+MISSING brush.pick.starter:comic | Brush: Comic pen (G-pen) | Draw
+MISSING brush.pick.starter:compressed-charcoal | Brush: Compressed charcoal | Draw
+MISSING brush.pick.starter:confetti | Brush: Confetti | Draw
+MISSING brush.pick.starter:copperplate | Brush: Copperplate | Draw
+MISSING brush.pick.starter:crayon | Brush: Crayon | Draw
+MISSING brush.pick.starter:dashed-line | Brush: Dashed line | Draw
+MISSING brush.pick.starter:dip-pen | Brush: Dip pen | Draw
+MISSING brush.pick.starter:dotted-line | Brush: Dotted line | Draw
+MISSING brush.pick.starter:dry-bristle | Brush: Dry bristle | Draw
+MISSING brush.pick.starter:dry-brush | Brush: Dry brush | Draw
+MISSING brush.pick.starter:falling-leaves | Brush: Falling leaves | Draw
+MISSING brush.pick.starter:fan | Brush: Fan brush | Draw
+MISSING brush.pick.starter:felt-tip | Brush: Felt-tip marker | Draw
+MISSING brush.pick.starter:fine-marker | Brush: Fine marker | Draw
+MISSING brush.pick.starter:fine-watercolour | Brush: Fine watercolour | Draw
+MISSING brush.pick.starter:fineliner | Brush: Fine liner | Draw
+MISSING brush.pick.starter:gel | Brush: Gel pen | Draw
+MISSING brush.pick.starter:gouache | Brush: Gouache | Draw
+MISSING brush.pick.starter:hearts | Brush: Hearts | Draw
+MISSING brush.pick.starter:hog | Brush: Hog bristle | Draw
+MISSING brush.pick.starter:ink | Brush: Ink | Draw
+MISSING brush.pick.starter:ink-wash | Brush: Ink wash | Draw
+MISSING brush.pick.starter:italic | Brush: Italic nib | Draw
+MISSING brush.pick.starter:leafy-vine | Brush: Leafy vine | Draw
+MISSING brush.pick.starter:leaves | Brush: Leaves | Draw
+MISSING brush.pick.starter:marker | Brush: Marker | Draw
+MISSING brush.pick.starter:mechanical | Brush: Mechanical pencil | Draw
+MISSING brush.pick.starter:oil | Brush: Oil paint | Draw
+MISSING brush.pick.starter:oil-pastel | Brush: Oil pastel | Draw
+MISSING brush.pick.starter:paw-prints | Brush: Paw prints | Draw
+MISSING brush.pick.starter:pencil | Brush: Pencil | Draw
+MISSING brush.pick.starter:pressure-pencil | Brush: Pressure pencil | Draw
+MISSING brush.pick.starter:pressure-spray | Brush: Pressure spray | Draw
+MISSING brush.pick.starter:px-airbrush | Brush: Pixel airbrush | Draw
+MISSING brush.pick.starter:px-autumn | Brush: Autumn leaves | Draw
+MISSING brush.pick.starter:px-bristles | Brush: Pixel bristles | Draw
+MISSING brush.pick.starter:px-canvas-brush | Brush: Canvas brush | Draw
+MISSING brush.pick.starter:px-chalk-grain | Brush: Chalk grain | Draw
+MISSING brush.pick.starter:px-chisel | Brush: Chisel | Draw
+MISSING brush.pick.starter:px-colouring-pen | Brush: Colouring pen | Draw
+MISSING brush.pick.starter:px-cracked | Brush: Cracked paint | Draw
+MISSING brush.pick.starter:px-diamonds | Brush: Diamond chain | Draw
+MISSING brush.pick.starter:px-dry-ink | Brush: Dry ink | Draw
+MISSING brush.pick.starter:px-felt-marker | Brush: Felt marker | Draw
+MISSING brush.pick.starter:px-highlighter | Brush: Pixel highlighter | Draw
+MISSING brush.pick.starter:px-ink-bleed | Brush: Ink bleed | Draw
+MISSING brush.pick.starter:px-inking-pen | Brush: Inking pen | Draw
+MISSING brush.pick.starter:px-pencil-paper | Brush: Pencil on paper | Draw
+MISSING brush.pick.starter:px-pressure-felt | Brush: Pressure felt tip | Draw
+MISSING brush.pick.starter:px-rainbow | Brush: Rainbow trail | Draw
+MISSING brush.pick.starter:px-round16 | Brush: Big round | Draw
+MISSING brush.pick.starter:px-round3 | Brush: Round 3 | Draw
+MISSING brush.pick.starter:px-round6 | Brush: Round 6 | Draw
+MISSING brush.pick.starter:px-sketch-pencil | Brush: Light sketch pencil | Draw
+MISSING brush.pick.starter:px-smooth-felt | Brush: Smooth felt tip | Draw
+MISSING brush.pick.starter:px-smooth-pen | Brush: Smooth pen | Draw
+MISSING brush.pick.starter:px-soft-6b | Brush: Soft 6B pencil | Draw
+MISSING brush.pick.starter:px-soft-brush | Brush: Soft pixel brush | Draw
+MISSING brush.pick.starter:px-soft-round | Brush: Soft round | Draw
+MISSING brush.pick.starter:px-speed-nib | Brush: Fast is thin | Draw
+MISSING brush.pick.starter:px-sponge | Brush: Pixel sponge | Draw
+MISSING brush.pick.starter:px-square4 | Brush: Square 4 | Draw
+MISSING brush.pick.starter:px-tapered-ink | Brush: Tapered ink | Draw
+MISSING brush.pick.starter:px-to-fill | Brush: Fades to the fill colour | Draw
+MISSING brush.pick.starter:px-turning-chisel | Brush: Chisel that turns | Draw
+MISSING brush.pick.starter:px-wet-smear | Brush: Wet smear | Draw
+MISSING brush.pick.starter:rake | Brush: Rake | Draw
+MISSING brush.pick.starter:ribbon | Brush: Ribbon | Draw
+MISSING brush.pick.starter:round-brush | Brush: Round brush | Draw
+MISSING brush.pick.starter:round-nib | Brush: Round nib | Draw
+MISSING brush.pick.starter:sketch-pencil | Brush: Sketch pencil | Draw
+MISSING brush.pick.starter:slash | Brush: Slash | Draw
+MISSING brush.pick.starter:soft-pastel | Brush: Soft pastel | Draw
+MISSING brush.pick.starter:soft-pencil | Brush: Soft pencil (6B) | Draw
+MISSING brush.pick.starter:sparkles | Brush: Sparkles | Draw
+MISSING brush.pick.starter:spatter | Brush: Spatter | Draw
+MISSING brush.pick.starter:speckle | Brush: Speckle | Draw
+MISSING brush.pick.starter:spinning-leaves | Brush: Spinning leaves | Draw
+MISSING brush.pick.starter:sprinkle | Brush: Sprinkle | Draw
+MISSING brush.pick.starter:stars | Brush: Stars | Draw
+MISSING brush.pick.starter:stipple | Brush: Stipple | Draw
+MISSING brush.pick.starter:tapered | Brush: Tapered brush | Draw
+MISSING brush.pick.starter:technical | Brush: Technical pen | Draw
+MISSING brush.pick.starter:thread | Brush: Thread | Draw
+MISSING brush.pick.starter:turning-nib | Brush: Turning nib | Draw
+MISSING brush.pick.starter:vine-charcoal | Brush: Vine charcoal | Draw
+MISSING brush.pick.starter:watercolour | Brush: Watercolour | Draw
+MISSING brush.pick.starter:wet-wash | Brush: Wet wash | Draw
+MISSING brush.picker | Open the brush picker | Draw
+MISSING brush.pixelReset | Back to the usual pixel brush | Draw
+MISSING brush.previous | Previous saved brush | Draw
+MISSING brush.rename | Rename the saved brush... | Draw
+MISSING brush.resetPaper | Put the paper back as the brush comes | Draw
+MISSING brush.resetStick | Put the stick back as the brush comes | Draw
+MISSING brush.resetTip | Put the tip back as the brush comes | Draw
+MISSING brush.rows | Brush picker: one column or two | Draw
+MISSING brush.saveAs | Save this brush as... | Draw
+MISSING brush.saveFile | Save my brushes as a file | Draw
+MISSING brush.tip.along | Brush tip: Along the line | Draw
+MISSING brush.tip.bristle | Brush tip: Bristles | Draw
+MISSING brush.tip.chalk | Brush tip: Chalk | Draw
+MISSING brush.tip.charcoal | Brush tip: Charcoal | Draw
+MISSING brush.tip.edged | Brush tip: Edged | Draw
+MISSING brush.tip.nib | Brush tip: Pen nib | Draw
+MISSING brush.tip.plain | Brush tip: Plain | Draw
+MISSING brush.tip.stamp | Brush tip: Stamp | Draw
+MISSING brush.tip.watercolour | Brush tip: Watercolour | Draw
+MISSING brush.tipNext | Next brush tip | Draw
+MISSING brush.tipPrevious | Previous brush tip | Draw
+MISSING brush.update | Update the saved brush | Draw
+MISSING camera.add | Add a camera | Animate
+MISSING camera.lookThrough | Look through the camera | View
+MISSING camera.pick | Move the camera | Animate
+MISSING camera.reset | Camera: whole stage again | Animate
+MISSING camera.whilePlaying | Look through the camera while playing | View
+MISSING capture.background | Capture view background colour | View
+MISSING capture.cursor | Hide the mouse pointer over the capture view | View
+MISSING capture.size.1080x1080 | Capture view size: 1080 x 1080 (1:1) | View
+MISSING capture.size.1080x1920 | Capture view size: 1080 x 1920 (tall, for phones) | View
+MISSING capture.size.1280x720 | Capture view size: 1280 x 720 (HD) | View
+MISSING capture.size.1920x1080 | Capture view size: 1920 x 1080 (full HD) | View
+MISSING capture.size.2560x1440 | Capture view size: 2560 x 1440 (QHD) | View
+MISSING capture.size.3840x2160 | Capture view size: 3840 x 2160 (4K) | View
+MISSING capture.size.free | Capture view size: any size you drag it to | View
+MISSING capture.toggle | Capture view | View
+MISSING clone.align.aligned | Clone stamp: carry on after you lift | Pixel
+MISSING clone.align.restart | Clone stamp: start again after you lift | Pixel
+MISSING clone.forget | Clone stamp: choose a new source | Pixel
+MISSING clone.sample.layer | Clone stamp: copy from only this layer | Pixel
+MISSING clone.sample.visible | Clone stamp: copy from everything you see | Pixel
+MISSING clone.source.here | Clone stamp: copy from the spot under the pointer | Pixel
+MISSING colors.recolourAll | Recolour the whole animation... | Draw
+MISSING colors.recolourFrame | Recolour this frame... | Draw
+MISSING colors.recolourLayer | Recolour this layer... | Draw
+MISSING colors.recolourSelection | Recolour the selection... | Draw
+MISSING convert.toPixels | Turn into pixels (rasterize)... | Draw
+MISSING convert.toShapes | Turn into shapes (trace)... | Draw
+MISSING dares.try.budge | Try the dare: Budge the drawing | Audience
+MISSING dares.try.jelly | Try the dare: Jelly wobble | Audience
+MISSING draw.moreBrushOptions | More brush options | Draw
+MISSING file.exportAll | Export all saved ways | File
+MISSING file.exportIllustrator | Export for Illustrator (.ai)... | File
+MISSING file.exportLottie | Export a Lottie animation... | File
+MISSING file.exportPdf | Export PDF... | File
+MISSING file.exportProres | Export ProRes video... | File
+MISSING file.exportPsd | Export Photoshop layers (PSD)... | File
+MISSING file.exportStickers | Export a sticker or emoji pack... | File
+MISSING file.exportSvgAnimated | Export a moving SVG... | File
+MISSING file.importTemplate | Import template... | File
+MISSING file.saveAsTemplate | Save as template... | File
+MISSING file.saveVersion | Save a version... | File
+MISSING file.versions | Versions... | File
+MISSING fill.allLayers | Paint bucket sees lines on all layers | Draw
+MISSING help.about | About Frameling | Help
+MISSING help.welcome | Show the welcome screen | Help
+MISSING marks.arrow | Draw an arrow on the picture | View
+MISSING marks.circle | Draw a circle on the picture | View
+MISSING marks.clearAll | Clear every mark | View
+MISSING marks.clearFrame | Clear the marks on this frame | View
+MISSING marks.erase | Rub out marks | View
+MISSING marks.scribble | Sketch on the picture | View
+MISSING marks.text | Write words on the picture | View
+MISSING marks.toggleShow | Marks | View
+MISSING notes.add | Add a note in the middle of the view | View
+MISSING notes.clearDone | Remove the notes that are done | View
+MISSING notes.hideDone | Hide notes that are done | View
+MISSING notes.next | Next note | View
+MISSING notes.previous | Previous note | View
+MISSING notes.toggleDone | Tick off the open note | View
+MISSING notes.toggleShow | Notes | View
+MISSING offset.card | Copy a bit bigger or smaller (offset path)... | Vector
+MISSING palette.exportGpl | Save the palette as a GIMP palette (.gpl) | Pixel
+MISSING palette.exportHex | Save the palette as a hex list (.hex) | Pixel
+MISSING palette.exportPal | Save the palette as a JASC palette (.pal) | Pixel
+MISSING palette.fromDrawing | Make a palette from this drawing | Pixel
+MISSING palette.fromPicture | Take colours from a picture... | Pixel
+MISSING palette.fromSwatches | Make a palette from the swatches | Pixel
+MISSING palette.import | Load a palette... | Pixel
+MISSING pen.check | Check my pen with Quill... | Help
+MISSING pen.eraserEnd | Pen eraser end erases | Tools
+MISSING pen.stabilizer | Stabilizer for this tool | Tools
+MISSING pixel.boardsToFrames | Turn boards into timeline frames | Pixel
+MISSING pixel.changeWay | Change how this sprite is built... | Pixel
+MISSING pixel.deleteSlice | Delete the picked slice | Pixel
+MISSING pixel.framesToBoards | Turn timeline frames into boards | Pixel
+MISSING pixel.makeItMove | Make it move | Pixel
+MISSING pixel.outline | Add outline (outside) | Pixel
+MISSING pixel.outlineInside | Add outline (inside the edge) | Pixel
+MISSING pixel.paletteLock | Lock this layer to the palette | Pixel
+MISSING pixel.previewPlay | Play or pause the Preview | Pixel
+MISSING pixel.previewSize | Preview size (1x, 2x, 3x, fit) | Pixel
+MISSING pixel.reduceToPalette | Reduce to palette | Pixel
+MISSING pixel.rotate | Turn drawing by any angle... | Pixel
+MISSING pixel.rotate180 | Turn drawing round (180°) | Pixel
+MISSING pixel.rotateLeft | Turn drawing left (90°) | Pixel
+MISSING pixel.rotateRight | Turn drawing right (90°) | Pixel
+MISSING pixel.shareLayers | Put the frames on one stack of layers | Pixel
+MISSING pixel.showSlices | Show slices on the canvas | Pixel
+MISSING pixel.unshareLayers | Give each board its own layers | Pixel
+MISSING pixel.zoom1 | Zoom 100% | Pixel
+MISSING pixel.zoom2 | Zoom 200% | Pixel
+MISSING pixel.zoom3 | Zoom 400% | Pixel
+MISSING pixel.zoom4 | Zoom 800% | Pixel
+MISSING pixel.zoom5 | Zoom 1600% | Pixel
+MISSING pixel.zoom6 | Zoom 3200% | Pixel
+MISSING pixelbrush.blend | Pixel brush: next paint mode (Multiply, Screen, Overlay...) | Pixel
+MISSING pixelbrush.dual | Pixel brush: dual tip on or off | Pixel
+MISSING pixelbrush.dual.picture | Pixel brush: dual tip from a picture | Pixel
+MISSING pixelbrush.fade | Pixel brush: taper the end of the stroke on or off | Pixel
+MISSING pixelbrush.feel | Pixel brush: change how the pen feels (next response curve) | Pixel
+MISSING pixelbrush.grain | Pixel brush: paper grain on or off | Pixel
+MISSING pixelbrush.grain.picture | Pixel brush: grain from a picture | Pixel
+MISSING pixelbrush.pen | Pixel brush: pen pressure changes size on or off | Pixel
+MISSING pixelbrush.picture.edit | Pixel brush: draw or edit the picture tip | Pixel
+MISSING pixelbrush.picture.file | Pixel brush: picture tip from an image file | Pixel
+MISSING pixelbrush.taper | Pixel brush: thin to a point at the ends, on or off | Pixel
+MISSING pixelbrush.tip.picture | Pixel brush tip: picture | Pixel
+MISSING pixelbrush.wet | Pixel brush: wet paint on or off | Pixel
+MISSING pixelbrush.wobble | Pixel brush: colour wobble on or off | Pixel
+MISSING popout.front | Bring the second window forward | View
+MISSING popout.toggle | Second window | View
+MISSING quill.nudges | Gentle nudges on or off | Help
+MISSING quillPet.give | Give this drawing to Quill | View
+MISSING quillPet.lately | Quill: what he got up to | View
+MISSING quillPet.open | Quill | View
+MISSING quillPet.pat | Give Quill a scratch | View
+MISSING quillPet.presents | Quill: his presents | View
+MISSING quillPet.things | Quill: his things | View
+MISSING quillPet.yours | Quill: show or hide my work in his room | View
+MISSING reference.fill | Fill the page with the reference picture | View
+MISSING reference.fit | Fit the reference picture to the page | View
+MISSING reference.paste | Paste a picture as a reference | File
+MISSING reference.pictureFromHere | Use another picture from this frame on... | Layers
+MISSING reference.place | Move, size and turn the reference picture | View
+MISSING reference.removeFromHere | Take away the picture set on this frame | Layers
+MISSING reference.reset | Put the reference picture back to its own size | View
+MISSING reference.toggleShow | Show or hide the reference pictures | View
+MISSING select.box | Select with a box | Tools
+MISSING select.lasso | Lasso | Tools
+MISSING select.magnetic | Magnetic lasso | Tools
+MISSING select.wand | Magic wand | Tools
+MISSING settings.forgetDrawing | Put the brush, colours, onion skin and looping back to the start | Draw
+MISSING settings.rememberOnion | Bring the onion skin back on at launch | Draw
+MISSING stream.obsLink | Going live with OBS on or off | View
+MISSING stream.obsLook | Look for OBS now | View
+MISSING stream.obsSettings | OBS connection settings | View
+MISSING streamdoor.firebotSetup | Save the Firebot setup file | Audience
+MISSING symbols.swap | Swap symbol... | Draw
+MISSING tiles.addLayer | Add a tilemap layer | Layers
+MISSING tiles.addTerrain | Add a terrain (grass, water, walls...) | Tiles
+MISSING tiles.addValue | Add a custom value to tiles... | Tiles
+MISSING tiles.autoEdges | Pick edge tiles for me while painting | Tiles
+MISSING tiles.clearShapes | Clear the tile's collision shapes | Tiles
+MISSING tiles.delete | Delete tile | Tiles
+MISSING tiles.done | Done drawing the tile | Tiles
+MISSING tiles.drawBox | Draw a collision box on the tile | Tiles
+MISSING tiles.drawShape | Draw a collision shape on the tile | Tiles
+MISSING tiles.duplicate | Duplicate tile | Tiles
+MISSING tiles.edit | Draw the tile | Tiles
+MISSING tiles.export | Export tileset... | Export
+MISSING tiles.flipX | Flip tile left-right | Tiles
+MISSING tiles.flipY | Flip tile up-down | Tiles
+MISSING tiles.gridStart | Where the tile grid starts... | Tiles
+MISSING tiles.guessEdges | Guess the tile's edges from its picture | Tiles
+MISSING tiles.makeEdgeTiles | Make a set of edge tiles for a terrain | Tiles
+MISSING tiles.new | New tile | Tiles
+MISSING tiles.newAndDraw | New tile and draw it | Drawing
+MISSING tiles.nextTile | Next tile | Tiles
+MISSING tiles.oneWay | One-way platform (tile) | Tiles
+MISSING tiles.prevTile | Previous tile | Tiles
+MISSING tiles.rotate | Turn tile | Tiles
+MISSING tiles.showShapes | Show collision shapes over the level | View
+MISSING tiles.solid | Make the tile solid (whole tile blocks) | Tiles
+MISSING timelapse.clear | Throw away the timelapse pictures | Export
+MISSING timelapse.export | Make a timelapse video | Export
+MISSING timelapse.pause | Pause or carry on the timelapse | Export
+MISSING timelapse.record | Record a timelapse | Export
+MISSING tone.auto | Stretch the tones to fit (auto levels) | Pixel
+MISSING tone.curves | Curves | Pixel
+MISSING tone.levels | Levels | Pixel
+MISSING tools.blur-brush | Soften the picture with a brush (Blur brush) | Tools
+MISSING tools.camera | Camera | Tools
+MISSING tools.clone-stamp | Copy part of the picture as you paint (Clone stamp) | Tools
+MISSING tools.hand | Hand | Tools
+MISSING tools.marks | Marks | Tools
+MISSING tools.motion-path | Path to follow | Tools
+MISSING tools.notes | Notes | Tools
+MISSING tools.pen | Pen | Tools
+MISSING tools.points | Edit points | Tools
+MISSING tools.record-move | Record a move | Tools
+MISSING tools.shape-builder | Join or take away the bits where shapes overlap (Shape builder) | Tools
+MISSING tools.shape-hints | Shape hints | Tools
+MISSING tools.sharpen-brush | Crisp up the picture with a brush (Sharpen brush) | Tools
+MISSING tools.slice | Slice | Tools
+MISSING tools.tile-brush | Tile brush | Tools
+MISSING tools.tile-eraser | Tile eraser | Tools
+MISSING tools.tile-fill | Tile fill | Tools
+MISSING tools.tile-picker | Pick tile | Tools
+MISSING tools.tile-rect | Tile rectangle | Tools
+MISSING tools.transform | Transform (move, turn, stretch, slant) | Tools
+MISSING tools.zoom | Zoom | Tools
+MISSING transform.apply | Apply the transform | Select
+MISSING transform.pivotMiddle | Pivot to the middle | Select
+MISSING transform.putBack | Put the transform back | Select
+MISSING trim.drawOff | Make the line erase itself | Animation
+MISSING trim.drawOn | Make the line draw itself | Animation
+MISSING trim.whole | Show the whole line (take the draw on off) | Animation
+MISSING tween.drawPath | Draw a path to follow | Animate
+MISSING tween.hints | Add shape hints | Animate
+MISSING tween.hints.clear | Remove all shape hints | Animate
+MISSING tween.pathFromSelection | Follow the selected line | Animate
+MISSING tween.recordAgain | Record the move again | Animate
+MISSING tween.recordMove | Record a move | Animate
+MISSING tween.recordPlay | Play the recorded move | Animate
+MISSING view.copyWorkspace | Copy this layout as text | View
+MISSING view.exportWorkspace | Save this layout as a workspace file... | View
+MISSING view.gridSettings | Grid and perspective settings... | View
+MISSING view.importWorkspace | Add a workspace from a file... | View
+MISSING view.interfaceSize | Suggest an interface size for this screen | View
+MISSING view.menusEverywhere | Use these menus in every workspace | View
+MISSING view.menusReset | Put the menus back | View
+MISSING view.pasteWorkspace | Add a workspace from text | View
+MISSING view.properties | Properties | View
+MISSING view.tightLayout | Tighten the layout for a small screen (or relax it) | View
+MISSING view.toolbarBuilder | Change the tools | View
+MISSING view.whereDidItGo | Where did my drawing go? | View
+MISSING width.tool | Make a line fat or thin along its length (Width tool) | Vector

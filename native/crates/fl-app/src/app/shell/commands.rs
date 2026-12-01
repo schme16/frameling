@@ -73,6 +73,8 @@ pub enum Builtin {
     OpenPrefsAt(&'static str),
     /// The Help command (F1): the topic for what the pointer is over, or the contents.
     Help,
+    /// Flips one preference and says so (`pref_cmds`).
+    Pref(super::pref_cmds::PrefCmd),
 }
 
 #[derive(Clone)]
@@ -92,8 +94,11 @@ impl CommandTable {
     /// The table with what the shell itself can do.
     pub fn with_builtins() -> CommandTable {
         let mut t = CommandTable::default();
-        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook), ("view.preferences", Builtin::OpenPrefs), ("view.searchSettings", Builtin::SearchSettings), ("view.penTablet", Builtin::OpenPrefsAt("pen")), ("view.performance", Builtin::OpenPrefsAt("performance")), ("help.contents", Builtin::Help)] {
+        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook), ("view.preferences", Builtin::OpenPrefs), ("view.searchSettings", Builtin::SearchSettings), ("view.penTablet", Builtin::OpenPrefsAt("pen")), ("view.performance", Builtin::OpenPrefsAt("performance")), ("help.contents", Builtin::Help), ("help.shortcuts", Builtin::OpenPrefsAt("keyboard")), ("view.themes", Builtin::OpenPrefsAt("themes")), ("view.changeMenus", Builtin::OpenPrefsAt("menus")), ("view.manageWorkspaces", Builtin::OpenPrefsAt("workspaces")), ("view.features", Builtin::OpenPrefsAt("features"))] {
             t.map.insert(id.into(), Action::Builtin(b));
+        }
+        for (id, p) in super::pref_cmds::all() {
+            t.map.insert(id, Action::Builtin(Builtin::Pref(p)));
         }
         t
     }

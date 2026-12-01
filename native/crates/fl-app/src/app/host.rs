@@ -137,6 +137,7 @@ pub struct App {
     /// What the placing commands share, and Canvas size and speed (`edit/`).
     edit_state: Rc<crate::app::edit::state::EditState>,
     page_settings: crate::app::edit::page_settings::PageSettings,
+    snap_options: crate::app::snap::options::SnapOptions,
     saved_window: crate::app::edit::saved::SavedWindow,
     edge_card: crate::app::edit::edge_card::EdgeCard,
     /// Sound: import, the rows in the timeline, hearing it as it plays (`sound/`).
@@ -299,6 +300,9 @@ impl App {
         let quests = crate::app::quests::runtime::Quests::new(store.clone(), crate::app::quests::runtime::Hooks { tool_state: tool_state.clone(), dock: dock.model.clone() });
         quests.register(&mut shell);
         // "Meet Quill again": the hello from the first start, on any day.
+        crate::app::plugins::feature_cmds::register(&mut shell.commands, &shell.plugins_link, &shell.prefs_win.choices, &shell.asks);
+        let snap_options = crate::app::snap::options::SnapOptions::new(overlays.opts.clone(), store.clone());
+        crate::app::snap::commands::register(&mut shell.commands, &overlays.opts, &store, &snap_options.open);
         let meet = Rc::new(std::cell::Cell::new(false));
         {
             let m = meet.clone();
@@ -334,7 +338,7 @@ impl App {
         crate::app::stream::commands::register(&mut shell.commands, &stream);
         release.set_rescue(files.rescuer());
         draw.grad_wells = Some(grad_wells.clone());
-        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default() };
+        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, snap_options, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default() };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1017,6 +1021,7 @@ impl eframe::App for App {
         }
         self.swap.show(&ctx, &self.store, &self.shell.prefs_win.choices, &self.shell.asks);
         self.page_settings.show(&ctx, &mut self.shell, &self.edit_state);
+        self.snap_options.show(&ctx, &mut self.shell);
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state, self.draw.px.has_selection());
         if self.edge_card.wants_source() {
             let mut store = self.store.borrow_mut();
@@ -1348,7 +1353,21 @@ impl App {
 
     /// Tells the drawing tools what the frame's pen events came to, and the canvas what is being drawn.
     fn draw_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
-        self.draw.snap.perspective = self.overlays.opts.get().perspective;
+        {
+            // What View > Snapping and the grid and guides say, for the tools to read this frame.
+            let o = self.overlays.opts.get();
+            let sn = &mut self.draw.snap;
+            sn.perspective = o.perspective;
+            sn.snap = o.snap;
+            sn.snap_draw = o.snap_draw;
+            sn.snap_all_layers = o.snap_all_layers;
+            sn.snap_distance = o.snap_distance;
+            sn.snap_draw_distance = o.snap_draw_distance;
+            sn.picks = o.snap_picks;
+            sn.guides = o.guides;
+            sn.grid = if o.grid == crate::app::canvas::overlays::Grid::Square { crate::app::snap::Grid::Square } else { crate::app::snap::Grid::Off };
+            sn.grid_size = o.grid_size;
+        }
         crate::app::draw::anywhere::set_config(crate::app::draw::anywhere::Config { new_pixel_size: self.shell.prefs.new_pixel_size });
         let zoom = self.canvas.zoom();
         let mut store = self.store.borrow_mut();
@@ -1566,14 +1585,6 @@ fn hand_over(reg: &Registry, shell: &mut Shell, store: &Rc<RefCell<Store>>) {
             h = h.repeats();
         }
         shell.commands.register(id, h);
-    }
-    // Keys 1 to 6 on a pixel layer zoom to a pixel size: the same hand-over.
-    for n in 1..=fl_pixel::px::ART_ZOOM_PRESETS.len() {
-        let id = format!("pixel.zoom{n}");
-        let Some(c) = reg.get_command(&id) else { continue };
-        let (run, c2, st) = (c.clone(), c.clone(), store.clone());
-        let h = Handler::new(move || (run.run)()).enabled(move || st.try_borrow().map(|s| c2.enabled.as_ref().is_none_or(|f| f(&s))).unwrap_or(true));
-        shell.commands.register(&id, h);
     }
 }
 
