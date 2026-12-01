@@ -22,6 +22,7 @@ pub mod lipsync;
 pub mod palette;
 pub mod particles;
 pub mod pen;
+pub mod plugins;
 pub mod prof;
 pub mod prefs;
 pub mod rig;

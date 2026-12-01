@@ -35,6 +35,8 @@ pub struct Model<'a> {
     pub mac: bool,
     /// The menus and the changes behind them, for the Menus page.
     pub menus: &'a mut super::menus_page::Link,
+    /// What the Plugins and Features pages show and ask for.
+    pub plugins: &'a mut super::plugins_link::PluginsLink,
 }
 
 /// What happened, for the shell to act on.
@@ -338,6 +340,7 @@ impl Window {
                 let key_state = &mut self.key;
                 let menus_state = &mut self.menus;
                 let menus_link = &mut *m.menus;
+                let plugins_link = &mut *m.plugins;
                 let registry = m.registry;
                 let mac = m.mac;
                 let prefs = &mut *m.prefs;
@@ -360,6 +363,14 @@ impl Window {
                         Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),
                         Page::Menus => {
                             super::menus_page::show(&mut pc, menus_state, menus_link, registry, mac);
+                            general::PageOut::default()
+                        }
+                        Page::Plugins => {
+                            super::plugins_page::show(&mut pc, plugins_link);
+                            general::PageOut::default()
+                        }
+                        Page::Features => {
+                            super::plugins_page::show_features(&mut pc, plugins_link);
                             general::PageOut::default()
                         }
                         other => {
