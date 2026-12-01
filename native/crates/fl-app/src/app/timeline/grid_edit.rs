@@ -32,8 +32,12 @@ pub struct GridEdit {
     menu: Option<(Menu, bool)>,
     /// The name box that is open: what it is for, the text, and whether it has just opened.
     name: Option<(Editing, String, bool)>,
-    /// A plain click on a frame, to offer in-betweens when it lets go (the offer itself waits for the symbols part).
+    /// A plain click on a frame, to offer in-betweens when it lets go.
     click: Option<(Pos2, String, f64)>,
+    /// The offer of in-betweens that is showing, and the stretches that were turned down.
+    pub offer: super::tween_offer::OfferState,
+    /// Where the pill of that offer was drawn last frame (for the pointer, and for the checks that press it).
+    pub shown: Option<super::offer_ui::OfferBox>,
     /// Where the arrow keys have got to along the rows (see `walk.rs`).
     walk: super::walk::Cursor,
 }
@@ -72,7 +76,7 @@ impl Geo {
             Region::Rows
         }
     }
-    fn fx(&self, frame: f64) -> f32 {
+    pub(super) fn fx(&self, frame: f64) -> f32 {
         self.ox + frame as f32 * self.cw
     }
     fn frame(&self, x: f32, clamp: bool) -> f64 {
@@ -102,6 +106,11 @@ impl TimelinePanel {
         if region == Region::Rows && !g.rows_grid.contains(pt) {
             return false;
         }
+        // A press on the offer of in-betweens starts no drag: it is left alone for its own click.
+        if self.offer_now(ui, env, store, g).is_some_and(|b| b.pill.contains(pt)) {
+            return true;
+        }
+        self.ge.click = None;
         let frame = g.frame(pt.x, true);
         let doc = store.doc().clone();
         let cw = g.cw as f64;
@@ -332,9 +341,7 @@ impl TimelinePanel {
     /// The pointer lets go: do it.
     pub(super) fn ge_release(&mut self, store: &mut Store, g: Geo, pt: Pos2, alt: bool) {
         let (edit, ghost) = (self.ge.edit.take(), self.ge.ghost.take());
-        let click = self.ge.click.take();
         let Some(hub) = self.hub.clone() else { return };
-        let _ = click;
         let Some(edit) = edit else { return };
         match (edit, ghost) {
             (Edit::Length, Some(Ghost::Length(n))) => {
@@ -912,4 +919,19 @@ impl TimelinePanel {
 /// What a dot on the ruler says when you hover it: how many notes the frame has, and when they are all done.
 pub fn notes_dot_tip(total: u32, frame: i64, open: bool) -> String {
     format!("{total} note{} on frame {}{}", if total == 1 { "" } else { "s" }, frame + 1, if open { "" } else { " (done)" })
+}
+
+impl TimelinePanel {
+    /// The pointer let go after a press in the rows: a plain click on a held or empty frame offers in-betweens there (`offerTweenAt`);
+    /// anything else (a drag, the press on the ruler) takes the offer away.
+    pub(super) fn ge_clicked(&mut self, store: &Store, pt: Pos2) {
+        let click = self.ge.click.take();
+        let clicked = click.filter(|(p0, _, _)| drag::is_click(*p0, pt)).filter(|_| !store.ui().playing);
+        let Some((_, layer_id, frame)) = clicked else { return self.ge.offer.close() };
+        let doc = store.doc();
+        let Some(layer) = list(doc, "layers").iter().find(|l| id_of(l) == layer_id) else { return };
+        let on = self.hub.as_ref().is_none_or(|h| h.choices.current_choice("timeline.tweenOffer").as_deref() != Some("off"));
+        let blobs = &store.blobs;
+        self.ge.offer.offer_at(doc, layer, frame, on, &|d| d.is_some_and(|d| fl_doc::tl::pixels::has_art(d, blobs)));
+    }
 }

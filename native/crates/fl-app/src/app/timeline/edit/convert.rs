@@ -183,3 +183,57 @@ mod tests {
         assert_eq!(&out[4..8], &[0, 0, 0, 255]);
     }
 }
+
+#[cfg(test)]
+mod paste_tests {
+    use super::super::commands::{copy_keys, paste_keys};
+    use super::super::Hub;
+    use crate::app::ask::Queue;
+    use fl_doc::choices::Choices;
+    use fl_doc::jv::{f, list, s_or_empty};
+    use fl_doc::owners::Owners;
+    use fl_doc::store::{Store, UiPatch};
+    use serde_json::json;
+
+    fn blob_shape(x: f64) -> serde_json::Value {
+        let pts: Vec<_> = (0..24).map(|k| { let a = k as f64 / 24.0 * std::f64::consts::TAU; json!({"x": x + 80.0 * a.cos(), "y": 200.0 + 80.0 * a.sin()}) }).collect();
+        json!({"id": "s1", "type": "fill", "paths": [{"points": pts, "closed": true}], "color": "#cc3344", "opacity": 1})
+    }
+
+    #[test]
+    fn a_drawing_copied_from_a_vector_layer_lands_on_a_pixel_layer_as_pixels_you_can_see() {
+        let doc = json!({"id": "d", "width": 640, "height": 400, "fps": 12, "length": 16, "background": "#ffffff",
+            "layers": [
+                {"id": "P", "name": "Pixels", "kind": "pixel", "pixelSize": 8, "visible": true, "locked": false, "opacity": 1, "cels": []},
+                {"id": "V", "name": "Drawing", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 8, "drawingId": "d1"}]}],
+            "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": [blob_shape(150.0)]}}});
+        let mut store = Store::new(doc);
+        fl_doc::settle::add_app_settlers(&mut store);
+        let choices = Choices::new(Owners::new(), None);
+        for d in crate::app::shell::data::load_catalogue().1 {
+            choices.register_choice(d);
+        }
+        let hub = Hub::new(choices, Queue::new(false));
+        store.set_ui(UiPatch { active_layer_id: Some(Some("V".into())), frame: Some(0.0), ..Default::default() });
+        copy_keys(&mut store, &hub, &["c:V:c1".to_string()]).expect("copied");
+        store.set_ui(UiPatch { active_layer_id: Some(Some("P".into())), frame: Some(10.0), ..Default::default() });
+        paste_keys(&mut store, &hub, false, false);
+        let layer = &list(store.doc(), "layers")[0];
+        assert_eq!(list(layer, "cels").len(), 1, "a key landed on the pixel layer");
+        let d = &store.doc()["drawings"][s_or_empty(&list(layer, "cels")[0], "drawingId")];
+        assert_eq!(s_or_empty(d, "kind"), "pixel");
+        assert!(f(d, "width") > 5.0 && f(d, "height") > 5.0, "a block of pixels: {d}");
+        let key = d["pixels"]["$blob"].as_str().unwrap();
+        let bytes = store.blobs.get(key).expect("its bytes are in the store");
+        assert_eq!(bytes.len(), (f(d, "width") * f(d, "height") * 4.0) as usize);
+        assert!(bytes.chunks(4).any(|p| p[3] == 255 && p[0] > 150), "red, solid pixels");
+        // And it draws: the one renderer shows the red pixels on the page at that frame.
+        use fl_render::{build_scene_blobs, render_cpu, CpuOptions};
+        let opts = fl_render::scene::RenderOptions { background: true, ..Default::default() };
+        let view = fl_render::scene::View { width: 640, height: 400, transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
+        let scene = build_scene_blobs(store.doc(), &store.blobs, 10.0, &opts, &view);
+        let img = render_cpu(&scene, CpuOptions::default()).unwrap();
+        let red = img.rgba.chunks(4).filter(|p| p[0] > 180 && p[1] < 90 && p[2] < 100).count();
+        assert!(red > 5000, "the pasted pixels show on the page ({red} red pixels)");
+    }
+}

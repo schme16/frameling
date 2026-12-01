@@ -30,6 +30,7 @@ pub mod layers;
 pub mod layout;
 pub mod matters;
 pub mod name_box;
+pub mod offer_ui;
 pub mod piece_row;
 pub mod range;
 pub mod rows;
@@ -179,6 +180,8 @@ pub struct Stats {
 
 pub struct TimelinePanel {
     pub tl: TlState,
+    /// The pointer is over the timeline (so Copy, Cut and Paste mean the keys).
+    pub frames_hot: bool,
     /// The clean look (plain blocks, no property rows) instead of the detailed one.
     pub clean: bool,
     scroll: (f32, f32),
@@ -213,7 +216,7 @@ impl Default for TimelinePanel {
 
 impl TimelinePanel {
     pub fn new() -> TimelinePanel {
-        TimelinePanel { sounds: None, ge: Default::default(), tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0, hub: None, side: Default::default(), clean_synced: false }
+        TimelinePanel { sounds: None, ge: Default::default(), frames_hot: false, tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0, hub: None, side: Default::default(), clean_synced: false }
     }
 
     /// Hands the timeline's commands (the ones that only move the view) to the shell's table. The handlers leave a note for the
@@ -452,6 +455,7 @@ impl TimelinePanel {
         let ctx = ui.ctx().clone();
         let hover = ctx.input(|i| i.pointer.hover_pos()).filter(|h| body.contains(*h) && self.pop == Pop::None && !self.side.blocks());
         let over_grid = hover.is_some_and(|h| h.x >= grid_left);
+        self.frames_hot = hover.is_some();
         if let Some(h) = hover {
             let (zoom, scroll) = ctx.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
             if zoom != 1.0 && over_grid {
@@ -581,6 +585,11 @@ impl TimelinePanel {
             pointer::set(&ctx, Pointer::Grabbing);
         }
         if released || (!down && !pressed) {
+            if matches!(self.drag, Some(Drag::Edit | Drag::Scrub)) {
+                if let Some(pt) = pos.or(hover) {
+                    self.ge_clicked(store, pt);
+                }
+            }
             if matches!(self.drag, Some(Drag::Edit)) {
                 if let Some(pt) = pos.or(hover) {
                     self.ge_release(store, ggeo, pt, alt);
@@ -640,6 +649,7 @@ impl TimelinePanel {
         }
         grid::paint_playhead(env, &tp, &c, ox, body.top(), body.top() + head_h, body.top(), true);
         self.ge_paint(env, &gp, &tp, store, ggeo);
+        self.offer_ui(env, ui, store, ggeo);
         hbar(&tp, top_rect.left(), top_rect.right(), body.top() + head_h - 1.0, 1.0, pal.line);
         // The corner.
         let cp = ui.painter_at(corner);

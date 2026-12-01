@@ -603,6 +603,28 @@ mod driven {
     }
 
     #[test]
+    fn copy_cut_and_paste_go_where_a_part_of_the_window_sends_them() {
+        let (ctx, mut shell) = setup();
+        shell.env.animated = true;
+        let (shapes, h) = counter();
+        shell.commands.register("edit.copy", h);
+        let (keys, hk) = counter();
+        shell.commands.register("timeline.copyKeys", hk);
+        let (pasted, hp) = counter();
+        shell.commands.register("timeline.pasteKeys", hp);
+        let over = std::rc::Rc::new(std::cell::Cell::new(false));
+        let o = over.clone();
+        shell.clipboard_route = Some(std::rc::Rc::new(move |id| if !o.get() { None } else { match id { "edit.copy" => Some("timeline.copyKeys"), "edit.paste" => Some("timeline.pasteKeys"), _ => None } }));
+        frame(&ctx, &mut shell, vec![Event::Copy]);
+        assert_eq!((shapes.get(), keys.get()), (1, 0), "away from the timeline it copies shapes");
+        over.set(true);
+        frame(&ctx, &mut shell, vec![Event::Copy]);
+        assert_eq!((shapes.get(), keys.get()), (1, 1), "over the timeline it copies keys");
+        frame(&ctx, &mut shell, vec![Event::Paste("a note".into())]);
+        assert_eq!(pasted.get(), 1, "and pastes them");
+    }
+
+    #[test]
     fn a_menu_key_does_nothing_while_the_palette_is_open_unless_it_is_global() {
         let (ctx, mut shell) = setup();
         let (n, h) = counter();
