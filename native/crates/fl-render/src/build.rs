@@ -14,6 +14,7 @@ use fl_geom::bezier::sp_points;
 use fl_geom::line_style::{dash_offset_px, dash_px, expand_stroke, has_line_style, ExpandOptions};
 use fl_geom::outline::compute_outline;
 use rayon::prelude::*;
+use std::collections::HashSet;
 use std::sync::Arc;
 use kurbo::{Affine, BezPath, Cap, Dashes, Join, Point, Rect, Shape, Stroke, StrokeOpts};
 use serde_json::Value;
@@ -29,10 +30,26 @@ pub fn build_scene(doc: &Value, frame: f64, opts: &RenderOptions, view: &View) -
     build_scene_blobs(doc, &Blobs::new(), frame, opts, view)
 }
 
+/// Shapes of one drawing to leave out of a scene, by id (the page without the shapes a move is carrying: the document itself is not
+/// copied or changed, and the shapes that stay are looked up in the caches as ever, since the caches are keyed by the shape).
+#[derive(Clone, Copy, Debug)]
+pub struct Leave<'a> {
+    /// The drawing's id.
+    pub drawing: &'a str,
+    /// The ids of the shapes to leave out.
+    pub shapes: &'a HashSet<String>,
+}
+
 /// A frame of a document as ops, with the bytes its pixel drawings keep outside the document (`Loaded::blobs`).
 pub fn build_scene_blobs(doc: &Value, blobs: &Blobs, frame: f64, opts: &RenderOptions, view: &View) -> Scene {
+    build_scene_leaving(doc, blobs, frame, opts, view, None)
+}
+
+/// `build_scene_blobs` without some shapes of one drawing (`Leave`).
+pub fn build_scene_leaving(doc: &Value, blobs: &Blobs, frame: f64, opts: &RenderOptions, view: &View, leave: Option<Leave>) -> Scene {
     cache::frame(|cache| {
         let mut b = Builder::new(doc, blobs, frame, opts, view, cache);
+        b.leave = leave;
         b.frame(opts, Affine::new(view.transform));
         if opts.dither {
             crate::dither::dither_gradients(&mut b.scene, cache, &mut b.fresh);
@@ -45,8 +62,15 @@ pub fn build_scene_blobs(doc: &Value, blobs: &Blobs, frame: f64, opts: &RenderOp
 /// ghost and the light table. The drawings are posed at `frame`, and moved by the camera as it is at `camera_frame` (the frame on
 /// screen), at full strength: no layer opacity, blend, clipping, mask or effects (the canvas shows ghosts as plain shapes).
 pub fn build_ghost_scene(doc: &Value, blobs: &Blobs, frame: f64, camera_frame: f64, layer_ids: &[&str], opts: &RenderOptions, view: &View) -> Scene {
+    build_ghost_scene_leaving(doc, blobs, frame, camera_frame, layer_ids, opts, view, None)
+}
+
+/// `build_ghost_scene` without some shapes of one drawing (`Leave`).
+#[allow(clippy::too_many_arguments)]
+pub fn build_ghost_scene_leaving(doc: &Value, blobs: &Blobs, frame: f64, camera_frame: f64, layer_ids: &[&str], opts: &RenderOptions, view: &View, leave: Option<Leave>) -> Scene {
     cache::frame(|cache| {
         let mut b = Builder::new(doc, blobs, frame, opts, view, cache);
+        b.leave = leave;
         let cam = if opts.camera { camera_view_at(doc, camera_frame) } else { None };
         for id in layer_ids {
             if let Some(l) = list(doc, "layers").iter().find(|l| s(l, "id") == Some(id)) {
@@ -140,6 +164,8 @@ const CHUNK: usize = 16;
 
 pub(crate) struct Builder<'a> {
     pub(crate) doc: &'a Value,
+    /// Shapes of one drawing not to draw.
+    leave: Option<Leave<'a>>,
     blobs: &'a Blobs,
     frame: f64,
     kinds: Kinds,
@@ -157,7 +183,7 @@ pub(crate) struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new() }
+        Builder { doc, leave: None, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new() }
     }
 }
 
@@ -230,8 +256,12 @@ impl Builder<'_> {
     fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
         match s(d, "kind") {
             Some("vector") => {
-                let shapes = list(d, "shapes");
-                let strokes = self.strokes_of(shapes, m);
+                let all = list(d, "shapes");
+                let shapes: Vec<&Value> = match self.leave {
+                    Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
+                    _ => all.iter().collect(),
+                };
+                let strokes = self.strokes_of(&shapes, m);
                 for (sh, st) in shapes.iter().zip(strokes) {
                     match st {
                         Some(st) => self.stroke_op(sh, st),
@@ -301,9 +331,9 @@ impl Builder<'_> {
 
     /// The finished paths of a drawing's brush strokes (None for every shape that is not one), worked out on all the machine's
     /// threads when there are many, and kept for the next frame.
-    fn strokes_of(&mut self, shapes: &[Value], m: &Affine) -> Vec<Option<Stroke1>> {
+    fn strokes_of(&mut self, shapes: &[&Value], m: &Affine) -> Vec<Option<Stroke1>> {
         let is_stroke = |sh: &Value| s(sh, "type") == Some("stroke");
-        if !shapes.iter().any(is_stroke) {
+        if !shapes.iter().any(|sh| is_stroke(sh)) {
             return vec![None; shapes.len()];
         }
         let this = StrokeCtx { cache: self.cache, flatten: self.flatten, w: self.w, h: self.h, m: *m };

@@ -31,6 +31,7 @@ use compose::{build_canvas_scene, CanvasFrame, ViewSettings};
 use ctl::{DocSize, ViewCtl, Viewport};
 use crate::app::draw::Live;
 use fl_doc::store::{LightTable, Store, UiPatch};
+use fl_render::Leave;
 use playback::{PlayState, Playback};
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -135,7 +136,7 @@ pub struct CanvasView {
     live_key: Option<(u64, u64, (u32, u32))>,
     /// The document with the eraser's shapes in it, made once for a rub-out.
     erased_doc: Option<serde_json::Value>,
-    /// Which move the page's picture (without the shapes being moved) was made for.
+    /// Which move the picked part's page (`erased_doc`) was made for.
     moved_gen: Option<u64>,
     /// When the newest pen sample behind what is on screen arrived (`pen::sample::clock`), and what it came to once the card had it.
     pub live_latency: Option<LiveLatency>,
@@ -243,20 +244,19 @@ impl CanvasView {
                     }
                 }
             }
-            Some(Live::Moved { drawing_id, serial, hide, .. }) => {
-                // The page without what is being moved, made once for the whole move; the moved shapes have a picture of their own.
+            // A picked part of a merged shape being moved: the drawing as it is once the part is lifted out, made once for the move.
+            Some(Live::Moved { drawing_id, serial, page: Some(page), .. }) => {
                 if self.moved_gen != Some(*serial) || self.erased_doc.is_none() {
                     let mut doc = store.doc().clone();
                     if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(drawing_id.as_str())) {
-                        if let Some(serde_json::Value::Array(list)) = d.get_mut("shapes") {
-                            list.retain(|v| !v.get("id").and_then(|i| i.as_str()).is_some_and(|i| hide.contains(i)));
-                        }
+                        d["shapes"] = serde_json::Value::Array(page.to_vec());
                     }
                     self.erased_doc = Some(doc);
                     self.moved_gen = Some(*serial);
                 }
             }
             _ => {
+                // A move needs no copy of the document: the page is drawn leaving its shapes out (`picture`), once for the whole move.
                 self.erased_doc = None;
                 self.moved_gen = None;
             }
@@ -661,6 +661,10 @@ impl CanvasView {
             settings: self.settings,
             colours: &self.colours,
             traced: &self.traced,
+            leave: match &self.live {
+                Some(Live::Moved { drawing_id, hide, .. }) => Some(Leave { drawing: drawing_id, shapes: hide }),
+                _ => None,
+            },
         };
         let scene = build_canvas_scene(&frame);
         self.stats.scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -768,6 +772,7 @@ impl CanvasView {
                 settings: self.settings,
                 colours: &self.colours,
                 traced: &self.traced,
+                leave: None,
             };
             let live_doc = crate::app::draw::live::shapes_doc(store.doc(), live_shapes);
             let xy = |p: &serde_json::Value| Some((p["x"].as_f64()?, p["y"].as_f64()?));

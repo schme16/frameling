@@ -536,6 +536,19 @@ impl App {
             self.tool_version = st.version;
             self.draw.settings.pencil_size = st.settings.pencil_size;
             self.draw.settings.eraser_size = st.settings.eraser_size;
+            self.draw.settings.pick_active_layer_only = st.settings.pick_active_layer_only;
+            self.draw.shape.stroke = st.settings.shape_stroke;
+            self.draw.shape.corner_radius = st.settings.corner_radius;
+            self.draw.shape.polygon_sides = st.settings.polygon_sides;
+            self.draw.shape.star_points = st.settings.star_points;
+            self.draw.shape.star_inner = st.settings.star_inner;
+            self.draw.shape.line = fl_geom::line_style::LineStyleChoice {
+                line_dash: Some(st.settings.line_dash.clone()),
+                line_width: Some(st.settings.line_width.clone()),
+                arrow_start: Some(st.settings.arrow_start.clone()),
+                arrow_end: Some(st.settings.arrow_end.clone()),
+            };
+            self.draw.fill = st.fill;
             self.pen.settings = st.pen.clone();
         }
     }
@@ -546,11 +559,11 @@ impl App {
         let mut store = self.store.borrow_mut();
         {
             let outs = self.pen.frame().outs.clone();
-            let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom };
+            let camera = crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing);
+            let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera };
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Down { .. })) {
                 self.canvas.live_latency = None;
-                self.pen.meter.worst_frame = 0.0;
-                (self.pen.meter.frames, self.pen.meter.slow_frames) = (0, 0);
+                self.pen.meter.restart_frames();
             }
             let t0 = std::time::Instant::now();
             self.draw.apply(&outs, &mut cx);
@@ -559,8 +572,12 @@ impl App {
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
                 self.settle_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 // The colour a line was drawn in counts as used.
-                if crate::app::draw::Tool::of(&store.ui().tool).is_some_and(|t| t != crate::app::draw::Tool::Eraser) {
+                if crate::app::draw::Tool::of(&store.ui().tool).is_some_and(|t| !matches!(t, crate::app::draw::Tool::Eraser | crate::app::draw::Tool::Eyedropper)) {
                     self.recent.borrow_mut().note(&store.ui().color);
+                }
+                // The colour the eyedropper ended on counts as used too.
+                if let Some(c) = self.draw.picked.take() {
+                    self.recent.borrow_mut().note(&c);
                 }
             }
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
@@ -594,9 +611,12 @@ impl App {
             let (m, st) = (&self.pen.meter, self.canvas.stats);
             let l = self.canvas.live_latency.unwrap_or_default();
             eprintln!(
-                "draw: a stroke done; pen to card {:.1} ms on average, {:.1} worst, over {} live pictures; a live picture takes {:.2} ms to build and {:.2} to draw; {} of {} frames over 20 ms, the longest {:.1} ms (the one that settled the stroke into the picture included: {:.1} ms to put it in the document, {:.1}+{:.1} ms to draw the page again; the panels and canvas took {:.1} ms)",
-                l.total_ms / (l.frames.max(1) as f64), l.worst_ms, l.frames, st.live_scene_ms, st.live_draw_ms, m.slow_frames, m.frames, m.worst_frame * 1000.0, self.settle_ms, st.scene_ms, st.draw_ms, self.dock_ms
+                "draw: a stroke done; pen to card {:.1} ms on average, {:.1} worst, over {} live pictures; a live picture takes {:.2} ms to build and {:.2} to draw; {} of {} frames over 20 ms, median {:.1} ms, 95th percentile {:.1} ms, the longest {:.1} ms (the one that settled the stroke into the picture included: {:.1} ms to put it in the document, {:.1}+{:.1} ms to draw the page again; the panels and canvas took {:.1} ms)",
+                l.total_ms / (l.frames.max(1) as f64), l.worst_ms, l.frames, st.live_scene_ms, st.live_draw_ms, m.slow_frames, m.frames, m.frame_spread_ms().median, m.frame_spread_ms().p95, m.worst_frame * 1000.0, self.settle_ms, st.scene_ms, st.draw_ms, self.dock_ms
             );
+            // Every frame's work since the press, for pooling several drags into one median and 95th percentile (`move-measure.sh`).
+            let list: Vec<String> = m.frame_times.iter().map(|t| format!("{:.1}", t * 1000.0)).collect();
+            eprintln!("frames: {}", list.join(" "));
         }
         let Some(rect) = self.dock.st.canvas else { return };
         {

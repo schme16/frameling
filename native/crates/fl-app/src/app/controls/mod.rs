@@ -237,9 +237,28 @@ pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
 
 /// A labelled row of choices, one picked (`Choice`). Says which was clicked.
 pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
-    let id = Id::unique(id);
     head(ui, s, label, None);
     ui.add_space(4.0);
+    choice_row(ui, s, id, options, selected, enabled)
+}
+
+/// The same with more choices than fit in a row: rows of `per_row`, one of them holding the pick.
+#[allow(clippy::too_many_arguments)]
+pub fn choice_rows(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool, per_row: usize) -> Option<usize> {
+    head(ui, s, label, None);
+    let mut picked = None;
+    for (k, chunk) in options.chunks(per_row.max(1)).enumerate() {
+        ui.add_space(4.0);
+        let here = selected.checked_sub(k * per_row).filter(|j| *j < chunk.len()).unwrap_or(usize::MAX);
+        if let Some(j) = choice_row(ui, s, (&id, k), chunk, here, enabled) {
+            picked = Some(k * per_row + j);
+        }
+    }
+    picked
+}
+
+fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
+    let id = Id::unique(id);
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
     let rad = s.radius();

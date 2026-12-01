@@ -196,14 +196,14 @@ impl Draw {
             }
             ToolCmd::Paste => self.paste(cx),
             ToolCmd::Flip { horizontal } => {
-                let sel = selected_shapes(cx.store);
+                let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);
                 let Some(b) = picked_bounds(cx.store.doc(), &self.kinds, &sel, &parts) else { return };
                 let label = if horizontal { "Flip horizontal" } else { "Flip vertical" };
                 self.transform_selected(cx, label, MatrixFor::All(flip_matrix(&b, horizontal)), None);
             }
             ToolCmd::Arrange(a) => {
-                let ids: HashSet<String> = selected_shapes(cx.store).iter().filter_map(|v| s(v, "id").map(String::from)).collect();
+                let ids: HashSet<String> = self.selected_now(cx.store).iter().filter_map(|v| s(v, "id").map(String::from)).collect();
                 if ids.is_empty() {
                     return;
                 }
@@ -231,6 +231,9 @@ impl Draw {
     }
 
     fn current_parts_now(&mut self, store: &Store) -> PartMap {
+        if self.pending_cut(store).is_some() {
+            return PartMap::new();
+        }
         match drawing_id(store) {
             Some(d) => self.sel.current_parts(&d, &store.ui().selection),
             None => PartMap::new(),
@@ -238,7 +241,7 @@ impl Draw {
     }
 
     fn copy_selected(&mut self, store: &Store) {
-        let sel = selected_shapes(store);
+        let sel = self.selected_now(store);
         let shapes = sel.iter().map(|sh| clone_shape(store.doc(), &self.kinds, sh, s(sh, "id").unwrap_or(""))).collect();
         self.clip = Clipboard { shapes, from: drawing_id(store), pastes: HashMap::new() };
         self.clip_has.set(self.clip.has_shapes());
@@ -259,7 +262,7 @@ impl Draw {
 
     /// `transformSelected`: the selected shapes (or just their picked points) through a matrix. On a merge layer they land the merge way.
     fn transform_selected(&mut self, cx: &mut Cx, label: &str, m: MatrixFor, coalesce: Option<&str>) {
-        let sel = selected_shapes(cx.store);
+        let sel = self.selected_now(cx.store);
         if sel.is_empty() {
             return;
         }
@@ -268,6 +271,10 @@ impl Draw {
     }
 
     fn delete_selected(&mut self, cx: &mut Cx, label: &str) {
+        // Part of a merged shape picked with a box: only the part goes.
+        if self.delete_cut(cx, label) {
+            return;
+        }
         let sel = selected_shapes(cx.store);
         if sel.is_empty() {
             return;

@@ -56,6 +56,25 @@ fn enabled(cmd: &ToolCmd, store: &Store, clip_has: bool) -> bool {
     }
 }
 
+/// `setLayerDrawMode`: a vector layer's drawing mode, one undo step. False when there is no such vector layer or it is already so.
+pub fn set_draw_mode(store: &mut Store, layer_id: &str, merge: bool) -> bool {
+    let Some(i) = list(store.doc(), "layers").iter().position(|l| s(l, "id") == Some(layer_id) && s(l, "kind") == Some("vector")) else { return false };
+    if (s(&list(store.doc(), "layers")[i], "drawMode") == Some("merge")) == merge {
+        return false;
+    }
+    store.update(if merge { "Merge drawing on" } else { "Merge drawing off" }, |d| {
+        d.put_key(&fl_doc::path!["layers", i], "drawMode", merge.then(|| serde_json::json!("merge")));
+    }, fl_doc::store::UpdateOpts::default());
+    true
+}
+
+/// The layer drawn on (the picked one, else the top one) when it is a vector layer: its id, name and whether it merges shapes.
+pub fn merge_layer(store: &Store) -> Option<(String, String, bool)> {
+    let doc = store.doc();
+    let l = fl_doc::doc::find_layer(doc, store.ui().active_layer_id.as_deref()).or_else(|| list(doc, "layers").last())?;
+    (s(l, "kind") == Some("vector")).then(|| (s(l, "id").unwrap_or("").to_string(), s(l, "name").unwrap_or("").to_string(), s(l, "drawMode") == Some("merge")))
+}
+
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue, cmds: &Rc<RefCell<Vec<ToolCmd>>>, clip_has: &Rc<std::cell::Cell<bool>>) {
     for id in TOOLS {
         let (st, tool) = (store.clone(), id.to_string());
@@ -77,6 +96,23 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
     })
     .checked(move || c2.current_choice("eraser.vectorWay").as_deref() != Some("whole"));
     table.register("eraser.bit", h);
+    // J: the layer's drawing mode (merge or object drawing).
+    let (st, st2, q) = (store.clone(), store.clone(), asks.clone());
+    let h = Handler::new(move || {
+        let Ok(mut s) = st.try_borrow_mut() else { return };
+        match merge_layer(&s) {
+            Some((id, name, merge)) => {
+                set_draw_mode(&mut s, &id, !merge);
+                q.toast(&if merge { format!("{name}: shapes now stay separate.") } else { format!("{name}: shapes now merge together.") }, ToastOpts::default());
+            }
+            None => {
+                q.toast("Merge drawing works on vector layers. Pick one in the timeline first.", ToastOpts::default());
+            }
+        }
+    })
+    .enabled(move || st2.try_borrow().map(|s| merge_layer(&s).is_some()).unwrap_or(true));
+    let st3 = store.clone();
+    table.register("draw.toggleMerge", h.checked(move || st3.try_borrow().map(|s| merge_layer(&s).is_some_and(|l| l.2)).unwrap_or(false)));
     // What you do with the selection.
     for (id, cmd) in SELECTION {
         let (q, c) = (cmds.clone(), cmd.clone());
