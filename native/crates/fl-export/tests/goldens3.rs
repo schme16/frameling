@@ -56,7 +56,7 @@ fn norm(text: &str) -> String {
 /// What this version leaves out, by case name prefix, with why. Everything else must match to the letter.
 const KNOWN_LOTTIE: &[(&str, &str)] = &[
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
-    ("kitchen-sink", "text and particles (their own exports, with the text and effects work), Shadow's room, and effects Lottie has no word for (they need pictures drawn by the renderer)"),
+    ("kitchen-sink", "text (its own export, with the text and effects work), Shadow's room, and effects Lottie has no word for (they need pictures drawn by the renderer)"),
     ("fx-shadow", "Shadow's room: today's Lottie adds a rectangle round the layer for the shadow to fall on, which the Lottie writer does not do yet"),
     ("fx-stack", "Shadow's room (as fx-shadow)"),
     ("fx-folder", "Shadow's room (as fx-shadow)"),
@@ -166,7 +166,7 @@ fn normalise_ids(svg: &str) -> String {
 /// What the moving SVG leaves out by case name prefix, with why.
 const KNOWN_MOVING: &[(&str, &str)] = &[
     ("tilemap-non-square", "a map of tiles that are not square, turned on their diagonal: laid tile by tile, not as one picture"),
-    ("kitchen-sink", "text and particles, and the looks inside a symbol (the text work)"),
+    ("kitchen-sink", "text, and the looks inside a symbol (the text work)"),
     ("fx-symbol", "blend modes, clipping and effects inside a symbol: written plainly until the symbol's own looks are ported to SVG"),
 ];
 
@@ -244,7 +244,7 @@ fn pdf_objects(bytes: &[u8]) -> Vec<(u32, String)> {
 
 /// What this version leaves out of a PDF, by document name, with why.
 const KNOWN_PDF: &[(&str, &str)] = &[
-    ("kitchen-sink", "text and particles, and the layers on bones"),
+    ("kitchen-sink", "text, and the layers on bones"),
     ("tilemap", "a tile map in a PDF is one picture from the renderer, within the render tolerance and not byte for byte"),
 ];
 

@@ -193,9 +193,9 @@ impl<'a> Builder<'a> {
     }
 }
 
-/// The shape kinds the picture knows how to pose: text (animated text carries its frame).
+/// The shape kinds the picture knows how to pose: text (animated text carries its frame) and particles (the time, and a symbol's pictures).
 fn kinds() -> Kinds {
-    fl_text::kind::kinds()
+    fl_particles::kind::kinds()
 }
 
 /// The colour of a CSS hex string, with `alpha` times its own alpha.
@@ -373,6 +373,7 @@ impl Builder<'_> {
                 }
             }
             "text" => self.text(sh, m),
+            "particles" => self.particles(sh, m),
             other => self.flag(&format!("{other} shapes")),
         }
     }
@@ -402,6 +403,28 @@ impl Builder<'_> {
         }
         if opaque && !joined.elements().is_empty() {
             self.fill(&joined, Fill::NonZero, Paint::Solid(colour(color, 1.0)), m);
+        }
+    }
+
+    /// Particles: each one painted back to front, at its own see-through (`fl-particles` works out where each is and what it is made of).
+    /// A soft puff is a round gradient from the colour to nothing; a symbol particle is the symbol's picture, moved and sized.
+    fn particles(&mut self, sh: &Value, m: &Affine) {
+        let tol = 0.02 / scale_of(m).max(1e-9);
+        for piece in fl_particles::draw::pieces(sh, tol) {
+            match piece {
+                fl_particles::draw::Piece::Fill { path, colour: c, alpha } => self.fill(&path.transformed(m), Fill::NonZero, Paint::Solid(colour(&c, alpha)), m),
+                fl_particles::draw::Piece::Soft { x, y, r, colour: c, alpha } => {
+                    let stops: Vec<ColorStop> = fl_particles::draw::SOFT_STOPS.iter().map(|(at, a)| ColorStop::from((*at as f32, colour(&c, alpha * a)))).collect();
+                    let gradient = Gradient { interpolation_alpha_space: InterpolationAlphaSpace::Unpremultiplied, ..Gradient::new_radial(Point::new(x, y), r as f32).with_stops(ColorStops::from(stops.as_slice())).with_extend(Extend::Pad) };
+                    let disc = kurbo::Circle::new((x, y), r).to_path(0.02 / scale_of(m).max(1e-9));
+                    self.fill(&disc.transformed(m), Fill::NonZero, Paint::Gradient { gradient, transform: Some(*m) }, m);
+                }
+                fl_particles::draw::Piece::Instance { m: pm, sprite } => {
+                    if let Some(inst) = list(sh, "posedSprites").get(sprite) {
+                        self.instance(inst, &(*m * Affine::new(pm)));
+                    }
+                }
+            }
         }
     }
 

@@ -3,10 +3,11 @@
 //! lost. Layers combine with opacity, blend modes, clipping and masks, and folders become named groups.
 //!
 //! Effects are SVG filters (`fx.rs`): Soften, Glow, Shadow, Colour adjust and Outline; the rest have no SVG equivalent and are left out, said
-//! in the notes. Left for a later version, and said in the notes that come back: particles, bent (skinned) drawings, angular
+//! in the notes. Left for a later version, and said in the notes that come back: bent (skinned) drawings, angular
 //! and diamond gradients, and the blend modes, masks and effects inside a symbol.
 
 mod fx;
+mod particles;
 
 use fl_doc::camera::{camera_view_at, layer_camera_matrix};
 use fl_doc::folders::layer_tree;
@@ -292,6 +293,23 @@ pub(crate) struct Ctx<'a> {
     pub(crate) view: Option<Value>,
     /// Set while writing the moving SVG: layers are written through `anim_body` instead.
     pub(crate) anim: Option<crate::svg_anim::AnimState>,
+    /// What particles share while a file is being written: soft puff gradients by colour and symbol sprites by their picture (None: each
+    /// particle carries its own, as in Copy as SVG).
+    pub(crate) shared: Option<Shared>,
+}
+
+/// The definitions particles share (see [`Ctx::shared`]): `(id, definition)` for the puffs, `(picture, id)` for the sprites.
+#[derive(Default)]
+pub(crate) struct Shared {
+    pub(crate) soft: Vec<(String, String)>,
+    pub(crate) sprites: Vec<(String, String)>,
+}
+
+impl Shared {
+    /// The `<defs>` entries: the puffs, then the sprites.
+    pub(crate) fn defs(&self) -> Vec<String> {
+        self.soft.iter().map(|(_, d)| d.clone()).chain(self.sprites.iter().map(|(b, id)| format!("<g id=\"{id}\">{b}</g>"))).collect()
+    }
 }
 
 /// A layer name made safe as an id, unique among `used`.
@@ -382,6 +400,7 @@ impl<'a> Ctx<'a> {
             }
             "path" => self.path_shape_to_svg(sh),
             "text" => fl_text::svg::text_to_svg(sh),
+            "particles" => self.particles_to_svg(sh),
             other => {
                 self.note(format!("{other} shapes were left out of the SVG for now."));
                 String::new()
@@ -871,7 +890,7 @@ pub fn shapes_to_svg(doc: &Value, blobs: &Blobs, shapes: &[Value], bounds: (f64,
     if w <= 0.0 || h <= 0.0 {
         return None;
     }
-    let mut cx = Ctx { doc, blobs, frame: 0.0, kinds: fl_text::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: None };
+    let mut cx = Ctx { doc, blobs, frame: 0.0, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: None, anim: None, shared: None };
     let (mut body, mut left) = (Vec::new(), 0usize);
     for sh in shapes {
         let el = cx.shape_to_svg(sh);
@@ -893,7 +912,7 @@ pub fn frame_svg_export(doc: &Value, blobs: &Blobs, frame: f64, opts: SvgOptions
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));
     let w = js_round(dw * opts.scale).max(1.0);
     let h = js_round(dh * opts.scale).max(1.0);
-    let mut cx = Ctx { doc, blobs, frame, kinds: fl_text::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame), anim: None };
+    let mut cx = Ctx { doc, blobs, frame, kinds: fl_particles::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame), anim: None, shared: Some(Shared::default()) };
     let tree = layer_tree(doc);
     let include = |l: &Value| jv::truthy(l.get("visible")) && !jv::truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);
@@ -904,6 +923,7 @@ pub fn frame_svg_export(doc: &Value, blobs: &Blobs, frame: f64, opts: SvgOptions
     // isolation: layers blend with each other only, not with the web page behind the picture.
     let mut lines = vec![format!("<svg xmlns=\"http://www.w3.org/2000/svg\"{inkscape} width=\"{}\" height=\"{}\" viewBox=\"0 0 {} {}\" style=\"isolation:isolate\">", num_to_string(w), num_to_string(h), n2(dw), n2(dh))];
     let mut all_defs = cx.defs.clone();
+    all_defs.extend(cx.shared.as_ref().map(Shared::defs).unwrap_or_default());
     let joined = format!("{body}{}", all_defs.join(""));
     all_defs.extend(tint_defs(&joined));
     if !all_defs.is_empty() {

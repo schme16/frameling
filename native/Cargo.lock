@@ -1241,6 +1241,7 @@ dependencies = [
  "fl-format",
  "fl-geom",
  "fl-media",
+ "fl-particles",
  "fl-pen",
  "fl-pixel",
  "fl-render",
@@ -1298,6 +1299,7 @@ dependencies = [
  "fl-doc",
  "fl-format",
  "fl-geom",
+ "fl-particles",
  "fl-render",
  "fl-text",
  "flate2",
@@ -1349,6 +1351,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "fl-particles"
+version = "0.1.0"
+dependencies = [
+ "fl-doc",
+ "fl-format",
+ "fl-geom",
+ "fl-text",
+ "flate2",
+ "kurbo",
+ "serde_json",
+]
+
+[[package]]
 name = "fl-pen"
 version = "0.1.0"
 dependencies = [
@@ -1377,6 +1392,7 @@ dependencies = [
  "fl-format",
  "fl-geom",
  "fl-media",
+ "fl-particles",
  "fl-text",
  "kurbo",
  "png",

@@ -394,3 +394,55 @@ fn the_sound_on_the_timeline_goes_into_the_video() {
     assert!(probe(bytes, "mp4").unwrap()["streams"].as_array().unwrap().iter().all(|s| s["codec_type"] != "audio"));
     assert!(made.notes.contains(&"The video has no sound, because this clip plays in a different order than the timeline.".to_string()), "{:?}", made.notes);
 }
+
+/// The showcase (smoke, rain, snow, sparkles, confetti and dust at once) in the exports that draw through the renderer: every frame has
+/// particles in it, they move from frame to frame, and nothing is said to be left out.
+#[test]
+fn particles_play_in_png_gif_and_mp4_exports() {
+    let cases = Cases::load().unwrap();
+    let c = cases.cases.iter().find(|c| c.name == "particles-showcase-f14").unwrap();
+    let loaded = c.load_doc(&cases).unwrap();
+    let still = |frame: usize| {
+        let made = run(&loaded.doc, &loaded.blobs, &settings("png", 1.0, false), frame);
+        assert!(made.notes.is_empty(), "frame {frame}: {:?}", made.notes);
+        let Output::File { bytes, .. } = &made.output else { panic!("a PNG is one file") };
+        decode_png(bytes).unwrap()
+    };
+    let (a, b) = (still(2), still(20));
+    assert_eq!((a.width, a.height), (384, 216));
+    // The page is one flat colour; particles are what is not.
+    let flat = |img: &golden::Image| img.rgba.chunks(4).filter(|p| p[..3] != [0x1c, 0x23, 0x33]).count();
+    assert!(flat(&a) > 300 && flat(&b) > 300, "particles drawn: {} and {}", flat(&a), flat(&b));
+    assert!(mean_diff(&a.rgba, &b.rgba) > 0.2, "the particles move between frames");
+    // The same frame twice is the same picture (the seed makes it so).
+    assert_eq!(still(14).rgba, still(14).rgba);
+
+    let mut st = settings("gif", 1.0, false);
+    st.range = RangeKind::All;
+    let made = run(&loaded.doc, &loaded.blobs, &st, 0);
+    assert!(made.notes.is_empty(), "{:?}", made.notes);
+    let Output::File { name, bytes } = &made.output else { panic!("a GIF is one file") };
+    assert_eq!(&bytes[..6], b"GIF89a");
+    assert!(name.ends_with(".gif"));
+    let (mut frames, mut i) = (0, 0);
+    while i + 8 < bytes.len() {
+        if bytes[i..i + 3] == [0x21, 0xf9, 4] {
+            frames += 1;
+            i += 8;
+        } else {
+            i += 1;
+        }
+    }
+    // (A picture's own bytes can happen to look like one more block, so count at least the frames the plan says.)
+    assert_eq!(plan_export(&loaded.doc, &st, 0).count, 36);
+    assert!(frames >= 36, "{frames} blocks");
+
+    if have_ffmpeg() {
+        let made = run(&loaded.doc, &loaded.blobs, &settings("mp4", 1.0, false), 0);
+        assert!(made.notes.is_empty(), "{:?}", made.notes);
+        let Output::File { bytes, .. } = made.output else { panic!() };
+        let p = probe(&bytes, "mp4").unwrap();
+        let v = stream(&p, "video");
+        assert_eq!((v["codec_name"].as_str(), v["width"].as_u64(), v["height"].as_u64(), v["nb_read_frames"].as_str()), (Some("h264"), Some(384), Some(216), Some("36")));
+    }
+}

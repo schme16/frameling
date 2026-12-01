@@ -11,6 +11,7 @@ import { TILE_FLIP_D, TILE_FLIP_X, TILE_FLIP_Y } from '../../src/core/format';
 import { kitchenSinkDoc } from '../../src/export/kitchenSink';
 import { defaultValues } from '../../src/effects/model';
 import { addTile, ensureTileset, makeCell } from '../../src/tiles/model';
+import { particleDocs } from './particlesCases';
 import { addVectorLayer, ellipsePath, emptyOf, hold, linePath, rectPath, smoothClosed, stroke, vectorDrawing } from '../../src/templates/build';
 
 export interface Tolerance {
@@ -887,10 +888,16 @@ export function renderCases(): { docs: Record<string, Doc>; cases: RenderCase[];
     C('fx-symbol', 'effects', { tolerance: LOOSE, note: 'Effects, a blend and a clip inside a symbol: its layers are composed as one picture of their own (outline and shadow on the face, a multiply shade clipped to it), then placed three times, one grown and turned.' });
   }
 
+  // ------------------------------------------------------------------------------------------ particles (last, so no other document's ids move)
+  {
+    const set = particleDocs();
+    for (const [key, doc] of Object.entries(set.docs)) add(key, doc);
+    for (const c of set.cases) C(c.name, 'particles', { doc: c.doc, frame: c.frame, tolerance: LOOSE, note: c.note });
+  }
+
   skipped.push(
     { name: 'onion skins', why: 'RenderOptions has no onion setting: onion skins are drawn by the editor canvas (src/canvas), not by render.ts, so there is nothing for the renderer to be checked against.' },
     { name: 'layerFilter option', why: 'It is a function, so it cannot be written down in cases.json. Its effect is the same as hiding layers, which layer-hidden covers.' },
-    { name: 'text, particles', why: 'Phase 8 (text and particles are not drawn by the native renderer yet).' },
     { name: 'reference layers and layer pictures', why: 'Drawn by the editor canvas only; render.ts never shows them.' },
   );
 

@@ -19,6 +19,10 @@ fn agree_for(name: &str) -> Tolerance {
     match name {
         "fx-adjust" | "fx-symbol" => Tolerance { max_channel: 5, max_share: 0.001 },
         "fx-tooth-layer" => Tolerance { max_channel: 90, max_share: 0.003 },
+        // Soft puffs: dozens of faint round gradients piled on each other, each rounded to 8 bits by the two engines in its own way, so a
+        // level or two a layer adds up to 8 where the puffs overlap most (smoke), and less where they are thin.
+        n if n.starts_with("particles-smoke") => Tolerance { max_channel: 10, max_share: 0.08 },
+        "particles-showcase-f14" => Tolerance { max_channel: 9, max_share: 0.012 },
         _ => AGREE,
     }
 }

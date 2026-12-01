@@ -15,6 +15,7 @@ pub mod history;
 pub mod host;
 pub mod layers;
 pub mod palette;
+pub mod particles;
 pub mod pen;
 pub mod prof;
 pub mod prefs;
