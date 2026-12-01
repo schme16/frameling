@@ -15,8 +15,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import type { Doc, Gradient, LayerFolder, PathShape, TextShape } from '../../src/core/format';
-import { newDoc, newVectorLayer } from '../../src/core/doc';
+import type { Doc, Gradient, InstanceShape, Layer, LayerFolder, PathShape, TextShape } from '../../src/core/format';
+import { newDoc, newVectorLayer, uid } from '../../src/core/doc';
+import { addVectorLayer, hold, vectorDrawing } from '../../src/templates/build';
+import { boneBetween } from '../../src/rig/math';
 import { loadFile, saveFile } from '../../src/io/file';
 import { pdfFile } from '../../src/export/layered-run';
 import { loadShapeExports } from '../../src/export/shapeExport';
@@ -85,6 +87,57 @@ const rad: Gradient = { kind: 'radial', stops: [{ at: 0, color: '#ffffff' }, { a
 const ang: Gradient = { kind: 'angular', stops: [{ at: 0, color: '#ff0000' }, { at: 0.5, color: '#00ff00' }, { at: 1, color: '#0000ff' }], from: pt(50, 25), to: pt(70, 25) };
 const dia: Gradient = { kind: 'diamond', stops: [{ at: 0, color: '#ffffff' }, { at: 1, color: '#223344' }], from: pt(50, 25), to: pt(80, 25) };
 const diag: Gradient = { kind: 'linear', stops: [{ at: 0, color: '#ff8800' }, { at: 0.5, color: '#ffee00' }, { at: 1, color: '#0088ff' }], from: pt(0, 0), to: pt(100, 50) };
+
+/** A symbol whose layers blend: a red base, a multiply shade at 80% and a screen glow over it, then four copies on the page (plain, turned and grown, half see-through, tinted). */
+function symbolBlendDoc(): Doc {
+  const doc = newDoc({ width: 128, height: 96, background: '#ffffff' });
+  doc.drawings = {};
+  doc.layers = [];
+  const part = (name: string, shapes: PathShape[], extra: Partial<Layer> = {}): Layer => {
+    const l = Object.assign(newVectorLayer(name), extra) as Layer;
+    hold(l, vectorDrawing(doc, shapes).id, 0, 1);
+    return l;
+  };
+  const base = part('base', [rect(uid('s'), -16, -16, 32, 32, '#e5484d')]);
+  const shade = part('shade', [rect(uid('s'), -20, 0, 40, 14, '#3e63dd')], { blend: 'multiply', opacity: 0.8 });
+  const glow = part('glow', [rect(uid('s'), -6, -22, 12, 40, '#f5c542')], { blend: 'screen' });
+  doc.symbols = { sym: { id: 'sym', name: 'Blended', layers: [base, shade, glow], length: 1, origin: { x: 0, y: 0 } } };
+  const inst = (x: number, y: number, scale: number, rotation: number, extra: Partial<InstanceShape> = {}): InstanceShape => ({ id: uid('i'), type: 'instance', symbolId: 'sym', transform: { x, y, scaleX: scale, scaleY: scale, rotation, skew: 0 }, opacity: 1, play: 'loop', firstFrame: 0, ...extra });
+  const stage = addVectorLayer(doc, 'Copies');
+  hold(stage, vectorDrawing(doc, [] as PathShape[]).id, 0, 1);
+  doc.drawings[stage.cels[0].drawingId] = { id: stage.cels[0].drawingId, kind: 'vector', shapes: [inst(32, 28, 1, 0), inst(92, 30, 1.4, 25), inst(32, 70, 1, 0, { opacity: 0.5 }), inst(92, 70, 1, 0, { tint: { color: '#30a46c', amount: 0.5 } })] };
+  doc.length = 1;
+  return doc;
+}
+
+/** An arm on bones, over four frames: two bones that turn, a rigid part following each (one blended and faded), and the bones layer on top as the app puts it. */
+function bonesDoc(): Doc {
+  const doc = newDoc({ width: 160, height: 100, background: '#ffffff' });
+  doc.drawings = {};
+  doc.layers = [];
+  const upper = boneBetween(uid('b'), 'Upper arm', { x: 30, y: 50 }, { x: 70, y: 50 }, null);
+  const lower = boneBetween(uid('b'), 'Lower arm', { x: 70, y: 50 }, { x: 110, y: 50 }, upper.id);
+  const bones = addVectorLayer(doc, 'Bones');
+  bones.rig = { bones: [upper, lower], poses: [] };
+  const p0 = vectorDrawing(doc, []);
+  p0.pose = {};
+  const p1 = vectorDrawing(doc, []);
+  p1.pose = { [upper.id]: { r: 20 }, [lower.id]: { r: -60 } };
+  bones.cels.push({ id: uid('c'), start: 0, length: 2, drawingId: p0.id, tween: { ease: 'linear' } });
+  bones.cels.push({ id: uid('c'), start: 2, length: 2, drawingId: p1.id });
+  const sleeve = addVectorLayer(doc, 'Sleeve');
+  hold(sleeve, vectorDrawing(doc, [rect(uid('s'), 26, 44, 48, 12, '#8e4ec6', { stroke: { color: '#1d1b26', width: 2, join: 'round', cap: 'round' } })]).id, 0, 4);
+  sleeve.bind = { rig: bones.id, bone: upper.id };
+  const hand = addVectorLayer(doc, 'Hand');
+  hold(hand, vectorDrawing(doc, [rect(uid('s'), 104, 42, 16, 16, '#30a46c')]).id, 0, 4);
+  hand.bind = { rig: bones.id, bone: lower.id };
+  hand.blend = 'multiply';
+  hand.opacity = 0.7;
+  doc.layers.splice(doc.layers.indexOf(bones), 1);
+  doc.layers.push(bones);
+  doc.length = 4;
+  return doc;
+}
 
 function smallDocs(): { name: string; doc: Doc }[] {
   const out: { name: string; doc: Doc }[] = [];
@@ -248,6 +301,8 @@ function smallDocs(): { name: string; doc: Doc }[] {
       3,
     ),
   );
+  add('ai-symbol-blend', symbolBlendDoc());
+  add('ai-bones', bonesDoc());
   return out;
 }
 

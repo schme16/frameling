@@ -25,6 +25,7 @@ pub mod playback;
 pub mod ruler_ticks;
 pub mod surface;
 pub mod surround;
+pub mod through;
 pub mod turn;
 pub mod view;
 pub mod wheel;
@@ -102,6 +103,12 @@ pub struct CanvasView {
     pub colours: CanvasColours,
     /// Layers a drawing is being started on over the ghost (the empty frame ghost stays for them).
     pub traced: HashSet<String>,
+    /// Looking through the camera: the matrix that carries the picked layer's art to where the page shows it (`camera::tool_camera`).
+    /// The pen's points go back through it (`window_to_art`) and the tools' marks forward (`art_to_window`). The host sets it each frame.
+    pub lens: Option<fl_doc::symbols::Mat>,
+    /// The picked layer's own camera (`camera::canvas_layer_camera`), which the pixel grid goes through: the same as `lens` except for the
+    /// stage tools, which take the plain camera for their marks while the grid stays on the layer.
+    pub layer_lens: Option<fl_doc::symbols::Mat>,
     /// Left drag moves the page (the Hand tool). Until the tools are here there is nothing else for it to do.
     pub hand_tool: bool,
     pub wheel_mode: WheelMode,
@@ -201,6 +208,8 @@ impl CanvasView {
             settings: ViewSettings::default(),
             colours: CanvasColours::default(),
             traced: HashSet::new(),
+            lens: None,
+            layer_lens: None,
             hand_tool: true,
             wheel_mode: WheelMode::Zoom,
             wheel_ctrl: WheelCtrl::Same,
@@ -414,6 +423,14 @@ impl CanvasView {
         }
     }
 
+    /// Looks through the camera, or stops (the canvas shows what the camera sees, and every tool works through it).
+    pub fn set_through_camera(&mut self, on: bool) {
+        if self.settings.through_camera != on {
+            self.settings.through_camera = on;
+            self.shared.settings.set(self.settings);
+        }
+    }
+
     /// Whether the dare has the drawing area in greys.
     pub fn is_grey(&self) -> bool {
         self.grey
@@ -437,12 +454,34 @@ impl CanvasView {
         self.relayout(store, true);
     }
 
+    /// Takes the camera's matrices for what is picked now: the tool's (`lens`) and the layer's (`layer_lens`). Both are none unless the canvas
+    /// looks through the camera.
+    pub fn sync_lens(&mut self, store: &Store) {
+        let ui = store.ui();
+        let through = compose::through_camera(&self.settings, ui.playing);
+        let layer = ui.active_layer_id.as_deref();
+        self.lens = fl_doc::camera::tool_camera(store.doc(), ui.frame, layer, &ui.tool, through);
+        self.layer_lens = fl_doc::camera::canvas_layer_camera(store.doc(), ui.frame, layer, through);
+    }
+
     /// A window position to the document's own pixels, as a tool sees it (the pen's samples come this way). `rect` is the canvas's
     /// area in the window.
     pub fn window_to_doc(&self, p: egui::Pos2, rect: egui::Rect) -> (f64, f64) {
         let q = self.rel(p, rect);
         let d = view::screen_to_doc(&self.ctl.view, q.x, q.y);
         (d.x, d.y)
+    }
+
+    /// A window position to the picked layer's art, as a tool sees the pen: the page point under it, taken back through the camera
+    /// when the canvas looks through one (`engine.toDocPoint`, with `overlayCamera`). The same as `window_to_doc` with no camera.
+    pub fn window_to_art(&self, p: egui::Pos2, rect: egui::Rect) -> (f64, f64) {
+        let d = self.window_to_doc(p, rect);
+        art_of_page(self.lens.as_ref(), d)
+    }
+
+    /// A point of the picked layer's art to where it is in the window: the other way round, for the marks a tool draws over the page.
+    pub fn art_to_window(&self, art: (f64, f64), rect: egui::Rect) -> egui::Pos2 {
+        self.doc_to_window(page_of_art(self.lens.as_ref(), art), rect)
     }
 
     /// A document point to where it is in the window: the other way round.
@@ -1040,7 +1079,7 @@ impl CanvasView {
             let live_doc = crate::app::draw::live::shapes_doc(store.doc(), live_shapes.to_vec());
             let xy = |p: &serde_json::Value| Some((p["x"].as_f64()?, p["y"].as_f64()?));
             let (pts, reach): (Vec<(f64, f64)>, f64) = match (&self.live, bounds) {
-                (_, Some(b)) => (vec![(b.x, b.y), (b.x + b.w, b.y + b.h)], 0.0),
+                (_, Some(b)) => (vec![(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)], 0.0),
                 (Some(Live::Stroke(shapes)), None) => {
                     // The lines' points, or the shapes' (corners and curve handles), the reflections included.
                     let mut pts: Vec<(f64, f64)> = Vec::new();
@@ -1058,13 +1097,15 @@ impl CanvasView {
                 }
                 _ => return,
             };
+            // Looking through the camera, the art is where the camera carries it.
+            let pts: Vec<(f64, f64)> = pts.into_iter().map(|p| page_of_art(self.lens.as_ref(), p)).collect();
             let slid = shift.and_then(|_| compose::slide_region(&compose::doc_to_window(&frame).0, &pts, reach));
             let ((ox, oy), size) = slid.unwrap_or_else(|| {
                 let (o, s) = compose::live_region(&frame, &pts, reach);
                 ((o.0 as i32, o.1 as i32), s)
             });
             let origin = (ox, oy);
-            let mut scene = compose::build_live_scene_clipped(&frame, &live_doc, origin, size, shift.is_none());
+            let mut scene = compose::build_live_scene_through(&frame, &live_doc, origin, size, shift.is_none(), self.lens.as_ref());
             if self.grey {
                 fl_render::filter::greyscale(&mut scene);
             }
@@ -1099,7 +1140,8 @@ impl CanvasView {
             if let Some((dx, dy)) = shift {
                 // A move: the picture made once is slid by whole device pixels, and cut to the page here (it was made without the cut).
                 let (m, page, _) = self.window_matrix(store, dpr);
-                let (o, p) = (m * kurbo::Point::new(0.0, 0.0), m * kurbo::Point::new(dx, dy));
+                let (o, p) = (page_of_art(self.lens.as_ref(), (0.0, 0.0)), page_of_art(self.lens.as_ref(), (dx, dy)));
+                let (o, p) = (m * kurbo::Point::new(o.0, o.1), m * kurbo::Point::new(p.0, p.1));
                 at = at.translate(egui::vec2(((p.x - o.x).round() * sx as f64) as f32, ((p.y - o.y).round() * sy as f64) as f32));
                 let to_win = |x: f64, y: f64| rect.min + egui::vec2(x as f32 * sx, y as f32 * sy);
                 painter.set_clip_rect(egui::Rect::from_min_max(to_win(page.x0, page.y0), to_win(page.x1, page.y1)).intersect(rect));
@@ -1174,4 +1216,14 @@ impl ForPlay for serde_json::Value {
 /// What the page of a move is called in a picture's key: the shapes it leaves out, named by the number the move gives it.
 fn moved_page_name(serial: u64) -> u64 {
     serial.wrapping_add(1 << 40)
+}
+
+/// The art point under a page point: back through the camera's matrix (`lens`), or as it is with none.
+pub fn art_of_page(lens: Option<&fl_doc::symbols::Mat>, p: (f64, f64)) -> (f64, f64) {
+    lens.map_or(p, |m| fl_doc::symbols::apply_mat(&fl_doc::symbols::invert(m), p.0, p.1))
+}
+
+/// Where an art point shows on the page: through the camera's matrix, or as it is with none.
+pub fn page_of_art(lens: Option<&fl_doc::symbols::Mat>, a: (f64, f64)) -> (f64, f64) {
+    lens.map_or(a, |m| fl_doc::symbols::apply_mat(m, a.0, a.1))
 }

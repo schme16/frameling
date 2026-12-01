@@ -1,0 +1,3 @@
+lines-<theme>-side-by-side.png: Electron on the left, native on the right, both looking through a camera turned 25 degrees and zoomed in, with rulers, guides and the pixel grid on. The boxes sit on whole cells and the guides run along their edges; the lines must stay on the edges in both. The rulers stay straight (they measure the page, as today's do).
+pdf-<theme>-side-by-side.png: a symbol whose layers blend (multiply, screen), four copies (plain, turned and grown, half see-through, tinted) in a PDF viewer (pdftoppm). Left is today's file (written by the TypeScript), right is the native one.
+Made by native/scripts/remainders-ab.sh <dark|light> brand/ab/native-remainders

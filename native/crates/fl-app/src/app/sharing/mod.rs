@@ -17,7 +17,7 @@ mod marks;
 mod reviewer;
 #[cfg(test)]
 mod tests;
-mod ui;
+pub(crate) mod ui;
 
 use crate::app::ask::{Kind as AskKind, ToastOpts};
 use crate::app::files::ctl::{After, Files, HostAction};
@@ -790,7 +790,7 @@ impl Sharing {
         // The sharer's own pointer, in stage pixels.
         if let Some(r) = rect {
             let pos = ctx.pointer_latest_pos().filter(|p| r.contains(*p));
-            let moved = pos.map(|p| canvas.window_to_doc(p, r));
+            let moved = pos.map(|p| stage_point(canvas, p, r));
             let recent = h.pointer_sent.is_some_and(|(t, _)| t.elapsed().as_millis() < 40);
             match (moved, h.pointer_sent) {
                 (Some((x, y)), _) if !recent => {
@@ -921,6 +921,13 @@ fn doc_id(doc: &Value) -> String {
 /// holds one in its value): those cannot go as a patch, the reviewer is sent the whole drawing, which has them.
 fn has_blobs(patches: &[fl_format::patch::Patch]) -> bool {
     patches.iter().any(|p| p.path.iter().any(|seg| seg.as_key() == "$blob") || p.value.as_ref().is_some_and(|v| v.to_string().contains("$blob")))
+}
+
+/// Where the sharer's pointer is on the drawing, in stage pixels, which is what travels so a pointer lands on the same spot at any zoom or
+/// window size. It is the stage as the window shows it, not the picked layer's art: looking through the camera does not move it (as today's
+/// `ReviewPointers` reads it from the view's pan and zoom alone), so a reviewer sees the sharer pointing at the spot on the page.
+pub fn stage_point(canvas: &crate::app::canvas::CanvasView, pos: egui::Pos2, rect: egui::Rect) -> (f64, f64) {
+    canvas.window_to_doc(pos, rect)
 }
 
 /// `keep_into` on a draft: only the notes and marks are put aside and compared, never the whole drawing.

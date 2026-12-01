@@ -180,6 +180,42 @@ pub fn layer_camera_matrix(doc: &Value, layer: &Value, view: Option<&Value>) -> 
     if is_identity(&m) { None } else { Some(m) }
 }
 
+/// `lookingThrough`, once the view settings have said whether the canvas is set to look through the camera (and playing has had its say):
+/// there is a visible camera layer on the stage (never while a symbol is open).
+pub fn looking_through(doc: &Value, through: bool) -> bool {
+    through && list(doc, "editing").is_empty() && camera_layer_of(doc).is_some_and(|c| jv::has(c, "visible"))
+}
+
+/// `canvasCamera`'s matrix: stage space to camera space for the layers on the stage, or None when the canvas is not looking through
+/// the camera (or the camera has no key on `frame`).
+pub fn canvas_camera(doc: &Value, frame: f64, through: bool) -> Option<Mat> {
+    if !looking_through(doc, through) {
+        return None;
+    }
+    let view = camera_view_on(doc, camera_layer_of(doc)?, frame)?;
+    Some(camera_matrix(doc, &view, 1.0))
+}
+
+/// `canvasLayerCamera`: the same for the picked layer, which moves at its own speed when it sits at another depth. The plain camera
+/// for the camera layer or no pick.
+pub fn canvas_layer_camera(doc: &Value, frame: f64, layer_id: Option<&str>, through: bool) -> Option<Mat> {
+    let plain = canvas_camera(doc, frame, through)?;
+    let Some(layer) = crate::doc::find_layer(doc, layer_id).filter(|l| s(l, "kind") != Some("camera")) else { return Some(plain) };
+    let view = camera_view_on(doc, camera_layer_of(doc)?, frame)?;
+    Some(layer_camera_matrix(doc, layer, Some(&view)).unwrap_or(crate::symbols::IDENTITY_MAT))
+}
+
+/// `overlayCamera`: the camera for what is aimed at, and drawn over, the picked layer: its own matrix, or the plain camera for the
+/// stage tools (`rig::STAGE_TOOLS`), which work on the stage as a whole. The pen's points go through its inverse (`engine.toDocPoint`),
+/// and the tools' marks and handles through the matrix itself. None with no camera.
+pub fn tool_camera(doc: &Value, frame: f64, layer_id: Option<&str>, tool: &str, through: bool) -> Option<Mat> {
+    if crate::rig::STAGE_TOOLS.contains(&tool) {
+        canvas_camera(doc, frame, through)
+    } else {
+        canvas_layer_camera(doc, frame, layer_id, through)
+    }
+}
+
 /// `matrixScale`: how much a matrix scales lengths (the square root of its area factor).
 pub fn matrix_scale(m: &Mat) -> f64 {
     (m[0] * m[3] - m[1] * m[2]).abs().sqrt()

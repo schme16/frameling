@@ -555,7 +555,15 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         d.st.transparent = v;
     }
     ui::gap(ui, 8.0);
-    heading(ui, cx, "What carries over", w);
+    // A PDF or Illustrator file says what it keeps in a box of its own, so what carries over is then only the warnings.
+    let own = super::third::layered_note(ui, cx, d, w);
+    let warnings = if own { fl_export::carries::carry_lines(&d.doc, d.features(), &id) } else { Vec::new() };
+    if !own || !warnings.is_empty() {
+        heading(ui, cx, "What carries over", w);
+    }
+    if own {
+        super::third::warn_lines(ui, cx, &warnings, w);
+    }
     let summary = match id.as_str() {
         "gif" => "Everything looks exactly as it does on the canvas: each frame is a finished picture. GIF has only 256 colours and hard see-through edges.",
         "jpeg" => "Everything looks exactly as it does on the canvas: each frame is a finished picture. JPEG has no see-through, and it changes colours very slightly to keep the file small.",
@@ -565,7 +573,9 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         "svg" => "This frame as vector shapes, with blend modes, masks and clipping kept, inside symbols too. Text stays as text you can edit. Some effects and a few other things are left out of the new Frameling's SVG for now, and it says so after.",
         _ => "Everything looks exactly as it does on the canvas: each frame is a finished picture.",
     };
-    if super::third::carries_from_table(&id) {
+    if own {
+        // Said above.
+    } else if super::third::carries_from_table(&id) {
         super::third::carry_block(ui, cx, d, w);
     } else {
         note(ui, cx, summary, w);

@@ -129,6 +129,35 @@ pub fn carries_from_table(format: &str) -> bool {
     matches!(format, "lottie" | "svganim" | "pdf" | "ai" | "stickers")
 }
 
+/// The formats that explain themselves in a box of their own (`LayeredNotes.tsx`): what they keep, in a sentence or two, and where the full help is.
+/// (Format, the box's heading, the words, the help topic, the link's words.)
+const LAYERED_NOTES: &[(&str, &str, &str, &str, &str)] = &[
+    ("pdf", "PDF", "Shapes stay sharp vectors, and each layer is a PDF layer you can turn on and off in Acrobat. A page for every frame (pick \"This frame\" for one page).", "export-pdf", "What comes across"),
+    ("ai", "For Illustrator", "Illustrator opens it as its own file, with every shape editable, your layers and folders as real Illustrator layers, gradients as gradients and your text as live text (it needs the text's font installed, or it shows another one). Hidden layers and folders come in hidden. Other programs read it as a PDF, with letter outlines and without the hidden layers.", "export-illustrator", "How to open it"),
+];
+
+/// The box that says what a PDF or Illustrator file keeps, and how many layers come in as pictures. True when the format has one (its
+/// own summary then stands in for the "What carries over" one, which keeps only its warnings).
+pub fn layered_note(ui: &mut Ui, cx: &mut Cx, d: &Dialog, w: f32) -> bool {
+    let Some(&(_, legend, text, help, link)) = LAYERED_NOTES.iter().find(|n| n.0 == d.st.format) else { return false };
+    heading(ui, cx, legend, w);
+    if super::dialog::note_link(ui, cx, egui::Id::unique("export-layered-help"), text, link, w) {
+        crate::app::help::ask(ui.ctx(), help, None);
+    }
+    let n = fl_export::pdf::picture_count(&d.doc, 0, d.st.format == "ai");
+    if n > 0 {
+        note(ui, cx, &picture_words(n), w);
+    }
+    ui::gap(ui, 8.0);
+    true
+}
+
+/// "3 layers have pixels, effects, clipping, a mask or bending on bones, so they come in as pictures rather than shapes."
+pub fn picture_words(n: usize) -> String {
+    let (who, they, what) = if n == 1 { ("One layer has".to_string(), "it comes", "a picture") } else { (format!("{n} layers have"), "they come", "pictures") };
+    format!("{who} pixels, effects, clipping, a mask or bending on bones, so {they} in as {what} rather than shapes.")
+}
+
 /// The summary of what the format keeps, then a line for each thing in this drawing that won't come across as it is.
 pub fn carry_block(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let id = d.st.format.clone();
@@ -209,4 +238,15 @@ pub fn ways_block(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         "Keep a set of choices with this drawing, so you can send it out the same way again: a sprite sheet for the game, a GIF for the web page.".to_string()
     };
     note(ui, cx, &words, w);
+}
+
+#[cfg(test)]
+mod layered_tests {
+    use super::picture_words;
+
+    #[test]
+    fn the_picture_count_reads_as_a_person_would_say_it() {
+        assert_eq!(picture_words(1), "One layer has pixels, effects, clipping, a mask or bending on bones, so it comes in as a picture rather than shapes.");
+        assert!(picture_words(3).starts_with("3 layers have pixels") && picture_words(3).contains("they come in as pictures"));
+    }
 }

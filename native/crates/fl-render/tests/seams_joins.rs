@@ -28,8 +28,30 @@ fn no_join_lets_the_page_show_through_and_the_kinds_the_old_fix_missed_are_close
             assert!(now.furthest < 12.0, "{name}: {now:?}");
             assert!(now.mean <= was.mean + 0.02, "{name}: worse than before: {now:?} against {was:?}");
             if kind != "grid" {
-                assert!(was.lines > 100 || kind == "translucent" || kind == "nested" || kind == "gradient", "{name}: the old fix should have missed this: {was:?}");
+                assert!(was.lines > 100 || ["translucent", "nested", "gradient", "amounts", "triangles", "fades"].contains(&kind), "{name}: the old fix should have missed this: {was:?}");
                 assert!(now.mean * 2.0 < was.mean, "{name}: not closed enough: {now:?} against {was:?}");
+            }
+        }
+    }
+}
+
+/// The three kinds of see-through join the fix did not close before (see-through shapes of different amounts, see-through gradients,
+/// and see-through shapes whose boxes overlap although the shapes do not) are measured against the fix as it stood before, and no kind
+/// gets worse.
+#[test]
+fn the_see_through_joins_are_closed_and_no_kind_is_worse_than_before() {
+    for kind in JOINS {
+        for dark in [false, true] {
+            let doc = joins_in(kind, dark);
+            let name = format!("{kind} ({})", if dark { "dark" } else { "light" });
+            let t = truth(&doc);
+            let before = leak(&fl_render::seams::before_seethrough(|| draw(&doc, 1.0, &RenderOptions::default())), &t);
+            let now = leak(&draw(&doc, 1.0, &RenderOptions::default()), &t);
+            assert!(now.mean <= before.mean + 1e-9 && now.lines <= before.lines && now.furthest <= before.furthest + 1e-9, "{name}: worse than before: {now:?} against {before:?}");
+            if ["amounts", "triangles", "fades"].contains(&kind) {
+                assert!(before.lines > 100, "{name}: the fix as it was should leave lines here: {before:?}");
+                assert_eq!(now.lines, 0, "{name}: a line is left: {now:?}");
+                assert!(now.furthest < 6.0 && now.mean * 3.0 < before.mean, "{name}: not closed enough: {now:?} against {before:?}");
             }
         }
     }

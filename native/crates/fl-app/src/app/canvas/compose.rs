@@ -189,7 +189,14 @@ pub fn build_live_scene(f: &CanvasFrame, live_doc: &Value, origin: (i32, i32), s
 
 /// `build_live_scene`, with or without the cut to the page (a picture that is slid about is cut to the page when it is shown instead).
 pub fn build_live_scene_clipped(f: &CanvasFrame, live_doc: &Value, origin: (i32, i32), size: (u32, u32), clip_page: bool) -> Scene {
+    build_live_scene_through(f, live_doc, origin, size, clip_page, None)
+}
+
+/// `build_live_scene_clipped`, with the camera the canvas looks through: the stroke is in the picked layer's art, which the page shows moved
+/// by `lens` (`fl_doc::camera::tool_camera`), so the line under the pen is drawn where the finished one will be.
+pub fn build_live_scene_through(f: &CanvasFrame, live_doc: &Value, origin: (i32, i32), size: (u32, u32), clip_page: bool, lens: Option<&fl_doc::symbols::Mat>) -> Scene {
     let (m, page, to_view) = doc_to_window(f);
+    let m = lens.map_or(m, |l| m * Affine::new(*l));
     // The corner of the region is where this picture starts: everything moves up and left by it.
     let shift = Affine::translate((-(origin.0 as f64), -(origin.1 as f64)));
     let scene_view = SceneView { width: size.0, height: size.1, transform: (shift * m).as_coeffs() };
