@@ -1240,6 +1240,7 @@ dependencies = [
  "fl-export",
  "fl-format",
  "fl-geom",
+ "fl-import",
  "fl-media",
  "fl-particles",
  "fl-pen",
@@ -1337,6 +1338,23 @@ dependencies = [
  "libm",
  "ryu-js",
  "serde_json",
+]
+
+[[package]]
+name = "fl-import"
+version = "0.1.0"
+dependencies = [
+ "fl-doc",
+ "fl-export",
+ "fl-format",
+ "fl-pixel",
+ "flate2",
+ "image-webp",
+ "jpeg-encoder",
+ "png",
+ "serde_json",
+ "zip",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -1979,6 +1997,16 @@ dependencies = [
  "num-traits",
  "png",
  "tiff",
+]
+
+[[package]]
+name = "image-webp"
+version = "0.2.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "525e9ff3e1a4be2fbea1fdf0e98686a6d98b4d8f937e1bf7402245af1909e8c3"
+dependencies = [
+ "byteorder-lite",
+ "quick-error",
 ]
 
 [[package]]

@@ -20,6 +20,7 @@ fl-text = { path = "../fl-text" }
 fl-particles = { path = "../fl-particles" }
 fl-geom = { path = "../fl-geom" }
 fl-export = { path = "../fl-export" }
+fl-import = { path = "../fl-import" }
 serde_json.workspace = true
 serde.workspace = true
 kurbo = "0.13"
