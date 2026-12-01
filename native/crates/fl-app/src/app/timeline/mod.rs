@@ -201,6 +201,8 @@ pub struct TimelinePanel {
     pub clean_synced: bool,
     /// What the frames area is editing with the pointer, and its menu and name box.
     pub ge: grid_edit::GridEdit,
+    /// The sound rows pinned under the layers (`app/sound/rows.rs`); None until the sound part is plugged in.
+    pub sounds: Option<Rc<RefCell<crate::app::sound::rows::Rows>>>,
 }
 
 impl Default for TimelinePanel {
@@ -211,7 +213,7 @@ impl Default for TimelinePanel {
 
 impl TimelinePanel {
     pub fn new() -> TimelinePanel {
-        TimelinePanel { ge: Default::default(), tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0, hub: None, side: Default::default(), clean_synced: false }
+        TimelinePanel { sounds: None, ge: Default::default(), tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0, hub: None, side: Default::default(), clean_synced: false }
     }
 
     /// Hands the timeline's commands (the ones that only move the view) to the shell's table. The handlers leave a note for the
@@ -404,7 +406,19 @@ impl TimelinePanel {
             self.pop = if matches!(self.pop, Pop::More(_)) { Pop::None } else { Pop::More(at) };
         }
         let body = Rect::from_min_max(pos2(rect.left(), rect.top() + HEADER_H), rect.right_bottom());
+        // The sound rows sit under the layers, pinned to the bottom.
+        if let Some(rows) = &self.sounds {
+            let row_h = if self.clean { layout::CLEAN_ROW_H } else { layout::DETAIL_ROW_H } as f32;
+            rows.borrow_mut().note(store.doc(), body.height(), row_h);
+        }
+        let sound_h = if self.sounds.is_some() { crate::app::sound::rows::height(store.doc()).min((body.height() - Sizes::of(!self.clean).head_h() - 24.0).max(0.0)) } else { 0.0 };
+        let sound_rect = Rect::from_min_max(pos2(body.left(), body.bottom() - sound_h), body.right_bottom());
+        let body = Rect::from_min_max(body.min, pos2(body.right(), body.bottom() - sound_h));
         self.body(env, ui, body, store);
+        if let Some(rows) = self.sounds.clone().filter(|_| sound_h > 0.0) {
+            let g = crate::app::sound::rows::Geo { rect: sound_rect, side_w: Sizes::of(!self.clean).side_w, cw: self.tl.cw as f32, scroll_x: self.scroll.0, fps: f(store.doc(), "fps").max(1.0), length: f(store.doc(), "length") };
+            rows.borrow_mut().show(ui, env, store, g);
+        }
         self.popups(&ctx, env, store);
         let ms = started.elapsed().as_secs_f64() * 1000.0;
         self.stats.last_ms = ms;

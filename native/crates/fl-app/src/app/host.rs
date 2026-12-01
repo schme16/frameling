@@ -109,6 +109,10 @@ pub struct App {
     page_settings: crate::app::edit::page_settings::PageSettings,
     saved_window: crate::app::edit::saved::SavedWindow,
     edge_card: crate::app::edit::edge_card::EdgeCard,
+    /// Sound: import, the rows in the timeline, hearing it as it plays (`sound/`).
+    sound: Rc<crate::app::sound::Sound>,
+    /// Lip sync: the commands, the panel and its two windows (`lipsync/`).
+    lipsync: Rc<crate::app::lipsync::LipSync>,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -171,11 +175,18 @@ impl App {
         // Editing in the timeline: the remembered answers and toasts it needs, and every edit command.
         let hub = crate::app::timeline::edit::Hub::new(shell.prefs_win.choices.clone(), shell.asks.clone());
         timeline.borrow_mut().set_hub(hub.clone());
+        // Sound: the audio commands, and the rows under the layers.
+        let sound = crate::app::sound::Sound::new(&cc.egui_ctx, store.clone(), hub.clone());
+        crate::app::sound::commands::register(&mut shell.commands, &sound);
+        timeline.borrow_mut().sounds = Some(Rc::new(RefCell::new(crate::app::sound::rows::Rows::new(sound.clone()))));
         crate::app::timeline::edit::commands::register(&mut shell.commands, &store, &timeline, &hub);
         let mut dock = Dock::new(&shell.registry, shell.dock_pref());
         dock.register_commands(&mut shell);
         // A part with a panel of its own plugs it in here, in place of the placeholder.
         dock.plug(Box::new(TimelineDock::new(timeline.clone())));
+        let lipsync = crate::app::lipsync::LipSync::new(&cc.egui_ctx, store.clone(), hub.clone(), sound.clone(), dock.model.clone());
+        crate::app::lipsync::commands::register(&mut shell.commands, &lipsync);
+        dock.plug(Box::new(crate::app::lipsync::panel::LipSyncPanel::new(lipsync.clone())));
         let recent = Rc::new(RefCell::new(crate::app::colours::Recent::load()));
         let theme_fill = Rc::new(RefCell::new(crate::app::colours::theme_fill_of(shell.palette())));
         crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
@@ -227,7 +238,7 @@ impl App {
         crate::app::dock::demo::apply(&mut dock);
         let store_for_dialogs = store.clone();
         let draw_cmds_for_dialogs = draw.cmds.clone();
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -356,6 +367,7 @@ impl App {
             return;
         }
         self.pending_args = false;
+        self.sound.apply_env();
         let a = self.args.clone();
         let length = self.store.borrow().doc().get("length").and_then(serde_json::Value::as_f64).unwrap_or(1.0);
         if let Some(f) = a.frame {
@@ -554,9 +566,15 @@ impl eframe::App for App {
         self.timeline.borrow_mut().apply_wants();
         self.canvas.clip_id = self.timeline.borrow().tl.clip_id.clone();
         self.hub.run_pending(&mut self.store.borrow_mut());
-        // A file dropped on the window opens.
+        self.sound.frame(&ctx);
+        self.lipsync.frame();
+        // A file dropped on the window opens; a sound file dropped on it is added as a sound.
         if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| Some(f.path().to_path_buf()))) {
-            self.open(path, &ctx);
+            if crate::app::sound::Sound::is_sound_file(&path) {
+                self.sound.import_path(&path, 0.0);
+            } else {
+                self.open(path, &ctx);
+            }
         }
         // The shell first: it reads the keys, runs what they and the palette asked for, and lays its theme on egui.
         {
@@ -632,6 +650,11 @@ impl eframe::App for App {
             self.shell.prefs.units = u;
             self.shell.prefs_changed();
         }
+        // A sound that came in makes the timeline as tall as its rows need.
+        let room = self.timeline.borrow().sounds.as_ref().and_then(|r| r.borrow_mut().take_room());
+        if let Some(extra) = room {
+            crate::app::sound::room::grow(&self.dock.model, extra, ctx.content_rect().height());
+        }
         // Clean timeline is a setting: the panel's button and Preferences both change it, and it is kept (a picture run with --clean is not).
         if !self.args.clean {
             let mut tlp = self.timeline.borrow_mut();
@@ -666,6 +689,7 @@ impl eframe::App for App {
         self.page_settings.show(&ctx, &mut self.shell, &self.edit_state);
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state);
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
+        self.lipsync.show(&ctx, &mut self.shell);
         // The help reads over every window that raises itself.
         self.shell.help.raise(&ctx);
         // The one tip that is wanted, drawn last so it sits over everything.
