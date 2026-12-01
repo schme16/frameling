@@ -278,6 +278,22 @@ pub fn choice_rows(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::De
     picked
 }
 
+/// The width of each choice in a row `spare` wide, given how wide its words are, and how much smaller the words get (1 = not at all).
+/// Equal shares while every word fits its share; otherwise the roomy ones lend to the short ones, and past that the words shrink a
+/// little (never below 78%) before any is cut short.
+pub(crate) fn segment_widths(text: &[f32], spare: f32) -> (Vec<f32>, f32) {
+    let n = text.len().max(1);
+    let each = spare / n as f32;
+    let total: f32 = text.iter().sum();
+    let shrink = ((spare - 8.0 * n as f32) / total.max(1.0)).min(1.0);
+    if text.iter().any(|w| *w + 8.0 > each) && shrink >= 0.78 {
+        let grow = (spare - total * shrink - 8.0 * n as f32).max(0.0) / n as f32;
+        (text.iter().map(|w| w * shrink + 8.0 + grow).collect(), shrink)
+    } else {
+        (vec![each; n], 1.0)
+    }
+}
+
 fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
     let id = Id::unique(id);
     let w = ui.available_width();
@@ -286,11 +302,18 @@ fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     let p = ui.painter().clone();
     p.rect_filled(r, rad, s.pal.panel_2);
     p.rect_stroke(r, rad, Stroke::new(1.0, s.pal.line_soft), StrokeKind::Inside);
-    let n = options.len().max(1);
-    let each = (r.width() - 4.0 - 2.0 * (n as f32 - 1.0)) / n as f32;
+    // Equal shares, unless a label needs more than its share (see `segment_widths`).
+    let fs = s.look.metrics().fs;
+    let text: Vec<f32> = options.iter().map(|o| layout(ui.painter(), o, font(s.look, 600, fs), s.pal.text).size().x).collect();
+    let spare = r.width() - 4.0 - 2.0 * (options.len().max(1) as f32 - 1.0);
+    let (widths, shrink) = segment_widths(&text, spare);
+    let fs = fs * shrink;
     let mut picked = None;
+    let mut at = r.left() + 2.0;
     for (i, o) in options.iter().enumerate() {
-        let b = Rect::from_min_size(pos2(r.left() + 2.0 + i as f32 * (each + 2.0), r.top() + 2.0), vec2(each, r.height() - 4.0));
+        let each = widths[i];
+        let b = Rect::from_min_size(pos2(at, r.top() + 2.0), vec2(each, r.height() - 4.0));
+        at += each + 2.0;
         let resp = ui.interact(b, id.with(i), if enabled { Sense::click() } else { Sense::hover() });
         if enabled {
             crate::app::shell::pointer::hand(&resp);
@@ -303,7 +326,7 @@ fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
             p.rect_filled(b, CornerRadius::same((s.look.metrics().radius_small - 2.0).round() as u8), s.pal.hover_bg);
         }
         let ink = if on { s.pal.chosen_fg } else { s.pal.text };
-        let g = layout_fit(&p, o, font(s.look, 600, s.look.metrics().fs), with_alpha(ink, fade), b.width() - 8.0, false);
+        let g = layout_fit(&p, o, font(s.look, 600, fs), with_alpha(ink, fade), b.width() - 8.0, false);
         p.galley(pos2(b.center().x - g.size().x / 2.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
         if enabled && resp.clicked() {
             picked = Some(i);
@@ -404,5 +427,35 @@ pub fn paint_checker(p: &egui::Painter, r: Rect, rad: CornerRadius, pal: &Palett
         }
         y += cell;
         row += 1;
+    }
+}
+
+#[cfg(test)]
+mod segment_tests {
+    use super::segment_widths;
+
+    #[test]
+    fn short_words_keep_equal_shares() {
+        let (w, shrink) = segment_widths(&[30.0, 40.0, 35.0], 270.0);
+        assert_eq!(w, vec![90.0; 3]);
+        assert_eq!(shrink, 1.0);
+    }
+
+    #[test]
+    fn a_long_word_borrows_from_the_short_ones_and_everything_fits() {
+        let text = [22.0, 78.0, 85.0, 62.0];
+        let (w, shrink) = segment_widths(&text, 272.0);
+        assert!((w.iter().sum::<f32>() - 272.0).abs() < 0.5 || w.iter().sum::<f32>() <= 272.0);
+        for (i, t) in text.iter().enumerate() {
+            assert!(w[i] - 8.0 >= t * shrink - 0.01, "choice {i} is {} wide for {} of words", w[i], t * shrink);
+        }
+        assert!(shrink >= 0.78);
+    }
+
+    #[test]
+    fn far_too_much_text_falls_back_to_equal_shares_to_be_cut_short() {
+        let (w, shrink) = segment_widths(&[200.0, 200.0, 200.0], 270.0);
+        assert_eq!(w, vec![90.0; 3]);
+        assert_eq!(shrink, 1.0);
     }
 }

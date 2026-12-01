@@ -347,9 +347,11 @@ pub fn recent(ctx: &Context, cx: &mut Cx, l: &mut RecentList, tz: &TimeZone, now
                     let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(pic));
                     picture_box(&mut inner, cx, vec2(72.0, 54.0), l.pics.textures.get(i).and_then(|t| t.as_ref()));
                     let tx = pic.right() + 12.0;
-                    let name = ui.painter().layout_no_wrap(f.name.clone(), font(look, 700, m.fs), ui::dim(pal.text, faded));
+                    // A long name or folder is cut short with dots, so it never runs out over the edge of the window.
+                    let room = (main.right() - tx - 8.0).max(40.0);
+                    let name = crate::app::shell::widgets::layout_fit(ui.painter(), &f.name, font(look, 700, m.fs), ui::dim(pal.text, faded), room, false);
                     let when = if f.missing { "Can't find this file. It was".to_string() } else { ago_words(f.opened_at, now, tz, l.clock) };
-                    let sub = ui.painter().layout_no_wrap(format!("{when} {}", place(&f.path)), font(look, 400, m.fs_small), ui::dim(pal.muted, faded));
+                    let sub = crate::app::shell::widgets::layout_fit(ui.painter(), &format!("{when} {}", place(&f.path)), font(look, 400, m.fs_small), ui::dim(pal.muted, faded), room, false);
                     let y0 = main.center().y - (name.size().y + 2.0 + sub.size().y) / 2.0;
                     ui.painter().galley(pos2(tx, y0), name.clone(), Color32::PLACEHOLDER);
                     ui.painter().galley(pos2(tx, y0 + name.size().y + 2.0), sub, Color32::PLACEHOLDER);
