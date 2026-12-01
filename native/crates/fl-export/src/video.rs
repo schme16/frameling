@@ -210,6 +210,8 @@ pub struct MixPart {
     pub offset: f64,
     pub length: f64,
     pub gain: f64,
+    /// The file has one channel: it is laid on both sides at full level, as playing it does (FFmpeg's own way is 3 dB quieter).
+    pub mono: bool,
 }
 
 /// 0 to 1 loudness for a clip (missing = full).
@@ -238,7 +240,7 @@ pub fn plan_mix(clips: &[Value], fps: f64, start: usize, count: usize, duration:
         if length <= 0.0005 {
             continue;
         }
-        out.push(MixPart { index, when, offset, length, gain });
+        out.push(MixPart { index, when, offset, length, gain, mono: false });
     }
     out
 }
@@ -274,19 +276,22 @@ impl Drop for Sounds {
     }
 }
 
-/// How long a sound file is, in seconds, asked of ffprobe's sibling (FFmpeg itself prints it).
-fn duration_of(f: &Ffmpeg, file: &Path) -> f64 {
+/// How long a sound file is, in seconds, and whether it has one channel, asked of ffprobe's sibling (FFmpeg itself prints both).
+fn probe_sound(f: &Ffmpeg, file: &Path) -> (f64, bool) {
     let out = Command::new(&f.bin).args(["-hide_banner", "-i"]).arg(file).stdin(Stdio::null()).output();
-    let Ok(out) = out else { return 0.0 };
+    let Ok(out) = out else { return (0.0, false) };
     let text = String::from_utf8_lossy(&out.stderr);
-    text.lines()
+    let duration = text
+        .lines()
         .find_map(|l| l.trim().strip_prefix("Duration: "))
         .and_then(|rest| rest.split(',').next())
         .and_then(|t| {
             let p: Vec<f64> = t.trim().split(':').filter_map(|x| x.parse().ok()).collect();
             (p.len() == 3).then(|| p[0] * 3600.0 + p[1] * 60.0 + p[2])
         })
-        .unwrap_or(0.0)
+        .unwrap_or(0.0);
+    let mono = text.lines().any(|l| l.contains("Audio:") && l.split(',').any(|w| w.trim() == "mono"));
+    (duration, mono)
 }
 
 /// Puts the sounds that play in this range in files and says where each lands, or None when there is nothing to hear.
@@ -298,21 +303,24 @@ pub fn prepare_sounds(f: &Ffmpeg, doc: &Value, blobs: &fl_format::load::Blobs, s
     let fps = fl_doc::jv::f_or(doc, "fps", 12.0);
     let dir = std::env::temp_dir().join(format!("frameling-sound-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0)));
     std::fs::create_dir_all(&dir).ok()?;
-    let mut files: Vec<Option<(PathBuf, f64)>> = Vec::new();
+    let mut files: Vec<Option<(PathBuf, f64, bool)>> = Vec::new();
     for (i, c) in clips.iter().enumerate() {
         let bytes = c.get("data").and_then(|d| d.get("$blob")).and_then(Value::as_str).and_then(|k| blobs.get(k));
         files.push(match bytes {
             Some(b) if clip_gain(c) > 0.0 && !b.is_empty() => {
                 let p = dir.join(format!("{i}.{}", ext_of(c.get("mime").and_then(Value::as_str).unwrap_or(""))));
                 std::fs::write(&p, b).ok().map(|_| {
-                    let d = duration_of(f, &p);
-                    (p, d)
+                    let (d, mono) = probe_sound(f, &p);
+                    (p, d, mono)
                 })
             }
             _ => None,
         });
     }
-    let parts = plan_mix(clips, fps, start, count, &|i, _| files[i].as_ref().map(|f| f.1).unwrap_or(0.0));
+    let mut parts = plan_mix(clips, fps, start, count, &|i, _| files[i].as_ref().map(|f| f.1).unwrap_or(0.0));
+    for p in parts.iter_mut() {
+        p.mono = files[p.index].as_ref().is_some_and(|f| f.2);
+    }
     if parts.is_empty() {
         let _ = std::fs::remove_dir_all(&dir);
         return None;
@@ -328,8 +336,9 @@ pub fn mix_filter(parts: usize, first_input: usize, items: &[MixPart], total: f6
     for (k, p) in items.iter().enumerate() {
         let delay = (p.when * 1000.0).round() as i64;
         chains.push(format!(
-            "[{}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=start={:.6}:duration={:.6},asetpts=PTS-STARTPTS,volume={:.6},adelay={delay}|{delay}[s{k}]",
+            "[{}:a]aresample=48000,{},atrim=start={:.6}:duration={:.6},asetpts=PTS-STARTPTS,volume={:.6},adelay={delay}|{delay}[s{k}]",
             first_input + k,
+            if p.mono { "pan=stereo|c0=c0|c1=c0" } else { "aformat=channel_layouts=stereo" },
             p.offset,
             p.length,
             p.gain
@@ -567,7 +576,7 @@ mod tests {
 
     #[test]
     fn the_mix_is_one_graph() {
-        let g = mix_filter(2, 1, &[MixPart { index: 0, when: 0.0, offset: 0.5, length: 2.5, gain: 0.5 }, MixPart { index: 1, when: 0.5, offset: 0.0, length: 1.5, gain: 1.0 }], 2.0);
+        let g = mix_filter(2, 1, &[MixPart { index: 0, when: 0.0, offset: 0.5, length: 2.5, gain: 0.5, mono: false }, MixPart { index: 1, when: 0.5, offset: 0.0, length: 1.5, gain: 1.0, mono: false }], 2.0);
         assert!(g.contains("[1:a]") && g.contains("[2:a]") && g.contains("adelay=500|500") && g.contains("amix=inputs=2:normalize=0"));
         assert!(g.ends_with("atrim=duration=2.000000[mix]"));
     }

@@ -1,0 +1,21 @@
+[package]
+name = "fl-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
+serde_json.workspace = true
+log.workspace = true
+# Reading sound files (WAV, MP3, OGG Vorbis, FLAC, AAC and M4A, WebM) and playing them on the speakers.
+symphonia = { version = "0.6", default-features = false, features = ["all"] }
+cpal = "0.18"
+# Opus sound (in OGG, WebM or .opus files), which symphonia has no decoder for itself.
+symphonia-opus = "0.1"
+
+[dev-dependencies]
+flate2 = "1"
+fl-export = { path = "../fl-export" }
+zip.workspace = true
