@@ -361,7 +361,7 @@ impl DockModel {
 
     // ------------------------------------------------------------ committing
 
-    fn commit(&mut self, next: DockState) {
+    pub(super) fn commit(&mut self, next: DockState) {
         self.state = next;
         self.save_due = true;
         self.revision += 1;
@@ -834,16 +834,10 @@ impl DockModel {
     }
 
     /// Saves the layout as it is now under a name. Same name again replaces it. None when the name is empty or you have the most you can keep.
-    pub fn save_workspace(&mut self, name: &str) -> Option<Workspace> {
-        let clean = clean_name_str(name, 40);
-        if clean.is_empty() {
-            return None;
-        }
+    /// The layout as it is now, as a workspace: the panels, the tools, and the tool arrangement, locks and menu changes as they stand
+    /// (yours, or the ones this workspace brings). `existing` is the saved workspace of the same name, whose id and note it keeps.
+    pub(super) fn snapshot(&mut self, clean: String, existing: Option<&Workspace>) -> Workspace {
         let s = self.state.clone();
-        let existing = s.user.iter().find(|w| w.name.to_lowercase() == clean.to_lowercase()).cloned();
-        if existing.is_none() && s.user.len() >= MAX_SAVED {
-            return None;
-        }
         let from = self.current_workspace();
         let id = s.workspace_id.clone();
         // The tool arrangement as it is now (yours, or the one the workspace brings) becomes this workspace's default.
@@ -854,10 +848,10 @@ impl DockModel {
         let locks_now = saved_locks(Some(&merge_locks(brought.as_ref(), s.locks.as_ref().and_then(|l| l.get(&id))))).map(|l| l.to_json());
         let menus_now = s.menus.as_ref().and_then(|m| m.get(&id)).filter(|m| m.as_object().is_some_and(|o| !o.is_empty())).cloned().or_else(|| s.user.iter().find(|w| w.id == id).and_then(|w| w.menus.clone()));
         let ws = Workspace {
-            id: existing.as_ref().map(|e| e.id.clone()).unwrap_or_else(|| self.ids.workspace()),
+            id: existing.map(|e| e.id.clone()).unwrap_or_else(|| self.ids.workspace()),
             name: clean,
             builtin: false,
-            about: existing.as_ref().and_then(|e| e.about.clone()).filter(|a| !a.is_empty()),
+            about: existing.and_then(|e| e.about.clone()).filter(|a| !a.is_empty()),
             layout: s.layout.clone(),
             pixel: from.as_ref().is_some_and(|f| f.pixel),
             tools: from.as_ref().and_then(|f| f.tools.clone()),
@@ -866,6 +860,20 @@ impl DockModel {
             locks: locks_now,
             menus: menus_now,
         };
+        ws
+    }
+
+    pub fn save_workspace(&mut self, name: &str) -> Option<Workspace> {
+        let clean = clean_name_str(name, 40);
+        if clean.is_empty() {
+            return None;
+        }
+        let s = self.state.clone();
+        let existing = s.user.iter().find(|w| w.name.to_lowercase() == clean.to_lowercase()).cloned();
+        if existing.is_none() && s.user.len() >= MAX_SAVED {
+            return None;
+        }
+        let ws = self.snapshot(clean.clone(), existing.as_ref());
         let user: Vec<Workspace> = if existing.is_some() { s.user.iter().map(|w| if w.id == ws.id { ws.clone() } else { w.clone() }).collect() } else { s.user.iter().cloned().chain([ws.clone()]).collect() };
         // A workspace saved again starts from what was just saved, so its own changes to the arrangement are folded in.
         let mut next = s;

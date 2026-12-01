@@ -761,6 +761,14 @@ impl Shell {
         self.apply_menu_edits();
     }
 
+    /// Puts the menus back to some other shape and says so, with an Undo that brings the old one back.
+    pub fn change_menus_with_undo(&mut self, next: menu_edits::MenuEdits, msg: &str) {
+        let before = self.menu_edits.clone();
+        self.set_menu_edits(next);
+        let slot = self.menu_undo.clone();
+        self.asks.toast(msg, crate::app::ask::ToastOpts { kind: Some(crate::app::ask::Kind::Success), action: Some(crate::app::ask::Action::new("Undo", move || *slot.borrow_mut() = Some(before.clone()))), ..Default::default() });
+    }
+
     /// An Undo on a toast about the menus was pressed: put the changes back as they were.
     pub fn take_menu_undo(&mut self) {
         let back = self.menu_undo.borrow_mut().take();

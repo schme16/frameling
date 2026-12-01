@@ -76,6 +76,7 @@ pub fn all_boards_rect(doc: &Value) -> Option<super::view::Rect> {
 }
 
 /// The view that shows every board at once, centred with margins and room for the names. None with only one board (`allBoardsView`).
+#[allow(dead_code)]
 pub fn all_boards_view(doc: &Value, vw: f64, vh: f64) -> Option<View> {
     all_boards_rect(doc).map(|r| fit_rect_view(&r, vw, vh, 48.0, NAME_ROOM))
 }
@@ -152,15 +153,6 @@ pub fn onion_boards(doc: &Value, before: f64, after: f64, on: bool) -> Vec<Onion
 }
 
 impl super::CanvasView {
-    /// Shows every board at once (the Fit all artboards command): the whole pasteboard, or the open page when there is one board.
-    pub fn fit_boards(&mut self, store: &mut fl_doc::store::Store) {
-        let (vw, vh) = (self.ctl.vp.w, self.ctl.vp.h);
-        let Some(v) = all_boards_view(store.doc(), vw, vh) else { return };
-        let doc = Self::doc_size(store);
-        self.ctl.set_view(v, false, &doc);
-        self.push_view(store);
-    }
-
     /// Fits again after tile mode or the artboards changed what "the whole picture" is, when the view is following the window.
     pub fn refit_if_following(&mut self, store: &mut fl_doc::store::Store) {
         if self.ctl.is_auto_fit() {

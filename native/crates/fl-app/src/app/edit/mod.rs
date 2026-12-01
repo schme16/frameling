@@ -170,6 +170,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hooks: &Rc
     }
 }
 
+pub mod animation_cmds;
 pub mod audit;
 pub mod symbol_panel;
 pub mod cmds;
@@ -182,6 +183,7 @@ pub mod page_settings;
 pub mod panels;
 pub mod widgets;
 pub mod state;
+pub mod trim_panel;
 pub mod repeat_ops;
 pub mod repeat_panel;
 pub mod repeat_tool;

@@ -370,6 +370,34 @@ function hTween(): any {
   });
 }
 
+/** One picture, drawn on one frame: a vector still, and a pixel still (animation can be added to either). */
+/** Reference layers: one with two pictures (one from frame 6), one turned and set to show only on some frames, and a plain drawing layer. */
+function hReference(): any {
+  return base('References', 12, [
+    VL('Ref', 'Ref', [K('r1', 0, 12, 'ra')], { reference: true, opacity: 0.6, picture: { x: 10, y: 12, scale: 0.5, shots: [{ picture: 'p1', start: 0 }, { picture: 'p2', start: 6 }] } }),
+    VL('Ref2', 'Ref2', [K('r2', 0, 12, 'rb')], { reference: true, opacity: 0.6, visible: false, picture: { x: 30, y: 8, scale: 2, turn: 40, shots: [{ picture: 'p2', start: 0, length: 8 }] } }),
+    VL('Art', 'Art', [K('a1', 0, 12, 'aa')]),
+  ], [vdb('ra'), vdb('rb'), vdb('aa')], {
+    pictures: [{ id: 'p1', name: 'sheet.png', mime: 'image/png', width: 400, height: 200 }, { id: 'p2', name: 'tall.jpg', mime: 'image/jpeg', width: 100, height: 300 }],
+  });
+}
+/** Notes: one of each pin (page, frame, layer), one done, one with an answer; two layers, one that only has drawings on some frames. */
+function hNotes(): any {
+  return base('Notes here', 12, [VL('Ink', 'Ink', [K('i1', 0, 12, 'ia')]), VL('Late', 'Late', [K('l1', 4, 4, 'ib')])], [vdb('ia'), vdb('ib')], {
+    notes: [
+      { id: 'n1', x: 10, y: 12, text: 'Page note', by: 'Sam', at: 1000 },
+      { id: 'n2', x: 20, y: 8, text: 'Frame four\nsecond line', pin: 'frame', frame: 3, at: 2000, done: true },
+      { id: 'n3', x: 5, y: 30, text: 'On the late layer', pin: 'layer', layer: 'Late', at: 3000, replies: [{ id: 'r1', text: 'Seen it', by: 'Ash', at: 3500 }] },
+      { id: 'n4', x: 40, y: 20, text: 'Frame nine', pin: 'frame', frame: 8, at: 1500 },
+    ],
+  });
+}
+function hOnePicture(): any {
+  return base('A still', 1, [VL('Line', 'Line', [K('l1', 0, 1, 'la')])], [vdb('la', 2)], { animated: false });
+}
+function hPixelOnePicture(): any {
+  return base('A pixel still', 1, [PL('Pix', 'Pix', [K('x1', 0, 1, 'xa')])], [pdb('xa', 3, 8, 6, [1, 1, 6, 5])]);
+}
 /** Symbols to make, open, swap and tidy, and in-betweens to ease and take off: the Sym row's symbols, a frame by frame row, a row that shares a drawing, a bones row, a locked row. */
 function hSymbols(): any {
   const d = hTween();
@@ -439,6 +467,10 @@ function buildDocs(): void {
   add('h-props', hProps);
   add('h-tween', hTween);
   add('h-symbols', hSymbols);
+  add('h-one-picture', hOnePicture);
+  add('h-reference', hReference);
+  add('h-notes', hNotes);
+  add('h-pixel-one-picture', hPixelOnePicture);
   add('h-cross', hCross);
   when.mockRestore();
   rnd.mockRestore();
@@ -486,11 +518,15 @@ async function fresh() {
   const mode = await import('../../src/ui/drawingMode');
   const symops = await import('../../src/symbols/ops');
   const motionops = await import('../../src/symbols/motion-ops');
+  const trimm = await import('../../src/trim/model');
+  const animation = await import('../../src/animation/ops');
+  const refm = await import('../../src/reference/model');
+  const notem = await import('../../src/notes/model');
   const ids = () => {
     let n = 0;
     docm.setUidSource((prefix) => `${prefix}#${++n}`);
   };
-  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras, anywhere, mode, symops, motionops };
+  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras, anywhere, mode, symops, motionops, trimm, animation, refm, notem };
 }
 
 /** Every op a script can name, by name. */
@@ -516,6 +552,105 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
   t.goToSide = (side: 'pixel' | 'vector') => void E.mode.goToSide(side);
   t.makeMotion = (id: string, layerId?: string, frame?: number) => E.motionops.makeMotion(id as never, layerId, frame);
   t.makeTween = (layerId?: string, frame?: number, kind?: 'classic' | 'shape') => E.symops.makeTween(layerId, frame, kind);
+  // Lines that draw themselves: the model's own functions inside the same undo steps the Draw on panel and commands make.
+  t.drawLine = (way: 'on' | 'off', layerId: string, frame: number, lines: string[], frames: number, order?: 'inOrder') => {
+    let out: unknown = null;
+    E.store.store().update(way === 'on' ? 'Make the line draw itself' : 'Make the line erase itself', (doc: any) => void (out = E.trimm.drawLineOn(doc, layerId, frame, lines, way, frames, order)));
+    return typeof out === 'string' ? out : null;
+  };
+  t.setTrim = (layerId: string, frame: number, lines: string[], patch: Record<string, unknown>) => {
+    let out: unknown = null;
+    const part = patch.start !== undefined ? 's' : patch.end !== undefined ? 'e' : patch.offset !== undefined ? 'o' : 'x';
+    E.store.store().update('Change how much of the line shows', (doc: any) => void (out = E.trimm.setTrimAt(doc, layerId, frame, lines, patch as never)), { coalesce: `trim-${part}-${frame}-${lines.join(',')}` });
+    return typeof out === 'string' ? out : null;
+  };
+  t.showWhole = (layerId: string, lines: string[]) => {
+    E.store.store().update('Show the whole line', (doc: any) => void E.trimm.clearTrims(doc, layerId, lines));
+    return null;
+  };
+  // Reference pictures: the model's own functions, inside the undo steps the commands make (the file reading is the app's).
+  const refEdit = (label: string, id: string, fn: (l: any, d: any) => void) =>
+    E.store.store().update(label, (d: any) => {
+      const l = d.layers.find((x: any) => x.id === id);
+      if (l?.picture) fn(l, d);
+    });
+  t.fitPicture = (id: string, how: 'fit' | 'fill') => {
+    refEdit(how === 'fit' ? 'Fit reference to the page' : 'Fill the page with the reference', id, (l, d) => {
+      const first = l.picture.shots[0];
+      const pic = first ? d.pictures?.find((p: any) => p.id === first.picture) : undefined;
+      if (!pic) return;
+      const { x, y, scale } = (how === 'fit' ? E.refm.fitPlacement : E.refm.fillPlacement)(pic, d);
+      l.picture = E.refm.withPlacement(l.picture, { x, y, scale, turn: 0 });
+    });
+    return null;
+  };
+  t.resetPicture = (id: string) => {
+    refEdit('Reset reference picture', id, (l, d) => void (l.picture = E.refm.withPlacement(l.picture, { x: d.width / 2, y: d.height / 2, scale: 1, turn: 0 })));
+    return null;
+  };
+  t.showPictureFrom = (id: string, frame: number, pic: any) => {
+    refEdit(`Picture from frame ${frame + 1}`, id, (l, d) => {
+      if (!d.pictures?.some((x: any) => x.id === pic.id)) (d.pictures ??= []).push(pic);
+      l.picture.shots = E.refm.putShot(l.picture.shots, frame, pic.id);
+    });
+    return null;
+  };
+  t.removePictureFrom = (id: string, frame: number) => {
+    const l = E.store.store().get().doc.layers.find((x: any) => x.id === id);
+    if (!l?.picture || l.picture.shots.length < 2 || !l.picture.shots.some((s: any) => s.start === frame)) return false;
+    refEdit(`Remove picture at frame ${frame + 1}`, id, (lay) => void (lay.picture.shots = E.refm.dropShot(lay.picture.shots, frame)));
+    return true;
+  };
+  t.toggleReference = () => {
+    const layers = E.store.store().get().doc.layers.filter((l: any) => l.picture);
+    const hide = layers.some((l: any) => l.visible);
+    for (const l of layers) if (l.visible === hide) E.tlops.setLayerVisible(l.id, !hide);
+    return null;
+  };
+  // Notes: the model's own functions, inside the undo steps the notes commands and panel make (the open card is the app's).
+  const noteChange = (id: string, patch: Record<string, unknown>, label: string, coalesce?: string) =>
+    E.store.store().update(label, (d: any) => {
+      const n = d.notes?.find((x: any) => x.id === id);
+      if (!n) return;
+      for (const [k, v] of Object.entries(patch)) {
+        if (v === undefined) delete n[k];
+        else n[k] = v;
+      }
+    }, coalesce ? { coalesce } : {});
+  t.addNote = (note: any) => void E.store.store().update('Add note', (d: any) => void (d.notes ??= []).push(note));
+  t.writeNote = (id: string, text: string) => noteChange(id, { text: text.slice(0, E.notem.MAX_TEXT) }, 'Edit note', `note-text:${id}`);
+  t.moveNote = (id: string, x: number, y: number) => noteChange(id, { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 }, 'Move note', `note-move:${id}`);
+  t.tickNote = (id: string, done: boolean) => noteChange(id, { done: done ? true : undefined }, done ? 'Tick off note' : 'Reopen note');
+  t.repinNote = (id: string, pin: 'page' | 'frame' | 'layer', frame: number, layer?: string) => {
+    const n = E.store.store().get().doc.notes?.find((x: any) => x.id === id);
+    if (!n) return;
+    const next = E.notem.repinned(n, pin, { frame, layer });
+    noteChange(id, { pin: next.pin, frame: next.frame, layer: next.layer }, 'Pin note');
+  };
+  t.answerNote = (id: string, text: string, by: string, at: number) => {
+    const n = E.store.store().get().doc.notes?.find((x: any) => x.id === id);
+    const tx = text.trim().slice(0, E.notem.MAX_TEXT);
+    if (!tx || !n || (n.replies?.length ?? 0) >= E.notem.MAX_REPLIES) return false;
+    noteChange(id, { replies: [...(n.replies ?? []), { id: E.docm.uid('r'), text: tx, ...(by ? { by } : {}), at }] }, 'Answer note');
+    return true;
+  };
+  t.removeNote = (id: string) =>
+    void E.store.store().update('Remove note', (d: any) => {
+      if (!d.notes) return;
+      d.notes = d.notes.filter((n: any) => n.id !== id);
+      if (!d.notes.length) delete d.notes;
+    });
+  t.clearDoneNotes = () => {
+    const n = E.store.store().get().doc.notes?.filter((x: any) => x.done).length ?? 0;
+    if (!n) return 0;
+    E.store.store().update('Remove finished notes', (d: any) => {
+      d.notes = d.notes?.filter((x: any) => !x.done);
+      if (!d.notes?.length) delete d.notes;
+    });
+    return n;
+  };
+  t.addAnimation = () => void E.animation.addAnimationNow();
+  t.hideAnimation = () => void E.animation.hideAnimationNow();
   t.makeSymbolFromFrames = (layerId?: string, celIds?: string[], name?: string) => E.symops.makeSymbolFromFrames({ layerId, celIds, name });
   t.makeSymbolFromPixels = (layerId?: string, name?: string) => E.symops.makeSymbolFromPixels(layerId, name);
   t.editInstance = (id?: string) => E.symops.editInstance(id);
@@ -1433,6 +1568,60 @@ function handScripts(): void {
     at({ activeLayerId: 'Vec', frame: 12 }), op('setEase', 'easeOut'), at({ activeLayerId: 'Vec', frame: 0 }), op('setEase', 'easeInOut'), op('setEase', 'elasticOut'),
   ]);
   S('tween-ease-asks-morph', 'h-tween', { frame: 0, layer: 'Vec' }, { 'tween.plainDrawing': 'morph' }, [op('setEase', 'easeIn'), undo, at({ activeLayerId: 'Vec', frame: 0 }), op('setEase', 'linear')]);
+  // ---- reference pictures
+  S('reference-fit-fill-and-reset', 'h-reference', { frame: 0, layer: 'Ref' }, {}, [
+    op('fitPicture', 'Ref', 'fit'), undo, redo, op('fitPicture', 'Ref', 'fill'), undo, op('resetPicture', 'Ref'), undo,
+    op('fitPicture', 'Ref2', 'fit'), op('fitPicture', 'Ref2', 'fill'), op('resetPicture', 'Ref2'), op('fitPicture', 'Art', 'fit'), op('resetPicture', 'nope'),
+  ]);
+  S('reference-pictures-by-frame', 'h-reference', { frame: 3, layer: 'Ref' }, {}, [
+    op('showPictureFrom', 'Ref', 3, { id: 'p3', name: 'new.png', mime: 'image/png', width: 64, height: 64 }), undo, redo,
+    op('showPictureFrom', 'Ref', 6, { id: 'p1', name: 'sheet.png', mime: 'image/png', width: 400, height: 200 }),
+    op('showPictureFrom', 'Ref2', 4, { id: 'p3', name: 'new.png', mime: 'image/png', width: 64, height: 64 }),
+    op('removePictureFrom', 'Ref', 6), undo, op('removePictureFrom', 'Ref', 0), op('removePictureFrom', 'Ref', 2), op('removePictureFrom', 'Ref2', 0), op('removePictureFrom', 'Art', 0),
+  ]);
+  S('reference-show-and-hide', 'h-reference', { frame: 0, layer: 'Ref' }, {}, [op('toggleReference'), undo, redo, op('toggleReference'), op('toggleReference')]);
+
+  // ---- notes
+  S('notes-write-move-and-tick', 'h-notes', { frame: 0, layer: 'Ink' }, {}, [
+    op('writeNote', 'n1', 'Page note, reworded'), op('writeNote', 'n1', 'Page note, reworded again'), op('moveNote', 'n1', 11.26, 13.04), op('moveNote', 'n1', 12, 14), undo, undo,
+    op('tickNote', 'n1', true), undo, redo, op('tickNote', 'n1', false), op('tickNote', 'n2', false), op('writeNote', 'nope', 'x'), op('tickNote', 'nope', true),
+  ]);
+  S('notes-add-pin-answer-and-remove', 'h-notes', { frame: 5, layer: 'Late' }, {}, [
+    op('addNote', { id: 'n5', x: 1, y: 2, text: 'A new one', by: 'Sam', at: 4000 }), undo, redo,
+    op('repinNote', 'n1', 'frame', 5, 'Late'), op('repinNote', 'n4', 'layer', 5, 'Late'), op('repinNote', 'n3', 'page', 5, 'Late'), undo,
+    op('answerNote', 'n1', '  Thanks  ', 'Sam', 5000), op('answerNote', 'n1', '   ', 'Sam', 5001), op('answerNote', 'nope', 'hello', 'Sam', 5002),
+    op('removeNote', 'n4'), undo, op('removeNote', 'n1'), op('removeNote', 'n2'), op('removeNote', 'n3'), op('removeNote', 'n5'), undo,
+  ]);
+  S('notes-remove-the-finished-ones', 'h-notes', { frame: 0, layer: 'Ink' }, {}, [
+    op('clearDoneNotes'), undo, redo, op('clearDoneNotes'), op('tickNote', 'n1', true), op('tickNote', 'n3', true), op('tickNote', 'n4', true), op('clearDoneNotes'), undo,
+  ]);
+
+  // ---- animation on and off
+  S('animation-on-and-off', 'h-one-picture', { frame: 0, layer: 'Line' }, {}, [
+    op('hideAnimation'), op('addAnimation'), undo, redo, op('addAnimation'), op('hideAnimation'), undo, op('hideAnimation'), op('addAnimation'),
+  ]);
+  S('animation-on-pixel-art', 'h-pixel-one-picture', { frame: 0, layer: 'Pix' }, {}, [op('addAnimation'), undo, redo, op('hideAnimation'), op('addAnimation')]);
+  S('animation-off-and-back-with-frames', 'h-tween', { frame: 6, layer: 'Vec' }, {}, [op('addAnimation'), op('hideAnimation'), undo, redo, op('hideAnimation'), op('addAnimation'), undo]);
+
+  // ---- lines that draw themselves
+  S('trim-draw-on-and-off', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [
+    op('drawLine', 'on', 'Vec', 0, ['vas1'], 12), undo, redo, undo,
+    op('drawLine', 'off', 'Vec', 0, ['vas1', 'vas2'], 12), undo,
+    op('drawLine', 'on', 'Vec', 2, ['vas1'], 6), undo,
+    op('drawLine', 'on', 'Vec', 10, ['vcs1'], 6), undo,
+    op('drawLine', 'on', 'Vec', 0, ['vas2'], 4, 'inOrder'), undo,
+    op('drawLine', 'on', 'Same', 0, ['mas1'], 4), undo,
+    op('drawLine', 'on', 'Sym', 0, ['ss1'], 4),
+  ]);
+  S('trim-draw-on-refused', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [
+    op('drawLine', 'on', 'Lk', 0, ['lkd1s1'], 4), op('drawLine', 'on', 'Pix', 0, ['xas1'], 4), op('drawLine', 'on', 'Blank', 0, ['bas1'], 4),
+    op('drawLine', 'on', 'nope', 0, ['vas1'], 4), op('drawLine', 'on', 'Vec', 8, ['vas1'], 4), op('drawLine', 'on', 'Vec', 0, ['nothing'], 4),
+  ]);
+  S('trim-set-and-show-whole', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [
+    op('setTrim', 'Vec', 0, ['vas1'], { end: 40 }), op('setTrim', 'Vec', 0, ['vas1'], { end: 60 }), op('setTrim', 'Vec', 2, ['vas1'], { start: 10 }), undo, undo,
+    op('setTrim', 'Vec', 0, ['vas1', 'vas2'], { offset: 25, order: 'inOrder' }), op('showWhole', 'Vec', ['vas1']), undo, op('showWhole', 'Vec', ['vas1', 'vas2']), undo,
+    op('setTrim', 'Vec', 8, ['vas1'], { end: 50 }), op('setTrim', 'Lk', 0, ['lkd1s1'], { end: 50 }), op('showWhole', 'Lk', ['lkd1s1']),
+  ]);
 
   // ---- one-click motions
   S('motions-vector-plain-shapes', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [

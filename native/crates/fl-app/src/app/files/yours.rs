@@ -124,6 +124,13 @@ pub fn import(bytes: &[u8], file_stem: &str) -> Result<String, String> {
 
 /// The same drawing with a `template.json` added.
 fn described_copy(bytes: &[u8], name: &str, doc: &Value) -> Result<Vec<u8>, String> {
+    let all_pixel = doc["layers"].as_array().is_some_and(|l| !l.is_empty() && l.iter().all(|x| x["kind"] != "vector"));
+    let meta = serde_json::json!({"name": name, "blurb": "", "kind": if all_pixel { "pixel" } else { "vector" }, "tags": [], "author": "", "licence": ""});
+    with_meta(bytes, &meta)
+}
+
+/// A drawing's file with `template.json` (this description) beside it, in place of any it had.
+pub fn with_meta(bytes: &[u8], meta: &Value) -> Result<Vec<u8>, String> {
     let mut src = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -132,15 +139,35 @@ fn described_copy(bytes: &[u8], name: &str, doc: &Value) -> Result<Vec<u8>, Stri
         let mut data = Vec::new();
         e.read_to_end(&mut data).map_err(|e| e.to_string())?;
         let name = e.name().map(|n| n.to_string()).map_err(|e| e.to_string())?;
+        if name == ENTRY {
+            continue;
+        }
         let stored = zip::write::SimpleFileOptions::default().compression_method(if name.ends_with(".png") { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated });
         out.start_file(name, stored).map_err(|e| e.to_string())?;
         out.write_all(&data).map_err(|e| e.to_string())?;
     }
-    let all_pixel = doc["layers"].as_array().is_some_and(|l| !l.is_empty() && l.iter().all(|x| x["kind"] != "vector"));
-    let meta = serde_json::json!({"name": name, "blurb": "", "kind": if all_pixel { "pixel" } else { "vector" }, "tags": [], "author": "", "licence": ""});
     out.start_file(ENTRY, opts).map_err(|e| e.to_string())?;
-    out.write_all(serde_json::to_string_pretty(&meta).unwrap_or_default().as_bytes()).map_err(|e| e.to_string())?;
+    out.write_all(serde_json::to_string_pretty(meta).unwrap_or_default().as_bytes()).map_err(|e| e.to_string())?;
     Ok(out.finish().map_err(|e| e.to_string())?.into_inner())
+}
+
+/// Keeps a drawing's file as one of your templates, described by `meta` (`saveUserTemplate`). Gives the new card's file stem.
+pub fn save_template(bytes: &[u8], meta: &Value) -> Result<String, String> {
+    let (dir, _) = folders();
+    let dir = dir.ok_or("Frameling has nowhere to keep templates here.")?;
+    let name = meta.get("name").and_then(Value::as_str).unwrap_or("My template");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let base = id_from_name(name);
+    let mut id = base.clone();
+    let mut n = 2;
+    while dir.join(format!("{id}.frameling")).exists() {
+        id = format!("{base}-{n}");
+        n += 1;
+    }
+    let out = with_meta(bytes, meta)?;
+    super::disk::write_atomic(&dir.join(format!("{id}.frameling")), &out).map_err(|e| e.to_string())?;
+    bump();
+    Ok(id)
 }
 
 /// The template files in a folder, by name.

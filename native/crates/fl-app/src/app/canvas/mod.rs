@@ -16,6 +16,7 @@ pub mod compose;
 pub mod ctl;
 pub mod dab_overlay;
 pub mod extras;
+pub mod grid_settings;
 pub mod keys;
 pub mod load;
 pub mod perf_doc;
