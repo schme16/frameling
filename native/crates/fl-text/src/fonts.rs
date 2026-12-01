@@ -132,6 +132,34 @@ pub fn installed(family: &str) -> bool {
     with_ctx(|c| c.font.collection.family_names().any(|n| n.to_lowercase() == want))
 }
 
+/// The PostScript name of the installed font that answers a family, weight and slant, read from its file, or None when no such family is
+/// installed here (the Electron app asks the font files too; Illustrator finds a font by this name). Files Frameling ships don't count.
+pub fn installed_ps_name(family: &str, weight: f64, italic: bool) -> Option<String> {
+    let want = family.trim().to_lowercase();
+    if want.is_empty() {
+        return None;
+    }
+    with_ctx(|c| {
+        let fam = c.font.collection.family_by_name(family.trim())?;
+        if fam.name().to_lowercase() != want {
+            return None;
+        }
+        let w = weight.clamp(1.0, 1000.0);
+        let face = fam.fonts().iter().min_by(|a, b| {
+            let score = |f: &parley::fontique::FontInfo| {
+                let slant = if (f.style() != parley::fontique::FontStyle::Normal) == italic { 0.0 } else { 1000.0 };
+                slant + (f.weight().value() as f64 - w).abs()
+            };
+            score(a).partial_cmp(&score(b)).unwrap_or(std::cmp::Ordering::Equal)
+        })?;
+        let blob = face.load(None)?;
+        let font = skrifa::FontRef::from_index(blob.as_ref(), face.index()).ok()?;
+        use skrifa::MetadataProvider;
+        let name = font.localized_strings(skrifa::string::StringId::POSTSCRIPT_NAME).next()?.to_string();
+        (!name.is_empty()).then_some(name)
+    })
+}
+
 /// Fonts on this computer, from the list of common ones.
 pub fn system_fonts() -> Vec<String> {
     static FOUND: OnceLock<Vec<String>> = OnceLock::new();

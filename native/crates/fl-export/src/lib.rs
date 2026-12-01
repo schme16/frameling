@@ -2,6 +2,8 @@
 //! out what an export will be; `gif`, `apng`, `sheet` (with `engines`) and `svg` write the files; `run` draws the frames on the CPU
 //! with `fl-render` and feeds them to the writers, on a worker thread, with progress and cancel.
 
+pub mod ai;
+pub mod ai_text;
 pub mod apng;
 pub mod carries;
 pub mod clip_play;

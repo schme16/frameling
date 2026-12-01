@@ -4,7 +4,7 @@
 use crate::app::files::disk::write_atomic;
 use crate::app::shell::prefs::config_dir;
 use fl_doc::jv::list;
-use fl_export::plan::{art_scale, default_settings, extension_for, in_out_range, scale_allowed, Plan};
+use fl_export::plan::{art_scale, default_settings, extension_of, in_out_range, scale_allowed, Plan};
 use fl_export::run::{Made, Output};
 use fl_export::settings::{format_info, has_format, ExportSettings, RangeKind};
 use serde::{Deserialize, Serialize};
@@ -97,19 +97,20 @@ fn automation_dir() -> Option<PathBuf> {
 
 /// Asks where to put it, before anything is drawn so nobody waits for a long render just to cancel at the end. With
 /// `FRAMELING_AUTOMATION_DIR` set the question is skipped and the answer is that folder (a test harness's, like Electron's).
-pub fn pick_target(format: &str, plan: &Plan, start_dir: &Path) -> Option<Target> {
+pub fn pick_target(settings: &ExportSettings, plan: &Plan, start_dir: &Path) -> Option<Target> {
+    let format = settings.format.as_str();
     let info = format_info(format);
     let folder = format == "sheet";
     if let Some(dir) = automation_dir() {
         let _ = std::fs::create_dir_all(&dir);
-        return Some(if folder { Target::Folder(dir) } else { Target::File(dir.join(format!("{}.{}", plan.name, extension_for(format)))) });
+        return Some(if folder { Target::Folder(dir) } else { Target::File(dir.join(format!("{}.{}", plan.name, extension_of(settings)))) });
     }
     if folder {
         let picked = rfd::FileDialog::new().set_title("Choose a folder for your sprite sheet").set_directory(start_dir).pick_folder()?;
         return Some(Target::Folder(picked));
     }
-    let ext = extension_for(format);
-    let kind = if matches!(format, "pngseq" | "icons" | "favicon") { "Zip file" } else if format == "jpeg" { "JPEG picture" } else { info.title };
+    let ext = extension_of(settings);
+    let kind = if matches!(format, "pngseq" | "icons" | "favicon") || ext == "zip" { "Zip file" } else if format == "jpeg" { "JPEG picture" } else if format == "ai" { "Adobe Illustrator" } else { info.title };
     let picked = rfd::FileDialog::new().set_title(format!("Export {}", info.title)).set_directory(start_dir).set_file_name(format!("{}.{ext}", plan.name)).add_filter(kind, &[ext]).save_file()?;
     // A name typed without its ending gets it.
     let has_ext = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
@@ -189,8 +190,8 @@ mod tests {
         let s = repaired(&last, &doc());
         assert_eq!((s.range, s.clip_id.as_deref(), s.scale), (RangeKind::Clip, Some("a"), 2.0));
         // A format this version doesn't make yet starts the drawing's own way.
-        let pdf = ExportSettings { format: "ai".into(), ..Default::default() };
-        assert_eq!(repaired(&pdf, &doc()).format, default_settings(&doc()).format);
+        let video = ExportSettings { format: "prores".into(), ..Default::default() };
+        assert_eq!(repaired(&video, &doc()).format, default_settings(&doc()).format);
     }
 
     #[test]

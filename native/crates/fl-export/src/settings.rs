@@ -58,7 +58,7 @@ pub const FORMATS: &[FormatInfo] = &[
     FormatInfo { video: true, baked: true, later: VIDEO_LATER, ..f("prores", "ProRes video", ".mov 4444", "Video editors (Premiere, Final Cut, Resolve), with a see-through background.", "film", "mov", true, true) },
     FormatInfo { ..f("psd", "Photoshop layers", "PSD", "This frame with every layer kept: names, blend modes, folders.", "layers", "psd", false, true) },
     FormatInfo { baked: true, stills: true, live: true, ..f("pdf", "PDF", "Vector", "Printing and sharing sharp vector art. A page per frame, layers kept.", "vector", "pdf", true, true) },
-    FormatInfo { ..f("ai", "Illustrator", ".ai", "Opens in Adobe Illustrator with real layers and every shape editable.", "vector", "ai", true, true) },
+    FormatInfo { baked: true, stills: true, live: true, ..f("ai", "Illustrator", ".ai", "Opens in Adobe Illustrator with real layers and every shape editable.", "vector", "ai", true, true) },
     FormatInfo { live: true, name_suffix: Some("-icons"), ..f("icons", "App icon set", ".zip", "An icon at every size: PNGs, a Windows .ico, a Mac .icns and the phone sizes.", "grid", "zip", false, true) },
     FormatInfo { live: true, name_suffix: Some("-favicon"), ..f("favicon", "Favicon set", ".zip", "The icon files a website needs, with the lines to paste into the page.", "image", "zip", false, true) },
     FormatInfo { baked: true, stills: true, live: true, name_suffix: Some("-stickers"), ..f("stickers", "Sticker and emoji pack", ".zip", "Slack, Teams, Discord, Telegram, WhatsApp, Signal, iMessage and LINE sizes, a folder for each.", "grid", "zip", true, true) },
@@ -225,6 +225,9 @@ pub struct ExportSettings {
     pub dot_lottie_version: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lottie_soft: Option<String>,
+    /// Illustrator only, what several frames become: `one` (missing), `files`, `artboards` or `pages`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ai_frames: Option<String>,
     /// Stickers: the apps picked, as a comma list (missing = every app).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sticker_for: Option<String>,
@@ -272,14 +275,24 @@ impl Default for ExportSettings {
             lottie_file: None,
             dot_lottie_version: None,
             lottie_soft: None,
+            ai_frames: None,
             sticker_for: None,
         }
     }
 }
 
-/// One frame comes out: the format is a still, or "This frame" is picked.
+/// What an Illustrator file does with several frames (`aiFramesOf`): `one` (the frame being looked at), `files` (a zip with a .ai for each),
+/// `artboards` (side by side in one file) or `pages` (a PDF page each, in a file Illustrator opens as a PDF).
+pub fn ai_frames_of(s: &ExportSettings) -> &str {
+    match s.ai_frames.as_deref() {
+        Some(f @ ("files" | "artboards" | "pages")) if s.format == "ai" => f,
+        _ => "one",
+    }
+}
+
+/// One frame comes out: the format is a still, or "This frame" is picked, or an Illustrator file is set to one frame.
 pub fn one_frame_only(s: &ExportSettings) -> bool {
-    !format_info(&s.format).animated || s.range == RangeKind::Frame
+    !format_info(&s.format).animated || s.range == RangeKind::Frame || (s.format == "ai" && ai_frames_of(s) == "one")
 }
 
 #[cfg(test)]

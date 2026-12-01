@@ -23,13 +23,96 @@ use fl_render::composite::{build_plan_with, PNode, PStep};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-/// How pictures made from effects are stored. Kept for the settings; with no pictures baked yet it changes nothing.
+/// How pictures made from effects are stored (`PICTURE_LOOKS`): pixels per stage pixel, the file type and the lossy quality.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum PictureLook {
     #[default]
     Balanced,
     Sharp,
     Small,
+}
+
+/// One way of storing a baked picture (`BakeSpec`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BakeSpec {
+    pub scale: f64,
+    pub webp: bool,
+    /// The lossy quality, 0 to 1.
+    pub quality: f64,
+}
+
+impl PictureLook {
+    pub fn spec(self) -> BakeSpec {
+        match self {
+            PictureLook::Sharp => BakeSpec { scale: 2.0, webp: false, quality: 1.0 },
+            PictureLook::Balanced => BakeSpec { scale: 2.0, webp: true, quality: 0.9 },
+            PictureLook::Small => BakeSpec { scale: 1.0, webp: true, quality: 0.8 },
+        }
+    }
+}
+
+/// Pixels this close (in every channel) count as the same picture, so a slow wobble reuses one image.
+const NEAR: i32 = 3;
+
+fn hash_pixels(px: &[u8]) -> u32 {
+    let mut h: u32 = 2166136261;
+    for b in px {
+        h = (h ^ *b as u32).wrapping_mul(16777619);
+    }
+    h
+}
+
+fn nearly_same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (*x as i32 - *y as i32).abs() <= NEAR)
+}
+
+/// The box of pixels that show (alpha above 2 of 255: a fainter tail of a soft effect isn't worth the bytes), or None when none do.
+pub fn visible_box(px: &[u8], w: usize, h: usize) -> Option<(usize, usize, usize, usize)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, usize::MAX, usize::MAX);
+    let mut any = false;
+    for y in 0..h {
+        for x in 0..w {
+            if px[(y * w + x) * 4 + 3] > 2 {
+                any = true;
+                x0 = x0.min(x);
+                y0 = y0.min(y);
+                x1 = if x1 == usize::MAX { x } else { x1.max(x) };
+                y1 = if y1 == usize::MAX { y } else { y1.max(y) };
+            }
+        }
+    }
+    any.then_some((x0, y0, x1, y1))
+}
+
+/// Hands out one image id per different picture: the same pixels (or nearly) anywhere come back as the same id (`PictureBank`).
+#[derive(Default)]
+pub struct PictureBank {
+    exact: HashMap<String, String>,
+    recent: HashMap<String, Vec<(Vec<u8>, String)>>,
+}
+
+impl PictureBank {
+    /// The id for these pixels (the next one when it is new), and whether it is new (so the caller stores the picture).
+    fn id_for(&mut self, w: usize, h: usize, px: &[u8], next: impl FnOnce() -> String) -> (String, bool) {
+        let key = format!("{}:{w}x{h}", hash_pixels(px));
+        if let Some(k) = self.exact.get(&key) {
+            return (k.clone(), false);
+        }
+        let size = format!("{w}x{h}");
+        if let Some((_, id)) = self.recent.get(&size).and_then(|l| l.iter().find(|p| nearly_same(&p.0, px))) {
+            let id = id.clone();
+            self.exact.insert(key, id.clone());
+            return (id, false);
+        }
+        let id = next();
+        self.exact.insert(key, id.clone());
+        let list = self.recent.entry(size).or_default();
+        if list.len() > 11 {
+            list.remove(0);
+        }
+        list.push((px.to_vec(), id.clone()));
+        (id, true)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -166,6 +249,9 @@ struct Ctx<'a> {
     comps: usize,
     symbol_layers: Option<Vec<Value>>,
     bake_soft: bool,
+    /// How the pictures made from effects are stored, and one bank for the whole file so a layer baked twice stores its pictures once.
+    pictures: PictureLook,
+    bank: PictureBank,
 }
 
 #[derive(Clone, Copy)]
@@ -287,24 +373,29 @@ fn pixel_bytes(blobs: &Blobs, d: &Value) -> Option<(u32, u32, Vec<u8>)> {
     Some((w as u32, h as u32, v))
 }
 
-struct Px {
-    id: String,
-    x: f64,
-    y: f64,
-    w: u32,
-    h: u32,
-    rgba: Vec<u8>,
+pub(crate) struct Px {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub w: u32,
+    pub h: u32,
+    pub rgba: Vec<u8>,
 }
 
 /// The pixels a pixel or tile map layer shows at a key (a tile map flattened from the stage's corner).
 fn flat_pixels(ctx: &Ctx, d: &Value, frame: f64) -> Option<Px> {
+    flat_pixels_in(ctx.doc, ctx.blobs, d, frame)
+}
+
+/// The same for any document and its blobs (the PDF's symbols hold tile maps too).
+pub(crate) fn flat_pixels_in(doc: &Value, blobs: &Blobs, d: &Value, frame: f64) -> Option<Px> {
     match s(d, "kind") {
         Some("pixel") => {
-            let (w, h, rgba) = pixel_bytes(ctx.blobs, d)?;
+            let (w, h, rgba) = pixel_bytes(blobs, d)?;
             Some(Px { id: s(d, "id").unwrap_or("").to_string(), x: f_or(d, "x", 0.0), y: f_or(d, "y", 0.0), w, h, rgba })
         }
         Some("tilemap") => {
-            let placed = fl_render::pixels::tilemap(ctx.doc, ctx.blobs, d, frame, 1.0, &kurbo::Affine::IDENTITY, (1.0e9, 1.0e9));
+            let placed = fl_render::pixels::tilemap(doc, blobs, d, frame, 1.0, &kurbo::Affine::IDENTITY, (1.0e9, 1.0e9));
             let [(bmp, t)] = placed.as_slice() else { return None };
             let c = t.as_coeffs();
             let (ox, oy) = (c[4].max(0.0) as u32, c[5].max(0.0) as u32);
@@ -1361,24 +1452,49 @@ pub fn effect_active(e: &Value, frame: f64) -> bool {
     effect_on(e) && matches!(s(e, "kind"), Some("blur" | "glow" | "shadow" | "adjust" | "outline" | "pixelate" | "grain" | "wave" | "fringe" | "vignette" | "motionblur" | "tooth")) && !is_noop(s(e, "kind").unwrap_or(""), &values_at(e, frame))
 }
 
-/// A layer or folder with its effects: native ones as Lottie effects, the rest left out (they need the renderer's pictures).
+/// A layer or folder with its effects: native ones as Lottie effects, the rest baked into pictures.
 fn node_picture(ctx: &mut Ctx, node: &PNode, r: Range) -> (Vec<Json>, Vec<Json>, Option<Room>) {
     let look = look_of_node(node);
     let frames = range_frames(r.from, r.to);
     let times: Vec<f64> = frames.iter().map(|fr| fr - r.offset).collect();
     let active: Vec<&Value> = list(look, "effects").iter().filter(|e| effect_on(e)).collect();
+    // An effect on one shape can't be a Lottie effect (those belong to a whole layer), so a layer holding one is a picture.
     if let PNode::Layer(l) = node {
         let kinds: Vec<String> = layer_shape_fx_kinds(ctx, l, &frames).iter().map(|k| kind_label(k)).collect();
         if !kinds.is_empty() {
+            if let Some(pic) = bake_node(ctx, node, &frames, r) {
+                ctx.note(format!("\"{}\" became pictures, since a shape on it has {} and Lottie only puts effects on a whole layer.", s(l, "name").unwrap_or(""), kinds.join(" or ")));
+                return (pic, vec![], None);
+            }
             ctx.note(format!("The {} on shapes of \"{}\" {} left out (they need the app to draw them).", kinds.join(" and "), s(l, "name").unwrap_or(""), if kinds.len() > 1 { "were" } else { "was" }));
         }
     }
     let native = native_effects(&active, &frames, &times);
+    let chosen = native.is_some() && ctx.bake_soft && !active.is_empty();
+    if let (Some(native), false) = (&native, chosen) {
+        let room = shadow_room(ctx, node, native, &frames);
+        return (node_content(ctx, node, r), native.clone(), room);
+    }
+    let name = node_name(node);
+    if let Some(baked) = bake_node(ctx, node, &frames, r) {
+        if chosen {
+            ctx.note(format!("\"{name}\" became pictures, as chosen, so players without Lottie's blur and shadow show it too."));
+        } else {
+            let mut kinds: Vec<String> = Vec::new();
+            for e in &active {
+                let k = kind_label(s(e, "kind").unwrap_or(""));
+                if !kinds.contains(&k) {
+                    kinds.push(k);
+                }
+            }
+            ctx.note(format!("\"{name}\" became pictures, since Lottie has no {} effect.", kinds.join(" or ")));
+        }
+        return (baked, vec![], None);
+    }
     if let Some(native) = native {
         let room = shadow_room(ctx, node, &native, &frames);
         return (node_content(ctx, node, r), native, room);
     }
-    let name = node_name(node);
     ctx.note(format!("The effects on \"{name}\" were left out (they need the app to draw them)."));
     let kept: Vec<&Value> = active.iter().copied().filter(|e| matches!(s(e, "kind"), Some("blur" | "shadow"))).collect();
     let left = native_effects(&kept, &frames, &times).unwrap_or_default();
@@ -1554,6 +1670,11 @@ fn look_reach(look: &Value) -> f64 {
 
 /// The box some layers cover over these frames, effects' reach included, in whole pixels (None when empty) (`layersBox`).
 fn layers_box(ctx: &Ctx, ids: &[String], frames: &[f64]) -> Option<Room> {
+    layers_box_in(ctx, ids, frames, ctx.doc.get("folders"))
+}
+
+/// The same, with these folders around the layers (a baked picture leaves out the effects of the folders around what is baked).
+fn layers_box_in(ctx: &Ctx, ids: &[String], frames: &[f64], folders: Option<&Value>) -> Option<Room> {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     let mut reach = 0.0f64;
     let layers: Vec<Value> = ctx.symbol_layers.clone().unwrap_or_else(|| list(ctx.doc, "layers").to_vec());
@@ -1561,7 +1682,7 @@ fn layers_box(ctx: &Ctx, ids: &[String], frames: &[f64]) -> Option<Room> {
         if !ids.iter().any(|i| Some(i.as_str()) == s(l, "id")) {
             continue;
         }
-        let around = folder_chain(ctx.doc.get("folders"), s(l, "folder"));
+        let around = folder_chain(folders, s(l, "folder"));
         for fr in frames {
             let mut r = reach_of(list(l, "effects"), *fr);
             for fo in &around {
@@ -1582,6 +1703,151 @@ fn layers_box(ctx: &Ctx, ids: &[String], frames: &[f64]) -> Option<Room> {
     let x = (x0 - reach - 2.0).floor();
     let y = (y0 - reach - 2.0).floor();
     Some((x, y, (x1 + reach + 2.0 - x).ceil(), (y1 + reach + 2.0 - y).ceil()))
+}
+
+// ---------------------------------------------------------------- baked pictures
+
+/// A picture as a data URL: WebP when asked for (and it is smaller), else PNG (`pictureUrl`).
+fn picture_url(w: u32, h: u32, rgba: Vec<u8>, spec: BakeSpec) -> String {
+    let img = fl_render::golden::Image::new(w, h, rgba).expect("a picture of the size it says");
+    let png = crate::pngio::encode_png(&img).unwrap_or_default();
+    let png_url = format!("data:image/png;base64,{}", base64_encode(&png));
+    if !spec.webp {
+        return png_url;
+    }
+    match crate::stills::encode_webp_still(&img, fl_geom::js::round(spec.quality * 100.0) as u32, false) {
+        Ok(webp) => {
+            let url = format!("data:image/webp;base64,{}", base64_encode(&webp));
+            if url.len() < png_url.len() { url } else { png_url }
+        }
+        Err(_) => png_url,
+    }
+}
+
+/// A layer or folder drawn by the renderer (with its effects, masks and clipping inside, but without its own blend mode and opacity, which
+/// stay on the Lottie layer), a picture per different frame, cropped to what's drawn. Frames that come out the same (or nearly) share one
+/// picture, and a picture held across frames is one layer (`bakeNode`).
+fn bake_node(ctx: &mut Ctx, node: &PNode, frames: &[f64], r: Range) -> Option<Vec<Json>> {
+    let doc = ctx.doc;
+    let spec = ctx.pictures.spec();
+    let sc = spec.scale;
+    let ids: Vec<String> = match node {
+        PNode::Layer(l) => vec![s(l, "id").unwrap_or("").to_string()],
+        PNode::Folder { steps, .. } => plan_layers(steps).iter().map(|l| s(l, "id").unwrap_or("").to_string()).collect(),
+    };
+    let layers: Vec<Value> = ctx.symbol_layers.clone().unwrap_or_else(|| list(doc, "layers").to_vec());
+    // The folders around what is baked fade, blend and take effects on their own Lottie layers, so the picture leaves them out. A baked
+    // folder keeps its own effects, but not its blend or opacity.
+    let mut folders = doc.get("folders").cloned();
+    if let Some(Value::Object(fm)) = &mut folders {
+        let home: Option<String> = match node {
+            PNode::Layer(l) => layers.iter().find(|x| s(x, "id") == s(l, "id")).and_then(|x| s(x, "folder")).map(str::to_string),
+            PNode::Folder { folder, .. } => s(folder, "parent").map(str::to_string),
+        };
+        for f in folder_chain(doc.get("folders"), home.as_deref()) {
+            let mut m = f.clone();
+            if let Value::Object(o) = &mut m {
+                o.insert("visible".into(), Value::Bool(true));
+                o.insert("opacity".into(), num(1.0));
+                o.shift_remove("blend");
+                o.shift_remove("effects");
+            }
+            fm.insert(s(f, "id").unwrap_or("").to_string(), m);
+        }
+        if let PNode::Folder { folder, .. } = node {
+            let mut m = (*folder).clone();
+            if let Value::Object(o) = &mut m {
+                o.shift_remove("blend");
+                o.insert("opacity".into(), num(1.0));
+            }
+            fm.insert(s(folder, "id").unwrap_or("").to_string(), m);
+        }
+    }
+    let solo_layers: Vec<Value> = layers
+        .iter()
+        .map(|l| {
+            let mut m = l.clone();
+            if let (PNode::Layer(n), Value::Object(o)) = (node, &mut m) {
+                if s(l, "id") == s(n, "id") {
+                    o.shift_remove("blend");
+                    o.insert("opacity".into(), num(1.0));
+                    o.insert("clipToBelow".into(), Value::Bool(false));
+                }
+            }
+            m
+        })
+        .collect();
+    // Only the layers being baked are drawn (and the camera, which moves them).
+    let drawn: Vec<Value> = solo_layers
+        .iter()
+        .map(|l| {
+            let mut m = l.clone();
+            if let Value::Object(o) = &mut m {
+                let keep = ids.iter().any(|i| Some(i.as_str()) == s(l, "id"));
+                if s(l, "kind") != Some("camera") {
+                    o.insert("visible".into(), Value::Bool(keep && truthy(l.get("visible"))));
+                }
+            }
+            m
+        })
+        .collect();
+    let mut solo = with(doc, "layers", Value::Array(drawn));
+    if let Some(f) = &folders {
+        solo = with(&solo, "folders", f.clone());
+    }
+    // On the stage the picture is the stage. Inside a symbol it's the box the drawings (and effects) cover, in symbol space.
+    let area: Room = if ctx.symbol_layers.is_some() {
+        // Kept under 4096 pixels a side at the bake scale.
+        let a = layers_box_in(ctx, &ids, frames, folders.as_ref())?;
+        (a.0, a.1, a.2.min(2048.0), a.3.min(2048.0))
+    } else {
+        (0.0, 0.0, f(doc, "width"), f(doc, "height"))
+    };
+    let (w_px, h_px) = (fl_geom::js::round(area.2 * sc).max(1.0) as u32, fl_geom::js::round(area.3 * sc).max(1.0) as u32);
+    let view = fl_render::View { width: w_px, height: h_px, transform: [sc, 0.0, 0.0, sc, -area.0 * sc, -area.1 * sc] };
+    let opts = fl_render::RenderOptions { background: false, ..fl_render::RenderOptions::default() };
+    let mut out: Vec<Json> = Vec::new();
+    let mut prev: Option<(String, f64, f64, usize)> = None;
+    for &fr in frames {
+        let scene = fl_render::build_scene_blobs(&solo, ctx.blobs, fr, &opts, &view);
+        let img = fl_render::render_cpu(&scene, fl_render::CpuOptions { threads: 0, quality: true }).ok()?;
+        let (pw, ph) = (img.width as usize, img.height as usize);
+        let Some((x0, y0, x1, y1)) = visible_box(&img.rgba, pw, ph) else {
+            prev = None;
+            continue;
+        };
+        let (w, h) = (x1 - x0 + 1, y1 - y0 + 1);
+        let mut crop = Vec::with_capacity(w * h * 4);
+        for y in y0..=y1 {
+            crop.extend_from_slice(&img.rgba[(y * pw + x0) * 4..(y * pw + x1 + 1) * 4]);
+        }
+        // The same picture anywhere on the stage is one image, shown at each place.
+        let next = ctx.images.len();
+        let mut fresh_id = None;
+        let (id, fresh) = ctx.bank.id_for(w, h, &crop, || {
+            let id = format!("image_{next}");
+            fresh_id = Some(id.clone());
+            id
+        });
+        if fresh_id.is_some() {
+            ctx.images.insert(format!("bake:{id}"), id.clone());
+        }
+        if fresh {
+            ctx.assets.push(json!({"id": id, "w": w, "h": h, "u": "", "p": picture_url(w as u32, h as u32, crop, spec), "e": 1}));
+        }
+        let (x, y) = (r3(area.0 + x0 as f64 / sc), r3(area.1 + y0 as f64 / sc));
+        if let Some((pid, px, py, at)) = &prev {
+            if *pid == id && *px == x && *py == y {
+                let op = fr + 1.0 - r.offset;
+                set(&mut out[*at], "op", num(op));
+                continue;
+            }
+        }
+        let layer = json!({"ty": 2, "refId": id, "nm": "Baked", "ip": fr - r.offset, "op": fr + 1.0 - r.offset, "st": 0, "sr": 1, "ks": {"a": stat_n(&[0.0, 0.0]), "p": stat_n(&[x, y]), "s": stat_n(&[100.0 / sc, 100.0 / sc]), "r": stat_1(0.0), "o": stat_1(100.0)}, "frameling": {"noCam": true}});
+        out.push(layer);
+        prev = Some((id, x, y, out.len() - 1));
+    }
+    Some(out)
 }
 
 /// One draw step: the layer or folder, its clipped layers kept inside it, then its blend mode and opacity.
@@ -1700,8 +1966,7 @@ pub fn lottie_export(doc: &Value, blobs: &Blobs, opts: &LottieOptions) -> Lottie
     let to = opts.range.map_or(length - 1.0, |r| r.1).min(length - 1.0);
     let count = (to - from + 1.0) as usize;
     let pad = f(doc, "width").max(f(doc, "height")) * 2.0;
-    let mut ctx = Ctx { doc, blobs, kinds: fl_particles::kind::kinds(), assets: vec![], symbol_assets: HashMap::new(), shared: HashMap::new(), images: HashMap::new(), pad, tints: vec![], notes: vec![], comps: 0, symbol_layers: None, bake_soft: opts.soft_as_pictures };
-    let _ = ctx.bake_soft;
+    let mut ctx = Ctx { doc, blobs, kinds: fl_particles::kind::kinds(), assets: vec![], symbol_assets: HashMap::new(), shared: HashMap::new(), images: HashMap::new(), pad, tints: vec![], notes: vec![], comps: 0, symbol_layers: None, bake_soft: opts.soft_as_pictures, pictures: opts.pictures, bank: PictureBank::default() };
     let tree = layer_tree(doc);
     let include = |l: &Value| truthy(l.get("visible")) && !truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);
