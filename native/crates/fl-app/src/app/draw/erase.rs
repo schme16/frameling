@@ -40,6 +40,13 @@ pub struct Gesture {
     pub idle: bool,
 }
 
+fn note_last(lasts: &mut Vec<Option<(f64, f64)>>, spot: usize, x: f64, y: f64) {
+    if lasts.len() <= spot {
+        lasts.resize(spot + 1, None);
+    }
+    lasts[spot] = Some((x, y));
+}
+
 /// What the gesture came to when the pen lifted.
 pub enum Done {
     Nothing,
@@ -75,16 +82,16 @@ impl Gesture {
 
     /// Rubs out at the pointer. `reach` is half the eraser's size (more or less with the pen), never so small a thin line is hard to hit.
     /// Returns true when the drawing as shown changed.
-    pub fn sweep(&mut self, x: f64, y: f64, reach: f64, doc: &Value, kinds: &ShapeKinds) -> bool {
+    pub fn sweep(&mut self, spot: usize, x: f64, y: f64, reach: f64, doc: &Value, kinds: &ShapeKinds) -> bool {
         if self.idle {
             return false;
         }
         if let Some(a) = &mut self.area {
             // One capsule from the last spot to this one, so a fast flick still rubs out everything in between.
-            let from = self.lasts.first().copied().flatten().unwrap_or((x, y));
+            let from = self.lasts.get(spot).copied().flatten().unwrap_or((x, y));
             let swept = sweep_geom(from, (x, y), reach);
             let (shapes, changed) = with_env(|env| if a.bits { erase_bits(&a.shapes, &swept, env) } else { erase_area(&a.shapes, &swept, env) });
-            self.lasts = vec![Some((x, y))];
+            note_last(&mut self.lasts, spot, x, y);
             if changed {
                 *a = Area { shapes, changed: true, bits: a.bits };
                 return true;
@@ -92,7 +99,7 @@ impl Gesture {
             return false;
         }
         // Walk from the last position so a fast flick can't jump over a line.
-        let from = self.lasts.first().copied().flatten().unwrap_or((x, y));
+        let from = self.lasts.get(spot).copied().flatten().unwrap_or((x, y));
         let d = (x - from.0).hypot(y - from.1);
         let steps = 1f64.max((d / (reach / 2.0).max(0.5)).ceil()) as usize;
         let mut hit = false;
@@ -106,7 +113,7 @@ impl Gesture {
                 hit = true;
             }
         }
-        self.lasts = vec![Some((x, y))];
+        note_last(&mut self.lasts, spot, x, y);
         hit
     }
 

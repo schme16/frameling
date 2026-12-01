@@ -52,9 +52,9 @@ impl std::error::Error for FileProblem {}
 
 /// The unzipped entries that matter, by name.
 pub type Entries = HashMap<String, Vec<u8>>;
-/// Byte arrays held outside the document Value, by the key in the `{"$blob": key}` placeholder.
+/// Byte arrays held outside the document Value, by the key in the `{"$blob": key}` placeholder (see `blobs.rs`: they are shared).
 /// Pixel drawings: `drawing:<drawing id>` (RGBA, the painted part only). Sounds and pictures: their zip entry name.
-pub type Blobs = HashMap<String, Vec<u8>>;
+pub use crate::blobs::Blobs;
 
 pub struct Loaded {
     pub doc: Value,

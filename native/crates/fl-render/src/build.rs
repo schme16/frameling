@@ -179,11 +179,14 @@ pub(crate) struct Builder<'a> {
     pub(crate) fresh: Fresh,
     /// The ops (of the layer being drawn) that are brush strokes, which the seam fix leaves alone.
     strokes: Vec<usize>,
+    /// When this frame began, for the time paper tooth may spend (`tooth.rs`).
+    tooth_started: std::time::Instant,
+    tooth_slice_ms: f64,
 }
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, leave: None, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new() }
+        Builder { doc, leave: None, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
     }
 }
 
@@ -233,9 +236,6 @@ impl Builder<'_> {
         if list(l, "effects").iter().any(|e| e.get("on") != Some(&Value::Bool(false))) {
             self.flag("layer effects");
         }
-        if jv::has(l, "bind") {
-            self.flag("rig");
-        }
         let m = match layer_camera_matrix(self.doc, l, cam) {
             Some(c) => view * Affine::new(c),
             None => view,
@@ -253,24 +253,14 @@ impl Builder<'_> {
     // ------------------------------------------------------------ drawings and shapes
 
     /// One drawing: `ps` is its layer's pixel size, `frame` the frame tilemaps animate on (a symbol's own inside a symbol).
-    fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
+    pub(crate) fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
         match s(d, "kind") {
             Some("vector") => {
-                let all = list(d, "shapes");
-                let shapes: Vec<&Value> = match self.leave {
-                    Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
-                    _ => all.iter().collect(),
-                };
-                let strokes = self.strokes_of(&shapes, m);
-                for (sh, st) in shapes.iter().zip(strokes) {
-                    match st {
-                        Some(st) => self.stroke_op(sh, st),
-                        None => self.shape(sh, m),
-                    }
-                }
+                let shapes = self.shapes_of(d);
+                self.shapes_drawn(&shapes, m);
             }
             Some("pixel") => {
-                if let Some(p) = pixels::pixel_drawing(d, self.blobs, ps, m, (self.w, self.h)) {
+                if let Some(p) = pixels::pixel_drawing_cached(d, self.blobs, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh))) {
                     self.image(p);
                 }
             }
@@ -281,6 +271,29 @@ impl Builder<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A vector drawing's shapes, less the ones a move is carrying (`Leave`).
+    pub(crate) fn shapes_of<'v>(&self, d: &'v Value) -> Vec<&'v Value> {
+        let all = list(d, "shapes");
+        match self.leave {
+            Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
+            _ => all.iter().collect(),
+        }
+    }
+
+    /// Some shapes of a vector drawing, back to front, under the matrix `m`.
+    pub(crate) fn shapes_drawn(&mut self, shapes: &[&Value], m: &Affine) {
+        // Chalk and charcoal lines with paper tooth are pictures kept by view (`tooth.rs`).
+        let tooth = self.tooths_of(shapes, m);
+        let strokes = self.strokes_of(shapes, m);
+        for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
+            match (tt, st) {
+                (Some(placed), _) => self.tooth_op(sh, placed),
+                (None, Some(st)) => self.stroke_op(sh, st),
+                (None, None) => self.shape(sh, m),
+            }
         }
     }
 
@@ -332,7 +345,7 @@ impl Builder<'_> {
     /// The finished paths of a drawing's brush strokes (None for every shape that is not one), worked out on all the machine's
     /// threads when there are many, and kept for the next frame.
     fn strokes_of(&mut self, shapes: &[&Value], m: &Affine) -> Vec<Option<Stroke1>> {
-        let is_stroke = |sh: &Value| s(sh, "type") == Some("stroke");
+        let is_stroke = |sh: &Value| s(sh, "type") == Some("stroke") && crate::tooth::first_tooth(sh).is_none();
         if !shapes.iter().any(|sh| is_stroke(sh)) {
             return vec![None; shapes.len()];
         }
@@ -357,6 +370,49 @@ impl Builder<'_> {
             self.fresh.append(fresh);
         }
         out
+    }
+
+    /// The pictures of the lines that have paper tooth (`tooth.rs`), worked out like the strokes' paths are, on several threads when
+    /// there are many. None for a shape that is not one of them.
+    fn tooths_of(&mut self, shapes: &[&Value], m: &Affine) -> Vec<Option<crate::tooth::Placed>> {
+        if !shapes.iter().any(|sh| crate::tooth::first_tooth(sh).is_some()) {
+            return vec![None; shapes.len()];
+        }
+        let ctx = crate::tooth::ToothCtx { cache: self.cache, w: self.w, h: self.h, m: *m, started: self.tooth_started, slice_ms: self.tooth_slice_ms };
+        let work = |sh: &Value, fresh: &mut Fresh| crate::tooth::first_tooth(sh).map(|(v, _)| ctx.place(sh, v, fresh));
+        if shapes.len() < 8 {
+            let mut fresh = Fresh::default();
+            let out = shapes.iter().map(|sh| work(sh, &mut fresh)).collect();
+            self.fresh.append(fresh);
+            return out;
+        }
+        let parts: Vec<(Vec<Option<crate::tooth::Placed>>, Fresh)> = shapes
+            .par_chunks(4)
+            .map(|chunk| {
+                let mut fresh = Fresh::default();
+                (chunk.iter().map(|sh| work(sh, &mut fresh)).collect::<Vec<_>>(), fresh)
+            })
+            .collect();
+        let mut out = Vec::with_capacity(shapes.len());
+        for (v, fresh) in parts {
+            out.extend(v);
+            self.fresh.append(fresh);
+        }
+        out
+    }
+
+    /// Lays a line's paper tooth picture, and says so when its other effects (which run on the picture) are left out.
+    fn tooth_op(&mut self, sh: &Value, placed: crate::tooth::Placed) {
+        if crate::tooth::first_tooth(sh).is_some_and(|(_, rest)| rest) {
+            self.flag("shape effects");
+        }
+        let Some((pic, transform)) = placed else { return };
+        let image = Arc::new(pixels::Bitmap { width: pic.width, height: pic.height, rgba: pic.rgba.clone(), image: pic.image.clone(), links: None, anchor: None });
+        let at = self.scene.ops.len();
+        self.image((image, transform));
+        if self.scene.ops.len() > at {
+            self.strokes.push(at);
+        }
     }
 
     /// Adds a stroke worked out by [`StrokeCtx::path_of`].
@@ -483,9 +539,6 @@ impl Builder<'_> {
         }
         for l in layers {
             let lo = f_or(l, "opacity", 1.0);
-            if l.get("mesh").is_some_and(|x| !x.is_null()) {
-                self.flag("bent (mesh) drawings");
-            }
             if lo <= 0.0 {
                 continue;
             }
@@ -493,7 +546,11 @@ impl Builder<'_> {
                 self.push_group(lo);
             }
             if let Some(d) = l.get("drawing") {
-                self.drawing(d, &inner, f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
+                let (ps, at) = (f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
+                match l.get("mesh").filter(|x| !x.is_null()) {
+                    Some(mesh) => self.mesh_drawing(d, &inner, ps, at, mesh),
+                    None => self.drawing(d, &inner, ps, at),
+                }
             }
             if lo < 1.0 {
                 self.scene.ops.push(Op::PopLayer);

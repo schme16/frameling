@@ -397,7 +397,7 @@ impl Draw {
     fn float_session(&self, cx: &Cx, layer: &Value, drawing: Option<&str>, w: usize, h: usize) -> Rc<RefCell<Session>> {
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let ui = cx.store.ui();
-        let block: Block = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, false);
+        let (block, _): (Block, Option<String>) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, false);
         let mut sess = Session::new(w, h, ps, Block { pixels: Arc::clone(&block.pixels), ..block });
         sess.replace_mode(drawing.unwrap_or("").to_string());
         Rc::new(RefCell::new(sess))
@@ -456,7 +456,7 @@ impl Draw {
         if ui.active_layer_id.as_deref() == Some(f.layer_id.as_str()) && ui.frame == f.frame {
             let placed = trim_pixels(out, f.width, f.height, 0, 0);
             self.px.hist.landing_before = Some(f.sel_before.clone());
-            self.commit_block(cx, &f.label, placed, false);
+            self.commit_block(cx, &f.label, placed, false, None);
             self.psel_follow(cx);
         } else {
             self.hints.push("The moved pixels were let go of, because the frame they were on changed.".into());
@@ -541,7 +541,7 @@ impl Draw {
             None => (if horizontal { flip_h(&pixels, w, h, Around::Content) } else { flip_v(&pixels, w, h, Around::Content) }, None),
         };
         let placed = trim_pixels(out, w, h, 0, 0);
-        self.commit_block(cx, if horizontal { "Flip left to right" } else { "Flip upside down" }, placed, false);
+        self.commit_block(cx, if horizontal { "Flip left to right" } else { "Flip upside down" }, placed, false, None);
         self.psel_follow(cx);
         if let Some(m) = mask {
             self.px.sel = Some(m);
@@ -558,7 +558,7 @@ impl Draw {
             self.px.hist.landing_before = Some(f.sel_before.clone());
             self.live_changed = true;
             let placed = trim_pixels(f.base, f.width, f.height, 0, 0);
-            self.commit_block(cx, "Delete pixels", placed, false);
+            self.commit_block(cx, "Delete pixels", placed, false, None);
             self.psel_follow(cx);
             return;
         }
@@ -570,7 +570,7 @@ impl Draw {
             return;
         }
         let placed = trim_pixels(out, w, h, 0, 0);
-        self.commit_block(cx, "Delete pixels", placed, false);
+        self.commit_block(cx, "Delete pixels", placed, false, None);
         self.psel_follow(cx);
     }
 

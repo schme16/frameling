@@ -1,0 +1,16 @@
+{
+ "kitchen": [
+  "kitchen-sink-f0",
+  "kitchen-sink-f6",
+  "kitchen-sink-f12",
+  "kitchen-sink-f18"
+ ],
+ "seeThrough": [
+  "blend-normal",
+  "blend-multiply",
+  "blend-screen",
+  "blend-overlay",
+  "blend-darken",
+  "blend-lighten"
+ ]
+}

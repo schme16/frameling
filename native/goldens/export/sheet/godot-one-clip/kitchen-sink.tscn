@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="SpriteFrames" path="res://sprites/kitchen-sink.tres" id="1_frames"]
+
+[node name="KitchenSink" type="AnimatedSprite2D"]
+sprite_frames = ExtResource("1_frames")
+animation = &"Run"
+autoplay = "Run"

@@ -19,6 +19,8 @@ pub struct PixelEdit {
     pub height: usize,
     pub pixel_size: f64,
     pub mirror: Mirror,
+    /// The blob the edit started from, so a finished block can say what it grew from.
+    pub from: Option<String>,
     /// The palette, when the layer keeps to it.
     palette: Option<Palette>,
     /// Painting stays inside this (the pixel selection), when there is one on this grid.
@@ -39,12 +41,12 @@ impl PixelEdit {
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let fresh = adds && auto_held_at_frame(layer, ui.frame);
         let drawing = active_drawing(doc, ui.active_layer_id.as_deref(), ui.frame);
-        let block = block_of(drawing, &store.blobs, fresh);
+        let (block, from) = block_of(drawing, &store.blobs, fresh);
         let mut session = Session::new(w, h, ps, block);
         session.replace_mode(drawing.and_then(|d| s(d, "id")).unwrap_or("").to_string());
         let palette = fl_doc::jv::has(layer, "paletteLock").then(|| doc_palette(doc));
         let clip = mask.filter(|m| m.width == w && m.height == h).cloned();
-        PixelEdit { session: Rc::new(RefCell::new(session)), width: w, height: h, pixel_size: ps, mirror: make_mirror(opts.symmetry, w, h, opts.axis_x, opts.axis_y), palette, clip }
+        PixelEdit { session: Rc::new(RefCell::new(session)), width: w, height: h, pixel_size: ps, mirror: make_mirror(opts.symmetry, w, h, opts.axis_x, opts.axis_y), palette, clip, from }
     }
 
     /// Turns an ink into one that snaps to the palette, when the layer has its palette lock on.
@@ -122,6 +124,6 @@ impl PixelEdit {
 
     /// The finished block, to write into the drawing.
     pub fn finish(&self) -> Placed {
-        self.session.borrow().finish()
+        self.session.borrow_mut().finish()
     }
 }

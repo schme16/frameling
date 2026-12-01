@@ -2,13 +2,11 @@
 //! smaller brush, the next and previous palette colour, swapping Paint and Back, mirror drawing, and the pixel brush's switches. The registry
 //! already lists them with today's words and keys; this says the native app does them.
 
-use crate::app::ask::{Queue, ToastOpts};
 use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::tool_options::ToolState;
 use fl_doc::colour::parse_hex;
 use fl_doc::jv::s;
 use fl_doc::store::{Store, UiPatch};
-use fl_pixel::ink::Symmetry;
 use fl_pixel::palette::{exact_index, nearest_index};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -95,7 +93,7 @@ fn on_pixel_layer(store: &Store) -> bool {
     super::super::on_pixel_layer(store)
 }
 
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, asks: &Queue, cmds: &Rc<RefCell<Vec<super::super::clip::ToolCmd>>>) {
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, cmds: &Rc<RefCell<Vec<super::super::clip::ToolCmd>>>) {
     // Picking the tools only the pixel side has.
     for id in ["pixel-brush", "shade", "dither", "spray", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-wand"] {
         let (st, tool) = (store.clone(), id.to_string());
@@ -115,32 +113,6 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         let (q, c, st) = (cmds.clone(), cmd, store.clone());
         table.register(id, Handler::new(move || q.borrow_mut().push(c.clone())).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
     }
-    // Mirror drawing: off, left-right, up-down, both.
-    let (ts, q) = (tools.clone(), asks.clone());
-    let ts2 = tools.clone();
-    table.register(
-        "pixel.mirror",
-        Handler::new(move || {
-            let Ok(mut t) = ts.try_borrow_mut() else { return };
-            let next = match t.pixel.symmetry {
-                Symmetry::Off => Symmetry::H,
-                Symmetry::H => Symmetry::V,
-                Symmetry::V => Symmetry::Both,
-                Symmetry::Both => Symmetry::Off,
-            };
-            t.set_pixel(|p| p.symmetry = next);
-            q.toast(
-                match next {
-                    Symmetry::Off => "Mirror drawing is off.",
-                    Symmetry::H => "Mirror drawing: left and right.",
-                    Symmetry::V => "Mirror drawing: top and bottom.",
-                    Symmetry::Both => "Mirror drawing: both ways.",
-                },
-                ToastOpts::default(),
-            );
-        })
-        .checked(move || ts2.try_borrow().map(|t| t.pixel.symmetry != Symmetry::Off).unwrap_or(false)),
-    );
     // A bigger or smaller brush for the tool in hand.
     for (id, dir) in [("pixel.sizeUp", 1), ("pixel.sizeDown", -1)] {
         let (st, ts) = (store.clone(), tools.clone());

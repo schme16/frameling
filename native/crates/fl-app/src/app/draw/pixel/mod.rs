@@ -113,8 +113,8 @@ impl Pixel {
 
 /// The block of a pixel drawing, as placed pixels.
 pub fn block_placed(d: &Value, blobs: &fl_format::load::Blobs) -> Placed {
-    let b = super::dab::block_of(Some(d), blobs, false);
-    Placed { x: b.x, y: b.y, width: b.width, height: b.height, pixels: b.pixels.as_ref().clone() }
+    let (b, _) = super::dab::block_of(Some(d), blobs, false);
+    Placed { x: b.x, y: b.y, width: b.width, height: b.height, pixels: b.pixels.as_ref().clone(), changed: None }
 }
 
 fn pencil_tool_id(t: Tool) -> &'static str {
@@ -340,8 +340,9 @@ impl Draw {
         if !edit.changed() {
             return;
         }
+        let from = edit.from.clone();
         let placed = edit.finish();
-        self.commit_block(cx, label, placed, adds);
+        self.commit_block(cx, label, placed, adds, from);
     }
 
     /// A right-click press with a tool that paints: Paint and Back trade places for the stroke. False when Back is none or the tool does not paint.

@@ -52,7 +52,10 @@ pub struct ToolState {
     pub pen: PenSettings,
     /// The paint bucket's options (today's are not saved between launches either).
     pub fill: FillOptions,
-    /// The pixel tools' options (pencil size and shape, pixel perfect, eraser, shading, dither, spray, mirror drawing).
+    /// The soft paint tools' options and the chalk and charcoal tool's (`soft-paint.json`, `dry-media.json`).
+    pub soft: fl_media::settings::SoftSettings,
+    pub dry: fl_media::settings::DrySettings,
+    /// The pixel tools' options (pencil size and shape, pixel perfect, eraser, shading, dither, spray).
     pub pixel: PixelOpts,
     /// The pixel brush in hand, as saved (`frameling.pixelBrush.v1`): the dab brush's own fields.
     pub brush: Value,
@@ -60,13 +63,20 @@ pub struct ToolState {
     pub select: crate::app::draw::pixel::select::SelectOpts,
     /// How many pixels are selected right now (the window keeps it current, for the Select options to say).
     pub sel_count: usize,
+    brush_file: Option<PathBuf>,
     /// Moves when either changed, so the window copies them over.
     pub version: u64,
     file: Option<PathBuf>,
-    brush_file: Option<PathBuf>,
+    media_files: Option<(PathBuf, PathBuf)>,
     /// What the file held, so fields this app does not own are written back as they were.
     kept: Value,
     save_pen: bool,
+    /// Dashes, arrow heads and widths chosen since the window last looked: the picked shapes get them too.
+    pub style_reqs: Vec<crate::app::draw::restyle::StyleReq>,
+    /// Mirror drawing: starts off every time, as today's does, so a mirror left on last week does not quietly double a stroke today.
+    pub mirror: crate::app::draw::mirror::MirrorSettings,
+    /// How strongly the magnetic lasso clings to an edge, 1 to 10 (today's `select.cling`).
+    pub cling: f64,
 }
 
 impl ToolState {
@@ -75,13 +85,16 @@ impl ToolState {
         let kept = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
         let brush_file = config_dir().map(|d| d.join("pixel_brush.json"));
         let saved = brush_file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(Value::is_object);
-        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, version: 1, file, brush_file, kept, save_pen: true }
+        let media_files = config_dir().map(|d| (d.join("soft-paint.json"), d.join("dry-media.json")));
+        let read = |p: Option<&PathBuf>| p.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+        let (soft, dry) = (fl_media::settings::clean_soft(&read(media_files.as_ref().map(|f| &f.0))), fl_media::settings::clean_dry(&read(media_files.as_ref().map(|f| &f.1))));
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, brush_file, soft, dry, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
-    #[cfg(test)]
+#[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, version: 1, file: None, brush_file: None, kept: Value::Null, save_pen: false }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
     }
 
     pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {
@@ -94,6 +107,60 @@ impl ToolState {
         if let Some(file) = &self.file {
             self.kept = self.settings.to_json(&self.kept);
             write_atomic(file, serde_json::to_string(&self.kept).unwrap_or_default().as_bytes());
+        }
+    }
+
+    /// A dash, arrow head or width chosen (in the options or by a command): it is kept for the next shapes, and asked of the picked ones
+    /// too (`lineStyle.ts` `chooseDash`, `chooseWidth`, `chooseArrow`).
+    pub fn choose_style(&mut self, req: crate::app::draw::restyle::StyleReq) {
+        use crate::app::draw::restyle::StyleReq;
+        let r = req.clone();
+        self.set_settings(move |t| match r {
+            StyleReq::Dash(w) => t.line_dash = w,
+            StyleReq::Width(w) => t.line_width = w,
+            StyleReq::Arrow { start: true, head } => t.arrow_start = head,
+            StyleReq::Arrow { start: false, head } => t.arrow_end = head,
+        });
+        self.style_reqs.push(req);
+    }
+
+    pub fn set_cling(&mut self, v: f64) {
+        let v = v.round().clamp(1.0, 10.0);
+        if self.cling != v {
+            self.cling = v;
+            self.version += 1;
+        }
+    }
+
+    pub fn set_mirror(&mut self, f: impl FnOnce(&mut crate::app::draw::mirror::MirrorSettings)) {
+        let was = self.mirror;
+        f(&mut self.mirror);
+        if self.mirror != was {
+            self.version += 1;
+        }
+    }
+
+    /// A change to the soft paint tools' options, kept between launches.
+    pub fn set_soft(&mut self, f: impl FnOnce(&mut fl_media::settings::SoftSettings)) {
+        let was = self.soft.clone();
+        f(&mut self.soft);
+        if self.soft != was {
+            self.version += 1;
+            if let Some((p, _)) = &self.media_files {
+                write_atomic(p, self.soft.to_json().to_string().as_bytes());
+            }
+        }
+    }
+
+    /// A change to the chalk and charcoal tool's options (the medium, the paper, each medium's own), kept between launches.
+    pub fn set_dry(&mut self, f: impl FnOnce(&mut fl_media::settings::DrySettings)) {
+        let was = self.dry.clone();
+        f(&mut self.dry);
+        if self.dry != was {
+            self.version += 1;
+            if let Some((_, p)) = &self.media_files {
+                write_atomic(p, self.dry.to_json().to_string().as_bytes());
+            }
         }
     }
 
@@ -239,6 +306,7 @@ mod golden {
         }
     }
 }
+
 
 /// A brush as the file keeps it: every field of `raw` laid over `base`, then read the way a saved brush is read (so numbers stay in range
 /// and the whole brush is spelled out). The fields are held to the ranges `cleanDab` holds them to.

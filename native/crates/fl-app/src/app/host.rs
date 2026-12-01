@@ -76,6 +76,8 @@ pub struct App {
     dock_ms: f64,
     /// New, Open, Save, the unsaved-changes question, Open recent and Recover unsaved work (`files/`).
     pub files: Files,
+    /// File > Export: the Export window and its worker (`export/`).
+    pub export: crate::app::export::Export,
     /// The colours used lately and the fill the theme goes with (the Colours panel and the tools share them).
     recent: Rc<RefCell<crate::app::colours::Recent>>,
     theme_fill: Rc<RefCell<String>>,
@@ -84,6 +86,9 @@ pub struct App {
     /// The Pixel workspace is showing (the Palette panel shows Paint and Back).
     wells: Rc<std::cell::Cell<bool>>,
     tool_version: u64,
+    /// What a tool holds that Undo takes back before the drawing (a shape's points not yet placed): tools plug in here (`edit/`).
+    /// Whether a lasso or polygon is left open, which Undo takes a corner back from first.
+    lasso_open: Rc<std::cell::Cell<bool>>,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -111,6 +116,8 @@ impl App {
         let canvas = CanvasView::new();
         canvas.register(&registry);
         let store = Rc::new(RefCell::new(Store::new(blank_doc())));
+        // New paper tooth pictures get a few milliseconds a frame, so zooming a drawing full of chalk stays smooth and sharpens as it settles.
+        fl_render::tooth::set_slice_ms(std::env::var("FRAMELING_TOOTH_SLICE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8.0));
         // A picture can ask for a theme without touching the person's settings file.
         let mut shell = match args.theme.as_deref() {
             Some(t) => Shell::with_prefs(&cc.egui_ctx, Prefs { theme: if t == "light" { ModePref::Light } else { ModePref::Dark }, ..Prefs::default() }, false),
@@ -125,10 +132,17 @@ impl App {
         crate::app::draw::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &draw.cmds, &draw.clip_has);
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         let wells = Rc::new(std::cell::Cell::new(false));
-        crate::app::draw::pixel::commands::register(&mut shell.commands, &store, &tool_state, &shell.asks, &draw.cmds);
+        crate::app::draw::pixel::commands::register(&mut shell.commands, &store, &tool_state, &draw.cmds);
         // The file commands replace the canvas's plain Open: they know about unsaved work and the recent list.
         let files = Files::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         files.register(&mut shell);
+        // Undo, Redo and Go back or forward 10 steps, with the step named in the menu and the palette.
+        let undo_hooks = Rc::new(crate::app::edit::UndoHooks::default());
+        let lasso_open = Rc::new(std::cell::Cell::new(false));
+        undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: lasso_open.clone(), cmds: draw.cmds.clone() }));
+        crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
+        let export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
+        export.register(&mut shell);
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
         // Editing in the timeline: the remembered answers and toasts it needs, and every edit command.
@@ -145,14 +159,21 @@ impl App {
         dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone())));
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
+        dock.plug(Box::new(crate::app::history::HistoryPanel));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
+        let find_drawing = Rc::new(std::cell::Cell::new(false));
+        dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
+        dock.register_drawings(&mut shell, find_drawing);
+        crate::app::tool_options::line_cmds::register(&mut shell.commands, &store, &tool_state);
+        crate::app::tool_options::mirror_ui::register(&mut shell.commands, &tool_state, &shell.asks);
+        crate::app::draw::media::commands::register(&mut shell.commands, &store, &tool_state);
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
         if let Some(h) = args.timeline_h {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, recent, theme_fill, tool_state, wells, tool_version: 0 };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -173,11 +194,20 @@ impl App {
             app.store.borrow_mut().set_ui(UiPatch { dirty: Some(true), ..Default::default() });
         }
         if let Some(name) = &args.show {
-            app.files.show_named(name);
+            if name.starts_with("export") {
+                app.export.show_named(name);
+            } else {
+                app.files.show_named(name);
+            }
         } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && app.draw.dab.demo.is_none() {
             // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
             // asked for on the command line, goes straight to the work.
             app.files.open_welcome();
+        }
+        if std::env::var_os("FRAMELING_AUDIT_EDIT").is_some() {
+            for line in crate::app::edit::audit::report(&app.shell) {
+                println!("AUDIT {line}");
+            }
         }
         if let Some(path) = args.save_test.clone() {
             app.files.start_save_test(path);
@@ -471,6 +501,7 @@ impl eframe::App for App {
             let avail = ui.available_rect_before_wrap();
             let _ = avail;
             let t0 = std::time::Instant::now();
+            let _p = crate::app::prof::span("dock.show");
             self.dock.show(ui, &mut env, &mut centre);
             self.dock_ms = t0.elapsed().as_secs_f64() * 1000.0;
         }
@@ -493,10 +524,12 @@ impl eframe::App for App {
         self.shell.overlays(&ctx);
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
+        self.export.show(&ctx, &mut self.shell);
         // The one tip that is wanted, drawn last so it sits over everything.
         crate::app::shell::tip::draw(&ctx, self.shell.palette(), self.shell.look());
         if let Some(cpu) = frame.info().cpu_usage {
             self.files.note_frame(cpu as f64 * 1000.0);
+            self.export.note_frame(cpu as f64 * 1000.0);
         }
         // After the canvas has taken the new document (opening one gives it a straight view of its own).
         self.apply_args(&ctx);
@@ -535,6 +568,7 @@ impl App {
 
     /// Copies what the Tool options panel changed into the drawing tools and the pen path, and keeps the colours' shared bits current.
     fn sync_tool_options(&mut self) {
+        self.lasso_open.set(self.draw.sel.lasso_open());
         let fill = crate::app::colours::theme_fill_of(self.shell.palette());
         if *self.theme_fill.borrow() != fill {
             *self.theme_fill.borrow_mut() = fill;
@@ -547,6 +581,10 @@ impl App {
         // A pen was used: the pressure switches show from now on.
         if self.pen.frame().pen_active {
             st.mark_pen_seen();
+        }
+        // A dash, arrow head or width chosen: the picked shapes get it on the next frame.
+        for r in st.style_reqs.drain(..) {
+            self.draw.cmds.borrow_mut().push(crate::app::draw::clip::ToolCmd::Style(r));
         }
         if st.version != self.tool_version {
             self.tool_version = st.version;
@@ -565,9 +603,19 @@ impl App {
                 arrow_end: Some(st.settings.arrow_end.clone()),
             };
             self.draw.fill = st.fill;
+            self.draw.mirror = st.mirror;
+            self.draw.cling = st.cling;
+            self.draw.media.soft = st.soft.clone();
+            self.draw.media.dry = st.dry.clone();
             self.draw.px.select = st.select;
+            let sym = match st.mirror.mode {
+                crate::app::draw::mirror::Mode::Off => fl_pixel::ink::Symmetry::Off,
+                crate::app::draw::mirror::Mode::Across => fl_pixel::ink::Symmetry::H,
+                crate::app::draw::mirror::Mode::Down => fl_pixel::ink::Symmetry::V,
+                crate::app::draw::mirror::Mode::Both => fl_pixel::ink::Symmetry::Both,
+            };
             let (wells, factor) = (self.draw.px.opts.paint_wells, self.draw.px.opts.view_factor);
-            self.draw.px.opts = crate::app::draw::pixel::settings::PixelOpts { paint_wells: wells, view_factor: factor, ..st.pixel.clone() };
+            self.draw.px.opts = crate::app::draw::pixel::settings::PixelOpts { paint_wells: wells, view_factor: factor, symmetry: sym, ..st.pixel.clone() };
             if self.draw.dab.demo.is_none() {
                 self.draw.dab.brush = fl_dab::spec::DabBrush::clean(&st.brush);
             }
@@ -591,6 +639,7 @@ impl App {
                 }
                 outs = demo.step(ctx, &mut store, &mut self.draw, drawn, frame.info().cpu_usage.map(|c| c as f64 * 1000.0));
                 demo.live_ms.push(self.canvas.dab_overlay.sync_ms);
+                demo.note_scene(self.canvas.stats.scene_ms);
                 self.draw.dab.demo = Some(demo);
             }
             let camera = crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing);
@@ -600,9 +649,14 @@ impl App {
                 self.pen.meter.restart_frames();
             }
             let t0 = std::time::Instant::now();
+            let _p = crate::app::prof::span("draw.apply");
             self.draw.apply(&outs, &mut cx);
             // What came since the last frame: the answers to a question, and the commands the shell queued.
             self.draw.frame(&mut cx);
+            // A held airbrush builds up on a clock of its own.
+            if self.draw.media.holding() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            }
             if let Some(d) = self.draw.dab.demo.as_mut() {
                 d.apply_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
             }
@@ -637,7 +691,9 @@ impl App {
         if std::mem::take(&mut self.draw.live_changed) {
             self.live_ver += 1;
             let arrived = self.pen.frame().raw.last().map(|s| s.arrived);
-            let live = self.draw.live(&store);
+            let _p = crate::app::prof::span("live.make+set");
+            let canvas = &self.canvas;
+            let live = self.draw.live_with(&store, &|b| canvas.can_slide(&store, b));
             self.canvas.set_live(live, self.live_ver, &store, arrived);
         }
     }
@@ -654,6 +710,7 @@ impl App {
             // Every frame's work since the press, for pooling several drags into one median and 95th percentile (`move-measure.sh`).
             let list: Vec<String> = m.frame_times.iter().map(|t| format!("{:.1}", t * 1000.0)).collect();
             eprintln!("frames: {}", list.join(" "));
+            eprintln!("prof: {}", crate::app::prof::take_line());
         }
         let Some(rect) = self.dock.st.canvas else { return };
         {
@@ -664,6 +721,7 @@ impl App {
             let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Middle, egui::Id::unique("tools overlay"))).with_clip_rect(rect);
             let store = self.store.borrow();
             let tool = store.ui().tool.clone();
+            let _p = crate::app::prof::span("overlay");
             crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
             if self.shell.env.pointer_over_canvas {
                 ctx.set_cursor_icon(match self.draw.cursor {

@@ -108,6 +108,8 @@ pub struct CanvasView {
     pub wants_open: bool,
     /// What the picture could not draw yet, in plain words (effects, text and particles come later).
     pub unsupported: Vec<String>,
+    /// Paper tooth pictures were put off to a later frame (`fl_render::tooth`), so the picture is drawn again until they are sharp.
+    tooth_settling: bool,
     /// Show the drawing times in the corner.
     pub stats_visible: bool,
     /// The clip picked in the timeline: playing, and First and Last frame, keep to it. The host sets it each frame.
@@ -147,7 +149,7 @@ pub struct CanvasView {
     /// The pixel brush's stroke on the card, tile by tile.
     pub dab_overlay: dab_overlay::DabOverlay,
     /// Where the live picture sits in the window's picture (its corner, in device pixels) and how big that picture is.
-    live_at: ((u32, u32), (u32, u32)),
+    live_at: ((i32, i32), (u32, u32)),
     live_size: (u32, u32),
 }
 
@@ -183,6 +185,7 @@ impl CanvasView {
             stats: Stats::default(),
             wants_open: false,
             unsupported: Vec::new(),
+            tooth_settling: false,
             stats_visible: false,
             clip_id: None,
             shared: Rc::new(Shared::default()),
@@ -666,6 +669,7 @@ impl CanvasView {
         if self.drawn.as_ref() == Some(&key) {
             return surface.texture_id();
         }
+        let _p = crate::app::prof::span("picture.rebuild");
         let t0 = std::time::Instant::now();
         let ui = store.ui();
         let frame = CanvasFrame {
@@ -691,6 +695,7 @@ impl CanvasView {
         self.stats.scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.stats.ops = scene.ops.len();
         self.unsupported = scene.unsupported.iter().cloned().collect();
+        self.tooth_settling = fl_render::tooth::take_pending() > 0;
         match surface.draw(&scene) {
             Ok(id) => {
                 self.stats.draw_ms = surface.last_ms;
@@ -698,7 +703,8 @@ impl CanvasView {
                 if self.stats.drawn == 1 {
                     self.stats.first_ms = self.made.elapsed().as_secs_f64() * 1000.0;
                 }
-                self.drawn = Some(key);
+                // A frame that put pictures off is drawn again next time, sharper.
+                self.drawn = if self.tooth_settling { None } else { Some(key) };
                 Some(id)
             }
             Err(e) => {
@@ -752,7 +758,11 @@ impl CanvasView {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
         }
 
-        if let Some(tex) = self.picture(store, state, dpr) {
+        let tex = self.picture(store, state, dpr);
+        if self.tooth_settling {
+            ui.ctx().request_repaint();
+        }
+        if let Some(tex) = tex {
             ui.painter().image(tex, rect, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         } else {
             ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(self.colours.canvas_bg[0], self.colours.canvas_bg[1], self.colours.canvas_bg[2]));
@@ -780,18 +790,23 @@ impl CanvasView {
                 self.dab_overlay.clear(state);
             }
         }
-        let (live_shapes, bounds) = match &self.live {
-            Some(Live::Stroke(shape)) => (vec![shape.clone()], None),
-            Some(Live::Moved { moved, bounds, .. }) => (moved.clone(), Some(*bounds)),
+        let (live_shapes, bounds, shift) = match &self.live {
+            Some(Live::Stroke(shapes)) => (std::rc::Rc::new(shapes.clone()), None, None),
+            Some(Live::Moved { moved, bounds, shift, .. }) => (moved.clone(), Some(*bounds), *shift),
             _ => {
                 self.live_key = None;
                 return;
             }
         };
         let size = compose::target_size(self.win, dpr);
-        let key = (self.live_ver, self.stats.drawn, size);
+        // A slid picture is made once for the whole move: its key is the move's, not the frame's.
+        let key = match (&self.live, shift) {
+            (Some(Live::Moved { serial, .. }), Some(_)) => ((1 << 41) + serial, self.stats.drawn, size),
+            _ => (self.live_ver, self.stats.drawn, size),
+        };
         let Some(surface) = self.surface.as_mut() else { return };
         if self.live_key != Some(key) {
+            let _p = crate::app::prof::span("live.rebuild");
             let t0 = std::time::Instant::now();
             let s = store.ui();
             let frame = CanvasFrame {
@@ -810,25 +825,34 @@ impl CanvasView {
                 traced: &self.traced,
                 leave: None,
             };
-            let live_doc = crate::app::draw::live::shapes_doc(store.doc(), live_shapes);
+            let live_doc = crate::app::draw::live::shapes_doc(store.doc(), live_shapes.to_vec());
             let xy = |p: &serde_json::Value| Some((p["x"].as_f64()?, p["y"].as_f64()?));
             let (pts, reach): (Vec<(f64, f64)>, f64) = match (&self.live, bounds) {
                 (_, Some(b)) => (vec![(b.x, b.y), (b.x + b.w, b.y + b.h)], 0.0),
-                (Some(Live::Stroke(shape)), None) => {
-                    // A line's points, or a shape's (its corners and curve handles).
-                    let mut pts: Vec<(f64, f64)> = shape["points"].as_array().into_iter().flatten().filter_map(xy).collect();
-                    for sp in shape["paths"].as_array().into_iter().flatten() {
-                        for p in sp["points"].as_array().into_iter().flatten() {
-                            pts.extend([xy(p), xy(&p["c1"]), xy(&p["c2"])].into_iter().flatten());
+                (Some(Live::Stroke(shapes)), None) => {
+                    // The lines' points, or the shapes' (corners and curve handles), the reflections included.
+                    let mut pts: Vec<(f64, f64)> = Vec::new();
+                    let mut reach: f64 = 0.0;
+                    for shape in shapes {
+                        pts.extend(shape["points"].as_array().into_iter().flatten().filter_map(xy));
+                        for sp in shape["paths"].as_array().into_iter().flatten() {
+                            for p in sp["points"].as_array().into_iter().flatten() {
+                                pts.extend([xy(p), xy(&p["c1"]), xy(&p["c2"])].into_iter().flatten());
+                            }
                         }
+                        reach = reach.max(if shape["paths"].is_array() { shape["stroke"]["width"].as_f64().unwrap_or(0.0) * 2.0 + 4.0 } else { shape["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + shape["brush"]["tip"]["size"].as_f64().unwrap_or(0.0) });
                     }
-                    let reach = if shape["paths"].is_array() { shape["stroke"]["width"].as_f64().unwrap_or(0.0) * 2.0 + 4.0 } else { shape["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + shape["brush"]["tip"]["size"].as_f64().unwrap_or(0.0) };
                     (pts, reach)
                 }
                 _ => return,
             };
-            let (origin, size) = compose::live_region(&frame, &pts, reach);
-            let scene = compose::build_live_scene(&frame, &live_doc, origin, size);
+            let slid = shift.and_then(|_| compose::slide_region(&compose::doc_to_window(&frame).0, &pts, reach));
+            let ((ox, oy), size) = slid.unwrap_or_else(|| {
+                let (o, s) = compose::live_region(&frame, &pts, reach);
+                ((o.0 as i32, o.1 as i32), s)
+            });
+            let origin = (ox, oy);
+            let scene = compose::build_live_scene_clipped(&frame, &live_doc, origin, size, shift.is_none());
             self.live_at = (origin, compose::target_size(self.win, dpr));
             self.stats.live_scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
             match surface.draw_live(&scene) {
@@ -855,9 +879,34 @@ impl CanvasView {
             // The window's picture is `whole` device pixels shown over `rect`; the live one is a corner of it.
             let (origin, whole) = self.live_at;
             let (sx, sy) = (rect.width() / whole.0.max(1) as f32, rect.height() / whole.1.max(1) as f32);
-            let at = egui::Rect::from_min_size(rect.min + egui::vec2(origin.0 as f32 * sx, origin.1 as f32 * sy), egui::vec2(self.live_size.0 as f32 * sx, self.live_size.1 as f32 * sy));
-            ui.painter().image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+            let mut at = egui::Rect::from_min_size(rect.min + egui::vec2(origin.0 as f32 * sx, origin.1 as f32 * sy), egui::vec2(self.live_size.0 as f32 * sx, self.live_size.1 as f32 * sy));
+            let mut painter = ui.painter().clone();
+            if let Some((dx, dy)) = shift {
+                // A move: the picture made once is slid by whole device pixels, and cut to the page here (it was made without the cut).
+                let (m, page, _) = self.window_matrix(store, dpr);
+                let (o, p) = (m * kurbo::Point::new(0.0, 0.0), m * kurbo::Point::new(dx, dy));
+                at = at.translate(egui::vec2(((p.x - o.x).round() * sx as f64) as f32, ((p.y - o.y).round() * sy as f64) as f32));
+                let to_win = |x: f64, y: f64| rect.min + egui::vec2(x as f32 * sx, y as f32 * sy);
+                painter.set_clip_rect(egui::Rect::from_min_max(to_win(page.x0, page.y0), to_win(page.x1, page.y1)).intersect(rect));
+            }
+            painter.image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
         }
+    }
+
+    fn window_matrix(&self, store: &Store, dpr: f64) -> (kurbo::Affine, kurbo::Rect, kurbo::Affine) {
+        let n = |k: &str| store.doc().get(k).and_then(serde_json::Value::as_f64).unwrap_or(1.0);
+        let s = store.ui();
+        compose::window_matrix((n("width"), n("height")), self.win, dpr, &self.turn, &View { zoom: s.zoom, pan_x: s.pan_x, pan_y: s.pan_y })
+    }
+
+    /// Can the box of shapes be drawn once and slid about? Only on a page that is not turned, and when the picture is not too big to make.
+    pub fn can_slide(&self, store: &Store, b: &fl_doc::shape_kinds::ShapeBox) -> bool {
+        if is_turned(&self.turn) || self.surface.is_none() {
+            return false;
+        }
+        let dpr = self.last_dpr;
+        let (m, ..) = self.window_matrix(store, dpr);
+        compose::slide_region(&m, &[(b.x, b.y), (b.x + b.w, b.y + b.h)], 0.0).is_some()
     }
 
     /// The little notes over the canvas: the turn chip, a hint, and anything that went wrong.

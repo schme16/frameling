@@ -3,19 +3,18 @@
 //! Retiming a drawing key moves where that drawing starts. A hold that ran right up to the next key keeps doing so (it grows or
 //! shrinks to meet it), so tweens stay joined up. A hold that ended in empty frames slides with its key.
 //!
-//! Property keys (one row's value on a drawing key: a symbol's place, a bone's pose) are not moved by the native app yet: picking
-//! one and moving or deleting it says so.
+//! Property keys (one row's value on a drawing key: a symbol's place, a bone's pose, the camera) move and go on their own, through
+//! `prop_keys` (`src/timeline/propKeys.ts`).
 
 use serde_json::Value;
 
+use super::prop_keys::{apply_prop_edits, furthest_of, plan_prop_edits, PropPicks};
 use super::refs::{cel_ref, fx_ref, parse_ref, KeyRef, ParsedRef};
 use super::*;
 use crate::draft::Draft;
 use crate::jv::{f, list, s_or_empty};
 use fl_geom::js::num_to_string;
 
-/// What was said when property keys were picked in a move or a delete.
-pub const PROP_KEYS_LATER: &str = "Moving or deleting a row's own keys (a symbol's place, a bone, the camera) is not in the native app yet. Pick the drawing keys instead.";
 /// Why drawing keys and property keys cannot move together.
 pub const MIXED_KEYS: &str = "Move the drawing keys and the property keys one set at a time.";
 
@@ -26,8 +25,8 @@ pub struct Picked {
     pub cels: Vec<(String, Vec<String>)>,
     /// Layer, then effect, then the frames picked.
     pub fx: Vec<(String, Vec<(String, Vec<f64>)>)>,
-    /// How many property keys are picked (after the drawing keys that carry them are taken out).
-    pub props: usize,
+    /// Layer, then row, then the drawing keys the property keys sit on (after the drawing keys that carry them are taken out).
+    pub props: PropPicks,
 }
 
 fn entry<'a, V: Default>(v: &'a mut Vec<(String, V)>, key: &str) -> &'a mut V {
@@ -49,7 +48,7 @@ fn add<T: PartialEq>(v: &mut Vec<T>, x: T) {
 /// `pick`.
 pub fn pick<'a>(refs: impl IntoIterator<Item = &'a str>) -> Picked {
     let mut out = Picked::default();
-    let mut props: Vec<(String, Vec<(String, Vec<String>)>)> = Vec::new();
+    let mut props: PropPicks = Vec::new();
     for r in refs {
         match parse_ref(r) {
             None => {}
@@ -65,17 +64,21 @@ pub fn pick<'a>(refs: impl IntoIterator<Item = &'a str>) -> Picked {
         }
     }
     // A drawing key that is picked takes all its property keys along, so those aren't picked a second time.
-    for (layer_id, by_prop) in &props {
-        let own = out.cels.iter().find(|(l, _)| l == layer_id).map(|(_, c)| c.as_slice()).unwrap_or(&[]);
-        out.props += by_prop.iter().map(|(_, ids)| ids.iter().filter(|i| !own.contains(i)).count()).sum::<usize>();
+    for (layer_id, by_prop) in &mut props {
+        let Some((_, own)) = out.cels.iter().find(|(l, _)| l == layer_id) else { continue };
+        for (_, ids) in by_prop.iter_mut() {
+            ids.retain(|i| !own.contains(i));
+        }
+        by_prop.retain(|(_, ids)| !ids.is_empty());
     }
+    props.retain(|(_, by)| !by.is_empty());
+    out.props = props;
     out
 }
 
-/// `mixed`: drawing keys and property keys picked together on one layer can't be moved in one go. (With property keys not moved
-/// at all yet, this is only here for the words.)
-fn mixed(p: &Picked, refs: &[&str]) -> bool {
-    p.props > 0 && refs.iter().filter_map(|r| parse_ref(r)).any(|r| matches!(r, ParsedRef::Prop { layer_id, .. } if p.cels.iter().any(|(l, _)| *l == layer_id)))
+/// `mixed`: drawing keys and property keys picked together on one layer can't be moved in one go.
+fn mixed(p: &Picked) -> bool {
+    p.props.iter().any(|(l, _)| p.cels.iter().any(|(c, _)| c == l))
 }
 
 /// `layersOf`: the layers the picked keys are on.
@@ -151,12 +154,10 @@ fn effect_keys<'a>(layer: &'a Value, effect_id: &str) -> Option<&'a [Value]> {
 /// reason is just "nothing moved").
 pub fn retime_keys(d: &mut Draft, refs: &[&str], map: &dyn Fn(f64) -> f64) -> Result<Vec<KeyRef>, String> {
     let picked = pick(refs.iter().copied());
-    if mixed(&picked, refs) {
+    if mixed(&picked) {
         return Err(MIXED_KEYS.into());
     }
-    if picked.props > 0 {
-        return Err(PROP_KEYS_LATER.into());
-    }
+    let prop_plan = plan_prop_edits(d.doc(), &picked.props, Some(map))?;
     let collide = || "Those keys would land on other keys there.".to_string();
     let mut cel_plans: Vec<(usize, Vec<(f64, f64)>, Vec<String>)> = Vec::new();
     for (layer_id, ids) in &picked.cels {
@@ -226,6 +227,11 @@ pub fn retime_keys(d: &mut Draft, refs: &[&str], map: &dyn Fn(f64) -> f64) -> Re
             *slot = layer;
         }
     }
+    if prop_plan.changed {
+        changed = true;
+        out.extend(apply_prop_edits(d, &prop_plan));
+        furthest = furthest.max(furthest_of(d.doc(), &prop_plan));
+    }
     if !changed {
         return Err(String::new());
     }
@@ -259,7 +265,7 @@ pub fn first_frame_of(doc: &Value, refs: &[&str]) -> Option<f64> {
 pub fn can_shift(doc: &Value, refs: &[&str], by: f64) -> bool {
     let picked = pick(refs.iter().copied());
     let map = move |fr: f64| fr + by;
-    if picked.props > 0 {
+    if mixed(&picked) || (!picked.props.is_empty() && plan_prop_edits(doc, &picked.props, Some(&map)).is_err()) {
         return false;
     }
     for (layer_id, ids) in &picked.cels {
@@ -304,9 +310,21 @@ pub fn scale_map(anchor: f64, factor: f64) -> impl Fn(f64) -> f64 {
 pub fn remove_keys(d: &mut Draft, refs: &[&str]) -> Result<bool, String> {
     let picked = pick(refs.iter().copied());
     let mut changed = false;
-    if picked.props > 0 {
-        if picked.cels.is_empty() && picked.fx.is_empty() {
-            return Err(PROP_KEYS_LATER.into());
+    // Property keys first: each only resets its own row to the key before it.
+    let mut why: Option<String> = None;
+    if !picked.props.is_empty() {
+        match plan_prop_edits(d.doc(), &picked.props, None) {
+            Err(w) => {
+                if picked.cels.is_empty() && picked.fx.is_empty() {
+                    return Err(w);
+                }
+                why = Some(w);
+            }
+            Ok(plan) if plan.changed => {
+                apply_prop_edits(d, &plan);
+                changed = true;
+            }
+            Ok(_) => {}
         }
     }
     for (layer_id, ids) in &picked.cels {
@@ -364,7 +382,10 @@ pub fn remove_keys(d: &mut Draft, refs: &[&str]) -> Result<bool, String> {
     if changed {
         prune_drawings(d);
     }
-    Ok(changed)
+    match (changed, why) {
+        (false, Some(w)) => Err(w),
+        _ => Ok(changed),
+    }
 }
 
 #[allow(dead_code)]

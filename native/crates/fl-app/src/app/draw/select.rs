@@ -12,7 +12,7 @@ use super::hit::HitIndex;
 use super::pending::Then;
 use super::pick::{add_picks, pick_scoped, picked_bounds, transform_picked, with_groups, Area, PartMap, Scope, ScopedPick};
 use super::{Cx, Draw, Live};
-use crate::app::snap::{angle_steps, snap_move, snap_pt, SnapCx};
+use crate::app::snap::{angle_steps, move_pulls, pt_pulls, snap_move_with, snap_pt_with, PtPulls, SnapCx};
 use fl_doc::jv::{list, s};
 use fl_doc::path;
 use fl_doc::pose::shown_drawing;
@@ -42,6 +42,8 @@ pub enum Way {
     Box,
     Lasso,
     Polygon,
+    /// A polygon whose sides cling to the outlines of the shapes.
+    Magnetic,
 }
 
 impl Way {
@@ -50,6 +52,7 @@ impl Way {
             "select" => Way::Box,
             "select-lasso" => Way::Lasso,
             "select-polygon" => Way::Polygon,
+            "select-magnetic" => Way::Magnetic,
             _ => return None,
         })
     }
@@ -106,6 +109,14 @@ struct Gesture {
     parts: PartMap,
     /// Shift+drag: the points that were already picked, which a new drag adds to.
     base_pick: PartMap,
+    /// The Magnetic way: the trace, whose fastened points are `lasso`.
+    mag: Option<Box<super::magnetic::MagneticTrace>>,
+    /// The picked shapes as one list shared for the whole move (made when the move starts), for the live picture.
+    shared: Option<Rc<Vec<Value>>>,
+    /// What a move pulls onto, worked out once per gesture: with and without Ctrl held.
+    pulls: RefCell<[Option<crate::app::snap::MovePulls>; 2]>,
+    /// The same for a resize, which pulls the corner you hold.
+    corner_pulls: RefCell<[Option<PtPulls>; 2]>,
 }
 
 /// The points picked on their own (just the bit you went round), for the selection as it is now.
@@ -136,6 +147,28 @@ pub struct SelectState {
     asking: Vec<Asking>,
     /// What each shape of the drawing is hit on, kept while the drawing is what it was.
     hits: Option<(u64, String, HitIndex)>,
+    /// What the overlay works out of the picked shapes (their boxes), kept while they are what they were.
+    base: Option<(BaseKey, OverlayBase)>,
+}
+
+/// What a picked shape's boxes were worked out for.
+#[derive(PartialEq)]
+struct BaseKey {
+    version: u64,
+    loads: u64,
+    drawing: String,
+    selection: Vec<String>,
+    parts: PartMap,
+    gesture: Option<(Mode, u64, u64)>,
+    cut: bool,
+}
+
+/// The picked shapes' boxes and picked points, the same from frame to frame until the drawing or the pick changes.
+struct OverlayBase {
+    count: usize,
+    b0: Option<ShapeBox>,
+    each: Vec<ShapeBox>,
+    points: Vec<Pt>,
 }
 
 fn snap_cx<'a>(store: &'a fl_doc::store::Store, selection: &'a [String], settings: &'a crate::app::snap::SnapSettings, kinds: &'a fl_doc::shape_kinds::ShapeKinds) -> SnapCx<'a> {
@@ -152,7 +185,8 @@ fn pick_ids(shapes: &[Value], base: &[String], pick: &ScopedPick) -> Vec<String>
 fn clone_base(g: &Gesture) -> Gesture {
     Gesture {
         mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Vec::new(), bounds: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
-        base: g.base.clone(), moved: false, lasso: None, open: false, marks: Vec::new(), poly: false, m: None, hide: None, serial: 0, page: None, parts: PartMap::new(), base_pick: g.base_pick.clone(),
+        base: g.base.clone(), moved: false, lasso: None, open: false, marks: Vec::new(), poly: false, m: None, hide: None, serial: 0, page: None, parts: PartMap::new(), base_pick: g.base_pick.clone(), mag: None, shared: None, pulls: RefCell::new([None, None]),
+            corner_pulls: RefCell::new([None, None]),
     }
 }
 
@@ -165,6 +199,11 @@ fn handle_box(b: ShapeBox, parts: &PartMap, zoom: f64) -> ShapeBox {
 }
 
 impl SelectState {
+    /// A lasso or polygon is left open, waiting for its next corner (Undo takes the last one back).
+    pub fn lasso_open(&self) -> bool {
+        self.g.as_ref().is_some_and(|g| g.open && g.lasso.is_some())
+    }
+
     pub fn busy(&self) -> bool {
         self.g.is_some()
     }
@@ -235,6 +274,13 @@ impl Draw {
             if pts.len() >= 3 && (e.x - pts[0].0).hypot(e.y - pts[0].1) * zoom <= CLOSE_PX {
                 return self.finish_lasso(cx);
             }
+            // The magnetic lasso fastens a point on the edge it clings to.
+            if let Some(m) = g.mag.as_mut() {
+                m.place((e.x, e.y), reach_of(self.cling, zoom), zoom);
+                g.lasso = Some(m.pts.clone());
+                self.live_changed = true;
+                return;
+            }
             pts.push((e.x, e.y));
             // A polygon keeps waiting for the next corner. An Alt lasso waits for the next Alt as you let go.
             g.open = g.poly;
@@ -255,6 +301,8 @@ impl Draw {
         let selection = cx.store.ui().selection.clone();
         let shapes: &[Value] = list(&d, "shapes");
         // Part of a merged shape picked with a box: the part is what is selected, and the page is the drawing with it lifted out.
+        // The magnetic lasso starts at an outline, so a click on a shape begins a trace instead of picking the shape up.
+        let magnetic = way == Way::Magnetic;
         let cut = self.pending_cut(cx.store).map(|c| (c.lifted.clone(), Rc::new(c.page())));
         let originals = match &cut {
             Some((lifted, _)) => lifted.clone(),
@@ -263,6 +311,7 @@ impl Draw {
         let parts = if cut.is_some() { PartMap::new() } else { self.sel.current_parts(&did, &selection) };
         let bounds = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &originals) } else { picked_bounds(cx.store.doc(), &self.kinds, &originals, &parts) };
         let zoom = cx.zoom;
+        let outlines = magnetic.then(|| super::magnetic::Outlines::new(cx.store.doc(), shapes));
         let base = |bounds: Option<ShapeBox>, originals: Vec<Value>| Gesture {
             mode: Mode::Marquee,
             start: (e.x, e.y),
@@ -285,6 +334,10 @@ impl Draw {
             page: cut.as_ref().map(|c| c.1.clone()),
             parts: parts.clone(),
             base_pick: PartMap::new(),
+            mag: None,
+            shared: None,
+            pulls: RefCell::new([None, None]),
+            corner_pulls: RefCell::new([None, None]),
         };
         if let Some(b) = bounds {
             // Handles sit round the picked points, not on them, so a corner you picked can still be grabbed.
@@ -299,14 +352,14 @@ impl Draw {
             }
         }
         // A click on a point you picked grabs it, even where the shape's own line is a little way off.
-        if !e.shift && !parts.is_empty() && near_picked_point(shapes, &parts, e, zoom) {
+        if !e.shift && !magnetic && !parts.is_empty() && near_picked_point(shapes, &parts, e, zoom) {
             let mut g = base(bounds, originals);
             g.mode = Mode::Move;
             self.sel.g = Some(g);
             return;
         }
         // A click on the lifted part moves it.
-        if let (Some((lifted, _)), false) = (&cut, e.shift) {
+        if let (Some((lifted, _)), false) = (&cut, e.shift || magnetic) {
             let doc = cx.store.doc();
             if HitIndex::new(doc, &self.kinds, lifted).top_at(lifted, doc, &self.kinds, e.x, e.y, HIT_TOL / zoom).is_some() {
                 let mut g = base(bounds, originals);
@@ -318,7 +371,7 @@ impl Draw {
         if cut.is_some() {
             self.sel.cut = None;
         }
-        let hit = self.top_hit(cx.store, &d, e.x, e.y, HIT_TOL / zoom);
+        let hit = if magnetic { None } else { self.top_hit(cx.store, &d, e.x, e.y, HIT_TOL / zoom) };
         if let Some(hi) = hit {
             let hid = s(&shapes[hi], "id").unwrap_or("").to_string();
             let mut ids: Vec<String> = if cut.is_some() { Vec::new() } else { selection.clone() };
@@ -361,9 +414,19 @@ impl Draw {
                 self.hints.push(format!("That's on \"{name}\", which is locked. Unlock it in the timeline to select it."));
             }
         }
-        let poly = way == Way::Polygon;
-        let lasso = (way == Way::Lasso || poly).then(|| vec![(e.x, e.y)]);
+        let poly = way == Way::Polygon || magnetic;
+        let mut mag = None;
+        if let Some(outlines) = outlines {
+            let mut m = super::magnetic::MagneticTrace::new(outlines);
+            m.begin((e.x, e.y), reach_of(self.cling, zoom));
+            mag = Some(Box::new(m));
+        }
+        let lasso = match &mag {
+            Some(m) => Some(m.pts.clone()),
+            None => (way == Way::Lasso || poly).then(|| vec![(e.x, e.y)]),
+        };
         let mut g = base(bounds, Vec::new());
+        g.mag = mag;
         g.base = if e.shift { selection } else { Vec::new() };
         g.lasso = lasso;
         g.open = poly;
@@ -404,7 +467,10 @@ impl Draw {
         g.cur = *e;
         if let Some(pts) = g.lasso.as_mut() {
             // The lasso picks when it closes; until then it's just a line.
-            if !g.open {
+            if let Some(m) = g.mag.as_mut() {
+                m.move_to((e.x, e.y), reach_of(self.cling, zoom), zoom);
+                *pts = m.pts.clone();
+            } else if !g.open {
                 lasso_point(pts, (e.x, e.y), zoom);
             }
             self.live_changed = true;
@@ -470,7 +536,11 @@ impl Draw {
                 }
                 if snap {
                     let (lock_x, lock_y) = (g.cur.shift && dx == 0.0, g.cur.shift && dy == 0.0);
-                    let (d, _) = snap_move(&sc, g.bounds, dx, dy, zoom, g.cur.modifier);
+                    // What it pulls onto stays the same for the whole drag, so it is looked up once.
+                    let slot = usize::from(g.cur.modifier);
+                    let mut pulls = g.pulls.borrow_mut();
+                    let p = pulls[slot].get_or_insert_with(|| move_pulls(&sc, g.cur.modifier));
+                    let (d, _) = snap_move_with(p, self.snap.snap_distance, g.bounds, dx, dy, zoom);
                     dx = if lock_x { 0.0 } else { d.0 };
                     dy = if lock_y { 0.0 } else { d.1 };
                 }
@@ -478,7 +548,14 @@ impl Draw {
             }
             Mode::Scale => match (g.bounds, g.handle) {
                 (Some(b), Some(h)) if h != Handle::Rotate => {
-                    let p = if snap { snap_pt(&sc, (g.cur.x, g.cur.y), zoom, g.cur.modifier, true, None).0 } else { (g.cur.x, g.cur.y) };
+                    let p = if snap {
+                        let slot = usize::from(g.cur.modifier);
+                        let mut pulls = g.corner_pulls.borrow_mut();
+                        let pp = pulls[slot].get_or_insert_with(|| pt_pulls(&sc, g.cur.modifier, true));
+                        snap_pt_with(pp, self.snap.snap_distance, (g.cur.x, g.cur.y), zoom, None).0
+                    } else {
+                        (g.cur.x, g.cur.y)
+                    };
                     scale_matrix_for_handle(&b, h, p.0, p.1, g.cur.shift, g.cur.alt)
                 }
                 _ => IDENTITY,
@@ -491,19 +568,30 @@ impl Draw {
         }
     }
 
+    /// A press that may turn into a drag of the picked shapes looks up what the move pulls onto now, while nothing is moving yet, so the
+    /// first frame of the drag does not.
+    pub(super) fn prime_move(&mut self, cx: &Cx) {
+        if self.sel.g.as_ref().is_some_and(|g| g.mode == Mode::Move && g.lasso.is_none() && g.originals.len() > 20) {
+            let _ = self.gesture_matrix(cx, true);
+        }
+    }
+
     fn update_preview(&mut self, cx: &mut Cx) {
         let zoom = cx.zoom;
         let Some(g) = &self.sel.g else { return };
         if !g.moved && (g.cur.x - g.start.0).hypot(g.cur.y - g.start.1) * zoom < DRAG_PX {
             return;
         }
+        let _p = crate::app::prof::span("move.matrix");
         let m = self.gesture_matrix(cx, true);
+        drop(_p);
         self.live_gen += 1;
         let serial_now = self.live_gen;
         let g = self.sel.g.as_mut().expect("held");
         if !g.moved {
             // The first frame of a move: the page without the moved shapes, once.
             g.hide = Some(Rc::new(g.originals.iter().filter_map(|o| s(o, "id").map(String::from)).collect()));
+            g.shared = Some(Rc::new(g.originals.clone()));
             g.serial = serial_now;
         }
         g.moved = true;
@@ -511,16 +599,37 @@ impl Draw {
         self.live_changed = true;
     }
 
-    /// The drawing as it would be if the gesture landed now, for the canvas to show while it goes on.
-    pub(super) fn select_live(&self, store: &fl_doc::store::Store) -> Option<Live> {
+    /// The drawing as it would be if the gesture landed now, for the canvas to show while it goes on. A plain move of whole shapes
+    /// (`fits` says the canvas can slide a picture of them) keeps the shapes as they were picked and only says how far they went, so
+    /// nothing is made again as it goes.
+    pub(super) fn select_live(&self, store: &fl_doc::store::Store, fits: &dyn Fn(&ShapeBox) -> bool) -> Option<Live> {
         let g = self.sel.g.as_ref()?;
         let m = g.m?;
         if g.mode == Mode::Marquee || !g.moved {
             return None;
         }
+        if let (Mode::Move, true, Some(b), Some(shared)) = (g.mode, g.parts.is_empty(), g.bounds, &g.shared) {
+            if m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 && fits(&b) {
+                return Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, page: g.page.clone(), moved: shared.clone(), bounds: b, shift: Some((m[4], m[5])) });
+            }
+        }
+        let _p = crate::app::prof::span("live.transform");
         let moved: Vec<Value> = g.originals.iter().map(|o| transform_picked(store.doc(), &self.kinds, o, &m, &g.parts)).collect();
-        let bounds = shapes_bounds(store.doc(), &self.kinds, &moved)?;
-        Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, page: g.page.clone(), moved, bounds })
+        drop(_p);
+        let _p = crate::app::prof::span("live.bounds");
+        // A whole selection resized or turned: the box it was in, carried by the same matrix and given some room, which covers it
+        // without working every shape's outline out again on every frame.
+        let bounds = match g.bounds {
+            Some(b) if g.parts.is_empty() && g.mode != Mode::Move && moved.len() > 8 => {
+                let q = quad(&b, &m);
+                let (x0, x1) = q.iter().fold((f64::MAX, f64::MIN), |(a, z), p| (a.min(p.0), z.max(p.0)));
+                let (y0, y1) = q.iter().fold((f64::MAX, f64::MIN), |(a, z), p| (a.min(p.1), z.max(p.1)));
+                let room = 0.1 * (x1 - x0).max(y1 - y0);
+                ShapeBox { x: x0 - room, y: y0 - room, w: x1 - x0 + 2.0 * room, h: y1 - y0 + 2.0 * room }
+            }
+            _ => shapes_bounds(store.doc(), &self.kinds, &moved)?,
+        };
+        Some(Live::Moved { drawing_id: g.drawing_id.clone(), serial: g.serial, hide: g.hide.clone()?, page: g.page.clone(), moved: Rc::new(moved), bounds, shift: None })
     }
 
     pub(super) fn select_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
@@ -576,7 +685,10 @@ impl Draw {
     fn finish_lasso(&mut self, cx: &mut Cx) {
         let Some(s_) = self.sel.g.take() else { return };
         self.live_changed = true;
-        let pts = s_.lasso.clone().unwrap_or_default();
+        let pts = match &s_.mag {
+            Some(m) => m.outline(),
+            None => s_.lasso.clone().unwrap_or_default(),
+        };
         if pts.len() < 3 {
             return;
         }
@@ -675,10 +787,19 @@ impl Draw {
     }
 
     /// Takes the last corner of an open polygon or lasso back (Backspace). At the first one, it lets go of the whole thing.
-    pub fn back_open_lasso(&mut self) -> bool {
+    pub fn back_open_lasso(&mut self, zoom: f64) -> bool {
+        let reach = reach_of(self.cling, zoom);
         let Some(g) = self.sel.g.as_mut().filter(|g| g.open && g.lasso.is_some()) else { return false };
         let pts = g.lasso.as_mut().expect("checked");
-        let keep = if g.poly {
+        let keep = if let Some(m) = g.mag.as_mut() {
+            // A magnetic trace takes back its last fastened stretch, and carries on from the pointer.
+            let kept = m.back();
+            if kept {
+                m.move_to((g.cur.x, g.cur.y), reach, zoom);
+                *pts = m.pts.clone();
+            }
+            kept
+        } else if g.poly {
             if pts.len() <= 1 {
                 false
             } else {
@@ -705,8 +826,14 @@ impl Draw {
     /// What the pointer looks like over the canvas with a selection tool: a resize arrow on a handle, a move cross over a shape.
     pub(super) fn select_hover(&mut self, e: &ToolPointer, cx: &mut Cx) -> Cursor {
         if self.sel.g.as_ref().is_some_and(|g| g.open) {
+            let reach = reach_of(self.cling, cx.zoom);
             if let Some(g) = self.sel.g.as_mut() {
                 g.cur = *e;
+                // The magnetic trace follows the pointer to the edge it is near.
+                if let Some(m) = g.mag.as_mut() {
+                    m.move_to((e.x, e.y), reach, cx.zoom);
+                    g.lasso = Some(m.pts.clone());
+                }
             }
             self.live_changed = true;
             return Cursor::Crosshair;
@@ -744,8 +871,10 @@ impl Draw {
         if ids.is_empty() {
             return;
         }
+        // Looked up by id, so thousands of shapes picked cost what they should.
+        let by_id: HashMap<String, Matrix> = ids.iter().cloned().collect();
         if super::is_merge(cx.store) {
-            let moved: Vec<Value> = originals.iter().filter_map(|o| ids.iter().find(|(id, _)| Some(id.as_str()) == s(o, "id")).map(|(_, mm)| transform_picked(cx.store.doc(), &self.kinds, o, mm, parts))).collect();
+            let moved: Vec<Value> = originals.iter().filter_map(|o| by_id.get(s(o, "id")?).map(|mm| transform_picked(cx.store.doc(), &self.kinds, o, mm, parts))).collect();
             // Part of a merged shape picked with a box lands from the drawing as it is cut.
             let before = match self.pending_cut(cx.store) {
                 Some(c) => c.shapes.clone(),
@@ -768,11 +897,14 @@ impl Draw {
         let parts = parts.clone();
         let co = coalesce.map(String::from);
         // Only the shapes that move are put aside and compared, so a drawing of thousands costs what the few do.
+        let _p = crate::app::prof::span("land.prebuilt");
         let prebuilt: Option<HashMap<String, Value>> = (!in_between_aware).then(|| {
             // The shapes as they were picked, moved now (Nudge and Flip): what lands is these, whatever the frame turns out to hold.
-            originals.iter().filter_map(|o| ids.iter().find(|(id, _)| Some(id.as_str()) == s(o, "id")).map(|(id, mm)| (id.clone(), transform_picked(cx.store.doc(), &self.kinds, o, mm, &parts)))).collect()
+            originals.iter().filter_map(|o| by_id.get_key_value(s(o, "id")?).map(|(id, mm)| (id.clone(), transform_picked(cx.store.doc(), &self.kinds, o, mm, &parts)))).collect()
         });
+        drop(_p);
         self.edit_with(cx, label, co, Then::Nothing, move |d, t| {
+            let _p = crate::app::prof::span("land.recipe");
             // Worked out on the drawing as the edit finds it (a new key is made first when the frame asks for one), so mid-tween the same
             // change is made to what the frame holds.
             let k = super::kinds::kinds();
@@ -786,7 +918,7 @@ impl Draw {
                         let next = match &prebuilt {
                             Some(repl) => repl.get(id)?.clone(),
                             None => {
-                                let (_, mm) = ids.iter().find(|(x, _)| x == id)?;
+                                let mm = by_id.get(id)?;
                                 transform_picked(d.doc(), &k, sh, mm, &parts)
                             }
                         };
@@ -820,6 +952,11 @@ impl MatrixFor {
 }
 
 /// Adds a point to a lasso if it's far enough from the last one.
+/// How far (document pixels) the magnetic lasso reaches for an outline, from the cling setting (`clingReach`).
+fn reach_of(cling: f64, zoom: f64) -> f64 {
+    (3.0 + cling.round().clamp(1.0, 10.0) * 3.0) / zoom
+}
+
 fn lasso_point(pts: &mut Vec<Pt>, p: Pt, zoom: f64) {
     if pts.last().is_none_or(|l| (p.0 - l.0).hypot(p.1 - l.1) * zoom >= STEP_PX) {
         pts.push(p);
@@ -835,9 +972,17 @@ fn near_picked_point(shapes: &[Value], parts: &PartMap, e: &ToolPointer, zoom: f
 /// The marquee box, the lasso so far and the selection's own box, for the canvas to draw over the page.
 pub struct Overlay {
     pub marquee: Option<ShapeBox>,
-    pub lasso: Option<(Vec<Pt>, Option<Pt>)>,
+    pub lasso: Option<LassoMarks>,
     /// The box round the selection (as it would land), the handles on it, and a box for each when there are several.
     pub frame: Option<SelectionFrame>,
+}
+
+/// The lasso as it stands: its points, the line from the last one to the pointer while it is left open (one or several points), and the
+/// edge point a magnetic trace holds.
+pub struct LassoMarks {
+    pub pts: Vec<Pt>,
+    pub rubber: Option<Vec<Pt>>,
+    pub cling: Option<Pt>,
 }
 
 pub struct SelectionFrame {
@@ -863,33 +1008,60 @@ impl Draw {
         let now_parts = drawing.as_ref().map(|d| self.sel.current_parts(s(d, "id").unwrap_or(""), &selection)).unwrap_or_default();
         let g = self.sel.g.as_ref();
         let marquee = g.filter(|g| g.mode == Mode::Marquee && g.lasso.is_none()).map(|g| rect_from_points(g.start, (g.cur.x, g.cur.y)));
-        let lasso = g.and_then(|g| g.lasso.as_ref().map(|p| (p.clone(), g.open.then_some((g.cur.x, g.cur.y)))));
+        // A magnetic trace shows the stretch along the edge it is clinging to, where the others show a straight line to the pointer.
+        let lasso = g.and_then(|g| {
+            g.lasso.as_ref().map(|p| {
+                let rubber = match (&g.mag, g.open) {
+                    (_, false) => None,
+                    (Some(m), true) if m.target.is_some() => Some(m.tail.clone()),
+                    (_, true) => Some(vec![(g.cur.x, g.cur.y)]),
+                };
+                LassoMarks { pts: p.clone(), rubber, cling: g.mag.as_ref().and_then(|m| m.target) }
+            })
+        });
         let mut out = Overlay { marquee, lasso, frame: None };
         let Some(d) = drawing else { return out };
-        let (sel, parts, b0) = match g.filter(|g| g.mode != Mode::Marquee) {
-            Some(g) => (g.originals.clone(), g.parts.clone(), g.bounds),
-            None => match self.pending_cut(store) {
-                Some(c) => {
-                    let sel = c.lifted.clone();
-                    let b = shapes_bounds(store.doc(), &self.kinds, &sel);
-                    (sel, PartMap::new(), b)
-                }
-                None => {
-                    let sel = selected_on(&d, &selection);
-                    let b = picked_bounds(store.doc(), &self.kinds, &sel, &now_parts);
-                    (sel, now_parts, b)
-                }
-            },
+        let in_gesture = g.filter(|g| g.mode != Mode::Marquee);
+        let cut = if in_gesture.is_some() { None } else { self.pending_cut(store) };
+        let parts_now: &PartMap = in_gesture.map_or(&now_parts, |g| &g.parts);
+        let key = BaseKey {
+            version: store.version,
+            loads: store.loads,
+            drawing: s(&d, "id").unwrap_or("").to_string(),
+            selection: selection.clone(),
+            parts: parts_now.clone(),
+            gesture: in_gesture.map(|g| (g.mode, g.start.0.to_bits(), g.start.1.to_bits())),
+            cut: cut.is_some(),
         };
+        if self.sel.base.as_ref().is_none_or(|(k, _)| *k != key) {
+            let _p = crate::app::prof::span("overlay.boxes");
+            let (sel, b0): (Vec<Value>, Option<ShapeBox>) = match in_gesture {
+                Some(g) => (g.originals.clone(), g.bounds),
+                None => match cut {
+                    Some(c) => (c.lifted.clone(), shapes_bounds(store.doc(), &self.kinds, &c.lifted)),
+                    None => {
+                        let sel = selected_on(&d, &selection);
+                        let b = picked_bounds(store.doc(), &self.kinds, &sel, parts_now);
+                        (sel, b)
+                    }
+                },
+            };
+            let each = if sel.len() > 1 { sel.iter().filter(|v| !parts_now.contains_key(s(v, "id").unwrap_or(""))).map(|v| fl_doc::shape_geom::shape_bounds(store.doc(), &self.kinds, v)).collect() } else { Vec::new() };
+            let points = sel.iter().flat_map(|v| parts_now.get(s(v, "id").unwrap_or("")).map(|keys| super::pick::shape_points(v).into_iter().filter(|p| keys.contains(&p.0)).map(|p| (p.1, p.2)).collect::<Vec<_>>()).unwrap_or_default()).collect();
+            self.sel.base = Some((key, OverlayBase { count: sel.len(), b0, each, points }));
+        }
+        let base = &self.sel.base.as_ref().expect("just made").1;
+        let (b0, count) = (base.b0, base.count);
+        let parts = parts_now;
         let Some(b0) = b0 else { return out };
-        if sel.is_empty() {
+        if count == 0 {
             return out;
         }
-        let in_gesture = g.is_some_and(|g| g.mode == Mode::Scale || g.mode == Mode::Rotate);
-        let b = if in_gesture { b0 } else { handle_box(b0, &parts, zoom) };
+        let in_gesture = in_gesture.is_some_and(|g| g.mode == Mode::Scale || g.mode == Mode::Rotate);
+        let b = if in_gesture { b0 } else { handle_box(b0, parts, zoom) };
         let m = g.filter(|g| g.mode != Mode::Marquee && g.moved).and_then(|g| g.m).unwrap_or(IDENTITY);
-        let each = if sel.len() > 1 { sel.iter().filter(|v| !parts.contains_key(s(v, "id").unwrap_or(""))).map(|v| quad(&fl_doc::shape_geom::shape_bounds(store.doc(), &self.kinds, v), &m)).collect() } else { Vec::new() };
-        let points = sel.iter().flat_map(|v| parts.get(s(v, "id").unwrap_or("")).map(|keys| super::pick::shape_points(v).into_iter().filter(|p| keys.contains(&p.0)).map(|p| apply(&m, p.1, p.2)).collect::<Vec<_>>()).unwrap_or_default()).collect();
+        let each = base.each.iter().map(|b| quad(b, &m)).collect();
+        let points = base.points.iter().map(|p| apply(&m, p.0, p.1)).collect();
         use super::handles::{handle_point, Handle as H};
         let hp = |h| handle_point(&b, h, zoom);
         let top = apply(&m, hp(H::Rotate).0, b.y);

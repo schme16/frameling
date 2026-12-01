@@ -69,14 +69,14 @@ pub fn mode_of(name: Option<&str>) -> Mode {
 
 /// A layer or a folder in the plan.
 #[derive(Debug)]
-pub(crate) enum PNode<'a> {
+pub enum PNode<'a> {
     Layer(&'a Value),
     Folder { folder: &'a Value, steps: Vec<PStep<'a>>, isolate: bool },
 }
 
 /// One step of a level: draw something (with the layers clipped to it), or cut with a mask.
 #[derive(Debug)]
-pub(crate) enum PStep<'a> {
+pub enum PStep<'a> {
     Draw { node: PNode<'a>, clips: Vec<&'a Value> },
     Mask(&'a Value),
 }
@@ -100,16 +100,21 @@ fn entry(l: &Value) -> Entry<'_> {
 
 /// `buildPlan`: the layer tree as steps. `include_hidden` draws layers and folders that are switched off.
 pub(crate) fn build_plan<'a>(nodes: &[TreeNode<'a>], include_hidden: bool) -> Vec<PStep<'a>> {
-    let include = |l: &Value| include_hidden || jv::has(l, "visible");
+    build_plan_with(nodes, &|l: &Value| include_hidden || jv::has(l, "visible"), include_hidden)
+}
+
+/// `buildPlan(doc, include, includeHiddenFolders)`: the plan with the caller's say on which layers are drawn at all (a layer's
+/// own visibility, reference layers, the camera). A folder that is switched off hides everything in it, unless `include_hidden_folders`.
+pub fn build_plan_with<'a>(nodes: &[TreeNode<'a>], include: &dyn Fn(&Value) -> bool, include_hidden_folders: bool) -> Vec<PStep<'a>> {
     let entries: Vec<Entry<'a>> = nodes
         .iter()
         .map(|n| match n {
             TreeNode::Layer { layer, .. } => entry(layer),
             TreeNode::Folder { folder, children, .. } => {
-                if !include(folder) {
+                if !(include_hidden_folders || jv::has(folder, "visible")) {
                     return Entry::Hidden;
                 }
-                let steps = build_plan(children, include_hidden);
+                let steps = build_plan_with(children, include, include_hidden_folders);
                 if steps.is_empty() {
                     Entry::Hidden
                 } else {

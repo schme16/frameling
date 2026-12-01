@@ -20,6 +20,25 @@ pub enum Footprint {
 }
 
 impl Draw {
+    /// Where the mirror lines stand on a pixel layer, in document pixels: the line down (x), the line across (y), and the page's size.
+    pub fn pixel_mirror_lines(&self, store: &Store) -> Option<(Option<f64>, Option<f64>, f64, f64)> {
+        use fl_pixel::ink::Symmetry;
+        let o = &self.px.opts;
+        if o.symmetry == Symmetry::Off {
+            return None;
+        }
+        let (li, _) = super::super::edit::active_layer(store.doc(), store.ui().active_layer_id.as_deref());
+        let layer = fl_doc::jv::list(store.doc(), "layers").get(li?)?;
+        if s(layer, "kind") != Some("pixel") {
+            return None;
+        }
+        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let (gw, gh) = super::super::dab::pixel_grid(store.doc(), layer);
+        let x = matches!(o.symmetry, Symmetry::H | Symmetry::Both).then(|| o.axis_x.unwrap_or(gw as f64 / 2.0) * ps);
+        let y = matches!(o.symmetry, Symmetry::V | Symmetry::Both).then(|| o.axis_y.unwrap_or(gh as f64 / 2.0) * ps);
+        Some((x, y, gw as f64 * ps, gh as f64 * ps))
+    }
+
     /// The footprint of the pixel tool in hand at the pointer, or none (not on a pixel layer, or not a pixel tool).
     pub fn pixel_cursor(&self, store: &Store, tool: &str) -> Option<Footprint> {
         let (hx, hy) = self.hover?;

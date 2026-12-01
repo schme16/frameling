@@ -102,7 +102,7 @@ pub struct BlobCopy {
 impl BlobCopy {
     /// Puts the bytes where the request says.
     pub fn apply(&self, blobs: &mut Blobs) {
-        let bytes = self.from.as_ref().and_then(|f| blobs.get(f).cloned()).unwrap_or_default();
+        let bytes = self.from.as_ref().and_then(|f| blobs.get_shared(f).cloned()).unwrap_or_default();
         blobs.insert(self.to.clone(), bytes);
     }
 }

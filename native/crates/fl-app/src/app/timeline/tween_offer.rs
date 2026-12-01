@@ -1,8 +1,12 @@
 //! The offer of in-betweens (`src/timeline/tweenOffer.ts`): click a frame between two keys and a small offer to make them appears on
 //! that span. Detection is pure; what is offered and what was turned down is a little state the grid draws.
 //!
-//! Making the in-betweens needs the symbols part of the native app, which is not here yet, so the offer is drawn with its buttons
-//! greyed and says so. Everything up to that point is the same as today's: when it shows, where, and when it goes away.
+//! Making the in-betweens is still to come, and it is a day or two, not a one-liner: `makeTween` (`src/symbols/ops.ts`) wraps a plain
+//! drawing in a symbol first (`makeSymbol`, `wrapIfPlain`; `shape_geom::shapes_bounds` and `symbols::new_instance` are
+//! already here), cuts or adds the end key, and for pixel layers goes through `makePixelSymbol` (trim the pixels, make a symbol with a
+//! pixel layer inside, put the instance on a vector layer in the same place). The offer chip itself (`TweenOfferView` in `Grid.tsx`:
+//! where it sits, the two buttons, closing when the playhead leaves the span) is not drawn here yet either. The detection below is
+//! the same as today's and held to its goldens.
 
 use fl_doc::jv::{has, list, s, s_or_empty, truthy};
 use fl_doc::symbols::is_instance;

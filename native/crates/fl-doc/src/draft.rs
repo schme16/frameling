@@ -59,6 +59,10 @@ pub struct Draft<'a> {
     doc: &'a mut Value,
     /// Places the recipe asked to change, each with its value from before. Never one inside another.
     saved: Vec<(Vec<Seg>, Value)>,
+    /// `saved` by place, so a recipe that changes thousands of places (a big selection moved) is not asked "is this one inside
+    /// another?" of each of them: the places, and how many of them lie at or below each place.
+    saved_at: std::collections::HashSet<Vec<String>>,
+    saved_below: std::collections::HashMap<Vec<String>, u32>,
     /// Keys put in or taken out by [`Draft::put_key`], each with what it held before (None: it was not there).
     keyed: Vec<(Vec<Seg>, Option<Value>)>,
     /// Items added at the end of an array by [`Draft::append`], each with the length the array had before.
@@ -67,7 +71,29 @@ pub struct Draft<'a> {
 
 impl<'a> Draft<'a> {
     pub fn new(doc: &'a mut Value) -> Self {
-        Draft { doc, saved: Vec::new(), keyed: Vec::new(), appended: Vec::new() }
+        Draft { doc, saved: Vec::new(), saved_at: Default::default(), saved_below: Default::default(), keyed: Vec::new(), appended: Vec::new() }
+    }
+
+    /// Is this place at or inside one the recipe already asked for?
+    fn inside_saved(&self, path: &[Seg]) -> bool {
+        if self.saved_at.is_empty() {
+            return false;
+        }
+        let key: Vec<String> = path.iter().map(Seg::as_key).collect();
+        (0..=key.len()).any(|n| self.saved_at.contains(&key[..n]))
+    }
+
+    fn note_saved(&mut self, path: &[Seg], add: bool) {
+        let key: Vec<String> = path.iter().map(Seg::as_key).collect();
+        if add {
+            self.saved_at.insert(key.clone());
+        } else {
+            self.saved_at.remove(&key);
+        }
+        for n in 0..=key.len() {
+            let c = self.saved_below.entry(key[..n].to_vec()).or_insert(0);
+            *c = if add { *c + 1 } else { c.saturating_sub(1) };
+        }
     }
 
     /// The document as the recipe has left it so far.
@@ -85,13 +111,15 @@ impl<'a> Draft<'a> {
         // Inside a key the recipe put in or took out with `put_key`: that key's final value is what the patches say, so what is
         // changed inside it afterwards is already covered (putting it aside as well would add the change twice).
         let in_keyed = self.keyed.iter().any(|(p, _)| starts_with(path, p));
-        if !in_keyed && !self.saved.iter().any(|(p, _)| starts_with(path, p)) {
+        if !in_keyed && !self.inside_saved(path) {
             let mut old = get(self.doc, path)?.clone();
             // Places inside this one that were changed already: their values from before go back into the copy.
             let mut i = 0;
-            while i < self.saved.len() {
+            let any_below = self.saved_below.get(&path.iter().map(Seg::as_key).collect::<Vec<_>>()).is_some_and(|c| *c > 0);
+            while any_below && i < self.saved.len() {
                 if starts_with(&self.saved[i].0, path) {
                     let (p, v) = self.saved.swap_remove(i);
+                    self.note_saved(&p, false);
                     if let Some(slot) = get_mut(&mut old, &p[path.len()..]) {
                         *slot = v;
                     }
@@ -119,6 +147,7 @@ impl<'a> Draft<'a> {
                     i += 1;
                 }
             }
+            self.note_saved(path, true);
             self.saved.push((path.to_vec(), old));
         }
         get_mut(self.doc, path)
@@ -146,7 +175,7 @@ impl<'a> Draft<'a> {
     pub fn put_key(&mut self, parent: &[Seg], key: &str, value: Option<Value>) -> bool {
         let mut path = parent.to_vec();
         path.push(Seg::Key(key.to_string()));
-        let inside_saved = self.saved.iter().any(|(p, _)| starts_with(&path, p));
+        let inside_saved = self.inside_saved(&path);
         let Some(Value::Object(o)) = get_mut(self.doc, parent) else { return false };
         let old = o.get(key).cloned();
         match value {
@@ -168,7 +197,7 @@ impl<'a> Draft<'a> {
     /// no array there.
     pub fn append(&mut self, parent: &[Seg], value: Value) -> bool {
         // Inside a place the recipe already asked for, the final comparison sees it.
-        let covered = self.saved.iter().any(|(p, _)| starts_with(parent, p)) || self.keyed.iter().any(|(p, _)| starts_with(parent, p));
+        let covered = self.inside_saved(parent) || self.keyed.iter().any(|(p, _)| starts_with(parent, p));
         let Some(Value::Array(a)) = get_mut(self.doc, parent) else { return false };
         let before = a.len();
         a.push(value);

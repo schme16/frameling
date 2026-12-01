@@ -236,6 +236,58 @@ fn the_tools_make_the_same_steps_as_todays() {
                         run.draw.shape.line.arrow_end = Some(v);
                     }
                 }
+                "key" => {
+                    run.store.set_ui_with(|ui| ui.tool = a["tool"].as_str().unwrap().to_string());
+                    let (mut cx, draw) = run.cx(1.0);
+                    match a["key"].as_str().unwrap() {
+                        "Backspace" => {
+                            draw.back_open_lasso(1.0);
+                        }
+                        _ => {
+                            draw.close_open_lasso(&mut cx);
+                        }
+                    }
+                    run.settle();
+                }
+                "cling" => run.draw.cling = a["value"].as_f64().unwrap(),
+                "mirror" => {
+                    let p = &a["patch"];
+                    if let Some(k) = p.get("symmetry").and_then(Value::as_str) {
+                        run.draw.mirror.mode = mirror::Mode::of(k);
+                    }
+                    for (k, slot) in [("vectorAxisX", &mut run.draw.mirror.axis_x), ("vectorAxisY", &mut run.draw.mirror.axis_y)] {
+                        if let Some(v) = p.get(k) {
+                            *slot = v.as_f64();
+                        }
+                    }
+                }
+                "style" => {
+                    use crate::app::draw::restyle::StyleReq;
+                    let v = a["value"].as_str().unwrap().to_string();
+                    let req = match a["kind"].as_str().unwrap() {
+                        "dash" => {
+                            run.draw.shape.line.line_dash = Some(v.clone());
+                            StyleReq::Dash(v)
+                        }
+                        "width" => {
+                            run.draw.shape.line.line_width = Some(v.clone());
+                            StyleReq::Width(v)
+                        }
+                        "arrowStart" => {
+                            run.draw.shape.line.arrow_start = Some(v.clone());
+                            StyleReq::Arrow { start: true, head: v }
+                        }
+                        _ => {
+                            run.draw.shape.line.arrow_end = Some(v.clone());
+                            StyleReq::Arrow { start: false, head: v }
+                        }
+                    };
+                    {
+                        let (mut cx, draw) = run.cx(1.0);
+                        draw.style_selected(&mut cx, &req);
+                    }
+                    run.settle();
+                }
                 "penTool" => {
                     let t = run.pen.tool_mut(a["id"].as_str().unwrap()).unwrap();
                     for (k, v) in a["patch"].as_object().unwrap() {
@@ -399,7 +451,9 @@ fn the_line_in_progress_is_a_live_stroke_and_nothing_is_in_the_document_until_th
     assert!(run.draw.busy());
     assert!(run.draw.live_changed);
     let live = run.draw.live(run.store_ref()).expect("a live stroke");
-    let Live::Stroke(shape) = live else { panic!("the brush's line is a stroke") };
+    let Live::Stroke(shapes) = live else { panic!("the brush's line is a stroke") };
+    assert_eq!(shapes.len(), 1);
+    let shape = &shapes[0];
     assert_eq!(shape["points"].as_array().unwrap().len(), 9);
     // The preview never takes an id from the document's source.
     assert_eq!(shape["id"], "live");
@@ -464,16 +518,25 @@ fn moving_many_shapes_costs() {
     use crate::app::canvas::{backdrop::CanvasColours, turn::Turn, view::View};
     let doc = crowded(4000);
     let mut run = Run::new(&doc);
-    let ids: Vec<String> = (0..280).map(|i| format!("s{i}")).collect();
+    let n: usize = std::env::var("MOVE_N").ok().and_then(|v| v.parse().ok()).unwrap_or(280);
+    let ids: Vec<String> = (0..n).map(|i| format!("s{i}")).collect();
     run.store.set_ui(fl_doc::store::UiPatch { selection: Some(ids), active_layer_id: Some(Some("l1".into())), ..Default::default() });
     run.store.set_ui_with(|u| u.tool = "select".into());
     let (mut pick, mut live, mut scene, mut over) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     {
         let (mut cx, draw) = run.cx(1.0);
-        draw.down(Tool::of("select").unwrap(), &mouse(21.0, 20.0), &mut cx);
+        // MOVE_HOW=scale takes hold of the corner handle and MOVE_HOW=rotate the round one; the default drags the shapes.
+        let how = std::env::var("MOVE_HOW").unwrap_or_default();
+        let frame = draw.select_overlay(cx.store, 1.0).frame.expect("a selection has a box");
+        let at = match how.as_str() {
+            "scale" => frame.handles[2],
+            "rotate" => frame.stem.1,
+            _ => (21.0, 20.0),
+        };
+        draw.down(Tool::of("select").unwrap(), &mouse(at.0, at.1), &mut cx);
         for k in 1..60 {
             let t0 = std::time::Instant::now();
-            draw.move_to(&mouse(21.0 + k as f64 * 3.0, 20.0 + k as f64), &mut cx);
+            draw.move_to(&mouse(at.0 + k as f64 * 3.0, at.1 + k as f64), &mut cx);
             pick.push(t0.elapsed().as_secs_f64() * 1000.0);
             let t0 = std::time::Instant::now();
             let _ = draw.select_overlay(cx.store, 1.0);
@@ -481,9 +544,9 @@ fn moving_many_shapes_costs() {
             let t0 = std::time::Instant::now();
             let l = draw.live(cx.store);
             live.push(t0.elapsed().as_secs_f64() * 1000.0);
-            if let Some(Live::Moved { moved, .. }) = l {
+            if let Some(Live::Moved { moved, shift: None, .. }) = l {
                 let t0 = std::time::Instant::now();
-                let ld = live::shapes_doc(cx.store.doc(), moved);
+                let ld = live::shapes_doc(cx.store.doc(), moved.to_vec());
                 let ui = cx.store.ui().clone();
                 let (colours, traced) = (CanvasColours::default(), HashSet::new());
                 let f = CanvasFrame { doc: cx.store.doc(), blobs: &cx.store.blobs, frame: 0.0, view: View { zoom: 1.0, pan_x: 100.0, pan_y: 60.0 }, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings::default(), colours: &colours, traced: &traced, leave: None };
@@ -495,9 +558,18 @@ fn moving_many_shapes_costs() {
     }
     let med = |v: &mut Vec<f64>| {
         v.sort_by(|a, b| a.total_cmp(b));
-        v[v.len() / 2]
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
     };
-    eprintln!("moving 280 of 4,000 strokes, median ms a frame: the gesture {:.2}, the live shapes {:.2}, the live picture's scene {:.2}, the overlay {:.2}", med(&mut pick), med(&mut live), med(&mut scene), med(&mut over));
+    // Letting go: the move lands in the document.
+    let t0 = std::time::Instant::now();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        let at = (cx.store.ui().selection.len() as f64 * 0.0, 0.0);
+        let _ = at;
+        draw.up(&mouse(21.0 + 60.0 * 3.0, 20.0 + 60.0), &mut cx);
+    }
+    eprintln!("letting go lands the move in {:.2} ms ({})", t0.elapsed().as_secs_f64() * 1000.0, crate::app::prof::take_line());
+    eprintln!("moving N of 4,000 strokes (MOVE_N, default 280), median ms a frame: the gesture {:.2}, the live shapes {:.2}, the live picture's scene {:.2}, the overlay {:.2}", med(&mut pick), med(&mut live), med(&mut scene), med(&mut over));
 }
 
 fn mouse(x: f64, y: f64) -> ToolPointer {

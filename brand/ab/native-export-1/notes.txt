@@ -1,0 +1,23 @@
+Electron (today) on the left, native on the right, the kitchen sink without effects.
+
+dialog-apng-dark.png: The Export window with Animated PNG picked (it sits under More formats, so the list is open).
+dialog-apng-light.png: The Export window with Animated PNG picked (it sits under More formats, so the list is open).
+dialog-gif-dark.png: The Export window with Animated GIF picked: Playback, dither and the 256 colours note.
+dialog-gif-light.png: The Export window with Animated GIF picked: Playback, dither and the 256 colours note.
+dialog-png-dark.png: The Export window with PNG picture picked (More formats open): one frame, the size and the background.
+dialog-png-light.png: The Export window with PNG picture picked (More formats open): one frame, the size and the background.
+dialog-pngseq-dark.png: The Export window with PNG sequence picked: what to export, size and background.
+dialog-pngseq-light.png: The Export window with PNG sequence picked: what to export, size and background.
+dialog-sheet-dark.png: The Export window with Sprite sheet picked: where it is going, what is on it, the layout fields.
+dialog-sheet-light.png: The Export window with Sprite sheet picked: where it is going, what is on it, the layout fields.
+dialog-svg-dark.png: The Export window with SVG drawing picked (More formats open): one frame as vector shapes.
+dialog-svg-light.png: The Export window with SVG drawing picked (More formats open): one frame as vector shapes.
+file-apng.mp4: the animated PNG of the whole kitchen sink, Electron left and native right, as an H.264 clip.
+file-gif.mp4: the GIF of the whole kitchen sink, Electron left and native right, as an H.264 clip (the native bones layer rests in place).
+file-png.png: the PNG of frame 7 of the kitchen sink (no effects), written by each app.
+file-pngseq.png: the PNG sequence zips unpacked, frames 1, 13 and 24 of each (24 files in the native zip).
+file-sheet.png: the sprite sheet picture (default settings, any engine JSON); the JSON files are identical.
+file-svg.png: the SVG of frame 7 drawn by rsvg-convert at twice the size; the sleeve bent by bones is a picture in Electron and is left out natively until bones are ported.
+
+Known differences in the dialogs: Electron also has "Your ways out" (saved ways), the help icon beside the title and live video cards; the native sprite sheet shows its engines as pills (Godot, Unity and the web page greyed) where Electron has cards. The files: the bones layer (the sleeve) is a picture in Electron and is left out natively (SVG) or drawn at rest (PNG, GIF) until bones are ported.
+Timings (kitchen sink, 320 x 192, 24 frames): Electron png 105 ms, svg 51, gif 752, apng 513, png sequence 478, sheet 508; native (debug build, command line) png 3 ms, svg 1, gif 62, apng 39, png sequence 50, sheet 48 (files-log.json).

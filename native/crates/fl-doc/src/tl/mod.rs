@@ -14,6 +14,7 @@ pub mod frame_clip;
 pub mod ops;
 pub mod offset_core;
 pub mod pairs_edit;
+pub mod prop_keys;
 pub mod refs;
 pub mod retime;
 pub mod tidy;

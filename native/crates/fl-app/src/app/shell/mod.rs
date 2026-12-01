@@ -65,6 +65,9 @@ use theme::{Look, Mode, Palette, Themes};
 /// What a greyed command that needs frames says (`ADD_ANIMATION_FIRST`).
 pub const ADD_ANIMATION_FIRST: &str = "This drawing has no animation yet. Add animation first, from the Animate menu or by searching \"animation\".";
 
+/// What Copy and Cut leave on the computer's clipboard, so that Ctrl+V reaches the app (see `run_now`).
+pub const CLIPBOARD_NOTE: &str = "Frameling shapes";
+
 pub struct Shell {
     pub registry: Registry,
     /// Which commands the native app does yet. Features register theirs here.
@@ -210,6 +213,14 @@ impl Shell {
         }
     }
 
+    /// The words for a command on screen: its label, or what its handler says now ("Undo Draw stroke").
+    pub fn label_of(&self, c: &Command) -> String {
+        match self.commands.get(&c.id) {
+            Some(Action::Handler(h)) => h.label.as_ref().and_then(|f| f()).unwrap_or_else(|| c.label.clone()),
+            _ => c.label.clone(),
+        }
+    }
+
     pub fn checked(&self, c: &Command) -> bool {
         match self.commands.get(&c.id) {
             Some(Action::Handler(h)) => h.checked.as_ref().is_some_and(|f| f()),
@@ -270,10 +281,20 @@ impl Shell {
             self.explain(&c);
             return;
         }
+        // A harness that types keys (`scripts/keys-test.sh`) reads which commands ran from this line.
+        if std::env::var_os("FRAMELING_LOG_COMMANDS").is_some() {
+            println!("COMMAND {id}");
+        }
         match self.commands.get(id).cloned() {
             Some(Action::Builtin(b)) => self.run_builtin(ctx, b),
             Some(Action::Handler(h)) => (h.run)(),
             None => {}
+        }
+        // Copying shapes leaves a note on the computer's clipboard too. Ctrl+V only reaches the app when the clipboard holds some text
+        // (egui turns it into a Paste event and sends nothing at all when it's empty), so without the note a paste from the keys did
+        // nothing after a copy on a clean clipboard.
+        if matches!(id, "edit.copy" | "edit.cut") {
+            ctx.copy_text(CLIPBOARD_NOTE.to_string());
         }
         ctx.request_repaint();
     }
@@ -511,7 +532,7 @@ impl Shell {
                         _ => None,
                     };
                     Some(palette_ui::Row {
-                        label: it.label.clone(),
+                        label: cmd.map(|c| self.label_of(c)).unwrap_or_else(|| it.label.clone()),
                         description: it.description.clone(),
                         category: it.category.clone(),
                         group: h.group.map(str::to_string).unwrap_or_else(|| it.category.clone()),
@@ -562,7 +583,7 @@ impl Shell {
                 MenuItem::Submenu { label, items } => menu_ui::Node::Submenu { label: label.clone(), rows: self.nodes(items) },
                 MenuItem::Command(c) => {
                     let enabled = self.enabled(c);
-                    menu_ui::Node::Command { id: c.id.clone(), label: c.label.clone(), caps: self.caps(c), enabled, checked: self.checked(c), why: if enabled { None } else { self.why_not(c) } }
+                    menu_ui::Node::Command { id: c.id.clone(), label: self.label_of(c), caps: self.caps(c), enabled, checked: self.checked(c), why: if enabled { None } else { self.why_not(c) } }
                 },
             })
             .collect()
@@ -758,6 +779,34 @@ impl Shell {
     #[cfg(test)]
     pub fn palette_setting_slot(&self) -> Option<usize> {
         self.slots.iter().position(|s| matches!(s, Slot::Setting { .. }))
+    }
+
+    /// For tests: the words of the open menu's rows, as drawn.
+    #[cfg(test)]
+    pub fn menu_labels(&mut self) -> Vec<String> {
+        self.refresh_menus();
+        fn walk(rows: &[menu_ui::Node], out: &mut Vec<String>) {
+            for r in rows {
+                match r {
+                    menu_ui::Node::Command { label, .. } => out.push(label.clone()),
+                    menu_ui::Node::Submenu { rows, .. } => walk(rows, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(i) = self.menu.open {
+            if let Some((_, items)) = self.resolved.get(i) {
+                walk(&self.nodes(items), &mut out);
+            }
+        }
+        out
+    }
+
+    /// For tests: the words of the palette's rows, as drawn.
+    #[cfg(test)]
+    pub fn palette_labels(&self) -> Vec<String> {
+        self.palette_rows().into_iter().map(|r| r.label).collect()
     }
 
     #[cfg(test)]

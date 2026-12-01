@@ -1,0 +1,345 @@
+//! Export (phase 7, `src/export/`): File > Export (Ctrl+E) opens the window (`dialog.rs`), asks where to put it, and draws the frames on
+//! the CPU with `fl-export` on a worker thread, with progress and Cancel, so the window keeps turning while it works. PNG, a PNG
+//! sequence, GIF, animated PNG, SVG and sprite sheets are made here; the other formats on the cards are greyed with a note.
+//!
+//! - `job.rs`: where the file goes, writing it, and the settings that are remembered (`export.json`).
+//! - `dialog.rs`: the window and the progress window.
+//! - `cli.rs`: `frameling drawing.frameling --export out.png`, for scripts.
+
+pub mod cli;
+pub mod dialog;
+pub mod job;
+mod more;
+
+#[cfg(test)]
+mod tests;
+
+use crate::app::ask::{Action, Kind as AskKind, ToastOpts};
+use crate::app::files::saver::show_in_folder;
+use crate::app::files::snapshot::{Progress as Copy, SLICE, SnapJob, Snapshot};
+use crate::app::prefs::widgets::Cx;
+use crate::app::shell::commands::Handler;
+use crate::app::shell::Shell;
+use dialog::{Dialog, Out};
+use fl_doc::store::Store;
+use fl_export::plan::{plan_export, with_real_size, Plan};
+use fl_export::run::{run_export, Progress, RunCtx, Stop};
+use fl_export::settings::{format_info, ExportSettings};
+use job::{pick_target, starting_settings, write_made, Saved, Target, Written};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{channel, Receiver, TryRecvError};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+#[derive(Clone, Copy)]
+enum Cmd {
+    Open,
+    Again,
+    /// File > Export a JPEG picture... and the like: the window opens with that format picked.
+    Format(&'static str),
+}
+
+/// The menu and palette lines that open the window with one format picked (`src/export/commands.ts`).
+const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.exportWebp", "webp"), ("file.exportContactSheet", "contact"), ("file.exportIcons", "icons"), ("file.exportFavicon", "favicon")];
+
+#[derive(Default)]
+struct Shared {
+    cmds: RefCell<Vec<Cmd>>,
+}
+
+/// What the worker found.
+enum Outcome {
+    Written { w: Written, notes: Vec<String>, ms: f64 },
+    Cancelled,
+    /// The person said no to replacing files.
+    Declined,
+    Failed(String),
+}
+
+struct Done {
+    snap: Snapshot,
+    outcome: Outcome,
+}
+
+/// A running export: what the worker says it is doing, and the switch that stops it.
+struct Run {
+    rx: Receiver<Done>,
+    progress: Arc<Mutex<Progress>>,
+    cancel: Arc<AtomicBool>,
+    title: String,
+    summary: String,
+    settings: ExportSettings,
+    plan: Plan,
+    target: Target,
+}
+
+enum Stage {
+    Idle,
+    /// The drawing is being copied a slice at a time, so the window can plan against it.
+    Copying { job: SnapJob, again: bool },
+    Dialog(Box<Dialog>),
+    /// The question "where to?" is open (on its own thread, so the window still turns).
+    Asking { rx: Receiver<Option<Target>>, d: Box<Dialog>, settings: ExportSettings, plan: Plan },
+    Running(Run, Option<Box<Dialog>>),
+}
+
+pub struct Export {
+    shared: Rc<Shared>,
+    store: Rc<RefCell<Store>>,
+    stage: Stage,
+    saved: Saved,
+    ctx: egui::Context,
+    /// The format a picture of the window asks for.
+    demo: Option<String>,
+    /// Frames to wait before a picture's window opens, so the drawing named on the command line is in.
+    demo_wait: u32,
+    /// How the window's frames went while the worker ran: the most one took (ms), and how many there were and how many took over 20 ms.
+    worst_ms: f64,
+    frames: u32,
+    slow: u32,
+}
+
+impl Export {
+    pub fn new(ctx: &egui::Context, store: Rc<RefCell<Store>>) -> Export {
+        Export::with_saved(ctx, store, Saved::load())
+    }
+
+    pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
+        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0 }
+    }
+
+    /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
+    /// so their menu entries and palette lines stay greyed.
+    pub fn register(&self, shell: &mut Shell) {
+        for (id, cmd) in [("file.export", Cmd::Open), ("file.exportAgain", Cmd::Again)] {
+            let shared = self.shared.clone();
+            shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
+        }
+        for (id, format) in FORMAT_COMMANDS {
+            let shared = self.shared.clone();
+            let cmd = Cmd::Format(format);
+            shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
+        }
+    }
+
+    /// Notes how long a frame of the window took while the worker is running (the window must keep turning).
+    pub fn note_frame(&mut self, ms: f64) {
+        if matches!(self.stage, Stage::Running(..)) {
+            self.worst_ms = self.worst_ms.max(ms);
+            self.frames += 1;
+            self.slow += u32::from(ms > 20.0);
+        }
+    }
+
+    /// For pictures of the window (`--show export` or `--show export:gif`): opens it, with that format picked.
+    pub fn show_named(&mut self, name: &str) {
+        self.demo = name.split_once(':').map(|(_, f)| f.to_string());
+        self.demo_wait = 20;
+        self.shared.cmds.borrow_mut().push(Cmd::Open);
+    }
+
+    fn start_copy(&mut self, again: bool) {
+        if !matches!(self.stage, Stage::Idle) {
+            return;
+        }
+        let job = SnapJob::begin(&self.store.borrow(), false, 0);
+        self.stage = Stage::Copying { job, again };
+        self.ctx.request_repaint();
+    }
+
+    fn open_dialog(&mut self, snap: Snapshot, error: Option<String>, again: bool, shell: &mut Shell) {
+        let mut st = starting_settings(&self.saved, &snap.doc);
+        if let Some(f) = self.demo.take() {
+            // `sheet:css` is a sprite sheet with that engine picked.
+            let (f, engine) = match f.split_once(':') {
+                Some((f, e)) => (f.to_string(), Some(e.to_string())),
+                None => (f, None),
+            };
+            if let Some(e) = engine.filter(|e| fl_export::settings::ENGINES.iter().any(|x| x.0 == e)) {
+                st.sheet.engine = Some(e);
+            }
+            if fl_export::settings::has_format(&f) {
+                // Picked from the cards: a sprite sheet starts see-through, as today's does.
+                st.transparent |= f == "sheet";
+                st.format = f;
+            }
+        }
+        // Export again: the same as last time, without asking the questions again. A drawing never exported goes to the window.
+        if again && self.saved.last.is_some() {
+            let d = Box::new(Dialog::new(snap, st, error));
+            self.ask_where(d, shell);
+        } else {
+            self.stage = Stage::Dialog(Box::new(Dialog::new(snap, st, error)));
+        }
+    }
+
+    /// The drawing is settled: ask where to put it, then run.
+    fn ask_where(&mut self, d: Box<Dialog>, shell: &mut Shell) {
+        let settings = d.settings();
+        let plan = d.plan();
+        if let Some(p) = &plan.problem {
+            let mut d = d;
+            d.error = Some(p.clone());
+            self.stage = Stage::Dialog(d);
+            return;
+        }
+        let (tx, rx) = channel();
+        let (format, name, dir) = (settings.format.clone(), plan.clone(), self.saved.dir());
+        let ctx = self.ctx.clone();
+        let _ = shell;
+        std::thread::Builder::new()
+            .name("export-where".into())
+            .spawn(move || {
+                let _ = tx.send(pick_target(&format, &name, &dir));
+                ctx.request_repaint();
+            })
+            .expect("a thread to ask on");
+        self.stage = Stage::Asking { rx, d, settings, plan };
+    }
+
+    fn run(&mut self, d: Box<Dialog>, settings: ExportSettings, plan: Plan, target: Target) {
+        let frame = d.frame();
+        let title = format!("Exporting {}", format_info(&settings.format).title);
+        let summary = format!("{} frame{}, {} × {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height);
+        let snap = d.into_snapshot();
+        let (tx, rx) = channel();
+        let progress = Arc::new(Mutex::new(Progress { done: 0, total: plan.count, label: "Getting ready".into() }));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (p2, c2, ctx, st2, target2) = (progress.clone(), cancel.clone(), self.ctx.clone(), settings.clone(), target.clone());
+        // The window keeps turning on the first cores; the drawing gets a few of the rest.
+        let threads = std::thread::available_parallelism().map(|n| (n.get() / 2).clamp(1, 4) as u16).unwrap_or(1);
+        std::thread::Builder::new()
+            .name("export".into())
+            .spawn(move || {
+                let wake = ctx.clone();
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let report = |p: Progress| {
+                        *p2.lock().unwrap() = p;
+                        wake.request_repaint();
+                    };
+                    let started = Instant::now();
+                    let made = run_export(&RunCtx { doc: &snap.doc, blobs: &snap.blobs, settings: &st2, current_frame: frame, cancel: &c2, progress: &report, threads });
+                    match made {
+                        Ok(made) => {
+                            report(Progress { done: 0, total: 1, label: "Saving".into() });
+                            let asked = std::env::var_os("FRAMELING_AUTOMATION_DIR").is_none();
+                            let replace = |there: &[String]| !asked || confirm_replace(there);
+                            match write_made(&made, &target2, &replace) {
+                                Ok(Some(w)) => Outcome::Written { w, notes: made.notes, ms: started.elapsed().as_secs_f64() * 1000.0 },
+                                Ok(None) => Outcome::Declined,
+                                Err(e) => Outcome::Failed(e),
+                            }
+                        }
+                        Err(Stop::Cancelled) => Outcome::Cancelled,
+                        Err(Stop::Problem(p)) => Outcome::Failed(p),
+                    }
+                }))
+                .unwrap_or_else(|_| Outcome::Failed("Something went wrong while exporting, so nothing was saved. Please try again.".into()));
+                let _ = tx.send(Done { snap, outcome });
+                ctx.request_repaint();
+            })
+            .expect("a thread to export on");
+        self.stage = Stage::Running(Run { rx, progress, cancel, title, summary, settings, plan, target }, None);
+    }
+
+    /// Once a frame: takes the commands, copies a slice, draws the window that is up, and moves to the next step when the person has
+    /// answered.
+    pub fn show(&mut self, ctx: &egui::Context, shell: &mut Shell) {
+        if self.demo_wait > 0 {
+            self.demo_wait -= 1;
+            ctx.request_repaint();
+            return;
+        }
+        let cmds: Vec<Cmd> = std::mem::take(&mut *self.shared.cmds.borrow_mut());
+        for c in cmds {
+            if let Cmd::Format(f) = c {
+                self.demo = Some(f.to_string());
+            }
+            self.start_copy(matches!(c, Cmd::Again));
+        }
+        let pal = shell.palette().clone();
+        let look = shell.look();
+        match std::mem::replace(&mut self.stage, Stage::Idle) {
+            Stage::Idle => {}
+            Stage::Copying { mut job, again } => {
+                let step = job.step(&self.store.borrow(), SLICE);
+                match step {
+                    Copy::More | Copy::Restarted => {
+                        self.stage = Stage::Copying { job, again };
+                        ctx.request_repaint();
+                    }
+                    Copy::Done(snap) => self.open_dialog(*snap, None, again, shell),
+                }
+            }
+            Stage::Dialog(mut d) => {
+                let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
+                match dialog::show(ctx, &mut cx, &mut d, true) {
+                    Out::Open => self.stage = Stage::Dialog(d),
+                    Out::Close => {}
+                    Out::Export => self.ask_where(d, shell),
+                }
+            }
+            Stage::Asking { rx, d, settings, plan } => match rx.try_recv() {
+                Ok(Some(target)) => self.run(d, settings, plan, target),
+                Ok(None) | Err(TryRecvError::Disconnected) => self.stage = Stage::Dialog(d),
+                Err(TryRecvError::Empty) => {
+                    self.stage = Stage::Asking { rx, d, settings, plan };
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            },
+            Stage::Running(run, keep) => {
+                let p = run.progress.lock().unwrap().clone();
+                let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
+                if dialog::progress(ctx, &mut cx, &run.title, p.done, p.total, &p.label, &run.summary) {
+                    run.cancel.store(true, Ordering::Relaxed);
+                }
+                match run.rx.try_recv() {
+                    Ok(done) => self.finished(run, done, shell),
+                    Err(TryRecvError::Empty) => {
+                        self.stage = Stage::Running(run, keep);
+                        ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                    }
+                    Err(TryRecvError::Disconnected) => {}
+                }
+            }
+        }
+    }
+
+    fn finished(&mut self, run: Run, done: Done, shell: &mut Shell) {
+        let Done { snap, outcome } = done;
+        let back = |this: &mut Export, error: Option<String>| {
+            let mut d = Box::new(Dialog::new(snap, run.settings.clone(), error));
+            d.error = d.error.take();
+            this.stage = Stage::Dialog(d);
+        };
+        match outcome {
+            Outcome::Written { w, notes, ms } => {
+                log::info!("exported {} ({} frames, {} bytes) in {ms:.0} ms; the window drew {} frames meanwhile, the slowest {:.1} ms, {} over 20 ms", w.shown.display(), run.plan.count, w.bytes, self.frames, self.worst_ms, self.slow);
+                (self.worst_ms, self.frames, self.slow) = (0.0, 0, 0);
+                self.saved.last = Some(run.settings.clone());
+                self.saved.last_dir = w.shown.parent().map(|p| p.to_string_lossy().into_owned());
+                self.saved.save();
+                let name = w.shown.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let shown: PathBuf = w.shown.clone();
+                let more = if w.paths.len() > 1 { format!(" and {} more file{}", w.paths.len() - 1, if w.paths.len() == 2 { "" } else { "s" }) } else { String::new() };
+                shell.asks.toast(&format!("Exported {name}{more}."), ToastOpts { kind: Some(AskKind::Success), action: Some(Action::new("Show in folder", move || show_in_folder(&shown))), duration_ms: Some(9000), ..Default::default() });
+                if !notes.is_empty() {
+                    shell.asks.toast(&notes.join(" "), ToastOpts { kind: Some(AskKind::Warn), duration_ms: Some(12_000), ..Default::default() });
+                }
+                self.stage = Stage::Idle;
+            }
+            Outcome::Cancelled | Outcome::Declined => back(self, None),
+            Outcome::Failed(e) => back(self, Some(e)),
+        }
+        let _ = (run.target, with_real_size, plan_export);
+    }
+}
+
+/// Asked on the worker's thread, when files that are already in the folder would be replaced (`files:writeMany`).
+fn confirm_replace(there: &[String]) -> bool {
+    let message = if there.len() == 1 { format!("There's already a file called \"{}\" in that folder.", there[0]) } else { format!("{} of these files are already in that folder.", there.len()) };
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title("Replace it?").set_description(format!("{message}\n\nReplace it with the new one?")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes
+}

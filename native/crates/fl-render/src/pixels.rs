@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use crate::cache::{Fresh, Hasher, Reader};
 use fl_doc::jv::{f_or, list, s};
+use fl_format::blobs::Links;
 use fl_format::load::Blobs;
 use kurbo::{Affine, Point, Rect};
 use serde_json::Value;
@@ -41,13 +42,28 @@ pub struct Bitmap {
     pub rgba: Arc<Vec<u8>>,
     /// The same bytes for Vello, which wants them as a blob (made once, so the card can tell it has seen them).
     pub image: ImageData,
+    /// Set on a whole pixel layer's block (the document's own bytes, shared, not a copy): the card keeps these as textures of
+    /// their own and sends only the rectangles that changed since it last saw this layer, which these links help it find.
+    pub links: Option<Links>,
+    /// For a cut taken out of a document's own bytes: keeps the address of those bytes from being used by another block while
+    /// this cut is remembered by it (see `pixel_drawing_cached`). Costs no memory beyond the counter.
+    pub anchor: Option<std::sync::Weak<Vec<u8>>>,
 }
+
+/// A pixel block of at least this many pixels is kept on the card as a texture of its own.
+pub const LAYER_MIN_PIXELS: u64 = 1_000_000;
+/// The biggest side of a layer the card keeps whole (the biggest picture Vello's atlas holds).
+pub const LAYER_MAX_SIDE: u32 = 8192;
 
 impl Bitmap {
     pub fn new(width: u32, height: u32, rgba: Vec<u8>) -> Bitmap {
-        let rgba = Arc::new(rgba);
+        Bitmap::shared(width, height, Arc::new(rgba), None)
+    }
+
+    /// A bitmap over bytes that live somewhere else too (a document's own pixels), not copied.
+    pub fn shared(width: u32, height: u32, rgba: Arc<Vec<u8>>, links: Option<Links>) -> Bitmap {
         let image = ImageData { data: Blob::new(rgba.clone()), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width, height };
-        Bitmap { width, height, rgba, image }
+        Bitmap { width, height, rgba, image, links, anchor: None }
     }
 }
 
@@ -95,18 +111,57 @@ fn visible(t: &Affine, w: u32, h: u32, view: (f64, f64)) -> Option<(u32, u32, u3
 /// A pixel drawing, ready to lay on the picture: `m` is the layer's matrix to the picture, `pixel_size` the layer's.
 /// None when nothing of it shows.
 pub fn pixel_drawing(d: &Value, blobs: &Blobs, pixel_size: f64, m: &Affine, view: (f64, f64)) -> Option<Placed> {
-    let (w, h, bytes) = pixels_of(d, blobs)?;
+    pixel_drawing_cached(d, blobs, pixel_size, m, view, None)
+}
+
+/// [`pixel_drawing`] that keeps what it made in the caches (`cache.rs`). A drawing seen whole is not copied at all: the bitmap
+/// shares the document's own bytes (and is one the card keeps as a texture, see `Bitmap::links`). A drawing zoomed in on is cut
+/// down to the part in view, and that cut is kept, so it is made again only when the drawing or the view's part of it changes.
+pub fn pixel_drawing_cached(d: &Value, blobs: &Blobs, pixel_size: f64, m: &Affine, view: (f64, f64), cache: Option<(&Reader, &mut Fresh)>) -> Option<Placed> {
+    let (w, h) = (f_or(d, "width", 0.0), f_or(d, "height", 0.0));
+    if !(w >= 1.0 && h >= 1.0) || w > 65_535.0 || h > 65_535.0 {
+        return None;
+    }
+    let (w, h) = (w as u32, h as u32);
+    let key = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str)?;
+    let shared = blobs.get_shared(key)?;
+    let need = w as usize * h as usize * 4;
     let t = *m * Affine::translate((f_or(d, "x", 0.0) * pixel_size, f_or(d, "y", 0.0) * pixel_size)) * Affine::scale(pixel_size);
     let (x0, y0, x1, y1) = visible(&t, w, h, view)?;
+    // A big drawing is the card's to keep, whole, as a texture of its own (`layers.rs`; Vello's atlas takes up to 8192 a side), so
+    // the part in view is not cut out of it: nothing is copied, whatever the zoom or pan.
+    if w as u64 * h as u64 >= LAYER_MIN_PIXELS && w <= LAYER_MAX_SIDE && h <= LAYER_MAX_SIDE && shared.len() == need {
+        return Some((Arc::new(Bitmap::shared(w, h, shared.clone(), Some(blobs.links()))), t));
+    }
     if x1 - x0 > MAX_SIDE || y1 - y0 > MAX_SIDE {
         return None;
     }
+    let place = t * Affine::translate((x0 as f64, y0 as f64));
+    // The bytes themselves (their address) say which drawing this is: the document never changes a blob, it makes a new one.
+    let mut hs = Hasher::default();
+    for v in [Arc::as_ptr(shared) as usize as u64, shared.len() as u64, w as u64, h as u64, x0 as u64, y0 as u64, x1 as u64, y1 as u64] {
+        hs.u64(v);
+    }
+    let k = hs.key();
+    if let Some((reader, _)) = &cache {
+        if let Some(b) = reader.bitmap(k) {
+            return Some((b, place));
+        }
+    }
+    let (_, _, bytes) = pixels_of(d, blobs)?;
     let mut out = Vec::with_capacity(((x1 - x0) * (y1 - y0) * 4) as usize);
     for y in y0..y1 {
         let row = (y * w + x0) as usize * 4;
         out.extend_from_slice(&bytes[row..row + (x1 - x0) as usize * 4]);
     }
-    Some((Arc::new(Bitmap::new(x1 - x0, y1 - y0, out)), t * Affine::translate((x0 as f64, y0 as f64))))
+    let mut bmp = Bitmap::new(x1 - x0, y1 - y0, out);
+    // The cut is remembered by the address of the bytes it came from, so that address must not be given to another block.
+    bmp.anchor = Some(Arc::downgrade(shared));
+    let bmp = Arc::new(bmp);
+    if let Some((_, fresh)) = cache {
+        fresh.bitmap(k, bmp.clone());
+    }
+    Some((bmp, place))
 }
 
 // ---------------------------------------------------------------- tilemaps
@@ -150,8 +205,6 @@ struct TileSrc<'a> {
     w: u32,
     h: u32,
     bytes: Cow<'a, [u8]>,
-    /// The tile's bitmap, made when the tile is drawn on its own (the big-map path).
-    bitmap: Option<Arc<Bitmap>>,
 }
 
 /// The pixels each tile key shows at a frame, found once.
@@ -169,8 +222,8 @@ impl<'a> Tiles<'a> {
             let tile = doc.get("tileset").map(|t| list(t, "tiles")).and_then(|ts| ts.iter().find(|t| f_or(t, "key", -1.0) == key as f64));
             let d = tile.and_then(|t| list(t, "frames").get(tile_frame_index(t, frame))).and_then(|f| s(f, "drawingId")).and_then(|id| doc.get("drawings").and_then(|ds| ds.get(id))).filter(|d| s(d, "kind") == Some("pixel"));
             let src = d.map(|d| match pixels_of(d, blobs) {
-                Some((w, h, bytes)) => TileSrc { w, h, bytes, bitmap: None },
-                None => TileSrc { w: 1, h: 1, bytes: Cow::Owned(vec![0; 4]), bitmap: None },
+                Some((w, h, bytes)) => TileSrc { w, h, bytes },
+                None => TileSrc { w: 1, h: 1, bytes: Cow::Owned(vec![0; 4]) },
             });
             self.found.insert(key, src);
         }
@@ -219,12 +272,6 @@ fn lay_tile(dst: &mut [u8], dw: i64, dh: i64, sx: i64, sy: i64, src: &TileSrc, f
     }
 }
 
-/// The matrix that takes a tile's own pixels to its slot, turned as `flags` say (what `drawTileAt` does with the canvas).
-fn tile_to_slot(flags: u32, tw: f64, th: f64) -> Affine {
-    let [a, b, c, d] = flag_matrix(flags);
-    Affine::new([a, b, c, d, tw / 2.0 - (a * tw / 2.0 + c * th / 2.0), th / 2.0 - (b * tw / 2.0 + d * th / 2.0)])
-}
-
 /// Where the first slot of a map starts, in art pixels (`tileOrigin`, before the pixel size).
 fn tile_origin(doc: &Value) -> (f64, f64) {
     let Some(ts) = doc.get("tileset") else { return (0.0, 0.0) };
@@ -262,72 +309,73 @@ pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_siz
     // The slots in view.
     let (c0, c1) = (x0 / tw, x1.div_ceil(tw).min(columns));
     let (r0, r1) = (y0 / th, y1.div_ceil(th).min(rows));
-    let cell = |col: u32, row: u32| cells.get(row as usize * columns as usize + col as usize).and_then(Value::as_f64).map_or(0, |v| v as u64 as u32);
     let mut tiles = Tiles { doc, blobs, frame, found: HashMap::new() };
+    let cell = |col: u32, row: u32| cells.get(row as usize * columns as usize + col as usize).and_then(Value::as_f64).map_or(0, |v| v as u64 as u32);
+    let mut cache = cache;
     let (bw, bh) = ((c1 - c0) as u64 * tw as u64, (r1 - r0) as u64 * th as u64);
     if bw * bh <= max_pixels && bw <= MAX_SIDE as u64 && bh <= MAX_SIDE as u64 {
-        let (bw, bh) = (bw as i64, bh as i64);
-        let place = t * Affine::translate(((c0 * tw) as f64, (r0 * th) as f64));
-        // The bitmap is worked out from the cells in view, the size of a tile and the pixels of each tile the cells use.
-        let mut key = None;
-        if let Some((reader, _)) = &cache {
-            let mut h = Hasher::default();
-            for v in [tw, th, c0, c1, r0, r1] {
-                h.u64(v as u64);
-            }
-            let mut used: Vec<u32> = Vec::new();
-            for row in r0..r1 {
-                for col in c0..c1 {
-                    let v = cell(col, row);
-                    h.u64(v as u64);
-                    let k = v & KEY_MASK;
-                    if k != 0 && !used.contains(&k) {
-                        used.push(k);
-                    }
-                }
-            }
-            used.sort_unstable();
-            for k in used {
-                h.u64(k as u64);
-                match tiles.get(k) {
-                    Some(src) => {
-                        h.u64(src.w as u64 | (src.h as u64) << 32);
-                        for c in src.bytes.chunks(8) {
-                            let mut b = [0u8; 8];
-                            b[..c.len()].copy_from_slice(c);
-                            h.u64(u64::from_le_bytes(b));
-                        }
-                    }
-                    None => h.u64(u64::MAX),
-                }
-            }
-            let k = h.key();
-            if let Some(bmp) = reader.bitmap(k) {
-                return vec![(bmp, place)];
-            }
-            key = Some(k);
+        return vec![lay_region(&mut tiles, &cell, &t, (tw, th), (c0, c1, r0, r1), &mut cache)];
+    }
+    // Too much for one bitmap: laid in blocks of tiles, each a bitmap of its own that is kept the same way (so a big map that is not
+    // being edited costs a lookup a block, not a picture of every tile each frame, and an edit lays only its own block again).
+    let side = |per: u32| (((max_pixels / 4).max(1) as f64).sqrt().min(MAX_SIDE as f64) as u32 / per).max(1);
+    let (cw, ch) = (side(tw), side(th));
+    // The blocks sit on a grid of their own (not on the part in view), so a pan finds the blocks it had.
+    let mut out = Vec::new();
+    for gr in r0 / ch..r1.div_ceil(ch) {
+        for gc in c0 / cw..c1.div_ceil(cw) {
+            let region = (gc * cw, ((gc + 1) * cw).min(columns), gr * ch, ((gr + 1) * ch).min(rows));
+            out.push(lay_region(&mut tiles, &cell, &t, (tw, th), region, &mut cache));
         }
-        let mut out = vec![0u8; (bw * bh * 4) as usize];
+    }
+    out
+}
+
+/// The tiles of columns `c0..c1` and rows `r0..r1` laid into one bitmap and placed on the picture (`t` takes tile pixels of the
+/// whole map to the picture). The bitmap is looked up in the caches by the cells in the block and the pixels of the tiles they use.
+fn lay_region(tiles: &mut Tiles, cell: &dyn Fn(u32, u32) -> u32, t: &Affine, (tw, th): (u32, u32), (c0, c1, r0, r1): (u32, u32, u32, u32), cache: &mut Option<(&Reader, &mut Fresh)>) -> Placed {
+    let (bw, bh) = (((c1 - c0) * tw) as i64, ((r1 - r0) * th) as i64);
+    let place = *t * Affine::translate(((c0 * tw) as f64, (r0 * th) as f64));
+    // The bitmap is worked out from the cells in view, the size of a tile and the pixels of each tile the cells use.
+    let mut key = None;
+    if let Some((reader, _)) = cache {
+        let mut h = Hasher::default();
+        for v in [tw, th, c0, c1, r0, r1] {
+            h.u64(v as u64);
+        }
+        let mut used: Vec<u32> = Vec::new();
         for row in r0..r1 {
             for col in c0..c1 {
                 let v = cell(col, row);
-                let key = v & KEY_MASK;
-                if key == 0 {
-                    continue;
-                }
-                if let Some(src) = tiles.get(key) {
-                    lay_tile(&mut out, bw, bh, ((col - c0) * tw) as i64, ((row - r0) * th) as i64, src, v & (FLIP_X | FLIP_Y | FLIP_D), tw, th);
+                h.u64(v as u64);
+                let k = v & KEY_MASK;
+                if k != 0 && !used.contains(&k) {
+                    used.push(k);
                 }
             }
         }
-        let bmp = Arc::new(Bitmap::new(bw as u32, bh as u32, out));
-        if let (Some(k), Some((_, fresh))) = (key, cache) {
-            fresh.bitmap(k, bmp.clone());
+        used.sort_unstable();
+        for k in used {
+            h.u64(k as u64);
+            match tiles.get(k) {
+                Some(src) => {
+                    h.u64(src.w as u64 | (src.h as u64) << 32);
+                    for c in src.bytes.chunks(8) {
+                        let mut b = [0u8; 8];
+                        b[..c.len()].copy_from_slice(c);
+                        h.u64(u64::from_le_bytes(b));
+                    }
+                }
+                None => h.u64(u64::MAX),
+            }
         }
-        return vec![(bmp, place)];
+        let k = h.key();
+        if let Some(bmp) = reader.bitmap(k) {
+            return (bmp, place);
+        }
+        key = Some(k);
     }
-    // Too much to keep as one bitmap: each tile in view on its own.
-    let mut out = Vec::new();
+    let mut out = vec![0u8; (bw * bh * 4) as usize];
     for row in r0..r1 {
         for col in c0..c1 {
             let v = cell(col, row);
@@ -335,13 +383,16 @@ pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_siz
             if key == 0 {
                 continue;
             }
-            let Some(src) = tiles.get(key) else { continue };
-            let bmp = src.bitmap.get_or_insert_with(|| Arc::new(Bitmap::new(src.w, src.h, src.bytes.to_vec()))).clone();
-            let place = t * Affine::translate(((col * tw) as f64, (row * th) as f64)) * tile_to_slot(v & (FLIP_X | FLIP_Y | FLIP_D), tw as f64, th as f64) * Affine::scale_non_uniform(tw as f64 / src.w as f64, th as f64 / src.h as f64);
-            out.push((bmp, place));
+            if let Some(src) = tiles.get(key) {
+                lay_tile(&mut out, bw, bh, ((col - c0) * tw) as i64, ((row - r0) * th) as i64, src, v & (FLIP_X | FLIP_Y | FLIP_D), tw, th);
+            }
         }
     }
-    out
+    let bmp = Arc::new(Bitmap::new(bw as u32, bh as u32, out));
+    if let (Some(k), Some((_, fresh))) = (key, cache) {
+        fresh.bitmap(k, bmp.clone());
+    }
+    (bmp, place)
 }
 
 /// The rectangle of an image in the picture, for the scene to cull and to draw as a path.

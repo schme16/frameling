@@ -253,6 +253,75 @@ function hShared(): any {
   return d;
 }
 
+/** A symbol instance on a drawing: where it sits, turned, sized, slanted, see-through, tinted. */
+const IN = (id: string, symbolId: string, x: number, y: number, o: { rot?: number; sx?: number; sy?: number; skew?: number; op?: number; tint?: { color: string; amount: number }; play?: string; first?: number } = {}) => ({
+  id,
+  type: 'instance',
+  symbolId,
+  transform: { x, y, rotation: o.rot ?? 0, scaleX: o.sx ?? 1, scaleY: o.sy ?? 1, skew: o.skew ?? 0 },
+  opacity: o.op ?? 1,
+  play: o.play ?? 'loop',
+  firstFrame: o.first ?? 0,
+  ...(o.tint ? { tint: o.tint } : {}),
+});
+const vdraw = (id: string, shapes: unknown[], extra: Record<string, unknown> = {}) => ({ id, kind: 'vector', shapes, ...extra });
+const camDraw = (id: string, x: number, y: number, zoom: number, rotation: number) => ({ id, kind: 'camera', view: { x, y, zoom, rotation } });
+const line = (id: string, trim?: Record<string, unknown>) => ({ ...stroke(id), ...(trim ? { trim } : {}) });
+
+/** Rows of their own keys: symbols held and glided, a shared drawing, tints, a line drawing on, bones, a camera, a locked layer. */
+function hProps(): any {
+  const two = (id: string, a: Parameters<typeof IN>[4], b: Parameters<typeof IN>[4], ax = 10, bx = 80) => vdraw(id, [IN(`${id}a`, 's1', ax, 10, a), IN(`${id}b`, 's1', bx, 10, b)]);
+  const bones = [
+    { id: 'b1', name: 'Spine', x: 0, y: 0, angle: 0, length: 20 },
+    { id: 'b2', name: 'Arm', parent: 'b1', x: 20, y: 0, angle: 0, length: 15 },
+  ];
+  return base('Props', 30, [
+    VL('P', 'Held', [K('p1', 0, 4, 'pd1'), K('p2', 4, 4, 'pd2'), K('p3', 8, 4, 'pd3'), K('p4', 12, 2, 'pd4'), K('p5', 16, 4, 'pd5')]),
+    VL('Q', 'Glide', [K('q1', 0, 6, 'qd1', { tween: { ease: 'easeInOut' } }), K('q2', 6, 6, 'qd2', { tween: { ease: 'linear' } }), K('q3', 12, 6, 'qd3'), K('q4', 18, 6, 'qd4', { tween: { ease: 'easeOut' } }), K('q5', 24, 6, 'qd5')]),
+    VL('R', 'Shared', [K('r1', 0, 4, 'sh'), K('r2', 4, 4, 'sh'), K('r3', 8, 4, 'rd3'), K('r4', 12, 4, 'sh')]),
+    VL('Z', 'Look', [K('z1', 0, 4, 'zd1'), K('z2', 4, 4, 'zd2'), K('z3', 8, 4, 'zd3'), K('z4', 12, 4, 'zd4')]),
+    VL('T', 'Draw on', [K('t1', 0, 4, 'td1'), K('t2', 4, 4, 'td2'), K('t3', 8, 4, 'td3'), K('t4', 12, 4, 'td4')]),
+    VL('Rig', 'Puppet', [K('g1', 0, 6, 'gd1', { tween: { ease: 'easeInOut' } }), K('g2', 6, 6, 'gd2', { tween: { ease: 'linear' } }), K('g3', 12, 6, 'gd3'), K('g4', 20, 4, 'gd4')], { rig: { bones } }),
+    VL('Cam', 'Camera', [K('c1', 0, 6, 'ck1', { tween: { ease: 'easeInOut' } }), K('c2', 6, 6, 'ck2', { tween: { ease: 'linear', spin: 1 } }), K('c3', 12, 6, 'ck3'), K('c4', 18, 4, 'ck4'), K('c5', 24, 4, 'ck5')], { kind: 'camera', onion: false }),
+    VL('Lk', 'Locked', [K('lk1', 0, 4, 'lkd1'), K('lk2', 4, 4, 'lkd2')], { locked: true }),
+  ], [
+    vd('syd'),
+    two('pd1', {}, {}),
+    two('pd2', { rot: 30 }, {}, 50),
+    two('pd3', { rot: 30, op: 0.5 }, { sx: 2 }, 50, 90),
+    two('pd4', { rot: 30, op: 0.5 }, { sx: 2 }, 50, 90),
+    two('pd5', { rot: 90, skew: 10 }, { sx: 2, sy: 0.5 }, 0, 20),
+    vdraw('qd1', [IN('qa', 's1', 10, 10)]),
+    vdraw('qd2', [IN('qa', 's1', 60, 30, { rot: 45, op: 0.5 })]),
+    vdraw('qd3', [IN('qa', 's1', 60, 30, { rot: 45, op: 0.5 })]),
+    vdraw('qd4', [IN('qa', 's1', 100, 10, { rot: 90, sx: 1.5 })]),
+    vdraw('qd5', [IN('qa', 's1', 20, 40)]),
+    vdraw('sh', [IN('sa', 's1', 5, 5)]),
+    vdraw('rd3', [IN('sa', 's1', 60, 5, { rot: 15 })]),
+    vdraw('zd1', [IN('za', 's1', 10, 10)]),
+    vdraw('zd2', [IN('za', 's1', 10, 10, { tint: { color: '#ff0000', amount: 0.5 } })]),
+    vdraw('zd3', [IN('za', 's1', 10, 10, { tint: { color: '#00ff00', amount: 0.5 }, op: 0.25 })]),
+    vdraw('zd4', [IN('za', 's1', 10, 10, { op: 0.25 })]),
+    vdraw('td1', [line('ln1', { start: 0, end: 30, offset: 0 })]),
+    vdraw('td2', [line('ln1', { start: 0, end: 60, offset: 0 })]),
+    vdraw('td3', [line('ln1', { start: 10, end: 60, offset: 5, order: 'inOrder' })]),
+    vdraw('td4', [line('ln1')]),
+    vdraw('gd1', [stroke('gs1')], { pose: { b1: { r: 10 } } }),
+    vdraw('gd2', [stroke('gs1')], { pose: { b1: { r: 40 }, b2: { r: -20, x: 2, y: 1, s: 1.5 } } }),
+    vdraw('gd3', [stroke('gs1')], { pose: { b1: { r: 40 }, b2: { r: -20, x: 2, y: 1, s: 1.5 } } }),
+    vdraw('gd4', [stroke('gs1')], { pose: { b2: { r: 5 } } }),
+    camDraw('ck1', 160, 90, 1, 0),
+    camDraw('ck2', 100, 60, 2, 30),
+    camDraw('ck3', 100, 60, 2, 30),
+    camDraw('ck4', 250, 60, 0.5, -45),
+    camDraw('ck5', 250, 120, 0.5, -45),
+    two('lkd1', {}, {}),
+    two('lkd2', { rot: 30 }, {}),
+  ], {
+    symbols: { s1: { id: 's1', name: 'Square', length: 6, origin: { x: 0, y: 0 }, layers: [VL('SYL', 'Sq', [K('sy1', 0, 6, 'syd')])] } },
+  });
+}
+
 interface DocDef {
   name: string;
   start: any;
@@ -296,6 +365,7 @@ function buildDocs(): void {
   add('h-still', hStill);
   add('h-editing', hEditing);
   add('h-shared', hShared);
+  add('h-props', hProps);
   when.mockRestore();
   rnd.mockRestore();
 }
@@ -336,11 +406,12 @@ async function fresh() {
   const pairs = await import('../../src/core/pairs');
   const frameClip = await import('../../src/timeline/frameClip');
   const tracks = await import('../../src/timeline/tracks');
+  const scope = await import('../../src/core/clipScope');
   const ids = () => {
     let n = 0;
     docm.setUidSource((prefix) => `${prefix}#${++n}`);
   };
-  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, pairs, frameClip, tracks, keys, range, ids, tlops, effOps, extras };
+  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras };
 }
 
 /** Every op a script can name, by name. */
@@ -382,7 +453,7 @@ interface ScriptSpec {
   choices: Record<string, string>;
   /** Steps written by hand, or a generator that chooses each from the document as it is. */
   steps?: Step[];
-  walk?: { seed: number; count: number };
+  walk?: { seed: number; count: number; props?: boolean };
 }
 
 const U = '$undef';
@@ -426,7 +497,7 @@ async function runSpec(spec: ScriptSpec): Promise<Done> {
     for (const [id, v] of Object.entries(spec.choices)) E.choices.setChoice(id, v);
     E.store.resetStore(mat(clone(start)));
     E.store.store().setUi({ frame: spec.ui.frame, activeLayerId: spec.ui.activeLayerId });
-    const g = spec.walk ? new Walker(E, spec.walk.seed) : null;
+    const g = spec.walk ? new Walker(E, spec.walk.seed, !!spec.walk.props) : null;
     const hand = spec.steps ?? [];
     for (let i = 0; g ? i < spec.walk!.count : i < hand.length; i++) {
       const step: Step | null = g ? g.next() : hand[i];
@@ -486,10 +557,13 @@ class Walker {
   E: Env;
   ops: Record<string, (...a: any[]) => unknown>;
   lastOk = true;
-  constructor(E: Env, seed: number) {
+  /** Mostly picks and moves a row's own keys (the property walks). */
+  props = false;
+  constructor(E: Env, seed: number, props = false) {
     this.E = E;
     this.rnd = seeded(seed);
     this.ops = opTable(E);
+    this.props = props;
   }
   int(a: number, b: number) {
     return a + Math.floor(this.rnd() * (b - a + 1));
@@ -551,12 +625,30 @@ class Walker {
     if (this.chance(0.3) && Object.keys(this.doc.folders ?? {}).length) return { folder: this.folderId() };
     return { layer: this.layer() };
   }
+  /** A row's key on a layer: one the layer draws, or now and then a guess at a drawing key that may not be one. */
+  propRef(l: any): string | null {
+    const rows = this.E.tracks.layerTracks(this.doc, l).filter((t: any) => t.keys.length && t.keys[0].ref.startsWith('p:'));
+    if (rows.length && !this.chance(0.12)) {
+      const t = this.pick(rows) as any;
+      return this.pick(t.keys as any[]).ref;
+    }
+    const ids = this.E.tracks.layerRows(l).map((r: any) => r.id);
+    if (!ids.length || !l.cels.length) return null;
+    return `p:${l.id}:${this.pick(ids)}:${(this.pick(l.cels) as any).id}`;
+  }
   keyRefs(max = 3): string[] {
     const out: string[] = [];
     const n = this.int(1, max);
     for (let i = 0; i < n; i++) {
       const l = this.doc.layers[this.int(0, this.doc.layers.length - 1)];
       if (!l) continue;
+      if (this.props && this.chance(0.8)) {
+        const r = this.propRef(l);
+        if (r) {
+          out.push(r);
+          continue;
+        }
+      }
       const fxs = (l.effects ?? []).filter((e: any) => e.keys?.length);
       if (fxs.length && this.chance(0.3)) {
         const e = this.pick(fxs) as any;
@@ -580,11 +672,12 @@ class Walker {
       if (this.chance(0.6) && this.doc.layers.length) patch.activeLayerId = this.pick(this.doc.layers as any[]).id;
       return at(patch);
     }
+    const gens = this.props ? PROP_GENS : GENS;
     for (let tries = 0; tries < 12; tries++) {
-      const total = GENS.reduce((a, g) => a + g.w, 0);
+      const total = gens.reduce((a, g) => a + g.w, 0);
       let x = this.rnd() * total;
-      let pickGen = GENS[0];
-      for (const g of GENS) {
+      let pickGen = gens[0];
+      for (const g of gens) {
         x -= g.w;
         if (x < 0) {
           pickGen = g;
@@ -694,6 +787,12 @@ const GENS: Gen[] = [
   { w: 2, name: 'copyKeys', args: (g) => copyArgs(g) },
   { w: 1, name: 'cutKeys', args: (g) => copyArgs(g) },
   { w: 3, name: 'pasteKeys', args: (g) => pasteArgs(g) },
+];
+
+/** What the property walks do: move, stretch and delete a row's own keys, and now and then something that reads or reshapes them. */
+const PROP_GENS: Gen[] = [
+  ...GENS.filter((g) => ['moveKeys', 'scaleKeys', 'deleteKeys'].includes(g.name)).map((g) => ({ ...g, w: g.w * 3 })),
+  ...GENS.filter((g) => ['nudgeKey', 'duplicateKey', 'setExposure', 'newBlankKey', 'setLayerLocked', 'moveCel'].includes(g.name)),
 ];
 
 /** The layers copy and paste may use: vector, and not a pair. */
@@ -1047,6 +1146,68 @@ function handScripts(): void {
     op('addVectorLayer'), op('addPixelLayer', 'SL1'), op('duplicateLayer', 'SL1'), op('duplicateLayer', 'SL2'), op('deleteLayer', 'SL1'), op('reorderLayer', 'SL2', 0), undo, undo, undo, redo,
     op('newBlankKey', 'SL1', 4), op('deleteKey', 'SL2', 2), op('setExposure', 2, 'SL1', 0), op('makeOwnDrawing', 'SL1', 0), op('insertFrameAll', 1), op('removeFrameAll', 1),
   ]);
+  // A row's own keys: held symbols, glides, a shared drawing, tints, a line drawing on, bones, a camera.
+  S('props-move-held', 'h-props', { frame: 0, layer: 'P' }, {}, [
+    op('moveKeys', ['p:P:position:p2'], 1), undo, redo, undo,
+    op('moveKeys', ['p:P:position:p2'], -1), undo, op('moveKeys', ['p:P:position:p2'], 3), undo,
+    op('moveKeys', ['p:P:position:p2'], 4), op('moveKeys', ['p:P:position:p2'], 5), undo,
+    op('moveKeys', ['p:P:position:p3'], 4), undo, op('moveKeys', ['p:P:position:p3'], 6), op('moveKeys', ['p:P:position:p5'], -1), op('moveKeys', ['p:P:position:p5'], -2),
+    op('moveKeys', ['p:P:position:p1'], 1), op('moveKeys', ['p:P:position:p2'], -40), op('moveKeys', ['p:P:position:p2'], 30),
+    op('moveKeys', ['p:P:position:p2', 'p:P:rotation:p2'], 2), undo, op('moveKeys', ['p:P:rotation:p2', 'p:P:opacity:p3'], 1), undo,
+    op('moveKeys', ['p:P:position:p2', 'p:P:position:p3'], 1), undo, op('moveKeys', ['p:P:position:p3', 'p:P:position:p2', 'p:P:scale:p3', 'p:P:skew:p5'], 1), undo,
+    op('moveKeys', ['p:P:position:p2'], 1, 'drag'), op('moveKeys', ['p:P:position:p3'], 1, 'drag'), wait(2000), op('moveKeys', ['p:P:position:p5'], 1, 'drag'), undo, undo,
+    op('moveKeys', ['c:P:p2', 'p:P:position:p3'], 1), op('moveKeys', ['c:P:p2', 'p:P:position:p2'], 1), undo,
+    op('moveKeys', ['p:P:position:nope'], 1), op('moveKeys', ['p:P:nothing:p2'], 1), op('moveKeys', ['p:Nope:position:p2'], 1), op('moveKeys', ['p:P:position:p4'], 1),
+    op('scaleKeys', ['p:P:position:p2', 'p:P:position:p3'], 2), undo, op('scaleKeys', ['p:P:position:p2', 'p:P:position:p3', 'p:P:position:p5'], 0.5), undo,
+    op('scaleKeys', ['p:P:position:p3', 'p:P:position:p5'], 0.5, 4), undo, op('scaleKeys', ['p:P:position:p2', 'p:P:rotation:p5'], 3), op('scaleKeys', ['p:P:position:p2', 'p:P:position:p3'], 0.2),
+  ]);
+  S('props-delete', 'h-props', { frame: 0, layer: 'P' }, {}, [
+    op('deleteKeys', ['p:P:position:p2']), undo, redo, undo, op('deleteKeys', ['p:P:position:p1']), op('deleteKeys', ['p:P:position:p2', 'p:P:position:p3']), undo,
+    op('deleteKeys', ['p:P:rotation:p2', 'p:P:opacity:p3', 'p:P:scale:p3']), undo, op('deleteKeys', ['p:P:position:p4']), op('deleteKeys', ['p:P:position:nope']),
+    op('deleteKeys', ['c:P:p2', 'p:P:position:p3']), undo, op('deleteKeys', ['p:P:position:p1', 'c:P:p3']), undo, op('deleteKeys', ['c:P:p2', 'p:P:position:p2']), undo,
+    op('deleteKeys', ['p:P:position:p5', 'p:P:skew:p5', 'p:P:rotation:p5']), undo, op('deleteKeys', ['p:P:position:p2', 'p:Q:position:q2']), undo,
+    op('deleteKeys', ['p:Q:position:q2']), op('deleteKeys', ['p:Q:position:q4']), op('deleteKeys', ['p:Q:rotation:q4', 'p:Q:scale:q4']), undo, undo, undo,
+    op('deleteKeys', ['p:P:position:p3', 'p:P:position:p5', 'p:P:rotation:p5']), op('deleteKeys', ['p:P:opacity:p2']),
+  ]);
+  S('props-glide', 'h-props', { frame: 0, layer: 'Q' }, {}, [
+    op('moveKeys', ['p:Q:position:q2'], 2), undo, op('moveKeys', ['p:Q:position:q2'], -2), undo, op('moveKeys', ['p:Q:position:q2'], -5), undo, op('moveKeys', ['p:Q:position:q2'], -6),
+    op('moveKeys', ['p:Q:rotation:q2'], 1), undo, op('moveKeys', ['p:Q:position:q4'], 3), undo, op('moveKeys', ['p:Q:position:q4'], -3), undo,
+    op('moveKeys', ['p:Q:position:q2', 'p:Q:rotation:q2', 'p:Q:opacity:q2'], 1), undo, op('moveKeys', ['p:Q:position:q2', 'p:Q:position:q4'], 1), undo,
+    op('moveKeys', ['p:Q:position:q4'], 6), op('moveKeys', ['p:Q:position:q4'], 7), op('moveKeys', ['p:Q:position:q4'], -1), undo,
+    op('scaleKeys', ['p:Q:position:q2', 'p:Q:position:q4'], 0.5), undo, op('scaleKeys', ['p:Q:position:q2', 'p:Q:position:q4'], 1.5), undo, op('scaleKeys', ['p:Q:position:q2', 'p:Q:position:q4'], 2),
+  ]);
+  S('props-shared-drawings', 'h-props', { frame: 0, layer: 'R' }, {}, [
+    op('moveKeys', ['p:R:position:r3'], 1), undo, op('moveKeys', ['p:R:position:r3'], -1), undo, op('moveKeys', ['p:R:position:r4'], -2), undo, op('moveKeys', ['p:R:position:r4'], 2), undo,
+    op('deleteKeys', ['p:R:position:r3']), undo, op('deleteKeys', ['p:R:position:r4']), undo, op('deleteKeys', ['p:R:position:r3', 'p:R:position:r4']), undo,
+    op('moveKeys', ['p:R:rotation:r3'], 1), op('deleteKeys', ['p:R:rotation:r4']),
+  ]);
+  S('props-look-and-draw-on', 'h-props', { frame: 0, layer: 'Z' }, {}, [
+    op('moveKeys', ['p:Z:tint:z2'], 1), undo, op('moveKeys', ['p:Z:tint:z3'], -1), undo, op('deleteKeys', ['p:Z:tint:z3']), undo, op('deleteKeys', ['p:Z:tint:z2']), undo,
+    op('moveKeys', ['p:Z:opacity:z3'], 2), op('deleteKeys', ['p:Z:opacity:z3']), undo, undo, op('deleteKeys', ['p:Z:opacity:z4', 'p:Z:tint:z3']), undo,
+    op('scaleKeys', ['p:Z:tint:z2', 'p:Z:tint:z3'], 2), undo,
+    op('moveKeys', ['p:T:trim:t2'], 1), undo, op('moveKeys', ['p:T:trim:t3'], -1), undo, op('deleteKeys', ['p:T:trim:t3']), undo, op('deleteKeys', ['p:T:trim:t4']), undo,
+    op('deleteKeys', ['p:T:trim:t2', 'p:T:trim:t3', 'p:T:trim:t4']), undo, op('moveKeys', ['p:T:trim:t4'], 2), op('moveKeys', ['p:T:trim:t1'], 1), op('scaleKeys', ['p:T:trim:t2', 'p:T:trim:t4'], 0.5),
+  ]);
+  S('props-bones', 'h-props', { frame: 0, layer: 'Rig' }, {}, [
+    op('moveKeys', ['p:Rig:bone-b1:g2'], 1), undo, op('moveKeys', ['p:Rig:bone-b2:g2'], 2), undo, op('moveKeys', ['p:Rig:bone-b1:g2'], -1), undo,
+    op('moveKeys', ['p:Rig:bone-b1:g2', 'p:Rig:bone-b2:g2'], 3), undo, op('moveKeys', ['p:Rig:bone-b2:g4'], -3), undo, op('moveKeys', ['p:Rig:bone-b2:g4'], 1), undo,
+    op('moveKeys', ['p:Rig:bone-b2:g4'], -1), op('moveKeys', ['p:Rig:bone-b2:g4'], -6), op('moveKeys', ['p:Rig:bone-b9:g2'], 1),
+    op('deleteKeys', ['p:Rig:bone-b1:g2']), undo, op('deleteKeys', ['p:Rig:bone-b2:g4']), undo, op('deleteKeys', ['p:Rig:bone-b2:g2']), undo, op('deleteKeys', ['p:Rig:bone-b1:g1']), op('deleteKeys', ['p:Rig:bone-b1:g2', 'p:Rig:bone-b2:g2', 'p:Rig:bone-b2:g4']),
+    undo, op('scaleKeys', ['p:Rig:bone-b1:g2', 'p:Rig:bone-b2:g4'], 0.5), undo, op('scaleKeys', ['p:Rig:bone-b2:g2', 'p:Rig:bone-b2:g4'], 1.5),
+  ]);
+  S('props-camera', 'h-props', { frame: 0, layer: 'Cam' }, {}, [
+    op('moveKeys', ['p:Cam:cam-zoom:c2'], 1), undo, op('moveKeys', ['p:Cam:cam-rotation:c2'], -2), undo, op('moveKeys', ['p:Cam:cam-position:c4'], 2), undo,
+    op('moveKeys', ['p:Cam:cam-position:c5'], -3), undo, op('moveKeys', ['p:Cam:cam-position:c5'], -1), op('moveKeys', ['p:Cam:cam-zoom:c2', 'p:Cam:cam-rotation:c2', 'p:Cam:cam-position:c2'], 2), undo,
+    op('moveKeys', ['p:Cam:cam-zoom:c2'], 5), undo, op('moveKeys', ['p:Cam:cam-zoom:c4'], 3), undo,
+    op('deleteKeys', ['p:Cam:cam-position:c4']), undo, op('deleteKeys', ['p:Cam:cam-zoom:c4']), undo, op('deleteKeys', ['p:Cam:cam-rotation:c2', 'p:Cam:cam-zoom:c2']), undo, op('deleteKeys', ['p:Cam:cam-position:c1']),
+    op('scaleKeys', ['p:Cam:cam-position:c2', 'p:Cam:cam-position:c4'], 0.5), undo, op('scaleKeys', ['p:Cam:cam-position:c2', 'p:Cam:cam-position:c4'], 2),
+  ]);
+  S('props-locked-and-mixed', 'h-props', { frame: 0, layer: 'P' }, {}, [
+    op('moveKeys', ['p:Lk:position:lkd2'], 1), op('moveKeys', ['p:Lk:position:lk2'], 1), op('deleteKeys', ['p:Lk:position:lk2']), op('moveKeys', ['p:P:position:p2', 'p:Lk:position:lk2'], 1),
+    op('moveKeys', ['p:P:position:p2', 'p:Q:position:q2', 'p:Rig:bone-b1:g2', 'p:Cam:cam-zoom:c2'], 1), undo, op('deleteKeys', ['p:P:position:p2', 'p:Q:position:q2', 'p:Rig:bone-b1:g2', 'p:Cam:cam-zoom:c2']), undo,
+    op('setLayerLocked', 'P', true), op('moveKeys', ['p:P:position:p2'], 1), op('deleteKeys', ['p:P:position:p2']), op('setLayerLocked', 'P', false), op('moveKeys', ['p:P:position:p2'], 1), undo,
+    op('moveKeys', ['p:P:position:p2', 'c:P:p5'], 1), op('moveKeys', ['p:P:position:p2', 'c:Q:q5'], 1), undo,
+  ]);
   S('still-edits', 'h-still', { frame: 0, layer: 'S1' }, {}, [
     op('newBlankKey', 'S2', 0), op('insertFrame', 'S1', 0), op('removeFrame', 'S1', 0), op('removeFrame', 'S1', 0), op('deleteKey', 'S1', 0), op('setDocLength', 4), op('newBlankKey', 'S2', 2), op('tidyEnd'), op('setDocLength', 1), undo, undo, undo,
     op('addMarker', 5), op('addClip', 0, 9), op('setClipRange', 'k1', 0, 3), op('moveMarker', 'm1', 4), undo,
@@ -1125,6 +1286,21 @@ class PG {
   }
   node(d: any): any {
     return this.chance(0.3) && Object.keys(d.folders ?? {}).length ? { folder: this.folderId(d) } : { layer: this.layerId(d) };
+  }
+  /** A row's own keys (ones the layer draws, and now and then a guess), the way the property walks pick them. */
+  propRefs(d: any, max = 3): string[] {
+    const out = new Set<string>();
+    for (let i = this.int(1, max); i > 0; i--) {
+      const l = this.layer(d);
+      if (!l) continue;
+      const rows = this.E.tracks.layerTracks(d, l).filter((t: any) => t.keys.length && t.keys[0].ref.startsWith('p:'));
+      const ids = this.E.tracks.layerRows(l).map((r: any) => r.id);
+      if (rows.length && !this.chance(0.1)) out.add(this.pick(this.pick(rows).keys as any[]).ref);
+      else if (ids.length && l.cels.length) out.add(`p:${l.id}:${this.pick(ids)}:${(this.pick(l.cels) as any).id}`);
+      else if (l.cels.length) out.add(`c:${l.id}:${(this.pick(l.cels) as any).id}`);
+      if (this.chance(0.1) && l.cels.length) out.add(`c:${l.id}:${(this.pick(l.cels) as any).id}`);
+    }
+    return [...out];
   }
   refs(d: any, max = 3): string[] {
     const out = new Set<string>();
@@ -1656,6 +1832,48 @@ function pureGens(E: Env): Record<string, PureGen> {
       const clash = g.pick(['push', 'trim']);
       return { args: [v.clip, ids, at, clash], call: (x) => FC.pasteClip(x, structuredClone(v.clip!), ids.map((i) => find(x, i)), at, clash as any) };
     },
+    // a row's own keys (at the end, so the cases before keep their picks)
+    'keys.retimePropKeys': (g, d) => {
+      const refs = g.propRefs(d);
+      const how = g.chance(0.6) ? { shift: g.pick([-4, -2, -1, 1, 2, 3, 6]) } : { scale: { anchor: g.int(0, 8), factor: g.pick([0.5, 0.75, 1.5, 2, 3, 1]) } };
+      const h: any = how;
+      const map = 'shift' in h ? (f: number) => f + h.shift : KY.scaleMap(h.scale.anchor, h.scale.factor);
+      return { args: [refs, how], call: (x) => KY.retimeKeys(x, refs, map) };
+    },
+    'keys.removePropKeys': (g, d) => {
+      const refs = g.propRefs(d);
+      return { args: [refs], call: (x) => KY.removeKeys(x, refs) };
+    },
+    'keys.canShiftProps': (g, d) => {
+      const refs = g.propRefs(d);
+      const by = g.pick([-3, -1, 1, 2, 5, 0]);
+      return { args: [refs, by], call: (x) => KY.canShift(x, refs, by) };
+    },
+    'keys.clampShiftProps': (g, d) => {
+      const refs = g.propRefs(d);
+      const by = g.pick([-8, -3, -1, 1, 3, 9, 0]);
+      return { args: [refs, by], call: (x) => KY.clampShift(x, refs, by) };
+    },
+    // what the Drawings panel lists: the distinct pictures of a clip
+    'clipScope.keyFrames': (g, d) => {
+      const clips: any[] = d.clips ?? [];
+      const span = g.chance(0.3) || !clips.length ? (g.chance(0.5) ? undefined : { start: g.int(-1, d.length), end: g.int(0, d.length + 2) }) : (({ start, end }) => ({ start: Math.min(start, end), end: Math.max(start, end) }))(g.pick(clips));
+      return { args: [span ?? U], call: () => E.scope.keyFrames(d, span) };
+    },
+    'clipScope.keyMatches': (g, d) => {
+      const query = g.pick(['', 'hello', 'he', 'pose', 'held tw', 'x', '  hello  ', 'back front', 'Hello Held', 'l']);
+      const span = undefined;
+      return { args: [query], call: () => E.scope.keyFrames(d, span).map((k: any) => E.scope.keyMatches(k, query)) };
+    },
+    'clipScope.keyLabel': (g, d) => {
+      const active = g.pick([null, ...d.layers.map((l: any) => l.id)]);
+      return { args: [active], call: () => E.scope.keyFrames(d).map((k: any) => E.scope.keyLabel(k, active)) };
+    },
+    'clipScope.workingClip': (g, d) => {
+      const frame = g.int(0, d.length + 1);
+      const picked = g.pick([null, ...(d.clips ?? []).map((c: any) => c.id), 'nope']);
+      return { args: [frame, picked], call: () => E.scope.workingClip(d, frame, picked)?.id ?? null };
+    },
   };
   return g_;
 }
@@ -1750,6 +1968,9 @@ const WALKS: [string, number][] = [
   ['h-basic', 9], ['h-pair', 8], ['h-folders', 8], ['h-effects', 5], ['h-single', 3], ['h-tail', 3], ['h-still', 2], ['h-editing', 3], ['h-shared', 3],
 ];
 
+/** The property walks: [document, how many of them]. */
+const PROP_WALKS: [string, number][] = [['h-props', 12], ['camera', 3], ['tweens', 3], ['template-puppet', 3], ['template-camera-parallax', 2], ['kitchen-sink', 2]];
+
 const CHOICE_SETS: Record<string, string>[] = [
   {},
   { 'timeline.tidyEnd': 'keep' },
@@ -1771,6 +1992,18 @@ function walkScripts(): ScriptSpec[] {
       const frame = Math.floor(r() * Math.max(1, docOf(doc).length));
       const choices = CHOICE_SETS[Math.floor(r() * CHOICE_SETS.length)];
       out.push({ name: `walk-${doc}-${i + 1}`, doc, ui: { frame, activeLayerId: active }, choices, walk: { seed, count: 25 + Math.floor(r() * 16) } });
+    }
+  }
+  seed = 9000;
+  for (const [doc, n] of PROP_WALKS) {
+    const layers: any[] = docOf(doc).layers;
+    for (let i = 0; i < n; i++) {
+      seed++;
+      const r = seeded(seed);
+      const active = layers.length ? layers[Math.floor(r() * layers.length)].id : null;
+      const frame = Math.floor(r() * Math.max(1, docOf(doc).length));
+      const choices = CHOICE_SETS[Math.floor(r() * CHOICE_SETS.length)];
+      out.push({ name: `propwalk-${doc}-${i + 1}`, doc, ui: { frame, activeLayerId: active }, choices, walk: { seed, count: 30 + Math.floor(r() * 21), props: true } });
     }
   }
   return out;

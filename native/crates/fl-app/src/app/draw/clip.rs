@@ -44,6 +44,8 @@ pub enum ToolCmd {
     Nudge { dx: f64, dy: f64 },
     /// Invert the selection (pixels only).
     Invert,
+    /// A dash, arrow head or width chosen in the shape options, for the picked shapes.
+    Style(super::restyle::StyleReq),
 }
 
 #[derive(Default)]
@@ -186,7 +188,7 @@ impl Draw {
             }
             // Backspace takes the last corner back from a polygon or lasso left open.
             ToolCmd::Delete => {
-                if !self.back_open_lasso() {
+                if !self.back_open_lasso(cx.zoom) {
                     self.delete_selected(cx, "Delete")
                 }
             }
@@ -201,6 +203,7 @@ impl Draw {
                 self.add_shapes(cx, "Duplicate", copies, false);
             }
             ToolCmd::Paste => self.paste(cx),
+            ToolCmd::Style(req) => self.style_selected(cx, &req),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);

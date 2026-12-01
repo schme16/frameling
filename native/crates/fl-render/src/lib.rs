@@ -15,12 +15,15 @@ pub mod cpu;
 pub mod dither;
 pub mod golden;
 pub mod gpu;
+pub mod layers;
+pub mod mesh;
 pub mod pixels;
 pub mod passes;
 pub mod samples;
 pub mod scene;
 pub mod seams;
 pub mod tolerance;
+pub mod tooth;
 
 use anyhow::Result;
 use serde_json::Value;

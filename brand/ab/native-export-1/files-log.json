@@ -1,0 +1,48 @@
+{
+ "native": {
+  "png": "wrote /tmp/tmp85uf0w3_/native/png/kitchen.png (1 file, 1 frame, 320 x 192, 5 KB, 3 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "svg": "wrote /tmp/tmp85uf0w3_/native/svg/kitchen.svg (1 file, 1 frame, 320 x 192, 5 KB, 1 ms)\nA drawing bent by bones was left out of the SVG for now.\nA drawing that follows a bone is written where it rests, for now.",
+  "gif": "wrote /tmp/tmp85uf0w3_/native/gif/kitchen.gif (1 file, 24 frames, 320 x 192, 45 KB, 62 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "apng": "wrote /tmp/tmp85uf0w3_/native/apng/kitchen.png (1 file, 24 frames, 320 x 192, 109 KB, 39 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "pngseq": "wrote /tmp/tmp85uf0w3_/native/pngseq/kitchen.zip (1 file, 24 frames, 320 x 192, 112 KB, 50 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "sheet": "wrote /tmp/tmp85uf0w3_/native/sheet/kitchen-sink.png (2 files, 24 frames, 320 x 192, 87 KB, 48 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests."
+ },
+ "electron": {
+  "png": {
+   "outcome": "done",
+   "ms": 105,
+   "progress": 1,
+   "wall": 105
+  },
+  "svg": {
+   "outcome": "done",
+   "ms": 51,
+   "progress": 1,
+   "wall": 55
+  },
+  "gif": {
+   "outcome": "done",
+   "ms": 752,
+   "progress": 49,
+   "wall": 752
+  },
+  "apng": {
+   "outcome": "done",
+   "ms": 513,
+   "progress": 25,
+   "wall": 513
+  },
+  "pngseq": {
+   "outcome": "done",
+   "ms": 478,
+   "progress": 25,
+   "wall": 478
+  },
+  "sheet": {
+   "outcome": "done",
+   "ms": 508,
+   "progress": 25,
+   "wall": 509
+  }
+ }
+}

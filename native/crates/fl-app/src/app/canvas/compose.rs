@@ -68,10 +68,16 @@ pub fn through_camera(s: &ViewSettings, playing: bool) -> bool {
 /// The matrix that takes document pixels to the window's device pixels: the stage where `stage_device_rect` puts it, then the turn.
 pub fn doc_to_window(f: &CanvasFrame) -> (Affine, kurbo::Rect, Affine) {
     let (dw, dh) = (f.doc.get("width").and_then(Value::as_f64).unwrap_or(1.0), f.doc.get("height").and_then(Value::as_f64).unwrap_or(1.0));
-    let (tw, th) = target_size(f.window, f.dpr);
-    let bx = turn_box(f.window.0, f.window.1, &f.turn);
-    let to_view = Affine::new(turn_matrix(&f.turn, (bx.0 * f.dpr / 2.0, bx.1 * f.dpr / 2.0), (tw as f64 / 2.0, th as f64 / 2.0)));
-    let r = stage_device_rect(&f.view, dw, dh, f.dpr);
+    window_matrix((dw, dh), f.window, f.dpr, &f.turn, &f.view)
+}
+
+/// `doc_to_window` from what it is made of: the page's size, the canvas area, the pixel ratio, the turn and the view.
+pub fn window_matrix(doc: (f64, f64), window: (f64, f64), dpr: f64, turn: &Turn, view: &View) -> (Affine, kurbo::Rect, Affine) {
+    let (dw, dh) = doc;
+    let (tw, th) = target_size(window, dpr);
+    let bx = turn_box(window.0, window.1, turn);
+    let to_view = Affine::new(turn_matrix(turn, (bx.0 * dpr / 2.0, bx.1 * dpr / 2.0), (tw as f64 / 2.0, th as f64 / 2.0)));
+    let r = stage_device_rect(view, dw, dh, dpr);
     let page = kurbo::Rect::new(r.x, r.y, r.x + r.w, r.y + r.h);
     (to_view * Affine::new([r.w / dw.max(1.0), 0.0, 0.0, r.h / dh.max(1.0), r.x, r.y]), page, to_view)
 }
@@ -144,25 +150,56 @@ pub fn live_region(f: &CanvasFrame, points: &[(f64, f64)], reach: f64) -> ((u32,
     ((ox as u32, oy as u32), (w as u32, h as u32))
 }
 
+/// The biggest a picture made to be slid about can be, each way, in device pixels.
+pub const SLIDE_MAX: f64 = 4096.0;
+
+/// Where on the window a picture of some shapes that will be slid about needs drawing: the box round `points` (and `reach`), in whole
+/// blocks, wherever it lies, even past the window's edge, since what is out of sight now may slide in. None when it would be too big
+/// to make. The corner is in the window's device pixels (it can be negative).
+pub fn slide_region(m: &Affine, points: &[(f64, f64)], reach: f64) -> Option<((i32, i32), (u32, u32))> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in points {
+        let q = *m * kurbo::Point::new(p.0, p.1);
+        (x0, y0, x1, y1) = (x0.min(q.x), y0.min(q.y), x1.max(q.x), y1.max(q.y));
+    }
+    if x0 > x1 {
+        return None;
+    }
+    let [a, b, ..] = m.as_coeffs();
+    let pad = reach * a.hypot(b) + 16.0;
+    let (cx0, cy0) = (((x0 - pad) / LIVE_BLOCK).floor() * LIVE_BLOCK, ((y0 - pad) / LIVE_BLOCK).floor() * LIVE_BLOCK);
+    let (w, h) = (((x1 + pad - cx0) / LIVE_BLOCK).ceil() * LIVE_BLOCK, ((y1 + pad - cy0) / LIVE_BLOCK).ceil() * LIVE_BLOCK);
+    (w <= SLIDE_MAX && h <= SLIDE_MAX).then_some(((cx0 as i32, cy0 as i32), (w as u32, h as u32)))
+}
+
 /// The size, in device pixels, the live picture grows in.
 pub const LIVE_BLOCK: f64 = 128.0;
 
 /// What is being drawn right now (a stroke the pen has not lifted from) as a picture of its own, laid in the window the same way the
 /// page's picture is but only over `region` (`live_region`): a box `size` big whose corner is `origin` in the window's device pixels.
 /// Cut to the page. `live_doc` is a one-frame document holding just the stroke (`draw::live::stroke_doc`).
-pub fn build_live_scene(f: &CanvasFrame, live_doc: &Value, origin: (u32, u32), size: (u32, u32)) -> Scene {
+pub fn build_live_scene(f: &CanvasFrame, live_doc: &Value, origin: (i32, i32), size: (u32, u32)) -> Scene {
+    build_live_scene_clipped(f, live_doc, origin, size, true)
+}
+
+/// `build_live_scene`, with or without the cut to the page (a picture that is slid about is cut to the page when it is shown instead).
+pub fn build_live_scene_clipped(f: &CanvasFrame, live_doc: &Value, origin: (i32, i32), size: (u32, u32), clip_page: bool) -> Scene {
     let (m, page, to_view) = doc_to_window(f);
     // The corner of the region is where this picture starts: everything moves up and left by it.
     let shift = Affine::translate((-(origin.0 as f64), -(origin.1 as f64)));
     let scene_view = SceneView { width: size.0, height: size.1, transform: (shift * m).as_coeffs() };
     let mut sc = Scene { width: size.0, height: size.1, ..Default::default() };
     let page_path = polygon(&[(page.x0, page.y0), (page.x1, page.y0), (page.x1, page.y1), (page.x0, page.y1)], &(shift * to_view));
-    sc.ops.push(Op::PushLayer { clip: Some(page_path), blend: BlendMode::default(), alpha: 1.0 });
+    if clip_page {
+        sc.ops.push(Op::PushLayer { clip: Some(page_path), blend: BlendMode::default(), alpha: 1.0 });
+    }
     let opts = RenderOptions { background: false, include_hidden: false, camera: false, dither: false, ..RenderOptions::default() };
     let picture = build_scene_blobs(live_doc, f.blobs, 0.0, &opts, &scene_view);
     sc.unsupported = picture.unsupported;
     sc.ops.extend(picture.ops);
-    sc.ops.push(Op::PopLayer);
+    if clip_page {
+        sc.ops.push(Op::PopLayer);
+    }
     sc
 }
 

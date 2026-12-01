@@ -1,10 +1,12 @@
-//! Pixel layers and tilemaps drawn as images: the part of a bitmap in view is all that is cut out, the big-map path (one image
-//! a tile) draws what the one-bitmap path does, and a zoomed-in window shows the same hard blocks a big export does.
+//! Pixel layers and tilemaps drawn as images: the part of a bitmap in view is all that is cut out, the big-map path (blocks of tiles,
+//! each a bitmap) draws what the one-bitmap path does and is kept from frame to frame, and a zoomed-in window shows the same hard
+//! blocks a big export does.
 
 use fl_render::golden::{self, Cases, Image, Tolerance};
 use fl_render::pixels;
 use fl_render::{build_scene_blobs, render_cpu, CpuOptions, Op, RenderOptions, Scene, View};
 use kurbo::Affine;
+use std::sync::Arc;
 
 const EXACT: Tolerance = Tolerance { max_channel: 0, max_share: 0.0 };
 
@@ -76,4 +78,30 @@ fn flags_turn_a_tile_as_the_canvas_does() {
     assert_eq!(pixels::flag_matrix(0x8000_0000 | 0x2000_0000), [0.0, 1.0, -1.0, 0.0]);
     assert_eq!(pixels::flag_matrix(0x4000_0000 | 0x2000_0000), [0.0, -1.0, 1.0, 0.0]);
     assert_eq!(pixels::flag_matrix(0xE000_0000), [0.0, -1.0, -1.0, 0.0]);
+}
+
+#[test]
+fn a_map_too_big_for_one_bitmap_is_laid_in_blocks_that_are_found_again() {
+    let cases = Cases::load().unwrap();
+    let c = cases.case("tilemap-f0").unwrap();
+    let loaded = c.load_doc(&cases).unwrap();
+    let doc = &loaded.doc;
+    let (w, h) = (doc["width"].as_u64().unwrap() as f64, doc["height"].as_u64().unwrap() as f64);
+    let layer = doc["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "tilemap").unwrap();
+    let ps = layer["pixelSize"].as_f64().unwrap();
+    let d = &doc["drawings"][layer["cels"][0]["drawingId"].as_str().unwrap()];
+    // Not room for all of the map in a bitmap, so it comes in blocks.
+    let max = (w * h / ps / ps * 0.75) as u64;
+    let lay = || {
+        fl_render::cache::frame(|reader| {
+            let mut fresh = fl_render::cache::Fresh::default();
+            let out = pixels::tilemap_with(doc, &loaded.blobs, d, c.frame as f64, ps, &Affine::IDENTITY, (w, h), max, Some((reader, &mut fresh)));
+            (out, fresh)
+        })
+    };
+    let first = lay();
+    assert!(first.len() > 1 && first.len() < 64, "a few blocks, not a bitmap a tile: {}", first.len());
+    let again = lay();
+    assert_eq!(again.len(), first.len());
+    assert!(first.iter().zip(&again).all(|(a, b)| Arc::ptr_eq(&a.0, &b.0)), "the second time every block comes from the cache");
 }

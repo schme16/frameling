@@ -6,6 +6,7 @@
 pub mod json;
 pub mod strenum;
 pub mod types;
+pub mod blobs;
 pub mod load;
 pub mod save;
 pub mod patch;

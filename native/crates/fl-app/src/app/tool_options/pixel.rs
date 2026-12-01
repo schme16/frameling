@@ -226,14 +226,21 @@ impl ToolOptionsPanel {
 
     /// Mirror drawing: off, left and right, top and bottom or both ways, and where the mirror lines sit (in art pixels).
     fn pixel_mirror(&mut self, ui: &mut Ui, s: Skin, grid: (f64, f64)) {
+        use crate::app::draw::mirror::Mode;
+        // The way is the one setting every layer shares (the vector layers' mirror); where the lines stand is in art pixels here.
         let (mode, ax, ay) = {
             let st = self.state.borrow();
-            (st.pixel.symmetry, st.pixel.axis_x, st.pixel.axis_y)
+            (match st.mirror.mode {
+                Mode::Off => Symmetry::Off,
+                Mode::Across => Symmetry::H,
+                Mode::Down => Symmetry::V,
+                Mode::Both => Symmetry::Both,
+            }, st.pixel.axis_x, st.pixel.axis_y)
         };
         let names = ["Off", "Left-right", "Up-down", "Both"];
         let now = [Symmetry::Off, Symmetry::H, Symmetry::V, Symmetry::Both].iter().position(|m| *m == mode).unwrap_or(0);
         if let Some(i) = controls::choice(ui, s, "px-mirror", "Mirror drawing", &names, now, true) {
-            self.state.borrow_mut().set_pixel(|p| p.symmetry = [Symmetry::Off, Symmetry::H, Symmetry::V, Symmetry::Both][i]);
+            self.state.borrow_mut().set_mirror(|m| m.mode = [Mode::Off, Mode::Across, Mode::Down, Mode::Both][i]);
         }
         if mode == Symmetry::Off || grid.0 <= 0.0 {
             return;

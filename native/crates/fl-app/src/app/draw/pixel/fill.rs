@@ -118,7 +118,7 @@ impl Draw {
             None => r.pixels,
         };
         let placed = fl_doc_trim(filled, gw, gh);
-        self.commit_block(cx, "Fill", placed, false);
+        self.commit_block(cx, "Fill", placed, false, None);
         self.pop = Some(crate::app::draw::Pop { x: px as f64 * ps + ps / 2.0, y: py as f64 * ps + ps / 2.0, color: colour, at: std::time::Instant::now() });
     }
 }
