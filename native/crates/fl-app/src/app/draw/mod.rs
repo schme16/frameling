@@ -50,6 +50,8 @@ pub mod swap_ui;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod camera_tests;
 
 use crate::app::snap::{find_draw_snap, snap_line_end, snap_pt, SnapCx, SnapSettings, SnapShow};
 use bucket::FillOptions;

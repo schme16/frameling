@@ -532,8 +532,8 @@ impl Overlays {
             for t in ray_targets(w, h, RAYS) {
                 let (dx, dy) = (t.0 - vp.0, t.1 - vp.1);
                 let len = dx.hypot(dy).max(1e-9);
-                let a = canvas.doc_to_window((vp.0, vp.1), rect);
-                let b = canvas.doc_to_window((vp.0 + dx / len * reach, vp.1 + dy / len * reach), rect);
+                let a = canvas.art_to_window((vp.0, vp.1), rect);
+                let b = canvas.art_to_window((vp.0 + dx / len * reach, vp.1 + dy / len * reach), rect);
                 inside.line_segment([a, b], stroke);
             }
         }
@@ -546,9 +546,9 @@ impl Overlays {
             let len = dx.hypot(dy).max(1e-9);
             ((a.0 - dx / len * far, a.1 - dy / len * far), (a.0 + dx / len * far, a.1 + dy / len * far))
         };
-        p.line_segment([canvas.doc_to_window(horizon.0, rect), canvas.doc_to_window(horizon.1, rect)], Stroke::new(1.5, faded(pal.sunny, 0.9)));
+        p.line_segment([canvas.art_to_window(horizon.0, rect), canvas.art_to_window(horizon.1, rect)], Stroke::new(1.5, faded(pal.sunny, 0.9)));
         for (i, vp) in pts.iter().enumerate() {
-            let c = canvas.doc_to_window(*vp, rect);
+            let c = canvas.art_to_window(*vp, rect);
             p.circle(c, HANDLE_PX, colours[i % 2], Stroke::new(2.0, Color32::WHITE));
         }
         let _ = zoom;

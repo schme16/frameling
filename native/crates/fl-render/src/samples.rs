@@ -61,7 +61,7 @@ pub fn shallow_ramp() -> Value {
 
 /// The kinds of join the seam fix is measured on: each is a page covered edge to edge by shapes that meet off the pixel grid, so any
 /// light left inside it is the page's white showing through a join.
-pub const JOINS: [&str; 6] = ["grid", "bricks", "columns", "translucent", "gradient", "nested"];
+pub const JOINS: [&str; 9] = ["grid", "bricks", "columns", "translucent", "gradient", "nested", "amounts", "triangles", "fades"];
 
 /// The size of a join sample's page.
 pub const JOINS_SIZE: (u32, u32) = (96, 80);
@@ -77,10 +77,16 @@ fn tile(id: usize, x: f64, y: f64, w: f64, h: f64, i: usize, kind: &str, ink: &[
             s["opacity"] = json!(0.5);
             s
         }
-        "gradient" => {
+        // The grid with a different see-through amount on each tile, so no two that meet are alike.
+        "amounts" => {
+            let mut s = poly(id, &pts, ink[i % 4]);
+            s["opacity"] = json!([0.9, 0.7, 0.55, 0.8][i % 4]);
+            s
+        }
+        "gradient" | "fades" => {
             let points: Vec<Value> = pts.iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
             json!({
-                "id": format!("s{id}"), "type": "fill", "paths": [{ "closed": true, "points": points }], "color": "#000000", "opacity": 1,
+                "id": format!("s{id}"), "type": "fill", "paths": [{ "closed": true, "points": points }], "color": "#000000", "opacity": if kind == "fades" { 0.7 } else { 1.0 },
                 "gradient": { "kind": "linear", "stops": [{ "at": 0, "color": ink[i % 4] }, { "at": 1, "color": ink[(i + 1) % 4] }], "from": { "x": x, "y": y }, "to": { "x": x + w, "y": y + h } }
             })
         }
@@ -91,7 +97,9 @@ fn tile(id: usize, x: f64, y: f64, w: f64, h: f64, i: usize, kind: &str, ink: &[
 /// A page covered by shapes of one kind of join: `grid` (rectangles that match end to end), `bricks` (rows shifted by half a brick,
 /// so the edges of one row end in the middle of the next row's), `columns` (two columns of rectangles of different heights, so
 /// their shared edge is partly matched), `translucent` and `gradient` (the grid again, half see-through, or each with a gradient)
-/// and `nested` (the grid inside a symbol whose layer is faded to half).
+/// and `nested` (the grid inside a symbol whose layer is faded to half), then three kinds of see-through join: `amounts` (the grid again,
+/// each tile its own amount of see-through), `triangles` (every tile cut into two along its diagonal, half see-through) and `fades` (a
+/// gradient on each tile, seventy in a hundred opaque).
 pub fn joins(kind: &str) -> Value {
     joins_in(kind, false)
 }
@@ -115,6 +123,20 @@ pub fn joins_in(kind: &str, dark: bool) -> Value {
             for (c, (cw, ch)) in [(31.3, bh), (31.3, 9.43), (31.3, 11.77), (31.3, 15.19)].into_iter().enumerate() {
                 for j in -1i32..10 {
                     shapes.push(tile(shapes.len(), -10.0 + c as f64 * cw, j as f64 * ch - 3.1, cw, ch, c + j.unsigned_abs() as usize, kind, ink));
+                }
+            }
+        }
+        // Each tile of the grid cut along its diagonal into two triangles, half see-through: the boxes of the pieces overlap, the pieces do not.
+        "triangles" => {
+            for j in -1i32..7 {
+                for i in -1i32..7 {
+                    let (x, y) = (i as f64 * bw, j as f64 * bh);
+                    let n = (i + j).unsigned_abs() as usize;
+                    for (k, pts) in [[(x, y), (x + bw, y), (x, y + bh)], [(x + bw, y), (x + bw, y + bh), (x, y + bh)]].into_iter().enumerate() {
+                        let mut s = poly(shapes.len(), &pts, ink[(n + k) % 4]);
+                        s["opacity"] = json!(0.5);
+                        shapes.push(s);
+                    }
                 }
             }
         }
