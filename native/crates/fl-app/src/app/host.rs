@@ -120,6 +120,8 @@ pub struct App {
     release: crate::app::release::Release,
     /// Send with a code, Receive with a code, live review and its card (`sharing/`).
     sharing: crate::app::sharing::Sharing,
+    /// Plugins and Scripts: the Plugins page, the question before one comes in, its commands, panels and guides, and the Scripts panel (`plugins/`).
+    plugins: Rc<crate::app::plugins::Plugins>,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -214,6 +216,9 @@ impl App {
         let lipsync = crate::app::lipsync::LipSync::new(&cc.egui_ctx, store.clone(), hub.clone(), sound.clone(), dock.model.clone());
         crate::app::lipsync::commands::register(&mut shell.commands, &lipsync);
         dock.plug(Box::new(crate::app::lipsync::panel::LipSyncPanel::new(lipsync.clone())));
+        let plugins = crate::app::plugins::Plugins::new(&cc.egui_ctx, store.clone(), hub.clone());
+        plugins.register(&mut shell);
+        dock.plug(Box::new(crate::app::plugins::scripts::ScriptsPanel::new(plugins.clone())));
         let recent = Rc::new(RefCell::new(crate::app::colours::Recent::load()));
         let theme_fill = Rc::new(RefCell::new(crate::app::colours::theme_fill_of(shell.palette())));
         crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
@@ -273,7 +278,7 @@ impl App {
         });
         let release = crate::app::release::Release::new(&mut shell, graphics, quiet);
         release.set_rescue(files.rescuer());
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -569,7 +574,7 @@ impl App {
             }
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(false), ..Default::default() });
         }
-        if self.opening.is_some() || self.pending_args || self.canvas.stats.drawn == 0 {
+        if self.opening.is_some() || self.pending_args || self.canvas.stats.drawn == 0 || self.plugins.demo_busy() {
             return;
         }
         shot.settled += 1;
@@ -625,6 +630,7 @@ impl eframe::App for App {
         self.hub.run_pending(&mut self.store.borrow_mut());
         self.sound.frame(&ctx);
         self.lipsync.frame();
+        self.plugins.frame(&mut self.shell, &ctx);
         // A file dropped on the window opens; a sound file dropped on it is added as a sound; pictures, Aseprite, Photoshop and video go to the importers.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if let Some(first) = dropped.first().cloned() {
@@ -685,11 +691,15 @@ impl eframe::App for App {
             let (pal, look) = (self.shell.palette().clone(), self.shell.look());
             let (units, dark, fade_tiles) = (self.shell.prefs.units.clone(), self.shell.mode() == crate::app::shell::theme::Mode::Dark, self.shell.prefs.fade_tile_copies);
             let next_unit = &mut next_unit;
+            let plugins = &self.plugins;
             let mut centre = |ui: &mut egui::Ui, rect: egui::Rect| {
                 let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                 child.set_clip_rect(rect);
                 canvas.show(&mut child, &mut store.borrow_mut(), state.as_ref());
                 *next_unit = overlays.show(ui.ctx(), rect, canvas, &mut store.borrow_mut(), &pal, look, &units, dark, fade_tiles).next_unit;
+                if !store.borrow().ui().playing {
+                    crate::app::plugins::overlay::paint_all(&ui.painter().with_clip_rect(rect), canvas, rect, &plugins.shared.overlays.borrow());
+                }
                 if let Some(text) = &status {
                     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(18.0), text_col);
                 } else if store.borrow().ui().file_path.is_none() && !opening && store.borrow().doc().get("id").and_then(serde_json::Value::as_str) == Some("d_blank") {
@@ -768,6 +778,7 @@ impl eframe::App for App {
         }
         let acts = self.sharing.show(&ctx, &mut self.shell, &mut self.files, &self.canvas, self.dock.st.canvas);
         self.do_acts(acts);
+        self.plugins.show(&ctx, &mut self.shell);
         // The help reads over every window that raises itself.
         self.shell.help.raise(&ctx);
         // The one tip that is wanted, drawn last so it sits over everything.

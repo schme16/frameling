@@ -27,6 +27,8 @@ pub mod menus_page;
 pub mod page;
 pub mod pen_page;
 pub mod pages;
+pub mod plugins_link;
+pub mod plugins_page;
 pub mod palette_link;
 pub mod search;
 pub mod search_box;

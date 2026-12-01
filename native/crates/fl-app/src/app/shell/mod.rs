@@ -120,6 +120,8 @@ pub struct Shell {
     pub prefs_win: PrefsWindow,
     /// What the Pen and tablet page and the pen path say to each other.
     pub pen_link: crate::app::prefs::pen_page::PenLink,
+    /// What the Plugins and Features pages show and ask for (filled and answered by `app/plugins/`).
+    pub plugins_link: std::rc::Rc<std::cell::RefCell<crate::app::prefs::plugins_link::PluginsLink>>,
     /// The question sheet and the toasts: what `with_choice` asks and tells with.
     pub asks: crate::app::ask::Queue,
     /// The help window: the topics, the search and the pictures and clips.
@@ -197,6 +199,7 @@ impl Shell {
             slots: Vec::new(),
             prefs_win,
             pen_link: Default::default(),
+            plugins_link: Default::default(),
             asks,
             help: crate::app::help::Help::new(),
             zoom: 1.0,
@@ -822,7 +825,9 @@ impl Shell {
             let mut built_in: std::collections::HashMap<String, String> = self.base_menus.0.iter().map(|m| (m.label.clone(), m.title().to_string())).collect();
             built_in.extend(self.base_menus.1.iter().map(|(k, s)| (menu_edits::sub_key(k), s.label.clone())));
             let mut link = crate::app::prefs::menus_page::Link::new(shape, self.menu_edits.clone(), self.workspace_name.clone(), built_in);
-            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link };
+            let plugins_rc = self.plugins_link.clone();
+            let mut plugins_ref = plugins_rc.borrow_mut();
+            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link, plugins: &mut plugins_ref };
             let out = self.prefs_win.show(ctx, &mut model);
             if let Some((next, undo)) = link.change.take() {
                 self.set_menu_edits(next);
