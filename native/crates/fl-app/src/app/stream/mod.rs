@@ -18,6 +18,7 @@ pub mod actions;
 pub mod board_ui;
 pub mod commands;
 pub mod core;
+pub mod obs;
 pub mod pen;
 pub mod prefs;
 pub mod saved;
@@ -69,6 +70,8 @@ pub struct St {
     pub saved: Saved,
     pub server: server::Server,
     pub twitch: TwitchLink,
+    /// Going live with OBS: the connection, and what it wants done about Stream-safe (`obs.rs`).
+    pub obs: obs::Ctl,
     pub rewards: Option<RewardsAnswer>,
     pub quill: Quill,
     pub view: view::Mem,
@@ -129,7 +132,8 @@ impl Stream {
         } else {
             saved::forget_jar();
         }
-        let st = St { gate, core, saved, server, twitch, rewards: None, quill, view: view::Mem::default(), ui: ui::UiSt::default(), theme: None, last_kills: 0, last_on: false, last_push: 0.0, last_gate_version: 0, last_keep: false };
+        let obs = obs::Ctl::new(Some(ctx.clone()));
+        let st = St { gate, core, saved, server, twitch, obs, rewards: None, quill, view: view::Mem::default(), ui: ui::UiSt::default(), theme: None, last_kills: 0, last_on: false, last_push: 0.0, last_gate_version: 0, last_keep: false };
         let s = Rc::new(Stream { ctx: ctx.clone(), store, hub, choices, st: RefCell::new(st), me: RefCell::new(Weak::new()), timer: Rc::new(RefCell::new(None)) });
         *s.me.borrow_mut() = Rc::downgrade(&s);
         CURRENT.with(|c| *c.borrow_mut() = Some(Rc::downgrade(&s)));
@@ -147,6 +151,48 @@ impl Stream {
             });
         }
         s
+    }
+
+    /// Going live with OBS, once a frame: follows the switch, the address and Stream-safe in the preferences, says what OBS did, and asks
+    /// the "turn it off again?" question when it stopped. True when it changed a preference, so the shell saves them.
+    pub fn obs_frame(&self, prefs: &mut crate::app::shell::prefs::Prefs) -> bool {
+        let mut changed = false;
+        let (wants, wake) = {
+            let mut st = self.st.borrow_mut();
+            if let Some(v) = st.obs.want_link.take() {
+                if prefs.obs_link != v {
+                    prefs.obs_link = v;
+                    changed = true;
+                }
+            }
+            st.obs.link_pref = prefs.obs_link;
+            let inp = obs::Inputs { link_on: prefs.obs_link, address: prefs.obs_address.clone(), safe: prefs.stream_safe };
+            let now = std::time::Instant::now();
+            let w = st.obs.frame(&inp, now);
+            (w, st.obs.next_wake().map(|t| t.saturating_duration_since(now)))
+        };
+        if let Some(on) = wants.set_safe {
+            if prefs.stream_safe != on {
+                prefs.stream_safe = on;
+                changed = true;
+            }
+        }
+        for line in wants.say {
+            self.toast(line);
+        }
+        if wants.offer_off {
+            let mail = self.st.borrow().obs.mailbox();
+            let _ = self.choices.with_choice("stream.golive.stop", move |v| mail.borrow_mut().push(v == "off"), &AskOpts::default());
+        }
+        if let Some(d) = wake {
+            self.ctx.request_repaint_after(d + std::time::Duration::from_millis(5));
+        }
+        changed
+    }
+
+    /// OBS says it is streaming or recording right now (the Reviewers' names stay covered while it is).
+    pub fn obs_on_air(&self) -> bool {
+        self.st.borrow().obs.on_air()
     }
 
     pub fn weak(&self) -> Weak<Stream> {

@@ -937,7 +937,11 @@ impl Shell {
         crate::app::ask::toast::show(ctx, &self.asks, &pal, look, &mut self.icons, &mut self.quill, self.prefs.show_quill);
         for r in self.asks.take_requests() {
             match r {
-                crate::app::ask::Request::OpenPrefs(page) => self.open_prefs(&page, None),
+                // "page@words" opens the page and lights the row with those words (the OBS settings command).
+                crate::app::ask::Request::OpenPrefs(page) => match page.split_once('@') {
+                    Some((p, words)) => self.open_prefs_lit(p, words),
+                    None => self.open_prefs(&page, None),
+                },
                 crate::app::ask::Request::Help { topic, anchor } => self.open_help(Some(&topic), anchor.as_deref(), None),
             }
         }

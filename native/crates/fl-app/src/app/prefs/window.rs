@@ -391,8 +391,8 @@ impl Window {
                             general::PageOut { go, ..Default::default() }
                         }
                         other => {
-                            later::show(&mut pc, other, defs, choices);
-                            general::PageOut::default()
+                            let changed = later::show(&mut pc, other, defs, choices, prefs);
+                            general::PageOut { changed, ..Default::default() }
                         }
                     };
                     pc.ui.add_space(24.0);

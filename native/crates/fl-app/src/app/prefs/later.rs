@@ -36,11 +36,12 @@ fn heading(p: Page) -> &'static str {
     p.name()
 }
 
-pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choices: &Choices) {
+/// True when it changed a preference (the Streaming page's Stream-safe and OBS rows).
+pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choices: &Choices, prefs: &mut crate::app::shell::prefs::Prefs) -> bool {
     // The Streaming page is real once the streaming parts are running (`app/stream/prefs.rs`).
     if page == Page::Streaming {
         if let Some(s) = crate::app::stream::current() {
-            return crate::app::stream::prefs::show(pc, &s, defs, choices);
+            return crate::app::stream::prefs::show(pc, &s, defs, choices, prefs);
         }
     }
     // These rows have nothing to point at yet, so their words stay in view rather than behind a `?`.
@@ -73,5 +74,5 @@ pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choice
             choices.set_choice(&id, v.as_deref());
         }
     }
-    pc.show_words = was;
+    pc.show_words = was;    false
 }
