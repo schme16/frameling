@@ -2,6 +2,7 @@
 
 pub mod boards;
 pub mod canvas;
+pub mod cmd_feed;
 pub mod colours;
 pub mod controls;
 pub mod ask;

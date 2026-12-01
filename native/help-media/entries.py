@@ -7,6 +7,8 @@ size, and for a clip `clip`: a list of actions (see clip_steps). Files for the t
 import importlib
 
 PARTS = ["entries_basics", "entries_draw", "entries_pixel", "entries_anim", "entries_more"]
+# The second pass: the interaction clips and the pictures that show their point. A name here replaces the first pass's entry.
+LATER = ["entries_live", "entries_live2", "entries_live3"]
 
 
 def all_entries():
@@ -21,10 +23,18 @@ def all_entries():
                 raise SystemExit("duplicate entry " + e["name"])
             seen.add(e["name"])
             out.append(e)
+    for p in LATER:
+        try:
+            m = importlib.import_module(p)
+        except ModuleNotFoundError:
+            continue
+        for e in m.ENTRIES:
+            out = [x for x in out if x["name"] != e["name"]] + [e]
     return out
 
 
 def is_clip(e):
+    """True when the entry is filmed in the live window (a clip, or a picture that needs `still`)."""
     return bool(e.get("clip"))
 
 
@@ -40,17 +50,31 @@ def step_time(s):
     if k == "wait":
         return s[1]
     if k == "drag":
-        return 0.04 * len(s[1]) + 0.2
+        return 0.04 * len(densify(s[1])) + 0.35
     if k == "click":
         return 0.3
     if k == "cmd":
         return 2.0 + 0.04 * len(s[1])
+    if k in ("run", "frame", "workspace", "help", "prefs", "ask"):
+        return s[2] if len(s) > 2 else 0.5
+    if k == "hold":
+        return s[2] + 0.6
+    if k == "hdrag":
+        return 0.04 * len(densify(s[1])) + s[2] + 0.5
+    if k == "move_abs":
+        return (s[2] if len(s) > 2 else 0.3) + 0.05
+    if k == "adrag":
+        return 1.0
+    if k in ("rclick", "dclick", "scroll"):
+        return 0.6
+    if k == "type":
+        return 0.06 * len(s[1]) + 0.3
     if k == "key":
         return 0.3
     return 0.05
 
 
-def clip_steps(e, rect):
+def clip_steps(e, rect, feed="$FEED"):
     """Actions as shell lines. Points are fractions of the canvas rectangle (0..1, 0..1), so a clip survives a layout change."""
     cx, cy, cw, ch = rect
 
@@ -74,12 +98,55 @@ def clip_steps(e, rect):
             out.append(f"xdotool key {s[1]}; sleep 0.3")
         elif k == "cmd":  # a command by its name, through the palette (Ctrl+K), as a person would
             out.append(f"xdotool key ctrl+k; sleep 0.7; xdotool type --delay 40 {shq(s[1])}; sleep 0.5; xdotool key Return; sleep 0.4")
+        elif k in ("run", "frame", "workspace", "help", "prefs", "ask"):
+            # Straight to the app, no palette on screen: a line in the file the app reads while filmed (--cmd-file).
+            out.append(f"echo {shq(k + ' ' + str(s[1]))} >> {feed}; sleep {s[2] if len(s) > 2 else 0.5}")
+        elif k == "hdrag":  # a drag that stays still at the end before letting go: ("hdrag", path, seconds)
+            pts = [pt(p) for p in densify(s[1])]
+            out.append(f"xdotool mousemove {pts[0][0]} {pts[0][1]}; sleep 0.15; xdotool mousedown 1")
+            for x, y in pts[1:]:
+                out.append(f"xdotool mousemove {x} {y}; sleep 0.04")
+            out.append(f"sleep {s[2]}; xdotool mouseup 1; sleep 0.3")
+        elif k == "hold":  # press and hold at window pixels: ("hold", (x, y), seconds)
+            out.append(f"xdotool mousemove {s[1][0]} {s[1][1]}; sleep 0.15; xdotool mousedown 1; sleep {s[2]}; xdotool mouseup 1; sleep 0.3")
+        elif k == "move_abs":
+            out.append(f"xdotool mousemove {s[1][0]} {s[1][1]}; sleep {s[2] if len(s) > 2 else 0.3}")
+        elif k in ("keydown", "keyup"):
+            out.append(f"xdotool {k} {s[1]}; sleep 0.1")
+        elif k == "type":
+            out.append(f"xdotool type --delay 60 {shq(s[1])}; sleep 0.3")
+        elif k == "rclick":
+            x, y = pt(s[1]) if isinstance(s[1][0], float) else s[1]
+            out.append(f"xdotool mousemove {x} {y}; sleep 0.1; xdotool click 3; sleep 0.3")
+        elif k == "dclick":
+            x, y = pt(s[1]) if isinstance(s[1][0], float) else s[1]
+            out.append(f"xdotool mousemove {x} {y}; sleep 0.1; xdotool click --repeat 2 --delay 90 1; sleep 0.4")
+        elif k == "scroll":  # scroll wheel at a point: ("scroll", pt, steps) negative = down
+            x, y = pt(s[1]) if isinstance(s[1][0], float) else s[1]
+            out.append(f"xdotool mousemove {x} {y}; sleep 0.1; xdotool click --repeat {abs(s[2])} --delay 80 {4 if s[2] > 0 else 5}; sleep 0.3")
+        elif k == "adrag":  # a drag between window pixels, steps in between: ("adrag", (x0, y0), (x1, y1))
+            (x0, y0), (x1, y1) = s[1], s[2]
+            out.append(f"xdotool mousemove {x0} {y0}; sleep 0.15; xdotool mousedown 1")
+            n = 14
+            for i in range(1, n + 1):
+                out.append(f"xdotool mousemove {x0 + (x1 - x0) * i // n} {y0 + (y1 - y0) * i // n}; sleep 0.04")
+            out.append("xdotool mouseup 1; sleep 0.2")
         elif k == "drag":
-            pts = [pt(p) for p in s[1]]
+            pts = [pt(p) for p in densify(s[1])]
             out.append(f"xdotool mousemove {pts[0][0]} {pts[0][1]}; sleep 0.15; xdotool mousedown 1")
             for x, y in pts[1:]:
                 out.append(f"xdotool mousemove {x} {y}; sleep 0.04")
             out.append("xdotool mouseup 1; sleep 0.15")
+    return out
+
+
+def densify(path, step=0.03):
+    """A sparse path with points between, so a drag looks like a hand and the tools get every move."""
+    out = [path[0]]
+    for a, b in zip(path, path[1:]):
+        d = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5
+        n = max(1, int(d / step))
+        out += [(a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n) for i in range(1, n + 1)]
     return out
 
 

@@ -116,6 +116,8 @@ pub struct App {
     door_on: Rc<std::cell::Cell<bool>>,
     /// Commands a harness asked for some frames after the start (`--run id@N`), and the frames so far.
     delayed_runs: Vec<(u32, String)>,
+    /// What the help-media harness asked for while filming (`--cmd-file`).
+    feed: crate::app::cmd_feed::CmdFeed,
     frames_seen: u32,
     /// The colour boxes' gradients, and the pick they were last brought up to date for.
     grad_wells: crate::app::colours::gradients::Handle,
@@ -353,7 +355,7 @@ impl App {
         dock.plug(Box::new(crate::app::timers::TimersPanel::new(timers.st.clone())));
         let tablet = Rc::new(RefCell::new(crate::app::tablet::load()));
         shell.pen_link.tablet = tablet.clone();
-        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options };
+        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -726,6 +728,49 @@ impl App {
         }
     }
 
+    /// What the harness wrote since last frame (`--cmd-file`): a command, a frame, a workspace, a help topic or a Preferences page.
+    fn feed_frame(&mut self, ctx: &egui::Context) {
+        use crate::app::cmd_feed::Want;
+        if !self.feed.on() {
+            return;
+        }
+        ctx.request_repaint_after(crate::app::cmd_feed::CmdFeed::poll_every());
+        for want in self.feed.take() {
+            match want {
+                Want::Run(id) => self.shell.request(&id),
+                Want::Frame(f) => {
+                    let length = self.store.borrow().doc().get("length").and_then(serde_json::Value::as_f64).unwrap_or(1.0);
+                    self.store.borrow_mut().set_ui(UiPatch { frame: Some((f - 1.0).clamp(0.0, length - 1.0)), ..Default::default() });
+                }
+                Want::Workspace(w) => {
+                    let _ = self.dock.model.borrow_mut().apply_workspace(&w);
+                }
+                Want::Help(h) => {
+                    let (topic, anchor) = match h.split_once('#') {
+                        Some((t, a)) => (t.to_string(), Some(a.to_string())),
+                        None => (h.clone(), None),
+                    };
+                    self.shell.open_help(Some(topic.as_str()), anchor.as_deref(), None);
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                Want::Prefs(p) => {
+                    match p.split_once(':') {
+                        Some((page, words)) => self.shell.open_prefs(page, Some(words)),
+                        None => self.shell.open_prefs(&p, None),
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                Want::Ask(q) => {
+                    let (id, how) = q.split_once(':').unwrap_or((q.as_str(), ""));
+                    let opts = fl_doc::choices::AskOpts { matters: None, gently: (how == "toast").then_some(fl_doc::choices::Gently::Yes) };
+                    if let Err(e) = self.shell.prefs_win.choices.with_choice(id, |_| {}, &opts) {
+                        eprintln!("--cmd-file ask: {e}");
+                    }
+                }
+            }
+        }
+    }
+
     /// Scrubs the made-up drawing from end to end, one frame per screen frame, and says how long the frames took.
     fn perf_run(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if !self.args.perf || self.perf.done || self.opening.is_some() {
@@ -957,6 +1002,7 @@ impl eframe::App for App {
             self.shell.request(id);
         }
         self.delayed_runs.retain(|(n, _)| *n > now);
+        self.feed_frame(&ctx);
         let p = self.shell.palette();
         let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
         self.canvas.colours = crate::app::canvas::backdrop::CanvasColours::from_tokens(rgb(p.canvas_bg), rgb(p.raised), rgb(p.text), self.shell.mode() == crate::app::shell::theme::Mode::Dark);

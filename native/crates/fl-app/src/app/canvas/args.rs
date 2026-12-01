@@ -59,6 +59,8 @@ pub struct Args {
     pub save_test: Option<PathBuf>,
     /// Commands to run once the drawing is in, by id (`--run view.rulers`, as often as wanted): the real commands, for pictures.
     pub run: Vec<String>,
+    /// A file the help-media harness appends lines to while a clip is filmed (`--cmd-file`): `run id`, `frame N`, `workspace W`...
+    pub cmd_file: Option<PathBuf>,
     /// Look through the camera from the start (`--through-camera`), for pictures: the tools work through it, as they do when the canvas is set to.
     pub through_camera: bool,
     /// Open a symbol for editing from one of its instances, as `symbolId:instanceId` (`--edit-symbol`), for pictures.
@@ -94,6 +96,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
                 let (a, b) = v.split_once(',').map_or((v.as_str(), None), |(a, b)| (a, Some(b.to_string())));
                 out.colours = Some((a.to_string(), b));
             }
+            "--cmd-file" => out.cmd_file = Some(it.next().ok_or("--cmd-file needs a file name")?.into()),
             "--run" => out.run.push(it.next().ok_or("--run needs a command id, like view.rulers")?),
             "--edit-symbol" => out.edit_symbol = Some(it.next().ok_or("--edit-symbol needs symbolId:instanceId")?),
             "--save-test" => out.save_test = Some(it.next().ok_or("--save-test needs a file name")?.into()),
