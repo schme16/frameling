@@ -36,6 +36,10 @@ pub mod select;
 pub mod shape_tool;
 pub mod shapes;
 pub mod stroke;
+pub mod text;
+pub mod text_commands;
+pub mod text_ops;
+pub mod swap_ui;
 
 #[cfg(test)]
 mod tests;
@@ -93,6 +97,8 @@ pub enum Tool {
     Eyedropper,
     /// The pixel brush: dabs on a pixel layer (`dab/`).
     Dab,
+    /// The Text tool (`text.rs`).
+    Text,
     /// The soft paint tools and the chalk and charcoal tool (`media/`).
     Media(media::MediaTool),
 }
@@ -105,6 +111,7 @@ impl Tool {
             "eraser" => Some(Tool::Eraser),
             "fill" => Some(Tool::Fill),
             "eyedropper" => Some(Tool::Eyedropper),
+            "text" => Some(Tool::Text),
             dab::TOOL_ID => Some(Tool::Dab),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
@@ -117,6 +124,7 @@ impl Tool {
             Tool::Pencil => "The pencil",
             Tool::Eraser => "The eraser",
             Tool::Dab => "The pixel brush",
+            Tool::Text => "The text tool",
             Tool::Media(t) => t.what(),
             _ => "This tool",
         }
@@ -203,6 +211,8 @@ pub struct Draw {
     pub live_changed: bool,
     /// The pixel brush in hand, and its stroke while the pen is down.
     pub dab: dab::Dab,
+    /// The text being typed into (`text.rs`).
+    pub text: text::TextState,
     /// The soft paint and chalk tools' options, and their stroke while the pen is down.
     pub media: media::Media,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
@@ -252,6 +262,7 @@ impl Default for Draw {
             says: Vec::new(),
             live_changed: false,
             dab: dab::Dab::default(),
+            text: text::TextState::default(),
             media: media::Media::default(),
             items: Rc::default(),
             seed: 0,
@@ -343,6 +354,7 @@ impl Draw {
             self.finish(d, cx.store);
         }
         self.pump_select(cx);
+        self.text_frame(cx);
         if std::mem::take(&mut self.enter) && self.close_open_lasso(cx) {
             self.live_changed = true;
         }
@@ -428,6 +440,8 @@ impl Draw {
             Tool::Fill => return self.bucket_down(e, cx),
             // So does the eyedropper: it reads the page, so any layer will do.
             Tool::Eyedropper => return self.pick_down(e, cx),
+            // The text tool opens or moves the caret, on vector layers (it says its own reason for others).
+            Tool::Text => return self.text_down(e, cx),
             // The soft paint and chalk tools say their own reasons too.
             Tool::Media(t) => return self.media_down(t, e, cx),
             _ => {}
@@ -474,7 +488,9 @@ impl Draw {
     }
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
-        if self.dab.gesture.is_some() {
+        if self.text.dragging() {
+            self.text_move(e, cx);
+        } else if self.dab.gesture.is_some() {
             self.dab_move(e, cx);
         } else if self.media.gesture.is_some() {
             self.media_move(e, cx);
@@ -497,7 +513,9 @@ impl Draw {
 
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.live_changed = true;
-        if self.dab.gesture.is_some() {
+        if self.text.dragging() {
+            self.text_up();
+        } else if self.dab.gesture.is_some() {
             self.dab_up(e, cx);
         } else if self.media.gesture.is_some() {
             self.media_up(e, cx);
@@ -529,6 +547,7 @@ impl Draw {
         self.media.gesture = None;
         self.snap_show = SnapShow::default();
         self.select_cancel(cx);
+        self.text_up();
     }
 
     /// The pointer over the canvas with nothing pressed: the ring, where a stroke would start, and what the selection tool is over.

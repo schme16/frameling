@@ -609,3 +609,107 @@ fn a_key_let_go_with_the_button_still_counts_for_the_whole_press() {
     let (w, h) = (sq[1].0 - sq[0].0, sq[2].1 - sq[1].1);
     assert!((w - h).abs() < 1e-9 && w > 100.0, "{sq:?}");
 }
+
+// ---------------------------------------------------------------- the Text tool (`text.rs`)
+
+fn text_pointer(x: f64, y: f64, time: f64) -> ToolPointer {
+    ptr(&json!({"x": x, "y": y, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": time}))
+}
+
+fn texts(run: &Run) -> Vec<Value> {
+    run.store.doc()["drawings"].as_object().unwrap().values().flat_map(|d| d["shapes"].as_array().unwrap().iter().filter(|s| s["type"] == "text").cloned().collect::<Vec<_>>()).collect()
+}
+
+fn key(k: egui::Key, mods: egui::Modifiers) -> egui::Event {
+    egui::Event::Key { key: k, physical_key: Some(k), pressed: true, repeat: false, modifiers: mods }
+}
+
+fn typed(run: &mut Run, events: &[egui::Event]) {
+    let ctx = egui::Context::default();
+    let (mut cx, draw) = run.cx(1.0);
+    draw.text_events(events, &ctx, &mut cx);
+    run.settle();
+}
+
+#[test]
+fn clicking_and_typing_makes_text_in_one_run_of_steps_and_leaving_empty_takes_it_away() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(100.0, 100.0, 0.0), &mut cx);
+        draw.up(&text_pointer(100.0, 100.0, 5.0), &mut cx);
+    }
+    assert!(texts(&run).is_empty(), "nothing is added until the first letter");
+    typed(&mut run, &[egui::Event::Text("Hel".into())]);
+    assert_eq!(run.store.undo_label(), Some("Add text"));
+    let t = &texts(&run)[0];
+    assert_eq!((t["text"].as_str(), t["font"].as_str(), t["size"].as_f64()), (Some("Hel"), Some("Nunito"), Some(48.0)));
+    // The first line's baseline sits a little under the click.
+    assert_eq!(t["transform"]["y"].as_f64(), Some(100.0 + 48.0 * 0.8));
+    typed(&mut run, &[egui::Event::Text("lo".into()), key(egui::Key::ArrowLeft, egui::Modifiers::NONE), key(egui::Key::Backspace, egui::Modifiers::NONE), egui::Event::Text("X".into())]);
+    assert_eq!(texts(&run)[0]["text"], "HelXo");
+    assert_eq!(run.store.undo_label(), Some("Type"));
+    // A selection is replaced by what is typed.
+    typed(&mut run, &[key(egui::Key::A, egui::Modifiers::COMMAND), egui::Event::Text("Hi\nthere".into())]);
+    assert_eq!(texts(&run)[0]["text"], "Hi\nthere");
+    // Up and down keep to the column, Home and End go to the line's ends.
+    typed(&mut run, &[key(egui::Key::Home, egui::Modifiers::NONE), key(egui::Key::ArrowUp, egui::Modifiers::NONE), key(egui::Key::End, egui::Modifiers::NONE), egui::Event::Text("!".into())]);
+    assert_eq!(texts(&run)[0]["text"], "Hi!\nthere");
+    // Typing within the merge window is one undo step, so Undo goes back to the text as the first letters added it, and the session follows.
+    run.store.undo();
+    run.settle();
+    assert_eq!(texts(&run)[0]["text"], "Hel");
+    assert_eq!(run.draw.text.session.as_ref().map(|s| s.text.as_str()), Some("Hel"));
+    typed(&mut run, &[key(egui::Key::A, egui::Modifiers::COMMAND), key(egui::Key::Backspace, egui::Modifiers::NONE)]);
+    assert_eq!(texts(&run)[0]["text"], "");
+    typed(&mut run, &[key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert!(!run.draw.text.active());
+    assert!(texts(&run).is_empty(), "text emptied while typing goes away");
+    assert_eq!(run.store.undo_label(), Some("Remove empty text"));
+}
+
+#[test]
+fn a_click_on_text_types_into_it_and_the_options_change_the_picked_text() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(60.0, 60.0, 0.0), &mut cx);
+    }
+    typed(&mut run, &[egui::Event::Text("abc".into()), key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    let id = texts(&run)[0]["id"].as_str().unwrap().to_string();
+    // A click on it (its box starts at the click and the baseline is 38 below) types into it, caret near the click.
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(75.0, 90.0, 1000.0), &mut cx);
+        draw.up(&text_pointer(75.0, 90.0, 1010.0), &mut cx);
+    }
+    assert_eq!(run.draw.text.session.as_ref().and_then(|s| s.id.clone()), Some(id.clone()));
+    typed(&mut run, &[egui::Event::Text("Z".into())]);
+    let t = texts(&run)[0]["text"].as_str().unwrap().to_string();
+    assert!(t.contains('Z') && t.len() == 4, "{t}");
+    // The options act on the picked text in one named step.
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(vec![id.clone()]), ..Default::default() });
+    super::text_ops::update_texts(&mut run.store, "Text size", Some(format!("text-size-{id}")), None, |t| t["size"] = json!(72)).unwrap();
+    assert_eq!(texts(&run)[0]["size"], 72);
+    assert_eq!(run.store.undo_label(), Some("Text size"));
+    super::text_ops::add_animator(&mut run.store, fl_text::anim::Kind::Fade, None).unwrap();
+    assert_eq!(texts(&run)[0]["animators"][0]["kind"], "fade");
+    let aid = texts(&run)[0]["animators"][0]["id"].as_str().unwrap().to_string();
+    super::text_ops::remove_animator(&mut run.store, &id, &aid).unwrap();
+    assert!(texts(&run)[0].get("animators").is_none());
+    // Convert to shapes: the text becomes one fill that is selected, in one step.
+    let said = super::text_ops::convert_selected(&mut run.store, &fl_text::kind::kinds());
+    assert_eq!(said, "");
+    assert!(texts(&run).is_empty());
+    assert_eq!(run.store.undo_label(), Some("Convert text to shapes"));
+}

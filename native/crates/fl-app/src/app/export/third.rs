@@ -1,0 +1,178 @@
+//! What the third wave of formats asks in the Export window (`options/lottie.tsx`, `options/stills.tsx`) and the "What carries over"
+//! list (`CarryNotes.tsx`): Lottie's file type, dotLottie layout and pictures, a moving SVG's loop, and the lines about what in this
+//! drawing a format turns into pictures or leaves out.
+
+use super::dialog::{check, heading, note, playback, seg, Dialog, Pill, WayCmd};
+use crate::app::files::ui;
+use crate::app::prefs::widgets::Cx;
+use egui::Ui;
+use fl_export::carries::{bakes_effects, carry_of, carry_warnings, has_soft_or_shadow};
+use fl_export::plan::Plan;
+
+const FILE_NOTES: &[(&str, &str, &str)] = &[
+    ("json", "Lottie (.json)", "One plain file that every Lottie player opens."),
+    ("dotlottie", "dotLottie (.lottie)", "One smaller file that holds the animation and its pictures. Plays in the dotLottie players (LottieFiles, web, iOS, Android), which not every older Lottie player is."),
+];
+
+const LAYOUT_NOTES: &[(&str, &str, &str)] = &[
+    ("2", "Current", "The layout the dotLottie players and LottieFiles use today. It keeps the loop setting in a tiny play script that players start with, so the repeat is kept (the web player needs to be told to run it)."),
+    ("1", "Older", "The first layout, for older dotLottie players. It also carries the loop setting."),
+];
+
+const PICTURE_NOTES: &[(&str, &str, &str)] = &[
+    ("balanced", "Balanced", "Sharp on high density screens and about half the size of Sharpest. Saved as WebP, which every current browser and phone plays."),
+    ("sharp", "Sharpest", "Every pixel kept, saved as PNG. The biggest file, and it plays in the oldest players too."),
+    ("small", "Smallest", "Half the detail, so the smallest file. Edges look a little soft on high density screens."),
+];
+
+fn choices(list: &[(&'static str, &'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+    list.iter().map(|c| (c.0, c.1)).collect()
+}
+
+fn note_of(list: &[(&'static str, &'static str, &'static str)], id: &str) -> &'static str {
+    list.iter().find(|c| c.0 == id).map_or("", |c| c.2)
+}
+
+/// A format's own Size part, when it has one (Lottie has no size: shapes stay shapes). True when it drew something.
+pub fn size_section(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w: f32) -> bool {
+    if d.st.format == "stickers" {
+        heading(ui, cx, "Which apps", w);
+        for sv in fl_export::stickers::STICKER_SERVICES {
+            let on = fl_export::stickers::sticker_pick(d.st.sticker_for.as_deref()).iter().any(|x| x.id == sv.id);
+            let label = format!("{} ({} \u{d7} {}, {})", sv.title, sv.size, sv.tall(), if sv.kind == fl_export::stickers::StickerType::Webp { "WebP" } else { "PNG" });
+            if let Some(v) = check(ui, cx, &format!("sticker-{}", sv.id), on, &label, true, "", w) {
+                d.st.sticker_for = Some(fl_export::stickers::sticker_toggle(d.st.sticker_for.as_deref(), sv.id, v));
+            }
+        }
+        super::more::fit_pick(ui, cx, d, w, false);
+        note(ui, cx, "Each frame becomes one picture. Pick a clip, or \u{201c}This frame\u{201d}, for a single sticker. Apps change their rules now and then, so check yours.", w);
+        return true;
+    }
+    if d.st.format != "lottie" {
+        return false;
+    }
+    note(ui, cx, "No size to pick: shapes stay shapes, so a Lottie player draws it sharp at whatever size it's shown.", w);
+    heading(ui, cx, "File type", w);
+    let file = d.st.lottie_file.clone().unwrap_or_else(|| "json".into());
+    if let Some(v) = seg(ui, cx, "lottie-file", w, &choices(FILE_NOTES), &file) {
+        d.st.lottie_file = (v != "json").then_some(v);
+    }
+    let file = d.st.lottie_file.clone().unwrap_or_else(|| "json".into());
+    note(ui, cx, note_of(FILE_NOTES, &file), w);
+    if file == "dotlottie" {
+        ui::gap(ui, 8.0);
+        heading(ui, cx, "dotLottie layout", w);
+        let layout = if d.st.dot_lottie_version == Some(1.0) { "1" } else { "2" };
+        if let Some(v) = seg(ui, cx, "lottie-layout", w, &choices(LAYOUT_NOTES), layout) {
+            d.st.dot_lottie_version = (v == "1").then_some(1.0);
+        }
+        let layout = if d.st.dot_lottie_version == Some(1.0) { "1" } else { "2" };
+        note(ui, cx, note_of(LAYOUT_NOTES, layout), w);
+        ui::gap(ui, 8.0);
+        playback(ui, cx, d, plan, w, false);
+    }
+    let found = d.features();
+    let soft = has_soft_or_shadow(found);
+    let as_pictures = d.st.lottie_soft.as_deref() == Some("pictures");
+    if soft {
+        ui::gap(ui, 8.0);
+        if let Some(v) = check(ui, cx, "lottie-soft", as_pictures, "Draw Soften and Shadow as pictures, so every player shows them (a bigger file)", true, "", w) {
+            d.st.lottie_soft = v.then(|| "pictures".to_string());
+        }
+    }
+    if bakes_effects(d.features(), "lottie") || (as_pictures && soft) {
+        ui::gap(ui, 8.0);
+        heading(ui, cx, "Pictures from effects", w);
+        let look = d.st.lottie_pictures.clone().unwrap_or_else(|| "balanced".into());
+        if let Some(v) = seg(ui, cx, "lottie-pictures", w, &choices(PICTURE_NOTES), &look) {
+            d.st.lottie_pictures = Some(v);
+        }
+        let look = d.st.lottie_pictures.clone().unwrap_or_else(|| "balanced".into());
+        note(ui, cx, note_of(PICTURE_NOTES, &look), w);
+    }
+    true
+}
+
+/// What the format adds after the rest: a moving SVG's loop.
+pub fn after(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w: f32) {
+    if d.st.format == "svganim" {
+        ui::gap(ui, 12.0);
+        playback(ui, cx, d, plan, w, false);
+    }
+}
+
+/// Formats whose "What carries over" comes from the table (the ones whose writers keep to it).
+pub fn carries_from_table(format: &str) -> bool {
+    matches!(format, "lottie" | "svganim" | "pdf" | "stickers")
+}
+
+/// The summary of what the format keeps, then a line for each thing in this drawing that won't come across as it is.
+pub fn carry_block(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
+    let id = d.st.format.clone();
+    let c = carry_of(&id);
+    note(ui, cx, c.summary, w);
+    for line in carry_warnings(d.features(), &id) {
+        ui::words(ui, &line, 400, cx.look.metrics().fs_small, cx.pal.peach, cx.look, w);
+        ui::gap(ui, 4.0);
+    }
+}
+
+/// "Your ways out": the export choices this drawing keeps under a name, one click to bring one back (`SavedWays.tsx`).
+pub fn ways_block(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
+    use fl_export::ways::{clean_name, plain_settings, same_settings, way_named, MAX_WAYS};
+    use egui::Id;
+    use fl_doc::jv::s;
+    heading(ui, cx, "Your ways out", w);
+    let now = plain_settings(&serde_json::to_value(d.settings()).unwrap_or_default());
+    let named = way_named(&d.ways, &d.way_name).is_some();
+    let full = d.ways.len() >= MAX_WAYS && !named;
+    if !d.ways.is_empty() {
+        let items: Vec<Pill> = d.ways.iter().map(|x| Pill::on(s(x, "name").unwrap_or(""))).collect();
+        let on = d.ways.iter().position(|x| x.get("settings").is_some_and(|st| same_settings(st, &now)));
+        if let Some(i) = super::dialog::pills(ui, cx, "ways", w, &items, on) {
+            if let Some(st) = d.ways[i].get("settings").cloned() {
+                if let Ok(mut picked) = serde_json::from_value::<fl_export::settings::ExportSettings>(st) {
+                    picked.loop_touched = false;
+                    d.st = picked;
+                }
+            }
+        }
+        let forget: Vec<(String, String)> = d.ways.iter().map(|x| (s(x, "id").unwrap_or("").to_string(), s(x, "name").unwrap_or("").to_string())).collect();
+        ui.horizontal_wrapped(|ui| {
+            for (id, name) in forget {
+                if ui::btn(ui, cx, Id::unique(("export-forget", &id)), &format!("Forget {name}"), ui::Kind::Plain, true) {
+                    d.way_cmd = Some(WayCmd::Forget(id.clone()));
+                    d.ways.retain(|x| s(x, "id") != Some(id.as_str()));
+                }
+            }
+        });
+    }
+    if d.naming {
+        ui.horizontal(|ui| {
+            let mut text = std::mem::take(&mut d.way_name);
+            ui::input(ui, cx, Id::unique("export-way-name"), &mut text, w - 190.0, "The sprite sheet, the web video...");
+            text.truncate(fl_export::ways::MAX_WAY_NAME);
+            d.way_name = text;
+            let go = !clean_name(&d.way_name).is_empty() && !full;
+            if ui::btn(ui, cx, Id::unique("export-way-save"), if named { "Update it" } else { "Save" }, ui::Kind::Plain, go) {
+                let name = clean_name(&d.way_name);
+                d.way_cmd = Some(WayCmd::Save(name));
+                d.naming = false;
+                d.way_name.clear();
+            }
+            if ui::btn(ui, cx, Id::unique("export-way-cancel"), "Cancel", ui::Kind::Plain, true) {
+                d.naming = false;
+            }
+        });
+    } else if ui::btn(ui, cx, Id::unique("export-way-new"), "Save these choices as...", ui::Kind::Plain, true) {
+        d.naming = true;
+    }
+    let words = if full {
+        format!("A drawing keeps {MAX_WAYS} ways. Forget one to make room.")
+    } else if !d.ways.is_empty() {
+        "They stay in this drawing. Ctrl+Shift+E repeats the last one.".to_string()
+    } else {
+        "Keep a set of choices with this drawing, so you can send it out the same way again: a sprite sheet for the game, a GIF for the web page.".to_string()
+    };
+    note(ui, cx, &words, w);
+}

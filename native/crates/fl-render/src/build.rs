@@ -188,8 +188,13 @@ pub(crate) struct Builder<'a> {
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, leave: None, blobs, frame, sym_lin: None, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
+        Builder { doc, leave: None, blobs, frame, sym_lin: None, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
     }
+}
+
+/// The shape kinds the picture knows how to pose: text (animated text carries its frame).
+fn kinds() -> Kinds {
+    fl_text::kind::kinds()
 }
 
 /// The colour of a CSS hex string, with `alpha` times its own alpha.
@@ -235,9 +240,6 @@ impl Builder<'_> {
         if kind == "camera" {
             return;
         }
-        if jv::has(l, "bind") {
-            self.flag("rig");
-        }
         let m = match layer_camera_matrix(self.doc, l, cam) {
             Some(c) => view * Affine::new(c),
             None => view,
@@ -258,21 +260,11 @@ impl Builder<'_> {
     pub(crate) fn drawing(&mut self, d: &Value, m: &Affine, ps: f64, frame: f64) {
         match s(d, "kind") {
             Some("vector") => {
-                let all = list(d, "shapes");
-                let shapes: Vec<&Value> = match self.leave {
-                    Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
-                    _ => all.iter().collect(),
-                };
-                let tooth = self.tooths_of(&shapes, m);
-                let strokes = self.strokes_of(&shapes, m);
-                for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
-                    let chain = self.shape_chain(sh, m, frame);
-                    self.fx_group(chain, |b| match (tt, st) {
-                        (Some(placed), _) => b.tooth_op(placed),
-                        (None, Some(st)) => b.stroke_op(sh, st),
-                        (None, None) => b.shape(sh, m),
-                    });
-                }
+                let shapes = self.shapes_of(d);
+                // Shape effects work at the drawing's own frame (a symbol's inside a symbol).
+                let saved = std::mem::replace(&mut self.frame, frame);
+                self.shapes_drawn(&shapes, m);
+                self.frame = saved;
             }
             Some("pixel") => {
                 if let Some(p) = pixels::pixel_drawing_cached(d, self.blobs, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh))) {
@@ -286,6 +278,30 @@ impl Builder<'_> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// A vector drawing's shapes, less the ones a move is carrying (`Leave`).
+    pub(crate) fn shapes_of<'v>(&self, d: &'v Value) -> Vec<&'v Value> {
+        let all = list(d, "shapes");
+        match self.leave {
+            Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
+            _ => all.iter().collect(),
+        }
+    }
+
+    /// Some shapes of a vector drawing, back to front, under the matrix `m`.
+    pub(crate) fn shapes_drawn(&mut self, shapes: &[&Value], m: &Affine) {
+        // Chalk and charcoal lines with paper tooth are pictures kept by view (`tooth.rs`).
+        let tooth = self.tooths_of(shapes, m);
+        let strokes = self.strokes_of(shapes, m);
+        for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
+            let chain = self.shape_chain(sh, m, self.frame);
+            self.fx_group(chain, |b| match (tt, st) {
+                (Some(placed), _) => b.tooth_op(placed),
+                (None, Some(st)) => b.stroke_op(sh, st),
+                (None, None) => b.shape(sh, m),
+            });
         }
     }
 
@@ -355,7 +371,36 @@ impl Builder<'_> {
                     }
                 }
             }
+            "text" => self.text(sh, m),
             other => self.flag(&format!("{other} shapes")),
+        }
+    }
+
+    /// Text: the letters as filled outlines in the text's colour (`fl-text` works out where each goes). A line that is not turned has
+    /// its baseline put on a whole pixel, as the canvas draws text, and pieces that are fully opaque are joined into one path.
+    fn text(&mut self, sh: &Value, m: &Affine) {
+        let color = s(sh, "color").unwrap_or("#000000");
+        let full = *m * Affine::new(fl_text::draw::text_matrix(sh));
+        let c = full.as_coeffs();
+        let axis_aligned = c[1].abs() < 1e-9 && c[2].abs() < 1e-9;
+        let pieces = fl_text::draw::pieces(sh);
+        let opaque = pieces.iter().all(|p| p.alpha >= 1.0);
+        let mut joined = BezPath::new();
+        for p in pieces {
+            let mut at = full;
+            if axis_aligned && p.upright {
+                let oy = (full * Point::new(p.origin.0, p.origin.1)).y;
+                at = Affine::translate((0.0, (oy + 0.5).floor() - oy)) * full;
+            }
+            let path = p.path.transformed(&at);
+            if opaque {
+                joined.extend(path.elements().iter().copied());
+            } else {
+                self.fill(&path, Fill::NonZero, Paint::Solid(colour(color, p.alpha)), m);
+            }
+        }
+        if opaque && !joined.elements().is_empty() {
+            self.fill(&joined, Fill::NonZero, Paint::Solid(colour(color, 1.0)), m);
         }
     }
 
@@ -554,9 +599,6 @@ impl Builder<'_> {
         } else {
             for l in layers {
                 let lo = f_or(l, "opacity", 1.0);
-                if l.get("mesh").is_some_and(|x| !x.is_null()) {
-                    self.flag("bent (mesh) drawings");
-                }
                 if lo <= 0.0 {
                     continue;
                 }
@@ -564,7 +606,11 @@ impl Builder<'_> {
                     self.push_group(lo);
                 }
                 if let Some(d) = l.get("drawing") {
-                    self.drawing(d, &inner, f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
+                    let (ps, at) = (f_or(l, "pixelSize", 1.0), l.get("frame").and_then(Value::as_f64).unwrap_or(self.frame));
+                    match l.get("mesh").filter(|x| !x.is_null()) {
+                        Some(mesh) => self.mesh_drawing(d, &inner, ps, at, mesh),
+                        None => self.drawing(d, &inner, ps, at),
+                    }
                 }
                 if lo < 1.0 {
                     self.scene.ops.push(Op::PopLayer);

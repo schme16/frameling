@@ -5,6 +5,7 @@ import '../export/debug';
 import '../timelapse/debug';
 import '../io/debug';
 import '../effects/debug';
+import '../text/debug';
 import '../templates/debug';
 import '../plugins/debug';
 import '../scripts/debug';

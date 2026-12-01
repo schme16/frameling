@@ -1,0 +1,10 @@
+/* Made with Frameling. Use: <div class="kitchen-sink kitchen-sink-idle-0"></div> */
+.kitchen-sink {
+  display: inline-block;
+  background: url("kitchen-sink.png") no-repeat;
+}
+
+.kitchen-sink-idle-0 { background-position: 0 0; width: 320px; height: 192px; }
+.kitchen-sink-hero-face { background-position: -320px 0; width: 320px; height: 192px; }
+.kitchen-sink-run-0 { background-position: 0 -192px; width: 320px; height: 192px; }
+.kitchen-sink-run-1 { background-position: -320px -192px; width: 320px; height: 192px; }

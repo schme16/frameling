@@ -3,11 +3,14 @@
 //! run on a worker thread: it reports progress as it goes and stops between frames when asked.
 
 use crate::apng::encode_apng;
+use crate::contact::Sheet;
+use crate::icons::{build_icns, build_ico, favicon_html, favicon_manifest, favicon_readme, fit_of, fit_rect, plan_favicon, plan_icons};
 use crate::engines::{build_sheet_files, SheetJob};
 use crate::gif::{build_palette, sample_frames, GifOptions, GifWriter};
-use crate::plan::{frame_number, plan_export, plan_frames, Plan, MAX_SHEET_SIDE};
+use crate::plan::{frame_number, plan_export, plan_frames, slug, Plan, MAX_SHEET_SIDE};
 use crate::pngio::encode_png;
 use crate::settings::{format_info, ExportSettings, RangeKind};
+use crate::stills::{build_animated_webp, encode_jpeg, encode_webp_still, jpeg_quality_of, webp_delays, webp_lossless_of, webp_quality_of, WebpFrameIn, WebpOut};
 use crate::svg::{frame_svg_export, SvgOptions};
 use anyhow::{anyhow, Result};
 use fl_doc::jv::{f_or, list};
@@ -106,14 +109,20 @@ struct Drawer<'a> {
     blobs: &'a Blobs,
     opts: RenderOptions,
     scale: f64,
+    /// The size of the picture: the plan's (a video's is even, so a spare row or column is background).
+    size: (u32, u32),
     cpu: CpuOptions,
     notes: std::sync::Mutex<Vec<String>>,
 }
 
 impl Drawer<'_> {
     fn draw(&self, frame: usize) -> Result<Image> {
-        let (w, h) = (f_or(&self.doc, "width", 1.0), f_or(&self.doc, "height", 1.0));
-        let scene = build_scene_blobs(&self.doc, self.blobs, frame as f64, &self.opts, &View::export(w, h, self.scale));
+        self.draw_view(frame, &View { width: self.size.0, height: self.size.1, transform: [self.scale, 0.0, 0.0, self.scale, 0.0, 0.0] })
+    }
+
+    /// The frame drawn into any view: a small picture on a contact sheet, or an icon's size.
+    fn draw_view(&self, frame: usize, view: &View) -> Result<Image> {
+        let scene = build_scene_blobs(&self.doc, self.blobs, frame as f64, &self.opts, view);
         if !scene.unsupported.is_empty() {
             let mut n = self.notes.lock().unwrap();
             for u in &scene.unsupported {
@@ -124,6 +133,37 @@ impl Drawer<'_> {
             }
         }
         render_cpu(&scene, self.cpu)
+    }
+
+    /// The frame in a box of any shape (square for icons), as large as it fits (or fills), the margins painted like the page.
+    fn draw_box(&self, frame: usize, width: u32, height: u32, fit: crate::icons::Fit, back: Back) -> Result<Image> {
+        let (dw, dh) = (f_or(&self.doc, "width", 1.0), f_or(&self.doc, "height", 1.0));
+        let b = fit_rect(dw, dh, width as f64, height as f64, fit);
+        let inner = self.draw_view(frame, &View { width: b.width, height: b.height, transform: [b.scale, 0.0, 0.0, b.scale, 0.0, 0.0] })?;
+        if b.width == width && b.height == height {
+            return Ok(inner);
+        }
+        let paper: [u8; 4] = match back {
+            Back::White => [255, 255, 255, 255],
+            Back::Doc => self.doc.get("background").and_then(Value::as_str).and_then(fl_doc::colour::parse_hex).unwrap_or([255, 255, 255, 255]),
+            Back::None => [0, 0, 0, 0],
+        };
+        let mut out = Image { width, height, rgba: paper.iter().copied().cycle().take(width as usize * height as usize * 4).collect() };
+        for row in 0..inner.height as i64 {
+            let y = row + b.y;
+            if y < 0 || y >= height as i64 {
+                continue;
+            }
+            let (x0, x1) = ((-b.x).max(0), (inner.width as i64).min(width as i64 - b.x));
+            if x1 <= x0 {
+                continue;
+            }
+            let from = (row as usize * inner.width as usize + x0 as usize) * 4;
+            let to = (y as usize * width as usize + (x0 + b.x) as usize) * 4;
+            let n = (x1 - x0) as usize * 4;
+            out.rgba[to..to + n].copy_from_slice(&inner.rgba[from..from + n]);
+        }
+        Ok(out)
     }
 }
 
@@ -154,7 +194,14 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
         return Err(Stop::Problem(p.clone()));
     }
     let info = format_info(&st.format);
-    let back = background_for(ctx.doc, st.transparent, info.alpha);
+    // A WebM can only be see-through when this computer has a codec that carries it.
+    let video_support = if info.video && matches!(st.format.as_str(), "mp4" | "webm") {
+        Some(crate::video::support(&st.format, st.webm_codec.as_deref().unwrap_or("av1"), st.transparent).map_err(Stop::Problem)?)
+    } else {
+        None
+    };
+    let alpha_ok = video_support.as_ref().map_or(info.alpha, |v| st.format == "webm" && v.alpha);
+    let back = background_for(ctx.doc, st.transparent, alpha_ok);
     let step = |done: usize, label: String| (ctx.progress)(Progress { done, total: plan.count, label });
     match st.format.as_str() {
         "svg" => {
@@ -164,7 +211,51 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
             step(1, "Writing the drawing".into());
             return Ok(Made { output: Output::File { name: format!("{}.svg", plan.name), bytes: out.svg.into_bytes() }, notes: out.notes });
         }
-        "png" | "pngseq" | "gif" | "apng" | "sheet" => {}
+        "lottie" => {
+            step(0, "Writing the animation".into());
+            let doc = export_doc(ctx.doc, back);
+            let opts = crate::lottie_build::LottieOptions {
+                range: Some((plan.range.start as f64, plan.range.end as f64)),
+                transparent: back == Back::None,
+                pictures: match st.lottie_pictures.as_deref() {
+                    Some("sharp") => crate::lottie_build::PictureLook::Sharp,
+                    Some("small") => crate::lottie_build::PictureLook::Small,
+                    _ => crate::lottie_build::PictureLook::Balanced,
+                },
+                soft_as_pictures: st.lottie_soft.as_deref() == Some("pictures"),
+                order: plan.order.clone(),
+            };
+            let out = crate::lottie_build::lottie_export(&doc, ctx.blobs, &opts);
+            let name = if st.lottie_file.as_deref() == Some("dotlottie") {
+                let version = if st.dot_lottie_version == Some(1.0) { 1 } else { 2 };
+                let bytes = crate::dotlottie::dot_lottie_bytes(&out.data, &crate::dotlottie::DotLottieOptions { generator: "Frameling".into(), r#loop: plan.r#loop, version });
+                step(1, "Writing the animation".into());
+                return Ok(Made { output: Output::File { name: format!("{}.lottie", plan.name), bytes }, notes: out.notes });
+            } else {
+                format!("{}.json", plan.name)
+            };
+            step(1, "Writing the animation".into());
+            return Ok(Made { output: Output::File { name, bytes: crate::lottie::js(&out.data).into_bytes() }, notes: out.notes });
+        }
+        "pdf" => {
+            let doc = export_doc(ctx.doc, back);
+            let frames = plan_frames(&plan);
+            let background = if back == Back::None { None } else { Some(doc.get("background").and_then(Value::as_str).filter(|b| !b.is_empty()).unwrap_or("#ffffff").to_string()) };
+            let title = Some(doc_name_of(ctx.doc)).filter(|n| !n.is_empty()).unwrap_or("Untitled").to_string();
+            let total = plan.count;
+            step(0, "Writing the pages".into());
+            let out = crate::pdf::write_pdf(&doc, ctx.blobs, &crate::pdf::PdfOptions { frames, scale: st.scale, background, title, crisp: is_crisp(ctx.doc), threads: ctx.threads }, &|i| (ctx.progress)(Progress { done: i + 1, total, label: format!("Writing page {} of {total}", i + 1) }));
+            return Ok(Made { output: Output::File { name: format!("{}.pdf", plan.name), bytes: out.bytes }, notes: out.notes });
+        }
+        "svganim" => {
+            step(0, "Writing the animation".into());
+            let doc = export_doc(ctx.doc, back);
+            let opts = crate::svg_anim::AnimatedSvgOptions { range: Some((plan.range.start, plan.range.end)), order: plan.order.clone(), scale: st.scale, transparent: back == Back::None, r#loop: plan.r#loop };
+            let out = crate::svg_anim::animated_svg_export(&doc, ctx.blobs, &opts);
+            step(1, "Writing the animation".into());
+            return Ok(Made { output: Output::File { name: format!("{}.svg", plan.name), bytes: out.svg.into_bytes() }, notes: out.notes });
+        }
+        "png" | "pngseq" | "gif" | "apng" | "sheet" | "jpeg" | "webp" | "contact" | "icons" | "favicon" | "stickers" | "mp4" | "webm" => {}
         other => return Err(Stop::Problem(format!("{} is not made by this version yet.", format_info(other).title))),
     }
     let drawer = Drawer {
@@ -172,12 +263,80 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
         blobs: ctx.blobs,
         opts: RenderOptions { background: back != Back::None, ..RenderOptions::default() },
         scale: st.scale,
+        size: (plan.width, plan.height),
         cpu: CpuOptions { threads: ctx.threads, quality: true },
         notes: Default::default(),
     };
     let frames = plan_frames(&plan);
+    if let Some(sup) = &video_support {
+        let (output, mut notes) = make_video(ctx, &plan, &frames, &drawer, back, sup, &step)?;
+        notes.extend(drawer.notes.into_inner().unwrap());
+        return Ok(Made { output, notes });
+    }
     let out = make(ctx, &plan, &frames, &drawer, back, &step)?;
     Ok(Made { output: out, notes: drawer.notes.into_inner().unwrap() })
+}
+
+/// MP4 and WebM: every frame goes to FFmpeg as it is drawn, with the timeline's sound mixed in when the drawing has any.
+fn make_video(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back, sup: &crate::video::Support, step: &dyn Fn(usize, String)) -> Result<(Output, Vec<String>), Stop> {
+    use crate::video::{audible, ffmpeg, prepare_sounds, scratch_file, Encoder, Job};
+    let st = ctx.settings;
+    let mp4 = st.format == "mp4";
+    let f = ffmpeg().ok_or_else(|| Stop::Problem("Video needs FFmpeg, a free video tool. Install it from ffmpeg.org, then open Export again.".into()))?;
+    let fps = f_or(ctx.doc, "fps", 12.0);
+    let mut notes = Vec::new();
+    // A clip that plays backward or a set number of times no longer matches the timeline's sound, so that is left out.
+    let has_sound = !audible(list(ctx.doc, "audio")).is_empty();
+    let sounds = if plan.order.is_some() {
+        if has_sound {
+            notes.push("The video has no sound, because this clip plays in a different order than the timeline.".to_string());
+        }
+        None
+    } else {
+        let s = prepare_sounds(f, ctx.doc, ctx.blobs, plan.range.start, plan.count);
+        if has_sound && s.is_none() {
+            notes.push(format!("The sound could not be read, so the video has no sound.{}", if mp4 { "" } else { " An MP4 keeps its sound." }));
+        }
+        s
+    };
+    let mov = mp4 && sounds.is_some() && !f.aac;
+    if mov {
+        notes.push("This computer can't compress sound for an MP4, so this video is a MOV file that carries the sound as it is. QuickTime, Safari and iPhones play it, and the file is bigger.".to_string());
+    }
+    let job = Job { format: &st.format, width: plan.width, height: plan.height, fps, frames: plan.count, support: sup, alpha: back == Back::None, sounds: sounds.as_ref() };
+    let ext = if mov { "mov" } else if mp4 { "mp4" } else { "webm" };
+    let scratch = scratch_file(ext);
+    let mut enc = Encoder::start(f, &job, &scratch)?;
+    for (i, fr) in frames.iter().enumerate() {
+        if check(ctx.cancel).is_err() {
+            enc.cancel();
+            return Err(Stop::Cancelled);
+        }
+        step(i, format!("Drawing frame {} of {}", i + 1, plan.count));
+        let img = match drawer.draw(*fr) {
+            Ok(img) => img,
+            Err(e) => {
+                enc.cancel();
+                return Err(e.into());
+            }
+        };
+        if let Err(e) = enc.add(&img.rgba) {
+            let _ = std::fs::remove_file(&scratch);
+            return Err(e.into());
+        }
+    }
+    step(plan.count, "Finishing the video".into());
+    if let Err(e) = enc.finish() {
+        let _ = std::fs::remove_file(&scratch);
+        return Err(e.into());
+    }
+    let bytes = std::fs::read(&scratch).map_err(|e| anyhow!("The video could not be read back: {e}"));
+    let _ = std::fs::remove_file(&scratch);
+    let bytes = bytes?;
+    if bytes.is_empty() {
+        return Err(Stop::Problem("The video came out empty. Please try again.".into()));
+    }
+    Ok((Output::File { name: format!("{}.{ext}", plan.name), bytes }, notes))
 }
 
 fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back, step: &dyn Fn(usize, String)) -> Result<Output, Stop> {
@@ -250,9 +409,150 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
             }
             step(plan.count, "Packing the sheet".into());
             check(ctx.cancel)?;
-            let out = build_sheet_files(&SheetJob { doc: ctx.doc, sheet: &st.sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, max_side: MAX_SHEET_SIDE })?;
+            let out = build_sheet_files(&SheetJob { doc: ctx.doc, sheet: &st.sheet, frames: imgs, range: (plan.range.start, plan.range.end), whole: st.range == RangeKind::All, clip_id: st.clip_id.as_deref(), scale: st.scale, name: &plan.name, max_side: MAX_SHEET_SIDE, pixel_art: is_crisp(ctx.doc), native_bounce: false })?;
             let folder = out.main.trim_end_matches(".png").to_string();
             Ok(Output::Files { folder, files: out.files, main: out.main })
+        }
+        "jpeg" => {
+            step(0, "Drawing the picture".into());
+            check(ctx.cancel)?;
+            let img = drawer.draw(frames[0])?;
+            step(0, "Making the JPEG".into());
+            Ok(Output::File { name: format!("{}.jpg", plan.name), bytes: encode_jpeg(&img, jpeg_quality_of(st))? })
+        }
+        "webp" => {
+            let lossless = webp_lossless_of(st, is_crisp(ctx.doc));
+            let quality = webp_quality_of(st);
+            if plan.count == 1 {
+                step(0, "Drawing the picture".into());
+                check(ctx.cancel)?;
+                let img = drawer.draw(frames[0])?;
+                return Ok(Output::File { name: format!("{}.webp", plan.name), bytes: encode_webp_still(&img, quality, lossless)? });
+            }
+            let delays = webp_delays(plan.count, fps);
+            let mut out: Vec<WebpFrameIn> = Vec::new();
+            let mut prev: Option<Image> = None;
+            for (i, f) in frames.iter().enumerate() {
+                check(ctx.cancel)?;
+                step(i, format!("Drawing frame {} of {}", i + 1, plan.count));
+                let img = drawer.draw(*f)?;
+                // A frame that looks the same as the one before is stored once and shows for longer.
+                if prev.as_ref().is_some_and(|p| p.rgba == img.rgba) {
+                    if let Some(last) = out.last_mut() {
+                        last.ms += delays[i];
+                    }
+                    continue;
+                }
+                out.push(WebpFrameIn { file: encode_webp_still(&img, quality, lossless)?, ms: delays[i] });
+                prev = Some(img);
+            }
+            step(plan.count, "Packing the WebP".into());
+            Ok(Output::File { name: format!("{}.webp", plan.name), bytes: build_animated_webp(&out, &WebpOut { width: plan.width, height: plan.height, r#loop: plan.r#loop })? })
+        }
+        "contact" => {
+            let mut sheet = Sheet::new(ctx.doc, plan.count, st).map_err(Stop::Problem)?;
+            let (tw, th) = sheet.thumb;
+            let k = tw as f64 / f_or(ctx.doc, "width", 1.0);
+            for (i, f) in frames.iter().enumerate() {
+                check(ctx.cancel)?;
+                step(i, format!("Drawing frame {} of {}", i + 1, plan.count));
+                let pic = drawer.draw_view(*f, &View { width: tw, height: th, transform: [k, 0.0, 0.0, k, 0.0, 0.0] })?;
+                sheet.place(i, *f, &pic);
+            }
+            step(plan.count, "Saving the picture".into());
+            Ok(Output::File { name: format!("{}.png", plan.name), bytes: encode_png(&sheet.image)? })
+        }
+        "icons" | "favicon" => {
+            let fav = st.format == "favicon";
+            let (icons, favicon) = (plan_icons(st.icon_files.unwrap_or_default(), &slug(doc_name_of(ctx.doc), "icon")), plan_favicon());
+            let sizes = if fav { favicon.sizes.clone() } else { icons.sizes.clone() };
+            let fit = fit_of(st);
+            let mut pngs: HashMap<u32, Vec<u8>> = HashMap::new();
+            for (i, size) in sizes.iter().enumerate() {
+                check(ctx.cancel)?;
+                step(i, format!("Drawing the {size} pixel icon"));
+                pngs.insert(*size, encode_png(&drawer.draw_box(plan.range.start, *size, *size, fit, back)?)?);
+            }
+            step(sizes.len(), "Packing the zip".into());
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            let mut add = |path: &str, bytes: &[u8]| -> Result<(), Stop> {
+                zip.start_file(path, o).map_err(|e| anyhow!("zip: {e}"))?;
+                zip.write_all(bytes).map_err(|e| anyhow!("zip: {e}"))?;
+                Ok(())
+            };
+            let pick = |list: &[u32]| -> Vec<(u32, Vec<u8>)> { list.iter().map(|s| (*s, pngs[s].clone())).collect() };
+            if fav {
+                add(&favicon.ico.0, &build_ico(&pick(&favicon.ico.1)))?;
+                for p in &favicon.pngs {
+                    add(&p.path, &pngs[&p.size])?;
+                }
+                add("site.webmanifest", favicon_manifest(crate::plan::doc_name(ctx.doc)).as_bytes())?;
+                add("head.html", favicon_html().as_bytes())?;
+                add("README.txt", favicon_readme().as_bytes())?;
+            } else {
+                for p in &icons.pngs {
+                    add(&p.path, &pngs[&p.size])?;
+                }
+                if let Some((path, list)) = &icons.ico {
+                    add(path, &build_ico(&pick(list)))?;
+                }
+                if let Some((path, types)) = &icons.icns {
+                    let parts: Vec<(&str, Vec<u8>)> = types.iter().map(|(t, s)| (*t, pngs[s].clone())).collect();
+                    add(path, &build_icns(&parts))?;
+                }
+            }
+            let bytes = zip.finish().map_err(|e| anyhow!("zip: {e}"))?.into_inner();
+            Ok(Output::File { name: format!("{}.zip", plan.name), bytes })
+        }
+        "stickers" => {
+            let services = crate::stickers::sticker_pick(st.sticker_for.as_deref());
+            let base = slug(doc_name_of(ctx.doc), "sticker");
+            let fit = fit_of(st);
+            let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+            let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+            let mut over: Vec<&crate::stickers::StickerService> = Vec::new();
+            let total = plan.count * services.len();
+            let mut done = 0;
+            for (i, f) in frames.iter().enumerate() {
+                let mut drawn: HashMap<(u32, u32), Image> = HashMap::new();
+                for sv in &services {
+                    check(ctx.cancel)?;
+                    step(done, format!("Making {} {} of {}", sv.title, i + 1, plan.count));
+                    done += 1;
+                    // Apps that want the same shape share one drawing, so LINE's 370 x 320 doesn't reuse a 370 square.
+                    let shape = (sv.size, sv.tall());
+                    if !drawn.contains_key(&shape) {
+                        drawn.insert(shape, drawer.draw_box(*f, shape.0, shape.1, fit, back)?);
+                    }
+                    let img = &drawn[&shape];
+                    let bytes = match sv.kind {
+                        crate::stickers::StickerType::Webp => {
+                            let (b, fits) = crate::stickers::webp_under(img, sv.max_bytes)?;
+                            if !fits && !over.iter().any(|x| x.id == sv.id) {
+                                over.push(sv);
+                            }
+                            b
+                        }
+                        crate::stickers::StickerType::Png => {
+                            let b = encode_png(img)?;
+                            if b.len() > sv.max_bytes && !over.iter().any(|x| x.id == sv.id) {
+                                over.push(sv);
+                            }
+                            b
+                        }
+                    };
+                    let name = if plan.count == 1 { base.clone() } else { format!("{base}-{}", crate::plan::frame_number(i, plan.count)) };
+                    zip.start_file(format!("{}/{name}.{}", sv.id, sv.kind.ext()), o).map_err(|e| anyhow!("zip: {e}"))?;
+                    zip.write_all(&bytes).map_err(|e| anyhow!("zip: {e}"))?;
+                }
+            }
+            step(total, "Packing the zip".into());
+            let bytes = zip.finish().map_err(|e| anyhow!("zip: {e}"))?.into_inner();
+            if !over.is_empty() {
+                drawer.notes.lock().unwrap().push(format!("Over the size limit for {}. Try a simpler drawing or fewer colours.", over.iter().map(|s| format!("{} ({})", s.title, crate::stickers::kilobytes(s.max_bytes))).collect::<Vec<_>>().join(", ")));
+            }
+            Ok(Output::File { name: format!("{}.zip", plan.name), bytes })
         }
         _ => Err(Stop::Problem("That kind of export is not made by this version yet.".into())),
     }
@@ -277,6 +577,16 @@ pub fn write_output(made: &Made, dir: &std::path::Path, name_override: Option<&s
         }
     }
     Ok(written)
+}
+
+fn doc_name_of(doc: &Value) -> &str {
+    crate::plan::doc_name(doc)
+}
+
+/// A drawing made only of pixels (or rigged pictures): its hard edges stay hard.
+pub fn is_crisp(doc: &Value) -> bool {
+    let layers = list(doc, "layers");
+    !layers.is_empty() && layers.iter().all(|l| fl_doc::jv::s(l, "kind") != Some("vector") || l.get("rig").is_some_and(|r| !r.is_null()))
 }
 
 /// How many layers a document has, for progress words.

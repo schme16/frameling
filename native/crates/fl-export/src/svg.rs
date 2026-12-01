@@ -3,7 +3,7 @@
 //! lost. Layers combine with opacity, blend modes, clipping and masks, and folders become named groups.
 //!
 //! Effects are SVG filters (`fx.rs`): Soften, Glow, Shadow, Colour adjust and Outline; the rest have no SVG equivalent and are left out, said
-//! in the notes. Left for a later version, and said in the notes that come back: text and particles, bent (skinned) drawings, angular
+//! in the notes. Left for a later version, and said in the notes that come back: particles, bent (skinned) drawings, angular
 //! and diamond gradients, and the blend modes, masks and effects inside a symbol.
 
 mod fx;
@@ -40,7 +40,7 @@ pub fn n2(v: f64) -> String {
     clean_zero(js_round(v * 100.0) / 100.0)
 }
 
-fn op(v: f64) -> String {
+pub(crate) fn op(v: f64) -> String {
     num_to_string(js_round(v * 1000.0) / 1000.0)
 }
 
@@ -64,7 +64,7 @@ pub fn split_color(c: &str) -> (String, f64) {
     (format!("#{}", &h[..h.len().min(6)]), 1.0)
 }
 
-fn paint(attr: &str, color: &str, opacity: f64) -> String {
+pub(crate) fn paint(attr: &str, color: &str, opacity: f64) -> String {
     let (c, alpha) = split_color(color);
     let o = alpha * opacity;
     let mut out = format!(" {attr}=\"{}\"", esc(&c));
@@ -280,16 +280,18 @@ impl Default for SvgOptions {
     }
 }
 
-struct Ctx<'a> {
-    doc: &'a Value,
-    blobs: &'a Blobs,
-    frame: f64,
-    kinds: Kinds,
-    defs: Vec<String>,
-    notes: Vec<String>,
-    ids: HashSet<String>,
-    uid_n: u32,
-    view: Option<Value>,
+pub(crate) struct Ctx<'a> {
+    pub(crate) doc: &'a Value,
+    pub(crate) blobs: &'a Blobs,
+    pub(crate) frame: f64,
+    pub(crate) kinds: Kinds,
+    pub(crate) defs: Vec<String>,
+    pub(crate) notes: Vec<String>,
+    pub(crate) ids: HashSet<String>,
+    pub(crate) uid_n: u32,
+    pub(crate) view: Option<Value>,
+    /// Set while writing the moving SVG: layers are written through `anim_body` instead.
+    pub(crate) anim: Option<crate::svg_anim::AnimState>,
 }
 
 /// A layer name made safe as an id, unique among `used`.
@@ -331,7 +333,7 @@ impl<'a> Ctx<'a> {
         id
     }
 
-    fn note(&mut self, text: String) {
+    pub(crate) fn note(&mut self, text: String) {
         if !self.notes.contains(&text) {
             self.notes.push(text);
         }
@@ -346,7 +348,7 @@ impl<'a> Ctx<'a> {
     }
 
     /// One shape as SVG, in a group with its own effects' filter when it has any.
-    fn shape_to_svg(&mut self, sh: &Value) -> String {
+    pub(crate) fn shape_to_svg(&mut self, sh: &Value) -> String {
         let el = self.plain_shape_to_svg(sh);
         self.shape_with_effects(sh, el)
     }
@@ -379,6 +381,7 @@ impl<'a> Ctx<'a> {
                 with_defs(&defs, format!("<path d=\"{d}\"{a} fill-rule=\"evenodd\"/>"))
             }
             "path" => self.path_shape_to_svg(sh),
+            "text" => fl_text::svg::text_to_svg(sh),
             other => {
                 self.note(format!("{other} shapes were left out of the SVG for now."));
                 String::new()
@@ -438,13 +441,57 @@ impl<'a> Ctx<'a> {
 
     // ------------------------------------------------------------ symbols
 
-    fn posed_layer_svg(&mut self, l: &Value) -> String {
-        if l.get("mesh").is_some_and(|m| !m.is_null()) {
-            self.note("A drawing bent by bones was left out of the SVG for now.".into());
-            return String::new();
+    /// A drawing bent through a mesh: one small group for each triangle, the art at rest mapped onto where the triangle is now and
+    /// cut to it (today's SVG writes it as a picture; this stays vector). Each triangle is grown a hair so none shows between them.
+    fn mesh_svg(&mut self, dr: &Value, ps: f64, mesh: &Value) -> String {
+        let nums = |k: &str| list(mesh, k).iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect::<Vec<f64>>();
+        let (src, dst, tri) = (nums("src"), nums("dst"), nums("triangles"));
+        let vector = s(dr, "kind") == Some("vector");
+        let shapes: Vec<&Value> = if vector { list(dr, "shapes").iter().collect() } else { Vec::new() };
+        let boxes = fl_render::mesh::reach_boxes(self.doc, &shapes);
+        let mut out = String::new();
+        for k in tri.chunks_exact(3) {
+            let at = |i: f64| (i * 2.0) as usize;
+            let (ia, ib, ic) = (at(k[0]), at(k[1]), at(k[2]));
+            if [ia, ib, ic].iter().any(|i| i + 1 >= src.len() || i + 1 >= dst.len()) {
+                continue;
+            }
+            let s6 = [src[ia], src[ia + 1], src[ib], src[ib + 1], src[ic], src[ic + 1]];
+            let t6 = [dst[ia], dst[ia + 1], dst[ib], dst[ib + 1], dst[ic], dst[ic + 1]];
+            if s6.iter().chain(&t6).any(|x| !x.is_finite()) {
+                continue;
+            }
+            let Some(am) = fl_doc::rig::triangle_transform(&s6, &t6) else { continue };
+            let parts: Vec<String> = if vector {
+                fl_render::mesh::picked(&shapes, &boxes, &fl_render::mesh::triangle_box(&s6)).into_iter().map(|x| self.shape_to_svg(x)).filter(|x| !x.is_empty()).collect()
+            } else if s(dr, "kind") == Some("pixel") {
+                self.pixel_rects(dr, ps)
+            } else {
+                Vec::new()
+            };
+            if parts.is_empty() {
+                continue;
+            }
+            let (cx, cy) = ((t6[0] + t6[2] + t6[4]) / 3.0, (t6[1] + t6[3] + t6[5]) / 3.0);
+            let corner = |i: usize| {
+                let (dx, dy) = (t6[i * 2] - cx, t6[i * 2 + 1] - cy);
+                let len = dx.hypot(dy);
+                let len = if len == 0.0 { 1.0 } else { len };
+                format!("{} {}", n2(t6[i * 2] + dx / len * 0.3), n2(t6[i * 2 + 1] + dy / len * 0.3))
+            };
+            let id = self.uid("mt");
+            let m = am.iter().map(|v| n4(*v)).collect::<Vec<_>>().join(" ");
+            out += &format!("<clipPath id=\"{id}\"><path d=\"M{}L{}L{}Z\"/></clipPath><g clip-path=\"url(#{id})\"><g transform=\"matrix({m})\">{}</g></g>", corner(0), corner(1), corner(2), parts.concat());
         }
+        out
+    }
+
+    pub(crate) fn posed_layer_svg(&mut self, l: &Value) -> String {
         let Some(dr) = l.get("drawing") else { return String::new() };
         let ps = f_or(l, "pixelSize", 1.0);
+        if let Some(mesh) = l.get("mesh").filter(|m| !m.is_null()) {
+            return self.mesh_svg(dr, ps, mesh);
+        }
         let parts: Vec<String> = match s(dr, "kind") {
             Some("pixel") => self.pixel_rects(dr, ps),
             Some("vector") => list(dr, "shapes").iter().map(|x| self.shape_to_svg(x)).filter(|x| !x.is_empty()).collect(),
@@ -457,7 +504,7 @@ impl<'a> Ctx<'a> {
         parts.concat()
     }
 
-    fn instance_to_svg(&mut self, sh: &Value) -> String {
+    pub(crate) fn instance_to_svg(&mut self, sh: &Value) -> String {
         let posed = &sh["posed"];
         let opacity = f_or(sh, "opacity", 1.0);
         let mut inner: Vec<String> = Vec::new();
@@ -519,7 +566,7 @@ impl<'a> Ctx<'a> {
 
     // ------------------------------------------------------------ layers
 
-    fn drawing_to_svg(&mut self, layer: &Value, d: &Value, frame: f64) -> Vec<String> {
+    pub(crate) fn drawing_to_svg(&mut self, layer: &Value, d: &Value, frame: f64) -> Vec<String> {
         let ps = if s(layer, "kind") == Some("vector") || s(layer, "kind").is_none() { 1.0 } else { f_or(layer, "pixelSize", 1.0) };
         match s(d, "kind") {
             Some("pixel") => self.pixel_rects(d, if s(layer, "kind") == Some("pixel") { f_or(layer, "pixelSize", 1.0) } else { 1.0 }),
@@ -534,15 +581,6 @@ impl<'a> Ctx<'a> {
 
     fn layer_to_svg(&mut self, layer: &Value, id: &str) -> String {
         let doc = self.doc;
-        // The rig is not in the new Frameling yet: a layer bent by bones has no vector equivalent (today's SVG writes it as a picture)
-        // and is left out, and one that follows a bone is written where it rests.
-        if let Some(b) = layer.get("bind").filter(|b| b.is_object()) {
-            if b.get("mesh").is_some_and(|m| !m.is_null()) {
-                self.note("A drawing bent by bones was left out of the SVG for now.".into());
-                return String::new();
-            }
-            self.note("A drawing that follows a bone is written where it rests, for now.".into());
-        }
         let Some(d) = pose_at(&self.kinds, doc, layer, self.frame, 0) else { return String::new() };
         if s(&d, "kind") == Some("camera") {
             return String::new();
@@ -557,6 +595,9 @@ impl<'a> Ctx<'a> {
 
     /// A layer's content: its drawings and camera move, without its own opacity, blend or effects.
     fn body(&mut self, layer: &Value) -> String {
+        if self.anim.is_some() {
+            return self.anim_body(layer);
+        }
         let mut ids = std::mem::take(&mut self.ids);
         let id = layer_id(s(layer, "name").unwrap_or(""), &mut ids, "layer");
         self.ids = ids;
@@ -671,7 +712,7 @@ impl<'a> Ctx<'a> {
         look_group(&parts.concat(), &Look { opacity: Some(opacity), blend, ..Look::default() })
     }
 
-    fn level(&mut self, steps: &[PStep]) -> String {
+    pub(crate) fn level(&mut self, steps: &[PStep]) -> String {
         let mut acc = String::new();
         for st in steps {
             match st {
@@ -737,7 +778,7 @@ fn look_group(inner: &str, look: &Look) -> String {
     if a.is_empty() { inner.to_string() } else { format!("<g{a}>{inner}</g>") }
 }
 
-fn tint_attr(tint: Option<&Value>) -> String {
+pub(crate) fn tint_attr(tint: Option<&Value>) -> String {
     let Some(t) = tint.filter(|t| t.is_object() && f_or(t, "amount", 0.0) > 0.0) else { return String::new() };
     let (c, alpha) = split_color(s(t, "color").unwrap_or("#000000"));
     let a = js_round((f_or(t, "amount", 0.0) * alpha).min(1.0) * 1000.0);
@@ -745,7 +786,7 @@ fn tint_attr(tint: Option<&Value>) -> String {
 }
 
 /// The tint filters a finished SVG refers to (`url(#tint-rrggbb-aaaa)`), as <filter> definitions.
-fn tint_defs(svg: &str) -> Vec<String> {
+pub(crate) fn tint_defs(svg: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut rest = svg;
     while let Some(i) = rest.find("url(#tint-") {
@@ -828,7 +869,7 @@ pub fn frame_svg_export(doc: &Value, blobs: &Blobs, frame: f64, opts: SvgOptions
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));
     let w = js_round(dw * opts.scale).max(1.0);
     let h = js_round(dh * opts.scale).max(1.0);
-    let mut cx = Ctx { doc, blobs, frame, kinds: Kinds::new(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame) };
+    let mut cx = Ctx { doc, blobs, frame, kinds: fl_text::kind::kinds(), defs: Vec::new(), notes: Vec::new(), ids: HashSet::new(), uid_n: 0, view: camera_view_at(doc, frame), anim: None };
     let tree = layer_tree(doc);
     let include = |l: &Value| jv::truthy(l.get("visible")) && !jv::truthy(l.get("reference")) && s(l, "kind") != Some("camera");
     let steps = build_plan_with(&tree, &include, false);

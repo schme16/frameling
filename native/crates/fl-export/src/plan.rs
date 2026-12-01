@@ -41,6 +41,12 @@ pub fn doc_length(doc: &Value) -> usize {
     f_or(doc, "length", 1.0).max(1.0) as usize
 }
 
+/// `isAnimated` (src/core/animation.ts): the document's own say, else more than one frame.
+pub fn is_animated(doc: &Value) -> bool {
+    let length = doc.get("editing").and_then(|e| e.get(0)).and_then(|l| l.get("length")).and_then(Value::as_f64).unwrap_or_else(|| f_or(doc, "length", 1.0));
+    doc.get("animated").and_then(Value::as_bool).unwrap_or(length > 1.0)
+}
+
 pub fn doc_name(doc: &Value) -> &str {
     s(doc, "name").unwrap_or("")
 }
@@ -110,7 +116,8 @@ pub fn default_settings(doc: &Value) -> ExportSettings {
     let side = f_or(doc, "width", 1.0).max(f_or(doc, "height", 1.0));
     let scale = if pixel { scale_choices(doc).iter().rev().copied().find(|c| *c <= 512.0 / side).unwrap_or(1.0) } else { 1.0 };
     ExportSettings {
-        format: if doc_length(doc) > 1 { "gif".into() } else { "png".into() },
+        // An animation starts as a video where this computer can make one (as today's does), else a GIF.
+        format: if doc_length(doc) > 1 { if crate::video::support("mp4", "av1", false).is_ok() { "mp4".into() } else { "gif".into() } } else { "png".into() },
         scale,
         transparent: board_backgrounds(doc).iter().all(Option::is_none),
         sheet: SheetSettings::default(),
@@ -292,12 +299,17 @@ pub fn plan_export(doc: &Value, st: &ExportSettings, current_frame: usize) -> Pl
             name += &format!("-{}", file_safe(s(c, "name").unwrap_or(""), "Untitled"));
         }
     }
-    // The sheet and the PNG sequence name their own files; only the picture formats add the frame to the name.
-    if one && doc_length(doc) > 1 {
-        name += &format!("-frame-{}", range.start + 1);
-    }
-    if info.animated && !one && st.range == RangeKind::InOut && in_out_range(doc).is_some() {
-        name += &format!("-frames-{}-{}", range.start + 1, range.end + 1);
+    // The sheet and the PNG sequence name their own files; only the picture formats add the frame to the name. A set of files
+    // (icons, favicons, a contact sheet) has its own ending instead.
+    if let Some(suffix) = info.name_suffix {
+        name += suffix;
+    } else {
+        if one && doc_length(doc) > 1 {
+            name += &format!("-frame-{}", range.start + 1);
+        }
+        if info.animated && !one && st.range == RangeKind::InOut && in_out_range(doc).is_some() {
+            name += &format!("-frames-{}-{}", range.start + 1, range.end + 1);
+        }
     }
     let problem = if !(st.scale > 0.0) {
         Some("Pick a size first.".to_string())
@@ -309,6 +321,12 @@ pub fn plan_export(doc: &Value, st: &ExportSettings, current_frame: usize) -> Pl
         Some("Pick which clip to export.".to_string())
     } else if !info.live {
         Some(info.later.to_string())
+    } else if info.video && count < 2 {
+        Some(if is_animated(doc) { "A video needs at least two frames. Try the whole animation or a clip.".to_string() } else { "A video needs at least two frames, and this drawing is a picture. Add animation first, then export again.".to_string() })
+    } else if st.format == "stickers" && crate::stickers::sticker_pick(st.sticker_for.as_deref()).is_empty() {
+        Some("Pick at least one app.".to_string())
+    } else if st.format == "contact" {
+        crate::contact::contact_problem(&crate::contact::contact_sheet_size(doc, count, st).1)
     } else {
         None
     };
@@ -376,8 +394,10 @@ mod tests {
         let d = doc();
         let big = plan_export(&d, &ExportSettings { format: "gif".into(), scale: 100.0, ..Default::default() }, 0);
         assert!(big.problem.unwrap().starts_with("That is bigger than 8192"));
-        let mp4 = plan_export(&d, &ExportSettings { format: "mp4".into(), ..Default::default() }, 0);
-        assert!(mp4.problem.unwrap().contains("Video comes in a later version"));
+        let pdf = plan_export(&d, &ExportSettings { format: "ai".into(), ..Default::default() }, 0);
+        assert!(pdf.problem.unwrap().contains("later version"));
+        let mp4 = plan_export(&d, &ExportSettings { format: "mp4".into(), range: RangeKind::Frame, ..Default::default() }, 0);
+        assert!(mp4.problem.unwrap().contains("A video needs at least two frames"));
         assert_eq!((mp4.width % 2, mp4.height % 2), (0, 0));
     }
 

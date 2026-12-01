@@ -284,12 +284,13 @@ impl Builder<'_> {
     fn content_of(&mut self, l: &Value, cx: Cx) {
         let Some(sym) = cx.sym else { return self.layer_content(l, cx.view, cx.cam) };
         let Some(pl) = sym.get(s(l, "id").unwrap_or("")) else { return };
-        if pl.get("mesh").is_some_and(|x| !x.is_null()) {
-            self.flag("bent (mesh) drawings");
-        }
         if let Some(d) = pl.get("drawing") {
             let frame = pl.get("frame").and_then(Value::as_f64).unwrap_or(self.frame);
-            self.drawing(d, &cx.view, f_or(pl, "pixelSize", 1.0), frame);
+            let ps = f_or(pl, "pixelSize", 1.0);
+            match pl.get("mesh").filter(|x| !x.is_null()) {
+                Some(mesh) => self.mesh_drawing(d, &cx.view, ps, frame, mesh),
+                None => self.drawing(d, &cx.view, ps, frame),
+            }
         }
     }
 

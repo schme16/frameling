@@ -2,7 +2,7 @@
 //! (`src/core/clipScope.ts`), and what the empty frame ghost and the light table show (`ghost.ts`, `lightTable.ts`). All pure,
 //! on the plain document, so the canvas and the tests agree.
 
-use fl_doc::pose::{pose_at, Kinds};
+use fl_doc::pose::pose_at;
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -202,7 +202,7 @@ fn same_drawing(a: &Option<Cow<'_, Value>>, b: &Option<Cow<'_, Value>>) -> bool 
 /// The layers the onion skin ghosts at `frame`, for the ghost of `ghost_frame`: each visible layer that takes part, whose drawing
 /// there is not the one already showing on `frame` (a held background isn't a ghost of anything). Tilemaps stay out.
 pub fn onion_layers(doc: &Value, frame: f64, ghost_frame: f64) -> Vec<GhostItem> {
-    let kinds = Kinds::new();
+    let kinds = fl_text::kind::kinds();
     let mut out = Vec::new();
     for layer in list(doc, "layers") {
         if layer.get("visible") == Some(&Value::Bool(false)) || layer.get("onion") == Some(&Value::Bool(false)) {
@@ -233,7 +233,7 @@ pub const GHOST_ALPHA: f64 = 0.22;
 /// What the empty frame ghost shows on `frame`: for each visible drawing layer with nothing on this frame (or a new drawing just
 /// started over the last one, `traced`), the last drawing before it.
 pub fn ghost_items(doc: &Value, frame: f64, traced: &HashSet<String>) -> Vec<GhostItem> {
-    let kinds = Kinds::new();
+    let kinds = fl_text::kind::kinds();
     let mut out = Vec::new();
     for layer in list(doc, "layers") {
         if layer.get("visible") == Some(&Value::Bool(false)) || layer.get("onion") == Some(&Value::Bool(false)) || !ghostable(layer) {
@@ -276,7 +276,7 @@ pub fn light_table_items(doc: &Value, lt: Option<&LightTable>, frame: f64) -> Ve
     if lt.frame < 0.0 || lt.frame >= num(doc, "length") {
         return Vec::new();
     }
-    let kinds = Kinds::new();
+    let kinds = fl_text::kind::kinds();
     let mut out = Vec::new();
     for layer in list(doc, "layers") {
         let id = text(layer, "id").unwrap_or("");

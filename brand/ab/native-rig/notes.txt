@@ -1,0 +1,11 @@
+Electron (today) on the left, native on the right, the kitchen sink without effects.
+
+file-apng.mp4: the animated PNG of the whole kitchen sink, Electron left and native right, as an H.264 clip.
+file-gif.mp4: the GIF of the whole kitchen sink, Electron left and native right, as an H.264 clip (the arm bends in both).
+file-png.png: the PNG of frame 7 of the kitchen sink (no effects), written by each app.
+file-pngseq.png: the PNG sequence zips unpacked, frames 1, 13 and 24 of each (24 files in the native zip).
+file-sheet.png: the sprite sheet picture (default settings, any engine JSON); the JSON files are identical.
+file-svg.png: the SVG of frame 7 drawn by rsvg-convert at twice the size; the sleeve bent by bones is a picture in Electron and the same bend as clipped vector triangles natively.
+
+rig-dark.mp4: the kitchen sink's arm playing out along its 24 frames and back on the canvas, dark theme, Electron left and native right (the arm and sleeve bend in both; the bones layer and the bent sleeve are drawn from today's rig numbers).
+rig-light.mp4: the same clip in the light theme.

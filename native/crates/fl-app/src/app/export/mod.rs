@@ -9,6 +9,8 @@
 pub mod cli;
 pub mod dialog;
 pub mod job;
+mod more;
+mod third;
 
 #[cfg(test)]
 mod tests;
@@ -37,7 +39,12 @@ use std::time::Instant;
 enum Cmd {
     Open,
     Again,
+    /// File > Export a JPEG picture... and the like: the window opens with that format picked.
+    Format(&'static str),
 }
+
+/// The menu and palette lines that open the window with one format picked (`src/export/commands.ts`).
+const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.exportWebp", "webp"), ("file.exportContactSheet", "contact"), ("file.exportIcons", "icons"), ("file.exportFavicon", "favicon")];
 
 #[derive(Default)]
 struct Shared {
@@ -94,6 +101,8 @@ pub struct Export {
     worst_ms: f64,
     frames: u32,
     slow: u32,
+    /// Quill, standing still beside the bar while the worker runs (his moving comes with the dialogue phase).
+    quill: crate::app::files::quill::Quill,
 }
 
 impl Export {
@@ -102,7 +111,7 @@ impl Export {
     }
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
-        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0 }
+        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default() }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
@@ -110,6 +119,11 @@ impl Export {
     pub fn register(&self, shell: &mut Shell) {
         for (id, cmd) in [("file.export", Cmd::Open), ("file.exportAgain", Cmd::Again)] {
             let shared = self.shared.clone();
+            shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
+        }
+        for (id, format) in FORMAT_COMMANDS {
+            let shared = self.shared.clone();
+            let cmd = Cmd::Format(format);
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
         }
     }
@@ -130,6 +144,27 @@ impl Export {
         self.shared.cmds.borrow_mut().push(Cmd::Open);
     }
 
+    /// Puts a change to the saved ways into the drawing (one step in the history, like today's).
+    fn apply_way(&mut self, d: &mut Dialog, cmd: dialog::WayCmd) {
+        use fl_export::ways::{plain_settings, with_way, without_way};
+        let cur = self.store.borrow().doc().get("exports").cloned();
+        let (label, next) = match cmd {
+            dialog::WayCmd::Save(name) => {
+                let id = format!("w{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_millis() as u64).unwrap_or(0) % 1_000_000_000);
+                let settings = plain_settings(&serde_json::to_value(d.settings()).unwrap_or_default());
+                ("Save export choices", with_way(cur.as_ref(), &name, &settings, &id))
+            }
+            dialog::WayCmd::Forget(id) => ("Remove saved export", without_way(cur.as_ref(), &id)),
+        };
+        d.ways = fl_export::ways::ways_of(next.as_ref());
+        if next == cur {
+            return;
+        }
+        self.store.borrow_mut().update(label, |dr| {
+            dr.put_key(&[], "exports", next.clone());
+        }, Default::default());
+    }
+
     fn start_copy(&mut self, again: bool) {
         if !matches!(self.stage, Stage::Idle) {
             return;
@@ -142,6 +177,14 @@ impl Export {
     fn open_dialog(&mut self, snap: Snapshot, error: Option<String>, again: bool, shell: &mut Shell) {
         let mut st = starting_settings(&self.saved, &snap.doc);
         if let Some(f) = self.demo.take() {
+            // `sheet:css` is a sprite sheet with that engine picked.
+            let (f, engine) = match f.split_once(':') {
+                Some((f, e)) => (f.to_string(), Some(e.to_string())),
+                None => (f, None),
+            };
+            if let Some(e) = engine.filter(|e| fl_export::settings::ENGINES.iter().any(|x| x.0 == e)) {
+                st.sheet.engine = Some(e);
+            }
             if fl_export::settings::has_format(&f) {
                 // Picked from the cards: a sprite sheet starts see-through, as today's does.
                 st.transparent |= f == "sheet";
@@ -236,6 +279,9 @@ impl Export {
         }
         let cmds: Vec<Cmd> = std::mem::take(&mut *self.shared.cmds.borrow_mut());
         for c in cmds {
+            if let Cmd::Format(f) = c {
+                self.demo = Some(f.to_string());
+            }
             self.start_copy(matches!(c, Cmd::Again));
         }
         let pal = shell.palette().clone();
@@ -254,9 +300,17 @@ impl Export {
             }
             Stage::Dialog(mut d) => {
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-                match dialog::show(ctx, &mut cx, &mut d, true) {
+                let out = dialog::show(ctx, &mut cx, &mut d, true);
+                if let Some(cmd) = d.way_cmd.take() {
+                    self.apply_way(&mut d, cmd);
+                }
+                match out {
                     Out::Open => self.stage = Stage::Dialog(d),
                     Out::Close => {}
+                    Out::Help => {
+                        shell.asks.toast("The help pages are not in the native app yet.", Default::default());
+                        self.stage = Stage::Dialog(d);
+                    }
                     Out::Export => self.ask_where(d, shell),
                 }
             }
@@ -271,7 +325,8 @@ impl Export {
             Stage::Running(run, keep) => {
                 let p = run.progress.lock().unwrap().clone();
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-                if dialog::progress(ctx, &mut cx, &run.title, p.done, p.total, &p.label, &run.summary) {
+                self.quill.ensure(ctx);
+                if dialog::progress(ctx, &mut cx, &run.title, p.done, p.total, &p.label, &run.summary, Some(&self.quill)) {
                     run.cancel.store(true, Ordering::Relaxed);
                 }
                 match run.rx.try_recv() {

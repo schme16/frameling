@@ -6,8 +6,13 @@
 //! frameling drawing.frameling --export out.gif --scale 2  a GIF of the whole animation at twice the size
 //! frameling drawing.frameling --export sheets/ --format sheet --engine phaser --trim
 //! ```
-//! The format comes from the file's ending (`.png` `.gif` `.svg` `.zip`), or `--format png|apng|gif|pngseq|svg|sheet`. A sprite
-//! sheet goes into a folder. Words that come back are plain; the exit code is 0 for a file written, 1 when it could not be, 2 for
+//! frameling drawing.frameling --export out.mp4           a video (needs FFmpeg), with the timeline's sound
+//! frameling drawing.frameling --export out.jpg --quality 80
+//! frameling drawing.frameling --export sheet.png --format contact --page dark
+//! frameling drawing.frameling --export icons.zip --format icons --mobile
+//! ```
+//! The format comes from the file's ending (`.png` `.gif` `.svg` `.jpg` `.webp` `.mp4` `.webm` `.zip`), or `--format png|apng|gif|pngseq|
+//! svg|sheet|jpeg|webp|mp4|webm|contact|icons|favicon`. A sprite sheet goes into a folder. Words that come back are plain; the exit code is 0 for a file written, 1 when it could not be, 2 for
 //! something wrong with the command.
 
 use super::job::{write_made, Target};
@@ -39,7 +44,19 @@ pub struct Cmd {
     pub trim: bool,
     pub pot: bool,
     pub packed: bool,
+    pub scene: bool,
+    pub no_json: bool,
+    pub godot_path: Option<String>,
     pub threads: Option<u16>,
+    pub quality: Option<f64>,
+    pub lossless: Option<bool>,
+    pub page_dark: bool,
+    pub no_labels: bool,
+    pub fill: bool,
+    pub mobile: bool,
+    pub codec: Option<String>,
+    /// Stickers: the apps to make them for, as a comma list (every app when missing).
+    pub apps: Option<String>,
 }
 
 fn number(flag: &str, v: Option<String>) -> Result<f64, String> {
@@ -58,7 +75,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cmd>, Stri
     while let Some(a) = it.next() {
         match a.as_str() {
             "--export" => out = Some(it.next().ok_or("--export needs a file to write, like out.png")?.into()),
-            "--format" => c.format = Some(it.next().ok_or("--format needs png, apng, gif, pngseq, svg or sheet")?),
+            "--format" => c.format = Some(it.next().ok_or("--format needs png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf or stickers")?),
             "--scale" => c.scale = Some(number("--scale", it.next())?),
             "--frame" => c.frame = Some(number("--frame", it.next())?),
             "--clip" => c.clip = Some(it.next().ok_or("--clip needs the name of a clip")?),
@@ -66,12 +83,24 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cmd>, Stri
             "--transparent" => c.transparent = true,
             "--dither" => c.dither = true,
             "--once" => c.once = true,
-            "--engine" => c.engine = Some(it.next().ok_or("--engine needs json, phaser, pixi or none")?),
+            "--engine" => c.engine = Some(it.next().ok_or("--engine needs json, phaser, pixi, unity, css, godot or none")?),
             "--columns" => c.columns = Some(number("--columns", it.next())? as u32),
             "--padding" => c.padding = Some(number("--padding", it.next())? as u32),
             "--trim" => c.trim = true,
             "--pot" => c.pot = true,
             "--packed" => c.packed = true,
+            "--scene" => c.scene = true,
+            "--no-json" => c.no_json = true,
+            "--godot-path" => c.godot_path = Some(it.next().ok_or("--godot-path needs where the picture will live in the Godot project, like sprites/hero.png")?),
+            "--quality" => c.quality = Some(number("--quality", it.next())?),
+            "--lossless" => c.lossless = Some(true),
+            "--lossy" => c.lossless = Some(false),
+            "--page" => c.page_dark = it.next().ok_or("--page needs light or dark")? == "dark",
+            "--no-labels" => c.no_labels = true,
+            "--fill" => c.fill = true,
+            "--mobile" => c.mobile = true,
+            "--apps" => c.apps = Some(it.next().ok_or("--apps needs a list of apps, like slack,line")?),
+            "--codec" => c.codec = Some(it.next().ok_or("--codec needs av1 or vp9")?),
             "--threads" => c.threads = Some(number("--threads", it.next())? as u16),
             flag if flag.starts_with("--") => return Err(format!("I don't know {flag}")),
             file => c.file = Some(file.into()),
@@ -87,7 +116,14 @@ pub fn format_of(out: &std::path::Path) -> Option<&'static str> {
         "png" => Some("png"),
         "gif" => Some("gif"),
         "svg" => Some("svg"),
+        "jpg" | "jpeg" => Some("jpeg"),
+        "webp" => Some("webp"),
+        "mp4" => Some("mp4"),
+        "webm" => Some("webm"),
         "zip" => Some("pngseq"),
+        "pdf" => Some("pdf"),
+        "json" => Some("lottie"),
+        "lottie" => Some("lottie"),
         _ => None,
     }
 }
@@ -99,10 +135,10 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
         (None, Some(f)) => f.to_string(),
         // A folder (no ending) is where a sprite sheet goes.
         (None, None) if c.out.extension().is_none() => "sheet".into(),
-        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg or sheet.", c.out.display())),
+        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf or stickers.", c.out.display())),
     };
     if !has_format(&format) || !format_info(&format).live {
-        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg and sheet."));
+        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf and stickers."));
     }
     let mut s = fl_export::plan::default_settings(doc);
     s.format = format;
@@ -119,15 +155,41 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
         s.range = RangeKind::Clip;
         s.clip_id = clip.get("id").and_then(Value::as_str).map(str::to_string);
     }
+    s.jpeg_quality = c.quality.filter(|_| s.format == "jpeg");
+    s.webp_quality = c.quality.filter(|_| s.format == "webp");
+    s.webp_lossless = c.lossless;
+    s.contact_page = c.page_dark.then(|| "dark".to_string());
+    s.contact_labels = c.no_labels.then_some(false);
+    s.contact_columns = c.columns.filter(|_| s.format == "contact").map(f64::from);
+    s.icon_fit = c.fill.then(|| "fill".to_string());
+    if c.mobile {
+        s.icon_files = Some(fl_export::settings::IconParts { mobile: true, ..Default::default() });
+    }
+    s.webm_codec = c.codec.clone();
+    s.sticker_for = c.apps.clone().filter(|_| s.format == "stickers");
+    // A `.lottie` file is the dotLottie kind (the current layout).
+    if s.format == "lottie" && c.out.extension().is_some_and(|e| e.eq_ignore_ascii_case("lottie")) {
+        s.lottie_file = Some("dotlottie".into());
+    }
+    if s.format == "lottie" || s.format == "pdf" {
+        s.scale = c.scale.unwrap_or(1.0);
+    }
     let sheet = &mut s.sheet;
     if let Some(e) = &c.engine {
         if !fl_export::settings::ENGINES.iter().any(|x| x.0 == e && x.4) {
-            return Err(format!("{e} is not a sprite sheet kind this version makes. It makes json, phaser, pixi and none."));
+            return Err(format!("{e} is not a sprite sheet kind this version makes. It makes json, phaser, pixi, unity, css, godot and none."));
         }
         sheet.engine = Some(e.clone());
     }
     sheet.columns = c.columns.unwrap_or(sheet.columns);
     sheet.padding = c.padding.unwrap_or(sheet.padding);
+    sheet.godot_scene = c.scene;
+    if c.no_json {
+        sheet.json = false;
+    }
+    if let Some(p) = &c.godot_path {
+        sheet.godot_path = p.clone();
+    }
     sheet.trim = c.trim;
     sheet.pot = c.pot;
     if c.packed {
@@ -238,7 +300,15 @@ mod tests {
         assert_eq!(s("x --export o.png --frame 2").unwrap().range, RangeKind::Frame);
         assert_eq!(s("x --export o.gif --clip Run").unwrap().range, RangeKind::Clip);
         assert!(s("x --export o.gif --clip Nope").unwrap_err().contains("no clip called"));
-        assert!(s("x --export o.mp4").unwrap_err().contains("can't tell the format"));
-        assert!(s("x --export o.gif --format mp4").unwrap_err().contains("not a format this version makes"));
+        assert_eq!(s("x --export o.mp4").unwrap().format, "mp4");
+        assert_eq!(s("x --export o.pdf").unwrap().format, "pdf");
+        assert_eq!(s("x --export o.json").unwrap().format, "lottie");
+        assert_eq!(s("x --export o.svg --format svganim").unwrap().format, "svganim");
+        assert_eq!(s("x --export o.jpg --quality 70").unwrap().jpeg_quality, Some(70.0));
+        assert_eq!(s("x --export o.webp --lossless").unwrap().webp_lossless, Some(true));
+        assert_eq!(s("x --export o.zip --format icons --mobile --fill").unwrap().icon_files.map(|p| p.mobile), Some(true));
+        assert_eq!(s("x --export o.png --format contact --page dark --no-labels --columns 4").unwrap().contact_columns, Some(4.0));
+        assert!(s("x --export o.xyz").unwrap_err().contains("can't tell the format"));
+        assert!(s("x --export o.gif --format ai").unwrap_err().contains("not a format this version makes"));
     }
 }

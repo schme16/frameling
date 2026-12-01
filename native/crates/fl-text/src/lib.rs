@@ -1,0 +1,25 @@
+//! fl-text: text, the way `src/text/` and the text parts of `src/core/render.ts` do it.
+//!
+//! - `fonts`: the fonts Frameling ships and the ones on this computer, and which family list a font name means.
+//! - `shape`: a run of text in a font becomes glyphs with places and a width (parley, harfrust and fontique underneath).
+//! - `style`, `layout`, `on_path`: where every letter goes: lines, alignment, spacing, text on a curve.
+//! - `anim`: the text animators (Fade, Slide, Grow, Spin, Typewriter, Wave).
+//!
+//! Held to `native/goldens/text` (`test/native/text.gen.test.ts`): today's layout with Chromium measuring, and today's pictures.
+
+pub mod anim;
+pub mod convert;
+pub mod draw;
+pub mod edit;
+pub mod fonts;
+pub mod kind;
+pub mod layout;
+pub mod on_path;
+pub mod outline;
+pub mod shape;
+pub mod style;
+pub mod svg;
+pub mod swap;
+
+#[cfg(test)]
+mod tests;

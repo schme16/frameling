@@ -1,0 +1,48 @@
+{
+ "native": {
+  "png": "wrote /tmp/tmpyldid3cj/native/png/kitchen.png (1 file, 1 frame, 320 x 192, 8 KB, 4 ms)",
+  "svg": "wrote /tmp/tmpyldid3cj/native/svg/kitchen.svg (1 file, 1 frame, 320 x 192, 15 KB, 1 ms)",
+  "gif": "wrote /tmp/tmpyldid3cj/native/gif/kitchen.gif (1 file, 24 frames, 320 x 192, 60 KB, 76 ms)",
+  "apng": "wrote /tmp/tmpyldid3cj/native/apng/kitchen.png (1 file, 24 frames, 320 x 192, 178 KB, 51 ms)",
+  "pngseq": "wrote /tmp/tmpyldid3cj/native/pngseq/kitchen.zip (1 file, 24 frames, 320 x 192, 180 KB, 50 ms)",
+  "sheet": "wrote /tmp/tmpyldid3cj/native/sheet/kitchen-sink.png (2 files, 24 frames, 320 x 192, 133 KB, 53 ms)"
+ },
+ "electron": {
+  "png": {
+   "outcome": "done",
+   "ms": 78,
+   "progress": 1,
+   "wall": 77
+  },
+  "svg": {
+   "outcome": "done",
+   "ms": 27,
+   "progress": 1,
+   "wall": 28
+  },
+  "gif": {
+   "outcome": "done",
+   "ms": 650,
+   "progress": 49,
+   "wall": 651
+  },
+  "apng": {
+   "outcome": "done",
+   "ms": 475,
+   "progress": 25,
+   "wall": 475
+  },
+  "pngseq": {
+   "outcome": "done",
+   "ms": 435,
+   "progress": 25,
+   "wall": 435
+  },
+  "sheet": {
+   "outcome": "done",
+   "ms": 493,
+   "progress": 25,
+   "wall": 492
+  }
+ }
+}

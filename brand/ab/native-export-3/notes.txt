@@ -1,0 +1,15 @@
+Electron (today) on the left, native on the right, the kitchen sink without effects.
+
+dialog-lottie-dark.png: The Export window with Lottie animation picked: the file type, and (when the drawing has Soften or Shadow) the choice to draw them as pictures.
+dialog-lottie-light.png: The Export window with Lottie animation picked: the file type, and (when the drawing has Soften or Shadow) the choice to draw them as pictures.
+dialog-pdf-dark.png: The Export window with PDF picked: what carries over, with the layers that turn into pictures listed.
+dialog-pdf-light.png: The Export window with PDF picked: what carries over, with the layers that turn into pictures listed.
+dialog-stickers-dark.png: The Export window with Sticker and emoji pack picked: which apps, how a drawing that is not square fits.
+dialog-stickers-light.png: The Export window with Sticker and emoji pack picked: which apps, how a drawing that is not square fits.
+dialog-svganim-dark.png: The Export window with Moving SVG picked: the size, the background, the loop and what carries over.
+dialog-svganim-light.png: The Export window with Moving SVG picked: the size, the background, the loop and what carries over.
+file-dotlottie.mp4: dotlottie of the whole kitchen sink, played in a real browser page (lottie-web), Electron left and native right, as an H.264 clip. Mean difference between the two over six sampled frames: 0.00, 0.00, 0.00, 0.00, 0.00, 0.00 of 255. File sizes 78981 and 81997 bytes. dotLottie files: 7021 and 8840 bytes.
+file-lottie.mp4: lottie of the whole kitchen sink, played in a real browser page (lottie-web), Electron left and native right, as an H.264 clip. Mean difference between the two over six sampled frames: 0.00, 0.00, 0.00, 0.00, 0.00, 0.00 of 255. File sizes 65626 and 68642 bytes.
+file-pdf.png: the PDF of frame 7 of the kitchen sink drawn by poppler (pdftoppm, 144 dpi), Electron left and native right. Mean difference 0.09 of 255 where the two have the same size. Files 15420 and 14957 bytes.
+file-stickers.png: three pictures from the sticker zips (line/kitchen-sink.png, slack/kitchen-sink.png, telegram/kitchen-sink.webp), Electron left and native right. The zips hold 3 files in Electron and 3 native, the same names. Sizes (Electron / native): line/kitchen-sink.png 6766 / 10331 bytes, slack/kitchen-sink.png 2377 / 2695 bytes, telegram/kitchen-sink.webp 5694 / 5038 bytes.
+file-svganim.mp4: svganim of the whole kitchen sink, played in a real browser page (Chromium), Electron left and native right, as an H.264 clip. Mean difference between the two over six sampled frames: 0.07, 0.07, 0.05, 0.08, 0.08, 0.08 of 255. File sizes 21885 and 23953 bytes.
