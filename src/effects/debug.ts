@@ -85,6 +85,24 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).has(
       });
       return { lottie, ai };
     },
+    /**
+     * Today's PSD files (as base64) of a saved `.frameling` file, with a canvas, for each option set: what the native PSD writer is held to
+     * (scripts/native/psd-goldens.cjs).
+     */
+    async psdFiles(fileBase64: string, opts: { frame: number; scale: number; background: 'doc' | 'white' | 'none' }[]) {
+      const bin = atob(fileBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const [{ loadShapeExports }, { psdFile }] = await Promise.all([import('../export/shapeExport'), import('../export/layered-run')]);
+      await loadShapeExports();
+      const doc = loadFile(bytes).doc;
+      return opts.filter((o) => o.frame < doc.length).map((o) => {
+        const out = psdFile(doc, o.frame, o.scale, o.background, false);
+        let s = '';
+        for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode(...out.subarray(i, i + 0x8000));
+        return { opts: o, psd: btoa(s) };
+      });
+    },
     /** Loads the document into the editor and reads its canvas at document pixels [x, y] (RGBA), after it paints. */
     async editorPixels(doc: Parameters<typeof renderFrameToCanvas>[0], frame: number, points: [number, number][], activeLayerId?: string) {
       store().load(doc);

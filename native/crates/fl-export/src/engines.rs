@@ -269,7 +269,7 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
     let key_names = sl::slice_key_names(slices, &s_names, &names);
     let frame_count = job.frames.len();
     let generic_json = || {
-        let mut a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count: job.frames.len(), names: &names, hash: sheet.json_style == JsonStyle::Hash });
+        let mut a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count: job.frames.len(), names: &names, hash: sheet.json_style == JsonStyle::Hash, cell_fps: None });
         if !slices.is_empty() {
             if let Some(m) = a.get_mut("meta").and_then(Value::as_object_mut) {
                 m.insert("slices".into(), sl::slice_meta(slices, &s_names));

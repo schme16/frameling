@@ -9,7 +9,9 @@
 pub mod cli;
 pub mod dialog;
 pub mod job;
+mod artboards;
 mod more;
+mod player;
 mod third;
 pub mod tileset;
 
@@ -25,7 +27,7 @@ use crate::app::shell::Shell;
 use dialog::{Dialog, Out};
 use fl_doc::store::Store;
 use fl_export::plan::{plan_export, with_real_size, Plan};
-use fl_export::run::{run_export, Progress, RunCtx, Stop};
+use fl_export::run::{run_export, Made, Output, Progress, RunCtx, Stop};
 use fl_export::settings::{format_info, ExportSettings};
 use job::{pick_target, starting_settings, write_made, Saved, Target, Written};
 use serde_json::Value;
@@ -43,10 +45,16 @@ enum Cmd {
     Again,
     /// File > Export a JPEG picture... and the like: the window opens with that format picked.
     Format(&'static str),
+    /// File > Export all saved ways: every way this drawing keeps, one after another.
+    All,
+    /// Pack artboards into one sprite sheet: the window opens on Sprite sheet with "Packed onto one sheet" picked.
+    Atlas,
+    /// Play all artboards in order: the shots player.
+    Play,
 }
 
 /// The menu and palette lines that open the window with one format picked (`src/export/commands.ts`).
-const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.exportWebp", "webp"), ("file.exportContactSheet", "contact"), ("file.exportIcons", "icons"), ("file.exportFavicon", "favicon")];
+const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.exportWebp", "webp"), ("file.exportContactSheet", "contact"), ("file.exportIcons", "icons"), ("file.exportFavicon", "favicon"), ("file.exportLottie", "lottie"), ("file.exportSvgAnimated", "svganim"), ("file.exportStickers", "stickers"), ("file.exportPdf", "pdf"), ("file.exportIllustrator", "ai"), ("file.exportPsd", "psd"), ("file.exportProres", "prores")];
 
 #[derive(Default)]
 struct Shared {
@@ -79,6 +87,8 @@ struct Run {
     settings: ExportSettings,
     plan: Plan,
     target: Target,
+    /// Packing artboards onto one sheet: which ones, and the window's row as it was (so Cancel puts it back).
+    atlas: Option<(Vec<String>, artboards::Atlas)>,
 }
 
 enum Stage {
@@ -109,6 +119,17 @@ pub struct Export {
     quill: crate::app::files::quill::Quill,
     /// File > Export tileset...
     tileset: tileset::TilesetExport,
+    /// Export all saved ways: the ways still to send out (settings of each), and how many there were to begin with.
+    queue: std::collections::VecDeque<ExportSettings>,
+    all_total: usize,
+    /// Asked for, and waiting for the copy of the drawing to be ready to read the ways from.
+    all_pending: bool,
+    /// Pack artboards was asked for: the next window opens on it.
+    atlas_next: bool,
+    /// The shots player, while its window is up.
+    player: Option<player::Player>,
+    /// Timelapse of a session (`timelapse/`): its commands, badge and window ride on this one's turn each frame.
+    pub timelapse: crate::app::timelapse::Timelapse,
 }
 
 impl Export {
@@ -127,16 +148,25 @@ impl Export {
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
         let tileset = tileset::TilesetExport::new(ctx, store.clone());
-        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset }
+        Export { shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), queue: Default::default(), all_total: 0, all_pending: false, atlas_next: false, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()), tileset }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
     /// so their menu entries and palette lines stay greyed.
-    pub fn register(&self, shell: &mut Shell) {
+    pub fn register(&mut self, shell: &mut Shell) {
+        self.timelapse.register(shell);
         for (id, cmd) in [("file.export", Cmd::Open), ("file.exportAgain", Cmd::Again)] {
             let shared = self.shared.clone();
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
         }
+        // Several artboards, and nothing being edited inside (a symbol or a tile).
+        let many = |st: Rc<RefCell<Store>>| move || st.try_borrow().map(|s| fl_doc::jv::list(s.doc(), "editing").is_empty() && s.nested_tag().is_none() && fl_doc::boards::has_artboards(s.doc())).unwrap_or(true);
+        for (id, cmd) in [("artboards.exportAtlas", Cmd::Atlas), ("artboards.playAll", Cmd::Play)] {
+            let shared = self.shared.clone();
+            shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)).enabled(many(self.store.clone())));
+        }
+        let shared = self.shared.clone();
+        shell.commands.register("file.exportAll", Handler::new(move || shared.cmds.borrow_mut().push(Cmd::All)));
         for (id, format) in FORMAT_COMMANDS {
             let shared = self.shared.clone();
             let cmd = Cmd::Format(format);
@@ -165,6 +195,9 @@ impl Export {
         if name.starts_with("exporttileset") {
             self.tileset.show_named();
             return;
+        }
+        if name.starts_with("timelapse") {
+            return self.timelapse.show_named(name);
         }
         self.demo = name.split_once(':').map(|(_, f)| f.to_string());
         self.demo_wait = 20;
@@ -202,6 +235,22 @@ impl Export {
     }
 
     fn open_dialog(&mut self, snap: Snapshot, error: Option<String>, again: bool, shell: &mut Shell) {
+        // Export all saved ways: read this drawing's ways once, then send each out the way "Export again" does.
+        if std::mem::take(&mut self.all_pending) {
+            self.queue = saved_ways(&snap.doc);
+            self.all_total = self.queue.len();
+            if self.queue.is_empty() {
+                shell.asks.toast("This drawing has no saved ways yet. Pick your choices in Export, then Save these choices as...", ToastOpts { kind: Some(AskKind::Info), ..Default::default() });
+            }
+        }
+        if let Some(mut way) = self.queue.pop_front() {
+            way.loop_touched = false;
+            let st = job::repaired(&way, &snap.doc);
+            let d = Box::new(Dialog::new(snap, st, error));
+            self.ask_where(d, shell);
+            return;
+        }
+        let packing = std::mem::take(&mut self.atlas_next);
         let mut st = starting_settings(&self.saved, &snap.doc);
         if let Some(f) = self.demo.take() {
             // `sheet:css` is a sprite sheet with that engine picked.
@@ -223,7 +272,9 @@ impl Export {
             let d = Box::new(Dialog::new(snap, st, error));
             self.ask_where(d, shell);
         } else {
-            self.stage = Stage::Dialog(Box::new(Dialog::new(snap, st, error)));
+            let mut d = Box::new(Dialog::new(snap, st, error));
+            d.atlas.on = packing;
+            self.stage = Stage::Dialog(d);
         }
     }
 
@@ -253,6 +304,8 @@ impl Export {
 
     fn run(&mut self, d: Box<Dialog>, settings: ExportSettings, plan: Plan, target: Target) {
         let frame = d.frame();
+        let atlas = artboards::active(&d).then(|| (artboards::chosen(&d), d.atlas.clone()));
+        let atlas_ids = atlas.as_ref().map(|a| a.0.clone());
         let title = format!("Exporting {}", format_info(&settings.format).title);
         let summary = format!("{} frame{}, {} × {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height);
         let snap = d.into_snapshot();
@@ -272,7 +325,11 @@ impl Export {
                         wake.request_repaint();
                     };
                     let started = Instant::now();
-                    let made = run_export(&RunCtx { doc: &snap.doc, blobs: &snap.blobs, settings: &st2, current_frame: frame, cancel: &c2, progress: &report, threads });
+                    let made = match &atlas_ids {
+                        Some(ids) => fl_export::artboard_atlas::atlas_files(&fl_export::artboard_atlas::AtlasJob { root: &snap.doc, ids, blobs: &snap.blobs, scale: st2.scale, transparent: st2.transparent, pot: st2.sheet.pot, cancel: &c2, progress: &report, threads })
+                            .map(|(files, main)| Made { output: Output::Files { folder: String::new(), files, main }, notes: vec![] }),
+                        None => run_export(&RunCtx { doc: &snap.doc, blobs: &snap.blobs, settings: &st2, current_frame: frame, cancel: &c2, progress: &report, threads }),
+                    };
                     match made {
                         Ok(made) => {
                             report(Progress { done: 0, total: 1, label: "Saving".into() });
@@ -293,12 +350,13 @@ impl Export {
                 ctx.request_repaint();
             })
             .expect("a thread to export on");
-        self.stage = Stage::Running(Run { rx, progress, cancel, title, summary, settings, plan, target }, None);
+        self.stage = Stage::Running(Run { rx, progress, cancel, title, summary, settings, plan, target, atlas }, None);
     }
 
     /// Once a frame: takes the commands, copies a slice, draws the window that is up, and moves to the next step when the person has
     /// answered.
     pub fn show(&mut self, ctx: &egui::Context, shell: &mut Shell) {
+        self.timelapse.show(ctx, shell);
         if self.demo_wait > 0 {
             self.demo_wait -= 1;
             ctx.request_repaint();
@@ -315,12 +373,42 @@ impl Export {
         }
         let cmds: Vec<Cmd> = std::mem::take(&mut *self.shared.cmds.borrow_mut());
         for c in cmds {
+            if matches!(c, Cmd::Play) {
+                // Playing the preview is off while the window is up, and a tile being edited is left first (`leaveTileEdit`).
+                self.store.borrow_mut().set_ui_with(|u| u.playing = false);
+                match player::Player::open(&self.store, &shell.prefs_win.choices, ctx.input(|i| i.time)) {
+                    Ok(p) => self.player = Some(p),
+                    Err(why) => {
+                        shell.asks.toast(&why, ToastOpts { kind: Some(AskKind::Warn), ..Default::default() });
+                    }
+                }
+                continue;
+            }
+            if matches!(c, Cmd::All) {
+                if matches!(self.stage, Stage::Idle) {
+                    self.all_pending = true;
+                    self.start_copy(false);
+                }
+                continue;
+            }
+            // Anything else asked for ends a run of saved ways.
+            self.queue.clear();
+            if matches!(c, Cmd::Atlas) {
+                self.atlas_next = true;
+                self.demo = Some("sheet".to_string());
+            }
             if let Cmd::Format(f) = c {
                 self.demo = Some(f.to_string());
             }
             self.start_copy(matches!(c, Cmd::Again));
         }
         self.tileset.show(ctx, shell);
+        if let Some(mut p) = self.player.take() {
+            let choices = shell.prefs_win.choices.clone();
+            if p.show(ctx, shell, &self.store, &choices) {
+                self.player = Some(p);
+            }
+        }
         let pal = shell.palette().clone();
         let look = shell.look();
         match std::mem::replace(&mut self.stage, Stage::Idle) {
@@ -353,7 +441,11 @@ impl Export {
             }
             Stage::Asking { rx, d, settings, plan } => match rx.try_recv() {
                 Ok(Some(target)) => self.run(d, settings, plan, target),
-                Ok(None) | Err(TryRecvError::Disconnected) => self.stage = Stage::Dialog(d),
+                Ok(None) | Err(TryRecvError::Disconnected) => {
+                    self.queue.clear();
+                    self.all_total = 0;
+                    self.stage = Stage::Dialog(d);
+                }
                 Err(TryRecvError::Empty) => {
                     self.stage = Stage::Asking { rx, d, settings, plan };
                     ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -383,6 +475,9 @@ impl Export {
         let back = |this: &mut Export, error: Option<String>| {
             let mut d = Box::new(Dialog::new(snap, run.settings.clone(), error));
             d.error = d.error.take();
+            if let Some((_, a)) = &run.atlas {
+                d.atlas = a.clone();
+            }
             this.stage = Stage::Dialog(d);
         };
         match outcome {
@@ -395,17 +490,40 @@ impl Export {
                 let name = w.shown.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let shown: PathBuf = w.shown.clone();
                 let more = if w.paths.len() > 1 { format!(" and {} more file{}", w.paths.len() - 1, if w.paths.len() == 2 { "" } else { "s" }) } else { String::new() };
-                shell.asks.toast(&format!("Exported {name}{more}."), ToastOpts { kind: Some(AskKind::Success), action: Some(Action::new("Show in folder", move || show_in_folder(&shown))), duration_ms: Some(9000), ..Default::default() });
+                let said = match &run.atlas {
+                    Some((ids, _)) => format!("Exported {} artboards onto {name}.", ids.len()),
+                    None => format!("Exported {name}{more}."),
+                };
+                shell.asks.toast(&said, ToastOpts { kind: Some(AskKind::Success), action: Some(Action::new("Show in folder", move || show_in_folder(&shown))), duration_ms: Some(9000), ..Default::default() });
                 if !notes.is_empty() {
                     shell.asks.toast(&notes.join(" "), ToastOpts { kind: Some(AskKind::Warn), duration_ms: Some(12_000), ..Default::default() });
                 }
                 self.stage = Stage::Idle;
+                if !self.queue.is_empty() {
+                    self.start_copy(false);
+                } else if self.all_total > 1 {
+                    let n = std::mem::take(&mut self.all_total);
+                    shell.asks.toast(&format!("Sent out all {n} ways."), ToastOpts { kind: Some(AskKind::Success), ..Default::default() });
+                }
             }
-            Outcome::Cancelled | Outcome::Declined => back(self, None),
-            Outcome::Failed(e) => back(self, Some(e)),
+            Outcome::Cancelled | Outcome::Declined => {
+                self.queue.clear();
+                self.all_total = 0;
+                back(self, None)
+            }
+            Outcome::Failed(e) => {
+                self.queue.clear();
+                self.all_total = 0;
+                back(self, Some(e))
+            }
         }
         let _ = (run.target, with_real_size, plan_export);
     }
+}
+
+/// The settings of each way this drawing keeps, in the order they were saved (one that can't be read is left out).
+fn saved_ways(doc: &Value) -> std::collections::VecDeque<ExportSettings> {
+    fl_export::ways::ways_of(doc.get("exports")).iter().filter_map(|w| w.get("settings").cloned()).filter_map(|v| serde_json::from_value::<ExportSettings>(v).ok()).collect()
 }
 
 /// Asked on the worker's thread, when files that are already in the folder would be replaced (`files:writeMany`).

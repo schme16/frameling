@@ -440,6 +440,11 @@ pub fn show(ctx: &Context, shell: &mut Shell, st: &mut QState, canvas: Option<Re
             }
             ui.painter().set(back, egui::Shape::Vec(shapes));
         });
+        // Go live is all on the Streaming page of Preferences, so the card and the ring stay above that window.
+        if quest.id == "go-live" {
+            ctx.move_to_top(egui::LayerId::new(Order::Foreground, Id::unique("quest-ring")));
+            ctx.move_to_top(egui::LayerId::new(Order::Foreground, id));
+        }
         if place.mode == CardMode::Card {
             st.heights.insert(place.w as i64, drawn_h);
         }

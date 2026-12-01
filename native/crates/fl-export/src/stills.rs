@@ -69,6 +69,15 @@ pub fn encode_webp_still(img: &Image, quality: u32, lossless: bool) -> Result<Ve
     Ok(mem.to_vec())
 }
 
+/// A still WebP file read back into plain RGBA (the timelapse's kept pictures). None when it isn't one.
+pub fn decode_webp(bytes: &[u8]) -> Option<Image> {
+    let d = webp::Decoder::new(bytes).decode()?;
+    let (width, height) = (d.width(), d.height());
+    let px: &[u8] = &d;
+    let rgba = if d.is_alpha() { px.to_vec() } else { px.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect() };
+    Some(Image { width, height, rgba })
+}
+
 // ---------------------------------------------------------------- moving WebP
 
 fn fourcc(b: &[u8], at: usize) -> &[u8] {

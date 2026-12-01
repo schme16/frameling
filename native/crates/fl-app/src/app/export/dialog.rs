@@ -38,6 +38,8 @@ pub struct Dialog {
     pub way_name: String,
     /// What the person asked for with the ways, for the owner of the window to put into the drawing.
     pub way_cmd: Option<WayCmd>,
+    /// "Which artboards": packed onto one sheet or not, and which ones (`artboards.rs`).
+    pub atlas: super::artboards::Atlas,
 }
 
 /// A change to the drawing's saved ways.
@@ -53,7 +55,7 @@ impl Dialog {
         let more = !format_info(&st.format).popular.is_some();
         let doc = Rc::new(std::mem::take(&mut snap.doc));
         let ways = fl_export::ways::ways_of(doc.get("exports"));
-        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None }
+        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None, atlas: Default::default() }
     }
 
     /// What this drawing uses that some formats can't carry (worked out once).
@@ -83,6 +85,9 @@ impl Dialog {
         // A video needs FFmpeg, and says so here, before anyone waits for a drawing.
         if p.problem.is_none() && matches!(st.format.as_str(), "mp4" | "webm") {
             p.problem = fl_export::video::support(&st.format, st.webm_codec.as_deref().unwrap_or("av1"), false).err();
+        }
+        if p.problem.is_none() && st.format == "prores" {
+            p.problem = fl_export::video::prores_support().err();
         }
         p
     }
@@ -532,7 +537,8 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     // The order today's window has: where it's going (a sprite sheet), what to export, the size, the background, what carries over, then
     // what the format itself asks (playback, or what is on the sheet and how it is laid out).
     if list(&d.doc, "artboards").len() > 1 {
-        note(ui, cx, "This drawing has several artboards. This version of the new Frameling exports the one that is open.", w);
+        super::artboards::row(ui, cx, d, w);
+        ui::gap(ui, 8.0);
     }
     if id == "sheet" {
         sheet_where(ui, cx, d, w);

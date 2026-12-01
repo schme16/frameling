@@ -50,6 +50,7 @@ pub mod sound;
 pub mod stream;
 pub mod tablet;
 pub mod tiles;
+pub mod timelapse;
 pub mod timers;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.
 #[allow(dead_code)]

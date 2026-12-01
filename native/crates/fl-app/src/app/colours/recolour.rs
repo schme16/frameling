@@ -4,7 +4,8 @@
 //! `fl_pixel::recolour`, held to goldens from today's TypeScript. The new colour is picked from the swatches, the palette and the colours
 //! used lately beside the square and strips (the point of `fb-recolour-palette`).
 //!
-//! Left for the variations work: a variation that is open changes its colours as a whole (its colourway), so the window says so and waits.
+//! On a variation that is open the same window changes its colourway instead (`variation.rs`, `artboards.recolourVariation`): every colour it shows,
+//! on every frame, only in the variation, as one line each in its Differences with a Reset. The original and the other variations keep theirs.
 
 use crate::app::colours::picker_paint as paint;
 use crate::app::colours::Recent;
@@ -64,6 +65,8 @@ struct Form {
     frame: i64,
     animated: bool,
     variation: bool,
+    /// On a variation: what the swap makes of it, for the After picture and for Recolour.
+    vresult: Option<super::variation::Recoloured>,
     /// The scope, the colours the scope uses and what the recolour would make, redone when one of the settings moves.
     scope: Option<Scope>,
     used: Vec<String>,
@@ -98,6 +101,10 @@ impl RecolourWindow {
             };
             table.register(id, h);
         }
+        // Recolour this variation: the same window, on the colours the open variation shows (`variation.rs`).
+        let (ask, st) = (self.ask.clone(), self.store.clone());
+        let on_variation = move || st.try_borrow().map(|s| list(s.doc(), "editing").is_empty() && s.nested_tag().is_none() && editing_variation(s.doc())).unwrap_or(true);
+        table.register("artboards.recolourVariation", Handler::new(move || ask.set(Some(Where::All))).enabled(on_variation));
     }
 
     /// Opens the window straight away (the tests).
@@ -147,6 +154,7 @@ impl RecolourWindow {
             frame,
             animated,
             variation,
+            vresult: None,
             scope: None,
             used: Vec::new(),
             result: None,
@@ -205,6 +213,22 @@ impl RecolourWindow {
 
     /// Puts the recolour into the drawing: only the drawings that changed, the swatches, the stage colour and the effects, as one step.
     fn apply(&mut self, f: &Form) {
+        if f.variation {
+            let Some(v) = &f.vresult else { return };
+            let mut st = self.store.borrow_mut();
+            for (key, bytes) in &v.blobs {
+                st.blobs.insert(key.clone(), bytes.clone());
+            }
+            st.update("Recolour this variation", |d| {
+                d.put_key(&[], "artboards", Some(v.artboards.clone()));
+                for (id, dr) in &v.drawings {
+                    d.put_key(&[fl_format::patch::Seg::from("drawings")], id, Some(dr.clone()));
+                }
+            }, UpdateOpts::default());
+            drop(st);
+            self.recent.borrow_mut().note(&f.to);
+            return;
+        }
         let Some(r) = f.result.as_ref().filter(|r| !r.nothing()) else { return };
         let mut st = self.store.borrow_mut();
         let mut keys = HashMap::new();
@@ -238,7 +262,7 @@ impl Form {
     /// The part of the drawing for `which`, and the colours it uses.
     fn rescope(&mut self) {
         self.scope = if self.variation { None } else { rc::scope_of(&self.doc, self.which, &self.place) };
-        self.used = rc::used_colours(&self.doc, &self.blobs, 32, self.scope.as_ref());
+        self.used = if self.variation { super::variation::colours(&self.doc, &self.blobs, 32) } else { rc::used_colours(&self.doc, &self.blobs, 32, self.scope.as_ref()) };
         if !self.used.contains(&self.from) {
             self.from = self.used.first().cloned().unwrap_or_else(|| "#000000".into());
         }
@@ -256,6 +280,11 @@ impl Form {
             self.made_for = Some(key.clone());
             self.moved_at = now;
             self.result = (!self.variation).then(|| rc::recolour_doc(&self.doc, &self.blobs, &self.from, &self.to, &self.opts()));
+            self.vresult = if self.variation && fl_format::variations::rgb_key(&self.from) != fl_format::variations::rgb_key(&self.to) {
+                super::variation::recolour_open_variation(&self.doc, &self.blobs, &[(self.from.clone(), self.to.clone())], &|a| format!("{a}:{}", fl_doc::doc::uid("s")))
+            } else {
+                None
+            };
         }
         if self.now_pic.is_none() {
             self.now_pic = render(ctx, "recolour-now", &self.doc, &self.blobs, &[], self.frame);
@@ -264,6 +293,8 @@ impl Form {
             if now - self.moved_at >= SETTLE || self.after_pic.is_none() {
                 if let Some(r) = &self.result {
                     self.after_pic = render(ctx, "recolour-after", &r.doc, &self.blobs, &r.blobs, self.frame);
+                } else if let Some(v) = &self.vresult {
+                    self.after_pic = render(ctx, "recolour-after", &v.onto(&self.doc), &self.blobs, &v.blobs, self.frame);
                 } else {
                     self.after_pic = None;
                 }
@@ -332,6 +363,7 @@ fn body(ui: &mut Ui, cx: &mut Cx, f: &mut Form, current: &str, recent: &[String]
     let inner = WIDTH - 44.0;
     let title = ALL.iter().find(|a| a.0 == f.which).map(|a| a.2).unwrap_or("Recolour");
     let title = if f.which == Where::All && f.animated { "Recolour the whole animation" } else { title };
+    let title = if f.variation { "Recolour this variation" } else { title };
     egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 4 }).show(ui, |ui| {
         ui.set_width(inner);
         ui::words(ui, title, 800, 17.0, pal.text, look, inner);
@@ -345,6 +377,10 @@ fn body(ui: &mut Ui, cx: &mut Cx, f: &mut Form, current: &str, recent: &[String]
             ui.set_width(inner);
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             // Where.
+            if f.variation {
+                controls::tip(ui, sk, "Changes the colours on every frame of this variation, and only here. The original and the other variations keep theirs. Each colour you change is one line in this variation's Differences, with a Reset.");
+                ui.add_space(12.0);
+            } else {
             controls::head(ui, sk, "Where", None);
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -365,11 +401,8 @@ fn body(ui: &mut Ui, cx: &mut Cx, f: &mut Form, current: &str, recent: &[String]
             });
             ui.add_space(4.0);
             controls::tip(ui, sk, &where_note(f));
-            if f.variation {
-                ui.add_space(6.0);
-                controls::tip(ui, sk, "This is a variation: its colours change as a whole, and that part is not in the native app yet. Go to the original to recolour here.");
-            }
             ui.add_space(12.0);
+            }
 
             // 1. The colour to change.
             controls::head(ui, sk, "1. Pick a colour to change", None);
@@ -466,7 +499,7 @@ fn body(ui: &mut Ui, cx: &mut Cx, f: &mut Form, current: &str, recent: &[String]
     ui::line(ui, &pal, WIDTH);
     egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 12, bottom: 14 }).show(ui, |ui| {
         ui.set_width(inner);
-        let can = f.result.as_ref().is_some_and(|r| !r.nothing()) && !f.variation;
+        let can = if f.variation { f.vresult.as_ref().is_some_and(|v| !v.drawings.is_empty() || v.artboards != f.doc["artboards"]) } else { f.result.as_ref().is_some_and(|r| !r.nothing()) };
         ui::right_aligned(ui, inner, 36.0, |ui| {
             if ui::io_btn(ui, cx, Id::unique("recolour-go"), "Recolour", true, false) && can {
                 *go = Some(true);
@@ -553,6 +586,9 @@ fn where_note(f: &Form) -> String {
 }
 
 fn summary(f: &Form) -> String {
+    if f.variation {
+        return if f.vresult.is_some() { "Changes that colour on every frame of this variation. One undo puts it all back.".into() } else { "Pick a new colour to change it.".into() };
+    }
     let Some(r) = &f.result else { return String::new() };
     if r.nothing() {
         return "Nothing uses that colour yet.".into();
@@ -613,7 +649,7 @@ mod tests {
     fn test_form(doc: Value) -> Form {
         Form {
             which: Where::All, from: "#ff0000".into(), to: "#0000ff".into(), closeness: 0.0, stage: false, picker: Picker::new("#0000ff"), hex: "#0000ff".into(), doc, blobs: Blobs::new(), place: Place::default(), frame: 0, animated: false, variation: false,
-            scope: None, used: vec![], result: None, swatches: vec![], palette: vec![], now_pic: None, after_pic: None, made_for: None, drawn_for: None, moved_at: 0.0,
+            vresult: None, scope: None, used: vec![], result: None, swatches: vec![], palette: vec![], now_pic: None, after_pic: None, made_for: None, drawn_for: None, moved_at: 0.0,
         }
     }
 

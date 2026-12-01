@@ -62,6 +62,7 @@ pub fn register(t: &mut CommandTable, s: &Rc<Stream>) {
         let addr = a.st.borrow().server.status().address.clone();
         if addr.is_empty() { return a.toast_warn("The actions door is not open, so there is no address yet."); }
         a.ctx.copy_text(addr.clone());
+        a.mark(super::walk::DOOR_ADDRESS);
         a.toast(&format!("Copied {addr}. Paste it into your stream tool."));
     }).enabled(move || b.st.borrow().server.status().running && b.feature_on("stream-door")).reason(|| Some(TURN_ON_FIRST.into())));
     let me = s.clone();
@@ -83,6 +84,7 @@ pub fn register(t: &mut CommandTable, s: &Rc<Stream>) {
         let me = a.clone();
         a.hub.asks.toast("Make a new key? The old one stops working at once, so your stream tools need the new one.", ToastOpts { action: Some(Action::new("Make a new key", move || { me.st.borrow_mut().server.roll_key(); me.toast("Made a new key. The old one no longer works. Copy the new one from Preferences > Streaming."); })), decline: Some(Action::new("Keep the old one", || {})), duration_ms: Some(12000), ..Default::default() });
     }).enabled(move || b.feature_on("stream-door")));
+    super::walk::register(t, s);
     // ---- the overlay
     let me = s.clone();
     reg(t, "streamoverlay.settings", Handler::new(move || me.hub.asks.request(Request::OpenPrefs("streaming".into()))).enabled(on(s, "stream-overlay")));
@@ -91,10 +93,11 @@ pub fn register(t: &mut CommandTable, s: &Rc<Stream>) {
         let url = a.st.borrow().server.overlay_url();
         if url.is_empty() { return a.toast_warn("The actions door is not open, so there is no overlay address yet."); }
         a.ctx.copy_text(url);
+        a.mark(super::walk::OVERLAY_ADDRESS);
         a.toast("Copied the overlay address. It has a token in it, so keep it off the stream. Paste it into OBS as a browser source.");
     }).enabled(move || b.st.borrow().server.status().running && b.feature_on("stream-overlay")).reason(|| Some(TURN_ON_FIRST.into())));
     let (a, b) = (s.clone(), s.clone());
-    reg(t, "streamoverlay.test", Handler::new(move || { a.start_overlay_test(); a.toast("A test is on the overlay for a few seconds."); }).enabled(move || b.st.borrow().server.status().running && b.feature_on("stream-overlay")).reason(|| Some(TURN_ON_FIRST.into())));
+    reg(t, "streamoverlay.test", Handler::new(move || { a.start_overlay_test(); a.mark(super::walk::OVERLAY_TEST); a.toast("A test is on the overlay for a few seconds."); }).enabled(move || b.st.borrow().server.status().running && b.feature_on("stream-overlay")).reason(|| Some(TURN_ON_FIRST.into())));
     let (a, b) = (s.clone(), s.clone());
     reg(t, "streamoverlay.roll", Handler::new(move || {
         let me = a.clone();

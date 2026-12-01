@@ -189,8 +189,8 @@ mod tests {
         last.scale = 2.0;
         let s = repaired(&last, &doc());
         assert_eq!((s.range, s.clip_id.as_deref(), s.scale), (RangeKind::Clip, Some("a"), 2.0));
-        // A format this version doesn't make yet starts the drawing's own way.
-        let video = ExportSettings { format: "prores".into(), ..Default::default() };
+        // A format this version has never heard of starts the drawing's own way.
+        let video = ExportSettings { format: "not-a-format".into(), ..Default::default() };
         assert_eq!(repaired(&video, &doc()).format, default_settings(&doc()).format);
     }
 

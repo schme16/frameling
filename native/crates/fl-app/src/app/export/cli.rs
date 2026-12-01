@@ -126,6 +126,8 @@ pub fn format_of(out: &std::path::Path) -> Option<&'static str> {
         "zip" => Some("pngseq"),
         "pdf" => Some("pdf"),
         "ai" => Some("ai"),
+        "psd" => Some("psd"),
+        "mov" => Some("prores"),
         "json" => Some("lottie"),
         "lottie" => Some("lottie"),
         _ => None,
@@ -139,10 +141,10 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
         (None, Some(f)) => f.to_string(),
         // A folder (no ending) is where a sprite sheet goes.
         (None, None) if c.out.extension().is_none() => "sheet".into(),
-        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf, ai or stickers.", c.out.display())),
+        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, prores, contact, icons, favicon, lottie, svganim, pdf, ai, psd or stickers.", c.out.display())),
     };
     if !has_format(&format) || !format_info(&format).live {
-        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf, ai and stickers."));
+        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, prores, contact, icons, favicon, lottie, svganim, pdf, ai, psd and stickers."));
     }
     let mut s = fl_export::plan::default_settings(doc);
     s.format = format;
@@ -309,6 +311,8 @@ mod tests {
         assert!(s("x --export o.gif --clip Nope").unwrap_err().contains("no clip called"));
         assert_eq!(s("x --export o.mp4").unwrap().format, "mp4");
         assert_eq!(s("x --export o.pdf").unwrap().format, "pdf");
+        assert_eq!(s("x --export o.psd").unwrap().format, "psd");
+        assert_eq!(s("x --export o.mov").unwrap().format, "prores");
         assert_eq!(s("x --export o.json").unwrap().format, "lottie");
         assert_eq!(s("x --export o.svg --format svganim").unwrap().format, "svganim");
         assert_eq!(s("x --export o.jpg --quality 70").unwrap().jpeg_quality, Some(70.0));
@@ -316,7 +320,7 @@ mod tests {
         assert_eq!(s("x --export o.zip --format icons --mobile --fill").unwrap().icon_files.map(|p| p.mobile), Some(true));
         assert_eq!(s("x --export o.png --format contact --page dark --no-labels --columns 4").unwrap().contact_columns, Some(4.0));
         assert!(s("x --export o.xyz").unwrap_err().contains("can't tell the format"));
-        assert!(s("x --export o.gif --format prores").unwrap_err().contains("not a format this version makes"));
+        assert!(s("x --export o.gif --format interactives").unwrap_err().contains("not a format this version makes"));
         // Illustrator: one frame unless asked, and the way several frames come out.
         assert_eq!(s("x --export o.ai").unwrap().format, "ai");
         assert_eq!(s("x --export o.ai").unwrap().ai_frames, None);
