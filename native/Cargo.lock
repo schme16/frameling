@@ -1210,6 +1210,7 @@ dependencies = [
  "env_logger",
  "fl-dab",
  "fl-doc",
+ "fl-export",
  "fl-format",
  "fl-geom",
  "fl-pen",
@@ -1227,6 +1228,7 @@ dependencies = [
  "resvg",
  "rfd",
  "rusty-leveldb",
+ "serde",
  "serde_json",
  "vello",
  "wgpu",
@@ -1254,6 +1256,25 @@ dependencies = [
  "flate2",
  "regex",
  "serde_json",
+]
+
+[[package]]
+name = "fl-export"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "fl-doc",
+ "fl-format",
+ "fl-geom",
+ "fl-render",
+ "flate2",
+ "kurbo",
+ "png",
+ "regex",
+ "ryu-js",
+ "serde",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]

@@ -1,0 +1,38 @@
+{
+ "png": {
+  "outcome": "done",
+  "ms": 105,
+  "progress": 1,
+  "wall": 105
+ },
+ "svg": {
+  "outcome": "done",
+  "ms": 51,
+  "progress": 1,
+  "wall": 55
+ },
+ "gif": {
+  "outcome": "done",
+  "ms": 752,
+  "progress": 49,
+  "wall": 752
+ },
+ "apng": {
+  "outcome": "done",
+  "ms": 513,
+  "progress": 25,
+  "wall": 513
+ },
+ "pngseq": {
+  "outcome": "done",
+  "ms": 478,
+  "progress": 25,
+  "wall": 478
+ },
+ "sheet": {
+  "outcome": "done",
+  "ms": 508,
+  "progress": 25,
+  "wall": 509
+ }
+}

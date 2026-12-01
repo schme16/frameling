@@ -7,6 +7,7 @@ pub mod ask;
 pub mod dock;
 pub mod draw;
 pub mod drawings;
+pub mod export;
 pub mod files;
 pub mod host;
 pub mod layers;

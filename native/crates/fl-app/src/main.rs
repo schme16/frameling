@@ -8,6 +8,15 @@ use app::host::App;
 
 fn main() -> eframe::Result {
     env_logger::init();
+    // Exporting from the command line needs no window: `frameling drawing.frameling --export out.png`.
+    match app::export::cli::parse(std::env::args().skip(1)) {
+        Ok(Some(cmd)) => std::process::exit(app::export::cli::run(&cmd)),
+        Ok(None) => {}
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(2);
+        }
+    }
     let args = match args::parse(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
