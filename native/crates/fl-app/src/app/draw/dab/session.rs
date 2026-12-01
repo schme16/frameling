@@ -12,6 +12,9 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// Blocks of at least this many bytes are copied on another thread while the stroke goes on.
+const WORK_COPY_MIN: usize = 1 << 20;
+
 /// The edge of a tile, in art pixels. A tile is 256 KB for each of the two pictures it keeps.
 pub const TILE: usize = 256;
 
@@ -23,6 +26,9 @@ pub struct Placed {
     pub width: usize,
     pub height: usize,
     pub pixels: Vec<u8>,
+    /// When the block is the old one's size and place with only these rectangles changed (block pixels, end exclusive), what they are.
+    /// The card sends a layer it keeps only these.
+    pub changed: Option<Vec<[u32; 4]>>,
 }
 
 /// The drawing the stroke starts from: its block, where it sits on the grid. A new drawing has none.
@@ -32,6 +38,7 @@ pub struct Block {
     pub y: i64,
     pub width: usize,
     pub height: usize,
+    /// The drawing's bytes as the store holds them: shared, never copied for the stroke.
     pub pixels: Arc<Vec<u8>>,
 }
 
@@ -66,6 +73,10 @@ pub struct Session {
     /// The stroke alone, premultiplied: what the card draws over the page.
     overlay: Vec<Option<Box<[u8]>>>,
     dirty: BTreeMap<usize, (u16, u16, u16, u16)>,
+    /// What changed in each tile since the stroke began (the part of `dirty` that is not forgotten each frame).
+    changed_in: Vec<Option<(u16, u16, u16, u16)>>,
+    /// A copy of the old block, made on another thread while the stroke is drawn, so the lift only lays the changed tiles onto it.
+    work: Option<std::thread::JoinHandle<Vec<u8>>>,
     /// Every pixel the stroke changed, and those it left with some paint (paint only ever adds, so the second is what the block grows to).
     touched: Option<Box4>,
     painted: Option<Box4>,
@@ -78,7 +89,12 @@ impl Session {
     pub fn new(width: usize, height: usize, pixel_size: f64, src: Block) -> Session {
         let across = width.div_ceil(TILE);
         let n = across * height.div_ceil(TILE);
-        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), touched: None, painted: None, changed: false, version: 0 }
+        // A big block is copied while the pen is down: the stroke takes far longer than the copy.
+        let work = (src.pixels.len() >= WORK_COPY_MIN).then(|| {
+            let from = src.pixels.clone();
+            std::thread::spawn(move || (*from).clone())
+        });
+        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0 }
     }
 
     /// Where tile `i` is on the grid (its corner).
@@ -164,6 +180,11 @@ impl Session {
         self.version += 1;
         let (lx, ly) = ((x % TILE) as u16, (y % TILE) as u16);
         self.dirty.entry(ti).and_modify(|d| *d = (d.0.min(lx), d.1.min(ly), d.2.max(lx), d.3.max(ly))).or_insert((lx, ly, lx, ly));
+        let c = &mut self.changed_in[ti];
+        *c = Some(match *c {
+            Some(d) => (d.0.min(lx), d.1.min(ly), d.2.max(lx), d.3.max(ly)),
+            None => (lx, ly, lx, ly),
+        });
         let (xi, yi) = (x as i64, y as i64);
         self.touched = widen(self.touched, xi, yi);
         if px[3] != 0 {
@@ -183,7 +204,9 @@ impl Session {
 
     /// The finished drawing's block: the old block with the changed tiles on top, cut down to what is painted (`write`). Paint only ever
     /// adds, so the box is the old block and where the stroke left paint, and the block is cut again only when it is not already tight.
-    pub fn finish(&self) -> Placed {
+    /// When the box is the old one's, the copy made while the pen was down is used and only the changed tiles are laid on it, and the
+    /// rectangles that changed are given back with it.
+    pub fn finish(&mut self) -> Placed {
         let was = (self.src.width > 0 && self.src.height > 0).then_some((self.src.x, self.src.y, self.src.x + self.src.width as i64 - 1, self.src.y + self.src.height as i64 - 1));
         let r = match (was, self.painted) {
             (Some(a), Some(b)) => Some((a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))),
@@ -192,15 +215,39 @@ impl Session {
         // Something was touched but nothing is left painted over an empty drawing: the drawing stays blank.
         let Some((x0, y0, x1, y1)) = r else { return Placed::default() };
         let (rx, ry, rw, rh) = (x0, y0, (x1 - x0 + 1) as usize, (y1 - y0 + 1) as usize);
-        let mut out = vec![0u8; rw * rh * 4];
-        // The old block.
+        let same_box = was == r;
         let s = &self.src;
-        if s.width > 0 && s.height > 0 {
-            for y in 0..s.height {
-                let to = (((s.y - ry) as usize + y) * rw + (s.x - rx) as usize) * 4;
-                out[to..to + s.width * 4].copy_from_slice(&s.pixels[y * s.width * 4..(y + 1) * s.width * 4]);
+        let mut out = if same_box {
+            match self.work.take().map(|h| h.join()) {
+                Some(Ok(v)) => v,
+                _ => (*s.pixels).clone(),
             }
-        }
+        } else {
+            let mut out = vec![0u8; rw * rh * 4];
+            // The old block, a band of rows to each thread when it is big.
+            if s.width > 0 && s.height > 0 {
+                let (ox, oy) = ((s.x - rx) as usize, (s.y - ry) as usize);
+                let rows: Vec<(usize, &mut [u8])> = out.chunks_mut(rw * 4).enumerate().skip(oy).take(s.height).collect();
+                let threads = if s.pixels.len() >= WORK_COPY_MIN { std::thread::available_parallelism().map_or(1, |n| n.get()).min(8) } else { 1 };
+                let per = rows.len().div_ceil(threads).max(1);
+                let src = &s.pixels;
+                let width = s.width;
+                std::thread::scope(|sc| {
+                    let mut rows = rows;
+                    while !rows.is_empty() {
+                        let rest = rows.split_off(per.min(rows.len()));
+                        let band = std::mem::replace(&mut rows, rest);
+                        sc.spawn(move || {
+                            for (y, row) in band {
+                                let from = (y - oy) * width * 4;
+                                row[ox * 4..(ox + width) * 4].copy_from_slice(&src[from..from + width * 4]);
+                            }
+                        });
+                    }
+                });
+            }
+            out
+        };
         // The tiles that changed.
         for (ti, t) in self.result.iter().enumerate() {
             let Some(t) = t else { continue };
@@ -217,7 +264,17 @@ impl Session {
                 out[to..to + n].copy_from_slice(&t[from..from + n]);
             }
         }
-        trim_pixels(out, rw, rh, rx, ry)
+        let mut p = trim_pixels(out, rw, rh, rx, ry);
+        if same_box && (p.x, p.y, p.width, p.height) == (rx, ry, rw, rh) {
+            let rects = self.changed_in.iter().enumerate().filter_map(|(ti, c)| {
+                let (x0, y0, x1, y1) = (*c)?;
+                let (gx, gy) = self.tile_origin(ti);
+                let (ox, oy) = (gx as i64 - rx, gy as i64 - ry);
+                Some([(ox + x0 as i64) as u32, (oy + y0 as i64) as u32, (ox + x1 as i64 + 1) as u32, (oy + y1 as i64 + 1) as u32])
+            });
+            p.changed = Some(rects.collect());
+        }
+        p
     }
 }
 
@@ -247,7 +304,7 @@ fn is_tight(pixels: &[u8], w: usize, h: usize) -> bool {
 /// A block already touching all four edges with paint is let alone, without looking at the rest of it.
 pub fn trim_pixels(pixels: Vec<u8>, w: usize, h: usize, ox: i64, oy: i64) -> Placed {
     if w > 0 && h > 0 && is_tight(&pixels, w, h) {
-        return Placed { x: ox, y: oy, width: w, height: h, pixels };
+        return Placed { x: ox, y: oy, width: w, height: h, pixels, changed: None };
     }
     let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1i64, -1i64);
     for y in 0..h {
@@ -266,14 +323,14 @@ pub fn trim_pixels(pixels: Vec<u8>, w: usize, h: usize, ox: i64, oy: i64) -> Pla
     }
     let (bw, bh) = (x1 as usize - x0 + 1, y1 as usize - y0 + 1);
     if bw == w && bh == h {
-        return Placed { x: ox, y: oy, width: w, height: h, pixels };
+        return Placed { x: ox, y: oy, width: w, height: h, pixels, changed: None };
     }
     let mut out = Vec::with_capacity(bw * bh * 4);
     for y in 0..bh {
         let from = ((y0 + y) * w + x0) * 4;
         out.extend_from_slice(&pixels[from..from + bw * 4]);
     }
-    Placed { x: ox + x0 as i64, y: oy + y0 as i64, width: bw, height: bh, pixels: out }
+    Placed { x: ox + x0 as i64, y: oy + y0 as i64, width: bw, height: bh, pixels: out, changed: None }
 }
 
 /// The session as the surface a stroke paints on. The session is shared with the canvas, which draws its tiles.

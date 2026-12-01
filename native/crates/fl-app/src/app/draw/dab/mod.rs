@@ -41,6 +41,8 @@ pub const TOOL_ID: &str = "pixel-brush";
 pub struct Gesture {
     stroke: DabStroke<SessionSurface>,
     pub session: Rc<RefCell<Session>>,
+    /// The blob the stroke started from, when it started from one.
+    from: Option<String>,
     meter: SpeedMeter,
     pixel_size: f64,
     brush: DabBrush,
@@ -77,14 +79,14 @@ pub fn pixel_grid(doc: &Value, layer: &Value) -> (usize, usize) {
 }
 
 /// The drawing a stroke starts from, as its block: none when the frame holds nothing yet or starts a new drawing over an automatic hold.
-fn block_of(d: Option<&Value>, blobs: &fl_format::load::Blobs, fresh: bool) -> Block {
-    let Some(d) = d.filter(|d| !fresh && s(d, "kind") == Some("pixel")) else { return Block::default() };
+/// The bytes are the store's own (shared, not copied), and the blob's key comes back too, for the new blob to say what it grew from.
+fn block_of(d: Option<&Value>, blobs: &fl_format::load::Blobs, fresh: bool) -> (Block, Option<String>) {
+    let Some(d) = d.filter(|d| !fresh && s(d, "kind") == Some("pixel")) else { return (Block::default(), None) };
     let (w, h) = (f_or(d, "width", 0.0) as usize, f_or(d, "height", 0.0) as usize);
     let key = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str);
-    let bytes = key.and_then(|k| blobs.get(k));
-    match bytes {
-        Some(b) if w > 0 && h > 0 && b.len() == w * h * 4 => Block { x: f_or(d, "x", 0.0) as i64, y: f_or(d, "y", 0.0) as i64, width: w, height: h, pixels: Arc::new(b.clone()) },
-        _ => Block::default(),
+    match key.and_then(|k| blobs.get_shared(k)) {
+        Some(b) if w > 0 && h > 0 && b.len() == w * h * 4 => (Block { x: f_or(d, "x", 0.0) as i64, y: f_or(d, "y", 0.0) as i64, width: w, height: h, pixels: Arc::clone(b) }, key.map(String::from)),
+        _ => (Block::default(), None),
     }
 }
 
@@ -112,14 +114,14 @@ impl Draw {
         let back = ui.fill_color.as_deref().and_then(fl_doc::colour::parse_hex).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64, c[3] as f64]);
         let (w, h) = pixel_grid(cx.store.doc(), &layer);
         let fresh = auto_held_at_frame(&layer, ui.frame);
-        let block = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
         let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
         let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
         let brush = self.dab.brush.clone();
         let mut p = DabParams::new(brush.clone(), colour, edge_for(brush.aliased));
         p.back = back;
         let stroke = DabStroke::new(SessionSurface(session.clone()), p);
-        let mut g = Gesture { stroke, session, meter: SpeedMeter::new(), pixel_size: ps, brush };
+        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush };
         g.add(e, cx);
         self.dab.gesture = Some(g);
         self.live_changed = true;
@@ -137,7 +139,7 @@ impl Draw {
         self.live_changed = true;
         g.add(e, cx);
         g.stroke.finish();
-        let session = g.session.borrow();
+        let mut session = g.session.borrow_mut();
         if !session.changed {
             return;
         }
@@ -146,7 +148,14 @@ impl Draw {
         // The finished block goes in as a new blob, so Undo has the old one to go back to.
         let key = format!("stroke:{}", fl_doc::doc::uid("s"));
         let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
-        cx.store.blobs.insert(key.clone(), placed.pixels);
+        let bytes = Arc::new(placed.pixels);
+        match (placed.changed, g.from.as_deref()) {
+            // The same block with some rectangles changed: the card is told which, so it sends a layer it keeps only those.
+            (Some(rects), Some(from)) => cx.store.blobs.insert_derived(key.clone(), bytes, from, w as u32, h as u32, rects),
+            _ => {
+                cx.store.blobs.insert(key.clone(), bytes);
+            }
+        }
         self.edit(cx, "Draw with the pixel brush", EditOpts { adds: true, pixel: true, ..Default::default() }, Then::Nothing, move |d, t| {
             if let Some(Value::Object(o)) = d.at(&path!["drawings", &t.drawing_id]) {
                 o.insert("width".into(), json!(w));

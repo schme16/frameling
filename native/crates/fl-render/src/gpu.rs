@@ -1,12 +1,16 @@
 //! The GPU back end: Vello on wgpu, drawing the scene into a texture and reading it back (headless), or into a texture
 //! someone else shows (the app's canvas, later).
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
 use anyhow::{Context, Result, anyhow, bail};
 use kurbo::{Affine, Rect, Shape};
 use vello::peniko::{BlendMode, Brush, Extend, Fill, ImageBrush, ImageData, ImageQuality, ImageSampler};
 use vello::{AaConfig, AaSupport, RenderParams, Renderer, RendererOptions};
 
 use crate::golden::Image;
+use crate::layers::LayerTextures;
 use crate::passes::{pass_plan, Item};
 use crate::scene::{Op, PassBlend, Paint, Scene};
 
@@ -30,6 +34,9 @@ pub struct GpuRenderer {
     pool: Vec<Surface>,
     /// The blend for Linear dodge, Subtract and Divide, made the first time a scene needs it.
     blend: Option<BlendPipeline>,
+    /// Big pixel layers kept as textures (`layers.rs`), and which image each of the scene being drawn uses.
+    layers: LayerTextures,
+    layer_images: HashMap<usize, ImageData>,
 }
 
 /// A whole-picture texture, registered with Vello as an image.
@@ -67,10 +74,10 @@ impl GpuRenderer {
     /// Vello on a device the caller already has (the app's own, so the picture can go straight into its textures).
     pub fn from_device(device: wgpu::Device, queue: wgpu::Queue, adapter: String) -> Result<GpuRenderer> {
         let renderer = Renderer::new(&device, RendererOptions { use_cpu: false, antialiasing_support: AaSupport::area_only(), num_init_threads: None, pipeline_cache: None }).map_err(|e| anyhow!("start vello: {e:?}"))?;
-        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None, pool: Vec::new(), blend: None })
+        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None, pool: Vec::new(), blend: None, layers: LayerTextures::default(), layer_images: HashMap::new() })
     }
 
-    fn vello_scene(width: u32, height: u32, items: &[Item<'_>], pictures: &[ImageData], shift: Affine) -> vello::Scene {
+    fn vello_scene(width: u32, height: u32, items: &[Item<'_>], pictures: &[ImageData], layers: &HashMap<usize, ImageData>, shift: Affine) -> vello::Scene {
         let mut sc = vello::Scene::new();
         let view = Rect::new(0.0, 0.0, width as f64, height as f64);
         // Vello throws its image atlas away when it draws a scene that has no images or gradients in it (it reads the atlas size as
@@ -96,7 +103,9 @@ impl GpuRenderer {
                         }
                     }
                     rect.close_path();
-                    let brush = ImageBrush { image: image.image.clone(), sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } };
+                    // A big pixel layer is drawn from the texture the card keeps for it.
+                    let picture = layers.get(&(Arc::as_ptr(&image.rgba) as usize)).unwrap_or(&image.image);
+                    let brush = ImageBrush { image: picture.clone(), sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } };
                     sc.fill(Fill::NonZero, shift, &Brush::Image(brush), Some(*transform), &rect);
                 }
                 Item::Op(Op::PushLayer { clip, blend, alpha }) => match clip {
@@ -119,7 +128,17 @@ impl GpuRenderer {
     /// Draws the scene into `view` (an Rgba8Unorm texture with storage binding, the scene's size). A scene with a layer that
     /// needs a pass of its own (Linear dodge, Subtract, Divide) is drawn in passes, each on the card, and the mix is done by a
     /// shader there too: nothing comes back to the CPU.
+    /// What the last scene cost the card in big pixel layers: how many were left alone, patched or sent whole, and the bytes.
+    pub fn layers_sent(&self) -> crate::layers::Sent {
+        self.layers.last
+    }
+
     pub fn render_to_view(&mut self, scene: &Scene, view: &wgpu::TextureView) -> Result<()> {
+        let layers = scene.ops.iter().filter_map(|o| match o {
+            Op::Image { image, .. } if image.links.is_some() => Some(image),
+            _ => None,
+        });
+        self.layer_images = self.layers.prepare(&mut self.renderer, &self.device, &self.queue, layers);
         if scene.ops.iter().any(|o| matches!(o, Op::PushPassLayer { .. })) {
             self.run_passes(scene, view)?;
             return Ok(());
@@ -252,7 +271,7 @@ impl GpuRenderer {
     fn draw_items(&mut self, width: u32, height: u32, items: &[Item<'_>], pictures: &[ImageData], view: &wgpu::TextureView) -> Result<()> {
         let bands = bands(width, height, items);
         if bands <= 1 {
-            let sc = Self::vello_scene(width, height, items, pictures, Affine::IDENTITY);
+            let sc = Self::vello_scene(width, height, items, pictures, &self.layer_images, Affine::IDENTITY);
             let params = RenderParams { base_color: vello::peniko::color::palette::css::TRANSPARENT, width, height, antialiasing_method: AaConfig::Area };
             return self.renderer.render_to_texture(&self.device, &self.queue, &sc, view, &params).map_err(|e| anyhow!("vello: {e:?}"));
         }
@@ -265,7 +284,7 @@ impl GpuRenderer {
         while y < height {
             let h = strip.min(height - y);
             let band = self.band_view(width, strip);
-            let sc = Self::vello_scene(width, height, items, pictures, Affine::translate((0.0, -(y as f64))));
+            let sc = Self::vello_scene(width, height, items, pictures, &self.layer_images, Affine::translate((0.0, -(y as f64))));
             let params = RenderParams { base_color: vello::peniko::color::palette::css::TRANSPARENT, width, height: h, antialiasing_method: AaConfig::Area };
             // The scene is clipped to the strip's own size, so what lies below it is left out.
             self.renderer.render_to_texture(&self.device, &self.queue, &sc, &band.1, &params).map_err(|e| anyhow!("vello: {e:?}"))?;

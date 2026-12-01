@@ -270,7 +270,7 @@ impl Builder<'_> {
                 }
             }
             Some("pixel") => {
-                if let Some(p) = pixels::pixel_drawing(d, self.blobs, ps, m, (self.w, self.h)) {
+                if let Some(p) = pixels::pixel_drawing_cached(d, self.blobs, ps, m, (self.w, self.h), Some((self.cache, &mut self.fresh))) {
                     self.image(p);
                 }
             }

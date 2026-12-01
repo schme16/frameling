@@ -232,3 +232,109 @@ fn trimming_keeps_the_painted_part() {
     assert_eq!(t.pixels, vec![0, 0, 0, 9]);
     assert_eq!(trim_pixels(vec![0; 16], 2, 2, 3, 3), Default::default());
 }
+
+#[test]
+fn a_big_block_is_copied_while_the_pen_is_down_and_only_the_changed_tiles_are_laid_on_it() {
+    // 1200 x 900 is over what is copied beforehand; all of it painted, so the block is tight and keeps its box.
+    let (w, h) = (1200usize, 900usize);
+    let old = Arc::new([255u8, 0, 0, 255].repeat(w * h));
+    let mut s = Session::new(w, h, 1.0, Block { x: 0, y: 0, width: w, height: h, pixels: old.clone() });
+    s.put(5, 5, [0, 0, 255, 255], None);
+    s.put(600, 400, [0, 255, 0, 255], None);
+    s.put(601, 402, [0, 255, 0, 255], None);
+    let p = s.finish();
+    assert_eq!((p.x, p.y, p.width, p.height), (0, 0, w, h));
+    // The bytes the store holds are not touched: Undo has them.
+    assert_eq!(&old[(5 * w + 5) * 4..(5 * w + 5) * 4 + 4], &[255, 0, 0, 255]);
+    assert_eq!(&p.pixels[(5 * w + 5) * 4..(5 * w + 5) * 4 + 4], &[0, 0, 255, 255]);
+    assert_eq!(&p.pixels[(402 * w + 601) * 4..(402 * w + 601) * 4 + 4], &[0, 255, 0, 255]);
+    assert_eq!(&p.pixels[0..4], &[255, 0, 0, 255]);
+    // What changed, tile by tile: the box of the pixels the stroke put in each.
+    let mut r = p.changed.expect("the same box, so the changes are named");
+    r.sort();
+    assert_eq!(r, vec![[5, 5, 6, 6], [600, 400, 602, 403]]);
+    // Everything outside those rectangles is as it was.
+    let mut same = true;
+    for y in 0..h {
+        for x in 0..w {
+            let inside = r.iter().any(|q| (x as u32) >= q[0] && (x as u32) < q[2] && (y as u32) >= q[1] && (y as u32) < q[3]);
+            let i = (y * w + x) * 4;
+            if !inside && p.pixels[i..i + 4] != old[i..i + 4] {
+                same = false;
+            }
+        }
+    }
+    assert!(same);
+}
+
+#[test]
+fn a_stroke_that_grows_the_block_does_not_claim_to_be_a_few_changed_rectangles() {
+    let old = Arc::new([255u8, 0, 0, 255].repeat(8));
+    let mut s = Session::new(64, 64, 1.0, Block { x: 10, y: 10, width: 4, height: 2, pixels: old });
+    s.put(20, 14, [0, 255, 0, 255], None);
+    let p = s.finish();
+    assert_eq!((p.width, p.height), (11, 5));
+    assert!(p.changed.is_none());
+}
+
+#[test]
+fn a_second_stroke_starts_from_the_stores_own_bytes_and_its_block_is_linked_to_the_old_one() {
+    let brush: Value = serde_json::from_str(SOFT).unwrap();
+    let mut run = Run::new(doc(pixel_layer(json!({}))), brush);
+    run.stroke(TOOL_ID, &line());
+    let key1 = run.store.doc()["drawings"].as_object().unwrap().values().next().unwrap()["pixels"]["$blob"].as_str().unwrap().to_string();
+    let old = run.store.blobs.get_shared(&key1).unwrap().clone();
+    // A short stroke inside the first one's box.
+    let inside: Vec<(f64, f64, f64)> = (0..6).map(|i| (30.0 + i as f64 * 4.0, 21.0 + i as f64, 0.5)).collect();
+    {
+        let t = Tool::of(TOOL_ID).unwrap();
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.down(t, &ptr(inside[0].0, inside[0].1, 0.5, 100.0), &mut cx);
+        // The stroke is drawing from the very bytes the store holds, not from a copy of them.
+        assert!(Arc::strong_count(&old) >= 3, "the store, the stroke and this test hold one block: {}", Arc::strong_count(&old));
+        for (i, q) in inside.iter().enumerate().skip(1).take(inside.len() - 2) {
+            run.draw.move_to(&ptr(q.0, q.1, 0.5, 100.0 + i as f64 * 8.0), &mut cx);
+        }
+        let last = inside[inside.len() - 1];
+        run.draw.up(&ptr(last.0, last.1, 0.5, 200.0), &mut cx);
+        run.draw.frame(&mut cx);
+    }
+    let key2 = run.store.doc()["drawings"].as_object().unwrap().values().next().unwrap()["pixels"]["$blob"].as_str().unwrap().to_string();
+    assert_ne!(key1, key2);
+    let new = run.store.blobs.get_shared(&key2).unwrap().clone();
+    let links = run.store.blobs.links();
+    let (rects, (w, h)) = links.between(&old, &new, 2).expect("the new block says which old one it grew from");
+    assert!(!rects.is_empty() && w > 0 && h > 0);
+    // Both ways, and the rectangles hold every pixel that differs.
+    assert!(links.between(&new, &old, 2).is_some());
+    let w = w as usize;
+    for (i, (a, b)) in old.chunks(4).zip(new.chunks(4)).enumerate() {
+        if a != b {
+            let (x, y) = ((i % w) as u32, (i / w) as u32);
+            assert!(rects.iter().any(|r| x >= r[0] && x < r[2] && y >= r[1] && y < r[3]), "pixel ({x}, {y}) changed outside the named rectangles");
+        }
+    }
+    // Undo goes back to the same bytes.
+    run.store.undo();
+    assert!(Arc::ptr_eq(run.store.blobs.get_shared(&key1).unwrap(), &old));
+}
+
+#[test]
+fn a_big_block_that_grows_keeps_every_old_pixel_where_it_was() {
+    // Rows of the old block go to the new one a band to each thread: each row must land in its own place.
+    let (w, h) = (1100usize, 700usize);
+    let old: Vec<u8> = (0..w * h).flat_map(|i| [(i % 251) as u8, (i / w) as u8, 7, 255]).collect();
+    let mut s = Session::new(1300, 900, 1.0, Block { x: 100, y: 50, width: w, height: h, pixels: Arc::new(old.clone()) });
+    s.put(10, 5, [1, 2, 3, 255], None);
+    s.put(1250, 850, [4, 5, 6, 255], None);
+    let p = s.finish();
+    assert_eq!((p.x, p.y, p.width, p.height), (10, 5, 1241, 846));
+    assert!(p.changed.is_none());
+    for (y, x) in [(0usize, 0usize), (3, 17), (699, 1099), (350, 600), (1, 1099)] {
+        let from = (y * w + x) * 4;
+        let to = ((y + 50 - 5) * p.width + (x + 100 - 10)) * 4;
+        assert_eq!(&p.pixels[to..to + 4], &old[from..from + 4], "old pixel ({x}, {y})");
+    }
+    assert_eq!(&p.pixels[0..4], &[1, 2, 3, 255]);
+    assert_eq!(&p.pixels[p.pixels.len() - 4..], &[4, 5, 6, 255]);
+}
