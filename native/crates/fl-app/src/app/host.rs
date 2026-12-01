@@ -124,6 +124,8 @@ pub struct App {
     sharing: crate::app::sharing::Sharing,
     /// Plugins and Scripts: the Plugins page, the question before one comes in, its commands, panels and guides, and the Scripts panel (`plugins/`).
     plugins: Rc<crate::app::plugins::Plugins>,
+    /// The streaming parts: the audience gate, votes, guesses, the prompt jar, dares, Twitch and Stream control (`stream/`).
+    stream: Rc<crate::app::stream::Stream>,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -282,8 +284,10 @@ impl App {
             format!("{} ({:?})", i.name, i.backend)
         });
         let release = crate::app::release::Release::new(&mut shell, graphics, quiet);
+        let stream = crate::app::stream::Stream::new(&cc.egui_ctx, store.clone(), hub.clone(), shell.prefs_win.choices.clone());
+        crate::app::stream::commands::register(&mut shell.commands, &stream);
         release.set_rescue(files.rescuer());
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -699,6 +703,7 @@ impl eframe::App for App {
         self.sound.frame(&ctx);
         self.lipsync.frame();
         self.plugins.frame(&mut self.shell, &ctx);
+        self.stream.frame(&mut self.canvas, self.shell.prefs.reduce_motion);
         // A file dropped on the window opens; a sound file dropped on it is added as a sound; pictures, Aseprite, Photoshop and video go to the importers.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if let Some(first) = dropped.first().cloned() {
@@ -840,6 +845,7 @@ impl eframe::App for App {
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state);
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
         self.lipsync.show(&ctx, &mut self.shell);
+        self.stream.show(&ctx, &self.shell);
         {
             let store = self.store.clone();
             let shape = move || store.try_borrow().ok().map(|s| crate::app::release::report::doc_shape(s.doc()));
@@ -889,7 +895,8 @@ impl App {
         self.pen.gate = Some(crate::app::pen::Gate { rect, ctx: ctx.clone() });
         let canvas = &self.canvas;
         let hand = canvas.space_held() || !drawing;
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, modifiers };
+        let pen_effect = crate::app::stream::pen::active();
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
         self.draw_frame(ctx, frame);
         // The Artboard tool takes the same samples (with the store free: it changes the boards through the shared store).

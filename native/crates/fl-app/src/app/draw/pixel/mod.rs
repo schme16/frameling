@@ -106,7 +106,7 @@ pub fn camera_size_factor(doc: &Value, frame: f64, layer_id: Option<&str>, throu
         Some(l) => fl_doc::camera::layer_camera_matrix(doc, l, Some(&view)),
         None => Some(fl_doc::camera::camera_matrix(doc, &view, 1.0)),
     };
-    fl_doc::camera::size_through_camera(m.as_ref()) * fl_pen::effect::pen_size_factor(None)
+    fl_doc::camera::size_through_camera(m.as_ref()) * crate::app::stream::pen::size_factor()
 }
 
 impl Pixel {

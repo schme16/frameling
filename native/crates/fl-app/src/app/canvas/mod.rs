@@ -375,6 +375,19 @@ impl CanvasView {
         self.push_view(store);
     }
 
+    /// For the audience dares (`stream/view.rs`): turn the page, between frames.
+    pub fn dare_turn(&mut self, store: &mut Store, t: Turn) {
+        self.set_turn(store, t);
+    }
+
+    /// For the audience dares: change the zoom and pan, between frames.
+    pub fn dare_view(&mut self, store: &mut Store, f: impl FnOnce(&mut ViewCtl, &DocSize)) {
+        self.pull_view(store);
+        let doc = Self::doc_size(store);
+        f(&mut self.ctl, &doc);
+        self.push_view(store);
+    }
+
     fn set_turn(&mut self, store: &mut Store, t: Turn) {
         let next = Turn { angle: turn::norm_angle(t.angle), flip: t.flip };
         if next == self.turn {
