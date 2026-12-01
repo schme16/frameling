@@ -587,6 +587,32 @@ impl<'a> Ops<'a> {
         Ok(symbols_make::TweenMade { end_frame, layer_now, wrapped, camera: plan.camera, kind: plan.kind, first_instance })
     }
 
+    /// `setTweenKind`: the in-betweens at the playhead become a morph between shapes (`shape`), or move as one piece again.
+    pub fn set_tween_kind(&mut self, shape: bool) -> Result<(), String> {
+        let (layer_id, cel_id, drawing_id, tweened, locked) = {
+            let (doc, ui) = (self.store.doc(), self.store.ui());
+            let l = crate::doc::find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| crate::doc::layers(doc).last()).ok_or("Pick a frame with in-betweens first.")?;
+            let ci = crate::doc::cel_at(l, ui.frame).ok_or("Pick a frame with in-betweens first.")?;
+            let c = &list(l, "cels")[ci];
+            (s_or_empty(l, "id").to_string(), s_or_empty(c, "id").to_string(), s_or_empty(c, "drawingId").to_string(), has(c, "tween"), has(l, "locked"))
+        };
+        if !tweened {
+            return Err("Pick a frame with in-betweens first.".into());
+        }
+        if !shape {
+            let d = self.store.doc()["drawings"].get(&drawing_id);
+            if d.is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").iter().any(crate::symbols::is_instance)) {
+                return Err("Moving as one piece needs a symbol. Select the drawing and press F8 to make it one, or keep morphing.".into());
+            }
+        }
+        if locked {
+            return Err(Reason::Locked.why().into());
+        }
+        let label = if shape { "Morph the shapes" } else { "Move as one piece" };
+        self.plain(label, None, |d, _| symbols_make::set_tween_kind_edit(d, &layer_id, &cel_id, shape));
+        Ok(())
+    }
+
     /// `unpairLayers`: makes the two halves of a pair two plain layers again. They keep their keys and drawings.
     pub fn unpair_layers(&mut self, layer_id: Option<&str>) -> Outcome {
         let Some(id) = layer_id.map(str::to_string).or_else(|| self.current_layer_id()) else { return Outcome::no(Reason::NothingHere) };

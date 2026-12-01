@@ -878,3 +878,145 @@ fn someone_who_said_dont_make_layers_for_me_is_given_the_reason_and_no_layer() {
     assert_eq!(layer_kinds(&run).len(), 2);
     assert!(run.hints[0].starts_with("There is no pixel layer next to \"Ink\" yet."), "{:?}", run.hints);
 }
+
+fn blank_doc() -> Value {
+    json!({ "format": "frameling", "version": 5, "lineage": true, "id": "d", "name": "T", "width": 400, "height": 300, "fps": 12, "length": 24, "background": "#ffffff",
+        "layers": [{ "id": "l1", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{ "id": "c1", "start": 0, "length": 24, "drawingId": "d1" }] }],
+        "drawings": { "d1": { "id": "d1", "kind": "vector", "shapes": [] } }, "clips": [], "markers": [], "swatches": [] })
+}
+
+/// Hold to tidy: a circle drawn with the pen held still at the end becomes a clean circle, as a step of its own, and Undo gives the line back.
+#[test]
+fn a_circle_held_still_is_tidied_as_its_own_step() {
+    let mut run = Run::new(&blank_doc());
+    run.choices.set_choice("draw.holdToTidy", Some("on"));
+    run.draw.settings.hold_ms = 300.0;
+    run.store.set_ui_with(|u| u.tool = "brush".into());
+    let at = |i: usize| {
+        let a = i as f64 / 60.0 * std::f64::consts::TAU;
+        mouse(200.0 + 80.0 * a.cos(), 150.0 + 80.0 * a.sin())
+    };
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &at(0), &mut cx);
+        for i in 1..=60 {
+            draw.move_to(&at(i), &mut cx);
+        }
+    }
+    // The pen stays still: the clean shape comes up once the wait is over.
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    run.settle();
+    assert!(run.hints.iter().any(|h| h.starts_with("A circle")), "{:?}", run.hints);
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.up(&at(60), &mut cx);
+    }
+    run.settle();
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes[0]["type"], "path", "the line became a path");
+    assert_eq!(run.draw.tidied, vec!["Tidied into a circle.".to_string()]);
+    let (undo, _) = run.store.history_list();
+    let names: Vec<String> = labels(&undo);
+    assert!(names.ends_with(&["Draw stroke".to_string(), "Tidy into a shape".to_string()]), "{names:?}");
+    run.store.undo();
+    assert_eq!(active_shapes(run.store_ref())[0]["type"], "stroke", "Undo gives the line back");
+}
+
+#[test]
+fn with_it_off_a_held_line_stays_as_drawn() {
+    let mut run = Run::new(&blank_doc());
+    run.choices.set_choice("draw.holdToTidy", Some("off"));
+    run.draw.settings.hold_ms = 300.0;
+    let at = |i: usize| {
+        let a = i as f64 / 60.0 * std::f64::consts::TAU;
+        mouse(200.0 + 80.0 * a.cos(), 150.0 + 80.0 * a.sin())
+    };
+    run.store.set_ui_with(|u| u.tool = "brush".into());
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &at(0), &mut cx);
+        for i in 1..=60 {
+            draw.move_to(&at(i), &mut cx);
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    run.settle();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.up(&at(60), &mut cx);
+    }
+    assert_eq!(active_shapes(run.store_ref())[0]["type"], "stroke");
+    assert!(run.draw.tidied.is_empty());
+}
+
+/// The pencil's Clean line: a wobbly drag becomes a stroked path of a few curves, in one step called "Draw clean line".
+#[test]
+fn the_pencil_can_draw_a_clean_line() {
+    let mut run = Run::new(&blank_doc());
+    run.draw.settings.pencil_clean = true;
+    run.store.set_ui_with(|u| u.tool = "pencil".into());
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Pencil, &mouse(20.0, 100.0), &mut cx);
+        for i in 1..=50 {
+            let x = 20.0 + i as f64 * 6.0;
+            draw.move_to(&mouse(x, 100.0 + (i as f64 * 0.7).sin() * 1.5 + (x / 300.0 * std::f64::consts::PI).sin() * 30.0), &mut cx);
+        }
+        draw.up(&mouse(320.0, 100.0), &mut cx);
+    }
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes[0]["type"], "path");
+    assert_eq!(shapes[0]["stroke"]["width"], 2);
+    let n = shapes[0]["paths"][0]["points"].as_array().unwrap().len();
+    assert!((2..=20).contains(&n), "{n} points, from 51");
+    let (undo, _) = run.store.history_list();
+    assert_eq!(labels(&undo).last().map(String::as_str), Some("Draw clean line"));
+}
+
+/// Shapes on a perspective plane: with a vanishing point showing, a box dragged below the horizon lies on the floor (its far edges run to the
+/// point); with "Flat" chosen, with the guides hidden, or with Ctrl held it stays a plain box.
+#[test]
+fn a_rectangle_below_the_horizon_lies_on_the_floor() {
+    let mut doc = blank_doc();
+    doc["perspective"] = json!({"points": [{"x": 200, "y": 60}]});
+    let drag = |run: &mut Run, ctrl: bool| {
+        run.store.set_ui_with(|u| {
+            u.tool = "rect".into();
+            u.fill_color = Some("#ff0000".into());
+        });
+        let (mut cx, draw) = run.cx(1.0);
+        let p = |x: f64, y: f64| ToolPointer { modifier: ctrl, ..mouse(x, y) };
+        draw.down(Tool::of("rect").unwrap(), &p(100.0, 150.0), &mut cx);
+        draw.move_to(&p(220.0, 220.0), &mut cx);
+        draw.up(&p(220.0, 220.0), &mut cx);
+    };
+    let corners = |run: &Run| -> Vec<(f64, f64)> { active_shapes(run.store_ref()).last().unwrap()["paths"][0]["points"].as_array().unwrap().iter().map(|p| (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())).collect() };
+    let mut run = Run::new(&doc);
+    run.draw.snap.perspective = true;
+    drag(&mut run, false);
+    let c = corners(&run);
+    assert_eq!(c.len(), 4);
+    // The dragged corners stay, and the other two sit where the edges through them cross: level at the top, running to the point.
+    let near = |p: &(f64, f64), x: f64, y: f64| (p.0 - x).abs() < 1e-6 && (p.1 - y).abs() < 1e-6;
+    assert!(c.iter().any(|p| near(p, 100.0, 150.0)) && c.iter().any(|p| near(p, 220.0, 220.0)), "{c:?}");
+    assert!(c.iter().any(|p| (p.0 - 100.0).abs() > 1e-3 && (p.0 - 220.0).abs() > 1e-3), "a box lying on the floor has slanted sides: {c:?}");
+    // Ctrl lets go of the guides: a plain box.
+    let mut flat = Run::new(&doc);
+    flat.draw.snap.perspective = true;
+    drag(&mut flat, true);
+    let f = corners(&flat);
+    assert!(f.iter().all(|p| p.0 == 100.0 || p.0 == 220.0), "{f:?}");
+    // The guides hidden: a plain box too.
+    let mut hidden = Run::new(&doc);
+    hidden.draw.snap.perspective = false;
+    drag(&mut hidden, false);
+    assert!(corners(&hidden).iter().all(|p| p.0 == 100.0 || p.0 == 220.0));
+    // Flat chosen: a plain box.
+    let mut chose = Run::new(&doc);
+    chose.draw.snap.perspective = true;
+    chose.draw.shape.plane = fl_geom::perspective_plane::PlaneChoice::Flat;
+    drag(&mut chose, false);
+    assert!(corners(&chose).iter().all(|p| p.0 == 100.0 || p.0 == 220.0));
+}

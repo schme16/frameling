@@ -433,7 +433,7 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
             let (st, hub) = (store.clone(), hubp.clone());
             add("tween.make", Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::make_tween_asking(&mut s, &hub, None, None) }).enabled(on(store, super::anywhere::can_make_tween)));
             let (st, hub) = (store.clone(), hubp.clone());
-            add("tween.morph", Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::make_tween(&mut s, &hub, None, None, fl_doc::tl::symbols_make::TweenKind::Shape); }).enabled(on(store, super::anywhere::can_morph)));
+            add("tween.morph", Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { if super::anywhere::tween_here(&s) { super::anywhere::switch_to_morph(&mut s, &hub) } else { super::anywhere::make_tween(&mut s, &hub, None, None, fl_doc::tl::symbols_make::TweenKind::Shape); } }).enabled(on(store, super::anywhere::can_morph)));
         }
         let rs = run_say.clone();
         add(

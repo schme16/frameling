@@ -3,13 +3,15 @@
 //! and fill come from the two colour boxes. This file is the geometry and the shape each drag makes (pure, held to the goldens); the
 //! drag itself is in `mod.rs`, with the same snapping and the same one undo step as today's.
 //!
-//! Left for later waves: shapes drawn on a pixel layer, mirror drawing, shapes laid on a perspective plane, gradient wells, and the
+//! Left for later waves: gradient wells, and the
 //! second window that follows a shape while it is dragged.
 
 use fl_doc::doc::uid;
 use fl_doc::shape_kinds::ShapeBox;
 use fl_format::types::{LineCap, LineJoin, PathStroke};
+use fl_geom::bezier::V;
 use fl_geom::line_style::{stroke_with_style, LineStyleChoice};
+use fl_geom::perspective_plane::{choose_plane, plane_map, project_sub_path, projected_ellipse, Box2, PlaneChoice};
 use serde_json::{json, Value};
 
 pub type Pt = (f64, f64);
@@ -73,6 +75,10 @@ pub struct ShapeSettings {
     pub star_inner: f64,
     /// New lines and shapes: dashes, width along the line and arrow heads.
     pub line: LineStyleChoice,
+    /// Rectangles and ellipses with perspective guides showing: which plane they lie on, and the vanishing points to follow (empty when
+    /// there are none showing). The tool fills the points in for each shape it builds.
+    pub plane: PlaneChoice,
+    pub vps: Vec<Pt>,
 }
 
 impl Default for ShapeSettings {
@@ -84,6 +90,8 @@ impl Default for ShapeSettings {
             star_points: 5.0,
             star_inner: 45.0,
             line: LineStyleChoice { line_dash: Some("solid".into()), line_width: Some("even".into()), arrow_start: Some("none".into()), arrow_end: Some("none".into()) },
+            plane: PlaneChoice::Auto,
+            vps: Vec::new(),
         }
     }
 }
@@ -246,8 +254,8 @@ pub fn make_shape(kind: Kind, a: Pt, b: Pt, shift: bool, alt: bool, colours: &Co
                 return None;
             }
             let (path, join) = match kind {
-                Kind::Rect => (rect_sub_path(&r, s.corner_radius), if s.corner_radius > 0.0 { LineJoin::Round } else { LineJoin::Miter }),
-                Kind::Ellipse => (ellipse_sub_path(&r), LineJoin::Round),
+                Kind::Rect => (on_plane(kind, rect_sub_path(&r, s.corner_radius), &r, (a, b, shift, alt), s), if s.corner_radius > 0.0 { LineJoin::Round } else { LineJoin::Miter }),
+                Kind::Ellipse => (on_plane(kind, ellipse_sub_path(&r), &r, (a, b, shift, alt), s), LineJoin::Round),
                 _ => (poly_star_sub_path(kind, &r, shift, s), LineJoin::Round),
             };
             let stroke = colours.stroke.as_deref().map_or(Value::Null, |c| outline(c, s.stroke, join, s));
@@ -256,6 +264,22 @@ pub fn make_shape(kind: Kind, a: Pt, b: Pt, shift: bool, alt: bool, colours: &Co
     };
     let id = id.map_or_else(new_id, String::from);
     Some(json!({"id": id, "type": "path", "paths": [super::stroke::norm(path)], "fill": fill, "stroke": stroke, "opacity": 1}))
+}
+
+/// With perspective guides showing, a rectangle or ellipse follows the plane it is drawn on (`makeShape`'s `persp`): the flat outline, or the
+/// same carried onto the plane the drag chose. Flat when there are no guides, "Flat" is chosen, or the drag crosses a vanishing point.
+fn on_plane(kind: Kind, flat: Value, r: &ShapeBox, drag: (Pt, Pt, bool, bool), s: &ShapeSettings) -> Value {
+    let vps: Vec<V> = s.vps.iter().map(|p| V { x: p.0, y: p.1 }).collect();
+    let b = Box2 { x: r.x, y: r.y, w: r.w, h: r.h };
+    let Some(plane) = choose_plane(s.plane, &vps, b) else { return flat };
+    let (p, q) = drag_corners(drag.0, drag.1, drag.2, drag.3);
+    let Some((_, map)) = plane_map(V { x: p.0, y: p.1 }, V { x: q.0, y: q.1 }, &plane) else { return flat };
+    let warped = if kind == Kind::Rect {
+        serde_json::from_value::<fl_format::types::SubPath>(flat.clone()).ok().and_then(|sp| project_sub_path(&sp, &map)).and_then(|sp| serde_json::to_value(sp).ok())
+    } else {
+        projected_ellipse(b, &map).and_then(|sp| serde_json::to_value(sp).ok())
+    };
+    warped.unwrap_or(flat)
 }
 
 /// The id a landed shape takes (`uid('sh')`).

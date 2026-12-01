@@ -118,6 +118,8 @@ pub struct Shell {
     slots: Vec<Slot>,
     /// The Preferences window, and the remembered answers it holds.
     pub prefs_win: PrefsWindow,
+    /// What the Pen and tablet page and the pen path say to each other.
+    pub pen_link: crate::app::prefs::pen_page::PenLink,
     /// The question sheet and the toasts: what `with_choice` asks and tells with.
     pub asks: crate::app::ask::Queue,
     /// The help window: the topics, the search and the pictures and clips.
@@ -194,6 +196,7 @@ impl Shell {
             hits: Vec::new(),
             slots: Vec::new(),
             prefs_win,
+            pen_link: Default::default(),
             asks,
             help: crate::app::help::Help::new(),
             zoom: 1.0,
@@ -359,6 +362,10 @@ impl Shell {
             Builtin::OpenPrefs => {
                 self.close_overlays();
                 self.prefs_win.open_at(PrefsPage::General, None, None);
+            }
+            Builtin::OpenPrefsAt(page) => {
+                self.close_overlays();
+                self.prefs_win.open_at(PrefsPage::from_id(page).unwrap_or(PrefsPage::General), None, None);
             }
             Builtin::Help => {
                 let topic = crate::app::help::pointed_topic(ctx, &self.registry);
@@ -815,7 +822,7 @@ impl Shell {
             let mut built_in: std::collections::HashMap<String, String> = self.base_menus.0.iter().map(|m| (m.label.clone(), m.title().to_string())).collect();
             built_in.extend(self.base_menus.1.iter().map(|(k, s)| (menu_edits::sub_key(k), s.label.clone())));
             let mut link = crate::app::prefs::menus_page::Link::new(shape, self.menu_edits.clone(), self.workspace_name.clone(), built_in);
-            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link };
+            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link };
             let out = self.prefs_win.show(ctx, &mut model);
             if let Some((next, undo)) = link.change.take() {
                 self.set_menu_edits(next);

@@ -134,6 +134,21 @@ pub fn delete_selection(store: &mut Store, id: &str) {
     store.update("Delete saved selection", move |d| void(d.put_key(&[], "selections", if rest.is_empty() { None } else { Some(Value::Array(rest)) })), UpdateOpts::default());
 }
 
+/// Gives a saved selection a new name, tidied (`renameSelection`). An empty name leaves it as it was.
+pub fn rename_selection(store: &mut Store, id: &str, name: &str) {
+    let nm = clean_name(name);
+    if nm.is_empty() {
+        return;
+    }
+    let mut all = saved_list(store.doc());
+    let Some(e) = all.iter_mut().find(|e| s(e, "id") == Some(id)) else { return };
+    if s(e, "name") == Some(nm.as_str()) {
+        return;
+    }
+    e["name"] = Value::String(nm);
+    store.update("Rename saved selection", move |d| void(d.put_key(&[], "selections", Some(Value::Array(all)))), UpdateOpts::default());
+}
+
 fn void(_: bool) {}
 
 // ---------------------------------------------------------------- the window
@@ -148,12 +163,16 @@ struct Form {
     /// Opened by Save the selection: the name box has the keyboard.
     naming: bool,
     focused: bool,
+    /// The row being renamed: its id and the new name so far, and whether the box has had the keyboard yet.
+    renaming: Option<(String, String, bool)>,
 }
 
 enum Do {
     Save,
     Load(String, How),
     Delete(String),
+    Rename(String, String),
+    StartRename(String, String),
     Close,
 }
 
@@ -166,8 +185,8 @@ impl SavedWindow {
         let asks: Vec<Ask> = std::mem::take(&mut *state.asks.borrow_mut());
         for a in asks {
             match a {
-                Ask::Saved => self.open = Some(Form { name: String::new(), naming: false, focused: false }),
-                Ask::SaveSelection => self.open = Some(Form { name: String::new(), naming: true, focused: false }),
+                Ask::Saved => self.open = Some(Form { name: String::new(), naming: false, focused: false, renaming: None }),
+                Ask::SaveSelection => self.open = Some(Form { name: String::new(), naming: true, focused: false, renaming: None }),
                 other => state.asks.borrow_mut().push(other),
             }
         }
@@ -176,8 +195,13 @@ impl SavedWindow {
         let rows = saved_list(self.store.borrow().doc());
         let mut act = None::<Do>;
         ui::raise(ctx, "saved-selections");
-        if ui::backdrop(ctx, &pal, "saved-selections") || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if ui::backdrop(ctx, &pal, "saved-selections") {
             act = Some(Do::Close);
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            // Escape takes back a rename first, then closes.
+            if fm.renaming.take().is_none() {
+                act = Some(Do::Close);
+            }
         }
         let can_save = { let st = self.store.borrow(); !selected_shapes(&st).is_empty() };
         let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
@@ -211,6 +235,11 @@ impl SavedWindow {
                 }
             },
             Some(Do::Delete(id)) => delete_selection(&mut self.store.borrow_mut(), &id),
+            Some(Do::Rename(id, name)) => {
+                rename_selection(&mut self.store.borrow_mut(), &id, &name);
+                fm.renaming = None;
+            }
+            Some(Do::StartRename(id, name)) => fm.renaming = Some((id, name, false)),
         }
         if keep_open {
             self.open = Some(fm);
@@ -258,8 +287,10 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, rows: &[Value], can_save: bool,
             ui.painter().rect_filled(r, cr(m.radius_small), pal.raised);
             ui.painter().rect_stroke(r, cr(m.radius_small), Stroke::new(1.0, pal.line_soft), StrokeKind::Inside);
             let is_shapes = s(e, "kind") == Some("shapes");
-            let btns: Vec<(&str, Do)> = if is_shapes { vec![("Bring back", Do::Load(id.clone(), How::Replace)), ("Add", Do::Load(id.clone(), How::Add)), ("Take away", Do::Load(id.clone(), How::Subtract))] } else { Vec::new() };
+            let mut btns: Vec<(&str, Do)> = if is_shapes { vec![("Bring back", Do::Load(id.clone(), How::Replace)), ("Add", Do::Load(id.clone(), How::Add)), ("Take away", Do::Load(id.clone(), How::Subtract))] } else { Vec::new() };
+            btns.push(("Rename", Do::StartRename(id.clone(), s(e, "name").unwrap_or("Selection").to_string())));
             let mut x = r.right() - 10.0;
+            let renaming_here = fm.renaming.as_ref().is_some_and(|(rid, _, _)| *rid == id);
             let del = Btn::new("Delete").small().quiet();
             let dw = btn_size(ui, cx, &del).x;
             x -= dw;
@@ -275,10 +306,27 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, rows: &[Value], can_save: bool,
                 }
             }
             let name = s(e, "name").unwrap_or("Selection");
-            let g = ui.painter().layout_no_wrap(name.to_string(), font(look, 700, m.fs), pal.text);
-            ui.painter().galley(pos2(r.left() + 12.0, r.top() + 7.0), g, Color32::PLACEHOLDER);
-            let g = ui.painter().layout_no_wrap(describe(e), font(look, 400, m.fs_small), pal.muted);
-            ui.painter().galley(pos2(r.left() + 12.0, r.top() + 24.0), g, Color32::PLACEHOLDER);
+            if renaming_here {
+                // The name turns into a box: Enter keeps it, Escape takes it back, and so does a click away (as today's blur keeps it).
+                let box_r = Rect::from_min_size(pos2(r.left() + 8.0, r.top() + 7.0), vec2((x - r.left() - 20.0).max(80.0), m.control_h));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
+                if let Some((_, text, focused)) = fm.renaming.as_mut() {
+                    let resp = ui::input(&mut child, cx, Id::unique("saved-rename"), text, box_r.width(), "New name");
+                    if !*focused {
+                        resp.request_focus();
+                        *focused = true;
+                    }
+                    *text = text.chars().take(MAX_NAME).collect();
+                    if resp.lost_focus() && act.is_none() {
+                        *act = Some(Do::Rename(id.clone(), text.clone()));
+                    }
+                }
+            } else {
+                let g = ui.painter().layout_no_wrap(name.to_string(), font(look, 700, m.fs), pal.text);
+                ui.painter().galley(pos2(r.left() + 12.0, r.top() + 7.0), g, Color32::PLACEHOLDER);
+                let g = ui.painter().layout_no_wrap(describe(e), font(look, 400, m.fs_small), pal.muted);
+                ui.painter().galley(pos2(r.left() + 12.0, r.top() + 24.0), g, Color32::PLACEHOLDER);
+            }
             ui::gap(ui, 6.0);
         }
     });
@@ -352,5 +400,18 @@ mod tests {
         let e = save_selection(&mut s, "x").unwrap();
         s.update("Gone", |d| void(d.put_key(&[], "layers", Some(json!([])))), UpdateOpts::default());
         assert_eq!(load_selection(&mut s, &s_id(&e), How::Replace).unwrap_err(), "The layer those shapes were on is gone.");
+    }
+
+    #[test]
+    fn a_rename_is_tidied_kept_and_undoable() {
+        let mut s = store();
+        s.set_ui(UiPatch { selection: Some(vec!["a".into()]), ..Default::default() });
+        let e = save_selection(&mut s, "x").unwrap();
+        rename_selection(&mut s, &s_id(&e), "  the   head ");
+        assert_eq!(saved_list(s.doc())[0]["name"], "the head");
+        rename_selection(&mut s, &s_id(&e), "   ");
+        assert_eq!(saved_list(s.doc())[0]["name"], "the head");
+        s.undo();
+        assert_eq!(saved_list(s.doc())[0]["name"], "x");
     }
 }

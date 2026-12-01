@@ -25,6 +25,7 @@ pub mod later;
 pub mod light;
 pub mod menus_page;
 pub mod page;
+pub mod pen_page;
 pub mod pages;
 pub mod palette_link;
 pub mod search;

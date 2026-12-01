@@ -48,6 +48,12 @@ fn repeating(store: &Store) -> bool {
     selected_shapes(store).iter().any(|v| can_repeat(v) && v.get("repeat").is_some_and(|r| !matches!(r, Value::Null)))
 }
 
+/// Is exactly one symbol picked (a lone symbol keeps its own size and turn)?
+fn lone_symbol(store: &Store) -> bool {
+    let sel = selected_shapes(store);
+    sel.len() == 1 && fl_doc::symbols::is_instance(&sel[0])
+}
+
 fn edge_ready(store: &Store) -> bool {
     // On a pixel layer it works on the pixel selection (and says so when there is none).
     crate::app::draw::on_pixel_layer(store) || (on_vector(store) && picked_count(store) > 0)
@@ -107,6 +113,8 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, cmds: &Que
     for (id, c) in [("repeat.grid", EditCmd::RepeatGrid), ("repeat.ring", EditCmd::RepeatRing { upright: None }), ("repeat.mirror", EditCmd::RepeatMirror)] {
         table.register(id, Handler::new(send(cmds, c)).enabled(can(store, can_repeat_now)).reason(why_not_repeat(store.clone())));
     }
+    // Reset size and turn: a lone symbol back to full size and straight.
+    table.register("symbols.resetTransform", Handler::new(send(cmds, EditCmd::ResetInstance)).enabled(can(store, lone_symbol)).reason(|| Some("Select a symbol on the canvas first.".to_string())));
     // The Repeat tool (drag a ring's centre or a mirror line on the page) is not in the native app yet: the Repeat section's boxes change the same numbers.
     table.register("repeat.tool", Handler::new(|| {}).enabled(|| false).reason(|| Some("Dragging a repeat on the page comes later in the native app. The Repeat section's boxes change the same numbers.".to_string())));
     for (id, c) in [("repeat.expand", EditCmd::RepeatExpand), ("repeat.off", EditCmd::RepeatOff)] {

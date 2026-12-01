@@ -114,7 +114,8 @@ impl Acts {
     pub fn bend_layer(&self) {
         let Ok(mut st) = self.store.try_borrow_mut() else { return };
         let (Some(rig), Some(layer)) = (rig_of(&st).map(|r| s_or_empty(r, "id").to_string()), find_layer(st.doc(), st.ui().active_layer_id.as_deref()).map(|l| (s_or_empty(l, "id").to_string(), s_or_empty(l, "name").to_string()))) else { return };
-        let r = bend_layer(&mut st, &self.kinds, &layer.0, &rig, None);
+        let cover = art_coverage(st.doc(), &layer.0, st.ui().frame);
+        let r = bend_layer(&mut st, &self.kinds, &layer.0, &rig, cover.as_deref());
         drop(st);
         self.say(r.clone(), r.is_none().then(|| format!("{} now bends with the bones.", layer.1)));
     }
@@ -122,7 +123,8 @@ impl Acts {
     /// `rig.bendLayer` for a named layer (the Rig panel's Bends with the bones).
     pub fn bend_named(&self, layer_id: &str, rig_id: &str) {
         let Ok(mut st) = self.store.try_borrow_mut() else { return };
-        let r = bend_layer(&mut st, &self.kinds, layer_id, rig_id, None);
+        let cover = art_coverage(st.doc(), layer_id, st.ui().frame);
+        let r = bend_layer(&mut st, &self.kinds, layer_id, rig_id, cover.as_deref());
         drop(st);
         if let Some(r) = r {
             self.hub.say(&r);
@@ -323,5 +325,49 @@ impl Acts {
         let pose = current_pose(&st, &rig);
         let next = fl_doc::rig_tools::set_stretch(&pose, &id, v);
         set_pose(&mut st, s_or_empty(&rig, "id"), &next, "Squash and stretch", Some(&format!("rig-stretch-{id}")), g);
+    }
+}
+
+/// Which squares of a mesh have art in them (`artCoverage`): the layer's drawing drawn small once, then looked up. None when there is nothing to
+/// draw, so every square counts.
+pub fn art_coverage(doc: &Value, layer_id: &str, frame: f64) -> Option<Box<dyn Fn(f64, f64, f64, f64) -> bool>> {
+    let layer = find_layer(doc, Some(layer_id))?;
+    let (dw, dh) = (fl_doc::jv::f_or(doc, "width", 1.0), fl_doc::jv::f_or(doc, "height", 1.0));
+    let k = 1f64.min(512.0 / dw.max(dh));
+    let (w, h) = ((dw * k).ceil().max(1.0) as usize, (dh * k).ceil().max(1.0) as usize);
+    // Only this layer, shown, on a see-through page, looked at straight on.
+    let mut only = layer.clone();
+    only["visible"] = Value::Bool(true);
+    only["opacity"] = Value::from(1);
+    let mut lone = doc.clone();
+    lone["layers"] = Value::Array(vec![only]);
+    lone["width"] = Value::from(dw);
+    let opts = fl_render::scene::RenderOptions { background: false, include_hidden: true, camera: false, ..Default::default() };
+    let img = fl_render::render_frame_cpu(&lone, frame, k, &opts).ok()?;
+    let (iw, ih) = (img.width as usize, img.height as usize);
+    let (w, h) = (w.min(iw).max(1), h.min(ih).max(1));
+    let px = img.rgba;
+    Some(Box::new(move |x, y, cw, ch| {
+        let x0 = ((x * k).floor() as i64 - 1).max(0);
+        let y0 = ((y * k).floor() as i64 - 1).max(0);
+        let x1 = (((x + cw) * k).ceil() as i64 + 1).min(w as i64 - 1);
+        let y1 = (((y + ch) * k).ceil() as i64 + 1).min(h as i64 - 1);
+        (y0..=y1).any(|j| (x0..=x1).any(|i| px[(j as usize * iw + i as usize) * 4 + 3] > 8))
+    }))
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_squares_with_art_in_them_count() {
+        let doc = json!({"width": 200, "height": 100, "fps": 12, "length": 1, "background": "#ffffff",
+            "layers": [{"id": "l", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c", "start": 0, "length": 1, "drawingId": "d"}]}],
+            "drawings": {"d": {"id": "d", "kind": "vector", "shapes": [{"id": "s", "type": "path", "paths": [{"closed": true, "points": [{"x": 10, "y": 10}, {"x": 60, "y": 10}, {"x": 60, "y": 60}, {"x": 10, "y": 60}]}], "fill": "#ff0000", "stroke": null, "opacity": 1}]}}});
+        let cover = art_coverage(&doc, "l", 0.0).expect("a drawing to look at");
+        assert!(cover(20.0, 20.0, 14.0, 14.0), "a square inside the shape");
+        assert!(!cover(150.0, 40.0, 14.0, 14.0), "a square far from it has none");
     }
 }

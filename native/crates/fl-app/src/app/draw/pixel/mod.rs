@@ -322,9 +322,12 @@ impl Draw {
         let colours = self.shape_colours(cx.store);
         let thick = self.outline_thick();
         let angles = crate::app::snap::angle_steps(&self.snap_cx(cx.store));
+        let vps = crate::app::snap::vanishing_points(&self.snap_cx(cx.store), e.modifier);
+        let persp = super::pixel::shapes::PixelPerspective { vps, plane: self.shape.plane };
         let Some(Gesture::Shape { edit, kind, start, size, .. }) = self.px.gesture.as_mut() else { return };
         let here = doc_to_pixel(e.x, e.y, *size);
-        paint_pixel_shape(edit, *kind, *start, here, e.shift, e.alt, angles, &colours, thick);
+        let persp = (*kind != PixelShapeKind::Line).then_some(&persp);
+        paint_pixel_shape(edit, *kind, *start, here, e.shift, e.alt, angles, &colours, thick, persp);
     }
 
     pub(super) fn pixel_move(&mut self, e: &ToolPointer, cx: &mut Cx) {

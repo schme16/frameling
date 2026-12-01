@@ -125,6 +125,8 @@ pub enum EditCmd {
     Spread { axis: Axis, gap: Option<f64> },
     Number(NumChange),
     Instance { field: InstanceField, value: f64 },
+    /// "Reset size and turn" on a lone symbol: back to full size and straight, staying where it is (`resetTransform`).
+    ResetInstance,
     RepeatGrid,
     /// A ring, with whether the copies turn with it (`repeat.ringTurn`: upright is the other answer).
     RepeatRing { upright: Option<bool> },
@@ -133,6 +135,10 @@ pub enum EditCmd {
     RepeatOff,
     RepeatExpand,
     Edge { way: EdgeWay, px: f64 },
+    /// Hold to tidy, afterwards: the line with this id becomes the clean shape (once someone says yes).
+    TidyStroke { id: String, shape: fl_geom::quickshape::QuickShape },
+    /// "Tidy into a shape": every picked brush line that clearly is one.
+    TidySelected,
     /// Takes the last step back (what the "Change" button on a remembered answer does).
     Undo,
 }

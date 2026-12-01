@@ -3,7 +3,8 @@
 //! after Close drawing. Without Quill (he is not in the native app yet) it reads as today's does with him turned off.
 
 use super::ctl::Found;
-use super::new_doc::{self, CustomSpec, PRESETS, Preset};
+use super::new_doc::{self, CustomSpec, PRESETS, Preset, clean_dpi};
+use fl_doc::edit_ops;
 use super::pixel_chooser::{self, SizeState};
 use super::favourites::{self, Favourite};
 use super::yours::{self, Yours};
@@ -60,8 +61,8 @@ pub enum SheetOut {
     Say { msg: String, warn: bool },
     /// A favourite was taken off: a toast with Undo puts it back at this place.
     Removed { fav: Favourite, at: usize },
-    /// A template of yours was taken away: a toast with Undo writes these bytes back.
-    TemplateRemoved { name: String, path: std::path::PathBuf, bytes: Vec<u8> },
+    /// Taking one of Yours away: ask in a window first.
+    AskRemove { name: String, path: std::path::PathBuf },
 }
 
 pub struct Sheet {
@@ -71,6 +72,13 @@ pub struct Sheet {
     name: String,
     w_text: String,
     h_text: String,
+    /// Dots per inch, as typed (the Custom form shows it when the size is in mm, cm, in or pt).
+    dpi_text: String,
+    /// The person's units (the Units preference): sizes on the cards and in the Custom form follow them. Set by the caller each frame.
+    pub units: String,
+    /// The unit and dots per inch the width and height boxes are showing right now.
+    text_unit: String,
+    text_dpi: f64,
     fps_text: String,
     ps_text: String,
     recent: Vec<RecentFile>,
@@ -136,14 +144,28 @@ impl Sheet {
     }
 
     fn build(mode: SheetMode, custom: bool, spec: CustomSpec, recent: &[RecentFile], to_examples: bool) -> Sheet {
-        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
+        let mut s = Sheet { mode, custom_open: custom, name: spec.name.clone(), w_text: String::new(), h_text: String::new(), dpi_text: String::new(), units: "px".into(), text_unit: "px".into(), text_dpi: 96.0, fps_text: String::new(), ps_text: String::new(), spec, recent: recent.to_vec(), pics: Pictures::empty(), pics_made: false, logo: None, scroll_to_examples: to_examples, clock: Clock::from_env(), dont_show: false, thumbs: None, px_size: SizeState::new(), favs: Vec::new(), favs_ver: u64::MAX, naming: None, renaming: None, naming_focused: false, tab_yours: false, yours: None };
         s.sync_text();
         s
     }
 
+    /// The unit the width and height boxes use: pixel art is always in grid squares, and a drawing follows the Units preference.
+    fn unit_now(&self) -> String {
+        if self.spec.pixel || !edit_ops::is_unit(&self.units) { "px".into() } else { self.units.clone() }
+    }
+
     fn sync_text(&mut self) {
-        self.w_text = num_text(self.spec.width);
-        self.h_text = num_text(self.spec.height);
+        self.text_unit = self.unit_now();
+        self.text_dpi = clean_dpi(self.spec.dpi);
+        if self.text_unit == "px" {
+            self.w_text = num_text(self.spec.width);
+            self.h_text = num_text(self.spec.height);
+        } else {
+            let show = |px: f64| if px > 0.0 { edit_ops::show_number(edit_ops::px_to(px, &self.text_unit, self.text_dpi), &self.text_unit) } else { String::new() };
+            self.w_text = show(self.spec.width);
+            self.h_text = show(self.spec.height);
+        }
+        self.dpi_text = format!("{}", self.text_dpi);
         self.fps_text = num_text(self.spec.fps);
         self.ps_text = num_text(self.spec.pixel_size);
     }
@@ -151,8 +173,9 @@ impl Sheet {
     fn read_text(&mut self) {
         let n = |s: &str| s.trim().parse::<f64>().unwrap_or(0.0);
         self.spec.name = self.name.clone();
-        self.spec.width = n(&self.w_text);
-        self.spec.height = n(&self.h_text);
+        let px = |s: &str| if self.text_unit == "px" { n(s) } else { edit_ops::to_px(n(s), &self.text_unit, self.text_dpi) };
+        self.spec.width = px(&self.w_text);
+        self.spec.height = px(&self.h_text);
         self.spec.fps = n(&self.fps_text);
         self.spec.pixel_size = n(&self.ps_text);
     }
@@ -165,6 +188,14 @@ fn job(text: &str, f: egui::FontId, color: Color32, width: f32, line_h: Option<f
     let mut j = LayoutJob::simple_format(text.to_string(), TextFormat { font_id: f, color, line_height: line_h, ..Default::default() });
     j.wrap = TextWrapping::wrap_at_width(width);
     j
+}
+
+/// Words cut after `rows` lines with an ellipsis, as the cards' `line-clamp` does.
+fn galley_clamped(p: &egui::Painter, text: &str, f: egui::FontId, color: Color32, width: f32, line_h: Option<f32>, rows: usize) -> Arc<egui::Galley> {
+    let mut j = job(text, f, color, width, line_h);
+    j.wrap.max_rows = rows;
+    j.wrap.overflow_character = Some('\u{2026}');
+    p.layout_job(j)
 }
 
 fn galley(p: &egui::Painter, text: &str, f: egui::FontId, color: Color32, width: f32, line_h: Option<f32>) -> Arc<egui::Galley> {
@@ -286,8 +317,12 @@ fn preset_card(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, c: &PresetCard, ring: 
     resp.clicked()
 }
 
-fn preset_to_card(p: &Preset) -> PresetCard {
-    PresetCard { title: p.title.to_string(), size: p.grid.map_or(format!("{} x {}", p.width, p.height), |g| format!("{} x {} pixels", g.0, g.1)), blurb: p.blurb.to_string(), art_icon: p.icon, aspect: (p.width / p.height) as f32, pixel: p.pixel_size.is_some(), chosen: false }
+fn preset_to_card(p: &Preset, units: &str) -> PresetCard {
+    let size = p.grid.map_or_else(
+        || if units == "px" || !edit_ops::is_unit(units) { format!("{} x {}", p.width, p.height) } else { edit_ops::format_size(p.width, p.height, units, 96.0) },
+        |g| format!("{} x {} pixels", g.0, g.1),
+    );
+    PresetCard { title: p.title.to_string(), size, blurb: p.blurb.to_string(), art_icon: p.icon, aspect: (p.width / p.height) as f32, pixel: p.pixel_size.is_some(), chosen: false }
 }
 
 // ---------------------------------------------------------------- the example card
@@ -308,7 +343,7 @@ fn ex_of(t: &Template) -> ExCard<'_> {
 fn example_height(ui: &Ui, look: Look, t: &ExCard, w: f32) -> f32 {
     let p = ui.painter();
     let name = p.layout_no_wrap(t.name.to_string(), font(look, 800, 13.0), Color32::WHITE);
-    let blurb = galley(p, t.blurb, font(look, 400, 12.0), Color32::WHITE, w - 20.0, Some(16.2));
+    let blurb = galley_clamped(p, t.blurb, font(look, 400, 12.0), Color32::WHITE, w - 20.0, Some(16.2), 3);
     // At most three lines of blurb.
     let blurb_h = blurb.size().y.min(16.2 * 3.0);
     let tags = if t.tags.is_empty() { 0.0 } else { 2.0 + 4.0 + 18.0 };
@@ -365,7 +400,7 @@ fn example_card(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, t: &ExCard, tex: Opti
     let name = p.layout_no_wrap(t.name.to_string(), font(look, 800, 13.0), pal.text);
     p.galley(pos2(art.left(), y), name.clone(), Color32::PLACEHOLDER);
     y += name.size().y + 4.0;
-    let blurb = galley(&p, t.blurb, font(look, 400, 12.0), pal.muted, r.width() - 20.0, Some(16.2));
+    let blurb = galley_clamped(&p, t.blurb, font(look, 400, 12.0), pal.muted, r.width() - 20.0, Some(16.2), 3);
     p.with_clip_rect(Rect::from_min_size(pos2(art.left(), y), vec2(r.width() - 20.0, 16.2 * 3.0))).galley(pos2(art.left(), y), blurb.clone(), Color32::PLACEHOLDER);
     y += blurb.size().y.min(16.2 * 3.0) + 2.0 + 4.0;
     if !t.tags.is_empty() {
@@ -534,12 +569,12 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                     s.favs_ver = favourites::version();
                 }
                 let (n, w) = columns(inner_w, 148.0, 12.0);
-                let mut cards: Vec<(PresetCard, Card)> = PRESETS.iter().enumerate().filter(|(_, p)| p.pixel_size.is_none()).map(|(i, p)| (preset_to_card(p), Card::Preset(i))).collect();
+                let mut cards: Vec<(PresetCard, Card)> = PRESETS.iter().enumerate().filter(|(_, p)| p.pixel_size.is_none()).map(|(i, p)| (preset_to_card(p, &s.units), Card::Preset(i))).collect();
                 if qx.here {
                     cards.push((PresetCard { title: "Pixel art".into(), size: "Chunky little pixels".into(), blurb: "One picture, an animation, frames on boards or sprites on a sheet. Quill asks which.".into(), art_icon: "pixel", aspect: 1.0, pixel: true, chosen: false }, Card::Pixel));
                 }
                 for (i, f) in s.favs.iter().enumerate() {
-                    cards.push((PresetCard { title: f.name.clone(), size: favourites::size_words(f), blurb: favourites::kind_words(f), art_icon: "heart", aspect: (f.spec.width / f.spec.height.max(1.0)) as f32, pixel: f.spec.pixel, chosen: false }, Card::Fav(i)));
+                    cards.push((PresetCard { title: f.name.clone(), size: favourites::size_words_in(f, &s.units), blurb: favourites::kind_words(f), art_icon: "heart", aspect: (f.spec.width / f.spec.height.max(1.0)) as f32, pixel: f.spec.pixel, chosen: false }, Card::Fav(i)));
                 }
                 cards.push((PresetCard { title: "Custom".into(), size: "Your own size".into(), blurb: "Choose the size, pixel art or not, and whether it moves.".into(), art_icon: "settings", aspect: 1.0, pixel: false, chosen: s.custom_open }, Card::Custom));
                 let heights: Vec<f32> = cards.iter().map(|(c, _)| preset_height(ui, look, c, w)).collect();
@@ -831,10 +866,9 @@ fn yours_tab(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, inner_w: f32, out: &mut Sh
                 if resp.clicked() {
                     if j == 0 {
                         *out = share_template(c);
-                    } else if let Ok(bytes) = std::fs::read(&c.path) {
-                        let _ = std::fs::remove_file(&c.path);
-                        yours::bump();
-                        *out = SheetOut::TemplateRemoved { name: c.name.clone(), path: c.path.clone(), bytes };
+                    } else {
+                        // Asked in a window first, as today's does.
+                        *out = SheetOut::AskRemove { name: c.name.clone(), path: c.path.clone() };
                     }
                 }
             }
@@ -854,7 +888,7 @@ fn yours_tab(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, inner_w: f32, out: &mut Sh
     cx.icons.paint_at(ui, "plus", art.center(), 22.0, pal.muted);
     let g = ui.painter().layout_no_wrap("Import template...".to_string(), font(look, 800, 13.0), pal.text);
     ui.painter().galley(pos2(art.left(), art.bottom() + 8.0), g.clone(), Color32::PLACEHOLDER);
-    let b = galley(ui.painter(), import_blurb, font(look, 400, 12.0), pal.muted, r.width() - 20.0, Some(16.2));
+    let b = galley_clamped(ui.painter(), import_blurb, font(look, 400, 12.0), pal.muted, r.width() - 20.0, Some(16.2), 3);
     ui.painter().galley(pos2(art.left(), art.bottom() + 8.0 + g.size().y + 4.0), b, Color32::PLACEHOLDER);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -932,6 +966,12 @@ fn field_label(ui: &mut Ui, cx: &Cx, r: Rect, text: &str) -> f32 {
 fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut SheetOut) {
     let (pal, look) = (cx.pal.clone(), cx.look);
     let m = look.metrics();
+    // The Units preference changed (or Pixel art was ticked): the boxes show the same size in the new unit.
+    if s.text_unit != s.unit_now() {
+        s.read_text();
+        s.sync_text();
+    }
+    let unit = s.text_unit.clone();
     let inner_w = outer_w - 28.0;
     let (cols, col_w) = columns(inner_w, 150.0, 12.0);
     let label_h = ui.painter().layout_no_wrap("Name".into(), font(look, 600, m.fs_small), Color32::WHITE).size().y + 4.0;
@@ -943,6 +983,7 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
         Width,
         Height,
         Ticks,
+        Dpi,
         Fps,
         PixelSize,
         Naming,
@@ -951,6 +992,9 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
     let mut items = vec![Item::Name, Item::Width, Item::Height, Item::Ticks];
     if s.spec.animate == Some(true) {
         items.push(Item::Fps);
+    }
+    if !s.spec.pixel && unit != "px" {
+        items.push(Item::Dpi);
     }
     if s.spec.pixel {
         items.push(Item::PixelSize);
@@ -982,7 +1026,15 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
     }
     let mut y = box_r.top() + 14.0;
     let x0 = box_r.left() + 14.0;
-    let units_label = |a: &str, b: &str, pixel: bool| if pixel { a.to_string() } else { b.to_string() };
+    let units_label = |a: &str, b: &str, pixel: bool| {
+        if pixel {
+            a.to_string()
+        } else if unit == "px" {
+            b.to_string()
+        } else {
+            format!("{b} ({unit})")
+        }
+    };
     for row in &rows {
         let rh = row.iter().map(|i| height_of(*i)).fold(0.0, f32::max);
         for (c, it) in row.iter().enumerate() {
@@ -1013,6 +1065,22 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
                 }
                 Item::PixelSize => {
                     ix(ui, cx, "Size of one pixel", &mut s.ps_text, "");
+                }
+                Item::Dpi => {
+                    let before = s.dpi_text.clone();
+                    ix(ui, cx, "DPI", &mut s.dpi_text, "");
+                    if s.dpi_text != before {
+                        // The size you typed stays the same on paper, so the pixels change with the DPI.
+                        s.read_text();
+                        let new = s.dpi_text.trim().parse::<f64>().ok().filter(|d| d.is_finite());
+                        let k = clean_dpi(new) / clean_dpi(s.spec.dpi);
+                        s.spec.dpi = new.map(|d| clean_dpi(Some(d))).filter(|d| *d != 96.0);
+                        s.spec.width *= k;
+                        s.spec.height *= k;
+                        let typed = s.dpi_text.clone();
+                        s.sync_text();
+                        s.dpi_text = typed;
+                    }
                 }
                 Item::Ticks => {
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
@@ -1073,8 +1141,13 @@ fn custom_form(ui: &mut Ui, cx: &mut Cx, s: &mut Sheet, outer_w: f32, out: &mut 
                 Item::End => {
                     s.read_text();
                     let (w_px, h_px) = s.spec.size();
-                    ui.painter().text(pos2(r.left(), r.center().y), egui::Align2::LEFT_CENTER, format!("Makes a {w_px} x {h_px} drawing."), font(look, 400, m.fs), pal.muted);
-                    let sum_w = ui.painter().layout_no_wrap(format!("Makes a {w_px} x {h_px} drawing."), font(look, 400, m.fs), pal.muted).size().x;
+                    let dims_words = if !s.spec.pixel && unit != "px" {
+                        format!("Makes a {w_px} x {h_px} drawing ({}).", edit_ops::format_size(w_px as f64, h_px as f64, &unit, clean_dpi(s.spec.dpi)))
+                    } else {
+                        format!("Makes a {w_px} x {h_px} drawing.")
+                    };
+                    ui.painter().text(pos2(r.left(), r.center().y), egui::Align2::LEFT_CENTER, dims_words.clone(), font(look, 400, m.fs), pal.muted);
+                    let sum_w = ui.painter().layout_no_wrap(dims_words.clone(), font(look, 400, m.fs), pal.muted).size().x;
                     let fav_b = crate::app::prefs::widgets::Btn::new("Save as favourite").icon("heart");
                     let start_b = crate::app::prefs::widgets::Btn::new("Start");
                     let (fs, sz) = (crate::app::prefs::widgets::btn_size(ui, cx, &fav_b), crate::app::prefs::widgets::btn_size(ui, cx, &start_b));
@@ -1192,3 +1265,54 @@ fn start_thumbs(ctx: &Context) -> Thumbs {
 
 #[allow(dead_code)]
 fn unused(_: &Palette, _: Pos2) {}
+
+#[cfg(test)]
+mod units_tests {
+    use super::*;
+
+    fn sheet(units: &str) -> Sheet {
+        let mut s = Sheet::new(SheetMode::New, true, &[]);
+        s.spec = CustomSpec::default();
+        s.units = units.into();
+        s.sync_text();
+        s
+    }
+
+    #[test]
+    fn the_boxes_show_the_size_in_the_persons_units_and_read_it_back_in_pixels() {
+        let mut s = sheet("mm");
+        assert_eq!(s.text_unit, "mm");
+        assert_eq!((s.w_text.as_str(), s.h_text.as_str()), ("211.7", "158.8"));
+        s.w_text = "100".into();
+        s.read_text();
+        assert_eq!(s.spec.width, edit_ops::to_px(100.0, "mm", 96.0));
+    }
+
+    #[test]
+    fn changing_the_units_keeps_the_same_size() {
+        let mut s = sheet("px");
+        assert_eq!(s.w_text, "800");
+        s.units = "in".into();
+        s.read_text();
+        s.sync_text();
+        assert_eq!(s.text_unit, "in");
+        assert_eq!(s.w_text, "8.33");
+        s.units = "px".into();
+        s.read_text();
+        s.sync_text();
+        assert_eq!(s.spec.width.round(), 800.0);
+    }
+
+    #[test]
+    fn pixel_art_stays_in_grid_squares() {
+        let mut s = sheet("cm");
+        s.spec = s.spec.set_pixel_mode(true);
+        assert_eq!(s.unit_now(), "px");
+    }
+
+    #[test]
+    fn a_card_says_its_size_in_the_units() {
+        assert_eq!(preset_to_card(&PRESETS[0], "px").size, format!("{} x {}", PRESETS[0].width, PRESETS[0].height));
+        assert!(preset_to_card(&PRESETS[0], "mm").size.ends_with(" mm"));
+    }
+}

@@ -618,7 +618,7 @@ impl ArtboardsPanel {
                 Act::ExportName(id, name) => b.with(|o| o.set_export_name(&id, &name)),
                 Act::Size(id, w, h) => {
                     if b.with(|o| o.resize(&id, w, h, "nw", None, &b.kinds)).is_none() {
-                        b.say("This artboard has pixel art, and resizing those comes with the pixel work. Its size is the same for now.");
+                        b.say("That artboard is gone, so its size stays as it was.");
                     }
                 }
                 Act::Speed(id, fps) => b.with(|o| o.set_rate(&id, fps)),

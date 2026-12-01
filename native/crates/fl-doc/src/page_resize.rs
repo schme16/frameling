@@ -1,19 +1,181 @@
 //! Changing the page's size, two ways (`src/canvas/resize.ts`): make room round the artwork (canvas size, with an anchor), or scale
 //! everything with the page (image size). Pure: they take a document and give back a new one, so the store can swap the parts in as one
 //! undo step. Vector shapes, cameras, bones, in-between paths, guides and the pixel sizes inside effects follow the change. Pixel and tile
-//! layers are not resized here (`has_pixel_art` says when a document has them): their grids come with the pixel work.
+//! layers only ever move by whole art pixels or tiles and only scale in steps that keep every art pixel a whole number of page pixels
+//! (`pixel_scale_step`), so pixel art never goes blurry. A pixel drawing's bytes are not in the document: the new ones the change makes
+//! come out in `Resized::copies`, for the store to put in when the change lands.
 
+use crate::doc::{tile_origin, BlobCopy, DEFAULT_TILE_SIZE};
 use crate::edit_ops::{anchor_offset, clamp_size};
-use crate::jv::{f, list, s};
+use crate::jv::{f, f_or, list, s};
+use crate::tl::pixels::{block_of, Block};
+use crate::tl::symbols_make::made_key;
+use fl_format::load::Blobs;
 use crate::shape_geom::{carry_repeat, transform_shape};
 use crate::shape_kinds::ShapeKinds;
 use fl_geom::matrix::{scale_by, translate, Matrix};
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 
-/// True when the document has pixel or tile layers, which scale in whole steps and are not resized here.
+/// Whole steps pixel art can scale by: 1/G, where G is the largest number every pixel and tile size divides by (`pixelScaleStep`).
+pub fn pixel_scale_step(doc: &Value) -> i64 {
+    let mut g = 0i64;
+    for l in list(doc, "layers") {
+        if matches!(s(l, "kind"), Some("pixel" | "tilemap")) {
+            g = gcd(g, f(l, "pixelSize").round() as i64);
+        }
+    }
+    g
+}
+
+/// True when the document has pixel or tile layers, so scaling goes in whole steps and keeps its shape.
 pub fn has_pixel_art(doc: &Value) -> bool {
-    list(doc, "layers").iter().any(|l| matches!(s(l, "kind"), Some("pixel" | "tilemap")))
+    pixel_scale_step(doc) > 0
+}
+
+/// The nearest scale pixel art can take (at least one step). Without pixel layers any scale goes (`snapScale`).
+pub fn snap_scale(k: f64, step: i64) -> f64 {
+    if step == 0 {
+        return k;
+    }
+    (crate::edit_ops::js_round(k * step as f64)).max(1.0) / step as f64
+}
+
+fn gcd(a: i64, b: i64) -> i64 {
+    let (mut a, mut b) = (a.abs(), b.abs());
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// The size scaling would really give (pixel art rounds to whole steps), for showing before it's done (`scaledSize`): width, height.
+pub fn scaled_size(doc: &Value, w: f64, h: f64) -> (f64, f64) {
+    scaled_size_for((f(doc, "width"), f(doc, "height")), pixel_scale_step(doc), w, h)
+}
+
+/// The same from the page's size and the scale step (0 when there is no pixel art).
+pub fn scaled_size_for(page: (f64, f64), step: i64, w: f64, h: f64) -> (f64, f64) {
+    if step == 0 {
+        return (clamp_size(w), clamp_size(h));
+    }
+    let k = snap_scale((clamp_size(w) / page.0 * (clamp_size(h) / page.1)).sqrt(), step);
+    (clamp_size(page.0 * k), clamp_size(page.1 * k))
+}
+
+/// A pixel drawing on a new grid, its old pixels moved by (ox, oy) art pixels. Anything off the grid is cut. The drawing keeps only its
+/// painted block, so this moves and crops that block (`regridPixels`). The new bytes, when there are any, are asked for in `copies`.
+pub fn regrid_pixels(d: &Value, blobs: &Blobs, w: i64, h: i64, ox: i64, oy: i64, copies: &mut Vec<BlobCopy>) -> Value {
+    let (dw, dh) = (f(d, "width") as i64, f(d, "height") as i64);
+    if dw < 1 || dh < 1 {
+        return d.clone();
+    }
+    let b: Block = block_of(d, blobs);
+    let (x, y) = (f_or(d, "x", 0.0) as i64 + ox, f_or(d, "y", 0.0) as i64 + oy);
+    let (x0, y0) = (x.max(0), y.max(0));
+    let (x1, y1) = (w.min(x + dw), h.min(y + dh));
+    let mut out = d.clone();
+    if x1 <= x0 || y1 <= y0 {
+        out["width"] = json!(0);
+        out["height"] = json!(0);
+        let key = made_key();
+        out["pixels"] = json!({"$blob": key});
+        copies.push(BlobCopy::made(key, Vec::new()));
+    } else if x0 == x && y0 == y && x1 == x + dw && y1 == y + dh {
+        if ox == 0 && oy == 0 {
+            return d.clone();
+        }
+    } else {
+        let (bw, bh) = ((x1 - x0) as usize, (y1 - y0) as usize);
+        let mut px = vec![0u8; bw * bh * 4];
+        if !b.is_blank() {
+            for r in 0..bh {
+                let src = (((y0 - y) as usize + r) * dw as usize + (x0 - x) as usize) * 4;
+                px[r * bw * 4..(r + 1) * bw * 4].copy_from_slice(&b.pixels[src..src + bw * 4]);
+            }
+        }
+        out["width"] = json!(bw);
+        out["height"] = json!(bh);
+        let key = made_key();
+        out["pixels"] = json!({"$blob": key});
+        copies.push(BlobCopy::made(key, px));
+    }
+    let width = out["width"].as_i64().unwrap_or(0);
+    match (width > 0 && x0 != 0, out.as_object_mut()) {
+        (true, Some(o)) => {
+            o.insert("x".into(), json!(x0));
+        }
+        (false, Some(o)) => {
+            o.remove("x");
+        }
+        _ => {}
+    }
+    match (width > 0 && y0 != 0, out.as_object_mut()) {
+        (true, Some(o)) => {
+            o.insert("y".into(), json!(y0));
+        }
+        (false, Some(o)) => {
+            o.remove("y");
+        }
+        _ => {}
+    }
+    out
+}
+
+/// The same for a tilemap, moved by whole tiles (`regridTiles`).
+pub fn regrid_tiles(d: &Value, columns: i64, rows: i64, ox: i64, oy: i64) -> Value {
+    let (dc, dr) = (f(d, "columns") as i64, f(d, "rows") as i64);
+    if columns == dc && rows == dr && ox == 0 && oy == 0 {
+        return d.clone();
+    }
+    let mut cells = vec![json!(0); (columns * rows).max(0) as usize];
+    let old = list(d, "cells");
+    for y in 0..dr {
+        let ny = y + oy;
+        if ny < 0 || ny >= rows {
+            continue;
+        }
+        for x in 0..dc {
+            let nx = x + ox;
+            if nx >= 0 && nx < columns {
+                if let Some(c) = old.get((y * dc + x) as usize) {
+                    cells[(ny * columns + nx) as usize] = c.clone();
+                }
+            }
+        }
+    }
+    let mut out = d.clone();
+    out["columns"] = json!(columns);
+    out["rows"] = json!(rows);
+    out["cells"] = Value::Array(cells);
+    out
+}
+
+/// The layer each drawing is shown on (the first found, stage layers first) and whether that is the stage.
+fn owners(doc: &Value) -> HashMap<String, (Value, bool)> {
+    let mut map: HashMap<String, (Value, bool)> = HashMap::new();
+    let mut add = |layers: &[Value], stage: bool| {
+        for l in layers {
+            for c in list(l, "cels") {
+                if let Some(id) = s(c, "drawingId") {
+                    map.entry(id.to_string()).or_insert_with(|| (l.clone(), stage));
+                }
+            }
+        }
+    };
+    add(list(doc, "layers"), true);
+    if let Some(symbols) = doc.get("symbols").and_then(Value::as_object) {
+        for sym in symbols.values() {
+            add(list(sym, "layers"), false);
+        }
+    }
+    map
+}
+
+fn tile_size(doc: &Value) -> (f64, f64) {
+    let ts = doc.get("tileset").filter(|t| t.is_object());
+    let g = |k: &str| ts.and_then(|t| t.get(k)).and_then(Value::as_f64).unwrap_or(DEFAULT_TILE_SIZE);
+    (g("tileWidth"), g("tileHeight"))
 }
 
 /// The pixels an effect's number is measured in, so it scales with the artwork (`EFFECTS` in `effects/model.ts`).
@@ -211,55 +373,63 @@ fn map_guides(guides: Option<&Vec<Value>>, fx: impl Fn(f64) -> f64, fy: impl Fn(
     })
 }
 
-/// Which layer each drawing is shown on, and whether that is the stage (symbol space never moves).
-fn on_stage(doc: &Value) -> HashMap<String, bool> {
-    let mut map = HashMap::new();
-    for l in list(doc, "layers") {
-        for c in list(l, "cels") {
-            if let Some(id) = s(c, "drawingId") {
-                map.entry(id.to_string()).or_insert(true);
-            }
-        }
-    }
-    if let Some(symbols) = doc.get("symbols").and_then(Value::as_object) {
-        for sym in symbols.values() {
-            for l in list(sym, "layers") {
-                for c in list(l, "cels") {
-                    if let Some(id) = s(c, "drawingId") {
-                        map.entry(id.to_string()).or_insert(false);
-                    }
-                }
-            }
-        }
-    }
-    map
-}
-
 /// What the change did that someone might want to know.
 pub struct Resized {
     pub doc: Value,
     pub cropped: bool,
+    /// Pixel layers moved by whole pixels, and so may sit a little off from the rest (`pixel-shift`), tile layers likewise (`tile-shift`).
+    pub notes: Vec<&'static str>,
+    /// The new byte arrays the pixel drawings need: the store makes them when the change lands.
+    pub copies: Vec<BlobCopy>,
 }
 
 /// The page made `w` x `h`, with the artwork staying the size it is. The anchor says where the old page sits in the new one; anything
 /// that ends up outside is kept on vector layers (it just isn't shown).
 pub fn resize_canvas(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, anchor: &str) -> Resized {
+    resize_canvas_with(doc, kinds, w, h, anchor, &Blobs::new())
+}
+
+/// The same with the document's byte arrays, so pixel and tile layers move by whole pixels and tiles (`resizeCanvas`).
+pub fn resize_canvas_with(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, anchor: &str, blobs: &Blobs) -> Resized {
     let (w, h) = (clamp_size(w), clamp_size(h));
     let (ow, oh) = (f(doc, "width"), f(doc, "height"));
     let (dx, dy) = anchor_offset(ow, oh, w, h, anchor);
     let m = translate(dx, dy);
-    let stage = on_stage(doc);
+    let own = owners(doc);
+    let tile = tile_size(doc);
+    let (mut notes, mut copies) = (Vec::<&'static str>::new(), Vec::<BlobCopy>::new());
+    let mut note = |n: &'static str| {
+        if !notes.contains(&n) {
+            notes.push(n);
+        }
+    };
     let mut drawings = doc.get("drawings").cloned().unwrap_or_else(|| json!({}));
     if let Some(map) = drawings.as_object_mut() {
         for (id, d) in map.iter_mut() {
-            if stage.get(id) != Some(&true) || (dx == 0.0 && dy == 0.0) {
-                continue;
-            }
+            let Some((layer, stage)) = own.get(id) else { continue };
+            let lkind = s(layer, "kind");
+            let ps = f(layer, "pixelSize");
             match s(d, "kind") {
-                Some("vector") if !list(d, "shapes").is_empty() => d["shapes"] = Value::Array(list(d, "shapes").iter().map(|sh| map_shape(doc, kinds, sh, &m)).collect()),
-                Some("camera") => {
+                Some("vector") if *stage && (dx != 0.0 || dy != 0.0) && !list(d, "shapes").is_empty() => d["shapes"] = Value::Array(list(d, "shapes").iter().map(|sh| map_shape(doc, kinds, sh, &m)).collect()),
+                Some("camera") if *stage && (dx != 0.0 || dy != 0.0) => {
                     d["view"]["x"] = json!(f(&d["view"], "x") + dx);
                     d["view"]["y"] = json!(f(&d["view"], "y") + dy);
+                }
+                Some("pixel") if matches!(lkind, Some("pixel" | "tilemap")) && ps >= 1.0 => {
+                    let (ox, oy) = if *stage { ((dx / ps).round() as i64, (dy / ps).round() as i64) } else { (0, 0) };
+                    if *stage && (ox as f64 * ps != dx || oy as f64 * ps != dy) {
+                        note("pixel-shift");
+                    }
+                    *d = regrid_pixels(d, blobs, (w / ps).ceil() as i64, (h / ps).ceil() as i64, ox, oy, &mut copies);
+                }
+                Some("tilemap") if lkind == Some("tilemap") && ps >= 1.0 => {
+                    let (tw, th) = (tile.0 * ps, tile.1 * ps);
+                    let (ox, oy) = if *stage { ((dx / tw).round() as i64, (dy / th).round() as i64) } else { (0, 0) };
+                    if *stage && (ox as f64 * tw != dx || oy as f64 * th != dy) {
+                        note("tile-shift");
+                    }
+                    let to = tile_origin(doc, ps);
+                    *d = regrid_tiles(d, (((w - to.0) / tw).ceil() as i64).max(1), (((h - to.1) / th).ceil() as i64).max(1), ox, oy);
                 }
                 _ => {}
             }
@@ -273,23 +443,60 @@ pub fn resize_canvas(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, anchor: &s
     if let Some(g) = map_guides(doc.get("guides").and_then(Value::as_array), |x| x + dx, |y| y + dy) {
         out["guides"] = Value::Array(g);
     }
-    Resized { doc: out, cropped: w < ow || h < oh }
+    if w < ow || h < oh {
+        notes.push("cropped");
+    }
+    Resized { doc: out, cropped: w < ow || h < oh, notes, copies }
 }
 
 /// The page made `w` x `h` with everything on it scaled to match.
 pub fn scale_artwork(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64) -> Resized {
+    scale_artwork_with(doc, kinds, w, h, &Blobs::new())
+}
+
+/// The same with the document's byte arrays: with pixel or tile layers the scale is the same both ways and in whole steps, so their art
+/// pixels just get bigger or smaller and nothing is resampled (`scaleArtwork`).
+pub fn scale_artwork_with(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, blobs: &Blobs) -> Resized {
     let (ow, oh) = (f(doc, "width"), f(doc, "height"));
-    let kx = clamp_size(w) / ow;
-    let ky = clamp_size(h) / oh;
+    let step = pixel_scale_step(doc);
+    let asked = (clamp_size(w), clamp_size(h));
+    let (mut kx, mut ky) = (clamp_size(w) / ow, clamp_size(h) / oh);
+    if step > 0 {
+        let k = snap_scale((kx * ky).sqrt(), step);
+        (kx, ky) = (k, k);
+    }
     let (w, h) = (clamp_size(ow * kx), clamp_size(oh * ky));
     let k = (kx * ky).abs().sqrt();
     let m = scale_by(kx, ky);
-    let stage = on_stage(doc);
+    let own = owners(doc);
+    let tile = tile_size(doc);
+    let mut copies = Vec::<BlobCopy>::new();
+    let mut layers = map_layers(list(doc, "layers"), &m, k);
+    for l in layers.iter_mut() {
+        if matches!(s(l, "kind"), Some("pixel" | "tilemap")) {
+            l["pixelSize"] = json!(1f64.max(crate::edit_ops::js_round(f(l, "pixelSize") * kx)));
+        }
+    }
+    let sized: HashMap<String, Value> = layers.iter().filter_map(|l| s(l, "id").map(|id| (id.to_string(), l.clone()))).collect();
     let mut drawings = doc.get("drawings").cloned().unwrap_or_else(|| json!({}));
     if let Some(map) = drawings.as_object_mut() {
         for (id, d) in map.iter_mut() {
-            let Some(&is_stage) = stage.get(id) else { continue };
-            if !is_stage {
+            let Some((layer, is_stage)) = own.get(id) else { continue };
+            let layer = if *is_stage { s(layer, "id").and_then(|i| sized.get(i)).unwrap_or(layer) } else { layer };
+            let ps = f(layer, "pixelSize");
+            match s(d, "kind") {
+                Some("pixel") if matches!(s(layer, "kind"), Some("pixel" | "tilemap")) && ps >= 1.0 => {
+                    *d = regrid_pixels(d, blobs, (w / ps).ceil() as i64, (h / ps).ceil() as i64, 0, 0, &mut copies);
+                    continue;
+                }
+                Some("tilemap") if s(layer, "kind") == Some("tilemap") && ps >= 1.0 => {
+                    let to = tile_origin(doc, ps);
+                    *d = regrid_tiles(d, (((w - to.0) / (tile.0 * ps)).ceil() as i64).max(1), (((h - to.1) / (tile.1 * ps)).ceil() as i64).max(1), 0, 0);
+                    continue;
+                }
+                _ => {}
+            }
+            if !*is_stage {
                 continue;
             }
             match s(d, "kind") {
@@ -325,7 +532,7 @@ pub fn scale_artwork(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64) -> Resized
     out["width"] = json!(w);
     out["height"] = json!(h);
     out["drawings"] = drawings;
-    out["layers"] = Value::Array(map_layers(list(doc, "layers"), &m, k));
+    out["layers"] = Value::Array(layers);
     if k != 1.0 {
         if let Some(folders) = doc.get("folders").and_then(Value::as_object) {
             let mut nf = Map::new();
@@ -342,8 +549,107 @@ pub fn scale_artwork(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64) -> Resized
     if let Some(g) = map_guides(doc.get("guides").and_then(Value::as_array), |x| x * kx, |y| y * ky) {
         out["guides"] = Value::Array(g);
     }
-    Resized { doc: out, cropped: false }
+    let notes = if step > 0 && (w != asked.0 || h != asked.1) { vec!["rounded"] } else { Vec::new() };
+    Resized { doc: out, cropped: false, notes, copies }
+}
+
+/// Plain words for a note (`NOTE_TEXT`).
+pub fn note_text(note: &str) -> &'static str {
+    match note {
+        "pixel-shift" => "Pixel layers move by whole art pixels, so they may sit up to half an art pixel off from the rest.",
+        "tile-shift" => "Tile layers move by whole tiles, so they may sit a little off from the rest.",
+        "cropped" => CROPPED_NOTE,
+        "rounded" => "Pixel layers grow in whole steps, so the size was rounded to the nearest step.",
+        _ => "",
+    }
 }
 
 /// The notes a size change gets, in plain words.
 pub const CROPPED_NOTE: &str = "Part of the drawing is now outside the page. Vector shapes are kept and come back if you make it bigger again; pixels outside are cut.";
+
+#[cfg(test)]
+mod pixel_tests {
+    use super::*;
+
+    fn kinds() -> ShapeKinds {
+        ShapeKinds::new()
+    }
+
+    /// A 100 x 100 page with one pixel layer (4 page pixels per art pixel) holding a 2 x 2 painted block at (3, 3).
+    fn doc_with_pixels() -> (Value, Blobs) {
+        let mut blobs = Blobs::new();
+        blobs.insert("k".into(), std::sync::Arc::new((0..16u8).collect::<Vec<u8>>()));
+        let doc = json!({"width": 100, "height": 100, "layers": [{"id": "l", "kind": "pixel", "pixelSize": 4, "cels": [{"id": "c", "start": 0, "length": 1, "drawingId": "p"}]}],
+            "drawings": {"p": {"id": "p", "kind": "pixel", "width": 2, "height": 2, "x": 3, "y": 3, "pixels": {"$blob": "k"}}}});
+        (doc, blobs)
+    }
+
+    fn bytes_of(r: &Resized, d: &str) -> Vec<u8> {
+        let key = r.doc["drawings"][d]["pixels"]["$blob"].as_str().unwrap().to_string();
+        r.copies.iter().find(|c| c.to == key).and_then(|c| c.made.as_ref()).map(|b| b.to_vec()).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_pixel_layer_moves_by_whole_art_pixels() {
+        let (doc, blobs) = doc_with_pixels();
+        // Eight page pixels more room on the left and top: two art pixels.
+        let r = resize_canvas_with(&doc, &kinds(), 108.0, 108.0, "se", &blobs);
+        assert_eq!(r.doc["drawings"]["p"]["x"], 5);
+        assert_eq!(r.doc["drawings"]["p"]["y"], 5);
+        assert!(r.notes.is_empty());
+        // Half a pixel off is said.
+        let r = resize_canvas_with(&doc, &kinds(), 102.0, 100.0, "c", &blobs);
+        assert!(r.notes.contains(&"pixel-shift"));
+    }
+
+    #[test]
+    fn what_hangs_over_the_new_edge_is_cut() {
+        let (doc, blobs) = doc_with_pixels();
+        // Four art pixels (16 page pixels) taken off the left: the block's first column goes with it.
+        let r = resize_canvas_with(&doc, &kinds(), 100.0, 100.0, "nw", &blobs);
+        assert_eq!(r.doc["drawings"]["p"]["width"], 2);
+        let r = resize_canvas_with(&doc, &kinds(), 100.0 - 16.0, 100.0, "ne", &blobs);
+        let d = &r.doc["drawings"]["p"];
+        assert_eq!((d["x"].as_i64(), d["width"].as_i64()), (None, Some(1)));
+        assert_eq!(bytes_of(&r, "p"), vec![4, 5, 6, 7, 12, 13, 14, 15]);
+        // Move the block so one column is off: the grid is now 4 wide, with the block at 3.
+        let r = resize_canvas_with(&doc, &kinds(), 16.0, 100.0, "nw", &blobs);
+        let d = &r.doc["drawings"]["p"];
+        assert_eq!((d["x"].as_i64(), d["width"].as_i64(), d["height"].as_i64()), (Some(3), Some(1), Some(2)));
+        let px = bytes_of(&r, "p");
+        assert_eq!(px, vec![0, 1, 2, 3, 8, 9, 10, 11]);
+    }
+
+    #[test]
+    fn a_block_wholly_outside_leaves_an_empty_drawing() {
+        let (doc, blobs) = doc_with_pixels();
+        let r = resize_canvas_with(&doc, &kinds(), 8.0, 8.0, "nw", &blobs);
+        let d = &r.doc["drawings"]["p"];
+        assert_eq!((d["width"].as_i64(), d["height"].as_i64()), (Some(0), Some(0)));
+        assert!(d.get("x").is_none() && d.get("y").is_none());
+    }
+
+    #[test]
+    fn scaling_goes_in_whole_steps_and_the_pixels_grow() {
+        let (doc, blobs) = doc_with_pixels();
+        assert_eq!(pixel_scale_step(&doc), 4);
+        assert_eq!(scaled_size(&doc, 150.0, 150.0), (150.0, 150.0));
+        let r = scale_artwork_with(&doc, &kinds(), 150.0, 150.0, &blobs);
+        assert_eq!(r.doc["layers"][0]["pixelSize"].as_f64(), Some(6.0));
+        assert!(r.notes.is_empty());
+        // 130 is not a step (steps are quarters): it rounds to 125.
+        let r = scale_artwork_with(&doc, &kinds(), 130.0, 130.0, &blobs);
+        assert_eq!((r.doc["width"].as_f64(), r.notes.clone()), (Some(125.0), vec!["rounded"]));
+    }
+
+    #[test]
+    fn a_tilemap_moves_by_whole_tiles() {
+        let doc = json!({"width": 64, "height": 64, "layers": [{"id": "l", "kind": "tilemap", "pixelSize": 1, "cels": [{"id": "c", "start": 0, "length": 1, "drawingId": "t"}]}],
+            "drawings": {"t": {"id": "t", "kind": "tilemap", "columns": 2, "rows": 2, "cells": [1, 2, 3, 4]}}});
+        let r = resize_canvas_with(&doc, &kinds(), 96.0, 64.0, "se", &Blobs::new());
+        let d = &r.doc["drawings"]["t"];
+        assert_eq!((d["columns"].as_i64(), d["rows"].as_i64()), (Some(6), Some(4)));
+        // Two tiles of new room on the left: the old tiles sit two across.
+        assert_eq!(d["cells"], json!([0, 0, 1, 2, 0, 0, 0, 0, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    }
+}

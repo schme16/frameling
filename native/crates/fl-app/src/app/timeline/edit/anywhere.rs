@@ -156,12 +156,19 @@ pub fn can_make_tween(store: &Store) -> bool {
     key && !tween_here(store)
 }
 
-/// `tween.morph` is on when there is a drawing of shapes here that is not morphing already.
+/// `tween.morph` is on when there is a drawing of shapes here that is not morphing already (in-betweens that move symbols can be turned into a morph).
 pub fn can_morph(store: &Store) -> bool {
     let doc = store.doc();
     let Some(l) = find_layer(doc, store.ui().active_layer_id.as_deref()).or_else(|| fl_doc::doc::layers(doc).last()) else { return false };
     let Some(ci) = cel_at(l, store.ui().frame) else { return false };
     let cel = &list(l, "cels")[ci];
     let d = doc["drawings"].get(s_or_empty(cel, "drawingId"));
-    s(l, "kind") == Some("vector") && d.is_some_and(|d| s(d, "kind") == Some("vector")) && !has(cel, "tween")
+    s(l, "kind") == Some("vector") && d.is_some_and(|d| s(d, "kind") == Some("vector")) && cel.get("tween").and_then(|t| t.get("kind")).and_then(serde_json::Value::as_str) != Some("shape")
+}
+
+/// `tween.morph` where in-betweens already are: they turn into a morph (`setTweenKind`).
+pub fn switch_to_morph(store: &mut Store, hub: &Rc<Hub>) {
+    if let Err(why) = hub.run(store, |ops| ops.set_tween_kind(true)) {
+        hub.warn(&why);
+    }
 }

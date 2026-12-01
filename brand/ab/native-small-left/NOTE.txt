@@ -1,0 +1,1 @@
+Native screens for native-small-left (the Electron side of the side-by-sides was not captured): pen and tablet page (top, curve, tools), the pair as one row in the Layers panel, a box on a perspective floor (mid-drag and landed), and Hold to tidy (circle snapped while held, then kept).

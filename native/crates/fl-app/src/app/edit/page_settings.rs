@@ -14,8 +14,8 @@ use crate::app::shell::theme::font;
 use crate::app::shell::Shell;
 use egui::{pos2, vec2, Color32, Context, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::edit_ops::{self as eo, ANCHORS, MAX_PAGE};
-use fl_doc::jv::{f, list};
-use fl_doc::page_resize::{has_pixel_art, resize_canvas, scale_artwork, CROPPED_NOTE};
+use fl_doc::jv::{f, list, s};
+use fl_doc::page_resize::{pixel_scale_step, resize_canvas_with, scale_artwork_with, scaled_size_for, CROPPED_NOTE};
 use fl_doc::shape_kinds::ShapeKinds;
 use fl_doc::store::{Store, UpdateOpts};
 use serde_json::{json, Value};
@@ -62,7 +62,10 @@ struct Form {
     bg_text: String,
     animated: bool,
     pixel_art: bool,
-    boards: bool,
+    /// The whole steps pixel art scales by (1/step), 0 when there is none.
+    step: i64,
+    /// An artboard that is a variation is open: its size is only its picture, which the variations work will take over.
+    on_variation: bool,
     unit: String,
     field: Option<PageField>,
     focused: bool,
@@ -70,6 +73,12 @@ struct Form {
 
 fn shown(px: f64, unit: &str, dpi: f64) -> String {
     eo::show_number(eo::px_to(px, unit, dpi), unit)
+}
+
+/// Is the artboard that is open a variation of another?
+fn open_is_variation(doc: &Value) -> bool {
+    let open = fl_doc::boards::active_id(doc);
+    list(doc, "artboards").iter().any(|a| s(a, "id") == Some(open.as_str()) && s(a, "variationOf").is_some())
 }
 
 fn hex_ok(t: &str) -> bool {
@@ -114,8 +123,9 @@ impl Form {
             bg_text: bg.clone(),
             bg,
             animated: doc.get("animated").and_then(Value::as_bool).unwrap_or(length > 1.0),
-            pixel_art: has_pixel_art(doc),
-            boards: list(doc, "artboards").len() > 1,
+            pixel_art: pixel_scale_step(doc) > 0,
+            step: pixel_scale_step(doc),
+            on_variation: open_is_variation(doc),
             unit: unit.to_string(),
             field,
             focused: false,
@@ -129,7 +139,16 @@ impl Form {
 
     /// The size a change would really give, and what the new page would be in pixels.
     fn result(&self) -> (f64, f64) {
+        if self.mode == Mode::Scale && self.pixel_art {
+            // Pixel art scales in whole steps, so this is what would really come out.
+            return scaled_size_for((self.doc_w, self.doc_h), self.step, self.w, self.h);
+        }
         (eo::clamp_size(self.w), eo::clamp_size(self.h))
+    }
+
+    /// Scaling pixel art keeps its shape, so width and height stay linked.
+    fn linked(&self) -> bool {
+        self.link || (self.mode == Mode::Scale && self.pixel_art)
     }
 
     fn size_changed(&self) -> bool {
@@ -139,7 +158,7 @@ impl Form {
 
     fn set_width(&mut self, px: f64) {
         self.w = eo::clamp_size(px);
-        if self.link {
+        if self.linked() {
             self.h = eo::clamp_size(self.w * self.doc_h / self.doc_w);
             self.h_text = shown(self.h, &self.unit, self.dpi);
         }
@@ -147,7 +166,7 @@ impl Form {
 
     fn set_height(&mut self, px: f64) {
         self.h = eo::clamp_size(px);
-        if self.link {
+        if self.linked() {
             self.w = eo::clamp_size(self.h * self.doc_w / self.doc_h);
             self.w_text = shown(self.w, &self.unit, self.dpi);
         }
@@ -155,10 +174,22 @@ impl Form {
 
     fn notes(&self) -> Vec<String> {
         let mut n = Vec::new();
-        if self.size_changed() && self.mode == Mode::Canvas {
+        if self.size_changed() && self.mode == Mode::Canvas && !self.on_variation {
             let (w, h) = self.result();
             if w < self.doc_w || h < self.doc_h {
                 n.push(CROPPED_NOTE.to_string());
+            }
+            if self.pixel_art {
+                let (dx, dy) = eo::anchor_offset(self.doc_w, self.doc_h, self.w, self.h, ANCHORS[self.anchor]);
+                if (dx as i64) % self.step != 0 || (dy as i64) % self.step != 0 {
+                    n.push(fl_doc::page_resize::note_text("pixel-shift").to_string());
+                }
+            }
+        }
+        if self.mode == Mode::Scale && self.pixel_art {
+            let (rw, rh) = self.result();
+            if rw != self.w || rh != self.h {
+                n.push(format!("{} It will be {} x {} px.", fl_doc::page_resize::note_text("rounded"), rw, rh));
             }
         }
         n
@@ -199,15 +230,24 @@ impl PageSettings {
         if nothing {
             return true;
         }
-        if size_changed && (fm.pixel_art || fm.boards) {
-            let why = if fm.pixel_art { "Changing the page size of a drawing with pixel or tile layers comes with the pixel work. The speed, the dots per inch and the background work now." } else { "Changing the page size of a drawing with several artboards comes with the artboards work. The speed, the dots per inch and the background work now." };
-            shell.asks.toast(why, ToastOpts::default());
+        if size_changed && fm.on_variation {
+            // A variation's size is only its picture (a camera frames the art): that comes with the variations work.
+            shell.asks.toast("Changing the size of a variation comes with the variations work. Open its original to change the page. The speed, the dots per inch and the background work now.", ToastOpts::default());
             self.form = Some(fm);
             return false;
         }
-        let next = size_changed.then(|| if fm.mode == Mode::Canvas { resize_canvas(&doc, &self.kinds, w, h, ANCHORS[fm.anchor]).doc } else { scale_artwork(&doc, &self.kinds, w, h).doc });
+        let resized = size_changed.then(|| {
+            let blobs = &self.store.borrow().blobs;
+            if fm.mode == Mode::Canvas { resize_canvas_with(&doc, &self.kinds, w, h, ANCHORS[fm.anchor], blobs) } else { scale_artwork_with(&doc, &self.kinds, w, h, blobs) }
+        });
+        let (next, copies) = match resized {
+            Some(r) => (Some(r.doc), r.copies),
+            None => (None, Vec::new()),
+        };
         let label = if !size_changed { "Page settings" } else if fm.mode == Mode::Canvas { "Canvas size" } else { "Scale artwork" };
-        self.store.borrow_mut().update(
+        let mut st = self.store.borrow_mut();
+        let version = st.doc_version;
+        st.update(
             label,
             |d| {
                 if let Some(n) = &next {
@@ -223,6 +263,12 @@ impl PageSettings {
             },
             UpdateOpts::default(),
         );
+        if st.doc_version != version {
+            for c in copies {
+                c.apply(&mut st.blobs);
+            }
+        }
+        drop(st);
         if let Some(n) = next {
             shell.request("view.fit");
             shell.asks.toast(&format!("The page is now {}.", eo::format_size(f(&n, "width"), f(&n, "height"), &shell.prefs.units, dpi)), ToastOpts::default());
@@ -349,19 +395,20 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, enter: bool, done: &mut Option<
         crate::app::shell::pointer::hand(&lresp);
         {
             let p = ui.painter();
-            p.rect_filled(lr, cr(m.radius_small), if fm.link { pal.chosen_bg.gamma_multiply(0.25) } else if lresp.hovered() { pal.hover_bg } else { Color32::TRANSPARENT });
-            let ink = if fm.link { pal.text } else { pal.muted };
+            p.rect_filled(lr, cr(m.radius_small), if fm.linked() { pal.chosen_bg.gamma_multiply(0.25) } else if lresp.hovered() { pal.hover_bg } else { Color32::TRANSPARENT });
+            let ink = if fm.linked() { pal.text } else { pal.muted };
             let c = lr.center();
             let st = Stroke::new(1.6, ink);
             p.rect_stroke(Rect::from_center_size(c - vec2(5.0, 0.0), vec2(9.0, 6.0)), cr(3.0), st, StrokeKind::Middle);
             p.rect_stroke(Rect::from_center_size(c + vec2(5.0, 0.0), vec2(9.0, 6.0)), cr(3.0), st, StrokeKind::Middle);
-            if fm.link {
+            if fm.linked() {
                 p.line_segment([c - vec2(2.0, 0.0), c + vec2(2.0, 0.0)], st);
             }
         }
         let lresp = lresp.clone();
-        crate::app::shell::tip::tip(&lresp, if fm.link { "Width and height change together (keep proportions). Press to change them apart." } else { "Width and height change apart. Press to keep proportions." }, None, &[]);
-        if lresp.clicked() {
+        crate::app::shell::tip::tip(&lresp, if fm.linked() { "Width and height change together (keep proportions). Press to change them apart." } else { "Width and height change apart. Press to keep proportions." }, None, &[]);
+        // Scaling pixel art keeps its shape, so the link is held on then.
+        if lresp.clicked() && !(fm.mode == Mode::Scale && fm.pixel_art) {
             fm.link = !fm.link;
         }
         ui.painter().galley(pos2(area.left(), area.top() + fh + 2.0), sg, Color32::PLACEHOLDER);
@@ -429,6 +476,19 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, enter: bool, done: &mut Option<
             ui.painter().galley(pos2(side_x, pr.bottom() + 4.0), cg, Color32::PLACEHOLDER);
         }
         ui::gap(ui, 10.0);
+        if fm.pixel_art {
+            let words = if fm.mode == Mode::Scale {
+                if fm.step == 1 { "Pixel layers scale in whole steps only (2x, 3x...), so every pixel stays a crisp square. Nothing is blurred.".to_string() } else { format!("Pixel layers scale in steps of 1/{} (their pixels are {} or more page pixels wide), so every pixel stays a crisp square.", fm.step, fm.step) }
+            } else {
+                "Pixel layers keep their pixel size; they gain or lose rows and columns of pixels.".to_string()
+            };
+            ui::words(ui, &words, 400, m.fs_small, pal.muted, look, inner);
+            ui::gap(ui, 6.0);
+        }
+        if fm.on_variation {
+            ui::words(ui, "A variation keeps all the art, and its camera frames it for the new size.", 400, m.fs_small, pal.muted, look, inner);
+            ui::gap(ui, 6.0);
+        }
         for n in fm.notes() {
             ui::words(ui, &n, 400, m.fs_small, pal.muted, look, inner);
             ui::gap(ui, 6.0);

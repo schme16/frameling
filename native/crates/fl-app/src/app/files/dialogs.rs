@@ -70,6 +70,52 @@ pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved, qx: Qx) -> Option<SaveCh
     answer
 }
 
+// ---------------------------------------------------------------- Remove template
+
+/// "Remove "name" from your templates?", asked in a window as today's `removeTemplate` does.
+pub struct RemoveTemplate {
+    pub name: String,
+    pub path: std::path::PathBuf,
+}
+
+/// True: remove it. False: leave it. None: still asking.
+pub fn remove_template(ctx: &Context, cx: &mut Cx, q: &RemoveTemplate) -> Option<bool> {
+    let mut answer = None;
+    ui::raise(ctx, "remove-template");
+    ui::backdrop(ctx, cx.pal, "remove-template");
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        answer = Some(false);
+    }
+    if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        answer = Some(true);
+    }
+    let (pal, look) = (cx.pal.clone(), cx.look);
+    ui::window(ctx, cx, "remove-template", 420.0, true, |ui, cx| {
+        egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 4 }).show(ui, |ui| {
+            ui.set_width(376.0);
+            ui::words(ui, "Remove template", 800, 17.0, pal.text, look, 376.0);
+            ui::gap(ui, 10.0);
+            ui::words(ui, &format!("Remove \"{}\" from your templates?", q.name), 600, 14.0, pal.text, look, 376.0);
+            ui::gap(ui, 6.0);
+            ui::words(ui, "Drawings you started from it stay as they are.", 400, 13.0, pal.muted, look, 376.0);
+        });
+        ui::gap(ui, 16.0);
+        egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 0, bottom: 18 }).show(ui, |ui| {
+            ui.set_width(376.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                if ui::btn_ring(ui, cx, Id::unique("files-remove-yes"), "Remove", Kind::Primary) {
+                    answer = Some(true);
+                }
+                if ui::btn(ui, cx, Id::unique("files-remove-no"), "Cancel", Kind::Plain, true) {
+                    answer = Some(false);
+                }
+            });
+        });
+    });
+    answer
+}
+
 // ---------------------------------------------------------------- an ask-once question
 
 /// A question waiting for its answer.

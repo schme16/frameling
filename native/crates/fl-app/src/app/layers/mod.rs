@@ -21,7 +21,7 @@ use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKin
 use fl_doc::tl::blend::{Target, BLEND_MODES};
 use fl_doc::tl::effects_edit::{self as fx, Drop, Node};
 use fl_doc::tl::ops::is_solo;
-use rows::{drop_at, rows as make_rows, LayerRow, Row};
+use rows::{drop_at, pair_name, rows as make_rows, LayerRow, Row};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::rc::Rc;
@@ -35,6 +35,13 @@ const SECTION_MAX: f32 = 460.0;
 enum Act {
     Pick(String),
     Rename(Node, String),
+    /// Both halves of a pair: a new name, shown or hidden, locked or not, split apart, which is on top.
+    RenamePair(String, String),
+    PairVisible(String, bool),
+    PairLocked(String, bool),
+    SwapHalves(String),
+    Split(String),
+    DeletePair(String),
     Visible(String, bool),
     Locked(String, bool),
     Onion(String, bool),
@@ -54,6 +61,8 @@ enum Act {
 struct Edit {
     node: Node,
     text: String,
+    /// Renaming a pair row: the new name goes to both halves.
+    pair: bool,
 }
 
 struct Menu {
@@ -66,13 +75,15 @@ pub struct LayersPanel {
     editing: Option<Edit>,
     drag: Option<Node>,
     menu: Option<Menu>,
+    /// The menu open is a pair row's.
+    menu_pair: bool,
     hub: Rc<Hub>,
     height: f32,
 }
 
 impl LayersPanel {
     pub fn new(hub: Rc<Hub>) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, hub, height: 300.0 }
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, hub, height: 300.0 }
     }
 }
 
@@ -206,6 +217,7 @@ impl LayersPanel {
                 continue;
             }
             match row {
+                Row::Layer(l) if l.half.is_some() => self.pair_row(ui, cx, s, r, l, active, acts),
                 Row::Layer(l) => self.layer_row(ui, cx, s, r, l, active == Some(l.id.as_str()), acts),
                 Row::Folder { .. } => self.folder_row(ui, cx, s, r, row, acts),
             }
@@ -343,7 +355,7 @@ impl LayersPanel {
         // Clicking the row picks the layer; double-clicking the name renames it; dragging moves it.
         if !hit_button && !renaming {
             if resp.double_clicked() {
-                self.editing = Some(Edit { node: Node::Layer(l.id.clone()), text: l.name.clone() });
+                self.editing = Some(Edit { node: Node::Layer(l.id.clone()), text: l.name.clone(), pair: false });
                 acts.push(Act::Pick(l.id.clone()));
             } else if resp.clicked() {
                 acts.push(Act::Pick(l.id.clone()));
@@ -357,6 +369,151 @@ impl LayersPanel {
             }
         }
         if menu_open {
+            self.menu_pair = false;
+            self.menu = Some(Menu { id: l.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.right_bottom()) });
+        }
+    }
+
+    /// A pair as one row (`PairRow`): its name, a chip for each half (pixels, then vectors, lit when it is the layer you draw on), and the eye and
+    /// padlock for both. Click the row to stay on the half you are on, else go to the top one; right-click a chip for that half's own menu.
+    #[allow(clippy::too_many_arguments)]
+    fn pair_row(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, l: &LayerRow, active_id: Option<&str>, acts: &mut Vec<Act>) {
+        let Some(other) = l.half.as_deref() else { return };
+        let p = ui.painter().clone();
+        let active = active_id == Some(l.id.as_str()) || active_id == Some(other.id.as_str());
+        let resp = ui.interact(r, Id::unique(("pair-row", l.id.as_str())), Sense::click_and_drag());
+        let fill = if active || resp.hovered() { s.pal.hover_bg } else { s.pal.panel };
+        let mut x = self.paint_ground(&p, s, r, fill, l.depth);
+        if active {
+            p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, s.pal.chosen_bg);
+        }
+        let cy = r.center().y;
+        let both = [l, other];
+        let hidden_n = both.iter().filter(|h| !h.visible).count();
+        let locked_n = both.iter().filter(|h| h.locked).count();
+        let dim = if hidden_n == 2 { 0.5 } else { 1.0 };
+        cx.shell.icons_mut().paint_at(ui, "grip", pos2(x + 6.0 + 4.0, cy), 12.0, s.pal.faint);
+        x += 12.0 + 4.0 + 4.0;
+        // The badge for a pair: both kinds in one round mark.
+        p.circle_filled(pos2(x + 10.0, cy), 10.0, with_alpha(mix(s.pal.mint, s.pal.sky, 0.5), 0.34 * dim));
+        cx.shell.icons_mut().paint_at(ui, "pixel", pos2(x + 6.5, cy + 2.5), 9.0, with_alpha(s.pal.text, dim));
+        cx.shell.icons_mut().paint_at(ui, "vector", pos2(x + 13.5, cy - 2.5), 9.0, with_alpha(s.pal.text, dim));
+        ui.interact(Rect::from_center_size(pos2(x + 10.0, cy), vec2(20.0, 20.0)), Id::unique(("pair-mark", l.id.as_str())), Sense::hover()).tip("A pair: a vector layer and a pixel layer that share their frames");
+        x += 20.0 + 6.0;
+        // The buttons at the right: the menu, the padlock and the eye, each for both.
+        let pitch = 28.0;
+        let mut bx = r.right() - 10.0 - 8.0;
+        let more = Rect::from_center_size(pos2(bx, cy), vec2(24.0, 24.0));
+        let (mut menu_open, mut hit_button) = (false, false);
+        if active || resp.hovered() || self.menu.as_ref().is_some_and(|m| m.id == l.id) {
+            let r2 = ui.interact(more, Id::unique(("pair-more", l.id.as_str())), Sense::click()).hand();
+            if r2.hovered() {
+                p.rect_filled(more, 4.0, s.pal.hover_bg);
+            }
+            for dx in [-5.0, 0.0, 5.0] {
+                p.circle_filled(pos2(more.center().x + dx, cy), 1.5, s.pal.muted);
+            }
+            let words = "More: either half, split the pair, move up or down, duplicate, delete";
+            let r2 = crate::app::timeline::a11y::button(r2.tip(words), words);
+            if r2.clicked() {
+                menu_open = true;
+            }
+            hit_button |= r2.hovered();
+        }
+        bx -= pitch;
+        let mut button = |ui: &mut Ui, cx: &mut PanelCx<'_>, bx: f32, icon: &str, on: bool, tip: &str, key: &str| -> bool {
+            let b = Rect::from_center_size(pos2(bx, cy), vec2(24.0, 24.0));
+            let rs = ui.interact(b, Id::unique((key, l.id.as_str())), Sense::click()).hand();
+            if rs.hovered() {
+                ui.painter().rect_filled(b, 4.0, s.pal.hover_bg);
+            }
+            cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, if on { s.pal.text } else { s.pal.faint });
+            hit_button |= rs.hovered();
+            crate::app::timeline::a11y::button(rs.tip(tip), tip).clicked()
+        };
+        let lock_word = match locked_n {
+            2 => "Unlock both layers",
+            1 => "Lock both layers",
+            _ => "Lock both layers so they can not be changed by accident",
+        };
+        if button(ui, cx, bx, if locked_n > 0 { "lock" } else { "unlock" }, locked_n > 0, lock_word, "pair-lock") {
+            acts.push(Act::PairLocked(l.id.clone(), locked_n < 2));
+        }
+        bx -= pitch;
+        let eye_word = match hidden_n {
+            2 => "Show both layers",
+            1 => "Show the hidden half",
+            _ => "Hide both layers",
+        };
+        if button(ui, cx, bx, if hidden_n == 2 { "eye-off" } else { "eye" }, hidden_n < 2, eye_word, "pair-eye") {
+            acts.push(Act::PairVisible(l.id.clone(), hidden_n > 0));
+        }
+        let names_right = bx - pitch * 0.0 - 16.0;
+        // The two chips, Pixels then Vectors, like the switch on the tool rail.
+        let halves = if l.kind == "pixel" { [l, other] } else { [other, l] };
+        let chip_w = 26.0;
+        let chips_w = chip_w * 2.0 + 4.0;
+        let chips_left = (names_right - chips_w).max(x + 40.0);
+        for (i, h) in halves.iter().enumerate() {
+            let c = Rect::from_min_size(pos2(chips_left + i as f32 * (chip_w + 4.0), cy - 11.0), vec2(chip_w, 22.0));
+            let on = active_id == Some(h.id.as_str());
+            let rs = ui.interact(c, Id::unique(("pair-chip", h.id.as_str())), Sense::click()).hand();
+            let ink = if h.kind == "pixel" { s.pal.mint } else { s.pal.sky };
+            let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+            p.rect_filled(c, rad, if on { with_alpha(ink, 0.34) } else if rs.hovered() { s.pal.hover_bg } else { s.pal.raised });
+            p.rect_stroke(c, rad, Stroke::new(if on { 2.0 } else { 1.0 }, if on { ink } else { s.pal.line }), StrokeKind::Inside);
+            cx.shell.icons_mut().paint_at(ui, &h.kind, pos2(c.center().x, c.center().y), 13.0, with_alpha(s.pal.text, if h.visible { 1.0 } else { 0.4 }));
+            if h.locked {
+                cx.shell.icons_mut().paint_at(ui, "lock", pos2(c.right() - 5.0, c.bottom() - 5.0), 9.0, s.pal.text);
+            }
+            if !h.visible {
+                p.line_segment([pos2(c.left() + 4.0, c.bottom() - 4.0), pos2(c.right() - 4.0, c.top() + 4.0)], Stroke::new(1.5, s.pal.muted));
+            }
+            let state = format!("{}{}", if h.visible { "" } else { ", hidden" }, if h.locked { ", locked" } else { "" });
+            let word = if h.kind == "pixel" { "Pixels" } else { "Vectors" };
+            let tip = format!("{word} half: \"{}\"{state}. {} Right-click for hide, lock and more.", h.name, if on { "You are drawing on it." } else { "Click to draw on it." });
+            let rs = crate::app::timeline::a11y::button(rs.tip(tip.as_str()), tip.as_str());
+            hit_button |= rs.hovered();
+            if rs.clicked() {
+                acts.push(Act::Pick(h.id.clone()));
+            }
+            if rs.secondary_clicked() {
+                self.menu_pair = false;
+                self.menu = Some(Menu { id: h.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(c.right_bottom()) });
+            }
+        }
+        // The name, or the box it is being renamed in.
+        let pair = pair_name(&l.name);
+        let name_r = Rect::from_min_max(pos2(x, r.top() + 4.0), pos2((chips_left - 6.0).max(x + 20.0), r.bottom() - 4.0));
+        let renaming = self.editing.as_ref().is_some_and(|e| matches!(&e.node, Node::Layer(i) if *i == l.id));
+        if renaming {
+            self.rename_box(ui, s, name_r, acts);
+        } else {
+            let mut job = egui::text::LayoutJob::simple_singleline(pair.clone(), font(s.look, 800, s.look.metrics().fs), with_alpha(s.pal.text, dim));
+            job.wrap = egui::text::TextWrapping { max_width: name_r.width().max(10.0), max_rows: 1, break_anywhere: false, overflow_character: Some('\u{2026}') };
+            let g = p.layout_job(job);
+            p.galley(pos2(name_r.left(), cy - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        }
+        if !hit_button && !renaming {
+            if resp.double_clicked() {
+                self.editing = Some(Edit { node: Node::Layer(l.id.clone()), text: pair, pair: true });
+                acts.push(Act::Pick(l.id.clone()));
+            } else if resp.clicked() {
+                // Stay on the half you are on, else go to the top one.
+                if !active {
+                    acts.push(Act::Pick(l.id.clone()));
+                }
+            }
+            if resp.drag_started() {
+                self.drag = Some(Node::Layer(l.id.clone()));
+                acts.push(Act::Pick(l.id.clone()));
+            }
+            if resp.secondary_clicked() {
+                menu_open = true;
+            }
+        }
+        if menu_open {
+            self.menu_pair = true;
             self.menu = Some(Menu { id: l.id.clone(), at: ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.right_bottom()) });
         }
     }
@@ -409,7 +566,7 @@ impl LayersPanel {
         }
         if !hit_button && !renaming {
             if resp.double_clicked() {
-                self.editing = Some(Edit { node: Node::Folder(id.clone()), text: name.clone() });
+                self.editing = Some(Edit { node: Node::Folder(id.clone()), text: name.clone(), pair: false });
             } else if resp.clicked() {
                 if !self.closed.remove(id) {
                     self.closed.insert(id.clone());
@@ -434,7 +591,10 @@ impl LayersPanel {
             self.editing = None;
         } else if enter || resp.lost_focus() {
             let (node, text) = (e.node.clone(), e.text.clone());
-            acts.push(Act::Rename(node, text));
+            match (&node, e.pair) {
+                (Node::Layer(id), true) => acts.push(Act::RenamePair(id.clone(), text)),
+                _ => acts.push(Act::Rename(node, text)),
+            }
             self.editing = None;
         }
     }
@@ -471,6 +631,23 @@ impl LayersPanel {
     fn menu_ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
         let Some(m) = &self.menu else { return };
         let (id, at) = (m.id.clone(), m.at);
+        let pair_menu = self.menu_pair;
+        // A pair row's menu acts on both halves; its numbers come from the two layers.
+        let (pair_hidden, pair_locked, pair_low) = {
+            let st = cx.store.borrow();
+            let ls = st.doc().get("layers").and_then(Value::as_array).cloned().unwrap_or_default();
+            let me = ls.iter().position(|l| l.get("id").and_then(Value::as_str) == Some(id.as_str()));
+            let other = me.and_then(|i| fl_doc::settle::pairs::pair_of(&ls, &ls[i]).and_then(|o| ls.iter().position(|l| l.get("id") == o.get("id"))));
+            match (me, other) {
+                (Some(a), Some(b)) => {
+                    let (la, lb) = (&ls[a], &ls[b]);
+                    let vis = |l: &Value| l.get("visible").and_then(Value::as_bool).unwrap_or(false);
+                    let lck = |l: &Value| l.get("locked").and_then(Value::as_bool).unwrap_or(false);
+                    (!vis(la) && !vis(lb), lck(la) && lck(lb), a.min(b))
+                }
+                _ => (false, false, 0),
+            }
+        };
         let (name, visible, locked, onion, solo, total, index) = {
             let st = cx.store.borrow();
             let doc = st.doc();
@@ -482,7 +659,22 @@ impl LayersPanel {
             let l = &ls[i];
             (l.get("name").and_then(Value::as_str).unwrap_or("").to_string(), l.get("visible").and_then(Value::as_bool).unwrap_or(false), l.get("locked").and_then(Value::as_bool).unwrap_or(false), l.get("onion").and_then(Value::as_bool) != Some(false), is_solo(doc, &id), ls.len(), i)
         };
-        let items: Vec<(&str, String, bool, bool)> = vec![
+        let items: Vec<(&str, String, bool, bool)> = if pair_menu {
+            vec![
+                ("rename", "Rename the pair".into(), true, false),
+                ("duplicate", "Duplicate the pair".into(), true, false),
+                ("delete-pair", "Delete both halves".into(), total >= 3, true),
+                ("-", String::new(), true, false),
+                ("up", "Bring forward (move up)".into(), index + 1 < total, false),
+                ("down", "Send backward (move down)".into(), pair_low > 0, false),
+                ("swap", "Swap which half is on top".into(), true, false),
+                ("-", String::new(), true, false),
+                ("pair-visible", if pair_hidden { "Show both halves".into() } else { "Hide both halves".into() }, true, false),
+                ("pair-locked", if pair_locked { "Unlock both halves".into() } else { "Lock both halves".into() }, true, false),
+                ("split", "Split the pair into two layers".into(), true, false),
+            ]
+        } else {
+            vec![
             ("rename", "Rename".into(), true, false),
             ("duplicate", "Duplicate".into(), true, false),
             ("delete", "Delete".into(), total >= 2, true),
@@ -497,7 +689,8 @@ impl LayersPanel {
             ("-", String::new(), true, false),
             ("addv", "Add a vector layer above".into(), true, false),
             ("addp", "Add a pixel layer above".into(), true, false),
-        ];
+            ]
+        };
         let w = 250.0;
         let h = 30.0 + items.iter().map(|i| if i.0 == "-" { 9.0 } else { 28.0 }).sum::<f32>() + 8.0;
         let mut choose: Option<&str> = None;
@@ -509,7 +702,8 @@ impl LayersPanel {
             ui.painter().rect_filled(r.translate(vec2(0.0, 3.0)), rad, Color32::from_black_alpha(50));
             ui.painter().rect_filled(r, rad, s.pal.raised);
             ui.painter().rect_stroke(r, rad, Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
-            let g = layout_fit(ui.painter(), &name, font(s.look, 800, s.look.metrics().fs), s.pal.text, w - 24.0, false);
+            let title = if pair_menu { format!("{} (a pair: pixels and vectors)", pair_name(&name)) } else { name.clone() };
+            let g = layout_fit(ui.painter(), &title, font(s.look, 800, s.look.metrics().fs), s.pal.text, w - 24.0, false);
             ui.painter().galley(pos2(r.left() + 12.0, r.top() + 10.0), g, Color32::PLACEHOLDER);
             let inner = Rect::from_min_max(pos2(r.left(), r.top() + 30.0), pos2(r.right(), r.bottom() - 4.0));
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
@@ -542,7 +736,7 @@ impl LayersPanel {
         });
         if let Some(k) = choose {
             match k {
-                "rename" => self.editing = Some(Edit { node: Node::Layer(id.clone()), text: name.clone() }),
+                "rename" => self.editing = Some(Edit { node: Node::Layer(id.clone()), text: name.clone(), pair: self.menu_pair }),
                 "duplicate" => acts.push(Act::Duplicate(id.clone())),
                 "delete" => acts.push(Act::Delete(id.clone())),
                 "up" => acts.push(Act::Step(id.clone(), true)),
@@ -551,6 +745,11 @@ impl LayersPanel {
                 "locked" => acts.push(Act::Locked(id.clone(), !locked)),
                 "onion" => acts.push(Act::Onion(id.clone(), !onion)),
                 "solo" => acts.push(Act::Solo(id.clone())),
+                "delete-pair" => acts.push(Act::DeletePair(id.clone())),
+                "swap" => acts.push(Act::SwapHalves(id.clone())),
+                "pair-visible" => acts.push(Act::PairVisible(id.clone(), pair_hidden)),
+                "pair-locked" => acts.push(Act::PairLocked(id.clone(), !pair_locked)),
+                "split" => acts.push(Act::Split(id.clone())),
                 "addv" => acts.push(Act::AddVector(Some(id.clone()))),
                 "addp" => acts.push(Act::AddPixel(Some(id.clone()))),
                 _ => {}
@@ -581,6 +780,12 @@ impl LayersPanel {
                 Act::Pick(id) => st.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(id)), ..Default::default() }),
                 Act::Rename(Node::Layer(id), name) => drop(hub.run_say(&mut st, |o| o.rename_layer(&id, &name))),
                 Act::Rename(Node::Folder(id), name) => drop(hub.run(&mut st, |o| o.rename_folder(&id, &name))),
+                Act::RenamePair(id, name) => drop(hub.run_say(&mut st, |o| o.rename_pair(&id, &name))),
+                Act::PairVisible(id, on) => drop(hub.run_say(&mut st, |o| o.set_pair_visible(&id, on))),
+                Act::PairLocked(id, on) => drop(hub.run_say(&mut st, |o| o.set_pair_locked(&id, on))),
+                Act::SwapHalves(id) => drop(hub.run_say(&mut st, |o| o.swap_pair_order(&id))),
+                Act::Split(id) => drop(hub.run_say(&mut st, |o| o.unpair_layers(Some(&id)))),
+                Act::DeletePair(id) => drop(hub.run_say(&mut st, |o| o.delete_pair(Some(&id)))),
                 Act::Visible(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_visible(&id, on))),
                 Act::Locked(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_locked(&id, on))),
                 Act::Onion(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_onion(&id, on))),

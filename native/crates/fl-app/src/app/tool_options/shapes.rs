@@ -103,6 +103,9 @@ impl super::ToolOptionsPanel {
             }
             ui.add_space(GAP);
         }
+        if !is_line {
+            self.plane_options(ui, cx, s);
+        }
         self.mirror_options(ui, s, w, h);
         controls::tip(ui, s, "The fill and outline colours are in the Colours panel.");
         ui.add_space(4.0);
@@ -115,6 +118,31 @@ impl super::ToolOptionsPanel {
                 format!("Hold Shift to keep it {}. Hold Alt to draw from the middle.", match tool { "ellipse" => "a circle", "polygon" => "even (all sides the same)", "star" => "even (equal arms)", _ => "square" })
             },
         );
+    }
+
+    /// "On a plane": where a rectangle or ellipse lies when the perspective guides are showing (`PlaneOption`). Shared with pixel shapes.
+    pub(super) fn plane_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        let points = crate::app::canvas::overlays::perspective_points(cx.store.borrow().doc()).len();
+        let showing = self.view.as_ref().is_none_or(|v| v.get().perspective);
+        if points == 0 || !showing {
+            return;
+        }
+        let mut list: Vec<(&str, &str)> = vec![("auto", "Auto"), ("flat", "Flat"), ("floor", "Floor")];
+        if points > 1 {
+            list.push(("left", "Left wall"));
+            list.push(("right", "Right wall"));
+        } else {
+            list.push(("wall", "Wall"));
+        }
+        let now = self.state.borrow().settings.perspective_plane.clone();
+        let at = list.iter().position(|(w, _)| *w == now).unwrap_or(0);
+        if let Some(i) = controls::choice(ui, s, "tool-plane", "On a plane", &labels(&list), at, true) {
+            let word = list[i].0.to_string();
+            self.state.borrow_mut().set_settings(|t| t.perspective_plane = word);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, "With the perspective guides showing, boxes and circles lie on the plane they are drawn on. Auto picks the one that fits where you drag. Flat ignores the guides.");
+        ui.add_space(GAP);
     }
 
     /// Dashes, arrow heads and a width that changes along the line, for the next shapes (`LineStyleOptions`).

@@ -31,6 +31,16 @@ pub struct LayerRow {
     pub blend: String,
     /// Has a bone rig (the badge shows a bone).
     pub rig: bool,
+    /// The id of the layer it is a pair with, and the folder it is in.
+    pub pair: Option<String>,
+    pub folder: Option<String>,
+    /// The other half, when a pair is shown as one row: this is its top half, and the row stands for both (`foldPairs`).
+    pub half: Option<Box<LayerRow>>,
+}
+
+/// A pair's name for its row: the layers' name without the "(pixels)" or "(vectors)" tag (`pairName`).
+pub fn pair_name(name: &str) -> String {
+    crate::app::timeline::layer_menu::pair_name(name)
 }
 
 fn layer_row(l: &Value, depth: usize) -> LayerRow {
@@ -48,6 +58,9 @@ fn layer_row(l: &Value, depth: usize) -> LayerRow {
         opacity: f_or(l, "opacity", 1.0),
         blend: s(l, "blend").unwrap_or("normal").to_string(),
         rig: l.get("rig").is_some_and(|r| !r.is_null()),
+        pair: s(l, "pair").map(String::from),
+        folder: s(l, "folder").map(String::from),
+        half: None,
     }
 }
 
@@ -70,6 +83,27 @@ pub fn rows(doc: &Value, closed: &HashSet<String>) -> Vec<Row> {
     }
     let mut out = Vec::new();
     walk(&layer_tree(doc), closed, &mut out);
+    fold_pairs(out)
+}
+
+/// Shows each pair as one row: the top half's row, carrying the bottom half as `half`. Only halves that sit side by side in one folder (so they
+/// are neighbours in the rows) are joined; a pair split apart by hand stays two rows (`foldPairs`).
+pub fn fold_pairs(rows: Vec<Row>) -> Vec<Row> {
+    let drawn = |l: &LayerRow| matches!(l.kind.as_str(), "vector" | "pixel");
+    let mut out: Vec<Row> = Vec::new();
+    let mut it = rows.into_iter().peekable();
+    while let Some(row) = it.next() {
+        if let (Row::Layer(a), Some(Row::Layer(b))) = (&row, it.peek()) {
+            if a.pair.as_deref() == Some(b.id.as_str()) && b.pair.as_deref() == Some(a.id.as_str()) && a.kind != b.kind && drawn(a) && drawn(b) && a.folder == b.folder {
+                let Some(Row::Layer(b)) = it.next() else { unreachable!() };
+                let Row::Layer(mut a) = row else { unreachable!() };
+                a.half = Some(Box::new(b));
+                out.push(Row::Layer(a));
+                continue;
+            }
+        }
+        out.push(row);
+    }
     out
 }
 
@@ -128,5 +162,38 @@ mod tests {
         assert_eq!(drop_at(&all[1], 0.9).1, Drop::Into);
         let shut: HashSet<String> = ["f".to_string()].into();
         assert_eq!(drop_at(&rows(&doc(), &shut)[1], 0.9).1, Drop::Below);
+    }
+
+    fn pair_doc(second_kind: &str, folder_b: Option<&str>) -> Value {
+        let mut b = json!({"id": "b", "name": "Bird (vectors)", "kind": second_kind, "pair": "a", "cels": []});
+        if let Some(f) = folder_b {
+            b["folder"] = json!(f);
+        }
+        json!({"layers": [
+            {"id": "a", "name": "Bird (pixels)", "kind": "pixel", "pixelSize": 4, "pair": "b", "cels": []},
+            b,
+            {"id": "c", "name": "Plain", "kind": "vector", "cels": []},
+        ]})
+    }
+
+    #[test]
+    fn a_pair_is_one_row_carrying_its_other_half() {
+        let all = rows(&pair_doc("vector", None), &HashSet::new());
+        assert_eq!(all.len(), 2, "the pair is one row and the plain layer another");
+        let Row::Layer(top) = &all[1] else { panic!() };
+        // Rows run from the top of the picture, so the plain layer is first, then the pair: its upper half is the row and the lower one rides with it.
+        assert_eq!((top.id.as_str(), top.half.as_ref().map(|h| h.id.as_str())), ("b", Some("a")));
+        assert_eq!(pair_name(&top.name), "Bird");
+    }
+
+    #[test]
+    fn halves_split_apart_by_a_folder_or_of_one_kind_stay_two_rows() {
+        let mut doc = pair_doc("vector", None);
+        doc["folders"] = json!({"f": {"id": "f", "name": "F"}});
+        doc["layers"][1]["folder"] = json!("f");
+        let all = rows(&doc, &HashSet::new());
+        assert!(all.iter().all(|r| !matches!(r, Row::Layer(l) if l.half.is_some())), "in different folders: two rows");
+        let same_kind = rows(&pair_doc("pixel", None), &HashSet::new());
+        assert!(same_kind.iter().all(|r| !matches!(r, Row::Layer(l) if l.half.is_some())));
     }
 }

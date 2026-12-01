@@ -39,7 +39,9 @@ pub mod select;
 pub mod shape_tool;
 pub mod shapes;
 pub mod stroke;
+pub mod clean_line;
 pub mod pixel_text;
+pub mod quick;
 pub mod text;
 pub mod text_commands;
 pub mod text_ops;
@@ -82,11 +84,15 @@ pub struct DrawSettings {
     pub eraser_size: f64,
     /// Eyedropper: read only the layer you are on.
     pub pick_active_layer_only: bool,
+    /// Hold to tidy: how long the pen stays still, in milliseconds.
+    pub hold_ms: f64,
+    /// Pencil on vector layers: false draws the hand-drawn outline, true a clean even line.
+    pub pencil_clean: bool,
 }
 
 impl Default for DrawSettings {
     fn default() -> Self {
-        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false }
+        DrawSettings { pencil_size: 2.0, eraser_size: 16.0, pick_active_layer_only: false, hold_ms: quick::HOLD_MS_DEFAULT, pencil_clean: false }
     }
 }
 
@@ -231,6 +237,8 @@ pub struct Draw {
     pub says: Vec<String>,
     /// Panels to bring up (by id), after a repeat is made.
     pub requests: Vec<String>,
+    /// Lines just tidied into shapes: what to say, and the history step to take back if the person keeps their line.
+    pub tidied: Vec<String>,
     /// The kinds of layer each tool works on, by tool id (the registry's), for a stroke to find the layer it goes on.
     pub tool_layers: std::collections::HashMap<String, Vec<String>>,
     /// Something changed that the picture of the stroke needs drawing again for.
@@ -292,6 +300,7 @@ impl Default for Draw {
             hints: Vec::new(),
             says: Vec::new(),
             requests: Vec::new(),
+            tidied: Vec::new(),
             tool_layers: Default::default(),
             live_changed: false,
             prep_wanted: false,
@@ -424,6 +433,7 @@ impl Draw {
             self.live_changed = true;
         }
         self.run_cmds(cx);
+        self.hold_tick();
         self.media_tick();
         self.prep_wanted = matches!(Tool::of(&cx.store.ui().tool), Some(Tool::Select(_))) && self.prep_select(cx);
         if self.pop.as_ref().is_some_and(|p| p.at.elapsed().as_millis() > 420) {
@@ -556,6 +566,14 @@ impl Draw {
         let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
         let mut stroke = VectorStroke::new(brush, &color, dynamics, &sc);
         stroke.sheet_paper = self.media.dry.paper;
+        // Hold to tidy: watched only where it can work (not on a merge layer, not with mirror drawing).
+        let possible = !is_merge(cx.store) && self.mirror.active(cx.store).is_none();
+        if t == Tool::Pencil && self.settings.pencil_clean {
+            // Clean line: the hand's path is fitted with a few curves when the pen lifts.
+            stroke.clean = Some(size);
+        } else if let Some(mode) = quick::mode_for(possible, cx.choices.remembered_choice(quick::TIDY_CHOICE).as_deref()) {
+            stroke.hold = Some(quick::QuickHold::new(mode, cx.zoom, self.settings.hold_ms));
+        }
         stroke.start_from_last(e, from, cx.zoom, &sc);
         self.snap_show = stroke.snap.show.clone();
         self.hover_spot = None;
@@ -679,8 +697,28 @@ impl Draw {
 
     // ---------------------------------------------------------------- strokes
 
+    /// Hold to tidy: the pen may have stayed still long enough since the last frame. A frame is asked for when the wait is over.
+    fn hold_tick(&mut self) {
+        let now = quick::now();
+        let Some((_, st)) = self.stroke.as_mut() else { return };
+        if st.poll_hold(now) {
+            self.live_changed = true;
+            if let Some(q) = st.hold.as_ref().and_then(|h| h.shape.as_ref()) {
+                self.hints.push(format!("{}. Drag to change it, lift to keep it.", quick::label(q)));
+            }
+        }
+    }
+
+    /// How long until the pen has stayed still long enough to tidy the line, if one is being waited for.
+    pub fn hold_wait(&self) -> Option<std::time::Duration> {
+        let (_, st) = self.stroke.as_ref()?;
+        st.hold.as_ref()?.waiting(quick::now()).map(|s| std::time::Duration::from_secs_f64(s + 0.02))
+    }
+
     fn commit_stroke(&mut self, st: VectorStroke, cx: &mut Cx) {
         let Some(shape) = st.commit_shape() else { return };
+        let (hold_shape, peeked) = st.hold.as_ref().map(|h| (h.shape.clone(), h.peeked.clone())).unwrap_or_default();
+        let stroke_value = shape.clone();
         let then = match st.end() {
             Some((x, y)) => {
                 let (doc, layer) = key(cx.store);
@@ -689,7 +727,55 @@ impl Draw {
             None => Then::Nothing,
         };
         let shapes = self.with_mirrors(cx.store, vec![shape]);
-        self.add_drawn_then(cx, "Draw stroke", shapes, then);
+        self.add_drawn_then(cx, if st.clean.is_some() { "Draw clean line" } else { "Draw stroke" }, shapes, then);
+        let Some(id) = stroke_value.get("id").and_then(Value::as_str).map(String::from) else { return };
+        if let Some(q) = hold_shape {
+            // The pen held and the clean shape was showing: the line is swapped for it, as a step of its own.
+            self.tidy_by_id(cx, &id, &q);
+        } else if let Some(q) = peeked {
+            // Nobody has said yes or no yet and the pen held on a clear shape: ask, gently (the line stays as drawn).
+            if cx.choices.remembered_choice(quick::TIDY_CHOICE).is_none() {
+                let q2 = self.cmds.clone();
+                let id2 = id.clone();
+                let opts = fl_doc::choices::AskOpts { matters: None, gently: Some(fl_doc::choices::Gently::Undo(None)) };
+                let shape = q.clone();
+                let _ = cx.choices.with_choice(
+                    quick::TIDY_CHOICE,
+                    move |v| {
+                        if v == "on" {
+                            q2.borrow_mut().push(clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::TidyStroke { id: id2.clone(), shape: shape.clone() }));
+                        }
+                    },
+                    &opts,
+                );
+            }
+        }
+    }
+
+    /// Swaps the stroke with this id for the clean shape, as one undo step of its own (so undoing the tidy gives the line back).
+    pub(super) fn tidy_by_id(&mut self, cx: &mut Cx, id: &str, q: &fl_geom::quickshape::QuickShape) -> bool {
+        let before = active_shapes(cx.store);
+        let Some(i) = before.iter().position(|v| s(v, "id") == Some(id) && s(v, "type") == Some("stroke")) else { return false };
+        let mut next = before;
+        next[i] = quick::stroke_to_shape(&next[i], q);
+        self.set_shapes(cx, "Tidy into a shape", next, Then::Nothing);
+        self.tidied.push(format!("Tidied into {}.", fl_geom::quickshape::quick_name(q)));
+        true
+    }
+
+    /// Tidies every picked brush line that clearly is a shape. How many were.
+    pub(super) fn tidy_selected(&mut self, cx: &mut Cx) -> usize {
+        let picked: Vec<Value> = clip::selected_shapes(cx.store).into_iter().filter(|v| s(v, "type") == Some("stroke")).collect();
+        let made: Vec<(String, fl_geom::quickshape::QuickShape)> = picked.iter().filter_map(|v| Some((s(v, "id")?.to_string(), fl_geom::quickshape::recognise_shape(&quick::points_of(v), cx.zoom)?))).collect();
+        if made.is_empty() {
+            return 0;
+        }
+        let next: Vec<Value> = active_shapes(cx.store).into_iter().map(|v| match made.iter().find(|(id, _)| s(&v, "id") == Some(id.as_str()) && s(&v, "type") == Some("stroke")) {
+            Some((_, q)) => quick::stroke_to_shape(&v, q),
+            None => v,
+        }).collect();
+        self.set_shapes(cx, "Tidy into a shape", next, Then::Nothing);
+        made.len()
     }
 
     /// What was drawn and, when mirror drawing is on, its reflections (`addDrawn`).
@@ -813,12 +899,22 @@ impl Draw {
         self.live_changed = true;
     }
 
+    /// The shape tools' settings with the vanishing points they follow now: the document's, while the perspective guides show and the
+    /// perspective snap target is on (Ctrl lets go of them).
+    fn shape_cfg(&self, store: &Store, bypass: bool) -> ShapeSettings {
+        let mut cfg = self.shape.clone();
+        let sc = self.snap_cx(store);
+        cfg.vps = crate::app::snap::vanishing_points(&sc, bypass);
+        cfg
+    }
+
     fn shape_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let Some(d) = self.drag.take() else { return };
         let cur = self.end_at(d.start, d.kind, e, cx);
         self.snap_show = SnapShow::default();
         let colours = colours_of(cx.store);
-        let shape = shape_tool::make_shape(d.kind, d.start, (cur.x, cur.y), cur.shift, cur.alt, &colours, &self.shape, None);
+        let cfg = self.shape_cfg(cx.store, cur.modifier);
+        let shape = shape_tool::make_shape(d.kind, d.start, (cur.x, cur.y), cur.shift, cur.alt, &colours, &cfg, None);
         if let Some(shape) = shape {
             let label = format!("Draw {}", d.kind.label().to_lowercase());
             let shapes = self.with_mirrors(cx.store, vec![shape]);
@@ -912,11 +1008,12 @@ impl Draw {
             return Some(Live::Dab(d));
         }
         if let Some((_, st)) = &self.stroke {
-            return st.shape("live".to_string()).map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
+            return st.live_shape().map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
         }
         if let Some(d) = &self.drag {
             let colours = colours_of(store);
-            return shape_tool::make_shape(d.kind, d.start, (d.cur.x, d.cur.y), d.cur.shift, d.cur.alt, &colours, &self.shape, Some("live")).map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
+            let cfg = self.shape_cfg(store, d.cur.modifier);
+            return shape_tool::make_shape(d.kind, d.start, (d.cur.x, d.cur.y), d.cur.shift, d.cur.alt, &colours, &cfg, Some("live")).map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
         }
         if let Some(l) = self.select_live(store, fits) {
             return Some(l);

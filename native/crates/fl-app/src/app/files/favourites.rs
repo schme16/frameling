@@ -57,10 +57,18 @@ pub fn suggested_name(spec: &CustomSpec) -> String {
 }
 
 /// The line under a favourite's name on its card.
-pub fn size_words(f: &Favourite) -> String {
+/// The same line in the person's units (`favouriteSize`): pixel art is always pixels, a drawing in px is plain, and in mm, cm, in or
+/// pt it follows the favourite's own dots per inch.
+pub fn size_words_in(f: &Favourite, units: &str) -> String {
     let c = CustomSpec::clean(&f.spec.to_json(false));
     let (w, h) = (c.width as i64, c.height as i64);
-    if c.pixel { format!("{w} x {h} pixels") } else { format!("{w} x {h}") }
+    if c.pixel {
+        format!("{w} x {h} pixels")
+    } else if units == "px" || !fl_doc::edit_ops::is_unit(units) {
+        format!("{w} x {h}")
+    } else {
+        fl_doc::edit_ops::format_size(c.width, c.height, units, super::new_doc::clean_dpi(c.dpi))
+    }
 }
 
 /// What a favourite makes besides the size.
@@ -257,7 +265,8 @@ mod tests {
         assert_eq!(l.len(), 2);
         assert_eq!(l[1].name, "film 2");
         assert_ne!(l[0].id, l[1].id);
-        assert_eq!(size_words(&l[0]), "1920 x 1080");
+        assert_eq!(size_words_in(&l[0], "px"), "1920 x 1080");
+        assert_eq!(size_words_in(&l[0], "in"), "20 x 11.25 in");
         assert_eq!(kind_words(&l[0]), "Drawing, 24 frames a second");
         assert_eq!(kind_words(&l[1]), "Pixel art, one picture");
         assert_eq!(sanitize(&Value::Array(l.iter().map(Favourite::to_json).collect())), l);
