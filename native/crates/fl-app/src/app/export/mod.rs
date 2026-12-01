@@ -54,7 +54,7 @@ enum Cmd {
 }
 
 /// The menu and palette lines that open the window with one format picked (`src/export/commands.ts`).
-const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.exportWebp", "webp"), ("file.exportContactSheet", "contact"), ("file.exportIcons", "icons"), ("file.exportFavicon", "favicon"), ("file.exportLottie", "lottie"), ("file.exportSvgAnimated", "svganim"), ("file.exportStickers", "stickers"), ("file.exportPdf", "pdf"), ("file.exportIllustrator", "ai")];
+const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.exportWebp", "webp"), ("file.exportContactSheet", "contact"), ("file.exportIcons", "icons"), ("file.exportFavicon", "favicon"), ("file.exportLottie", "lottie"), ("file.exportSvgAnimated", "svganim"), ("file.exportStickers", "stickers"), ("file.exportPdf", "pdf"), ("file.exportIllustrator", "ai"), ("file.exportPsd", "psd"), ("file.exportProres", "prores")];
 
 #[derive(Default)]
 struct Shared {

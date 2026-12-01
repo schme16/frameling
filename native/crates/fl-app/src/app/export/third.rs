@@ -132,6 +132,8 @@ pub fn carries_from_table(format: &str) -> bool {
 /// The formats that explain themselves in a box of their own (`LayeredNotes.tsx`): what they keep, in a sentence or two, and where the full help is.
 /// (Format, the box's heading, the words, the help topic, the link's words.)
 const LAYERED_NOTES: &[(&str, &str, &str, &str, &str)] = &[
+    ("psd", "For Photoshop", "Every layer becomes a Photoshop layer with its name, blend mode, opacity and visibility. Folders become groups and clipped layers stay clipped. Effects are baked into the pixels.", "export-psd", "What comes across"),
+    ("prores", "ProRes", "Apple ProRes 4444 in a .mov, for video editors. Tick Transparent background to keep the see-through parts. Made with FFmpeg on this computer.", "export-prores", "More about ProRes"),
     ("pdf", "PDF", "Shapes stay sharp vectors, and each layer is a PDF layer you can turn on and off in Acrobat. A page for every frame (pick \"This frame\" for one page).", "export-pdf", "What comes across"),
     ("ai", "For Illustrator", "Illustrator opens it as its own file, with every shape editable, your layers and folders as real Illustrator layers, gradients as gradients and your text as live text (it needs the text's font installed, or it shows another one). Hidden layers and folders come in hidden. Other programs read it as a PDF, with letter outlines and without the hidden layers.", "export-illustrator", "How to open it"),
 ];
@@ -144,7 +146,7 @@ pub fn layered_note(ui: &mut Ui, cx: &mut Cx, d: &Dialog, w: f32) -> bool {
     if super::dialog::note_link(ui, cx, egui::Id::unique("export-layered-help"), text, link, w) {
         crate::app::help::ask(ui.ctx(), help, None);
     }
-    let n = fl_export::pdf::picture_count(&d.doc, 0, d.st.format == "ai");
+    let n = if matches!(d.st.format.as_str(), "pdf" | "ai") { fl_export::pdf::picture_count(&d.doc, 0, d.st.format == "ai") } else { 0 };
     if n > 0 {
         note(ui, cx, &picture_words(n), w);
     }

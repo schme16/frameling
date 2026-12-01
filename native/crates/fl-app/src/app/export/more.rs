@@ -29,7 +29,7 @@ pub fn alpha_support(d: &Dialog, info: &FormatInfo) -> (bool, &'static str) {
 pub fn picked(d: &mut Dialog, id: &str) {
     match id {
         "contact" | "icons" | "favicon" | "stickers" => d.st.scale = 1.0,
-        "mp4" | "webm" => {
+        "mp4" | "webm" | "prores" => {
             if d.st.range == fl_export::settings::RangeKind::Frame {
                 d.st.range = fl_export::settings::RangeKind::All;
             }

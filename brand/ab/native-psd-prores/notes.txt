@@ -1,0 +1,13 @@
+Electron (today) on the left, native on the right.
+
+dialog-prores-dark.png: The Export window with ProRes video picked: the see-through background and what the file is.
+dialog-prores-light.png: The Export window with ProRes video picked: the see-through background and what the file is.
+dialog-psd-dark.png: The Export window with Photoshop layers picked: what comes across, and the notes under it.
+dialog-psd-light.png: The Export window with Photoshop layers picked: what comes across, and the notes under it.
+file-prores.mp4: the ProRes of each app decoded and put side by side (Electron left, native right), H.264.
+file-psd-layers-dark.png: the kitchen sink (frame 7) as a PSD from each app, read back by ImageMagick (a reader that is neither of ours): the merged picture and then every layer with its name, size and place. Files 38750 and 39171 bytes.
+file-psd-layers-light.png: the kitchen sink (frame 7) as a PSD from each app, read back by ImageMagick (a reader that is neither of ours): the merged picture and then every layer with its name, size and place. Files 38750 and 39171 bytes.
+prores Electron: codec_name=prores profile=4444 width=320 height=192 pix_fmt=yuva444p12le r_frame_rate=12/1 nb_read_frames=24 size=600774
+prores Native: codec_name=prores profile=4444 width=320 height=192 pix_fmt=yuva444p12le r_frame_rate=12/1 nb_read_frames=24 size=610922
+psd Electron: Background 320x192+0+0 / Ground tiles 320x16+0+176 / Sun 44x44+238+18 / Rays (clipped) 68x48+226+16 / Clouds 104x24+56+16 / Window (mask) (mask) 320x120+0+0 / Bouncing ball 31x33+134+20 / Sleeve (bends) 92x33+113+63 / Hand (follows) 19x19+193+62
+psd Native: Background 320x192+0+0 / Ground tiles 320x16+0+176 / Sun 44x44+238+18 / Rays (clipped) 68x48+226+16 / Clouds 104x24+56+16 / Window (mask) (mask) 320x120+0+0 / Bouncing ball 31x33+134+20 / Sleeve (bends) 92x33+113+63 / Hand (follows) 19x19+193+62

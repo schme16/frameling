@@ -39,8 +39,6 @@ const fn f(id: &'static str, title: &'static str, tag: &'static str, good_for: &
     FormatInfo { id, title, tag, good_for, icon, ext, animated, alpha, popular: None, baked: false, stills: false, loops: false, video: false, live: false, later: "Comes in a later version of the new Frameling.", name_suffix: None, no_alpha_why: "" }
 }
 
-const VIDEO_LATER: &str = "Video comes in a later version of the new Frameling. GIF will do for now.";
-
 /// Every format today's dialog lists, in its order. The ones with `live` set are made by this build.
 pub const FORMATS: &[FormatInfo] = &[
     FormatInfo { popular: Some(2), baked: true, video: true, live: true, no_alpha_why: "MP4 videos can't be see-through. Try WebM, GIF or PNG.", ..f("mp4", "MP4 video", "H.264", "Sharing and social media. Plays nearly everywhere.", "film", "mp4", true, false) },
@@ -55,8 +53,8 @@ pub const FORMATS: &[FormatInfo] = &[
     FormatInfo { popular: Some(4), live: true, ..f("sheet", "Sprite sheet", "For games", "Godot, Unity, Phaser, PixiJS or a web page: every frame on one picture.", "grid", "png", true, true) },
     FormatInfo { baked: true, loops: true, live: true, ..f("lottie", "Lottie animation", "JSON", "Apps and websites: a small vector animation that plays at any size.", "play", "json", true, true) },
     FormatInfo { baked: true, loops: true, live: true, ..f("svganim", "Moving SVG", "Animated SVG", "A web page or an <img> tag: one file that plays by itself, sharp at any size.", "image", "svg", true, true) },
-    FormatInfo { video: true, baked: true, later: VIDEO_LATER, ..f("prores", "ProRes video", ".mov 4444", "Video editors (Premiere, Final Cut, Resolve), with a see-through background.", "film", "mov", true, true) },
-    FormatInfo { ..f("psd", "Photoshop layers", "PSD", "This frame with every layer kept: names, blend modes, folders.", "layers", "psd", false, true) },
+    FormatInfo { video: true, baked: true, live: true, ..f("prores", "ProRes video", ".mov 4444", "Video editors (Premiere, Final Cut, Resolve), with a see-through background.", "film", "mov", true, true) },
+    FormatInfo { live: true, ..f("psd", "Photoshop layers", "PSD", "This frame with every layer kept: names, blend modes, folders.", "layers", "psd", false, true) },
     FormatInfo { baked: true, stills: true, live: true, ..f("pdf", "PDF", "Vector", "Printing and sharing sharp vector art. A page per frame, layers kept.", "vector", "pdf", true, true) },
     FormatInfo { baked: true, stills: true, live: true, ..f("ai", "Illustrator", ".ai", "Opens in Adobe Illustrator with real layers and every shape editable.", "vector", "ai", true, true) },
     FormatInfo { live: true, name_suffix: Some("-icons"), ..f("icons", "App icon set", ".zip", "An icon at every size: PNGs, a Windows .ico, a Mac .icns and the phone sizes.", "grid", "zip", false, true) },

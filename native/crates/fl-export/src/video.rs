@@ -113,6 +113,8 @@ pub struct Ffmpeg {
     pub aac: bool,
     pub opus: bool,
     pub vorbis: bool,
+    /// Has the `prores_ks` encoder (ProRes needs a full build).
+    pub prores: bool,
 }
 
 fn first(has: &str, names: &[&'static str]) -> Option<&'static str> {
@@ -134,6 +136,7 @@ fn probe_one(bin: &Path) -> Option<Ffmpeg> {
         aac: first(&has, &["aac", "libfdk_aac"]).is_some(),
         opus: first(&has, &["libopus"]).is_some(),
         vorbis: first(&has, &["libvorbis"]).is_some(),
+        prores: has.contains("prores_ks"),
     })
 }
 
@@ -161,6 +164,37 @@ pub struct Support {
     /// The WebM can keep a see-through background (only with VP9 or VP8).
     pub alpha: bool,
     pub alpha_codec: Option<(&'static str, &'static str)>,
+}
+
+const NEEDS_FFMPEG_PRORES: &str = "ProRes needs FFmpeg, a free video tool. Install it from ffmpeg.org, then open Export again.";
+
+/// Can this computer make ProRes (`probeFfmpeg` in `src/main/video.ts`)? The words are today's.
+pub fn prores_support() -> Result<(), String> {
+    let Some(f) = ffmpeg() else { return Err(NEEDS_FFMPEG_PRORES.to_string()) };
+    prores_support_with(f)
+}
+
+pub fn prores_support_with(f: &Ffmpeg) -> Result<(), String> {
+    if f.prores { Ok(()) } else { Err("The FFmpeg on this computer can't make ProRes. Install a full build from ffmpeg.org, then open Export again.".to_string()) }
+}
+
+/// `proresArgs` in `src/main/video.ts`: the FFmpeg arguments for ProRes 4444 (with alpha when asked) from raw RGBA on standard input.
+pub fn prores_args(width: u32, height: u32, fps: f64, alpha: bool, out: &str) -> Vec<String> {
+    let mut a: Vec<String> = ["-hide_banner", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgba"].iter().map(|s| s.to_string()).collect();
+    a.extend(["-s".to_string(), format!("{width}x{height}"), "-r".to_string(), js_number(fps), "-i".to_string(), "-".to_string()]);
+    a.extend(["-c:v", "prores_ks", "-profile:v", "4444", "-pix_fmt"].iter().map(|s| s.to_string()));
+    a.push(if alpha { "yuva444p10le" } else { "yuv444p10le" }.to_string());
+    if alpha {
+        a.extend(["-alpha_bits", "16"].iter().map(|s| s.to_string()));
+    }
+    a.extend(["-vendor", "apl0", "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-an", "-movflags", "+faststart"].iter().map(|s| s.to_string()));
+    a.push(out.to_string());
+    a
+}
+
+/// A number the way JavaScript's `String(n)` writes it (whole numbers without a point).
+fn js_number(v: f64) -> String {
+    if v.fract() == 0.0 && v.abs() < 1e15 { format!("{}", v as i64) } else { format!("{v}") }
 }
 
 fn encoder_for(f: &Ffmpeg, codec: &str) -> Option<&'static str> {
@@ -477,6 +511,27 @@ impl Encoder {
             last.join(" ")
         });
         Ok(Encoder { child, out: out.to_path_buf(), err, i420: Vec::new(), alpha, width: job.width as usize, height: job.height as usize })
+    }
+
+    /// A ProRes 4444 file from straight RGBA pictures, the way today's desktop side makes it (`src/main/video.ts`): no sound, the frame rate the drawing has.
+    pub fn start_prores(f: &Ffmpeg, width: u32, height: u32, fps: f64, alpha: bool, out: &Path) -> Result<Encoder> {
+        let mut c = Command::new(&f.bin);
+        c.args(prores_args(width, height, fps, alpha, &out.to_string_lossy()));
+        c.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped());
+        let mut child = c.spawn().map_err(|e| anyhow!("FFmpeg could not start: {e}"))?;
+        let stderr = child.stderr.take().ok_or_else(|| anyhow!("FFmpeg gave no way to hear from it"))?;
+        let err = std::thread::spawn(move || {
+            let mut last = Vec::new();
+            for line in std::io::BufReader::new(stderr).lines().map_while(|l| l.ok()) {
+                last.push(line);
+                if last.len() > 6 {
+                    last.remove(0);
+                }
+            }
+            last.join(" ")
+        });
+        // The pictures go in as they are (RGBA), whatever the file keeps.
+        Ok(Encoder { child, out: out.to_path_buf(), err, i420: Vec::new(), alpha: true, width: width as usize, height: height as usize })
     }
 
     /// Hands over the next picture (straight RGBA, the size of the video).

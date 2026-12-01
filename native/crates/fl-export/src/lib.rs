@@ -20,6 +20,7 @@ pub mod lottie;
 pub mod lottie_build;
 pub mod pack;
 pub mod pdf;
+pub mod psd;
 pub mod plan;
 pub mod pngio;
 pub mod run;

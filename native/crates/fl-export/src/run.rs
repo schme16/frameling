@@ -204,6 +204,9 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
     }
     let info = format_info(&st.format);
     // A WebM can only be see-through when this computer has a codec that carries it.
+    if st.format == "prores" {
+        crate::video::prores_support().map_err(Stop::Problem)?;
+    }
     let video_support = if info.video && matches!(st.format.as_str(), "mp4" | "webm") {
         Some(crate::video::support(&st.format, st.webm_codec.as_deref().unwrap_or("av1"), st.transparent).map_err(Stop::Problem)?)
     } else {
@@ -285,6 +288,13 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
             let out = crate::pdf::write_pdf(&doc, ctx.blobs, &crate::pdf::PdfOptions { frames, scale: st.scale, background, title, crisp, threads: ctx.threads, native, ai }, &|i| (ctx.progress)(Progress { done: i + 1, total, label: format!("Writing page {} of {total}", i + 1) }));
             return Ok(Made { output: Output::File { name: format!("{}.{}", plan.name, if ai { "ai" } else { "pdf" }), bytes: out.bytes }, notes: out.notes });
         }
+        "psd" => {
+            step(0, "Drawing every layer".into());
+            let doc = export_doc(ctx.doc, back);
+            let out = crate::psd::psd_file(&doc, ctx.blobs, &crate::psd::PsdOptions { frame: plan.range.start, scale: st.scale, background: back, threads: ctx.threads })?;
+            step(1, "Writing the file".into());
+            return Ok(Made { output: Output::File { name: format!("{}.psd", plan.name), bytes: out.bytes }, notes: out.notes });
+        }
         "svganim" => {
             step(0, "Writing the animation".into());
             let doc = export_doc(ctx.doc, back);
@@ -293,7 +303,7 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
             step(1, "Writing the animation".into());
             return Ok(Made { output: Output::File { name: format!("{}.svg", plan.name), bytes: out.svg.into_bytes() }, notes: out.notes });
         }
-        "png" | "pngseq" | "gif" | "apng" | "sheet" | "jpeg" | "webp" | "contact" | "icons" | "favicon" | "stickers" | "mp4" | "webm" => {}
+        "png" | "pngseq" | "gif" | "apng" | "sheet" | "jpeg" | "webp" | "contact" | "icons" | "favicon" | "stickers" | "mp4" | "webm" | "prores" => {}
         other => return Err(Stop::Problem(format!("{} is not made by this version yet.", format_info(other).title))),
     }
     let drawer = Drawer {
@@ -306,6 +316,10 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
         notes: Default::default(),
     };
     let frames = plan_frames(&plan);
+    if st.format == "prores" {
+        let output = make_prores(ctx, &plan, &frames, &drawer, back, &step)?;
+        return Ok(Made { output, notes: drawer.notes.into_inner().unwrap() });
+    }
     if let Some(sup) = &video_support {
         let (output, mut notes) = make_video(ctx, &plan, &frames, &drawer, back, sup, &step)?;
         notes.extend(drawer.notes.into_inner().unwrap());
@@ -354,6 +368,45 @@ pub fn draw_frames(ctx: &RunCtx) -> Result<(Plan, Vec<RawFrame>), Stop> {
         out.push(RawFrame { frame, width: img.width, height: img.height, rgba: img.rgba });
     }
     Ok((plan, out))
+}
+
+/// ProRes 4444 (`runProres`, `src/export/prores.ts`): every frame goes to FFmpeg as it is drawn, in a .mov with no sound, see-through when the page is.
+fn make_prores(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back, step: &dyn Fn(usize, String)) -> Result<Output, Stop> {
+    use crate::video::{ffmpeg, scratch_file, Encoder};
+    let f = ffmpeg().ok_or_else(|| Stop::Problem("ProRes needs FFmpeg, a free video tool. Install it from ffmpeg.org, then open Export again.".into()))?;
+    let fps = f_or(ctx.doc, "fps", 12.0);
+    let scratch = scratch_file("mov");
+    let mut enc = Encoder::start_prores(f, plan.width, plan.height, fps, back == Back::None, &scratch)?;
+    for (i, fr) in frames.iter().enumerate() {
+        if check(ctx.cancel).is_err() {
+            enc.cancel();
+            return Err(Stop::Cancelled);
+        }
+        step(i, format!("Drawing frame {} of {}", i + 1, plan.count));
+        let img = match drawer.draw(*fr) {
+            Ok(img) => img,
+            Err(e) => {
+                enc.cancel();
+                return Err(e.into());
+            }
+        };
+        if let Err(e) = enc.add(&img.rgba) {
+            let _ = std::fs::remove_file(&scratch);
+            return Err(e.into());
+        }
+    }
+    step(plan.count, "Finishing the video".into());
+    if let Err(e) = enc.finish() {
+        let _ = std::fs::remove_file(&scratch);
+        return Err(e.into());
+    }
+    let bytes = std::fs::read(&scratch).map_err(|e| anyhow!("The video could not be read back: {e}"));
+    let _ = std::fs::remove_file(&scratch);
+    let bytes = bytes?;
+    if bytes.is_empty() {
+        return Err(Stop::Problem("The video came out empty. Please try again.".into()));
+    }
+    Ok(Output::File { name: format!("{}.mov", plan.name), bytes })
 }
 
 /// MP4 and WebM: every frame goes to FFmpeg as it is drawn, with the timeline's sound mixed in when the drawing has any.

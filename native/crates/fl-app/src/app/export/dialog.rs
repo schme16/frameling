@@ -86,6 +86,9 @@ impl Dialog {
         if p.problem.is_none() && matches!(st.format.as_str(), "mp4" | "webm") {
             p.problem = fl_export::video::support(&st.format, st.webm_codec.as_deref().unwrap_or("av1"), false).err();
         }
+        if p.problem.is_none() && st.format == "prores" {
+            p.problem = fl_export::video::prores_support().err();
+        }
         p
     }
 }

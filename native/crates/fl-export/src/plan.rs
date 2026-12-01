@@ -395,12 +395,12 @@ mod tests {
     }
 
     #[test]
-    fn too_big_and_not_yet_made_are_said_plainly() {
+    fn too_big_and_too_short_are_said_plainly() {
         let d = doc();
         let big = plan_export(&d, &ExportSettings { format: "gif".into(), scale: 100.0, ..Default::default() }, 0);
         assert!(big.problem.unwrap().starts_with("That is bigger than 8192"));
-        let video = plan_export(&d, &ExportSettings { format: "prores".into(), ..Default::default() }, 0);
-        assert!(video.problem.unwrap().contains("later version"));
+        let video = plan_export(&d, &ExportSettings { format: "prores".into(), range: RangeKind::Frame, ..Default::default() }, 0);
+        assert!(video.problem.unwrap().contains("A video needs at least two frames"));
         let mp4 = plan_export(&d, &ExportSettings { format: "mp4".into(), range: RangeKind::Frame, ..Default::default() }, 0);
         assert!(mp4.problem.unwrap().contains("A video needs at least two frames"));
         assert_eq!((mp4.width % 2, mp4.height % 2), (0, 0));
