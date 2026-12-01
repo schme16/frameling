@@ -37,6 +37,12 @@ fn heading(p: Page) -> &'static str {
 }
 
 pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choices: &Choices) {
+    // The Streaming page is real once the streaming parts are running (`app/stream/prefs.rs`).
+    if page == Page::Streaming {
+        if let Some(s) = crate::app::stream::current() {
+            return crate::app::stream::prefs::show(pc, &s, defs, choices);
+        }
+    }
     // These rows have nothing to point at yet, so their words stay in view rather than behind a `?`.
     let was = pc.show_words;
     pc.show_words = true;

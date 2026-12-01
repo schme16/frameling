@@ -25,7 +25,9 @@ fl-export = { path = "../fl-export" }
 fl-audio = { path = "../fl-audio" }
 fl-lipsync = { path = "../fl-lipsync" }
 fl-import = { path = "../fl-import" }
+fl-stream = { path = "../fl-stream" }
 serde_json.workspace = true
+getrandom = "0.2"
 serde.workspace = true
 kurbo = "0.13"
 vello = "0.12"
@@ -51,6 +53,8 @@ rusty-leveldb = { version = "4.0.2", default-features = false, features = ["fs"]
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
+# Twitch (`app/stream/twitch.rs`): the EventSub line is a WebSocket. The sign-in is kept in memory only (no key store yet).
+tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 
 # Where the monitors are, so a floating panel left on a screen that is gone comes back onto one that isn't (X11 only: Wayland doesn't tell).
 [target.'cfg(target_os = "linux")'.dependencies]

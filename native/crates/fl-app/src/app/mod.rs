@@ -29,6 +29,7 @@ pub mod rig;
 pub mod shell;
 pub mod snap;
 pub mod sound;
+pub mod stream;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.
 #[allow(dead_code)]
 pub mod timeline;
