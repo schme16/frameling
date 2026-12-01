@@ -7,6 +7,7 @@ use crate::app::canvas::load::{Opened, Opening};
 use crate::app::canvas::CanvasView;
 use crate::app::canvas::commands::Act;
 use crate::app::dock::{Dock, Env};
+use crate::app::files::ctl::{After, Files, HostAction};
 use fl_doc::owners::Owners;
 use fl_doc::registry::Registry;
 use fl_doc::store::{Store, UiPatch};
@@ -61,6 +62,8 @@ pub struct App {
     perf: Perf,
     /// Every raw sample the pen sends, read once a frame (`pen/`): the drawing tools read it; `--pen-debug` draws it.
     pub pen: crate::app::pen::PenInput,
+    /// New, Open, Save, the unsaved-changes question, Open recent and Recover unsaved work (`files/`).
+    pub files: Files,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -98,6 +101,9 @@ impl App {
             shell.register_demo(v == "all", |id| log::info!("ran {id}"));
         }
         hand_over(&registry, &mut shell, &store);
+        // The file commands replace the canvas's plain Open: they know about unsaved work and the recent list.
+        let files = Files::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
+        files.register(&mut shell);
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
         let mut dock = Dock::new(&shell.registry, shell.dock_pref());
@@ -110,7 +116,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx) };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), files };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -121,6 +127,18 @@ impl App {
         if args.perf {
             let doc = crate::app::canvas::perf_doc::perf_doc(600, 40);
             app.store.borrow_mut().load(doc, Default::default(), Some("perf-600x40.frameling".into()), None);
+        }
+        if args.shot.is_some() || args.scrub_dir.is_some() || args.perf {
+            app.files.never_ask_on_close();
+        }
+        if args.dirty {
+            app.store.borrow_mut().set_ui(UiPatch { dirty: Some(true), ..Default::default() });
+        }
+        if let Some(name) = &args.show {
+            app.files.show_named(name);
+        }
+        if let Some(path) = args.save_test.clone() {
+            app.files.start_save_test(path);
         }
         if let Some(path) = args.path.clone() {
             app.open(path, &cc.egui_ctx);
@@ -133,6 +151,23 @@ impl App {
         self.status = Some(format!("Opening {}...", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
         let ctx = ctx.clone();
         self.opening = Some(Opening::file(path, move || ctx.request_repaint()));
+    }
+
+    /// What the file side asked the window to do.
+    fn do_acts(&mut self, acts: Vec<HostAction>) {
+        let ctx = self.files_ctx();
+        for a in acts {
+            match a {
+                HostAction::OpenDialog => self.open_dialog(&ctx),
+                HostAction::Open(p) => self.open(p, &ctx),
+                HostAction::Hint(h) => self.canvas.hint(h),
+                HostAction::Quit => self.files.allow_close_now(),
+            }
+        }
+    }
+
+    fn files_ctx(&self) -> egui::Context {
+        self.files.context()
     }
 
     fn open_dialog(&mut self, ctx: &egui::Context) {
@@ -149,12 +184,12 @@ impl App {
         self.opening = None;
         match o {
             Opened::File { path, loaded, ms } => {
-                let l = *loaded;
-                self.store.borrow_mut().load(l.doc, l.blobs, Some(path.to_string_lossy().into_owned()), l.history);
                 self.status = None;
-                if self.shot.is_none() {
-                    self.canvas.hint(format!("Opened {} in {:.0} ms", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), ms));
-                }
+                // Bringing it in asks about unsaved work first, and puts the file on the recent list.
+                let hint = (self.shot.is_none()).then(|| format!("Opened {} in {:.0} ms", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), ms));
+                let mut acts = Vec::new();
+                self.files.guard(After::Load { path: Some(path.to_string_lossy().into_owned()), loaded, dirty: false, recent: true, hint }, &mut self.shell, &mut acts);
+                self.do_acts(acts);
                 self.pending_args = true;
             }
             Opened::Failed { message, .. } => self.status = Some(message),
@@ -342,6 +377,9 @@ impl eframe::App for App {
             self.shell.env.animated = store.doc().get("animated").and_then(serde_json::Value::as_bool).unwrap_or(false);
         }
         self.shell.begin(&ctx);
+        // The file commands that just ran: New, Save, Close... and what is being saved in the background.
+        let acts = self.files.frame(&mut self.shell);
+        self.do_acts(acts);
         // What Preferences holds for the canvas: the wheel, Ctrl, zoom speed, the Space tap and the person's own keys; and the undo length.
         crate::app::prefs::canvas_link::CanvasSettings::read(&self.shell.prefs_win.choices).apply(&mut self.canvas, self.shell.layered_overrides());
         {
@@ -369,7 +407,7 @@ impl eframe::App for App {
                 canvas.show(&mut child, &mut store.borrow_mut(), state.as_ref());
                 if let Some(text) = &status {
                     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(18.0), text_col);
-                } else if store.borrow().ui().file_path.is_none() && !opening {
+                } else if store.borrow().ui().file_path.is_none() && !opening && store.borrow().doc().get("id").and_then(serde_json::Value::as_str) == Some("d_blank") {
                     ui.painter().text(rect.center_bottom() - egui::vec2(0.0, 28.0), egui::Align2::CENTER_CENTER, "Open a drawing with Ctrl+O, or drop one here", egui::FontId::proportional(15.0), faint);
                 }
             };
@@ -381,6 +419,11 @@ impl eframe::App for App {
         let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
         self.shell.env.pointer_over_canvas = over;
         self.shell.overlays(&ctx);
+        let acts = self.files.show(&ctx, &mut self.shell);
+        self.do_acts(acts);
+        if let Some(cpu) = frame.info().cpu_usage {
+            self.files.note_frame(cpu as f64 * 1000.0);
+        }
         // After the canvas has taken the new document (opening one gives it a straight view of its own).
         self.apply_args(&ctx);
         if std::mem::take(&mut self.canvas.wants_open) {

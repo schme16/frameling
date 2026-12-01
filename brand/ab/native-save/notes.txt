@@ -1,0 +1,4 @@
+Each picture is Electron (today's app, Quill turned off) on the left and the native app on the right, same size, same theme, same words.
+new-drawing-dark.png, new-drawing-light.png: File > New. Native has no Yours tab yet, the pixel ways that need artboards are greyed with a note, and the example pictures are drawn by the native renderer.
+unsaved-question-dark.png, unsaved-question-light.png: the "Save changes?" question on Close drawing, Open, New and quitting. Same words, same three buttons, Save under the keyboard; native has no Quill beside it (he is off on the left too).
+recover-dialog-dark.png, recover-dialog-light.png: File > Recover unsaved work with two kept drawings. Native buttons are square-cornered where Electron's are pills; the times follow the computer's language.

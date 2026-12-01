@@ -2,6 +2,7 @@
 
 pub mod canvas;
 pub mod dock;
+pub mod files;
 pub mod host;
 pub mod pen;
 pub mod prefs;

@@ -232,6 +232,11 @@ impl Shell {
         self.say(msg);
     }
 
+    /// Something changed in `prefs` from outside the Preferences window: write them to the file.
+    pub fn prefs_changed(&mut self) {
+        self.save_prefs = true;
+    }
+
     /// A short note at the bottom of the window (`toast`).
     pub fn say(&mut self, msg: String) {
         self.notice = Some((msg, Instant::now()));

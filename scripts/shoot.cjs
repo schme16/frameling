@@ -95,6 +95,8 @@ app.whenReady().then(async () => {
   // A step can open a real .frameling file: {"eval": "__framelingIo.openPath('/abs/path.frameling')"}.
   installIpcStubs(ipcMain, {
     ...(process.env.SHOT_DISPLAY ? { 'app:display': () => JSON.parse(process.env.SHOT_DISPLAY) } : {}),
+    // SHOT_STUBS=/abs/stubs.cjs: a module exporting more stand-ins (a list of kept drawings, say), which win over the defaults.
+    ...(process.env.SHOT_STUBS ? require(process.env.SHOT_STUBS) : {}),
     'files:read': (_e, p) => (typeof p === 'string' && p.endsWith('.frameling') && fs.existsSync(p) ? { bytes: new Uint8Array(fs.readFileSync(p)), path: p } : { error: 'No such file.' }),
   });
   fs.mkdirSync(outDir, { recursive: true });

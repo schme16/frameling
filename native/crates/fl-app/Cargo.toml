@@ -22,6 +22,9 @@ rfd.workspace = true
 pollster.workspace = true
 png.workspace = true
 regex = "1"
+zip.workspace = true
+# The local clock, for "today at 3:50 PM" on the recovery card and the lists.
+jiff = "0.2"
 flate2 = "1"
 # Draws the icons: the same SVG the Electron app uses, rasterised to the pixel size asked for.
 resvg = { version = "0.48", default-features = false }
