@@ -48,7 +48,7 @@ pub fn rows(pc: &mut PageCx, defs: &[&ChoiceDef], choices: &Choices, heading: bo
             last = c.category.clone();
         }
         let answer = choices.remembered_choice(&c.id);
-        let ctl = Control::Select { options: options_for(c, answer.is_some()), value: answer.clone().unwrap_or_default() };
+        let ctl = Control::Select { options: options_for(c, answer.is_some()), value: answer.clone().unwrap_or_default(), max: 220.0 };
         if let Some(Change::Select(v)) = pc.row(&format!("choice.{}", c.id), &c.title, Some(&c.question), Some(ctl), None) {
             changed = Some((c.id.clone(), if v.is_empty() { None } else { Some(v) }));
         }

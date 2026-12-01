@@ -104,13 +104,28 @@ impl<'a, 'b> PageCx<'a, 'b> {
         widgets::intro(self.ui, self.cx, text);
     }
 
+    /// A row of its own shape (the Themes page's mode bar).
+    pub fn row_shaped(&mut self, key: &str, label: &str, hint: Option<&str>, ctl: Option<Control>, shape: widgets::RowShape) -> Option<Change> {
+        let idx = self.said.len();
+        self.said.push(label.to_string());
+        let lit = self.lit_now(idx);
+        let id = self.salt.with(key);
+        // Always with its words under it: this row is part of the page's own layout, not one of the explained settings.
+        let out = widgets::row(self.ui, self.cx, id, &RowText { label, hint, note: None, shape }, true, ctl.as_ref(), true, lit);
+        self.note(out.rect, idx);
+        if out.explain.is_some() {
+            self.explain = out.explain;
+        }
+        out.change
+    }
+
     /// A row. `key` keeps its controls apart from the others'. A row that is `later` is greyed with its note.
     pub fn row(&mut self, key: &str, label: &str, hint: Option<&str>, ctl: Option<Control>, later: Option<&str>) -> Option<Change> {
         let idx = self.said.len();
         self.said.push(label.to_string());
         let lit = self.lit_now(idx);
         let id = self.salt.with(key);
-        let out = widgets::row(self.ui, self.cx, id, &RowText { label, hint, note: later }, self.show_words, ctl.as_ref(), later.is_none(), lit);
+        let out = widgets::row(self.ui, self.cx, id, &RowText { label, hint, note: later, shape: Default::default() }, self.show_words, ctl.as_ref(), later.is_none(), lit);
         self.note(out.rect, idx);
         if out.explain.is_some() {
             self.explain = out.explain;

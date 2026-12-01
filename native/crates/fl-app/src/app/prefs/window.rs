@@ -216,8 +216,9 @@ impl Window {
             }
         });
 
-        let width = (screen.width() - 48.0).min(900.0);
-        let height = (screen.height() - 48.0).min(640.0);
+        // 900 by 640 of room inside, and the one-pixel border goes outside that (`.ui-modal` is content-box), so the box is 902 by 642.
+        let width = (screen.width() - 48.0).min(900.0) + 2.0;
+        let height = (screen.height() - 48.0).min(640.0) + 2.0;
         let rect = Rect::from_center_size(screen.center(), vec2(width, height));
         let radius = metrics.radius + if look == Look::Cosy { 4.0 } else { 0.0 };
         let mut tip: Option<(egui::Pos2, String, String)> = None;
@@ -329,7 +330,7 @@ impl Window {
                 let mut result = None;
                 let _ = reset_top;
                 themed_scroll(&mut child, &pal, scroll_id, |ui| {
-                    ui.add_space(8.0);
+                    ui.add_space(9.0);
                     ui.spacing_mut().item_spacing.y = 0.0;
                     let salt = Id::unique(("prefs", page.id()));
                     let show_words = prefs.show_explanations;

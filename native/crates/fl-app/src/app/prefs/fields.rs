@@ -18,6 +18,7 @@ macro_rules! word_enum {
                     $($name::$var => $word),+
                 }
             }
+            #[allow(dead_code)]
             pub fn from_id(s: &str) -> Option<$name> {
                 match s {
                     $($word => Some($name::$var),)+

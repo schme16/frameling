@@ -20,6 +20,9 @@ pub struct Outcome {
     pub escape_cleared: bool,
 }
 
+/// How far the first line of the text sits above where egui would centre it, so its letters land where the browser puts them.
+const TEXT_UP: f32 = 0.5;
+
 /// Draws the box (inside the row `r`). The arrow keys and Enter are the list's, so they are taken before the box can use them.
 pub fn draw_box(ui: &mut Ui, cx: &mut Cx, r: Rect, query: &mut String, focus: &mut bool, hits: usize, at: &mut usize, id: Id) -> Outcome {
     let m = cx.look.metrics();
@@ -43,12 +46,16 @@ pub fn draw_box(ui: &mut Ui, cx: &mut Cx, r: Rect, query: &mut String, focus: &m
             out.changed = true;
         }
     }
-    let w = (r.width() - 28.0).min(460.0);
-    let box_r = Rect::from_min_size(pos2(r.left() + 14.0, r.center().y - (m.control_h + 1.0) / 2.0), vec2(w, m.control_h + 1.0));
+    let w = (r.width() - 30.0).min(460.0);
+    // `height: var(--ui-control-h)` plus the border on the box, 32 tall in the cosy look.
+    let box_h = m.control_h + 2.0;
+    // 14 of padding inside the window's one-pixel border.
+    let box_r = Rect::from_min_size(pos2(r.left() + 15.0, r.center().y - box_h / 2.0), vec2(w, box_h));
     let p = ui.painter().clone();
     p.rect_filled(box_r, cr(m.radius_small), pal.bg);
     let te = egui::TextEdit::singleline(query).id(id).frame(egui::Frame::NONE).margin(0.0).font(font(cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new("Search settings: dark mode, smoothing, hotkeys...").color(pal.faint)).desired_width(w - 40.0).align(egui::Align2::LEFT_CENTER);
-    let resp = ui.put(Rect::from_min_max(box_r.min + vec2(32.0, 3.0), box_r.max - vec2(8.0, 3.0)), te);
+    // The text starts 33 in (border and `padding-left: 32px`) and sits in the middle of the box.
+    let resp = ui.put(Rect::from_min_max(pos2(box_r.left() + 33.0, box_r.top() + TEXT_UP), pos2(box_r.right() - 9.0, box_r.top() + TEXT_UP + 26.0)), te);
     if *focus {
         // Asked for until it has it: the window's first frame is only for measuring.
         resp.request_focus();
@@ -62,7 +69,8 @@ pub fn draw_box(ui: &mut Ui, cx: &mut Cx, r: Rect, query: &mut String, focus: &m
         // The gold ring sits just outside the box (`outline: 2px solid var(--focus)`).
         p.rect_stroke(box_r, cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Outside);
     }
-    cx.icons.paint_at(ui, "search", pos2(box_r.left() + 16.0, box_r.center().y), 15.0, pal.muted);
+    // `left: 10px` and 15 wide, in the faint colour (`.ui-help-search`).
+    cx.icons.paint_at(ui, "search", pos2(box_r.left() + 17.5, box_r.center().y), 15.0, pal.faint);
     if resp.changed() {
         *at = 0;
         out.changed = true;
