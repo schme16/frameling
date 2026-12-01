@@ -99,6 +99,17 @@ pub fn paint_ruler(env: &mut Env, p: &Painter, c: &GridCtx, ox: f32, top: f32, r
             shade(a, b, if side == crate::app::canvas::onion::Side::Before { bc } else { ac });
         }
     }
+    // A dot on each frame that has a note: filled while one is still open, an empty ring when they are all done.
+    for (fr, n) in fl_doc::notes::frames_with_notes(c.doc) {
+        if (fr as f64) < c.from || (fr as f64) > c.to || (fr as f64) >= c.total {
+            continue;
+        }
+        let centre = pos2(fx(ox, fr as f64, cw) + cw / 2.0 + 0.5, top + h - 1.0 - 3.5);
+        if n.open > 0 {
+            p.circle_filled(centre, 3.0, pal.sunny);
+        }
+        p.circle_stroke(centre, 3.0, Stroke::new(1.0, pal.line));
+    }
     // Ticks: a short one at the end of every frame, a longer one at the end of every fifth.
     let bottom = top + h;
     let (f0, f1) = (c.from.max(0.0) as i64, c.to.min(c.total) as i64);

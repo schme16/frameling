@@ -692,12 +692,12 @@ fn call_pure(d: &mut Draft, cx: &mut Cx, fnname: &str, a: &Args) -> Option<Value
             tidy::shift_in_out(d, a.nn(0), a.nn(1));
             Value::Null
         }
-        "keys.canShift" => {
+        "keys.canShift" | "keys.canShiftProps" => {
             let refs = a.strings(0);
             let r: Vec<&str> = refs.iter().map(String::as_str).collect();
             Value::Bool(retime::can_shift(d.doc(), &r, a.nn(1)))
         }
-        "keys.clampShift" => {
+        "keys.clampShift" | "keys.clampShiftProps" => {
             let refs = a.strings(0);
             let r: Vec<&str> = refs.iter().map(String::as_str).collect();
             fl_doc::jv::num(retime::clamp_shift(d.doc(), &r, a.nn(1)))
@@ -708,12 +708,12 @@ fn call_pure(d: &mut Draft, cx: &mut Cx, fnname: &str, a: &Args) -> Option<Value
             number_or_null(retime::first_frame_of(d.doc(), &r))
         }
         "keys.layersOf" => ids(retime::layers_of_refs(a.strings(0).iter().map(String::as_str))),
-        "keys.removeKeys" => {
+        "keys.removeKeys" | "keys.removePropKeys" => {
             let refs = a.strings(0);
             let r: Vec<&str> = refs.iter().map(String::as_str).collect();
             Value::Bool(retime::remove_keys(d, &r).unwrap_or(false))
         }
-        "keys.retimeKeys" => {
+        "keys.retimeKeys" | "keys.retimePropKeys" => {
             let refs = a.strings(0);
             let r: Vec<&str> = refs.iter().map(String::as_str).collect();
             let how = a.get(1)?;

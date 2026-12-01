@@ -141,6 +141,9 @@ impl App {
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
+        let find_drawing = Rc::new(std::cell::Cell::new(false));
+        dock.plug(Box::new(crate::app::drawings::DrawingsPanel::new(timeline.clone(), hub.clone(), find_drawing.clone())));
+        dock.register_drawings(&mut shell, find_drawing);
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
         if let Some(h) = args.timeline_h {

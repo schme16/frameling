@@ -26,7 +26,7 @@ pub fn step_of(layer: &Value) -> f64 {
 }
 
 /// `writeTrimOf`: puts a trim on a shape (or takes it off).
-fn write_trim_of(sh: &mut Value, t: Option<Value>) {
+pub(super) fn write_trim_of(sh: &mut Value, t: Option<Value>) {
     match s(sh, "type") {
         Some("stroke") => match t {
             Some(t) => set_val(sh, "trim", t),
@@ -107,6 +107,15 @@ pub fn split_cel(doc: &Value, layer: &mut Value, frame: f64, cx: &mut Cx) -> Opt
                             }
                         }
                     }
+                }
+            }
+            // A bones key holds the pose the glide had reached.
+            if s(layer, "kind") == Some("vector") && has(layer, "rig") {
+                let pose = crate::rig::tidy_pose(&crate::rig::rig_pose_at(doc, layer, frame));
+                if pose.as_object().is_some_and(|o| !o.is_empty()) {
+                    set_val(&mut nd, "pose", pose);
+                } else {
+                    del(&mut nd, "pose");
                 }
             }
         }

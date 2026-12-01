@@ -210,7 +210,7 @@ pub fn show(ctx: &Context, pal: &Palette, look: Look, menu: &Menu) -> Outcome {
                         let now: f64 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(sl.percent);
                         let inner = Rect::from_min_size(pos2(slot.left() + 12.0, slot.top() + 4.0), vec2(slot.width() - 24.0, SLIDER_H - 8.0));
                         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
-                        let out = crate::app::controls::slider(&mut child, crate::app::controls::Skin::new(pal, look), ("tl-menu-slider", sl.id.as_str()), &sl.label, now, &crate::app::controls::SliderSpec::new(0.0, 100.0), &format!("{}%", now.round() as i64), true);
+                        let out = crate::app::controls::slider(&mut child, crate::app::controls::Skin::new(pal, look), ("tl-menu-slider", sl.id.as_str()), &sl.label, now, &crate::app::controls::SliderSpec::new(0.0, 100.0).accented(), &format!("{}%", now.round() as i64), true);
                     if let Some(v) = out.value {
                         ui.ctx().data_mut(|d| d.insert_temp(key, v));
                         let (set, v) = (sl.set.clone(), v);

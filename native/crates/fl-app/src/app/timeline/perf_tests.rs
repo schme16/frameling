@@ -1,5 +1,6 @@
-//! How long the panel takes to work the drawing out again after a change, on the made-up 600 frames by 40 layers drawing
-//! (`--perf`). Run with `cargo test -p fl-app --release timeline::perf_tests -- --nocapture` to see the numbers.
+//! How much the panel works out again after a change, on the made-up 600 frames by 40 layers drawing (`--perf`). The check is the
+//! work done (layers worked out again), not the clock, so a busy machine can't fail it. Run with
+//! `cargo test -p fl-app --release timeline::perf_tests -- --nocapture` to see the times too.
 
 use super::*;
 use fl_doc::store::Store;
@@ -7,19 +8,21 @@ use fl_doc::tl::ops::{Behave, Ops};
 use fl_doc::tl::edit::Clash;
 use std::time::Instant;
 
-fn timed(label: &str, panel: &mut TimelinePanel, store: &Store) -> f64 {
+/// Works the panel's view of the document out again and says how many layers that took (the clock is only printed).
+fn worked(label: &str, panel: &mut TimelinePanel, store: &Store) -> u64 {
+    let before = panel.stats.layers_worked;
     let t = Instant::now();
     panel.refresh(store);
-    let ms = t.elapsed().as_secs_f64() * 1000.0;
-    eprintln!("{label}: {ms:.2} ms");
-    ms
+    eprintln!("{label}: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+    panel.stats.layers_worked - before
 }
 
 #[test]
 fn refreshing_after_one_change_is_cheap() {
     let mut store = Store::new(crate::app::canvas::perf_doc::perf_doc(600, 40));
     let mut panel = TimelinePanel::new();
-    let first = timed("the first time (whole drawing)", &mut panel, &store);
+    let first = worked("the first time (whole drawing)", &mut panel, &store);
+    assert_eq!(first, 40, "the first time works every layer out");
     // A stroke: a shape lands in a drawing.
     let did = "d1_5".to_string();
     store.update("Draw stroke", |d| {
@@ -27,7 +30,7 @@ fn refreshing_after_one_change_is_cheap() {
             a.push(serde_json::json!({"id": "s1", "type": "stroke", "points": [{"x": 0, "y": 0, "p": 0.5}], "color": "#000", "size": 4}));
         }
     }, Default::default());
-    let stroke = timed("after a stroke", &mut panel, &store);
+    let stroke = worked("after a stroke", &mut panel, &store);
     // A key drag: a key moves a frame later.
     {
         let mut ops = Ops::new(&mut store, Behave::default());
@@ -36,13 +39,14 @@ fn refreshing_after_one_change_is_cheap() {
         let o = ops.resize_cel(layer, &cel, 3.0, Clash::Push);
         assert!(o.ok, "{:?}", o.reason);
     }
-    let edit = timed("after a key edit", &mut panel, &store);
+    let edit = worked("after a key edit", &mut panel, &store);
     // What was worked out bit by bit is what working it all out gives.
     let mut fresh = TimelinePanel::new();
     fresh.refresh(&store);
     assert!(format!("{:?}", fresh.layout().unwrap()) == format!("{:?}", panel.layout().unwrap()), "the layout kept bit by bit matches the whole one");
-    eprintln!("whole {first:.2}, stroke {stroke:.2}, key edit {edit:.2}");
-    assert!(stroke < 20.0 && edit < 20.0, "an edit should not work the whole drawing out again");
+    eprintln!("layers worked out: whole {first}, stroke {stroke}, key edit {edit}");
+    assert_eq!(stroke, 1, "a stroke in one drawing works only the layer that shows it out again");
+    assert_eq!(edit, 1, "a key edit on one layer works only that layer out again");
 }
 
 #[test]

@@ -80,6 +80,18 @@ impl Dock {
         }));
     }
 
+    /// `timeline.showDrawings` and `timeline.findDrawing` (`clipSightCommands.ts`): bring the Drawings panel forward, the second with the
+    /// cursor in its search box (the panel takes the note `find` leaves when it is drawn).
+    pub fn register_drawings(&self, shell: &mut Shell, find: crate::app::drawings::FindWanted) {
+        let c = Rc::new(Cx { model: self.model.clone(), shared: self.shared.clone() });
+        let show = c.clone();
+        shell.commands.register("timeline.showDrawings", Handler::new(move || show.model.borrow_mut().show_panel("clip-drawings")));
+        shell.commands.register("timeline.findDrawing", Handler::new(move || {
+            find.set(true);
+            c.model.borrow_mut().show_panel("clip-drawings");
+        }));
+    }
+
     pub fn register_commands(&self, shell: &mut Shell) {
         let mk = || Rc::new(Cx { model: self.model.clone(), shared: self.shared.clone() });
         let reg = |shell: &mut Shell, id: &str, h: Handler| shell.commands.register(id, h);
