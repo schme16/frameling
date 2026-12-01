@@ -292,43 +292,29 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, enter: bool, done: &mut Option<
     let (pal, look) = (cx.pal.clone(), cx.look);
     let m = look.metrics();
     let inner = 540.0 - 44.0;
-    egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 6 }).show(ui, |ui| {
+    egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 14, bottom: 12 }).show(ui, |ui| {
         ui.set_width(inner);
-        ui::words(ui, "Canvas size and speed", 800, 17.0, pal.text, look, inner);
-        ui::gap(ui, 12.0);
-        // When the size changes: the page, or everything with it.
-        let cards = [(Mode::Canvas, "Change the page", "Your drawing stays the same size. Space is added or removed around it (canvas size)."), (Mode::Scale, "Scale everything", "Your drawing grows or shrinks with the page (image size).")];
-        let cw = (inner - 8.0) / 2.0;
-        let g0 = ui::measure(ui, cards[0].2, 400, m.fs_small, look, cw - 24.0);
-        let g1 = ui::measure(ui, cards[1].2, 400, m.fs_small, look, cw - 24.0);
-        let ch = 14.0 + 18.0 + g0.size().y.max(g1.size().y) + 12.0;
-        let (row, _) = ui.allocate_exact_size(vec2(inner, ch), Sense::hover());
-        for (i, (mode, title, desc)) in cards.iter().enumerate() {
-            let r = Rect::from_min_size(pos2(row.left() + i as f32 * (cw + 8.0), row.top()), vec2(cw, ch));
-            let resp = ui.interact(r, Id::unique(("page-mode", i)), Sense::click());
-            crate::app::shell::pointer::hand(&resp);
-            let on = fm.mode == *mode;
-            let p = ui.painter();
-            p.rect_filled(r, cr(m.radius_small), if on { pal.chosen_bg.gamma_multiply(0.18) } else if resp.hovered() { pal.hover_bg } else { pal.raised });
-            p.rect_stroke(r, cr(m.radius_small), Stroke::new(if on { 2.0 } else { 1.0 }, if on { pal.chosen_bg } else { pal.line }), StrokeKind::Inside);
-            let t = p.layout_no_wrap(title.to_string(), font(look, 800, m.fs), pal.text);
-            p.galley(pos2(r.left() + 12.0, r.top() + 12.0), t, Color32::PLACEHOLDER);
-            let d = p.layout(desc.to_string(), font(look, 400, m.fs_small), pal.muted, cw - 24.0);
-            p.galley(pos2(r.left() + 12.0, r.top() + 32.0), d, Color32::PLACEHOLDER);
-            if resp.clicked() {
-                fm.mode = *mode;
-            }
-        }
-        ui::gap(ui, 14.0);
+        ui::words(ui, "Canvas size and speed", 800, 16.0, pal.text, look, inner);
+        ui::gap(ui, 8.0);
 
-        // The size fields on the left, where the old page sits on the right.
-        let left_w = inner - 150.0;
+        // Row one: width, the link, height and (when the sizes are in a real unit) the dots per inch, with what they come to under them.
         let fh = 4.0 + 16.0 + m.control_h + 2.0;
-        let rows_h = fh * 2.0 + 10.0 + 40.0;
-        let (area, _) = ui.allocate_exact_size(vec2(inner, rows_h.max(184.0)), Sense::hover());
-        let half = (left_w - 44.0) / 2.0;
-        let wr = Rect::from_min_size(area.min, vec2(half, fh));
-        let hr = Rect::from_min_size(pos2(area.left() + half + 44.0, area.top()), vec2(half, fh));
+        let dpi_on = fm.unit != "px";
+        let (link_w, g) = (28.0, 8.0);
+        let (cols, gaps) = if dpi_on { (3.0, 3.0) } else { (2.0, 2.0) };
+        let cw = (inner - link_w - g * gaps) / cols;
+        let (rw, rh) = fm.result();
+        let mut summary = format!("{rw} x {rh} px");
+        if dpi_on {
+            summary += &format!(", {}", eo::format_size(rw, rh, &fm.unit, fm.dpi));
+        }
+        if fm.size_changed() {
+            summary += &format!(" (was {} x {} px)", fm.doc_w, fm.doc_h);
+        }
+        let sg = ui.painter().layout(summary, font(look, 400, m.fs_small), pal.muted, inner);
+        let (area, _) = ui.allocate_exact_size(vec2(inner, fh + 2.0 + sg.size().y), Sense::hover());
+        let wr = Rect::from_min_size(area.min, vec2(cw, fh));
+        let hr = Rect::from_min_size(pos2(area.left() + cw + g + link_w + g, area.top()), vec2(cw, fh));
         let focus_size = fm.field == Some(PageField::Size) && !fm.focused;
         if field(ui, cx, "w", "Width", &mut fm.w_text, wr, "", focus_size) {
             if let Ok(v) = fm.w_text.trim().parse::<f64>() {
@@ -347,8 +333,18 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, enter: bool, done: &mut Option<
         if focus_size {
             fm.focused = true;
         }
+        if dpi_on {
+            let dr = Rect::from_min_size(pos2(hr.right() + g, area.top()), vec2(cw, fh));
+            if field(ui, cx, "dpi", "Dots per inch (DPI)", &mut fm.dpi_text, dr, "96", false) {
+                if let Ok(v) = fm.dpi_text.trim().parse::<f64>() {
+                    fm.dpi = eo::clean_dpi(Some(v));
+                    fm.w_text = shown(fm.w, &fm.unit, fm.dpi);
+                    fm.h_text = shown(fm.h, &fm.unit, fm.dpi);
+                }
+            }
+        }
         // The link between width and height.
-        let lr = Rect::from_center_size(pos2(area.left() + half + 22.0, area.top() + 4.0 + 16.0 + (m.control_h + 2.0) / 2.0), vec2(28.0, 28.0));
+        let lr = Rect::from_center_size(pos2(area.left() + cw + g + link_w / 2.0, area.top() + 4.0 + 16.0 + (m.control_h + 2.0) / 2.0), vec2(link_w, link_w));
         let lresp = ui.interact(lr, Id::unique("page-link"), Sense::click());
         crate::app::shell::pointer::hand(&lresp);
         {
@@ -368,43 +364,55 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, enter: bool, done: &mut Option<
         if lresp.clicked() {
             fm.link = !fm.link;
         }
-        let mut y = area.top() + fh + 10.0;
-        if fm.unit != "px" {
-            let dr = Rect::from_min_size(pos2(area.left(), y), vec2(half, fh));
-            if field(ui, cx, "dpi", "Dots per inch (DPI)", &mut fm.dpi_text, dr, "96", false) {
-                if let Ok(v) = fm.dpi_text.trim().parse::<f64>() {
-                    fm.dpi = eo::clean_dpi(Some(v));
-                    fm.w_text = shown(fm.w, &fm.unit, fm.dpi);
-                    fm.h_text = shown(fm.h, &fm.unit, fm.dpi);
-                }
+        ui.painter().galley(pos2(area.left(), area.top() + fh + 2.0), sg, Color32::PLACEHOLDER);
+        ui::gap(ui, 10.0);
+
+        // Row two: the page or everything with it, in two stacked choices, beside where the old page sits in the new one with the nine places to keep it.
+        let cards = [(Mode::Canvas, "Change the page", "Your drawing stays the same size. Space is added or removed around it (canvas size)."), (Mode::Scale, "Scale everything", "Your drawing grows or shrinks with the page (image size).")];
+        let (pv, pg, grid_w) = (88.0, 10.0, 60.0);
+        let side_w = pv + pg + grid_w;
+        let col_gap = 14.0;
+        let card_w = inner - side_w - col_gap;
+        let heights: Vec<f32> = cards.iter().map(|c| 8.0 + 18.0 + ui::measure(ui, c.2, 400, m.fs_small, look, card_w - 24.0).size().y + 8.0).collect();
+        let canvas_mode = fm.mode == Mode::Canvas;
+        let caption = format!("Drawing stays at the {} (anchor)", anchor_words(ANCHORS[fm.anchor]));
+        let cap_h = if canvas_mode { ui::measure(ui, &caption, 400, m.fs_small, look, side_w).size().y + 4.0 } else { 0.0 };
+        let cards_h = heights[0] + heights[1] + 6.0;
+        let (row, _) = ui.allocate_exact_size(vec2(inner, cards_h.max(pv + cap_h)), Sense::hover());
+        let mut y = row.top();
+        for (i, (mode, title, desc)) in cards.iter().enumerate() {
+            let r = Rect::from_min_size(pos2(row.left(), y), vec2(card_w, heights[i]));
+            y += heights[i] + 6.0;
+            let resp = ui.interact(r, Id::unique(("page-mode", i)), Sense::click());
+            crate::app::shell::pointer::hand(&resp);
+            let on = fm.mode == *mode;
+            let p = ui.painter();
+            p.rect_filled(r, cr(m.radius_small), if on { pal.chosen_bg.gamma_multiply(0.18) } else if resp.hovered() { pal.hover_bg } else { pal.raised });
+            p.rect_stroke(r, cr(m.radius_small), Stroke::new(if on { 2.0 } else { 1.0 }, if on { pal.chosen_bg } else { pal.line }), StrokeKind::Inside);
+            let t = p.layout_no_wrap(title.to_string(), font(look, 800, m.fs), pal.text);
+            p.galley(pos2(r.left() + 12.0, r.top() + 8.0), t, Color32::PLACEHOLDER);
+            let d = p.layout(desc.to_string(), font(look, 400, m.fs_small), pal.muted, card_w - 24.0);
+            p.galley(pos2(r.left() + 12.0, r.top() + 26.0), d, Color32::PLACEHOLDER);
+            if resp.clicked() {
+                fm.mode = *mode;
             }
-            y += fh + 6.0;
         }
-        let (rw, rh) = fm.result();
-        let mut summary = format!("{rw} x {rh} px");
-        if fm.unit != "px" {
-            summary += &format!(", {}", eo::format_size(rw, rh, &fm.unit, fm.dpi));
-        }
-        if fm.size_changed() {
-            summary += &format!(" (was {} x {} px)", fm.doc_w, fm.doc_h);
-        }
-        let g = ui.painter().layout(summary, font(look, 400, m.fs_small), pal.muted, left_w);
-        ui.painter().galley(pos2(area.left(), y), g, Color32::PLACEHOLDER);
-        // Where the old page sits in the new one, as a small picture, with the nine places to keep it.
-        let pr = Rect::from_min_size(pos2(area.right() - 124.0, area.top()), vec2(120.0, 120.0));
+        let side_x = row.right() - side_w;
+        let side_top = row.top() + ((row.height() - (pv + cap_h)) / 2.0).max(0.0);
+        let pr = Rect::from_min_size(pos2(if canvas_mode { side_x } else { side_x + (side_w - pv) / 2.0 }, side_top), vec2(pv, pv));
         let big = fm.doc_w.max(fm.doc_h).max(rw).max(rh);
-        let k = (120.0 / big) as f32;
-        let (dx, dy) = if fm.mode == Mode::Canvas { eo::anchor_offset(fm.doc_w, fm.doc_h, rw, rh, ANCHORS[fm.anchor]) } else { (0.0, 0.0) };
-        let (ow, oh) = if fm.mode == Mode::Canvas { (fm.doc_w, fm.doc_h) } else { (rw, rh) };
-        let nr = Rect::from_min_size(pos2(pr.left() + (120.0 - rw as f32 * k) / 2.0, pr.top() + (120.0 - rh as f32 * k) / 2.0), vec2(rw as f32 * k, rh as f32 * k));
+        let k = (pv as f64 / big) as f32;
+        let (dx, dy) = if canvas_mode { eo::anchor_offset(fm.doc_w, fm.doc_h, rw, rh, ANCHORS[fm.anchor]) } else { (0.0, 0.0) };
+        let (ow, oh) = if canvas_mode { (fm.doc_w, fm.doc_h) } else { (rw, rh) };
+        let nr = Rect::from_min_size(pos2(pr.left() + (pv - rw as f32 * k) / 2.0, pr.top() + (pv - rh as f32 * k) / 2.0), vec2(rw as f32 * k, rh as f32 * k));
         let or = Rect::from_min_size(pos2(nr.left() + dx as f32 * k, nr.top() + dy as f32 * k), vec2(ow as f32 * k, oh as f32 * k));
         let p = ui.painter();
         p.rect_filled(nr, 0.0, pal.bg);
         p.rect_stroke(nr, 0.0, Stroke::new(1.0, pal.line), StrokeKind::Inside);
         p.rect_filled(or, 0.0, pal.chosen_bg.gamma_multiply(0.35));
         p.rect_stroke(or, 0.0, Stroke::new(1.5, pal.chosen_bg), StrokeKind::Inside);
-        if fm.mode == Mode::Canvas {
-            let ar = Rect::from_min_size(pos2(pr.left() + 30.0, pr.bottom() + 8.0), vec2(60.0, 60.0));
+        if canvas_mode {
+            let ar = Rect::from_min_size(pos2(pr.right() + pg, pr.center().y - grid_w / 2.0), vec2(grid_w, grid_w));
             for (i, a) in ANCHORS.iter().enumerate() {
                 let c = Rect::from_min_size(pos2(ar.left() + (i % 3) as f32 * 20.0, ar.top() + (i / 3) as f32 * 20.0), vec2(20.0, 20.0)).shrink(3.0);
                 let resp = ui.interact(c, Id::unique(("page-anchor", i)), Sense::click());
@@ -417,35 +425,35 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, enter: bool, done: &mut Option<
                     fm.anchor = i;
                 }
             }
+            let cg = ui.painter().layout(caption, font(look, 400, m.fs_small), pal.muted, side_w);
+            ui.painter().galley(pos2(side_x, pr.bottom() + 4.0), cg, Color32::PLACEHOLDER);
         }
-        ui::gap(ui, 4.0);
+        ui::gap(ui, 10.0);
         for n in fm.notes() {
             ui::words(ui, &n, 400, m.fs_small, pal.muted, look, inner);
             ui::gap(ui, 6.0);
         }
-        if fm.mode == Mode::Canvas {
-            ui::words(ui, &format!("Drawing stays at the {} (anchor)", anchor_words(ANCHORS[fm.anchor])), 400, m.fs_small, pal.faint, look, inner);
-            ui::gap(ui, 8.0);
-        }
 
-        // Speed and background.
-        let (row, _) = ui.allocate_exact_size(vec2(inner, fh), Sense::hover());
-        let mut x = row.left();
+        // Row three: speed, the background and see-through, side by side (see-through drops under them only when the window is too narrow).
+        let tick_label = "See-through (transparent)";
+        let tick_w = 24.0 + ui::measure(ui, tick_label, 600, m.fs, look, 1000.0).size().x;
+        let (speed_w, chip_w, hex_w) = (150.0, 30.0, 92.0);
+        let bg_x = if fm.animated { speed_w + 12.0 } else { 0.0 };
+        let tick_x = bg_x + chip_w + 6.0 + hex_w + 14.0;
+        let wraps = tick_x + tick_w > inner;
+        let (row, _) = ui.allocate_exact_size(vec2(inner, fh + if wraps { 26.0 } else { 0.0 }), Sense::hover());
         if fm.animated {
-            let fr = Rect::from_min_size(pos2(x, row.top()), vec2(170.0, fh));
+            let fr = Rect::from_min_size(row.min, vec2(speed_w, fh));
             let focus_fps = fm.field == Some(PageField::Fps) && !fm.focused;
             field(ui, cx, "fps", "Speed (frames per second)", &mut fm.fps_text, fr, "12", focus_fps);
             if focus_fps {
                 fm.focused = true;
             }
-            x += 190.0;
         }
-        let br = Rect::from_min_size(pos2(x, row.top()), vec2(110.0, fh));
-        let enabled = !fm.see;
-        let top = label(ui, cx, br, "Background");
-        let _ = top;
-        let box_r = Rect::from_min_size(pos2(br.left() + 38.0, br.top() + 20.0), vec2(100.0, m.control_h + 2.0));
-        let chip = Rect::from_min_size(pos2(br.left(), br.top() + 20.0), vec2(32.0, m.control_h + 2.0));
+        let br = Rect::from_min_size(pos2(row.left() + bg_x, row.top()), vec2(chip_w + 6.0 + hex_w, fh));
+        label(ui, cx, br, "Background");
+        let chip = Rect::from_min_size(pos2(br.left(), br.top() + 20.0), vec2(chip_w, m.control_h + 2.0));
+        let box_r = Rect::from_min_size(pos2(br.left() + chip_w + 6.0, br.top() + 20.0), vec2(hex_w, m.control_h + 2.0));
         {
             let p = ui.painter();
             if fm.see {
@@ -456,25 +464,27 @@ fn body(ui: &mut Ui, cx: &mut Cx, fm: &mut Form, enter: bool, done: &mut Option<
             p.rect_stroke(chip, cr(m.radius_small), Stroke::new(1.0, pal.line), StrokeKind::Inside);
         }
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
-        if !enabled {
+        if fm.see {
             child.disable();
         }
-        let resp = ui::input(&mut child, cx, Id::unique("page-bg"), &mut fm.bg_text, 100.0, "#ffffff");
+        let resp = ui::input(&mut child, cx, Id::unique("page-bg"), &mut fm.bg_text, hex_w, "#ffffff");
         if resp.changed() && hex_ok(&fm.bg_text) {
             fm.bg = full_hex(&fm.bg_text);
         }
-        ui::gap(ui, 10.0);
-        ui::tick(ui, cx, Id::unique("page-see"), &mut fm.see, "See-through (transparent)", 600, pal.text, m.fs);
-        ui::gap(ui, 6.0);
+        let tick_pos = if wraps { pos2(row.left(), row.top() + fh + 4.0) } else { pos2(row.left() + tick_x, br.top() + 20.0 + (m.control_h + 2.0 - 20.0) / 2.0) };
+        let mut tui = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(tick_pos, vec2(tick_w + 4.0, 24.0))));
+        ui::tick(&mut tui, cx, Id::unique("page-see"), &mut fm.see, tick_label, 600, pal.text, m.fs);
         if !hex_ok(&fm.bg_text) && !fm.see {
+            ui::gap(ui, 4.0);
             ui::words(ui, "Type a colour like #ffffff.", 400, m.fs_small, pal.danger, look, inner);
         }
         if fm.size_changed() && fm.w >= MAX_PAGE - 1.0 {
+            ui::gap(ui, 4.0);
             ui::words(ui, "That's the biggest page Frameling can make.", 400, m.fs_small, pal.muted, look, inner);
         }
     });
     ui::line(ui, &pal, 540.0);
-    egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 12, bottom: 14 }).show(ui, |ui| {
+    egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 10, bottom: 12 }).show(ui, |ui| {
         ui.set_width(inner);
         ui::right_aligned(ui, inner, 36.0, |ui| {
             let label = if fm.size_changed() { if fm.mode == Mode::Canvas { "Change the page" } else { "Scale everything" } } else { "Done" };

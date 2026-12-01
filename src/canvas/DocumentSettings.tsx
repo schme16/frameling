@@ -189,49 +189,49 @@ function DocumentSettings({ close, field }: { close: () => void; field?: Setting
           }
         }}
       >
-        <div className="ds-modes" role="radiogroup" aria-label="When the size changes">
-          <button type="button" role="radio" aria-checked={mode === 'canvas'} data-on={mode === 'canvas'} onClick={() => setMode('canvas')} data-autofocus>
-            <strong>Change the page</strong>
-            <span>Your drawing stays the same size. Space is added or removed around it (canvas size).</span>
+        <div className="ds-fields" data-dpi={unit !== 'px'}>
+          <label className="ui-field">
+            <span>Width</span>
+            <LengthInput px={w} unit={unit} dpi={cleanDpi(dpi)} onPx={setWidth} label="Width" />
+          </label>
+          <button type="button" className="ds-link" aria-pressed={linked} data-on={linked} disabled={mode === 'scale' && pixelArt} onClick={() => setLink(!link)} title={linked ? 'Width and height change together (keep proportions). Press to change them apart.' : 'Width and height change apart. Press to keep proportions.'} aria-label="Keep proportions">
+            <Icon name={linked ? 'link' : 'unlink'} size={16} />
           </button>
-          <button
-            type="button"
-            role="radio"
-            aria-checked={mode === 'scale'}
-            data-on={mode === 'scale'}
-            onClick={() => {
-              setMode('scale');
-              if (pixelArt) setHeight(clampSize((w * doc.height) / doc.width));
-            }}
-          >
-            <strong>Scale everything</strong>
-            <span>Your drawing grows or shrinks with the page (image size).</span>
-          </button>
+          <label className="ui-field">
+            <span>Height</span>
+            <LengthInput px={h} unit={unit} dpi={cleanDpi(dpi)} onPx={setHeight} label="Height" />
+          </label>
+          {unit !== 'px' && (
+            <label className="ui-field" data-tip="Dots per inch (DPI)" data-tip-desc="How many pixels make an inch. 96 matches screens and the web; 300 is sharp for print. The pixels stay the same; only how big it prints changes.">
+              <span>Dots per inch (DPI)</span>
+              <input type="number" min={1} max={10000} value={dpi} onChange={(e) => setDpi(Number(e.target.value))} />
+            </label>
+          )}
+          <p className="ds-px">
+            {result.w} x {result.h} px{unit !== 'px' ? `, ${formatSize(result.w, result.h, unit, cleanDpi(dpi))}` : ''}
+            {sizeChanged ? ` (was ${doc.width} x ${doc.height} px)` : ''}
+          </p>
         </div>
 
-        <div className="ds-size">
-          <div className="ds-fields">
-            <label className="ui-field">
-              <span>Width</span>
-              <LengthInput px={w} unit={unit} dpi={cleanDpi(dpi)} onPx={setWidth} label="Width" />
-            </label>
-            <button type="button" className="ds-link" aria-pressed={linked} data-on={linked} disabled={mode === 'scale' && pixelArt} onClick={() => setLink(!link)} title={linked ? 'Width and height change together (keep proportions). Press to change them apart.' : 'Width and height change apart. Press to keep proportions.'} aria-label="Keep proportions">
-              <Icon name={linked ? 'link' : 'unlink'} size={16} />
+        <div className="ds-choose">
+          <div className="ds-modes" role="radiogroup" aria-label="When the size changes">
+            <button type="button" role="radio" aria-checked={mode === 'canvas'} data-on={mode === 'canvas'} onClick={() => setMode('canvas')} data-autofocus>
+              <strong>Change the page</strong>
+              <span>Your drawing stays the same size. Space is added or removed around it (canvas size).</span>
             </button>
-            <label className="ui-field">
-              <span>Height</span>
-              <LengthInput px={h} unit={unit} dpi={cleanDpi(dpi)} onPx={setHeight} label="Height" />
-            </label>
-            {unit !== 'px' && (
-              <label className="ui-field" data-tip="Dots per inch (DPI)" data-tip-desc="How many pixels make an inch. 96 matches screens and the web; 300 is sharp for print. The pixels stay the same; only how big it prints changes.">
-                <span>Dots per inch (DPI)</span>
-                <input type="number" min={1} max={10000} value={dpi} onChange={(e) => setDpi(Number(e.target.value))} />
-              </label>
-            )}
-            <p className="ds-px">
-              {result.w} x {result.h} px{unit !== 'px' ? `, ${formatSize(result.w, result.h, unit, cleanDpi(dpi))}` : ''}
-              {sizeChanged ? ` (was ${doc.width} x ${doc.height} px)` : ''}
-            </p>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={mode === 'scale'}
+              data-on={mode === 'scale'}
+              onClick={() => {
+                setMode('scale');
+                if (pixelArt) setHeight(clampSize((w * doc.height) / doc.width));
+              }}
+            >
+              <strong>Scale everything</strong>
+              <span>Your drawing grows or shrinks with the page (image size).</span>
+            </button>
           </div>
           <div className="ds-place">
             <Preview doc={doc} w={result.w} h={result.h} mode={onVariation ? 'scale' : mode} anchor={anchor} />
