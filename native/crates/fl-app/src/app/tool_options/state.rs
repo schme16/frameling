@@ -73,6 +73,9 @@ pub struct ToolState {
     save_pen: bool,
     /// Dashes, arrow heads and widths chosen since the window last looked: the picked shapes get them too.
     pub style_reqs: Vec<crate::app::draw::restyle::StyleReq>,
+    /// What the Edit points and Width options asked for, and what the tools in hand show for them.
+    pub gest_acts: Vec<crate::app::draw::gestures::GAct>,
+    pub gest_info: crate::app::draw::gestures::Info,
     /// Mirror drawing: starts off every time, as today's does, so a mirror left on last week does not quietly double a stroke today.
     pub mirror: crate::app::draw::mirror::MirrorSettings,
     /// How strongly the magnetic lasso clings to an edge, 1 to 10 (today's `select.cling`).
@@ -88,13 +91,13 @@ impl ToolState {
         let media_files = config_dir().map(|d| (d.join("soft-paint.json"), d.join("dry-media.json")));
         let read = |p: Option<&PathBuf>| p.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
         let (soft, dry) = (fl_media::settings::clean_soft(&read(media_files.as_ref().map(|f| &f.0))), fl_media::settings::clean_dry(&read(media_files.as_ref().map(|f| &f.1))));
-        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, brush_file, soft, dry, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        ToolState { settings: ToolSettings::from_json(&kept), pen: pen_prefs::load(), fill: FillOptions::default(), pixel: PixelOpts::from_json(&kept), brush: saved.unwrap_or_else(|| starters::all().default_dab.clone()), select: Default::default(), sel_count: 0, brush_file, soft, dry, version: 1, file, media_files, kept, save_pen: true, style_reqs: Vec::new(), gest_acts: Vec::new(), gest_info: Default::default(), mirror: Default::default(), cling: 5.0 }
     }
 
 #[cfg(test)]
     /// Settings that are not saved (tests, pictures).
     pub fn unsaved() -> ToolState {
-        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), mirror: Default::default(), cling: 5.0 }
+        ToolState { settings: ToolSettings::default(), pen: PenSettings::default(), fill: FillOptions::default(), pixel: PixelOpts::default(), brush: starters::all().default_dab.clone(), select: Default::default(), sel_count: 0, brush_file: None, soft: Default::default(), dry: Default::default(), version: 1, file: None, media_files: None, kept: Value::Null, save_pen: false, style_reqs: Vec::new(), gest_acts: Vec::new(), gest_info: Default::default(), mirror: Default::default(), cling: 5.0 }
     }
 
     pub fn set_settings(&mut self, f: impl FnOnce(&mut ToolSettings)) {

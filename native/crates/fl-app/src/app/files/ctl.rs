@@ -54,6 +54,8 @@ pub enum Cmd {
     SendCopy,
     Close,
     Quit,
+    /// Help > Show the welcome screen.
+    Welcome,
 }
 
 /// What waits for the unsaved-changes question, and runs once it is answered.
@@ -238,7 +240,7 @@ impl Files {
 
     /// Hands the file commands to the shell, and the question for a choice that needs the person to answer.
     pub fn register(&self, shell: &mut Shell) {
-        let table: [(&str, Cmd); 11] = [
+        let table: [(&str, Cmd); 12] = [
             ("file.new", Cmd::NewSheet { custom: false }),
             ("file.newCustom", Cmd::NewSheet { custom: true }),
             ("file.openExample", Cmd::Examples),
@@ -250,6 +252,7 @@ impl Files {
             ("file.saveAs", Cmd::SaveAs),
             ("file.sendCopy", Cmd::SendCopy),
             ("file.close", Cmd::Close),
+            ("help.welcome", Cmd::Welcome),
         ];
         for (id, cmd) in table {
             let shared = self.shared.clone();
@@ -437,6 +440,7 @@ impl Files {
             Cmd::SendCopy => self.begin(What::Copy, true, None),
             Cmd::Close => self.guard(After::CloseDrawing, shell, acts),
             Cmd::Quit => self.guard(After::Quit, shell, acts),
+            Cmd::Welcome => self.open_welcome(),
         }
     }
 

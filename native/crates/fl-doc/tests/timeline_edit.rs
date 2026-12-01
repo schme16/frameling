@@ -431,6 +431,72 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             let _ = ops.make_motion(&fl_doc::shape_kinds::ShapeKinds::new(), id, a.s(1), a.n(2), room);
             Value::Null
         }
+        "addAnimation" => {
+            let _ = ops.add_animation();
+            Value::Null
+        }
+        "hideAnimation" => {
+            let _ = ops.hide_animation();
+            Value::Null
+        }
+        "fitPicture" => {
+            ops.fit_picture(a.st(0), a.s(1) == Some("fill"));
+            Value::Null
+        }
+        "resetPicture" => {
+            ops.reset_picture(a.st(0));
+            Value::Null
+        }
+        "showPictureFrom" => {
+            let entry = a.get(2).cloned().unwrap_or(Value::Null);
+            let is_new = !fl_doc::jv::list(ops.store.doc(), "pictures").iter().any(|p| p.get("id") == entry.get("id"));
+            ops.show_picture_from(a.st(0), a.nn(1), entry, is_new);
+            Value::Null
+        }
+        "removePictureFrom" => Value::Bool(ops.remove_picture_from(a.st(0), a.nn(1))),
+        "toggleReference" => {
+            ops.toggle_reference_pictures();
+            Value::Null
+        }
+        "addNote" => {
+            ops.add_note(a.get(0).cloned().unwrap_or(Value::Null));
+            Value::Null
+        }
+        "writeNote" => {
+            ops.write_note(a.st(0), a.st(1));
+            Value::Null
+        }
+        "moveNote" => {
+            ops.move_note(a.st(0), a.nn(1), a.nn(2));
+            Value::Null
+        }
+        "tickNote" => {
+            ops.tick_note(a.st(0), a.b(1));
+            Value::Null
+        }
+        "repinNote" => {
+            ops.repin_note(a.st(0), a.st(1), a.nn(2), a.s(3));
+            Value::Null
+        }
+        "answerNote" => Value::Bool(ops.answer_note(a.st(0), a.st(1), a.s(2), a.nn(3))),
+        "removeNote" => {
+            ops.remove_note(a.st(0));
+            Value::Null
+        }
+        "clearDoneNotes" => Value::from(ops.clear_done_notes() as f64),
+        "drawLine" => {
+            let way = if a.s(0) == Some("off") { fl_doc::tl::trim_ops::DrawWay::Off } else { fl_doc::tl::trim_ops::DrawWay::On };
+            ops.draw_line(way, a.st(1), a.nn(2), &a.strings(3), a.nn(4), a.s(5)).map_or_else(Value::String, |_| Value::Null)
+        }
+        "setTrim" => {
+            let p = a.get(3).cloned().unwrap_or(Value::Null);
+            let patch = fl_doc::tl::trim_ops::TrimPatch { start: p.get("start").and_then(Value::as_f64), end: p.get("end").and_then(Value::as_f64), offset: p.get("offset").and_then(Value::as_f64), order: p.get("order").and_then(Value::as_str).map(String::from) };
+            ops.set_trim(a.st(0), a.nn(1), &a.strings(2), &patch, None).map_or_else(Value::String, |_| Value::Null)
+        }
+        "showWhole" => {
+            ops.show_whole_line(a.st(0), &a.strings(1));
+            Value::Null
+        }
         "makeTween" => {
             let kind = if a.s(2) == Some("shape") { TweenKind::Shape } else { TweenKind::Classic };
             match ops.make_tween(&fl_doc::shape_kinds::ShapeKinds::new(), a.s(0), a.n(1), kind) {
@@ -465,13 +531,24 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             Value::Null
         }
         "swapSymbol" => ops.swap_symbol(a.st(0)).map_or_else(Value::String, |_| Value::Null),
-        "resetTransform" => ops.reset_transform().map_or_else(Value::String, |_| Value::Null),
-        "deleteUnused" => Value::from(ops.delete_unused(a.s(0))),
         "removeTween" => ops.remove_tween(a.s(0), a.n(1)).map_or_else(Value::String, |_| Value::Null),
         "setEase" => {
             let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
             ops.set_ease(&fl_doc::shape_kinds::ShapeKinds::new(), a.get(0).cloned().unwrap(), morph, None).map_or_else(Value::String, |_| Value::Null)
         }
+        "drawMotionPath" | "setMotionPath" => {
+            let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
+            let pts: Vec<Value> = a.get(0).and_then(Value::as_array).cloned().unwrap_or_default();
+            let pts = if op == "drawMotionPath" { fl_doc::tl::symbol_ops::simplify(&pts, 1.5 / a.n(1).unwrap_or(1.0)) } else { pts };
+            ops.set_motion_path(&fl_doc::shape_kinds::ShapeKinds::new(), morph, pts).map_or_else(Value::String, |_| Value::Null)
+        }
+        "pathFromSelection" | "clearMotionPath" => {
+            let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
+            let kinds = fl_doc::shape_kinds::ShapeKinds::new();
+            (if op == "pathFromSelection" { ops.path_from_selection(&kinds, morph) } else { ops.clear_motion_path(&kinds, morph) }).map_or_else(Value::String, |_| Value::Null)
+        }
+        "resetTransform" => ops.reset_transform().map_or_else(Value::String, |_| Value::Null),
+        "deleteUnused" => Value::from(ops.delete_unused(a.s(0))),
         "copyKeys" | "cutKeys" | "pasteKeys" => {
             let f = ops.follow.clone();
             drop(ops);

@@ -45,7 +45,15 @@ fn growing_and_shrinking_shapes_makes_todays_shapes() {
         let ids: HashSet<String> = c["ids"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
         let d = c["d"].as_f64().unwrap();
         let corners = if c["corners"] == "sharp" { Corners::Sharp } else { Corners::Round };
-        let got = offset_shapes_replace(&shapes, &ids, d, corners);
+        let n = std::rc::Rc::new(std::cell::Cell::new(0u64));
+        let count = n.clone();
+        fl_doc::doc::set_uid_source(Some(Box::new(move |p| {
+            count.set(count.get() + 1);
+            format!("{p}u{}", count.get())
+        })));
+        let keep = if c["keep"].as_str() == Some("copy") { super::offset_path::Keep::Copy } else { super::offset_path::Keep::Replace };
+        let got = super::offset_path::offset_shapes(&shapes, &ids, d, corners, keep);
+        fl_doc::doc::set_uid_source(None);
         match (&c["out"], got) {
             (Value::String(w), Err(p)) => assert_eq!(*w == "gone", p == Problem::Gone, "case {i}: problem"),
             (Value::Object(w), Ok(o)) => {
@@ -54,6 +62,7 @@ fn growing_and_shrinking_shapes_makes_todays_shapes() {
                 assert_eq!(o.gone as u64, w["gone"].as_u64().unwrap(), "case {i}: gone");
                 assert_eq!(o.skipped as u64, w["skipped"].as_u64().unwrap(), "case {i}: skipped");
                 close(&Value::Array(o.shapes), &w["shapes"], &format!("case {i}"));
+                assert_eq!(serde_json::json!(o.ids), w["ids"], "case {i}: the shapes to pick");
             }
             (w, g) => panic!("case {i}: want {w}, got ok={}", g.is_ok()),
         }

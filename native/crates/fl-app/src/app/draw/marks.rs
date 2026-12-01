@@ -73,6 +73,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
     }
     let mut own_cursor = false;
     draw.hide_pointer = false;
+    draw.gest_paint(painter, to_win, zoom, store, inks.ink, tool);
     // The snap lines that just lit up.
     for l in &draw.snap_show.lines {
         let (a, b) = match l.axis {

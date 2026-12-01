@@ -50,6 +50,8 @@ pub enum ToolCmd {
     Edit(crate::app::edit::cmds::EditCmd),
     /// Type into this text on the canvas (the Text panel's "Type on the canvas"): the Text tool takes over with the caret at the end.
     TypeInto(String),
+    /// What the options of the Edit points and Width tools asked for (`gestures/`).
+    Gest(super::gestures::GAct),
 }
 
 #[derive(Default)]
@@ -186,13 +188,13 @@ impl Draw {
             }
             // Escape lets go of a lasso left open first, then of the selection.
             ToolCmd::SelectNone => {
-                if !self.cancel_open_lasso() {
+                if !self.cancel_open_lasso() && !self.pen_end_open(cx) && !self.points_key_escape(cx) && !self.width_key_escape(cx) {
                     self.set_selection(cx, Vec::new());
                 }
             }
             // Backspace takes the last corner back from a polygon or lasso left open.
             ToolCmd::Delete => {
-                if !self.back_open_lasso(cx.zoom) {
+                if !self.back_open_lasso(cx.zoom) && !self.pen_back() && !self.points_key_delete(cx) && !self.width_key_delete(cx) {
                     self.delete_selected(cx, "Delete")
                 }
             }
@@ -210,6 +212,7 @@ impl Draw {
             ToolCmd::Style(req) => self.style_selected(cx, &req),
             ToolCmd::Edit(c) => self.run_edit(c, cx),
             ToolCmd::TypeInto(id) => self.type_into(cx, &id),
+            ToolCmd::Gest(a) => self.gest_act(a, cx),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);

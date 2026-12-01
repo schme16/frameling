@@ -17,6 +17,10 @@ pub enum Act {
     Open, ZoomIn, ZoomOut, Fit, Zoom100, Center, Flip, TurnLeft, TurnRight, ResetTurn, Play, PrevFrame, NextFrame, PrevKey, NextKey, FirstFrame, LastFrame, ToggleLoop, TogglePingPong, ToggleOnion, OnionKeysOnly, OnionAcrossClips, EmptyGhost, LightTable, LightTableDrawing, ClearLightTable,
     /// Zoom so each art pixel is 1, 2, 4, 8, 16 or 32 screen pixels (keys 1 to 6 on a pixel layer): the index into `ART_ZOOM_PRESETS`.
     PixelZoom(u8),
+    /// Look through the camera, or back at the whole stage (`camera.lookThrough`).
+    LookThrough,
+    /// Look through the camera while playing (`camera.whilePlaying`).
+    CameraWhilePlaying,
 }
 
 /// `(what it does, id, label, category, default keys, description, help topic, keywords)`: the catalogue's own words.

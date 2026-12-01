@@ -20,6 +20,7 @@ pub mod recovery;
 pub mod saver;
 pub mod sheet;
 pub mod snapshot;
+pub mod template_window;
 pub mod templates;
 pub mod ui;
 pub mod way_art;

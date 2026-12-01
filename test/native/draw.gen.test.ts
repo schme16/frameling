@@ -34,6 +34,19 @@ import { ellipseTool, lineTool, rectTool } from '../../src/tools/shapes';
 import { polygonTool, starTool } from '../../src/tools/polystar';
 import { selectTools } from '../../src/tools/select';
 import { fillTool } from '../../src/tools/fill';
+import { penTool } from '../../src/tools/pen';
+import { pointsTool, resetPointsTool } from '../../src/tools/points';
+import { widthTool, resetWidthTool } from '../../src/tools/width';
+import { activeDrawing } from '../../src/tools/edit';
+import { cameraTool } from '../../src/camera/canvas';
+import { resetShapeBuilder, setBuildMode, shapeBuilderTool } from '../../src/tools/shapeBuilder';
+import { shapeHintTool } from '../../src/symbols/hints';
+import { clearShapeHints } from '../../src/symbols/ops';
+import { pointCount, turnStrokes } from '../../src/geometry/strokeToPath';
+import { editShapes } from '../../src/tools/merge-mode';
+import { applyOffset } from '../../src/tools/offset';
+import { toast } from '../../src/ui/toast';
+import { addCamera, resetView as resetCameraView, stageCamera } from '../../src/camera/ops';
 import { setFillOptions } from '../../src/tools/fill-options';
 import '../../src/tools/edit-commands';
 import { clearClipboard } from '../../src/tools/clipboard';
@@ -101,7 +114,16 @@ type Action =
   | { do: 'ui'; patch: Record<string, unknown> }
   | { do: 'toolSettings'; patch: Record<string, unknown> }
   /** A key the tool in hand gets while a polygon or magnetic lasso is open: Backspace takes a corner back, Enter closes it. */
-  | { do: 'key'; tool: string; key: 'Backspace' | 'Enter' }
+  | { do: 'key'; tool: string; key: 'Backspace' | 'Enter' | 'Escape' | 'Delete' }
+  /** The tool in hand is put down (the canvas calls `leave`): what it held half made is let go of. */
+  | { do: 'leave'; tool: string }
+  /** The camera's actions: add one, put it back to the whole stage, pick it with its tool. */
+  | { do: 'camera'; op: 'add' | 'reset' | 'pick' }
+  /** What the cards do when their button is pressed: copy a bit bigger or smaller, turn brush lines into lines with few points. */
+  | { do: 'hintsClear' }
+  | { do: 'buildMode'; mode: 'join' | 'remove' }
+  | { do: 'offset'; d: number; corners: 'round' | 'sharp' }
+  | { do: 'strokeLine'; smooth: number }
   /** How strongly the magnetic lasso clings (1 to 10). */
   | { do: 'cling'; value: number }
   /** Mirror drawing: the way (`symmetry`: off, h, v, both) and where the lines stand on a vector layer (`vectorAxisX`, `vectorAxisY`; null is the middle). */
@@ -1123,7 +1145,7 @@ function toolScenes(add: (name: string, doc: Doc, actions: Action[]) => void): v
 // ---------------------------------------------------------------------------------------------------------------------
 // Running one
 
-const tools: Record<string, Tool> = { brush: brushTool, pencil: pencilTool, eraser: eraserTool, rect: rectTool, ellipse: ellipseTool, line: lineTool, polygon: polygonTool, star: starTool, fill: fillTool, ...Object.fromEntries(selectTools.map((t) => [t.id, t])) };
+const tools: Record<string, Tool> = { brush: brushTool, pencil: pencilTool, eraser: eraserTool, rect: rectTool, ellipse: ellipseTool, line: lineTool, polygon: polygonTool, star: starTool, fill: fillTool, pen: penTool, points: pointsTool, width: widthTool, camera: cameraTool, 'shape-hints': shapeHintTool, 'shape-builder': shapeBuilderTool, ...Object.fromEntries(selectTools.map((t) => [t.id, t])) };
 
 function ctxFor(zoom: number, hints: string[]): ToolContext {
   return { zoom, requestOverlay: () => {}, hint: (m) => void hints.push(m) };
@@ -1162,6 +1184,9 @@ async function runScene(sc: Scene) {
   setHistorySteps(300);
   resetPen();
   resetToolSettings();
+  resetPointsTool();
+  resetWidthTool();
+  resetShapeBuilder();
   setPixelSettings({ symmetry: 'off', vectorAxisX: null, vectorAxisY: null });
   setSelectSettings({ cling: 5 });
   forgetLastVectorEnd();
@@ -1206,6 +1231,42 @@ async function runScene(sc: Scene) {
           tools[a.tool].onKey?.({ key: a.key } as KeyboardEvent, ctxFor(1, hints));
           break;
         }
+        case 'buildMode':
+          setBuildMode(a.mode);
+          break;
+        case 'hintsClear':
+          clearShapeHints();
+          break;
+        case 'offset':
+          applyOffset(a.d, a.corners);
+          break;
+        case 'strokeLine': {
+          const sel = new Set(s.get().ui.selection);
+          const drawing = activeDrawing();
+          const picked = new Set((drawing && drawing.kind === 'vector' ? drawing.shapes : []).filter((x) => sel.has(x.id) && x.type === 'stroke').map((x) => x.id));
+          const made = turnStrokes(drawing && drawing.kind === 'vector' ? drawing.shapes : [], picked, a.smooth);
+          const after = made.shapes.filter((x) => picked.has(x.id)).reduce((n, x) => n + pointCount(x), 0);
+          const r = editShapes('Turn into an editable line', (shapes) => {
+            const out = turnStrokes(shapes, picked, a.smooth);
+            return out.changed ? out.shapes : null;
+          });
+          if (r === 'ok') {
+            s.setUi({ tool: 'points' });
+            toast(`Now ${picked.size === 1 ? 'a line' : `${picked.size} lines`} with ${after} points. Drag them to reshape.`, { action: { label: 'Undo', run: () => s.undo() } });
+          }
+          break;
+        }
+        case 'camera':
+          if (a.op === 'add') addCamera();
+          else if (a.op === 'reset') resetCameraView();
+          else {
+            const cam = stageCamera();
+            if (cam) s.setUi({ activeLayerId: cam.id, tool: 'camera' });
+          }
+          break;
+        case 'leave':
+          tools[a.tool].leave?.(ctxFor(1, hints));
+          break;
         case 'cling':
           setSelectSettings({ cling: a.value });
           break;
@@ -1258,6 +1319,300 @@ async function runScene(sc: Scene) {
   return { name: sc.name, doc: sc.doc, actions: sc.actions, after };
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// The point-by-point tools (src/tools/pen.ts and its companions): their own golden, `scenes-tools.json.gz`
+
+function restScenes(): Scene[] {
+  const out: Scene[] = [];
+  const add = (name: string, doc: Doc, actions: Action[]) => out.push({ name, doc, actions });
+  const ck = (x: number, y: number, t: number, extra: Partial<Ptr> = {}): Ptr[] => [mouse(x, y, t, extra), mouse(x, y, t + 4, extra)];
+  const pull = (x: number, y: number, x1: number, y1: number, t: number, extra: Partial<Ptr> = {}): Ptr[] => [mouse(x, y, t, extra), mouse((x + x1) / 2, (y + y1) / 2, t + 4, extra), mouse(x1, y1, t + 8, extra), mouse(x1, y1, t + 12, extra)];
+  const blank = (id: string) => mkDoc({ id });
+  const filled = { do: 'ui' as const, patch: { fillColor: '#ff8800', strokeOn: true, color: '#223344' } };
+
+  // The pen: corners, curves, closing, and the keys that finish or take a point back.
+  add('pen-open-line', blank('d-pen1'), [
+    { do: 'stroke', tool: 'pen', ptrs: ck(60, 200, 0) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(140, 120, 500) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(220, 190, 1000) },
+    { do: 'key', tool: 'pen', key: 'Enter' },
+    { do: 'undo' },
+    { do: 'redo' },
+  ]);
+  add('pen-closed-shape', blank('d-pen2'), [
+    filled,
+    { do: 'stroke', tool: 'pen', ptrs: ck(60, 60, 0) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(200, 60, 500) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(200, 160, 1000) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(60, 160, 1500) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(61, 61, 2000) },
+    { do: 'undo' },
+  ]);
+  add('pen-curves-and-alt', blank('d-pen3'), [
+    filled,
+    { do: 'stroke', tool: 'pen', ptrs: pull(50, 220, 90, 160, 0) },
+    { do: 'stroke', tool: 'pen', ptrs: pull(180, 90, 230, 90, 500) },
+    { do: 'stroke', tool: 'pen', ptrs: pull(320, 220, 340, 270, 1000, { alt: true }) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(180, 250, 1500) },
+    { do: 'stroke', tool: 'pen', ptrs: pull(52, 221, 20, 250, 2000) },
+  ]);
+  add('pen-shift-45-and-tiny-drag', blank('d-pen4'), [
+    { do: 'stroke', tool: 'pen', ptrs: ck(100, 100, 0) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(190, 120, 500, { shift: true }) },
+    { do: 'stroke', tool: 'pen', ptrs: [mouse(250, 200, 1000), mouse(251, 201, 1004), mouse(251, 201, 1008)] },
+    { do: 'key', tool: 'pen', key: 'Escape' },
+  ]);
+  add('pen-back-a-point', blank('d-pen5'), [
+    { do: 'stroke', tool: 'pen', ptrs: ck(60, 60, 0) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(160, 60, 500) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(160, 160, 1000) },
+    { do: 'key', tool: 'pen', key: 'Backspace' },
+    { do: 'stroke', tool: 'pen', ptrs: ck(60, 160, 1500) },
+    { do: 'key', tool: 'pen', key: 'Backspace' },
+    { do: 'key', tool: 'pen', key: 'Backspace' },
+    { do: 'key', tool: 'pen', key: 'Backspace' },
+    { do: 'key', tool: 'pen', key: 'Enter' },
+  ]);
+  add('pen-double-click-and-last-point', blank('d-pen6'), [
+    { do: 'stroke', tool: 'pen', ptrs: ck(40, 40, 0) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(140, 90, 600) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(140, 90, 700) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(40, 140, 2000) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(140, 190, 2600) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(141, 191, 4000) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(300, 40, 6000) },
+    { do: 'leave', tool: 'pen' },
+  ]);
+  add('pen-needs-a-colour', blank('d-pen7'), [
+    { do: 'ui', patch: { fillColor: null, strokeOn: false } },
+    { do: 'stroke', tool: 'pen', ptrs: ck(60, 60, 0) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(160, 60, 500) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(160, 160, 1000) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(61, 61, 1500) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(70, 200, 2000) },
+    { do: 'stroke', tool: 'pen', ptrs: ck(170, 200, 2500) },
+    { do: 'key', tool: 'pen', key: 'Enter' },
+  ]);
+  add('pen-on-a-locked-layer', mkDoc({ id: 'd-pen8', layers: [{ id: 'L1', name: 'Layer 1', kind: 'vector', visible: true, locked: true, opacity: 1, cels: [] }] }), [
+    { do: 'stroke', tool: 'pen', ptrs: ck(60, 60, 0) },
+  ]);
+
+  // Edit points: pick a shape, drag a point or a handle, add a point on the line, switch corner and smooth, delete.
+  const curvy = {
+    id: 'cv1',
+    type: 'path',
+    paths: [{ closed: false, points: [{ x: 60, y: 200 }, { x: 160, y: 80, c1: { x: 80, y: 120 }, c2: { x: 120, y: 60 } }, { x: 260, y: 200, c1: { x: 200, y: 100 }, c2: { x: 230, y: 160 } }, { x: 340, y: 120 }] }],
+    fill: null,
+    stroke: { color: '#223344', width: 6, join: 'round', cap: 'round' },
+    opacity: 1,
+  };
+  const tri = outlineBox('tri1', 40, 40, 80, 60, { fill: '#ffcc00' });
+  const paint = { id: 'pn1', type: 'fill', paths: [{ closed: true, points: [{ x: 220, y: 230 }, { x: 300, y: 230 }, { x: 300, y: 280 }, { x: 220, y: 280 }] }], color: '#33aa55', opacity: 1 };
+  const brushLine = stroke('st1', 30, 260, 130, 270);
+  const shapesDoc = (id: string, extra: unknown[] = []) => withShapes(id, [curvy, tri, paint, brushLine, ...extra]);
+  add('points-pick-drag-and-undo', shapesDoc('d-pt1'), [
+    { do: 'stroke', tool: 'points', ptrs: click(100, 140) },
+    { do: 'stroke', tool: 'points', ptrs: click(100, 142) },
+    { do: 'stroke', tool: 'points', ptrs: drag(160, 80, 175, 60, {}, 6) },
+    { do: 'undo' },
+    { do: 'redo' },
+    { do: 'stroke', tool: 'points', ptrs: drag(200, 100, 215, 120, {}, 5) },
+    { do: 'stroke', tool: 'points', ptrs: drag(215, 120, 205, 80, { alt: true }, 5) },
+    { do: 'key', tool: 'points', key: 'Escape' },
+    { do: 'key', tool: 'points', key: 'Escape' },
+  ]);
+  add('points-add-toggle-delete', shapesDoc('d-pt2'), [
+    { do: 'stroke', tool: 'points', ptrs: click(60, 200) },
+    { do: 'stroke', tool: 'points', ptrs: click(60, 200) },
+    { do: 'stroke', tool: 'points', ptrs: drag(260, 200, 262, 205, { alt: true }, 3) },
+    { do: 'stroke', tool: 'points', ptrs: drag(160, 80, 160, 80, { alt: true }, 2) },
+    { do: 'stroke', tool: 'points', ptrs: drag(300, 165, 310, 190, {}, 5) },
+    { do: 'key', tool: 'points', key: 'Delete' },
+    { do: 'undo' },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'points', ptrs: click(340, 120) },
+    { do: 'key', tool: 'points', key: 'Backspace' },
+    { do: 'key', tool: 'points', key: 'Backspace' },
+    { do: 'key', tool: 'points', key: 'Backspace' },
+  ]);
+  add('points-shapes-paint-and-refusals', shapesDoc('d-pt3'), [
+    { do: 'stroke', tool: 'points', ptrs: click(80, 40) },
+    { do: 'stroke', tool: 'points', ptrs: drag(120, 40, 150, 30, {}, 4) },
+    { do: 'stroke', tool: 'points', ptrs: click(40, 100) },
+    { do: 'key', tool: 'points', key: 'Delete' },
+    { do: 'key', tool: 'points', key: 'Delete' },
+    { do: 'key', tool: 'points', key: 'Delete' },
+    { do: 'stroke', tool: 'points', ptrs: click(260, 230) },
+    { do: 'stroke', tool: 'points', ptrs: drag(300, 280, 320, 290, {}, 4) },
+    { do: 'stroke', tool: 'points', ptrs: click(80, 265) },
+    { do: 'stroke', tool: 'points', ptrs: click(380, 20) },
+  ]);
+
+  // The Width tool: pick a line, drag its edge, add a stop along it, slide one, take one away.
+  const inkLine = (id: string, widths?: unknown) => ({
+    id,
+    type: 'path',
+    paths: [{ closed: false, points: [{ x: 60, y: 100 }, { x: 340, y: 100 }] }],
+    fill: null,
+    stroke: { color: '#112233', width: 10, join: 'round', cap: 'round', ...(widths ? { widths } : {}) },
+    opacity: 1,
+  });
+  const widthDoc = (id: string) => withShapes(id, [inkLine('wl1', [{ at: 0, w: 1 }, { at: 0.5, w: 2 }, { at: 1, w: 0.3 }]), { ...inkLine('wl2'), id: 'wl2', paths: [{ closed: false, points: [{ x: 60, y: 200 }, { x: 340, y: 200 }] }] }, tri, brushLine]);
+  add('width-drag-a-stop', widthDoc('d-wd1'), [
+    { do: 'stroke', tool: 'width', ptrs: click(100, 100) },
+    { do: 'stroke', tool: 'width', ptrs: drag(200, 100, 200, 130, {}, 5) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'width', ptrs: drag(130, 100, 130, 80, {}, 5) },
+    { do: 'stroke', tool: 'width', ptrs: drag(200, 100, 260, 100, { shift: true }, 5) },
+    { do: 'stroke', tool: 'width', ptrs: click(260, 100, { alt: true }) },
+    { do: 'key', tool: 'width', key: 'Escape' },
+    { do: 'key', tool: 'width', key: 'Escape' },
+  ]);
+  add('width-add-on-even-and-delete', widthDoc('d-wd2'), [
+    { do: 'stroke', tool: 'width', ptrs: click(100, 200) },
+    { do: 'stroke', tool: 'width', ptrs: drag(200, 200, 200, 230, {}, 5) },
+    { do: 'stroke', tool: 'width', ptrs: drag(120, 200, 120, 170, {}, 4) },
+    { do: 'key', tool: 'width', key: 'Delete' },
+    { do: 'key', tool: 'width', key: 'Delete' },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'width', ptrs: click(100, 100) },
+    { do: 'stroke', tool: 'width', ptrs: click(300, 100) },
+  ]);
+  add('width-refusals', widthDoc('d-wd3'), [
+    { do: 'stroke', tool: 'width', ptrs: click(80, 40) },
+    { do: 'stroke', tool: 'width', ptrs: click(80, 265) },
+    { do: 'stroke', tool: 'width', ptrs: click(380, 20) },
+  ]);
+
+  // The camera: add one, pan, zoom and turn it with the tool, on another frame, through the lens, and put it back.
+  add('camera-add-and-move', blank('d-cam1'), [
+    { do: 'stroke', tool: 'camera', ptrs: drag(100, 100, 120, 110, {}, 3) },
+    { do: 'camera', op: 'add' },
+    { do: 'camera', op: 'add' },
+    { do: 'stroke', tool: 'camera', ptrs: drag(200, 150, 240, 170, {}, 5) },
+    { do: 'stroke', tool: 'camera', ptrs: drag(240, 190, 140, 150, {}, 5) },
+    { do: 'stroke', tool: 'camera', ptrs: drag(160, -26, 260, -10, {}, 5) },
+    { do: 'stroke', tool: 'camera', ptrs: drag(160, -26, 260, -10, { shift: true }, 5) },
+    { do: 'undo' },
+    { do: 'camera', op: 'reset' },
+    { do: 'undo' },
+  ]);
+  add('camera-keys-locked-and-picked', blank('d-cam2'), [
+    { do: 'camera', op: 'add' },
+    { do: 'ui', patch: { frame: 8 } },
+    { do: 'stroke', tool: 'camera', ptrs: drag(200, 150, 220, 150, {}, 4) },
+    { do: 'ui', patch: { frame: 14 } },
+    { do: 'stroke', tool: 'camera', ptrs: drag(200, 150, 250, 180, {}, 4) },
+    { do: 'ui', patch: { frame: 11 } },
+    { do: 'stroke', tool: 'camera', ptrs: drag(200, 150, 190, 130, {}, 4) },
+    { do: 'ui', patch: { frame: 0, tool: 'brush' } },
+    { do: 'camera', op: 'pick' },
+    { do: 'camera', op: 'reset' },
+  ]);
+  add('camera-through-the-lens', blank('d-cam3'), [
+    { do: 'camera', op: 'add' },
+    { do: 'stroke', tool: 'camera', ptrs: drag(400, 300, 300, 220, {}, 4) },
+    { do: 'view', patch: { throughCamera: true } },
+    { do: 'stroke', tool: 'camera', ptrs: drag(200, 150, 240, 170, {}, 5) },
+    { do: 'stroke', tool: 'camera', ptrs: drag(200, 150, 200, 190, { shift: true }, 5) },
+    { do: 'stroke', tool: 'camera', ptrs: drag(200, 150, 260, 150, { alt: true }, 5) },
+  ]);
+
+  // Copy a bit bigger or smaller, and turn brush lines into lines with few points: what the cards do when their button is pressed.
+  const roundBox = outlineBox('ob1', 100, 80, 120, 80, { fill: '#33aa55' });
+  add('offset-card-copy-and-replace', withShapes('d-off1', [roundBox, curvy, brushLine]), [
+    { do: 'offset', d: 8, corners: 'round' },
+    { do: 'ui', patch: { selection: ['ob1'] } },
+    { do: 'offset', d: 8, corners: 'round' },
+    { do: 'undo' },
+    { do: 'offset', d: -10, corners: 'sharp' },
+    { do: 'offset', d: -90, corners: 'round' },
+    { do: 'choice', id: 'shapes.offsetKeep', value: 'replace' },
+    { do: 'ui', patch: { selection: ['ob1', 'cv1'] } },
+    { do: 'offset', d: 5, corners: 'sharp' },
+    { do: 'ui', patch: { selection: ['st1'] } },
+    { do: 'offset', d: 5, corners: 'round' },
+    { do: 'ui', patch: { selection: [] } },
+    { do: 'offset', d: 5, corners: 'round' },
+  ]);
+  add('stroke-line-card', withShapes('d-sl1', [brushLine, stroke('st2', 60, 160, 300, 220), roundBox]), [
+    { do: 'strokeLine', smooth: 0.6 },
+    { do: 'ui', patch: { selection: ['ob1'] } },
+    { do: 'strokeLine', smooth: 0.6 },
+    { do: 'ui', patch: { selection: ['st1'], tool: 'brush' } },
+    { do: 'strokeLine', smooth: 0.2 },
+    { do: 'undo' },
+    { do: 'ui', patch: { selection: ['st1', 'st2'] } },
+    { do: 'strokeLine', smooth: 1 },
+  ]);
+
+  // Shape hints on a morph: add on the first key, drag their twins on the last, take one away, clear them all, and the ways it says no.
+  const morphDoc = (id: string, locked = false) => {
+    const d = mkDoc({
+      id,
+      cels: [{ id: 'c1', start: 0, length: 6, drawingId: 'ma', tween: { kind: 'shape', ease: 'linear' } }, { id: 'c2', start: 6, length: 6, drawingId: 'mb' }],
+      drawings: { ma: { id: 'ma', kind: 'vector', shapes: [outlineBox('ma1', 40, 40, 100, 80, { fill: '#ff8800' })] }, mb: { id: 'mb', kind: 'vector', shapes: [outlineBox('mb1', 60, 60, 140, 100, { fill: '#ff8800' })] } },
+    });
+    if (locked) (d.layers[0] as unknown as { locked: boolean }).locked = true;
+    return d;
+  };
+  add('hints-add-drag-and-clear', morphDoc('d-hint1'), [
+    { do: 'stroke', tool: 'shape-hints', ptrs: click(60, 40) },
+    { do: 'stroke', tool: 'shape-hints', ptrs: drag(140, 80, 150, 90, {}, 4) },
+    { do: 'stroke', tool: 'shape-hints', ptrs: click(60, 40, { alt: true }) },
+    { do: 'undo' },
+    { do: 'ui', patch: { frame: 3 } },
+    { do: 'stroke', tool: 'shape-hints', ptrs: click(100, 100) },
+    { do: 'ui', patch: { frame: 6 } },
+    { do: 'stroke', tool: 'shape-hints', ptrs: click(100, 100) },
+    { do: 'stroke', tool: 'shape-hints', ptrs: drag(60, 60, 80, 70, {}, 4) },
+    { do: 'stroke', tool: 'shape-hints', ptrs: drag(200, 110, 190, 150, {}, 4) },
+    { do: 'ui', patch: { frame: 0 } },
+    { do: 'hintsClear' },
+    { do: 'undo' },
+    { do: 'hintsClear' },
+    { do: 'hintsClear' },
+  ]);
+  add('hints-refusals', morphDoc('d-hint2', true), [
+    { do: 'stroke', tool: 'shape-hints', ptrs: click(60, 40) },
+    { do: 'hintsClear' },
+  ]);
+  add('hints-no-morph', withShapes('d-hint3', [roundBox]), [
+    { do: 'stroke', tool: 'shape-hints', ptrs: click(100, 80) },
+    { do: 'hintsClear' },
+  ]);
+
+  // The Shape builder: drag across the bits where shapes overlap to join them, Alt-drag to take them away.
+  const bA = outlineBox('bA', 40, 40, 100, 80, { fill: '#ff8800', stroke: null });
+  const bB = outlineBox('bB', 100, 70, 100, 80, { fill: '#3366cc', stroke: null });
+  const bC = outlineBox('bC', 160, 40, 80, 60, { fill: '#33aa55', stroke: null });
+  const builderDoc = (id: string) => withShapes(id, [bA, bB, bC]);
+  add('builder-join-and-remove', builderDoc('d-bld1'), [
+    { do: 'stroke', tool: 'shape-builder', ptrs: drag(60, 60, 180, 130, {}, 12) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'shape-builder', ptrs: click(120, 100) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'shape-builder', ptrs: drag(110, 100, 130, 100, { alt: true }, 4) },
+    { do: 'undo' },
+    { do: 'stroke', tool: 'shape-builder', ptrs: drag(60, 60, 100, 60, { shift: true }, 4) },
+    { do: 'stroke', tool: 'shape-builder', ptrs: drag(30, 30, 20, 20, {}, 3) },
+    { do: 'stroke', tool: 'shape-builder', ptrs: click(300, 250) },
+  ]);
+  add('builder-mode-look-and-picked', builderDoc('d-bld2'), [
+    { do: 'buildMode', mode: 'remove' },
+    { do: 'stroke', tool: 'shape-builder', ptrs: drag(110, 100, 130, 100, {}, 4) },
+    { do: 'stroke', tool: 'shape-builder', ptrs: drag(60, 60, 60, 60.5, { alt: true }, 3) },
+    { do: 'buildMode', mode: 'join' },
+    { do: 'choice', id: 'shapes.buildLook', value: 'bottom' },
+    ...[bA, bB].map(() => ({ do: 'undo' as const })),
+    { do: 'ui', patch: { selection: ['bA', 'bB'] } },
+    { do: 'stroke', tool: 'shape-builder', ptrs: drag(60, 60, 180, 130, {}, 10) },
+    { do: 'ui', patch: { selection: ['bA'] } },
+    { do: 'stroke', tool: 'shape-builder', ptrs: click(100, 100) },
+  ]);
+  return out;
+}
+
 describe('native draw goldens', () => {
   beforeAll(() => {
     setChoiceAsker(null);
@@ -1272,6 +1627,9 @@ describe('native draw goldens', () => {
     const all: Awaited<ReturnType<typeof runScene>>[] = [];
     for (const sc of scenes()) all.push(await runScene(sc));
     writeFileSync(join(OUT, 'scenes.json.gz'), gzipSync(Buffer.from(JSON.stringify({ scenes: all })), { level: 9 }));
+    const rest: Awaited<ReturnType<typeof runScene>>[] = [];
+    for (const sc of restScenes()) rest.push(await runScene(sc));
+    writeFileSync(join(OUT, 'scenes-tools.json.gz'), gzipSync(Buffer.from(JSON.stringify({ scenes: rest })), { level: 9 }));
     // Guards: the scenes did something (strokes landed, steps were made, the refusals said why).
     const by = (n: string) => all.find((s) => s.name === n)!;
     const shapesOf = (s: Awaited<ReturnType<typeof runScene>>) => Object.values((s.after[s.after.length - 1] as { doc: Doc }).doc.drawings).flatMap((d) => (d as { shapes: unknown[] }).shapes ?? []);

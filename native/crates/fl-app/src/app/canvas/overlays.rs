@@ -187,8 +187,6 @@ struct GuideDrag {
 /// Things the commands ask the canvas for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Todo {
-    /// Show every artboard at once.
-    FitBoards,
 }
 
 pub struct Overlays {
@@ -258,14 +256,6 @@ pub fn register(commands: &mut crate::app::shell::commands::CommandTable, overla
     // Tile mode: the page repeated on every side.
     let (a, b) = (opts.clone(), opts.clone());
     commands.register("tiles.tileMode", Handler::new(move || { let mut o = a.get(); o.tile_mode = !o.tile_mode; a.set(o); }).checked(move || b.get().tile_mode));
-    // Fit all artboards: only at the top level, with more than one board.
-    let (todo, b) = (overlays.todo.clone(), store.clone());
-    commands.register(
-        "artboards.fitAll",
-        Handler::new(move || todo.borrow_mut().push(Todo::FitBoards)).enabled(move || {
-            b.try_borrow().map(|s| !s.doc().get("editing").and_then(Value::as_array).is_some_and(|e| !e.is_empty()) && super::boards::has_artboards(s.doc())).unwrap_or(false)
-        }),
-    );
     let (a, b) = (store.clone(), store.clone());
     commands.register(
         "view.clearGuides",
@@ -441,7 +431,6 @@ impl Overlays {
         }
         for t in std::mem::take(&mut *self.todo.borrow_mut()) {
             match t {
-                Todo::FitBoards => canvas.fit_boards(store),
             }
         }
         let (dw, dh) = (store.doc().get("width").and_then(Value::as_f64).unwrap_or(1.0), store.doc().get("height").and_then(Value::as_f64).unwrap_or(1.0));

@@ -19,6 +19,7 @@ pub mod panel;
 pub mod rects;
 pub mod right;
 pub mod screens;
+pub mod share;
 pub mod state;
 pub mod timeline_panel;
 pub mod tip;

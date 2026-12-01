@@ -11,6 +11,7 @@ mod pixel;
 pub mod line_cmds;
 mod select_ui;
 pub mod mirror_ui;
+mod gest_ui;
 mod media;
 mod preview;
 mod shapes;
@@ -150,13 +151,20 @@ impl ToolOptionsPanel {
                 let _ = pixel_size;
                 controls::tip(ui, s, "This layer is a pixel layer. The brush, the pencil and the eraser for pixels, with their sizes and shapes, come to the native app with the pixel work.");
             }
-            "rect" | "ellipse" | "line" | "polygon" | "star" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
+            "rect" | "ellipse" | "line" | "polygon" | "star" | "pen" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
             "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             id if media::handles(id) => self.media(ui, cx, s, id, pixel),
             "text" if !pixel => self.text(ui, cx, s),
             "text" => self.pixel_text(ui, s),
             id if crate::app::rig::handles_tool(id) && self.rig.is_some() => crate::app::rig::options::show(ui, cx, s, id, self.rig.as_ref().unwrap()),
             "repeat" => controls::tip(ui, s, "Drag a ring\u{2019}s centre, a mirror line or a grid\u{2019}s step on the page, and every copy follows. Click a shape to see its repeat. Hold Ctrl to let go of snapping, and Shift to turn a mirror line in steps of 15 degrees. The Repeat section changes the same numbers with boxes."),
+            "points" if !pixel => self.points_options(ui, cx, s),
+            "width" if !pixel => self.width_options(ui, s),
+            "shape-builder" if !pixel => self.builder_options(ui, s),
+            "notes" => self.notes_options(ui, s),
+            "zoom" => self.zoom_options(ui, cx, s),
+            "camera" => self.camera_options(ui, cx, s),
+            "motion-path" => controls::tip(ui, s, "Draw the line the in-betweens travel along. Lift the pen and they follow it. Pick \"Follow the selected line\" instead to use a line you already drew."),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),
             _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil, the eraser, the shapes, the paint bucket and the eyedropper are the ones here so far."),

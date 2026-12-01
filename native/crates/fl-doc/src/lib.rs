@@ -1,6 +1,7 @@
 //! The document while it is being edited: the store with Undo and Redo (`src/core/store.ts`), the recipe draft that
 //! records what a change did (immer's job in TypeScript), and keeping the selection across keys. No GPU, no UI.
 
+pub mod animation;
 pub mod choices;
 pub mod doc;
 pub mod draft;

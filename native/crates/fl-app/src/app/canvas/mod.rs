@@ -16,6 +16,7 @@ pub mod compose;
 pub mod ctl;
 pub mod dab_overlay;
 pub mod extras;
+pub mod grid_settings;
 pub mod keys;
 pub mod load;
 pub mod perf_doc;
@@ -262,6 +263,11 @@ impl CanvasView {
     /// Puts the canvas's commands in the registry, so the palette and the menus have them.
     pub fn register(&self, reg: &fl_doc::registry::Registry) {
         commands::register(reg, &self.queue, &self.shared);
+    }
+
+    /// The things the camera commands need of the canvas: where to leave what they ask, and what they read their ticks from.
+    pub fn handles(&self) -> (commands::Queue, Rc<commands::Shared>) {
+        (self.queue.clone(), self.shared.clone())
     }
 
     /// Asks for a command to be carried out on the next frame (what a palette or menu does through the registry).
@@ -539,6 +545,11 @@ impl CanvasView {
             Act::TurnLeft => self.set_turn(store, turned_by(&self.turn, -1)),
             Act::TurnRight => self.set_turn(store, turned_by(&self.turn, 1)),
             Act::ResetTurn => self.set_turn(store, NO_TURN),
+            Act::LookThrough => self.set_through_camera(!self.settings.through_camera),
+            Act::CameraWhilePlaying => {
+                self.settings.camera_while_playing = !self.settings.camera_while_playing;
+                self.shared.settings.set(self.settings);
+            }
             Act::Play => store.set_ui(UiPatch { playing: Some(!store.ui().playing), ..Default::default() }),
             Act::PrevFrame => self.go_to(store, store.ui().frame - 1.0),
             Act::NextFrame => self.go_to(store, store.ui().frame + 1.0),

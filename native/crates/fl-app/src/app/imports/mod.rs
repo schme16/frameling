@@ -56,6 +56,8 @@ enum Cmd {
     OpenVectorcraft,
     /// Pictures to trace or copy from, put behind the drawing.
     Reference,
+    /// A picture for this frame on, on the active reference layer.
+    PictureHere,
     Video,
     OpenPicture,
     AddPicture,
@@ -200,6 +202,12 @@ impl Imports {
             let shared = self.shared.clone();
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
         }
+        // Another picture from this frame on, for the active reference layer.
+        let (shared, store) = (self.shared.clone(), self.store.clone());
+        shell.commands.register(
+            "reference.pictureFromHere",
+            Handler::new(move || shared.cmds.borrow_mut().push(Cmd::PictureHere)).enabled(move || store.try_borrow().map(|s| fl_doc::doc::find_layer(s.doc(), s.ui().active_layer_id.as_deref()).is_some_and(|l| l.get("picture").is_some_and(|p| !p.is_null()))).unwrap_or(true)),
+        );
     }
 
     /// Whether a file's ending is one of ours (so File > Open and a double-click hand it over).
@@ -264,6 +272,7 @@ impl Imports {
             Cmd::Layered | Cmd::OpenLayered => ("Bring in a layered file", vec![("Layered files", vec!["psd", "ora", "pcraft", "photocraft"])]),
             Cmd::Photocraft => ("Bring in a Photocraft file", vec![("Photocraft files", vec!["pcraft", "photocraft"])]),
             Cmd::Reference => ("Pick the reference pictures", vec![("JPG and PNG pictures", vec!["jpg", "jpeg", "png"])]),
+            Cmd::PictureHere => ("Pick the picture for this frame", vec![("JPG and PNG pictures", vec!["jpg", "jpeg", "png"])]),
             Cmd::Vectorcraft | Cmd::OpenVectorcraft => ("Bring in a VectorCraft file", vec![("VectorCraft files", vec!["vectorcraft"])]),
             Cmd::Svg | Cmd::OpenSvg => ("Bring in an SVG", vec![("SVG files", vec!["svg", "svgz"])]),
             Cmd::Video => ("Open a video to trace over", vec![("Videos", vec!["mp4", "m4v", "mov", "webm", "mkv"])]),
@@ -387,13 +396,18 @@ impl Imports {
             }
             Cmd::SequenceFiles | Cmd::SequenceFolder => self.read_sequence(vec![path.to_string_lossy().into_owned()]),
             Cmd::Reference => self.read_references(vec![path]),
+            Cmd::PictureHere => self.read_references_as(Cmd::PictureHere, vec![path]),
         }
     }
 
     /// JPG and PNG pictures to put behind the drawing, each as a layer of its own.
     fn read_references(&mut self, paths: Vec<PathBuf>) {
+        self.read_references_as(Cmd::Reference, paths)
+    }
+
+    fn read_references_as(&mut self, cmd: Cmd, paths: Vec<PathBuf>) {
         let label = if paths.len() == 1 { format!("Reading \"{}\"...", name_of(&paths[0])) } else { "Reading the pictures...".to_string() };
-        self.spawn(Cmd::Reference, &label, move |tx, _| {
+        self.spawn(cmd, &label, move |tx, _| {
             let (mut pics, mut problems) = (Vec::new(), Vec::new());
             for p in &paths {
                 let name = name_of(p);
@@ -595,6 +609,26 @@ impl Imports {
         files.guard(After::Load { path: None, loaded: Box::new(loaded), dirty: true, recent: false, hint: None }, shell, acts);
     }
 
+    /// A picture from the playhead on, on the active reference layer (`pickPictureForFrame`).
+    fn picture_here(&mut self, shell: &mut Shell, pic: NewPicture) {
+        let (layer, frame) = {
+            let st = self.store.borrow();
+            (fl_doc::doc::find_layer(st.doc(), st.ui().active_layer_id.as_deref()).filter(|l| l.get("picture").is_some_and(|p| !p.is_null())).map(|l| fl_doc::jv::s_or_empty(l, "id").to_string()), st.ui().frame)
+        };
+        let Some(layer) = layer else {
+            return self.say(shell, Report { headline: "Pick a reference layer first, then choose a picture for this frame.".into(), left: Vec::new(), info: Vec::new() });
+        };
+        let id = fl_doc::doc::uid("p");
+        let key = format!("pictures/{id}.{}", if pic.mime == "image/png" { "png" } else { "jpg" });
+        let entry = serde_json::json!({"id": id, "name": pic.name, "data": {"$blob": key}, "mime": pic.mime, "width": pic.width, "height": pic.height});
+        self.store.borrow_mut().blobs.insert(key, pic.jpeg);
+        let mut st = self.store.borrow_mut();
+        let mut ops = fl_doc::tl::ops::Ops::new(&mut st, fl_doc::tl::ops::Behave::from_choices(&self.choices));
+        ops.show_picture_from(&layer, frame, entry, true);
+        drop(st);
+        self.say(shell, Report { headline: format!("That picture shows from frame {} on.", frame as i64 + 1), left: Vec::new(), info: Vec::new() });
+    }
+
     fn put_blobs(&mut self, b: &Blobs) {
         let mut st = self.store.borrow_mut();
         for (k, v) in b.iter() {
@@ -610,6 +644,14 @@ impl Imports {
                 self.say(shell, report);
             }
             Done::Open { .. } => {}
+            Done::References { pics, problems } if cmd == Cmd::PictureHere => {
+                for p in &problems {
+                    self.warn(shell, p);
+                }
+                if let Some(pic) = pics.into_iter().next() {
+                    self.picture_here(shell, pic);
+                }
+            }
             Done::References { pics, problems } => {
                 for p in &problems {
                     self.warn(shell, p);

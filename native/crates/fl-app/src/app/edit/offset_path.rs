@@ -81,8 +81,17 @@ pub enum Problem {
     Gone,
 }
 
+/// What happens to the original: a copy goes beside it (behind it when growing, in front when shrinking), or the shape itself changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keep {
+    Copy,
+    Replace,
+}
+
 pub struct Offset {
     pub shapes: Vec<Value>,
+    /// The shapes that came out, to pick afterwards.
+    pub ids: Vec<String>,
     pub made: usize,
     pub gone: usize,
     pub skipped: usize,
@@ -91,7 +100,13 @@ pub struct Offset {
 /// Offsets every picked shape by `d` pixels (above 0 out, below 0 in), each replaced by its offset copy, wearing the original's colours and
 /// outline. A problem comes back when nothing was made.
 pub fn offset_shapes_replace(shapes: &[Value], ids: &HashSet<String>, d: f64, corners: Corners) -> Result<Offset, Problem> {
+    offset_shapes(shapes, ids, d, corners, Keep::Replace)
+}
+
+/// `offsetShapes`: the same, and with `Keep::Copy` the offset shape is a new one beside the original.
+pub fn offset_shapes(shapes: &[Value], ids: &HashSet<String>, d: f64, corners: Corners, keep: Keep) -> Result<Offset, Problem> {
     let mut out = Vec::with_capacity(shapes.len());
+    let mut new_ids: Vec<String> = Vec::new();
     let (mut made, mut gone, mut skipped) = (0, 0, 0);
     for v in shapes {
         let id = v.get("id").and_then(Value::as_str).unwrap_or("");
@@ -116,14 +131,29 @@ pub fn offset_shapes_replace(shapes: &[Value], ids: &HashSet<String>, d: f64, co
             }
             Some(paths) => {
                 made += 1;
-                out.push(crate::app::draw::stroke::norm(serde_json::to_value(Shape::Path(wear_look(&shape, paths))).unwrap_or(Value::Null)));
+                let mut copy = crate::app::draw::stroke::norm(serde_json::to_value(Shape::Path(wear_look(&shape, paths))).unwrap_or(Value::Null));
+                if keep == Keep::Replace {
+                    new_ids.push(id.to_string());
+                    out.push(copy);
+                    continue;
+                }
+                let fresh = fl_doc::doc::uid("");
+                copy["id"] = Value::String(fresh.clone());
+                new_ids.push(fresh);
+                if d > 0.0 {
+                    out.push(copy);
+                    out.push(v.clone());
+                } else {
+                    out.push(v.clone());
+                    out.push(copy);
+                }
             }
         }
     }
     if made == 0 {
         return Err(if gone > 0 { Problem::Gone } else { Problem::None });
     }
-    Ok(Offset { shapes: out, made, gone, skipped })
+    Ok(Offset { shapes: out, ids: new_ids, made, gone, skipped })
 }
 
 /// "Made 2 shapes 4 px bigger." (`offsetWords.done`)
