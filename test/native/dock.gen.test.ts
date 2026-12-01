@@ -13,6 +13,8 @@
  * - `drag.json.gz`: the drop-target maths of dockDrag.ts (what is under a point, the place in a tab bar, a group's edge bands,
  *   the chip's words, a window pulled by its edge).
  * - `info.json`: panelInfo.ts: what every panel is for, its rail group, the search, the right side's plan.
+ * - `rail.json.gz`: the tool rail's own parts: how tools are grouped (toolArrange.ts), stacked (toolStacks.ts) and how wide the rail is
+ *   (toolRailWidth.ts), with scripted runs of the calls that rearrange it.
  *
  * Window ids and workspace ids are made from the clock, so the files name them F1, F2... and U1, U2... in the order they
  * first show up; the Rust tests do the same renaming to what they make.
@@ -648,6 +650,212 @@ async function infoCases(L: Loaded) {
   };
 }
 
+
+// ---------------------------------------------------------------- the tool rail
+
+async function railCases(L: Loaded) {
+  const ta = (await import('../../src/ui/toolArrange')) as any;
+  const ts = (await import('../../src/ui/toolStacks')) as any;
+  const tw = (await import('../../src/ui/toolRailWidth')) as any;
+  const ao = (await import('../../src/core/animationOnly')) as any;
+  const tools = L.reg.allTools() as any[];
+  const railTools = tools.map((t) => plain({ id: t.id, label: t.label, layers: t.layers, group: t.group, groupAt: t.groupAt, slot: t.slot, stack: t.stack }));
+  const refs = railTools.map((t: any) => plain({ id: t.id, group: t.group, groupAt: t.groupAt, slot: t.slot, stack: t.stack }));
+  const mates = ta.slotMates(refs);
+  const r = rng(11);
+  const pick = <T,>(a: readonly T[]): T => a[Math.floor(r() * a.length)];
+  const ids: string[] = refs.map((t: any) => t.id);
+
+  // Saved arrangements that are not what they should be.
+  const junk: unknown[] = [
+    undefined, null, 5, 'x', {}, [], [null, 3, 'a', []],
+    [{ id: 'a', tools: ['pencil', 'brush', 'pencil'] }],
+    [{ id: 'a', tools: [] }, { id: 'b', tools: ['pencil'] }],
+    [{ id: 'a', tools: ['pencil'] }, { id: 'a', tools: ['brush'] }],
+    [{ id: '__proto__', tools: ['x'] }, { id: 'constructor', tools: ['y'] }, { id: 'ok', tools: ['__proto__', 'a..b', 'fine', 'with space', 'tab\t', ''] }],
+    [{ id: 'g1', name: '  Hello \t\n  world  ', tools: ['a', 'b', 'c'], hidden: ['b', 'zzz', 'b', 5], fold: true, stacks: [{ id: 's', tools: ['a', 'b'] }, { id: 's', tools: ['b', 'c'] }, { id: 'u', tools: ['a', 'c'] }, { id: 'v', tools: ['c'] }] }],
+    [{ id: 'g1', name: 'x'.repeat(80), tools: ['a'], fold: 'yes', hidden: 'a', stacks: 'no' }],
+    [{ id: 'g1', name: '   Spaced out　', tools: ['a', 'b'], stacks: [{ id: 'p', tools: ['b', 'a'] }, { id: 'q', tools: ['a', 'b', 'x'] }] }],
+    [{ id: 'g1', name: '\u0001ctl\u007fchars', tools: ['a'] }],
+    Array.from({ length: 30 }, (_, i) => ({ id: `g${i}`, tools: [`t${i}`] })),
+    [{ id: 'big', tools: Array.from({ length: 150 }, (_, i) => `t${i}`) }],
+    [{ id: 'g1', tools: ['a', 'b', 'c', 'd'], stacks: [{ id: 'm', tools: ['a', 'b'] }, { id: 'n', tools: ['c', 'd'] }, { id: 'o', tools: ['b', 'c'] }] }],
+    ...Object.values(ta.BUILTIN_RAILS),
+  ];
+  const sanitize = junk.flatMap((raw) => [false, true].map((anchors) => ({ raw: plain(raw), anchors, out: plain(ta.sanitizeGroups(raw, anchors) ?? null) })));
+  const names = ['', '   ', 'Draw', '  two   words ', 'a\tb\nc', ' x ', 'y'.repeat(41), 'z'.repeat(39) + ' q', '\u0001\u0002', 'Tidy up﻿now', 'Café é', 'ok'];
+  const cleanName = names.map((n) => ({ in: n, out: ta.cleanGroupName(n) }));
+
+  // Resolving an arrangement against the tools there are.
+  const savedSets: any[] = [undefined, [], ...Object.values(ta.BUILTIN_RAILS).map((g) => plain(g))];
+  savedSets.push([{ id: 'draw', name: 'Mine', tools: ['brush', 'pencil', 'nope'], hidden: ['pencil'] }, { id: 'g2', tools: ['select', 'lasso'] }]);
+  savedSets.push([{ id: 'view', tools: ['hand'] }, { id: 'draw', tools: ['brush'], stacks: [{ id: 'x', tools: ['brush', 'eraser'] }] }, { id: 'select', tools: [] }]);
+  savedSets.push([{ id: 'pen', name: 'Old pen', tools: ['pen', 'node'] }, { id: 'rig', tools: [] }]);
+  const toolSets: any[][] = [refs, refs.filter((_: any, i: number) => i % 3 !== 0), refs.slice(0, 12), [...refs, { id: 'plug-a', group: 'nope' }, { id: 'plug-b', group: 'draw', groupAt: 0.5 }, { id: 'plug-c', slot: 'twin' }, { id: 'plug-d', slot: 'twin', stack: 'zz' }, { id: 'plug-e', stack: 'zz', group: 'shapes', groupAt: 99 }], []];
+  const resolve: any[] = [];
+  for (const saved of savedSets) for (let i = 0; i < toolSets.length; i++) resolve.push({ saved: plain(saved ?? null), set: i, out: plain(ta.resolveGroups(saved, toolSets[i])) });
+
+  // Which tools show on a kind of layer.
+  const only = [undefined, ['pencil', 'eraser', 'brush', 'hand', 'pixel-select', 'select'], ['nope']];
+  const railFor: any[] = [];
+  for (const kind of [null, 'vector', 'pixel', 'tilemap', 'camera']) for (const o of only) for (const grey of [true, false]) {
+    railFor.push({ kind, only: o ?? null, grey, out: ta.railFor(railTools, kind, o, grey) });
+  }
+  const away = [[], ['text', 'gradient', 'shade']];
+  const waiting = [null, 'vector', 'pixel', 'tilemap'].flatMap((kind) => away.map((a) => ({ kind, away: a, out: ta.waitingFor(railTools, kind, new Set(a)) })));
+  const waitingWords = [[], ...waiting.map((w) => w.out)].map((l) => ({ list: l, out: ta.waitingWords(l) }));
+  const twins = railTools.flatMap((t: any) => [null, 'vector', 'pixel'].map((kind) => ({ id: t.id, kind, out: ta.twinFor(railTools, t.id, kind) })));
+  const why = railTools.slice(0, 40).flatMap((t: any) => [null, 'vector', 'pixel', 'tilemap', 'camera'].map((kind) => ({ id: t.id, kind, out: ta.whyOff(t, kind) })));
+
+  // Scripts of the rail's own calls.
+  const runs: any[] = [];
+  const starts = [ta.resolveGroups(undefined, refs), ta.resolveGroups(ta.BUILTIN_RAILS.pixel, refs), ta.resolveGroups(ta.BUILTIN_RAILS.animate, refs), ta.resolveGroups(undefined, toolSets[1])];
+  for (let n = 0; n < 24; n++) {
+    let cur = plain(starts[n % starts.length]) as any[];
+    const steps: any[] = [];
+    for (let k = 0; k < 40; k++) {
+      const flat = cur.flatMap((g: any) => g.tools as string[]);
+      const gids = cur.map((g: any) => g.id);
+      const tool = pick(flat);
+      const before = r() < 0.3 ? null : pick(flat);
+      const visSet = new Set(flat.filter(() => r() < 0.85));
+      const kinds = ['move', 'moveNew', 'shift', 'hide', 'show', 'showAll', 'fold', 'unfold', 'divide', 'join', 'joinInto', 'rename', 'visible', 'moveNoMates'];
+      const op = pick(kinds);
+      let args: any = { tool };
+      let out: any;
+      if (op === 'move' || op === 'moveNoMates') {
+        args = { tool, to: { group: pick(gids), ...(before ? { before } : r() < 0.5 ? { before: null } : {}) } };
+        out = ta.moveTool(cur, tool, args.to, op === 'move' ? mates : undefined);
+      } else if (op === 'moveNew') {
+        args = { tool, to: { newGroupAt: Math.floor(r() * (cur.length + 3)) - 1 } };
+        out = ta.moveTool(cur, tool, args.to, mates);
+      } else if (op === 'shift') {
+        const by = pick([-3, -2, -1, 1, 2, 3, 0]);
+        args = { tool, by, visible: [...visSet] };
+        out = ta.shiftTool(cur, tool, by, (id: string) => visSet.has(id), mates);
+      } else if (op === 'hide') out = ta.hideTool(cur, tool, mates);
+      else if (op === 'show') out = ta.showTool(cur, pick([...hiddenOf(cur), tool]), mates);
+      else if (op === 'showAll') out = ta.showAllTools(cur);
+      else if (op === 'fold' || op === 'unfold') {
+        args = { group: pick(gids), fold: op === 'fold' };
+        out = ta.foldGroup(cur, args.group, args.fold);
+      } else if (op === 'divide') out = ta.startGroupAt(cur, tool, mates);
+      else if (op === 'join' || op === 'joinInto') {
+        args = { group: pick(gids), ...(op === 'joinInto' ? { into: pick(gids) } : {}) };
+        out = ta.joinGroupAbove(cur, args.group, args.into);
+      } else if (op === 'rename') {
+        args = { group: pick(gids), name: pick(['', 'Mine', '  Tidy  up ', 'x'.repeat(50), 'Draw', 'Group 2']) };
+        out = ta.renameGroup(cur, args.group, args.name);
+      } else {
+        args = { visible: [...visSet] };
+        out = ta.visibleGroups(cur, (id: string) => visSet.has(id));
+      }
+      const same = out === cur;
+      steps.push({
+        op, args, out: plain(out), same,
+        words: cur.map((g: any) => ({ id: g.id, name: ta.groupName(g, cur), own: ta.hasOwnName(g, cur), heading: ta.headingOf(g, cur) ?? null, join: ta.canJoinAbove(cur, g.id) })),
+        place: ta.placeWords(cur, tool, (id: string) => visSet.has(id)),
+        away: ta.awayPlaces(cur, mates),
+        hidden: ta.hiddenTools(cur),
+        builder: ta.hasBuilderChanges(cur),
+        newId: ta.newGroupId(cur),
+      });
+      if (op !== 'visible') cur = plain(out) as any[];
+    }
+    runs.push({ start: plain(starts[n % starts.length]), steps });
+  }
+  function hiddenOf(g: any[]): string[] {
+    return ta.hiddenTools(g);
+  }
+
+  // Stacks.
+  const stackIn: any[] = [];
+  for (let n = 0; n < 80; n++) {
+    const tl = Array.from({ length: 1 + Math.floor(r() * 8) }, (_, i) => `t${i}`);
+    const stacks = Array.from({ length: Math.floor(r() * 4) }, (_, i) => ({ id: pick(['a', 'b', 'a', `s${i}`]), tools: [...new Set(Array.from({ length: Math.floor(r() * 5) }, () => pick([...tl, 'zz'])))] }));
+    const share = r() < 0.7;
+    const vis = new Set(tl.filter(() => r() < 0.8));
+    const unitsIn = ts.cleanStacks(tl, stacks);
+    stackIn.push({
+      tools: tl, stacks,
+      clean: ts.cleanStacks(tl, stacks),
+      none: ts.cleanStacks(tl, undefined),
+      defaults: ts.defaultStacks(tl, (id: string) => ({ t0: 'a', t1: 'a', t2: 'b', t3: 'b', t4: 'b', t5: 'a' } as any)[id]),
+      units: ts.railUnits(tl, stacks, share), share,
+      unitsClean: ts.railUnits(tl, unitsIn, true),
+      visible: [...vis],
+      visibleStacks: stacks.map((s: any) => ts.visibleStack(s, (id: string) => vis.has(id))),
+      front: unitsIn.map((u: any) => {
+        const off = new Set(tl.filter(() => r() < 0.3));
+        const current = pick([...tl, 'none']);
+        const remembered = r() < 0.5 ? pick(tl) : undefined;
+        const click = pick(['last', 'first', undefined]);
+        return { tools: u.tools, current, remembered: remembered ?? null, off: [...off], click: click ?? null, out: ts.frontOfUnit(u, { current, remembered, off, click }) };
+      }),
+      greyed: ts.greyedInStacks(stacks, vis, new Set(tl.filter(() => r() < 0.9))),
+      without: ts.withoutStack(stacks, 'a'),
+    });
+  }
+  stackIn.forEach((c) => { c.pool = null; });
+
+  // Width.
+  const widthIn: any[] = [];
+  for (const look of ['cosy', 'crisp']) for (const size of ['small', 'medium', 'large']) for (const style of ['two', 'stacked']) for (const nm of [false, true]) {
+    const s = tw.railSizes(look, size);
+    widthIn.push({
+      look, size, style, names: nm, sizes: s,
+      natural: tw.naturalRailWidth(s, style, nm), buttons: tw.buttonsRailWidth(s, style), min: tw.minRailWidth(s), step: tw.columnStep(s),
+      clamps: [-5, 0, 10, 50, 94.5, 150.4, 279.5, 300, NaN, Infinity].map((w) => ({ w: Number.isNaN(w) ? 'nan' : w === Infinity ? 'inf' : w, out: tw.clampRailWidth(w, s) })),
+      now: [undefined, 30, 120, 400].map((w) => ({ w: w ?? null, out: tw.railWidthNow(w, s, style, nm), differs: tw.widthDiffersFromStyle(w, s, style, nm), chosen: tw.chosenRailWidth(w ?? 0, s, style, nm) ?? null })),
+      across: [20, 60, 94, 110, 130, 200, 280].map((w) => ({ w, out: tw.buttonsAcross(w, s), style: tw.acrossFor(w, s, style) })),
+      fit: [0, 80, 100, 140.2, 300].map((w) => ({ w, out: tw.fitRailWidth(w, s, style, nm) })),
+    });
+  }
+  // Where a tip goes for a thing.
+  const tp = (await import('../../src/ui/tipPlace')) as any;
+  const tips: any[] = [];
+  for (let n = 0; n < 300; n++) {
+    const view = { width: 600 + Math.floor(r() * 1000), height: 400 + Math.floor(r() * 600) };
+    const w = 10 + Math.floor(r() * 120), h = 6 + Math.floor(r() * 80);
+    const left = Math.floor(r() * view.width) - 10, top = Math.floor(r() * view.height) - 10;
+    const thing = { left, top, right: left + w, bottom: top + h };
+    const tip = { width: 60 + Math.floor(r() * 220), height: 24 + Math.floor(r() * 90) };
+    tips.push({ thing, tip, view, out: tp.placeTip(thing, tip, view), rail: tp.isRailThing(thing), arrow: [-30, 0, 5, 14, 60, 140, 250].map((t) => ({ t, start: 40, len: 120, out: tp.arrowOffset(t, 40, 120) })) });
+  }
+  // Where the carried rail lands.
+  const rd = (await import('../../src/ui/railDrop')) as any;
+  const drops: any[] = [];
+  for (let n = 0; n < 60; n++) {
+    const w = 800 + Math.floor(r() * 800), h = 500 + Math.floor(r() * 500);
+    const l = Math.floor(r() * 300), rr = Math.floor(r() * 300);
+    const body = { left: 0, top: 46, right: w, bottom: h };
+    const center = { left: l, top: 46 + Math.floor(r() * 60), right: w - rr, bottom: h - Math.floor(r() * 60) };
+    const canvas = { left: center.left + 4, top: center.top + 4, right: center.right - 4, bottom: center.bottom - 4 };
+    const g = { body, center, canvas };
+    const pts = Array.from({ length: 12 }, () => ({ x: Math.floor(r() * (w + 40)) - 20, y: Math.floor(r() * (h + 40)) - 20 }));
+    const homes = ['left', 'right', 'top', 'bottom', null];
+    drops.push({
+      g, bands: rd.railBands(g),
+      at: pts.map((p) => ({ p, out: rd.railDropAt(p.x, p.y, g) })),
+      note: [null, { dock: 'left' }, { dock: 'top' }, { float: true }].flatMap((d) => homes.map((home) => ({ d, home, out: rd.railDropNote(d, home) }))),
+      corner: pts.map((p) => ({ p, win: { w, h }, grab: { x: 20, y: 8 }, out: rd.railCorner(p.x, p.y, { x: 20, y: 8 }, { w, h }) })),
+      settle: [true, false].flatMap((ok) => [null, { dock: 'right' }, { float: true }].flatMap((d) => ['left', 'float'].map((place) => ({ ok, d, was: { place, x: 30, y: 40 }, at: { x: 100, y: 120 }, out: rd.settleRail(ok, d, { place, x: 30, y: 40 }, { x: 100, y: 120 }) })))),
+      edge: ['left', 'right', 'top', 'float'].flatMap((side) => [95, 100, 400, 499, 500].map((x) => ({ side, x, out: rd.inRailEdge(x, { left: 400, right: 500 }, side) }))),
+    });
+  }
+  const nameCases = ['Select', 'Draw', 'Rig and motion', 'Pixel tools', 'Colour and pixel extras', 'WWW', 'a1b2', 'x-y/z & (q)', 'Café', '', 'One', 'Two  words here  '];
+  const gjs = JSON.parse(JSON.stringify(Object.values(ta.BUILTIN_RAILS)));
+  return {
+    tools: railTools, animationOnly: [...ao.animationOnlyTools()], mates: refs.map((t: any) => ({ id: t.id, out: mates(t.id) })),
+    junk: gjs.length, sanitize, cleanName, resolve, railFor, waiting, waitingWords, twins, why, runs, stacks: stackIn,
+    width: widthIn, drops, tips,
+    nameWidths: nameCases.map((n) => ({ name: n, text: tw.nameTextWidth(n), room: tw.nameRoom(n), two: tw.nameRoomTwoLines(n) })),
+    builtinNames: tw.builtinGroupNames(), startingNamesRoom: tw.startingNamesRoom(), switchRoom: { cosy: tw.switchRoom('cosy'), crisp: tw.switchRoom('crisp') },
+    switchWord: ['Pixels', 'Vectors', 'Odd'].flatMap((w) => ['cosy', 'crisp'].map((look) => ({ w, look, out: tw.switchWordWidth(w, look) }))),
+    cleanWidth: [undefined, null, 'x', 10, 19.6, 20, 20.5, 99.4, 280, 281, 9999, NaN, -3].map((v) => ({ v: v === undefined ? 'undef' : Number.isNaN(v as number) ? 'nan' : v, out: tw.cleanRailWidth(v) ?? null })),
+  };
+}
+
 // ---------------------------------------------------------------- run
 
 describe.skipIf(!run)('dock goldens', () => {
@@ -668,6 +876,7 @@ describe.skipIf(!run)('dock goldens', () => {
     write('fit', await fitCases(), true);
     write('drag', await dragCases(L, layouts), true);
     write('info', await infoCases(L), true);
+    write('rail', await railCases(L), true);
     // What the three built-in workspaces say about the tool rail (the rail's own arrangement is not the dock's: it is carried as it is).
     write('panel-info', (await infoCases(L)).table);
     write('rails', plain((await import('../../src/ui/toolArrange')).BUILTIN_RAILS));

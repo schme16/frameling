@@ -1,16 +1,23 @@
 //! The docked zones (`DockView.tsx`, `DockGroup.tsx` and the `.ui-zone`, `.ui-tab*` and splitter rules of `ui.css`): a box for each of
 //! the four sides, its groups of tabs, the tab bar over each, and the lines you pull to change a size.
 
-use egui::{Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Color32, CornerRadius, CursorIcon, Id, Key, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::drag::{AreaInfo, DragKind, PlaceAt, StripInfo, drop_index_for, split_for};
 use super::fit::{FitMode, NAMED_PANELS, TabFitInput, fit_tabs};
 use super::menus::{Menu, panel_menu};
 use super::model::*;
-use super::rects::{Gaps, Rects, compute};
+use super::rects::{Gaps, Rects, compute_with_rail};
 use super::ui::{Dock, Env, Region, Skin, ZoneSplit, GroupSplit};
 use crate::app::shell::theme::{Look, font};
 use crate::app::shell::widgets::{layout, shadow_shape, with_alpha};
+
+/// While a control has the keyboard the arrow keys are its own, so egui does not use them to move the focus along.
+pub fn keep_arrows(ui: &Ui, resp: &egui::Response) {
+    if resp.has_focus() {
+        ui.memory_mut(|m| m.set_focus_lock_filter(resp.id, egui::EventFilter { horizontal_arrows: true, vertical_arrows: true, tab: false, escape: false }));
+    }
+}
 
 pub fn cr(r: f32) -> CornerRadius {
     CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
@@ -25,19 +32,72 @@ pub fn dashed(ui: &Ui, rect: Rect, stroke: Stroke) {
 impl Dock {
     pub fn draw_main(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, avail: Rect, centre: &mut dyn FnMut(&mut Ui, Rect)) {
         let layout = self.model.borrow().layout().clone();
-        let gaps = Gaps { gap: skin.m.gap, pad: skin.m.pad, tab_h: skin.m.tab_h };
+        // The page behind the zones: the gaps between them are this colour, not the window's own.
+        ui.painter().rect_filled(avail, 0.0, skin.pal.bg);
+        let gaps = Gaps { gap: skin.m.gap, pad: skin.m.pad, tab_h: skin.m.tab_h, right_rail: if env.shell.prefs.right_side == crate::app::prefs::fields::RightSide::Tabs { 0.0 } else { super::right::RAIL_W } };
         let away = self.shared.away.get();
-        let (rects, fx, fy) = compute(avail, &layout, &gaps, away, self.st.folds_x, self.st.folds_y);
+        // The tool rail docked on a side asks for its room first.
+        let docked = match layout.tools.place {
+            ToolsPlace::Zone(z) => Some(z),
+            ToolsPlace::Float => None,
+        };
+        let extent = docked.map(|z| (z, self.rail_extent(env, skin, z)));
+        let (rects, fx, fy) = compute_with_rail(avail, &layout, &gaps, away, self.st.folds_x, self.st.folds_y, extent);
         self.st.folds_x = fx;
         self.st.folds_y = fy;
+        self.note_rail_geometry(&rects);
+        self.rail.prev_hits = std::mem::take(&mut self.rail.hits);
         for z in ZONES {
             if let Some(r) = rects.of(z) {
                 self.draw_zone(ui, env, skin, &layout, z, r, rects.folded[z.idx()]);
             }
         }
+        if let (Some(r), Some(z)) = (rects.rail, docked) {
+            self.draw_tool_rail(ui, env, skin, r, z);
+        }
         centre(ui, rects.canvas);
+        self.canvas_frame(ui, skin, rects.canvas);
         self.draw_splitters(ui, env, skin, &layout, &rects);
+        if docked.is_none() {
+            let win = ui.ctx().content_rect();
+            self.draw_tool_float(ui, env, skin, win);
+        }
         self.st.canvas = Some(rects.canvas);
+    }
+
+    /// The canvas's own border (`.ui-canvas`): what is drawn on it is cut to the rounded corners of the zone, by painting the four
+    /// corners over in the page colour, and a line goes round it. The crisp look has no rounding, only a line down each side.
+    fn canvas_frame(&self, ui: &Ui, skin: &Skin, rect: Rect) {
+        let pal = &skin.pal;
+        if skin.look == Look::Crisp {
+            for x in [rect.left() + 0.5, rect.right() - 0.5] {
+                ui.painter().line_segment([pos2(x, rect.top()), pos2(x, rect.bottom())], Stroke::new(1.0, pal.line_soft));
+            }
+            return;
+        }
+        let r = skin.m.radius.min(rect.width() / 2.0).min(rect.height() / 2.0);
+        // Each corner is a fan of triangles from the square's corner to points along the arc.
+        let steps = 14;
+        let mut mesh = egui::Mesh::default();
+        for (corner, centre, a0) in [
+            (rect.left_top(), rect.left_top() + vec2(r, r), std::f32::consts::PI),
+            (rect.right_top(), rect.right_top() + vec2(-r, r), std::f32::consts::PI * 1.5),
+            (rect.right_bottom(), rect.right_bottom() + vec2(-r, -r), 0.0),
+            (rect.left_bottom(), rect.left_bottom() + vec2(r, -r), std::f32::consts::FRAC_PI_2),
+        ] {
+            let base = mesh.vertices.len() as u32;
+            mesh.colored_vertex(corner, pal.bg);
+            for i in 0..=steps {
+                let a = a0 + std::f32::consts::FRAC_PI_2 * i as f32 / steps as f32;
+                // A hair inside the rounding, under the line drawn over it, so no edge of the picture shows.
+                mesh.colored_vertex(centre + vec2(a.cos(), a.sin()) * (r - 0.4), pal.bg);
+            }
+            for i in 0..steps as u32 {
+                mesh.add_triangle(base, base + 1 + i, base + 2 + i);
+            }
+        }
+        ui.painter().add(Shape::mesh(mesh));
+        ui.painter().rect_stroke(rect, cr(r), Stroke::new(1.0, pal.line_soft), StrokeKind::Inside);
     }
 
     fn zone_frame(&self, ui: &Ui, skin: &Skin, rect: Rect) {
@@ -54,6 +114,12 @@ impl Dock {
         self.zone_frame(ui, skin, rect);
         let z = &layout[zone];
         let groups = groups_of(z);
+        // The right side as Properties and a labelled rail, when the preference says so.
+        if zone == Zone::Right && env.shell.prefs.right_side != crate::app::prefs::fields::RightSide::Tabs {
+            let merge = env.shell.prefs.right_side == crate::app::prefs::fields::RightSide::Inspector;
+            self.draw_right(ui, env, skin, layout, rect, folded, merge);
+            return;
+        }
         if folded {
             self.draw_rail(ui, env, skin, layout, zone, rect, &groups);
             return;
@@ -84,9 +150,35 @@ impl Dock {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn group_splitter(&mut self, ui: &mut Ui, skin: &Skin, zone: Zone, boundary: usize, grab: Rect, extent: f32, across: bool, shares: &[f64]) {
+    pub(super) fn group_splitter(&mut self, ui: &mut Ui, skin: &Skin, zone: Zone, boundary: usize, grab: Rect, extent: f32, across: bool, shares: &[f64]) {
         let resp = ui.interact(grab, Id::new(("dock-gsplit", zone.name(), boundary)), Sense::click_and_drag());
-        if resp.hovered() || resp.dragged() {
+        if resp.clicked() || resp.drag_started() {
+            resp.request_focus();
+        }
+        keep_arrows(ui, &resp);
+        if resp.has_focus() {
+            self.st.moving_now = true;
+        }
+        if resp.has_focus() && !self.locked() {
+            let (grow, shrink) = if across { (Key::ArrowRight, Key::ArrowLeft) } else { (Key::ArrowDown, Key::ArrowUp) };
+            let step = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 0.02 };
+            let (g, sh, home, end, enter) = ui.input(|i| (i.num_presses(grow), i.num_presses(shrink), i.key_pressed(Key::Home), i.key_pressed(Key::End), i.key_pressed(Key::Enter)));
+            if g > 0 {
+                self.model.borrow_mut().nudge_group_split(zone, boundary as i64, step * g as f64);
+            } else if sh > 0 {
+                self.model.borrow_mut().nudge_group_split(zone, boundary as i64, -step * sh as f64);
+            } else if home {
+                self.model.borrow_mut().set_group_split(zone, boundary as i64, 0.0, true);
+            } else if end {
+                self.model.borrow_mut().set_group_split(zone, boundary as i64, 1.0, true);
+            } else if enter {
+                self.model.borrow_mut().even_group_split(zone, boundary as i64);
+            }
+        }
+        if resp.hovered() && !resp.dragged() {
+            self.tip(ui, &resp, "Share the room", Some("Drag to give one group more room, or press an arrow key. Double-click to share it evenly."), &[]);
+        }
+        if resp.hovered() || resp.dragged() || resp.has_focus() {
             ui.ctx().set_cursor_icon(if across { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical });
             let c = grab.center();
             let r = if across { Rect::from_center_size(c, vec2(3.0, 44.0)) } else { Rect::from_center_size(c, vec2(44.0, 3.0)) };
@@ -116,7 +208,41 @@ impl Dock {
             let Some(r) = rects.splitter[z.idx()] else { continue };
             let resp = ui.interact(r, Id::new(("dock-split", z.name())), Sense::click_and_drag());
             let vertical = !z.horizontal();
-            if resp.hovered() || resp.dragged() {
+            // A press on the line gives it the keyboard.
+            if resp.clicked() || resp.drag_started() {
+                resp.request_focus();
+            }
+            // Arrows resize (Shift for bigger steps), Home and End go to the smallest and largest, Enter resets.
+            keep_arrows(ui, &resp);
+            if resp.has_focus() {
+                self.st.moving_now = true;
+            }
+            if resp.has_focus() && !self.locked() {
+                let (grow, shrink) = match z {
+                    Zone::Top => (Key::ArrowDown, Key::ArrowUp),
+                    Zone::Left => (Key::ArrowRight, Key::ArrowLeft),
+                    Zone::Right => (Key::ArrowLeft, Key::ArrowRight),
+                    Zone::Bottom => (Key::ArrowUp, Key::ArrowDown),
+                };
+                let step = if ui.input(|i| i.modifiers.shift) { 64.0 } else { 16.0 };
+                let (g, sh, home, end, enter) = ui.input(|i| (i.num_presses(grow), i.num_presses(shrink), i.key_pressed(Key::Home), i.key_pressed(Key::End), i.key_pressed(Key::Enter)));
+                let now = layout[z].size;
+                if g > 0 {
+                    self.model.borrow_mut().resize_zone(z, now + step * g as f64, true);
+                } else if sh > 0 {
+                    self.model.borrow_mut().resize_zone(z, now - step * sh as f64, true);
+                } else if home {
+                    self.model.borrow_mut().resize_zone(z, z.min_size(), true);
+                } else if end {
+                    self.model.borrow_mut().resize_zone(z, z.max_size(), true);
+                } else if enter {
+                    self.model.borrow_mut().resize_zone(z, z.default_size(), true);
+                }
+            }
+            if resp.hovered() && !resp.dragged() {
+                self.tip(ui, &resp, &format!("Resize the {} panels", z.name()), Some("Drag to make the side bigger or smaller, or press an arrow key. Double-click for the usual size."), &[]);
+            }
+            if resp.hovered() || resp.dragged() || resp.has_focus() {
                 ui.ctx().set_cursor_icon(if vertical { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical });
                 let grip = if skin.look == Look::Crisp { if vertical { Rect::from_center_size(r.center(), vec2(2.0, r.height())) } else { Rect::from_center_size(r.center(), vec2(r.width(), 2.0)) } } else if vertical { Rect::from_center_size(r.center(), vec2(3.0, 44.0)) } else { Rect::from_center_size(r.center(), vec2(44.0, 3.0)) };
                 ui.painter().rect_filled(grip, cr(if skin.look == Look::Crisp { 0.0 } else { 3.0 }), skin.pal.sunny);
@@ -177,7 +303,10 @@ impl Dock {
             let icon = self.icon_of(&id);
             env.shell.icons_mut().paint_at(ui, &icon, r.center(), 15.0, col);
             let title = self.title_of(layout, &id);
-            if resp.on_hover_text(title).clicked() {
+            if resp.hovered() {
+                self.tip(ui, &resp, &title, None, &[]);
+            }
+            if resp.clicked() {
                 // Opening a tab from the rail opens the side.
                 self.model.borrow_mut().set_active(zone, &id);
             }
@@ -192,7 +321,10 @@ impl Dock {
         }
         let col = if resp.hovered() { skin.pal.text } else { skin.pal.muted };
         env.shell.icons_mut().paint_at(ui, icon, rect.center(), size, col);
-        resp.on_hover_text(tip).clicked()
+        if resp.hovered() {
+            self.tip(ui, &resp, tip, None, &[]);
+        }
+        resp.clicked()
     }
 
     /// One group: its tab bar, and the front panel under it.
@@ -284,7 +416,10 @@ impl Dock {
                     ui.painter().circle_filled(cb.center(), 9.0, with_alpha(fg, 0.18));
                 }
                 env.shell.icons_mut().paint_at(ui, "close", cb.center(), 12.0, with_alpha(fg, if cresp.hovered() { 1.0 } else { 0.6 }));
-                if cresp.on_hover_text(format!("Close {}", titles[i])).clicked() {
+                if cresp.hovered() {
+                    self.tip(ui, &cresp, &format!("Close {}", titles[i]), Some("Bring it back from the Panels button or the View menu."), &[]);
+                }
+                if cresp.clicked() {
                     hide = Some(id.clone());
                     closed = true;
                 }
@@ -306,7 +441,7 @@ impl Dock {
                 }
                 if resp.hovered() && dragged.is_none() {
                     let tip = if self.locked() { "Locked in place. Right-click for more." } else { "Drag to move it, out to a window, to another side or to the edge of a group to split. Right-click for more." };
-                    resp.on_hover_text(format!("{}\n{}", titles[i], tip));
+                    self.tip(ui, &resp, &titles[i], Some(tip), &[]);
                 }
             }
         }
@@ -385,7 +520,7 @@ impl Dock {
     }
 
     /// The marks that say where a carried tab would land in this group.
-    fn mark_target(&self, ui: &Ui, skin: &Skin, zone: Zone, gi: usize, rect: Rect, body: Rect) {
+    pub(super) fn mark_target(&self, ui: &Ui, skin: &Skin, zone: Zone, gi: usize, rect: Rect, body: Rect) {
         let Some(d) = self.st.drag.as_ref().filter(|d| d.state.kind != DragKind::Tools) else { return };
         let group = if gi == 0 { None } else { Some(gi) };
         let sunny = skin.pal.sunny;

@@ -16,6 +16,11 @@ use super::fit::Folds;
 use super::info::Info;
 use super::lock::LockKind;
 use super::menus::Menu;
+use super::toolrail::plan::ToolTable;
+use super::toolrail::ui::RailUi;
+use super::tip::TipState;
+use super::toast::Toast;
+use super::ask::{Pending, Sheet};
 use super::model::*;
 use super::panel::{Panel, PanelCx, Panels};
 use super::state::{DockModel, PanelMeta};
@@ -35,6 +40,15 @@ pub struct Shared {
     /// Notes a command wants said at the bottom of the window, and menu acts it wants done (a command has no window to draw in).
     pub notes: RefCell<Vec<String>>,
     pub pending: RefCell<Vec<super::menus::Act>>,
+    /// Questions the choices store has put, waiting for the sheet.
+    pub questions: RefCell<Vec<Pending>>,
+    /// What the person answered about the windows when putting the panels back, waiting to be done (the choices store answers later).
+    pub back_answers: RefCell<Vec<String>>,
+    /// The remembered answer about windows is to leave them (kept from the choices store each frame, so a menu can say whether anything would change).
+    pub leave_windows: Cell<bool>,
+    /// The rail's commands, asked for and waiting to be done; and what they need to know to be on or ticked.
+    pub rail_cmds: RefCell<Vec<String>>,
+    pub mirror: RefCell<super::toolrail::commands::Mirror>,
 }
 
 /// A name box wanted: for a panel, a window, or a new workspace.
@@ -43,6 +57,8 @@ pub enum Ask {
     Panel(String),
     Float(String),
     SaveWorkspace,
+    /// A group of the tool rail.
+    ToolGroup(String),
 }
 
 /// A place a drop can land, recorded as the zones, tab bars and windows are drawn (in screen coordinates, so a drop can cross windows).
@@ -131,6 +147,21 @@ pub struct UiState {
     pub float_age: HashMap<String, u32>,
     /// The monitor each window was on when the dock was last saved (read from the file).
     pub saved_screens: HashMap<String, Rect>,
+    /// The three boxes the tool rail's drop rules read, as last drawn.
+    pub rail_geo: Option<super::toolrail::drop::RailGeometry>,
+    pub tips: TipState,
+    pub toast: Option<Toast>,
+    pub sheet: Option<Sheet>,
+    /// The Properties sections that are folded, and the one that was last asked for.
+    pub folded: std::collections::HashSet<String>,
+    /// How many question sheets this person has met: the first carries the button that answers them all.
+    pub sheets_met: u32,
+    /// How far the right side's rail is scrolled, and how tall its places were last time.
+    pub rail_scroll: f32,
+    pub rail_content: f32,
+    /// A splitter or a window's grip has the keyboard (this frame, and the one the shell will read keys in next).
+    pub moving_now: bool,
+    pub last_section: Option<String>,
 }
 
 pub struct Dock {
@@ -141,6 +172,8 @@ pub struct Dock {
     /// id -> (title, icon), from the registry.
     pub titles: HashMap<String, (String, String)>,
     pub st: UiState,
+    /// The tool rail: what it shows, what is carried on it, the pull-out.
+    pub rail: RailUi,
 }
 
 /// What a frame draws with.
@@ -173,7 +206,9 @@ impl Dock {
         let rows: Vec<(String, String, String, String)> = defs.iter().map(|p| (p.id.clone(), p.title.clone(), p.icon.clone(), info.info_for(&p.id, &p.title).blurb)).collect();
         panels.fill_placeholders(&rows);
         let titles = defs.iter().map(|p| (p.id.clone(), (p.title.clone(), p.icon.clone()))).collect();
-        Dock { model: Rc::new(RefCell::new(model)), shared: Rc::new(Shared::default()), panels, info, titles, st: UiState { saved_screens, ..UiState::default() } }
+        let rail = RailUi::new(ToolTable::new(registry.all_tools()));
+        let sheets_met = saved.and_then(|s| s.get("sheetsMet")).and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
+        Dock { model: Rc::new(RefCell::new(model)), shared: Rc::new(Shared::default()), panels, info, titles, st: UiState { saved_screens, sheets_met, ..UiState::default() }, rail }
     }
 
     /// Plugs a part's panel in, in place of its placeholder.
@@ -203,6 +238,11 @@ impl Dock {
             self.st.save_at = Some(Instant::now());
             let mut v = self.model.borrow().saved_json();
             // Which screen each window is on, so a window left on a screen that is gone can be told from one that was moved.
+            if let Some(o) = v.as_object_mut() {
+                if self.st.sheets_met > 0 {
+                    o.insert("sheetsMet".into(), serde_json::json!(self.st.sheets_met));
+                }
+            }
             if let (Some(mons), Some(o)) = (super::screens::monitors(1.0), v.as_object_mut()) {
                 let screens: serde_json::Map<String, serde_json::Value> = self.st.float_rects.iter().map(|(id, r)| {
                     let m = mons[super::screens::monitor_of(*r, &mons)];
@@ -322,13 +362,24 @@ impl Dock {
         for a in acts {
             self.run_act(env.shell, a);
         }
+        self.finish_put_back(env.shell);
+        {
+            let sk = self.skin(env.shell);
+            self.run_rail_commands(env, &sk);
+            self.update_rail_mirror(env, &sk);
+        }
+        self.shared.leave_windows.set(env.shell.prefs_win.choices.remembered_choice(super::menus::PANELS_BACK_WINDOWS).as_deref() == Some("leave"));
         let skin = self.skin(env.shell);
         let avail = ui.available_rect_before_wrap();
         self.draw_main(ui, env, &skin, avail, centre);
         self.draw_overlays(&ctx, env, &skin);
         self.follow_drag(&ctx, self.st.origin, env.shell);
+        self.follow_rail_carry(&ctx);
+        self.follow_tool_drag(&ctx, env, &skin);
         self.follow_float_moves(&ctx, env.shell);
         self.save_if_due(env.shell);
+        // What has the keyboard decides whether the shell takes the arrow keys as shortcuts next frame.
+        env.shell.env.focus_moving = std::mem::take(&mut self.st.moving_now);
     }
 
     /// Draws one panel's body into `rect`.

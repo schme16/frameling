@@ -84,6 +84,14 @@ impl Dock {
         let mk = || Rc::new(Cx { model: self.model.clone(), shared: self.shared.clone() });
         let reg = |shell: &mut Shell, id: &str, h: Handler| shell.commands.register(id, h);
 
+        super::toolrail::commands::register(shell, &self.shared);
+
+        // A question the choices store puts is shown by the dock's sheet.
+        let shared = self.shared.clone();
+        shell.prefs_win.choices.set_asker(Some(Rc::new(move |def: &fl_doc::choices::ChoiceDef, reply: fl_doc::choices::Reply| {
+            shared.questions.borrow_mut().push(super::ask::Pending { def: Rc::new(def.clone()), reply });
+        })));
+
         let c = mk();
         reg(shell, "view.floatPanel", Handler::new(move || {
             if c.refused(Doing::Move) {

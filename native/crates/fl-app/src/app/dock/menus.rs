@@ -27,6 +27,8 @@ pub enum Act {
     ResetFloatSize(String),
     DockAll,
     Lock(LockKind, bool),
+    /// What an entry of the tool rail's menus does.
+    Rail(super::toolrail::menus::RailAct),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,12 +73,12 @@ fn lock_item(locked: bool) -> Entry {
 }
 
 /// True when the panels are not the way this workspace comes: opened, closed, moved, reordered, resized, renamed, or in windows.
-pub fn panels_are_changed(m: &DockModel) -> bool {
-    panels_differ(&m.state.layout, &m.layout_now(), WindowsBack::Dock)
+pub fn panels_are_changed(m: &DockModel, windows: WindowsBack) -> bool {
+    panels_differ(&m.state.layout, &m.layout_now(), windows)
 }
 
-fn put_back_item(m: &DockModel, locked: bool) -> Entry {
-    let changed = panels_are_changed(m);
+fn put_back_item(m: &DockModel, dock: &Dock, locked: bool) -> Entry {
+    let changed = panels_are_changed(m, dock.windows_back());
     Entry::Item { label: "Put the panels back".into(), act: Act::PutBack, disabled: !changed, why: if changed || locked { None } else { Some(ALREADY.into()) } }
 }
 
@@ -126,7 +128,7 @@ pub fn panel_menu(m: &DockModel, dock: &Dock, id: &str) -> Menu {
         items.push(item("Use its own name again", Act::ClearName(id.into())));
     }
     items.push(Entry::Sep);
-    items.push(put_back_item(m, locked));
+    items.push(put_back_item(m, dock, locked));
     items.push(Entry::Sep);
     items.push(item(format!("Close {}", dock.title_of(l, id)), Act::Close(id.into())));
     let mut out = vec![Entry::Heading(dock.title_of(l, id)), lock_item(locked), Entry::Sep];
@@ -152,7 +154,7 @@ pub fn float_menu(m: &DockModel, dock: &Dock, float_id: &str) -> Menu {
         Entry::Sep,
         item("Dock back where it started", Act::DockBack(id.clone())),
         Entry::Sep,
-        put_back_item(m, locked),
+        put_back_item(m, dock, locked),
         Entry::Sep,
         item("Close window", Act::CloseFloat(id.clone())),
         off("Dock every window back", Act::DockAll, l.floats.len() < 2),
@@ -208,26 +210,74 @@ impl Dock {
             }
             Act::DockAll => self.model.borrow_mut().dock_everything_back(),
             Act::Lock(k, on) => self.model.borrow_mut().set_lock(k, on),
+            Act::Rail(a) => self.run_rail_act(shell, a),
         }
     }
 
+    /// What the person said (or the usual answer) about panels in windows of their own, when putting the panels back.
+    pub fn windows_back(&self) -> WindowsBack {
+        if self.shared.leave_windows.get() { WindowsBack::Leave } else { WindowsBack::Dock }
+    }
+
     /// Puts this workspace's panels back the way it comes: which are open, which group each is in, the order of the tabs, the size of
-    /// each side and group, and every name. Panels in windows of their own are docked too.
+    /// each side and group, and every name. Panels in windows of their own are docked too, or left, as you answer the first time (the
+    /// choices store asks, and remembers). A toast offers Undo, because it undoes more than one thing.
     pub fn put_panels_back(&mut self, shell: &mut crate::app::shell::Shell) {
         if self.refuse(shell, super::lock::Doing::Reset) {
             return;
         }
-        let (target, differs) = {
+        let (floats, matters) = {
             let m = self.model.borrow();
             let t = m.layout_now();
-            let d = panels_differ(&m.state.layout, &t, WindowsBack::Dock);
-            (t, d)
+            let l = &m.state.layout;
+            // Only ask when the answer changes what happens: a window that is not there has nothing to dock.
+            (l.floats.len(), panels_differ(l, &t, WindowsBack::Dock) != panels_differ(l, &t, WindowsBack::Leave))
         };
-        if !differs {
-            shell.say(ALREADY.into());
+        if floats == 0 {
+            self.put_back(shell, WindowsBack::Dock);
             return;
         }
-        self.model.borrow_mut().set_panel_layout(|now| panels_back_layout(now, &target, WindowsBack::Dock));
-        shell.say("The panels are back the way they come.".into());
+        let shared = self.shared.clone();
+        let opts = fl_doc::choices::AskOpts { matters: Some(matters), gently: None };
+        let asked = shell.prefs_win.choices.with_choice(PANELS_BACK_WINDOWS, move |v| shared.back_answers.borrow_mut().push(v.to_string()), &opts);
+        if asked.is_err() {
+            self.put_back(shell, WindowsBack::Dock);
+        }
+    }
+
+    /// Does what the person answered, once the choices store has an answer (at once when it was remembered).
+    pub fn finish_put_back(&mut self, shell: &mut crate::app::shell::Shell) {
+        let answers = std::mem::take(&mut *self.shared.back_answers.borrow_mut());
+        for a in answers {
+            self.put_back(shell, WindowsBack::parse(&a).unwrap_or(WindowsBack::Dock));
+        }
+    }
+
+    fn put_back(&mut self, shell: &mut crate::app::shell::Shell, windows: WindowsBack) {
+        let (id, before, target, differs, floats) = {
+            let m = self.model.borrow();
+            let t = m.layout_now();
+            let l = m.state.layout.clone();
+            let d = panels_differ(&l, &t, windows);
+            (m.state.workspace_id.clone(), l.clone(), t, d, !l.floats.is_empty())
+        };
+        if !differs {
+            shell.say(if floats && windows == WindowsBack::Leave { format!("{ALREADY} The windows are left alone.") } else { ALREADY.to_string() });
+            return;
+        }
+        self.model.borrow_mut().set_panel_layout(|now| panels_back_layout(now, &target, windows));
+        self.toast_with_undo(
+            "The panels are back the way they come.",
+            "Undo",
+            std::boxed::Box::new(move |dock: &mut Dock, _shell: &mut crate::app::shell::Shell| {
+                // Only in the workspace it was done in: if you moved on, leave that one alone.
+                if dock.model.borrow().state.workspace_id == id {
+                    dock.model.borrow_mut().set_panel_layout(|now| super::back::panels_restored(now, &before));
+                }
+            }),
+        );
     }
 }
+
+/// What Put the panels back does with panels that were moved out to a window of their own.
+pub const PANELS_BACK_WINDOWS: &str = "panels.putBackWindows";

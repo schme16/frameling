@@ -657,10 +657,7 @@ pub fn normalise_layout(raw: &Value, ids: &mut IdGen) -> Layout {
         x: js::round(js::num(t.get("x"), 90.0)),
         y: js::round(js::num(t.get("y"), 110.0)),
         // The tool rail's own arrangement is the rail's to tidy: carried as it is when it looks like one.
-        groups: match t.get("groups") {
-            Some(g @ Value::Array(a)) if !a.is_empty() => Some(g.clone()),
-            _ => None,
-        },
+        groups: t.get("groups").and_then(|g| super::toolrail::arrange::sanitize_groups(g, false)).map(|g| super::toolrail::arrange::groups_to_value(&g)),
         home: t.get("home").and_then(Value::as_str).and_then(Zone::parse),
     };
     if let Some(o) = is_obj(r.get("railAt")) {
@@ -780,10 +777,7 @@ pub fn sanitize_workspace(raw: &Value, ids: &mut IdGen) -> Option<Workspace> {
     }
     let mut layout = normalise_layout(o.get("layout").unwrap_or(&Value::Null), ids);
     // The arrangement used to live in the layout: an older save or file keeps it as this workspace's default.
-    let rail = match o.get("rail") {
-        Some(r @ Value::Array(a)) if !a.is_empty() => Some(r.clone()),
-        _ => layout.tools.groups.clone(),
-    };
+    let rail = o.get("rail").and_then(|r| super::toolrail::arrange::sanitize_groups(r, true)).map(|g| super::toolrail::arrange::groups_to_value(&g)).or_else(|| layout.tools.groups.clone());
     layout.tools.groups = None;
     let rail_width = js::fin(o.get("railWidth")).map(js::round).and_then(|n| if n >= 20.0 && n <= RAIL_MAX { Some(n) } else if n > RAIL_MAX { Some(RAIL_MAX) } else { None });
     let locks = clean_locks(clean_locks(o.get("locks"), true).as_ref(), true);

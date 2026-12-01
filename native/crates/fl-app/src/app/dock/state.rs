@@ -286,8 +286,10 @@ impl DockModel {
         let mut rails = Map::new();
         if let Some(Value::Object(o)) = s.get("rails") {
             for (id, v) in o.iter().take(64) {
-                if valid_ws_key(id) && v.as_array().is_some_and(|a| !a.is_empty()) {
-                    rails.insert(id.clone(), v.clone());
+                if valid_ws_key(id) {
+                    if let Some(g) = super::toolrail::arrange::sanitize_groups(v, false) {
+                        rails.insert(id.clone(), super::toolrail::arrange::groups_to_value(&g));
+                    }
                 }
             }
         }
@@ -615,6 +617,82 @@ impl DockModel {
         let mut next = s.clone();
         next.locks = if locks.is_empty() { None } else { Some(locks) };
         self.commit(next);
+    }
+
+
+    // ------------------------------------------------------------ the tool rail's own arrangement and width
+
+    /// What a workspace's tool rail starts with: what it brings (the built-in ones, or the one it was saved with).
+    pub fn default_rail_of(&self, workspace_id: &str) -> Option<Vec<super::toolrail::arrange::ToolGroup>> {
+        let v: Value = serde_json::from_str(RAILS).ok()?;
+        v.get(workspace_id).cloned().or_else(|| self.state.user.iter().find(|w| w.id == workspace_id).and_then(|w| w.rail.clone())).and_then(|v| super::toolrail::arrange::groups_from_value(&v))
+    }
+
+    /// The arrangement to use in the current workspace: the person's own for it, or what it brings.
+    pub fn rail_of(&self) -> Option<Vec<super::toolrail::arrange::ToolGroup>> {
+        let id = &self.state.workspace_id;
+        self.state.rails.as_ref().and_then(|r| r.get(id)).and_then(super::toolrail::arrange::groups_from_value).or_else(|| self.default_rail_of(id))
+    }
+
+    /// Saves how the current workspace's tool rail is grouped (None, or what the workspace brings, goes back to its default).
+    pub fn set_tool_groups(&mut self, groups: Option<Vec<super::toolrail::arrange::ToolGroup>>, tools: &[super::toolrail::arrange::ToolRef]) {
+        use super::toolrail::arrange::{groups_to_value, resolve_groups};
+        let s = self.state.clone();
+        let id = s.workspace_id.clone();
+        let mut rails = s.rails.clone().unwrap_or_default();
+        let brought = self.default_rail_of(&id);
+        let same = groups.as_ref().is_some_and(|g| resolve_groups(Some(g), tools) == resolve_groups(brought.as_deref(), tools));
+        match (&groups, same) {
+            (Some(g), false) => {
+                rails.insert(id, groups_to_value(g));
+            }
+            _ => {
+                rails.remove(&id);
+            }
+        }
+        if rails == s.rails.clone().unwrap_or_default() {
+            return;
+        }
+        let mut next = s;
+        next.rails = nonempty(rails);
+        self.commit(next);
+    }
+
+    /// The width to use for the current workspace's tool rail: the person's own for it, or what it brings (None = the natural width).
+    pub fn rail_width_of(&self) -> Option<f64> {
+        let id = &self.state.workspace_id;
+        self.state.rail_widths.as_ref().and_then(|r| r.get(id)).and_then(Value::as_f64).or_else(|| self.default_rail_width_of(id))
+    }
+
+    pub fn default_rail_width_of(&self, workspace_id: &str) -> Option<f64> {
+        self.state.user.iter().find(|w| w.id == workspace_id).and_then(|w| w.rail_width)
+    }
+
+    /// Saves how wide the current workspace's tool rail is. None, or what the workspace brings, goes back to its default. `persist`
+    /// false while the edge is being dragged (call `flush` when it lets go).
+    pub fn set_rail_width(&mut self, width: Option<f64>, persist: bool) {
+        let s = self.state.clone();
+        let id = s.workspace_id.clone();
+        let mut widths = s.rail_widths.clone().unwrap_or_default();
+        match width {
+            Some(w) if Some(w) != self.default_rail_width_of(&id) => {
+                widths.insert(id, js::n(w));
+            }
+            _ => {
+                widths.remove(&id);
+            }
+        }
+        if widths == s.rail_widths.clone().unwrap_or_default() {
+            return;
+        }
+        let mut next = s;
+        next.rail_widths = nonempty(widths);
+        if persist {
+            self.commit(next);
+        } else {
+            self.state = next;
+            self.revision += 1;
+        }
     }
 
     // ------------------------------------------------------------ workspaces

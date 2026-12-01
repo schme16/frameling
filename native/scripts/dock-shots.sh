@@ -4,6 +4,7 @@
 #   native/scripts/dock-shots.sh NAME [FILE]
 #
 # NAME is a layout for the shell to set up (FRAMELING_DOCK_DEMO, e.g. split, float, drag, split+drag). Environment:
+#   PREFS_JSON='{"rightSide":"tabs"}'  more settings to start with (the Electron app's field names)
 #   THEME=dark|light  LOOK=cosy|crisp  SIZE=WxH of the main window (default 1400x900)  OUT=folder (default target/captures)
 #   SCREENS=2   two monitors side by side (the display is twice as wide, split into two with RandR), the main window on the left one
 #   FLOAT_AT=x,y   where a floating window goes on the desktop
@@ -25,11 +26,12 @@ OUT=${OUT:-target/captures}
 mkdir -p "$OUT"
 export FRAMELING_CONFIG_DIR=${FRAMELING_CONFIG_DIR:-$(mktemp -d)}
 # The theme and look are set in the settings file; what else it holds (the dock's layout) is left as it is.
-python3 - "$FRAMELING_CONFIG_DIR/shell.json" "${THEME:-dark}" "${LOOK:-cosy}" <<'PY'
+python3 - "$FRAMELING_CONFIG_DIR/shell.json" "${THEME:-dark}" "${LOOK:-cosy}" "${PREFS_JSON:-{\}}" <<'PY'
 import json, os, sys
-path, theme, look = sys.argv[1:4]
+path, theme, look, more = sys.argv[1:5]
 d = json.load(open(path)) if os.path.exists(path) else {}
 d.update(theme=theme, look=look)
+d.update(json.loads(more))
 json.dump(d, open(path, "w"))
 PY
 export FRAMELING_WINDOW=$SIZE FRAMELING_DOCK_DEMO=$NAME

@@ -265,23 +265,57 @@ impl Dock {
             }
         }
         // A window with a single panel and no name shows its title as the one tab, which is the tab above. Buttons:
-        let mut buttons = |ui: &mut Ui, shell: &mut Shell, r: Rect, icon: &str, tip: &str, key: &str| -> bool {
+        let mut buttons = |ui: &mut Ui, shell: &mut Shell, r: Rect, icon: &str, key: &str| -> egui::Response {
             let resp = ui.interact(r, Id::new((key, fid)), Sense::click());
             if resp.hovered() {
                 ui.painter().rect_filled(r, cr(m.radius_small), pal.hover_bg);
             }
             shell.icons_mut().paint_at(ui, icon, r.center(), 14.0, if resp.hovered() { pal.text } else { pal.muted });
             on_tab |= resp.hovered();
-            resp.on_hover_text(tip).clicked()
+            resp
         };
-        if buttons(ui, env.shell, dock_r, "dock", "Dock back: put its panels back where they started.", "float-dock") && !self.refuse(env.shell, Doing::Move) {
+        let dock_resp = buttons(ui, env.shell, dock_r, "dock", "float-dock");
+        if dock_resp.hovered() {
+            self.tip(ui, &dock_resp, "Dock back", Some("Put its panels back where they started."), &[]);
+        }
+        if dock_resp.clicked() && !self.refuse(env.shell, Doing::Move) {
             self.model.borrow_mut().dock_float_back(fid);
         }
-        if buttons(ui, env.shell, close_r, "close", "Close window: its panels close with it. Bring them back from the Panels list.", "float-close") && !self.refuse(env.shell, Doing::Arrange) {
+        let close_resp = buttons(ui, env.shell, close_r, "close", "float-close");
+        if close_resp.hovered() {
+            self.tip(ui, &close_resp, "Close window", Some("Its panels close with it. Bring them back from the Panels list."), &[]);
+        }
+        if close_resp.clicked() && !self.refuse(env.shell, Doing::Arrange) {
             self.model.borrow_mut().close_float_window(fid);
         }
         if !locked {
-            env.shell.icons_mut().paint_at(ui, "grip", grip_r.center(), 14.0, pal.faint);
+            // The grip takes the keyboard (Tab to it): arrows move the window, Alt and the arrows resize it (Shift for bigger steps, Alt
+            // and Enter for the usual size). A press on it still moves the window by the bar under it.
+            let grip = ui.interact(grip_r, Id::new(("float-grip", fid)), Sense::focusable_noninteractive());
+            let hot = grip.has_focus() || bar_resp.hovered() && grip_r.contains(ui.input(|i| i.pointer.hover_pos()).unwrap_or(egui::Pos2::ZERO));
+            env.shell.icons_mut().paint_at(ui, "grip", grip_r.center(), 14.0, if hot { pal.text } else { pal.faint });
+            if grip.has_focus() {
+                super::view::keep_arrows(ui, &grip);
+                self.st.moving_now = true;
+                ui.painter().rect_stroke(grip_r, cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Inside);
+                let step = if ui.input(|i| i.modifiers.shift) { 64.0 } else { 16.0 };
+                let (l, r_, u, d, enter, alt) = ui.input(|i| (i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.key_pressed(egui::Key::Enter), i.modifiers.alt));
+                let delta = if l { Some((-step, 0.0)) } else if r_ { Some((step, 0.0)) } else if u { Some((0.0, -step)) } else if d { Some((0.0, step)) } else { None };
+                if let Some((dx, dy)) = delta {
+                    if alt {
+                        if let Some((w, h)) = self.model.borrow_mut().resize_float_by(fid, dx as f64, dy as f64) {
+                            self.shared.notes.borrow_mut().push(format!("{w} wide, {h} tall"));
+                        }
+                    } else {
+                        self.model.borrow_mut().set_float_window_box(fid, Some(f.x + dx as f64), Some(f.y + dy as f64), None, None, true);
+                    }
+                } else if enter && alt {
+                    self.model.borrow_mut().reset_float_size(fid);
+                }
+            }
+            if grip.hovered() && self.st.float_moves.is_empty() {
+                self.tip(ui, &grip, "Move window", Some("Drag the title bar to move it. From the keyboard, arrow keys move it and Alt with the arrows resizes it (Shift for bigger steps, Alt with Enter for the usual size)."), &[]);
+            }
         }
         let _ = &title;
 

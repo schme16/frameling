@@ -28,7 +28,9 @@ struct Rig {
 impl Rig {
     fn new() -> Rig {
         let ctx = egui::Context::default();
-        let shell = Shell::with_prefs(&ctx, Prefs::default(), false);
+        // These are about the tabs (the other way to lay the right side out has its own tests).
+        let mut shell = Shell::with_prefs(&ctx, Prefs::default(), false);
+        shell.prefs.right_side = crate::app::prefs::fields::RightSide::Tabs;
         let dock = Dock::new(&shell.registry, None);
         dock.model.borrow_mut().save_due = false;
         let mut r = Rig { ctx, shell, dock, store: Rc::new(RefCell::new(Store::new(blank_doc()))), pointer: pos2(10.0, 10.0), times: vec![], time: 0.0 };
@@ -210,4 +212,166 @@ fn fit_layers_grows_the_bottom_zone_by_what_is_hidden_and_not_past_its_cap() {
     run(&r);
     assert_eq!(r.layout()[Zone::Bottom].size, 450.0);
     assert!(r.dock.shared.notes.borrow().last().is_some_and(|n| n.contains("already showing")));
+}
+
+// ---------------------------------------------------------------- the tool rail, the Properties side, the question, the keys
+
+impl Rig {
+    fn key(&mut self, key: egui::Key, modifiers: Modifiers) {
+        self.frame(vec![Event::ModifiersChanged(modifiers), Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers }]);
+        self.frame(vec![Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers }, Event::ModifiersChanged(Modifiers::NONE)]);
+    }
+
+    fn click_at(&mut self, p: Pos2) {
+        self.pointer = p;
+        self.frame(vec![]);
+        self.press();
+        self.release();
+    }
+
+    fn tool_rect(&self, id: &str) -> Rect {
+        self.dock.rail.prev_hits.tools.iter().find(|t| t.0 == id).map(|t| t.1).unwrap_or_else(|| panic!("{id} is on the rail"))
+    }
+}
+
+#[test]
+fn picking_a_tool_on_the_rail_picks_it_in_the_store() {
+    let mut r = Rig::new();
+    assert_ne!(r.store.borrow().ui().tool, "ellipse");
+    let at = r.tool_rect("ellipse").center();
+    r.click_at(at);
+    assert_eq!(r.store.borrow().ui().tool, "ellipse");
+    // The rail shows it picked.
+    for _ in 0..2 {
+        r.frame(vec![]);
+    }
+    assert!(r.dock.rail.prev_hits.tools.iter().any(|t| t.0 == "ellipse"));
+}
+
+#[test]
+fn carrying_a_tool_to_another_place_moves_it_and_the_arrangement_is_kept() {
+    let mut r = Rig::new();
+    let before = r.dock.current_groups();
+    let from = r.tool_rect("ellipse");
+    r.pointer = from.center();
+    r.frame(vec![]);
+    r.press();
+    // The gaps between groups open up as soon as a tool is lifted, so the places move: look again.
+    r.drag_to(from.center() + vec2(14.0, 0.0));
+    r.frame(vec![]);
+    assert!(r.dock.rail.drag.is_some(), "the tool is lifted");
+    let to = r.tool_rect("rect");
+    r.drag_to(to.left_center() + vec2(2.0, 0.0));
+    assert!(r.dock.rail.drag.as_ref().is_some_and(|d| d.mark == Some(crate::app::dock::toolrail::ui::Mark::Before("rect".into()))));
+    r.release();
+    let after = r.dock.current_groups();
+    assert_ne!(before, after);
+    let shapes = after.iter().find(|g| g.tools.iter().any(|t| t == "rect")).unwrap();
+    let (a, b) = (shapes.tools.iter().position(|t| t == "ellipse").unwrap(), shapes.tools.iter().position(|t| t == "rect").unwrap());
+    assert_eq!(a + 1, b, "the ellipse sits right before the rectangle now");
+    // It is saved with the workspace, and tidied the way it was saved when it is read again.
+    let saved = r.dock.model.borrow().saved_json();
+    let again = crate::app::dock::state::DockModel::from_saved(Some(&saved), vec![], crate::app::dock::model::IdGen::default());
+    assert!(again.rail_of().is_some());
+    assert_eq!(crate::app::dock::toolrail::arrange::resolve_groups(again.rail_of().as_deref(), &r.dock.rail.table.refs), after);
+}
+
+#[test]
+fn the_rail_can_be_pulled_wider_and_the_width_is_kept_per_workspace() {
+    let mut r = Rig::new();
+    let rail = r.dock.rail.nav.expect("the rail is drawn");
+    let edge = pos2(rail.right() - 2.0, rail.center().y);
+    let natural = rail.width();
+    r.pointer = edge;
+    r.frame(vec![]);
+    r.press();
+    r.drag_to(edge + vec2(60.0, 0.0));
+    r.release();
+    let wider = r.dock.rail.nav.unwrap().width();
+    assert!(wider > natural + 40.0, "{natural} -> {wider}");
+    assert!(r.dock.model.borrow().rail_width_of().is_some());
+    // Pulled all the way back it is the natural width again, which is kept as "no width".
+    r.dock.model.borrow_mut().set_rail_width(None, true);
+    r.frame(vec![]);
+    assert_eq!(r.dock.rail.nav.unwrap().width(), natural);
+}
+
+#[test]
+fn the_right_side_is_properties_and_a_labelled_rail_unless_the_tabs_style_is_chosen() {
+    let mut r = Rig::new();
+    r.shell.prefs.right_side = crate::app::prefs::fields::RightSide::Inspector;
+    for _ in 0..3 {
+        r.frame(vec![]);
+    }
+    // The rail's places are drop targets, and Properties holds the sections.
+    let strips = r.dock.st.regions.iter().filter(|x| x.strip.as_ref().is_some_and(|(_, s)| s.vertical)).count();
+    assert!(strips >= 1);
+    let l = r.layout();
+    let info = crate::app::dock::info::Info::load();
+    let sections: Vec<&String> = l[Zone::Right].tabs.iter().filter(|t| info.is_section(t)).collect();
+    assert!(!sections.is_empty());
+    // The side asks for its rail's room on top of its size.
+    let width = r.dock.st.regions.iter().filter_map(|x| x.area.as_ref().filter(|a| matches!(&a.at, PlaceAt::Zone { zone: Zone::Right, .. })).map(|_| x.rect.width())).next().unwrap();
+    assert!((width - (l[Zone::Right].size as f32 - 0.0)).abs() <= 80.0, "{width}");
+    r.shell.prefs.right_side = crate::app::prefs::fields::RightSide::Tabs;
+    for _ in 0..3 {
+        r.frame(vec![]);
+    }
+    assert!(r.dock.st.regions.iter().any(|x| x.strip.as_ref().is_some_and(|(_, s)| !s.vertical)));
+}
+
+#[test]
+fn putting_the_panels_back_asks_about_windows_once_and_has_an_undo() {
+    use fl_doc::choices::Answer;
+    let mut r = Rig::new();
+    r.dock.register_commands(&mut r.shell);
+    // A window out, and nothing else changed: the answer is the only thing that decides whether anything happens.
+    r.dock.model.borrow_mut().float_placement("preview", 300.0, 200.0, 320.0, 260.0);
+    let before = r.layout();
+    r.dock.shared.pending.borrow_mut().push(crate::app::dock::menus::Act::PutBack);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    let sheet = r.dock.st.sheet.as_ref().expect("the question is put");
+    assert_eq!(sheet.def.id, "panels.putBackWindows");
+    assert_eq!(sheet.value, "dock", "the usual answer is picked to begin with");
+    // Pressing Enter answers it (and remembers it).
+    r.key(egui::Key::Enter, Modifiers::NONE);
+    r.frame(vec![]);
+    assert!(r.dock.st.sheet.is_none());
+    assert_eq!(r.shell.prefs_win.choices.remembered_choice("panels.putBackWindows").as_deref(), Some("dock"));
+    let after = r.layout();
+    assert!(after.floats.is_empty(), "the window is docked too");
+    // A toast says so and offers Undo.
+    assert!(r.dock.st.toast.as_ref().is_some_and(|t| t.text.contains("back the way they come") && t.label == "Undo"));
+    let undo = r.dock.st.toast.take().and_then(|mut t| t.undo.take()).unwrap();
+    undo(&mut r.dock, &mut r.shell);
+    let undone = r.layout();
+    assert_eq!(undone.floats.len(), before.floats.len());
+    // Asked once: the next time it just does it.
+    r.dock.model.borrow_mut().float_placement("preview", 300.0, 200.0, 320.0, 260.0);
+    r.dock.shared.pending.borrow_mut().push(crate::app::dock::menus::Act::PutBack);
+    r.frame(vec![]);
+    r.frame(vec![]);
+    assert!(r.dock.st.sheet.is_none());
+    assert!(r.layout().floats.is_empty());
+    let _ = Answer { value: String::new(), remember: false };
+}
+
+#[test]
+fn the_arrow_keys_resize_a_splitter_that_has_the_keyboard() {
+    let mut r = Rig::new();
+    let before = r.layout()[Zone::Right].size;
+    let right = r.dock.st.regions.iter().find_map(|x| match &x.area {
+        Some(a) if matches!(&a.at, PlaceAt::Zone { zone: Zone::Right, .. }) => Some(x.rect),
+        _ => None,
+    }).unwrap();
+    r.click_at(pos2(right.left() - 4.0, right.center().y));
+    r.key(egui::Key::ArrowLeft, Modifiers::NONE);
+    assert_eq!(r.layout()[Zone::Right].size, before + 16.0);
+    r.key(egui::Key::ArrowLeft, Modifiers::SHIFT);
+    assert_eq!(r.layout()[Zone::Right].size, before + 16.0 + 64.0);
+    r.key(egui::Key::ArrowRight, Modifiers::NONE);
+    assert_eq!(r.layout()[Zone::Right].size, before + 64.0);
+    r.key(egui::Key::Enter, Modifiers::NONE);
+    assert_eq!(r.layout()[Zone::Right].size, Zone::Right.default_size());
 }

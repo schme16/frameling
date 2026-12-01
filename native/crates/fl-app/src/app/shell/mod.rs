@@ -232,6 +232,11 @@ impl Shell {
         self.say(msg);
     }
 
+    /// Something outside the shell changed a preference: it is written out with the next frame.
+    pub fn prefs_changed(&mut self) {
+        self.save_prefs = true;
+    }
+
     /// A short note at the bottom of the window (`toast`).
     pub fn say(&mut self, msg: String) {
         self.notice = Some((msg, Instant::now()));
@@ -379,6 +384,7 @@ impl Shell {
             space_held: self.space_held,
             control_wants: false,
             pointer_over_canvas: self.env.pointer_over_canvas,
+            focus_moving: self.env.focus_moving,
         };
         let events = ctx.input(|i| i.events.clone());
         let mut taken: Vec<usize> = Vec::new();

@@ -16,10 +16,14 @@ const BAND: f32 = 56.0;
 impl Dock {
     pub fn draw_overlays(&mut self, ctx: &Context, env: &mut Env, skin: &Skin) {
         self.drop_bands(ctx, env, skin);
+        self.draw_rail_carry(ctx, skin);
         self.context_menu(ctx, env, skin);
         self.name_box(ctx, env, skin);
         self.picker(ctx, env, skin);
         self.draw_floats(ctx, env, skin);
+        self.draw_toast(ctx, env.shell, skin);
+        self.draw_sheet(ctx, env, skin);
+        self.draw_tip(ctx, skin);
         self.save_if_due(env.shell);
     }
 
@@ -163,6 +167,7 @@ impl Dock {
             self.st.rename_text = match &ask {
                 Some(Ask::Panel(id)) => self.title_of(&lay, id),
                 Some(Ask::Float(id)) => lay.floats.iter().find(|f| &f.id == id).map(|f| float_title(&lay, f, &|x| self.title_of(&lay, x))).unwrap_or_default(),
+                Some(Ask::ToolGroup(id)) => self.current_groups().iter().find(|g| &g.id == id).and_then(|g| g.name.clone()).unwrap_or_default(),
                 _ => String::new(),
             };
         }
@@ -172,6 +177,7 @@ impl Dock {
             Ask::Panel(_) => ("Name this panel", "Leave it empty to use its own name"),
             Ask::Float(_) => ("Name this window", "Leave it empty to name it after its panel"),
             Ask::SaveWorkspace => ("Save this layout as a workspace", "Give it a name"),
+            Ask::ToolGroup(_) => ("Name this group of tools", "Leave it empty to use its usual name"),
         };
         let mut done: Option<bool> = None;
         let screen = ctx.content_rect();
@@ -203,6 +209,9 @@ impl Dock {
                 match &ask {
                     Ask::Panel(id) => self.model.borrow_mut().rename_panel(id, &t),
                     Ask::Float(id) => self.model.borrow_mut().rename_float(id, &t),
+                    Ask::ToolGroup(id) => {
+                        self.arrange(env.shell, |g| super::toolrail::arrange::rename_group(g, id, &t));
+                    }
                     Ask::SaveWorkspace => {
                         if self.model.borrow_mut().save_workspace(&t).is_none() {
                             env.shell.say("That name can't be used, or you already have the most workspaces you can keep.".into());
