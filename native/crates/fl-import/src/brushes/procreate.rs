@@ -42,12 +42,21 @@ const HALO_MIN_SIZE: f64 = 40.0;
 /// A tip under this share covered (cells with over a tenth of paint) is a few specks on empty paper.
 pub const SPECKLED_UNDER: f64 = 0.1;
 
-/// How long a taper of 1 is, in pixels of Procreate's own picture of the stroke: half the picture's width.
+/// The width of the picture most files carry. Procreate draws every brush's picture on one preview canvas and shrinks it to the
+/// file's picture, so a narrower picture (22 files have one 327 wide) shows a brush that many times smaller. Sizes and lengths here
+/// are in pixels of a picture this wide, whatever the file's own picture is.
+pub const PREVIEW_WIDTH: f64 = 1060.0;
+/// How many pixels of a 1060 wide picture one pixel of a picture `width` wide is.
+fn preview_scale(width: usize) -> f64 {
+    PREVIEW_WIDTH / width.max(1) as f64
+}
+/// How long a taper of 1 is, in pixels of that picture: half its width.
 const TAPER_PIXELS: f64 = 530.0;
 /// A taper's fade counts only for a taper whose size is under this.
 const TAPER_FADE_MAX: f64 = 0.95;
 const JITTER_THROW: f64 = 0.19;
-const MIN_SIZE: f64 = 6.0;
+/// The smallest a brush comes in at: a hairline, one pixel across (1px, Line and Sketch brush are one or two pixel lines in Procreate).
+const MIN_SIZE: f64 = 1.0;
 const SHALLOW_GRAIN: f64 = 0.25;
 const GRIT_HOLD: f64 = 0.12;
 const MAX_ROUTES: usize = 16;
@@ -277,13 +286,15 @@ fn shape_tip(png: &[u8], inverted: bool, budget: &mut Budget) -> R<Shaped> {
 }
 
 /// How wide one dab is in Procreate's own picture of the stroke, in pixels, or None when the picture cannot say.
-fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ran: &mut usize) -> R<Option<f64>> {
+fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ran: &mut usize, picture_w: &mut usize, filled: &mut bool) -> R<Option<f64>> {
     let (w, h, px) = decode_tip_png(png)?;
     budget.spend(w * h)?;
     if w < 8 || h < 8 {
         return Ok(None);
     }
     let mut runs: Vec<usize> = Vec::new();
+    // Columns whose paint reaches both the top and the bottom edge of the picture.
+    let mut reaching = 0usize;
     for x in 0..w {
         let (mut best, mut run) = (0usize, 0usize);
         let (mut first, mut last) = (-1i64, -1i64);
@@ -301,6 +312,9 @@ fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ra
         }
         // A brush that throws its dabs off the line draws a cloud: there the longest unbroken run is one speck, so the
         // whole reach of the cloud is measured instead, and the caller takes the throw back off it.
+        if first >= 0 && first <= 1 && last >= h as i64 - 2 {
+            reaching += 1;
+        }
         if best > 0 {
             runs.push(if thrown { (last - first + 1) as usize } else { best });
         }
@@ -309,11 +323,17 @@ fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ra
         return Ok(None);
     }
     *ran = runs.len();
+    *picture_w = w;
     runs.sort_unstable();
     // A long thin tip that turns along the line is cut on the slant by most columns, which reads it thicker than it is: there the middle column is the fair one.
     let wide = runs[(runs.len() as f64 * if slanted { 0.5 } else { 0.9 }).floor() as usize];
-    // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is.
-    Ok(if wide > 0 && wide < h - 1 { Some(wide as f64) } else { None })
+    // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is, only that it is
+    // at least as tall as the picture, so that is what comes back (Flat Paint Hatcher and the stipplers draw far past the edges).
+    if wide >= h - 1 || reaching * 5 >= runs.len() {
+        *filled = true;
+        return Ok(Some(h as f64));
+    }
+    Ok(if wide > 0 { Some(wide as f64) } else { None })
 }
 
 // ---------------------------------------------------------------- one brush
@@ -495,7 +515,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         let has_paper = pics.grain.is_some() || (!grain_path.is_empty() && !blank_grain().is_match(grain_path) && stand_ins().iter().any(|g| g.words.is_match(grain_path)));
         // A soft paper's brush is softer still: Background's edge is a blur in Procreate's picture, the pencils' a ragged line.
         let soft_paper = pics.grain.is_none() && stand_ins().iter().find(|g| g.words.is_match(grain_path)).is_some_and(|g| g.fibre);
-        raw.insert("hardness".into(), json!(if soft_paper { 0.3 } else if has_paper { 0.65 } else { 1.0 }));
+        let from_paper = if soft_paper { 0.3 } else if has_paper { 0.65 } else { 1.0 };
+        // Procreate's own round presets (Soft, Ultra-Soft) are not in the file; a brush with a paper keeps the paper's edge.
+        let hardness = if has_paper { from_paper } else { preset_hardness(base(s.str("bundledShapePath").unwrap_or(""))).unwrap_or(from_paper) };
+        raw.insert("hardness".into(), json!(hardness));
         let named = cut_words(base(s.str("bundledShapePath").unwrap_or("")), 40);
         changed.push(format!("Its tip is one of Procreate's own built in shapes{}, which is not in the file, so it came as a plain round tip.", if named.is_empty() { String::new() } else { format!(" (\"{named}\")") }));
     }
@@ -517,14 +540,19 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         scatter += (s.num("shapeScatter", 0.0) * s.num("plotSpacing", 0.0)) / share;
     }
     let mut measured: Option<f64> = None;
+    let mut filled = false;
     if let Some(thumb) = &pics.thumb {
         // Only a new file's jitter makes a cloud; an old file's scatter goes with wide spacing, where each dab stands alone.
         let thrown = throw_of(jitter) / share > 0.1;
         let mut ran = 0usize;
+        let mut picture_w = 0usize;
         let slanted = across < 0.5 && s.num("shapeRotation", 0.0) >= 0.5;
         // A BrushProblem here only costs the measuring.
-        if let Ok(wide) = stroke_width(thumb, budget, thrown, slanted, &mut ran) {
-            let mut wide = wide;
+        if let Ok(wide) = stroke_width(thumb, budget, thrown, slanted, &mut ran, &mut picture_w, &mut filled) {
+            // Everything below is worked out in pixels of a 1060 wide picture.
+            let to_preview = preview_scale(picture_w);
+            let ran = (ran as f64 * to_preview).round() as usize;
+            let mut wide = wide.map(|v| v * to_preview);
             // The picture is drawn with the taper on, so its widest point may be short of the brush's real width.
             let tv = if s.has("pencilTaperStartLength") || s.has("pencilTaperEndLength") { "pencilTaper" } else { "taper" };
             let t_end_len = clamp(s.num(&format!("{tv}EndLength"), 0.0), 0.0, 1.0) * TAPER_PIXELS;
@@ -564,7 +592,12 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     }
     let size = measured.unwrap_or(MIN_SIZE.max(wanted));
     raw.insert("size".into(), json!(size));
-    if let Some(m) = measured {
+    if let (Some(m), true) = (measured, filled) {
+        changed.push(format!(
+            "Its stroke fills Procreate's own picture from top to bottom, so the brush is at least as big as the picture, which is {} pixels across here: that is the size it came at. It is probably bigger still. Set the size you want after it lands.",
+            m as i64
+        ));
+    } else if let Some(m) = measured {
         changed.push(format!(
             "It came {} pixels across, measured off Procreate's own picture of the stroke in the file. Procreate's size is a share of its own slider and never says how many pixels it is, so the picture is the closest thing to an answer the file has. Set the size you want after it lands.",
             m as i64
@@ -616,7 +649,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     let t_size = clamp(s.num(&format!("{pen}Size"), 0.0), 0.0, 1.0);
     let t_opacity = clamp(s.num(&format!("{pen}Opacity"), 0.0), 0.0, 1.0);
     // The fade a taper asks for: as strong as the thinning, and only when there is a tip left to fade.
-    let t_fade = if t_size > 0.01 && t_size < TAPER_FADE_MAX { t_opacity * t_size } else { 0.0 };
+    // The fade can only go as far down as the brush's opacity range allows: Coloring brush keeps 79% at the least, and its picture fades by about a fifth of what the file's taper asks.
+    let opacity_range = clamp(s.num("maxOpacity", 1.0) - s.num("minOpacity", 0.0), 0.0, 1.0);
+    let t_fade = if t_size > 0.01 && t_size < TAPER_FADE_MAX { t_opacity * t_size * opacity_range } else { 0.0 };
     if (t_start > 0.01 || t_end > 0.01) && (t_size > 0.01 || t_fade > 0.01) {
         // The fade belongs to the end the file gives a length for: a start taper that was only borrowed from the end does not fade.
         let mut taper = json!({
@@ -738,7 +773,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 }
                 g.insert("depth".into(), json!(grain_depth));
                 // Procreate's scale is a fraction of its own preview canvas, so it is carried smoothly.
-                g.insert("scale".into(), json!(paper_scale(s.num("textureScale", 1.0), pics.thumb.as_deref().and_then(png_width), gw.max(gh), side)));
+                g.insert("scale".into(), json!(paper_scale(s.num("textureScale", 1.0), Some(PREVIEW_WIDTH as usize), gw.max(gh), side)));
                 g.insert("smooth".into(), json!(true));
                 // A grain picture stays put under the stroke.
                 g.insert("moving".into(), json!(false));
@@ -789,7 +824,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         changed.push("Its wet mix came as Frameling's wet setting at the same amount. How the two compare has not been checked.".into());
     }
     if pics.sub {
-        let dual = laid_from_sub(&s, pics, share, raw_scatter, budget)?;
+        let dual = laid_from_sub(&s, pics)?;
         if let Some(laid) = dual.laid {
             raw.insert("dual".into(), json!({ "tip": "round", "size": 3, "density": 0.4, "cut": false, "laid": laid }));
         }
@@ -815,24 +850,18 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
 
 // ---------------------------------------------------------------- the dual brush
 
-/// Whether a tip picture is a plain solid disc (a dual brush's usual second tip), so a round tip can stand for it.
-fn is_disc(st: &PixelStamp) -> bool {
-    if (st.w as i64 - st.h as i64).abs() > 1 || st.w < 4 {
-        return false;
+/// How hard the edge is for Procreate's own round presets, which are not in the file (`Brush-Preset-Soft.png`). Settled against Procreate's pictures.
+fn preset_hardness(shape: &str) -> Option<f64> {
+    let n = shape.to_lowercase();
+    let w = n.strip_prefix("brush-preset-")?;
+    match w.rsplit_once('.').map_or(w, |x| x.0) {
+        "hard" => Some(1.0),
+        "medium-hard" => Some(0.75),
+        "medium" => Some(0.5),
+        "soft" => Some(0.25),
+        "ultra-soft" => Some(0.0),
+        _ => None,
     }
-    let c = (st.w as f64 - 1.0) / 2.0;
-    let half = (st.w as f64 - 1.0) / 2.0 + 0.5;
-    let mut wrong = 0usize;
-    for y in 0..st.h {
-        for x in 0..st.w {
-            let r = fl_dab::hypot(x as f64 - c, y as f64 - c);
-            let on = st.cells[y * st.w + x] != 0;
-            if (r < half * 0.9 && !on) || (r > half * 1.1 && on) {
-                wrong += 1;
-            }
-        }
-    }
-    wrong as f64 <= (st.w * st.h) as f64 * 0.01
 }
 
 struct Sub {
@@ -841,94 +870,40 @@ struct Sub {
     dropped: Vec<String>,
 }
 
-fn r3(v: f64) -> f64 {
-    js_round(v * 1000.0) / 1000.0
-}
-
-/// The second brush of a dual brush (`Sub01/`), as a brush laid along the stroke on its own spacing that the first brush is painted through.
-fn laid_from_sub(main: &Settings, pics: &Pictures, main_share: f64, main_scatter: f64, budget: &mut Budget) -> R<Sub> {
+/// The second brush of a dual brush (`Sub01/`). It is read but not laid, because the file does not say how wide it is.
+///
+/// The second brush keeps its own `paintSize` and `maxSize`, and read as a share of the first's they come out 8 to 158 times wider on
+/// every real file (Graphite ink 8, The Eraser 17, Dappled Metal Brush 158). Those are where the second brush's own slider was left,
+/// the same as `paintSize` on the first, which never gives pixels. Laid at 0.6 of the first's width it made the line narrower than Procreate's own picture of it on all three files (error against
+/// the picture in the lab, with none and at 0.6 and 0.3: Graphite ink 0.22, 0.49, 1.07; The Eraser 0.10, 0.53, 1.55; Dappled Metal 1.47,
+/// 1.71, 2.55). Laid at or over the first's width it came out about level, since the first's size is measured off a picture that
+/// already shows the dual brush at work. So the second brush is left out until two saves of one dual brush with only its
+/// size moved say how the number works.
+fn laid_from_sub(main: &Settings, pics: &Pictures) -> R<Sub> {
     let mut changed: Vec<String> = Vec::new();
-    let dropped: Vec<String> = Vec::new();
-    let none = |why: &str, changed: Vec<String>, mut dropped: Vec<String>| -> R<Sub> {
-        dropped.push(format!("Its dual brush (a second brush the first is painted through): {why}"));
-        Ok(Sub { laid: None, changed, dropped })
-    };
+    let mut dropped: Vec<String> = Vec::new();
     if let Some(p) = &pics.sub_problem {
-        return none(p, changed, dropped);
-    }
-    let Some(arch) = &pics.sub_archive else { return none("Frameling could not find its settings.", changed, dropped) };
-    let dict = match settings_dict(arch) {
-        Ok(d) => d,
-        Err(e) => return none(&e.0, changed, dropped),
-    };
-    let sub = Settings { d: &dict };
-    let mut tip = "round";
-    let mut picture: Option<PixelStamp> = None;
-    let mut share = 1f64;
-    let hardness = 1;
-    if let Some(shape) = &pics.sub_shape {
-        match shape_tip(shape, sub.bool("shapeInverted"), budget) {
-            Ok(Shaped::Solid) => tip = "square",
-            Ok(Shaped::Tip { w, h, tip: t, .. }) => {
-                share = clamp(t.size / w.max(h) as f64, 0.02, 1.0);
-                if !is_disc(&t.stamp) {
-                    tip = "picture";
-                    picture = Some(t.stamp);
-                }
-            }
-            Err(e) => return none(&e.0, changed, dropped),
-        }
-    } else {
-        changed.push("The second brush's tip is one of Procreate's own built in shapes, which is not in the file, so it came as a plain round one.".into());
-    }
-    // How wide it is against the first brush: their own sizes against each other, and how much of its picture each tip shows.
-    let own = |x: &Settings| x.num("paintSize", 0.0) * x.num("maxSize", 1.0);
-    let ratio = if own(main) > 0.0 && own(&sub) > 0.0 { (own(&sub) / own(main)) * (share / 0.02f64.max(main_share)) } else { 1.0 };
-    let size = clamp(ratio, 0.05, 4.0);
-    let count = 1 + js_round(clamp(sub.num("shapeCount", 0.0), 0.0, 1.0) * 15.0) as i64;
-    let spacing = clamp(sub.num("plotSpacing", 0.1) / count as f64 / share, 0.02, 4.0);
-    let scatter = clamp(throw_of(sub.num("plotJitter", 0.0)) / share, 0.0, 2.0);
-    let turn = if sub.bool("shapeRandomise") { 1.0 } else { clamp(sub.num("shapeScatter", 0.0), 0.0, 1.0) };
-    let roundness = clamp(sub.num("shapeRoundness", 1.0), 0.05, 1.0);
-    let mut laid = json!({
-        "tip": tip,
-        "size": r3(size),
-        "hardness": hardness,
-        "roundness": roundness,
-        "spacing": r3(spacing),
-        "scatter": r3(scatter),
-        "angleJitter": r3(turn),
-        "follow": sub.num("shapeRotation", 0.0) >= 0.5,
-    });
-    if tip == "picture" {
-        laid["picture"] = stamp_json(picture.as_ref().unwrap());
-    }
-    let mode = js_round(main.num("dualBlendMode", 0.0)) as i64;
-    let mode_note = format!("Its dual brush asks for blend mode number {mode}. Frameling lays a dual brush only as a mask (Multiply) and has not checked what that number is in Procreate, so Procreate may combine the two differently.");
-    // A plain disc or square at least twice as wide as everything the first brush lays across the line lets all of it through.
-    if (tip == "round" || tip == "square") && roundness >= 0.9 && ratio >= 2.0 * (1.0 + 2.0 * main_scatter) {
-        changed.push(format!(
-            "Its dual brush (a second brush the first is painted through) is a plain {} {}% as wide as the first, wider than all of what the first paints, so it lets all of it through and Frameling left it out. That size comparison has not been checked against Procreate.",
-            if tip == "square" { "square" } else { "disc" },
-            js_round(ratio * 100.0) as i64
-        ));
-        if mode != 0 {
-            changed.push(mode_note);
-        }
+        dropped.push(format!("Its dual brush (a second brush the first is painted through): {p}"));
         return Ok(Sub { laid: None, changed, dropped });
     }
+    let Some(arch) = &pics.sub_archive else {
+        dropped.push("Its dual brush (a second brush the first is painted through): Frameling could not find its settings.".into());
+        return Ok(Sub { laid: None, changed, dropped });
+    };
+    let sub_note = match settings_dict(arch) {
+        Ok(d) => {
+            let sub = Settings { d: &d };
+            let own = |x: &Settings| x.num("paintSize", 0.0) * x.num("maxSize", 1.0);
+            if own(main) > 0.0 && own(&sub) > 0.0 { format!(" Its size number reads {} times the first's, which cannot be the pixels.", js_round(own(&sub) / own(main)) as i64) } else { String::new() }
+        }
+        Err(_) => String::new(),
+    };
+    let mode = js_round(main.num("dualBlendMode", 0.0)) as i64;
     changed.push(format!(
-        "Its dual brush (a second brush the first is painted through) came as a second {} tip laid along the line on its own spacing, {}% as wide as the first, and the first only paints where it has been. Its size against the first, and the way the two are combined, have not been checked against Procreate.",
-        if tip == "picture" { "tip picture" } else if tip == "square" { "square" } else { "round" },
-        js_round(r3(size) * 100.0) as i64
+        "Its dual brush (a second brush the first is painted through) was left out. The file gives the second brush's size only as where its own slider was left, which says nothing about how wide it is next to the first.{sub_note} Procreate's own picture of the stroke already shows the two together, and that is what the size was measured from.{}",
+        if mode != 0 { format!(" It asks for blend mode number {mode}, which has not been checked either.") } else { String::new() }
     ));
-    if mode != 0 {
-        changed.push(mode_note);
-    }
-    if ratio != size {
-        changed.push(format!("Its dual brush came out {}% as wide as the first, more than Frameling goes, so it came at {}%.", js_round(ratio * 100.0) as i64, js_round(size * 100.0) as i64));
-    }
-    Ok(Sub { laid: Some(laid), changed, dropped })
+    Ok(Sub { laid: None, changed, dropped })
 }
 
 // ---------------------------------------------------------------- the files
@@ -1167,4 +1142,65 @@ pub fn read_procreate_file(bytes: &[u8], file_name: &str) -> R<ImportResult> {
 /// A `.brushset`: many Procreate brushes, one folder each.
 pub fn read_brushset_file(bytes: &[u8], file_name: &str) -> R<ImportResult> {
     read_zip_brushes(bytes, file_name, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool) -> Vec<u8> {
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                if ink(x, y) {
+                    px[(y * w + x) * 4 + 3] = 255;
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&px).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_narrow_picture_counts_in_pixels_of_a_wide_one() {
+        assert_eq!(preview_scale(1060), 1.0);
+        assert!((preview_scale(327) - 3.2416).abs() < 0.001);
+        assert_eq!(preview_scale(0), PREVIEW_WIDTH);
+    }
+
+    #[test]
+    fn the_round_presets_have_an_edge_to_match_their_name() {
+        assert_eq!(preset_hardness("Brush-Preset-Hard.png"), Some(1.0));
+        assert_eq!(preset_hardness("Brush-Preset-Ultra-Soft.jpg"), Some(0.0));
+        assert_eq!(preset_hardness("Brush-Preset-Soft.png"), Some(0.25));
+        assert_eq!(preset_hardness("Brush-Preset-Medium-Hard.png"), Some(0.75));
+        assert_eq!(preset_hardness("Brush-Preset-Blotch.jpg"), None);
+        assert_eq!(preset_hardness("Brush-Artery-Splatters.png"), None);
+    }
+
+    #[test]
+    fn a_stroke_picture_says_how_wide_the_dab_is_in_its_own_pixels() {
+        let png = picture(327, 100, |x, y| (20..300).contains(&x) && (40..50).contains(&y));
+        let (mut ran, mut pw, mut filled) = (0, 0, false);
+        let wide = stroke_width(&png, &mut Budget::default(), false, false, &mut ran, &mut pw, &mut filled).unwrap();
+        assert_eq!((wide, pw, filled), (Some(10.0), 327, false));
+        assert_eq!(ran, 280);
+    }
+
+    #[test]
+    fn a_stroke_that_fills_the_picture_is_at_least_as_big_as_the_picture() {
+        let png = picture(400, 100, |x, _| x > 20 && x < 380);
+        let (mut ran, mut pw, mut filled) = (0, 0, false);
+        let wide = stroke_width(&png, &mut Budget::default(), false, false, &mut ran, &mut pw, &mut filled).unwrap();
+        assert_eq!((wide, filled), (Some(100.0), true));
+        // Stripes that reach both edges in a fifth of the columns count too, even when no run is unbroken.
+        let gaps = picture(400, 100, |x, y| x > 20 && x < 380 && (x % 10 < 5 || y < 2 || y > 97) && y % 7 != 3);
+        let mut filled = false;
+        let _ = stroke_width(&gaps, &mut Budget::default(), false, false, &mut 0, &mut 0, &mut filled).unwrap();
+        assert!(filled);
+    }
 }
