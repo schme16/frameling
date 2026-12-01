@@ -1,0 +1,386 @@
+//! Paper tooth on brush lines (`src/effects/toothShape.ts`): a line whose first effect is **Paper tooth** is drawn as a picture of
+//! pigment on the paper (the dabs along it meet the paper's bumps, see `fl-media`), not as its plain outline.
+//!
+//! The picture is only as big as the line, and it is kept by the line and the view (`cache::Reader::picture`), so a held drawing, a
+//! scrub or a pan costs nothing after the first draw. Moving the page a whole number of pixels moves the picture and changes nothing
+//! in it, so only the part of the offset under a pixel (to a quarter of one) is part of the key; the paper stays where it is on the page.
+//!
+//! A zoom is the hard case: every line needs a new picture. So the work is sliced (`set_slice_ms`): when a frame has spent its time,
+//! the lines left are drawn from the picture they last had, stretched to the new view (the overview, as the canvas did in
+//! `zoomProxy.ts`), and counted in [`take_pending`], so the canvas asks for another frame and the sharp pictures catch up a few
+//! milliseconds at a time.
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, RwLock, Weak};
+use std::time::Instant;
+
+use fl_format::types::StrokeShape;
+use fl_geom::outline::stroke_point_list;
+use fl_geom::trim::trim_stroke_points;
+use fl_media::tooth::{stroke_dabs, tooth_params, tooth_stroke, View, WidthLaw};
+use kurbo::Affine;
+use serde_json::Value;
+
+use crate::cache::{Fresh, Hasher, Key, Reader};
+use crate::scene::Picture;
+
+thread_local! {
+    /// How long a frame built on this thread may spend working out new pictures, in milliseconds. 0 (the default) is no limit: exports
+    /// and tests want every picture sharp. The canvas sets a few milliseconds on its own thread, so nothing else is held to it.
+    static SLICE_MS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
+}
+/// Lines that wanted a new picture and were put off to a later frame.
+static PENDING: AtomicUsize = AtomicUsize::new(0);
+/// Pictures made, for the tests and the measurements.
+static MADE: AtomicUsize = AtomicUsize::new(0);
+
+/// Sets the time frames built on this thread may spend on new pictures (0: no limit).
+pub fn set_slice_ms(ms: f64) {
+    SLICE_MS.with(|c| c.set(ms.max(0.0)));
+}
+
+pub fn slice_ms() -> f64 {
+    SLICE_MS.with(|c| c.get())
+}
+
+/// How many lines were put off since this was last asked, and forgets them. More than none means draw again soon.
+pub fn take_pending() -> usize {
+    PENDING.swap(0, Ordering::Relaxed)
+}
+
+/// How many pictures have been worked out (not found in the caches) so far.
+pub fn made() -> usize {
+    MADE.load(Ordering::Relaxed)
+}
+
+/// The picture a line last had, and the view it was made for, so a stretched copy can stand in while a new one is made.
+struct Stale {
+    pic: Weak<Picture>,
+    /// The view it was made for.
+    m: Affine,
+    /// Where its corner is on that view's canvas.
+    at: (f64, f64),
+}
+
+static STALE: LazyLock<RwLock<HashMap<Key, Stale>>> = LazyLock::new(Default::default);
+
+/// Forgets the pictures kept for stretching (tests and measuring).
+pub fn clear_stale() {
+    STALE.write().unwrap_or_else(|e| e.into_inner()).clear();
+    BOXES.write().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+/// The settings of a line's Paper tooth effect, when it is the first one that does something (the rest run on its picture, which this
+/// renderer does not do yet: `rest` says there are some). None for any other shape.
+pub(crate) fn first_tooth(sh: &Value) -> Option<(&Value, bool)> {
+    if sh.get("type").and_then(Value::as_str) != Some("stroke") {
+        return None;
+    }
+    let mut on = sh.get("effects")?.as_array()?.iter().filter(|e| e.get("on") != Some(&Value::Bool(false)));
+    let first = on.next()?;
+    if first.get("kind").and_then(Value::as_str) != Some("tooth") {
+        return None;
+    }
+    static EMPTY: LazyLock<Value> = LazyLock::new(|| Value::Object(Default::default()));
+    Some((first.get("values").unwrap_or(&EMPTY), on.next().is_some()))
+}
+
+/// What a line's tooth came to for this frame: where to lay which picture.
+pub(crate) type Placed = Option<(Arc<Picture>, Affine)>;
+
+pub(crate) struct ToothCtx<'a> {
+    pub cache: &'a Reader,
+    pub w: f64,
+    pub h: f64,
+    /// The line's document pixels to this view's pixels.
+    pub m: Affine,
+    pub started: Instant,
+    /// The time the frame may spend on new pictures, in ms (0: no limit).
+    pub slice_ms: f64,
+}
+
+const BIG: f64 = 6_000_000.0;
+
+/// The boxes of lines worked out, by line, so a frame that finds every picture kept does not read every line's points again.
+static BOXES: LazyLock<RwLock<HashMap<Key, Option<(f64, f64, f64, f64)>>>> = LazyLock::new(Default::default);
+
+fn box_kept(line_key: Key, sh: &Value) -> Option<(f64, f64, f64, f64)> {
+    if let Some(b) = BOXES.read().unwrap_or_else(|e| e.into_inner()).get(&line_key) {
+        return *b;
+    }
+    let b = box_of(sh);
+    BOXES.write().unwrap_or_else(|e| e.into_inner()).insert(line_key, b);
+    b
+}
+
+/// A box round the line's points, padded by the brush size, in document pixels (a guess, it ignores a trim).
+fn box_of(sh: &Value) -> Option<(f64, f64, f64, f64)> {
+    let size = sh.get("brush")?.get("size")?.as_f64()?;
+    let t: StrokeShape = serde_json::from_value(sh.clone()).ok()?;
+    let pts = stroke_point_list(&t.points);
+    if pts.is_empty() {
+        return None;
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in &pts {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    }
+    let pad = size + 2.0;
+    Some((x0 - pad, y0 - pad, x1 + pad, y1 + pad))
+}
+
+impl ToothCtx<'_> {
+    /// The picture of one line for this view: from the caches, or worked out (and noted in `fresh`), or, when the frame has spent its
+    /// time, the one it last had stretched to this view.
+    pub(crate) fn place(&self, sh: &Value, values: &Value, fresh: &mut Fresh) -> Placed {
+        let m = &self.m;
+        let k = (m.as_coeffs()[0] * m.as_coeffs()[3] - m.as_coeffs()[1] * m.as_coeffs()[2]).abs().sqrt();
+        let k = if k == 0.0 || k.is_nan() { 1.0 } else { k };
+        let mut h = Hasher::default();
+        h.value(sh, &["id"]);
+        let line_key = h.key();
+        let (bx0, by0, bx1, by1) = box_kept(line_key, sh)?;
+        // Wholly off the view: nothing is worked out for it.
+        let corners = [(bx0, by0), (bx1, by0), (bx0, by1), (bx1, by1)].map(|(x, y)| *m * kurbo::Point::new(x, y));
+        let (cx0, cx1) = (corners.iter().map(|p| p.x).fold(f64::MAX, f64::min), corners.iter().map(|p| p.x).fold(f64::MIN, f64::max));
+        let (cy0, cy1) = (corners.iter().map(|p| p.y).fold(f64::MAX, f64::min), corners.iter().map(|p| p.y).fold(f64::MIN, f64::max));
+        if cx1 < 0.0 || cy1 < 0.0 || cx0 > self.w || cy0 > self.h {
+            return None;
+        }
+        let big = (bx1 - bx0) * k * ((by1 - by0) * k) > BIG;
+        // Moving the page a whole number of view pixels moves the picture and changes nothing in it.
+        let c = m.as_coeffs();
+        let (ix, iy) = if big { (0.0, 0.0) } else { (c[4].round(), c[5].round()) };
+        // The part of the offset under a pixel, to a quarter of one: the paper moves less than an eighth of a pixel against the page, and a
+        // slow pan finds its pictures again instead of working them out for every fraction it passes.
+        let (fe, ff) = (((c[4] - ix) * 4.0).round() / 4.0, ((c[5] - iy) * 4.0).round() / 4.0);
+        let mut h = Hasher::default();
+        h.u64((line_key >> 64) as u64);
+        h.u64(line_key as u64);
+        for v in &c[..4] {
+            h.f64(*v);
+        }
+        h.f64(fe);
+        h.f64(ff);
+        h.u64(if big { (self.w as u64) << 32 | self.h as u64 } else { 0 });
+        h.u64(0x700d);
+        let key = h.key();
+        let found = self.cache.picture(key).or_else(|| fresh.find_picture(key));
+        let pic = match found {
+            Some(p) => p,
+            None => {
+                let ms = self.slice_ms;
+                if ms > 0.0 && self.started.elapsed().as_secs_f64() * 1000.0 > ms {
+                    PENDING.fetch_add(1, Ordering::Relaxed);
+                    return self.stretched(line_key);
+                }
+                let local = View { a: c[0], b: c[1], c: c[2], d: c[3], e: fe, f: ff };
+                let made = make(sh, values, &local, big.then_some((self.w as u32, self.h as u32)));
+                MADE.fetch_add(1, Ordering::Relaxed);
+                let pic = Arc::new(match made {
+                    Some(p) => Picture::new(p.x, p.y, p.w, p.h, p.data),
+                    None => Picture::new(0, 0, 0, 0, Vec::new()),
+                });
+                fresh.picture(key, pic.clone());
+                pic
+            }
+        };
+        // Kept for stretching while a later zoom catches up: the first picture a line has, and the one at each new scale.
+        if pic.width > 0 {
+            let same_scale = |s: &Stale| (s.m.as_coeffs()[0], s.m.as_coeffs()[3]) == (c[0], c[3]);
+            let have = STALE.read().unwrap_or_else(|e| e.into_inner()).get(&line_key).is_some_and(same_scale);
+            if !have {
+                STALE.write().unwrap_or_else(|e| e.into_inner()).insert(line_key, Stale { pic: Arc::downgrade(&pic), m: *m, at: (pic.x as f64 + ix, pic.y as f64 + iy) });
+            }
+        }
+        if pic.width == 0 {
+            return None;
+        }
+        Some((pic.clone(), Affine::translate((pic.x as f64 + ix, pic.y as f64 + iy))))
+    }
+
+    /// The picture a line last had, laid on this view by the matrix that takes that view to this one.
+    fn stretched(&self, line_key: Key) -> Placed {
+        let st = STALE.read().unwrap_or_else(|e| e.into_inner());
+        let s = st.get(&line_key)?;
+        let pic = s.pic.upgrade()?;
+        let det = s.m.determinant();
+        if det == 0.0 || !det.is_finite() {
+            return None;
+        }
+        Some((pic, self.m * s.m.inverse() * Affine::translate(s.at)))
+    }
+}
+
+/// The picture of a line in a view, worked out now: a line's own box, or (`clip`) only the part inside the canvas.
+pub fn make(sh: &Value, values: &Value, view: &View, clip: Option<(u32, u32)>) -> Option<fl_media::tooth::ToothPicture> {
+    let t: StrokeShape = serde_json::from_value(sh.clone()).ok()?;
+    let all = stroke_point_list(&t.points);
+    let cut = trim_stroke_points(&all, t.trim.as_ref())?;
+    let simulate = t.real_pressure != Some(true) && all.iter().all(|p| p.p == 0.5);
+    let b = &t.brush;
+    let law = WidthLaw {
+        size: b.size,
+        thinning: b.thinning,
+        streamline: b.streamline,
+        simulate,
+        taper_start: if cut.cut_start { 0.0 } else { b.taper_start },
+        taper_end: if cut.cut_end { 0.0 } else { b.taper_end },
+    };
+    let p = tooth_params(values);
+    let rgba = fl_doc::colour::parse_hex(&t.color).unwrap_or([0, 0, 0, 255]);
+    let dabs = stroke_dabs(&cut.points, &law, p.press, view);
+    tooth_stroke(&dabs, &p, [rgba[0], rgba[1], rgba[2]], t.opacity * (rgba[3] as f64 / 255.0), view, clip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::{Op, RenderOptions, View as SceneView};
+    use serde_json::json;
+    use std::sync::Mutex;
+
+    // The slice time and the counters are the process's, so these tests take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    fn line(i: usize) -> Value {
+        let y = 20.0 + (i % 10) as f64 * 14.0;
+        let x = 10.0 + (i / 10) as f64 * 6.0;
+        json!({
+            "id": format!("s{i}"), "type": "stroke", "color": "#c04060", "opacity": 1.0, "realPressure": true,
+            "points": [{"x": x, "y": y, "p": 0.4}, {"x": x + 30.0, "y": y + 4.0, "p": 0.9}, {"x": x + 60.0, "y": y - 3.0, "p": 0.5}],
+            "brush": {"size": 12.0, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0.0, "taperEnd": 0.0, "capStart": true, "capEnd": true},
+            "effects": [{"id": "e", "kind": "tooth", "on": true, "values": {"press": 80, "paper": 2, "seed": 3}}],
+        })
+    }
+
+    fn doc(n: usize) -> Value {
+        json!({
+            "format": "frameling", "version": 5, "id": "t", "name": "t", "width": 200.0, "height": 160.0, "fps": 12, "length": 1, "background": "#ffffff",
+            "layers": [{"id": "l", "name": "l", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c", "start": 0, "length": 1, "drawingId": "d"}]}],
+            "drawings": {"d": {"id": "d", "kind": "vector", "shapes": (0..n).map(line).collect::<Vec<_>>()}}, "clips": [], "markers": [], "swatches": []
+        })
+    }
+
+    fn view(scale: f64, dx: f64) -> SceneView {
+        SceneView { width: 400, height: 320, transform: [scale, 0.0, 0.0, scale, dx, 0.0] }
+    }
+
+    fn images(s: &crate::scene::Scene) -> usize {
+        s.ops.iter().filter(|o| matches!(o, Op::Image { .. })).count()
+    }
+
+    #[test]
+    fn a_tooth_line_is_a_picture_kept_by_line_and_view() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        set_slice_ms(0.0);
+        let d = doc(3);
+        let o = RenderOptions { background: false, ..RenderOptions::default() };
+        let s = crate::build_scene(&d, 0.0, &o, &view(2.0, 5.25));
+        assert_eq!(images(&s), 3);
+        assert_eq!(s.fills(), 0, "the plain outline is not drawn as well");
+        assert!(s.unsupported.is_empty(), "{:?}", s.unsupported);
+        let before = made();
+        // Panned by whole pixels, the pictures are found again.
+        let s2 = crate::build_scene(&d, 0.0, &o, &view(2.0, 105.25));
+        assert_eq!(made(), before);
+        assert_eq!(images(&s2), 3);
+        // Zoomed, they are made again.
+        crate::build_scene(&d, 0.0, &o, &view(2.5, 5.25));
+        assert_eq!(made(), before + 3);
+    }
+
+    #[test]
+    fn the_picture_is_what_fl_media_makes_for_the_line() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        set_slice_ms(0.0);
+        let d = doc(1);
+        let o = RenderOptions { background: false, ..RenderOptions::default() };
+        let s = crate::build_scene(&d, 0.0, &o, &view(1.0, 0.0));
+        let Some(Op::Image { image, transform }) = s.ops.iter().find(|o| matches!(o, Op::Image { .. })) else { panic!("no picture") };
+        let sh = &d["drawings"]["d"]["shapes"][0];
+        let want = make(sh, &sh["effects"][0]["values"], &View { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }, None).unwrap();
+        assert_eq!((image.width, image.height), (want.w, want.h));
+        assert_eq!(*image.rgba, want.data);
+        let t = transform.as_coeffs();
+        assert_eq!((t[4], t[5]), (want.x as f64, want.y as f64));
+    }
+
+    #[test]
+    fn a_frame_out_of_time_stretches_what_it_had_and_catches_up() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        set_slice_ms(0.0);
+        clear_stale();
+        let d = doc(40);
+        let o = RenderOptions { background: false, ..RenderOptions::default() };
+        crate::build_scene(&d, 0.0, &o, &view(1.0, 0.0));
+        take_pending();
+        // No time at all for new pictures: every line is drawn from the one it had, stretched.
+        set_slice_ms(1e-9);
+        let before = made();
+        let s = crate::build_scene(&d, 0.0, &o, &view(1.5, 0.0));
+        assert!(made() <= before + 1, "at most the first picture is made when there is no time");
+        assert!(take_pending() >= 39);
+        assert_eq!(images(&s), 40);
+        // With time again they are sharp.
+        set_slice_ms(0.0);
+        let s = crate::build_scene(&d, 0.0, &o, &view(1.5, 0.0));
+        assert_eq!(take_pending(), 0);
+        assert_eq!(images(&s), 40);
+        assert_eq!(made(), before + 40);
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    use crate::scene::{RenderOptions, View as SceneView};
+    use serde_json::json;
+
+    fn chalk_doc(n: usize) -> Value {
+        let shapes: Vec<Value> = (0..n)
+            .map(|i| {
+                let (x, y) = ((i * 37 % 1900) as f64, (i * 53 % 1060) as f64);
+                let pts: Vec<Value> = (0..14).map(|k| json!({"x": x + k as f64 * 8.0, "y": y + (k as f64 * 0.7).sin() * 10.0, "p": 0.3 + 0.05 * k as f64})).collect();
+                json!({"id": format!("s{i}"), "type": "stroke", "color": "#f4efe6", "opacity": 1.0, "realPressure": true, "points": pts,
+                    "brush": {"size": 8.0 + (i % 18) as f64, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0.0, "taperEnd": 0.0, "capStart": true, "capEnd": true, "tip": {"kind": "chalk", "dry": "chalk", "amount": 0.75, "grain": 1}},
+                    "effects": [{"id": "e", "kind": "tooth", "on": true, "values": {"press": 70, "paper": 2, "seed": i % 1000}}]})
+            })
+            .collect();
+        json!({"format": "frameling", "version": 5, "id": "t", "name": "t", "width": 1920.0, "height": 1080.0, "fps": 12, "length": 1, "background": "#20242b",
+            "layers": [{"id": "l", "name": "l", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c", "start": 0, "length": 1, "drawingId": "d"}]}],
+            "drawings": {"d": {"id": "d", "kind": "vector", "shapes": shapes}}, "clips": [], "markers": [], "swatches": []})
+    }
+
+    #[test]
+    #[ignore = "a measurement: cargo test --release -p fl-render bench -- --ignored --nocapture"]
+    fn chalk_heavy_frames() {
+        let d = chalk_doc(1500);
+        let o = RenderOptions { background: false, ..RenderOptions::default() };
+        let t = |ms: f64, z: f64, dx: f64| {
+            set_slice_ms(ms);
+            let t0 = Instant::now();
+            let s = crate::build_scene(&d, 0.0, &o, &SceneView { width: 860, height: 540, transform: [z, 0.0, 0.0, z, dx, 0.0] });
+            (t0.elapsed().as_secs_f64() * 1000.0, s.ops.len(), take_pending())
+        };
+        println!("cold at 0.45x, no limit: {:?}", t(0.0, 0.45, 10.0));
+        println!("warm, same view:         {:?}", t(0.0, 0.45, 10.0));
+        println!("warm, panned a whole px: {:?}", t(0.0, 0.45, 110.0));
+        for z in [0.5, 0.6, 0.8, 1.2, 2.0, 3.0] {
+            println!("zoom step to {z}, 8 ms slice: {:?}", t(8.0, z, 10.0));
+        }
+        let mut n = 0;
+        loop {
+            let r = t(8.0, 3.0, 10.0);
+            n += 1;
+            if r.2 == 0 || n > 400 {
+                println!("settled after {n} more frames, last {:?}", r);
+                break;
+            }
+        }
+    }
+}

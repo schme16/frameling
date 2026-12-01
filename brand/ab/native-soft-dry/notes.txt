@@ -1,0 +1,6 @@
+soft-dark / soft-light side-by-side.mp4: Electron left, native right. Three bands of soft brush, then an airbrush, a pressure ramp, a highlighter, a smudge and a soft eraser, the same points at the same speed. (While the pen is down the native eraser shows what it rubs out as the page colour; the layer itself is written when the pen lifts.)
+dry-dark / dry-light side-by-side.mp4: Electron left, native right. Vine and compressed charcoal, chalk on rough paper, soft pastel on laid, crayon on fine, a sketch pencil on smooth, and a pressure ramp, one paper each.
+zoom-dark / zoom-light side-by-side.mp4: Electron left, native right. 1,500 chalk lines on a 1920x1080 page: zoom in about the middle, hold while it sharpens, zoom out. Native stretches the last picture of each line while the sharp ones catch up (blocky for a moment); Electron stretches its overview smoothly.
+*-end.png: the last frame of each clip, side by side.
+zoom-electron-notch-pinch.json: Electron's own zoom harness (scripts/perf/zoomfile.cjs) on the same file, real GPU.
+*-native-sweep-report.json: the native frame times for the same drawing (release build, software Vulkan on a hidden X display): scene ms per frame is the part this work adds to.

@@ -109,6 +109,8 @@ impl App {
         let canvas = CanvasView::new();
         canvas.register(&registry);
         let store = Rc::new(RefCell::new(Store::new(blank_doc())));
+        // New paper tooth pictures get a few milliseconds a frame, so zooming a drawing full of chalk stays smooth and sharpens as it settles.
+        fl_render::tooth::set_slice_ms(std::env::var("FRAMELING_TOOTH_SLICE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8.0));
         // A picture can ask for a theme without touching the person's settings file.
         let mut shell = match args.theme.as_deref() {
             Some(t) => Shell::with_prefs(&cc.egui_ctx, Prefs { theme: if t == "light" { ModePref::Light } else { ModePref::Dark }, ..Prefs::default() }, false),
@@ -141,6 +143,7 @@ impl App {
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
+        crate::app::draw::media::commands::register(&mut shell.commands, &store, &tool_state);
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
         if let Some(h) = args.timeline_h {
@@ -553,6 +556,8 @@ impl App {
                 arrow_end: Some(st.settings.arrow_end.clone()),
             };
             self.draw.fill = st.fill;
+            self.draw.media.soft = st.soft.clone();
+            self.draw.media.dry = st.dry.clone();
             self.pen.settings = st.pen.clone();
         }
     }
@@ -573,6 +578,7 @@ impl App {
                 }
                 outs = demo.step(ctx, &mut store, &mut self.draw, drawn, frame.info().cpu_usage.map(|c| c as f64 * 1000.0));
                 demo.live_ms.push(self.canvas.dab_overlay.sync_ms);
+                demo.note_scene(self.canvas.stats.scene_ms);
                 self.draw.dab.demo = Some(demo);
             }
             let camera = crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing);
@@ -585,6 +591,10 @@ impl App {
             self.draw.apply(&outs, &mut cx);
             // What came since the last frame: the answers to a question, and the commands the shell queued.
             self.draw.frame(&mut cx);
+            // A held airbrush builds up on a clock of its own.
+            if self.draw.media.holding() {
+                ctx.request_repaint_after(std::time::Duration::from_millis(16));
+            }
             if let Some(d) = self.draw.dab.demo.as_mut() {
                 d.apply_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
             }

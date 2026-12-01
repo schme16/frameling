@@ -18,6 +18,7 @@ pub mod clip;
 pub mod cut;
 pub mod commands;
 pub mod dab;
+pub mod media;
 pub mod edit;
 pub mod erase;
 pub mod eyedropper;
@@ -89,6 +90,8 @@ pub enum Tool {
     Eyedropper,
     /// The pixel brush: dabs on a pixel layer (`dab/`).
     Dab,
+    /// The soft paint tools and the chalk and charcoal tool (`media/`).
+    Media(media::MediaTool),
 }
 
 impl Tool {
@@ -100,6 +103,7 @@ impl Tool {
             "fill" => Some(Tool::Fill),
             "eyedropper" => Some(Tool::Eyedropper),
             dab::TOOL_ID => Some(Tool::Dab),
+            id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
         }
     }
@@ -110,6 +114,7 @@ impl Tool {
             Tool::Pencil => "The pencil",
             Tool::Eraser => "The eraser",
             Tool::Dab => "The pixel brush",
+            Tool::Media(t) => t.what(),
             _ => "This tool",
         }
     }
@@ -189,6 +194,8 @@ pub struct Draw {
     pub live_changed: bool,
     /// The pixel brush in hand, and its stroke while the pen is down.
     pub dab: dab::Dab,
+    /// The soft paint and chalk tools' options, and their stroke while the pen is down.
+    pub media: media::Media,
     /// What the merge and the eraser made, so the next rub-out starts from the exact shapes.
     items: Rc<RefCell<ItemCache>>,
     seed: u64,
@@ -234,6 +241,7 @@ impl Default for Draw {
             says: Vec::new(),
             live_changed: false,
             dab: dab::Dab::default(),
+            media: media::Media::default(),
             items: Rc::default(),
             seed: 0,
             editor: Editor::default(),
@@ -275,7 +283,7 @@ impl Draw {
 
     /// True while a gesture is open.
     pub fn busy(&self) -> bool {
-        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some()
+        self.stroke.is_some() || self.erase.is_some() || self.drag.is_some() || self.sel.busy() || self.dab.gesture.is_some() || self.media.gesture.is_some()
     }
 
     fn snap_cx<'a>(&'a self, store: &'a Store) -> SnapCx<'a> {
@@ -328,6 +336,7 @@ impl Draw {
             self.live_changed = true;
         }
         self.run_cmds(cx);
+        self.media_tick();
         if self.pop.as_ref().is_some_and(|p| p.at.elapsed().as_millis() > 420) {
             self.pop = None;
             self.live_changed = true;
@@ -397,6 +406,8 @@ impl Draw {
             Tool::Fill => return self.bucket_down(e, cx),
             // So does the eyedropper: it reads the page, so any layer will do.
             Tool::Eyedropper => return self.pick_down(e, cx),
+            // The soft paint and chalk tools say their own reasons too.
+            Tool::Media(t) => return self.media_down(t, e, cx),
             _ => {}
         }
         // The pixel brush, and the Brush on a pixel layer, paint dabs.
@@ -433,6 +444,7 @@ impl Draw {
         let from = self.last_end.as_ref().filter(|l| (l.doc.as_str(), l.layer.as_str()) == (key(cx.store).0.as_str(), key(cx.store).1.as_str())).map(|l| (l.x, l.y));
         let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
         let mut stroke = VectorStroke::new(brush, &color, dynamics, &sc);
+        stroke.sheet_paper = self.media.dry.paper;
         stroke.start_from_last(e, from, cx.zoom, &sc);
         self.snap_show = stroke.snap.show.clone();
         self.hover_spot = None;
@@ -442,6 +454,8 @@ impl Draw {
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
         if self.dab.gesture.is_some() {
             self.dab_move(e, cx);
+        } else if self.media.gesture.is_some() {
+            self.media_move(e, cx);
         } else if self.stroke.is_some() {
             let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
             let (_, st) = self.stroke.as_mut().expect("checked");
@@ -463,6 +477,8 @@ impl Draw {
         self.live_changed = true;
         if self.dab.gesture.is_some() {
             self.dab_up(e, cx);
+        } else if self.media.gesture.is_some() {
+            self.media_up(e, cx);
         } else if let Some((_, mut st)) = self.stroke.take() {
             let sc = SnapCx::new(cx.store.doc(), cx.store.ui().frame, &cx.store.ui().selection, cx.store.ui().active_layer_id.as_deref(), &self.snap).with_kinds(&self.kinds);
             st.finish(e, cx.zoom, &sc);
@@ -488,6 +504,7 @@ impl Draw {
         self.drag = None;
         self.picking = false;
         self.dab.gesture = None;
+        self.media.gesture = None;
         self.snap_show = SnapShow::default();
         self.select_cancel(cx);
     }
@@ -729,7 +746,7 @@ impl Draw {
 
     /// What is being made, for the canvas to draw over (or, for the eraser, in place of) the picture.
     pub fn live(&self, store: &Store) -> Option<Live> {
-        if let Some(d) = self.dab_live() {
+        if let Some(d) = self.dab_live().or_else(|| self.media_live()) {
             return Some(Live::Dab(d));
         }
         if let Some((_, st)) = &self.stroke {

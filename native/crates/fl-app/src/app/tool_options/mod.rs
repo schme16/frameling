@@ -7,6 +7,7 @@
 //! Left for the brush feel work (phase 6): the brush library, the tip and its parts, the dab settings and the textures, the pixel layer
 //! options, mirror drawing, Hold to tidy and the clean pencil line. They are shown greyed with a note, so nothing seems to be missing.
 
+mod media;
 mod preview;
 mod shapes;
 pub mod state;
@@ -106,6 +107,7 @@ impl ToolOptionsPanel {
                 controls::tip(ui, s, "This layer is a pixel layer. The brush, the pencil and the eraser for pixels, with their sizes and shapes, come to the native app with the pixel work.");
             }
             "rect" | "ellipse" | "line" | "polygon" | "star" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
+            id if media::handles(id) => self.media(ui, cx, s, id, pixel),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),
             _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil, the eraser, the shapes, the paint bucket and the eyedropper are the ones here so far."),

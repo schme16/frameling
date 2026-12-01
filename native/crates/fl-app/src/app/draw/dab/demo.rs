@@ -25,6 +25,18 @@ struct Stroke {
     events: Vec<(f64, ToolPointer)>,
     brush: Option<Value>,
     colour: Option<String>,
+    /// Another tool for this stroke (`soft-brush`, `smudge`, `charcoal`...), and its options (`medium`, `paper`, `size`, `hardness`, `flow`).
+    tool: Option<String>,
+    media: Option<Value>,
+}
+
+/// A sweep of the view after the strokes: the zoom and the pan go through these keys, one step a frame, and the frames are timed.
+struct Sweep {
+    frames: usize,
+    zoom: Vec<f64>,
+    pan: Vec<(f64, f64)>,
+    /// Zoom about a point: the document point and the screen point it stays on (the pan is then worked out from the zoom).
+    anchor: Option<((f64, f64), (f64, f64))>,
 }
 
 enum Stage {
@@ -34,6 +46,8 @@ enum Stage {
     Stroke { i: usize, at: f64, down: bool, next: usize },
     /// The stroke is on the page; a few frames to settle before the next.
     Settle { i: usize, left: u32 },
+    /// Moving the view, frame `i`.
+    Sweep(usize),
     /// The last picture is being taken.
     Closing(u32),
     Done,
@@ -60,6 +74,17 @@ pub struct Demo {
     idle: Vec<f64>,
     /// The frames right after a stroke ended: the layer is written and the page is drawn again with it.
     after: Vec<f64>,
+    /// The tool the script starts on, the sweep, and what its frames cost (wall time between frames, what the app spent).
+    tool: String,
+    sweep: Option<Sweep>,
+    sweep_walls: Vec<f64>,
+    sweep_cpus: Vec<f64>,
+    /// What building the picture's scene cost on each sweep frame, in ms (`note_scene`).
+    sweep_scene: Vec<f64>,
+}
+
+fn mouse_at(x: f64, y: f64, time: f64) -> ToolPointer {
+    ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time, tilt_x: None, tilt_y: None, twist: None }
 }
 
 fn pen_at(x: f64, y: f64, pressure: f64, time: f64) -> ToolPointer {
@@ -73,7 +98,31 @@ impl Demo {
         let text = std::fs::read_to_string(&path).map_err(|e| eprintln!("dab demo: {e}")).ok()?;
         let s: Value = serde_json::from_str(&text).map_err(|e| eprintln!("dab demo: {e}")).ok()?;
         let n = |v: &Value, d: f64| v.as_f64().unwrap_or(d);
+        let tool_id = s["tool"].as_str().unwrap_or(super::TOOL_ID).to_string();
+        let sweep = s["sweep"].as_object().map(|o| {
+            let nums = |k: &str| o.get(k).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).unwrap_or_default();
+            let pan = nums("pan").chunks(2).filter(|c| c.len() == 2).map(|c| (c[0], c[1])).collect();
+            let a = nums("anchor");
+            Sweep { frames: o.get("frames").and_then(Value::as_u64).unwrap_or(120) as usize, zoom: nums("zoom"), pan, anchor: (a.len() == 4).then(|| ((a[0], a[1]), (a[2], a[3]))) }
+        });
         let (w, h) = (n(&s["doc"]["width"], 1280.0), n(&s["doc"]["height"], 800.0));
+        if let Some(file) = s["file"].as_str() {
+            // A drawing from a file, for timing a zoom and a pan on the same one Electron measures.
+            let bytes = std::fs::read(file).map_err(|e| eprintln!("dab demo: {file}: {e}")).ok()?;
+            let loaded = fl_format::load::load_file(&bytes).map_err(|e| eprintln!("dab demo: {file}: {e}")).ok()?;
+            store.load(loaded.doc, loaded.blobs, Some("zoom-demo.frameling".into()), None);
+            return Some(Demo::make(&s, Vec::new(), tool_id, sweep));
+        }
+        if s["chalk"].is_object() {
+            // A drawing full of chalk lines (vector, paper tooth on each), for timing a zoom and a pan.
+            let doc = chalk_doc(&s["chalk"], w, h, s["doc"]["background"].as_str().unwrap_or("#20242b"));
+            if let Some(p) = s["chalk"]["write"].as_str() {
+                let _ = std::fs::write(p, doc.to_string());
+            }
+            store.load(doc, Default::default(), Some("chalk-demo.frameling".into()), None);
+            store.set_ui_with(|ui| ui.active_layer_id = Some("l1".into()));
+            return Some(Demo::make(&s, Vec::new(), tool_id, sweep));
+        }
         let mut layer = fl_doc::doc::new_pixel_layer("Pixels", n(&s["doc"]["pixelSize"], 1.0));
         layer["id"] = json!("l1");
         let doc = json!({
@@ -82,7 +131,7 @@ impl Demo {
         });
         store.load(doc, Default::default(), Some("dab-demo.frameling".into()), None);
         store.set_ui_with(|ui| {
-            ui.tool = super::TOOL_ID.into();
+            ui.tool = tool_id.clone();
             ui.active_layer_id = Some("l1".into());
             ui.color = s["colour"].as_str().unwrap_or("#d64034").into();
             ui.fill_color = Some(s["back"].as_str().unwrap_or("#ffc94a").into());
@@ -99,14 +148,21 @@ impl Demo {
                 let pts: Vec<[f64; 3]> = st["path"].as_array().into_iter().flatten().map(|p| [n(&p[0], 0.0), n(&p[1], 0.0), n(&p[2], 0.5)]).collect();
                 // Either explicit samples `[ms, x, y, pressure]` (so another program can send the same ones), or a path walked at a speed.
                 let events = match st["events"].as_array() {
+                    Some(e) if st["mouse"].as_bool() == Some(true) => e.iter().map(|q| (n(&q[0], 0.0), mouse_at(n(&q[1], 0.0), n(&q[2], 0.0), n(&q[0], 0.0)))).collect(),
                     Some(e) => e.iter().map(|q| (n(&q[0], 0.0), pen_at(n(&q[1], 0.0), n(&q[2], 0.0), n(&q[3], 0.5), n(&q[0], 0.0)))).collect(),
                     None => sample(&pts, n(&st["speed"], 1.0).max(0.01), event_ms),
                 };
-                Stroke { events, brush: st.get("brush").filter(|b| b.is_object()).cloned(), colour: st["colour"].as_str().map(String::from) }
+                Stroke { events, brush: st.get("brush").filter(|b| b.is_object()).cloned(), colour: st["colour"].as_str().map(String::from), tool: st["tool"].as_str().map(String::from), media: st.get("media").filter(|m| m.is_object()).cloned() }
             })
             .collect();
+        Some(Demo::make(&s, strokes, tool_id, sweep))
+    }
+
+    fn make(s: &Value, strokes: Vec<Stroke>, tool_id: String, sweep: Option<Sweep>) -> Demo {
+        let n = |v: &Value, d: f64| v.as_f64().unwrap_or(d);
+        let event_ms = n(&s["eventMs"], 4.0).max(0.5);
         let dir = |k: &str| s[k].as_str().map(PathBuf::from);
-        Some(Demo {
+        Demo {
             strokes,
             stage: Stage::Start(30),
             event_ms,
@@ -123,7 +179,19 @@ impl Demo {
             apply_ms: Vec::new(),
             idle: Vec::new(),
             after: Vec::new(),
-        })
+            tool: tool_id,
+            sweep,
+            sweep_walls: Vec::new(),
+            sweep_cpus: Vec::new(),
+            sweep_scene: Vec::new(),
+        }
+    }
+
+    /// What the canvas spent building this frame's scene: kept while the view is sweeping.
+    pub fn note_scene(&mut self, ms: f64) {
+        if matches!(self.stage, Stage::Sweep(i) if i > 1) {
+            self.sweep_scene.push(ms);
+        }
     }
 
     pub fn zoom(&mut self) -> Option<f64> {
@@ -137,7 +205,12 @@ impl Demo {
         let wall = self.last.map(|t| now.duration_since(t).as_secs_f64() * 1000.0).unwrap_or(0.0);
         self.last = Some(now);
         let mut outs = Vec::new();
-        let tool = || super::TOOL_ID.to_string();
+        let default_tool = self.tool.clone();
+        let stroke_tool = match &self.stage {
+            Stage::Stroke { i, .. } => self.strokes[*i].tool.clone().unwrap_or(default_tool),
+            _ => default_tool,
+        };
+        let tool = || stroke_tool.clone();
         match &mut self.stage {
             Stage::Start(left) => {
                 if drawn && *left < 20 {
@@ -160,7 +233,7 @@ impl Demo {
                     }
                     self.shoot(ctx);
                 } else if *i >= self.strokes.len() {
-                    self.stage = Stage::Closing(if self.shot.is_some() { 8 } else { 2 });
+                    self.stage = if self.sweep.is_some() { Stage::Sweep(0) } else { Stage::Closing(if self.shot.is_some() { 8 } else { 2 }) };
                 } else {
                     let i = *i;
                     if let Some(b) = &self.strokes[i].brush {
@@ -168,6 +241,12 @@ impl Demo {
                     }
                     if let Some(c) = self.strokes[i].colour.clone() {
                         store.set_ui_with(|ui| ui.color = c);
+                    }
+                    if let Some(t) = self.strokes[i].tool.clone() {
+                        store.set_ui_with(|ui| ui.tool = t);
+                    }
+                    if let Some(m) = self.strokes[i].media.clone() {
+                        draw.media_demo(&m);
                     }
                     self.cur = (i, 0);
                     self.stage = Stage::Stroke { i, at: -self.event_ms, down: false, next: 0 };
@@ -197,6 +276,51 @@ impl Demo {
                     self.stage = Stage::Settle { i: *i + 1, left: 3 };
                 }
                 self.shoot(ctx);
+            }
+            Stage::Sweep(i) => {
+                let idx = *i;
+                *i += 1;
+                if let Some(sw) = &self.sweep {
+                    if idx > 0 {
+                        self.sweep_walls.push(wall);
+                        if let Some(c) = cpu_ms {
+                            self.sweep_cpus.push(c);
+                        }
+                    }
+                    let t = (idx as f64 / (sw.frames.max(2) - 1) as f64).min(1.0);
+                    let at = |keys: &[f64]| -> Option<f64> {
+                        if keys.is_empty() {
+                            return None;
+                        }
+                        let x = t * (keys.len() - 1) as f64;
+                        let k = (x.floor() as usize).min(keys.len() - 1);
+                        let (a, b) = (keys[k], keys[(k + 1).min(keys.len() - 1)]);
+                        Some(a + (b - a) * (x - k as f64))
+                    };
+                    let zoom = at(&sw.zoom);
+                    let (mut px, mut py) = (at(&sw.pan.iter().map(|p| p.0).collect::<Vec<_>>()), at(&sw.pan.iter().map(|p| p.1).collect::<Vec<_>>()));
+                    if let (Some(((dx, dy), (sx, sy))), Some(z)) = (sw.anchor, zoom) {
+                        px = Some(sx - dx * z);
+                        py = Some(sy - dy * z);
+                    }
+                    store.set_ui_with(|ui| {
+                        if let Some(z) = zoom {
+                            ui.zoom = z;
+                        }
+                        if let Some(x) = px {
+                            ui.pan_x = x;
+                        }
+                        if let Some(y) = py {
+                            ui.pan_y = y;
+                        }
+                    });
+                    let done = idx + 1 >= sw.frames;
+                    self.cur = (999, idx);
+                    self.shoot(ctx);
+                    if done {
+                        self.stage = Stage::Closing(if self.shot.is_some() { 30 } else { 2 });
+                    }
+                }
             }
             Stage::Closing(left) => {
                 if *left == 4 {
@@ -232,7 +356,7 @@ impl Demo {
             let at = |q: f64| s.get(((s.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0.0);
             json!({"frames": s.len(), "median": at(0.5), "p95": at(0.95), "max": at(1.0), "over20": s.iter().filter(|x| **x > 20.0).count()})
         };
-        let report = json!({"wall": stats(&self.walls[1.min(self.walls.len())..]), "cpu": stats(&self.cpus), "idle_cpu": stats(&self.idle), "after_stroke_cpu": stats(&self.after), "tool_ms": stats(&self.apply_ms), "send_to_card_ms": stats(&self.live_ms)});
+        let report = json!({"sweep_scene_ms": stats(&self.sweep_scene), "sweep_wall": stats(&self.sweep_walls), "sweep_cpu": stats(&self.sweep_cpus), "wall": stats(&self.walls[1.min(self.walls.len())..]), "cpu": stats(&self.cpus), "idle_cpu": stats(&self.idle), "after_stroke_cpu": stats(&self.after), "tool_ms": stats(&self.apply_ms), "send_to_card_ms": stats(&self.live_ms)});
         eprintln!("dab demo: frames over the strokes, in ms: {report}");
         if let Some(p) = &self.report {
             let _ = std::fs::write(p, report.to_string());
@@ -286,4 +410,48 @@ fn sample(pts: &[[f64; 3]], speed: f64, event_ms: f64) -> Vec<(f64, ToolPointer)
     let p = pts[pts.len() - 1];
     out.push((dur, pen_at(p[0], p[1], p[2], dur)));
     out
+}
+
+/// A drawing full of chalk lines: `{"lines": 1500, "seed": 3, "medium": "chalk", "size": 14}`. Each line is a short run of strokes across the
+/// page in a pale colour, with a Paper tooth effect on its own stick, as the chalk tool draws them.
+fn chalk_doc(c: &Value, w: f64, h: f64, background: &str) -> Value {
+    let n = c["lines"].as_u64().unwrap_or(500) as usize;
+    let mut seed = c["seed"].as_u64().unwrap_or(1) as u32;
+    let mut r = move || {
+        seed = seed.wrapping_add(0x6d2b79f5);
+        let mut t = (seed ^ (seed >> 15)).wrapping_mul(1 | seed);
+        t = t.wrapping_add((t ^ (t >> 7)).wrapping_mul(61 | t)) ^ t;
+        ((t ^ (t >> 14)) as f64) / 4294967296.0
+    };
+    let medium = fl_media::dry::medium_of(c["medium"].as_str().unwrap_or("chalk")).unwrap_or(fl_media::dry::MEDIA[2]);
+    let size = c["size"].as_f64().unwrap_or(medium.size);
+    let colours = ["#f4efe6", "#e9c46a", "#8ecae6", "#f4a261", "#b5e48c", "#ffb3c1"];
+    let mut shapes = Vec::new();
+    for i in 0..n {
+        let (mut x, mut y, mut a) = (r() * w, r() * h, r() * std::f64::consts::TAU);
+        let points: Vec<Value> = (0..14)
+            .map(|_| {
+                let p = json!({"x": (x * 10.0).round() / 10.0, "y": (y * 10.0).round() / 10.0, "p": ((0.25 + 0.75 * r()) * 100.0).round() / 100.0});
+                a += (r() - 0.5) * 0.9;
+                let step = 5.0 + r() * 12.0;
+                x = (x + a.cos() * step).clamp(0.0, w);
+                y = (y + a.sin() * step).clamp(0.0, h);
+                p
+            })
+            .collect();
+        let values = fl_media::tooth::tooth_values(&medium, 1.0, (i % 1000) as f64, None, fl_dab::paper::PaperKind::Medium);
+        shapes.push(json!({
+            "id": format!("s{i}"), "type": "stroke", "points": points, "realPressure": true,
+            "brush": {"size": size * (0.6 + 0.8 * r()), "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true,
+                      "tip": {"kind": "chalk", "dry": medium.name, "amount": 0.75, "grain": 1}},
+            "effects": [{"id": format!("fx{i}"), "kind": "tooth", "values": values}],
+            "color": colours[i % colours.len()], "opacity": 1
+        }));
+    }
+    json!({
+        "format": "frameling", "version": 5, "id": "d_chalk_demo", "name": "Chalk", "width": w, "height": h, "fps": 12, "length": 1,
+        "background": background,
+        "layers": [{"id": "l1", "name": "Chalk", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 1, "drawingId": "d1"}]}],
+        "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": shapes}}, "clips": [], "markers": [], "swatches": []
+    })
 }

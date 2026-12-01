@@ -3,8 +3,8 @@
 //!
 //! The first point and the tip are pulled onto the end of another line, a guide, the grid or the page (`EndSnap`, `src/tools/endSnap.ts`).
 //!
-//! Left out for now: Hold to tidy, and the paper tooth and matte effects
-//! of dry and gouache tips (they need the dry media, a later wave).
+//! A chalk or charcoal tip on a dry medium carries a Paper tooth effect (`toothEffects`), which the renderer draws as pigment on paper
+//! (`fl_render::tooth`). Left out for now: Hold to tidy, and the matte effects of gouache tips.
 
 use fl_doc::doc::uid;
 use fl_doc::jv::{num, obj};
@@ -86,6 +86,10 @@ pub struct VectorStroke {
     color: String,
     dynamics: VectorDynamics,
     pub snap: EndSnap,
+    /// Which stick the paper tooth streaks come from, the same through the whole line so the preview does not flicker.
+    tooth_seed: u32,
+    /// The sheet's paper, for a dry tip that keeps none of its own.
+    pub sheet_paper: fl_dab::paper::PaperKind,
 }
 
 /// A number the way the document keeps it: whole numbers as integers (what JSON written by JavaScript has).
@@ -104,7 +108,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc) }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, sheet_paper: fl_dab::paper::PaperKind::Medium }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -207,6 +211,11 @@ impl VectorStroke {
         let mut o = vec![("id", Value::String(id)), ("type", "stroke".into()), ("points", Value::Array(points)), ("brush", brush)];
         if self.from_pen {
             o.push(("realPressure", json!(true)));
+        }
+        if let Some(t) = self.brush.tip.as_ref().filter(|_| fl_geom::tip::is_dry(&self.brush)) {
+            let medium = fl_media::dry::medium_of(t.dry.as_ref().map(|d| d.as_str()).unwrap_or("")).unwrap_or(fl_media::dry::MEDIA[0]);
+            let values = fl_media::tooth::tooth_values(&medium, t.grain.unwrap_or(1.0), self.tooth_seed as f64, t.streak, t.paper.as_ref().and_then(|p| fl_dab::paper::PaperKind::parse(Some(&json!(p.as_str())))).unwrap_or(self.sheet_paper));
+            o.push(("effects", json!([{"id": format!("fx_t{}", self.tooth_seed), "kind": "tooth", "values": norm(values)}])));
         }
         o.push(("color", Value::String(self.color.clone())));
         o.push(("opacity", num(self.opacity())));

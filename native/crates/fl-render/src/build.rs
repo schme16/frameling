@@ -179,11 +179,14 @@ pub(crate) struct Builder<'a> {
     pub(crate) fresh: Fresh,
     /// The ops (of the layer being drawn) that are brush strokes, which the seam fix leaves alone.
     strokes: Vec<usize>,
+    /// When this frame began, for the time paper tooth may spend (`tooth.rs`).
+    tooth_started: std::time::Instant,
+    tooth_slice_ms: f64,
 }
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, leave: None, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new() }
+        Builder { doc, leave: None, blobs, frame, kinds: Kinds::new(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
     }
 }
 
@@ -261,11 +264,13 @@ impl Builder<'_> {
                     Some(l) if s(d, "id") == Some(l.drawing) => all.iter().filter(|v| !s(v, "id").is_some_and(|i| l.shapes.contains(i))).collect(),
                     _ => all.iter().collect(),
                 };
+                let tooth = self.tooths_of(&shapes, m);
                 let strokes = self.strokes_of(&shapes, m);
-                for (sh, st) in shapes.iter().zip(strokes) {
-                    match st {
-                        Some(st) => self.stroke_op(sh, st),
-                        None => self.shape(sh, m),
+                for ((sh, st), tt) in shapes.iter().zip(strokes).zip(tooth) {
+                    match (tt, st) {
+                        (Some(placed), _) => self.tooth_op(sh, placed),
+                        (None, Some(st)) => self.stroke_op(sh, st),
+                        (None, None) => self.shape(sh, m),
                     }
                 }
             }
@@ -332,7 +337,7 @@ impl Builder<'_> {
     /// The finished paths of a drawing's brush strokes (None for every shape that is not one), worked out on all the machine's
     /// threads when there are many, and kept for the next frame.
     fn strokes_of(&mut self, shapes: &[&Value], m: &Affine) -> Vec<Option<Stroke1>> {
-        let is_stroke = |sh: &Value| s(sh, "type") == Some("stroke");
+        let is_stroke = |sh: &Value| s(sh, "type") == Some("stroke") && crate::tooth::first_tooth(sh).is_none();
         if !shapes.iter().any(|sh| is_stroke(sh)) {
             return vec![None; shapes.len()];
         }
@@ -357,6 +362,49 @@ impl Builder<'_> {
             self.fresh.append(fresh);
         }
         out
+    }
+
+    /// The pictures of the lines that have paper tooth (`tooth.rs`), worked out like the strokes' paths are, on several threads when
+    /// there are many. None for a shape that is not one of them.
+    fn tooths_of(&mut self, shapes: &[&Value], m: &Affine) -> Vec<Option<crate::tooth::Placed>> {
+        if !shapes.iter().any(|sh| crate::tooth::first_tooth(sh).is_some()) {
+            return vec![None; shapes.len()];
+        }
+        let ctx = crate::tooth::ToothCtx { cache: self.cache, w: self.w, h: self.h, m: *m, started: self.tooth_started, slice_ms: self.tooth_slice_ms };
+        let work = |sh: &Value, fresh: &mut Fresh| crate::tooth::first_tooth(sh).map(|(v, _)| ctx.place(sh, v, fresh));
+        if shapes.len() < 8 {
+            let mut fresh = Fresh::default();
+            let out = shapes.iter().map(|sh| work(sh, &mut fresh)).collect();
+            self.fresh.append(fresh);
+            return out;
+        }
+        let parts: Vec<(Vec<Option<crate::tooth::Placed>>, Fresh)> = shapes
+            .par_chunks(4)
+            .map(|chunk| {
+                let mut fresh = Fresh::default();
+                (chunk.iter().map(|sh| work(sh, &mut fresh)).collect::<Vec<_>>(), fresh)
+            })
+            .collect();
+        let mut out = Vec::with_capacity(shapes.len());
+        for (v, fresh) in parts {
+            out.extend(v);
+            self.fresh.append(fresh);
+        }
+        out
+    }
+
+    /// Lays a line's paper tooth picture, and says so when its other effects (which run on the picture) are left out.
+    fn tooth_op(&mut self, sh: &Value, placed: crate::tooth::Placed) {
+        if crate::tooth::first_tooth(sh).is_some_and(|(_, rest)| rest) {
+            self.flag("shape effects");
+        }
+        let Some((pic, transform)) = placed else { return };
+        let image = Arc::new(pixels::Bitmap { width: pic.width, height: pic.height, rgba: pic.rgba.clone(), image: pic.image.clone() });
+        let at = self.scene.ops.len();
+        self.image((image, transform));
+        if self.scene.ops.len() > at {
+            self.strokes.push(at);
+        }
     }
 
     /// Adds a stroke worked out by [`StrokeCtx::path_of`].
