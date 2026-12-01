@@ -171,6 +171,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hooks: &Rc
 }
 
 pub mod audit;
+pub mod symbol_panel;
 pub mod cmds;
 pub mod commands;
 pub mod cue;
