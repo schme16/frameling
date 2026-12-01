@@ -88,7 +88,7 @@ fn particle_look(tints: &[Tint], sprite: Sprite, sp: &ParticleSprite) -> ShapeLo
 }
 
 /// `fillGaps`: copies the nearest shown frame's item into frames where it's missing, faded right out. None when it never shows.
-fn fill_gaps(col: &[Option<Item>], hide: &dyn Fn(&Item) -> Item) -> Option<Vec<Item>> {
+pub(super) fn fill_gaps(col: &[Option<Item>], hide: &dyn Fn(&Item) -> Item) -> Option<Vec<Item>> {
     let first_shown = col.iter().position(|x| x.is_some())?;
     let mut last = col[first_shown].clone().unwrap();
     let mut out = Vec::with_capacity(col.len());
@@ -104,7 +104,7 @@ fn fill_gaps(col: &[Option<Item>], hide: &dyn Fn(&Item) -> Item) -> Option<Vec<I
     Some(out)
 }
 
-fn hide_look(i: &Item) -> Item {
+pub(super) fn hide_look(i: &Item) -> Item {
     match i {
         Item::Look(l) => {
             let mut l = l.clone();

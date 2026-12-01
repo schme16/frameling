@@ -13,7 +13,8 @@ const TOLERANCE: Tolerance = Tolerance { max_channel: 160, max_share: 0.005 };
 
 /// And the average difference over the whole picture (of 255). Latin, Cyrillic and Greek in the shipped fonts stay within 2: what is left
 /// is Skia's edge smoothing and text contrast. System fonts add hinting (3.6 measured); the scripts picture has Hebrew and Arabic in a
-/// different fallback font from the one Chromium picks on this machine (5.8 measured).
+/// different fallback font from the one Chromium picks on this machine (4.1 measured). Letters from a fallback font that has no bold
+/// are thickened the way Skia does a fake bold (fallback-bold, 2.4 measured).
 fn tolerance(name: &str) -> Tolerance {
     if name == "scripts" { Tolerance { max_channel: 160, max_share: 0.03 } } else { TOLERANCE }
 }
@@ -21,7 +22,9 @@ fn tolerance(name: &str) -> Tolerance {
 fn max_mean(name: &str) -> f64 {
     match name {
         "system-fonts" => 4.5,
-        "scripts" => 7.0,
+        "scripts" => 4.5,
+        "fallback-bold" => 2.6,
+        "emoji" => 3.0,
         _ => 2.0,
     }
 }

@@ -555,7 +555,7 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         "webp" => "Everything looks exactly as it does on the canvas: each frame is a finished picture. Frames that repeat are stored once.",
         "icons" | "favicon" => "The frame you are looking at, drawn fresh at each size so small icons stay sharp.",
         "contact" => "Every frame as a small picture on one page, numbered, with the name of the drawing on top.",
-        "svg" => "This frame as vector shapes, with blend modes, masks and clipping kept, inside symbols too. Effects, text and a few other things are left out of the new Frameling's SVG for now, and it says so after.",
+        "svg" => "This frame as vector shapes, with blend modes, masks and clipping kept, inside symbols too. Text stays as text you can edit. Some effects and a few other things are left out of the new Frameling's SVG for now, and it says so after.",
         _ => "Everything looks exactly as it does on the canvas: each frame is a finished picture.",
     };
     if super::third::carries_from_table(&id) {

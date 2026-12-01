@@ -38,6 +38,7 @@ pub mod select;
 pub mod shape_tool;
 pub mod shapes;
 pub mod stroke;
+pub mod pixel_text;
 pub mod text;
 pub mod text_commands;
 pub mod text_ops;
@@ -476,6 +477,9 @@ impl Draw {
             // Select says its own reason for a layer it cannot work on.
             Tool::PixelSelect(mode) => return self.psel_down(mode, e, cx),
             Tool::Select(way) => {
+                if way == select::Way::Box && self.select_double_text(e, cx) {
+                    return;
+                }
                 self.select_down(way, e, cx);
                 return self.prime_move(cx);
             }

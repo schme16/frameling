@@ -82,6 +82,12 @@ pub fn shape_line(text: &str, spec: &FontSpec) -> Shaped {
             b.push_default(StyleProperty::FontSize(size));
             b.push_default(StyleProperty::FontWeight(FontWeight::new(spec.weight_css() as f32)));
             b.push_default(StyleProperty::FontStyle(if spec.italic { FontStyle::Italic } else { FontStyle::Normal }));
+            // Emoji come from the emoji font first, as a browser does, even where the text's own font has a plain outline of its own.
+            let emoji = crate::emoji::emoji_ranges(text);
+            let with_emoji = format!("{}, {css}", crate::emoji::EMOJI_FAMILIES);
+            for r in &emoji {
+                b.push(StyleProperty::FontFamily(FontFamily::Source(with_emoji.clone().into())), r.clone());
+            }
             if pass == 1 {
                 for r in &regular {
                     b.push(StyleProperty::FontWeight(FontWeight::new(400.0)), r.clone());
@@ -103,29 +109,32 @@ pub fn shape_line(text: &str, spec: &FontSpec) -> Shaped {
                     continue;
                 }
             }
-            return collect(&layout);
+            return collect(&layout, if spec.weight_css() >= 600 { &regular } else { &[] });
         }
         unreachable!()
     })
 }
 
-fn collect(layout: &parley::Layout<()>) -> Shaped {
+/// `thin` is the stretches shaped at regular weight in place of the bold that was asked for: a browser thickens those itself.
+fn collect(layout: &parley::Layout<()>, thin: &[std::ops::Range<usize>]) -> Shaped {
     let mut out = Shaped { width: 0.0, ..Default::default() };
-    let mut ids: HashMap<(u64, u32, Vec<i16>), usize> = HashMap::new();
+    let mut ids: HashMap<(u64, u32, Vec<i16>, bool), usize> = HashMap::new();
     for line in layout.lines() {
         out.width += line.metrics().advance as f64;
         for item in line.items() {
             let parley::PositionedLayoutItem::GlyphRun(run) = item else { continue };
             let r = run.run();
             let font = r.font();
-            let key = (font.data.id(), font.index, r.normalized_coords().to_vec());
+            let tr = r.text_range();
+            let thick = thin.iter().any(|g| g.start <= tr.start && tr.end <= g.end);
+            let key = (font.data.id(), font.index, r.normalized_coords().to_vec(), thick);
             let face = *ids.entry(key).or_insert_with(|| {
                 let syn = r.synthesis();
                 out.faces.push(Arc::new(Face {
                     font: font.clone(),
                     coords: r.normalized_coords().to_vec(),
                     skew: syn.skew().map(|d| d.to_radians().tan()).unwrap_or(0.0),
-                    embolden: syn.embolden(),
+                    embolden: syn.embolden() || thick,
                 }));
                 out.faces.len() - 1
             });

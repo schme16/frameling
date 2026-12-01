@@ -707,6 +707,40 @@ fn clicking_and_typing_makes_text_in_one_run_of_steps_and_leaving_empty_takes_it
 }
 
 #[test]
+fn a_double_click_on_text_with_select_types_into_it_and_a_single_click_does_not() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(60.0, 60.0, 0.0), &mut cx);
+    }
+    typed(&mut run, &[egui::Event::Text("abc".into()), key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    let id = texts(&run)[0]["id"].as_str().unwrap().to_string();
+    run.store.set_ui_with(|ui| ui.tool = "select".into());
+    // One click picks it up and nothing is typed into.
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Select(super::select::Way::Box), &text_pointer(75.0, 90.0, 5000.0), &mut cx);
+        draw.up(&text_pointer(75.0, 90.0, 5010.0), &mut cx);
+    }
+    assert!(!run.draw.text.active());
+    // The second click, close in time and place, opens it for typing: the Text tool takes over.
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Select(super::select::Way::Box), &text_pointer(75.0, 90.0, 5200.0), &mut cx);
+        draw.up(&text_pointer(75.0, 90.0, 5210.0), &mut cx);
+    }
+    assert_eq!(run.draw.text.session.as_ref().and_then(|s| s.id.clone()), Some(id));
+    assert_eq!(run.store.ui().tool, "text");
+    typed(&mut run, &[egui::Event::Text("Z".into())]);
+    assert!(texts(&run)[0]["text"].as_str().unwrap().contains('Z'));
+}
+
+#[test]
 fn a_click_on_text_types_into_it_and_the_options_change_the_picked_text() {
     let doc = scenes()[0]["doc"].clone();
     let mut run = Run::new(&doc);

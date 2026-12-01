@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::anim::{active_animators, glyph_looks, is_animated};
 use crate::layout::{hit_glyphs, layout_text, Rect, TextLayout};
-use crate::outline::text_path;
+use crate::outline::{colour_glyphs, text_path};
 use crate::shape::measure;
 use crate::style::TextStyle;
 
@@ -89,30 +89,38 @@ fn at(path: &BezPath, m: Affine) -> BezPath {
     m * path
 }
 
-/// `drawText`: the pieces of a text shape in its own space. Animated text needs its frame (`posedFrame`, from the poser).
-pub fn pieces(shape: &Value) -> Vec<Piece> {
+/// One run of text to draw: a line, or a letter when the letters go their own ways, with the matrix that puts it in the text's space.
+struct Run {
+    text: String,
+    m: Affine,
+    alpha: f64,
+    origin: (f64, f64),
+    upright: bool,
+}
+
+/// The runs of a text shape, in its own space. Animated text needs its frame (`posedFrame`, from the poser).
+fn runs(shape: &Value) -> Vec<Run> {
     let opacity = f_or(shape, "opacity", 1.0);
     if s(shape, "text").unwrap_or("").is_empty() || opacity <= 0.0 || opacity.is_nan() {
         return Vec::new();
     }
     let p = prepared(shape);
     let (style, layout) = (&p.style, &p.layout);
-    let spec = style.spec();
-    let mut out: Vec<Piece> = Vec::new();
+    let mut out: Vec<Run> = Vec::new();
     if !is_animated(shape) {
         if style.on_path.is_some() {
             // Each letter is turned to follow the curve.
             for g in layout.glyphs.iter().filter(|g| g.letter >= 0) {
                 let m = Affine::translate((g.x, g.y)) * Affine::rotate(g.rot.unwrap_or(0.0));
-                out.push(Piece { path: at(&text_path(&g.ch, &spec), m), alpha: opacity, origin: (g.x, g.y), upright: g.rot.unwrap_or(0.0) == 0.0 });
+                out.push(Run { text: g.ch.clone(), m, alpha: opacity, origin: (g.x, g.y), upright: g.rot.unwrap_or(0.0) == 0.0 });
             }
         } else if style.letter_spacing == 0.0 {
             for l in layout.lines.iter().filter(|l| !l.text.is_empty()) {
-                out.push(Piece { path: at(&text_path(&l.text, &spec), Affine::translate((l.x, l.y))), alpha: opacity, origin: (l.x, l.y), upright: true });
+                out.push(Run { text: l.text.clone(), m: Affine::translate((l.x, l.y)), alpha: opacity, origin: (l.x, l.y), upright: true });
             }
         } else {
             for g in layout.glyphs.iter().filter(|g| g.letter >= 0) {
-                out.push(Piece { path: at(&text_path(&g.ch, &spec), Affine::translate((g.x, g.y))), alpha: opacity, origin: (g.x, g.y), upright: true });
+                out.push(Run { text: g.ch.clone(), m: Affine::translate((g.x, g.y)), alpha: opacity, origin: (g.x, g.y), upright: true });
             }
         }
     } else {
@@ -141,7 +149,35 @@ pub fn pieces(shape: &Value) -> Vec<Piece> {
                 m *= Affine::translate((-l.cx, -l.cy));
             }
             m *= if turned { Affine::translate((g.x, g.y)) * Affine::rotate(g.rot.unwrap()) } else { Affine::translate((g.x, g.y)) };
-            out.push(Piece { path: at(&text_path(&g.ch, &spec), m), alpha: a.min(1.0), origin: (m.as_coeffs()[4], m.as_coeffs()[5]), upright: look.rotation == 0.0 && !turned });
+            out.push(Run { text: g.ch.clone(), m, alpha: a.min(1.0), origin: (m.as_coeffs()[4], m.as_coeffs()[5]), upright: look.rotation == 0.0 && !turned });
+        }
+    }
+    out
+}
+
+/// `drawText`: the pieces of a text shape in its own space.
+pub fn pieces(shape: &Value) -> Vec<Piece> {
+    let spec = prepared(shape).style.spec();
+    runs(shape).into_iter().map(|r| Piece { path: at(&text_path(&r.text, &spec), r.m), alpha: r.alpha, origin: r.origin, upright: r.upright }).collect()
+}
+
+/// A colour picture of a letter (an emoji) to lay on the text: its pixels, and the matrix that takes them to the text's space.
+#[derive(Debug, Clone)]
+pub struct ColourPiece {
+    pub rgba: Arc<Vec<u8>>,
+    pub width: u32,
+    pub height: u32,
+    pub m: Affine,
+    pub alpha: f64,
+}
+
+/// The colour letters of a text shape (the outlines of `pieces` have none of them: an emoji font holds pictures, not shapes).
+pub fn colour_pieces(shape: &Value) -> Vec<ColourPiece> {
+    let spec = prepared(shape).style.spec();
+    let mut out = Vec::new();
+    for r in runs(shape) {
+        for g in colour_glyphs(&r.text, &spec).iter() {
+            out.push(ColourPiece { rgba: g.rgba.clone(), width: g.width, height: g.height, m: r.m * g.to_run, alpha: r.alpha });
         }
     }
     out

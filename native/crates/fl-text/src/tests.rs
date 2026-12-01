@@ -296,3 +296,52 @@ mod swapping {
         assert_eq!(swap_targets(&doc()).len(), 3);
     }
 }
+
+#[test]
+fn a_crossing_counter_keeps_its_corners_filled() {
+    // Nunito Bold's A has a counter whose corners cross: they are filled, so the letter is its outline and one counter.
+    let sh = serde_json::json!({"type":"text","text":"A","font":"Nunito","size":30,"weight":700,"transform":{"x":0,"y":0,"scaleX":1,"scaleY":1,"rotation":0,"skew":0},"color":"#000000","opacity":1});
+    assert_eq!(crate::convert::text_outlines(&sh).len(), 2);
+}
+
+// ---------------------------------------------------------------- pixel text
+
+fn rect_of(v: &Value) -> crate::pixel::PixelRect {
+    let n = |k: &str| v[k].as_i64().unwrap();
+    crate::pixel::PixelRect { x: n("x"), y: n("y"), w: n("w"), h: n("h") }
+}
+
+#[test]
+fn pixel_text_is_laid_out_as_todays_is() {
+    use crate::pixel::*;
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/text/pixeltext.json");
+    let g: Value = serde_json::from_slice(&std::fs::read(p).unwrap()).unwrap();
+    for (k, c) in g["cases"].as_array().unwrap().iter().enumerate() {
+        let (text, style) = (c["text"].as_str().unwrap(), PixelTextStyle::from_json(&c["style"]));
+        let want = &c["layout"];
+        let l = layout_pixel_text(text, &style);
+        let name = format!("case {k} {text:?} {:?}", c["style"]);
+        let rects: Vec<PixelRect> = want["rects"].as_array().unwrap().iter().map(rect_of).collect();
+        assert_eq!(l.rects, rects, "{name}: pixels");
+        assert_eq!(l.box_, rect_of(&want["box"]), "{name}: box");
+        assert_eq!((l.caret_h, l.pitch, l.scale), (want["caretH"].as_i64().unwrap(), want["pitch"].as_i64().unwrap(), want["scale"].as_i64().unwrap()), "{name}: sizes");
+        assert_eq!(l.lines.len(), want["lines"].as_array().unwrap().len(), "{name}: lines");
+        for (ln, w) in l.lines.iter().zip(want["lines"].as_array().unwrap()) {
+            assert_eq!((ln.start as i64, ln.end as i64, ln.y, ln.x, ln.w), (w["start"].as_i64().unwrap(), w["end"].as_i64().unwrap(), w["y"].as_i64().unwrap(), w["x"].as_i64().unwrap(), w["w"].as_i64().unwrap()), "{name}: a line");
+            let chars: Vec<(i64, i64, i64)> = w["chars"].as_array().unwrap().iter().map(|k| (k["index"].as_i64().unwrap(), k["x"].as_i64().unwrap(), k["adv"].as_i64().unwrap())).collect();
+            assert_eq!(ln.chars.iter().map(|k| (k.index as i64, k.x, k.adv)).collect::<Vec<_>>(), chars, "{name}: letters");
+        }
+        for (i, w) in c["carets"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(caret_rect(&l, i), rect_of(w), "{name}: caret {i}");
+        }
+        for s in c["sels"].as_array().unwrap() {
+            let rs: Vec<PixelRect> = s["rects"].as_array().unwrap().iter().map(rect_of).collect();
+            assert_eq!(selection_rects(&l, s["a"].as_u64().unwrap() as usize, s["b"].as_u64().unwrap() as usize), rs, "{name}: selection");
+        }
+        for pr in c["probes"].as_array().unwrap() {
+            let (x, y) = (pr["x"].as_i64().unwrap(), pr["y"].as_i64().unwrap());
+            assert_eq!(index_at(&l, x, y) as i64, pr["index"].as_i64().unwrap(), "{name}: index at {x},{y}");
+            assert_eq!(inside_text(&l, x, y, 1), pr["inside"].as_bool().unwrap(), "{name}: inside at {x},{y}");
+        }
+    }
+}

@@ -26,6 +26,30 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).has(
       const l = layoutText(s, canvasMeasure);
       return frames.map((f) => ({ frame: f, looks: glyphLooks(s, l, f).map((x) => ({ ...x.look, cx: x.cx, cy: x.cy })) }));
     },
+    /**
+     * Today's Lottie, moving SVG and PDF (with a canvas, so text is written) of a saved `.frameling` file (base64), for the native
+     * writers' text to be held to (scripts/native/text-goldens.cjs).
+     */
+    async exportsOf(fileBase64: string, pdfFrames: number[]) {
+      const bin = atob(fileBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const [{ loadFile }, { loadShapeExports }, { lottieExport }, { animatedSvgExport }, { pdfFile }] = await Promise.all([
+        import('../io/file'),
+        import('../export/shapeExport'),
+        import('../export/lottie'),
+        import('../export/svg-anim'),
+        import('../export/layered-run'),
+      ]);
+      await loadShapeExports();
+      const doc = loadFile(bytes).doc;
+      const lot = lottieExport(doc, { pictures: 'sharp' });
+      const svg = animatedSvgExport(doc, {});
+      const pdf = pdfFile(doc, pdfFrames, 1, false, false, () => undefined);
+      let s = '';
+      for (let i = 0; i < pdf.length; i += 0x8000) s += String.fromCharCode(...pdf.subarray(i, i + 0x8000));
+      return { lottie: JSON.stringify(lot.data), lottieNotes: lot.notes, svg: svg.svg, svgNotes: svg.notes, pdf: btoa(s), pdfFrames };
+    },
     /** The glyph list with the fields that matter, for a quick look. */
     glyphs(s: TextShape): Glyph[] {
       return layoutText(s, canvasMeasure).glyphs;

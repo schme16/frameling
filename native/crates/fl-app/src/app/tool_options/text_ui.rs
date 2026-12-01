@@ -28,6 +28,54 @@ fn weight_at(w: f64) -> usize {
 }
 
 impl super::ToolOptionsPanel {
+    /// The Text tool's options on a pixel layer (`PixelTextOptions.tsx`): the font, the size in whole pixels, bold, spacing and line up.
+    pub(super) fn pixel_text(&mut self, ui: &mut Ui, sk: Skin) {
+        use crate::app::draw::pixel_text::{set_style, style};
+        use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};
+        let t = style();
+        controls::tip(ui, sk, "Click on the picture and type. Every letter lands on the pixel grid in the Paint colour, with no smoothing. Press Esc when you're done.");
+        ui.add_space(GAP);
+        let names: Vec<&str> = PIXEL_FONTS.iter().map(|f| f.name).collect();
+        if let Some(i) = controls::choice(ui, sk, "pxt-font", "Font", &names, t.font as usize, true) {
+            set_style(|s| s.font = if i == 1 { PixelFont::Tiny } else { PixelFont::Classic });
+        }
+        ui.add_space(GAP);
+        let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
+        if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), &shown, true).value {
+            set_style(|s| s.scale = v.round() as i64);
+        }
+        ui.add_space(GAP);
+        if controls::toggle(ui, sk, "pxt-bold", "Bold", t.bold, true) {
+            set_style(|s| s.bold = !t.bold);
+        }
+        ui.add_space(GAP);
+        let shown = format!("{} pixel{} extra", t.spacing, if t.spacing == 1 { "" } else { "s" });
+        if let Some(v) = slider(ui, sk, "pxt-spacing", "Letter spacing", t.spacing as f64, &SliderSpec::new(0.0, MAX_SPACING as f64).step(1.0), &shown, true).value {
+            set_style(|s| s.spacing = v.round() as i64);
+        }
+        ui.add_space(GAP);
+        let g = t.line_gap;
+        let shown = match g {
+            0 => "Usual".to_string(),
+            g if g > 0 => format!("{g} row{} extra", if g == 1 { "" } else { "s" }),
+            g => format!("{} row{} closer", -g, if g == -1 { "" } else { "s" }),
+        };
+        if let Some(v) = slider(ui, sk, "pxt-linegap", "Line spacing", g as f64, &SliderSpec::new(MIN_LINE_GAP as f64, MAX_LINE_GAP as f64).step(1.0), &shown, true).value {
+            set_style(|s| s.line_gap = v.round() as i64);
+        }
+        ui.add_space(GAP);
+        let at = match t.align {
+            PixelAlign::Left => 0,
+            PixelAlign::Center => 1,
+            PixelAlign::Right => 2,
+        };
+        if let Some(i) = controls::choice(ui, sk, "pxt-align", "Line up", &["Left", "Middle", "Right"], at, true) {
+            set_style(|s| s.align = [PixelAlign::Left, PixelAlign::Center, PixelAlign::Right][i]);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, sk, "Hold Alt and press the arrow keys to nudge the words one pixel. When you finish, the words become plain pixels in the layer, so they can't be retyped later.");
+    }
+
     /// The Text tool's options, and the picked text's.
     pub(super) fn text(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin) {
         let picked = ops::selected_texts(&cx.store.borrow());

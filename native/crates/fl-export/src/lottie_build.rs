@@ -708,6 +708,7 @@ fn layer_pieces(ctx: &mut Ctx, layer: &Value, from: f64, to: f64, offset: f64, w
 // ---------------------------------------------------------------- sprites: a line that only draws itself, a line with a style
 
 mod particles;
+mod text;
 
 #[derive(Clone)]
 enum Item {
@@ -781,6 +782,10 @@ fn expand_sprites(ctx: &mut Ctx, shapes: &[Vec<Value>]) -> Vec<Vec<Item>> {
         let ty = s(col[0], "type").unwrap_or("");
         if ty == "particles" {
             cols.push(particles::particles_to_lottie(&ctx.tints, &col));
+            continue;
+        }
+        if ty == "text" {
+            cols.push(text::text_to_lottie(&ctx.tints, &col));
             continue;
         }
         if !matches!(ty, "stroke" | "fill" | "path" | "instance") {

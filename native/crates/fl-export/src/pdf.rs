@@ -690,6 +690,22 @@ impl Frame<'_> {
         }
     }
 
+    /// Text: the letters as outlines, filled in the text's colour (`pdf` in `src/text/exports.ts`).
+    fn draw_text(&mut self, cx: &mut Content, sh: &Value) {
+        let paths = fl_text::convert::text_outlines(sh);
+        if paths.is_empty() {
+            return;
+        }
+        let washes = self.washes.clone();
+        let color = s(sh, "color").unwrap_or("#000000").to_string();
+        cx.push("q");
+        if cx.fill_color(&mut self.w, &washes, &color, f_or(sh, "opacity", 1.0)) {
+            cx.sub_paths(&paths);
+            cx.push("f*");
+        }
+        cx.push("Q");
+    }
+
     fn draw_shape(&mut self, cx: &mut Content, sh: &Value, expanded: bool) {
         let ty = s(sh, "type").unwrap_or("");
         if ty == "instance" {
@@ -702,8 +718,12 @@ impl Frame<'_> {
             self.draw_particles(cx, sh);
             return;
         }
+        if ty == "text" {
+            self.draw_text(cx, sh);
+            return;
+        }
         if !matches!(ty, "stroke" | "fill" | "path") {
-            self.note("Text was left out of the PDF for now.");
+            self.note(&format!("{ty} shapes were left out of the PDF for now."));
             return;
         }
         let washes = self.washes.clone();

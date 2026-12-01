@@ -101,4 +101,31 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
     // Swap fonts opens its window.
     let open = open_swap.clone();
     table.register("text.swapFonts", Handler::new(move || open.set(true)));
+    register_pixel(table, store, asks);
+}
+
+/// The pixel text commands (`src/text/pixel/commands.ts`): the Text tool for a pixel layer, the two pixel fonts, bold, and the size.
+fn register_pixel(table: &mut CommandTable, store: &Rc<RefCell<Store>>, asks: &Queue) {
+    use super::pixel_text::{bigger, set_style, style};
+    use fl_text::pixel::{PixelFont, MAX_SCALE, MIN_SCALE};
+    let (st, q) = (store.clone(), asks.clone());
+    table.register(
+        "text.pixelType",
+        Handler::new(move || {
+            let Ok(mut s) = st.try_borrow_mut() else { return };
+            let on_pixel = super::edit::active_layer(s.doc(), s.ui().active_layer_id.as_deref()).0.is_some_and(|i| fl_doc::jv::s(&fl_doc::jv::list(s.doc(), "layers")[i], "kind") == Some("pixel"));
+            if !on_pixel {
+                q.toast("Pixel text goes on a pixel layer. Pick one in the timeline, or add one with Pixel in the Layers header.", ToastOpts::default());
+                return;
+            }
+            s.set_ui(fl_doc::store::UiPatch { tool: Some("text".into()), ..Default::default() });
+            q.toast("Click on the picture, type, and press Esc to finish.", ToastOpts::default());
+        }),
+    );
+    for (id, font) in [("classic", PixelFont::Classic), ("tiny", PixelFont::Tiny)] {
+        table.register(&format!("text.pixelFont.{id}"), Handler::new(move || set_style(|s| s.font = font)).checked(move || style().font == font));
+    }
+    table.register("text.pixelBold", Handler::new(|| set_style(|s| s.bold = !s.bold)).checked(|| style().bold));
+    table.register("text.pixelBigger", Handler::new(|| bigger(1)).enabled(|| style().scale < MAX_SCALE));
+    table.register("text.pixelSmaller", Handler::new(|| bigger(-1)).enabled(|| style().scale > MIN_SCALE));
 }

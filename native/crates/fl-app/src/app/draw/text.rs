@@ -6,7 +6,7 @@
 use super::edit::EditOpts;
 use super::pending::Then;
 use super::{active_shapes, Cx, Draw, Tool};
-use fl_doc::jv::{f_or, s};
+use fl_doc::jv::{f_or, list, s};
 use fl_doc::path;
 use fl_doc::store::UiPatch;
 use fl_pen::stream::ToolPointer;
@@ -105,15 +105,20 @@ pub struct TextState {
     dragging: bool,
     /// The last click, for double click.
     last_click: Option<(f64, f64, f64)>,
+    /// The last click with the Select tool, for a double click on text.
+    select_click: Option<(f64, f64, f64)>,
+    /// Pixel text being typed on a pixel layer, and where a drag in it began.
+    pub pixel: Option<super::pixel_text::Session>,
+    pub(super) pdrag: Option<usize>,
 }
 
 impl TextState {
     pub fn active(&self) -> bool {
-        self.session.is_some()
+        self.session.is_some() || self.pixel.is_some()
     }
 
     pub fn dragging(&self) -> bool {
-        self.dragging
+        self.dragging || self.pdrag.is_some()
     }
 }
 
@@ -131,7 +136,39 @@ pub fn current_shape(draw: &Draw, store: &fl_doc::store::Store) -> Option<Value>
 
 impl Draw {
     /// The press of the Text tool: into the text under it, or a new text there.
+    /// A double click on text with the Select tool types into it (`onTextDoubleClick`): the Text tool takes over, with the caret where
+    /// you clicked. True when it did (the click is then not a Select click).
+    pub(super) fn select_double_text(&mut self, e: &ToolPointer, cx: &mut Cx) -> bool {
+        let tol = 4.0 / cx.zoom.max(1e-6);
+        let dbl = self.text.select_click.is_some_and(|(x, y, t)| e.time - t < 400.0 && (x - e.x).hypot(y - e.y) < tol);
+        self.text.select_click = Some((e.x, e.y, e.time));
+        if !dbl || self.text.active() {
+            return false;
+        }
+        // Only the shape on top counts: a double click on a shape that sits over text is not for the text.
+        let shapes = active_shapes(cx.store);
+        let hits = super::hit::HitIndex::new(cx.store.doc(), &self.kinds, &shapes);
+        let Some(i) = hits.top_at(&shapes, cx.store.doc(), &self.kinds, e.x, e.y, tol) else { return false };
+        let sh = shapes[i].clone();
+        if s(&sh, "type") != Some("text") || !self.can_edit(cx.store, Tool::Text) {
+            return false;
+        }
+        self.text.select_click = None;
+        let id = s(&sh, "id").unwrap_or("").to_string();
+        let at = text_index(&sh, e.x, e.y);
+        cx.store.set_ui(UiPatch { selection: Some(vec![id.clone()]), tool: Some("text".into()), ..Default::default() });
+        self.text.session = Some(Session { id: Some(id), pending: None, text: s(&sh, "text").unwrap_or("").to_string(), caret: at, anchor: at, stick: None, preedit: String::new(), moved: std::time::Instant::now() });
+        self.text.last_click = None;
+        self.live_changed = true;
+        true
+    }
+
     pub(super) fn text_down(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        // On a pixel layer the words are pixels (`pixel_text`).
+        let layer = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref()).0.map(|i| list(cx.store.doc(), "layers")[i].clone()).filter(|l| s(l, "kind") == Some("pixel"));
+        if let Some(layer) = layer {
+            return self.pixel_text_down(&layer, e, cx);
+        }
         if !self.can_edit(cx.store, Tool::Text) {
             return;
         }
@@ -187,6 +224,9 @@ impl Draw {
 
     /// The pointer moved with the press still down inside text: the selection follows.
     pub(super) fn text_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        if self.text.pdrag.is_some() {
+            return self.pixel_text_move(e, cx);
+        }
         if !self.text.dragging {
             return;
         }
@@ -205,10 +245,12 @@ impl Draw {
 
     pub(super) fn text_up(&mut self) {
         self.text.dragging = false;
+        self.text.pdrag = None;
     }
 
     /// Stops typing. Text that was never typed into is never added, and text emptied while typing goes away.
     pub fn text_stop(&mut self, cx: &mut Cx) {
+        self.pixel_text_stop(cx);
         let Some(ses) = self.text.session.take() else { return };
         self.text.dragging = false;
         self.live_changed = true;
@@ -306,6 +348,7 @@ impl Draw {
         if !self.text.active() {
             return;
         }
+        self.pixel_text_frame(cx);
         if cx.store.ui().tool != "text" {
             return self.text_stop(cx);
         }
@@ -334,6 +377,9 @@ impl Draw {
     pub fn text_events(&mut self, events: &[egui::Event], ctx: &egui::Context, cx: &mut Cx) {
         if !self.text.active() {
             return;
+        }
+        if self.text.pixel.is_some() {
+            return self.pixel_text_events(events, ctx, cx);
         }
         for ev in events {
             match ev {
@@ -504,6 +550,10 @@ pub fn focus_and_ime(ctx: &egui::Context, rect: egui::Rect, to_win: &dyn Fn((f64
             m.set_focus_lock_filter(r.id, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: true });
         });
     });
+    if let Some(spot) = super::pixel_text::ime_spot(draw, store, to_win) {
+        let cursor = egui::Rect::from_min_size(spot - egui::vec2(0.0, 18.0), egui::vec2(2.0, 20.0));
+        ctx.output_mut(|o| o.ime = Some(egui::output::IMEOutput { purpose: egui::IMEPurpose::Normal, rect, cursor_rect: cursor, should_interrupt_composition: false }));
+    }
     if let (Some(ses), Some(sh)) = (draw.text.session.as_ref(), current_shape(draw, store)) {
         let m = fl_text::draw::text_matrix(&sh);
         let p = fl_text::draw::prepared(&sh);

@@ -10,6 +10,8 @@ fl-format = { path = "../fl-format" }
 fl-geom = { path = "../fl-geom" }
 serde_json.workspace = true
 kurbo = "0.13"
+png.workspace = true
+icu_normalizer = "2"
 parley = { version = "0.11.1", default-features = true, features = ["std", "system"] }
 skrifa = "0.44"
 unicode-segmentation = "1"
