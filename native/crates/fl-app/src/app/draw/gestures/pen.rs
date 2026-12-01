@@ -97,11 +97,21 @@ pub struct Pen {
     hover: Option<(f64, f64)>,
     /// When the last shape was closed, in the clock's milliseconds.
     pub closed_at: f64,
+    /// The pen took an Enter that finished a shape and the key may still be held: its repeats are the pen's too.
+    pub enter_held: bool,
+}
+
+/// Enter this soon after a shape was closed still belongs to the pen (it means "done"), not to Play (`CLOSE_ENTER_MS`).
+pub const CLOSE_ENTER_MS: f64 = 2500.0;
+
+/// `enterEndsClosing`: whether an Enter now is the tail of closing a shape (closed at `closed_at`, or never).
+pub fn enter_ends_closing(closed_at: f64, now: f64) -> bool {
+    now - closed_at >= 0.0 && now - closed_at < CLOSE_ENTER_MS
 }
 
 impl Default for Pen {
     fn default() -> Self {
-        Pen { path: None, press: None, last_up: (f64::NEG_INFINITY, 0.0, 0.0), hover: None, closed_at: f64::NEG_INFINITY }
+        Pen { path: None, press: None, last_up: (f64::NEG_INFINITY, 0.0, 0.0), hover: None, closed_at: f64::NEG_INFINITY, enter_held: false }
     }
 }
 
@@ -249,6 +259,31 @@ impl Draw {
         true
     }
 
+    /// Enter right after closing a shape is the habit of finishing: the pen takes it, so it doesn't start Play and hide the shape. The
+    /// repeats of a held Enter are taken too, so key repeat never starts Play either (`onKey`). True when the pen took this one.
+    pub fn pen_enter_after_close(&mut self, tool: &str, enter_down: bool) -> bool {
+        if !enter_down {
+            self.gest.pen.enter_held = false;
+        }
+        if tool != "pen" || self.gest.pen.path.is_some() {
+            return false;
+        }
+        if self.gest.pen.enter_held {
+            return true;
+        }
+        if !enter_ends_closing(self.gest.pen.closed_at, crate::app::draw::quick::now() * 1000.0) {
+            return false;
+        }
+        self.gest.pen.closed_at = f64::NEG_INFINITY;
+        self.gest.pen.enter_held = true;
+        true
+    }
+
+    /// Does the pen want the Enter that is coming (an open line, a shape just closed, a held Enter)?
+    pub fn pen_wants_enter(&self, tool: &str) -> bool {
+        tool == "pen" && (self.gest.pen.path.is_some() || self.gest.pen.enter_held || enter_ends_closing(self.gest.pen.closed_at, crate::app::draw::quick::now() * 1000.0))
+    }
+
     /// Enter, Escape or leaving the tool ends an open line.
     pub fn pen_end_open(&mut self, cx: &mut Cx) -> bool {
         if self.gest.pen.path.is_none() {
@@ -293,5 +328,31 @@ impl Draw {
             let hot = i == 0 && pen.hover.is_some_and(|h| self.near_first(h, zoom));
             ui::anchor(painter, to, a, ink, is_last, is_last || (path.closing && i == 0), hot, i == 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_enter_soon_after_closing_a_shape_is_the_pens_and_a_late_one_is_not() {
+        assert!(enter_ends_closing(1000.0, 1000.0));
+        assert!(enter_ends_closing(1000.0, 3499.0));
+        assert!(!enter_ends_closing(1000.0, 3500.0));
+        assert!(!enter_ends_closing(f64::NEG_INFINITY, 5000.0), "nothing was closed");
+        assert!(!enter_ends_closing(2000.0, 1000.0), "a clock that went back is not a close");
+    }
+
+    #[test]
+    fn the_pen_takes_that_enter_once_and_its_repeats_while_the_key_is_held() {
+        let mut d = crate::app::draw::Draw::new();
+        d.gest.pen.closed_at = crate::app::draw::quick::now() * 1000.0;
+        assert!(d.pen_wants_enter("pen"));
+        assert!(!d.pen_wants_enter("brush"));
+        assert!(d.pen_enter_after_close("pen", true), "the first Enter finishes");
+        assert!(d.pen_enter_after_close("pen", true), "the repeats of the held key are the pen's too");
+        assert!(!d.pen_enter_after_close("pen", false), "let go, and the next Enter is Play's");
+        assert!(!d.pen_enter_after_close("pen", true));
     }
 }

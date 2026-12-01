@@ -74,6 +74,8 @@ pub enum ToolCmd {
     Gest(super::gestures::GAct),
     /// The Transform tool's commands: apply, put back, pivot to the middle (`transform/cmds.rs`).
     Xform(super::transform::XCmd),
+    /// What the Record a move bar and commands asked of the last recording.
+    Record(super::gestures::record_tool::RecAct),
 }
 
 #[derive(Default)]
@@ -256,6 +258,7 @@ impl Draw {
             ToolCmd::Flatten => self.flatten_brush(cx),
             ToolCmd::Gest(a) => self.gest_act(a, cx),
             ToolCmd::Xform(x) => self.xf_cmd(x, cx),
+            ToolCmd::Record(a) => self.record_act(a, cx),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);

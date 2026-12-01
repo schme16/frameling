@@ -252,6 +252,9 @@ pub struct Dab {
     pub brush: DabBrush,
     /// The clone stamp: its settings, the spot it copies from.
     pub clone: retouch::CloneState,
+    /// The blur brush's and the sharpen brush's own brushes, and how strong each is.
+    pub blur: fl_dab::retouch::AmountSettings,
+    pub sharpen: fl_dab::retouch::AmountSettings,
     pub(super) gesture: Option<Gesture>,
     /// The scripted pen, when `FRAMELING_DAB_DEMO` asked for one.
     pub demo: Option<demo::Demo>,

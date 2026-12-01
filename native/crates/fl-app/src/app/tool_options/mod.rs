@@ -14,6 +14,7 @@ mod select_ui;
 pub mod mirror_ui;
 mod gest_ui;
 mod xform_ui;
+mod marks_ui;
 mod media;
 mod retouch;
 mod preview;
@@ -56,11 +57,13 @@ pub struct ToolOptionsPanel {
     in_text_panel: bool,
     /// The brush library: the picker and the tip under the brush preview.
     library: Option<Rc<crate::app::brushes::Library>>,
+    /// The Marks tool's pen (`marks_ui.rs`).
+    marks: Option<crate::app::marks::Shared>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None, marks: None }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -76,6 +79,12 @@ impl ToolOptionsPanel {
     /// Gives the panel what the View menu has on.
     pub fn with_view(mut self, view: Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>) -> ToolOptionsPanel {
         self.view = Some(view);
+        self
+    }
+
+    /// Gives the panel the Marks tool's pen.
+    pub fn with_marks(mut self, marks: crate::app::marks::Shared) -> ToolOptionsPanel {
+        self.marks = Some(marks);
         self
     }
 
@@ -173,6 +182,8 @@ impl ToolOptionsPanel {
             "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             id if media::handles(id) => self.media(ui, cx, s, id, pixel),
             "clone-stamp" => self.clone_stamp(ui, cx, s, pixel),
+            "blur-brush" => self.soften_options(ui, s, fl_dab::retouch::RetouchKind::Blur, pixel),
+            "sharpen-brush" => self.soften_options(ui, s, fl_dab::retouch::RetouchKind::Sharpen, pixel),
             "slice" => self.slice_options(ui, cx, s, pixel),
             "text" if !pixel => self.text(ui, cx, s),
             "text" => self.pixel_text(ui, s),
@@ -188,6 +199,8 @@ impl ToolOptionsPanel {
             "shape-builder" if !pixel => self.builder_options(ui, s),
             "notes" => self.notes_options(ui, s),
             "transform" => self.transform_options(ui, cx, s),
+            "record-move" => self.record_options(ui, s),
+            "marks" => self.marks_options(ui, cx, s),
             "zoom" => self.zoom_options(ui, cx, s),
             "camera" => self.camera_options(ui, cx, s),
             "motion-path" => controls::tip(ui, s, "Draw the line the in-betweens travel along. Lift the pen and they follow it. Pick \"Follow the selected line\" instead to use a line you already drew."),

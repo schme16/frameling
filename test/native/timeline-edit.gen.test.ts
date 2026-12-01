@@ -392,6 +392,17 @@ function hNotes(): any {
     ],
   });
 }
+/** Marks over the picture: an arrow on a frame, a ring on the page, words on a layer, a scribble on another frame; two layers, one with drawings on some frames only. */
+function hMarks(): any {
+  return base('Marks here', 12, [VL('Ink', 'Ink', [K('i1', 0, 12, 'ia')]), VL('Late', 'Late', [K('l1', 4, 4, 'ib')])], [vdb('ia'), vdb('ib')], {
+    marks: [
+      { id: 'a1', kind: 'arrow', pts: [10, 10, 60, 30], pin: 'frame', frame: 0 },
+      { id: 'c1', kind: 'circle', pts: [20, 20, 80, 70], color: '#3b82f6' },
+      { id: 't1', kind: 'text', pts: [5, 40], text: 'Too stiff here', w: 5, pin: 'layer', layer: 'Late' },
+      { id: 's1', kind: 'scribble', pts: [0, 0, 10, 5, 20, 0, 30, 5], pin: 'frame', frame: 5, color: '#2ec27e' },
+    ],
+  });
+}
 function hOnePicture(): any {
   return base('A still', 1, [VL('Line', 'Line', [K('l1', 0, 1, 'la')])], [vdb('la', 2)], { animated: false });
 }
@@ -470,6 +481,7 @@ function buildDocs(): void {
   add('h-one-picture', hOnePicture);
   add('h-reference', hReference);
   add('h-notes', hNotes);
+  add('h-marks', hMarks);
   add('h-pixel-one-picture', hPixelOnePicture);
   add('h-cross', hCross);
   when.mockRestore();
@@ -522,11 +534,16 @@ async function fresh() {
   const animation = await import('../../src/animation/ops');
   const refm = await import('../../src/reference/model');
   const notem = await import('../../src/notes/model');
+  await import('../../src/notes/marksChoices');
+  const marksops = await import('../../src/notes/marksOps');
+  const marksstate = await import('../../src/notes/marksState');
+  const rec = await import('../../src/symbols/recording');
+  const toolset = await import('../../src/tools/settings');
   const ids = () => {
     let n = 0;
     docm.setUidSource((prefix) => `${prefix}#${++n}`);
   };
-  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras, anywhere, mode, symops, motionops, trimm, animation, refm, notem };
+  return { store, docm, choices, state, clipc, core, offset, tidy, inout, effEdit, effModel, pairs, frameClip, tracks, scope, keys, range, ids, tlops, effOps, extras, anywhere, mode, symops, motionops, trimm, animation, refm, notem, marksops, marksstate, rec, toolset };
 }
 
 /** Every op a script can name, by name. */
@@ -612,6 +629,56 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
     for (const l of layers) if (l.visible === hide) E.tlops.setLayerVisible(l.id, !hide);
     return null;
   };
+  // Marks: the pen's own functions, in the order the Marks tool calls them (down, the moves, up). `pts` is the route the pen took.
+  t.markStroke = (kind: 'arrow' | 'circle' | 'scribble', pts: number[], zoom: number, shift?: boolean) => {
+    E.marksops.beginStroke(kind, pts[0], pts[1]);
+    for (let i = 2; i + 1 < pts.length; i += 2) E.marksops.moveStroke(pts[i], pts[i + 1], { shift: !!shift, zoom });
+    E.marksops.finishStroke(zoom);
+    return E.marksstate.getMarksState().pending.length;
+  };
+  t.markWords = (x: number, y: number, text: string) => {
+    E.marksops.beginText(x, y);
+    E.marksops.typeText(text);
+    E.marksops.finishText();
+    return null;
+  };
+  t.markPen = (patch: { color?: string; w?: number }) => void E.marksstate.setMarksSaved(patch);
+  t.eraseMark = (x: number, y: number, zoom: number) => E.marksops.eraseAt(x, y, zoom);
+  t.eraseMarksAlong = (pts: number[], zoom: number) => pts.reduce((n, _, i) => (i % 2 === 0 && E.marksops.eraseAt(pts[i], pts[i + 1], zoom) ? n + 1 : n), 0);
+  t.removeMark = (id: string) => void E.marksops.removeMark(id);
+  t.clearMarks = (scope: 'frame' | 'all') => E.marksops.clearMarks(scope);
+  // Record a move: what the tool does, in its own order (press, follow the hand live, take that back, make the keys).
+  const takeInfo = () => {
+    const k = E.rec.getTake();
+    return k ? { start: k.start, keys: k.keys, frames: k.frames } : null;
+  };
+  t.recordMove = (samples: { t: number; x: number; y: number }[], set?: { detail?: number; keep?: string; face?: boolean }) => {
+    if (set) E.toolset.setToolSettings({ ...(set.detail !== undefined ? { recordDetail: set.detail } : {}), ...(set.keep !== undefined ? { recordKeep: set.keep } : {}), ...(set.face !== undefined ? { recordFace: set.face } : {}) });
+    E.rec.clearTake();
+    const w = E.rec.recordWhere();
+    if (!w) return 'Add a layer first, then draw something to move.';
+    const st = E.store.store();
+    const { ui, doc } = st.get();
+    const saved = { frame: ui.frame, activeLayerId: ui.activeLayerId, selection: [...ui.selection] };
+    const mark = E.rec.historyMark();
+    const r = E.rec.beginLive(w);
+    if ('why' in r) return r.why;
+    st.setUi({ activeLayerId: r.live.layerId, selection: r.live.targets, playing: false });
+    for (const s of samples) {
+      const f = r.live.start + Math.floor(Math.min(30, s.t) * doc.fps);
+      st.setUi({ frame: f, selection: r.live.targets });
+      E.rec.moveLive(r.live, s.x - samples[0].x, s.y - samples[0].y, f);
+    }
+    E.rec.backTo(mark);
+    st.setUi({ ...saved, playing: false });
+    E.rec.commitTake(samples, w, saved);
+    return takeInfo();
+  };
+  t.retuneRecord = (set: { detail?: number; keep?: string; face?: boolean }) => {
+    E.rec.changeRecordSetting({ ...(set.detail !== undefined ? { recordDetail: set.detail } : {}), ...(set.keep !== undefined ? { recordKeep: set.keep } : {}), ...(set.face !== undefined ? { recordFace: set.face } : {}) } as never);
+    return takeInfo();
+  };
+  t.recordAgain = () => void E.rec.recordAgain();
   // Notes: the model's own functions, inside the undo steps the notes commands and panel make (the open card is the app's).
   const noteChange = (id: string, patch: Record<string, unknown>, label: string, coalesce?: string) =>
     E.store.store().update(label, (d: any) => {
@@ -1615,6 +1682,44 @@ function handScripts(): void {
   S('notes-remove-the-finished-ones', 'h-notes', { frame: 0, layer: 'Ink' }, {}, [
     op('clearDoneNotes'), undo, redo, op('clearDoneNotes'), op('tickNote', 'n1', true), op('tickNote', 'n3', true), op('tickNote', 'n4', true), op('clearDoneNotes'), undo,
   ]);
+
+  // ---- marks
+  const route = (n: number, x0: number, y0: number, dx: number, dy: number) => Array.from({ length: n }, (_, i) => [x0 + dx * i, y0 + dy * i + (i % 3) * 0.4]).flat();
+  S('marks-draw-each-kind', 'h-marks', { frame: 0, layer: 'Ink' }, {}, [
+    op('markStroke', 'arrow', [30, 30, 90, 60], 1), op('markStroke', 'circle', [10, 10, 50, 40], 2), op('markStroke', 'scribble', route(30, 5, 5, 3, 1), 1),
+    op('markWords', 12, 14, '  Make this snappier  '), op('markWords', 1, 1, '   '), undo, undo, redo,
+    op('markStroke', 'arrow', [5, 5, 6, 5], 1), op('markStroke', 'circle', [5, 5, 5.5, 5.5], 4), op('markStroke', 'scribble', [3, 3, 3.1, 3.1], 1),
+  ]);
+  S('marks-the-pen-and-shift', 'h-marks', { frame: 2, layer: 'Late' }, {}, [
+    op('markPen', { color: '#a855f7', w: 8 }), op('markStroke', 'arrow', [0, 0, 50, 20], 1, true), op('markStroke', 'circle', [0, 0, 40, 25], 1, true), op('markStroke', 'circle', [60, 60, 20, 90], 1, true),
+    op('markPen', { color: '#ff3b5c', w: 3 }), op('markStroke', 'arrow', [0, 0, 50, 5], 3, true), op('markPen', { w: 40 }), op('markWords', 4, 4, 'big'), op('markPen', { color: '#12', w: 0 }), op('markWords', 4, 9, 'odd'),
+  ]);
+  S('marks-belong-to-the-frame', 'h-marks', { frame: 3, layer: 'Late' }, { 'marks.pin': 'frame' }, [op('markStroke', 'arrow', [1, 1, 40, 40], 1), op('markWords', 3, 3, 'here')]);
+  S('marks-belong-to-the-page', 'h-marks', { frame: 3, layer: 'Late' }, { 'marks.pin': 'page' }, [op('markStroke', 'arrow', [1, 1, 40, 40], 1), op('markWords', 3, 3, 'here')]);
+  S('marks-belong-to-the-layer', 'h-marks', { frame: 3, layer: 'Late' }, { 'marks.pin': 'layer' }, [op('markStroke', 'arrow', [1, 1, 40, 40], 1), op('markWords', 3, 3, 'here'), at({ activeLayerId: null }), op('markStroke', 'circle', [1, 1, 40, 40], 1)]);
+  S('marks-rub-out', 'h-marks', { frame: 0, layer: 'Ink' }, {}, [
+    op('eraseMark', 300, 300, 1), op('eraseMark', 50, 20, 1), undo, op('eraseMark', 20, 50, 1), op('eraseMark', 80, 45, 2), op('eraseMark', 10, 41, 1), undo, undo, undo,
+    op('eraseMarksAlong', [10, 10, 35, 20, 50, 20, 20, 20, 50, 45, 80, 45, 6, 41], 1), undo, redo, op('removeMark', 'c1'), op('removeMark', 'c1'), undo,
+  ]);
+  S('marks-rub-out-on-another-frame', 'h-marks', { frame: 5, layer: 'Late' }, {}, [op('eraseMark', 10, 5, 1), op('eraseMark', 20, 10, 1), op('eraseMark', 10, 10, 1), op('eraseMark', 12, 8, 4), at({ frame: 6 }), op('eraseMark', 10, 5, 1)]);
+  S('marks-clear', 'h-marks', { frame: 0, layer: 'Ink' }, {}, [
+    op('clearMarks', 'frame'), undo, redo, op('clearMarks', 'frame'), at({ frame: 5 }), op('clearMarks', 'frame'), op('clearMarks', 'all'), undo, op('clearMarks', 'all'), op('clearMarks', 'all'), undo, undo,
+  ]);
+
+  // ---- record a move
+  const hand = (n: number, dt: number, at: (u: number) => [number, number]) => Array.from({ length: n }, (_, i) => { const [x, y] = at(i / (n - 1)); return { t: Math.round(i * dt * 1000) / 1000, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 }; });
+  const swoop = hand(30, 0.03, (u) => [20 + u * 140, 30 + Math.sin(u * Math.PI) * 60]);
+  const wobble = hand(40, 0.025, (u) => [10 + u * 90 + Math.sin(u * 18) * 14, 20 + Math.cos(u * 11) * 20]);
+  const paused = hand(36, 0.03, (u) => [u < 0.4 ? u * 300 : u > 0.6 ? 120 + (u - 0.6) * 200 : 120, u * 30]);
+  S('record-a-move-on-a-symbol', 'h-tween', { frame: 0, layer: 'Sym' }, {}, [op('recordMove', swoop), undo, redo, op('recordMove', wobble, { detail: 0.9 }), undo, op('recordMove', paused, { detail: 0.2 })]);
+  S('record-a-move-as-a-path', 'h-tween', { frame: 0, layer: 'Sym' }, {}, [op('recordMove', swoop, { keep: 'path' }), undo, op('recordMove', wobble, { keep: 'path', face: true }), op('retuneRecord', { detail: 1 }), op('retuneRecord', { keep: 'keys' }), op('recordAgain'), op('recordMove', paused, { keep: 'path', detail: 0 })]);
+  S('record-a-move-on-plain-shapes', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [op('recordMove', swoop), undo, at({ frame: 2, selection: ['va1'] }), op('recordMove', wobble), op('recordAgain'), at({ frame: 10 }), op('recordMove', paused, { detail: 0.6 })]);
+  S('record-a-move-over-later-keys-replace', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [op('recordMove', hand(60, 0.05, (u) => [u * 200, u * 80]), { detail: 0.3 }), undo, redo]);
+  S('record-a-move-over-later-keys-push', 'h-tween', { frame: 0, layer: 'Vec' }, { 'record.room': 'push' }, [op('recordMove', hand(60, 0.05, (u) => [u * 200, u * 80]), { detail: 0.3 }), undo, redo]);
+  S('record-a-move-from-the-middle-of-a-hold', 'h-tween', { frame: 2, layer: 'Sym' }, {}, [op('recordMove', swoop), at({ frame: 4 }), op('recordMove', wobble)]);
+  S('record-a-move-on-pixel-art', 'h-tween', { frame: 0, layer: 'PixOne' }, {}, [op('recordMove', swoop), undo, redo, at({ activeLayerId: 'Pix', frame: 4 }), op('recordMove', paused)]);
+  S('record-a-move-with-nothing-to-move', 'h-tween', { frame: 0, layer: 'Blank' }, {}, [op('recordMove', swoop), at({ activeLayerId: 'Lk' }), op('recordMove', swoop), at({ activeLayerId: 'Cam' }), op('recordMove', swoop), at({ activeLayerId: 'Rig' }), op('recordMove', swoop), at({ activeLayerId: 'Sym' }), op('recordMove', hand(2, 0.001, (u) => [u * 0.1, 0])), op('recordMove', [{ t: 0, x: 5, y: 5 }, { t: 0.5, x: 5, y: 5 }])]);
+  S('record-a-move-where-an-inbetween-starts', 'h-tween', { frame: 4, layer: 'Sym' }, {}, [op('recordMove', swoop), undo, at({ frame: 5 }), op('recordMove', swoop)]);
 
   // ---- animation on and off
   S('animation-on-and-off', 'h-one-picture', { frame: 0, layer: 'Line' }, {}, [

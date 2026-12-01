@@ -98,7 +98,7 @@ impl OffsetCard {
                 let d = if fm.out { fm.px.round() } else { -fm.px.round() };
                 self.last.set((fm.px, fm.corners == Corners::Round));
                 self.close();
-                self.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Offset { d, corners: fm.corners }));
+                self.cmds.borrow_mut().push(ToolCmd::Edit(EditCmd::Offset { d, corners: fm.corners, replace: None }));
             }
             Some(false) => self.close(),
             None => {

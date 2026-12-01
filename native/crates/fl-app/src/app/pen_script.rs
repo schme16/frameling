@@ -3,7 +3,7 @@
 //! tools take what it does, so every step is what a person's pen would have done. After the last step the window closes.
 //!
 //! Steps: `{"tool": "pen"}`, `{"down": [x, y]}`, `{"move": [x, y]}`, `{"up": [x, y]}`, `{"hover": [x, y]}` (each with `"mods": ["shift", "alt"]`
-//! if wanted), `{"cmd": "tween.drawPath"}` (a command by id), `{"enter": true}`, `{"wait": frames}` and `{"shot": "name"}`.
+//! if wanted), `{"cmd": "tween.drawPath"}` (a command by id), `{"enter": true}`, `{"realtime": true}`, `{"wait": frames}` and `{"shot": "name"}`.
 
 use fl_pen::buttons::PointerType;
 use fl_pen::stream::{Out, ToolPointer};
@@ -20,6 +20,8 @@ pub struct PenScript {
     pub saved: Arc<AtomicUsize>,
     pub asked: usize,
     pub clock: f64,
+    /// Set by a `{"realtime": true}` step: the pen's times are the wall clock's from then on (Record a move listens to time).
+    pub real: Option<std::time::Instant>,
 }
 
 impl PenScript {
@@ -29,7 +31,7 @@ impl PenScript {
         let steps: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(&path).ok()?).ok()?;
         let dir = PathBuf::from(std::env::var("FRAMELING_PEN_SHOTS").unwrap_or_else(|_| "pen-shots".into()));
         let _ = std::fs::create_dir_all(&dir);
-        Some(PenScript { steps, at: 0, wait: 30, dir, saved: Arc::new(AtomicUsize::new(0)), asked: 0, clock: 0.0 })
+        Some(PenScript { steps, at: 0, wait: 30, dir, saved: Arc::new(AtomicUsize::new(0)), asked: 0, clock: 0.0, real: None })
     }
 }
 

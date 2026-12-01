@@ -2,7 +2,7 @@
 //! Space out, the Position and size boxes, and the Repeat set. Each is one undo step, made the way a drag is made (`land_matrix`), and says
 //! in plain words when there is nothing to do. The pure maths is `fl_doc::edit_ops` and `app/edit/repeat_ops.rs`.
 
-use super::clip::selected_shapes;
+use super::clip::{selected_shapes, ToolCmd};
 use super::pick::{picked_bounds, with_groups, PartMap};
 use super::pending::Then;
 use super::select::MatrixFor;
@@ -40,7 +40,7 @@ impl Draw {
             EditCmd::RepeatOff => self.repeat_off(cx),
             EditCmd::RepeatExpand => self.repeat_expand(cx),
             EditCmd::Edge { way, px } => self.edge(cx, way, px),
-            EditCmd::Offset { d, corners } => self.offset_card_apply(cx, d, corners),
+            EditCmd::Offset { d, corners, replace } => self.offset_card_apply(cx, d, corners, replace),
             EditCmd::StrokeLine { smooth, ids, .. } => self.stroke_line_apply(cx, smooth, ids),
             EditCmd::TidyStroke { id, shape } => {
                 self.tidy_by_id(cx, &id, &shape);
@@ -284,7 +284,7 @@ impl Draw {
 
     /// "Make the copy" on the Offset path card: the picked shapes offset by `d`, the original kept or replaced by the remembered answer
     /// (`shapes.offsetKeep`), one undo step, and the new shapes picked.
-    fn offset_card_apply(&mut self, cx: &mut Cx, d: f64, corners: Corners) {
+    fn offset_card_apply(&mut self, cx: &mut Cx, d: f64, corners: Corners, replace: Option<bool>) {
         let (_, problem) = super::edit::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref());
         if let Some(h) = problem.and_then(|p| p.hint()) {
             return self.says.push(h.into());
@@ -296,7 +296,13 @@ impl Draw {
         let ids: Vec<String> = picked.iter().filter_map(|v| s(v, "id").map(String::from)).collect();
         let all = super::active_shapes(cx.store);
         let with: HashSet<String> = with_groups(&all, &ids).into_iter().collect();
-        let keep = if cx.choices.current_choice("shapes.offsetKeep").as_deref() == Some("replace") { crate::app::edit::offset_path::Keep::Replace } else { crate::app::edit::offset_path::Keep::Copy };
+        // Does the original stay? Asked once (the usual is done and said, with a Change button), then remembered.
+        let Some(replace) = replace else {
+            let q = self.cmds.clone();
+            let _ = cx.choices.with_choice("shapes.offsetKeep", move |v| q.borrow_mut().push(ToolCmd::Edit(EditCmd::Offset { d, corners, replace: Some(v == "replace") })), &AskOpts { matters: None, gently: Some(Gently::Yes) });
+            return;
+        };
+        let keep = if replace { crate::app::edit::offset_path::Keep::Replace } else { crate::app::edit::offset_path::Keep::Copy };
         match crate::app::edit::offset_path::offset_shapes(&all, &with, d, corners, keep) {
             Err(p) => self.says.push(problem_words(&p, d).into()),
             Ok(o) => {

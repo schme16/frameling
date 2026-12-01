@@ -231,6 +231,11 @@ pub struct ToolSettings {
     pub quick_hold_ms: f64,
     /// Rectangles and ellipses with perspective guides showing: which plane they lie on (`auto`, `flat`, `floor`, `wall`, `left` or `right`).
     pub perspective_plane: String,
+    /// Record a move: how closely the keys follow the hand (0 loose, 1 a key on every frame), how the move is kept ("keys" or "path"), and
+    /// whether a path turns to face along it.
+    pub record_detail: f64,
+    pub record_keep: String,
+    pub record_face: bool,
 }
 
 impl Default for ToolSettings {
@@ -251,6 +256,9 @@ impl Default for ToolSettings {
             pick_active_layer_only: false,
             quick_hold_ms: 600.0,
             perspective_plane: "auto".into(),
+            record_detail: 0.5,
+            record_keep: "keys".into(),
+            record_face: false,
         }
     }
 }
@@ -278,6 +286,9 @@ impl ToolSettings {
             pick_active_layer_only: flag("pickActiveLayerOnly", d.pick_active_layer_only),
             quick_hold_ms: num("quickHoldMs", d.quick_hold_ms),
             perspective_plane: Some(word("perspectivePlane", &d.perspective_plane)).filter(|w| matches!(w.as_str(), "auto" | "flat" | "floor" | "wall" | "left" | "right")).unwrap_or(d.perspective_plane),
+            record_detail: num("recordDetail", d.record_detail),
+            record_keep: word("recordKeep", &d.record_keep),
+            record_face: flag("recordFace", d.record_face),
         }
     }
 
@@ -299,6 +310,9 @@ impl ToolSettings {
         o.insert("pickActiveLayerOnly".into(), json!(self.pick_active_layer_only));
         o.insert("quickHoldMs".into(), json!(self.quick_hold_ms));
         o.insert("perspectivePlane".into(), json!(self.perspective_plane));
+        o.insert("recordDetail".into(), json!(self.record_detail));
+        o.insert("recordKeep".into(), json!(self.record_keep));
+        o.insert("recordFace".into(), json!(self.record_face));
         Value::Object(o)
     }
 }

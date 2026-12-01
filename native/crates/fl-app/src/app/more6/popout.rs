@@ -116,11 +116,13 @@ pub struct Popout {
     rx: Option<Receiver<(Want, ColorImage)>>,
     /// Whether the drawing window is looking through the camera now (the host tells us).
     pub main_through: Rc<Cell<bool>>,
+    /// The Marks pen: whether marks show in the drawing window (they show here only when it does and you said yes).
+    pub marks: Option<crate::app::marks::Shared>,
 }
 
 impl Popout {
     pub fn new(store: Rc<RefCell<Store>>, choices: Choices) -> Popout {
-        Popout { store, choices, open: Rc::default(), reqs: Rc::default(), sizes: Rc::default(), questions: VecDeque::new(), waiting: None, opening: None, mode: None, sent_size: None, tex: None, made: None, asked: None, rx: None, main_through: Rc::default() }
+        Popout { store, choices, open: Rc::default(), reqs: Rc::default(), sizes: Rc::default(), questions: VecDeque::new(), waiting: None, opening: None, mode: None, sent_size: None, tex: None, made: None, asked: None, rx: None, main_through: Rc::default(), marks: None }
     }
 
     pub fn register(&self, table: &mut CommandTable) {
@@ -297,6 +299,12 @@ impl Popout {
             Err(_) => return,
         };
         let camera = through_camera(&self.choices.current_choice("popout.camera").unwrap_or_else(|| "camera".into()), &page, self.main_through.get());
+        // The marks that go on top of the picture: when you said so, while it is still and not through the camera (an export would not have them).
+        let marks_on = self.choices.current_choice("popout.marks").as_deref() == Some("show");
+        let shown_marks: Vec<Value> = match (&self.marks, self.store.try_borrow()) {
+            (Some(m), Ok(s)) if marks_on && m.try_borrow().map(|p| p.show).unwrap_or(false) && !crate::app::marks::quiet(s.ui().playing, camera) => fl_doc::marks::visible_marks(&page, frame),
+            _ => Vec::new(),
+        };
         let mut closed = false;
         let mut win_px = (0.0f32, 0.0f32);
         let tex = self.tex.clone();
@@ -313,6 +321,11 @@ impl Popout {
                 let (x, y, w, h) = page_in((r.width(), r.height()), page_size, if capture { 0.0 } else { 12.0 });
                 if let Some(t) = &tex {
                     ui.painter().image(t.id(), Rect::from_min_size(pos2(r.left() + x, r.top() + y), vec2(w, h)), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                }
+                if !shown_marks.is_empty() && page_size.0 > 0.0 {
+                    let (ox, oy, scale) = (r.left() + x, r.top() + y, (w / page_size.0) as f64);
+                    let to = move |d: [f64; 2]| pos2(ox + (d[0] * scale) as f32, oy + (d[1] * scale) as f32);
+                    crate::app::marks::paint::all(&ui.painter().with_clip_rect(Rect::from_min_size(pos2(ox, oy), vec2(w, h))), &shown_marks, &to, scale, false);
                 }
             });
             if hide_cursor {

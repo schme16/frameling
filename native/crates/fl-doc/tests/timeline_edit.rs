@@ -8,6 +8,8 @@ use std::io::Read;
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use fl_doc::record_motion::{Keep as RecKeep, Sample};
+use fl_doc::tl::record_ops::{RecordRoom, RecordSet, SavedUi, Take};
 use fl_doc::doc::set_uid_source;
 use fl_doc::settle::add_app_settlers;
 use fl_doc::store::{Store, UiPatch};
@@ -229,6 +231,11 @@ struct Keep {
     choices: HashMap<String, String>,
     /// What the next stroke is (the side of the Pixels | Vectors switch you pressed on a layer).
     intent: DrawIntent,
+    /// The Marks pen: its colour and thickness carry from one op to the next.
+    pen: fl_doc::marks::MarksPen,
+    /// Detail, Keep and Face as last set, and the recording just made.
+    rec: RecordSet,
+    take: Option<Take>,
 }
 
 impl Keep {
@@ -260,6 +267,38 @@ fn settle_follow(store: &mut Store, keep: &Keep, ops_follow: fl_doc::tl::ops::Fo
         let mut ops = Ops::new(store, behave(&keep.choices));
         ops.make_plain(&ops_follow.masks_left);
     }
+}
+
+fn set_record(set: &mut RecordSet, v: &Value) {
+    if let Some(d) = v.get("detail").and_then(Value::as_f64) {
+        set.detail = d;
+    }
+    if let Some(k) = v.get("keep").and_then(Value::as_str) {
+        set.keep = if k == "path" { RecKeep::Path } else { RecKeep::Keys };
+    }
+    if let Some(f) = v.get("face").and_then(Value::as_bool) {
+        set.face = f;
+    }
+}
+
+fn take_json(t: Option<&Take>) -> Value {
+    t.map_or(Value::Null, |t| json!({"start": t.start, "keys": t.keys, "frames": t.frames}))
+}
+
+/// `commitTake`: the keys from the readings, asking about room when the move runs over later keys (the answer is the remembered one, or replace).
+fn take_now(ops: &mut Ops, keep: &mut Keep, kinds: &fl_doc::shape_kinds::ShapeKinds, samples: &[Sample], w: &fl_doc::tl::motions::Where, saved: &SavedUi) -> Value {
+    let plan = ops.take_plan(samples, keep.rec.detail, keep.rec.keep);
+    let room = match &plan {
+        Some(p) if fl_doc::tl::record_ops::runs_over(ops.store.doc(), w, p) => RecordRoom::from_choice(&keep.choice("record.room", "replace")),
+        _ => RecordRoom::Replace,
+    };
+    match ops.commit_take(kinds, samples, w, saved, &keep.rec, room) {
+        Ok(t) => {
+            keep.take = Some(t);
+        }
+        Err(_) => keep.take = None,
+    }
+    take_json(keep.take.as_ref())
 }
 
 fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
@@ -458,6 +497,98 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             ops.toggle_reference_pictures();
             Value::Null
         }
+        "recordMove" => {
+            let samples: Vec<Sample> = a.get(0).and_then(Value::as_array).unwrap().iter().map(|v| Sample { t: v["t"].as_f64().unwrap(), x: v["x"].as_f64().unwrap(), y: v["y"].as_f64().unwrap() }).collect();
+            if let Some(set) = a.get(1) {
+                set_record(&mut keep.rec, set);
+            }
+            keep.take = None;
+            let kinds = fl_doc::shape_kinds::ShapeKinds::new();
+            let Some(w) = fl_doc::tl::motions::where_of(ops.store, None, None) else { return Value::from("Add a layer first, then draw something to move.") };
+            let saved = SavedUi { frame: ops.store.ui().frame, active_layer_id: ops.store.ui().active_layer_id.clone(), selection: ops.store.ui().selection.clone() };
+            let mark = ops.store.history_ids().0;
+            let live = match ops.begin_live(&kinds, &w) {
+                Ok(l) => l,
+                Err(why) => return Value::from(why),
+            };
+            let fps = fl_doc::jv::f(ops.store.doc(), "fps");
+            ops.store.set_ui(UiPatch { active_layer_id: Some(Some(live.layer_id.clone())), selection: Some(live.targets.clone()), playing: Some(false), ..Default::default() });
+            for s in &samples {
+                let frame = live.start + (s.t.min(30.0) * fps).floor();
+                ops.store.set_ui(UiPatch { frame: Some(frame), selection: Some(live.targets.clone()), ..Default::default() });
+                ops.move_live(&live, s.x - samples[0].x, s.y - samples[0].y, frame);
+            }
+            ops.back_to(mark);
+            ops.store.set_ui(UiPatch { frame: Some(saved.frame), active_layer_id: Some(saved.active_layer_id.clone()), selection: Some(saved.selection.clone()), playing: Some(false), ..Default::default() });
+            take_now(&mut ops, keep, &kinds, &samples, &w, &saved)
+        }
+        "retuneRecord" => {
+            set_record(&mut keep.rec, a.get(0).unwrap());
+            let kinds = fl_doc::shape_kinds::ShapeKinds::new();
+            if let Some(t) = keep.take.clone().filter(|t| ops.take_is_latest(t)) {
+                ops.store.undo();
+                keep.take = None;
+                return take_now(&mut ops, keep, &kinds, &t.samples, &t.where_, &t.ui);
+            }
+            take_json(keep.take.as_ref())
+        }
+        "recordAgain" => {
+            ops.record_again(keep.take.as_ref());
+            keep.take = None;
+            Value::Null
+        }
+        "markStroke" => {
+            let pts: Vec<f64> = a.get(1).and_then(Value::as_array).unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            let zoom = a.nn(2);
+            let at = fl_doc::marks::Place::now(ops.store);
+            keep.pen.begin_stroke(&fl_doc::doc::uid("m"), a.st(0), pts[0], pts[1], &at);
+            let mut i = 2;
+            while i + 1 < pts.len() {
+                keep.pen.move_stroke(pts[i], pts[i + 1], a.b(3), zoom);
+                i += 2;
+            }
+            if let Some(m) = keep.pen.finish_stroke(zoom) {
+                ops.keep_mark(&m, &keep.choice("marks.pin", "frame"));
+            }
+            Value::from(keep.pen.pending.len())
+        }
+        "markWords" => {
+            let at = fl_doc::marks::Place::now(ops.store);
+            keep.pen.begin_text(&fl_doc::doc::uid("m"), a.nn(0), a.nn(1), &at);
+            keep.pen.type_text(a.st(2));
+            if let Some(m) = keep.pen.finish_text() {
+                ops.keep_mark(&m, &keep.choice("marks.pin", "frame"));
+            }
+            Value::Null
+        }
+        "markPen" => {
+            if let Some(c) = a.get(0).and_then(|p| p.get("color")).and_then(Value::as_str) {
+                keep.pen.color = c.to_string();
+            }
+            if let Some(w) = a.get(0).and_then(|p| p.get("w")).and_then(Value::as_f64) {
+                keep.pen.w = w;
+            }
+            Value::Null
+        }
+        "eraseMark" => Value::Bool(ops.erase_at(a.nn(0), a.nn(1), a.nn(2))),
+        "eraseMarksAlong" => {
+            let pts: Vec<f64> = a.get(0).and_then(Value::as_array).unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
+            let zoom = a.nn(1);
+            let mut n = 0;
+            let mut i = 0;
+            while i + 1 < pts.len() {
+                if ops.erase_at(pts[i], pts[i + 1], zoom) {
+                    n += 1;
+                }
+                i += 2;
+            }
+            Value::from(n)
+        }
+        "removeMark" => {
+            ops.remove_mark(a.st(0));
+            Value::Null
+        }
+        "clearMarks" => Value::from(ops.clear_marks(a.st(0) == "all")),
         "addNote" => {
             ops.add_note(a.get(0).cloned().unwrap_or(Value::Null));
             Value::Null
@@ -691,7 +822,7 @@ fn run_script(name: &str, file: &Value) {
     // Starting the view off is not a change to the file.
     s.set_ui(UiPatch { dirty: Some(false), ..Default::default() });
     let choices: HashMap<String, String> = file["choices"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
-    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices, intent: DrawIntent::default() };
+    let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices, intent: DrawIntent::default(), pen: Default::default(), rec: RecordSet { detail: 0.5, keep: RecKeep::Keys, face: false }, take: None };
     for (i, step) in file["steps"].as_array().unwrap().iter().enumerate() {
         let at = format!("{name}, step {i} ({})", {
             let mut t = step.clone();

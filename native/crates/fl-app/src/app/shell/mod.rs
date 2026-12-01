@@ -569,6 +569,7 @@ impl Shell {
             control_wants: false,
             pointer_over_canvas: self.env.pointer_over_canvas,
             focus_moving: self.env.focus_moving,
+            tool_takes_enter: self.env.tool_takes_enter,
         };
         let events = ctx.input(|i| i.events.clone());
         let mut taken: Vec<usize> = Vec::new();

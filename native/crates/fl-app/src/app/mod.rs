@@ -29,6 +29,7 @@ pub mod brush_import;
 pub mod imports;
 pub mod layers;
 pub mod lipsync;
+pub mod marks;
 pub mod mascot;
 pub mod notes;
 pub mod nudge;

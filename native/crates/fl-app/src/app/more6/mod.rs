@@ -52,6 +52,11 @@ impl Pass6 {
         Pass6 { lost, lost_watch: lost::Watch::new(), screen, versions, place, popout, pet, pen_check, store: store.clone(), last_version: 0, last_drew: std::time::Instant::now() }
     }
 
+    /// The Marks pen, so the second window can show the marks.
+    pub fn set_marks(&mut self, m: crate::app::marks::Shared) {
+        self.popout.marks = Some(m);
+    }
+
     /// Each frame: the hints that watch the drawing, the screen, and what the commands asked of the window.
     pub fn frame(&mut self, ctx: &egui::Context, shell: &mut Shell, files: &mut crate::app::files::ctl::Files, main_through: bool) -> Vec<crate::app::files::ctl::HostAction> {
         let mut acts = Vec::new();

@@ -36,11 +36,13 @@ pub struct Builder {
     cache: Option<Cache>,
     drag: Option<Drag>,
     hover: Option<(Rc<Arrangement>, usize, bool)>,
+    /// A drag that is made once the look question is answered.
+    waiting: Option<Drag>,
 }
 
 impl Default for Builder {
     fn default() -> Self {
-        Builder { join: true, cache: None, drag: None, hover: None }
+        Builder { join: true, cache: None, drag: None, hover: None, waiting: None }
     }
 }
 
@@ -191,14 +193,30 @@ impl Draw {
         if plans_nothing(&d.arr, &plan) {
             return self.hints.push("That one is a whole shape already. Drag across two or more bits to join them, or Alt-drag to take one away.".into());
         }
-        let label = if d.join { if d.ids.len() == 1 { "Pull a bit out as a shape" } else { "Join bits into a shape" } } else { "Take bits away" };
         let before = crate::app::draw::active_shapes(cx.store);
         // Not if the drawing has changed since the regions were worked out.
         let have: std::collections::HashSet<&str> = before.iter().filter_map(|v| s(v, "id")).collect();
         if !d.arr.shapes.iter().all(|it| have.contains(shape_id(&it.shape))) {
             return;
         }
-        let look = if cx.choices.current_choice("shapes.buildLook").as_deref() == Some("bottom") { BuildLook::Bottom } else { BuildLook::Dragged };
+        // Which shape the joined one wears: asked once, when it matters (the usual is done and said, with a Change button), then remembered.
+        let matters = d.join && look_matters(&d.arr, &d.ids);
+        self.gest.builder.waiting = Some(d);
+        let q = self.cmds.clone();
+        let _ = cx.choices.with_choice("shapes.buildLook", move |v| q.borrow_mut().push(crate::app::draw::clip::ToolCmd::Gest(super::GAct::BuildLook(v == "bottom"))), &fl_doc::choices::AskOpts { matters: Some(matters), gently: Some(fl_doc::choices::Gently::Yes) });
+    }
+
+    /// The look is answered: the drag that was waiting is made.
+    pub(super) fn builder_made(&mut self, bottom: bool, cx: &mut Cx) {
+        let Some(d) = self.gest.builder.waiting.take() else { return };
+        let plan = if d.join { BuildPlan { join: d.ids.clone(), remove: Vec::new() } } else { BuildPlan { join: Vec::new(), remove: d.ids.clone() } };
+        let label = if d.join { if d.ids.len() == 1 { "Pull a bit out as a shape" } else { "Join bits into a shape" } } else { "Take bits away" };
+        let before = crate::app::draw::active_shapes(cx.store);
+        let have: std::collections::HashSet<&str> = before.iter().filter_map(|v| s(v, "id")).collect();
+        if !d.arr.shapes.iter().all(|it| have.contains(shape_id(&it.shape))) {
+            return;
+        }
+        let look = if bottom { BuildLook::Bottom } else { BuildLook::Dragged };
         let Some(read) = Shapes::read(&before, &self.items.borrow()) else { return };
         let Some(res) = apply_build(&read.items, &d.arr, &plan, look, &mut || fl_doc::doc::uid("")) else { return };
         let values = read.settle(&res.shapes, &mut self.items.borrow_mut());

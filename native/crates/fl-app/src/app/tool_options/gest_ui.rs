@@ -89,6 +89,32 @@ impl super::ToolOptionsPanel {
         controls::tip(ui, s, "Where shapes overlap, they make little bits. Drag across the ones you want as one shape. Alt-drag (or Shift-drag) does the other thing. Pick two or more shapes first to work on just those.");
     }
 
+    /// Record a move: how closely the keys follow the hand, and whether the move is kept as keys or as one path (`RecordOptions.tsx`).
+    pub(super) fn record_options(&mut self, ui: &mut Ui, s: Skin) {
+        use crate::app::controls::{slider, SliderSpec};
+        let (detail, path, face) = {
+            let st = self.state.borrow();
+            (st.settings.record_detail, st.settings.record_keep == "path", st.settings.record_face)
+        };
+        controls::tip(ui, s, "Press on the canvas and drag what is picked while the timeline plays. Let go, and your drag becomes keys.");
+        ui.add_space(GAP);
+        let out = slider(ui, s, "record-detail", "Detail", detail, &SliderSpec::new(0.0, 1.0).step(0.01), &format!("{}%", (detail * 100.0).round()), true);
+        if let Some(v) = out.value {
+            self.state.borrow_mut().set_settings(|t| t.record_detail = v);
+        }
+        controls::tip(ui, s, "Low gives a few smooth keys. High follows your hand closely, up to a key on every frame.");
+        ui.add_space(GAP);
+        if let Some(i) = controls::choice(ui, s, "record-keep", "Keep it as", &["Keys", "One path"], usize::from(path), true) {
+            self.state.borrow_mut().set_settings(|t| t.record_keep = if i == 1 { "path".into() } else { "keys".into() });
+        }
+        if path {
+            ui.add_space(GAP);
+            if controls::toggle(ui, s, "record-face", "Face the way it goes", face, true) {
+                self.state.borrow_mut().set_settings(|t| t.record_face = !face);
+            }
+        }
+    }
+
     pub(super) fn notes_options(&mut self, ui: &mut Ui, s: Skin) {
         let now = self.choices.current_choice("notes.pin").unwrap_or_else(|| "frame".into());
         let list = ["frame", "page", "layer"];

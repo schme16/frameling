@@ -116,10 +116,16 @@ impl Run {
 
     /// A frame passes: the answers that came and the commands queued are taken.
     fn settle(&mut self) {
-        let (mut cx, draw) = self.cx(1.0);
-        draw.frame(&mut cx);
-        self.hints.append(&mut self.draw.hints);
-        self.says.append(&mut self.draw.says);
+        // A question that is answered at once leaves its follow-up for the next frame.
+        for _ in 0..4 {
+            let (mut cx, draw) = self.cx(1.0);
+            draw.frame(&mut cx);
+            self.hints.append(&mut self.draw.hints);
+            self.says.append(&mut self.draw.says);
+            if self.draw.cmds.borrow().is_empty() {
+                break;
+            }
+        }
     }
 
     fn command(&mut self, id: &str) {
@@ -252,7 +258,7 @@ fn the_tools_make_the_same_steps_as_todays() {
                 }
                 "offset" => {
                     let corners = if a["corners"] == "sharp" { crate::app::edit::offset_path::Corners::Sharp } else { crate::app::edit::offset_path::Corners::Round };
-                    run.draw.cmds.borrow_mut().push(clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::Offset { d: a["d"].as_f64().unwrap(), corners }));
+                    run.draw.cmds.borrow_mut().push(clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::Offset { d: a["d"].as_f64().unwrap(), corners, replace: None }));
                     run.settle();
                 }
                 "strokeLine" => {

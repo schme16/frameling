@@ -19,7 +19,8 @@ import { describe, it } from 'vitest';
 import { cleanDab } from '../../src/dab/maths';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
 import { chooseSource, copiedFrom, noAim, previewSpot, strokeOffset } from '../../src/retouch/maths';
-import { clonePick } from '../../src/retouch/picks';
+import { blurPick, clonePick, sharpenPick } from '../../src/retouch/picks';
+import { blurAt, blurRadius, sharpenGain, sharpenOf, sharpenRadius } from '../../src/retouch/maths';
 import { cleanRetouch } from '../../src/retouch/settings';
 import { readerOf } from '../../src/retouch/source';
 import type { Doc, Slice, SpriteWay } from '../../src/core/format';
@@ -92,6 +93,43 @@ describe('native pixel rest 2 goldens', () => {
     mk('edge-off-the-picture', { size: 12, flow: 0.5 }, { x: 70, y: -40 }, false, line(5, 50, 60, 55, 10));
     mk('click', {}, { x: 10, y: 10 }, false, [{ x: 50, y: 30 }]);
     writeGz('clone.json.gz', { aims: [...aims, ...none], cases });
+  });
+
+  it.skipIf(!run)('the blur and sharpen brushes', () => {
+    const w = 96;
+    const h = 64;
+    // The maths on a patch of picture: radius, gain, the average round a pixel and what a sharpen makes of it.
+    const amounts = [0.05, 0.1, 0.3, 0.5, 0.7, 0.71, 0.9, 1, 0, 2, -1];
+    const base = picture(w, h, 0);
+    const read = (x: number, y: number, out: Uint8ClampedArray | number[]) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return void (out[0] = out[1] = out[2] = out[3] = 0);
+      const i = (y * w + x) * 4;
+      out[0] = base[i]; out[1] = base[i + 1]; out[2] = base[i + 2]; out[3] = base[i + 3];
+    };
+    const spots = [[10, 10], [0, 0], [95, 63], [20, 40], [50, 30], [19, 5], [47, 59], [-2, 4], [200, 3]];
+    const maths = amounts.map((a) => ({ amount: a, radius: blurRadius(a), gain: sharpenGain(a), reach: sharpenRadius(a) }));
+    const blurs = spots.flatMap(([x, y]) => [1, 2, 3, 6].map((r) => { const out = new Uint8ClampedArray(4); blurAt(read, w, h, x, y, r, out); return { x, y, r, out: Array.from(out) }; }));
+    const sharpens = [[200, 100, 50, 255], [0, 0, 0, 0], [10, 20, 30, 128], [250, 250, 250, 255], [5, 5, 5, 1]].flatMap((was) => [[100, 100, 100, 255], [0, 0, 0, 0], [250, 10, 40, 77]].flatMap((mean) => [0, 0.5, 1.5, 3].map((gain) => { const out = new Uint8ClampedArray(4); sharpenOf(was, mean, gain, out); return { was, mean, gain, out: Array.from(out) }; })));
+    const cases = [] as unknown[];
+    const mk = (id: string, kind: 'blur' | 'sharpen', patch: Record<string, unknown>, amount: number, pts: { x: number; y: number }[]) => {
+      const r = cleanRetouch(kind, { brush: patch, amount });
+      const brush = cleanDab(JSON.parse(JSON.stringify(r.brush)));
+      const px = new Uint8ClampedArray(base);
+      const stroke = new DabStroke(bufferSurface(px, w, h), { brush, color: [0, 0, 0, 255], edge: 'smooth', pick: (kind === 'blur' ? blurPick : sharpenPick)(bufferSurface(new Uint8ClampedArray(base), w, h), r.amount) });
+      for (const p of pts) stroke.moveTo(p, brush.size, brush.flow, {});
+      stroke.finish();
+      cases.push({ id, kind, amount: r.amount, brush: r.brush, w, h, points: pts, base: b64(base), pixels: b64(px) });
+    };
+    const line = (x0: number, y0: number, x1: number, y1: number, n: number) => Array.from({ length: n }, (_, i) => ({ x: x0 + ((x1 - x0) * i) / (n - 1), y: y0 + ((y1 - y0) * i) / (n - 1) + Math.sin(i * 0.7) * 3 }));
+    mk('blur-soft', 'blur', {}, 0.5, line(15, 12, 75, 40, 14));
+    mk('blur-gentle', 'blur', { size: 8, hardness: 1 }, 0.05, line(30, 20, 60, 20, 8));
+    mk('blur-strong', 'blur', { size: 30 }, 1, line(10, 30, 80, 30, 18));
+    mk('blur-edge', 'blur', { size: 16, flow: 0.5 }, 0.8, line(2, 55, 90, 60, 12));
+    mk('sharpen-soft', 'sharpen', {}, 0.5, line(15, 12, 75, 40, 14));
+    mk('sharpen-strong', 'sharpen', { size: 22 }, 1, line(10, 30, 80, 30, 18));
+    mk('sharpen-light', 'sharpen', { size: 10, hardness: 0.9 }, 0.2, line(20, 50, 70, 10, 12));
+    mk('click', 'blur', {}, 0.5, [{ x: 50, y: 30 }]);
+    writeGz('blur.json.gz', { maths, blurs, sharpens, cases });
   });
 
   it.skipIf(!run)('slices', () => {

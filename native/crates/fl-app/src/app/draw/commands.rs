@@ -14,7 +14,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The tools this wave draws with, as the registry knows them.
-pub const TOOLS: &[&str] = &["brush", "pencil", "eraser", "text", "rect", "ellipse", "line", "polygon", "star", "fill", "select", "select-lasso", "select-polygon", "select-magnetic", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal", "pen", "points", "zoom", "camera", "motion-path", "shape-hints", "shape-builder", "notes", "hand", "transform"];
+pub const TOOLS: &[&str] = &["brush", "pencil", "eraser", "text", "rect", "ellipse", "line", "polygon", "star", "fill", "select", "select-lasso", "select-polygon", "select-magnetic", "soft-brush", "airbrush", "highlighter", "soft-eraser", "smudge", "charcoal", "pen", "points", "zoom", "camera", "motion-path", "shape-hints", "shape-builder", "notes", "hand", "transform", "marks", "record-move"];
 
 /// The commands that work on the selection: id, what they queue, and the keys the registry gives them.
 pub const SELECTION: &[(&str, ToolCmd)] = &[

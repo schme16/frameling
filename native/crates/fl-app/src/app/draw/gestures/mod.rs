@@ -5,10 +5,12 @@
 pub mod builder;
 pub mod camera;
 pub mod hints;
+pub mod marks_tool;
 pub mod mpath;
 pub mod notes_tool;
 pub mod pen;
 pub mod points;
+pub mod record_tool;
 pub mod width;
 pub mod zoom;
 pub mod ui;
@@ -31,6 +33,8 @@ pub enum Kind {
     Hints,
     Builder,
     Notes,
+    Marks,
+    Record,
 }
 
 impl Kind {
@@ -45,6 +49,8 @@ impl Kind {
             "shape-hints" => Some(Kind::Hints),
             "shape-builder" => Some(Kind::Builder),
             "notes" => Some(Kind::Notes),
+            "marks" => Some(Kind::Marks),
+            "record-move" => Some(Kind::Record),
             _ => None,
         }
     }
@@ -60,6 +66,8 @@ impl Kind {
             Kind::Hints => "Shape hints",
             Kind::Builder => "The Shape builder",
             Kind::Notes => "The Notes tool",
+            Kind::Marks => "The Marks tool",
+            Kind::Record => "Record a move",
         }
     }
 }
@@ -77,6 +85,8 @@ pub enum GAct {
     WidthEven,
     /// What a plain drag does in the Shape builder: join the bits (true) or take them away.
     BuildJoin(bool),
+    /// The answer to which shape a joined one wears: true is the bottom shape.
+    BuildLook(bool),
 }
 
 /// What the options panel shows about the tool in hand: the chosen point (is it smooth, can it go) and the width stops (how many, one chosen).
@@ -100,6 +110,8 @@ pub struct Gestures {
     pub hints: hints::Hints,
     pub builder: builder::Builder,
     pub notes: notes_tool::NotesTool,
+    pub marks: marks_tool::MarksTool,
+    pub record: record_tool::Record,
 }
 
 impl Draw {
@@ -111,6 +123,7 @@ impl Draw {
             GAct::WidthDelete => drop(self.width_key_delete_now(cx)),
             GAct::WidthEven => self.width_make_even(cx),
             GAct::BuildJoin(j) => self.gest.builder.join = j,
+            GAct::BuildLook(b) => self.builder_made(b, cx),
         }
     }
 
@@ -121,7 +134,7 @@ impl Draw {
 
     /// True while a gesture of these tools is open (a press that has not been let go).
     pub fn gest_pressed(&self) -> bool {
-        self.gest.pen.pressed() || self.gest.points.pressed() || self.gest.width.pressed() || self.gest.zoom.pressed() || self.gest.camera.pressed() || self.gest.mpath.pressed() || self.gest.hints.pressed() || self.gest.builder.pressed() || self.gest.notes.pressed()
+        self.gest.pen.pressed() || self.gest.points.pressed() || self.gest.width.pressed() || self.gest.zoom.pressed() || self.gest.camera.pressed() || self.gest.mpath.pressed() || self.gest.hints.pressed() || self.gest.builder.pressed() || self.gest.notes.pressed() || self.gest.marks.pressed() || self.gest.record.pressed()
     }
 
     /// A half-made shape is waiting for its next click (so Undo takes a point back first).
@@ -155,6 +168,8 @@ impl Draw {
             Kind::Hints => self.hints_down(e, cx),
             Kind::Builder => self.builder_down(e, cx),
             Kind::Notes => self.notes_down(e, cx.zoom),
+            Kind::Marks => self.marks_down(e, cx),
+            Kind::Record => self.record_down(e, cx),
         }
         self.live_changed = true;
     }
@@ -176,6 +191,10 @@ impl Draw {
             self.hints_move(e, cx);
         } else if self.gest.builder.pressed() {
             self.builder_move(e, cx);
+        } else if self.gest.marks.pressed() {
+            self.marks_move(e, cx);
+        } else if self.gest.record.pressed() {
+            self.record_move(e);
         }
     }
 
@@ -190,10 +209,6 @@ impl Draw {
             self.zoom_up(e, cx);
         } else if self.gest.camera.pressed() {
             self.camera_up();
-        self.mpath_cancel();
-        self.hints_cancel();
-        self.builder_cancel();
-        self.notes_cancel();
         } else if self.gest.mpath.pressed() {
             self.mpath_up(cx);
         } else if self.gest.hints.pressed() {
@@ -202,6 +217,10 @@ impl Draw {
             self.builder_up(e, cx);
         } else if self.gest.notes.pressed() {
             self.notes_up(e);
+        } else if self.gest.marks.pressed() {
+            self.marks_up(cx);
+        } else if self.gest.record.pressed() {
+            self.record_up(e, cx);
         }
     }
 
@@ -211,6 +230,12 @@ impl Draw {
         self.width_cancel();
         self.zoom_cancel();
         self.camera_up();
+        self.mpath_cancel();
+        self.hints_cancel();
+        self.builder_cancel();
+        self.notes_cancel();
+        self.marks_cancel();
+        self.record_cancel();
     }
 
     pub(super) fn gest_hover(&mut self, k: Kind, e: &ToolPointer, cx: &mut Cx) {
@@ -218,7 +243,7 @@ impl Draw {
             Kind::Pen => self.pen_hover(e, cx),
             Kind::Points | Kind::Width | Kind::Zoom | Kind::Camera | Kind::MotionPath | Kind::Hints => {}
             Kind::Builder => self.builder_hover(e, cx),
-            Kind::Notes => {}
+            Kind::Notes | Kind::Marks | Kind::Record => {}
         }
     }
 
@@ -230,6 +255,9 @@ impl Draw {
         }
         if now != Some(Kind::Points) && (self.gest.points.target.is_some() || self.gest.points.picked.is_some()) {
             self.points_left();
+        }
+        if now != Some(Kind::Marks) && (self.gest.marks.pressed() || self.marks.borrow().typing.is_some() || self.marks.borrow().draft.is_some()) {
+            self.marks_left();
         }
         if now != Some(Kind::Builder) {
             self.builder_left();
@@ -247,6 +275,9 @@ impl Draw {
     pub fn gest_paint(&self, painter: &egui::Painter, to: ui::ToWin, zoom: f64, store: &Store, ink: Color32, tool: &str) {
         self.camera_paint(painter, to, zoom, store, ink, tool);
         self.hints_paint(painter, to, zoom, store);
+        if Kind::of(tool) != Some(Kind::Record) {
+            self.record_paint(painter, to, zoom, store, ink);
+        }
         self.trail_paint(painter, to, store, ink);
         match Kind::of(tool) {
             Some(Kind::Pen) => self.pen_paint(painter, to, zoom, ink),
@@ -255,7 +286,8 @@ impl Draw {
             Some(Kind::Zoom) => self.zoom_paint(painter, to),
             Some(Kind::MotionPath) => self.mpath_paint(painter, to, ink),
             Some(Kind::Builder) => self.builder_paint(painter, to, zoom, ink),
-            Some(Kind::Camera) | Some(Kind::Hints) | Some(Kind::Notes) | None => {}
+            Some(Kind::Camera) | Some(Kind::Hints) | Some(Kind::Notes) | Some(Kind::Marks) | None => {}
+            Some(Kind::Record) => self.record_paint(painter, to, zoom, store, ink),
         }
     }
 }

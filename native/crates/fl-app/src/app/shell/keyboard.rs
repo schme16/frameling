@@ -161,6 +161,8 @@ pub struct KeyCx {
     pub pointer_over_canvas: bool,
     /// A line you pull has the keyboard: the arrows, Home, End and Enter move it, and are not shortcuts.
     pub focus_moving: bool,
+    /// The tool in hand has an open line or a shape it just closed, and Enter means "done" to it, not Play.
+    pub tool_takes_enter: bool,
 }
 
 /// The command a key press runs, or `None` when nothing takes it (so the key is left for whatever else wants it).
@@ -178,6 +180,9 @@ pub fn resolve(map: &Keymap, ev: &KeyEvent, mac: bool, cx: KeyCx, enabled: &dyn 
         return None;
     }
     if cx.control_wants && combo.key == "Enter" && !combo.mod_key && !combo.alt {
+        return None;
+    }
+    if cx.tool_takes_enter && combo.key == "Enter" && !combo.mod_key && !combo.alt {
         return None;
     }
     if cx.focus_moving && !combo.mod_key && !combo.alt && matches!(combo.key.as_str(), "ArrowLeft" | "ArrowRight" | "ArrowUp" | "ArrowDown" | "Home" | "End" | "Enter") {

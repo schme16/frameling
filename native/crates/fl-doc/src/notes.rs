@@ -169,6 +169,56 @@ pub fn note_title(n: &Value, max: usize) -> String {
     }
 }
 
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// The civil date (year, month 1 to 12, day) of a day count since 1970-01-01 (Howard Hinnant's algorithm).
+fn civil(days: i64) -> (i64, u32, u32) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// `whenText`: "just now", "5 minutes ago", "yesterday", "3 Nov" (and the year, when it is not this one). Empty when the time is not known.
+/// Days are counted on the clock of Greenwich, so a note from just before or after midnight can read a day out from the wall clock.
+pub fn when_text(at: Option<f64>, now: f64) -> String {
+    let Some(at) = at.filter(|a| *a != 0.0 && a.is_finite()) else { return String::new() };
+    let ago = now - at;
+    if ago < 60_000.0 {
+        return "just now".into();
+    }
+    let min = (ago / 60_000.0).floor() as i64;
+    let plural = |n: i64| if n == 1 { "" } else { "s" };
+    if min < 60 {
+        return format!("{min} minute{} ago", plural(min));
+    }
+    let hrs = min / 60;
+    if hrs < 24 {
+        return format!("{hrs} hour{} ago", plural(hrs));
+    }
+    let day = |ms: f64| (ms / 86_400_000.0).floor() as i64;
+    let days = day(now) - day(at);
+    if days == 1 {
+        return "yesterday".into();
+    }
+    if (2..7).contains(&days) {
+        return format!("{days} days ago");
+    }
+    let (y, m, d) = civil(day(at));
+    let (ny, _, _) = civil(day(now));
+    format!("{d} {}{}", MONTHS[m as usize - 1], if y == ny { String::new() } else { format!(" {y}") })
+}
+
+/// `byLine`: "Shane, 2 hours ago", "Shane", "2 hours ago" or "" depending on what is known.
+pub fn by_line(by: Option<&str>, at: Option<f64>, now: f64) -> String {
+    [by.map(str::trim).unwrap_or("").to_string(), when_text(at, now)].into_iter().filter(|p| !p.is_empty()).collect::<Vec<_>>().join(", ")
+}
+
 /// `makeNote`: a new, empty note. A layer note with no layer to belong to is a page note.
 pub fn make_note(id: &str, x: f64, y: f64, pin: &str, frame: f64, layer: Option<&str>, board: Option<&str>, by: Option<&str>, at: Option<f64>) -> Value {
     let r1 = |v: f64| fl_geom::js::round(v * 10.0) / 10.0;
@@ -227,6 +277,21 @@ pub fn marks_quiet(playing: bool, looking_through: bool) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_note_says_how_long_ago_in_plain_words() {
+        let now = 1_700_000_000_000.0;
+        assert_eq!(when_text(None, now), "");
+        assert_eq!(when_text(Some(now - 5_000.0), now), "just now");
+        assert_eq!(when_text(Some(now - 61_000.0), now), "1 minute ago");
+        assert_eq!(when_text(Some(now - 3.0 * 3_600_000.0), now), "3 hours ago");
+        assert_eq!(when_text(Some(now - 30.0 * 3_600_000.0), now), "yesterday");
+        assert_eq!(when_text(Some(now - 3.0 * 86_400_000.0), now), "3 days ago");
+        assert_eq!(when_text(Some(1_698_796_800_000.0), now), "1 Nov");
+        assert_eq!(when_text(Some(1_600_000_000_000.0), now), "13 Sep 2020");
+        assert_eq!(by_line(Some(" Sam "), Some(now - 1000.0), now), "Sam, just now");
+        assert_eq!(by_line(None, None, now), "");
+    }
 
     #[test]
     fn notes_are_read_in_order_page_then_layer_then_frame_oldest_first() {
