@@ -435,13 +435,57 @@ impl<'a> Ctx<'a> {
 
     // ------------------------------------------------------------ symbols
 
-    fn posed_layer_svg(&mut self, l: &Value) -> String {
-        if l.get("mesh").is_some_and(|m| !m.is_null()) {
-            self.note("A drawing bent by bones was left out of the SVG for now.".into());
-            return String::new();
+    /// A drawing bent through a mesh: one small group for each triangle, the art at rest mapped onto where the triangle is now and
+    /// cut to it (today's SVG writes it as a picture; this stays vector). Each triangle is grown a hair so none shows between them.
+    fn mesh_svg(&mut self, dr: &Value, ps: f64, mesh: &Value) -> String {
+        let nums = |k: &str| list(mesh, k).iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect::<Vec<f64>>();
+        let (src, dst, tri) = (nums("src"), nums("dst"), nums("triangles"));
+        let vector = s(dr, "kind") == Some("vector");
+        let shapes: Vec<&Value> = if vector { list(dr, "shapes").iter().collect() } else { Vec::new() };
+        let boxes = fl_render::mesh::reach_boxes(self.doc, &shapes);
+        let mut out = String::new();
+        for k in tri.chunks_exact(3) {
+            let at = |i: f64| (i * 2.0) as usize;
+            let (ia, ib, ic) = (at(k[0]), at(k[1]), at(k[2]));
+            if [ia, ib, ic].iter().any(|i| i + 1 >= src.len() || i + 1 >= dst.len()) {
+                continue;
+            }
+            let s6 = [src[ia], src[ia + 1], src[ib], src[ib + 1], src[ic], src[ic + 1]];
+            let t6 = [dst[ia], dst[ia + 1], dst[ib], dst[ib + 1], dst[ic], dst[ic + 1]];
+            if s6.iter().chain(&t6).any(|x| !x.is_finite()) {
+                continue;
+            }
+            let Some(am) = fl_doc::rig::triangle_transform(&s6, &t6) else { continue };
+            let parts: Vec<String> = if vector {
+                fl_render::mesh::picked(&shapes, &boxes, &fl_render::mesh::triangle_box(&s6)).into_iter().map(|x| self.shape_to_svg(x)).filter(|x| !x.is_empty()).collect()
+            } else if s(dr, "kind") == Some("pixel") {
+                self.pixel_rects(dr, ps)
+            } else {
+                Vec::new()
+            };
+            if parts.is_empty() {
+                continue;
+            }
+            let (cx, cy) = ((t6[0] + t6[2] + t6[4]) / 3.0, (t6[1] + t6[3] + t6[5]) / 3.0);
+            let corner = |i: usize| {
+                let (dx, dy) = (t6[i * 2] - cx, t6[i * 2 + 1] - cy);
+                let len = dx.hypot(dy);
+                let len = if len == 0.0 { 1.0 } else { len };
+                format!("{} {}", n2(t6[i * 2] + dx / len * 0.3), n2(t6[i * 2 + 1] + dy / len * 0.3))
+            };
+            let id = self.uid("mt");
+            let m = am.iter().map(|v| n4(*v)).collect::<Vec<_>>().join(" ");
+            out += &format!("<clipPath id=\"{id}\"><path d=\"M{}L{}L{}Z\"/></clipPath><g clip-path=\"url(#{id})\"><g transform=\"matrix({m})\">{}</g></g>", corner(0), corner(1), corner(2), parts.concat());
         }
+        out
+    }
+
+    fn posed_layer_svg(&mut self, l: &Value) -> String {
         let Some(dr) = l.get("drawing") else { return String::new() };
         let ps = f_or(l, "pixelSize", 1.0);
+        if let Some(mesh) = l.get("mesh").filter(|m| !m.is_null()) {
+            return self.mesh_svg(dr, ps, mesh);
+        }
         let parts: Vec<String> = match s(dr, "kind") {
             Some("pixel") => self.pixel_rects(dr, ps),
             Some("vector") => list(dr, "shapes").iter().map(|x| self.shape_to_svg(x)).filter(|x| !x.is_empty()).collect(),
@@ -531,15 +575,6 @@ impl<'a> Ctx<'a> {
 
     fn layer_to_svg(&mut self, layer: &Value, id: &str) -> String {
         let doc = self.doc;
-        // The rig is not in the new Frameling yet: a layer bent by bones has no vector equivalent (today's SVG writes it as a picture)
-        // and is left out, and one that follows a bone is written where it rests.
-        if let Some(b) = layer.get("bind").filter(|b| b.is_object()) {
-            if b.get("mesh").is_some_and(|m| !m.is_null()) {
-                self.note("A drawing bent by bones was left out of the SVG for now.".into());
-                return String::new();
-            }
-            self.note("A drawing that follows a bone is written where it rests, for now.".into());
-        }
         let Some(d) = pose_at(&self.kinds, doc, layer, self.frame, 0) else { return String::new() };
         if s(&d, "kind") == Some("camera") {
             return String::new();

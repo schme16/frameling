@@ -246,12 +246,12 @@ def files():
             to_png_from_svg(e, ep, 640)
             to_png_from_svg(n, np_, 640)
             side_by_side(ep, np_, os.path.join(OUT, 'file-svg.png'))
-            notes.append('file-svg.png: the SVG of frame 7 drawn by rsvg-convert at twice the size; the sleeve bent by bones is a picture in Electron and is left out natively until bones are ported.')
+            notes.append('file-svg.png: the SVG of frame 7 drawn by rsvg-convert at twice the size; the sleeve bent by bones is a picture in Electron and the same bend as clipped vector triangles natively (the test's SVG generator has no canvas, so its picture is missing there).')
         # GIF and animated PNG as clips.
         e, n = first(os.path.join(edir, 'gif'), '.gif'), first(os.path.join(ndir, 'gif'), '.gif')
         if e and n:
             clip_pair(e, n, os.path.join(OUT, 'file-gif.mp4'))
-            notes.append('file-gif.mp4: the GIF of the whole kitchen sink, Electron left and native right, as an H.264 clip (the native bones layer rests in place).')
+            notes.append('file-gif.mp4: the GIF of the whole kitchen sink, Electron left and native right, as an H.264 clip (the arm bends in both).')
         e, n = first(os.path.join(edir, 'apng'), '.png'), first(os.path.join(ndir, 'apng'), '.png')
         if e and n:
             clip_pair(e, n, os.path.join(OUT, 'file-apng.mp4'))
