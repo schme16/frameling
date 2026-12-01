@@ -107,6 +107,23 @@ fn stop_puts_everything_back() {
 }
 
 #[test]
+fn the_greyscale_dare_drains_the_colour_and_gives_it_back() {
+    let (mut gate, mut core) = rig();
+    gate.set_drawing_allowed(true, 0.0, &mut core);
+    let t = 9_000_000.0;
+    core.now = t;
+    assert!(gate.submit("dare.grey", &Value::Null, t, &mut core).ok());
+    assert_eq!(core.view_ops, vec![ViewOp::Grey(true)]);
+    assert_eq!(core.claims.get(&Resource::View).map(|c| c.label.as_str()), Some("Greyscale view"));
+    core.view_ops.clear();
+    // It ends by itself when its time is up, and puts the colour back.
+    core.now = t + 10.0 * 60_000.0;
+    core.tick(core.now);
+    assert!(core.claims.is_empty());
+    assert_eq!(core.view_ops, vec![ViewOp::Restore]);
+}
+
+#[test]
 fn what_reaches_the_drawing_waits_for_the_switch() {
     let (mut gate, mut core) = rig();
     let t = 1.0e7;

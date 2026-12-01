@@ -51,6 +51,8 @@ pub enum ViewOp {
     Turn(f64),
     Zoom,
     Shake(f64),
+    /// Drain the colour from the drawing area (true), or give it back (false).
+    Grey(bool),
     /// Put the turn, the zoom and the shake back as they were.
     Restore,
 }
@@ -529,6 +531,11 @@ impl Core {
                 self.claim(Resource::View, id, "Zoomed in", m, ctl, Undo::View);
                 self.view_ops.push(ViewOp::Save);
                 self.view_ops.push(ViewOp::Zoom);
+            }
+            "dare.grey" => {
+                let m = ms(self, 1.0);
+                self.claim(Resource::View, id, "Greyscale view", m, ctl, Undo::View);
+                self.view_ops.push(ViewOp::Grey(true));
             }
             "dare.challenge" => match payload.get("text").and_then(Value::as_str) {
                 Some(t) => {
