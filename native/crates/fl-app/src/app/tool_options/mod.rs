@@ -13,6 +13,7 @@ pub mod state;
 
 pub use state::{PenPatch, ToolState};
 
+use crate::app::shell::tip::TipExt;
 use crate::app::controls::{self, slider, SliderSpec, Skin};
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::theme::font;
@@ -290,7 +291,7 @@ fn greyed_select(ui: &mut Ui, s: Skin, words: &str, why: &str) {
     p.rect_stroke(r, rad, egui::Stroke::new(1.0, crate::app::shell::widgets::with_alpha(s.pal.line, 0.5)), egui::StrokeKind::Inside);
     let g = layout(p, words, font(s.look, 400, s.look.metrics().fs), crate::app::shell::widgets::with_alpha(s.pal.text, 0.5));
     p.galley(pos2(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-    resp.on_hover_text(why);
+    resp.tip(why);
 }
 
 fn fmt(v: f64) -> String {

@@ -5,6 +5,7 @@
 //! (`side_pre`: release, drag, right-click, F2), and the overlays after it paints (`side_post`: tips, the drag ghost, the name box,
 //! the menu). The state lives in [`SideState`], so the panel's own fields stay as they were.
 
+use crate::app::shell::tip::TipExt;
 use egui::{pos2, vec2, Align2, Context, CornerRadius, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::folders::layer_is_under;
 use fl_doc::jv::{has, list, s, s_or_empty};
@@ -582,9 +583,11 @@ impl TimelinePanel {
         // The tip for the part under the pointer (not while dragging, or a menu is up).
         if let (Some(h), true) = (hover.filter(|h| geo.view.contains(*h)), self.side.drag.is_none() && self.side.menu.is_none()) {
             if let Some((rect, tip, key)) = self.tip_at(store, geo, h) {
+                // `.tl-layer`, `.tl-twisty`, `.tl-icon-btn`, `.tl-prop` and the rest of the column are all `cursor: pointer`.
+                crate::app::shell::pointer::set(&ctx, crate::app::shell::pointer::Pointer::Pointer);
                 if !tip.is_empty() {
                     let id = ui.scope_id().with(("tl-side-tip", key));
-                    super::a11y::button(ui.interact(rect, id, Sense::hover()).on_hover_text(tip.clone()), tip);
+                    super::a11y::button(ui.interact(rect, id, Sense::hover()).tip(tip.clone()), tip);
                 }
             }
         }

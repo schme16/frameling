@@ -2,6 +2,7 @@
 //! and key caps (`kbd` in `ui.css`). Drawn by hand so they match the Electron app's, not egui's.
 
 use std::sync::Arc;
+use crate::app::shell::pointer::PointerExt;
 
 use egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, CornerRadius, FontId, Galley, Id, Painter, Rect, Sense, Shape, Stroke, StrokeKind, Vec2, pos2, vec2};
@@ -103,6 +104,15 @@ pub fn shadow_shape(rect: Rect, rounding: f32, d: &super::theme::Drop) -> Shape 
 /// thumb in the line colour on no track, a little brighter under the pointer. egui reads the bar's colours from the widget
 /// colours, so they are set for this area only.
 pub fn themed_scroll<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+    themed_scroll_in(ui, pal, id, None, add)
+}
+
+/// The same, as tall as its rows and no taller than `max_height`: a pop-up menu that scrolls only when the window hasn't room for it.
+pub fn themed_scroll_fit<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, max_height: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+    themed_scroll_in(ui, pal, id, Some(max_height), add)
+}
+
+fn themed_scroll_in<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, fit: Option<f32>, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
     ui.scope(|ui| {
         let s = ui.style_mut();
         s.spacing.scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, handle_min_length: 28.0, ..egui::style::ScrollStyle::solid() };
@@ -113,7 +123,10 @@ pub fn themed_scroll<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Ha
         for w in [&mut s.visuals.widgets.inactive, &mut s.visuals.widgets.hovered, &mut s.visuals.widgets.active] {
             w.corner_radius = egui::CornerRadius::same(4);
         }
-        egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, add)
+        match fit {
+            Some(h) => egui::ScrollArea::vertical().id_salt(id).max_height(h).auto_shrink([true, true]).show(ui, add),
+            None => egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, add),
+        }
     })
     .inner
 }
@@ -237,7 +250,8 @@ pub fn select(ui: &mut egui::Ui, look: Look, pal: &Palette, s: &Select, rect: Re
     }
     if open {
         let n = s.labels.len();
-        let list = Rect::from_min_size(rect.left_bottom(), vec2(rect.width(), n as f32 * SELECT_ROW_H + 2.0));
+        // Hangs below the box, flips above when there is no room, and scrolls when the window is shorter than the list.
+        let list = super::place::place_from(rect, 0.0, vec2(rect.width(), n as f32 * SELECT_ROW_H + 2.0), ui.ctx().content_rect(), super::place::EDGE, false).rect;
         let mut at: usize = ui.ctx().data(|d| d.get_temp(at_id)).unwrap_or(s.selected);
         let (down, up, enter, esc) = ui.ctx().input_mut(|i| (i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, egui::Key::Enter), i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)));
         if down && at + 1 < n {
@@ -253,28 +267,38 @@ pub fn select(ui: &mut egui::Ui, look: Look, pal: &Palette, s: &Select, rect: Re
         }
         let edge = if pal.mode == super::theme::Mode::Dark { Color32::from_rgb(133, 133, 133) } else { Color32::from_rgb(118, 118, 118) };
         let (hot_bg, hot_fg) = select_hot(pal);
-        egui::Area::new(s.id.with("list")).order(egui::Order::Foreground).fixed_pos(list.min).constrain(true).show(ui.ctx(), |ui| {
+        let moved = down || up;
+        egui::Area::new(s.id.with("list")).order(egui::Order::Foreground).fixed_pos(list.min).show(ui.ctx(), |ui| {
             let (lr, _) = ui.allocate_exact_size(list.size(), Sense::hover());
-            let lp = ui.painter();
-            lp.rect_filled(lr, 0.0, pal.panel_2);
-            for i in 0..n {
-                let row = Rect::from_min_size(lr.min + vec2(1.0, 1.0 + i as f32 * SELECT_ROW_H), vec2(lr.width() - 2.0, SELECT_ROW_H));
-                let r = ui.interact(row, s.id.with(("row", i)), Sense::click());
-                if r.hovered() && ui.input(|i| i.pointer.delta().length_sq() > 0.0) {
-                    at = i;
+            ui.painter().rect_filled(lr, 0.0, pal.panel_2);
+            let inner = lr.shrink(1.0);
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+            child.set_clip_rect(inner.intersect(ui.clip_rect()));
+            themed_scroll(&mut child, pal, s.id.with("scroll"), |ui| {
+                ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+                for i in 0..n {
+                    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), SELECT_ROW_H), Sense::hover());
+                    let lp = ui.painter().clone();
+                    let r = ui.interact(row, s.id.with(("row", i)), Sense::click()).hand();
+                    if r.hovered() && ui.input(|i| i.pointer.delta().length_sq() > 0.0) {
+                        at = i;
+                    }
+                    let hot = at == i;
+                    if hot {
+                        lp.rect_filled(row, 0.0, hot_bg);
+                        if moved {
+                            ui.scroll_to_rect(row, None);
+                        }
+                    }
+                    let g = layout(&lp, s.labels[i], font(look, 400, m.fs), if hot { hot_fg } else { pal.text });
+                    lp.galley(pos2(row.left() + 11.0, row.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                    if r.clicked() {
+                        picked = Some(i);
+                        close = true;
+                    }
                 }
-                let hot = at == i;
-                if hot {
-                    lp.rect_filled(row, 0.0, hot_bg);
-                }
-                let g = layout(lp, s.labels[i], font(look, 400, m.fs), if hot { hot_fg } else { pal.text });
-                lp.galley(pos2(row.left() + 12.0, row.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-                if r.clicked() {
-                    picked = Some(i);
-                    close = true;
-                }
-            }
-            lp.rect_stroke(lr, 0.0, Stroke::new(1.0, edge), StrokeKind::Inside);
+            });
+            ui.painter().rect_stroke(lr, 0.0, Stroke::new(1.0, edge), StrokeKind::Inside);
         });
         ui.ctx().data_mut(|d| d.insert_temp(at_id, at));
         let outside = ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|pos| !rect.contains(pos) && !list.contains(pos));

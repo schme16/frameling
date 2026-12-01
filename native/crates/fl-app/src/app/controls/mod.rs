@@ -2,7 +2,9 @@
 //! takes a typed number, the switch, the row of choices, a note, a button and a text box. Drawn from the palette so they match today's,
 //! and held to the slider maths of today's (`fl_doc::tool_options`). Plain words, big targets, theme colours only.
 
+use crate::app::shell::tip::TipExt;
 use crate::app::shell::theme::{font, Look, Palette};
+use crate::app::shell::pointer::{Pointer, PointerExt};
 use crate::app::shell::widgets::{layout, layout_fit, with_alpha};
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::tool_options::{slider_key, slider_plain, slider_typed, slider_value_at, SliderDrag};
@@ -128,10 +130,10 @@ pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
                 ui.ctx().data_mut(|d| d.insert_temp(typing_id, text.clone()));
             }
         } else {
-            let resp = ui.interact(vr.expand2(vec2(4.0, 2.0)), id.with("value"), Sense::click());
+            let resp = ui.interact(vr.expand2(vec2(4.0, 2.0)), id.with("value"), Sense::click()).pointer(Pointer::Text);
             if resp.hovered() {
                 ui.painter().rect_filled(vr.expand2(vec2(4.0, 1.0)), s.radius(), s.pal.hover_bg);
-                resp.clone().on_hover_text("Click to type a number");
+                resp.clone().tip("Click to type a number");
             }
             if resp.clicked() {
                 ui.ctx().data_mut(|d| d.insert_temp(typing_id, fmt_typed(value)));
@@ -142,6 +144,9 @@ pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
     let resp = ui.interact(r, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
+    if enabled {
+        crate::app::shell::pointer::hand(&resp);
+    }
     let (left, width) = ((r.left() + THUMB) as f64, (r.width() - 2.0 * THUMB) as f64);
     let fine_id = id.with("fine");
     if enabled {
@@ -219,6 +224,9 @@ pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
     let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+    if enabled {
+        crate::app::shell::pointer::hand(&resp);
+    }
     let fade = if enabled { 1.0 } else { 0.5 };
     let p = ui.painter();
     let track = Rect::from_min_size(pos2(r.left(), r.center().y - 10.0), vec2(34.0, 20.0));
@@ -271,6 +279,9 @@ fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     for (i, o) in options.iter().enumerate() {
         let b = Rect::from_min_size(pos2(r.left() + 2.0 + i as f32 * (each + 2.0), r.top() + 2.0), vec2(each, r.height() - 4.0));
         let resp = ui.interact(b, id.with(i), if enabled { Sense::click() } else { Sense::hover() });
+        if enabled {
+            crate::app::shell::pointer::hand(&resp);
+        }
         let on = i == selected;
         let fade = if enabled { 1.0 } else { 0.5 };
         if on {
@@ -296,6 +307,9 @@ pub fn button(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     let w = if full { ui.available_width() } else { g.size().x + 22.0 };
     let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
     let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+    if enabled {
+        crate::app::shell::pointer::hand(&resp);
+    }
     let fade = if enabled { 1.0 } else { 0.5 };
     let p = ui.painter();
     p.rect_filled(r, s.radius(), if resp.hovered() && enabled { s.pal.hover_bg } else { with_alpha(s.pal.raised, fade) });
@@ -312,7 +326,7 @@ pub fn fold<R>(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug,
     let mut open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
-    let resp = ui.interact(r, id, Sense::click());
+    let resp = ui.interact(r, id, Sense::click()).hand();
     let p = ui.painter().clone();
     let c = pos2(r.left() + 9.0, r.center().y);
     let (a, b, t) = if open { (pos2(c.x - 4.0, c.y - 2.0), pos2(c.x, c.y + 2.0), pos2(c.x + 4.0, c.y - 2.0)) } else { (pos2(c.x - 2.0, c.y - 4.0), pos2(c.x + 2.0, c.y), pos2(c.x - 2.0, c.y + 4.0)) };

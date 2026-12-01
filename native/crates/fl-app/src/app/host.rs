@@ -485,6 +485,8 @@ impl eframe::App for App {
         self.shell.overlays(&ctx);
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
+        // The one tip that is wanted, drawn last so it sits over everything.
+        crate::app::shell::tip::draw(&ctx, self.shell.palette(), self.shell.look());
         if let Some(cpu) = frame.info().cpu_usage {
             self.files.note_frame(cpu as f64 * 1000.0);
         }

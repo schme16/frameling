@@ -2,6 +2,7 @@
 //! a heading, items with a tick, a hint, greyed ones that say why, and a red one for taking things away. Drawn by hand with the
 //! theme (like the palette and the dock's menus), not egui's own.
 
+use crate::app::shell::tip::TipExt;
 use std::rc::Rc;
 
 use egui::{pos2, vec2, Align2, Area, Context, CornerRadius, Id, Order, Pos2, Rect, Sense, Stroke, StrokeKind};
@@ -9,7 +10,8 @@ use fl_doc::store::Store;
 
 use super::Hub;
 use crate::app::shell::theme::{Look, Palette};
-use crate::app::shell::widgets::{layout, with_alpha};
+use crate::app::shell::place;
+use crate::app::shell::widgets::{caps_width, layout, paint_caps, with_alpha, CapLook};
 
 /// What an item does when it is picked: runs on the store (with the hub for toasts, questions and the panel's own state).
 pub type Run = Rc<dyn Fn(&mut Store, &Rc<Hub>)>;
@@ -119,7 +121,7 @@ pub fn show(ctx: &Context, pal: &Palette, look: Look, menu: &Menu) -> Outcome {
     let mut width = if menu.entries.iter().any(|e| matches!(e, Entry::Slider(_))) { 230f32 } else { 190f32 };
     for e in &menu.entries {
         if let Entry::Item(i) = e {
-            let w = layout(&measure, &i.label, font.clone(), pal.text).size().x + 44.0 + if i.swatch.is_some() { 18.0 } else { 0.0 } + i.hint.as_ref().map_or(0.0, |h| layout(&measure, h, font.clone(), pal.muted).size().x + 24.0);
+            let w = layout(&measure, &i.label, font.clone(), pal.text).size().x + 44.0 + if i.swatch.is_some() { 18.0 } else { 0.0 } + i.hint.as_ref().map_or(0.0, |h| caps_width(&measure, std::slice::from_ref(h)) + 24.0);
             width = width.max(w);
         }
     }
@@ -129,80 +131,95 @@ pub fn show(ctx: &Context, pal: &Palette, look: Look, menu: &Menu) -> Outcome {
         Entry::Item(_) => ROW_H,
         Entry::Slider(_) => SLIDER_H,
     }).sum::<f32>() + PAD * 2.0;
-    let screen = ctx.content_rect();
-    let mut at = menu.at;
-    at.x = at.x.min(screen.right() - width - 6.0).max(screen.left() + 6.0);
-    at.y = at.y.min(screen.bottom() - height - 6.0).max(screen.top() + 6.0);
-    let rect = Rect::from_min_size(at, vec2(width, height));
+    // Where it opens (pinned inside the window, 4 px from the edge), and how tall: never more than the window, so a long one scrolls.
+    let placed = place::place_at(menu.at, vec2(width, height), ctx.content_rect(), place::EDGE);
+    let rect = placed.rect;
+    let menu_id = Id::unique(("tl-menu", menu.at.x.round() as i32, menu.at.y.round() as i32));
     let mut outcome = Outcome::Open;
-    Area::new(Id::unique("tl-menu")).order(Order::Foreground).fixed_pos(rect.min).sense(Sense::hover()).show(ctx, |ui| {
+    Area::new(menu_id).order(Order::Foreground).fixed_pos(rect.min).sense(Sense::hover()).show(ctx, |ui| {
         let (rect, _) = ui.allocate_exact_size(rect.size(), Sense::hover());
         let p = &ui.painter().clone();
         p.add(crate::app::shell::widgets::shadow_shape(rect, m.radius_small, &pal.shadow));
         p.rect_filled(rect, CornerRadius::same(m.radius_small as u8), pal.raised);
         p.rect_stroke(rect, CornerRadius::same(m.radius_small as u8), Stroke::new(1.0, pal.line), StrokeKind::Inside);
-        let mut y = rect.top() + PAD;
-        for (n, e) in menu.entries.iter().enumerate() {
-            match e {
-                Entry::Heading(t) => {
-                    let g = layout(p, &t.to_uppercase(), head_font.clone(), pal.muted);
-                    p.galley(pos2(rect.left() + 12.0, y + (HEAD_H - g.size().y) / 2.0), g, pal.muted);
-                    y += HEAD_H;
-                }
-                Entry::Sep => {
-                    p.line_segment([pos2(rect.left() + 8.0, y + SEP_H / 2.0), pos2(rect.right() - 8.0, y + SEP_H / 2.0)], Stroke::new(1.0, pal.line_soft));
-                    y += SEP_H;
-                }
-                Entry::Item(i) => {
-                    let row = Rect::from_min_size(pos2(rect.left() + 4.0, y), vec2(rect.width() - 8.0, ROW_H));
-                    let resp = ui.interact(row, ui.scope_id().with(("tl-menu-item", n)), if i.enabled { Sense::click() } else { Sense::hover() });
-                    if i.enabled && resp.hovered() {
-                        p.rect_filled(row, CornerRadius::same(m.radius_small as u8 / 2 + 1), pal.hover_bg);
+        let inner = Rect::from_min_max(rect.min + vec2(0.0, PAD), rect.max - vec2(0.0, PAD));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+        child.set_clip_rect(inner.intersect(ui.clip_rect()));
+        crate::app::shell::widgets::themed_scroll(&mut child, pal, menu_id.with("scroll"), |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+            for (n, e) in menu.entries.iter().enumerate() {
+                let h = match e {
+                    Entry::Heading(_) => HEAD_H,
+                    Entry::Sep => SEP_H,
+                    Entry::Item(_) => ROW_H,
+                    Entry::Slider(_) => SLIDER_H,
+                };
+                let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover());
+                let p = &ui.painter().clone();
+                match e {
+                    Entry::Heading(t) => {
+                        let g = layout(p, &t.to_uppercase(), head_font.clone(), pal.muted);
+                        p.galley(pos2(slot.left() + 12.0, slot.top() + (HEAD_H - g.size().y) / 2.0), g, pal.muted);
                     }
-                    let colour = if !i.enabled { pal.faint } else if i.danger { pal.danger } else { pal.text };
-                    if i.checked {
-                        let c = pos2(row.left() + 12.0, row.center().y);
-                        p.line_segment([pos2(c.x - 4.0, c.y), pos2(c.x - 1.0, c.y + 3.0)], Stroke::new(1.6, colour));
-                        p.line_segment([pos2(c.x - 1.0, c.y + 3.0), pos2(c.x + 5.0, c.y - 4.0)], Stroke::new(1.6, colour));
+                    Entry::Sep => {
+                        p.line_segment([pos2(slot.left() + 8.0, slot.center().y), pos2(slot.right() - 8.0, slot.center().y)], Stroke::new(1.0, pal.line_soft));
                     }
-                    let mut x = row.left() + 26.0;
-                    if let Some(name) = &i.swatch {
-                        let sw = Rect::from_center_size(pos2(x + 6.0, row.center().y), vec2(12.0, 12.0));
-                        p.rect_filled(sw, CornerRadius::same(3), with_alpha(crate::app::timeline::style::layer_colour(pal, name), if i.enabled { 1.0 } else { 0.5 }));
-                        p.rect_stroke(sw, CornerRadius::same(3), Stroke::new(1.0, with_alpha(pal.text, 0.25)), StrokeKind::Inside);
-                        x += 18.0;
-                    }
-                    let g = layout(p, &i.label, font.clone(), colour);
-                    p.galley(pos2(x, row.center().y - g.size().y / 2.0), g, colour);
-                    if let Some(h) = &i.hint {
-                        let g = layout(p, h, font.clone(), with_alpha(pal.muted, if i.enabled { 1.0 } else { 0.6 }));
-                        p.galley(pos2(row.right() - 10.0 - g.size().x, row.center().y - g.size().y / 2.0), g, pal.muted);
-                    }
-                    if !i.enabled {
-                        if let Some(w) = &i.why {
-                            resp.on_hover_text(w.clone());
+                    Entry::Item(i) => {
+                        let row = Rect::from_min_size(pos2(slot.left() + 4.0, slot.top()), vec2(slot.width() - 8.0, ROW_H));
+                        let resp = ui.interact(row, menu_id.with(("tl-menu-item", n)), if i.enabled { Sense::click() } else { Sense::hover() });
+                        if i.enabled {
+                            crate::app::shell::pointer::hand(&resp);
                         }
-                    } else if resp.clicked() {
-                        outcome = Outcome::Picked(i.run.clone());
+                        if i.enabled && resp.hovered() {
+                            p.rect_filled(row, CornerRadius::same(m.radius_small as u8 / 2 + 1), pal.hover_bg);
+                        }
+                        let colour = if !i.enabled { pal.faint } else if i.danger { pal.danger } else { pal.text };
+                        if i.checked {
+                            // The tick, in the accent colour (`.tl-menu-check`).
+                            let tick = if i.enabled { pal.accent } else { pal.faint };
+                            let c = pos2(row.left() + 12.0, row.center().y);
+                            p.line_segment([pos2(c.x - 4.0, c.y), pos2(c.x - 1.0, c.y + 3.0)], Stroke::new(1.8, tick));
+                            p.line_segment([pos2(c.x - 1.0, c.y + 3.0), pos2(c.x + 5.0, c.y - 4.0)], Stroke::new(1.8, tick));
+                        }
+                        let mut x = row.left() + 26.0;
+                        if let Some(name) = &i.swatch {
+                            let sw = Rect::from_center_size(pos2(x + 6.0, row.center().y), vec2(12.0, 12.0));
+                            p.rect_filled(sw, CornerRadius::same(3), with_alpha(crate::app::timeline::style::layer_colour(pal, name), if i.enabled { 1.0 } else { 0.5 }));
+                            p.rect_stroke(sw, CornerRadius::same(3), Stroke::new(1.0, with_alpha(pal.text, 0.25)), StrokeKind::Inside);
+                            x += 18.0;
+                        }
+                        let g = layout(p, &i.label, font.clone(), colour);
+                        p.galley(pos2(x, row.center().y - g.size().y / 2.0), g, colour);
+                        if let Some(h) = &i.hint {
+                            // The key as a key cap (`<kbd class="tl-menu-hint">`), the same cap the main menus draw.
+                            let cl = if i.enabled && resp.hovered() { CapLook::plain(pal) } else { CapLook::plain(pal) };
+                            let cl = CapLook { text: with_alpha(cl.text, if i.enabled { 1.0 } else { 0.6 }), border: with_alpha(cl.border, if i.enabled { 1.0 } else { 0.6 }), ..cl };
+                            paint_caps(p, std::slice::from_ref(h), row.right() - 8.0, row.center().y, look, cl);
+                        }
+                        if !i.enabled {
+                            if let Some(w) = &i.why {
+                                resp.tip(w.as_str());
+                            }
+                        } else if resp.clicked() {
+                            outcome = Outcome::Picked(i.run.clone());
+                        }
                     }
-                    y += ROW_H;
-                }
-                Entry::Slider(sl) => {
-                    // The number it was dragged to is kept here, since the menu was drawn from the document as it was when it opened.
-                    let key = Id::unique(("tl-menu-slider-value", sl.id.as_str()));
-                    let now: f64 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(sl.percent);
-                    let inner = Rect::from_min_size(pos2(rect.left() + 12.0, y + 4.0), vec2(rect.width() - 24.0, SLIDER_H - 8.0));
-                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
-                    let out = crate::app::controls::slider(&mut child, crate::app::controls::Skin::new(pal, look), ("tl-menu-slider", sl.id.as_str()), &sl.label, now, &crate::app::controls::SliderSpec::new(0.0, 100.0), &format!("{}%", now.round() as i64), true);
+                    Entry::Slider(sl) => {
+                        // The number it was dragged to is kept here, since the menu was drawn from the document as it was when it opened.
+                        let key = Id::unique(("tl-menu-slider-value", sl.id.as_str()));
+                        let now: f64 = ui.ctx().data(|d| d.get_temp(key)).unwrap_or(sl.percent);
+                        let inner = Rect::from_min_size(pos2(slot.left() + 12.0, slot.top() + 4.0), vec2(slot.width() - 24.0, SLIDER_H - 8.0));
+                        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+                        let out = crate::app::controls::slider(&mut child, crate::app::controls::Skin::new(pal, look), ("tl-menu-slider", sl.id.as_str()), &sl.label, now, &crate::app::controls::SliderSpec::new(0.0, 100.0), &format!("{}%", now.round() as i64), true);
                     if let Some(v) = out.value {
                         ui.ctx().data_mut(|d| d.insert_temp(key, v));
                         let (set, v) = (sl.set.clone(), v);
                         outcome = Outcome::Live(Rc::new(move |store: &mut Store, hub: &Rc<Hub>| set(store, hub, v)));
                     }
-                    y += SLIDER_H;
+                    }
                 }
             }
-        }
+        });
         let _ = Align2::LEFT_TOP;
     });
     if matches!(outcome, Outcome::Open) {

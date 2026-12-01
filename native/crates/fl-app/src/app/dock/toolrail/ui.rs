@@ -3,10 +3,11 @@
 //! edge you pull to change the width. Drawn from the theme tokens and icons; a pick sets the store's tool.
 
 use std::collections::HashMap;
+use crate::app::shell::pointer::PointerExt;
 use std::time::{Duration, Instant};
 
 use egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
-use egui::{Area, Color32, CursorIcon, Id, Key, LayerId, Order, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use egui::{Color32, CursorIcon, Id, Key, LayerId, Order, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 use fl_doc::store::UiPatch;
 
 use super::arrange::*;
@@ -236,8 +237,10 @@ impl Dock {
         let s = plan.sizes;
         let set = plan.set;
         let now = self.rail_width(set, &s);
+        if resp.hovered() || resp.dragged() {
+            crate::app::shell::pointer::set(ui.ctx(), crate::app::shell::pointer::Pointer::ColResize);
+        }
         if resp.hovered() || resp.dragged() || resp.has_focus() {
-            ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
             let grip = if skin.look == Look::Crisp { Rect::from_center_size(r.center(), vec2(2.0, r.height())) } else { Rect::from_center_size(r.center(), vec2(3.0, 44.0)) };
             ui.painter().rect_filled(grip, cr(if skin.look == Look::Crisp { 0.0 } else { 3.0 }), skin.pal.sunny);
         }
@@ -600,7 +603,7 @@ impl Dock {
                 };
                 ui.painter().rect_filled(line, cr(if on { 2.0 } else { 0.0 }), col);
                 if !carrying {
-                    let resp = ui.interact(r, Id::new(("dock-rail-gap", *at)), Sense::click());
+                    let resp = ui.interact(r, Id::new(("dock-rail-gap", *at)), Sense::click()).hand();
                     if resp.double_clicked() {
                         if let Some(g) = plan.groups.get(*at) {
                             self.ask_group_name(&g.id);
@@ -632,7 +635,7 @@ impl Dock {
                     ui.painter().rect_filled(chip, cr(6.0), pal.hover_bg);
                     ui.painter().galley(pos2(chip.left() + 5.0, chip.center().y - gg.size().y / 2.0), gg, Color32::PLACEHOLDER);
                 }
-                let resp = ui.interact(r, Id::new(("dock-rail-head", text.as_str())), Sense::click());
+                let resp = ui.interact(r, Id::new(("dock-rail-head", text.as_str())), Sense::click()).hand();
                 if resp.double_clicked() {
                     if let Some(g) = plan.groups.iter().find(|g| heading_of(g, &plan.groups).as_deref() == Some(text.as_str())) {
                         self.ask_group_name(&g.id);
@@ -649,7 +652,7 @@ impl Dock {
             Item::Unit { rect, unit, gid, folded } => self.paint_unit(ui, env, skin, plan, rect.translate(off), unit, gid, *folded, place, locked),
             Item::Away { rect } => {
                 let r = rect.translate(off);
-                let resp = ui.interact(r, Id::new("dock-rail-away"), Sense::click());
+                let resp = ui.interact(r, Id::new("dock-rail-away"), Sense::click()).hand();
                 self.rail.hits.shelf.push(r);
                 let on = matches!(self.rail.drag.as_ref().and_then(|d| d.mark.as_ref()), Some(Mark::Shelf));
                 if resp.hovered() || on {
@@ -709,7 +712,7 @@ impl Dock {
                 Rect::from_min_size(pos2(inner.left() + i as f32 * (w + 2.0), inner.top()), vec2(w, inner.height()))
             };
             let on = lit == Some(*side);
-            let resp = ui.interact(br, Id::new(("dock-rail-side", *side)), Sense::click());
+            let resp = ui.interact(br, Id::new(("dock-rail-side", *side)), Sense::click()).hand();
             if on {
                 if skin.look == Look::Cosy {
                     ui.painter().rect_filled(br.translate(vec2(0.0, 2.0)), cr(8.0), with_alpha(pal.sunny_deep, 0.7));
@@ -989,9 +992,8 @@ impl Dock {
         };
         let mut picked: Option<String> = None;
         let mut rename = false;
-        let area = Area::new(Id::new("dock-rail-fly")).order(Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
-            egui::Frame::NONE.fill(pal.panel).stroke(Stroke::new(1.0, pal.line)).corner_radius(cr(skin.m.radius)).inner_margin(egui::Margin::same(4)).shadow(pal.shadow.egui()).show(ui, |ui| {
-                ui.set_min_width(w - 8.0);
+        let area = crate::app::shell::popup::show(ctx, Id::unique("dock-rail-fly"), crate::app::shell::popup::Anchor::At(pos), pal, crate::app::shell::popup::Style { radius: skin.m.radius, margin: 4, min_width: w - 8.0, fill: Some(pal.panel) }, |ui| {
+            {
                 let g = layout(ui.painter(), &title, font(skin.look, 800, skin.m.fs_small), pal.muted);
                 let (hr, _) = ui.allocate_exact_size(vec2(w - 8.0, 28.0), Sense::hover());
                 ui.painter().galley(pos2(hr.left() + 10.0, hr.top() + 2.0), g, Color32::PLACEHOLDER);
@@ -1000,6 +1002,9 @@ impl Dock {
                     let (r, resp) = ui.allocate_exact_size(vec2(w - 8.0, 34.0), Sense::click());
                     let on = *id == plan.current;
                     let off = plan.off.contains(id);
+                    if !off {
+                        crate::app::shell::pointer::hand(&resp);
+                    }
                     if on {
                         ui.painter().rect_filled(r, cr(skin.m.radius - 3.0), pal.chosen_bg);
                     } else if resp.hovered() {
@@ -1029,6 +1034,7 @@ impl Dock {
                 }
                 if group.is_some() {
                     let (r, resp) = ui.allocate_exact_size(vec2(w - 8.0, 34.0), Sense::click());
+                    crate::app::shell::pointer::hand(&resp);
                     ui.painter().line_segment([pos2(r.left(), r.top() - 1.0), pos2(r.right(), r.top() - 1.0)], Stroke::new(1.0, pal.line_soft));
                     if resp.hovered() {
                         ui.painter().rect_filled(r, cr(skin.m.radius - 3.0), pal.hover_bg);
@@ -1040,7 +1046,7 @@ impl Dock {
                         rename = true;
                     }
                 }
-            });
+            }
         });
         // A press anywhere else, or Escape, puts it away.
         let away = ctx.input(|i| i.pointer.any_pressed()) && ctx.pointer_latest_pos().is_some_and(|p| !area.response.rect.contains(p));

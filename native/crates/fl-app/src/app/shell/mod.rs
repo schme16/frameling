@@ -32,7 +32,11 @@ pub mod menus;
 pub mod palette;
 pub mod palette_ui;
 pub mod prefs;
+pub mod place;
+pub mod popup;
+pub mod pointer;
 pub mod theme;
+pub mod tip;
 pub mod widgets;
 
 #[cfg(test)]
@@ -128,7 +132,7 @@ impl Shell {
         let asks = crate::app::ask::Queue::new(persist);
         asks.install(&prefs_win.choices);
         prefs_win.asks = Some(asks.clone());
-        Shell {
+        let shell = Shell {
             registry,
             commands: CommandTable::with_builtins(),
             env: Env::default(),
@@ -161,7 +165,15 @@ impl Shell {
             mac: cfg!(target_os = "macos"),
             save_prefs: false,
             persist,
-        }
+        };
+        shell.publish_keys();
+        shell
+    }
+
+    /// Hands every command's first key to the tooltips (`tip::command_keys`), so a button anywhere can show the key it has.
+    fn publish_keys(&self) {
+        let map = self.registry.all_commands().iter().filter_map(|c| keys::effective_keys(c.as_ref(), &self.overrides).into_iter().next().map(|k| (c.id.clone(), k))).collect();
+        tip::command_keys::publish(map, self.mac);
     }
 
     fn layered(registry: &Registry, prefs: &Prefs) -> Overrides {
@@ -356,6 +368,7 @@ impl Shell {
         if self.keymap_for != (self.prefs.keymap_set.clone(), self.prefs.keymap.clone()) {
             self.keymap = Keymap::build(&self.registry, &self.prefs.keymap_set, &self.prefs.keymap);
             self.overrides = Self::layered(&self.registry, &self.prefs);
+            self.publish_keys();
             self.keymap_for = (self.prefs.keymap_set.clone(), self.prefs.keymap.clone());
         }
         // The interface size (Preferences > General): the whole interface drawn bigger or smaller, still sharp.

@@ -3,6 +3,7 @@
 //! Enter is OK, Escape and a press on the dim wash close it without an answer, and the arrow keys move the pick.
 
 use egui::{Area, Color32, Context, CursorIcon, Id, Key, Modifiers, Order, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use crate::app::shell::pointer::PointerExt;
 use fl_doc::choices::{Answer, ChoiceDef, Choices};
 
 use super::{Queue, Request, help_target, usual_label};
@@ -152,7 +153,7 @@ pub fn show(ctx: &Context, q: &Queue, choices: &Choices, pal: &Palette, look: Lo
         p.galley(pos2(head.left() + 21.0, head.center().y - t.size().y / 2.0), t, Color32::PLACEHOLDER);
         p.line_segment([pos2(head.left() + 1.0, head.bottom()), pos2(head.right() - 1.0, head.bottom())], Stroke::new(1.0, pal.line_soft));
         let x_r = Rect::from_center_size(pos2(head.right() - 14.0 - 15.0, head.center().y), vec2(30.0, 30.0));
-        let x_resp = ui.interact(x_r, id.with("x"), Sense::click());
+        let x_resp = ui.interact(x_r, id.with("x"), Sense::click()).hand();
         if x_resp.hovered() {
             p.rect_filled(x_r, cr(m.radius_small), pal.hover_bg);
             ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -168,7 +169,7 @@ pub fn show(ctx: &Context, q: &Queue, choices: &Choices, pal: &Palette, look: Lo
         // Each answer.
         for (i, (c, o)) in pl.cards.iter().zip(&def.options).enumerate() {
             let r = Rect::from_min_size(at(1.0 + SIDE, c.y), vec2(WIDTH - 2.0 * SIDE, c.h));
-            let resp = ui.interact(r, id.with(("opt", i)), Sense::click());
+            let resp = ui.interact(r, id.with(("opt", i)), Sense::click()).hand();
             let chosen = o.value == value;
             let (bg, border) = if chosen {
                 (mix(pal.sunny, pal.panel_2, 0.12), pal.sunny)
@@ -210,7 +211,7 @@ pub fn show(ctx: &Context, q: &Queue, choices: &Choices, pal: &Palette, look: Lo
         // Remember my choice.
         if let Some((y, g)) = &pl.remember {
             let r = Rect::from_min_size(at(1.0 + SIDE, *y), vec2(WIDTH - 2.0 * SIDE, g.size().y.max(13.0)));
-            let resp = ui.interact(r, id.with("remember"), Sense::click());
+            let resp = ui.interact(r, id.with("remember"), Sense::click()).hand();
             let bx = Rect::from_center_size(pos2(r.left() + 4.0 + 6.5, r.center().y), vec2(13.0, 13.0));
             // The browser's own tick box: a blue fill with a tick when on.
             let (fill, tick) = if pal.mode == crate::app::shell::theme::Mode::Dark { (Color32::from_rgb(153, 200, 255), Color32::from_rgb(59, 59, 59)) } else { (Color32::from_rgb(0, 117, 255), Color32::WHITE) };

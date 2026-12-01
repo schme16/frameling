@@ -9,12 +9,14 @@ use fl_doc::store::{Store, UiPatch};
 use fl_doc::tl::edit::Clash;
 use fl_doc::tl::{id_of, retime, tidy};
 
+use crate::app::shell::pointer::Pointer;
 use super::clip_layout::chip_box;
 use super::drag::{self, Edge, Edit, Ghost, IoEdge, KeyMove, KeysDrag};
 use super::edit::menu::{self, Menu};
 use super::geometry;
 use super::grid_menus;
 use super::hit::{self, Spot};
+use fl_doc::doc::cel_at;
 use super::layout::{row_at_y, RowKind};
 use super::matters::hold_longer_matters;
 use super::name_box::{self, NameBox};
@@ -779,5 +781,121 @@ impl TimelinePanel {
             self.tl.pick_keys(refs, false);
         }
         store.set_ui(UiPatch { frame: Some(step.frame), active_layer_id: Some(Some(step.layer_id)), ..Default::default() });
+    }
+}
+
+/// What the pointer is over in the frames area: the shape it takes, and the tip for the part (its box and its words).
+#[derive(Default)]
+pub(super) struct Hover {
+    pub pointer: Option<Pointer>,
+    pub tip: Option<(Rect, String)>,
+}
+
+impl TimelinePanel {
+    /// The pointer's shape and tip over the frames area, worked out the way a press is (`ge_press`): the length handle and the play
+    /// range's ends, a clip's edges and a hold's end are left-right arrows, a drawing is a hand (closed while it moves), the ruler, the
+    /// markers and the clips are pointers. While something is dragged the shape stays what it was grabbed as, and there is no tip.
+    pub(super) fn ge_hover(&self, env: &Env, ui: &Ui, store: &Store, g: Geo, pt: Pos2) -> Hover {
+        if let Some(edit) = self.ge.edit.as_ref().filter(|_| matches!(self.drag, Some(super::Drag::Edit))) {
+            let pointer = match edit {
+                Edit::Length | Edit::InOutEdge { .. } | Edit::ClipEdge { .. } | Edit::Resize { .. } | Edit::Keys(_) => Some(Pointer::EwResize),
+                Edit::Move { .. } => Some(Pointer::Grabbing),
+                Edit::Marker { .. } | Edit::Clip { .. } => Some(Pointer::Pointer),
+                _ => None,
+            };
+            return Hover { pointer, tip: None };
+        }
+        if matches!(self.drag, Some(super::Drag::Pan { .. })) {
+            return Hover { pointer: Some(Pointer::Grabbing), tip: None };
+        }
+        if self.drag.is_some() {
+            return Hover::default();
+        }
+        let doc = store.doc();
+        let cw = g.cw as f64;
+        let top = g.top;
+        match g.region(pt.y) {
+            Region::Ruler => {
+                if pt.x < g.rows_grid.left() {
+                    return Hover::default();
+                }
+                let strip = |x: f32, w: f32| Rect::from_min_size(pos2(x, top), vec2(w, g.sizes.ruler_h));
+                let ex = g.fx(f(doc, "length"));
+                if (pt.x - ex).abs() <= 6.0 {
+                    return Hover { pointer: Some(Pointer::EwResize), tip: Some((strip(ex - 7.0, 14.0), "Drag to make your animation longer or shorter".into())) };
+                }
+                if let Some((a, b)) = tidy::in_out_range(doc) {
+                    let (l, r) = (g.fx(a) - 1.0, g.fx(b + 1.0) - 7.0);
+                    if pt.x >= l && pt.x <= l + 8.0 {
+                        return Hover { pointer: Some(Pointer::EwResize), tip: Some((strip(l, 8.0), format!("Play range starts at frame {}. Drag to move it.", a as i64 + 1))) };
+                    }
+                    if pt.x >= r && pt.x <= r + 8.0 {
+                        return Hover { pointer: Some(Pointer::EwResize), tip: Some((strip(r, 8.0), format!("Play range ends at frame {}. Drag to move it.", b as i64 + 1))) };
+                    }
+                }
+                Hover { pointer: Some(Pointer::Pointer), tip: None }
+            }
+            Region::Markers if !Self::in_symbol(store) => {
+                let lane = Rect::from_min_size(pos2(g.rows_grid.left(), g.markers_y()), vec2(g.rows_grid.width(), g.sizes.marks_h));
+                let found = list(doc, "markers").iter().find_map(|m| {
+                    let x = g.fx(f(m, "frame"));
+                    let w = ui.painter().layout_no_wrap(s_or_empty(m, "name").to_string(), env.font(400, 11.0), env.pal.text).size().x;
+                    let right = x + hit::marker_w(w);
+                    (pt.x >= x - 1.0 && pt.x <= right).then(|| (Rect::from_min_max(pos2(x - 1.0, lane.top()), pos2(right, lane.bottom())), format!("{} (frame {}). Double-click to rename, drag to move.", s_or_empty(m, "name"), f(m, "frame") as i64 + 1)))
+                });
+                match found {
+                    Some(t) => Hover { pointer: Some(Pointer::Pointer), tip: Some(t) },
+                    None => Hover { pointer: None, tip: Some((lane, "Double-click to add a marker: a named moment, like a footstep".into())) },
+                }
+            }
+            Region::Clips if !Self::in_symbol(store) => {
+                let lane = Rect::from_min_size(pos2(g.rows_grid.left(), g.clips_y()), vec2(g.rows_grid.width(), g.sizes.clips_h));
+                let found = list(doc, "clips").iter().find_map(|c| {
+                    let b = chip_box(f(c, "start"), f(c, "end"), cw);
+                    let x0 = g.ox + b.left as f32;
+                    if pt.x < x0 || pt.x > x0 + b.width as f32 {
+                        return None;
+                    }
+                    let (dx, edge) = (pt.x - x0, b.edge as f32);
+                    let shape = if edge > 0.0 && (dx <= edge || dx >= b.width as f32 - edge) { Pointer::EwResize } else { Pointer::Pointer };
+                    let words = format!("{}: frames {} to {}. Click to play just this clip and see how it plays in Properties. Double-click to rename. Right-click for more.", s_or_empty(c, "name"), f(c, "start") as i64 + 1, f(c, "end") as i64 + 1);
+                    Some((shape, Rect::from_min_max(pos2(x0, lane.top()), pos2(x0 + b.width as f32, lane.bottom())), words))
+                });
+                match found {
+                    Some((shape, r, words)) => Hover { pointer: Some(shape), tip: Some((r, words)) },
+                    None => Hover { pointer: None, tip: Some((lane, "Drag across frames to make a clip: a named stretch like idle or run".into())) },
+                }
+            }
+            Region::Rows if g.rows_grid.contains(pt) => {
+                let Some(cache) = self.cache.as_ref() else { return Hover::default() };
+                let y = (pt.y - g.oy) as f64;
+                let Some(i) = row_at_y(&cache.layout, y).filter(|_| y >= 0.0 && y <= cache.layout.height) else { return Hover::default() };
+                let row = &cache.layout.rows[i];
+                let layer = match &row.kind {
+                    RowKind::Layer { layer, .. } | RowKind::Prop { layer, .. } => list(doc, "layers").get(*layer),
+                    RowKind::Folder { .. } => None,
+                };
+                let locked = layer.and_then(|l| l.get("locked")).and_then(serde_json::Value::as_bool).unwrap_or(false);
+                let spot = hit::spot_in_row(doc, row, (pt.x - g.ox) as f64, y - row.y, cw, g.detailed);
+                let row_top = g.oy + row.y as f32;
+                let cel_of = |ci: usize| layer.and_then(|l| list(l, "cels").get(ci));
+                let tip = match (&spot, layer, &row.kind) {
+                    (Spot::Handle { cel }, _, _) => cel_of(*cel).map(|c| {
+                        let right = g.fx(f(c, "start") + f(c, "length"));
+                        (Rect::from_min_size(pos2(right - hit::HANDLE_W as f32 - 1.0, row_top), vec2(hit::HANDLE_W as f32 + 1.0, row.h as f32)), "Drag to hold this drawing for longer or shorter".to_string())
+                    }),
+                    (Spot::Key { .. }, Some(l), RowKind::Layer { .. }) => cel_at(l, (((pt.x - g.ox) as f64) / cw).floor()).and_then(|ci| list(l, "cels").get(ci)).map(|c| {
+                        let start = f(c, "start");
+                        let span = if f(c, "length") > 1.0 { format!(", held for {}", geometry::hold_words(f(c, "length"))) } else { String::new() };
+                        let name = s_or_empty(c, "name");
+                        let name = if name.is_empty() { String::new() } else { format!("\"{name}\", ") };
+                        (Rect::from_min_size(pos2(g.fx(start), row_top), vec2(g.cw, row.h as f32)), format!("{}: {name}drawing at frame {}{span}. Drag the diamond to retime it, drag the block to move it, drag its end to hold it longer.", s_or_empty(l, "name"), start as i64 + 1))
+                    }),
+                    _ => None,
+                };
+                Hover { pointer: hit::spot_pointer(&spot, locked), tip }
+            }
+            _ => Hover::default(),
+        }
     }
 }

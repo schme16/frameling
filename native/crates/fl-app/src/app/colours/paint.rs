@@ -1,7 +1,9 @@
 //! What the Colours panel draws: the two boxes with their corner buttons, the row of kinds, the picker's square and strips, and the
 //! swatches. Sizes and colours are `canvas.css`'s (`.cv-wells`, `.cv-kind`, `.cv-sv`, `.cv-hue`, `.cp-alpha`, `.cv-swatch`).
 
+use crate::app::shell::tip::TipExt;
 use super::Act;
+use crate::app::shell::pointer::PointerExt;
 use crate::app::controls::{paint_checker, paint_chip, Skin};
 use crate::app::shell::icons::Icons;
 use crate::app::shell::theme::font;
@@ -70,13 +72,13 @@ pub fn wells(ui: &mut Ui, s: Skin, stack: Rect, fill: Option<&str>, stroke: Opti
     for (which, r) in order {
         let front = which == well;
         let colour = if which == "fill" { fill } else { stroke };
-        let resp = ui.interact(r, Id::unique(("well", which)), Sense::click());
+        let resp = ui.interact(r, Id::unique(("well", which)), Sense::click()).hand();
         if resp.clicked() {
             acts.push(Act::Well(if which == "fill" { "fill" } else { "stroke" }));
         }
         let name = if which == "fill" { "Fill colour" } else { "Stroke colour" };
         let words = colour.unwrap_or("none");
-        resp.on_hover_text(if front { format!("{name}: {words}. This is the one the picker and swatches change. X switches to the other.") } else { format!("{name}: {words}. Click to change this one instead (X switches).") });
+        resp.tip(if front { format!("{name}: {words}. This is the one the picker and swatches change. X switches to the other.") } else { format!("{name}: {words}. Click to change this one instead (X switches).") });
         let r = if front { Rect::from_center_size(r.center(), r.size() * 1.05) } else { r };
         let p = ui.painter().clone();
         if front {
@@ -118,14 +120,14 @@ pub fn wells(ui: &mut Ui, s: Skin, stack: Rect, fill: Option<&str>, stroke: Opti
     let swap = Rect::from_min_size(pos2(stack.right() - 17.0, stack.top() - 9.0), vec2(26.0, 26.0));
     let dflt = Rect::from_min_size(pos2(stack.left() - 9.0, stack.bottom() - 17.0), vec2(26.0, 26.0));
     for (r, id, tip, is_swap) in [(swap, "swap", "Swap fill and stroke (Shift+X)", true), (dflt, "default", "Default colours: the theme's fill and a black stroke (Shift+D)", false)] {
-        let resp = ui.interact(r, Id::unique(("well-corner", id)), Sense::click());
+        let resp = ui.interact(r, Id::unique(("well-corner", id)), Sense::click()).hand();
         if resp.hovered() {
             ui.painter().rect_filled(r, rad(s), s.pal.hover_bg);
         }
         if resp.clicked() {
             acts.push(if is_swap { Act::Swap } else { Act::Reset });
         }
-        resp.on_hover_text(tip);
+        resp.tip(tip);
         let p = ui.painter();
         if is_swap {
             swap_arrow(p, r.center(), 16.0, s.pal.text);
@@ -186,6 +188,9 @@ pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, acts: &mut Vec<Act>
         let enabled = matches!(*id, "none" | "solid");
         let on = if *id == "none" { none } else { !none && *id == "solid" };
         let resp = ui.interact(r, Id::unique(("kind", *id)), if enabled { Sense::click() } else { Sense::hover() });
+        if enabled {
+            crate::app::shell::pointer::hand(&resp);
+        }
         let p = ui.painter().clone();
         let fade = if enabled { 1.0 } else { 0.5 };
         p.rect_filled(r, rad(s), if resp.hovered() && enabled { s.pal.hover_bg } else { s.pal.panel_2 });
@@ -198,7 +203,7 @@ pub fn kinds(ui: &mut Ui, s: Skin, colour: &str, none: bool, acts: &mut Vec<Act>
         let g = layout(&p, label, font(s.look, 700, 10.0), with_alpha(if on || resp.hovered() { s.pal.text } else { s.pal.muted }, fade));
         p.galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - 4.0 - g.size().y), g, Color32::PLACEHOLDER);
         let tip = if enabled { tip.to_string() } else { format!("{tip}. Gradients come to the native app with the gradient tool.") };
-        let resp = resp.on_hover_text(tip);
+        let resp = resp.tip(tip);
         if enabled && resp.clicked() {
             if *id == "none" {
                 acts.push(Act::None);
@@ -321,7 +326,7 @@ pub fn swatch_grid(ui: &mut Ui, s: Skin, swatches: &[Value], colour: &str, has: 
             let sw = &swatches[i];
             let (hex, name, id) = (sw.get("color").and_then(Value::as_str).unwrap_or("#000000"), sw.get("name").and_then(Value::as_str).unwrap_or(""), sw.get("id").and_then(Value::as_str).unwrap_or(""));
             let on = hex.eq_ignore_ascii_case(colour);
-            let resp = ui.interact(r, Id::unique(("swatch", id)), Sense::click());
+            let resp = ui.interact(r, Id::unique(("swatch", id)), Sense::click()).hand();
             let rr = if resp.hovered() { Rect::from_center_size(r.center(), r.size() * 1.12) } else { r };
             chip_box(ui.painter(), s, rr, hex, on);
             if resp.clicked() {
@@ -331,9 +336,12 @@ pub fn swatch_grid(ui: &mut Ui, s: Skin, swatches: &[Value], colour: &str, has: 
             if resp.secondary_clicked() {
                 *open_menu = Some((id.to_string(), ui.input(|i| i.pointer.interact_pos()).unwrap_or(r.left_bottom())));
             }
-            resp.on_hover_text(format!("{name} ({hex}). Right-click to rename or remove."));
+            resp.tip(format!("{name} ({hex}). Right-click to rename or remove."));
         } else {
             let resp = ui.interact(r, Id::unique("swatch-add"), if has { Sense::hover() } else { Sense::click() });
+            if !has {
+                crate::app::shell::pointer::hand(&resp);
+            }
             let p = ui.painter();
             let fade = if has { 0.4 } else { 1.0 };
             p.rect_filled(r, rad(s), with_alpha(s.pal.raised, fade));
@@ -343,7 +351,7 @@ pub fn swatch_grid(ui: &mut Ui, s: Skin, swatches: &[Value], colour: &str, has: 
             if !has && resp.clicked() {
                 acts.push(Act::AddSwatch(colour.to_string()));
             }
-            resp.on_hover_text(if has { "This colour is already in your swatches" } else { "Add the current colour to your swatches" });
+            resp.tip(if has { "This colour is already in your swatches" } else { "Add the current colour to your swatches" });
         }
     }
 }
@@ -355,13 +363,13 @@ pub fn recent_grid(ui: &mut Ui, s: Skin, recent: &[String], colour: &str, acts: 
     for (i, hex) in recent.iter().enumerate() {
         let r = Rect::from_min_size(area.min + vec2((i % per) as f32 * (SW + SW_GAP), (i / per) as f32 * (SW + SW_GAP)), vec2(SW, SW));
         let on = hex.eq_ignore_ascii_case(colour);
-        let resp = ui.interact(r, Id::unique(("recent", i)), Sense::click());
+        let resp = ui.interact(r, Id::unique(("recent", i)), Sense::click()).hand();
         let rr = if resp.hovered() { Rect::from_center_size(r.center(), r.size() * 1.12) } else { r };
         chip_box(ui.painter(), s, rr, hex, on);
         if resp.clicked() {
             acts.push(Act::Colour(hex.clone()));
         }
-        resp.on_hover_text(hex.as_str());
+        resp.tip(hex.as_str());
     }
 }
 

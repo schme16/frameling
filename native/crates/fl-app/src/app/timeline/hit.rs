@@ -235,3 +235,31 @@ mod tests {
         assert_eq!(marker_w(400.0), 150.0);
     }
 }
+
+/// The pointer's shape over a spot in a row (the `cursor:` rules of `.tl-cel`, `.tl-cel-handle`, `.tl-dkey-cell`, `.tl-fxdot` and
+/// `.tl-pkey`): an open hand over a drawing, left and right arrows over a hold's end or a key, and the no-entry sign over a drawing
+/// on a locked layer. The empty row keeps the arrow.
+pub fn spot_pointer(spot: &Spot, locked: bool) -> Option<crate::app::shell::pointer::Pointer> {
+    use crate::app::shell::pointer::Pointer;
+    match spot {
+        Spot::Key { .. } | Spot::Handle { .. } => Some(Pointer::EwResize),
+        Spot::Cel { .. } => Some(if locked { Pointer::NotAllowed } else { Pointer::Grab }),
+        Spot::Empty => None,
+    }
+}
+
+#[cfg(test)]
+mod pointer_tests {
+    use super::*;
+    use crate::app::shell::pointer::Pointer;
+
+    #[test]
+    fn each_spot_has_the_shape_the_css_gives_it() {
+        assert_eq!(spot_pointer(&Spot::Cel { cel: 0 }, false), Some(Pointer::Grab));
+        assert_eq!(spot_pointer(&Spot::Cel { cel: 0 }, true), Some(Pointer::NotAllowed));
+        assert_eq!(spot_pointer(&Spot::Handle { cel: 0 }, false), Some(Pointer::EwResize));
+        assert_eq!(spot_pointer(&Spot::Handle { cel: 0 }, true), Some(Pointer::EwResize));
+        assert_eq!(spot_pointer(&Spot::Key { r#ref: "k".into(), frame: 1.0 }, false), Some(Pointer::EwResize));
+        assert_eq!(spot_pointer(&Spot::Empty, false), None);
+    }
+}

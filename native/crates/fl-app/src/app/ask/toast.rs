@@ -3,6 +3,7 @@
 //! and stack newest at the bottom.
 
 use egui::{Area, Color32, Context, CursorIcon, Id, Order, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
+use crate::app::shell::pointer::PointerExt;
 
 use super::{Kind, Queue, Toast};
 use crate::app::prefs::widgets::cr;
@@ -84,7 +85,7 @@ pub fn show(ctx: &Context, q: &Queue, pal: &Palette, look: Look, icons: &mut Ico
             let acts: Vec<&super::Action> = [&t.action, &t.decline].into_iter().flatten().collect();
             for (a, (label, w)) in acts.iter().zip(&part.btns) {
                 let br = Rect::from_min_size(pos2(x, cy - 13.0), vec2(*w, 26.0));
-                let resp = ui.interact(br, Id::unique(("toast-act", t.id, label.as_str())), Sense::click());
+                let resp = ui.interact(br, Id::unique(("toast-act", t.id, label.as_str())), Sense::click()).hand();
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
@@ -97,7 +98,7 @@ pub fn show(ctx: &Context, q: &Queue, pal: &Palette, look: Look, icons: &mut Ico
                 x += w + 10.0;
             }
             let xr = Rect::from_center_size(pos2(r.right() - 1.0 - 8.0 - 12.0, cy), vec2(24.0, 24.0));
-            let xresp = ui.interact(xr, Id::unique(("toast-x", t.id)), Sense::click());
+            let xresp = ui.interact(xr, Id::unique(("toast-x", t.id)), Sense::click()).hand();
             if xresp.hovered() {
                 p.rect_filled(xr, cr(m.radius_small), pal.hover_bg);
                 ui.ctx().set_cursor_icon(CursorIcon::PointingHand);

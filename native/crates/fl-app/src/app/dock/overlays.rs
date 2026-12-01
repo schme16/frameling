@@ -22,7 +22,6 @@ impl Dock {
         self.picker(ctx, env, skin);
         self.draw_floats(ctx, env, skin);
         self.draw_toast(ctx, env.shell, skin);
-        self.draw_tip(ctx, skin);
         self.save_if_due(env.shell);
     }
 
@@ -100,16 +99,8 @@ impl Dock {
         let pal = &skin.pal;
         let mut picked = None;
         let mut close = false;
-        let rows_h: f32 = menu.items.iter().map(|e| match e {
-            Entry::Item { why, .. } => 30.0 + if why.is_some() { 14.0 } else { 0.0 },
-            Entry::Sep => 11.0,
-            Entry::Heading(_) => 24.0,
-        }).sum();
-        let screen = ctx.content_rect();
-        let at = pos2(menu.at.x.min(screen.right() - 250.0).max(6.0), menu.at.y.min(screen.bottom() - rows_h - 14.0).max(6.0));
-        let area = Area::new(Id::new("dock-context-menu")).order(Order::Foreground).fixed_pos(at).show(ctx, |ui| {
-            egui::Frame::NONE.fill(pal.raised).stroke(Stroke::new(1.0, pal.line)).corner_radius(cr(skin.m.radius_small)).inner_margin(egui::Margin::same(6)).shadow(pal.shadow.egui()).show(ui, |ui| {
-                ui.set_min_width(230.0);
+        let area = crate::app::shell::popup::show(ctx, Id::unique("dock-context-menu"), crate::app::shell::popup::Anchor::At(menu.at), pal, crate::app::shell::popup::Style { radius: skin.m.radius_small, margin: 6, min_width: 230.0, fill: None }, |ui| {
+            {
                 for e in &menu.items {
                     match e {
                         Entry::Sep => {
@@ -124,6 +115,9 @@ impl Dock {
                         Entry::Item { label, act, disabled, why } => {
                             let h = 30.0 + if why.is_some() { 14.0 } else { 0.0 };
                             let (r, resp) = ui.allocate_exact_size(vec2(230.0, h), if *disabled { Sense::hover() } else { Sense::click() });
+                            if !*disabled {
+                                crate::app::shell::pointer::hand(&resp);
+                            }
                             if resp.hovered() && !*disabled {
                                 ui.painter().rect_filled(r, cr(skin.m.radius_small - 2.0), pal.hover_bg);
                             }
@@ -142,13 +136,14 @@ impl Dock {
                         }
                     }
                 }
-            });
+            }
         });
         let pressed_out = ctx.input(|i| i.pointer.any_pressed()) && ctx.input(|i| i.pointer.interact_pos()).is_some_and(|p| !area.response.rect.contains(p));
         if pressed_out || ctx.input(|i| i.key_pressed(Key::Escape)) {
             close = true;
         }
         if close {
+            crate::app::shell::popup::forget(ctx, Id::unique("dock-context-menu"));
             self.st.menu = None;
         }
         if let Some(a) = picked {
@@ -281,6 +276,7 @@ impl Dock {
                             let h = 12.0 + 16.0 + blurb_g.size().y + when_g.as_ref().map_or(0.0, |g| g.size().y + 2.0);
                             let _ = bg;
                             let (r, resp) = ui.allocate_exact_size(vec2(rw, h), Sense::click());
+                            crate::app::shell::pointer::hand(&resp);
                             if resp.hovered() {
                                 ui.painter().rect_filled(r, cr(skin.m.radius_small), pal.hover_bg);
                             }

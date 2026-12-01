@@ -56,6 +56,9 @@ mod testutil;
 
 use crate::app::canvas::playback;
 use crate::app::shell::commands::{CommandTable, Handler};
+use crate::app::shell::pointer::{self, Pointer, PointerExt};
+use crate::app::shell::popup;
+use crate::app::shell::tip::TipExt;
 use fl_doc::jv::{f, list, s, s_or_empty};
 use fl_doc::store::{Store, UiPatch};
 use grid::GridCtx;
@@ -542,6 +545,21 @@ impl TimelinePanel {
                 None => {}
             }
         }
+        // The pointer's shape over the frames area, unless a menu or something over it has the pointer.
+        if let Some(pt) = hover.or(pos).filter(|p| (p.y < rows_top && p.x >= grid_left) || rows_grid.contains(*p)) {
+            let free = self.pop == Pop::None && !self.side.blocks() && !self.ge_menu_open() && ctx.layer_id_at(pt).is_none_or(|l| l == ui.layer_id());
+            if free {
+                let hv = self.ge_hover(env, ui, store, ggeo, pt);
+                if let Some(shape) = hv.pointer {
+                    pointer::set(&ctx, shape);
+                }
+                if let Some((rect, words)) = hv.tip {
+                    ui.interact(rect.intersect(rows_grid.union(Rect::from_min_max(pos2(grid_left, body.top()), pos2(rows_grid.right(), rows_top)))), ui.scope_id().with(("tl-grid-tip", rect.min.x as i32, rect.min.y as i32)), Sense::hover()).tip(words);
+                }
+            }
+        } else if matches!(self.drag, Some(Drag::Pan { .. })) {
+            pointer::set(&ctx, Pointer::Grabbing);
+        }
         if released || (!down && !pressed) {
             if matches!(self.drag, Some(Drag::Edit)) {
                 if let Some(pt) = pos.or(hover) {
@@ -610,7 +628,12 @@ impl TimelinePanel {
         for b in btns {
             let id = ui.scope_id().with(("tl-corner", b.id.as_str()));
             let off = layers::corner_off(store.doc(), active_id.as_deref(), &b.id);
-            let resp = a11y::button(ui.interact(b.rect, id, if off.is_some() { Sense::hover() } else { Sense::click() }).on_hover_text(off.clone().map_or_else(|| b.tip.clone(), str::to_string)), b.tip.clone());
+            let raw = ui.interact(b.rect, id, if off.is_some() { Sense::hover() } else { Sense::click() });
+            let raw = match &off {
+                Some(why) => raw.tip(*why),
+                None => raw.tip_cmd(b.cmd.unwrap_or(""), b.tip.clone()).hand(),
+            };
+            let resp = a11y::button(raw, b.tip.clone());
             if resp.clicked() && !self.side.blocks() {
                 if let Some(cmd) = b.cmd {
                     env.requests.push(cmd.to_string());
@@ -675,7 +698,8 @@ impl TimelinePanel {
         }
     }
 
-    /// The pop-ups: onion skin settings, the hold menu and the "more" menu.
+    /// The pop-ups: onion skin settings, the hold menu and the "more" menu. Each opens where it was asked for and is never cut off
+    /// (`shell/popup.rs`).
     fn popups(&mut self, ctx: &egui::Context, env: &mut Env, store: &mut Store) {
         let at = match self.pop {
             Pop::None => return,
@@ -683,43 +707,61 @@ impl TimelinePanel {
         };
         let kind = self.pop;
         let mut close = false;
-        let area = egui::Area::new(egui::Id::unique("tl-popup")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_min_width(220.0);
-                match kind {
-                    Pop::Onion(_) => onion_popup(ui, store),
-                    Pop::Hold(_) => {
-                        ui.label(egui::RichText::new("Hold for").strong());
-                        for (n, words) in [(1, "on ones"), (2, "on twos"), (3, "on threes"), (4, "on fours")] {
-                            if ui.button(format!("{n} frame{}  ({words})", if n == 1 { "" } else { "s" })).clicked() {
-                                env.requests.push(format!("timeline.hold{n}"));
-                                close = true;
-                            }
-                        }
+        let pal = env.pal;
+        let m = env.look.metrics();
+        let held = header::hold_of(store.doc(), store.ui());
+        let id = egui::Id::unique(("tl-popup", match kind { Pop::Onion(_) => 0, Pop::Hold(_) => 1, _ => 2 }));
+        let style = popup::Style { radius: m.radius, margin: if matches!(kind, Pop::Hold(_)) { 10 } else { 8 }, min_width: if matches!(kind, Pop::Hold(_)) { 180.0 } else { 220.0 }, fill: None };
+        let area = popup::show(ctx, id, popup::Anchor::At(at), pal, style, |ui| match kind {
+            Pop::Onion(_) => onion_popup(ui, store),
+            Pop::Hold(_) => {
+                ui.label(egui::RichText::new("Hold for").strong());
+                ui.add_space(2.0);
+                for (n, words) in [(1usize, "on ones"), (2, "on twos"), (3, "on threes"), (4, "on fours")] {
+                    let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width().max(180.0), 28.0), Sense::click());
+                    let resp = resp.hand();
+                    let picked = held == Some(n as f64);
+                    if picked {
+                        ui.painter().rect_filled(r, env.radius(), pal.chosen_bg);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(r, env.radius(), pal.hover_bg);
                     }
-                    Pop::More(_) => {
-                        for (cmd, words) in header::overflow_commands(self.header.level) {
-                            let on = match cmd {
-                                "timeline.togglePingPong" => store.ui().ping_pong == Some(true),
-                                "view.cleanTimeline" => self.clean,
-                                "timeline.toggleOnion" => store.ui().onion.enabled,
-                                _ => false,
-                            };
-                            if ui.add(egui::Button::new(words).selected(on)).clicked() {
-                                if cmd == "view.cleanTimeline" {
-                                    self.clean = !self.clean;
-                                } else if cmd == "timeline.zoomFit" {
-                                    self.zoom_fit(f(store.doc(), "length"));
-                                } else {
-                                    env.requests.push(cmd.to_string());
-                                }
-                                close = true;
-                            }
-                        }
+                    let fg = if picked { pal.chosen_fg } else { pal.text };
+                    let soft = if picked { pal.chosen_fg } else { pal.muted };
+                    let num = ui.painter().layout_no_wrap(n.to_string(), env.font(700, env.small()), fg);
+                    let rest = ui.painter().layout_no_wrap(format!(" frame{}", if n == 1 { "" } else { "s" }), env.font(400, env.small()), fg);
+                    let right = ui.painter().layout_no_wrap(words.to_string(), env.font(400, env.small()), soft);
+                    let y = r.center().y;
+                    ui.painter().galley(pos2(r.left() + 8.0, y - num.size().y / 2.0), num.clone(), egui::Color32::PLACEHOLDER);
+                    ui.painter().galley(pos2(r.left() + 8.0 + num.size().x, y - rest.size().y / 2.0), rest, egui::Color32::PLACEHOLDER);
+                    ui.painter().galley(pos2(r.right() - 8.0 - right.size().x, y - right.size().y / 2.0), right, egui::Color32::PLACEHOLDER);
+                    if resp.clicked() {
+                        env.requests.push(format!("timeline.hold{n}"));
+                        close = true;
                     }
-                    Pop::None => {}
                 }
-            });
+            }
+            Pop::More(_) => {
+                for (cmd, words) in header::overflow_commands(self.header.level) {
+                    let on = match cmd {
+                        "timeline.togglePingPong" => store.ui().ping_pong == Some(true),
+                        "view.cleanTimeline" => self.clean,
+                        "timeline.toggleOnion" => store.ui().onion.enabled,
+                        _ => false,
+                    };
+                    if ui.add(egui::Button::new(words).selected(on)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        if cmd == "view.cleanTimeline" {
+                            self.clean = !self.clean;
+                        } else if cmd == "timeline.zoomFit" {
+                            self.zoom_fit(f(store.doc(), "length"));
+                        } else {
+                            env.requests.push(cmd.to_string());
+                        }
+                        close = true;
+                    }
+                }
+            }
+            Pop::None => {}
         });
         // A press outside shuts it.
         if ctx.input(|i| i.pointer.any_pressed()) {
@@ -730,6 +772,7 @@ impl TimelinePanel {
             }
         }
         if close {
+            popup::forget(ctx, id);
             self.pop = Pop::None;
         }
     }
@@ -801,7 +844,7 @@ fn paint_card(env: &mut Env, ui: &mut Ui, rect: Rect) {
     p.text(pos2(c.x - 140.0, c.y - 9.0), Align2::LEFT_CENTER, "This drawing is a still picture.", env.font(700, env.small() + 1.0), pal.text);
     p.text(pos2(c.x - 140.0, c.y + 9.0), Align2::LEFT_CENTER, "Add animation to give it frames, a timeline, playback and onion skin.", env.font(400, env.small()), pal.muted);
     let b = Rect::from_center_size(pos2(c.x + 230.0, c.y), vec2(110.0, 30.0));
-    let resp = a11y::button(ui.interact(b, ui.scope_id().with("tl-add-animation"), Sense::click()), "Add animation");
+    let resp = a11y::button(ui.interact(b, ui.scope_id().with("tl-add-animation"), Sense::click()).hand(), "Add animation");
     p.rect_filled(b, env.radius(), if resp.hovered() { pal.accent } else { pal.chosen_bg });
     p.text(b.center(), Align2::CENTER_CENTER, "Add animation", env.font(700, env.small()), pal.chosen_fg);
     if resp.clicked() {

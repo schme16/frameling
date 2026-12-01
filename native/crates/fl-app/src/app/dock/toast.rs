@@ -3,6 +3,7 @@
 //! that need one.
 
 use std::time::{Duration, Instant};
+use crate::app::shell::pointer::PointerExt;
 
 use egui::{Area, Color32, Context, Id, Order, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
@@ -67,12 +68,12 @@ impl Dock {
             p.galley(pos2(x, r.center().y - text.size().y / 2.0), text.clone(), Color32::PLACEHOLDER);
             x += text.size().x + 10.0;
             let br = Rect::from_min_size(pos2(x, r.center().y - 13.0), vec2(btn_w, 26.0));
-            let resp = ui.interact(br, Id::new("dock-toast-action"), Sense::click());
+            let resp = ui.interact(br, Id::new("dock-toast-action"), Sense::click()).hand();
             p.rect_filled(br, cr(13.0), if resp.hovered() { pal.sunny_deep } else { pal.chosen_bg });
             p.galley(br.center() - label.size() / 2.0, label.clone(), Color32::PLACEHOLDER);
             pressed = resp.clicked();
             let xr = Rect::from_min_size(pos2(br.right() + 8.0, r.center().y - 12.0), vec2(24.0, 24.0));
-            let xresp = ui.interact(xr, Id::new("dock-toast-x"), Sense::click());
+            let xresp = ui.interact(xr, Id::new("dock-toast-x"), Sense::click()).hand();
             if xresp.hovered() {
                 p.circle_filled(xr.center(), 12.0, pal.hover_bg);
             }

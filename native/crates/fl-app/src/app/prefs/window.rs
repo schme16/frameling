@@ -3,6 +3,7 @@
 //! palette), hands it the preferences to change, and applies what changed. A page lives in its own file.
 
 use std::rc::Rc;
+use crate::app::shell::pointer::PointerExt;
 use std::time::Instant;
 
 use egui::{Align2, Area, Color32, Context, Id, Key, Modifiers, Order, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
@@ -242,7 +243,7 @@ impl Window {
             p.galley(pos2(head.left() + 20.0, head.center().y - t.size().y / 2.0), t, Color32::PLACEHOLDER);
             p.line_segment([pos2(head.left() + 1.0, head.bottom()), pos2(head.right() - 1.0, head.bottom())], Stroke::new(1.0, pal.line_soft));
             let close = Rect::from_center_size(pos2(head.right() - 14.0 - 15.0, head.center().y), vec2(30.0, 30.0));
-            let cr_ = ui.interact(close, Id::unique("prefs-close"), Sense::click());
+            let cr_ = ui.interact(close, Id::unique("prefs-close"), Sense::click()).hand();
             if cr_.hovered() {
                 p.rect_filled(close, cr(metrics.radius_small), pal.hover_bg);
                 ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
@@ -293,7 +294,7 @@ impl Window {
             let mut y = nav.top() + 12.0;
             for info in PAGES {
                 let r = Rect::from_min_size(pos2(nav.left() + 12.0, y), vec2(nav.width() - 24.0, 34.0));
-                let resp = ui.interact(r, Id::unique(("prefs-tab", info.id)), Sense::click());
+                let resp = ui.interact(r, Id::unique(("prefs-tab", info.id)), Sense::click()).hand();
                 let chosen = self.page == info.page;
                 if chosen {
                     p.rect_filled(r, cr(metrics.radius_small), pal.chosen_bg);

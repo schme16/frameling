@@ -82,6 +82,22 @@ impl Rig {
         }
     }
 
+    /// The pointer's shape after resting over a point for a frame or two.
+    fn cursor_at(&mut self, p: egui::Pos2) -> egui::CursorIcon {
+        self.frame(vec![Event::PointerMoved(p)]);
+        let mut input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 600.0))), ..Default::default() };
+        self.time += 0.016;
+        input.time = Some(self.time);
+        let mut requests = Vec::new();
+        let (pal, icons) = (&self.pal, &mut self.icons);
+        let (panel, store) = (&mut self.panel, &mut self.store);
+        let out = self.ctx.run_ui(input, |ui| {
+            let mut env = Env { pal, look: Look::Cosy, icons, requests: &mut requests };
+            panel.ui(ui, store, &mut env);
+        });
+        out.platform_output.cursor_icon
+    }
+
     fn button(&mut self, p: egui::Pos2, pressed: bool, alt: bool) {
         let modifiers = Modifiers { alt, ..Default::default() };
         self.frame(vec![Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers }]);
@@ -198,4 +214,16 @@ fn double_clicking_a_marker_opens_its_name_and_a_right_click_opens_a_menu() {
     rig.frame(vec![Event::PointerButton { pos: q, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::default() }]);
     rig.frame(vec![Event::PointerButton { pos: q, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::default() }]);
     assert!(rig.panel.ge_menu_open(), "a right click on a drawing opens its menu");
+}
+
+#[test]
+fn the_pointer_takes_the_shape_todays_css_gives_each_part() {
+    use egui::CursorIcon::*;
+    let mut rig = Rig::new();
+    // A drawing is an open hand, its end and the length handle are left-right arrows, the ruler is a pointer, the empty row the arrow.
+    assert_eq!(rig.cursor_at(pos2(fx(1.5), row_y(1))), Grab);
+    assert_eq!(rig.cursor_at(pos2(fx(6.0) - 3.0, row_y(1))), ResizeHorizontal);
+    assert_eq!(rig.cursor_at(pos2(fx(24.0), RULER_Y)), ResizeHorizontal);
+    assert_eq!(rig.cursor_at(pos2(fx(8.0), RULER_Y)), PointingHand);
+    assert_eq!(rig.cursor_at(pos2(fx(14.0), row_y(1))), Default);
 }
