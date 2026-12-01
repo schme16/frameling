@@ -20,20 +20,6 @@ pub struct RecentFile {
     pub missing: bool,
 }
 
-impl RecentFile {
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn to_json(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("path".into(), json!(self.path));
-        m.insert("name".into(), json!(self.name));
-        m.insert("openedAt".into(), ms(self.opened_at));
-        if self.missing {
-            m.insert("missing".into(), json!(true));
-        }
-        Value::Object(m)
-    }
-}
-
 /// What `files.json` holds: the entries as they were written (so a field a newer version added is not lost), and the folder.
 #[derive(Clone, Debug, Default)]
 struct Saved {

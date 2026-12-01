@@ -1,0 +1,5 @@
+long-menu-<theme>-side-by-side.png: right-click on a drawing on the bottom layer, Electron then native; the menu is taller than the room below, both pin to the window's bottom edge, and native now has the key caps and the tick on the held-for choice.
+tip-header-<theme>-side-by-side.png: resting on the timeline's Back one frame button, Electron then native; same name, same key in brackets, same wait, tip above the button.
+tip-layer-buttons-<theme>-side-by-side.png: resting on the New vector layer button, Electron then native; the long name wraps the same way.
+pointers-<theme>-side-by-side.mp4: the real pointer (Electron left, native right) over the first-frame button, the ruler, a key, a hold's end, the splitter above the timeline, the splitter beside the panels, a layer name and a drawing: hand, left-right arrows and the two splitter shapes in both apps.
+Made by native/scripts/ui-polish-ab.sh <dark|light> brand/ab/native-ui-polish.

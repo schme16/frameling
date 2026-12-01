@@ -10,7 +10,9 @@ mod recent;
 
 pub use recent::Recent;
 
+use crate::app::shell::tip::TipExt;
 use crate::app::controls::{self, Skin};
+use crate::app::shell::pointer::{Pointer, PointerExt};
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::shell::theme::font;
@@ -178,7 +180,7 @@ impl ColoursPanel {
         ui.add_space(GAP + 4.0);
         let word = if animated { "Recolour the whole animation..." } else { "Recolour the whole drawing..." };
         let r = controls::button(ui, s, "colours-recolour", word, false, true);
-        r.on_hover_text("Swap one colour for another everywhere, on every frame and every layer, vector and pixel (palette swap). This window is not in the native app yet.");
+        r.tip("Swap one colour for another everywhere, on every frame and every layer, vector and pixel (palette swap). This window is not in the native app yet.");
         self.swatch_menu(ui, s, acts);
     }
 
@@ -196,7 +198,7 @@ impl ColoursPanel {
         let id = Id::unique("colours-picker");
         // The square.
         let (sq, _) = ui.allocate_exact_size(vec2(w, 128.0), Sense::hover());
-        let resp = ui.interact(sq, id.with("sv"), Sense::click_and_drag());
+        let resp = ui.interact(sq, id.with("sv"), Sense::click_and_drag()).pointer(Pointer::Crosshair);
         let mut sent: Option<String> = None;
         let mut ended = false;
         if resp.drag_started() || resp.dragged() || resp.clicked() {
@@ -223,7 +225,7 @@ impl ColoursPanel {
         ui.add_space(10.0);
         // The hue strip.
         let (hr, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
-        let resp = ui.interact(hr.expand2(vec2(0.0, 3.0)), id.with("hue"), Sense::click_and_drag());
+        let resp = ui.interact(hr.expand2(vec2(0.0, 3.0)), id.with("hue"), Sense::click_and_drag()).hand();
         if resp.drag_started() || resp.dragged() || resp.clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
                 sent = Some(picker.drag_hue(((p.x - hr.left()) / hr.width()).clamp(0.0, 1.0) as f64, byte, alpha));
@@ -254,7 +256,7 @@ impl ColoursPanel {
             p.galley(pos2(or.left(), or.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
         }
         let strip = Rect::from_min_max(pos2(or.left() + label_w + 6.0, or.center().y - 7.0), pos2(or.right() - box_w - 8.0, or.center().y + 7.0));
-        let resp = ui.interact(strip.expand2(vec2(0.0, 4.0)), id.with("opacity"), Sense::click_and_drag());
+        let resp = ui.interact(strip.expand2(vec2(0.0, 4.0)), id.with("opacity"), Sense::click_and_drag()).hand();
         if resp.drag_started() || resp.dragged() || resp.clicked() {
             if let Some(p) = resp.interact_pointer_pos() {
                 sent = Some(picker.drag_opacity(((p.x - strip.left()) / strip.width()).clamp(0.0, 1.0) as f64));
@@ -363,7 +365,7 @@ impl ColoursPanel {
         }
         // The eyedropper: picks the Eyedropper tool (key I).
         let on = tool == "eyedropper";
-        let resp = ui.interact(eye, id.with("eye"), Sense::click());
+        let resp = ui.interact(eye, id.with("eye"), Sense::click()).hand();
         {
             let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
             let p = ui.painter();
@@ -372,7 +374,7 @@ impl ColoursPanel {
         }
         let ink = if on { s.pal.chosen_fg } else { s.pal.text };
         let tip = "Pick a colour from the drawing. This switches to the Eyedropper tool: click any colour you can see, then pick your drawing tool again.";
-        resp.clone().on_hover_text(tip);
+        resp.clone().tip(tip);
         if resp.clicked() {
             acts.push(Act::Eyedropper);
         }
@@ -389,7 +391,8 @@ impl ColoursPanel {
     fn swatch_menu(&mut self, ui: &mut Ui, s: Skin, acts: &mut Vec<Act>) {
         let Some(m) = self.menu.as_mut() else { return };
         let mut close = false;
-        let area = egui::Area::new(Id::unique("swatch-menu")).order(egui::Order::Foreground).fixed_pos(m.at).constrain(true).show(ui.ctx(), |ui| {
+        let spot = crate::app::shell::place::place_at(m.at, vec2(190.0, 104.0), ui.ctx().content_rect(), crate::app::shell::place::EDGE).rect;
+        let area = egui::Area::new(Id::unique("swatch-menu")).order(egui::Order::Foreground).fixed_pos(spot.min).show(ui.ctx(), |ui| {
             let (r, _) = ui.allocate_exact_size(vec2(190.0, 104.0), Sense::hover());
             ui.painter().rect_filled(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.raised);
             ui.painter().rect_stroke(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
@@ -402,7 +405,7 @@ impl ColoursPanel {
             }
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let rm = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 64.0), vec2(170.0, 30.0));
-            let rr = ui.interact(rm, Id::unique("swatch-remove"), Sense::click());
+            let rr = ui.interact(rm, Id::unique("swatch-remove"), Sense::click()).hand();
             if rr.hovered() {
                 ui.painter().rect_filled(rm, CornerRadius::same(4), s.pal.hover_bg);
             }

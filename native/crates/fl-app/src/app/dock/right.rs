@@ -6,6 +6,7 @@
 //! Stacked groups share this one rail: each group has a heading in it, and the content area beside it is split the same way.
 
 use std::collections::HashSet;
+use crate::app::shell::pointer::PointerExt;
 
 use egui::epaint::text::{LayoutJob, TextFormat};
 use egui::{Color32, Id, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
@@ -159,7 +160,7 @@ impl Dock {
         ui.painter().line_segment([pos2(head.left(), head.top()), pos2(head.right(), head.top())], Stroke::new(1.0, pal.line_soft));
         let help_r = Rect::from_center_size(pos2(head.right() - 6.0 - 12.0, head.center().y), vec2(24.0, 24.0));
         let toggle = Rect::from_min_max(pos2(head.left() + 4.0, head.top() + 1.0), pos2(help_r.left() - 2.0, head.bottom()));
-        let resp = ui.interact(toggle, Id::new(("rd-sec", id)), Sense::click_and_drag());
+        let resp = ui.interact(toggle, Id::new(("rd-sec", id)), Sense::click_and_drag()).hand();
         if resp.hovered() {
             ui.painter().rect_filled(toggle, cr(skin.m.radius_small), pal.hover_bg);
         }
@@ -279,7 +280,7 @@ impl Dock {
             }
             drawn.push((id.to_string(), to_r(r.translate(this.st.cur_origin))));
             let on = chosen_of(p).as_deref() == Some(id);
-            let resp = ui.interact(r, Id::new(("rd-item", id)), Sense::click_and_drag());
+            let resp = ui.interact(r, Id::new(("rd-item", id)), Sense::click_and_drag()).hand();
             let is_drag = dragged.as_deref() == Some(id);
             let hov = resp.hovered() && dragged.is_none();
             let (bg, fg) = if on { (Some(pal.chosen_bg), pal.chosen_fg) } else if hov { (Some(pal.hover_bg), pal.text) } else { (None, pal.muted) };
@@ -370,7 +371,7 @@ impl Dock {
         let ph = 7.0 + 18.0 + 3.0 + 12.0 + 6.0;
         let pb = Rect::from_min_size(pos2(inner.left(), fold.top() - 2.0 - ph), vec2(w, ph));
         let open = self.shared.picker.get();
-        let resp = ui.interact(pb, Id::new("dock-panels-button"), Sense::click());
+        let resp = ui.interact(pb, Id::new("dock-panels-button"), Sense::click()).hand();
         if open || resp.hovered() {
             ui.painter().rect_filled(pb, cr(if cosy { m.radius_small } else { 2.0 }), if open { with_alpha(pal.accent, 0.22) } else { pal.hover_bg });
         }
@@ -415,7 +416,7 @@ impl Dock {
     /// A small round-cornered icon button; true when pressed.
     #[allow(clippy::too_many_arguments)]
     pub fn icon_btn(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, rect: Rect, icon: &str, size: f32, tip: &str, id: Id) -> bool {
-        let resp = ui.interact(rect, id, Sense::click());
+        let resp = ui.interact(rect, id, Sense::click()).hand();
         if resp.hovered() {
             ui.painter().rect_filled(rect, cr(skin.m.radius_small), skin.pal.hover_bg);
         }

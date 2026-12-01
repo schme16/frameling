@@ -30,7 +30,7 @@ python3 - "$FRAMELING_CONFIG_DIR/shell.json" "${THEME:-dark}" "${LOOK:-cosy}" "$
 import json, os, sys
 path, theme, look, more = sys.argv[1:5]
 d = json.load(open(path)) if os.path.exists(path) else {}
-d.update(theme=theme, look=look)
+d.update(theme=theme, look=look, showWelcome=False)
 d.update(json.loads(more))
 json.dump(d, open(path, "w"))
 PY

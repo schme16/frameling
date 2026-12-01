@@ -1,7 +1,9 @@
 //! The docked zones (`DockView.tsx`, `DockGroup.tsx` and the `.ui-zone`, `.ui-tab*` and splitter rules of `ui.css`): a box for each of
 //! the four sides, its groups of tabs, the tab bar over each, and the lines you pull to change a size.
 
-use egui::{Color32, CornerRadius, CursorIcon, Id, Key, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
+use crate::app::shell::pointer::Pointer;
+use crate::app::shell::pointer::PointerExt;
+use egui::{Color32, CornerRadius, Id, Key, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use super::drag::{AreaInfo, DragKind, PlaceAt, StripInfo, drop_index_for, split_for};
 use super::fit::{FitMode, NAMED_PANELS, TabFitInput, fit_tabs};
@@ -178,8 +180,10 @@ impl Dock {
         if resp.hovered() && !resp.dragged() {
             self.tip(ui, &resp, "Share the room", Some("Drag to give one group more room, or press an arrow key. Double-click to share it evenly."), &[]);
         }
+        if resp.hovered() || resp.dragged() {
+            crate::app::shell::pointer::set(ui.ctx(), if across { Pointer::ColResize } else { Pointer::RowResize });
+        }
         if resp.hovered() || resp.dragged() || resp.has_focus() {
-            ui.ctx().set_cursor_icon(if across { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical });
             let c = grab.center();
             let r = if across { Rect::from_center_size(c, vec2(3.0, 44.0)) } else { Rect::from_center_size(c, vec2(44.0, 3.0)) };
             ui.painter().rect_filled(r, cr(3.0), skin.pal.sunny);
@@ -242,8 +246,10 @@ impl Dock {
             if resp.hovered() && !resp.dragged() {
                 self.tip(ui, &resp, &format!("Resize the {} panels", z.name()), Some("Drag to make the side bigger or smaller, or press an arrow key. Double-click for the usual size."), &[]);
             }
+            if resp.hovered() || resp.dragged() {
+                crate::app::shell::pointer::set(ui.ctx(), if vertical { Pointer::ColResize } else { Pointer::RowResize });
+            }
             if resp.hovered() || resp.dragged() || resp.has_focus() {
-                ui.ctx().set_cursor_icon(if vertical { CursorIcon::ResizeHorizontal } else { CursorIcon::ResizeVertical });
                 let grip = if skin.look == Look::Crisp { if vertical { Rect::from_center_size(r.center(), vec2(2.0, r.height())) } else { Rect::from_center_size(r.center(), vec2(r.width(), 2.0)) } } else if vertical { Rect::from_center_size(r.center(), vec2(3.0, 44.0)) } else { Rect::from_center_size(r.center(), vec2(44.0, 3.0)) };
                 ui.painter().rect_filled(grip, cr(if skin.look == Look::Crisp { 0.0 } else { 3.0 }), skin.pal.sunny);
             }
@@ -294,7 +300,7 @@ impl Dock {
         for id in tabs {
             let r = Rect::from_center_size(pos2(rect.center().x, y + 16.0), vec2(32.0, 32.0));
             y += 36.0;
-            let resp = ui.interact(r, Id::new(("dock-rail-tab", &id)), Sense::click());
+            let resp = ui.interact(r, Id::new(("dock-rail-tab", &id)), Sense::click()).hand();
             let on = active.as_deref() == Some(id.as_str());
             if on || resp.hovered() {
                 ui.painter().rect_filled(r, cr(skin.m.radius_small), if on { skin.pal.chosen_bg } else { skin.pal.hover_bg });
@@ -315,7 +321,7 @@ impl Dock {
 
     #[allow(clippy::too_many_arguments)]
     fn icon_button(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, rect: Rect, icon: &str, size: f32, tip: &str, id: Id) -> bool {
-        let resp = ui.interact(rect, id, Sense::click());
+        let resp = ui.interact(rect, id, Sense::click()).hand();
         if resp.hovered() {
             ui.painter().rect_filled(rect, cr(skin.m.radius_small), skin.pal.hover_bg);
         }
@@ -383,7 +389,7 @@ impl Dock {
             let tab = Rect::from_min_size(pos2(x, top), vec2(w, tab_h));
             x += w + 2.0;
             drawn.push((id.clone(), tab));
-            let resp = ui.interact(tab, Id::new(("dock-tab", id)), Sense::click_and_drag());
+            let resp = ui.interact(tab, Id::new(("dock-tab", id)), Sense::click_and_drag()).hand();
             let chosen = on && !collapsed;
             let hov = resp.hovered() && dragged.is_none();
             let (bg, fg) = if chosen { (Some(skin.pal.chosen_bg), skin.pal.chosen_fg) } else if hov { (Some(skin.pal.hover_bg), skin.pal.text) } else { (None, skin.pal.muted) };
@@ -411,7 +417,7 @@ impl Dock {
             let mut closed = false;
             if chosen {
                 let cb = Rect::from_center_size(pos2(tab.right() - 5.0 - 9.0, tab.center().y), vec2(18.0, 18.0));
-                let cresp = ui.interact(cb, Id::new(("dock-tab-close", id)), Sense::click());
+                let cresp = ui.interact(cb, Id::new(("dock-tab-close", id)), Sense::click()).hand();
                 if cresp.hovered() {
                     ui.painter().circle_filled(cb.center(), 9.0, with_alpha(fg, 0.18));
                 }
@@ -453,7 +459,7 @@ impl Dock {
             let wpx = gal.size().x + 16.0 + 14.0;
             let b = Rect::from_min_size(pos2(x + 2.0, bar.top() + 3.0 + 1.0), vec2(wpx, tab_h - 4.0));
             let open = self.st.more == Some((zone, gi));
-            let resp = ui.interact(b, Id::new(("dock-more", zone.name(), gi)), Sense::click());
+            let resp = ui.interact(b, Id::new(("dock-more", zone.name(), gi)), Sense::click()).hand();
             ui.painter().rect_filled(b, cr(999.0), with_alpha(skin.pal.accent, if open || resp.hovered() { 0.38 } else { 0.22 }));
             ui.painter().galley(pos2(b.left() + 8.0, b.center().y - gal.size().y / 2.0), gal.clone(), Color32::PLACEHOLDER);
             env.shell.icons_mut().paint_at(ui, "chevron-down", pos2(b.right() - 14.0, b.center().y), 12.0, skin.pal.text);
@@ -548,11 +554,11 @@ impl Dock {
     fn more_menu(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, anchor: Rect, rows: &[(String, String, String)]) -> Option<String> {
         let mut picked = None;
         let pal = &skin.pal;
-        let area = egui::Area::new(Id::new("dock-more-menu")).order(egui::Order::Foreground).fixed_pos(pos2(anchor.right() - 190.0, anchor.bottom() + 4.0)).show(ui.ctx(), |ui| {
-            egui::Frame::NONE.fill(pal.raised).stroke(Stroke::new(1.0, pal.line)).corner_radius(cr(skin.m.radius_small)).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
-                ui.set_min_width(190.0);
+        let area = crate::app::shell::popup::show(ui.ctx(), Id::unique("dock-more-menu"), crate::app::shell::popup::Anchor::Below { button: anchor, gap: 4.0, right: true }, pal, crate::app::shell::popup::Style { radius: skin.m.radius_small, margin: 4, min_width: 190.0, fill: None }, |ui| {
+            {
                 for (id, title, icon) in rows {
                     let (r, resp) = ui.allocate_exact_size(vec2(190.0, 28.0), Sense::click());
+                    crate::app::shell::pointer::hand(&resp);
                     if resp.hovered() {
                         ui.painter().rect_filled(r, cr(skin.m.radius_small - 2.0), pal.hover_bg);
                     }
@@ -563,7 +569,7 @@ impl Dock {
                         picked = Some(id.clone());
                     }
                 }
-            });
+            }
         });
         // A press outside closes it.
         if ui.input(|i| i.pointer.any_pressed()) && !area.response.rect.contains(ui.input(|i| i.pointer.interact_pos()).unwrap_or(Pos2::ZERO)) && !anchor.contains(ui.input(|i| i.pointer.interact_pos()).unwrap_or(Pos2::ZERO)) {

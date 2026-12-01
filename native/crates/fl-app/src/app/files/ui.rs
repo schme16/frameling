@@ -186,3 +186,43 @@ impl BlendOver for Color32 {
         base.blend(self)
     }
 }
+
+// ---------------------------------------------------------------- the pill buttons of the file dialogs (`.io-btn`)
+
+/// How big a pill button is: 16px each side of its bold words, 7px above and below, and the line round it.
+pub fn io_btn_size(ui: &Ui, cx: &Cx, label: &str) -> egui::Vec2 {
+    let g = ui.painter().layout_no_wrap(label.to_string(), font(cx.look, 700, cx.look.metrics().fs), Color32::WHITE);
+    vec2(g.size().x + 32.0 + 2.0, g.size().y + 14.0 + 2.0)
+}
+
+/// A pill-shaped button in a given place: raised with a line, or the chosen colour when `primary`. `ring` is the keyboard's gold line.
+pub fn io_button(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, label: &str, primary: bool, ring: bool) -> bool {
+    let pal = cx.pal;
+    let resp = ui.interact(r, id, Sense::click());
+    let hot = resp.hovered();
+    let radius = cr(r.height() / 2.0);
+    let (bg, border, fg) = if primary {
+        (if hot { pal.chosen_bg.lerp_to_gamma(Color32::WHITE, 0.06) } else { pal.chosen_bg }, Color32::TRANSPARENT, pal.chosen_fg)
+    } else {
+        (if hot { pal.hover_bg } else { pal.raised }, pal.line, pal.text)
+    };
+    let p = ui.painter().clone();
+    if ring {
+        p.rect_stroke(r.expand(2.0), cr(r.height() / 2.0 + 2.0), Stroke::new(2.0, pal.focus), StrokeKind::Outside);
+    }
+    p.rect_filled(r, radius, bg);
+    p.rect_stroke(r, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+    let g = p.layout_no_wrap(label.to_string(), font(cx.look, 700, cx.look.metrics().fs), fg);
+    p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    if hot {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp.clicked()
+}
+
+/// A pill button in the flow.
+pub fn io_btn(ui: &mut Ui, cx: &mut Cx, id: Id, label: &str, primary: bool, ring: bool) -> bool {
+    let size = io_btn_size(ui, cx, label);
+    let (r, _) = ui.allocate_exact_size(size, Sense::hover());
+    io_button(ui, cx, id, r, label, primary, ring)
+}

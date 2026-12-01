@@ -13,10 +13,17 @@ impl Files {
         let look = shell.look();
         let now = now_ms();
         let tz = self.tz.clone();
+        // Quill: his words show whenever he is on; he is drawn on one screen at a time, the start screen first, then a question,
+        // then an empty list (`claims.ts`).
+        self.quill.ensure(ctx);
+        let on = shell.prefs.show_quill;
+        let sheet_open = matches!(self.modal, Modal::Sheet(_));
+        let unsaved_open = self.unsaved.is_some();
+        let ask_open = self.ask.is_some();
         // The top of the pile first, so it takes the keys.
         if let Some(q) = self.unsaved.take() {
             let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-            match dialogs::unsaved(ctx, &mut cx, &q) {
+            match dialogs::unsaved(ctx, &mut cx, &q, Qx { on, here: on && !sheet_open, q: &self.quill }) {
                 Some(choice) => {
                     if let Some(after) = q.after {
                         self.answered(choice, after, shell, &mut acts);
@@ -27,7 +34,7 @@ impl Files {
         }
         if let Some(mut a) = self.ask.take() {
             let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-            match dialogs::ask_choice(ctx, &mut cx, &mut a) {
+            match dialogs::ask_choice(ctx, &mut cx, &mut a, Qx { on, here: on && !sheet_open && !unsaved_open, q: &self.quill }) {
                 dialogs::AskOut::Open => self.ask = Some(a),
                 dialogs::AskOut::Closed => a.reply(None),
                 dialogs::AskOut::Answered(ans) => a.reply(Some(ans)),
@@ -41,7 +48,7 @@ impl Files {
             Modal::Sheet(sheet) => {
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
                 let found = self.found.as_ref();
-                match sheet::show(ctx, &mut cx, sheet, found, &tz, now) {
+                match sheet::show(ctx, &mut cx, sheet, found, &tz, now, Qx { on, here: on, q: &self.quill }) {
                     SheetOut::Open => {}
                     SheetOut::Close => modal = Modal::None,
                     SheetOut::Make { doc, blobs, label } => self.guard(After::Make { doc, blobs, label }, shell, &mut acts),
@@ -58,6 +65,22 @@ impl Files {
                         self.restore_found(&mut acts);
                     }
                     SheetOut::NotNow => self.dismiss_found(),
+                    SheetOut::PixelChooser => modal = Modal::Pixel(Box::new(PixelChooser::new())),
+                    SheetOut::Say { msg, warn } => {
+                        shell.asks.toast(&msg, ToastOpts { kind: Some(if warn { AskKind::Warn } else { AskKind::Success }), ..Default::default() });
+                    }
+                    SheetOut::TemplateRemoved { name, path, bytes } => {
+                        let undo = Action::new("Undo", move || {
+                            let _ = crate::app::files::disk::write_atomic(&path, &bytes);
+                            crate::app::files::yours::bump();
+                        });
+                        shell.asks.toast(&format!("Removed \"{name}\" from your templates."), ToastOpts { action: Some(undo), ..Default::default() });
+                    }
+                    SheetOut::Removed { fav, at } => {
+                        let msg = format!("Removed {} from your favourites.", fav.name);
+                        let undo = Action::new("Undo", move || favourites::save(&favourites::restore(&favourites::load(), &fav, at)));
+                        shell.asks.toast(&msg, ToastOpts { action: Some(undo), ..Default::default() });
+                    }
                     SheetOut::ShowWelcome(v) => {
                         shell.prefs.show_welcome = v;
                         shell.prefs_changed();
@@ -66,7 +89,7 @@ impl Files {
             }
             Modal::Pixel(c) => {
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-                match pixel_chooser::show(ctx, &mut cx, c) {
+                match pixel_chooser::show(ctx, &mut cx, c, Qx { on, here: on && !unsaved_open && !ask_open, q: &self.quill }) {
                     PixelOut::Open => {}
                     PixelOut::Close => modal = Modal::None,
                     PixelOut::Back => modal = Modal::Sheet(Box::new(Sheet::new(SheetMode::New, false, &self.recent_for_cards()))),
@@ -75,7 +98,7 @@ impl Files {
             }
             Modal::Recent(l) => {
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-                match dialogs::recent(ctx, &mut cx, l, &tz, now) {
+                match dialogs::recent(ctx, &mut cx, l, &tz, now, Qx { on, here: on && !unsaved_open && !ask_open, q: &self.quill }) {
                     dialogs::RecentOut::Open => {}
                     dialogs::RecentOut::Close => modal = Modal::None,
                     dialogs::RecentOut::OpenFile(p) => {
@@ -94,7 +117,7 @@ impl Files {
             }
             Modal::Recover(l) => {
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-                match dialogs::recover(ctx, &mut cx, l, &tz, now) {
+                match dialogs::recover(ctx, &mut cx, l, &tz, now, Qx { on, here: on && !unsaved_open && !ask_open, q: &self.quill }) {
                     dialogs::RecoverOut::Open => {}
                     dialogs::RecoverOut::Close => modal = Modal::None,
                     dialogs::RecoverOut::Delete(i) => {

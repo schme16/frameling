@@ -2,7 +2,9 @@
 //! each open one a box of rows with a tick, the name, the shortcut as key caps, and submenus that open to the side. What is in
 //! each menu is `menus.rs`; this draws the rows it is given and says what the person did.
 
+use crate::app::shell::tip::TipExt;
 use egui::{Area, Color32, Context, CornerRadius, Id, Key, Modifiers, Order, Rect, Sense, TextureHandle, Ui, pos2, vec2};
+use crate::app::shell::pointer::PointerExt;
 
 use super::icons::Icons;
 use super::theme::{Look, Palette, font};
@@ -81,6 +83,7 @@ pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: 
         for (i, t) in titles.iter().enumerate() {
             let g = layout(ui.painter(), t, font(look, 600, m.fs), pal.text);
             let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 20.0, 28.0), Sense::click());
+            crate::app::shell::pointer::hand(&resp);
             let open = st.open == Some(i);
             if open || resp.hovered() {
                 ui.painter().rect_filled(r, CornerRadius::same(m.radius_small.round() as u8), pal.hover_bg);
@@ -195,10 +198,8 @@ pub fn dropdown(ctx: &Context, st: &mut State, anchor: Rect, rows: &[Node], pal:
         if let Some((Node::Submenu { rows: inner, .. }, rr)) = rows.iter().zip(row_rects.iter()).find(|(n, _)| matches!(n, Node::Submenu { label: l, .. } if *l == label)) {
             let w = box_width(ctx, inner, look);
             let h = (inner.iter().enumerate().map(|(i, n)| node_h(n, i == 0)).sum::<f32>() + 14.0).min(screen.height() - 16.0);
-            let gap = 8.0;
-            let left_x = if rr.right() + 2.0 + w <= screen.right() - gap { rr.right() + 2.0 } else { (rr.left() - w - 2.0).max(gap) };
-            let top_y = (rr.top() - 7.0).min(screen.bottom() - gap - h).max(gap);
-            let sub = Placed { anchor_pos: pos2(left_x, top_y), id: Id::unique("menu-sub") };
+            let side = super::place::place_beside(rr.translate(vec2(0.0, -7.0)), 2.0, vec2(w, h), screen, 8.0).rect;
+            let sub = Placed { anchor_pos: side.min, id: Id::unique("menu-sub") };
             let (sub_rect, _) = menu_box(ctx, &sub, inner, st.sub_focus, None, pal, look, icons, screen, &mut out, st, true);
             inside.push(sub_rect);
         }
@@ -254,9 +255,7 @@ fn menu_box(ctx: &Context, at: &Placed, rows: &[Node], focus: Option<usize>, ope
     let full_h: f32 = rows.iter().enumerate().map(|(i, n)| node_h(n, i == 0)).sum::<f32>() + 12.0 + 2.0;
     let max_h = if is_sub { screen.height() - 16.0 } else { screen.height() - 56.0 };
     let h = full_h.min(max_h);
-    let mut pos = at.anchor_pos;
-    pos.x = pos.x.min(screen.right() - w - 4.0).max(4.0);
-    let rect = Rect::from_min_size(pos, vec2(w, h));
+    let rect = super::place::place_at(at.anchor_pos, vec2(w, h), screen, super::place::EDGE).rect;
     let mut rects = Vec::with_capacity(rows.len());
     Area::new(at.id).order(Order::Foreground).fixed_pos(rect.min).show(ctx, |ui| {
         ui.set_clip_rect(rect.expand(40.0));
@@ -285,9 +284,12 @@ fn menu_box(ctx: &Context, at: &Placed, rows: &[Node], focus: Option<usize>, ope
                     }
                     Node::Command { id, label, caps, enabled, checked, why } => {
                         let mut resp = ui.interact(r, at.id.with(("row", i)), Sense::click());
+                        if *enabled {
+                            resp = resp.hand();
+                        }
                         // A greyed row says why when the pointer rests on it.
                         if let (false, Some(w)) = (*enabled, why) {
-                            resp = resp.on_hover_text(w.as_str());
+                            resp = resp.tip(w.as_str());
                         }
                         let hot = (resp.hovered() || focus == Some(i)) && *enabled;
                         if resp.hovered() && !is_sub && st.sub.is_some() {
@@ -307,7 +309,7 @@ fn menu_box(ctx: &Context, at: &Placed, rows: &[Node], focus: Option<usize>, ope
                         }
                     }
                     Node::Submenu { label, .. } => {
-                        let resp = ui.interact(r, at.id.with(("row", i)), Sense::click());
+                        let resp = ui.interact(r, at.id.with(("row", i)), Sense::click()).hand();
                         let is_open = open_sub == Some(label.as_str());
                         if resp.hovered() && !is_sub && !is_open {
                             st.sub = Some(label.clone());

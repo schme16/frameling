@@ -2,7 +2,9 @@
 //! reads as today's does with him turned off. The two ways that put frames on artboards wait for artboards.
 
 use super::new_doc::{self, SIZE_CHOICES, WAYS, Way};
-use super::ui::{self, BlendOver, Kind};
+use super::quill::{self, Qx};
+use super::way_art;
+use super::ui::{self, BlendOver};
 use crate::app::prefs::widgets::{Cx, cr};
 use crate::app::shell::theme::font;
 use egui::{Color32, Context, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -65,12 +67,12 @@ impl Default for PixelChooser {
     }
 }
 
-fn ready(way: Way) -> &'static str {
+fn ready_id(way: Way) -> &'static str {
     match way {
-        Way::Picture => "One lovely picture. Simple and sweet!",
-        Way::Animation => "Frames on a timeline, just like you know it.",
-        Way::Boards => "Every frame gets its own little board. Tidy!",
-        Way::Sheet => "The whole show, all on one sheet (can I be on it too?)",
+        Way::Picture => "pixel.chooser.picture",
+        Way::Animation => "pixel.chooser.animation",
+        Way::Boards => "pixel.chooser.boards",
+        Way::Sheet => "pixel.chooser.sheet",
     }
 }
 
@@ -82,23 +84,24 @@ fn ask(way: Way) -> &'static str {
     }
 }
 
-/// A small diagram of each way: a frame, frames in a row, boards side by side, a sheet of sprites.
-fn diagram(ui: &mut Ui, r: Rect, way: Way, ink: Color32, fill: Color32) {
+/// The picture on a card (`.px-way-art`): a purple wash with a little checkerboard (6px squares), and the drawing in the middle.
+fn art(ui: &mut Ui, cx: &Cx, r: Rect, way: Way, fade: f32) {
+    let (pal, m) = (cx.pal, cx.look.metrics());
     let p = ui.painter().clone();
-    let stroke = Stroke::new(2.0, ink);
-    let boxes: Vec<Rect> = match way {
-        Way::Picture => vec![Rect::from_center_size(r.center(), vec2(r.height() * 0.8, r.height() * 0.8))],
-        Way::Animation => (0..3).map(|i| Rect::from_center_size(pos2(r.center().x + (i as f32 - 1.0) * r.width() * 0.3, r.center().y), vec2(r.width() * 0.24, r.height() * 0.6))).collect(),
-        Way::Boards => (0..3).map(|i| Rect::from_center_size(pos2(r.center().x + (i as f32 - 1.0) * r.width() * 0.3, r.center().y), vec2(r.width() * 0.26, r.width() * 0.26))).collect(),
-        Way::Sheet => {
-            let s = r.height() * 0.38;
-            (0..4).map(|i| Rect::from_center_size(pos2(r.center().x + ((i % 2) as f32 - 0.5) * s * 1.15, r.center().y + ((i / 2) as f32 - 0.5) * s * 1.15), vec2(s, s))).collect()
+    p.rect_filled(r, cr(m.radius_small), ui::dim(pal.grape, 0.16).blend_over(pal.panel));
+    let clip = p.with_clip_rect(r);
+    let cell = 6.0;
+    let col = ui::dim(pal.text, 0.08);
+    for y in 0..(r.height() / cell).ceil() as i32 {
+        for x in 0..(r.width() / cell).ceil() as i32 {
+            if (x + y) % 2 == 1 {
+                clip.rect_filled(Rect::from_min_size(pos2(r.left() + x as f32 * cell, r.top() + y as f32 * cell), vec2(cell, cell)).intersect(r), 0.0, col);
+            }
         }
-    };
-    for b in boxes {
-        p.rect_filled(b, 3.0, fill);
-        p.rect_stroke(b, 3.0, stroke, StrokeKind::Inside);
     }
+    let w = way_art::drawing_width(r.width());
+    let o = pos2(r.center().x - w / 2.0, r.center().y - w * 0.3);
+    way_art::draw(&p.with_clip_rect(r), o, w, way, &font(cx.look, 700, 4.0), ui::dim(pal.text, fade));
 }
 
 /// The sprite for a way and a size, ready to start.
@@ -126,7 +129,7 @@ pub fn way_cards(ui: &mut Ui, cx: &mut Cx, body_w: f32, chosen: Option<Way>) -> 
         .iter()
         .map(|w| {
             let blurb = ui::measure(ui, w.blurb, 400, m.fs_small, look, cw - 20.0);
-            20.0 + 90.0 + 6.0 + 20.0 + if w.tag.is_some() { 6.0 + 20.0 } else { 0.0 } + 6.0 + blurb.size().y + 4.0 + if matches!(w.way, Way::Boards | Way::Sheet) { 40.0 } else { 0.0 }
+            20.0 + way_art::art_height(cw - 20.0) + 6.0 + 20.0 + if w.tag.is_some() { 6.0 + 20.0 } else { 0.0 } + 6.0 + blurb.size().y + 4.0 + if matches!(w.way, Way::Boards | Way::Sheet) { 40.0 } else { 0.0 }
         })
         .collect();
     let tall = heights.iter().cloned().fold(0.0, f32::max);
@@ -145,9 +148,8 @@ pub fn way_cards(ui: &mut Ui, cx: &mut Cx, body_w: f32, chosen: Option<Way>) -> 
             p.rect_stroke(rr.expand(2.0), cr(m.radius + 2.0), Stroke::new(2.0, ui::dim(pal.chosen_bg, 0.35)), StrokeKind::Inside);
         }
         p.rect_stroke(rr, cr(m.radius), Stroke::new(2.0, if on { pal.chosen_bg } else if hot { ui::dim(pal.chosen_bg, 0.55).blend_over(pal.line) } else { pal.line }), StrokeKind::Inside);
-        let art = Rect::from_min_size(rr.min + vec2(10.0, 10.0), vec2(cw - 20.0, 90.0));
-        p.rect_filled(art, cr(m.radius_small), ui::dim(pal.grape, 0.1).blend_over(pal.panel_2));
-        diagram(ui, art, w.way, ui::dim(pal.text, fade), pal.raised);
+        let art = Rect::from_min_size(rr.min + vec2(10.0, 10.0), vec2(cw - 20.0, way_art::art_height(cw - 20.0)));
+        self::art(ui, cx, art, w.way, fade);
         let mut y = art.bottom() + 6.0;
         let name = p.layout_no_wrap(w.name.to_string(), font(look, 800, 15.0), ui::dim(pal.text, fade));
         p.galley(pos2(art.left(), y), name.clone(), Color32::PLACEHOLDER);
@@ -230,7 +232,7 @@ pub fn size_row(ui: &mut Ui, cx: &mut Cx, label_text: &str, st: &mut SizeState, 
     }
 }
 
-pub fn show(ctx: &Context, cx: &mut Cx, c: &mut PixelChooser) -> PixelOut {
+pub fn show(ctx: &Context, cx: &mut Cx, c: &mut PixelChooser, qx: Qx) -> PixelOut {
     let mut out = PixelOut::Open;
     if ui::backdrop(ctx, cx.pal, "pixel") || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         out = PixelOut::Close;
@@ -241,11 +243,26 @@ pub fn show(ctx: &Context, cx: &mut Cx, c: &mut PixelChooser) -> PixelOut {
     let width = (screen.width() - 48.0).min(900.0);
     let body_w = width - 34.0;
     ui::window(ctx, cx, "pixel", width, true, |ui, cx| {
+        // The window's own title, then Quill's heading (`.px-chooser-head`: him, then the words, 16px apart).
         egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 16, bottom: 4 }).show(ui, |ui| {
             ui.set_width(width - 40.0);
-            ui::words(ui, "Pixel time! What are we making?", 800, 22.0, pal.text, look, width - 40.0);
-            ui::gap(ui, 4.0);
-            ui::words(ui, "Pick the one that sounds most like it, but don't stress too hard, you can change your mind later.", 400, m.fs, pal.muted, look, width - 40.0);
+            ui::words(ui, "New pixel art", 800, 18.0, pal.text, look, width - 40.0);
+        });
+        egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 16, bottom: 4 }).show(ui, |ui| {
+            ui.set_width(width - 40.0);
+            // Quill is in the bubble under the cards, not here: today's heading and bubble ask for him together and the bubble gets him.
+            let (side, tx) = (0.0_f32, 0.0_f32);
+            let t = ui::measure(ui, "Pixel time! What are we making?", 800, 22.0, look, width - 40.0 - tx);
+            let lead = ui::measure(ui, "Pick the one that sounds most like it, but don't stress too hard, you can change your mind later.", 400, m.fs, look, width - 40.0 - tx);
+            let text_h = t.size().y + 4.0 + lead.size().y;
+            let (row, _) = ui.allocate_exact_size(vec2(width - 40.0, side.max(text_h)), Sense::hover());
+            let y0 = row.center().y - text_h / 2.0;
+            let p = ui.painter().clone();
+            let t = p.layout(String::from("Pixel time! What are we making?"), font(look, 800, 22.0), pal.text, width - 40.0 - tx);
+            let lead = p.layout(String::from("Pick the one that sounds most like it, but don't stress too hard, you can change your mind later."), font(look, 400, m.fs), pal.muted, width - 40.0 - tx);
+            let th = t.size().y;
+            p.galley(pos2(row.left() + tx, y0), t, Color32::PLACEHOLDER);
+            p.galley(pos2(row.left() + tx, y0 + th + 4.0), lead, Color32::PLACEHOLDER);
         });
         egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 14, top: 8, bottom: 12 }).show(ui, |ui| {
             ui.set_width(body_w);
@@ -267,19 +284,25 @@ pub fn show(ctx: &Context, cx: &mut Cx, c: &mut PixelChooser) -> PixelOut {
             ui::gap(ui, 14.0);
             size_row(ui, cx, ask(c.way), &mut c.size, body_w);
             ui::gap(ui, 8.0);
-            ui::words(ui, if c.chose { ready(c.way) } else { "Not sure? I've picked An animation for you. You can switch any time, and nothing is lost." }, 400, m.fs, pal.muted, look, body_w);
+            // Quill's bubble (he is in the heading, so it stands as a plain note); with him off it only says the unsure line.
+            if qx.on {
+                let words = if c.chose { qx.q.line(ready_id(c.way), &[]) } else { qx.q.line("pixel.chooser.unsure", &[]) };
+                quill::says(ui, cx, &qx, body_w, &words, if c.chose { "cheer" } else { "think" }, 56.0, 400);
+            } else if !c.chose {
+                ui::words(ui, "Not sure? I've picked An animation for you. You can switch any time, and nothing is lost.", 400, m.fs, pal.text, look, body_w);
+            }
         });
         ui::line(ui, &pal, width);
         egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 12, bottom: 16 }).show(ui, |ui| {
             ui.set_width(width - 40.0);
             ui::right_aligned(ui, width - 40.0, m.control_h, |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if ui::btn(ui, cx, Id::unique("files-pixel-start"), "Start", Kind::Primary, true) || ctx.input(|i| i.key_pressed(Key::Enter)) {
+                if ui::io_btn(ui, cx, Id::unique("files-pixel-start"), "Start", true, true) || ctx.input(|i| i.key_pressed(Key::Enter)) {
                     if let Some(o) = c.start() {
                         out = o;
                     }
                 }
-                if ui::btn(ui, cx, Id::unique("files-pixel-back"), "Back", Kind::Plain, true) {
+                if ui::io_btn(ui, cx, Id::unique("files-pixel-back"), "Back", false, false) {
                     out = PixelOut::Back;
                 }
             });

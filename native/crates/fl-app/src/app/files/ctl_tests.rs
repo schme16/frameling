@@ -177,7 +177,7 @@ fn work_left_by_a_crash_is_found_and_restores_as_unsaved() {
     let bytes = fl_format::save::save_file(&doc, &blobs, "t", "2026-12-01T00:00:00.000Z", &Default::default()).unwrap();
     let saves = Autosaves::new(r.dir.join("config").join("autosave"));
     saves.write(&bytes, &AutosaveMeta { name: "Blink".into(), file_path: None, doc_id: "d_blink".into() }, now_ms()).unwrap();
-    let mut files = Files::with_dirs(&r.ctx, r.store.clone(), r.shell.prefs_win.choices.clone(), r.dir.join("config"), None, r.dir.join("Documents"));
+    let files = Files::with_dirs(&r.ctx, r.store.clone(), r.shell.prefs_win.choices.clone(), r.dir.join("config"), None, r.dir.join("Documents"));
     files.register(&mut r.shell);
     r.files = files;
     for _ in 0..500 {
@@ -218,5 +218,40 @@ fn the_autosave_copies_unsaved_work_on_its_interval() {
     r.files.push(Cmd::Save);
     r.settle();
     assert!(saves.read().is_none());
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
+
+#[test]
+fn a_copy_with_steps_asks_with_the_real_sizes_and_says_what_history_would_have_added() {
+    let mut r = rig("copy");
+    r.open_file("walk.frameling");
+    r.edit();
+    let out = r.dir.join("sent");
+    // SAFETY: the only test that answers the Save dialog through this folder.
+    unsafe { std::env::set_var("FRAMELING_AUTOMATION_DIR", &out) };
+    r.files.push(Cmd::SendCopy);
+    let mut seen = None;
+    for _ in 0..3000 {
+        r.frame();
+        if let Some(a) = r.files.ask.take() {
+            seen = Some(a.def.clone());
+            a.reply(Some(fl_doc::choices::Answer { value: "plain".into(), remember: false }));
+        }
+        if seen.is_some() && r.files.idle() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    r.frame();
+    let def = seen.expect("the question was asked");
+    let plain = def.options.iter().find(|o| o.value == "plain").unwrap().detail.clone().unwrap();
+    let keep = def.options.iter().find(|o| o.value == "keep").unwrap().detail.clone().unwrap();
+    assert!(plain.starts_with("The smallest file, ") && plain.contains(" KB") || plain.contains(" MB"), "{plain}");
+    assert!(keep.contains(" instead of "), "{keep}");
+    // The copy went where the dialog answered, without the steps, and the drawing's own file was left alone.
+    let copy = std::fs::read_dir(&out).unwrap().next().expect("a copy was written").unwrap().path();
+    let loaded = load_file(&std::fs::read(&copy).unwrap()).unwrap();
+    assert!(loaded.history.is_none(), "a plain copy carries no steps");
+    unsafe { std::env::remove_var("FRAMELING_AUTOMATION_DIR") };
     let _ = std::fs::remove_dir_all(&r.dir);
 }

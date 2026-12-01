@@ -3,6 +3,7 @@
 //! `palette.rs`; this only draws the rows it is given and says what the person did.
 
 use egui::{Area, Color32, Context, CornerRadius, Frame, Id, Key, Modifiers, Order, Rect, Sense, TextEdit, UiBuilder, pos2, vec2};
+use crate::app::shell::pointer::PointerExt;
 
 use super::icons::Icons;
 use super::theme::{Look, Palette, font, mono};
@@ -184,7 +185,7 @@ fn draw_list(ui: &mut egui::Ui, st: &mut State, rows: &[Row], pal: &Palette, loo
             last = row.group.clone();
             let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROW_H), Sense::hover());
             let rr = Rect::from_min_max(pos2(rr.left() + 6.0, rr.top()), pos2(rr.left() + 6.0 + inner_w, rr.bottom()));
-            let resp = ui.interact(rr, Id::unique(("palette-row", i)), Sense::click());
+            let resp = ui.interact(rr, Id::unique(("palette-row", i)), Sense::click()).hand();
             if resp.hovered() && ui.input(|i| i.pointer.delta().length_sq() > 0.0) && st.at != i {
                 st.at = i;
             }

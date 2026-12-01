@@ -167,6 +167,10 @@ impl App {
         }
         if let Some(name) = &args.show {
             app.files.show_named(name);
+        } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() {
+            // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
+            // asked for on the command line, goes straight to the work.
+            app.files.open_welcome();
         }
         if let Some(path) = args.save_test.clone() {
             app.files.start_save_test(path);
@@ -479,6 +483,8 @@ impl eframe::App for App {
         self.shell.overlays(&ctx);
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
+        // The one tip that is wanted, drawn last so it sits over everything.
+        crate::app::shell::tip::draw(&ctx, self.shell.palette(), self.shell.look());
         if let Some(cpu) = frame.info().cpu_usage {
             self.files.note_frame(cpu as f64 * 1000.0);
         }

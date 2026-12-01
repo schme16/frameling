@@ -10,7 +10,9 @@ mod rows;
 #[cfg(test)]
 mod tests;
 
+use crate::app::shell::tip::TipExt;
 use crate::app::controls::{self, slider, Skin, SliderSpec};
+use crate::app::shell::pointer::PointerExt;
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::timeline::edit::Hub;
 use crate::app::shell::theme::font;
@@ -139,12 +141,12 @@ impl LayersPanel {
             let g = layout(&p, word, font(s.look, 600, s.look.metrics().fs), s.pal.text);
             let w = 8.0 + 15.0 + 6.0 + g.size().x + 10.0;
             let b = Rect::from_min_size(pos2(x, y), vec2(w, 28.0));
-            let resp = ui.interact(b, Id::unique(("layers-tool", id)), Sense::click());
+            let resp = ui.interact(b, Id::unique(("layers-tool", id)), Sense::click()).hand();
             p.rect_filled(b, rad, if resp.hovered() { s.pal.hover_bg } else { s.pal.raised });
             p.rect_stroke(b, rad, Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
             cx.shell.icons_mut().paint_at(ui, icon, pos2(b.left() + 8.0 + 7.5, b.center().y), 15.0, s.pal.text);
             p.galley(pos2(b.left() + 8.0 + 15.0 + 6.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            let resp = crate::app::timeline::a11y::button(resp.on_hover_text(tip), tip);
+            let resp = crate::app::timeline::a11y::button(resp.tip_cmd(if vector { "layers.addVector" } else { "layers.addPixel" }, tip), tip);
             if resp.clicked() {
                 acts.push(if vector { Act::AddVector(None) } else { Act::AddPixel(None) });
             }
@@ -161,7 +163,8 @@ impl LayersPanel {
             p.rect_stroke(b, rad, Stroke::new(1.0, with_alpha(s.pal.line, fade)), StrokeKind::Inside);
             cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, with_alpha(s.pal.text, fade));
             let tip = if off { "You need at least one layer".to_string() } else { tip.to_string() };
-            let resp = crate::app::timeline::a11y::button(resp.on_hover_text(tip.clone()), tip);
+            let resp = if off { resp.tip(tip.as_str()) } else { resp.tip_cmd(match id { "delete" => "layers.delete", "mask" => "layers.addMask", _ => "layers.duplicate" }, tip.as_str()).hand() };
+            let resp = crate::app::timeline::a11y::button(resp, tip);
             if resp.clicked() {
                 acts.push(match id {
                     "delete" => Act::Delete(String::new()),
@@ -271,14 +274,14 @@ impl LayersPanel {
         let more = Rect::from_center_size(pos2(bx, cy), vec2(24.0, 24.0));
         let (mut menu_open, mut hit_button) = (false, false);
         if active || resp.hovered() || self.menu.as_ref().is_some_and(|m| m.id == l.id) {
-            let r2 = ui.interact(more, Id::unique(("layer-more", l.id.as_str())), Sense::click());
+            let r2 = ui.interact(more, Id::unique(("layer-more", l.id.as_str())), Sense::click()).hand();
             if r2.hovered() {
                 p.rect_filled(more, 4.0, s.pal.hover_bg);
             }
             for dx in [-5.0, 0.0, 5.0] {
                 p.circle_filled(pos2(more.center().x + dx, cy), 1.5, s.pal.muted);
             }
-            let r2 = crate::app::timeline::a11y::button(r2.on_hover_text("More about this layer: rename, duplicate, move, solo..."), "More about this layer: rename, duplicate, move, solo...");
+            let r2 = crate::app::timeline::a11y::button(r2.tip("More about this layer: rename, duplicate, move, solo..."), "More about this layer: rename, duplicate, move, solo...");
             if r2.clicked() {
                 menu_open = true;
             }
@@ -287,13 +290,13 @@ impl LayersPanel {
         bx -= pitch;
         let mut button = |ui: &mut Ui, cx: &mut PanelCx<'_>, bx: f32, icon: &str, on: bool, tip: &str, key: &str| -> bool {
             let b = Rect::from_center_size(pos2(bx, cy), vec2(24.0, 24.0));
-            let rs = ui.interact(b, Id::unique((key, l.id.as_str())), Sense::click());
+            let rs = ui.interact(b, Id::unique((key, l.id.as_str())), Sense::click()).hand();
             if rs.hovered() {
                 ui.painter().rect_filled(b, 4.0, s.pal.hover_bg);
             }
             cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, if on { s.pal.text } else { s.pal.faint });
             hit_button |= rs.hovered();
-            crate::app::timeline::a11y::button(rs.on_hover_text(tip), tip).clicked()
+            crate::app::timeline::a11y::button(rs.tip(tip), tip).clicked()
         };
         if button(ui, cx, bx, "onion", l.onion, if l.onion { "Leave this layer out of the onion skin" } else { "Show this layer in the onion skin" }, "layer-onion") {
             acts.push(Act::Onion(l.id.clone(), !l.onion));
@@ -333,7 +336,7 @@ impl LayersPanel {
                 let at = pos2(name_r.left() + g.size().x.min(name_r.width()) + 6.0 + 7.0, cy);
                 cx.shell.icons_mut().paint_at(ui, "mask", at, 13.0, s.pal.muted);
                 let tr = Rect::from_center_size(at, vec2(16.0, 16.0));
-                ui.interact(tr, Id::unique(("layer-tag", l.id.as_str())), Sense::hover()).on_hover_text(tag);
+                ui.interact(tr, Id::unique(("layer-tag", l.id.as_str())), Sense::hover()).tip(tag);
             }
             let _ = layout_fit;
         }
@@ -370,13 +373,13 @@ impl LayersPanel {
         let dim = if *visible { 1.0 } else { 0.5 };
         // The twisty, the folder and its name.
         let tw = Rect::from_center_size(pos2(x + 12.0, cy), vec2(22.0, 22.0));
-        let rt = ui.interact(tw, Id::unique(("folder-twisty", id.as_str())), Sense::click());
+        let rt = ui.interact(tw, Id::unique(("folder-twisty", id.as_str())), Sense::click()).hand();
         if rt.hovered() {
             p.rect_filled(tw, 4.0, s.pal.hover_bg);
         }
         cx.shell.icons_mut().paint_at(ui, if *open { "chevron-down" } else { "chevron-right" }, tw.center(), 13.0, s.pal.muted);
         let mut hit_button = rt.hovered();
-        if rt.on_hover_text(if *open { "Close this folder" } else { "Open this folder" }).clicked() {
+        if rt.tip(if *open { "Close this folder" } else { "Open this folder" }).clicked() {
             if !self.closed.remove(id) {
                 self.closed.insert(id.clone());
             }
@@ -385,13 +388,13 @@ impl LayersPanel {
         cx.shell.icons_mut().paint_at(ui, "folder", pos2(x + 8.0, cy), 15.0, with_alpha(s.pal.text, dim));
         x += 16.0 + 6.0;
         let eye = Rect::from_center_size(pos2(r.right() - 18.0 - 28.0, cy), vec2(24.0, 24.0));
-        let re = ui.interact(eye, Id::unique(("folder-eye", id.as_str())), Sense::click());
+        let re = ui.interact(eye, Id::unique(("folder-eye", id.as_str())), Sense::click()).hand();
         if re.hovered() {
             p.rect_filled(eye, 4.0, s.pal.hover_bg);
         }
         cx.shell.icons_mut().paint_at(ui, if *visible { "eye" } else { "eye-off" }, eye.center(), 15.0, if *visible { s.pal.text } else { s.pal.faint });
         hit_button |= re.hovered();
-        if re.on_hover_text(if *visible { "Hide folder" } else { "Show folder" }).clicked() {
+        if re.tip(if *visible { "Hide folder" } else { "Show folder" }).clicked() {
             acts.push(Act::FolderVisible(id.clone(), !*visible));
         }
         let name_r = Rect::from_min_max(pos2(x, r.top() + 4.0), pos2(eye.left() - 6.0, r.bottom() - 4.0));
@@ -498,23 +501,33 @@ impl LayersPanel {
         let w = 250.0;
         let h = 30.0 + items.iter().map(|i| if i.0 == "-" { 9.0 } else { 28.0 }).sum::<f32>() + 8.0;
         let mut choose: Option<&str> = None;
-        let area = egui::Area::new(Id::unique("layers-menu")).order(egui::Order::Foreground).fixed_pos(at).constrain(true).show(ui.ctx(), |ui| {
-            let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+        // Pinned inside the window; taller than the window, its rows scroll under the layer's name.
+        let spot = crate::app::shell::place::place_at(at, vec2(w, h), ui.ctx().content_rect(), crate::app::shell::place::EDGE).rect;
+        let area = egui::Area::new(Id::unique("layers-menu")).order(egui::Order::Foreground).fixed_pos(spot.min).show(ui.ctx(), |ui| {
+            let (r, _) = ui.allocate_exact_size(spot.size(), Sense::hover());
             let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
             ui.painter().rect_filled(r.translate(vec2(0.0, 3.0)), rad, Color32::from_black_alpha(50));
             ui.painter().rect_filled(r, rad, s.pal.raised);
             ui.painter().rect_stroke(r, rad, Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
             let g = layout_fit(ui.painter(), &name, font(s.look, 800, s.look.metrics().fs), s.pal.text, w - 24.0, false);
             ui.painter().galley(pos2(r.left() + 12.0, r.top() + 10.0), g, Color32::PLACEHOLDER);
-            let mut y = r.top() + 30.0;
+            let inner = Rect::from_min_max(pos2(r.left(), r.top() + 30.0), pos2(r.right(), r.bottom() - 4.0));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+            child.set_clip_rect(inner.intersect(ui.clip_rect()));
+            crate::app::shell::widgets::themed_scroll(&mut child, &s.pal, "layers-menu-scroll", |ui| {
+            ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             for (key, label, enabled, danger) in &items {
                 if *key == "-" {
-                    ui.painter().line_segment([pos2(r.left() + 8.0, y + 4.5), pos2(r.right() - 8.0, y + 4.5)], Stroke::new(1.0, s.pal.line_soft));
-                    y += 9.0;
+                    let (sep, _) = ui.allocate_exact_size(vec2(ui.available_width(), 9.0), Sense::hover());
+                    ui.painter().line_segment([pos2(sep.left() + 8.0, sep.center().y), pos2(sep.right() - 8.0, sep.center().y)], Stroke::new(1.0, s.pal.line_soft));
                     continue;
                 }
-                let row = Rect::from_min_size(pos2(r.left() + 4.0, y), vec2(w - 8.0, 28.0));
+                let (slot, _) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::hover());
+                let row = Rect::from_min_size(pos2(slot.left() + 4.0, slot.top()), vec2(slot.width() - 8.0, 28.0));
                 let resp = ui.interact(row, Id::unique(("layers-menu-item", *key)), if *enabled { Sense::click() } else { Sense::hover() });
+                if *enabled {
+                    crate::app::shell::pointer::hand(&resp);
+                }
                 if resp.hovered() && *enabled {
                     ui.painter().rect_filled(row, 4.0, s.pal.hover_bg);
                 }
@@ -524,8 +537,8 @@ impl LayersPanel {
                 if *enabled && resp.clicked() {
                     choose = Some(key);
                 }
-                y += 28.0;
             }
+            });
         });
         if let Some(k) = choose {
             match k {

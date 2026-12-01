@@ -24,6 +24,7 @@ WORK=$(mktemp -d)
 cleanup() { [ -n "${APID:-}" ] && kill "$APID" 2>/dev/null || true; rm -rf "$WORK"; }
 trap cleanup EXIT
 
+mkdir -p "$WORK/config"; printf '{"showWelcome":false}' > "$WORK/config/shell.json"
 FRAMELING_PEN_TEST_DEVICE=XTEST FRAMELING_CONFIG_DIR="$WORK/config" FRAMELING_WINDOW=1400x900 "$BIN" --stats $DOC > "$WORK/app.log" 2>&1 &
 APID=$!
 sleep 6

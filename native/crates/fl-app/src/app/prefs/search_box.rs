@@ -2,6 +2,7 @@
 //! command palette: type, the matches fall into place under their page, up and down move, Enter goes there. What matches is `search.rs`.
 
 use egui::{Color32, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+use crate::app::shell::pointer::PointerExt;
 use fl_doc::keys;
 
 use crate::app::shell::theme::font;
@@ -122,7 +123,7 @@ pub fn draw_results(ui: &mut Ui, cx: &mut Cx, area: Rect, rows: &[PrefRow], hits
             }
             let (rr, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
             let rr = Rect::from_min_size(rr.min, vec2(w, rr.height()));
-            let resp = ui.interact(rr, Id::unique(("prefs-hit", i)), Sense::click());
+            let resp = ui.interact(rr, Id::unique(("prefs-hit", i)), Sense::click()).hand();
             if resp.hovered() && ui.input(|i| i.pointer.delta().length_sq() > 0.0) && *at != i {
                 *at = i;
             }

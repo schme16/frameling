@@ -6,6 +6,7 @@
 //! the size asked for, the compositor puts it, and only the size is remembered.
 
 use std::time::{Duration, Instant};
+use crate::app::shell::pointer::{Pointer, PointerExt};
 
 use egui::{Color32, Context, CursorIcon, Id, Rect, ResizeDirection, Sense, Stroke, StrokeKind, Ui, Vec2, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2};
 
@@ -176,7 +177,7 @@ impl Dock {
         let at = PlaceAt::Float(fid.to_string());
 
         // The bar: what moves the window (everything not a tab or button), then the tabs, then the buttons.
-        let bar_resp = ui.interact(bar, Id::new(("float-bar", fid)), Sense::click_and_drag());
+        let bar_resp = ui.interact(bar, Id::new(("float-bar", fid)), Sense::click_and_drag()).pointer(if locked { Pointer::Default } else { Pointer::Grab });
         let title = float_title(&layout, &f, &|id| self.title_of(&layout, id));
         let btn = |x: f32| Rect::from_center_size(pos2(x, bar.center().y), vec2(26.0, 26.0));
         let close_r = btn(bar.right() - 4.0 - 13.0);
@@ -210,7 +211,7 @@ impl Dock {
                 break;
             }
             drawn.push((id.clone(), tab.translate(origin)));
-            let resp = ui.interact(tab, Id::new(("float-tab", id)), Sense::click_and_drag());
+            let resp = ui.interact(tab, Id::new(("float-tab", id)), Sense::click_and_drag()).hand();
             on_tab |= resp.hovered() || resp.dragged();
             let hov = resp.hovered() && dragged.is_none();
             let (bg, fg) = if on { (Some(pal.chosen_bg), pal.chosen_fg) } else if hov { (Some(pal.hover_bg), pal.text) } else { (None, pal.muted) };
@@ -236,7 +237,7 @@ impl Dock {
             let mut closed = false;
             if on && several {
                 let cb = Rect::from_center_size(pos2(tab.right() - 14.0, tab.center().y), vec2(18.0, 18.0));
-                let cresp = ui.interact(cb, Id::new(("float-tab-close", id)), Sense::click());
+                let cresp = ui.interact(cb, Id::new(("float-tab-close", id)), Sense::click()).hand();
                 if cresp.hovered() {
                     ui.painter().circle_filled(cb.center(), 9.0, with_alpha(fg, 0.18));
                 }
@@ -266,7 +267,7 @@ impl Dock {
         }
         // A window with a single panel and no name shows its title as the one tab, which is the tab above. Buttons:
         let mut buttons = |ui: &mut Ui, shell: &mut Shell, r: Rect, icon: &str, key: &str| -> egui::Response {
-            let resp = ui.interact(r, Id::new((key, fid)), Sense::click());
+            let resp = ui.interact(r, Id::new((key, fid)), Sense::click()).hand();
             if resp.hovered() {
                 ui.painter().rect_filled(r, cr(m.radius_small), pal.hover_bg);
             }

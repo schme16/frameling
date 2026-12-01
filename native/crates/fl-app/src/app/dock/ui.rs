@@ -18,7 +18,6 @@ use super::lock::LockKind;
 use super::menus::Menu;
 use super::toolrail::plan::ToolTable;
 use super::toolrail::ui::RailUi;
-use super::tip::TipState;
 use super::toast::Toast;
 use super::model::*;
 use super::panel::{Panel, PanelCx, Panels};
@@ -146,7 +145,6 @@ pub struct UiState {
     pub saved_screens: HashMap<String, Rect>,
     /// The three boxes the tool rail's drop rules read, as last drawn.
     pub rail_geo: Option<super::toolrail::drop::RailGeometry>,
-    pub tips: TipState,
     pub toast: Option<Toast>,
     /// The Properties sections that are folded, and the one that was last asked for.
     pub folded: std::collections::HashSet<String>,
@@ -361,6 +359,10 @@ impl Dock {
         let avail = ui.available_rect_before_wrap();
         self.draw_main(ui, env, &skin, avail, centre);
         self.draw_overlays(&ctx, env, &skin);
+        // Carrying a panel, a window or the tools: the closed hand, over everything (`body.dock-dragging *`).
+        if self.st.drag.is_some() || self.rail.drag.is_some() || self.rail.carry.is_some() {
+            crate::app::shell::pointer::set(&ctx, crate::app::shell::pointer::Pointer::Grabbing);
+        }
         self.follow_drag(&ctx, self.st.origin, env.shell);
         self.follow_rail_carry(&ctx);
         self.follow_tool_drag(&ctx, env, &skin);

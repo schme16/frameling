@@ -25,6 +25,7 @@ pub mod wheel;
 #[cfg(test)]
 mod testutil;
 
+use crate::app::shell::tip::TipExt;
 use backdrop::CanvasColours;
 use commands::{Act, Queue, Shared};
 use compose::{build_canvas_scene, CanvasFrame, ViewSettings};
@@ -830,7 +831,7 @@ impl CanvasView {
                             ui.label(egui::RichText::new(format!("View {}", turn::describe_turn(&self.turn))).strong());
                             ui.label(egui::RichText::new("Only how you look at it. Your drawing and exports aren't changed. Alt and drag to turn it more.").small().weak());
                         });
-                        straighten = ui.button(if self.turn.angle != 0.0 { "Straighten" } else { "Unflip" }).on_hover_text("Put the page back the way it was. Ctrl+Shift+0 does it too.").clicked();
+                        straighten = ui.button(if self.turn.angle != 0.0 { "Straighten" } else { "Unflip" }).tip("Put the page back the way it was. Ctrl+Shift+0 does it too.").clicked();
                     });
                 });
             });
