@@ -70,6 +70,19 @@ pub fn register(table: &mut CommandTable, b: &Rc<Boards>, choices: &fl_doc::choi
         b.say(&format!("Every artboard now plays at {n} fps."));
     }).enabled(gate(b, Rc::new(move |s: &Store| many(s) && !has(s.doc(), "sharedLayers") && mixed_rates(s.doc())))));
 
+    // How shots of different sizes join into one film: the fit and the picture's size. They set the same remembered answers the Export
+    // dialog and the shots player read (`artboards.fit`, `artboards.pictureSize`).
+    for (id, choice, value) in [
+        ("artboards.fitBars", "artboards.fit", "bars"),
+        ("artboards.fitFill", "artboards.fit", "fill"),
+        ("artboards.pictureFirst", "artboards.pictureSize", "first"),
+        ("artboards.pictureLargest", "artboards.pictureSize", "largest"),
+        ("artboards.pictureCustom", "artboards.pictureSize", "custom"),
+    ] {
+        let ch = choices.clone();
+        add(id, Handler::new(move || ch.set_choice(choice, Some(value))).enabled(gate(b, Rc::new(many))));
+    }
+
     // Variations.
     add("artboards.makeVariation", run(b, |b| make_variation(b)).enabled(gate(b, Rc::new(can_vary))));
     for preset in ["square", "wide", "tall"] {

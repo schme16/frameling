@@ -1,0 +1,4 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+snapping-options-dark.png: The Snapping options window: the master switch, a tick for each thing to snap to for vector and pixel layers (the layer in hand is shown in bold), all layers, how close it reaches, what the pen, pencil and brush do, the artboard tick, and a way back to the usual choices. Electron shows it as a popover from the status bar; native as a window you can leave open.
+snapping-options-light.png: The Snapping options window: the master switch, a tick for each thing to snap to for vector and pixel layers (the layer in hand is shown in bold), all layers, how close it reaches, what the pen, pencil and brush do, the artboard tick, and a way back to the usual choices. Electron shows it as a popover from the status bar; native as a window you can leave open.

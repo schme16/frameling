@@ -424,6 +424,13 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             }
             Value::Null
         }
+        "makeMotion" => {
+            let Some(id) = a.s(0).and_then(fl_doc::tl::motions::MotionId::from_id) else { return Value::Null };
+            let room = if keep.choice("motion.room", "squeeze") == "push" { fl_doc::tl::motions::Room::Push } else { fl_doc::tl::motions::Room::Squeeze };
+            // Today's says why in a toast and gives nothing back.
+            let _ = ops.make_motion(&fl_doc::shape_kinds::ShapeKinds::new(), id, a.s(1), a.n(2), room);
+            Value::Null
+        }
         "makeTween" => {
             let kind = if a.s(2) == Some("shape") { TweenKind::Shape } else { TweenKind::Classic };
             match ops.make_tween(&fl_doc::shape_kinds::ShapeKinds::new(), a.s(0), a.n(1), kind) {
@@ -445,6 +452,26 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             Err(why) if why.is_empty() => Value::Null,
             Err(why) => Value::String(why),
         },
+        "editInstance" => match ops.edit_instance(&fl_doc::shape_kinds::ShapeKinds::new(), a.s(0)) {
+            Ok(_) => Value::Null,
+            Err(why) => Value::String(why),
+        },
+        "editSymbol" => match ops.edit_symbol(&fl_doc::shape_kinds::ShapeKinds::new(), a.st(0)) {
+            Ok(_) => Value::Null,
+            Err(why) => Value::String(why),
+        },
+        "leaveSymbol" => {
+            ops.leave_symbol(a.n(0).unwrap_or(1.0));
+            Value::Null
+        }
+        "swapSymbol" => ops.swap_symbol(a.st(0)).map_or_else(Value::String, |_| Value::Null),
+        "resetTransform" => ops.reset_transform().map_or_else(Value::String, |_| Value::Null),
+        "deleteUnused" => Value::from(ops.delete_unused(a.s(0))),
+        "removeTween" => ops.remove_tween(a.s(0), a.n(1)).map_or_else(Value::String, |_| Value::Null),
+        "setEase" => {
+            let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
+            ops.set_ease(&fl_doc::shape_kinds::ShapeKinds::new(), a.get(0).cloned().unwrap(), morph, None).map_or_else(Value::String, |_| Value::Null)
+        }
         "copyKeys" | "cutKeys" | "pasteKeys" => {
             let f = ops.follow.clone();
             drop(ops);
@@ -610,6 +637,9 @@ fn run_script(name: &str, file: &Value) {
                 p.frame = step["frame"].as_f64();
                 if let Some(a) = step.get("activeLayerId") {
                     p.active_layer_id = Some(a.as_str().map(str::to_string));
+                }
+                if let Some(sel) = step.get("selection").and_then(Value::as_array) {
+                    p.selection = Some(sel.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
                 }
                 s.set_ui(p);
             }

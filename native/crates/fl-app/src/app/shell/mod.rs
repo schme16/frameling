@@ -35,6 +35,7 @@ pub mod menu_ui;
 pub mod menus;
 pub mod palette;
 pub mod palette_ui;
+pub mod pref_cmds;
 pub mod prefs;
 pub mod place;
 pub mod reasons;
@@ -274,6 +275,7 @@ impl Shell {
     pub fn checked(&self, c: &Command) -> bool {
         match self.commands.get(&c.id) {
             Some(Action::Handler(h)) => h.checked.as_ref().is_some_and(|f| f()),
+            Some(Action::Builtin(Builtin::Pref(p))) => p.on(&self.prefs),
             Some(Action::Builtin(_)) | None => false,
         }
     }
@@ -408,6 +410,13 @@ impl Shell {
             Builtin::Help => {
                 let topic = crate::app::help::pointed_topic(ctx, &self.registry);
                 self.open_help(topic.as_deref(), None, None);
+            }
+            Builtin::Pref(p) => {
+                let words = p.run(&mut self.prefs);
+                self.save_prefs = true;
+                if !words.is_empty() {
+                    self.say(words);
+                }
             }
             Builtin::SearchSettings => {
                 self.close_overlays();

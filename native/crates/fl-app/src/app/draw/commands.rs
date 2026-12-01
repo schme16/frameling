@@ -113,6 +113,16 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
     })
     .checked(move || c2.current_choice("eraser.vectorWay").as_deref() != Some("whole"));
     table.register("eraser.bit", h);
+    // "Selecting picks just the bit I went round": the box and lasso pick points inside (parts) or the whole shape (`select.vectorScope`).
+    let (c1, c2, q) = (choices.clone(), choices.clone(), asks.clone());
+    let parts = |c: &Choices| super::pick::Scope::of(&c.current_choice(super::select::SCOPE_CHOICE).unwrap_or_default()) == super::pick::Scope::Parts;
+    let h = Handler::new(move || {
+        let next = if parts(&c1) { "whole" } else { "parts" };
+        c1.set_choice(super::select::SCOPE_CHOICE, Some(next));
+        q.toast(if next == "parts" { "Selecting now picks just the bit you drag round. Hold Ctrl to pick the whole shape for one drag." } else { "Selecting now picks the whole shape. Hold Ctrl to pick just the bit for one drag." }, ToastOpts::default());
+    })
+    .checked(move || parts(&c2));
+    table.register("select.scope", h);
     // Hold to tidy: on or off for good (`draw.holdToTidy`), and tidying picked lines now (`arrange.tidyStroke`).
     let (c1, c2, q) = (choices.clone(), choices.clone(), asks.clone());
     table.register(
@@ -134,6 +144,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
         .enabled(move || st.try_borrow().map(|s| super::clip::selected_shapes(&s).iter().any(|v| v.get("type").and_then(|t| t.as_str()) == Some("stroke"))).unwrap_or(false))
         .reason(|| Some("Select a brush line first.".to_string())),
     );
+    super::arrange_cmds::register(table, store, cmds);
     // J: the layer's drawing mode (merge or object drawing).
     let (st, st2, q) = (store.clone(), store.clone(), asks.clone());
     let h = Handler::new(move || {
