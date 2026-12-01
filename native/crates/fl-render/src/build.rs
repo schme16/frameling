@@ -126,10 +126,17 @@ impl StrokeCtx<'_> {
         h.u64(self.flatten.map_or(0, f64::to_bits));
         h.u64(self.w.to_bits());
         h.u64(self.h.to_bits());
+        let mut hm = Hasher::default();
         for c in m.as_coeffs() {
             h.f64(c);
+            hm.f64(c);
         }
+        hm.u64(self.flatten.map_or(0, f64::to_bits));
+        hm.u64(self.w.to_bits());
+        hm.u64(self.h.to_bits());
+        let mat_key = hm.key() as u64;
         let view_key = h.key();
+        fresh.view(mat_key);
         if let Some(path) = cache.path(view_key) {
             return path;
         }
@@ -148,10 +155,101 @@ impl StrokeCtx<'_> {
                 }
             },
         };
-        let path = to_view(&(*m * &*local), self.flatten, self.w, self.h).map(SharedPath::from);
-        fresh.path(view_key, path.clone());
+        let path = match self.flatten.and_then(|tol| flat_scale(m).map(|s| (tol, s))) {
+            // Cut into straight pieces in the outline's own space, fine enough for the view's scale (and a little more, up to the
+            // next step of `flat_scale`), and kept: a pan or a small zoom only moves the pieces, it does not cut the curves again.
+            Some((tol, s)) => {
+                let tol_local = tol / s;
+                let mut hf = Hasher::default();
+                hf.u64(local_key as u64);
+                hf.u64((local_key >> 64) as u64);
+                hf.f64(tol_local);
+                let flat_key = hf.key();
+                let flat = match cache.outline(flat_key) {
+                    Some(f) => f,
+                    None => {
+                        let mut flat = BezPath::new();
+                        kurbo::flatten(local.iter(), tol_local, |el| flat.push(el));
+                        let f = Arc::new(flat);
+                        fresh.outline(flat_key, f.clone());
+                        f
+                    }
+                };
+                moved_in_view(&flat, m, self.w, self.h)
+            }
+            None => to_view(&(*m * &*local), self.flatten, self.w, self.h),
+        }
+        .map(SharedPath::from);
+        // A path is kept for this exact view only when the last frame had the same view: while the view moves (a pan, a zoom) nothing
+        // would find it again, and keeping every stroke's path for every view fills the caches with paths for the trash.
+        if cache.saw_view(mat_key) {
+            fresh.path(view_key, path.clone());
+        }
         path
     }
+}
+
+/// How fine a stroke's outline must be cut for a view, as the biggest scale the view's matrix puts on it (a squash or a stretch
+/// counts at its longest), taken up to the next step of a quarter of an octave, so a zoom of a few per cent finds the cut it needs.
+/// Whole scales (1, 2, 4, 0.5) are steps themselves, so the usual exports cut exactly as the view would. None when the matrix has no
+/// usable scale.
+fn flat_scale(m: &Affine) -> Option<f64> {
+    let [a, b, c, d] = [m.as_coeffs()[0], m.as_coeffs()[1], m.as_coeffs()[2], m.as_coeffs()[3]];
+    let (p, q) = (a * a + b * b + c * c + d * d, ((a * a + b * b - c * c - d * d).powi(2) + 4.0 * (a * c + b * d).powi(2)).sqrt());
+    let s = ((p + q) / 2.0).sqrt();
+    if !(s.is_finite() && s > 1e-9 && s < 1e9) {
+        return None;
+    }
+    Some(((s.log2() * 4.0 - 1e-9).ceil() / 4.0).exp2())
+}
+
+/// A stroke's already-flat outline moved into the view; None when it is empty or none of it can show (as `to_view`).
+fn moved_in_view(flat: &BezPath, m: &Affine, w: f64, h: f64) -> Option<BezPath> {
+    use kurbo::PathEl;
+    if flat.elements().is_empty() {
+        return None;
+    }
+    // The box of the pieces, through the matrix, says early that nothing shows (a straight-pieced path's control box is its own box).
+    let bb = flat.control_box();
+    let corners = [*m * Point::new(bb.x0, bb.y0), *m * Point::new(bb.x1, bb.y0), *m * Point::new(bb.x0, bb.y1), *m * Point::new(bb.x1, bb.y1)];
+    let (x0, x1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.x), hi.max(p.x)));
+    let (y0, y1) = corners.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+    if x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
+        return None;
+    }
+    // Moved in one pass that also finds the box the moved path really has, which decides as `to_view` does.
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut grow = |p: Point| {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    };
+    let moved: Vec<PathEl> = flat
+        .elements()
+        .iter()
+        .map(|el| {
+            let el = *m * *el;
+            match el {
+                PathEl::MoveTo(p) | PathEl::LineTo(p) => grow(p),
+                PathEl::QuadTo(p, q) => {
+                    grow(p);
+                    grow(q);
+                }
+                PathEl::CurveTo(p, q, r) => {
+                    grow(p);
+                    grow(q);
+                    grow(r);
+                }
+                PathEl::ClosePath => {}
+            }
+            el
+        })
+        .collect();
+    if x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
+        return None;
+    }
+    Some(BezPath::from_vec(moved))
 }
 
 /// A view-space path as it is drawn: cut into straight pieces (when the builder does that), or None when it is empty or none of

@@ -205,6 +205,18 @@ struct TileSrc<'a> {
     w: u32,
     h: u32,
     bytes: Cow<'a, [u8]>,
+    /// Nothing in it shows (every alpha is 0), so laying it changes nothing.
+    blank: bool,
+    /// Every see-through pixel is all zeros, so copying the tile onto an empty slot is the same as laying it pixel by pixel.
+    clean: bool,
+}
+
+impl<'a> TileSrc<'a> {
+    fn new(w: u32, h: u32, bytes: Cow<'a, [u8]>) -> Self {
+        let blank = bytes.chunks_exact(4).all(|p| p[3] == 0);
+        let clean = bytes.chunks_exact(4).all(|p| p[3] != 0 || p[..3] == [0, 0, 0]);
+        TileSrc { w, h, bytes, blank, clean }
+    }
 }
 
 /// The pixels each tile key shows at a frame, found once.
@@ -222,8 +234,8 @@ impl<'a> Tiles<'a> {
             let tile = doc.get("tileset").map(|t| list(t, "tiles")).and_then(|ts| ts.iter().find(|t| f_or(t, "key", -1.0) == key as f64));
             let d = tile.and_then(|t| list(t, "frames").get(tile_frame_index(t, frame))).and_then(|f| s(f, "drawingId")).and_then(|id| doc.get("drawings").and_then(|ds| ds.get(id))).filter(|d| s(d, "kind") == Some("pixel"));
             let src = d.map(|d| match pixels_of(d, blobs) {
-                Some((w, h, bytes)) => TileSrc { w, h, bytes },
-                None => TileSrc { w: 1, h: 1, bytes: Cow::Owned(vec![0; 4]) },
+                Some((w, h, bytes)) => TileSrc::new(w, h, bytes),
+                None => TileSrc::new(1, 1, Cow::Owned(vec![0; 4])),
             });
             self.found.insert(key, src);
         }
@@ -257,18 +269,82 @@ fn lay_tile(dst: &mut [u8], dw: i64, dh: i64, sx: i64, sy: i64, src: &TileSrc, f
                 continue;
             }
             let o = (y as usize * dw as usize + x as usize) * 4;
-            if px[3] == 255 || dst[o + 3] == 0 {
-                dst[o..o + 4].copy_from_slice(px);
-            } else {
-                // Straight-alpha source over.
-                let (sa, da) = (px[3] as f32 / 255.0, dst[o + 3] as f32 / 255.0);
-                let oa = sa + da * (1.0 - sa);
-                for k in 0..3 {
-                    dst[o + k] = ((px[k] as f32 * sa + dst[o + k] as f32 * da * (1.0 - sa)) / oa).round() as u8;
-                }
-                dst[o + 3] = (oa * 255.0).round() as u8;
+            blend_px(&mut dst[o..o + 4], px);
+        }
+    }
+}
+
+/// [`lay_tile`] for a tile whose pixels are the slot's own (no scaling), and whose turn keeps it inside its slot (any flip, and
+/// the diagonal one too when the slot is square). Every pixel's middle lands exactly in the middle of one source pixel, so this is
+/// the same answer as the general version worked with whole numbers, and it needs no clipping: the slot lies inside `band`, a
+/// strip of rows `dw` wide whose first row is the slot's first row.
+fn lay_tile_exact(band: &mut [u8], dw: usize, sx: usize, src: &TileSrc, flags: u32, tw: u32, th: u32) {
+    let [a, b, c, d] = flag_matrix(flags).map(|v| v as i32);
+    let (tw, th) = (tw as i32, th as i32);
+    for dy in 0..th {
+        let qy = 2 * dy + 1 - th;
+        let row = dy as usize * dw + sx;
+        for dx in 0..tw {
+            let qx = 2 * dx + 1 - tw;
+            // Twice the source coordinate is odd, so half of it rounded down is the source pixel.
+            let (ix, iy) = ((a * qx + b * qy + tw) >> 1, (c * qx + d * qy + th) >> 1);
+            let p = (iy * tw + ix) as usize * 4;
+            let px = &src.bytes[p..p + 4];
+            if px[3] == 0 {
+                continue;
+            }
+            let o = (row + dx as usize) * 4;
+            blend_px(&mut band[o..o + 4], px);
+        }
+    }
+}
+
+/// [`lay_tile_exact`] onto a slot that is still empty, for a `clean` tile: pixels are copied, whole rows at a time when the turn
+/// leaves rows as rows.
+fn lay_tile_copy(band: &mut [u8], dw: usize, sx: usize, src: &TileSrc, flags: u32, tw: u32, th: u32) {
+    let (tw, th) = (tw as usize, th as usize);
+    if flags & FLIP_D != 0 {
+        // A diagonal turn: (dx, dy) takes the source pixel the mirror gives, the flips then decide which way along each side.
+        let [a, b, c, d] = flag_matrix(flags).map(|v| v as i32);
+        for dy in 0..th {
+            let qy = 2 * dy as i32 + 1 - th as i32;
+            for dx in 0..tw {
+                let qx = 2 * dx as i32 + 1 - tw as i32;
+                let (ix, iy) = ((a * qx + b * qy + tw as i32) >> 1, (c * qx + d * qy + th as i32) >> 1);
+                let p = (iy as usize * tw + ix as usize) * 4;
+                let o = (dy * dw + sx + dx) * 4;
+                band[o..o + 4].copy_from_slice(&src.bytes[p..p + 4]);
             }
         }
+        return;
+    }
+    for dy in 0..th {
+        let sy = if flags & FLIP_Y != 0 { th - 1 - dy } else { dy };
+        let from = &src.bytes[sy * tw * 4..(sy + 1) * tw * 4];
+        let o = (dy * dw + sx) * 4;
+        let to = &mut band[o..o + tw * 4];
+        if flags & FLIP_X == 0 {
+            to.copy_from_slice(from);
+        } else {
+            for (t, f) in to.chunks_exact_mut(4).zip(from.chunks_exact(4).rev()) {
+                t.copy_from_slice(f);
+            }
+        }
+    }
+}
+
+/// One straight-alpha pixel laid over what is at `dst`.
+#[inline(always)]
+fn blend_px(dst: &mut [u8], px: &[u8]) {
+    if px[3] == 255 || dst[3] == 0 {
+        dst.copy_from_slice(px);
+    } else {
+        let (sa, da) = (px[3] as f32 / 255.0, dst[3] as f32 / 255.0);
+        let oa = sa + da * (1.0 - sa);
+        for k in 0..3 {
+            dst[k] = ((px[k] as f32 * sa + dst[k] as f32 * da * (1.0 - sa)) / oa).round() as u8;
+        }
+        dst[3] = (oa * 255.0).round() as u8;
     }
 }
 
@@ -314,7 +390,7 @@ pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_siz
     let mut cache = cache;
     let (bw, bh) = ((c1 - c0) as u64 * tw as u64, (r1 - r0) as u64 * th as u64);
     if bw * bh <= max_pixels && bw <= MAX_SIDE as u64 && bh <= MAX_SIDE as u64 {
-        return vec![lay_region(&mut tiles, &cell, &t, (tw, th), (c0, c1, r0, r1), &mut cache)];
+        return lay_region(&mut tiles, &cell, &t, (tw, th), (c0, c1, r0, r1), &mut cache).into_iter().collect();
     }
     // Too much for one bitmap: laid in blocks of tiles, each a bitmap of its own that is kept the same way (so a big map that is not
     // being edited costs a lookup a block, not a picture of every tile each frame, and an edit lays only its own block again).
@@ -325,7 +401,7 @@ pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_siz
     for gr in r0 / ch..r1.div_ceil(ch) {
         for gc in c0 / cw..c1.div_ceil(cw) {
             let region = (gc * cw, ((gc + 1) * cw).min(columns), gr * ch, ((gr + 1) * ch).min(rows));
-            out.push(lay_region(&mut tiles, &cell, &t, (tw, th), region, &mut cache));
+            out.extend(lay_region(&mut tiles, &cell, &t, (tw, th), region, &mut cache));
         }
     }
     out
@@ -333,7 +409,11 @@ pub fn tilemap_with(doc: &Value, blobs: &Blobs, d: &Value, frame: f64, pixel_siz
 
 /// The tiles of columns `c0..c1` and rows `r0..r1` laid into one bitmap and placed on the picture (`t` takes tile pixels of the
 /// whole map to the picture). The bitmap is looked up in the caches by the cells in the block and the pixels of the tiles they use.
-fn lay_region(tiles: &mut Tiles, cell: &dyn Fn(u32, u32) -> u32, t: &Affine, (tw, th): (u32, u32), (c0, c1, r0, r1): (u32, u32, u32, u32), cache: &mut Option<(&Reader, &mut Fresh)>) -> Placed {
+fn lay_region(tiles: &mut Tiles, cell: &(dyn Fn(u32, u32) -> u32 + Sync), t: &Affine, (tw, th): (u32, u32), (c0, c1, r0, r1): (u32, u32, u32, u32), cache: &mut Option<(&Reader, &mut Fresh)>) -> Option<Placed> {
+    // A block with nothing in it that shows (empty cells, tiles with nothing painted) draws nothing, so it is not laid at all.
+    if !(r0..r1).any(|row| (c0..c1).any(|col| match cell(col, row) & KEY_MASK { 0 => false, k => tiles.get(k).is_some_and(|t| !t.blank) })) {
+        return None;
+    }
     let (bw, bh) = (((c1 - c0) * tw) as i64, ((r1 - r0) * th) as i64);
     let place = *t * Affine::translate(((c0 * tw) as f64, (r0 * th) as f64));
     // The bitmap is worked out from the cells in view, the size of a tile and the pixels of each tile the cells use.
@@ -371,11 +451,65 @@ fn lay_region(tiles: &mut Tiles, cell: &dyn Fn(u32, u32) -> u32, t: &Affine, (tw
         }
         let k = h.key();
         if let Some(bmp) = reader.bitmap(k) {
-            return (bmp, place);
+            return Some((bmp, place));
         }
         key = Some(k);
     }
+
     let mut out = vec![0u8; (bw * bh * 4) as usize];
+    lay_all(&mut out, tiles, cell, (tw, th), (c0, c1, r0, r1));
+    let bmp = Arc::new(Bitmap::new(bw as u32, bh as u32, out));
+    if let (Some(k), Some((_, fresh))) = (key, cache) {
+        fresh.bitmap(k, bmp.clone());
+    }
+    Some((bmp, place))
+}
+
+/// Lays the tiles of columns `c0..c1` and rows `r0..r1` into `out` (the block's bitmap, `(c1 - c0) * tw` wide). When every tile
+/// that shows is the size of its slot (and a diagonal turn cannot spill over a non-square slot) the tiles are copied across with
+/// whole numbers, a strip of tile rows to a thread; anything else goes through the general version one tile at a time. Both give
+/// the same bytes.
+fn lay_all(out: &mut [u8], tiles: &mut Tiles, cell: &(dyn Fn(u32, u32) -> u32 + Sync), (tw, th): (u32, u32), (c0, c1, r0, r1): (u32, u32, u32, u32)) {
+    let (bw, bh) = (((c1 - c0) * tw) as i64, ((r1 - r0) * th) as i64);
+    let mut used: Vec<u32> = Vec::new();
+    let mut diagonal = false;
+    for row in r0..r1 {
+        for col in c0..c1 {
+            let v = cell(col, row);
+            let k = v & KEY_MASK;
+            if k != 0 && !used.contains(&k) {
+                used.push(k);
+            }
+            diagonal |= k != 0 && v & FLIP_D != 0;
+        }
+    }
+    let mut plain = tw == th || !diagonal;
+    for &k in &used {
+        if let Some(src) = tiles.get(k) {
+            plain &= src.blank || (src.w == tw && src.h == th);
+        }
+    }
+    let found = &tiles.found;
+    let src_of = |key: u32| found.get(&key).and_then(Option::as_ref).filter(|s| !s.blank);
+    if plain {
+        use rayon::prelude::*;
+        let strip = (th as usize * bw as usize * 4).max(1);
+        out.par_chunks_mut(strip).enumerate().for_each(|(i, band)| {
+            let row = r0 + i as u32;
+            for col in c0..c1 {
+                let v = cell(col, row);
+                if let Some(src) = src_of(v & KEY_MASK).filter(|_| v & KEY_MASK != 0) {
+                    let (sx, flags) = (((col - c0) * tw) as usize, v & (FLIP_X | FLIP_Y | FLIP_D));
+                    if src.clean {
+                        lay_tile_copy(band, bw as usize, sx, src, flags, tw, th);
+                    } else {
+                        lay_tile_exact(band, bw as usize, sx, src, flags, tw, th);
+                    }
+                }
+            }
+        });
+        return;
+    }
     for row in r0..r1 {
         for col in c0..c1 {
             let v = cell(col, row);
@@ -383,20 +517,63 @@ fn lay_region(tiles: &mut Tiles, cell: &dyn Fn(u32, u32) -> u32, t: &Affine, (tw
             if key == 0 {
                 continue;
             }
-            if let Some(src) = tiles.get(key) {
-                lay_tile(&mut out, bw, bh, ((col - c0) * tw) as i64, ((row - r0) * th) as i64, src, v & (FLIP_X | FLIP_Y | FLIP_D), tw, th);
+            if let Some(src) = src_of(key) {
+                lay_tile(out, bw, bh, ((col - c0) * tw) as i64, ((row - r0) * th) as i64, src, v & (FLIP_X | FLIP_Y | FLIP_D), tw, th);
             }
         }
     }
-    let bmp = Arc::new(Bitmap::new(bw as u32, bh as u32, out));
-    if let (Some(k), Some((_, fresh))) = (key, cache) {
-        fresh.bitmap(k, bmp.clone());
-    }
-    (bmp, place)
 }
 
 /// The rectangle of an image in the picture, for the scene to cull and to draw as a path.
 pub fn image_quad(image: &Bitmap, t: &Affine) -> [Point; 4] {
     let r = Rect::new(0.0, 0.0, image.width as f64, image.height as f64);
     [*t * Point::new(r.x0, r.y0), *t * Point::new(r.x1, r.y0), *t * Point::new(r.x1, r.y1), *t * Point::new(r.x0, r.y1)]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The whole-number copy lays exactly the bytes the general version does, for every turn, square and not, with see-through,
+    /// solid and half see-through pixels.
+    #[test]
+    fn exact_lay_matches_general_lay() {
+        let mut seed = 99u64;
+        let mut rnd = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        for (tw, th) in [(8u32, 8u32), (16, 16), (7, 7), (16, 8), (5, 9), (1, 1), (3, 1)] {
+            let bytes: Vec<u8> = (0..tw * th * 4).map(|i| if i % 4 == 3 { [0, 255, 128, 255][rnd() as usize % 4] } else { rnd() as u8 }).collect();
+            let src = TileSrc::new(tw, th, Cow::Owned(bytes));
+            for flags in 0..8u32 {
+                let flags = flags << 29;
+                if tw != th && flags & FLIP_D != 0 {
+                    continue;
+                }
+                // Two slots side by side, the second over a background, so the blend branch runs too.
+                let (dw, dh) = (tw as usize * 2, th as usize);
+                let bg: Vec<u8> = (0..dw * dh * 4).map(|i| if i % 4 == 3 { [0, 90, 255][rnd() as usize % 3] } else { rnd() as u8 }).collect();
+                let (mut slow, mut fast) = (bg.clone(), bg);
+                for slot in 0..2 {
+                    lay_tile(&mut slow, dw as i64, dh as i64, (slot * tw) as i64, 0, &src, flags, tw, th);
+                    lay_tile_exact(&mut fast, dw, (slot * tw) as usize, &src, flags, tw, th);
+                }
+                assert_eq!(slow, fast, "tile {tw}x{th}, flags {flags:#x}");
+                // A clean tile (see-through pixels all zeros) on empty slots: the plain copy is the same again.
+                let mut clean = src.bytes.to_vec();
+                for p in clean.chunks_exact_mut(4).filter(|p| p[3] == 0) {
+                    p.fill(0);
+                }
+                let src = TileSrc::new(tw, th, Cow::Owned(clean));
+                assert!(src.clean);
+                let (mut slow, mut copy) = (vec![0u8; dw * dh * 4], vec![0u8; dw * dh * 4]);
+                for slot in 0..2 {
+                    lay_tile(&mut slow, dw as i64, dh as i64, (slot * tw) as i64, 0, &src, flags, tw, th);
+                    lay_tile_copy(&mut copy, dw, (slot * tw) as usize, &src, flags, tw, th);
+                }
+                assert_eq!(slow, copy, "copy of tile {tw}x{th}, flags {flags:#x}");
+            }
+        }
+    }
 }

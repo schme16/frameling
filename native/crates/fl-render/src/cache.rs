@@ -30,6 +30,11 @@ use crate::scene::{Picture, SharedPath};
 /// How many bytes of paths and pictures the caches keep by default.
 pub const DEFAULT_BUDGET: usize = 256 << 20;
 
+/// How many budgets' worth of bitmaps drawn in the last frame the caches keep, when that many were drawn. Without it a map whose
+/// layers add up to more than the budget loses every bitmap before the next frame needs it (the oldest goes first, and the oldest
+/// is the next wanted), so a still picture is laid again, in full, every frame.
+pub const WORKING_SET_BUDGETS: usize = 3;
+
 /// A 128 bit fingerprint of what something was worked out from.
 pub type Key = u128;
 
@@ -141,6 +146,13 @@ pub(crate) struct Caches {
     bytes: usize,
     frame: u64,
     budget: usize,
+    /// How many bytes a trim leaves: three quarters of the budget, or more when the last frame drew more bitmaps than that.
+    keep: usize,
+    /// The views (a layer's matrix with the page size) the last frame drew strokes through, as `Reader::saw_view` asks.
+    views: std::collections::HashSet<u64>,
+    /// Bytes of bitmaps the last frame drew (found here or made new): a map or a picture drawn every frame is not worth laying again,
+    /// so the caches keep that much even past the budget (up to [`WORKING_SET_BUDGETS`] times it).
+    working_set: AtomicU64,
 }
 
 /// New entries a thread has made, to be added when the frame is done.
@@ -150,9 +162,18 @@ pub struct Fresh {
     paths: Vec<(Key, Option<SharedPath>)>,
     pictures: Vec<(Key, Arc<Picture>)>,
     bitmaps: Vec<(Key, Arc<Bitmap>)>,
+    /// The views this frame drew strokes through.
+    views: Vec<u64>,
 }
 
 impl Fresh {
+    /// Notes a view this frame drew strokes through (see [`Reader::saw_view`]).
+    pub fn view(&mut self, k: u64) {
+        if self.views.last() != Some(&k) {
+            self.views.push(k);
+        }
+    }
+
     pub fn outline(&mut self, k: Key, v: Arc<BezPath>) {
         self.outlines.push((k, v));
     }
@@ -179,6 +200,7 @@ impl Fresh {
         self.paths.append(&mut other.paths);
         self.pictures.append(&mut other.pictures);
         self.bitmaps.append(&mut other.bitmaps);
+        self.views.append(&mut other.views);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -217,9 +239,16 @@ impl Reader {
         Some(e.value.clone())
     }
 
+    /// Whether the frame before this one drew strokes through the view `k` (a hash of the matrix and the page). A path in a view that
+    /// did not change from one frame to the next is worth keeping; while the view moves, a path kept for each view is never found again.
+    pub fn saw_view(&self, k: u64) -> bool {
+        self.c.views.contains(&k)
+    }
+
     pub fn bitmap(&self, k: Key) -> Option<Arc<Bitmap>> {
         let e = self.c.bitmaps.get(&k)?;
         e.used.store(self.c.frame, Ordering::Relaxed);
+        self.c.working_set.fetch_add(e.bytes as u64, Ordering::Relaxed);
         Some(e.value.clone())
     }
 }
@@ -235,6 +264,8 @@ pub fn frame<R>(f: impl FnOnce(&Reader) -> (R, Fresh)) -> R {
     c.frame += 1;
     let frame = c.frame;
     let mut add = 0usize;
+    let mut drawn = *c.working_set.get_mut();
+    c.views = fresh.views.iter().copied().collect();
     for (k, v) in fresh.outlines {
         let bytes = path_bytes(&v);
         if c.outlines.insert(k, Entry { value: v, bytes, used: AtomicU64::new(frame) }).is_none() {
@@ -255,12 +286,17 @@ pub fn frame<R>(f: impl FnOnce(&Reader) -> (R, Fresh)) -> R {
     }
     for (k, v) in fresh.bitmaps {
         let bytes = v.rgba.len() + 64;
+        drawn += bytes as u64;
         if c.bitmaps.insert(k, Entry { value: v, bytes, used: AtomicU64::new(frame) }).is_none() {
             add += bytes;
         }
     }
     c.bytes += add;
-    if c.bytes > c.budget {
+    *c.working_set.get_mut() = 0;
+    // What the last frame drew stays, up to a few budgets (see `WORKING_SET_BUDGETS`); the trim then leaves some room above it, so
+    // it is not run every frame.
+    c.keep = (drawn as usize).min(c.budget * WORKING_SET_BUDGETS).max(c.budget / 4 * 3);
+    if c.bytes > c.keep + c.budget / 4 {
         c.trim();
     }
     r
@@ -269,7 +305,7 @@ pub fn frame<R>(f: impl FnOnce(&Reader) -> (R, Fresh)) -> R {
 impl Caches {
     /// Drops the entries used longest ago until the caches are at three quarters of their limit.
     fn trim(&mut self) {
-        let goal = self.budget / 4 * 3;
+        let goal = self.keep.max(self.budget / 4 * 3);
         let mut by_age: Vec<(u64, u8, Key, usize)> = Vec::new();
         by_age.extend(self.outlines.iter().map(|(k, e)| (e.used.load(Ordering::Relaxed), 0, *k, e.bytes)));
         by_age.extend(self.paths.iter().map(|(k, e)| (e.used.load(Ordering::Relaxed), 1, *k, e.bytes)));
@@ -295,6 +331,17 @@ impl Caches {
 pub fn set_budget(bytes: usize) {
     let mut c = CACHES.write().unwrap_or_else(|e| e.into_inner());
     c.budget = bytes;
+    c.keep = bytes / 4 * 3;
+    if c.bytes > c.budget {
+        c.trim();
+    }
+}
+
+/// Gives back what was kept past the budget for the last frame (see [`WORKING_SET_BUDGETS`]): an export is done and nothing will draw
+/// that again.
+pub fn relax() {
+    let mut c = CACHES.write().unwrap_or_else(|e| e.into_inner());
+    c.keep = c.budget / 4 * 3;
     if c.bytes > c.budget {
         c.trim();
     }

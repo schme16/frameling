@@ -17,7 +17,7 @@ use super::recovery::{Autosaves, AutosaveMeta};
 use super::saver::{Job, Outcome, Purpose, Worker, show_in_folder};
 use super::pixel_chooser::{self, PixelChooser, PixelOut};
 use super::sheet::{self, Sheet, SheetMode, SheetOut};
-use super::snapshot::{Progress, SLICE, SnapJob};
+use super::snapshot::{Progress, SnapJob, slice_for};
 use super::words::{SaveChoice, size_words};
 use crate::app::prefs::widgets::Cx;
 use crate::app::shell::Shell;
@@ -141,6 +141,8 @@ pub struct Files {
     last_tick: f64,
     seen_version: u64,
     changed_at: f64,
+    /// When the window last saw a key, a click or the pointer move (egui's clock), so a copy for a save can take longer slices while it is left alone.
+    last_input: f64,
     title: String,
     /// The window may close now (it was asked, and answered, or there was nothing to ask).
     allow_close: bool,
@@ -219,6 +221,7 @@ impl Files {
             last_tick: 0.0,
             seen_version: 0,
             changed_at: 0.0,
+            last_input: 0.0,
             title: String::new(),
             allow_close: false,
             quit_after_write: false,
@@ -347,7 +350,10 @@ impl Files {
     pub fn frame(&mut self, shell: &mut Shell) -> Vec<HostAction> {
         let t0 = std::time::Instant::now();
         let mut acts = Vec::new();
-        let now = self.ctx.input(|i| i.time);
+        let (now, touched) = self.ctx.input(|i| (i.time, !i.events.is_empty() || i.pointer.is_moving() || i.pointer.any_down() || i.smooth_scroll_delta != egui::Vec2::ZERO));
+        if touched {
+            self.last_input = now;
+        }
         self.watch_version(now);
         self.take_found(shell);
         // A choice asked from the file side (undo steps in the file?) is put up as a sheet.
@@ -527,7 +533,7 @@ impl Files {
                 }
             }
             Busy::Copying { mut job, what, ask_where, plain, after, copy_doc, tries } => {
-                let budget = if tries >= GIVE_UP_AFTER || job.restarts() >= GIVE_UP_AFTER { Duration::from_secs(60) } else { SLICE };
+                let budget = if tries >= GIVE_UP_AFTER || job.restarts() >= GIVE_UP_AFTER { Duration::from_secs(60) } else { slice_for(self.ctx.input(|i| i.time) - self.last_input) };
                 let progress = job.step(&self.store.borrow(), budget);
                 match progress {
                     Progress::More => self.busy = Busy::Copying { job, what, ask_where, plain, after, copy_doc, tries },

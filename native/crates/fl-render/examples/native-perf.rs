@@ -60,6 +60,11 @@ fn rss_mb() -> f64 {
     std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split_whitespace().nth(1).and_then(|x| x.parse::<f64>().ok())).unwrap_or(0.0) * 4096.0 / 1048576.0
 }
 
+/// The most memory this process has had resident so far, in MB (the kernel's own high-water mark).
+fn peak_mb() -> f64 {
+    std::fs::read_to_string("/proc/self/status").ok().and_then(|s| s.lines().find(|l| l.starts_with("VmHWM:")).and_then(|l| l.split_whitespace().nth(1).and_then(|x| x.parse::<f64>().ok()))).unwrap_or(0.0) / 1024.0
+}
+
 fn median(mut v: Vec<f64>) -> f64 {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     v[v.len() / 2]
@@ -78,7 +83,7 @@ fn step(name: &str, runs: usize, mut f: impl FnMut() -> String) {
         bytes = BYTES.load(Ordering::Relaxed) - b0;
     }
     let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default().split(' ').next().unwrap_or("?").to_string();
-    println!("{name:<28} wall {:>9.1} ms  cpu {:>9.1} ms  allocs {:>9}  alloc MB {:>9.1}  rss {:>7.0} MB  load {load}  {note}", median(wall), median(cpus), allocs, bytes as f64 / 1048576.0, rss_mb());
+    println!("{name:<28} wall {:>9.1} ms  cpu {:>9.1} ms  allocs {:>9}  alloc MB {:>9.1}  rss {:>7.0} MB  peak {:>7.0} MB  load {load}  {note}", median(wall), median(cpus), allocs, bytes as f64 / 1048576.0, rss_mb(), peak_mb());
 }
 
 fn main() -> anyhow::Result<()> {
@@ -87,6 +92,10 @@ fn main() -> anyhow::Result<()> {
     let what = args.get(2).map(String::as_str).unwrap_or("all");
     let runs: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(5);
     let want = |n: &str| what == "all" || what == n;
+    // NATIVE_PERF_BUDGET_MB sets the picture cache's size, to see what a bigger one would buy.
+    if let Some(mb) = std::env::var("NATIVE_PERF_BUDGET_MB").ok().and_then(|v| v.parse::<usize>().ok()) {
+        fl_render::cache::set_budget(mb << 20);
+    }
     let bytes = std::fs::read(path)?;
     println!("{path}: {} KiB on disk, rss at start {:.0} MB", bytes.len() / 1024, rss_mb());
     let mut loaded = None;
@@ -100,6 +109,61 @@ fn main() -> anyhow::Result<()> {
     let w = doc.get("width").and_then(Value::as_f64).unwrap_or(1280.0);
     let h = doc.get("height").and_then(Value::as_f64).unwrap_or(720.0);
     let len = doc.get("length").and_then(Value::as_f64).unwrap_or(1.0) as usize;
+    if what == "shape" {
+        // Where the memory of the open document's tree goes, by kind of node and by the key a value hangs under.
+        #[derive(Default)]
+        struct T { objs: usize, entries: usize, key_bytes: usize, arrs: usize, elems: usize, strs: usize, str_bytes: usize, nums: usize, others: usize }
+        fn walk(v: &Value, t: &mut T, by_key: &mut std::collections::HashMap<String, (usize, usize)>, key: &str) {
+            let mine = by_key.entry(key.to_string()).or_default();
+            mine.0 += 1;
+            match v {
+                Value::Object(o) => {
+                    t.objs += 1;
+                    t.entries += o.len();
+                    for (k, c) in o {
+                        t.key_bytes += k.len();
+                        walk(c, t, by_key, k);
+                    }
+                }
+                Value::Array(a) => {
+                    t.arrs += 1;
+                    t.elems += a.len();
+                    mine.1 += a.len();
+                    for c in a {
+                        walk(c, t, by_key, key);
+                    }
+                }
+                Value::String(s) => {
+                    t.strs += 1;
+                    t.str_bytes += s.len();
+                }
+                Value::Number(_) => t.nums += 1,
+                _ => t.others += 1,
+            }
+        }
+        let (mut t, mut by_key) = (T::default(), std::collections::HashMap::new());
+        walk(doc, &mut t, &mut by_key, "");
+        // Per node: 32 bytes for the Value itself (in its parent), a map is 56 plus 8 + 24 + 32 + about 9 for the hash table per entry
+        // plus each key's own heap block (at least 16), an array 24 plus 32 an element (capacity may be more), a string 16 at least.
+        let obj_b = t.objs * 56 + t.entries * (8 + 24 + 32 + 9) + t.entries * 16.max(0);
+        let arr_b = t.arrs * 24 + t.elems * 32;
+        let str_b = t.strs * 16 + t.str_bytes;
+        println!("size of a Value: {} bytes", std::mem::size_of::<Value>());
+        println!("objects {} ({} entries, {} key bytes), arrays {} ({} elements), strings {} ({} bytes), numbers {}, other {}", t.objs, t.entries, t.key_bytes, t.arrs, t.elems, t.strs, t.str_bytes, t.nums, t.others);
+        println!("estimated: maps {:.0} MB, arrays {:.0} MB, strings {:.0} MB, numbers in place {:.0} MB; keys: every entry a 1 to 8 byte String of its own", obj_b as f64 / 1048576.0, arr_b as f64 / 1048576.0, str_b as f64 / 1048576.0, t.nums as f64 * 32.0 / 1048576.0);
+        let mut rows: Vec<_> = by_key.into_iter().collect();
+        rows.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+        for (k, (n, e)) in rows.iter().take(12) {
+            println!("  under {k:<12} {n:>9} nodes {e:>9} array elements");
+        }
+    }
+    if want("clone") {
+        // What Save copies for its worker, in one go (the app does it a slice a frame).
+        step("clone the document", runs.min(3), || {
+            let c = doc.clone();
+            format!("{} top-level fields", c.as_object().map_or(0, |o| o.len()))
+        });
+    }
     if want("save") {
         let opts = fl_format::save::SaveOptions { preview: None, history: None };
         step("save (pack+zip)", runs.min(3), || {
