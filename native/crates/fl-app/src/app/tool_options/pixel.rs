@@ -632,7 +632,19 @@ impl ToolOptionsPanel {
             Some(id) => *id == b.id,
             None => all.matching(brush).is_some_and(|m| m.id == b.id),
         };
-        let current = media.as_ref().and_then(|id| all.list.iter().find(|b| b.id == *id)).or_else(|| all.matching(brush)).map(|st| st.name.clone()).unwrap_or_else(|| "Your brush".to_string());
+        // The brushes of your own (brought in from other programs' files), by group, after the starters.
+        let mine: Vec<(String, Vec<crate::app::brush_import::library::Saved>)> = {
+            let l = crate::app::brush_import::library::lib();
+            l.groups().into_iter().map(|g| (g.clone(), l.in_group(&g).cloned().collect())).collect()
+        };
+        let mine_in_hand = |b: &crate::app::brush_import::library::Saved| media.is_none() && all.matching(brush).is_none() && crate::app::brush_import::library::same_brush(brush, &b.dab);
+        let current = media
+            .as_ref()
+            .and_then(|id| all.list.iter().find(|b| b.id == *id))
+            .or_else(|| all.matching(brush))
+            .map(|st| st.name.clone())
+            .or_else(|| mine.iter().flat_map(|(_, l)| l).find(|b| mine_in_hand(b)).map(|b| b.name.clone()))
+            .unwrap_or_else(|| "Your brush".to_string());
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(vec2(w, select_height(s.look)), Sense::click());
         crate::app::shell::pointer::hand(&resp);
@@ -658,9 +670,27 @@ impl ToolOptionsPanel {
                 rows.push(Node::Submenu { label: g.clone(), rows: inner });
             }
         }
+        for (g, list) in &mine {
+            let inner: Vec<Node> = list.iter().map(|b| Node::Command { id: format!("mine:{}", b.id), label: b.name.clone(), caps: vec![], enabled: true, checked: mine_in_hand(b), why: None }).collect();
+            // A group named like a starter group joins it.
+            match rows.iter_mut().find_map(|r| match r {
+                Node::Submenu { label, rows } if label == g => Some(rows),
+                _ => None,
+            }) {
+                Some(existing) => existing.extend(inner),
+                None => rows.push(Node::Submenu { label: g.clone(), rows: inner }),
+            }
+        }
         let look = cx.look;
         let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, look, cx.shell.icons_mut(), &[anchor]);
         if let Some(id) = res.run {
+            if let Some(mine_id) = id.strip_prefix("mine:") {
+                let dab = crate::app::brush_import::library::lib().find(mine_id).map(|b| crate::app::brush_import::library::as_brush_in_hand(&b.dab));
+                if let Some(dab) = dab {
+                    self.state.borrow_mut().set_brush(dab);
+                }
+                return;
+            }
             if let Some(b) = all.list.iter().find(|b| b.id == id) {
                 let tool = self.state.borrow_mut().use_starter(b);
                 if let Some(tool) = tool {
