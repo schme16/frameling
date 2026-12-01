@@ -1,0 +1,663 @@
+{
+ "moves": [
+  {
+   "doing": "hop",
+   "spot": "middle",
+   "ms": 2000,
+   "words": "Hopping for no reason",
+   "beats": [
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "wander",
+   "spot": "bowl",
+   "ms": 4000,
+   "words": "Having a wander",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "window",
+   "spot": "window",
+   "ms": 14000,
+   "words": "Spotted something outside",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "point"
+    }
+   ]
+  },
+  {
+   "doing": "admire",
+   "spot": "window",
+   "ms": 8000,
+   "words": "Admiring a pencil",
+   "beats": [
+    {
+     "anim": "holding"
+    }
+   ]
+  },
+  {
+   "doing": "play",
+   "spot": "middle",
+   "ms": 8000,
+   "words": "Playing with your sprite",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "eat",
+   "spot": "bowl",
+   "ms": 7000,
+   "words": "Munching a pencil colour",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "eat"
+    }
+   ]
+  },
+  {
+   "doing": "nap",
+   "spot": "bed",
+   "ms": 12000,
+   "words": "Having a nap",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "nuzzle",
+     "hold": 2400
+    },
+    {
+     "anim": "sleep"
+    }
+   ]
+  },
+  {
+   "doing": "draw",
+   "spot": "desk",
+   "ms": 16000,
+   "words": "Doodling at his desk",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "draw"
+    }
+   ]
+  },
+  {
+   "doing": "window",
+   "spot": "window",
+   "ms": 15000,
+   "words": "Spotted something outside",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "point"
+    }
+   ]
+  },
+  {
+   "doing": "rest",
+   "spot": "window",
+   "ms": 4000,
+   "words": "Having a sit",
+   "beats": [
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "window",
+   "spot": "window",
+   "ms": 17000,
+   "words": "Watching the clouds",
+   "beats": [
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "hop",
+   "spot": "window",
+   "ms": 3000,
+   "words": "Hopping for no reason",
+   "beats": [
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "draw",
+   "spot": "desk",
+   "ms": 12000,
+   "words": "Doodling at his desk",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "draw"
+    }
+   ]
+  },
+  {
+   "doing": "eat",
+   "spot": "bowl",
+   "ms": 7000,
+   "words": "Having a snack",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "eat"
+    }
+   ]
+  },
+  {
+   "doing": "hop",
+   "spot": "bowl",
+   "ms": 4000,
+   "words": "Hopping for no reason",
+   "beats": [
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "admire",
+   "spot": "bowl",
+   "ms": 7000,
+   "words": "Admiring a pencil",
+   "beats": [
+    {
+     "anim": "holding"
+    }
+   ]
+  },
+  {
+   "doing": "rest",
+   "spot": "bowl",
+   "ms": 7000,
+   "words": "Thinking about nothing",
+   "beats": [
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "play",
+   "spot": "middle",
+   "ms": 10000,
+   "words": "Batting your sprite about",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "nap",
+   "spot": "bed",
+   "ms": 12000,
+   "words": "Having a nap",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "nuzzle",
+     "hold": 2400
+    },
+    {
+     "anim": "sleep"
+    }
+   ]
+  },
+  {
+   "doing": "window",
+   "spot": "window",
+   "ms": 17000,
+   "words": "Looking out of the window",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "think"
+    }
+   ]
+  },
+  {
+   "doing": "draw",
+   "spot": "desk",
+   "ms": 12000,
+   "words": "Doodling at his desk",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "draw"
+    }
+   ]
+  },
+  {
+   "doing": "window",
+   "spot": "window",
+   "ms": 16000,
+   "words": "Spotted something outside",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "point"
+    }
+   ]
+  },
+  {
+   "doing": "hop",
+   "spot": "window",
+   "ms": 4000,
+   "words": "Hopping for no reason",
+   "beats": [
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "wander",
+   "spot": "middle",
+   "ms": 3000,
+   "words": "Taking a stroll",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "rest",
+   "spot": "middle",
+   "ms": 10000,
+   "words": "Thinking about nothing",
+   "beats": [
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "play",
+   "spot": "middle",
+   "ms": 10000,
+   "words": "Batting your sprite about",
+   "beats": [
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "admire",
+   "spot": "middle",
+   "ms": 7000,
+   "words": "Admiring a pencil",
+   "beats": [
+    {
+     "anim": "holding"
+    }
+   ]
+  },
+  {
+   "doing": "play",
+   "spot": "middle",
+   "ms": 8000,
+   "words": "Playing with your sprite",
+   "beats": [
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "eat",
+   "spot": "bowl",
+   "ms": 7000,
+   "words": "Having a snack",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "eat"
+    }
+   ]
+  },
+  {
+   "doing": "admire",
+   "spot": "bowl",
+   "ms": 6000,
+   "words": "Admiring a pencil",
+   "beats": [
+    {
+     "anim": "holding"
+    }
+   ]
+  },
+  {
+   "doing": "wander",
+   "spot": "window",
+   "ms": 6000,
+   "words": "Taking a stroll",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "draw",
+   "spot": "desk",
+   "ms": 10000,
+   "words": "Doodling at his desk",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "draw"
+    }
+   ]
+  },
+  {
+   "doing": "nap",
+   "spot": "bed",
+   "ms": 14000,
+   "words": "Having a nap",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "nuzzle",
+     "hold": 2400
+    },
+    {
+     "anim": "sleep"
+    }
+   ]
+  },
+  {
+   "doing": "draw",
+   "spot": "desk",
+   "ms": 13000,
+   "words": "Doodling at his desk",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "draw"
+    }
+   ]
+  },
+  {
+   "doing": "play",
+   "spot": "middle",
+   "ms": 10000,
+   "words": "Playing with your sprite",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "hop"
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "window",
+   "spot": "window",
+   "ms": 9000,
+   "words": "Watching the clouds",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "rest",
+   "spot": "window",
+   "ms": 6000,
+   "words": "Thinking about nothing",
+   "beats": [
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "wander",
+   "spot": "bowl",
+   "ms": 3000,
+   "words": "Pottering about",
+   "beats": [
+    {
+     "anim": "hop",
+     "hold": 780
+    },
+    {
+     "anim": "idle"
+    }
+   ]
+  },
+  {
+   "doing": "eat",
+   "spot": "bowl",
+   "ms": 7000,
+   "words": "Having a snack",
+   "beats": [
+    {
+     "anim": "eat"
+    }
+   ]
+  },
+  {
+   "doing": "admire",
+   "spot": "bowl",
+   "ms": 6000,
+   "words": "Admiring a pencil",
+   "beats": [
+    {
+     "anim": "holding"
+    }
+   ]
+  }
+ ],
+ "picks": [
+  {
+   "from": "bed",
+   "move": {
+    "doing": "window",
+    "spot": "window",
+    "beats": [
+     {
+      "anim": "hop",
+      "hold": 780
+     },
+     {
+      "anim": "think"
+     }
+    ],
+    "ms": 12000,
+    "words": "Looking out of the window"
+   }
+  },
+  {
+   "from": "window",
+   "move": {
+    "doing": "window",
+    "spot": "window",
+    "beats": [
+     {
+      "anim": "think"
+     }
+    ],
+    "ms": 12000,
+    "words": "Looking out of the window"
+   }
+  },
+  {
+   "from": "middle",
+   "move": {
+    "doing": "window",
+    "spot": "window",
+    "beats": [
+     {
+      "anim": "hop",
+      "hold": 780
+     },
+     {
+      "anim": "think"
+     }
+    ],
+    "ms": 12000,
+    "words": "Looking out of the window"
+   }
+  },
+  {
+   "from": "desk",
+   "move": {
+    "doing": "window",
+    "spot": "window",
+    "beats": [
+     {
+      "anim": "hop",
+      "hold": 780
+     },
+     {
+      "anim": "think"
+     }
+    ],
+    "ms": 12000,
+    "words": "Looking out of the window"
+   }
+  },
+  {
+   "from": "bowl",
+   "move": {
+    "doing": "window",
+    "spot": "window",
+    "beats": [
+     {
+      "anim": "hop",
+      "hold": 780
+     },
+     {
+      "anim": "think"
+     }
+    ],
+    "ms": 12000,
+    "words": "Looking out of the window"
+   }
+  }
+ ]
+}

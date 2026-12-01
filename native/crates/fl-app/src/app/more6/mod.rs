@@ -45,6 +45,8 @@ impl Pass6 {
         let pen_check = pen_check::PenCheck::new();
         pen_check.register(&mut shell.commands);
         let pet = pet::Shared::new();
+        // He settles in before he notes you've arrived, so he can see that the day is new.
+        pet.settle_in(crate::app::files::disk::now_ms(), &shell.prefs_win.choices);
         pet.visit();
         pet::register(&mut shell.commands, &pet, Rc::new(|| true), &shell.prefs_win.choices, &shell.asks);
         Pass6 { lost, lost_watch: lost::Watch::new(), screen, versions, place, popout, pet, pen_check, store: store.clone(), last_version: 0, last_drew: std::time::Instant::now() }
@@ -63,10 +65,25 @@ impl Pass6 {
         if let Ok(st) = self.store.try_borrow() {
             if st.doc_version != self.last_version {
                 self.last_version = st.doc_version;
+                // Opening a file isn't you drawing: only a change you made holds off a present.
+                if st.ui().dirty {
+                    self.pet.edited();
+                }
                 if st.ui().dirty && self.last_drew.elapsed().as_secs() >= 2 {
                     self.last_drew = std::time::Instant::now();
                     self.pet.tell(pet::model::PetEvent::Drew);
                 }
+            }
+        }
+        // A present he made you, opened as a drawing of your own.
+        if let Some(id) = self.pet.open_doc.take() {
+            let present = self.pet.pet.borrow().presents.iter().find(|p| p.id == id).cloned();
+            if let Some(p) = present {
+                let doc = pet::gifts::doc_of_present(&p);
+                files.guard(crate::app::files::ctl::After::Make { doc, blobs: Default::default(), label: "drawing from Quill".into() }, shell, &mut acts);
+                self.pet.open_present_mark(&id);
+                self.pet.note_fuss(pet::Fuss::Given);
+                *self.pet.said.borrow_mut() = self.pet.pick_line("pet.present.opened", &[]);
             }
         }
         if pet::frame(&self.pet, &self.store, &shell.asks, shell.prefs.show_quill) {

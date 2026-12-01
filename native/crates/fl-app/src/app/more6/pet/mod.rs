@@ -1,38 +1,44 @@
-//! Quill's house (`src/quillpet/`): the one panel where he lives when the pet is on, called Quill everywhere. He gets on with whatever he's
-//! doing, you can give him a scratch, and it shows how well you two know each other. Three tabs: the Room (him, and how close you are),
-//! His things (drawings you gave him, kept as little pictures) and Presents (what he made you). Nothing here nags, and nothing here goes
-//! down. What he remembers is `model.rs`, kept in this computer's own file.
+//! Quill's house (`src/quillpet/`): the one panel where he lives when the pet is on, called Quill everywhere. He potters round his room
+//! (`potter.rs`), you can give him a scratch, and it shows how well you two know each other. Three tabs: the Room (him, what he got up to
+//! while you were away, and the way to his lessons), His things (drawings you gave him, kept as little pictures) and Presents (what he made
+//! you, in crayon). Nothing here nags, and nothing here goes down. What he remembers is `model.rs`, kept in this computer's own file.
 
+pub mod away;
+pub mod crayon;
+#[cfg(test)]
+mod goldens;
+pub mod gifts;
 pub mod model;
+pub mod panel;
+pub mod potter;
+pub mod room;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Instant;
 
-use egui::{pos2, vec2, Color32, Id, Rect, Sense, TextureHandle, TextureOptions, Ui};
-use fl_doc::choices::Choices;
+use fl_doc::choices::{AskOpts, Choices};
 use fl_doc::jv::{f, list, s_or_empty};
 use fl_doc::store::Store;
 use jiff::tz::TimeZone;
 use serde_json::{json, Value};
 
+pub use self::panel::QuillPetPanel;
+
+use self::gifts::{LATELY_CHOICE, PRESENTS_CHOICE, YOURS_CHOICE};
 use self::model::*;
-use crate::app::ask::{Queue, ToastOpts};
-use crate::app::controls::{self, Skin};
-use crate::app::dock::panel::{Panel, PanelCx};
-use crate::app::edit::widgets::chip;
-use crate::app::files::quill::Quill;
+use self::potter::Spot;
+use crate::app::ask::{Action, Queue, ToastOpts};
+use crate::app::mascot::lines::lines;
 use crate::app::mascot::timing::Beat;
 use crate::app::shell::commands::{CommandTable, Handler};
-use crate::app::shell::widgets::themed_scroll;
 
-/// The choice that shows or hides your own work in his room.
-pub const YOURS_CHOICE: &str = "quill.yours";
 /// How big the little pictures of what you give him are.
 pub const THING_SIZE: f64 = 72.0;
 /// How much of a drawing he'll hang on to, in characters of JSON.
 pub const SOURCE_BUDGET: usize = 180_000;
+/// How long he waves hello for when the room opens on a return.
+pub const GREET_MS: f64 = 6000.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -62,6 +68,22 @@ pub struct Shared {
     /// A command wants this frame given to him.
     pub give: Cell<bool>,
     pub pat: Cell<bool>,
+    /// What he's saying under him, in his voice.
+    pub said: RefCell<String>,
+    /// The last time anything changed in the drawing. None until something has.
+    last_edit: Cell<Option<Instant>>,
+    playing: Cell<bool>,
+    choices: RefCell<Option<Choices>>,
+    next_look: Cell<Instant>,
+    made_n: Cell<u32>,
+    /// A present to open as a drawing of your own (the window does it: it holds the files).
+    pub open_doc: RefCell<Option<String>>,
+    returned: Cell<bool>,
+    greet_until: Cell<Option<Instant>>,
+    hello: Cell<bool>,
+    /// Where he's been found asleep, when it's somewhere new. Only for this run: it wakes when you give him a scratch.
+    pub nap: Cell<Option<Spot>>,
+    rng: RefCell<Box<dyn FnMut() -> f64>>,
 }
 
 fn file() -> Option<std::path::PathBuf> {
@@ -78,7 +100,43 @@ fn now_ms() -> f64 {
 
 impl Shared {
     pub fn new() -> Rc<Shared> {
-        Rc::new(Shared { pet: RefCell::new(read()), count: RefCell::default(), tab: Cell::new(Tab::Room), fuss: Cell::new(None), tz: TimeZone::system(), open_house: Cell::new(false), give: Cell::new(false), pat: Cell::new(false) })
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() ^ (d.as_secs() as u32)).unwrap_or(7);
+        Rc::new(Shared {
+            pet: RefCell::new(read()),
+            count: RefCell::default(),
+            tab: Cell::new(Tab::Room),
+            fuss: Cell::new(None),
+            tz: TimeZone::system(),
+            open_house: Cell::new(false),
+            give: Cell::new(false),
+            pat: Cell::new(false),
+            said: RefCell::new(lines("pet.hello", &[]).into_iter().next().unwrap_or_default()),
+            last_edit: Cell::new(None),
+            playing: Cell::new(false),
+            choices: RefCell::new(None),
+            next_look: Cell::new(Instant::now() + std::time::Duration::from_millis(gifts::look_up_ms() as u64)),
+            made_n: Cell::new(0),
+            open_doc: RefCell::new(None),
+            returned: Cell::new(false),
+            greet_until: Cell::new(None),
+            hello: Cell::new(false),
+            nap: Cell::new(None),
+            rng: RefCell::new(Box::new(potter::seeded(seed))),
+        })
+    }
+
+    /// One random number, 0 up to 1.
+    pub fn random(&self) -> f64 {
+        (self.rng.borrow_mut())()
+    }
+
+    /// One of a set of his lines, picked by the dice.
+    pub fn pick_line(&self, id: &str, vars: &[(&str, &str)]) -> String {
+        let all = lines(id, vars);
+        if all.is_empty() {
+            return String::new();
+        }
+        all[((self.random() * all.len() as f64) as usize).min(all.len() - 1)].clone()
     }
 
     fn save(&self) {
@@ -111,6 +169,16 @@ impl Shared {
         self.fuss.get().map_or(f64::INFINITY, |(t, _)| t.elapsed().as_secs_f64() * 1000.0)
     }
 
+    /// Something in the drawing changed: he won't make you a present while you're at it.
+    pub fn edited(&self) {
+        self.last_edit.set(Some(Instant::now()));
+    }
+
+    /// Milliseconds since the drawing last changed. Infinite when it hasn't, this run.
+    pub fn since_edit(&self) -> f64 {
+        self.last_edit.get().map_or(f64::INFINITY, |t| t.elapsed().as_secs_f64() * 1000.0)
+    }
+
     pub fn let_go(&self, id: &str) {
         let next = let_go(&self.pet.borrow(), id);
         *self.pet.borrow_mut() = next;
@@ -123,12 +191,112 @@ impl Shared {
         self.save();
     }
 
+    pub fn open_present_mark(&self, id: &str) {
+        let next = open_present(&self.pet.borrow(), id);
+        if next != *self.pet.borrow() {
+            *self.pet.borrow_mut() = next;
+            self.save();
+        }
+    }
+
     /// The first time today counts as a visit.
     pub fn visit(&self) {
         let today = day_key(now_ms(), &self.tz);
         if self.pet.borrow().last_day != today {
             self.tell(PetEvent::Visited);
         }
+    }
+
+    // ---------------------------------------------------------------- coming back to his house
+
+    /// Whole days since he last saw you, by the day it fell on. 0 the first time you meet.
+    pub fn days_away(&self, at: f64) -> f64 {
+        let last = self.pet.borrow().last_day.clone();
+        let mut it = last.split('-').map(|x| x.parse::<i32>().ok());
+        let (Some(Some(y)), Some(Some(m)), Some(Some(d))) = (it.next(), it.next(), it.next()) else { return 0.0 };
+        let Ok(date) = jiff::civil::Date::new(y as i16, m as i8, d as i8) else { return 0.0 };
+        let Ok(z) = date.to_zoned(self.tz.clone()) else { return 0.0 };
+        days_between(z.timestamp().as_millisecond() as f64, at, &self.tz)
+    }
+
+    /// Runs once as the pet starts, before he notes you've arrived, so it can see that the day is new. It works out whether there's news.
+    /// The length of the break is read here once, handed to `come_back` to choose how many nice things he did, and let go: it is never
+    /// stored, never returned and never worded.
+    pub fn settle_in(&self, at: f64, choices: &Choices) {
+        let gap = self.days_away(at);
+        if gap < 1.0 {
+            return;
+        }
+        self.returned.set(true);
+        // The pet can switch this off. Then you still get the hello, and no news.
+        if choices.current_choice(LATELY_CHOICE).as_deref() == Some("no") {
+            return;
+        }
+        let pet = self.pet.borrow().clone();
+        let next = away::come_back(&pet, gap, &day_key(at, &self.tz), &mut || self.random());
+        if next == pet {
+            return;
+        }
+        if let Some(l) = away::read_lately(next.lately.as_ref()) {
+            if let Some(away::Happening::Slept { spot, .. }) = l.did.iter().find(|h| matches!(h, away::Happening::Slept { .. })) {
+                self.nap.set(Some(*spot));
+            }
+        }
+        *self.pet.borrow_mut() = next;
+        self.save();
+    }
+
+    /// True when the room should say hello: you came back.
+    pub fn came_back(&self) -> bool {
+        self.returned.get()
+    }
+
+    /// Says hello once per run.
+    pub fn claim_hello(&self) -> bool {
+        if self.hello.get() || !self.came_back() {
+            return false;
+        }
+        self.hello.set(true);
+        *self.said.borrow_mut() = lines("pet.hello.again", &[]).into_iter().next().unwrap_or_default();
+        true
+    }
+
+    /// True for a few seconds after the room first opens on a return, for the wave.
+    pub fn greeting(&self) -> bool {
+        if !self.came_back() {
+            return false;
+        }
+        let until = match self.greet_until.get() {
+            Some(t) => t,
+            None => {
+                let t = Instant::now() + std::time::Duration::from_millis(GREET_MS as u64);
+                self.greet_until.set(Some(t));
+                t
+            }
+        };
+        Instant::now() < until
+    }
+
+    /// Wakes him from wherever he fell asleep.
+    pub fn wake_nap(&self) {
+        self.nap.set(None);
+    }
+
+    /// Remembers that the news has been looked at.
+    pub fn note_lately_seen(&self) {
+        let next = away::mark_lately_seen(&self.pet.borrow());
+        if next != *self.pet.borrow() {
+            *self.pet.borrow_mut() = next;
+            self.save();
+        }
+    }
+
+    pub fn today(&self) -> String {
+        day_key(now_ms(), &self.tz)
+    }
+
+    pub fn tz(&self) -> &TimeZone {
+        &self.tz
     }
 }
 
@@ -167,6 +335,7 @@ pub fn thing_from_now(store: &Store, at: f64) -> Option<PetThing> {
 
 /// The commands, and what they ask of the window.
 pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dyn Fn() -> bool>, choices: &Choices, asks: &Queue) {
+    *shared.choices.borrow_mut() = Some(choices.clone());
     for (id, tab) in [("quillPet.open", Tab::Room), ("quillPet.things", Tab::Things), ("quillPet.presents", Tab::Presents), ("quillPet.lately", Tab::Room)] {
         let s = shared.clone();
         table.register(
@@ -196,11 +365,65 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
     );
 }
 
-/// Each frame: what the commands asked for. Returns true when the house should be opened.
+/// He's made you one. The news is a quiet toast you can ignore: the present waits on his shelf either way, and he never asks about it again.
+fn say_made(shared: &Rc<Shared>, asks: &Queue, present: &Present, reason: PresentReason) {
+    let line = shared.pick_line(if reason == PresentReason::Stage { "pet.present.stage" } else { "pet.present.made" }, &[("name", &present.name)]);
+    let s = shared.clone();
+    asks.toast(
+        &line,
+        ToastOpts {
+            action: Some(Action::new("Have a look", move || {
+                s.tab.set(Tab::Presents);
+                s.open_house.set(true);
+            })),
+            duration_ms: Some(8000),
+            quill: Some(Some(vec![Beat::new("cheer")])),
+            ..Default::default()
+        },
+    );
+    // The first time, ask whether he should carry on doing this. The present is already made: the question is about the next one, never
+    // about this one.
+    if let Some(ch) = shared.choices.borrow().clone() {
+        let _ = ch.with_choice(PRESENTS_CHOICE, |_| {}, &AskOpts::default());
+    }
+}
+
+/// Makes one if he'd like to and it's a good moment. True when he made one.
+pub fn try_present(shared: &Rc<Shared>, asks: &Queue, playing: bool, at: f64) -> bool {
+    let Some(ch) = shared.choices.borrow().clone() else { return false };
+    if ch.current_choice(PRESENTS_CHOICE).as_deref() == Some("no") {
+        return false;
+    }
+    if !gifts::quiet_now(shared.since_edit(), playing) {
+        return false;
+    }
+    let pet = shared.pet.borrow().clone();
+    let Some(reason) = present_due(&pet, at, shared.tz()) else { return false };
+    let n = shared.made_n.get();
+    shared.made_n.set(n + 1);
+    let Some(present) = gifts::make_present(&pet, at, n) else { return false };
+    // Marked before the news, so a stage only ever earns one present even if something goes wrong after.
+    if reason == PresentReason::Stage {
+        let marked = mark_seen(&shared.pet.borrow(), &present_mark(&stage_of(pet.closeness)));
+        *shared.pet.borrow_mut() = marked;
+    }
+    let next = add_present(&shared.pet.borrow(), present.clone());
+    *shared.pet.borrow_mut() = next;
+    shared.save();
+    say_made(shared, asks, &present, reason);
+    true
+}
+
+/// Each frame: what the commands asked for, and now and then a look up to see whether he'd like to make you something. Returns true when
+/// the house should be opened.
 pub fn frame(shared: &Rc<Shared>, store: &Rc<RefCell<Store>>, asks: &Queue, show_quill: bool) -> bool {
+    let playing = store.try_borrow().map(|s| s.ui().playing).unwrap_or(false);
+    shared.playing.set(playing);
     if shared.pat.take() {
         shared.tell(PetEvent::Petted);
         shared.note_fuss(Fuss::Stroked);
+        shared.wake_nap();
+        *shared.said.borrow_mut() = shared.pick_line("pet.petted", &[]);
         shared.tab.set(Tab::Room);
         shared.open_house.set(true);
     }
@@ -210,6 +433,8 @@ pub fn frame(shared: &Rc<Shared>, store: &Rc<RefCell<Store>>, asks: &Queue, show
             Some(t) => {
                 shared.tell(PetEvent::Gave(t));
                 shared.note_fuss(Fuss::Given);
+                shared.wake_nap();
+                *shared.said.borrow_mut() = shared.pick_line("pet.given", &[]);
                 shared.tab.set(Tab::Things);
                 shared.open_house.set(true);
             }
@@ -218,198 +443,11 @@ pub fn frame(shared: &Rc<Shared>, store: &Rc<RefCell<Store>>, asks: &Queue, show
             }
         }
     }
-    let _ = show_quill;
+    if show_quill && Instant::now() >= shared.next_look.get() {
+        shared.next_look.set(Instant::now() + std::time::Duration::from_millis(gifts::look_up_ms() as u64));
+        try_present(shared, asks, playing, now_ms());
+    }
     shared.open_house.take()
-}
-
-pub struct QuillPetPanel {
-    shared: Rc<Shared>,
-    store: Rc<RefCell<Store>>,
-    quill: Quill,
-    thumbs: HashMap<String, Option<TextureHandle>>,
-    active: Instant,
-}
-
-impl QuillPetPanel {
-    pub fn new(shared: Rc<Shared>, store: Rc<RefCell<Store>>) -> QuillPetPanel {
-        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now() }
-    }
-
-    fn thumb(&mut self, ctx: &egui::Context, id: &str, url: &str) -> Option<TextureHandle> {
-        self.thumbs
-            .entry(id.to_string())
-            .or_insert_with(|| crate::app::files::b64::data_url_bytes(url).and_then(|b| crate::app::files::pictures::decode_png(&b)).map(|img| ctx.load_texture(format!("quill-thing-{id}"), img, TextureOptions::LINEAR)))
-            .clone()
-    }
-}
-
-fn anim_for(m: Mood, fussed: Option<Fuss>) -> &'static str {
-    match (m, fussed) {
-        (Mood::Proud, _) => "cheer",
-        (Mood::Happy, Some(Fuss::Given)) => "holding",
-        (Mood::Happy, Some(Fuss::Stroked)) => "nuzzle",
-        (Mood::Happy, None) => "draw",
-        (Mood::Excited, _) => "hop",
-        (Mood::Asleep, _) => "sleep",
-        (Mood::Sleepy, _) => "idle",
-        (Mood::Curious, _) => "think",
-        (Mood::Cosy, _) => "idle",
-    }
-}
-
-impl Panel for QuillPetPanel {
-    fn id(&self) -> &str {
-        "quill-pet"
-    }
-    fn title(&self) -> &str {
-        "Quill"
-    }
-    fn icon(&self) -> &str {
-        "heart"
-    }
-    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
-        let (pal, look) = (cx.pal.clone(), cx.look);
-        let sk = Skin::new(&pal, look);
-        self.quill.ensure(ui.ctx());
-        let pet = self.shared.pet.borrow().clone();
-        let tab = self.shared.tab.get();
-        let (playing, since_edit) = self.store.try_borrow().map(|s| (s.ui().playing, if s.ui().dirty { 30_000.0 } else { f64::INFINITY })).unwrap_or((false, f64::INFINITY));
-        let fussed = self.shared.fuss.get().filter(|_| self.shared.since_fuss() < 4000.0).map(|(_, f)| f);
-        // Left alone, he dozes: how long since anything moved in this window.
-        if ui.ctx().input(|i| i.pointer.velocity() != egui::Vec2::ZERO || i.pointer.any_down() || !i.events.is_empty()) {
-            self.active = Instant::now();
-        }
-        let since_input = self.active.elapsed().as_secs_f64() * 1000.0;
-        let mood = mood_now(NowCtx { since_input, since_edit, playing, just_finished: false, just_fussed: fussed.is_some(), days_away: 0.0 });
-        let mut acts: Vec<Act> = Vec::new();
-        enum Act {
-            Tab(Tab),
-            Pat,
-            Give,
-            Go(String),
-            GoPresent(String),
-            OpenPresent(String),
-        }
-        themed_scroll(ui, &pal, "quill-pet-scroll", |ui| {
-            egui::Frame::NONE.inner_margin(egui::Margin::same(12)).show(ui, |ui| {
-                controls::head(ui, sk, "Quill", None);
-                ui.horizontal_wrapped(|ui| {
-                    for (t, label) in TABS {
-                        let text = if t == Tab::Presents && unopened_count(&pet) > 0 { format!("{label} ({})", unopened_count(&pet)) } else { label.to_string() };
-                        if chip(ui, sk, Id::unique(("quill-tab", label)), &text, tab == t, true).clicked() {
-                            acts.push(Act::Tab(t));
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-                match tab {
-                    Tab::Room => {
-                        let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 150.0), Sense::hover());
-                        ui.painter().rect_filled(r, 10.0, pal.raised);
-                        let side = self.quill.drawn(110.0);
-                        let at = pos2(r.center().x - side / 2.0, r.bottom() - side - 6.0);
-                        self.quill.paint(&ui.painter().with_clip_rect(r), at, &[Beat::new(anim_for(mood, fussed))], 110.0);
-                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(120));
-                        ui.add_space(6.0);
-                        controls::tip(ui, sk, mood_words(mood));
-                        let stage = stage_of(pet.closeness);
-                        ui.add_space(4.0);
-                        controls::head(ui, sk, stage.name, None);
-                        let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
-                        ui.painter().rect_filled(bar, 4.0, pal.raised);
-                        ui.painter().rect_filled(Rect::from_min_size(bar.min, vec2(bar.width() * stage_progress(pet.closeness) as f32, bar.height())), 4.0, pal.accent);
-                        match next_stage(pet.closeness) {
-                            Some((n, to_go)) => controls::tip(ui, sk, &format!("{} more together to be {}.", to_go.ceil(), n.name.to_lowercase())),
-                            None => controls::tip(ui, sk, "As close as friends get."),
-                        }
-                        ui.add_space(6.0);
-                        controls::tip(ui, sk, &format!("{} day{} drawing together. {} thing{} of yours in his corner.", pet.days, if pet.days == 1.0 { "" } else { "s" }, pet.things.len(), if pet.things.len() == 1 { "" } else { "s" }));
-                        ui.add_space(8.0);
-                        ui.horizontal_wrapped(|ui| {
-                            if chip(ui, sk, Id::unique("quill-pat"), "Give him a scratch", false, true).clicked() {
-                                acts.push(Act::Pat);
-                            }
-                            if chip(ui, sk, Id::unique("quill-give"), "Give him this drawing", false, true).clicked() {
-                                acts.push(Act::Give);
-                            }
-                        });
-                    }
-                    Tab::Things => {
-                        controls::tip(ui, sk, "Drawings you gave him. He keeps a little picture of each, for as long as you like.");
-                        ui.add_space(6.0);
-                        if chip(ui, sk, Id::unique("quill-give2"), "Give him this drawing", false, true).clicked() {
-                            acts.push(Act::Give);
-                        }
-                        ui.add_space(8.0);
-                        if pet.things.is_empty() {
-                            controls::tip(ui, sk, "He has nothing of yours yet. Give him a drawing and he'll keep a little picture of it.");
-                        }
-                        ui.horizontal_wrapped(|ui| {
-                            for t in pet.things.iter().rev() {
-                                let tex = self.thumb(ui.ctx(), &t.id, &t.picture);
-                                ui.vertical(|ui| {
-                                    let (r, resp) = ui.allocate_exact_size(vec2(THING_SIZE as f32, THING_SIZE as f32), Sense::click());
-                                    ui.painter().rect_filled(r, 6.0, pal.raised);
-                                    if let Some(tx) = &tex {
-                                        ui.painter().image(tx.id(), r.shrink(2.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                                    }
-                                    resp.on_hover_text(format!("{}. Click to let it go.", t.name)).clicked().then(|| acts.push(Act::Go(t.id.clone())));
-                                });
-                            }
-                        });
-                    }
-                    Tab::Presents => {
-                        controls::tip(ui, sk, "What he made you. He never asks if you've opened one.");
-                        ui.add_space(6.0);
-                        if pet.presents.is_empty() {
-                            controls::tip(ui, sk, "Nothing yet. He may make you something when you two know each other a little better.");
-                        }
-                        for p in pet.presents.iter().rev() {
-                            let tex = self.thumb(ui.ctx(), &p.id, &p.picture);
-                            ui.horizontal(|ui| {
-                                let (r, _) = ui.allocate_exact_size(vec2(56.0, 56.0), Sense::hover());
-                                ui.painter().rect_filled(r, 6.0, pal.raised);
-                                if let Some(tx) = &tex {
-                                    ui.painter().image(tx.id(), r.shrink(2.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-                                }
-                                ui.vertical(|ui| {
-                                    controls::tip(ui, sk, &p.name);
-                                    ui.horizontal(|ui| {
-                                        if !p.opened && chip(ui, sk, Id::unique(("quill-open", p.id.as_str())), "Mark as seen", false, true).clicked() {
-                                            acts.push(Act::OpenPresent(p.id.clone()));
-                                        }
-                                        if chip(ui, sk, Id::unique(("quill-letgo", p.id.as_str())), "Let it go", false, true).clicked() {
-                                            acts.push(Act::GoPresent(p.id.clone()));
-                                        }
-                                    });
-                                });
-                            });
-                        }
-                    }
-                }
-            });
-        });
-        for a in acts {
-            match a {
-                Act::Tab(t) => self.shared.tab.set(t),
-                Act::Pat => self.shared.pat.set(true),
-                Act::Give => self.shared.give.set(true),
-                Act::Go(id) => {
-                    self.shared.let_go(&id);
-                    self.thumbs.remove(&id);
-                }
-                Act::GoPresent(id) => {
-                    self.shared.let_go_present(&id);
-                    self.thumbs.remove(&id);
-                }
-                Act::OpenPresent(id) => {
-                    let next = open_present(&self.shared.pet.borrow(), &id);
-                    *self.shared.pet.borrow_mut() = next;
-                    self.shared.save();
-                }
-            }
-        }
-    }
 }
 
 #[cfg(test)]

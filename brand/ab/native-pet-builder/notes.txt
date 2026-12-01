@@ -1,0 +1,11 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+quill-room-dark.png: Quill's house on the Room tab, four days after he last saw you: him in his room (window, cushion, desk and bowl), what he says, how close you two are, what he got up to while you were away, and the way to his lessons. He potters between the spots; this is one moment.
+quill-presents-dark.png: The Presents tab: the crayon copy he made of one of the drawings you gave him, from your drawing redrawn with a wobbly hand. Each app made its own, so the wobble differs.
+tool-builder-dark.png: View > Change the tools: while it is open the rail wears a gold outline, every divider is a gold +, every group has a name button and a fold button, and the panel beside it has the put-away shelf, sizes and styles.
+quill-room-light.png: Quill's house on the Room tab, four days after he last saw you: him in his room (window, cushion, desk and bowl), what he says, how close you two are, what he got up to while you were away, and the way to his lessons. He potters between the spots; this is one moment.
+quill-presents-light.png: The Presents tab: the crayon copy he made of one of the drawings you gave him, from your drawing redrawn with a wobbly hand. Each app made its own, so the wobble differs.
+tool-builder-light.png: View > Change the tools: while it is open the rail wears a gold outline, every divider is a gold +, every group has a name button and a fold button, and the panel beside it has the put-away shelf, sizes and styles.
+
+quill-walks-dark.mp4: native only, 40 seconds of the Room tab as it runs (H.264): he potters between the window, the cushion, the desk and the bowl, hopping to get there, drawing, napping, looking out of the window and having a snack. He says what he is doing under the room.
+Marks in the second window and the capture view are not here: native has no Marks tool or marks layer yet.

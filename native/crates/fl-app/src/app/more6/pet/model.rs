@@ -75,8 +75,7 @@ pub const MAX_THINGS: usize = 24;
 pub const MAX_COLOURS: usize = 12;
 /// How many things keep their shapes as well as their picture.
 pub const MAX_SOURCES: usize = 3;
-/// How many of his presents are kept (the presents he makes come with the crayon work, still to port).
-#[allow(dead_code)]
+/// How many of his presents are kept.
 pub const MAX_PRESENTS: usize = 8;
 
 /// Something that happened that Quill would care about. The parts that tell him of finishing, quests and colours come later.
@@ -144,7 +143,6 @@ pub fn day_key(at: f64, tz: &jiff::tz::TimeZone) -> String {
 }
 
 /// Whole days between two instants, by the day they fall on, never negative.
-#[allow(dead_code)]
 pub fn days_between(from: f64, to: f64, tz: &jiff::tz::TimeZone) -> f64 {
     if from == 0.0 || to <= from {
         return 0.0;
@@ -230,6 +228,75 @@ pub fn open_present(pet: &PetState, id: &str) -> PetState {
             x.opened = true;
         }
     }
+    p
+}
+
+/// Marks a moment as made a fuss of, so he doesn't do it twice.
+pub fn mark_seen(pet: &PetState, id: &str) -> PetState {
+    if pet.seen.iter().any(|s| s == id) {
+        return pet.clone();
+    }
+    let mut p = pet.clone();
+    p.seen.push(id.to_string());
+    p
+}
+
+/// Why he'd make you something: you reached a new step of knowing each other, or you've given him a few things and a while has passed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PresentReason {
+    Stage,
+    Thanks,
+}
+
+/// How many things he's been given since the last time he made you something.
+pub fn given_since_present(pet: &PetState) -> usize {
+    pet.things.iter().filter(|t| t.given_at > pet.last_present_at).count()
+}
+
+/// He keeps a present for every step of knowing each other, so he only marks each one once.
+pub fn present_mark(stage: &Stage) -> String {
+    format!("gift.{}", stage.id)
+}
+
+/// How many things he needs to have been given, and how long a wait, before he makes one just because.
+pub const THANKS_THINGS: usize = 3;
+pub const THANKS_DAYS: f64 = 2.0;
+
+/// Whether Quill would like to make you something now, and why. He decides: there is no button for it, because a present you asked for
+/// is a toy and a present that turns up is a moment.
+///
+/// Never more than one a day, never without a drawing of yours to work from, and never as a comment on your drawing. The quiet-moment
+/// rule (not mid-stroke) lives with the clock, not here.
+pub fn present_due(pet: &PetState, at: f64, tz: &jiff::tz::TimeZone) -> Option<PresentReason> {
+    if !pet.things.iter().any(|t| t.source.is_some()) {
+        return None;
+    }
+    if pet.last_present_at != 0.0 && day_key(pet.last_present_at, tz) == day_key(at, tz) {
+        return None;
+    }
+    let stage = stage_of(pet.closeness);
+    if stage.at > 0.0 && !pet.seen.contains(&present_mark(&stage)) {
+        return Some(PresentReason::Stage);
+    }
+    let from = if pet.last_present_at != 0.0 { pet.last_present_at } else { pet.met_at };
+    if given_since_present(pet) >= THANKS_THINGS && days_between(from, at, tz) >= THANKS_DAYS {
+        return Some(PresentReason::Thanks);
+    }
+    None
+}
+
+/// The newest thing of yours he still has the drawing of: what he'd work from.
+pub fn source_thing(pet: &PetState) -> Option<&PetThing> {
+    pet.things.iter().rev().find(|t| t.source.is_some())
+}
+
+/// Puts a present on his shelf, oldest dropping off the front. Never touches anything else he remembers.
+pub fn add_present(pet: &PetState, present: Present) -> PetState {
+    let mut p = pet.clone();
+    p.last_present_at = present.made_at;
+    p.presents.push(present);
+    let skip = p.presents.len().saturating_sub(MAX_PRESENTS);
+    p.presents.drain(..skip);
     p
 }
 
@@ -466,6 +533,90 @@ mod tests {
         assert_eq!(unopened_count(&pet), 1);
         assert_eq!(unopened_count(&open_present(&pet, "p1")), 0);
         assert!(let_go_of_present(&pet, "p1").presents.is_empty());
+    }
+
+    fn grown(over: impl FnOnce(&mut PetState)) -> PetState {
+        let mut p = PetState { met_at: AT - 30.0 * DAY, ..Default::default() };
+        over(&mut p);
+        p
+    }
+
+    /// Midday on a day in the middle of the month, so no timezone moves it across midnight.
+    const AT: f64 = 1_700_000_000_000.0;
+
+    fn given(id: &str, at: f64, with_source: bool) -> PetThing {
+        thing(id, with_source, at)
+    }
+
+    #[test]
+    fn he_makes_nothing_without_a_drawing_of_yours_to_work_from() {
+        let tz = TimeZone::UTC;
+        assert_eq!(present_due(&grown(|p| p.things = vec![given("a", AT, false)]), AT, &tz), None);
+    }
+
+    #[test]
+    fn a_new_step_earns_one_and_each_step_only_once() {
+        let tz = TimeZone::UTC;
+        let p = grown(|p| {
+            p.closeness = 40.0;
+            p.things = vec![given("a", AT - DAY, true)];
+        });
+        assert_eq!(stage_of(p.closeness).id, "friends");
+        assert_eq!(present_due(&p, AT, &tz), Some(PresentReason::Stage));
+        let marked = mark_seen(&p, &present_mark(&stage_of(40.0)));
+        assert_eq!(present_due(&marked, AT, &tz), None);
+        assert_eq!(mark_seen(&marked, &present_mark(&stage_of(40.0))), marked);
+    }
+
+    #[test]
+    fn a_few_things_and_a_wait_earn_a_thank_you() {
+        let tz = TimeZone::UTC;
+        let p = grown(|p| {
+            p.things = (0..THANKS_THINGS).map(|i| given(&format!("t{i}"), AT - DAY, true)).collect();
+            p.last_present_at = AT - THANKS_DAYS * DAY;
+            p.seen = vec![present_mark(&stage_of(0.0))];
+        });
+        assert_eq!(given_since_present(&p), THANKS_THINGS);
+        assert_eq!(present_due(&p, AT, &tz), Some(PresentReason::Thanks));
+    }
+
+    #[test]
+    fn he_waits_when_he_has_had_too_few_or_not_long_enough_and_never_makes_two_in_a_day() {
+        let tz = TimeZone::UTC;
+        let soon = grown(|p| {
+            p.things = vec![given("a", AT - DAY, true), given("b", AT - DAY, true), given("c", AT - DAY, true)];
+            p.last_present_at = AT - 1000.0;
+        });
+        assert_eq!(present_due(&soon, AT, &tz), None);
+        let few = grown(|p| {
+            p.things = vec![given("a", AT - DAY, true)];
+            p.last_present_at = AT - 9.0 * DAY;
+        });
+        assert_eq!(present_due(&few, AT, &tz), None);
+        let same_day = grown(|p| {
+            p.closeness = 400.0;
+            p.things = vec![given("a", AT - DAY, true)];
+            p.last_present_at = AT - 60_000.0;
+        });
+        assert_eq!(present_due(&same_day, AT, &tz), None);
+    }
+
+    #[test]
+    fn he_works_from_the_newest_thing_he_still_has_the_drawing_of() {
+        let p = grown(|p| p.things = vec![given("old", AT - 2.0 * DAY, true), given("new", AT - DAY, true), given("bare", AT, false)]);
+        assert_eq!(source_thing(&p).map(|t| t.id.as_str()), Some("new"));
+    }
+
+    #[test]
+    fn his_shelf_keeps_the_newest_few_and_remembers_when_the_last_was() {
+        let mk = |i: usize| Present { id: format!("g{i}"), kind: "crayon".into(), name: "n".into(), picture: "x".into(), source: serde_json::json!({}), seed: 1.0, made_at: AT + i as f64, opened: false };
+        let mut p = grown(|_| {});
+        for i in 0..MAX_PRESENTS + 3 {
+            p = add_present(&p, mk(i));
+        }
+        assert_eq!(p.presents.len(), MAX_PRESENTS);
+        assert_eq!(p.presents[0].id, "g3");
+        assert_eq!(p.last_present_at, AT + (MAX_PRESENTS + 2) as f64);
     }
 
     #[test]
