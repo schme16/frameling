@@ -446,26 +446,6 @@ fn labels(l: Vec<fl_doc::store::HistoryStep>) -> Value {
 
 thread_local! {
     static CUR_OP: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
-    static PHANTOMS_SEEN: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Takes out of today's list the empty steps of deletes that found nothing, as many as it has more of that label than this side.
-fn strip_phantoms(want: &Value, got: &Value) -> Value {
-    const PHANTOM: [&str; 7] = ["Delete a key", "Delete keys", "Delete clip", "Set play range start", "Set play range end", "Set play range", "Clear play range"];
-    let mut list: Vec<Value> = want.as_array().unwrap().clone();
-    let count = |l: &[Value], w: &str| l.iter().filter(|v| v.as_str() == Some(w)).count();
-    for w in PHANTOM.iter().chain(["Delete marker"].iter()) {
-        let extra = count(&list, w).saturating_sub(count(got.as_array().unwrap(), w));
-        if extra > 0 {
-            PHANTOMS_SEEN.with(|p| p.set(true));
-        }
-        for _ in 0..extra {
-            if let Some(i) = list.iter().rposition(|v| v.as_str() == Some(w)) {
-                list.remove(i);
-            }
-        }
-    }
-    Value::Array(list)
 }
 
 fn run_script(name: &str, file: &Value) {
@@ -484,7 +464,6 @@ fn run_script(name: &str, file: &Value) {
     s.set_ui(UiPatch { dirty: Some(false), ..Default::default() });
     let choices: HashMap<String, String> = file["choices"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect()).unwrap_or_default();
     let mut keep = Keep { picked: Vec::new(), clip: None, solo: SoloMemory::default(), choices };
-    let mut phantom = false;
     for (i, step) in file["steps"].as_array().unwrap().iter().enumerate() {
         let at = format!("{name}, step {i} ({})", {
             let mut t = step.clone();
@@ -501,7 +480,6 @@ fn run_script(name: &str, file: &Value) {
                     assert!(same(&ret, &wr), "{at}: it returned {ret} but today's returned {wr}");
                 }
             }
-            "undo" | "redo" if phantom => break,
             "undo" => s.undo(),
             "redo" => s.redo(),
             "wait" => now.set(now.get() + step["ms"].as_f64().unwrap()),
@@ -521,12 +499,8 @@ fn run_script(name: &str, file: &Value) {
             panic!("{at}: the document differs: {d}");
         }
         let (done, undone) = s.history_list();
-        // Today's store makes an empty step when a delete finds nothing to take (it assigns a new list with the same things in it);
-        // here an edit that changes nothing leaves no step. The steps that carry those words are compared without the extras.
-        PHANTOMS_SEEN.with(|p| p.set(false));
         let (got_done, got_undone) = (labels(done), labels(undone));
-        let (want_done, want_undone) = (strip_phantoms(&want["done"], &got_done), strip_phantoms(&want["undone"], &got_undone));
-        phantom |= PHANTOMS_SEEN.with(|p| p.get());
+        let (want_done, want_undone) = (want["done"].clone(), want["undone"].clone());
         assert!(same(&got_done, &want_done), "{at}: done labels differ: rust {got_done} today's {}", want["done"]);
         assert!(same(&got_undone, &want_undone), "{at}: undone labels differ: rust {got_undone} today's {}", want["undone"]);
         assert_eq!(s.ui().dirty, want["dirty"].as_bool().unwrap(), "{at}: dirty");

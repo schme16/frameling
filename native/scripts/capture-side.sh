@@ -28,7 +28,7 @@ mkdir -p "$OUT"
 
 export FRAMELING_CONFIG_DIR=${FRAMELING_CONFIG_DIR:-$(mktemp -d)}
 mkdir -p "$FRAMELING_CONFIG_DIR"
-printf '{"theme":"%s","look":"%s","keymapSet":"%s","rightSide":"%s"}\n' "${FRAMELING_THEME:-dark}" "${FRAMELING_LOOK:-cosy}" "${FRAMELING_KEYS:-frameling}" "${RIGHT_SIDE:-inspector}" > "$FRAMELING_CONFIG_DIR/shell.json"
+printf '{"theme":"%s","look":"%s","keymapSet":"%s","rightSide":"%s","showWelcome":false}\n' "${FRAMELING_THEME:-dark}" "${FRAMELING_LOOK:-cosy}" "${FRAMELING_KEYS:-frameling}" "${RIGHT_SIDE:-inspector}" > "$FRAMELING_CONFIG_DIR/shell.json"
 export FRAMELING_WINDOW=${SIZE}
 
 black() { [ "$(import -window root -colorspace gray -format '%[fx:maxima]' info: 2>/dev/null)" = 0 ]; }

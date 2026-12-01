@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Reference runs for the native (Rust) panels: Colours, Tool options and Layers (native/crates/fl-app/src/app/colours, tool_options,
- * layers, and the logic they stand on in fl-doc: colour.rs, tool_options.rs, layer_ops.rs). What goes in the goldens is what today's
+ * layers, and the logic they stand on in fl-doc: colour.rs, tool_options.rs, the layer edits in tl/). What goes in the goldens is what today's
  * TypeScript does with plain inputs:
  *
  * - `colour.json`: hex reading and writing, the colour maths, see-through, the percent box, the picker's drags and keys (the

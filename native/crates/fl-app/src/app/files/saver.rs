@@ -9,7 +9,7 @@ use super::recovery::{Autosaves, AutosaveMeta};
 use super::snapshot::Snapshot;
 use fl_doc::doc::uid;
 use fl_format::history::HistorySource;
-use fl_format::save::{SaveOptions, save_file};
+use fl_format::save::{SaveOptions, SaveReport, save_file_report};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -21,6 +21,12 @@ pub enum Purpose {
     /// Send a copy: a new file with its own id, the drawing left alone. `avoid` is the open drawing's own file, which a copy
     /// must not replace.
     Copy { suggested: String, start_dir: PathBuf, avoid: Option<String>, doc: Value },
+    /// Send a copy when the question about undo steps is still to ask: both sizes are made first, so the question can say them. The
+    /// worker hands the copy back with the two files and nothing is written.
+    Measure { suggested: String, start_dir: PathBuf, avoid: Option<String>, doc: Value },
+    /// The copy chosen after the question: the bytes are made, so the worker only asks where and writes. `full` is the size with the
+    /// steps, said after a copy that left them out.
+    CopyBytes { suggested: String, start_dir: PathBuf, avoid: Option<String>, bytes: Vec<u8>, full: Option<usize> },
     /// The autosave copy, kept in the app's own folder.
     Autosave { meta: AutosaveMeta, dir: PathBuf },
     /// Work you chose not to save: the copy goes aside for a week, with a little picture.
@@ -36,12 +42,23 @@ pub struct Job {
     pub app: String,
 }
 
+/// The drawing's copy, carried back from the worker (it has no words to print).
+pub struct SnapBox(pub Box<Snapshot>);
+
+impl std::fmt::Debug for SnapBox {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "a copy of the drawing")
+    }
+}
+
 /// What came of it.
 #[derive(Debug)]
 pub enum Outcome {
     #[allow(dead_code)]
-    Saved { path: PathBuf, bytes: usize, ms: f64, copy_id: Option<String>, version: u64 },
-    Copied { path: PathBuf, bytes: usize },
+    Saved { path: PathBuf, bytes: usize, ms: f64, copy_id: Option<String>, version: u64, note: Option<String> },
+    Copied { path: PathBuf, bytes: usize, full: Option<usize> },
+    /// Both sizes of a copy, with what the worker was given handed back.
+    Measured { plain: Vec<u8>, full: Vec<u8>, snap: SnapBox, suggested: String, start_dir: PathBuf, avoid: Option<String> },
     #[allow(dead_code)]
     Autosaved { version: u64, bytes: usize, ms: f64 },
     Kept,
@@ -153,9 +170,14 @@ pub fn preview_png(doc: &Value, blobs: &fl_format::load::Blobs, current: f64, si
 }
 
 fn pack(snap: &Snapshot, doc: &Value, app: &str, plain: bool, preview: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    pack_report(snap, doc, app, plain, preview).map(|(b, _)| b)
+}
+
+/// `pack`, and what it did with the steps.
+fn pack_report(snap: &Snapshot, doc: &Value, app: &str, plain: bool, preview: Option<&[u8]>) -> Result<(Vec<u8>, SaveReport), String> {
     let history = if plain { None } else { snap.steps.as_ref().filter(|_| fl_format::history::history_fits_file(doc)).map(|(undo, redo)| HistorySource { doc, undo, redo }) };
     let opts = SaveOptions { preview, history: history.as_ref() };
-    save_file(doc, &snap.blobs, app, &iso_now(), &opts).map_err(|e| e.message)
+    save_file_report(doc, &snap.blobs, app, &iso_now(), &opts).map_err(|e| e.message)
 }
 
 fn pick_path(title: &str, start_dir: &PathBuf, suggested: &str) -> Option<PathBuf> {
@@ -194,12 +216,12 @@ fn run(job: Job) -> Outcome {
                 m.insert("id".into(), Value::String(id.clone()));
             }
             let preview = preview_png(&snap.doc, &snap.blobs, snap.frame, &PREVIEW_SIZES, PREVIEW_MAX_BYTES);
-            let bytes = match pack(&snap, &snap.doc, &app, plain, preview.as_deref()) {
+            let (bytes, report) = match pack_report(&snap, &snap.doc, &app, plain, preview.as_deref()) {
                 Ok(b) => b,
                 Err(_) => return Outcome::Failed("Something went wrong while packing up your drawing, so it wasn't saved. Please try again.".into()),
             };
             match write_atomic(&target, &bytes) {
-                Ok(()) => Outcome::Saved { path: target, bytes: bytes.len(), ms: t0.elapsed().as_secs_f64() * 1000.0, copy_id, version: snap.version },
+                Ok(()) => Outcome::Saved { path: target, bytes: bytes.len(), ms: t0.elapsed().as_secs_f64() * 1000.0, copy_id, version: snap.version, note: super::words::history_note(&report) },
                 Err(e) => Outcome::Failed(friendly(&e, "save")),
             }
         }
@@ -218,7 +240,29 @@ fn run(job: Job) -> Outcome {
                 Err(_) => return Outcome::Failed("Something went wrong while packing up your drawing, so it wasn't saved. Please try again.".into()),
             };
             match write_atomic(&target, &bytes) {
-                Ok(()) => Outcome::Copied { path: target, bytes: bytes.len() },
+                Ok(()) => Outcome::Copied { path: target, bytes: bytes.len(), full: None },
+                Err(e) => Outcome::Failed(friendly(&e, "save")),
+            }
+        }
+        Purpose::Measure { suggested, start_dir, avoid, doc } => {
+            let mut doc = doc;
+            if let Value::Object(m) = &mut doc {
+                m.insert("id".into(), Value::String(uid("d")));
+            }
+            let preview = preview_png(&doc, &snap.blobs, snap.frame, &PREVIEW_SIZES, PREVIEW_MAX_BYTES);
+            let made = (pack(&snap, &doc, &app, true, preview.as_deref()), pack(&snap, &doc, &app, false, preview.as_deref()));
+            match made {
+                (Ok(plain), Ok(full)) => Outcome::Measured { plain, full, snap: SnapBox(Box::new(snap)), suggested, start_dir, avoid },
+                _ => Outcome::Failed("Something went wrong while packing up your drawing, so it wasn't saved. Please try again.".into()),
+            }
+        }
+        Purpose::CopyBytes { suggested, start_dir, avoid, bytes, full } => {
+            let Some(target) = pick_path("Send a copy of your drawing", &start_dir, &suggested) else { return Outcome::Cancelled };
+            if avoid.as_deref().is_some_and(|a| path_key(a) == path_key(&target.to_string_lossy())) {
+                return Outcome::Failed("That is the drawing you're working on, and a copy would replace it. Pick a different name or place for the copy.".into());
+            }
+            match write_atomic(&target, &bytes) {
+                Ok(()) => Outcome::Copied { path: target, bytes: bytes.len(), full },
                 Err(e) => Outcome::Failed(friendly(&e, "save")),
             }
         }

@@ -8,6 +8,7 @@
 //! whole document.
 
 pub mod edit;
+pub mod blend;
 pub mod effects_edit;
 pub mod frame_clip;
 pub mod ops;

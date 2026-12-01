@@ -197,6 +197,30 @@ pub fn size_words(bytes: f64) -> String {
     format!("{} KB", num_text(js_round(bytes / 1024.0).max(1.0)))
 }
 
+/// The sentence for a save that left older steps out to keep the file small, or None when all of them went in (`historyNote`).
+pub fn history_note(r: &fl_format::save::SaveReport) -> Option<String> {
+    let h = r.history.filter(|h| h.dropped > 0)?;
+    let n = h.kept_undo;
+    Some(format!("Saved. The file keeps your last {n} {} of history; older ones were left out to keep it small.", if n == 1 { "step" } else { "steps" }))
+}
+
+/// Puts the real sizes into the answers of the "undo history in a copy" question (`choice.send.history.*.sized`).
+pub fn sized_history_details(def: &mut fl_doc::choices::ChoiceDef, plain: usize, full: usize) {
+    let (p, f) = (size_words(plain as f64), size_words(full as f64));
+    for o in &mut def.options {
+        match o.value.as_str() {
+            "plain" => o.detail = Some(format!("The smallest file, {p}, with only what you see. Nobody can step back to what you took out.")),
+            "keep" => o.detail = Some(format!("{f} instead of {p}. Whoever opens it can Undo back through your steps, and anything you drew and then took out can still be found in it.")),
+            _ => {}
+        }
+    }
+}
+
+/// What a copy says about the history it did not send: "Your undo history would have made it 3.4 MB." Empty when it would have added nothing.
+pub fn history_more(plain: usize, full: usize) -> String {
+    if full > plain { format!(" Your undo history would have made it {}.", size_words(full as f64)) } else { String::new() }
+}
+
 /// `Math.round`: halves go up.
 fn js_round(v: f64) -> f64 {
     (v + 0.5).floor()
@@ -268,6 +292,30 @@ pub const MAX_HANDOVER_BYTES: f64 = 400.0 * 1024.0 * 1024.0;
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn handover_fits(bytes: f64) -> bool {
     bytes.is_finite() && bytes > 0.0 && bytes <= MAX_HANDOVER_BYTES
+}
+
+#[cfg(test)]
+mod note_tests {
+    use super::*;
+    use fl_format::save::{HistoryReport, SaveReport};
+
+    #[test]
+    fn a_save_says_so_only_when_older_steps_were_left_out() {
+        let none = SaveReport::default();
+        assert_eq!(history_note(&none), None);
+        let all = SaveReport { history: Some(HistoryReport { kept_undo: 40, kept_redo: 0, dropped: 0 }) };
+        assert_eq!(history_note(&all), None);
+        let cut = SaveReport { history: Some(HistoryReport { kept_undo: 40, kept_redo: 2, dropped: 7 }) };
+        assert_eq!(history_note(&cut).unwrap(), "Saved. The file keeps your last 40 steps of history; older ones were left out to keep it small.");
+        let one = SaveReport { history: Some(HistoryReport { kept_undo: 1, kept_redo: 0, dropped: 3 }) };
+        assert!(history_note(&one).unwrap().contains("last 1 step of"));
+    }
+
+    #[test]
+    fn a_plain_copy_says_what_history_would_have_added() {
+        assert_eq!(history_more(1024 * 1024, 3 * 1024 * 1024 + 400_000), " Your undo history would have made it 3.4 MB.");
+        assert_eq!(history_more(500, 500), "");
+    }
 }
 
 #[cfg(test)]

@@ -1,0 +1,4 @@
+shapes-<theme>-side-by-side.mp4: Electron left, native right, drawing a rectangle, ellipse, line (Shift to 45 degrees), polygon, star and a Shift+Alt rectangle with the tool keys R, O, L, U, Shift+U.
+select-<theme>-side-by-side.mp4: both apps picking a rectangle and an ellipse with clicks, Shift+click to add, moving them together, then pulling the corner handle with Shift; handles and box drawn the same way.
+fill-<theme>-side-by-side.mp4: both apps pouring the paint bucket into two pencil-drawn circles, the fill landing behind the line.
+The .png files are the finished page of each app and the two side by side. Made by native/scripts/tools-ab.sh.

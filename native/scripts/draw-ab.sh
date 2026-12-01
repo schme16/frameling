@@ -41,6 +41,7 @@ JSON
 (cd "$root" && DISPLAY=:$DA SHOT_SHOW=1 SHOT_W=$W SHOT_H=$H timeout 100 npx electron scripts/shoot.cjs "$work/electron" "ab:cosy:$theme:$work/steps.json" >/dev/null 2>&1) & pids+=($!)
 # Native: display B. The pointer is a mouse in both apps (the stand-in pen of pen-measure.sh would draw even-width lines, as a pen with
 # no pressure does, where Electron's mouse lines thin with speed), so the two are drawn the same way.
+mkdir -p "$work/config"; printf '{"showWelcome":false}' > "$work/config/shell.json"
 (cd "$root/native" && DISPLAY=:$DB FRAMELING_CONFIG_DIR="$work/config" timeout 100 "$BIN" "$work/blank.frameling" --size ${W}x${H} --theme "$theme" >/dev/null 2>&1) & pids+=($!)
 sleep 9
 DISPLAY=:$DA import -window root "$work/a-before.png"

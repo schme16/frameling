@@ -1,7 +1,9 @@
 //! A freehand vector stroke in progress (`src/tools/vectorStroke.ts`): collects the points the pen sent, shows the line they make
 //! (the shape it would be committed as), and commits one stroke as a single undo step. The brush and the pencil both use it.
 //!
-//! Left out for now: Hold to tidy, pulling the ends onto other lines, the grid and the page, and the paper tooth and matte effects
+//! The first point and the tip are pulled onto the end of another line, a guide, the grid or the page (`EndSnap`, `src/tools/endSnap.ts`).
+//!
+//! Left out for now: Hold to tidy, and the paper tooth and matte effects
 //! of dry and gouache tips (they need the dry media, a later wave).
 
 use fl_doc::doc::uid;
@@ -9,6 +11,7 @@ use fl_doc::jv::{num, obj};
 use fl_format::types::BrushSettings;
 use fl_pen::dynamics::VectorDynamics;
 use fl_pen::stream::ToolPointer;
+use crate::app::snap::{closes_loop, draw_snap_on, find_draw_snap, SnapCx, SnapShow};
 use serde_json::{json, Value};
 
 /// Points closer than this on screen add nothing the eye can see, and would only bloat the file.
@@ -22,6 +25,57 @@ pub struct Point {
     pub p: f64,
 }
 
+/// A freehand stroke's start and end pulled onto things (the end of another line, a guide, the grid, the page). Only the first point
+/// and the tip are ever moved: the middle of a stroke is the hand's own. Two kinds of pull: onto the end of another line (or the stroke's
+/// own start), where the line you see ends there as you go (`tip`); onto a guide, the grid or the page, where the stroke stays where
+/// the hand is until you let go (`landing`).
+#[derive(Default)]
+pub struct EndSnap {
+    on: bool,
+    pub tip: Option<(f64, f64)>,
+    pub landing: Option<(f64, f64)>,
+    first: Option<(f64, f64)>,
+    prev: Option<(f64, f64)>,
+    travelled: f64,
+    /// What snapped last, for the canvas to show.
+    pub show: SnapShow,
+}
+
+impl EndSnap {
+    pub fn new(sc: &SnapCx) -> EndSnap {
+        EndSnap { on: draw_snap_on(sc), ..Default::default() }
+    }
+
+    /// The stroke's first point: pulled if it starts near something.
+    fn start(&mut self, e: &ToolPointer, zoom: f64, sc: &SnapCx) -> (f64, f64) {
+        if !self.on {
+            return (e.x, e.y);
+        }
+        let hit = find_draw_snap(sc, (e.x, e.y), zoom, e.modifier, None);
+        self.show = hit.as_ref().map(|h| h.show()).unwrap_or_default();
+        let p = hit.map_or((e.x, e.y), |h| h.pt);
+        self.first = Some(p);
+        self.prev = Some((e.x, e.y));
+        p
+    }
+
+    /// The pointer moved: works out where the tip would be pulled to. A long stroke can close on its own start.
+    fn aim(&mut self, e: &ToolPointer, zoom: f64, sc: &SnapCx) {
+        if !self.on {
+            return;
+        }
+        if let Some(p) = self.prev {
+            self.travelled += (e.x - p.0).hypot(e.y - p.1);
+        }
+        self.prev = Some((e.x, e.y));
+        let own = self.first.filter(|_| closes_loop(self.travelled, zoom, sc.settings));
+        let hit = find_draw_snap(sc, (e.x, e.y), zoom, e.modifier, own);
+        self.show = hit.as_ref().map(|h| h.show()).unwrap_or_default();
+        self.landing = hit.as_ref().map(|h| h.pt);
+        self.tip = hit.and_then(|h| h.mark.map(|_| h.pt));
+    }
+}
+
 pub struct VectorStroke {
     pub points: Vec<Point>,
     /// The share of full strength at each point, when opacity follows pressure.
@@ -31,6 +85,7 @@ pub struct VectorStroke {
     brush: BrushSettings,
     color: String,
     dynamics: VectorDynamics,
+    pub snap: EndSnap,
 }
 
 /// A number the way the document keeps it: whole numbers as integers (what JSON written by JavaScript has).
@@ -48,8 +103,8 @@ pub fn norm(v: Value) -> Value {
 
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
-    pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics }
+    pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc) }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -68,7 +123,17 @@ impl VectorStroke {
         self.strengths.iter().fold(0.0, |a, b| a + b) / self.strengths.len() as f64
     }
 
-    pub fn add(&mut self, e: &ToolPointer, zoom: f64) {
+    pub fn add(&mut self, e: &ToolPointer, zoom: f64, sc: &SnapCx) {
+        // The first point may be pulled onto something; after it only the tip is aimed, the middle stays where the hand put it.
+        let mut e = *e;
+        if self.points.is_empty() {
+            let q = self.snap.start(&e, zoom, sc);
+            e.x = q.0;
+            e.y = q.1;
+        } else {
+            self.snap.aim(&e, zoom, sc);
+        }
+        let e = &e;
         if let Some(last) = self.points.last() {
             if (e.x - last.x).hypot(e.y - last.y) * zoom < MIN_STEP_SCREEN {
                 return;
@@ -82,25 +147,35 @@ impl VectorStroke {
     }
 
     /// Shift+click: the stroke starts at the end of the last one, so a click lays a straight line from there.
-    pub fn start_from_last(&mut self, e: &ToolPointer, from: Option<(f64, f64)>, zoom: f64) {
+    pub fn start_from_last(&mut self, e: &ToolPointer, from: Option<(f64, f64)>, zoom: f64, sc: &SnapCx) {
         if e.shift {
             if let Some((x, y)) = from {
-                self.add(&ToolPointer { x, y, ..e.clone() }, zoom);
+                self.add(&ToolPointer { x, y, ..*e }, zoom, sc);
             }
         }
-        self.add(e, zoom);
+        self.add(e, zoom, sc);
     }
 
     /// The line as it ends now: the pen lifting at `e` counts as a last point of its own.
-    pub fn finish(&mut self, e: &ToolPointer, zoom: f64) {
-        self.add(e, zoom);
-        // The very last point always counts, so the stroke ends where the pen lifted.
+    pub fn finish(&mut self, e: &ToolPointer, zoom: f64, sc: &SnapCx) {
+        self.add(e, zoom, sc);
+        // The very last point always counts, so the stroke ends where the pen lifted (or where it was pulled to).
+        let end = self.snap.landing;
+        if let (Some(end), Some(last)) = (end, self.points.last().copied()) {
+            if self.points.len() > 1 {
+                *self.points.last_mut().expect("a last point") = Point { x: end.0, y: end.1, ..last };
+                self.snap.tip = None;
+                return;
+            }
+        }
         if let Some(last) = self.points.last() {
             if last.x != e.x || last.y != e.y {
-                let p = self.point(e);
+                let at = ToolPointer { x: end.map_or(e.x, |p| p.0), y: end.map_or(e.y, |p| p.1), ..*e };
+                let p = self.point(&at);
                 self.points.push(p);
             }
         }
+        self.snap.tip = None;
     }
 
     pub fn end(&self) -> Option<(f64, f64)> {
@@ -113,6 +188,10 @@ impl VectorStroke {
             return None;
         }
         let mut pts = self.points.clone();
+        // Pulled onto something: the line shows ending there.
+        if let Some(t) = self.snap.tip {
+            pts.push(Point { x: t.0, y: t.1, p: self.points[self.points.len() - 1].p });
+        }
         // A lone click becomes a dot: two identical points make the outline draw a round dab.
         if pts.len() == 1 {
             pts.push(pts[0]);

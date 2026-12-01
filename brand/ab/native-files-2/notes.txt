@@ -1,0 +1,28 @@
+Electron (today, Quill on) on the left, native on the right, a 1400 x 900 window, cosy look.
+
+new-custom-dark.png: File > New drawing, your own size: the form, and Save as a favourite.
+new-custom-light.png: File > New drawing, your own size: the form, and Save as a favourite.
+new-drawing-dark.png: File > New drawing: the cards, the pixel art starters, the examples and Yours, Pick up where you left off.
+new-drawing-light.png: File > New drawing: the cards, the pixel art starters, the examples and Yours, Pick up where you left off.
+new-favourites-dark.png: File > New drawing with two favourites kept: their cards beside Doodle and Square (the heart, the size and what they make).
+new-favourites-light.png: File > New drawing with two favourites kept: their cards beside Doodle and Square (the heart, the size and what they make).
+new-yours-dark.png: File > New drawing, Yours tab with two templates and the Import card.
+new-yours-light.png: File > New drawing, Yours tab with two templates and the Import card.
+open-recent-dark.png: File > Open recent with three drawings: the pictures, the times and the buttons.
+open-recent-empty-dark.png: File > Open recent with nothing in it: Quill and his line.
+open-recent-empty-light.png: File > Open recent with nothing in it: Quill and his line.
+open-recent-light.png: File > Open recent with three drawings: the pictures, the times and the buttons.
+pixel-chooser-dark.png: File > New pixel art: the four ways with their little pictures, and the size row.
+pixel-chooser-light.png: File > New pixel art: the four ways with their little pictures, and the size row.
+recover-dark.png: File > Recover unsaved work with two kept drawings: their pictures and the pill buttons.
+recover-empty-dark.png: File > Recover unsaved work with nothing kept: Quill and his line.
+recover-empty-light.png: File > Recover unsaved work with nothing kept: Quill and his line.
+recover-light.png: File > Recover unsaved work with two kept drawings: their pictures and the pill buttons.
+send-copy-question-dark.png: File > Send a copy on a drawing with undo steps: the question says the real size of each answer.
+send-copy-question-light.png: File > Send a copy on a drawing with undo steps: the question says the real size of each answer.
+unsaved-question-dark.png: The Save changes? question: Quill, his bubble, the question and the three buttons.
+unsaved-question-light.png: The Save changes? question: Quill, his bubble, the question and the three buttons.
+welcome-dark.png: The start screen (Help > Welcome, and at every start): the same sheet with its own heading and the Don't show this again box.
+welcome-found-dark.png: The start screen after a crash: the unsaved-work card comes first.
+welcome-found-light.png: The start screen after a crash: the unsaved-work card comes first.
+welcome-light.png: The start screen (Help > Welcome, and at every start): the same sheet with its own heading and the Don't show this again box.

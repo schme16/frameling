@@ -9,6 +9,7 @@
 //! Reading only, for now: pick a frame or a layer, scroll and zoom, fold the header, open a layer's property rows, see keys,
 //! tweens, holds and the play range. Editing (moving keys, stretching holds, layer changes) comes with phase 5.
 
+pub mod a11y;
 pub mod clip_layout;
 pub mod edit;
 pub mod fit_height;
@@ -38,6 +39,7 @@ pub mod state;
 pub mod style;
 pub mod tracks;
 pub mod tween_offer;
+pub mod walk;
 
 #[cfg(test)]
 mod grid_tests;
@@ -608,7 +610,7 @@ impl TimelinePanel {
         for b in btns {
             let id = ui.scope_id().with(("tl-corner", b.id.as_str()));
             let off = layers::corner_off(store.doc(), active_id.as_deref(), &b.id);
-            let resp = ui.interact(b.rect, id, if off.is_some() { Sense::hover() } else { Sense::click() }).on_hover_text(off.map_or_else(|| b.tip.clone(), str::to_string));
+            let resp = a11y::button(ui.interact(b.rect, id, if off.is_some() { Sense::hover() } else { Sense::click() }).on_hover_text(off.clone().map_or_else(|| b.tip.clone(), str::to_string)), b.tip.clone());
             if resp.clicked() && !self.side.blocks() {
                 if let Some(cmd) = b.cmd {
                     env.requests.push(cmd.to_string());
@@ -799,7 +801,7 @@ fn paint_card(env: &mut Env, ui: &mut Ui, rect: Rect) {
     p.text(pos2(c.x - 140.0, c.y - 9.0), Align2::LEFT_CENTER, "This drawing is a still picture.", env.font(700, env.small() + 1.0), pal.text);
     p.text(pos2(c.x - 140.0, c.y + 9.0), Align2::LEFT_CENTER, "Add animation to give it frames, a timeline, playback and onion skin.", env.font(400, env.small()), pal.muted);
     let b = Rect::from_center_size(pos2(c.x + 230.0, c.y), vec2(110.0, 30.0));
-    let resp = ui.interact(b, ui.scope_id().with("tl-add-animation"), Sense::click());
+    let resp = a11y::button(ui.interact(b, ui.scope_id().with("tl-add-animation"), Sense::click()), "Add animation");
     p.rect_filled(b, env.radius(), if resp.hovered() { pal.accent } else { pal.chosen_bg });
     p.text(b.center(), Align2::CENTER_CENTER, "Add animation", env.font(700, env.small()), pal.chosen_fg);
     if resp.clicked() {

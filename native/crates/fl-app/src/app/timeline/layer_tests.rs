@@ -277,3 +277,29 @@ fn a_menu_item_runs_its_edit_with_todays_label() {
     (item(&m, "Send backward (move down)").run.clone().unwrap())(&mut store, &hub);
     assert_eq!(store.undo_label(), Some("Move layer down"));
 }
+
+#[test]
+fn the_see_through_slider_and_the_label_swatches_are_in_the_menu() {
+    let rig = Rig::new("tweens");
+    let acts: super::layer_menu::Acts = Default::default();
+    let id = s_or_empty(list(rig.store.doc(), "layers").last().unwrap(), "id").to_string();
+    let m = layer_menu(rig.store.doc(), &id, &acts);
+    // No more 100, 75, 50 and 25 items: one slider, as today's.
+    assert!(!labels(&m).iter().any(|x| x.starts_with("Solid") || x == "75%"));
+    let Some(Entry::Slider(sl)) = m.iter().find(|e| matches!(e, Entry::Slider(_))) else { panic!("no slider in {:?}", labels(&m)) };
+    assert_eq!(sl.label, "See-through");
+    // Dragging it is one Undo step, and the layer takes the number.
+    let hub = Hub::new(Choices::new(Owners::new(), None), Queue::new(false));
+    let mut store = Store::new(rig.store.doc().clone());
+    (sl.set)(&mut store, &hub, 40.0);
+    (sl.set)(&mut store, &hub, 35.0);
+    assert_eq!(store.undo_label(), Some("Change layer opacity"));
+    let op = |s: &Store| fl_doc::jv::f(list(s.doc(), "layers").iter().find(|l| s_or_empty(l, "id") == id).unwrap(), "opacity");
+    assert!((op(&store) - 0.35).abs() < 1e-9);
+    store.undo();
+    assert!((op(&store) - 1.0).abs() < 1e-9, "one drag is one step");
+    // The eight colour labels each carry their swatch; "None" has none.
+    let swatches: Vec<Option<String>> = m.iter().filter_map(|e| if let Entry::Item(i) = e { Some(i.swatch.clone()) } else { None }).filter(|s| s.is_some()).collect();
+    assert_eq!(swatches.len(), 8);
+    assert!(item(&m, "None (the usual colour)").swatch.is_none());
+}

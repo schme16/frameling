@@ -55,6 +55,7 @@ cat > "$work/steps.json" <<JSON
 JSON
 (cd "$root" && DISPLAY=:$DA SHOT_SHOW=1 SHOT_LOG=1 SHOT_W=$W SHOT_H=$H timeout 140 npx electron scripts/shoot.cjs "$work/electron" "ab:cosy:$theme:$work/steps.json" >"$work/electron.log" 2>&1) & pids+=($!)
 # Native: display B.
+mkdir -p "$work/config"; printf '{"showWelcome":false}' > "$work/config/shell.json"
 (cd "$root/native" && DISPLAY=:$DB FRAMELING_LOG_TIMELINE=1 FRAMELING_CONFIG_DIR="$work/config" timeout 140 "$BIN" "$work/edit.frameling" --size ${W}x${H} --theme "$theme" --timeline-h $TLH >"$work/native.log" 2>&1) & pids+=($!)
 for i in $(seq 1 40); do grep -q "LOG GEO" "$work/electron.log" 2>/dev/null && grep -q "TIMELINE RECT" "$work/native.log" 2>/dev/null && break; sleep 1; done
 sleep 1
