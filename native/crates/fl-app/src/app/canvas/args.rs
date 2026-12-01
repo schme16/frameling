@@ -59,6 +59,8 @@ pub struct Args {
     pub save_test: Option<PathBuf>,
     /// Commands to run once the drawing is in, by id (`--run view.rulers`, as often as wanted): the real commands, for pictures.
     pub run: Vec<String>,
+    /// Look through the camera from the start (`--through-camera`), for pictures: the tools work through it, as they do when the canvas is set to.
+    pub through_camera: bool,
     /// Open a symbol for editing from one of its instances, as `symbolId:instanceId` (`--edit-symbol`), for pictures.
     pub edit_symbol: Option<String>,
 }
@@ -83,6 +85,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
             "--open-all" => out.open_all = true,
             "--timeline-fit" => out.timeline_fit = true,
             "--pen-debug" => out.pen_debug = true,
+            "--through-camera" => out.through_camera = true,
             "--show" => out.show = Some(it.next().ok_or("--show needs a window name")?),
             "--dirty" => out.dirty = true,
             "--workspace" => out.workspace = Some(it.next().ok_or("--workspace needs draw, animate or pixel")?),

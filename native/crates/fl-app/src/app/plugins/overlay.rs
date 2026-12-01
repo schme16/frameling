@@ -148,7 +148,7 @@ pub fn draw(p: &Painter, list: &[Value], zoom: f64, to_win: &dyn Fn(f64, f64) ->
 /// handle the pointer is over (or dragging) a little bigger.
 pub fn paint_all(p: &Painter, canvas: &CanvasView, rect: egui::Rect, overlays: &std::collections::HashMap<String, std::collections::HashMap<String, Vec<Value>>>, current: &str, hot: Option<&str>) {
     let zoom = canvas.zoom();
-    let to_win = |x: f64, y: f64| canvas.doc_to_window((x, y), rect);
+    let to_win = |x: f64, y: f64| canvas.art_to_window((x, y), rect);
     for (pid, per) in overlays {
         for (target, list) in per {
             if target == "canvas" {

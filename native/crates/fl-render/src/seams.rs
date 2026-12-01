@@ -20,10 +20,17 @@
 //! gradient, so it is the colour that shape has at that spot. And so is a group inside the drawing (a clipped, faded or blended
 //! layer): each group is its own picture, with its bands under its own shapes.
 //!
-//! A see-through flat fill cannot have a band (under it a band would tint the whole stretch beside the edge, not only the pixel's
-//! empty part), but a run of them one after another, all with the same see-through amount and none overlapping another's box, is
-//! laid out as opaque shapes in a group faded by that amount, which is the same picture without the seam. Where shapes overlap, or
-//! the amounts differ, or a gradient is see-through, nothing is added and the pixel is as it was before.
+//! A see-through fill cannot have a band (under it a band would tint the whole stretch beside the edge, not only the pixel's
+//! empty part), but a run of them one after another, all flat, all with the same see-through amount and none overlapping another,
+//! is laid out as opaque shapes in a group faded by that amount, which is the same picture without the seam.
+//!
+//! Where the amounts differ, or a fill is a see-through gradient, there is a different way to the same exact pixel. Shapes that do not
+//! overlap add up: one covering `a` of a pixel at `p` of its colour and the next covering `1 - a` at `q` give `a p` and `(1 - a) q`
+//! of their colours, and the rest of the page. Laid on one after another each dims the one before (the first comes out `a p` times
+//! `1 - (1 - a) q`), which is the seam. So the run is drawn into a group of its own with the shapes that meet (their boxes come
+//! within a pixel and a half) spread over a few layers, so that no two shapes of one layer meet, and each layer is added to the group
+//! (`Compose::Plus`) instead of laid over it. The group then goes over the page as it always did. Shapes that overlap, in a run, are
+//! not a join, and the run is left as it was.
 
 use std::collections::HashMap;
 
@@ -47,6 +54,14 @@ const TURNS: f64 = 100_000.0;
 const LEAST: f64 = 1e-3;
 /// A run of see-through shapes is looked at only up to this many.
 const MOST_RUN: usize = 4000;
+/// How near two shapes' boxes are to be to count as meeting (more than the least that a pixel's corner can reach), in pixels.
+const NEAR: f64 = 1.5;
+/// A point nearer than this to an outline, in pixels, is on it; a crossing needs the ends of one segment this far on either side of the other.
+const ON: f64 = 0.01;
+/// The most layers a run of shapes that meet is spread over; a run that needs more is left alone.
+const MOST_LAYERS: usize = 12;
+/// The most pairs of segments looked at while telling whether the shapes of one run overlap, before the run is left alone.
+const MOST_PAIRS: usize = 20_000_000;
 
 /// A straight piece of one shape's outline, laid on its line.
 struct Piece {
@@ -99,45 +114,70 @@ fn opaque(p: &Paint) -> bool {
 /// picture. Brush strokes, which are in `strokes` by op number, are left out: a freehand mark does not share an exact edge with
 /// another, and 5,000 of them have a million pieces to look through. Nothing changes when no two fills share an edge.
 pub fn fix(ops: &mut Vec<Op>, start: usize, strokes: &[usize]) {
-    fix_as(ops, start, strokes, false)
+    fix_as(ops, start, strokes, MODE.with(|m| m.get()))
 }
 
 /// What `fix` did before it looked along lines, into groups and at gradients and see-through runs: only the opaque flat fills at the
 /// top of the drawing, and only edges that match end to end. Kept to measure the difference (`examples/seams-joins.rs`).
 pub fn fix_legacy(ops: &mut Vec<Op>, start: usize, strokes: &[usize]) {
-    fix_as(ops, start, strokes, true)
+    fix_as(ops, start, strokes, Mode::Legacy)
 }
 
-fn fix_as(ops: &mut Vec<Op>, start: usize, strokes: &[usize], legacy: bool) {
+thread_local! {
+    static MODE: std::cell::Cell<Mode> = const { std::cell::Cell::new(Mode::Full) };
+}
+
+/// Runs `f` with the fix as it stood before it closed the joins between see-through shapes of different amounts, see-through gradients and
+/// see-through shapes whose boxes overlap (runs of flat shapes with one amount and boxes apart only), on this thread: for measuring the
+/// difference (`examples/seams-joins.rs`, `tests/seams_joins.rs`), with the builder doing everything else as it does.
+pub fn before_seethrough<R>(f: impl FnOnce() -> R) -> R {
+    let was = MODE.with(|m| m.replace(Mode::NoMixedRuns));
+    let out = f();
+    MODE.with(|m| m.set(was));
+    out
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Full,
+    NoMixedRuns,
+    Legacy,
+}
+
+/// A fill with a see-through paint: a flat colour that is partly clear, or a gradient with a stop that is.
+fn see_through(p: &Paint) -> bool {
+    match p {
+        Paint::Solid(c) => c.components[3] < 1.0 && c.components[3] > 0.0,
+        Paint::Gradient { gradient, .. } => !gradient.stops.is_empty() && !opaque(p),
+        Paint::Picture(_) => false,
+    }
+}
+
+fn fix_as(ops: &mut Vec<Op>, start: usize, strokes: &[usize], mode: Mode) {
+    let legacy = mode == Mode::Legacy;
     let mut scopes: Vec<Scope> = vec![Scope { fills: Vec::new(), close: ops.len(), open: start, wrap: Wrap::Top, depth: 0 }];
     // The groups open now, as indexes into `scopes`, and the see-through run being collected in the innermost.
     let mut open: Vec<usize> = vec![0];
     let mut run: Vec<usize> = Vec::new();
-    let mut run_alpha = 0f32;
     let mut run_scope = 0usize;
-    let mut done_runs: Vec<(usize, Vec<usize>, f32)> = Vec::new();
-    let end_run = |run: &mut Vec<usize>, scope: usize, alpha: f32, out: &mut Vec<(usize, Vec<usize>, f32)>| {
+    let mut runs: Vec<(usize, Vec<usize>)> = Vec::new();
+    let end_run = |run: &mut Vec<usize>, scope: usize, out: &mut Vec<(usize, Vec<usize>)>| {
         if run.len() >= 2 {
-            out.push((scope, std::mem::take(run), alpha));
+            out.push((scope, std::mem::take(run)));
         } else {
             run.clear();
         }
     };
     for (i, op) in ops.iter().enumerate().skip(start) {
-        // A see-through flat fill of the same amount as the run so far carries on the run; anything else ends it.
-        let faded = match op {
-            Op::Fill { paint: Paint::Solid(c), .. } if c.components[3] < 1.0 && c.components[3] > 0.0 && strokes.binary_search(&i).is_err() => Some(c.components[3]),
-            _ => None,
-        };
-        match faded {
-            Some(a) if !run.is_empty() && (a - run_alpha).abs() < 1e-4 && run.len() < MOST_RUN => run.push(i),
-            Some(a) => {
-                end_run(&mut run, run_scope, run_alpha, &mut done_runs);
+        // A see-through fill carries on the run; anything else ends it.
+        match op {
+            Op::Fill { paint, .. } if see_through(paint) && strokes.binary_search(&i).is_err() && run.len() < MOST_RUN => {
+                if run.is_empty() {
+                    run_scope = *open.last().unwrap();
+                }
                 run.push(i);
-                run_alpha = a;
-                run_scope = *open.last().unwrap();
             }
-            None => end_run(&mut run, run_scope, run_alpha, &mut done_runs),
+            _ => end_run(&mut run, run_scope, &mut runs),
         }
         match op {
             Op::PushLayer { .. } | Op::PushPassLayer { .. } | Op::PushFx { .. } => {
@@ -155,19 +195,34 @@ fn fix_as(ops: &mut Vec<Op>, start: usize, strokes: &[usize], legacy: bool) {
             Op::Fill { .. } | Op::Image { .. } | Op::Tooth { .. } => {}
         }
     }
-    end_run(&mut run, run_scope, run_alpha, &mut done_runs);
+    end_run(&mut run, run_scope, &mut runs);
     if legacy {
         scopes.truncate(1);
         scopes[0].fills.retain(|i| matches!(&ops[*i], Op::Fill { paint: Paint::Solid(_), .. }));
-        done_runs.clear();
+        runs.clear();
     }
-    // A run of see-through fills is a group of its own, once it is shown to have no overlaps.
-    for (parent, ids, alpha) in done_runs {
-        if !apart(ops, &ids) {
+    // A run of see-through flat fills of one amount is a group of its own, once it is shown to have no overlaps; any other run of
+    // them is drawn by adding up its layers. (`NoMixedRuns` is as it was: the stretches of one amount, boxes apart.)
+    let mut mixed: Vec<(usize, usize, Vec<Op>)> = Vec::new();
+    for (parent, ids) in runs {
+        if mode == Mode::NoMixedRuns {
+            for chunk in equal_stretches(ops, &ids) {
+                if apart(ops, &chunk) {
+                    let alpha = solid_alpha(&ops[chunk[0]]).unwrap_or(1.0);
+                    let depth = scopes[parent].depth + 1;
+                    scopes.push(Scope { fills: chunk.clone(), close: chunk[chunk.len() - 1] + 1, open: chunk[0], wrap: Wrap::Faded(alpha), depth });
+                }
+            }
             continue;
         }
-        let depth = scopes[parent].depth + 1;
-        scopes.push(Scope { fills: ids.clone(), close: ids[ids.len() - 1] + 1, open: ids[0], wrap: Wrap::Faded(alpha), depth });
+        let one = equal_stretches(ops, &ids).len() == 1 && ids.iter().all(|i| solid_alpha(&ops[*i]).is_some());
+        if one && (apart(ops, &ids) || meeting(ops, &ids).is_some()) {
+            let alpha = solid_alpha(&ops[ids[0]]).unwrap_or(1.0);
+            let depth = scopes[parent].depth + 1;
+            scopes.push(Scope { fills: ids.clone(), close: ids[ids.len() - 1] + 1, open: ids[0], wrap: Wrap::Faded(alpha), depth });
+        } else if let Some(group) = added_up(ops, &ids) {
+            mixed.push((ids[0], ids[ids.len() - 1] + 1, group));
+        }
     }
     // The bands of each group.
     let mut opens: Vec<(usize, usize, Op)> = Vec::new();
@@ -192,7 +247,7 @@ fn fix_as(ops: &mut Vec<Op>, start: usize, strokes: &[usize], legacy: bool) {
         }
         closes.push((sc.close, sc.depth, bands));
     }
-    if closes.is_empty() {
+    if closes.is_empty() && mixed.is_empty() {
         return;
     }
     for i in opaque_again {
@@ -204,8 +259,9 @@ fn fix_as(ops: &mut Vec<Op>, start: usize, strokes: &[usize], legacy: bool) {
     // then what opens (the outermost first).
     closes.sort_by_key(|c| (c.0, std::cmp::Reverse(c.1)));
     opens.sort_by_key(|o| (o.0, o.1));
-    let mut out: Vec<Op> = Vec::with_capacity(ops.len() + closes.iter().map(|c| c.2.len()).sum::<usize>() + opens.len());
-    let (mut ci, mut oi) = (0usize, 0usize);
+    mixed.sort_by_key(|m| m.0);
+    let mut out: Vec<Op> = Vec::with_capacity(ops.len() + closes.iter().map(|c| c.2.len()).sum::<usize>() + opens.len() + mixed.iter().map(|m| m.2.len()).sum::<usize>());
+    let (mut ci, mut oi, mut mi, mut skip_to) = (0usize, 0usize, 0usize, 0usize);
     let old = std::mem::take(ops);
     let n = old.len();
     for (i, op) in old.into_iter().enumerate() {
@@ -217,6 +273,16 @@ fn fix_as(ops: &mut Vec<Op>, start: usize, strokes: &[usize], legacy: bool) {
             out.push(opens[oi].2.clone());
             oi += 1;
         }
+        if i < skip_to {
+            continue;
+        }
+        // A run drawn by adding up its layers takes the place of its fills.
+        if mi < mixed.len() && mixed[mi].0 == i {
+            out.append(&mut mixed[mi].2);
+            skip_to = mixed[mi].1;
+            mi += 1;
+            continue;
+        }
         out.push(op);
     }
     // What closes at the very end.
@@ -226,6 +292,203 @@ fn fix_as(ops: &mut Vec<Op>, start: usize, strokes: &[usize], legacy: bool) {
         ci += 1;
     }
     *ops = out;
+}
+
+/// The see-through amount of a flat fill.
+fn solid_alpha(op: &Op) -> Option<f32> {
+    match op {
+        Op::Fill { paint: Paint::Solid(c), .. } if c.components[3] < 1.0 && c.components[3] > 0.0 => Some(c.components[3]),
+        _ => None,
+    }
+}
+
+/// The stretches of a run (two fills or more) that are flat and of one see-through amount, one after another.
+fn equal_stretches(ops: &[Op], ids: &[usize]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut cur: Vec<usize> = Vec::new();
+    let mut amount = 0f32;
+    for &i in ids {
+        match solid_alpha(&ops[i]) {
+            Some(a) if !cur.is_empty() && (a - amount).abs() < 1e-4 => cur.push(i),
+            Some(a) => {
+                if cur.len() >= 2 {
+                    out.push(std::mem::take(&mut cur));
+                }
+                cur.clear();
+                cur.push(i);
+                amount = a;
+            }
+            None => {
+                if cur.len() >= 2 {
+                    out.push(std::mem::take(&mut cur));
+                }
+                cur.clear();
+            }
+        }
+    }
+    if cur.len() >= 2 {
+        out.push(cur);
+    }
+    out
+}
+
+/// A shape as the straight pieces of its outline, and its box.
+struct Outline {
+    segs: Vec<(Point, Point)>,
+    bx: (f64, f64, f64, f64),
+}
+
+fn outline_of(path: &BezPath) -> Outline {
+    let mut segs: Vec<(Point, Point)> = Vec::new();
+    let (mut first, mut at) = (Point::ZERO, Point::ZERO);
+    kurbo::flatten(path.iter(), 0.05, |el| match el {
+        PathEl::MoveTo(p) => {
+            if at != first {
+                segs.push((at, first));
+            }
+            first = p;
+            at = p;
+        }
+        PathEl::LineTo(p) => {
+            segs.push((at, p));
+            at = p;
+        }
+        PathEl::ClosePath => {
+            if at != first {
+                segs.push((at, first));
+            }
+            at = first;
+        }
+        PathEl::QuadTo(..) | PathEl::CurveTo(..) => {}
+    });
+    if at != first {
+        segs.push((at, first));
+    }
+    let b = path.bounding_box();
+    Outline { segs, bx: (b.x0, b.y0, b.x1, b.y1) }
+}
+
+/// Whether two segments cross each other, going from one side of the other to the other (touching, and running along each other, is not).
+fn cross(p1: Point, p2: Point, q1: Point, q2: Point) -> bool {
+    let side = |a: Point, b: Point, c: Point, len: f64| ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / len;
+    let (l1, l2) = (p1.distance(p2), q1.distance(q2));
+    if l1 < 1e-9 || l2 < 1e-9 {
+        return false;
+    }
+    let (d1, d2, d3, d4) = (side(p1, p2, q1, l1), side(p1, p2, q2, l1), side(q1, q2, p1, l2), side(q1, q2, p2, l2));
+    ((d1 > ON && d2 < -ON) || (d1 < -ON && d2 > ON)) && ((d3 > ON && d4 < -ON) || (d3 < -ON && d4 > ON))
+}
+
+fn near_segment(p: Point, a: Point, b: Point) -> bool {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 < 1e-18 { 0.0 } else { (((p.x - a.x) * dx + (p.y - a.y) * dy) / l2).clamp(0.0, 1.0) };
+    p.distance(Point::new(a.x + dx * t, a.y + dy * t)) <= ON
+}
+
+/// Whether some of `a`'s outline is inside `b` (not on b's outline), tried at the vertices of `a` and at a quarter, a half and three
+/// quarters of the way along each piece. A shape whose every one of those lies on b's outline (the same shape twice) counts as inside.
+fn inside_of(a: &Outline, b: &Outline, b_path: &BezPath, rule: Fill) -> bool {
+    let mut seen = false;
+    let mut test = |p: Point| -> bool {
+        if b.segs.iter().any(|(s, e)| near_segment(p, *s, *e)) {
+            return false;
+        }
+        seen = true;
+        let w = b_path.winding(p);
+        if rule == Fill::EvenOdd { w % 2 != 0 } else { w != 0 }
+    };
+    for (p, q) in &a.segs {
+        if test(*p) || [0.25, 0.5, 0.75].iter().any(|t| test(p.lerp(*q, *t))) {
+            return true;
+        }
+    }
+    !seen && !a.segs.is_empty()
+}
+
+/// Whether two shapes (of the same run, so their boxes have been found to overlap) cover any area together.
+fn overlap(a: &Outline, a_path: &BezPath, a_rule: Fill, b: &Outline, b_path: &BezPath, b_rule: Fill, pairs: &mut usize) -> bool {
+    *pairs += a.segs.len() * b.segs.len();
+    for (p1, p2) in &a.segs {
+        for (q1, q2) in &b.segs {
+            if cross(*p1, *p2, *q1, *q2) {
+                return true;
+            }
+        }
+    }
+    inside_of(a, b, b_path, b_rule) || inside_of(b, a, a_path, a_rule)
+}
+
+/// For each fill of a run, which others come within a pixel and a half of it (their boxes do), when no two of them cover any area
+/// together. None when two do, or when telling takes too long.
+fn meeting(ops: &[Op], ids: &[usize]) -> Option<Vec<Vec<usize>>> {
+    let n = ids.len();
+    let mut paths: Vec<(&BezPath, Fill)> = Vec::with_capacity(n);
+    for &i in ids {
+        let Op::Fill { path, rule, .. } = &ops[i] else { return None };
+        paths.push((path, *rule));
+    }
+    let outlines: Vec<Outline> = paths.iter().map(|(p, _)| outline_of(p)).collect();
+    // The shapes by their left side; each is looked at against the ones that start before it ends (and a pixel and a half to spare).
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| outlines[*a].bx.0.total_cmp(&outlines[*b].bx.0));
+    let mut near: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut budget = 0usize;
+    for (k, &a) in order.iter().enumerate() {
+        for &b in &order[k + 1..] {
+            let (ba, bb) = (outlines[a].bx, outlines[b].bx);
+            if bb.0 > ba.2 + NEAR {
+                break;
+            }
+            if ba.1.max(bb.1) - ba.3.min(bb.3) > NEAR {
+                continue;
+            }
+            near[a].push(b);
+            near[b].push(a);
+            // Boxes that cover some area together: the shapes themselves may still not.
+            let (ox, oy) = (ba.2.min(bb.2) - ba.0.max(bb.0), ba.3.min(bb.3) - ba.1.max(bb.1));
+            if ox > LEAST && oy > LEAST && overlap(&outlines[a], paths[a].0, paths[a].1, &outlines[b], paths[b].0, paths[b].1, &mut budget) {
+                return None;
+            }
+            if budget > MOST_PAIRS {
+                return None;
+            }
+        }
+    }
+    Some(near)
+}
+
+/// Draws a run of see-through fills (of different amounts, or see-through gradients, or flat ones whose boxes overlap although they do not)
+/// so that where they meet the pixel is the sum of what each covers: see the top of this file. None when there is nothing to do (no two
+/// shapes meet), when two of them overlap, or when it takes more layers than `MOST_LAYERS`.
+fn added_up(ops: &[Op], ids: &[usize]) -> Option<Vec<Op>> {
+    let n = ids.len();
+    let near = meeting(ops, ids)?;
+    if near.iter().all(|v| v.is_empty()) {
+        return None;
+    }
+    // A layer each for the shapes that meet, so that no two shapes of a layer do; the ones that meet nothing stay in the group's own.
+    let mut layer: Vec<Option<usize>> = vec![None; n];
+    let mut used = 0usize;
+    for k in 0..n {
+        if near[k].is_empty() {
+            continue;
+        }
+        let taken: u32 = near[k].iter().filter_map(|j| layer[*j]).fold(0, |m, l| m | (1 << l));
+        let l = (0..MOST_LAYERS).find(|l| taken & (1 << l) == 0)?;
+        layer[k] = Some(l);
+        used = used.max(l + 1);
+    }
+    let fill_of = |k: usize| ops[ids[k]].clone();
+    let mut out = vec![Op::PushLayer { clip: None, blend: BlendMode::default(), alpha: 1.0 }];
+    out.extend((0..n).filter(|k| layer[*k].is_none()).map(fill_of));
+    for l in 0..used {
+        out.push(Op::PushLayer { clip: None, blend: BlendMode::new(Mix::Normal, Compose::Plus), alpha: 1.0 });
+        out.extend((0..n).filter(|k| layer[*k] == Some(l)).map(fill_of));
+        out.push(Op::PopLayer);
+    }
+    out.push(Op::PopLayer);
+    Some(out)
 }
 
 /// Whether no two of these fills' boxes cover any area together (boxes that only touch are fine).
@@ -499,7 +762,7 @@ mod tests {
     }
 
     #[test]
-    fn gradients_get_a_band_in_their_own_gradient_and_see_through_ones_do_not() {
+    fn gradients_get_a_band_in_their_own_gradient_and_see_through_ones_are_added_up() {
         use vello::peniko::{Gradient, ColorStop, ColorStops};
         let grad = |x0: f64, x1: f64, a: f32| {
             let mut p = BezPath::new();
@@ -516,9 +779,11 @@ mod tests {
         fix(&mut ops, 0, &[]);
         assert_eq!(ops.len(), 9);
         assert!(matches!(&ops[5], Op::Fill { paint: Paint::Gradient { .. }, .. }), "{ops:?}");
+        // A band under a see-through gradient would tint the pixels beside the edge: they are added up, as they are, instead.
         let mut ops = vec![grad(0.0, 10.3, 0.5), grad(10.3, 20.0, 0.5)];
         fix(&mut ops, 0, &[]);
-        assert_eq!(ops.len(), 2);
+        assert_eq!(ops.len(), 8, "{ops:?}");
+        assert!(matches!(&ops[2], Op::Fill { paint: Paint::Gradient { .. }, .. }), "{ops:?}");
     }
 
     #[test]
@@ -545,12 +810,86 @@ mod tests {
         assert_eq!(ops.len(), 9, "{ops:?}");
         assert!(matches!(ops[0], Op::PushLayer { alpha, .. } if alpha == 0.5));
         assert!(matches!(&ops[1], Op::Fill { paint: Paint::Solid(c), .. } if c.components[3] == 1.0));
-        // Overlapping boxes, or different amounts, are left as they are.
+        // Shapes that overlap are left as they are.
         let mut ops = vec![rect(0.0, 0.0, 12.0, 10.0, [1.0, 0.0, 0.0, 0.5]), rect(10.3, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 0.5])];
         fix(&mut ops, 0, &[]);
         assert_eq!(ops.len(), 2);
+    }
+
+    fn plus_layers(ops: &[Op]) -> usize {
+        ops.iter().filter(|o| matches!(o, Op::PushLayer { blend, .. } if blend.compose == Compose::Plus)).count()
+    }
+
+    #[test]
+    fn shapes_of_different_amounts_that_meet_are_added_up_in_a_group_of_their_own() {
         let mut ops = vec![rect(0.0, 0.0, 10.3, 10.0, [1.0, 0.0, 0.0, 0.5]), rect(10.3, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 0.4])];
         fix(&mut ops, 0, &[]);
+        // [group, plus layer, fill, pop, plus layer, fill, pop, pop]: the two meet, so each is in its own layer, and neither is made opaque.
+        assert_eq!(ops.len(), 8, "{ops:?}");
+        assert_eq!(plus_layers(&ops), 2);
+        assert!(matches!(&ops[2], Op::Fill { paint: Paint::Solid(c), .. } if c.components[3] == 0.5));
+        // Apart, they have no join to close.
+        let mut ops = vec![rect(0.0, 0.0, 10.0, 10.0, [1.0, 0.0, 0.0, 0.5]), rect(12.0, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 0.4])];
+        fix(&mut ops, 0, &[]);
+        assert_eq!(ops.len(), 2);
+    }
+
+    #[test]
+    fn see_through_shapes_that_really_overlap_are_left_alone() {
+        // Overlapping: one over the other is what they are, not a join.
+        let mut ops = vec![rect(0.0, 0.0, 12.0, 10.0, [1.0, 0.0, 0.0, 0.5]), rect(10.3, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 0.4])];
+        fix(&mut ops, 0, &[]);
+        assert_eq!(ops.len(), 2);
+        // One inside the other, and the same shape twice.
+        let mut ops = vec![rect(0.0, 0.0, 20.0, 20.0, [1.0, 0.0, 0.0, 0.5]), rect(5.0, 5.0, 10.0, 10.0, [0.0, 0.0, 1.0, 0.4])];
+        fix(&mut ops, 0, &[]);
+        assert_eq!(ops.len(), 2);
+        let mut ops = vec![rect(0.0, 0.0, 10.0, 10.0, [1.0, 0.0, 0.0, 0.5]), rect(0.0, 0.0, 10.0, 10.0, [0.0, 0.0, 1.0, 0.4])];
+        fix(&mut ops, 0, &[]);
+        assert_eq!(ops.len(), 2);
+    }
+
+    #[test]
+    fn two_triangles_that_meet_along_a_diagonal_are_not_taken_for_overlapping() {
+        let tri = |pts: [(f64, f64); 3], c: [f32; 4]| {
+            let mut p = BezPath::new();
+            p.move_to(pts[0]);
+            p.line_to(pts[1]);
+            p.line_to(pts[2]);
+            p.close_path();
+            Op::Fill { path: p.into(), rule: Fill::NonZero, paint: Paint::Solid(AlphaColor::new(c)) }
+        };
+        // The boxes overlap, the shapes do not: they close up as a faded group (one amount), exactly as flat shapes with boxes apart do.
+        let mut ops = vec![tri([(0.0, 0.0), (10.3, 0.0), (0.0, 10.3)], [1.0, 0.0, 0.0, 0.5]), tri([(10.3, 0.0), (0.0, 10.3), (10.3, 10.3)], [0.0, 0.0, 1.0, 0.5])];
+        fix(&mut ops, 0, &[]);
+        assert_eq!(ops.len(), 9, "{ops:?}");
+        assert!(matches!(ops[0], Op::PushLayer { alpha, .. } if alpha == 0.5));
+        // Different amounts: added up.
+        let mut ops = vec![tri([(0.0, 0.0), (10.3, 0.0), (0.0, 10.3)], [1.0, 0.0, 0.0, 0.5]), tri([(10.3, 0.0), (0.0, 10.3), (10.3, 10.3)], [0.0, 0.0, 1.0, 0.8])];
+        fix(&mut ops, 0, &[]);
+        assert_eq!(plus_layers(&ops), 2, "{ops:?}");
+    }
+
+    #[test]
+    fn a_big_see_through_grid_is_spread_over_few_layers_and_quickly() {
+        let n = 60;
+        let mut ops = Vec::new();
+        for j in 0..n {
+            for i in 0..n {
+                let (x, y) = (i as f64 * 17.37, j as f64 * 13.61);
+                ops.push(rect(x, y, x + 17.37, y + 13.61, [0.2, 0.3, 0.5, 0.5 + 0.1 * ((i + j) % 4) as f32]));
+            }
+        }
+        let at = std::time::Instant::now();
+        fix(&mut ops, 0, &[]);
+        assert!(plus_layers(&ops) <= 4, "{}", plus_layers(&ops));
+        assert!(at.elapsed().as_secs_f64() < 2.0, "{:?}", at.elapsed());
+    }
+
+    #[test]
+    fn the_fix_as_it_was_leaves_different_amounts_alone() {
+        let mut ops = vec![rect(0.0, 0.0, 10.3, 10.0, [1.0, 0.0, 0.0, 0.5]), rect(10.3, 0.0, 20.0, 10.0, [0.0, 0.0, 1.0, 0.4])];
+        before_seethrough(|| fix(&mut ops, 0, &[]));
         assert_eq!(ops.len(), 2);
     }
 }

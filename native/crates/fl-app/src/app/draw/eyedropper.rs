@@ -88,7 +88,10 @@ impl Draw {
     fn pick_at(&mut self, e: &ToolPointer, cx: &mut Cx, speak: bool) {
         // Alt, or the option, reads only the layer you are on. Alt is what asked for it, so it does not also count as the option.
         let only = (e.alt || self.settings.pick_active_layer_only).then(|| super::active_layer(cx.store.doc(), cx.store.ui().active_layer_id.as_deref()).0).flatten().and_then(|i| s(&list(cx.store.doc(), "layers")[i], "id").map(String::from));
-        let Some(c) = sample_colour(cx.store, e.x, e.y, only.as_deref(), cx.camera) else {
+        // The pointer arrives on the stage (the eyedropper is a stage tool, so the pen took it back through the plain camera); the page on
+        // screen is the camera's picture, so the spot read is where the camera carries that stage point (`sampleColor`).
+        let (x, y) = fl_doc::camera::canvas_camera(cx.store.doc(), cx.store.ui().frame, cx.camera).map_or((e.x, e.y), |m| fl_doc::symbols::apply_mat(&m, e.x, e.y));
+        let Some(c) = sample_colour(cx.store, x, y, only.as_deref(), cx.camera) else {
             if speak {
                 self.hints.push(NOTHING_THERE.into());
             }

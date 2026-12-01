@@ -4,27 +4,22 @@
 //!
 //!   cargo run -p fl-render --example seams-joins -- <out dir>
 //!
+//! "before" is the fix as it stood before it closed see-through joins of different amounts, see-through gradients and see-through shapes
+//! whose boxes overlap (`seams::before_seethrough`).
+//!
 //! Writes `<out>/docs/<kind>.json`, `<out>/<none|before|after|truth>/<kind>.png` and prints a table: for each picture the mean light
 //! leak (how much lighter than the truth the page is inside, in levels of 255, over every pixel not at the edge) and how many pixels
 //! are lighter by 12 levels or more.
 
 use fl_render::golden::Image;
-use fl_render::samples::{joins_in, JOINS, JOINS_SIZE};
+use fl_render::samples::{joins_in, JOINS};
 use fl_render::measure::{draw, leak, truth};
-use fl_render::{build_scene, render_cpu, CpuOptions, RenderOptions, View};
+use fl_render::RenderOptions;
 use serde_json::Value;
 
-/// The picture drawn with the fix as it was (the seam fix off in the builder, the old one run over the layer's ops).
+/// The picture drawn with the fix as it was before it closed see-through joins.
 fn before(doc: &Value) -> Image {
-    let (w, h) = JOINS_SIZE;
-    let view = View::export(w as f64, h as f64, 1.0);
-    let off = RenderOptions { seams: false, ..Default::default() };
-    let mut scene = build_scene(doc, 0.0, &off, &view);
-    // The page's own fill comes first; the drawing's ops follow it.
-    let bare = build_scene(doc, 0.0, &RenderOptions { background: false, seams: false, ..Default::default() }, &view);
-    let start = scene.ops.len() - bare.ops.len();
-    fl_render::seams::fix_legacy(&mut scene.ops, start, &[]);
-    render_cpu(&scene, CpuOptions::default()).unwrap()
+    fl_render::seams::before_seethrough(|| draw(doc, 1.0, &RenderOptions::default()))
 }
 
 fn save(path: &std::path::Path, img: &Image) {

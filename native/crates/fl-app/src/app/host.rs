@@ -620,6 +620,9 @@ impl App {
         if a.onion {
             self.store.borrow_mut().set_ui_with(|ui| ui.onion.enabled = true);
         }
+        if a.through_camera {
+            self.canvas.set_through_camera(true);
+        }
         if a.flip {
             self.canvas.run(Act::Flip);
         }
@@ -1094,9 +1097,19 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// Looking through the camera, every tool works on the picked layer's art, which the page shows moved by the camera (at that layer's own
+    /// speed, or the plain camera for the stage tools). The canvas holds that matrix so the pen's points and the tools' marks go through it.
+    fn sync_lens(&mut self) {
+        let store = self.store.borrow();
+        let ui = store.ui();
+        let through = crate::app::canvas::compose::through_camera(&self.canvas.settings, ui.playing);
+        self.canvas.lens = fl_doc::camera::tool_camera(store.doc(), ui.frame, ui.active_layer_id.as_deref(), &ui.tool, through);
+    }
+
     /// The pen's frame: take every sample since the last frame and run them through the pen path. The tools will read what comes out
     /// (`self.pen.frame().outs`); until they are here it is only checked by eye, with `--pen-debug`.
     fn pen_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        self.sync_lens();
         self.pen.begin_frame(ctx, frame);
         self.sync_tool_options();
         self.draw.enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
@@ -1117,7 +1130,7 @@ impl App {
             crate::app::canvas::wheel::alt_use(&tool, crate::app::draw::on_pixel_layer(&store).then_some("pixel"))
         };
         let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, alt_press, modifiers };
-        self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
+        self.pen.process(&cx, &|p| canvas.window_to_art(p, rect));
         self.draw_frame(ctx, frame);
         // The Artboard tool takes the same samples (with the store free: it changes the boards through the shared store).
         let outs = self.pen.frame().outs.clone();
@@ -1514,6 +1527,7 @@ impl App {
     }
 
     fn pen_overlay(&mut self, ctx: &egui::Context) {
+        self.sync_lens();
         {
             // Quiet-frame work ahead of a move: the page without the picked shapes, drawn now so the first frame of a drag has nothing to make.
             let store = self.store.borrow();
@@ -1563,11 +1577,11 @@ impl App {
             let store = self.store.borrow();
             let tool = store.ui().tool.clone();
             let _p = crate::app::prof::span("overlay");
-            crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
-            crate::app::draw::text::focus_and_ime(ctx, rect, &|d| canvas.doc_to_window(d, rect), &self.draw, &store);
-            self.repeat_tool.paint(&painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &crate::app::draw::kinds::kinds());
-            crate::app::boards::overlay::paint(&self.boards, &painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), self.shell.look(), &store);
-            self.rig.paint(&painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &self.shell.prefs_win.choices);
+            crate::app::draw::marks::paint(&painter, rect, &|d| canvas.art_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
+            crate::app::draw::text::focus_and_ime(ctx, rect, &|d| canvas.art_to_window(d, rect), &self.draw, &store);
+            self.repeat_tool.paint(&painter, &|d| canvas.art_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &crate::app::draw::kinds::kinds());
+            crate::app::boards::overlay::paint(&self.boards, &painter, &|d| canvas.art_to_window(d, rect), canvas.zoom(), self.shell.palette(), self.shell.look(), &store);
+            self.rig.paint(&painter, &|d| canvas.art_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &self.shell.prefs_win.choices);
             if self.shell.env.pointer_over_canvas && crate::app::rig::Rig::cursor(&tool).is_some() {
                 ctx.set_cursor_icon(crate::app::rig::Rig::cursor(&tool).unwrap());
             } else if self.shell.env.pointer_over_canvas && tool == "artboard" {
@@ -1590,7 +1604,7 @@ impl App {
         }
         let canvas = &self.canvas;
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("pen debug"))).with_clip_rect(rect);
-        self.pen.paint_debug(&painter, rect, &|d| canvas.doc_to_window((d[0], d[1]), rect));
+        self.pen.paint_debug(&painter, rect, &|d| canvas.art_to_window((d[0], d[1]), rect));
     }
 }
 
