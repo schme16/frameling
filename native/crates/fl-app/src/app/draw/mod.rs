@@ -44,6 +44,7 @@ pub mod pixel_text;
 pub mod quick;
 pub mod text;
 pub mod text_commands;
+pub mod text_panel;
 pub mod text_ops;
 pub mod swap_ui;
 
@@ -211,6 +212,8 @@ pub struct Pop {
 }
 
 pub struct Draw {
+    /// The colour boxes' gradients, so a shape drawn with a gradient box gets its gradient laid across its own size.
+    pub grad_wells: Option<crate::app::colours::gradients::Handle>,
     stroke: Option<(Tool, VectorStroke)>,
     erase: Option<Gesture>,
     drag: Option<ShapeDrag>,
@@ -272,6 +275,8 @@ pub struct Draw {
     pub hover: Option<(f64, f64)>,
     hover_spot: Option<(f64, f64)>,
     pub cursor: Cursor,
+    /// The pointer is drawn by the overlay (a pencil) this frame, so the system's is hidden over the canvas.
+    pub hide_pointer: bool,
     live_gen: u64,
     /// Enter was pressed this frame (it closes a polygon or lasso left open).
     pub enter: bool,
@@ -310,6 +315,7 @@ impl Default for Draw {
             dab: dab::Dab::default(),
             text: text::TextState::default(),
             px: pixel::Pixel::default(),
+            grad_wells: None,
             media: media::Media::default(),
             items: Rc::default(),
             seed: 0,
@@ -323,6 +329,7 @@ impl Default for Draw {
             hover: None,
             hover_spot: None,
             cursor: Cursor::Default,
+            hide_pointer: false,
             live_gen: 0,
             enter: false,
             picking: false,
@@ -465,12 +472,6 @@ impl Draw {
                 store.set_ui(UiPatch { selection: Some(ids), ..Default::default() });
             }
             Then::Pop { x, y, color } => self.pop = Some(Pop { x, y, color, at: std::time::Instant::now() }),
-            Then::Symbol(made) => {
-                if let Some((name, instance)) = made.borrow_mut().take() {
-                    store.set_ui(UiPatch { selection: Some(vec![instance]), tool: Some("select".into()), ..Default::default() });
-                    self.says.push(format!("Made \"{name}\". Double-click it to draw inside, or find it in the Library."));
-                }
-            }
         }
     }
 
@@ -917,6 +918,18 @@ impl Draw {
         cfg
     }
 
+    /// A newly drawn shape with the colour boxes' gradients on it, when they hold gradients (`withWellGradients`).
+    pub(super) fn with_well_gradients(&self, store: &Store, shape: &mut Value) {
+        let Some(w) = &self.grad_wells else { return };
+        let ui = store.ui();
+        let w = w.borrow();
+        let fill = w.fill.as_ref().filter(|_| ui.fill_color.as_deref().is_some_and(|c| !c.is_empty()));
+        let stroke = w.stroke.as_ref().filter(|_| ui.stroke_on);
+        if fill.is_some() || stroke.is_some() {
+            crate::app::colours::gradients::with_well_gradients(shape, fill, stroke);
+        }
+    }
+
     fn shape_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let Some(d) = self.drag.take() else { return };
         let cur = self.end_at(d.start, d.kind, e, cx);
@@ -924,7 +937,8 @@ impl Draw {
         let colours = colours_of(cx.store);
         let cfg = self.shape_cfg(cx.store, cur.modifier);
         let shape = shape_tool::make_shape(d.kind, d.start, (cur.x, cur.y), cur.shift, cur.alt, &colours, &cfg, None);
-        if let Some(shape) = shape {
+        if let Some(mut shape) = shape {
+            self.with_well_gradients(cx.store, &mut shape);
             let label = format!("Draw {}", d.kind.label().to_lowercase());
             let shapes = self.with_mirrors(cx.store, vec![shape]);
             self.add_drawn_then(cx, &label, shapes, Then::Nothing);

@@ -79,6 +79,25 @@ pub fn key_for_selector(sel: &str) -> Option<String> {
     }
 }
 
+/// The places a step with a rule of its own points at, in the order to try them (`target` functions in the quests' library): the example card
+/// in the New drawing sheet, a format card in the export window (with the File menu's own Export as the next best), the Play all button.
+pub fn rule_keys(quest: &str, step: &str) -> Vec<String> {
+    let keys: &[&str] = match (quest, step) {
+        ("bouncing-ball", "open") => &["example:bouncing-ball"],
+        ("share-it", "gif") => &["format:gif"],
+        ("one-tiny-picture", "export") => &["format:png", "cmd:file.export", "menubar"],
+        ("board-by-board", "play") => &["cmd:artboards.playAll", "panel:artboards"],
+        ("board-by-board", "sheet") | ("cast-on-a-sheet", "sheet") => &["format:sheet", "cmd:file.export", "menubar"],
+        _ => &[],
+    };
+    keys.iter().map(|k| k.to_string()).collect()
+}
+
+/// Where the first of these keys is on screen.
+pub fn resolve_keys(ctx: &Context, keys: &[String]) -> Option<Rect> {
+    keys.iter().find_map(|k| find(ctx, k))
+}
+
 /// Where a step points: the first of its places that is on screen.
 pub fn resolve(ctx: &Context, sels: &[String]) -> Option<Rect> {
     sels.iter().filter_map(|s| key_for_selector(s)).find_map(|k| find(ctx, &k))

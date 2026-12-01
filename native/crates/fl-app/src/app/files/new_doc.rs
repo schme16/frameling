@@ -205,8 +205,7 @@ pub fn doc_from_custom(c: &CustomSpec) -> Value {
 
 // ---------------------------------------------------------------- pixel art starters
 
-/// The four ways to make a sprite (`WAYS`). The two that put the frames on artboards need the artboards the native app does not
-/// have yet.
+/// The four ways to make a sprite (`WAYS`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Way {
     Picture,
@@ -240,31 +239,72 @@ pub fn pixel_size_for(width: f64, height: f64) -> f64 {
     1f64.max((512.0 / 1f64.max(width).max(height)).floor())
 }
 
-/// `newSpriteDoc` for a picture or an animation. The two ways with artboards are None.
-pub fn new_sprite_doc(way: Way, width: f64, height: f64, blobs: &mut Blobs) -> Option<Value> {
-    if matches!(way, Way::Boards | Way::Sheet) {
-        return None;
-    }
-    let (w, h) = (1f64.max(round(width)), 1f64.max(round(height)));
-    let ps = pixel_size_for(w, h);
-    let frames = if way == Way::Picture { START_PICTURE } else { START_ANIMATION };
-    let mut doc = new_doc(&NewDoc { name: Some("Untitled pixel art".into()), width: Some(w * ps), height: Some(h * ps), fps: Some(12.0), length: Some(frames), background: Some(None), pixel_size: Some(ps), ..Default::default() });
+/// The boards a sprite sheet starts with (`SHEET_BOARDS`), and how many boards frames on boards start with (`FRAME_BOARDS`).
+pub const SHEET_BOARDS: [&str; 3] = ["Hero", "Enemy", "Item"];
+pub const FRAME_BOARDS: usize = START_ANIMATION as usize;
+
+/// `blankCels`: `n` one frame cels, each on a drawing with no pixels painted yet. The drawings go into `drawings`.
+fn blank_cels(drawings: &mut Map<String, Value>, blobs: &mut Blobs, n: usize) -> Vec<Value> {
     let mut cels = Vec::new();
-    let mut drawings = Map::new();
-    for i in 0..frames as i64 {
-        // A new picture has nothing painted yet, so it holds no pixels.
+    for i in 0..n {
         let id = uid("p");
         blobs.insert(format!("drawing:{id}"), Vec::new());
         drawings.insert(id.clone(), json!({"id": id, "kind": "pixel", "width": 0, "height": 0, "pixels": {"$blob": format!("drawing:{id}")}}));
         cels.push(json!({"id": uid("c"), "start": i, "length": 1, "drawingId": id}));
     }
+    cels
+}
+
+fn idle_clip(end: f64) -> Value {
+    json!({"id": uid("q"), "name": "idle", "start": 0, "end": n(end), "loop": true})
+}
+
+/// `newSpriteDoc`: a picture, an animation, frames on boards (one shared stack of layers, a board for each frame) or sprites on a sheet
+/// (a board for each sprite, each with its own layers and an idle clip).
+pub fn new_sprite_doc(way: Way, width: f64, height: f64, blobs: &mut Blobs) -> Option<Value> {
+    let (w, h) = (1f64.max(round(width)), 1f64.max(round(height)));
+    let ps = pixel_size_for(w, h);
+    let frames = if matches!(way, Way::Picture | Way::Boards) { START_PICTURE } else { START_ANIMATION };
+    let mut doc = new_doc(&NewDoc { name: Some("Untitled pixel art".into()), width: Some(w * ps), height: Some(h * ps), fps: Some(12.0), length: Some(frames), background: Some(None), pixel_size: Some(ps), ..Default::default() });
+    let mut drawings = Map::new();
+    let cels = blank_cels(&mut drawings, blobs, frames as usize);
     doc["layers"][0]["cels"] = Value::Array(cels);
     doc["layers"][0]["name"] = json!("Sprite");
-    doc["drawings"] = Value::Object(drawings);
     if way == Way::Animation {
-        doc["clips"] = json!([{"id": uid("q"), "name": "idle", "start": 0, "end": n(frames - 1.0), "loop": true}]);
+        doc["clips"] = json!([idle_clip(frames - 1.0)]);
     }
-    doc["sprite"] = json!({"way": if way == Way::Picture { "picture" } else { "animation" }});
+    if matches!(way, Way::Boards | Way::Sheet) {
+        use fl_doc::boards::{add_artboard, artboards_of, ensure_artboards, NewBoard};
+        let names: Vec<String> = if way == Way::Boards { (1..=FRAME_BOARDS).map(|i| format!("Frame {i}")).collect() } else { SHEET_BOARDS.iter().map(|s| s.to_string()).collect() };
+        ensure_artboards(&mut doc);
+        doc["artboards"][0]["name"] = json!(names[0]);
+        // Frames on boards share one stack of layers (Sprite, and whatever you add); sprites on a sheet keep their own.
+        if way == Way::Boards {
+            doc["sharedLayers"] = json!(true);
+        }
+        let layer_id = doc["layers"][0]["id"].clone();
+        let (bw, bh) = (doc["width"].as_f64(), doc["height"].as_f64());
+        for name in &names[1..] {
+            let id = add_artboard(&mut doc, &NewBoard { name: Some(name.clone()), width: bw, height: bh, length: Some(frames), ..Default::default() });
+            let at = artboards_of(&doc).iter().position(|b| b["id"] == json!(id)).expect("the board was just added");
+            let cels = blank_cels(&mut drawings, blobs, frames as usize);
+            let content = &mut doc["artboards"][at]["content"];
+            if way == Way::Boards {
+                content["cels"] = json!({ layer_id.as_str().unwrap_or(""): cels });
+                continue;
+            }
+            content["layers"][0]["name"] = json!("Sprite");
+            content["layers"][0]["cels"] = Value::Array(cels);
+            let clip = idle_clip(frames - 1.0);
+            content["clips"].as_array_mut().expect("a board has clips").push(clip);
+        }
+        if way == Way::Sheet {
+            let clip = idle_clip(frames - 1.0);
+            doc["clips"].as_array_mut().expect("a drawing has clips").push(clip);
+        }
+    }
+    doc["drawings"] = Value::Object(drawings);
+    doc["sprite"] = json!({"way": match way { Way::Picture => "picture", Way::Animation => "animation", Way::Boards => "boards", Way::Sheet => "sheet" }});
     Some(doc)
 }
 
@@ -447,13 +487,17 @@ mod tests {
         }
         for c in g["sprites"].as_array().unwrap() {
             steady();
-            let way = if c["way"] == "picture" { Way::Picture } else { Way::Animation };
+            let way = match c["way"].as_str().unwrap() {
+                "picture" => Way::Picture,
+                "animation" => Way::Animation,
+                "boards" => Way::Boards,
+                _ => Way::Sheet,
+            };
             let mut blobs = Blobs::new();
             let doc = new_sprite_doc(way, c["width"].as_f64().unwrap(), c["height"].as_f64().unwrap(), &mut blobs).unwrap();
             assert_eq!(plain(doc, &blobs), c["doc"], "the {} sprite {}x{}", c["way"], c["width"], c["height"]);
         }
         set_uid_source(None);
-        assert!(new_sprite_doc(Way::Boards, 16.0, 16.0, &mut Blobs::new()).is_none());
     }
 
     #[test]
@@ -462,6 +506,36 @@ mod tests {
             let doc = doc_from_preset(p);
             assert_eq!(is_blank_doc(&doc, &Blobs::new()), c["blank"].as_bool().unwrap());
             assert_eq!(size_label(&doc), c["label"].as_str().unwrap());
+        }
+    }
+
+    /// Writes the pixel sprites the task-eval pictures open (`cargo test -p fl-app make_the_picture_sprites -- --ignored`), into the folder in
+    /// `FRAMELING_PICTURE_DIR`. Not a check, a way to get a drawing with some pixels painted on it.
+    #[test]
+    #[ignore]
+    fn make_the_picture_sprites() {
+        let Ok(dir) = std::env::var("FRAMELING_PICTURE_DIR") else { return };
+        for (name, way) in [("sprite", Way::Animation), ("boards", Way::Boards)] {
+            let mut blobs = Blobs::new();
+            let mut doc = new_sprite_doc(way, 32.0, 32.0, &mut blobs).unwrap();
+            // A round blob of a few colours on the first frame.
+            let mut px = vec![0u8; 32 * 32 * 4];
+            for y in 0..32usize {
+                for x in 0..32usize {
+                    let (dx, dy) = (x as f64 - 15.5, y as f64 - 15.5);
+                    let r = (dx * dx + dy * dy).sqrt();
+                    if r < 11.0 {
+                        let c: [u8; 4] = if r < 5.0 { [255, 201, 74, 255] } else if dy < 0.0 { [236, 112, 99, 255] } else { [120, 90, 190, 255] };
+                        px[(y * 32 + x) * 4..(y * 32 + x) * 4 + 4].copy_from_slice(&c);
+                    }
+                }
+            }
+            let id = doc["layers"][0]["cels"][0]["drawingId"].as_str().unwrap().to_string();
+            blobs.insert(format!("drawing:{id}"), px);
+            doc["drawings"][&id]["width"] = json!(32);
+            doc["drawings"][&id]["height"] = json!(32);
+            let bytes = fl_format::save::save_file(&doc, &blobs, "t", "2026-12-01T00:00:00.000Z", &Default::default()).unwrap();
+            std::fs::write(std::path::Path::new(&dir).join(format!("{name}.frameling")), bytes).unwrap();
         }
     }
 }

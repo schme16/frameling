@@ -118,7 +118,7 @@ fn a_row_click_picks_the_layer_and_a_folder_twisty_shuts_the_folder() {
 fn the_three_panels_draw_and_say_how_tall_a_section_is() {
     let mut r = Rig::new();
     let recent = Rc::new(RefCell::new(Recent::unsaved(vec!["#ff0000".into()])));
-    let mut colours = ColoursPanel::new(recent, Rc::new(RefCell::new("#ffc94a".into())));
+    let mut colours = ColoursPanel::new(recent, Rc::new(RefCell::new("#ffc94a".into())), crate::app::colours::gradients::load(), Rc::new(std::cell::Cell::new(false)));
     let mut tool = ToolOptionsPanel::new(Rc::new(RefCell::new(ToolState::unsaved())), Choices::new(fl_doc::owners::Owners::new(), None));
     let mut layers = LayersPanel::new(hub());
     for p in [&mut colours as &mut dyn Panel, &mut tool, &mut layers] {
@@ -142,7 +142,7 @@ fn the_three_panels_draw_and_say_how_tall_a_section_is() {
 fn a_colour_picked_in_the_panel_is_the_colour_drawing_uses() {
     let mut r = Rig::new();
     let recent = Rc::new(RefCell::new(Recent::unsaved(vec![])));
-    let mut colours = ColoursPanel::new(recent.clone(), Rc::new(RefCell::new("#ffc94a".into())));
+    let mut colours = ColoursPanel::new(recent.clone(), Rc::new(RefCell::new("#ffc94a".into())), crate::app::colours::gradients::load(), Rc::new(std::cell::Cell::new(false)));
     r.settle(&mut colours);
     // The swatch of ink sits at the left of the swatch row; a click on it makes it the outline colour and a recent one.
     r.store.borrow_mut().set_ui_with(|u| u.color = "#ff0000".into());
@@ -168,7 +168,7 @@ fn each_layers_command_registers_once() {
     crate::app::timeline::edit::commands::register(&mut table, &store, &timeline, &hub);
     let draw = crate::app::draw::Draw::new();
     crate::app::draw::commands::register(&mut table, &store, &choices, &crate::app::ask::Queue::new(false), &draw.cmds, &draw.clip_has);
-    crate::app::colours::register(&mut table, &store, Rc::new(RefCell::new("#ffc94a".into())));
+    crate::app::colours::register(&mut table, &store, Rc::new(RefCell::new("#ffc94a".into())), &crate::app::colours::gradients::load(), &fl_doc::choices::Choices::new(fl_doc::owners::Owners::new(), None), &Rc::new(std::cell::Cell::new(false)));
     assert!(table.registered_twice().is_empty(), "registered more than once: {:?}", table.registered_twice());
     // The ones the Layers panel's buttons and menu lean on are all there.
     for id in ["layers.addVector", "layers.addPixel", "layers.delete", "layers.duplicate", "layers.up", "layers.down", "layers.toggleVisible", "layers.toggleLocked", "layers.addMask"] {

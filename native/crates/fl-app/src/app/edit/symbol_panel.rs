@@ -404,7 +404,7 @@ fn apply(store: &mut Store, hub: &Rc<Hub>, inst: Option<&InstSeen>, tw: Option<&
             say(hub.run(store, |ops| ops.update_instances("First frame", key("first"), None, |sh| sh["firstFrame"] = json!((v.round() - 1.0).clamp(0.0, len - 1.0).max(0.0)))))
         }
         Act::MakeSymbol => hub.run_command("symbols.make"),
-        Act::Kind(shape) => say(hub.run(store, |ops| ops.set_tween_kind(shape))),
+        Act::Kind(shape) => crate::app::timeline::edit::anywhere::set_kind(store, hub, shape),
         Act::Ease(id) => say(hub.run(store, |ops| ops.set_ease(&kinds, json!(id), morph, cel_key("ease").as_deref()))),
         Act::Spin(v) => {
             let n = v.round();

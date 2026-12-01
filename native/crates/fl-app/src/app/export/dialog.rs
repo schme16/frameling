@@ -300,6 +300,8 @@ fn cards(ui: &mut Ui, cx: &mut Cx, d: &Dialog, list_of: &[&'static FormatInfo], 
             let (bg, border) = if chosen { (cx.pal.chosen_bg, Color32::TRANSPARENT) } else { (if hot { cx.pal.hover_bg } else { cx.pal.panel_2 }, cx.pal.line) };
             let lift = if hot { -1.0 } else { 0.0 };
             let r = r.translate(vec2(0.0, lift));
+            // Where a quest can point at it (the GIF card, the PNG picture card, the sprite sheet card).
+            crate::app::quests::targets::note(ui.ctx(), &format!("format:{}", f.id), r);
             let radius = cr(cx.look.metrics().radius);
             ui.painter().rect_filled(r, radius, with_alpha(bg, fade));
             ui.painter().rect_stroke(r, radius, Stroke::new(1.0, with_alpha(border, fade)), StrokeKind::Inside);
@@ -326,11 +328,15 @@ fn cards(ui: &mut Ui, cx: &mut Cx, d: &Dialog, list_of: &[&'static FormatInfo], 
 
 // ---------------------------------------------------------------- what each format asks
 
+fn id_is_ai_one(st: &fl_export::settings::ExportSettings) -> bool {
+    st.format == "ai" && fl_export::settings::ai_frames_of(st) == "one"
+}
+
 fn what_to_export(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let doc = d.doc.clone();
     let info = format_info(&d.st.format);
     let still = !fl_export::plan::doc_length(&doc).gt(&1) && !doc.get("animated").and_then(|v| v.as_bool()).unwrap_or(false);
-    if !info.animated {
+    if !info.animated || (id_is_ai_one(&d.st)) {
         let f = d.plan().range.start;
         note(ui, cx, &format!("Exports frame {}, the one you are looking at.", f + 1), w);
         return;
@@ -534,6 +540,9 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     }
     super::third::ways_block(ui, cx, d, w);
     ui::gap(ui, 12.0);
+    if super::third::before(ui, cx, d, w) {
+        ui::gap(ui, 12.0);
+    }
     what_to_export(ui, cx, d, w);
     ui::gap(ui, 12.0);
     if !(super::more::size_section(ui, cx, d, &plan, w) || super::third::size_section(ui, cx, d, &plan, w)) {

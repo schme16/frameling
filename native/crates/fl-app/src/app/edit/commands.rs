@@ -115,8 +115,20 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, cmds: &Que
     }
     // Reset size and turn: a lone symbol back to full size and straight.
     table.register("symbols.resetTransform", Handler::new(send(cmds, EditCmd::ResetInstance)).enabled(can(store, lone_symbol)).reason(|| Some("Select a symbol on the canvas first.".to_string())));
-    // The Repeat tool (drag a ring's centre or a mirror line on the page) is not in the native app yet: the Repeat section's boxes change the same numbers.
-    table.register("repeat.tool", Handler::new(|| {}).enabled(|| false).reason(|| Some("Dragging a repeat on the page comes later in the native app. The Repeat section's boxes change the same numbers.".to_string())));
+    // The Repeat tool: drag a ring's centre, a mirror line or a grid's step on the page, and every copy follows.
+    {
+        let st = store.clone();
+        table.register(
+            "repeat.tool",
+            Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    s.set_ui(fl_doc::store::UiPatch { tool: Some("repeat".into()), ..Default::default() });
+                }
+            })
+            .enabled(can(store, on_vector))
+            .reason(|| Some("Pick a vector layer first, because repeats are made of vector shapes.".to_string())),
+        );
+    }
     for (id, c) in [("repeat.expand", EditCmd::RepeatExpand), ("repeat.off", EditCmd::RepeatOff)] {
         table.register(id, Handler::new(send(cmds, c)).enabled(can(store, repeating)).reason(|| Some(NEED_REPEAT.to_string())));
     }

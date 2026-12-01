@@ -226,16 +226,16 @@ use crate::live::{GuestCore, GuestEvent, GuestHandle, HostEvent, HostOptions, Li
 use crate::net::ALPN_REVIEW;
 
 /// Starts a live review: makes a code, brings up the meeting place and tells the app when the code is ready. The first call works out
-/// the code's password number, which takes a moment (it is made slow on purpose).
+/// the code's password number, which takes a moment (it is made slow on purpose) and is worked out on a thread of its own.
 pub fn start_host(rt: &Handle, network: Network, direct: Direct, code: Option<ShareCode>, emit: impl Fn(HostEvent) + Send + Sync + 'static) -> (LiveHost, Job) {
     let job = Job::new();
     let j = job.clone();
     let code = code.unwrap_or_else(make_code);
-    let w = secret_to_w(&code);
     let emit: Arc<dyn Fn(HostEvent) + Send + Sync> = Arc::new(emit);
     let host = {
         let (emit, over) = (emit.clone(), j.over.clone());
-        LiveHost::new(HostOptions::new(w), move |e| {
+        // The password number is slow to make (scrypt), so it is made on a thread for blocking work and set before the code is given out.
+        LiveHost::new(HostOptions::new([0u8; 32]), move |e| {
             if matches!(e, HostEvent::Stopped) {
                 over.store(true, Ordering::SeqCst);
             }
@@ -245,6 +245,9 @@ pub fn start_host(rt: &Handle, network: Network, direct: Direct, code: Option<Sh
     let h = host.clone();
     rt.spawn(async move {
         emit(HostEvent::Starting);
+        let c2 = code.clone();
+        let Ok(w) = tokio::task::spawn_blocking(move || secret_to_w(&c2)).await else { return emit(HostEvent::Offline) };
+        h.set_secret(w);
         let Ok(ep) = net::bind(&network, Some(net::endpoint_key(&code.meet)), &[ALPN_REVIEW], &direct).await else { return emit(HostEvent::Offline) };
         direct.announce(&ep);
         if !net::online(&ep, &network, &direct, SEND_ANNOUNCE_MS).await {
@@ -274,8 +277,9 @@ pub fn start_host(rt: &Handle, network: Network, direct: Direct, code: Option<Sh
 
 /// Joins a live review by its code and keeps the link up (finding it again after a drop) until the review ends or `stop` is called.
 pub fn start_guest(rt: &Handle, network: Network, direct: Direct, code: ShareCode, name: &str, gid: &str, emit: impl Fn(GuestEvent) + Send + Sync + 'static) -> GuestHandle {
-    let w = secret_to_w(&code);
-    let core = GuestCore::new(name, gid, w);
+    // The password number is made inside the guest's own task, off the caller's thread.
+    let mut core = GuestCore::new(name, gid, [0u8; 32]);
+    core.from_code = Some(code.clone());
     let meet = code.meet.clone();
     let ep: Arc<tokio::sync::OnceCell<Option<iroh::Endpoint>>> = Arc::new(tokio::sync::OnceCell::new());
     let emit: Arc<dyn Fn(GuestEvent) + Send + Sync> = Arc::new(emit);

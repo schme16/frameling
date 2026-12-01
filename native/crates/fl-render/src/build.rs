@@ -191,12 +191,12 @@ pub(crate) struct Builder<'a> {
     pub(crate) w: f64,
     pub(crate) h: f64,
     flatten: Option<f64>,
-    seams: bool,
+    pub(crate) seams: bool,
     cache: &'a cache::Reader,
     /// What this frame worked out that the caches did not have, added to them when the frame is done.
     pub(crate) fresh: Fresh,
     /// The ops (of the layer being drawn) that are brush strokes, which the seam fix leaves alone.
-    strokes: Vec<usize>,
+    pub(crate) strokes: Vec<usize>,
     /// When this frame began, for the time paper tooth may spend (`tooth.rs`).
     tooth_started: std::time::Instant,
     tooth_slice_ms: f64,
@@ -268,11 +268,23 @@ impl Builder<'_> {
             Some(c) => view * Affine::new(c),
             None => view,
         };
-        let Some(d) = pose_at(&self.kinds, self.doc, l, self.frame, 0) else { return };
+        // A layer bent by a mesh is drawn straight from its drawing in the document (no copy of it for every frame).
+        let bent = if crate::mesh::direct() { fl_doc::pose::bent_at(&self.kinds, self.doc, l, self.frame) } else { None };
+        let posed = match bent {
+            Some(_) => None,
+            None => match pose_at(&self.kinds, self.doc, l, self.frame, 0) {
+                Some(d) => Some(d),
+                None => return,
+            },
+        };
         let ps = if kind == "vector" { 1.0 } else { f_or(l, "pixelSize", 1.0) };
         let start = self.scene.ops.len();
         self.strokes.clear();
-        self.drawing(&d, &m, ps, self.frame);
+        match (&bent, &posed) {
+            (Some(b), _) => self.mesh_drawing(b.drawing, &m, b.pixel_size, self.frame, &b.mesh),
+            (None, Some(d)) => self.drawing(d, &m, ps, self.frame),
+            (None, None) => {}
+        }
         if self.seams {
             crate::seams::fix(&mut self.scene.ops, start, &self.strokes);
         }

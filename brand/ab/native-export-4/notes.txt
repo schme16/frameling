@@ -1,0 +1,7 @@
+Electron (today) on the left, native on the right.
+
+dialog-ai-dark.png: The Export window with Illustrator picked, on a drawing of several frames: what several frames become, and what carries over.
+dialog-ai-light.png: The Export window with Illustrator picked, on a drawing of several frames: what several frames become, and what carries over.
+file-ai-artboards.png: the .ai of the kitchen sink (every frame as an artboard: every frame side by side) drawn by poppler (pdftoppm, 144 dpi), Electron left and native right. Mean difference 0.07 of 255 where the two have the same size. Files 786326 and 779000 bytes.
+file-ai.png: the .ai of the kitchen sink (frame 7: one frame, with the layers and folders kept) drawn by poppler (pdftoppm, 144 dpi), Electron left and native right. Mean difference 0.07 of 255 where the two have the same size. Files 36760 and 36286 bytes.
+file-lottie-effects.mp4: the Lottie of a drawing with Colour adjust, Outline and Drop shadow (Lottie has no word for the first two, so they are pictures) played in a real browser page (lottie-web), Electron left and native right, as an H.264 clip. Mean difference between the two over six sampled frames: 0.64, 0.64, 0.00, 0.00, 0.00, 0.00 of 255. File sizes 12544 and 11452 bytes.

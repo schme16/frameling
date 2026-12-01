@@ -212,7 +212,8 @@ impl Draw {
         let Some(paths) = paths else {
             return self.hints.push(if matches!(res, FillResult::Cramped { .. }) { CRAMPED } else { LEAK }.into());
         };
-        let shape = json!({"id": uid("f"), "type": "fill", "paths": super::stroke::norm(serde_json::to_value(&paths).expect("paths are JSON")), "color": color, "opacity": 1});
+        let mut shape = json!({"id": uid("f"), "type": "fill", "paths": super::stroke::norm(serde_json::to_value(&paths).expect("paths are JSON")), "color": color, "opacity": 1});
+        self.with_well_gradients(cx.store, &mut shape);
         let then = Then::Pop { x: e.x, y: e.y, color: color.clone() };
         if merge {
             // Paint only covers empty ground, and joins any of its own colour it touches.

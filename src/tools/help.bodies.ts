@@ -26,6 +26,8 @@ If the brush won't draw, the layer might be locked or hidden. Check it in the ti
 **On a pixel layer** it's the pixel pencil, the main tool for pixel art. It has a **size**: size 1 is the plain pencil, and bigger sizes are the same tool with a thicker tip (the [Brush](help:tool-brush) on a pixel layer draws a plain hard brush the same way, but keeps its own size).
 - **Pixel perfect** (on unless you turn it off in the options) tidies the little L-shaped corners hand-drawn lines get, so curves stay one pixel thick.
 - Hold **Shift** and click to draw a straight line from where you last stopped.
+- **Even sizes.** A brush of 2 or 4 has no middle pixel, so one of its middle ones goes under the pointer. **Pointer sits at the brush's** in the options says which: **Lower right** (how Aseprite and Piskel do it, and the usual here) or **Upper left**. It shows only when the size is even.
+- **Pencil pointer.** The pointer is a little pencil with its tip on the pixel you are about to paint. Turn **Pencil pointer** off in the options for the crosshair instead.
 - It paints with the **stroke** colour, called **Paint** in the Pixel workspace (see [Paint and Back](help:pixel-wells)). Pick colours from the [Palette](help:palette).
 - [Mirror drawing](help:pixel-mirror) and the [palette lock](help:palette-lock) work with it too.`,
   'tool-eraser': `Press **E**, then drag over what you want gone.

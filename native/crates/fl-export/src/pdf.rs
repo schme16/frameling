@@ -173,19 +173,42 @@ pub struct PdfWriter {
     gs_keys: Vec<(String, String)>,
     pub gs: Vec<String>,
     pub xobjects: Vec<String>,
-    ocgs: Vec<Ocg>,
+    pub(crate) ocgs: Vec<Ocg>,
     layer_stack: Vec<usize>,
     pub shadings: Vec<String>,
     shading_keys: Vec<(String, String)>,
     pub res_id: u32,
     pub images: usize,
+    /// Keep what the Illustrator data needs to read the same drawing back (`record`): the pictures, the forms, the live pieces.
+    record: bool,
+    pub(crate) gs_info: HashMap<String, GsInfo>,
+    pub(crate) shading_info: HashMap<String, Value>,
+    pub(crate) form_info: HashMap<String, String>,
+    pub(crate) image_info: HashMap<String, (u32, u32, Vec<u8>)>,
+    pub(crate) live_info: Vec<LiveInfo>,
 }
 
-struct Ocg {
-    id: u32,
-    name: String,
-    parent: Option<usize>,
-    hidden: bool,
+/// What a graphics state name stands for (`gsInfo` in pdf.ts).
+#[derive(Clone, Debug)]
+pub(crate) struct GsInfo {
+    pub fill: f64,
+    pub stroke: f64,
+    pub blend: String,
+    pub fade: bool,
+}
+
+/// What Illustrator's own data gets in place of the outlines the PDF part draws (`LiveInfo` in pdf.ts).
+#[derive(Clone, Debug)]
+pub(crate) enum LiveInfo {
+    Text { text: String, font: String, weight: f64, italic: bool, size: f64, color: String, align: String, line_height: f64, letter_spacing: f64, opacity: f64, matrix: [f64; 6] },
+    Stroke { paths: Vec<Value>, width: f64, join: String, cap: String, gradient: Value, opacity: f64 },
+}
+
+pub(crate) struct Ocg {
+    pub id: u32,
+    pub name: String,
+    pub parent: Option<usize>,
+    pub hidden: bool,
 }
 
 fn zlib(data: &[u8]) -> Vec<u8> {
@@ -196,7 +219,7 @@ fn zlib(data: &[u8]) -> Vec<u8> {
 
 impl PdfWriter {
     pub fn new() -> PdfWriter {
-        let mut w = PdfWriter { objs: vec![], next_id: 1, gs_keys: vec![], gs: vec![], xobjects: vec![], ocgs: vec![], layer_stack: vec![], shadings: vec![], shading_keys: vec![], res_id: 0, images: 0 };
+        let mut w = PdfWriter { objs: vec![], next_id: 1, gs_keys: vec![], gs: vec![], xobjects: vec![], ocgs: vec![], layer_stack: vec![], shadings: vec![], shading_keys: vec![], res_id: 0, images: 0, record: false, gs_info: HashMap::new(), shading_info: HashMap::new(), form_info: HashMap::new(), image_info: HashMap::new(), live_info: vec![] };
         w.res_id = w.reserve();
         w
     }
@@ -233,6 +256,7 @@ impl PdfWriter {
         let name = format!("GS{}", self.gs_keys.len() + 1);
         self.gs_keys.push((key, name.clone()));
         self.gs.push(format!("/{name} << /Type /ExtGState /ca {} /CA {} /BM /{blend} >>", num(fill), num(stroke)));
+        self.gs_info.insert(name.clone(), GsInfo { fill, stroke, blend: blend.to_string(), fade: false });
         name
     }
 
@@ -251,6 +275,7 @@ impl PdfWriter {
         let name = format!("Sh{}", self.shading_keys.len() + 1);
         self.shading_keys.push((key, name.clone()));
         self.shadings.push(format!("/{name} {id} 0 R"));
+        self.shading_info.insert(name.clone(), gr.clone());
         name
     }
 
@@ -270,6 +295,7 @@ impl PdfWriter {
         let name = format!("GS{}", self.gs_keys.len() + 1);
         self.gs_keys.push((key, name.clone()));
         self.gs.push(format!("/{name} << /Type /ExtGState /SMask << /Type /Mask /S /Luminosity /G {form} 0 R >> >>"));
+        self.gs_info.insert(name.clone(), GsInfo { fill: 1.0, stroke: 1.0, blend: "Normal".into(), fade: true });
         Some(name)
     }
 
@@ -293,6 +319,9 @@ impl PdfWriter {
         let name = format!("Im{}", self.xobjects.len() + 1);
         self.xobjects.push(format!("/{name} {id} 0 R"));
         self.images += 1;
+        if self.record {
+            self.image_info.insert(name.clone(), (w, h, rgba.to_vec()));
+        }
         name
     }
 
@@ -301,7 +330,21 @@ impl PdfWriter {
         let id = self.stream(&format!("/Type /XObject /Subtype /Form /BBox [{}] /Group << /S /Transparency /CS /DeviceRGB{} >> /Resources {} 0 R", bbox.iter().map(|b| num(*b)).collect::<Vec<_>>().join(" "), if isolated { " /I true" } else { "" }, self.res_id), content.as_bytes(), true);
         let name = format!("Fm{}", self.xobjects.len() + 1);
         self.xobjects.push(format!("/{name} {id} 0 R"));
+        if self.record {
+            self.form_info.insert(name.clone(), content.to_string());
+        }
         name
+    }
+
+    /// Notes what a marked piece of the content stands for in Illustrator's data; returns its number.
+    pub(crate) fn live(&mut self, info: LiveInfo) -> usize {
+        self.live_info.push(info);
+        self.live_info.len()
+    }
+
+    /// Keep what the Illustrator data needs (switch on before anything is drawn).
+    pub fn record(&mut self) {
+        self.record = true;
     }
 
     /// Starts a PDF layer (optional content group), inside the one being drawn into if there is one.
@@ -337,14 +380,29 @@ impl PdfWriter {
         out.join(" ")
     }
 
-    /// The file: pages, resources, layers and the cross-reference table.
-    pub fn finish(mut self, pages: &[(String, f64, f64)], title: &str, creator: &str) -> Vec<u8> {
+    /// The file: pages, resources, layers and the cross-reference table. `native`: Illustrator's own data goes in too (a .ai).
+    pub fn finish(mut self, pages: &[(String, f64, f64)], title: &str, creator: &str, native: bool) -> Vec<u8> {
         let pages_id = self.reserve();
         let mut kids: Vec<u32> = Vec::new();
+        let mut piece = String::new();
+        if native {
+            let when = crate::ai::pdf_date_now();
+            let inputs: Vec<crate::ai::AiPageInput> = pages.iter().map(|(c, w, h)| crate::ai::AiPageInput { content: c.clone(), width: *w, height: *h }).collect();
+            let data = crate::ai::native_data(&self, &inputs, title);
+            let meta = self.stream("", &data.header, true);
+            let mut ids: Vec<String> = vec![format!("/AIMetaData {meta} 0 R")];
+            for (i, b) in data.blocks.iter().enumerate() {
+                let id = self.stream("", b, true);
+                ids.push(format!("/AIPrivateData{} {id} 0 R", i + 1));
+            }
+            let private = self.add(format!("<< {} /ContainerVersion 11 /CreatorVersion 30 /NumBlock {} /RoundtripVersion 17 >>", ids.join(" "), data.blocks.len()));
+            let pi = self.add(format!("<< /LastModified ({when}) /Private {private} 0 R >>"));
+            piece = format!(" /PieceInfo << /Illustrator {pi} 0 R >> /LastModified ({when})");
+        }
         for (content, width, height) in pages {
             let c = self.stream("", content.as_bytes(), true);
             let res = self.res_id;
-            kids.push(self.add(format!("<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {} {}] /Resources {res} 0 R /Contents {c} 0 R /Group << /S /Transparency /CS /DeviceRGB >> >>", num(*width), num(*height))));
+            kids.push(self.add(format!("<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 {} {}] /Resources {res} 0 R /Contents {c} 0 R /Group << /S /Transparency /CS /DeviceRGB >>{piece} >>", num(*width), num(*height))));
         }
         self.set(pages_id, format!("<< /Type /Pages /Kids [{}] /Count {} >>", kids.iter().map(|k| format!("{k} 0 R")).collect::<Vec<_>>().join(" "), kids.len()).into_bytes());
         let props = self.ocgs.iter().enumerate().map(|(i, o)| format!("/OC{} {} 0 R", i + 1, o.id)).collect::<Vec<_>>().join(" ");
@@ -658,6 +716,8 @@ struct Frame<'a> {
     crisp: bool,
     notes: Vec<String>,
     cpu_threads: u16,
+    /// Writing a .ai: hidden layers stay (off), and text and gradient lines are also noted for Illustrator's own data.
+    native: bool,
 }
 
 const JOIN: [&str; 3] = ["miter", "round", "bevel"];
@@ -690,20 +750,42 @@ impl Frame<'_> {
         }
     }
 
-    /// Text: the letters as outlines, filled in the text's colour (`pdf` in `src/text/exports.ts`).
+    /// Text: the letters as outlines, filled in the text's colour (`pdf` in `src/text/exports.ts`). When writing a .ai, text that stays put is
+    /// also marked for Illustrator's own data, which holds the real text.
     fn draw_text(&mut self, cx: &mut Content, sh: &Value) {
+        let live = self.native && !fl_text::anim::is_animated(sh) && !sh.get("onPath").is_some_and(|p| truthy(Some(p))) && s(sh, "text").is_some_and(|t| !t.trim().is_empty()) && f_or(sh, "opacity", 1.0) > 0.0;
         let paths = fl_text::convert::text_outlines(sh);
-        if paths.is_empty() {
+        if paths.is_empty() && !live {
             return;
         }
         let washes = self.washes.clone();
         let color = s(sh, "color").unwrap_or("#000000").to_string();
+        if live {
+            let m = fl_text::draw::text_matrix(sh);
+            let id = self.w.live(LiveInfo::Text {
+                text: s(sh, "text").unwrap_or("").to_string(),
+                font: s(sh, "font").unwrap_or("").to_string(),
+                weight: f_or(sh, "weight", 400.0),
+                italic: truthy(sh.get("italic")),
+                size: f_or(sh, "size", 12.0),
+                color: color.clone(),
+                align: s(sh, "align").unwrap_or("left").to_string(),
+                line_height: f_or(sh, "lineHeight", 1.2),
+                letter_spacing: f_or(sh, "letterSpacing", 0.0),
+                opacity: f_or(sh, "opacity", 1.0),
+                matrix: [m[0], m[1], m[2], m[3], m[4], m[5]],
+            });
+            cx.push(format!("/FrText << /I {id} >> BDC"));
+        }
         cx.push("q");
-        if cx.fill_color(&mut self.w, &washes, &color, f_or(sh, "opacity", 1.0)) {
+        if !paths.is_empty() && cx.fill_color(&mut self.w, &washes, &color, f_or(sh, "opacity", 1.0)) {
             cx.sub_paths(&paths);
             cx.push("f*");
         }
         cx.push("Q");
+        if live {
+            cx.push("EMC");
+        }
     }
 
     fn draw_shape(&mut self, cx: &mut Content, sh: &Value, expanded: bool) {
@@ -791,6 +873,12 @@ impl Frame<'_> {
                     let lc = serde_json::from_value::<LineCap>(Value::String(cap.into())).unwrap_or(LineCap::Round);
                     let tp = typed_paths();
                     let pieces: Vec<Geom> = tp.iter().map(|sp| line_area(&flatten_ring(sp), sp.closed, width, &lj, &lc)).collect();
+                    // Illustrator holds a line's gradient as a real gradient stroke only for linear and radial; the others come across as the pieces drawn here.
+                    let live_line = self.native && matches!(s(g, "kind"), Some("linear" | "radial"));
+                    if live_line {
+                        let id = self.w.live(LiveInfo::Stroke { paths: paths.to_vec(), width, join: join.to_string(), cap: cap.to_string(), gradient: g.clone(), opacity });
+                        cx.push(format!("/FrStroke << /I {id} >> BDC"));
+                    }
                     cx.push("q");
                     let draw = |c: &mut Content| {
                         for poly_set in &pieces {
@@ -817,6 +905,9 @@ impl Frame<'_> {
                     };
                     cx.shade(&mut self.w, &washes, g, opacity, "W", &draw, Some(&area));
                     cx.push("Q");
+                    if live_line {
+                        cx.push("EMC");
+                    }
                 } else if cx.stroke_color(&mut self.w, &washes, s(st, "color").unwrap_or("#000000"), opacity) {
                     cx.push(format!("{} w {} j {} J", num(width), join_n(join), cap_n(cap)));
                     if let Ok(typed) = serde_json::from_value::<PathShape>(sh.clone()) {
@@ -839,7 +930,12 @@ impl Frame<'_> {
         }
         let Some(key) = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str) else { return };
         let Some(bytes) = self.blobs.get(key) else { return };
-        let mut px = bytes.clone();
+        let px = bytes.clone();
+        self.draw_pixel_bytes(cx, w as u32, h as u32, px, f_or(d, "x", 0.0), f_or(d, "y", 0.0), pixel_size);
+    }
+
+    /// A block of pixels (washed by the colour of the symbol copy it is in, if any) as a picture, `(x, y)` art pixels in.
+    fn draw_pixel_bytes(&mut self, cx: &mut Content, w: u32, h: u32, mut px: Vec<u8>, x: f64, y: f64, pixel_size: f64) {
         px.resize(w as usize * h as usize * 4, 0);
         if !self.washes.is_empty() {
             for i in (0..px.len()).step_by(4) {
@@ -852,9 +948,9 @@ impl Frame<'_> {
                 px[i + 2] = fl_geom::js::round(c.b * 255.0) as u8;
             }
         }
-        let name = self.w.image(w as u32, h as u32, &px, false);
-        let (x, y) = (f_or(d, "x", 0.0), f_or(d, "y", 0.0));
-        cx.push(format!("q {} 0 0 {} {} {} cm /{name} Do Q", num(w * pixel_size), num(-h * pixel_size), num(x * pixel_size), num(y * pixel_size + h * pixel_size)));
+        let name = self.w.image(w, h, &px, false);
+        let (wf, hf) = (w as f64, h as f64);
+        cx.push(format!("q {} 0 0 {} {} {} cm /{name} Do Q", num(wf * pixel_size), num(-hf * pixel_size), num(x * pixel_size), num(y * pixel_size + hf * pixel_size)));
     }
 
     fn draw_drawing(&mut self, cx: &mut Content, d: &Value, pixel_size: f64) {
@@ -907,7 +1003,11 @@ impl Frame<'_> {
                 me.grouped(c, lo, None, &mut |me2: &mut Frame, cc: &mut Content| {
                     let d = &l["drawing"];
                     if s(d, "kind") == Some("tilemap") {
-                        me2.note("A tile map inside a symbol was left out of the PDF for now.");
+                        // A tile map inside a symbol goes in as its pixels, on the symbol's own frame.
+                        let frame = l.get("frame").and_then(Value::as_f64).unwrap_or(me2.frame);
+                        if let Some(px) = crate::lottie_build::flat_pixels_in(me2.doc, me2.blobs, d, frame) {
+                            me2.draw_pixel_bytes(cc, px.w, px.h, px.rgba, px.x, px.y, f_or(l, "pixelSize", 1.0));
+                        }
                     } else {
                         me2.draw_drawing(cc, d, f_or(l, "pixelSize", 1.0));
                     }
@@ -923,9 +1023,10 @@ impl Frame<'_> {
 
 #[derive(Debug)]
 enum Unit<'a> {
-    Vector(&'a Value),
-    Picture { layers: Vec<&'a Value>, own: Option<&'a Value>, in_hidden: bool, inside: Vec<String> },
-    Folder { folder: &'a Value, units: Vec<Unit<'a>> },
+    Vector { layer: &'a Value, hidden: bool },
+    Picture { layers: Vec<&'a Value>, own: Option<&'a Value>, in_hidden: bool, inside: Vec<String>, hidden: bool },
+    /// `held`: a folder made to hold the switched-off layers of one that became a picture (its own name, and no fade or blend).
+    Folder { folder: &'a Value, units: Vec<Unit<'a>>, hidden: bool, held: Option<String> },
 }
 
 fn drawing_has_mesh(d: &Value, depth: u32) -> bool {
@@ -985,11 +1086,22 @@ fn node_layers<'a>(n: &TreeNode<'a>) -> Vec<&'a Value> {
     }
 }
 
-fn level_units<'a>(k: &Kinds, doc: &'a Value, nodes: &[TreeNode<'a>], frame: f64, inside: &[String], in_hidden: bool) -> Vec<Unit<'a>> {
+/// A switched-off layer on its own, for the plans that keep hidden layers.
+fn hidden_unit<'a>(k: &Kinds, doc: &'a Value, l: &'a Value, frame: f64) -> Unit<'a> {
+    if needs_picture(k, doc, l, frame) {
+        Unit::Picture { layers: vec![l], own: Some(l), in_hidden: false, inside: vec![], hidden: true }
+    } else {
+        Unit::Vector { layer: l, hidden: true }
+    }
+}
+
+/// One level of the layer tree as units (`levelUnits` in layered.ts). A mask cuts everything under it at its level, clipped layers sit on
+/// the one under them: both flatten into a picture. `include_hidden`: switched-off layers stay, marked hidden (for the Illustrator data).
+fn level_units<'a>(k: &Kinds, doc: &'a Value, nodes: &[TreeNode<'a>], frame: f64, include_hidden: bool, inside: &[String], in_hidden: bool) -> Vec<Unit<'a>> {
     let mut units: Vec<Unit<'a>> = Vec::new();
     let mark = |u: Unit<'a>| -> Unit<'a> {
         match u {
-            Unit::Picture { layers, own, .. } => Unit::Picture { layers, own, in_hidden, inside: inside.to_vec() },
+            Unit::Picture { layers, own, hidden, .. } => Unit::Picture { layers, own, in_hidden, inside: inside.to_vec(), hidden },
             other => other,
         }
     };
@@ -998,16 +1110,29 @@ fn level_units<'a>(k: &Kinds, doc: &'a Value, nodes: &[TreeNode<'a>], frame: f64
     let mut i = 0;
     if let Some(lm) = last_mask {
         let under = &nodes[..=lm];
-        units.push(mark(Unit::Picture { layers: under.iter().flat_map(|n| match n { TreeNode::Folder { folder, .. } if !truthy(folder.get("visible")) => vec![], _ => node_layers(n) }).collect(), own: None, in_hidden: false, inside: vec![] }));
+        if include_hidden {
+            for n in under {
+                match n {
+                    TreeNode::Layer { layer, .. } if !truthy(layer.get("visible")) => units.push(mark(hidden_unit(k, doc, layer, frame))),
+                    // A folder that is switched off keeps its own hidden layer for Illustrator, with what is in it.
+                    TreeNode::Folder { folder, .. } if !truthy(folder.get("visible")) => units.extend(level_units(k, doc, std::slice::from_ref(n), frame, include_hidden, inside, in_hidden)),
+                    _ => {}
+                }
+            }
+        }
+        units.push(mark(Unit::Picture { layers: under.iter().flat_map(|n| match n { TreeNode::Folder { folder, .. } if !truthy(folder.get("visible")) => vec![], _ => node_layers(n) }).collect(), own: None, in_hidden: false, inside: vec![], hidden: false }));
         i = lm + 1;
     }
     while i < nodes.len() {
         match &nodes[i] {
             TreeNode::Folder { .. } => {
-                units.extend(folder_unit(k, doc, &nodes[i], frame, inside, in_hidden));
+                units.extend(folder_unit(k, doc, &nodes[i], frame, include_hidden, inside, in_hidden));
             }
             TreeNode::Layer { layer: l, .. } => {
                 if !truthy(l.get("visible")) {
+                    if include_hidden {
+                        units.push(mark(hidden_unit(k, doc, l, frame)));
+                    }
                     i += 1;
                     continue;
                 }
@@ -1020,11 +1145,11 @@ fn level_units<'a>(k: &Kinds, doc: &'a Value, nodes: &[TreeNode<'a>], frame: f64
                             set.push(layer);
                         }
                     }
-                    units.push(mark(Unit::Picture { layers: set, own: None, in_hidden: false, inside: vec![] }));
+                    units.push(mark(Unit::Picture { layers: set, own: None, in_hidden: false, inside: vec![], hidden: false }));
                     i += 1;
                     continue;
                 }
-                units.push(mark(if needs_picture(k, doc, l, frame) { Unit::Picture { layers: vec![l], own: Some(l), in_hidden: false, inside: vec![] } } else { Unit::Vector(l) }));
+                units.push(mark(if needs_picture(k, doc, l, frame) { Unit::Picture { layers: vec![l], own: Some(l), in_hidden: false, inside: vec![], hidden: false } } else { Unit::Vector { layer: l, hidden: false } }));
             }
         }
         i += 1;
@@ -1032,37 +1157,44 @@ fn level_units<'a>(k: &Kinds, doc: &'a Value, nodes: &[TreeNode<'a>], frame: f64
     units
 }
 
-fn folder_unit<'a>(k: &Kinds, doc: &'a Value, n: &TreeNode<'a>, frame: f64, inside: &[String], in_hidden: bool) -> Vec<Unit<'a>> {
+fn folder_unit<'a>(k: &Kinds, doc: &'a Value, n: &TreeNode<'a>, frame: f64, include_hidden: bool, inside: &[String], in_hidden: bool) -> Vec<Unit<'a>> {
     let TreeNode::Folder { folder: f_, children, .. } = n else { return vec![] };
-    if !truthy(f_.get("visible")) {
+    let off = !truthy(f_.get("visible"));
+    if off && !include_hidden {
         return vec![];
     }
+    let hide = in_hidden || off;
     let direct: Vec<&Value> = children.iter().filter_map(|c| if let TreeNode::Layer { layer, .. } = c { Some(*layer) } else { None }).collect();
-    let tag = |u: Unit<'a>| match u {
-        Unit::Picture { layers, own, .. } => Unit::Picture { layers, own, in_hidden, inside: inside.to_vec() },
-        other => other,
-    };
     // A folder with effects, or a mask inside it, is one picture; otherwise it stays vector, faded and blended as a group.
     if list(f_, "effects").iter().any(|e| effect_active(e, frame)) || direct.iter().any(|m| truthy(m.get("mask")) && truthy(m.get("visible"))) {
-        fn sort<'b>(nodes: &[TreeNode<'b>], hid: bool, on: &mut Vec<&'b Value>) {
+        // The picture shows the members that are on. Switched off ones would be lost in it, so plans that keep hidden layers also hold
+        // them, hidden, in a folder of their own next to the picture.
+        fn sort<'b>(nodes: &[TreeNode<'b>], hid: bool, on: &mut Vec<&'b Value>, off: &mut Vec<&'b Value>) {
             for c in nodes {
                 match c {
-                    TreeNode::Folder { folder, children, .. } => sort(children, hid || !truthy(folder.get("visible")), on),
+                    TreeNode::Folder { folder, children, .. } => sort(children, hid || !truthy(folder.get("visible")), on, off),
                     TreeNode::Layer { layer, .. } => {
-                        if !hid && truthy(layer.get("visible")) {
+                        if hid || !truthy(layer.get("visible")) {
+                            off.push(layer);
+                        } else {
                             on.push(layer);
                         }
                     }
                 }
             }
         }
-        let mut on = Vec::new();
-        sort(children, false, &mut on);
-        return vec![tag(Unit::Picture { layers: on, own: None, in_hidden: false, inside: vec![] })];
+        let (mut on, mut off_layers) = (Vec::new(), Vec::new());
+        sort(children, false, &mut on, &mut off_layers);
+        let mut out: Vec<Unit<'a>> = Vec::new();
+        if include_hidden && !off_layers.is_empty() {
+            out.push(Unit::Folder { folder: f_, units: off_layers.iter().map(|l| hidden_unit(k, doc, l, frame)).collect(), hidden: true, held: Some(format!("{} (hidden layers)", s(f_, "name").unwrap_or(""))) });
+        }
+        out.push(Unit::Picture { layers: on, own: None, in_hidden: hide, inside: inside.to_vec(), hidden: off });
+        return out;
     }
     let mut ins = inside.to_vec();
     ins.push(s(f_, "id").unwrap_or("").to_string());
-    vec![Unit::Folder { folder: f_, units: level_units(k, doc, children, frame, &ins, in_hidden) }]
+    vec![Unit::Folder { folder: f_, units: level_units(k, doc, children, frame, include_hidden, &ins, hide), hidden: off, held: None }]
 }
 
 fn non_empty(u: &mut Unit) -> bool {
@@ -1076,10 +1208,10 @@ fn non_empty(u: &mut Unit) -> bool {
     }
 }
 
-/// Layers bottom first as PDF units.
-fn flat_plan<'a>(k: &Kinds, doc: &'a Value, shown: &'a Value, frame: f64) -> Vec<Unit<'a>> {
+/// Layers bottom first as PDF units. Hidden layers and folders are left out unless `include_hidden` (the Illustrator data keeps them, off).
+fn flat_plan<'a>(k: &Kinds, doc: &'a Value, shown: &'a Value, frame: f64, include_hidden: bool) -> Vec<Unit<'a>> {
     let tree = layer_tree(shown);
-    let mut units = level_units(k, doc, &tree, frame, &[], false);
+    let mut units = level_units(k, doc, &tree, frame, include_hidden, &[], false);
     units.retain_mut(non_empty);
     units
 }
@@ -1143,11 +1275,12 @@ fn s_of<'a>(m: &'a serde_json::Map<String, Value>, k: &str) -> Option<&'a str> {
 // ---------------------------------------------------------------- the file
 
 fn draw_unit(fr: &mut Frame, cx: &mut Content, u: &Unit, shown: &Value) {
-    if let Unit::Folder { folder, units } = u {
-        let name = s(folder, "name").unwrap_or("");
-        let oc = fr.w.begin_layer(name, false);
+    if let Unit::Folder { folder, units, hidden, held } = u {
+        let name = held.as_deref().unwrap_or_else(|| s(folder, "name").unwrap_or(""));
+        let oc = fr.w.begin_layer(name, *hidden);
         cx.push(format!("/OC /{oc} BDC"));
-        fr.grouped(cx, f_or(folder, "opacity", 1.0), s(folder, "blend"), &mut |me: &mut Frame, c: &mut Content| {
+        let (opacity, blend) = if held.is_some() { (1.0, None) } else { (f_or(folder, "opacity", 1.0), s(folder, "blend")) };
+        fr.grouped(cx, opacity, blend, &mut |me: &mut Frame, c: &mut Content| {
             for x in units {
                 draw_unit(me, c, x, shown);
             }
@@ -1156,17 +1289,20 @@ fn draw_unit(fr: &mut Frame, cx: &mut Content, u: &Unit, shown: &Value) {
         fr.w.end_layer();
         return;
     }
-    let name = match u {
-        Unit::Vector(l) => s(l, "name").unwrap_or("").to_string(),
-        Unit::Picture { layers, own, .. } => {
-            if layers.len() == 1 { s(layers[0], "name").unwrap_or("").to_string() } else if let Some(o) = own { s(o, "name").unwrap_or("").to_string() } else { layers.iter().map(|l| s(l, "name").unwrap_or("")).collect::<Vec<_>>().join(" + ") }
-        }
-        Unit::Folder { .. } => String::new(),
+    let (name, hidden) = match u {
+        Unit::Vector { layer: l, hidden } => (s(l, "name").unwrap_or("").to_string(), *hidden),
+        Unit::Picture { layers, own, hidden, .. } => (
+            {
+                if layers.len() == 1 { s(layers[0], "name").unwrap_or("").to_string() } else if let Some(o) = own { s(o, "name").unwrap_or("").to_string() } else { layers.iter().map(|l| s(l, "name").unwrap_or("")).collect::<Vec<_>>().join(" + ") }
+            },
+            *hidden,
+        ),
+        Unit::Folder { .. } => (String::new(), false),
     };
-    let oc = fr.w.begin_layer(&name, false);
+    let oc = fr.w.begin_layer(&name, hidden);
     cx.push(format!("/OC /{oc} BDC"));
     match u {
-        Unit::Vector(l) => {
+        Unit::Vector { layer: l, .. } => {
             let d = pose_at(&fr.kinds, fr.doc, l, fr.frame, 0).map(|d| d.into_owned());
             let cam = layer_camera_matrix(fr.doc, l, fr.view.as_ref());
             if let Some(d) = d {
@@ -1181,7 +1317,7 @@ fn draw_unit(fr: &mut Frame, cx: &mut Content, u: &Unit, shown: &Value) {
                 });
             }
         }
-        Unit::Picture { layers, own, in_hidden, inside } => {
+        Unit::Picture { layers, own, in_hidden, inside, .. } => {
             let img = layers_picture(shown, fr.blobs, fr.frame, layers, fr.picture_scale, own.is_some(), inside, *in_hidden, fr.cpu_threads);
             let crisp = fr.crisp || layers.iter().all(|l| s(l, "kind") != Some("vector"));
             if let Some(img) = img {
@@ -1211,6 +1347,10 @@ pub struct PdfOptions {
     pub title: String,
     pub crisp: bool,
     pub threads: u16,
+    /// A .ai: Illustrator's own data goes in with the PDF (real layers, hidden ones too, live text and artboards).
+    pub native: bool,
+    /// A .ai (with or without Illustrator's data) says so in the file's creator.
+    pub ai: bool,
 }
 
 pub struct PdfOut {
@@ -1225,7 +1365,11 @@ pub fn write_pdf(doc: &Value, blobs: &Blobs, opts: &PdfOptions, progress: &dyn F
     let (dw, dh) = (f_or(doc, "width", 1.0), f_or(doc, "height", 1.0));
     // Pictures of flattened layers are drawn at twice the page size (at least the stage size), so they print sharp.
     let picture_scale = 4.0f64.min(1.0f64.max(opts.scale * 2.0)).min(8192.0 / dw.max(dh));
-    let mut fr = Frame { w: PdfWriter::new(), doc, blobs, kinds: fl_particles::kind::kinds(), frame: 0.0, washes: vec![], view: None, picture_scale, crisp: opts.crisp, notes: vec![], cpu_threads: opts.threads };
+    let mut w = PdfWriter::new();
+    if opts.native {
+        w.record();
+    }
+    let mut fr = Frame { w, doc, blobs, kinds: fl_particles::kind::kinds(), frame: 0.0, washes: vec![], view: None, picture_scale, crisp: opts.crisp, notes: vec![], cpu_threads: opts.threads, native: opts.native };
     let exported: Vec<Value> = list(doc, "layers").iter().filter(|l| !truthy(l.get("reference")) && s(l, "kind") != Some("camera")).cloned().collect();
     let shown = with(doc, "layers", Value::Array(exported));
     let mut pages: Vec<(String, f64, f64)> = Vec::new();
@@ -1244,7 +1388,7 @@ pub fn write_pdf(doc: &Value, blobs: &Blobs, opts: &PdfOptions, progress: &dyn F
         }
         fr.view = camera_view_at(doc, *frame as f64);
         let kinds = fl_particles::kind::kinds();
-        let units = flat_plan(&kinds, doc, &shown, *frame as f64);
+        let units = flat_plan(&kinds, doc, &shown, *frame as f64, opts.native);
         for u in &units {
             draw_unit(&mut fr, &mut cx, u, &shown);
         }
@@ -1253,7 +1397,7 @@ pub fn write_pdf(doc: &Value, blobs: &Blobs, opts: &PdfOptions, progress: &dyn F
     }
     let pictures = fr.w.images;
     let notes = std::mem::take(&mut fr.notes);
-    let bytes = fr.w.finish(&pages, &opts.title, "Frameling");
+    let bytes = fr.w.finish(&pages, &opts.title, if opts.ai { "Frameling (PDF compatible Illustrator file)" } else { "Frameling" }, opts.native);
     let _ = js;
     PdfOut { bytes, notes, pictures }
 }

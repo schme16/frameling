@@ -46,11 +46,23 @@ pub struct ToolOptionsPanel {
     pixel_ui: pixel::PixelUi,
     /// What the View menu has on (the perspective guides showing), for the "On a plane" choice.
     view: Option<Rc<std::cell::Cell<crate::app::canvas::overlays::ViewOpts>>>,
+    /// Set for the Text panel's copy, which has the tool options' text fields under its own words box and so leaves out the intro.
+    in_text_panel: bool,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, pixel_ui: Default::default(), view: None }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, pixel_ui: Default::default(), view: None, in_text_panel: false }
+    }
+
+    /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
+    pub fn for_text_panel(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
+        ToolOptionsPanel { in_text_panel: true, ..ToolOptionsPanel::new(state, choices) }
+    }
+
+    /// The picked text's fields: font, look, spacing, on a curve, animations and Convert to shapes.
+    pub fn text_fields(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin) {
+        self.text(ui, cx, sk);
     }
 
     /// Gives the panel what the View menu has on.
@@ -144,6 +156,7 @@ impl ToolOptionsPanel {
             "text" if !pixel => self.text(ui, cx, s),
             "text" => self.pixel_text(ui, s),
             id if crate::app::rig::handles_tool(id) && self.rig.is_some() => crate::app::rig::options::show(ui, cx, s, id, self.rig.as_ref().unwrap()),
+            "repeat" => controls::tip(ui, s, "Drag a ring\u{2019}s centre, a mirror line or a grid\u{2019}s step on the page, and every copy follows. Click a shape to see its repeat. Hold Ctrl to let go of snapping, and Shift to turn a mirror line in steps of 15 degrees. The Repeat section changes the same numbers with boxes."),
             "fill" => self.bucket(ui, cx, s, pixel),
             "eyedropper" => self.eyedropper(ui, s),
             _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil, the eraser, the shapes, the paint bucket and the eyedropper are the ones here so far."),

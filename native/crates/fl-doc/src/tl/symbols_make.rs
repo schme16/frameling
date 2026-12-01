@@ -196,6 +196,219 @@ pub fn make_pixel_symbol(d: &mut Draft, cx: &mut Cx, blocks: &Blocks, layer_id: 
     Some(MadeSymbol { symbol_id, instance_id: inst_id, layer_id: layer_id.to_string() })
 }
 
+/// What a symbol made from a layer's animation is, said back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MadeFrames {
+    pub symbol_id: String,
+    pub instance_id: String,
+    pub layer_id: String,
+    /// How many drawings went in.
+    pub frames: usize,
+    /// How many frames it plays.
+    pub length: f64,
+}
+
+/// The drawings of a layer's keys in a span whose bytes a symbol from the animation needs (the pixel ones).
+pub fn frames_pixel_drawings(doc: &Value, layer_id: &str, picked: Option<&[String]>) -> Vec<String> {
+    let Some(l) = crate::doc::find_layer(doc, Some(layer_id)) else { return Vec::new() };
+    let mut out: Vec<String> = Vec::new();
+    for c in crate::symbols::keys_in_span(l, picked) {
+        let id = s_or_empty(&c, "drawingId").to_string();
+        if doc["drawings"].get(&id).is_some_and(|d| s(d, "kind") == Some("pixel")) && !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// `drawingHasArt`: something in it (a pixel drawing needs its block).
+fn has_art(doc: &Value, drawing_id: &str, blocks: &Blocks) -> bool {
+    let Some(d) = doc["drawings"].get(drawing_id) else { return false };
+    match s(d, "kind") {
+        Some("pixel") => {
+            if f(d, "width") <= 0.0 || f(d, "height") <= 0.0 {
+                return false;
+            }
+            let b = blocks.get(drawing_id).cloned().unwrap_or_default();
+            !b.is_blank() && !trim(&b.pixels, b.width, b.height, b.x, b.y).is_blank()
+        }
+        Some("vector") => crate::symbols::vector_has_art(d),
+        _ => false,
+    }
+}
+
+/// `framesWithArt`: how many of the keys in the span have something drawn (two or more is a real animation).
+pub fn frames_with_art(doc: &Value, layer: &Value, picked: Option<&[String]>, blocks: &Blocks) -> usize {
+    if !matches!(s(layer, "kind"), Some("pixel") | Some("vector")) {
+        return 0;
+    }
+    crate::symbols::keys_in_span(layer, picked).iter().filter(|c| has_art(doc, s_or_empty(c, "drawingId"), blocks)).count()
+}
+
+/// `makeFramesSymbol`: turns a pixel or vector layer's whole animation (or the stretch between the picked keys) into one looping symbol.
+/// The symbol gets the same drawings with the same timing, so it plays the way the layer did, and one instance stands in their place on a
+/// vector layer, held for the same frames. Nothing moves on screen. Pixel layers work as `make_pixel_symbol` does (trimmed to the painted
+/// part, the same pixel size, the instance on the layer or just above it). Vector layers keep their own layer and the keys outside the
+/// stretch. `origin` is the registration point for vector art (pixel art works it out from every frame). None when there is nothing to take.
+pub fn make_frames_symbol(d: &mut Draft, cx: &mut Cx, blocks: &Blocks, layer_id: &str, cel_ids: Option<&[String]>, name: Option<&str>, origin: Option<(f64, f64)>) -> Option<MadeFrames> {
+    let at = super::layer_index(d.doc(), layer_id)?;
+    let layer = d.doc()["layers"][at].clone();
+    let pixel = s(&layer, "kind") == Some("pixel");
+    if !(pixel || s(&layer, "kind") == Some("vector")) || (!pixel && truthy(layer.get("rig"))) {
+        return None;
+    }
+    let keys = crate::symbols::keys_in_span(&layer, cel_ids);
+    if keys.is_empty() {
+        return None;
+    }
+    let first = f(&keys[0], "start");
+    let end = keys.iter().map(|c| f(c, "start") + f(c, "length")).fold(f64::NEG_INFINITY, f64::max);
+    let in_set: Vec<&str> = keys.iter().map(|c| id_of(c)).collect();
+    // A drawing another key (anywhere) shows too is copied rather than moved.
+    let mut elsewhere: Vec<String> = Vec::new();
+    for l in all_layer_lists(d.doc()).iter() {
+        for lay in l.iter() {
+            for c in list(lay, "cels") {
+                if !in_set.contains(&id_of(c)) {
+                    elsewhere.push(s_or_empty(c, "drawingId").to_string());
+                }
+            }
+        }
+    }
+    let mut inner: HashMap<String, Option<String>> = HashMap::new();
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let ps = if pixel { f(&layer, "pixelSize") } else { 1.0 };
+    for c in &keys {
+        let did = s_or_empty(c, "drawingId").to_string();
+        if inner.contains_key(&did) {
+            continue;
+        }
+        let dr = d.doc()["drawings"].get(&did).cloned();
+        if pixel {
+            if !dr.as_ref().is_some_and(|dr| s(dr, "kind") == Some("pixel") && f(dr, "width") > 0.0 && f(dr, "height") > 0.0) {
+                inner.insert(did, None);
+                continue;
+            }
+            let block = blocks.get(&did).cloned().unwrap_or_default();
+            let t = if block.is_blank() { Block::default() } else { trim(&block.pixels, block.width, block.height, block.x, block.y) };
+            if t.is_blank() {
+                inner.insert(did, None);
+                continue;
+            }
+            x0 = x0.min(t.x as f64);
+            y0 = y0.min(t.y as f64);
+            x1 = x1.max((t.x + t.width as i64) as f64);
+            y1 = y1.max((t.y + t.height as i64) as f64);
+            let id = if elsewhere.contains(&did) { uid("p") } else { did.clone() };
+            let key = made_key();
+            cx.copies.push(BlobCopy::made(key.clone(), t.pixels.clone()));
+            let mut drawing = json!({"id": id, "kind": "pixel", "width": t.width, "height": t.height, "pixels": {"$blob": key}});
+            if t.x != 0 {
+                drawing["x"] = json!(t.x);
+            }
+            if t.y != 0 {
+                drawing["y"] = json!(t.y);
+            }
+            d.put_key(&crate::path!["drawings"], &id, Some(drawing));
+            inner.insert(did, Some(id));
+        } else {
+            let Some(dr) = dr.filter(|dr| s(dr, "kind") == Some("vector")) else {
+                inner.insert(did, None);
+                continue;
+            };
+            if elsewhere.contains(&did) {
+                let nid = uid("v");
+                let mut shapes: Vec<Value> = list(&dr, "shapes").to_vec();
+                for sh in shapes.iter_mut() {
+                    let own = sh.get("origin").filter(|o| !o.is_null()).cloned().unwrap_or_else(|| sh.get("id").cloned().unwrap_or(Value::Null));
+                    set_val(sh, "origin", own);
+                    set_val(sh, "id", Value::String(uid("s")));
+                }
+                d.put_key(&crate::path!["drawings"], &nid, Some(json!({"id": nid, "kind": "vector", "shapes": shapes})));
+                inner.insert(did, Some(nid));
+            } else {
+                inner.insert(did.clone(), Some(did));
+            }
+        }
+    }
+    let made: Vec<&Value> = keys.iter().filter(|c| inner.get(s_or_empty(c, "drawingId")).is_some_and(Option::is_some)).collect();
+    if made.is_empty() || (pixel && !x0.is_finite()) {
+        return None;
+    }
+    let origin = if pixel { ((x0 + x1) / 2.0 * ps, (y0 + y1) / 2.0 * ps) } else { origin.unwrap_or((0.0, 0.0)) };
+    let cels: Vec<Value> = made
+        .iter()
+        .map(|c| {
+            let next = keys.iter().find(|k| f(k, "start") == f(c, "start") + f(c, "length"));
+            let mut o = json!({"id": uid("c"), "start": num(f(c, "start") - first), "length": c["length"], "drawingId": inner[s_or_empty(c, "drawingId")].clone().unwrap_or_default()});
+            if let (Some(t), Some(n)) = (c.get("tween").filter(|t| !t.is_null()), next) {
+                if inner.get(s_or_empty(n, "drawingId")).is_some_and(Option::is_some) {
+                    o["tween"] = t.clone();
+                }
+            }
+            if truthy(c.get("autoHold")) && f(c, "start") + f(c, "length") < end {
+                o["autoHold"] = Value::Bool(true);
+            }
+            o
+        })
+        .collect();
+    let sym_layer = if pixel {
+        let mut l = json!({"id": uid("l"), "name": "Layer 1", "kind": "pixel", "visible": true, "locked": false, "opacity": 1, "pixelSize": layer["pixelSize"], "cels": cels});
+        if truthy(layer.get("paletteLock")) {
+            l["paletteLock"] = Value::Bool(true);
+        }
+        l
+    } else {
+        json!({"id": uid("l"), "name": "Layer 1", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": cels})
+    };
+    let symbol_id = uid("y");
+    let length = (end - first).max(1.0);
+    let nm = name.map(str::to_string).unwrap_or_else(|| free_symbol_name(d.doc(), "Symbol"));
+    put_symbol(d, &symbol_id, json!({"id": symbol_id, "name": nm, "layers": [sym_layer], "length": num(length), "origin": {"x": num(origin.0), "y": num(origin.1)}}));
+    let inst = new_instance(&symbol_id, origin);
+    let inst_id = id_of(&inst).to_string();
+    let held_id = uid("v");
+    d.put_key(&crate::path!["drawings"], &held_id, Some(json!({"id": held_id, "kind": "vector", "shapes": [inst]})));
+    let held_cel = json!({"id": uid("c"), "start": num(first), "length": num(length), "drawingId": held_id});
+    let rest: Vec<Value> = list(&layer, "cels").iter().filter(|c| !in_set.contains(&id_of(c))).cloned().collect();
+    let look = |skip: &[&str]| -> Value {
+        let mut o = layer.clone();
+        for k in skip {
+            del(&mut o, k);
+        }
+        o
+    };
+    let result = |layer_id: String| Some(MadeFrames { symbol_id: symbol_id.clone(), instance_id: inst_id.clone(), layer_id, frames: made.len(), length });
+    if !pixel {
+        let mut all = rest;
+        all.push(held_cel);
+        super::sort_cels(&mut all);
+        set_cels(d, at, Value::Array(all));
+        return result(layer_id.to_string());
+    }
+    let keep_pixels = !rest.is_empty() || list(&layer, "slices").iter().next().is_some();
+    if keep_pixels {
+        set_cels(d, at, Value::Array(rest));
+        let mut above = look(&["id", "kind", "pixelSize", "paletteLock", "slices", "cels"]);
+        let above_id = uid("l");
+        set_val(&mut above, "id", Value::String(above_id.clone()));
+        set_val(&mut above, "name", Value::String(format!("{} symbol", s_or_empty(&layer, "name"))));
+        set_val(&mut above, "kind", Value::String("vector".into()));
+        set_val(&mut above, "cels", json!([held_cel]));
+        if let Some(Value::Array(a)) = d.at(&crate::path!["layers"]) {
+            a.insert(at + 1, above);
+        }
+        return result(above_id);
+    }
+    let mut vec_layer = look(&["pixelSize", "paletteLock", "slices"]);
+    set_val(&mut vec_layer, "kind", Value::String("vector".into()));
+    set_val(&mut vec_layer, "cels", json!([held_cel]));
+    if let Some(slot) = d.at(&super::layer_path(at)) {
+        *slot = vec_layer;
+    }
+    result(layer_id.to_string())
+}
+
 fn set_cels(d: &mut Draft, layer_index: usize, cels: Value) {
     d.set(&super::layer_path(layer_index), "cels", cels);
 }

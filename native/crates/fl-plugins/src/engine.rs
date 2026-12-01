@@ -29,6 +29,8 @@ pub const MEMORY_CAP: usize = 1280 * 1024 * 1024;
 
 enum ToWorker {
     Msg(Msg),
+    /// What a `fetch` the plugin made came to (the request ran on a thread of its own).
+    Fetched(u64, Result<crate::net::Reply, String>),
     Stop,
 }
 
@@ -39,9 +41,10 @@ pub struct Boot {
     pub id: String,
     pub name: String,
     pub version: String,
-    /// The plugin may use the internet (it listed sites and the person allowed it). The engine has no `fetch` of its own: a plugin
-    /// without this is told so when it tries; the sites themselves are checked by the host.
+    /// The plugin may use the internet (it listed sites and the person allowed it). A plugin without this is told so when it tries.
     pub network: bool,
+    /// The https sites (origins) its `fetch` may reach; nothing else is ever contacted (`net.rs`).
+    pub sites: Vec<String>,
 }
 
 /// The host's end of a running plugin.
@@ -63,12 +66,13 @@ impl Worker {
         let memory = Arc::new(AtomicU64::new(0));
         let done = Arc::new(AtomicBool::new(false));
         let (i2, m2, d2) = (interrupt.clone(), memory.clone(), done.clone());
+        let self_tx = tx.clone();
         let join = std::thread::Builder::new()
             .name(format!("plugin-{}", boot.id))
             // Plenty for the engine's own stack (QuickJS is told its limit below).
             .stack_size(8 * 1024 * 1024)
             .spawn(move || {
-                run(boot, wrx, wtx, i2, m2, wake);
+                run(boot, wrx, wtx, self_tx, i2, m2, wake);
                 d2.store(true, Ordering::SeqCst);
             })
             .ok();
@@ -137,7 +141,7 @@ fn describe(ctx: &Ctx<'_>, e: rquickjs::Error) -> String {
     e.to_string()
 }
 
-fn run(boot: Boot, rx: Receiver<ToWorker>, tx: Sender<Value>, interrupt: Arc<AtomicBool>, memory: Arc<AtomicU64>, wake: Arc<dyn Fn() + Send + Sync>) {
+fn run(boot: Boot, rx: Receiver<ToWorker>, tx: Sender<Value>, back: Sender<ToWorker>, interrupt: Arc<AtomicBool>, memory: Arc<AtomicU64>, wake: Arc<dyn Fn() + Send + Sync>) {
     let Ok(rt) = Runtime::new() else { return };
     rt.set_memory_limit(MEMORY_CAP);
     rt.set_max_stack_size(512 * 1024);
@@ -159,6 +163,26 @@ fn run(boot: Boot, rx: Receiver<ToWorker>, tx: Sender<Value>, interrupt: Arc<Ato
         let t2 = timers.clone();
         g.set("__untimer", Func::from(move |id: f64| {
             t2.borrow_mut().remove(&(id as u64));
+        })).map_err(|e| e.to_string())?;
+        // `fetch`: the request runs on a thread of its own and its outcome comes back as a message, so the plugin is never held up by the network.
+        let (sites, in_flight, back2, wake3, stop3) = (boot.sites.clone(), Arc::new(std::sync::atomic::AtomicUsize::new(0)), back.clone(), wake.clone(), interrupt.clone());
+        g.set("__fetch", Func::from(move |id: f64, meta: String, body: Option<TypedArray<'_, u8>>| -> bool {
+            let Ok(m) = serde_json::from_str::<Value>(&meta) else { return false };
+            let headers: Vec<(String, String)> = m["headers"].as_array().map(|a| a.iter().filter_map(|p| Some((p.get(0)?.as_str()?.to_string(), p.get(1)?.as_str()?.to_string()))).collect()).unwrap_or_default();
+            let req = crate::net::Request { url: m["url"].as_str().unwrap_or("").to_string(), method: m["method"].as_str().unwrap_or("GET").to_string(), headers, body: body.and_then(|t| t.as_bytes().map(<[u8]>::to_vec)).unwrap_or_default() };
+            if in_flight.load(Ordering::SeqCst) >= crate::net::MAX_IN_FLIGHT {
+                return false;
+            }
+            in_flight.fetch_add(1, Ordering::SeqCst);
+            let (sites, back, wake, flight, stop) = (sites.clone(), back2.clone(), wake3.clone(), in_flight.clone(), stop3.clone());
+            let id = id as u64;
+            std::thread::spawn(move || {
+                let out = crate::net::run(&req, &sites, &stop);
+                flight.fetch_sub(1, Ordering::SeqCst);
+                let _ = back.send(ToWorker::Fetched(id, out));
+                wake();
+            });
+            true
         })).map_err(|e| e.to_string())?;
         g.set("__send", Func::from(move |ctx: Ctx<'_>, json: String, bufs: rquickjs::Array<'_>| {
             let mut v: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
@@ -248,6 +272,23 @@ fn run(boot: Boot, rx: Receiver<ToWorker>, tx: Sender<Value>, interrupt: Arc<Ato
         };
         match rx.recv_timeout(wait) {
             Ok(ToWorker::Stop) | Err(RecvTimeoutError::Disconnected) => running.set(false),
+            Ok(ToWorker::Fetched(id, out)) => {
+                ctx.with(|ctx| {
+                    let g = ctx.globals();
+                    let Ok(f) = g.get::<_, Function>("__fetched") else { return };
+                    match out {
+                        Ok(r) => {
+                            let head = json!({ "status": r.status, "statusText": r.status_text, "url": r.url, "headers": r.headers }).to_string();
+                            let body = ArrayBuffer::new(ctx.clone(), r.body).ok();
+                            let _ = f.call::<_, ()>((id as f64, true, head, body));
+                        }
+                        Err(e) => {
+                            let _ = f.call::<_, ()>((id as f64, false, e, Option::<ArrayBuffer>::None));
+                        }
+                    }
+                });
+                drain(&rt);
+            }
             Ok(ToWorker::Msg(m)) => {
                 ctx.with(|ctx| {
                     let g = ctx.globals();

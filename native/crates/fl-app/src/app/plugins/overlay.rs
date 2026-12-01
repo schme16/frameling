@@ -20,14 +20,15 @@ fn f(v: &Value, k: &str) -> f64 {
 }
 
 /// Draws a cleaned draw list. `to_win` turns page coordinates into window ones; `zoom` keeps `screen` widths the same size on screen.
-pub fn draw(p: &Painter, list: &[Value], zoom: f64, to_win: &dyn Fn(f64, f64) -> Pos2) {
+pub fn draw(p: &Painter, list: &[Value], zoom: f64, to_win: &dyn Fn(f64, f64) -> Pos2, hot: Option<&str>) {
     let z = if zoom > 0.0 { zoom } else { 1.0 };
     for item in list {
         let alpha = item.get("opacity").and_then(Value::as_f64).unwrap_or(1.0);
         let unit = if item.get("screen") == Some(&Value::Bool(true)) { 1.0 / z } else { 1.0 };
         let kind = item["type"].as_str().unwrap_or("");
         if kind == "handle" {
-            let r = (item.get("size").and_then(Value::as_f64).unwrap_or(10.0) / 2.0) as f32;
+            let is_hot = hot.is_some() && item.get("id").and_then(Value::as_str) == hot;
+            let r = (item.get("size").and_then(Value::as_f64).unwrap_or(10.0) / 2.0) as f32 * if is_hot { 1.25 } else { 1.0 };
             let c = to_win(f(item, "x"), f(item, "y"));
             let fill = colour(item["fill"].as_str(), alpha).unwrap_or(Color32::WHITE);
             let line = colour(item["stroke"].as_str(), alpha).unwrap_or(Color32::from_rgb(0x1a, 0x73, 0xe8));
@@ -143,14 +144,19 @@ pub fn draw(p: &Painter, list: &[Value], zoom: f64, to_win: &dyn Fn(f64, f64) ->
     }
 }
 
-/// Draws every plugin's guide over the canvas `rect`.
-pub fn paint_all(p: &Painter, canvas: &CanvasView, rect: egui::Rect, overlays: &std::collections::HashMap<String, std::collections::HashMap<String, Vec<Value>>>) {
+/// Draws every plugin's guide over the canvas `rect`. A tool's own picture shows only while that tool is picked (`current` is the tool), with the
+/// handle the pointer is over (or dragging) a little bigger.
+pub fn paint_all(p: &Painter, canvas: &CanvasView, rect: egui::Rect, overlays: &std::collections::HashMap<String, std::collections::HashMap<String, Vec<Value>>>, current: &str, hot: Option<&str>) {
     let zoom = canvas.zoom();
     let to_win = |x: f64, y: f64| canvas.doc_to_window((x, y), rect);
-    for per in overlays.values() {
+    for (pid, per) in overlays {
         for (target, list) in per {
-            if target == "canvas" || target.starts_with("tool:") {
-                draw(p, list, zoom, &to_win);
+            if target == "canvas" {
+                draw(p, list, zoom, &to_win, None);
+            } else if let Some(tool) = target.strip_prefix("tool:") {
+                if super::tools::tool_id(pid, tool) == current {
+                    draw(p, list, zoom, &to_win, hot);
+                }
             }
         }
     }

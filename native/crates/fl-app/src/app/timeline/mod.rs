@@ -215,6 +215,11 @@ impl Default for TimelinePanel {
 }
 
 impl TimelinePanel {
+    /// Is a drag along the ruler or the frames under way (the quick scrub setting leaves the extras out meanwhile)?
+    pub fn scrubbing(&self) -> bool {
+        matches!(self.drag, Some(Drag::Scrub))
+    }
+
     pub fn new() -> TimelinePanel {
         TimelinePanel { sounds: None, ge: Default::default(), frames_hot: false, tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0, hub: None, side: Default::default(), clean_synced: false }
     }

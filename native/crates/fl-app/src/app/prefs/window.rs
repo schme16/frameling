@@ -39,6 +39,8 @@ pub struct Model<'a> {
     pub pen: &'a mut super::pen_page::PenLink,
     /// What the Plugins and Features pages show and ask for.
     pub plugins: &'a mut super::plugins_link::PluginsLink,
+    /// The performance settings and what was found about drawing, for the Performance page.
+    pub perf: &'a mut super::perf_page::PerfLink,
 }
 
 /// What happened, for the shell to act on.
@@ -344,6 +346,7 @@ impl Window {
                 let menus_link = &mut *m.menus;
                 let pen_link = &mut *m.pen;
                 let plugins_link = &mut *m.plugins;
+                let perf_link = &mut *m.perf;
                 let registry = m.registry;
                 let mac = m.mac;
                 let prefs = &mut *m.prefs;
@@ -380,6 +383,10 @@ impl Window {
                         Page::Features => {
                             super::plugins_page::show_features(&mut pc, plugins_link);
                             general::PageOut::default()
+                        }
+                        Page::Performance => {
+                            let go = super::perf_page::show(&mut pc, perf_link);
+                            general::PageOut { go, ..Default::default() }
                         }
                         other => {
                             later::show(&mut pc, other, defs, choices);

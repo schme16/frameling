@@ -264,7 +264,7 @@ fn text_in_pdf_is_like_todays() {
         let frames: Vec<usize> = c["pdfFrames"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect();
         let background = Some(loaded.doc.get("background").and_then(|b| b.as_str()).map(String::from).unwrap_or_else(|| "#ffffff".into()));
         let title = loaded.doc.get("name").and_then(|n| n.as_str()).filter(|n| !n.is_empty()).unwrap_or("Untitled").to_string();
-        let out = write_pdf(&loaded.doc, &loaded.blobs, &PdfOptions { frames, scale: 1.0, background, title, crisp: false, threads: 0 }, &|_| {});
+        let out = write_pdf(&loaded.doc, &loaded.blobs, &PdfOptions { frames, scale: 1.0, background, title, crisp: false, threads: 0, native: false, ai: false }, &|_| {});
         let (got, want) = (pdf_pages(&out.bytes), pdf_pages(&base64_decode(c["pdf"].as_str().unwrap())));
         match close(&got, &want, 0.9) {
             None => report += &format!("{name:<20} same\n"),

@@ -28,6 +28,33 @@ fn poly(painter: &egui::Painter, pts: &[Pos2], closed: bool, stroke: Stroke) {
     painter.add(if closed { Shape::closed_line(pts.to_vec(), stroke) } else { Shape::line(pts.to_vec(), stroke) });
 }
 
+/// A little pencil with its tip at `tip` and the rest reaching up and right, outlined dark and light so it reads on any colour and in
+/// both themes. The pointer's hot spot is the tip.
+pub fn paint_pencil(painter: &egui::Painter, tip: Pos2) {
+    let d = egui::vec2(1.0, -1.0).normalized();
+    let n = egui::vec2(1.0, 1.0).normalized();
+    let at = |t: f32, w: f32| tip + d * t + n * w;
+    let (cone, body_end, cap_end) = (7.0, 23.0, 27.0);
+    let half = 3.5;
+    let quad = |a: f32, b: f32| vec![at(a, -half), at(b, -half), at(b, half), at(a, half)];
+    let outline = Stroke::new(3.0, Color32::from_white_alpha(230));
+    let line = Stroke::new(1.0, Color32::from_black_alpha(230));
+    let parts: [(Vec<Pos2>, Color32); 4] = [
+        (vec![tip, at(cone, -half), at(cone, half)], Color32::from_rgb(0x3a, 0x30, 0x40)),
+        (quad(cone, body_end), Color32::from_rgb(0xff, 0xc9, 0x4a)),
+        (quad(body_end, body_end + 1.5), Color32::from_rgb(0xb8, 0xb8, 0xc8)),
+        (quad(body_end + 1.5, cap_end), Color32::from_rgb(0xff, 0x8f, 0xa8)),
+    ];
+    // The light halo first, over the whole pencil, then the parts, then the dark line.
+    let whole = vec![tip, at(cone, -half), at(cap_end, -half), at(cap_end, half), at(cone, half)];
+    painter.add(Shape::closed_line(whole.clone(), outline));
+    for (pts, fill) in &parts {
+        painter.add(Shape::convex_polygon(pts.clone(), *fill, Stroke::NONE));
+    }
+    painter.add(Shape::closed_line(whole, line));
+    painter.line_segment([at(cone, -half), at(cone, half)], line);
+}
+
 fn dashed(painter: &egui::Painter, pts: &[Pos2], closed: bool, stroke: Stroke, dash: f32, gap: f32) {
     let mut all = pts.to_vec();
     if closed && !pts.is_empty() {
@@ -45,6 +72,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         super::pixel_text::paint(painter, to_win, inks.ink, draw, store);
     }
     let mut own_cursor = false;
+    draw.hide_pointer = false;
     // The snap lines that just lit up.
     for l in &draw.snap_show.lines {
         let (a, b) = match l.axis {
@@ -100,6 +128,13 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         if let Some(f) = draw.pixel_cursor(store, tool) {
             paint_footprint(painter, to_win, zoom, &f, white);
             own_cursor = true;
+        }
+    }
+    // The drawing tools on a pixel layer hold a pencil, its tip on the pixel they would paint, in place of the system's crosshair (also mid-stroke).
+    if draw.px.opts.pencil_cursor && matches!(tool, "pencil" | "shade" | "dither" | "line" | "rect" | "ellipse") && draw.pixel_cursor(store, tool).is_some() {
+        if let Some(at) = draw.hover {
+            paint_pencil(painter, to_win(at));
+            draw.hide_pointer = true;
         }
     }
     // The ring where the brush would land.

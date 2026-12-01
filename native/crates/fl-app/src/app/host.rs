@@ -40,6 +40,14 @@ struct Shot {
 }
 
 pub struct App {
+    /// Quill's first-run hello.
+    onboarding: crate::app::onboarding::ui::Onboarding,
+    /// A name for the drawing a quest is about to put on the page, once it has.
+    pending_name: Option<(String, String, std::time::Instant)>,
+    /// "Meet Quill again" was chosen.
+    meet: Rc<std::cell::Cell<bool>>,
+    /// Pen events made on purpose (a quest's "Show me how" clicking the bucket), given to the tools with the pen's own next frame.
+    scripted: Vec<fl_pen::stream::Out>,
     /// What editing in the timeline needs besides the document (see `timeline::edit`).
     hub: Rc<crate::app::timeline::edit::Hub>,
     /// Shared with the shell's command handlers, which ask it whether a command is on or ticked. Never borrowed across a frame.
@@ -97,6 +105,21 @@ pub struct App {
     /// Swap fonts: the command raises the flag, the window (`draw/swap_ui.rs`) reads the drawing's fonts and lowers it.
     swap: crate::app::draw::swap_ui::SwapWindow,
     open_swap: crate::app::draw::text_commands::OpenSwap,
+    /// Performance: the settings (shared with their commands), what the graphics system said at start, and a Copy report asked for.
+    perf_set: crate::app::perf::PerfHandle,
+    gpu: crate::app::perf::report::GpuReport,
+    copy_gpu_report: Rc<std::cell::Cell<bool>>,
+    /// The remote door: the server, its log and its window, and whether it is open (for the checked command).
+    door: crate::app::remote::door::Door,
+    door_on: Rc<std::cell::Cell<bool>>,
+    /// Commands a harness asked for some frames after the start (`--run id@N`), and the frames so far.
+    delayed_runs: Vec<(u32, String)>,
+    frames_seen: u32,
+    /// The colour boxes' gradients, and the pick they were last brought up to date for.
+    grad_wells: crate::app::colours::gradients::Handle,
+    last_pick: String,
+    /// The Repeat tool's grip on a repeat's handles.
+    repeat_tool: crate::app::edit::repeat_tool::RepeatTool,
     /// The colours used lately and the fill the theme goes with (the Colours panel and the tools share them).
     recent: Rc<RefCell<crate::app::colours::Recent>>,
     theme_fill: Rc<RefCell<String>>,
@@ -225,8 +248,9 @@ impl App {
         dock.plug(Box::new(crate::app::plugins::scripts::ScriptsPanel::new(plugins.clone())));
         let recent = Rc::new(RefCell::new(crate::app::colours::Recent::load()));
         let theme_fill = Rc::new(RefCell::new(crate::app::colours::theme_fill_of(shell.palette())));
-        crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
-        dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone())));
+        let grad_wells = crate::app::colours::gradients::load();
+        crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone(), &grad_wells, &shell.prefs_win.choices, &wells);
+        dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone(), grad_wells.clone(), wells.clone())));
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
         dock.plug(Box::new(crate::app::effects::EffectsPanel::new(hub.clone())));
         crate::app::effects::commands::register(&mut shell.commands, &store, &hub, &dock.model);
@@ -242,7 +266,7 @@ impl App {
         dock.plug(Box::new(crate::app::rig::panel::RigPanel::new(rig_acts.clone())));
         // Artboards and the clip flow: their commands, panels and the tool.
         let boards = crate::app::boards::Boards::new(store.clone(), crate::app::draw::kinds::kinds());
-        crate::app::boards::commands::register(&mut shell.commands, &boards);
+        crate::app::boards::commands::register(&mut shell.commands, &boards, &shell.prefs_win.choices);
         dock.plug(Box::new(crate::app::boards::panel::ArtboardsPanel::new(boards.clone())));
         let flow = crate::app::flow::Flow::new(fl_doc::flow_ops::FlowOps::new(store.clone(), shell.prefs_win.choices.clone()), timeline.clone());
         {
@@ -253,8 +277,9 @@ impl App {
         dock.plug(Box::new(crate::app::edit::symbol_panel::SymbolPanel::new(store.clone(), hub.clone())));
         {
             let model = dock.model.clone();
-            crate::app::timeline::edit::symbols::register(&mut shell.commands, &store, &timeline, &hub, &draw.cmds, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
+            crate::app::timeline::edit::symbols::register(&mut shell.commands, &store, &timeline, &hub, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
         }
+        dock.plug(Box::new(crate::app::draw::text_panel::TextPanel::new(crate::app::tool_options::ToolOptionsPanel::for_text_panel(tool_state.clone(), shell.prefs_win.choices.clone()), draw.cmds.clone())));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));
@@ -269,11 +294,23 @@ impl App {
         crate::app::tool_options::line_cmds::register(&mut shell.commands, &store, &tool_state);
         let quests = crate::app::quests::runtime::Quests::new(store.clone(), crate::app::quests::runtime::Hooks { tool_state: tool_state.clone(), dock: dock.model.clone() });
         quests.register(&mut shell);
+        // "Meet Quill again": the hello from the first start, on any day.
+        let meet = Rc::new(std::cell::Cell::new(false));
+        {
+            let m = meet.clone();
+            shell.commands.register("help.meetQuill", Handler::new(move || m.set(true)));
+        }
         dock.plug(Box::new(crate::app::quests::panel::QuestsPanel::new(quests.st.clone())));
         crate::app::tool_options::mirror_ui::register(&mut shell.commands, &tool_state, &shell.asks);
         crate::app::draw::media::commands::register(&mut shell.commands, &store, &tool_state);
         let open_swap = crate::app::draw::text_commands::OpenSwap::default();
         crate::app::draw::text_commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &open_swap);
+        let (perf_set, copy_gpu_report) = (crate::app::perf::register(&mut shell.commands), Rc::new(std::cell::Cell::new(false)));
+        crate::app::perf::register_report(&mut shell.commands, &copy_gpu_report);
+        let gpu = cc.wgpu_render_state.as_ref().map(|s| crate::app::perf::report::GpuReport::from_adapter(&s.adapter.get_info(), crate::app::perf::report::started_off())).unwrap_or_default();
+        let door = crate::app::remote::door::Door::new();
+        let door_on = Rc::new(std::cell::Cell::new(false));
+        crate::app::remote::register(&mut shell.commands, &door.wants(), &door_on);
         let window_h = Rc::new(std::cell::Cell::new(900.0));
         dock.register_fit_layers(&mut shell, timeline.clone(), window_h.clone());
         if let Some(h) = args.timeline_h {
@@ -292,7 +329,8 @@ impl App {
         let stream = crate::app::stream::Stream::new(&cc.egui_ctx, store.clone(), hub.clone(), shell.prefs_win.choices.clone());
         crate::app::stream::commands::register(&mut shell.commands, &stream);
         release.set_rescue(files.rescuer());
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream };
+        draw.grad_wells = Some(grad_wells.clone());
+        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), repeat_tool: Default::default() };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -316,15 +354,24 @@ impl App {
         if let Some(name) = &args.show {
             if name.starts_with("export") {
                 app.export.show_named(name);
+            } else if let Some(step) = name.strip_prefix("onboarding") {
+                // `--show onboarding` or `onboarding:themes`, for pictures of the hello.
+                app.onboarding.open_at(step.trim_start_matches(':'));
             } else if name == "page" {
                 app.edit_state.ask(crate::app::edit::state::Ask::PageSettings(None));
             } else {
                 app.files.show_named(name);
             }
         } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && args.help.is_none() && app.draw.dab.demo.is_none() {
-            // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
-            // asked for on the command line, goes straight to the work.
-            app.files.open_welcome();
+            // The very first start is Quill's hello (the Preferences say it has been seen once it has). Every start after that shows the start screen,
+            // as today's does (the Show welcome preference turns it off). A harness, or a drawing asked for on the command line, goes straight to the work.
+            if app.shell.prefs.onboarded || std::env::var_os("FRAMELING_NO_HELLO").is_some() {
+                app.files.open_welcome();
+            } else {
+                app.onboarding.open(true);
+            }
+        } else if !app.shell.prefs.onboarded && std::env::var_os("FRAMELING_NO_HELLO").is_none() && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && args.help.is_none() && app.draw.dab.demo.is_none() {
+            app.onboarding.open(true);
         }
         if std::env::var_os("FRAMELING_AUDIT_EDIT").is_some() {
             for line in crate::app::edit::audit::report(&app.shell) {
@@ -334,6 +381,9 @@ impl App {
         if std::env::var_os("FRAMELING_AUDIT_ALL").is_some() {
             for line in crate::app::edit::audit::missing(&app.shell) {
                 println!("MISSING {line}");
+            }
+            for id in app.shell.commands.registered_twice() {
+                println!("TWICE {id}");
             }
         }
         if let Some(path) = args.save_test.clone() {
@@ -345,6 +395,10 @@ impl App {
         // For pictures and clips: `FRAMELING_QUEST=first-animation` starts that quest (and brings its panel up with `FRAMELING_QUEST_PANEL=1`).
         if let Ok(id) = std::env::var("FRAMELING_QUEST") {
             app.quests.st.borrow_mut().cmds.push(crate::app::quests::runtime::Cmd::Play(id));
+        }
+        if let Some(secs) = std::env::var("FRAMELING_QUEST_SHOWME").ok().and_then(|v| v.parse::<f64>().ok()) {
+            let mut q = app.quests.st.borrow_mut();
+            q.show_me_at = Some(q.now_ms() + secs * 1000.0);
         }
         if std::env::var_os("FRAMELING_QUEST_PANEL").is_some() {
             app.dock.model.borrow_mut().show_panel("quests");
@@ -377,6 +431,8 @@ impl App {
         );
         p.export_format = self.export.open_format();
         p.export_open = p.export_format.is_some();
+        p.tile_mode = self.overlays.opts.get().tile_mode;
+        p.looking_through = self.canvas.settings.through_camera;
         p
     }
 
@@ -401,6 +457,26 @@ impl App {
                     }
                     None => continue,
                 },
+                // One click of a tool, as a pen would make it (the real tool does it, so Undo takes it back).
+                crate::app::quests::runtime::HostReq::Click { tool, x, y } => {
+                    use fl_pen::buttons::PointerType;
+                    use fl_pen::stream::{Out, ToolPointer};
+                    let ptr = ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: 0.0, tilt_x: None, tilt_y: None, twist: None };
+                    self.scripted.push(Out::Down { ptr, tool: tool.to_string(), restore: None, pick: false, right_click: false, filtered: false, meaning: None });
+                    self.scripted.push(Out::Up { ptr, tool: tool.to_string(), restore: None });
+                    ctx.request_repaint();
+                    continue;
+                }
+                crate::app::quests::runtime::HostReq::ExportFormat(f) => {
+                    self.export.show_named(&format!("export:{f}"));
+                    continue;
+                }
+                crate::app::quests::runtime::HostReq::TileMode(on) => {
+                    let mut o = self.overlays.opts.get();
+                    o.tile_mode = on;
+                    self.overlays.opts.set(o);
+                    continue;
+                }
             };
             let mut acts = Vec::new();
             self.files.guard(crate::app::files::ctl::After::Make { doc, blobs, label }, &mut self.shell, &mut acts);
@@ -537,8 +613,12 @@ impl App {
         if let Some(spec) = &a.edit_symbol {
             self.edit_symbol_for_picture(spec);
         }
+        // `--run id` asks for a command at start; `--run id@N` waits N frames first (a picture that needs one command to land before the next).
         for id in &a.run {
-            self.shell.request(id);
+            match id.split_once('@').and_then(|(c, n)| Some((c, n.parse::<u32>().ok()?))) {
+                Some((c, n)) => self.delayed_runs.push((n, c.to_string())),
+                None => self.shell.request(id),
+            }
         }
         if a.play_ms.is_some() {
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(true), ..Default::default() });
@@ -690,6 +770,61 @@ fn save_png(path: &std::path::Path, image: &egui::ColorImage) -> anyhow::Result<
     Ok(())
 }
 
+impl App {
+    /// The colour boxes: one set to none drops its gradient, and picking shapes brings forward the side that has the gradient.
+    fn wells_frame(&mut self) {
+        let Ok(mut st) = self.store.try_borrow_mut() else { return };
+        let mut ctx = crate::app::colours::gradients::Ctx { store: &mut st, choices: &self.shell.prefs_win.choices, wells: &self.grad_wells, pixel_wells: self.wells.get() };
+        ctx.keep_boxes_honest();
+        ctx.follow_pick(&mut self.last_pick);
+    }
+
+    /// The remote door: what other programs asked, the pill and its window, and the words it has for the person.
+    fn door_frame(&mut self, ctx: &egui::Context) {
+        self.door.frame(ctx, &mut self.shell, &self.store);
+        self.door_on.set(self.door.running());
+        crate::app::remote::ui::show(&mut self.door, ctx, &mut self.shell);
+        for m in self.door.says.drain(..) {
+            self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
+        }
+    }
+
+    /// Performance: what the settings ask of the canvas and the cache, the Performance page's link, and what it was asked to do.
+    fn perf_frame(&mut self, ctx: &egui::Context) {
+        use crate::app::perf::report;
+        let scrubbing = self.timeline.try_borrow().map(|t| t.scrubbing()).unwrap_or(false);
+        self.canvas.set_perf(self.perf_set.get(), scrubbing);
+        if self.shell.prefs_win.open {
+            let fps = self.store.borrow().doc().get("fps").and_then(serde_json::Value::as_f64).unwrap_or(12.0);
+            let l = &mut self.shell.perf_link;
+            l.settings = self.perf_set.get();
+            l.report = self.gpu.clone().with_switches();
+            l.kept = fl_render::cache::stats().bytes;
+            l.fps = fps;
+        }
+        if let Some(c) = self.shell.perf_link.changed.take() {
+            self.perf_set.set(c);
+            crate::app::perf::settings::save(&c);
+            fl_render::cache::set_budget(c.cache_bytes());
+        }
+        if let Some(on) = self.shell.perf_link.hardware.take() {
+            if let Err(e) = report::set_hardware(on) {
+                self.shell.say(e);
+            }
+        }
+        let copy = std::mem::take(&mut self.shell.perf_link.copy_report) | self.copy_gpu_report.take();
+        if copy {
+            let text = report::report_text(&self.gpu.clone().with_switches(), fl_render::cache::stats().bytes, &self.perf_set.get(), env!("CARGO_PKG_VERSION"));
+            ctx.copy_text(text);
+            self.shell.say("Copied. Paste it into a bug report.".into());
+        }
+        if std::mem::take(&mut self.shell.perf_link.restart) {
+            report::RESTART.store(true, std::sync::atomic::Ordering::SeqCst);
+            self.shell.request("file.quit");
+        }
+    }
+}
+
 impl eframe::App for App {
     /// The mouse and finger events, before egui reads them: each is a sample of the pen's queue.
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
@@ -698,6 +833,7 @@ impl eframe::App for App {
 
     /// The window is closing properly: this run leaves no crash behind, and a restart for an update starts the new copy.
     fn on_exit(&mut self) {
+        self.door.close(None);
         self.release.on_exit();
     }
 
@@ -714,6 +850,13 @@ impl eframe::App for App {
         self.lipsync.frame();
         self.plugins.frame(&mut self.shell, &ctx);
         self.stream.frame(&mut self.canvas, self.shell.prefs.reduce_motion);
+        // Reviewers' names stay covered while the audience can see (native has no OBS link yet, so on air is never claimed).
+        self.sharing.set_streaming_signals(self.stream.audience_on(), false);
+        // What a plugin added to the tool rail or to Properties, and what it took away.
+        self.dock.sync_tools(&self.shell.registry);
+        if let Some(on) = self.plugins.take_section_change() {
+            self.plugin_shape_section(on);
+        }
         // A file dropped on the window opens; a sound file dropped on it is added as a sound; pictures, Aseprite, Photoshop and video go to the importers.
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         if let Some(first) = dropped.first().cloned() {
@@ -759,6 +902,15 @@ impl eframe::App for App {
                 store.set_history_steps(steps);
             }
         }
+        self.perf_frame(&ctx);
+        self.door_frame(&ctx);
+        self.wells_frame();
+        self.frames_seen += 1;
+        let now = self.frames_seen;
+        for (_, id) in self.delayed_runs.iter().filter(|(n, _)| *n <= now) {
+            self.shell.request(id);
+        }
+        self.delayed_runs.retain(|(n, _)| *n > now);
         let p = self.shell.palette();
         let rgb = |c: egui::Color32| [c.r(), c.g(), c.b()];
         self.canvas.colours = crate::app::canvas::backdrop::CanvasColours::from_tokens(rgb(p.canvas_bg), rgb(p.raised), rgb(p.text), self.shell.mode() == crate::app::shell::theme::Mode::Dark);
@@ -784,7 +936,9 @@ impl eframe::App for App {
                 canvas.show(&mut child, &mut store.borrow_mut(), state.as_ref());
                 *next_unit = overlays.show(ui.ctx(), rect, canvas, &mut store.borrow_mut(), &pal, look, &units, dark, fade_tiles).next_unit;
                 if !store.borrow().ui().playing {
-                    crate::app::plugins::overlay::paint_all(&ui.painter().with_clip_rect(rect), canvas, rect, &plugins.shared.overlays.borrow());
+                    let current = store.borrow().ui().tool.clone();
+                    let hot = plugins.tools.borrow().hot(&current);
+                    crate::app::plugins::overlay::paint_all(&ui.painter().with_clip_rect(rect), canvas, rect, &plugins.shared.overlays.borrow(), &current, hot.as_deref());
                 }
                 if let Some(text) = &status {
                     ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(18.0), text_col);
@@ -847,12 +1001,21 @@ impl eframe::App for App {
         let acts = self.imports.show(&ctx, &mut self.shell, &mut self.files);
         self.do_acts(acts);
         self.quests_frame(&ctx);
+        self.onboarding_frame(&ctx);
         if self.open_swap.take() {
             self.swap.start(&self.store.borrow(), &self.shell.prefs_win.choices);
         }
         self.swap.show(&ctx, &self.store, &self.shell.prefs_win.choices, &self.shell.asks);
         self.page_settings.show(&ctx, &mut self.shell, &self.edit_state);
         self.saved_window.show(&ctx, &mut self.shell, &self.edit_state, self.draw.px.has_selection());
+        if self.edge_card.wants_source() {
+            let mut store = self.store.borrow_mut();
+            let (camera, zoom) = (crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing), self.canvas.zoom());
+            let cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera };
+            let src = self.draw.edge_source(&cx);
+            drop(store);
+            self.edge_card.give_source(src);
+        }
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
         self.lipsync.show(&ctx, &mut self.shell);
         self.stream.show(&ctx, &self.shell);
@@ -897,7 +1060,7 @@ impl App {
         // The canvas as the last frame left it (a pan a frame ago does not matter to a pen).
         let Some(rect) = self.dock.st.canvas else { return };
         let (modifiers, tool) = (ctx.input(|i| i.modifiers), self.store.borrow().ui().tool.clone());
-        let drawing = crate::app::draw::Tool::of(&tool).is_some() || crate::app::rig::handles_tool(&tool) || tool == "artboard";
+        let drawing = crate::app::draw::Tool::of(&tool).is_some() || crate::app::rig::handles_tool(&tool) || tool == "artboard" || tool == "repeat" || crate::app::plugins::tools::is_plugin_tool(&tool);
         // The Hand tool and Space move the page; the other tools are not here yet, and the page moves for them as well.
         self.canvas.hand_tool = !drawing;
         // A tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what a brush stroke would be told.
@@ -912,6 +1075,143 @@ impl App {
         // The Artboard tool takes the same samples (with the store free: it changes the boards through the shared store).
         let outs = self.pen.frame().outs.clone();
         self.boards.apply(&outs, self.canvas.zoom());
+        // The Repeat tool takes the same samples: it moves a repeat's handle through the shared store.
+        self.repeat_tool.apply(&outs, &self.store, &self.draw.cmds, &self.draw.snap, &crate::app::draw::kinds::kinds(), self.canvas.zoom());
+        // A plugin's own tool takes the same samples.
+        self.plugins.apply_outs(&outs, self.canvas.zoom(), &self.draw.snap);
+    }
+
+    /// Quill's first-run hello: what it needs to know, drawing it, and what is done when it ends.
+    fn onboarding_frame(&mut self, ctx: &egui::Context) {
+        use crate::app::onboarding::{flow, ui::{Go, Know, Out}};
+        if self.meet.replace(false) {
+            self.onboarding.open(false);
+        }
+        // A name for a drawing a quest put on the page, once it has.
+        if let Some((before, name, at)) = self.pending_name.clone() {
+            let now_id = self.store.borrow().doc().get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+            if now_id != before {
+                self.pending_name = None;
+                if self.store.borrow().doc().get("name").and_then(serde_json::Value::as_str) == Some("Untitled") {
+                    self.store.borrow_mut().update("Name drawing", |d| { d.set(&[], "name", serde_json::json!(name)); }, Default::default());
+                }
+            } else if at.elapsed().as_secs() > 15 {
+                self.pending_name = None;
+            }
+        }
+        if !self.onboarding.is_open() {
+            return;
+        }
+        let interests = self.onboarding.interests();
+        let (tiles_on, tuck_ids, tuck_names) = {
+            let f = self.plugins.features.borrow();
+            let table: Vec<flow::TuckFeature> = f.features.list.iter().map(|d| flow::TuckFeature { id: d.id.clone(), on: f.features.is_on(&d.id), requires: d.requires.clone() }).collect();
+            let ids = flow::features_to_tuck(&interests, &table);
+            let mut names: Vec<String> = Vec::new();
+            for id in &ids {
+                let name = if flow::STREAM_FEATURES.contains(&id.as_str()) { flow::STREAMING_NAME.to_string() } else { f.features.list.iter().find(|d| d.id == *id).map(|d| d.name.clone()).unwrap_or_else(|| id.clone()) };
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+            }
+            (f.features.is_on("tiles"), ids, names)
+        };
+        let completed = self.quests.st.borrow().progress().completed.clone();
+        let usable: Vec<String> = interests.iter().filter(|i| *i != "tiles" || tiles_on).cloned().collect();
+        let plan = flow::plan_for(&usable, &completed);
+        let template_name = crate::app::files::templates::all().iter().find(|t| t.id == plan.template).map(|t| t.name.clone());
+        let know = Know { completed: &completed, tuck_ids: tuck_ids.clone(), tuck_names, tiles_on, template_name };
+        match self.onboarding.show(ctx, &mut self.shell, &know) {
+            Out::Open => {}
+            Out::Skipped => {
+                self.shell.prefs.onboarded = true;
+                self.shell.prefs_changed();
+                self.shell.asks.toast(&crate::app::mascot::lines::line("onboarding.skipped", &[]), crate::app::ask::ToastOpts::default());
+                if self.onboarding.first_run && self.shell.prefs.show_welcome {
+                    self.files.open_welcome();
+                }
+            }
+            Out::Finished { go, state, plan } => {
+                self.shell.prefs.onboarded = true;
+                self.shell.prefs_changed();
+                self.dock.model.borrow_mut().apply_workspace(plan.workspace);
+                if let Some(p) = plan.panel {
+                    self.dock.model.borrow_mut().show_panel(p);
+                }
+                let name = if state.name.trim().is_empty() { "Untitled".to_string() } else { state.name.trim().to_string() };
+                // Put away the areas none of the picks need, and say how to get them back.
+                if state.tuck && !tuck_ids.is_empty() {
+                    use crate::app::prefs::plugins_link::FeatureAct;
+                    for id in &tuck_ids {
+                        self.shell.plugins_link.borrow_mut().feature_acts.push(FeatureAct::Set(id.clone(), false));
+                    }
+                    let (link, back) = (self.shell.plugins_link.clone(), tuck_ids.clone());
+                    let names = crate::app::onboarding::flow::name_list(&self.last_tuck_names(&tuck_ids));
+                    self.shell.asks.toast(&crate::app::mascot::lines::line("onboarding.tucked", &[("names", &names)]), crate::app::ask::ToastOpts { duration_ms: Some(12_000), action: Some(crate::app::ask::Action::new("Bring them back", move || {
+                        for id in &back {
+                            link.borrow_mut().feature_acts.push(FeatureAct::Set(id.clone(), true));
+                        }
+                    })), ..Default::default() });
+                }
+                let ready = |this: &mut Self| {
+                    this.shell.asks.toast(&crate::app::mascot::lines::line("onboarding.ready", &[("name", &name)]), crate::app::ask::ToastOpts { kind: Some(crate::app::ask::Kind::Success), ..Default::default() });
+                };
+                match go {
+                    Go::Blank if plan.blank == Some("blank-pixel") => self.files.show_named("pixel"),
+                    Go::Template | Go::Blank if go == Go::Template || plan.blank.is_some_and(|b| b != "blank-pixel") => {
+                        let id = if go == Go::Template { plan.template } else { plan.blank.unwrap_or(plan.template) };
+                        if let Some(t) = crate::app::files::templates::all().iter().find(|t| t.id == id) {
+                            let (mut doc, blobs) = t.make();
+                            doc["name"] = serde_json::json!(name);
+                            let mut acts = Vec::new();
+                            self.files.guard(crate::app::files::ctl::After::Make { doc, blobs, label: name.to_lowercase() }, &mut self.shell, &mut acts);
+                            self.do_acts(acts);
+                            ready(self);
+                        }
+                    }
+                    Go::Quest => {
+                        let before = self.store.borrow().doc().get("id").and_then(serde_json::Value::as_str).unwrap_or("").to_string();
+                        self.pending_name = Some((before, name.clone(), std::time::Instant::now()));
+                        self.quests.st.borrow_mut().cmds.push(crate::app::quests::runtime::Cmd::Play(plan.quest.clone()));
+                    }
+                    _ => {
+                        if self.store.borrow().doc().get("name").and_then(serde_json::Value::as_str) == Some("Untitled") {
+                            self.store.borrow_mut().update("Name drawing", |d| { d.set(&[], "name", serde_json::json!(name)); }, Default::default());
+                        }
+                        ready(self);
+                    }
+                }
+            }
+        }
+    }
+
+    fn last_tuck_names(&self, ids: &[String]) -> Vec<String> {
+        use crate::app::onboarding::flow;
+        let f = self.plugins.features.borrow();
+        let mut names: Vec<String> = Vec::new();
+        for id in ids {
+            let name = if flow::STREAM_FEATURES.contains(&id.as_str()) { flow::STREAMING_NAME.to_string() } else { f.features.list.iter().find(|d| d.id == *id).map(|d| d.name.clone()).unwrap_or_else(|| id.clone()) };
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    /// The Plugin shape section of Properties comes (some installed plugin may make shapes) or goes.
+    fn plugin_shape_section(&mut self, on: bool) {
+        use crate::app::plugins::shape_panel::{PluginShapePanel, SECTION};
+        if on {
+            let mut def = fl_doc::registry::PanelDef::new(SECTION, "Plugin shape", "plugin", "right");
+            def.order = Some(37.0);
+            def.help = Some("plugin-shapes".into());
+            let info = crate::app::dock::info::PanelInfo { short: Some("Plugin shape".into()), blurb: "A shape a plugin made: change its settings, or turn the plugin on.".into(), group: "properties".into(), section: true, idle: Some("Select a shape a plugin made".into()), keywords: ["plugin", "shape", "settings", "star"].iter().map(|s| s.to_string()).collect() };
+            self.shell.registry.register_panel(def.clone());
+            self.dock.add_panel(&def, info, Box::new(PluginShapePanel::new(Rc::downgrade(&self.plugins), self.store.clone())));
+        } else {
+            self.shell.registry.unregister_panel(SECTION);
+            self.dock.remove_panel(SECTION);
+        }
     }
 
     /// What the artboards and the clip flow do each frame: keep what the view remembers about each board, hand over the canvas's size,
@@ -1040,6 +1340,10 @@ impl App {
         let mut store = self.store.borrow_mut();
         {
             let mut outs = self.pen.frame().outs.clone();
+            // A vanishing point's handle takes the pen before the tool under it does.
+            self.overlays.grab_perspective(&mut outs, &mut store, zoom);
+            // What a quest's "Show me how" asked the real tools to do.
+            outs.extend(std::mem::take(&mut self.scripted));
             if let Some(mut demo) = self.draw.dab.demo.take() {
                 // The scripted pen stands in for the real one.
                 let drawn = self.canvas.stats.drawn > 0;
@@ -1185,6 +1489,10 @@ impl App {
             eprintln!("prof: {}", crate::app::prof::take_line());
         }
         let Some(rect) = self.dock.st.canvas else { return };
+        // For a picture of the pointer's marks: `FRAMELING_SHOT_HOVER=x,y` holds the pointer at that spot on the page (document pixels).
+        if let Some(at) = std::env::var("FRAMELING_SHOT_HOVER").ok().and_then(|v| v.split_once(',').and_then(|(x, y)| Some((x.trim().parse::<f64>().ok()?, y.trim().parse::<f64>().ok()?)))) {
+            self.draw.hover = Some(at);
+        }
         {
             // What the tools draw over the page: the selection's box and handles, the ring, the snap lines.
             let p = self.shell.palette();
@@ -1196,12 +1504,15 @@ impl App {
             let _p = crate::app::prof::span("overlay");
             crate::app::draw::marks::paint(&painter, rect, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), inks, &mut self.draw, &store, &tool);
             crate::app::draw::text::focus_and_ime(ctx, rect, &|d| canvas.doc_to_window(d, rect), &self.draw, &store);
+            self.repeat_tool.paint(&painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &crate::app::draw::kinds::kinds());
             crate::app::boards::overlay::paint(&self.boards, &painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), self.shell.look(), &store);
             self.rig.paint(&painter, &|d| canvas.doc_to_window(d, rect), canvas.zoom(), self.shell.palette(), &store, &self.shell.prefs_win.choices);
             if self.shell.env.pointer_over_canvas && crate::app::rig::Rig::cursor(&tool).is_some() {
                 ctx.set_cursor_icon(crate::app::rig::Rig::cursor(&tool).unwrap());
             } else if self.shell.env.pointer_over_canvas && tool == "artboard" {
                 ctx.set_cursor_icon(self.boards.tool.borrow().cursor());
+            } else if self.shell.env.pointer_over_canvas && self.draw.hide_pointer {
+                ctx.set_cursor_icon(egui::CursorIcon::None);
             } else if self.shell.env.pointer_over_canvas {
                 ctx.set_cursor_icon(match self.draw.cursor {
                     crate::app::draw::select::Cursor::Crosshair => egui::CursorIcon::Crosshair,

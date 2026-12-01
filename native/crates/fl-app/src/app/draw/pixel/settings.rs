@@ -3,7 +3,7 @@
 
 use fl_pixel::dither::{DitherPattern, GradientDither};
 use fl_pixel::ink::Symmetry;
-use fl_pixel::px::BrushShape;
+use fl_pixel::px::{BrushShape, EvenAnchor};
 use serde_json::{json, Map, Value};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -12,6 +12,10 @@ pub struct PixelOpts {
     pub brush_size: f64,
     pub brush_shape: BrushShape,
     pub perfect: bool,
+    /// The drawing tools hold a pencil over a pixel layer, its tip where they would paint (off: the system's crosshair).
+    pub pencil_cursor: bool,
+    /// Which of its four middle pixels an even sized brush puts under the pointer (Aseprite and Piskel: lower right).
+    pub even_anchor: EvenAnchor,
     /// The eraser's size in art pixels.
     pub eraser_size: f64,
     /// Mirror drawing: off, left-right, top-bottom or both, and where the lines sit (art pixels from the left and top; none is the centre).
@@ -27,6 +31,8 @@ pub struct PixelOpts {
     pub gradient_dither: GradientDither,
     pub gradient_colours: String,
     pub gradient_shape: String,
+    /// Where a gradient colour is see-through the pixel under it stays as it was (off: it is cleared). On by default.
+    pub gradient_keep_under: bool,
     /// Pixel shapes are filled in Paint (false: outline only). Only in the Pixel workspace, where shapes use Paint.
     pub shape_filled: bool,
     /// Outlines of pixel shapes as thick as the brush (preferences `pixelThickOutlines` and `pixelOutlineWidth`).
@@ -46,6 +52,8 @@ impl Default for PixelOpts {
             brush_size: 1.0,
             brush_shape: BrushShape::Square,
             perfect: true,
+            pencil_cursor: true,
+            even_anchor: EvenAnchor::default(),
             eraser_size: 1.0,
             symmetry: Symmetry::Off,
             axis_x: None,
@@ -57,6 +65,7 @@ impl Default for PixelOpts {
             gradient_dither: GradientDither::Classic,
             gradient_colours: "palette".into(),
             gradient_shape: "linear".into(),
+            gradient_keep_under: true,
             shape_filled: false,
             thick_outlines: false,
             outline_width: 2.0,
@@ -85,6 +94,8 @@ impl PixelOpts {
             symmetry: Symmetry::Off,
             axis_x: opt(&ps, "axisX"),
             axis_y: opt(&ps, "axisY"),
+            pencil_cursor: flag(&ps, "pencilCursor", d.pencil_cursor),
+            even_anchor: EvenAnchor::of(&word(&ps, "evenBrushAnchor", "")).unwrap_or(d.even_anchor),
             shade_lighter: flag(&ps, "shadeLighter", d.shade_lighter),
             dither_pattern: DitherPattern::of(&word(&ps, "ditherPattern", "checker")).unwrap_or(d.dither_pattern),
             dither_size: num(&ps, "ditherSize", d.dither_size),
@@ -92,6 +103,7 @@ impl PixelOpts {
             gradient_dither: GradientDither::of(&word(&ps, "gradientDither", "classic")).unwrap_or(d.gradient_dither),
             gradient_colours: word(&ps, "gradientColours", "palette"),
             gradient_shape: word(&ps, "gradientShape", "linear"),
+            gradient_keep_under: flag(&ps, "gradientKeepUnder", d.gradient_keep_under),
             shape_filled: flag(&ps, "shapeFilled", d.shape_filled),
             ..d
         }
@@ -107,6 +119,8 @@ impl PixelOpts {
         let mut ps: Map<String, Value> = o.get("pixelSettings").and_then(Value::as_object).cloned().unwrap_or_default();
         ps.insert("axisX".into(), json!(self.axis_x));
         ps.insert("axisY".into(), json!(self.axis_y));
+        ps.insert("pencilCursor".into(), json!(self.pencil_cursor));
+        ps.insert("evenBrushAnchor".into(), json!(self.even_anchor.id()));
         ps.insert("shadeLighter".into(), json!(self.shade_lighter));
         ps.insert("ditherPattern".into(), json!(self.dither_pattern.id()));
         ps.insert("ditherSize".into(), json!(self.dither_size));
@@ -114,6 +128,7 @@ impl PixelOpts {
         ps.insert("gradientDither".into(), json!(self.gradient_dither.id()));
         ps.insert("gradientColours".into(), json!(self.gradient_colours));
         ps.insert("gradientShape".into(), json!(self.gradient_shape));
+        ps.insert("gradientKeepUnder".into(), json!(self.gradient_keep_under));
         ps.insert("shapeFilled".into(), json!(self.shape_filled));
         o.insert("pixelSettings".into(), Value::Object(ps));
         Value::Object(o)

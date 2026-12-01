@@ -29,6 +29,33 @@ pub enum Eff {
     DrawBall(f64),
     /// Slide everything on this drawing along a little.
     Nudge(f64),
+    // The ones that change the pixels, the way the pixel tools do (`demos.rs`).
+    PixelRing,
+    PixelBlob,
+    PixelBack,
+    PixelTweak,
+    PixelShade,
+    /// A wave right across the tile that lines up with itself where it wraps.
+    TileWave,
+    /// Click the paint bucket in the middle of the first closed outline (or the page).
+    Bucket,
+    /// Tile mode on.
+    TileModeOn,
+    /// Press a command of the app's own.
+    Command(&'static str),
+    /// The export window, with this format picked.
+    OpenExport(&'static str),
+    /// The New drawing sheet, on its examples (unless the example is open already).
+    OpenExamples,
+    /// The playhead goes along the first few frames, a step at a time.
+    Scrub,
+    /// Start counting the frames the preview plays from nothing, and count a good watch of them at once.
+    PreviewReset,
+    PreviewWatch,
+    // The look of a layer.
+    GlowSize,
+    LightAdd,
+    GlowFlicker,
 }
 
 const PENCIL: Eff = Eff::Colours("#ff6f91", "#ffc94a");
@@ -41,7 +68,8 @@ pub fn enter(quest: &str, step: &str) -> Vec<Eff> {
         ("fill-it-in", "shape") => vec![Eff::Tool("brush")],
         ("fill-it-in", "fill") => vec![Eff::FillWell, Eff::VisibleFill],
         ("pixel-pal", "draw") => vec![Eff::Tool("brush")],
-        ("pixel-pal", "preview") => vec![Eff::Panel("preview")],
+        ("pixel-pal", "preview") => vec![Eff::Panel("preview"), Eff::PreviewReset],
+        ("bouncing-ball", "open") => vec![Eff::OpenExamples],
         ("shade-and-shine", "outline") => vec![Eff::Tool("pencil"), Eff::Colours("#1d1b26", "#4f9a45")],
         ("shade-and-shine", "fill") => vec![Eff::Tool("fill")],
         ("shade-and-shine", "shade") => vec![Eff::Tool("shade"), Eff::ShadeLighter(false)],
@@ -76,10 +104,27 @@ pub fn show(quest: &str, step: &str) -> Vec<Eff> {
         ("first-tween", "draw") => vec![Eff::DrawBall(-120.0)],
         ("first-animation", "change") => vec![Eff::Nudge(70.0)],
         ("bouncing-ball", "open") => vec![Eff::LoadBouncingBall],
+        ("bouncing-ball", "scrub") => vec![Eff::Scrub],
         ("bouncing-ball", "squash") => vec![Eff::SquashFrame],
+        ("fill-it-in", "fill") | ("pixel-pal", "fill") | ("shade-and-shine", "fill") => vec![Eff::Bucket],
         ("fill-it-in", "gap") => vec![Eff::NextGap],
+        ("pixel-pal", "draw") | ("one-tiny-picture", "draw") | ("board-by-board", "one") | ("cast-on-a-sheet", "hero") => vec![Eff::PixelRing],
+        ("pixel-pal", "change") => vec![Eff::PixelTweak],
+        // At real size, playing, and counted as watched.
+        ("pixel-pal", "preview") => vec![Eff::Panel("preview"), Eff::PreviewWatch],
         ("shade-and-shine", "mirror") => vec![Eff::Mirror("h")],
-        ("pixel-pal", "preview") => vec![Eff::Panel("preview")],
+        ("shade-and-shine", "outline") => vec![Eff::PixelBlob],
+        ("shade-and-shine", "shade") => vec![Eff::PixelShade],
+        ("shade-and-shine", "edge") => vec![Eff::Command("pixel.outline")],
+        ("one-tiny-picture", "back") => vec![Eff::PixelBack],
+        ("tiles", "open") => vec![Eff::TileModeOn, Eff::Tool("pencil")],
+        ("tiles", "edge") => vec![Eff::TileWave],
+        ("make-it-glow", "size") => vec![Eff::GlowSize],
+        ("make-it-glow", "blend") => vec![Eff::LightAdd],
+        ("make-it-glow", "flicker") => vec![Eff::GlowFlicker],
+        ("share-it", "gif") => vec![Eff::OpenExport("gif")],
+        ("one-tiny-picture", "export") => vec![Eff::OpenExport("png")],
+        ("board-by-board", "sheet") | ("cast-on-a-sheet", "sheet") => vec![Eff::OpenExport("sheet")],
         ("camera-move", "look") => Vec::new(),
         _ => Vec::new(),
     }

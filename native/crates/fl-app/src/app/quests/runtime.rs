@@ -29,6 +29,16 @@ use std::time::Instant;
 /// Quests whose step cheers are the pixel ones (Chunky! Crisp!): Pixel pal, Shade and shine and the three ways of building a sprite.
 const PIXEL_QUESTS: [&str; 5] = ["pixel-pal", "shade-and-shine", "one-tiny-picture", "board-by-board", "cast-on-a-sheet"];
 
+/// How far an arrow key moves the card (Shift: four times as far).
+pub const MOVE_STEP: f64 = 24.0;
+
+/// Where the card goes when an arrow key nudges it, kept inside the window with a little room (`nudge` in `QuestBar.tsx`).
+pub fn nudged(left: f64, top: f64, w: f64, h: f64, dx: i32, dy: i32, step: f64, view: (f64, f64)) -> (f64, f64) {
+    let l = (left + dx as f64 * step).clamp(4.0, (view.0 - w - 4.0).max(4.0));
+    let t = (top + dy as f64 * step).clamp(4.0, (view.1 - h - 4.0).max(4.0));
+    (l.round(), t.round())
+}
+
 /// How long a bare cheer stays, and the badge card.
 const CHEER_MS: f64 = 1800.0;
 const PARTY_MS: f64 = 9000.0;
@@ -51,6 +61,8 @@ pub enum Cmd {
     Peek(bool),
     CardHome,
     Pin(Spot),
+    /// An arrow key on the card's header: which way (-1, 0 or 1 each), and whether Shift made it a bigger step.
+    Nudge(i32, i32, bool),
     Help(String),
 }
 
@@ -60,6 +72,12 @@ pub enum HostReq {
     MakeDoc { doc: Value, blobs: Blobs, label: String },
     /// Load an example from the New drawing sheet's list.
     LoadTemplate(String),
+    /// Click this tool once at a place on the page, as a pen would.
+    Click { tool: &'static str, x: f64, y: f64 },
+    /// Open the export window with this format card picked.
+    ExportFormat(String),
+    /// Tile mode on or off.
+    TileMode(bool),
 }
 
 /// What the person has done with the quest card: dragged it somewhere, or tucked it away for a moment.
@@ -126,6 +144,15 @@ pub struct QState {
     pub no_room: bool,
     /// The step the card was last shown for, so a new one brings a tucked card back.
     last_step: Option<(String, String, usize)>,
+    /// How big the window was when the card was last placed, for keeping a nudged card on screen.
+    pub view: (f64, f64),
+    /// Things to do a little later (a demo that steps along), by when.
+    delayed: Vec<(f64, Eff)>,
+    /// A "Show me how" for a picture or a clip (`FRAMELING_QUEST_SHOWME`), when it is due.
+    pub show_me_at: Option<f64>,
+    /// How many frames have played with the Preview panel open since a step began counting.
+    pub preview_frames: u32,
+    preview_last: Option<f64>,
 }
 
 #[derive(Clone)]
@@ -172,6 +199,11 @@ impl Quests {
             seen_boxes: Vec::new(),
             no_room: false,
             last_step: None,
+            view: (1280.0, 800.0),
+            delayed: Vec::new(),
+            show_me_at: None,
+            preview_frames: 0,
+            preview_last: None,
         };
         Quests { st: Rc::new(RefCell::new(st)) }
     }
@@ -212,6 +244,9 @@ impl QState {
         let s = store.borrow();
         let root = s.root_doc();
         let now = self.now_ms();
+        // What the window reports, and what only the quests count (the frames the preview has played).
+        let mut probe = self.probe.clone();
+        probe.preview_frames = self.preview_frames;
         let seen = Seen {
             doc: s.doc(),
             blobs: &s.blobs,
@@ -222,7 +257,7 @@ impl QState {
             undo_label: s.undo_label(),
             can_redo: s.can_redo(),
             last_change_was_view: s.last_change_was_view(),
-            probe: &self.probe,
+            probe: &probe,
             now_ms: now,
         };
         f(&mut self.engine, &seen)
@@ -241,6 +276,12 @@ impl QState {
             self.run_cmd(c, ctx, shell);
         }
         self.start_when_loaded();
+        self.count_preview_frames();
+        self.run_delayed(shell);
+        if self.show_me_at.is_some_and(|at| self.now_ms() >= at) {
+            self.show_me_at = None;
+            self.cmds.push(Cmd::ShowMe);
+        }
         // The document or the app moved on.
         self.with_seen(|e, s| e.on_state(s));
         self.settle(shell);
@@ -254,7 +295,7 @@ impl QState {
             }
             ctx.request_repaint_after(std::time::Duration::from_millis(500));
         }
-        self.handle_events(ctx);
+        self.handle_events(ctx, shell.prefs.sounds && !cfg!(test), shell.prefs.sound_volume);
         if let Some(save) = self.engine.take_save() {
             if let Some(f) = &self.file {
                 crate::app::shell::prefs::write_atomic(f, save.as_bytes());
@@ -278,6 +319,39 @@ impl QState {
                 self.card.peek = false;
             }
             self.last_step = step_now;
+        }
+    }
+
+    /// Frames that play while the Preview panel is on screen are the ones the pixel preview step counts as watched.
+    fn count_preview_frames(&mut self) {
+        let (playing, frame) = {
+            let s = self.store.borrow();
+            (s.ui().playing, s.ui().frame)
+        };
+        if !playing {
+            self.preview_last = None;
+            return;
+        }
+        let shown = self.hooks.dock.borrow().is_visible("preview");
+        if shown && self.preview_last.is_some_and(|l| l != frame) {
+            self.preview_frames += 1;
+        }
+        self.preview_last = Some(frame);
+    }
+
+    /// Does what a demo left for a little later.
+    fn run_delayed(&mut self, shell: &mut Shell) {
+        if self.delayed.is_empty() {
+            return;
+        }
+        let now = self.now_ms();
+        let due: Vec<Eff> = {
+            let (due, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.delayed).into_iter().partition(|(at, _)| *at <= now);
+            self.delayed = rest;
+            due.into_iter().map(|(_, e)| e).collect()
+        };
+        for e in due {
+            self.apply(&e, shell);
         }
     }
 
@@ -337,6 +411,13 @@ impl QState {
             Cmd::Peek(on) => self.card.peek = on,
             Cmd::CardHome => self.card.pinned = None,
             Cmd::Pin(s) => self.card.pinned = Some(Spot { left: s.left.round(), top: s.top.round() }),
+            Cmd::Nudge(dx, dy, big) => {
+                if let Some(p) = self.placed {
+                    let k = MOVE_STEP * if big { 4.0 } else { 1.0 };
+                    let (left, top) = nudged(p.left, p.top, p.w, p.h, dx, dy, k, self.view);
+                    self.card.pinned = Some(Spot { left, top });
+                }
+            }
             Cmd::Help(topic) => crate::app::help::ask(ctx, &topic, None),
         }
     }
@@ -497,6 +578,42 @@ impl QState {
             Eff::DrawBall(dx) => self.draw_ball(*dx, shell),
             Eff::Nudge(dx) => self.nudge(*dx, shell),
             Eff::LoadBouncingBall => self.host.push(HostReq::LoadTemplate("bouncing-ball".into())),
+            Eff::PixelRing => self.demo_pixel_ring(shell),
+            Eff::PixelBlob => self.demo_pixel_blob(shell),
+            Eff::PixelBack => self.demo_pixel_back(shell),
+            Eff::PixelTweak => self.demo_pixel_tweak(shell),
+            Eff::PixelShade => self.demo_pixel_shade(shell),
+            Eff::TileWave => self.demo_tile_wave(shell),
+            Eff::Bucket => {
+                let (x, y) = self.bucket_spot();
+                self.host.push(HostReq::Click { tool: "fill", x, y });
+            }
+            Eff::TileModeOn => self.host.push(HostReq::TileMode(true)),
+            Eff::Command(id) => shell.request(id),
+            Eff::OpenExport(f) => self.host.push(HostReq::ExportFormat(f.to_string())),
+            Eff::OpenExamples => {
+                if !is_bouncing_ball(store.borrow().doc()) {
+                    shell.request("file.openExample");
+                }
+            }
+            Eff::Scrub => {
+                let (from, last) = {
+                    let s = store.borrow();
+                    (s.ui().frame, (s.doc().get("length").and_then(Value::as_f64).unwrap_or(1.0) - 1.0).max(0.0))
+                };
+                let now = self.now_ms();
+                for i in 1..=5 {
+                    self.delayed.push((now + 140.0 * i as f64, Eff::Frame((from + i as f64).min(last))));
+                }
+            }
+            Eff::PreviewReset => {
+                self.preview_frames = 0;
+                self.preview_last = None;
+            }
+            Eff::PreviewWatch => self.preview_frames += 24,
+            Eff::GlowSize => self.demo_glow_size(shell),
+            Eff::LightAdd => self.demo_light_add(shell),
+            Eff::GlowFlicker => self.demo_glow_flicker(shell),
         }
     }
 
@@ -576,7 +693,8 @@ impl QState {
 
     // ------------------------------------------------------------ what happened
 
-    fn handle_events(&mut self, ctx: &Context) {
+    fn handle_events(&mut self, ctx: &Context, sounds: bool, volume: f64) {
+        use crate::app::edit::cue::{play, Cue};
         for e in self.engine.take_events() {
             match e {
                 Event::Start { .. } | Event::Stop { .. } => self.praise = None,
@@ -586,6 +704,9 @@ impl QState {
                     let now = self.now_ms();
                     // A card waits for Next; a bare cheer gets out of the way on its own.
                     self.praise = Some(Praise { key: self.praise_n, text: praise_text(pixel, self.praise_n), until: did.is_none().then_some(now + CHEER_MS), did });
+                    if sounds {
+                        play(Cue::Step, volume);
+                    }
                     ctx.request_repaint();
                 }
                 Event::Step { .. } => {}
@@ -595,6 +716,9 @@ impl QState {
                     if let Some(q) = quest_by_id(&quest) {
                         let badge = badge.and_then(|b| q.badge.clone().filter(|x| x.id == b));
                         self.party = Some(Party { key: self.praise_n, quest: q, badge, started: self.now_ms() });
+                    }
+                    if sounds {
+                        play(Cue::Celebrate, volume);
                     }
                     ctx.request_repaint();
                 }

@@ -109,6 +109,22 @@ impl Saved {
     }
 }
 
+/// What the Electron app kept about its plugins (`frameling.plugins.v1` in its local storage: what is on, what each was allowed) as the
+/// `plugins.json` this app reads, keeping only the plugins that came over too. Same shape both ways, so each entry is read and written
+/// through `Saved`, and a damaged entry is left out and not guessed at. None when nothing is left to keep.
+pub fn carry_saved(raw: &str, ids: &[String]) -> Option<String> {
+    let v = serde_json::from_str::<Value>(raw).ok()?;
+    let mut out = Map::new();
+    for (k, v) in v.as_object()? {
+        if ids.iter().any(|i| i == k) && v.is_object() {
+            if let Some(s) = Saved::from_json(v) {
+                out.insert(k.clone(), s.to_json());
+            }
+        }
+    }
+    (!out.is_empty()).then(|| serde_json::to_string_pretty(&Value::Object(out)).unwrap_or_default())
+}
+
 /// The word the question uses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verb {

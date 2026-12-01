@@ -2,14 +2,19 @@
 //! may do are `fl-plugins`, held to goldens from today's TypeScript; this is the part you see: the Plugins page, the question asked before a plugin
 //! comes in, its commands in the palette, its panels, its guides on the canvas, and the Scripts panel.
 //!
-//! Left for later: a plugin's tools in the toolbox, its kinds of shape in Properties, and its ways to export in the Export window.
+//! A plugin's tools are in the tool rail (`tools.rs`), its kinds of shape are drawn and have a section in Properties (`shape_panel.rs`), and its
+//! ways to export open a small window of their own (`export.rs`).
 
 pub mod approve;
+pub mod export;
 pub mod features;
 pub mod hooks;
+pub mod options_ui;
 pub mod overlay;
 pub mod panels;
 pub mod scripts;
+pub mod shape_panel;
+pub mod tools;
 #[cfg(test)]
 mod tests;
 
@@ -73,6 +78,15 @@ pub struct Plugins {
     later: RefCell<Vec<NoticeAct>>,
     /// Steps for a picture run (`FRAMELING_PLUGIN_DEMO`): install a zip, open a panel, run a command, once each is possible.
     demo: RefCell<std::collections::VecDeque<String>>,
+    /// The tools the plugins added, with the pointer events on their way to them.
+    pub tools: RefCell<tools::Tools>,
+    /// The "Export with a plugin" window, while it is open.
+    pub export: RefCell<Option<export::ExportWin>>,
+    /// Shapes being drawn again for Properties: the request and which shape it is for.
+    redraws: RefCell<std::collections::HashMap<(String, fl_plugins::runtime::ReqId), String>>,
+    /// Whether the Plugin shape section is in Properties, and a change of that the window has not done yet.
+    section_on: std::cell::Cell<bool>,
+    section_change: std::cell::Cell<Option<bool>>,
 }
 
 fn plugins_dir() -> PathBuf {
@@ -98,6 +112,11 @@ impl Plugins {
             features: RefCell::new(features::FeatureHost::new()),
             later: RefCell::new(Vec::new()),
             demo: RefCell::new(std::env::var("FRAMELING_PLUGIN_DEMO").ok().map(|v| v.split(',').map(str::to_string).collect()).unwrap_or_default()),
+            tools: RefCell::new(tools::Tools::default()),
+            export: RefCell::new(None),
+            redraws: RefCell::new(std::collections::HashMap::new()),
+            section_on: std::cell::Cell::new(false),
+            section_change: std::cell::Cell::new(None),
         });
         *me.me.borrow_mut() = Rc::downgrade(&me);
         me
@@ -203,11 +222,19 @@ impl Plugins {
             *self.shared.commands.borrow_mut() = hooks::command_infos(&shell.registry, &handlers);
             *self.shared.handlers.borrow_mut() = handlers;
         }
+        self.pump_tools();
         let done = {
             let mut mgr = self.mgr.borrow_mut();
             mgr.tick(&mut *self.host.borrow_mut())
         };
-        let _: Vec<Outcome> = done.into_iter().map(|(_, _, o)| o).collect();
+        for (pid, req, o) in done {
+            match o {
+                Outcome::Tool { tool_id, hint } => self.tool_answered(&pid, req, &tool_id, hint),
+                Outcome::Export(r) => self.export_finished(&pid, req, r, shell),
+                Outcome::Redraw(r) => self.redraw_done(&pid, req, r),
+                Outcome::Command(_) => {}
+            }
+        }
         self.features.borrow_mut().frame(shell);
         self.demo_step();
         self.scripts.frame(shell);
@@ -217,6 +244,8 @@ impl Plugins {
             self.mgr.borrow_mut().install_package(pkg, &mut *self.host.borrow_mut());
         }
         self.apply_todo(shell);
+        self.sync_tools(shell);
+        self.sync_section();
         let notices = self.mgr.borrow_mut().notices();
         for n in notices {
             self.show_notice(n);
@@ -283,6 +312,26 @@ impl Plugins {
                     self.run_command(a, b);
                 }
                 ready
+            }
+            "tool" => {
+                // `tool:<plugin>:<tool>`: picks one of its tools, once it is there.
+                let id = tools::tool_id(a, b);
+                let ready = self.tools.borrow().entries.contains_key(&id);
+                if ready {
+                    self.shared.store.borrow_mut().set_ui_with(|u| u.tool = id);
+                }
+                ready
+            }
+            "export" => {
+                // `export:<plugin>:<exporter>`: opens its window.
+                let found = self.shared.exporters.borrow().iter().find(|(p, _, d)| p == a && d.id == b).cloned();
+                match found {
+                    Some((pid, pname, def)) => {
+                        self.open_export(&pid, &pname, &def);
+                        true
+                    }
+                    None => false,
+                }
             }
             "scripts" => {
                 self.scripts.in_window.set(false);
@@ -410,13 +459,14 @@ impl Plugins {
                     c.help = Some("plugin-exports".into());
                     c.keywords = Some(vec!["plugin".into(), "export".into(), pname.clone()]);
                     shell.registry.register_command(c);
-                    let (me, pid2, eid) = (Rc::downgrade(self), pid.clone(), def.id.clone());
+                    let (me, pid2, pname2, def2) = (Rc::downgrade(self), pid.clone(), pname.clone(), def.clone());
+                    let me2 = Rc::downgrade(self);
+                    let pid3 = pid.clone();
                     shell.commands.register(&id, Handler::new(move || {
                         if let Some(p) = me.upgrade() {
-                            p.hub.warn(&format!("Exporting with a plugin ({}) isn't in the native app yet.", eid));
-                            let _ = &pid2;
+                            p.open_export(&pid2, &pname2, &def2);
                         }
-                    }));
+                    }).enabled(move || me2.upgrade().is_some_and(|p| p.mgr.borrow().runtimes.contains_key(&pid3))));
                     self.shared.exporters.borrow_mut().push((pid.clone(), pname.clone(), def));
                     self.note_added(&pid, &id);
                 }
@@ -461,9 +511,58 @@ impl Plugins {
         }
     }
 
+    /// Draws one of its shapes again from new settings (Properties asks). The answer comes with the next frames.
+    pub fn redraw_shape(&self, pid: &str, kind: &str, inst: &str, props: &serde_json::Value, drawing_id: Option<&str>) {
+        *self.shared.shape_error.borrow_mut() = None;
+        let sent = match self.mgr.borrow_mut().runtimes.get_mut(pid) {
+            Some(rt) => rt.redraw_shape(kind, inst, props, drawing_id),
+            None => Err("This plugin is turned off.".to_string()),
+        };
+        match sent {
+            Ok(req) => {
+                self.redraws.borrow_mut().insert((pid.to_string(), req), inst.to_string());
+            }
+            Err(e) => *self.shared.shape_error.borrow_mut() = Some((inst.to_string(), e)),
+        }
+        self.shared.ctx.request_repaint();
+    }
+
+    fn redraw_done(&self, pid: &str, req: fl_plugins::runtime::ReqId, r: Result<String, String>) {
+        let inst = self.redraws.borrow_mut().remove(&(pid.to_string(), req)).unwrap_or_default();
+        if let Err(e) = r {
+            *self.shared.shape_error.borrow_mut() = Some((inst, e));
+        }
+        self.shared.ctx.request_repaint();
+    }
+
+    /// Whether a shape is being drawn again right now.
+    pub fn redraw_busy(&self) -> bool {
+        !self.redraws.borrow().is_empty()
+    }
+
+    /// Turns a plugin on (the button in Properties for a shape whose plugin is off).
+    pub fn turn_on(&self, pid: &str) {
+        self.mgr.borrow_mut().set_enabled(pid, true, &mut *self.host.borrow_mut());
+    }
+
+    /// The Plugin shape section is in Properties while some installed plugin may make shapes, so nobody who uses none ever sees it.
+    fn sync_section(&self) {
+        let wanted = self.mgr.borrow().list.iter().any(|p| p.manifest.permissions.contains(&Permission::Shapes));
+        if wanted != self.section_on.get() {
+            self.section_on.set(wanted);
+            self.section_change.set(Some(wanted));
+        }
+    }
+
+    /// The window adds or takes away the section when this says so.
+    pub fn take_section_change(&self) -> Option<bool> {
+        self.section_change.take()
+    }
+
     /// The windows: the question, the plugins' panels, and the Scripts window.
     pub fn show(self: &Rc<Self>, ctx: &egui::Context, shell: &mut Shell) {
         approve::show(self, ctx, shell);
+        self.show_export(ctx, shell);
         panels::show(self, ctx, shell);
         self.scripts.show_window(ctx, shell);
     }

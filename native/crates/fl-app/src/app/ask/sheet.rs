@@ -138,6 +138,8 @@ pub fn show(ctx: &Context, q: &Queue, choices: &Choices, pal: &Palette, look: Lo
         }
     });
 
+    // Where a quest card has to keep off, so the buttons stay clickable.
+    crate::app::quests::targets::note(ctx, "question", rect);
     Area::new(id.with("box")).order(Order::Foreground).fixed_pos(rect.min).show(ctx, |ui| {
         ui.set_clip_rect(rect.expand(40.0));
         ui.allocate_exact_size(rect.size(), Sense::click());

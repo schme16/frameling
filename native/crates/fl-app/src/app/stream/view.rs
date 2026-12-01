@@ -1,4 +1,4 @@
-//! What the audience dares do to how the screen looks (`src/dares/catalogue.ts`'s view dares): flip, turn, zoom in, shake. Each is
+//! What the audience dares do to how the screen looks (`src/dares/catalogue.ts`'s view dares): flip, turn, zoom in, shake, go greyscale. Each is
 //! remembered, so putting it back gives the page exactly as it was, however the dare ended.
 
 use super::core::ViewOp;
@@ -54,7 +54,9 @@ pub fn apply(canvas: &mut CanvasView, store: &mut Store, mem: &mut Mem, op: &Vie
                 ctl.pan_by(dx, dy, doc);
             });
         }
+        ViewOp::Grey(on) => canvas.dare_grey(*on),
         ViewOp::Restore => {
+            canvas.dare_grey(false);
             if let Some(t) = mem.saved_turn.take() {
                 canvas.dare_turn(store, t);
             }

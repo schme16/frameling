@@ -32,6 +32,59 @@ if (typeof location !== 'undefined' && new URLSearchParams(location.search).has(
       for (let i = 0; i < d.length; i += 0x8000) s += String.fromCharCode(...d.subarray(i, i + 0x8000));
       return { width: c.width, height: c.height, rgba: btoa(s) };
     },
+    /**
+     * Milliseconds to draw a frame of a saved `.frameling` file (base64 bytes): the first draw (which makes whatever is kept between
+     * frames, like a bent layer's picture) and the average of `n` more of the same document at each of `frames` in turn.
+     */
+    renderSavedMs(fileBase64: string, frames: number[], n = 5, scale = 1) {
+      const bin = atob(fileBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const doc = loadFile(bytes).doc;
+      const once = (f: number) => {
+        const c = renderFrameToCanvas(doc, f, scale);
+        c.getContext('2d')!.getImageData(0, 0, 1, 1);
+      };
+      const t0 = performance.now();
+      once(frames[0]);
+      const first = performance.now() - t0;
+      const t1 = performance.now();
+      let count = 0;
+      let best = Infinity;
+      for (let i = 0; i < n; i++) {
+        for (const f of frames) {
+          const t = performance.now();
+          once(f);
+          best = Math.min(best, performance.now() - t);
+          count++;
+        }
+      }
+      return { first, warm: (performance.now() - t1) / count, best };
+    },
+    /**
+     * Today's Lottie text and notes, and today's .ai (as base64), of a saved `.frameling` file, with a canvas, so the layers that need
+     * pictures (effects Lottie has no word for, masks, clipping) are drawn by the renderer: what the native writers' pictures are held to
+     * (scripts/native/export-pictures-goldens.cjs).
+     */
+    async exportsWithPictures(fileBase64: string, opts: { lottie: Record<string, unknown>[]; ai: { frames: number[]; scale: number; transparent: boolean }[] }) {
+      const bin = atob(fileBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const [{ loadShapeExports }, { lottieExport }, { pdfFile }] = await Promise.all([import('../export/shapeExport'), import('../export/lottie'), import('../export/layered-run')]);
+      await loadShapeExports();
+      const doc = loadFile(bytes).doc;
+      const lottie = opts.lottie.map((o) => {
+        const r = lottieExport(doc, o as never);
+        return { opts: o, json: JSON.stringify(r.data), notes: r.notes };
+      });
+      const ai = opts.ai.map((o) => {
+        const out = pdfFile(doc, o.frames, o.scale, o.transparent, false, () => undefined, true, true);
+        let s = '';
+        for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode(...out.subarray(i, i + 0x8000));
+        return { opts: o, ai: btoa(s) };
+      });
+      return { lottie, ai };
+    },
     /** Loads the document into the editor and reads its canvas at document pixels [x, y] (RGBA), after it paints. */
     async editorPixels(doc: Parameters<typeof renderFrameToCanvas>[0], frame: number, points: [number, number][], activeLayerId?: string) {
       store().load(doc);

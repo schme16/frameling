@@ -20,6 +20,8 @@ pub const DOCK_KEY: &str = "frameling.dock.v1";
 pub const CHOICES_KEY: &str = "frameling.choices.v1";
 pub const SHEETS_MET_KEY: &str = "frameling.choices.sheetsMet.v1";
 pub use crate::app::quests::saved::QUESTS_KEY;
+/// What the Electron app keeps its plugins' decisions under (what is on, what each was allowed).
+pub const PLUGINS_KEY: &str = "frameling.plugins.v1";
 
 /// The Electron app's data folder, if there is one to look in. `FRAMELING_ELECTRON_DIR` says where explicitly; without it, a run with
 /// `FRAMELING_CONFIG_DIR` set (a harness or a test) never reaches for the real folder.
@@ -164,6 +166,7 @@ pub fn import_into(electron_dir: &Path, config_dir: &Path) -> bool {
     if let Some(q) = &c.quests {
         put("quests.json", q.clone().into_bytes());
     }
+    carry_plugins(electron_dir, config_dir, Some(&ls));
     match &c.prefs {
         Some(p) => {
             put("shell.json", serde_json::to_vec_pretty(p).unwrap_or_default());
@@ -178,6 +181,7 @@ pub fn first_run() -> Option<Prefs> {
     let config = super::prefs::config_dir()?;
     if config.join("shell.json").exists() {
         carry_quests(&config);
+        carry_plugins_once(&config);
         return None;
     }
     let from = electron_data_dir()?;
@@ -199,6 +203,64 @@ fn carry_quests(config: &Path) {
     let found = read_local_storage(&leveldb).ok().and_then(|ls| carry_over(&ls).quests);
     let empty = crate::app::quests::saved::saved_json(&Default::default());
     write_atomic(&file, found.unwrap_or(empty).as_bytes());
+}
+
+/// The plugins the Electron app installed come over once, with what was allowed to each, so they are there on the first start. They are
+/// copied (the Electron app keeps its own), and an `electron-plugins.txt` in the folder says it was done, so a plugin taken away here
+/// does not come back at the next start. Nothing is copied over a plugin that is already here. Gives how many plugins came over.
+pub fn carry_plugins(electron_dir: &Path, config_dir: &Path, ls: Option<&BTreeMap<String, String>>) -> usize {
+    let dir = config_dir.join("plugins");
+    let marker = dir.join("electron-plugins.txt");
+    if marker.exists() {
+        return 0;
+    }
+    let from = electron_dir.join("library").join("plugins");
+    let mut ids: Vec<String> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(&from) {
+        let _ = std::fs::create_dir_all(&dir);
+        for e in rd.flatten() {
+            let p = e.path();
+            if !p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")) {
+                continue;
+            }
+            // Read the way the plugins page reads it, so a damaged file is left where it is.
+            let Ok(bytes) = std::fs::read(&p) else { continue };
+            let Ok(pkg) = fl_plugins::manifest::read_plugin_zip(&bytes) else { continue };
+            let to = dir.join(format!("{}.zip", pkg.manifest.id));
+            if !to.exists() {
+                write_atomic(&to, &bytes);
+            }
+            ids.push(pkg.manifest.id.clone());
+        }
+    }
+    if !ids.is_empty() {
+        let own;
+        let ls = match ls {
+            Some(l) => Some(l),
+            None => {
+                own = read_local_storage(&electron_dir.join("Local Storage").join("leveldb")).ok();
+                own.as_ref()
+            }
+        };
+        let saved = dir.join("plugins.json");
+        if let (false, Some(raw)) = (saved.exists(), ls.and_then(|l| l.get(PLUGINS_KEY))) {
+            if let Some(text) = fl_plugins::manager::carry_saved(raw, &ids) {
+                write_atomic(&saved, text.as_bytes());
+            }
+        }
+    }
+    let _ = std::fs::create_dir_all(&dir);
+    write_atomic(&marker, b"The plugins the Electron Frameling had were copied here once.\n");
+    ids.len()
+}
+
+/// A person who started the native app before it carried plugins over still has them in the Electron app: bring them over, once.
+fn carry_plugins_once(config: &Path) {
+    if let Some(from) = electron_data_dir() {
+        if from.is_dir() {
+            carry_plugins(&from, config, None);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -290,6 +352,32 @@ mod tests {
         std::fs::write(config.join("shell.json"), "{}").unwrap();
         assert!(import_into(&fixture(), &config));
         assert_eq!(std::fs::read_to_string(config.join("shell.json")).unwrap(), "{}");
+        let _ = std::fs::remove_dir_all(&config);
+    }
+
+    #[test]
+    fn the_plugins_the_electron_app_installed_come_over_once_with_what_was_allowed_to_them() {
+        let electron = temp("el-plugins");
+        let config = temp("native-plugins");
+        let lib = electron.join("library").join("plugins");
+        std::fs::create_dir_all(&lib).unwrap();
+        let files = vec![("manifest.json".to_string(), br#"{"id":"hello-plugin","name":"Hello","apiVersion":2,"permissions":["document.read"],"main":"main.js"}"#.to_vec()), ("main.js".to_string(), b"frameling.notify('hi');".to_vec())];
+        std::fs::write(lib.join("hello-plugin.zip"), fl_plugins::manifest::pack_plugin(&fl_plugins::manifest::read_plugin_files(files).unwrap())).unwrap();
+        std::fs::write(lib.join("broken.zip"), b"not a zip").unwrap();
+        let mut ls = BTreeMap::new();
+        ls.insert(PLUGINS_KEY.to_string(), r#"{"hello-plugin":{"enabled":true,"permissions":["document.read"],"network":[],"version":"1.0.0"},"gone":{"enabled":true,"permissions":[],"network":[]}}"#.to_string());
+        assert_eq!(carry_plugins(&electron, &config, Some(&ls)), 1);
+        assert!(config.join("plugins/hello-plugin.zip").exists());
+        assert!(!config.join("plugins/broken.zip").exists());
+        let saved: Value = serde_json::from_slice(&std::fs::read(config.join("plugins/plugins.json")).unwrap()).unwrap();
+        assert_eq!(saved["hello-plugin"]["enabled"], true);
+        assert_eq!(saved["hello-plugin"]["permissions"][0], "document.read");
+        assert!(saved.get("gone").is_none());
+        // Done once: a plugin taken away here stays away.
+        std::fs::remove_file(config.join("plugins/hello-plugin.zip")).unwrap();
+        assert_eq!(carry_plugins(&electron, &config, Some(&ls)), 0);
+        assert!(!config.join("plugins/hello-plugin.zip").exists());
+        let _ = std::fs::remove_dir_all(&electron);
         let _ = std::fs::remove_dir_all(&config);
     }
 

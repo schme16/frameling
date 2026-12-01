@@ -3,7 +3,7 @@
 
 use super::edit::PixelEdit;
 use fl_pixel::ink::{Ink, Rgba};
-use fl_pixel::px::{brush_spans, doc_to_pixel, BrushShape, PixelPerfect, Span};
+use fl_pixel::px::{brush_spans_at, doc_to_pixel, BrushShape, EvenAnchor, PixelPerfect, Span};
 use fl_pixel::raster::{bresenham, Px};
 use fl_pen::js_round;
 use std::collections::HashMap;
@@ -15,6 +15,7 @@ pub struct PixelStroke {
     pub edit: PixelEdit,
     base_size: f64,
     shape: BrushShape,
+    anchor: EvenAnchor,
     ink: Ink,
     size: f64,
     spans: Vec<Span>,
@@ -30,7 +31,8 @@ pub struct PixelStroke {
 impl PixelStroke {
     /// `ink` is how painted pixels get their colour (shading, dither); without one the stroke paints plain `color`.
     pub fn new(edit: PixelEdit, color: Rgba, size: f64, shape: BrushShape, perfect: bool, ink: Option<Ink>) -> PixelStroke {
-        let spans = brush_spans(size, shape);
+        let anchor = EvenAnchor::UpperLeft;
+        let spans = brush_spans_at(size, shape, anchor);
         let has_ink = ink.is_some();
         let ink = edit.lock(ink.unwrap_or(Ink::solid(color)));
         let mut spans_by_size = HashMap::new();
@@ -39,6 +41,7 @@ impl PixelStroke {
             edit,
             base_size: size,
             shape,
+            anchor,
             ink,
             size,
             spans,
@@ -52,6 +55,15 @@ impl PixelStroke {
         }
     }
 
+    /// Sits an even sized brush round the pointer's pixel as `anchor` says (the new stroke starts upper left, as today's does).
+    pub fn anchored(mut self, anchor: EvenAnchor) -> PixelStroke {
+        self.anchor = anchor;
+        self.spans = brush_spans_at(self.size, self.shape, anchor);
+        self.spans_by_size.clear();
+        self.spans_by_size.insert(js_round(self.size).max(1.0) as i64, self.spans.clone());
+        self
+    }
+
     /// Makes the brush `factor` times the size it started with from now on (pen pressure or tilt), never under one pixel.
     pub fn scale(&mut self, factor: f64) {
         if self.perfect.is_some() || factor == 1.0 {
@@ -62,8 +74,8 @@ impl PixelStroke {
             return;
         }
         self.size = n;
-        let (shape, spans) = (self.shape, &mut self.spans_by_size);
-        self.spans = spans.entry(n as i64).or_insert_with(|| brush_spans(n, shape)).clone();
+        let (shape, anchor, spans) = (self.shape, self.anchor, &mut self.spans_by_size);
+        self.spans = spans.entry(n as i64).or_insert_with(|| brush_spans_at(n, shape, anchor)).clone();
     }
 
     /// Where in the grid a document position lands.

@@ -1357,3 +1357,113 @@ pub fn plan_paste(doc: &Value, clip: &frame_clip::FrameClip, current: Option<&st
     }
     Ok((layers, at))
 }
+
+// ---------------------------------------------------------------- symbols made from a layer's drawings
+
+/// What a symbol made from a layer's drawings is, for the words said after it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SymbolMade {
+    pub symbol_id: String,
+    pub instance_id: String,
+    pub layer_id: String,
+    pub name: String,
+    /// How many drawings went in.
+    pub frames: usize,
+    /// The symbol sits on the layer it was made from (else on a new one just above).
+    pub same_layer: bool,
+}
+
+impl<'a> Ops<'a> {
+    fn pixel_blocks(&self, ids: &[String]) -> symbols_make::Blocks {
+        ids.iter()
+            .filter_map(|id| {
+                let b = pixels::block_of(self.store.doc()["drawings"].get(id)?, &self.store.blobs);
+                Some((id.clone(), b))
+            })
+            .collect()
+    }
+
+    /// `framesWithArt`: how many of the layer's keys in the span (the picked ones' stretch, or all) have something drawn.
+    pub fn frames_with_art(&self, layer_id: &str, picked: &[String]) -> usize {
+        let doc = self.store.doc();
+        let Some(layer) = find_layer(doc, Some(layer_id)) else { return 0 };
+        let blocks = self.pixel_blocks(&symbols_make::frames_pixel_drawings(doc, layer_id, Some(picked)));
+        symbols_make::frames_with_art(doc, layer, Some(picked), &blocks)
+    }
+
+    /// `makeSymbolFromFrames`: the layer's whole animation (or the stretch between the picked keys) as one looping symbol that plays the
+    /// same drawings in the same time. The picture stays where it is; the symbol sits on a vector layer. The error is the plain sentence
+    /// for why not.
+    pub fn make_symbol_from_frames(&mut self, kinds: &crate::shape_kinds::ShapeKinds, layer_id: Option<&str>, picked: &[String], name: Option<&str>) -> Result<SymbolMade, String> {
+        let id = layer_id.map(str::to_string).or_else(|| self.store.ui().active_layer_id.clone());
+        let doc = self.store.doc();
+        let Some(layer) = find_layer(doc, id.as_deref()).filter(|l| matches!(s(l, "kind"), Some("pixel") | Some("vector"))) else {
+            return Err("Pick a pixel or vector layer with some drawings on it first.".into());
+        };
+        let layer_id = id_of(layer).to_string();
+        if has(layer, "locked") {
+            return Err("This layer is locked. Unlock it in the timeline to draw on it.".into());
+        }
+        if s(layer, "kind") == Some("vector") && has(layer, "rig") {
+            return Err("A bones layer holds poses, not drawings, so it cannot become a symbol. Use a layer with drawings on it.".into());
+        }
+        let blocks = self.pixel_blocks(&symbols_make::frames_pixel_drawings(doc, &layer_id, Some(picked)));
+        let doc = self.store.doc();
+        let layer = find_layer(doc, Some(&layer_id)).cloned().unwrap_or(Value::Null);
+        if symbols_make::frames_with_art(doc, &layer, Some(picked), &blocks) < 1 {
+            return Err("Draw something first, then make it into a symbol.".into());
+        }
+        if let Some(note) = crate::variations::shared_edit_note(doc, "symbols") {
+            return Err(note.into());
+        }
+        // Vector art turns around the middle of everything drawn on any of the frames.
+        let keys = crate::symbols::keys_in_span(&layer, Some(picked));
+        let origin = (s(&layer, "kind") == Some("vector")).then(|| {
+            let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+            for c in &keys {
+                let Some(dr) = doc["drawings"].get(s_or_empty(c, "drawingId")).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+                if let Some(b) = crate::shape_geom::shapes_bounds(doc, kinds, list(dr, "shapes")) {
+                    x0 = x0.min(b.x);
+                    y0 = y0.min(b.y);
+                    x1 = x1.max(b.x + b.w);
+                    y1 = y1.max(b.y + b.h);
+                }
+            }
+            if x0.is_finite() { ((x0 + x1) / 2.0, (y0 + y1) / 2.0) } else { (0.0, 0.0) }
+        });
+        let ids: Vec<String> = keys.iter().map(|c| id_of(c).to_string()).collect();
+        let mut made = None;
+        self.plain("Make a symbol from the animation", None, |d, cx| made = symbols_make::make_frames_symbol(d, cx, &blocks, &layer_id, Some(&ids), name, origin));
+        let Some(m) = made else { return Err(String::new()) };
+        self.set_ui(UiPatch { active_layer_id: Some(Some(m.layer_id.clone())), selection: Some(vec![m.instance_id.clone()]), tool: Some("select".into()), ..Default::default() });
+        let name = self.store.doc()["symbols"].get(&m.symbol_id).and_then(|y| s(y, "name")).unwrap_or("symbol").to_string();
+        Ok(SymbolMade { same_layer: m.layer_id == layer_id, symbol_id: m.symbol_id, instance_id: m.instance_id, layer_id: m.layer_id, name, frames: m.frames })
+    }
+
+    /// `makeSymbolFromPixels`: the pixel drawing at the playhead as a symbol; the picture stays where it is and stays pixels.
+    pub fn make_symbol_from_pixels(&mut self, layer_id: Option<&str>, name: Option<&str>) -> Result<SymbolMade, String> {
+        let id = layer_id.map(str::to_string).or_else(|| self.store.ui().active_layer_id.clone());
+        let frame = self.store.ui().frame;
+        let doc = self.store.doc();
+        let Some(layer) = find_layer(doc, id.as_deref()).filter(|l| s(l, "kind") == Some("pixel")) else {
+            return Err("Pick a pixel layer with a drawing on it first.".into());
+        };
+        let layer_id = id_of(layer).to_string();
+        if has(layer, "locked") {
+            return Err("This layer is locked. Unlock it in the timeline to draw on it.".into());
+        }
+        if !symbols_make::pixel_key_at(doc, &layer_id, frame) {
+            return Err("Draw something first, then make it into a symbol.".into());
+        }
+        if let Some(note) = crate::variations::shared_edit_note(doc, "symbols") {
+            return Err(note.into());
+        }
+        let blocks = self.pixel_blocks(&symbols_make::drawing_at(doc, &layer_id, frame).into_iter().collect::<Vec<_>>());
+        let mut made = None;
+        self.plain("Make a symbol", None, |d, cx| made = symbols_make::make_pixel_symbol(d, cx, &blocks, &layer_id, frame, name));
+        let Some(m) = made else { return Err(String::new()) };
+        self.set_ui(UiPatch { active_layer_id: Some(Some(m.layer_id.clone())), selection: Some(vec![m.instance_id.clone()]), tool: Some("select".into()), ..Default::default() });
+        let name = self.store.doc()["symbols"].get(&m.symbol_id).and_then(|y| s(y, "name")).unwrap_or("symbol").to_string();
+        Ok(SymbolMade { same_layer: m.layer_id == layer_id, symbol_id: m.symbol_id, instance_id: m.instance_id, layer_id: m.layer_id, name, frames: 1 })
+    }
+}

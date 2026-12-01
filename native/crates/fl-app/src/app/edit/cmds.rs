@@ -89,6 +89,9 @@ pub enum RepeatEdit {
     EdgeToEdge,
     /// Change what it repeats as, with sensible numbers to start from.
     SwitchTo(String),
+    /// A handle of it taken to a place on the page (the Repeat tool): the grid's step, a ring's centre, a mirror line's point or turning end.
+    /// `from` is the middle of what is repeated, `steps` turns a line in 15 degree steps, `gesture` joins one drag into one undo step.
+    Drag { id: fl_geom::repeat::HandleId, to: (f64, f64), from: (f64, f64), steps: bool, gesture: u64 },
 }
 
 impl RepeatEdit {
@@ -114,6 +117,7 @@ impl RepeatEdit {
             RepeatEdit::Centre { .. } => ("Repeat: centre", None),
             RepeatEdit::EdgeToEdge => ("Repeat: edge to edge", None),
             RepeatEdit::SwitchTo(_) => ("Repeat: change how", None),
+            RepeatEdit::Drag { gesture, .. } => ("Move the repeat", Some(format!("repeat-drag-{gesture}"))),
         }
     }
 }
@@ -127,8 +131,6 @@ pub enum EditCmd {
     Instance { field: InstanceField, value: f64 },
     /// "Reset size and turn" on a lone symbol: back to full size and straight, staying where it is (`resetTransform`).
     ResetInstance,
-    /// "Make a symbol" from the picked shapes (or the whole drawing) at the playhead (`makeSymbolFromDrawing` on a vector layer).
-    MakeSymbol,
     RepeatGrid,
     /// A ring, with whether the copies turn with it (`repeat.ringTurn`: upright is the other answer).
     RepeatRing { upright: Option<bool> },

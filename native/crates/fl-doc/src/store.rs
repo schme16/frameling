@@ -36,6 +36,8 @@ const COALESCE_MS: f64 = 1200.0;
 const JOIN_MS: f64 = 120_000.0;
 
 static NEXT_ENTRY_ID: AtomicU64 = AtomicU64::new(1);
+/// Names each store, so two documents never share a stamp.
+static NEXT_STORE_ID: AtomicU64 = AtomicU64::new(1);
 
 fn next_id() -> u64 {
     NEXT_ENTRY_ID.fetch_add(1, Ordering::Relaxed)
@@ -283,6 +285,8 @@ pub struct Store {
     /// Counts only the changes to the document itself (an edit, Undo, Redo, opening one), not to the look of things (frame, zoom),
     /// so a panel that draws from the document can keep what it worked out until this moves.
     pub doc_version: u64,
+    /// This store's own number (see `stamp`).
+    uid: u64,
 }
 
 fn system_ms() -> f64 {
@@ -325,7 +329,15 @@ impl Store {
             loads: 0,
             version: 0,
             doc_version: 0,
+            uid: NEXT_STORE_ID.fetch_add(1, Ordering::Relaxed),
         }
+    }
+
+    /// A number that names the document as it stands right now: it is new after every edit, Undo, Redo and open, and no other store
+    /// ever has the same. Never 0. A cache that wants to know a drawing is the same one it made something from can ask this instead of
+    /// going through the drawing.
+    pub fn stamp(&self) -> u64 {
+        (self.uid << 40) ^ (self.doc_version + 1)
     }
 
     pub fn doc(&self) -> &Value {

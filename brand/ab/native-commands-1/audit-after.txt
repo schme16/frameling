@@ -1,7 +1,3 @@
-libEGL warning: DRI3 error: Could not get DRI3 device
-libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
-vulkan: No DRI3 support detected - required for presentation
-Note: you can probably enable DRI3 in your Xorg config
 MISSING animation.add | Add animation | Animation
 MISSING animation.remove | Turn animation off | Animation
 MISSING app.restart | Restart Frameling | File
@@ -176,10 +172,6 @@ MISSING clone.forget | Clone stamp: choose a new source | Pixel
 MISSING clone.sample.layer | Clone stamp: copy from only this layer | Pixel
 MISSING clone.sample.visible | Clone stamp: copy from everything you see | Pixel
 MISSING clone.source.here | Clone stamp: copy from the spot under the pointer | Pixel
-MISSING colors.angular | Make the box in front an angular gradient | Colours
-MISSING colors.diamond | Make the box in front a diamond gradient | Colours
-MISSING colors.matchColours | Make picked colours match the first | Colours
-MISSING colors.matchGradients | Make picked gradients match the first | Colours
 MISSING colors.recolourAll | Recolour the whole animation... | Draw
 MISSING colors.recolourFrame | Recolour this frame... | Draw
 MISSING colors.recolourLayer | Recolour this layer... | Draw
@@ -205,7 +197,6 @@ MISSING file.saveVersion | Save a version... | File
 MISSING file.versions | Versions... | File
 MISSING fill.allLayers | Paint bucket sees lines on all layers | Draw
 MISSING help.about | About Frameling | Help
-MISSING help.meetQuill | Meet Quill again | Help
 MISSING help.shortcuts | Keyboard shortcuts | Help
 MISSING help.welcome | Show the welcome screen | Help
 MISSING keys.set.flash | Shortcut set: Familiar from Flash / Animate | Help
@@ -243,8 +234,6 @@ MISSING palette.import | Load a palette... | Pixel
 MISSING pen.check | Check my pen with Quill... | Help
 MISSING pen.eraserEnd | Pen eraser end erases | Tools
 MISSING pen.stabilizer | Stabilizer for this tool | Tools
-MISSING perf.copyReport | Copy my drawing report | Help
-MISSING perf.quickScrub | Quick scrubbing | Timeline
 MISSING pixel.boardsToFrames | Turn boards into timeline frames | Pixel
 MISSING pixel.changeWay | Change how this sprite is built... | Pixel
 MISSING pixel.deleteSlice | Delete the picked slice | Pixel
@@ -295,12 +284,6 @@ MISSING reference.place | Move, size and turn the reference picture | View
 MISSING reference.removeFromHere | Take away the picture set on this frame | Layers
 MISSING reference.reset | Put the reference picture back to its own size | View
 MISSING reference.toggleShow | Show or hide the reference pictures | View
-MISSING remote.copyAddress | Copy the remote door address | Remote door
-MISSING remote.copyKey | Copy the remote door key | Remote door
-MISSING remote.log | Show what the remote door has done | Remote door
-MISSING remote.roll | Make a new remote door key | Remote door
-MISSING remote.settings | Remote door settings | Remote door
-MISSING remote.toggle | Remote door | Remote door
 MISSING select.box | Select with a box | Tools
 MISSING select.lasso | Lasso | Tools
 MISSING select.magnetic | Magnetic lasso | Tools
@@ -423,4 +406,6 @@ MISSING view.workspaceSwitcher.chip | Workspace switcher: just the name | View
 MISSING view.workspaceSwitcher.off | Workspace switcher: hide it | View
 MISSING view.workspaceSwitcher.tabs | Workspace switcher: tabs | View
 MISSING width.tool | Make a line fat or thin along its length (Width tool) | Vector
-wrote /tmp/claude-1000/-mnt-109313D2109313D2-projects-frameling/f16d9db3-00b3-48c8-a77d-1dbf118d8e09/scratchpad/a.png (1400x900) on NVIDIA GeForce RTX 4080 SUPER (first picture after 1864 ms, zoom 0.596875, pan 48, 208.12499999999997, frame 1, turn 0 flip false, canvas 140,46,860,846)
+TWICE file.open
+TWICE artboards.fitAll
+TWICE select.invert

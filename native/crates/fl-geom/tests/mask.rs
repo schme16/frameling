@@ -115,3 +115,20 @@ fn flood_fill_points_and_walls_match() {
         assert_eq!(json!(walls_from_layers(&refs, num(c, "w"), num(c, "h"))), c["out"], "walls case {i}");
     }
 }
+
+// fb-recolour-bucket: recolouring by a colour read elsewhere gives what a fill of every pixel of that colour gives, here.
+#[test]
+fn recolour_like_is_a_fill_of_every_pixel_of_the_colour() {
+    use fl_geom::pixel_fill::{flood_fill_pixels, recolour_like, FillMode, PixelFillOptions};
+    // 4 x 2: red, red, clear, blue / clear, red, near-red, blue
+    let px: Vec<u8> = [[255, 0, 0, 255], [255, 0, 0, 255], [0, 0, 0, 0], [0, 0, 255, 255], [9, 9, 9, 0], [255, 0, 0, 255], [250, 5, 0, 255], [0, 0, 255, 255]].concat();
+    let green = [0, 255, 0, 255];
+    for tol in [0.0, 10.0] {
+        let want = flood_fill_pixels(&px, 4, 2, 0, 0, green, &PixelFillOptions { mode: FillMode::All, tolerance: Some(tol), ..Default::default() });
+        let got = recolour_like(&px, [255, 0, 0, 255], green, tol);
+        assert_eq!((got.pixels, got.changed), (want.pixels, want.changed), "tolerance {tol}");
+    }
+    // Clear counts as one colour whatever its hidden RGB, and a colour that isn't there changes nothing.
+    assert_eq!(recolour_like(&px, [0, 0, 0, 0], green, 0.0).changed, 2);
+    assert_eq!(recolour_like(&px, [1, 2, 3, 255], green, 0.0).changed, 0);
+}

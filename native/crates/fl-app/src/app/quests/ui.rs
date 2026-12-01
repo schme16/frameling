@@ -165,6 +165,26 @@ struct Drawn {
 }
 
 /// The card's insides at `width`.
+/// The arrow keys on a header that has the keyboard move the card, Shift for bigger steps, and Home lets it find its own place again.
+fn nudge_keys(ctx: &Context, resp: &egui::Response, cmds: &mut Vec<Cmd>) -> bool {
+    if !resp.has_focus() {
+        return false;
+    }
+    let mut home = false;
+    ctx.input_mut(|i| {
+        for (key, dx, dy) in [(egui::Key::ArrowLeft, -1, 0), (egui::Key::ArrowRight, 1, 0), (egui::Key::ArrowUp, 0, -1), (egui::Key::ArrowDown, 0, 1)] {
+            if i.consume_key(egui::Modifiers::NONE, key) {
+                cmds.push(Cmd::Nudge(dx, dy, false));
+            }
+            if i.consume_key(egui::Modifiers::SHIFT, key) {
+                cmds.push(Cmd::Nudge(dx, dy, true));
+            }
+        }
+        home = i.consume_key(egui::Modifiers::NONE, egui::Key::Home);
+    });
+    home
+}
+
 fn card_ui(ui: &mut Ui, cx: &mut Cx, st: &mut QState, quest: &'static QuestDef, step: &'static StepDef, index: usize, width: f32, _pointing: bool, qx_on: bool, here: bool) -> Drawn {
     let pal = cx.pal.clone();
     let m = cx.look.metrics();
@@ -189,7 +209,11 @@ fn card_ui(ui: &mut Ui, cx: &mut Cx, st: &mut QState, quest: &'static QuestDef, 
     if resp.drag_stopped() {
         drag_end = true;
     }
-    let home = resp.double_clicked();
+    let home = resp.double_clicked() | nudge_keys(ui.ctx(), &resp, &mut cmds);
+    // A header that has the keyboard shows a ring, so it is plain which one the arrows move.
+    if resp.has_focus() {
+        ui.painter().rect_stroke(head.expand(2.0), cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Outside);
+    }
     let p = ui.painter().clone();
     p.circle_filled(head.left_center() + vec2(12.0, 0.0), 12.0, pal.chosen_bg);
     cx.icons.paint_at(ui, &quest.icon, head.left_center() + vec2(12.0, 0.0), 16.0, pal.chosen_fg);
@@ -309,6 +333,13 @@ fn bar_ui(ui: &mut Ui, cx: &mut Cx, st: &QState, quest: &'static QuestDef, index
     let t = crate::app::shell::widgets::layout_fit(&p, &quest.title, font(cx.look, 700, m.fs), pal.text, room.max(30.0), false);
     p.galley(pos2(c.x + 20.0, rect.center().y - t.size().y / 2.0), t, Color32::PLACEHOLDER);
     let mut cmds = Vec::new();
+    let head = ui.interact(rect, Id::unique("quest-bar-head"), Sense::click_and_drag());
+    if nudge_keys(ui.ctx(), &head, &mut cmds) {
+        cmds.push(Cmd::CardHome);
+    }
+    if head.has_focus() {
+        ui.painter().rect_stroke(rect.expand(2.0), cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Outside);
+    }
     if round_btn(ui, cx, Id::unique("quest-untuck"), btn_c, "chevron-up", "Open the quest card") {
         cmds.push(if st.card.tucked && !st.no_room { Cmd::Tuck(false) } else { Cmd::Peek(true) });
         if st.card.tucked && st.no_room {
@@ -331,7 +362,10 @@ pub fn show(ctx: &Context, shell: &mut Shell, st: &mut QState, canvas: Option<Re
             Target::Sel(s) => s,
             _ => &[],
         };
-        let target = targets::resolve(ctx, sels);
+        let target = match &step.target {
+            Target::Rule => targets::resolve_keys(ctx, &targets::rule_keys(&quest.id, &step.id)),
+            _ => targets::resolve(ctx, sels),
+        };
         // What the step points at, and the canvas: the card keeps off both.
         if let Some(t) = target {
             ring(ctx, &pal, t, canvas, st.reduce_motion);
@@ -339,12 +373,15 @@ pub fn show(ctx: &Context, shell: &mut Shell, st: &mut QState, canvas: Option<Re
         let pointing = target.is_some();
         st.script_for(quest, step, pointing);
         let view = Size { w: screen.width() as f64, h: screen.height() as f64 };
+        st.view = (view.w, view.h);
         let wide = WIDE.min(view.w - 24.0);
         let widths: Vec<f64> = if wide > NARROW { vec![wide, NARROW] } else { vec![wide] };
         let known = st.heights.iter().next().map(|(w, h)| (*w as f64, *h as f64));
         let height_at = |w: f64, st: &QState| st.heights.get(&(w as i64)).map(|h| *h as f64).unwrap_or_else(|| known.map(|(kw, kh)| (kh * (1.0 + 0.55 * (kw / w - 1.0))).round()).unwrap_or(220.0));
         let sizes: Vec<Size> = widths.iter().map(|w| Size { w: *w, h: height_at(*w, st) }).collect();
-        let avoid: Vec<Boxf> = canvas.map(|c| vec![boxf(c)]).unwrap_or_default();
+        // The canvas, and a question Frameling is asking (a quest that is about one): its buttons must stay clickable.
+        let question = targets::find(ctx, "question");
+        let avoid: Vec<Boxf> = canvas.into_iter().chain(question).map(boxf).collect();
         let input = PlaceIn { view, insets: Insets { top: Some(m.bar_h as f64 + 8.0), bottom: Some(36.0), ..Default::default() }, sizes, bar: BAR, target: target.map(boxf), avoid, current: st.placed, pinned: st.card.pinned, tucked: st.card.tucked, peek: st.card.peek };
         let place = place_card(&input);
         st.no_room = place_card(&PlaceIn { pinned: None, ..input.clone() }).mode == CardMode::Bar;

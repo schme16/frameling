@@ -7,7 +7,10 @@ use crate::app::draw::edit::active_drawing;
 use crate::app::draw::{Cx, Draw};
 use fl_doc::colour::parse_hex;
 use fl_doc::jv::{f_or, list, s};
-use fl_geom::pixel_fill::{flood_fill_points, FillMode, PixelFillOptions};
+use fl_geom::pixel_fill::{flood_fill_points, recolour_like, FillMode, PixelFillOptions};
+use fl_doc::path;
+use fl_doc::store::UpdateOpts;
+use serde_json::json;
 use fl_pen::stream::ToolPointer;
 use fl_pixel::ink::{make_mirror, mirror_points, snap_to_palette};
 use fl_pixel::mask::{mix_pixel, Mask};
@@ -125,6 +128,14 @@ impl Draw {
                 (vec![0u8; gw * gh * 4], None)
             }
         };
+        // Shift reaches every frame and Ctrl every layer, when the bucket is set to recolour a whole colour.
+        if fo.all_of_colour && (e.shift || e.modifier) {
+            if existing.is_none() {
+                return self.hints.push(EMPTY_SPOT.into());
+            }
+            let scope = Scope { every_frame: e.shift, every_layer: e.modifier };
+            return self.recolour_everywhere(cx, &layer, &base, (gw, px, py), rgba, tolerance.unwrap_or(0.0), scope);
+        }
         let r = flood_fill_points(&base, gw, gh, &points, color, &PixelFillOptions { mode, wrap: wrap_on, tolerance, walls: walls.as_deref() });
         if existing.is_some() && r.changed == 0 {
             return self.hints.push(SAME.into());
@@ -136,6 +147,100 @@ impl Draw {
         let placed = fl_doc_trim(filled, gw, gh);
         self.commit_block(cx, "Fill", placed, false, None);
         self.pop = Some(crate::app::draw::Pop { x: px as f64 * ps + ps / 2.0, y: py as f64 * ps + ps / 2.0, color: colour, at: std::time::Instant::now() });
+    }
+}
+
+/// What the scope keys reach with the bucket on "Fill all of this colour": Shift every frame, Ctrl (Cmd) every layer, both together all of both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scope {
+    pub every_frame: bool,
+    pub every_layer: bool,
+}
+
+pub const EMPTY_SPOT: &str = "That pixel is empty. Click a coloured pixel to swap its colour everywhere.";
+
+/// The pixel drawings a scope reaches from this layer and frame, each with the layer it sits on (for its grid): this layer's cel at the frame,
+/// or all of this layer's cels (every frame), on this layer or on every unlocked pixel layer (every layer). A drawing held on several cels counts once.
+pub fn scope_drawings(doc: &Value, active_layer_id: &str, frame: f64, scope: Scope) -> Vec<(String, Value)> {
+    let mut out: Vec<(String, Value)> = Vec::new();
+    for layer in list(doc, "layers") {
+        let mine = s(layer, "id") == Some(active_layer_id);
+        if s(layer, "kind") != Some("pixel") || !(mine || scope.every_layer) || (!mine && fl_doc::jv::has(layer, "locked")) {
+            continue;
+        }
+        for c in list(layer, "cels") {
+            let (start, length) = (f_or(c, "start", 0.0), f_or(c, "length", 1.0));
+            if !scope.every_frame && !(frame >= start && frame < start + length) {
+                continue;
+            }
+            let Some(id) = s(c, "drawingId") else { continue };
+            if !out.iter().any(|(d, _)| d == id) && doc.get("drawings").and_then(|d| d.get(id)).is_some_and(|d| s(d, "kind") == Some("pixel")) {
+                out.push((id.to_string(), layer.clone()));
+            }
+        }
+    }
+    out
+}
+
+impl Draw {
+    /// Swaps the colour under the pointer for the Paint colour in every drawing the scope reaches, as one undo step.
+    #[allow(clippy::too_many_arguments)]
+    fn recolour_everywhere(&mut self, cx: &mut Cx, layer: &Value, base: &[u8], at: (usize, i64, i64), colour: [u8; 4], tolerance: f64, scope: Scope) {
+        let (gw, px, py) = at;
+        let i = (py as usize * gw + px as usize) * 4;
+        let target = [base[i], base[i + 1], base[i + 2], base[i + 3]];
+        if target[3] == 0 {
+            return self.hints.push(EMPTY_SPOT.into());
+        }
+        let frame = cx.store.ui().frame;
+        let doc = cx.store.doc();
+        let palette = doc_palette(doc);
+        let mut swaps: Vec<(String, Placed)> = Vec::new();
+        for (id, owner) in scope_drawings(doc, s(layer, "id").unwrap_or(""), frame, scope) {
+            let Some(d) = doc.get("drawings").and_then(|d| d.get(&id)) else { continue };
+            let (w, h) = pixel_grid(doc, &owner);
+            let to = if fl_doc::jv::has(&owner, "paletteLock") { snap_to_palette(colour, &palette) } else { colour };
+            let grid = place_on_grid(&super::block_placed(d, &cx.store.blobs), w, h);
+            let r = recolour_like(&grid, target, to, tolerance);
+            if r.changed > 0 {
+                swaps.push((id, fl_doc_trim(r.pixels, w, h)));
+            }
+        }
+        if swaps.is_empty() {
+            return self.hints.push(SAME.into());
+        }
+        let mut keyed = Vec::new();
+        for (id, placed) in swaps {
+            let key = format!("recolour:{}", fl_doc::doc::uid("s"));
+            let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
+            cx.store.blobs.insert(key.clone(), placed.pixels);
+            keyed.push((id, key, x, y, w, h));
+        }
+        let label = match (scope.every_frame, scope.every_layer) {
+            (true, true) => "Recolour in every layer and frame",
+            (true, false) => "Recolour in every frame",
+            _ => "Recolour in every layer",
+        };
+        cx.store.update(
+            label,
+            move |d| {
+                for (id, key, x, y, w, h) in keyed {
+                    if let Some(Value::Object(o)) = d.at(&path!["drawings", &id]) {
+                        o.insert("width".into(), json!(w));
+                        o.insert("height".into(), json!(h));
+                        o.insert("pixels".into(), json!({"$blob": key}));
+                        for (k, v) in [("x", x), ("y", y)] {
+                            if v != 0 {
+                                o.insert(k.into(), json!(v));
+                            } else {
+                                o.shift_remove(k);
+                            }
+                        }
+                    }
+                }
+            },
+            UpdateOpts::default(),
+        );
     }
 }
 

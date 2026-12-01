@@ -73,6 +73,7 @@ struct DrawKey {
     traced: Vec<String>,
     /// While the eraser is at work: which picture of its shapes this is (0 otherwise).
     erased: u64,
+    grey: bool,
 }
 
 /// How the last draws went, for the stats line and for measuring.
@@ -131,6 +132,9 @@ pub struct CanvasView {
     space: SpaceTap,
     space_down: bool,
     playback: Playback,
+    /// The performance settings (the frame rate limit lives here) and when playback last put a new frame up.
+    perf: crate::app::perf::PerfSettings,
+    shown_at: f64,
     surface: Option<Surface>,
     problem: Option<String>,
     drawn: Option<DrawKey>,
@@ -150,6 +154,8 @@ pub struct CanvasView {
     live_key: Option<(u64, u64, (u32, u32))>,
     /// The document with the eraser's shapes in it, made once for a rub-out.
     erased_doc: Option<serde_json::Value>,
+    /// The Go greyscale dare is on: the picture is drawn through a grey filter.
+    grey: bool,
     /// Which move the picked part's page (`erased_doc`) was made for.
     moved_gen: Option<u64>,
     /// What the spare picture of the page (the page without the shapes a move is about to carry, drawn ahead) was made for.
@@ -215,6 +221,8 @@ impl CanvasView {
             space: SpaceTap::default(),
             space_down: false,
             playback: Playback::default(),
+            perf: Default::default(),
+            shown_at: 0.0,
             surface: None,
             problem: None,
             drawn: None,
@@ -231,6 +239,7 @@ impl CanvasView {
             live_ver: 0,
             live_key: None,
             erased_doc: None,
+            grey: false,
             moved_gen: None,
             spare_key: None,
             frame_no: 0,
@@ -256,9 +265,23 @@ impl CanvasView {
         self.queue.borrow_mut().push(act);
     }
 
+    /// What is being drawn right now, and which picture of it this is (for a live review to mirror).
+    pub fn live_ink(&self) -> (Option<&Live>, u64) {
+        (self.live.as_ref(), self.live_ver)
+    }
+
     /// A repeating clip came round to its start again on the last tick (the clip flow takes its "at the end" arrows then).
     pub fn came_round(&self) -> bool {
         self.playback.came_round
+    }
+
+    /// The performance settings (from Preferences), and whether a quick scrub is under way right now.
+    pub fn set_perf(&mut self, p: crate::app::perf::PerfSettings, scrubbing: bool) {
+        self.perf = p;
+        let rough = p.quick_scrub && scrubbing;
+        if self.settings.rough != rough {
+            self.settings.rough = rough;
+        }
     }
 
     pub fn adapter(&self) -> Option<&str> {
@@ -378,6 +401,22 @@ impl CanvasView {
     /// For the audience dares (`stream/view.rs`): turn the page, between frames.
     pub fn dare_turn(&mut self, store: &mut Store, t: Turn) {
         self.set_turn(store, t);
+    }
+
+    /// For the audience dares: drain the colour from the drawing area (the page and the stroke being drawn), or give it back. The
+    /// panels are left alone, as today's `grayscale` filter on the drawing area leaves them.
+    pub fn dare_grey(&mut self, on: bool) {
+        if self.grey != on {
+            self.grey = on;
+            self.drawn = None;
+            self.spare_key = None;
+            self.live_key = None;
+        }
+    }
+
+    /// Whether the dare has the drawing area in greys.
+    pub fn is_grey(&self) -> bool {
+        self.grey
     }
 
     /// For the audience dares: change the zoom and pan, between frames.
@@ -692,7 +731,14 @@ impl CanvasView {
         let doc = store.doc().clone_for_play();
         let st = PlayState { doc: &doc, clip_id: self.clip_id.as_deref(), loop_playback, ping_pong, frame };
         let u = if self.playback.is_running() { self.playback.tick(&st, self.now_ms) } else { self.playback.begin(&st, self.now_ms) };
-        if u.frame.is_some() || u.stopped {
+        // With a limit, a new frame waits until it is due; the clock still decides which one, so nothing slows down.
+        let held = u.frame.is_some() && !u.stopped && !crate::app::perf::settings::frame_due(self.now_ms, self.shown_at, self.perf.fps_cap as f64);
+        if held {
+            self.playback.unshow(frame);
+        } else if u.frame.is_some() || u.stopped {
+            if u.frame.is_some() {
+                self.shown_at = self.now_ms;
+            }
             store.set_ui(UiPatch { frame: u.frame, playing: u.stopped.then_some(false), ..Default::default() });
         }
         if !u.stopped {
@@ -717,7 +763,7 @@ impl CanvasView {
     fn key_with(&self, store: &Store, size: (u32, u32), dpr: f64, erased: u64) -> DrawKey {
         let mut traced: Vec<String> = self.traced.iter().cloned().collect();
         traced.sort();
-        DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced, erased }
+        DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced, erased, grey: self.grey }
     }
 
     /// Draws the page without the shapes a move would carry, into the spare picture, while nothing else is going on (a quiet frame, the
@@ -762,7 +808,13 @@ impl CanvasView {
             traced: &self.traced,
             leave: Some(Leave { drawing: &drawing, shapes: &hide }),
         };
-        let scene = build_canvas_scene(&frame);
+        // The document is the store's own, as it stands, so a bent drawing's picture needn't be checked against the drawing.
+        let _stamp = fl_render::mesh::doc_stamp(store.stamp());
+        let mut scene = build_canvas_scene(&frame);
+        drop(_stamp);
+        if self.grey {
+            fl_render::filter::greyscale(&mut scene);
+        }
         let Some(surface) = self.surface.as_mut() else { return false };
         // A scene that put pictures off is not kept: it would be sharper next time.
         if fl_render::tooth::take_pending() > 0 {
@@ -822,7 +874,14 @@ impl CanvasView {
             },
         };
         let _s = crate::app::prof::span("picture.scene");
-        let scene = build_canvas_scene(&frame);
+        // With the store's own document (not the copy a gesture has taken shapes out of) its stamp names the drawings as they are, so a
+        // bent drawing's picture needn't be checked against the drawing every frame.
+        let _stamp = self.erased_doc.is_none().then(|| fl_render::mesh::doc_stamp(store.stamp()));
+        let mut scene = build_canvas_scene(&frame);
+        drop(_stamp);
+        if self.grey {
+            fl_render::filter::greyscale(&mut scene);
+        }
         drop(_s);
         self.zoom_hold.end();
         self.stats.scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
@@ -1005,7 +1064,10 @@ impl CanvasView {
                 ((o.0 as i32, o.1 as i32), s)
             });
             let origin = (ox, oy);
-            let scene = compose::build_live_scene_clipped(&frame, &live_doc, origin, size, shift.is_none());
+            let mut scene = compose::build_live_scene_clipped(&frame, &live_doc, origin, size, shift.is_none());
+            if self.grey {
+                fl_render::filter::greyscale(&mut scene);
+            }
             self.live_at = (origin, compose::target_size(self.win, dpr));
             self.stats.live_scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
             match surface.draw_live(&scene) {
