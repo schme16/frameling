@@ -21,7 +21,7 @@ fn pen_at(x: f32, y: f32, pressure: f32, touching: bool) -> RawPen {
 }
 
 fn proc<'a>(p: &'a mut PenInput, tool: &'a str) -> Vec<Out> {
-    let cx = ProcessCtx { tool, zoom: 1.0, effect: None, hover_drag: false, paint_wells: true, hand: false, modifiers: Default::default() };
+    let cx = ProcessCtx { tool, zoom: 1.0, effect: None, hover_drag: false, paint_wells: true, hand: false, alt_press: Default::default(), modifiers: Default::default() };
     p.process(&cx, &|pos| (pos.x as f64, pos.y as f64)).to_vec()
 }
 

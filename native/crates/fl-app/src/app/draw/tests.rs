@@ -412,7 +412,7 @@ fn a_pen_stroke_through_the_pen_path_lands_as_one_step_that_undo_takes_back() {
     let pen = PenSettings::default();
     let mut outs = Vec::new();
     {
-        let cx = Context { pen: &pen, host: fl_pen::buttons::PenHost::default(), tool: "brush", zoom: 1.0, effect: None, hover_drag: false, paint_wells: false, hand: false, phases: [0.1, 0.2, 0.3, 0.4] };
+        let cx = Context { pen: &pen, host: fl_pen::buttons::PenHost::default(), tool: "brush", zoom: 1.0, effect: None, hover_drag: false, paint_wells: false, hand: false, phases: [0.1, 0.2, 0.3, 0.4], alt_press: Default::default() };
         outs.extend(stream.event(&event(Kind::Down, 50.0, 60.0, 0.2, 0.0), &cx));
         for i in 1..40 {
             let k = i as f64 / 40.0;

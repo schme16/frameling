@@ -416,6 +416,7 @@ fn whole_strokes_come_out_as_the_engine_gives_them() {
             hover_drag: cfg["hoverDrag"].as_bool().unwrap(),
             paint_wells: cfg["paintWells"].as_bool().unwrap(),
             hand: cfg["hand"].as_bool().unwrap(),
+            alt_press: Default::default(),
             phases: phases(&cfg["phases"]),
         };
         let mut s = PenStream::new(cfg["guess"].as_bool().unwrap());
@@ -435,4 +436,57 @@ fn whole_strokes_come_out_as_the_engine_gives_them() {
         same(Value::Array(got), &c["out"], 1e-9, c["name"].as_str().unwrap());
     }
     assert!(total > 500, "only {total} events");
+}
+
+// ---------------------------------------------------------------- Alt on a free tool
+
+fn alt_event(kind: Kind, x: f64, y: f64, alt: bool) -> PointerEvent {
+    PointerEvent { kind, pointer_type: PointerType::Mouse, button: 0, buttons: if kind == Kind::Up { 0 } else { 1 }, pressure: 0.5, x, y, time: 0.0, tilt_x: None, tilt_y: None, twist: None, device_id: None, shift: false, alt, modifier: false, coalesced: Vec::new() }
+}
+
+fn alt_run(tool: &str, alt_press: AltUse, zoom: f64, steps: &[PointerEvent]) -> Vec<Out> {
+    let pen = PenSettings::default();
+    let cx = Context { pen: &pen, host: PenHost::default(), tool, zoom, effect: None, hover_drag: false, paint_wells: false, hand: false, phases: [0.1, 0.2, 0.3, 0.4], alt_press };
+    let mut s = PenStream::new(false);
+    steps.iter().flat_map(|e| s.event(e, &cx)).collect()
+}
+
+fn calls(outs: &[Out]) -> Vec<String> {
+    outs.iter().filter(|o| !matches!(o, Out::Ignored(_))).map(|o| match o {
+        Out::Down { tool, ptr, .. } => format!("down {tool} alt={}", ptr.alt),
+        Out::Move { .. } => "move".into(),
+        Out::Up { tool, .. } => format!("up {tool}"),
+        other => format!("{other:?}"),
+    }).collect()
+}
+
+#[test]
+fn an_alt_click_on_a_pixel_layer_picks_a_colour_with_the_eyedropper() {
+    let outs = alt_run("pencil", AltUse::Pick, 1.0, &[alt_event(Kind::Down, 10.0, 10.0, true), alt_event(Kind::Move, 12.0, 11.0, true), alt_event(Kind::Up, 12.0, 11.0, true)]);
+    // Alt is what asked for the pick, so the eyedropper does not also read "this layer only".
+    assert_eq!(calls(&outs), ["down eyedropper alt=false", "up eyedropper"]);
+}
+
+#[test]
+fn an_alt_click_elsewhere_is_the_tools_own_press() {
+    let outs = alt_run("brush", AltUse::Turn, 1.0, &[alt_event(Kind::Down, 10.0, 10.0, true), alt_event(Kind::Up, 10.0, 10.0, true)]);
+    // The brush's own steadying may walk a few steps to the lift; the press and the lift are the tool's own.
+    let got = calls(&outs);
+    assert_eq!((got.first().map(String::as_str), got.last().map(String::as_str)), (Some("down brush alt=true"), Some("up brush")));
+}
+
+#[test]
+fn an_alt_drag_turns_the_view_and_the_tool_never_hears_of_it() {
+    let outs = alt_run("pencil", AltUse::Pick, 1.0, &[alt_event(Kind::Down, 10.0, 10.0, true), alt_event(Kind::Move, 40.0, 10.0, true), alt_event(Kind::Move, 80.0, 10.0, true), alt_event(Kind::Up, 80.0, 10.0, true)]);
+    assert!(calls(&outs).is_empty(), "{:?}", calls(&outs));
+    // The slop is in screen pixels: the same wobble at 4x zoom is a turn, at 1x it is a click.
+    let wobble = |zoom| alt_run("pencil", AltUse::Pick, zoom, &[alt_event(Kind::Down, 10.0, 10.0, true), alt_event(Kind::Move, 12.0, 10.0, true), alt_event(Kind::Up, 12.0, 10.0, true)]);
+    assert_eq!(calls(&wobble(1.0)).len(), 2);
+    assert!(calls(&wobble(4.0)).is_empty());
+}
+
+#[test]
+fn a_tool_that_keeps_alt_for_itself_draws_at_once() {
+    let outs = alt_run("rectangle", AltUse::Tool, 1.0, &[alt_event(Kind::Down, 10.0, 10.0, true), alt_event(Kind::Move, 30.0, 30.0, true), alt_event(Kind::Up, 30.0, 30.0, true)]);
+    assert_eq!(calls(&outs), ["down rectangle alt=true", "move", "up rectangle"]);
 }
