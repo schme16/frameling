@@ -20,6 +20,7 @@ pub mod commands;
 pub mod dab;
 pub mod media;
 pub mod edit;
+pub mod edit_cmds;
 pub mod erase;
 pub mod eyedropper;
 pub mod handles;
@@ -199,6 +200,8 @@ pub struct Draw {
     pub hints: Vec<String>,
     /// Notes for the toast at the bottom of the window (what the commands say when they cannot).
     pub says: Vec<String>,
+    /// Panels to bring up (by id), after a repeat is made.
+    pub requests: Vec<String>,
     /// Something changed that the picture of the stroke needs drawing again for.
     pub live_changed: bool,
     /// The pixel brush in hand, and its stroke while the pen is down.
@@ -250,6 +253,7 @@ impl Default for Draw {
             tracing: None,
             hints: Vec::new(),
             says: Vec::new(),
+            requests: Vec::new(),
             live_changed: false,
             dab: dab::Dab::default(),
             media: media::Media::default(),

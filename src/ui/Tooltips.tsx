@@ -6,7 +6,7 @@
 //
 // `title` is moved to `data-tip` the first time it's pointed at, so the browser's own grey tooltip never shows.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { getCommand, getHelp } from '../core/registry';
+import { commandLabel, getCommand, getHelp } from '../core/registry';
 import { commandEnabled, commandReason } from './palette';
 import { effectiveKeys, platformKeysText } from './keys';
 import { openHelp } from './overlays';
@@ -55,7 +55,7 @@ function menuBox(): { left: number; top: number; right: number; bottom: number }
 export function tipFor(el: Element): TipContent | null {
   const cmdId = el.getAttribute('data-command');
   const cmd = cmdId ? getCommand(cmdId) : undefined;
-  const title = el.getAttribute('data-tip') || el.getAttribute('title') || cmd?.label || '';
+  const title = el.getAttribute('data-tip') || el.getAttribute('title') || (cmd ? commandLabel(cmd) : '');
   if (!title) return null;
   const keysAttr = el.getAttribute('data-tip-keys');
   const keys = keysAttr ? keysAttr.split(',').map((s) => s.trim()).filter(Boolean) : cmd ? effectiveKeys(cmd) : [];

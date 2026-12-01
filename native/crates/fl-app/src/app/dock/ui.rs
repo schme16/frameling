@@ -154,6 +154,8 @@ pub struct UiState {
     /// A splitter or a window's grip has the keyboard (this frame, and the one the shell will read keys in next).
     pub moving_now: bool,
     pub last_section: Option<String>,
+    /// A section that was just asked for: Properties scrolls it into view once.
+    pub scroll_to: Option<String>,
 }
 
 pub struct Dock {

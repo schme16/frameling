@@ -128,6 +128,7 @@ impl Dock {
             if self.st.last_section.as_ref() != Some(a) {
                 self.st.folded.remove(a);
                 self.st.last_section = Some(a.clone());
+                self.st.scroll_to = Some(a.clone());
             }
         }
         themed_scroll(&mut child, pal, "rd-props", |ui| {
@@ -157,6 +158,10 @@ impl Dock {
         let title = self.title_of(layout, id);
         let icon = self.icon_of(id);
         let (head, _) = ui.allocate_exact_size(vec2(w, 38.0), Sense::hover());
+        if self.st.scroll_to.as_deref() == Some(id) {
+            self.st.scroll_to = None;
+            ui.scroll_to_rect(head, Some(egui::Align::TOP));
+        }
         ui.painter().line_segment([pos2(head.left(), head.top()), pos2(head.right(), head.top())], Stroke::new(1.0, pal.line_soft));
         let help_r = Rect::from_center_size(pos2(head.right() - 6.0 - 12.0, head.center().y), vec2(24.0, 24.0));
         let toggle = Rect::from_min_max(pos2(head.left() + 4.0, head.top() + 1.0), pos2(help_r.left() - 2.0, head.bottom()));

@@ -20,6 +20,8 @@ export interface Command {
   id: string;
   /** What people see, in plain words ("Next frame"). */
   label: string;
+  /** Words to show in a menu or the palette in place of `label` right now ("Undo Draw stroke"); null falls back to `label`. */
+  liveLabel?: () => string | null;
   /** Groups commands in the palette and keymap list ("Edit", "Timeline", "Tools"). */
   category: string;
   /** Default shortcuts, e.g. `['Mod+Z']`. `Mod` is Ctrl on Windows/Linux and Cmd on macOS. Use `key` names from KeyboardEvent.key, with `Space` for ' '. */
@@ -288,4 +290,13 @@ export function getTool(id: string): Tool | undefined {
 }
 export function allTools(): Tool[] {
   return [...tools.values()].filter((t) => !t.railless).sort((a, b) => (a.order ?? 50) - (b.order ?? 50));
+}
+
+/** The words to show for a command now: what it says about itself this moment, else its label. */
+export function commandLabel(c: Pick<Command, 'label' | 'liveLabel'>): string {
+  try {
+    return c.liveLabel?.() || c.label;
+  } catch {
+    return c.label;
+  }
 }

@@ -461,11 +461,19 @@ impl Shell {
                 None => false,
                 Some(_) => reg.get_command(&c.id).is_some_and(|c| self.enabled(&c)),
             });
+            if found.is_none() && matches!(e, Event::Key { .. }) && self.prefs.sounds && !cfg!(test) {
+                // Undo with nothing left to undo: a soft bonk, so you know the key did land.
+                let undo = keyboard::resolve(&self.keymap, &ev, self.mac, cx, &|c| c.id == "edit.undo" && self.commands.has(&c.id));
+                if undo.is_some() {
+                    crate::app::edit::cue::play(crate::app::edit::cue::Cue::NothingToUndo, self.prefs.sound_volume);
+                }
+            }
             if let Some(c) = found {
                 // A held key repeats only the commands that mean to (stepping, zooming); the rest run once a press.
                 let repeat = matches!(e, Event::Key { repeat: true, .. });
                 let repeats = matches!(self.commands.get(&c.id), Some(Action::Handler(h)) if h.repeats);
-                if !repeat || repeats {
+                let swallowed = matches!(self.commands.get(&c.id), Some(Action::Handler(h)) if h.swallows.as_ref().is_some_and(|f| f(repeat)));
+                if (!repeat || repeats) && !swallowed {
                     self.queue.push(c.id.clone());
                 }
                 taken.push(n);

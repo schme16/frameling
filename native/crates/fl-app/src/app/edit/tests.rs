@@ -70,6 +70,19 @@ impl Rig {
         out.textures_delta.clear();
     }
 
+    /// A frame with exactly these events and nothing let go: a key held down gives repeats only while it stays down.
+    fn frame_held(&mut self, events: Vec<Event>) {
+        let raw = RawInput { screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(1400.0, 900.0))), events, ..Default::default() };
+        let shell = &mut self.shell;
+        let mut out = self.ctx.run_ui(raw, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.begin(&ctx);
+            shell.top_bar(ui);
+            shell.overlays(&ctx);
+        });
+        out.textures_delta.clear();
+    }
+
     fn key(&mut self, key: Key, m: Modifiers) {
         self.frame(vec![press(key, m)]);
     }
@@ -241,4 +254,43 @@ fn a_half_made_shape_is_taken_back_before_the_drawing_and_holds_redo() {
     assert_eq!(pts.0.get(), 0);
     assert_eq!(r.shapes(), ["s1"], "once the points are gone Undo reaches the drawing");
     assert!(r.enabled("edit.redo"));
+}
+
+fn held(key: Key, repeat: bool) -> Event {
+    Event::Key { key, physical_key: Some(key), pressed: true, repeat, modifiers: ctrl() }
+}
+
+fn let_go(key: Key) -> Event {
+    Event::Key { key, physical_key: Some(key), pressed: false, repeat: false, modifiers: ctrl() }
+}
+
+#[test]
+fn holding_undo_through_the_last_point_stops_there() {
+    let mut r = rig("frameling");
+    r.draw("s2");
+    let pts = Rc::new(Points(Cell::new(1)));
+    r.hooks.plug(pts.clone());
+    r.frame_held(vec![held(Key::Z, false)]);
+    assert_eq!(pts.0.get(), 0, "the last point went");
+    // The tools have settled and the shape is empty: the repeats of the held key are dropped.
+    r.hooks.after_frame();
+    for _ in 0..3 {
+        r.frame_held(vec![held(Key::Z, true)]);
+    }
+    assert_eq!(r.shapes().len(), 2, "the held key did not run on into the drawing");
+    // Let go and press again: now it reaches the drawing.
+    r.frame_held(vec![let_go(Key::Z)]);
+    r.frame_held(vec![held(Key::Z, false)]);
+    assert_eq!(r.shapes(), ["s1"]);
+}
+
+#[test]
+fn a_held_undo_with_no_shape_in_hand_goes_on_through_the_drawing() {
+    let mut r = rig("frameling");
+    r.draw("s2");
+    r.draw("s3");
+    r.frame_held(vec![held(Key::Z, false)]);
+    r.hooks.after_frame();
+    r.frame_held(vec![held(Key::Z, true)]);
+    assert_eq!(r.shapes().len(), 1, "both strokes went, one for each press and repeat");
 }
