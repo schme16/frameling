@@ -46,6 +46,10 @@ struct Rig {
 
 impl Rig {
     fn new() -> Rig {
+        Rig::new_with(doc())
+    }
+
+    fn new_with(start: Value) -> Rig {
         let ctx = egui::Context::default();
         fonts::install(&ctx);
         let themes = Themes::from_json(&serde_json::from_str(data::THEMES).unwrap());
@@ -57,7 +61,7 @@ impl Rig {
             choices.register_choice(d);
         }
         panel.set_hub(Hub::new(choices, Queue::new(false)));
-        let mut store = Store::new(doc());
+        let mut store = Store::new(start);
         store.set_ui(fl_doc::store::UiPatch { dirty: Some(false), ..Default::default() });
         let mut rig = Rig { ctx, pal, icons, time: 0.0, panel, store };
         rig.frame(vec![]);
@@ -226,4 +230,107 @@ fn the_pointer_takes_the_shape_todays_css_gives_each_part() {
     assert_eq!(rig.cursor_at(pos2(fx(24.0), RULER_Y)), ResizeHorizontal);
     assert_eq!(rig.cursor_at(pos2(fx(8.0), RULER_Y)), PointingHand);
     assert_eq!(rig.cursor_at(pos2(fx(14.0), row_y(1))), Default);
+}
+
+// ---------------------------------------------------------------- the offer of in-betweens
+
+fn offer_doc() -> Value {
+    let cel = |id: &str, start: u32, len: u32, d: &str| json!({"id": id, "start": start, "length": len, "drawingId": d});
+    let line = |id: &str, x: f64| json!({"id": id, "type": "stroke", "points": [{"x": x, "y": 4, "p": 0.5}, {"x": x + 10.0, "y": 12, "p": 0.6}, {"x": x + 20.0, "y": 6, "p": 0.5}], "color": "#1d1b26", "opacity": 1,
+        "brush": {"size": 4, "thinning": 0.4, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true}});
+    json!({
+        "format": "frameling", "version": 5, "id": "d", "name": "Offer", "width": 320, "height": 240, "fps": 12, "length": 24, "background": "#ffffff", "animated": true,
+        "layers": [{"id": "B", "name": "Front", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [cel("b1", 0, 4, "d1"), cel("b2", 4, 4, "d2")]}],
+        "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": [line("s1", 10.0)]}, "d2": {"id": "d2", "kind": "vector", "shapes": [line("s2", 60.0)]}},
+        "clips": [], "markers": [], "swatches": []
+    })
+}
+
+impl Rig {
+    fn with_doc(doc: Value) -> Rig {
+        let mut rig = Rig::new_with(doc);
+        rig.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("B".into())), ..Default::default() });
+        rig.frame(vec![]);
+        rig
+    }
+
+    fn click(&mut self, p: egui::Pos2) {
+        self.frame(vec![Event::PointerMoved(p)]);
+        self.button(p, true, false);
+        self.button(p, false, false);
+        self.frame(vec![]);
+    }
+}
+
+#[test]
+fn a_click_on_a_held_frame_between_two_keys_offers_in_betweens_there() {
+    let mut rig = Rig::with_doc(offer_doc());
+    assert!(rig.panel.ge.shown.is_none());
+    rig.click(pos2(fx(2.5), row_y(0)));
+    let shown = rig.panel.ge.shown.clone().expect("the offer is on screen");
+    // It sits on the stretch just after the first key, in the middle of its row.
+    assert!(shown.pill.left() > fx(1.0) && shown.pill.left() < fx(2.0), "{:?}", shown.pill);
+    assert!(shown.morph.is_some(), "two plain drawings can morph too");
+    let o = rig.panel.ge.offer.offer.clone().unwrap();
+    assert_eq!((o.start, o.end, o.cel_id.as_str()), (0.0, 3.0, "b1"));
+    // A click on the key itself offers nothing: that is where you draw.
+    rig.click(pos2(fx(0.5), row_y(0)));
+    assert!(rig.panel.ge.shown.is_none());
+}
+
+#[test]
+fn pressing_move_makes_the_in_betweens_and_goes_to_where_you_move_the_symbol() {
+    let mut rig = Rig::with_doc(offer_doc());
+    rig.click(pos2(fx(2.5), row_y(0)));
+    let b = rig.panel.ge.shown.clone().unwrap();
+    rig.click(b.moves.center());
+    assert!(rig.panel.ge.shown.is_none(), "it goes once it is used");
+    assert_eq!(rig.store.undo_label(), Some("Make in-betweens"));
+    let doc = rig.store.doc();
+    assert_eq!(doc["symbols"].as_object().unwrap().len(), 2, "each drawing became a symbol");
+    assert!(list(&list(doc, "layers")[0], "cels")[0].get("tween").is_some());
+    assert_eq!(rig.store.ui().frame, 4.0, "on the end key");
+    assert_eq!(rig.store.ui().selection.len(), 1, "with its symbol picked");
+    // One Undo takes it all back.
+    rig.store.undo();
+    assert!(rig.store.doc().get("symbols").is_none_or(|s| s.as_object().is_some_and(|m| m.is_empty())));
+}
+
+#[test]
+fn pressing_morph_keeps_the_shapes_and_melts_them() {
+    let mut rig = Rig::with_doc(offer_doc());
+    rig.click(pos2(fx(1.5), row_y(0)));
+    let m = rig.panel.ge.shown.clone().unwrap().morph.unwrap();
+    rig.click(m.center());
+    let doc = rig.store.doc();
+    assert!(doc.get("symbols").is_none_or(|s| s.as_object().is_some_and(|m| m.is_empty())), "a morph needs no symbol");
+    assert_eq!(list(&list(doc, "layers")[0], "cels")[0]["tween"]["kind"], "shape");
+}
+
+#[test]
+fn no_thanks_closes_it_and_it_does_not_ask_again_on_that_stretch() {
+    let mut rig = Rig::with_doc(offer_doc());
+    rig.click(pos2(fx(2.5), row_y(0)));
+    let x = rig.panel.ge.shown.clone().unwrap().close.center();
+    rig.click(x);
+    assert!(rig.panel.ge.shown.is_none());
+    rig.click(pos2(fx(3.5), row_y(0)));
+    assert!(rig.panel.ge.shown.is_none(), "it was turned down");
+    assert!(rig.store.doc().get("symbols").is_none(), "and nothing was made");
+}
+
+#[test]
+fn a_drag_takes_the_offer_away_and_playing_does_too() {
+    let mut rig = Rig::with_doc(offer_doc());
+    rig.click(pos2(fx(2.5), row_y(0)));
+    assert!(rig.panel.ge.shown.is_some());
+    // Pressing the key itself (left of the pill) and dragging it somewhere.
+    rig.drag((fx(0.5), row_y(0)), (fx(1.5), row_y(0)), false);
+    assert!(rig.panel.ge.shown.is_none());
+    rig.store.undo();
+    rig.click(pos2(fx(1.5), row_y(0)));
+    assert!(rig.panel.ge.shown.is_some());
+    rig.store.set_ui(fl_doc::store::UiPatch { playing: Some(true), ..Default::default() });
+    rig.frame(vec![]);
+    assert!(rig.panel.ge.shown.is_none());
 }

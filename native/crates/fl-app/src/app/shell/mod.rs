@@ -126,6 +126,9 @@ pub struct Shell {
     zoom: f32,
     queue: Vec<String>,
     space_held: bool,
+    /// Where Copy, Cut and Paste go when a part of the window has its own meaning for them (the timeline's keys): the command it wants run
+    /// in their place, or None. Asked with `edit.copy`, `edit.cut` or `edit.paste`.
+    pub clipboard_route: Option<Rc<dyn Fn(&str) -> Option<&'static str>>>,
     notice: Option<(String, Instant)>,
     mac: bool,
     save_prefs: bool,
@@ -196,6 +199,7 @@ impl Shell {
             zoom: 1.0,
             queue: Vec::new(),
             space_held: false,
+            clipboard_route: None,
             notice: None,
             mac: cfg!(target_os = "macos"),
             save_prefs: false,
@@ -325,7 +329,7 @@ impl Shell {
         // Copying shapes leaves a note on the computer's clipboard too. Ctrl+V only reaches the app when the clipboard holds some text
         // (egui turns it into a Paste event and sends nothing at all when it's empty), so without the note a paste from the keys did
         // nothing after a copy on a clean clipboard.
-        if matches!(id, "edit.copy" | "edit.cut") {
+        if matches!(id, "edit.copy" | "edit.cut" | "timeline.copyKeys" | "timeline.cutKeys") {
             ctx.copy_text(CLIPBOARD_NOTE.to_string());
         }
         ctx.request_repaint();
@@ -467,6 +471,17 @@ impl Shell {
         }
     }
 
+    /// The command a part of the window wants run for a Copy, Cut or Paste (`clipboard_route`).
+    fn routed(&self, e: &Event) -> Option<&'static str> {
+        let id = match e {
+            Event::Copy => "edit.copy",
+            Event::Cut => "edit.cut",
+            Event::Paste(_) => "edit.paste",
+            _ => return None,
+        };
+        self.clipboard_route.as_ref().and_then(|r| r(id))
+    }
+
     /// egui's key events into commands (`dispatchKey`).
     fn read_keys(&mut self, ctx: &Context) {
         // While a shortcut is being recorded in Preferences every key is the recorder's.
@@ -502,6 +517,13 @@ impl Shell {
                 }
                 Event::Key { key, physical_key, pressed: true, modifiers, .. } => Some(keyboard::key_event(*key, *physical_key, *modifiers)),
                 // Ctrl+C, X and V arrive as clipboard events, not as keys: outside a text box they are the Copy, Cut and Paste commands.
+                Event::Copy | Event::Cut | Event::Paste(_) if !typing && self.routed(e).is_some() => {
+                    // The timeline has its own meaning for them while the pointer is over it (copying keys, not shapes).
+                    let cmd = self.routed(e).expect("checked");
+                    self.queue.push(cmd.to_string());
+                    taken.push(n);
+                    continue;
+                }
                 Event::Copy if !typing => Some(clipboard_key("c", "KeyC", self.mac)),
                 Event::Cut if !typing => Some(clipboard_key("x", "KeyX", self.mac)),
                 Event::Paste(_) if !typing => Some(clipboard_key("v", "KeyV", self.mac)),

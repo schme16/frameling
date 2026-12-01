@@ -417,6 +417,24 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
             "layers.unpair",
             Handler::new(move || rs(Box::new(|o| o.unpair_layers(None)))).enabled(on(store, |s| active(s).is_some_and(|l| fl_doc::settle::pairs::pair_of(fl_doc::doc::layers(s.doc()), l).is_some()))),
         );
+        // The other half of a layer, and the Pixels | Vectors switch.
+        {
+            let (st, hub) = (store.clone(), hubp.clone());
+            add("layers.addHalf", Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::add_half(&mut s, &hub) }).enabled(on(store, super::anywhere::can_add_half)));
+            for word in ["pixel", "vector"] {
+                let (st, hub) = (store.clone(), hubp.clone());
+                add(&format!("layers.draw.{word}"), Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::press_side(&mut s, &hub, super::anywhere::side_of(word), None) }).checked(on(store, move |s| crate::app::draw::anywhere::draw_kind_now(s).as_deref() == Some(word))));
+                let (st, hub) = (store.clone(), hubp.clone());
+                add(&format!("layers.go.{word}"), Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::go_to_side(&mut s, &hub, super::anywhere::side_of(word)) }));
+            }
+            let (st, hub) = (store.clone(), hubp.clone());
+            add("layers.draw.swap", Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::swap_side(&mut s, &hub) }));
+            // In-betweens.
+            let (st, hub) = (store.clone(), hubp.clone());
+            add("tween.make", Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::make_tween_asking(&mut s, &hub, None, None) }).enabled(on(store, super::anywhere::can_make_tween)));
+            let (st, hub) = (store.clone(), hubp.clone());
+            add("tween.morph", Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { super::anywhere::make_tween(&mut s, &hub, None, None, fl_doc::tl::symbols_make::TweenKind::Shape); }).enabled(on(store, super::anywhere::can_morph)));
+        }
         let rs = run_say.clone();
         add(
             "layers.deletePair",

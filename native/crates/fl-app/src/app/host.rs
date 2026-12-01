@@ -148,7 +148,8 @@ impl App {
             shell.register_demo(v == "all", |id| log::info!("ran {id}"));
         }
         hand_over(&registry, &mut shell, &store);
-        let draw = crate::app::draw::Draw::new();
+        let mut draw = crate::app::draw::Draw::new();
+        draw.tool_layers = registry.all_tools().iter().map(|t| (t.id.clone(), t.layers.clone())).collect();
         crate::app::draw::commands::register(&mut shell.commands, &store, &shell.prefs_win.choices, &shell.asks, &draw.cmds, &draw.clip_has);
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         let wells = Rc::new(std::cell::Cell::new(false));
@@ -172,6 +173,21 @@ impl App {
         let hub = crate::app::timeline::edit::Hub::new(shell.prefs_win.choices.clone(), shell.asks.clone());
         timeline.borrow_mut().set_hub(hub.clone());
         crate::app::timeline::edit::commands::register(&mut shell.commands, &store, &timeline, &hub);
+        // Copy, Cut and Paste mean the keys while the pointer is over the timeline.
+        {
+            let (tl, hub) = (timeline.clone(), hub.clone());
+            shell.clipboard_route = Some(Rc::new(move |id| {
+                if !tl.try_borrow().map(|p| p.frames_hot).unwrap_or(false) {
+                    return None;
+                }
+                match id {
+                    "edit.copy" => Some("timeline.copyKeys"),
+                    "edit.cut" => Some("timeline.cutKeys"),
+                    "edit.paste" => hub.clip.borrow().is_some().then_some("timeline.pasteKeys"),
+                    _ => None,
+                }
+            }));
+        }
         let mut dock = Dock::new(&shell.registry, shell.dock_pref());
         dock.register_commands(&mut shell);
         // A part with a panel of its own plugs it in here, in place of the placeholder.
@@ -829,6 +845,7 @@ impl App {
 
     /// Tells the drawing tools what the frame's pen events came to, and the canvas what is being drawn.
     fn draw_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        crate::app::draw::anywhere::set_config(crate::app::draw::anywhere::Config { new_pixel_size: self.shell.prefs.new_pixel_size });
         let zoom = self.canvas.zoom();
         let mut store = self.store.borrow_mut();
         {

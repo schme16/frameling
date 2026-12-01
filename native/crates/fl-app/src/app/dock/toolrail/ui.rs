@@ -686,7 +686,9 @@ impl Dock {
     fn paint_switch(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, plan: &Plan, r: Rect, icons: bool, sideways: bool) {
         let pal = &skin.pal;
         let kind = plan.kind.as_deref().unwrap_or("vector");
-        let lit = match kind {
+        // What the next stroke will be: the side you pressed on this layer, or else the layer's own kind.
+        let drawn = if matches!(kind, "pixel" | "vector") { env.store.try_borrow().ok().and_then(|s| crate::app::draw::anywhere::draw_kind_now(&s)) } else { None };
+        let lit = match drawn.as_deref().unwrap_or(kind) {
             "pixel" => Some("pixel"),
             "vector" => Some("vector"),
             _ => None,
@@ -733,7 +735,8 @@ impl Dock {
                 self.tip(ui, &resp, &format!("{word}{}", if on && !plan.layer_name.is_empty() { format!(" \"{}\"", plan.layer_name) } else { String::new() }), Some(&desc), &[]);
             }
             if resp.clicked() && !on {
-                self.go_to_kind(env, side);
+                // Pressing a side says what the next stroke is (it makes the other half when it lands), or goes to that kind's layer.
+                env.shell.request(&format!("layers.draw.{side}"));
             }
         }
     }

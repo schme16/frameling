@@ -9,6 +9,7 @@
 //! drawn from. So an answer never edits the store itself: it leaves a [`Job`], and `Hub::run_pending` does them at a safe moment
 //! (the host calls it every frame, and a command calls it as soon as it has run).
 
+pub mod anywhere;
 pub mod commands;
 pub mod convert;
 pub mod menu;

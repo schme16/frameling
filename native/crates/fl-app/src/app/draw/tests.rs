@@ -713,3 +713,101 @@ fn a_click_on_text_types_into_it_and_the_options_change_the_picked_text() {
     assert!(texts(&run).is_empty());
     assert_eq!(run.store.undo_label(), Some("Convert text to shapes"));
 }
+
+// ---------------------------------------------------------------- draw anywhere: a stroke goes on the kind of layer it writes
+
+fn pair_doc() -> Value {
+    json!({
+        "id": "d", "name": "Pairs", "width": 64, "height": 48, "fps": 12, "length": 8, "background": "#ffffff",
+        "layers": [
+            {"id": "A", "name": "Ink", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 4, "drawingId": "v1"}, {"id": "c2", "start": 4, "length": 4, "drawingId": "v2"}]},
+            {"id": "L", "name": "Locked", "kind": "vector", "visible": true, "locked": true, "opacity": 1, "cels": [{"id": "c3", "start": 0, "length": 8, "drawingId": "v3"}]}
+        ],
+        "drawings": {"v1": {"id": "v1", "kind": "vector", "shapes": []}, "v2": {"id": "v2", "kind": "vector", "shapes": []}, "v3": {"id": "v3", "kind": "vector", "shapes": []}}
+    })
+}
+
+fn press(run: &mut Run, tool: &str, at: f64) {
+    use fl_pen::stream::Out;
+    let p = text_pointer(at, at, 1000.0);
+    let (mut cx, draw) = run.cx(1.0);
+    draw.apply(&[Out::Down { ptr: p, tool: tool.into(), restore: None, pick: false, right_click: false, filtered: false, meaning: None }], &mut cx);
+    run.hints.append(&mut run.draw.hints);
+    run.says.append(&mut run.draw.says);
+}
+
+fn anywhere_run() -> Run {
+    let mut run = Run::new(&pair_doc());
+    fl_doc::settle::add_app_settlers(&mut run.store);
+    for (t, l) in [("brush", vec!["vector", "pixel"]), ("shade", vec!["pixel"]), ("eraser", vec!["vector", "pixel"])] {
+        run.draw.tool_layers.insert(t.into(), l.into_iter().map(String::from).collect());
+    }
+    anywhere::forget_told();
+    anywhere::with_intent(|i| i.clear());
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("A".into())), ..Default::default() });
+    run
+}
+
+fn layer_kinds(run: &Run) -> Vec<String> {
+    list(run.store.doc(), "layers").iter().map(|l| format!("{}:{}", fl_doc::jv::s_or_empty(l, "name"), fl_doc::jv::s_or_empty(l, "kind"))).collect()
+}
+
+#[test]
+fn a_stroke_for_the_other_kind_makes_the_other_half_and_goes_on_it() {
+    use fl_doc::tl::anywhere::Side;
+    let mut run = anywhere_run();
+    // Pressing Pixels says what the next stroke is; nothing moves yet.
+    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("A")));
+    assert_eq!(layer_kinds(&run).len(), 2);
+    press(&mut run, "brush", 10.0);
+    assert_eq!(layer_kinds(&run), ["Ink:vector", "Ink (pixels):pixel", "Locked:vector"]);
+    let made = fl_doc::jv::s_or_empty(&list(run.store.doc(), "layers")[1], "id").to_string();
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some(made.as_str()), "you are on it");
+    // The first time a stroke makes a layer, it says so, and what Undo will do.
+    assert_eq!(run.says.len(), 1);
+    assert!(run.says[0].contains("Ink (pixels)") && run.says[0].contains("Its squares are 8 wide"), "{:?}", run.says);
+    // The side you pressed was for that one stroke, so it is spent.
+    anywhere::with_intent(|i| assert!(i.for_layer(Some("A")).is_none(), "the intent is spent"));
+}
+
+#[test]
+fn a_tool_that_only_draws_pixels_goes_to_the_pixel_half_and_a_second_press_stays_there() {
+    let mut run = anywhere_run();
+    press(&mut run, "shade", 10.0);
+    assert_eq!(layer_kinds(&run)[1], "Ink (pixels):pixel");
+    let n = layer_kinds(&run).len();
+    press(&mut run, "shade", 20.0);
+    // The first press drew nothing, so the layer it made is taken back before the next one starts, and made again: one layer, not two.
+    assert_eq!(layer_kinds(&run).len(), n);
+}
+
+#[test]
+fn a_tool_that_works_on_what_is_there_never_makes_a_layer() {
+    let mut run = anywhere_run();
+    press(&mut run, "eraser", 10.0);
+    press(&mut run, "brush", 10.0);
+    assert_eq!(layer_kinds(&run).len(), 2, "no side was pressed, the brush draws vectors on a vector layer");
+}
+
+#[test]
+fn a_locked_layer_refuses_and_changes_nothing() {
+    use fl_doc::tl::anywhere::Side;
+    let mut run = anywhere_run();
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("L".into())), ..Default::default() });
+    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("L")));
+    let before = run.store.doc().clone();
+    press(&mut run, "brush", 10.0);
+    assert_eq!(*run.store.doc(), before);
+    assert_eq!(run.hints, ["This layer is locked. Unlock it in the timeline to draw on it."]);
+}
+
+#[test]
+fn someone_who_said_dont_make_layers_for_me_is_given_the_reason_and_no_layer() {
+    use fl_doc::tl::anywhere::Side;
+    let mut run = anywhere_run();
+    run.choices.set_choice("toggle.makeLayer", Some("tell"));
+    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("A")));
+    press(&mut run, "brush", 10.0);
+    assert_eq!(layer_kinds(&run).len(), 2);
+    assert!(run.hints[0].starts_with("There is no pixel layer next to \"Ink\" yet."), "{:?}", run.hints);
+}

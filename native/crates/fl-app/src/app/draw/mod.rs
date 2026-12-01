@@ -13,6 +13,7 @@
 //! `dab/` is the pixel brush: the Brush on a pixel layer, and `pixel-brush`, drawn by the dab engine (`fl-dab`). Left for later waves: the pixel pencil, mirror drawing, Hold to
 //! tidy, the pencil's clean line, gradient wells, the magnetic lasso, and the tips and effects that need the dry media.
 
+pub mod anywhere;
 pub mod bucket;
 pub mod clip;
 pub mod cut;
@@ -225,6 +226,8 @@ pub struct Draw {
     pub says: Vec<String>,
     /// Panels to bring up (by id), after a repeat is made.
     pub requests: Vec<String>,
+    /// The kinds of layer each tool works on, by tool id (the registry's), for a stroke to find the layer it goes on.
+    pub tool_layers: std::collections::HashMap<String, Vec<String>>,
     /// Something changed that the picture of the stroke needs drawing again for.
     pub live_changed: bool,
     /// The pixel brush in hand, and its stroke while the pen is down.
@@ -281,6 +284,7 @@ impl Default for Draw {
             hints: Vec::new(),
             says: Vec::new(),
             requests: Vec::new(),
+            tool_layers: Default::default(),
             live_changed: false,
             dab: dab::Dab::default(),
             text: text::TextState::default(),
@@ -348,7 +352,10 @@ impl Draw {
                 // A right-click in the Pixel workspace paints with Back for that one stroke (Back stands in for Paint, and goes back after).
                 self.px.swapped = *right_click && self.px.opts.paint_wells && self.pixel_swap(tool, cx);
                 if let Some(t) = Tool::of(tool) {
-                    self.down(t, ptr, cx);
+                    // A stroke goes on the layer of the kind it writes: the other half of the pair, made when it is not there.
+                    if self.begin_stroke(tool, cx) {
+                        self.down(t, ptr, cx);
+                    }
                 }
             }
             Out::Move { ptr, .. } => {
@@ -371,6 +378,23 @@ impl Draw {
             }
             Out::Hover { ptr, .. } => self.hover_to(ptr, cx),
             _ => {}
+        }
+    }
+
+    /// `beginStroke`: moves you to the layer the stroke should go on, making it first when it is not there. False when the stroke can't go
+    /// ahead, with the reason said where the pen is.
+    fn begin_stroke(&mut self, tool: &str, cx: &mut Cx) -> bool {
+        let Some(layers) = self.tool_layers.get(tool) else { return true };
+        let begun = anywhere::begin_stroke(cx.store, cx.choices, tool, layers);
+        for s in begun.says {
+            self.says.push(s.text);
+        }
+        match begun.refused {
+            Some(why) => {
+                self.hints.push(why);
+                false
+            }
+            None => true,
         }
     }
 
