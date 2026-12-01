@@ -11,6 +11,7 @@ pub mod dialog;
 pub mod job;
 mod more;
 mod third;
+pub mod tileset;
 
 #[cfg(test)]
 mod tests;
@@ -106,6 +107,8 @@ pub struct Export {
     slow: u32,
     /// Quill, standing still beside the bar while the worker runs (his moving comes with the dialogue phase).
     quill: crate::app::files::quill::Quill,
+    /// File > Export tileset...
+    tileset: tileset::TilesetExport,
 }
 
 impl Export {
@@ -123,7 +126,8 @@ impl Export {
     }
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
-        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default() }
+        let tileset = tileset::TilesetExport::new(ctx, store.clone());
+        Export { shared: Rc::new(Shared::default()), store, stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
@@ -138,6 +142,7 @@ impl Export {
             let cmd = Cmd::Format(format);
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
         }
+        self.tileset.register(shell);
     }
 
     /// Opens the window on a document of its own, such as one artboard or every artboard joined into one film.
@@ -157,6 +162,10 @@ impl Export {
 
     /// For pictures of the window (`--show export` or `--show export:gif`): opens it, with that format picked.
     pub fn show_named(&mut self, name: &str) {
+        if name.starts_with("exporttileset") {
+            self.tileset.show_named();
+            return;
+        }
         self.demo = name.split_once(':').map(|(_, f)| f.to_string());
         self.demo_wait = 20;
         self.shared.cmds.borrow_mut().push(Cmd::Open);
@@ -311,6 +320,7 @@ impl Export {
             }
             self.start_copy(matches!(c, Cmd::Again));
         }
+        self.tileset.show(ctx, shell);
         let pal = shell.palette().clone();
         let look = shell.look();
         match std::mem::replace(&mut self.stage, Stage::Idle) {
