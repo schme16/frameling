@@ -16,7 +16,7 @@ use crate::app::shell::pointer::{Pointer, PointerExt};
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::shell::theme::font;
-use crate::app::shell::widgets::{layout, themed_scroll, with_alpha};
+use crate::app::shell::widgets::{layout, self_sized_scroll, with_alpha};
 use egui::{pos2, vec2, Align2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::colour::{self as c, Picker};
 use fl_doc::store::{Store, UiPatch};
@@ -88,7 +88,7 @@ impl Panel for ColoursPanel {
         let before = self.height;
         let mut used = 0.0;
         let pal = cx.pal.clone();
-        themed_scroll(ui, &pal, "colours-scroll", |ui| {
+        self_sized_scroll(ui, &pal, "colours-scroll", |ui| {
             let top = ui.cursor().top();
             egui::Frame::NONE.inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| {
                 let skin = Skin::new(&pal, cx.look);
@@ -96,6 +96,8 @@ impl Panel for ColoursPanel {
             });
             used = ui.min_rect().bottom() - top;
         });
+        // Whole pixels, and only a real change: half a pixel of noise would ask for a frame for ever.
+        let used = used.ceil();
         if used > 0.0 && (used - before).abs() > 0.5 {
             self.height = used;
             ui.ctx().request_repaint();

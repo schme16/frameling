@@ -96,7 +96,7 @@ impl GpuRenderer {
                     Paint::Gradient { gradient, transform } => sc.fill(*rule, shift, &Brush::Gradient(gradient.clone()), *transform, &**path),
                     Paint::Picture(p) => sc.fill(*rule, shift, &Brush::Image(image_brush(p.image.clone())), Some(Affine::translate((p.x as f64, p.y as f64))), &**path),
                 },
-                Item::Op(Op::Image { image, transform }) => {
+                Item::Op(Op::Image { image, transform, smooth }) => {
                     let mut rect = kurbo::BezPath::new();
                     for (k, p) in crate::pixels::image_quad(image, transform).into_iter().enumerate() {
                         if k == 0 {
@@ -108,7 +108,7 @@ impl GpuRenderer {
                     rect.close_path();
                     // A big pixel layer is drawn from the texture the card keeps for it.
                     let picture = layers.get(&(Arc::as_ptr(&image.rgba) as usize)).unwrap_or(&image.image);
-                    let brush = ImageBrush { image: picture.clone(), sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 } };
+                    let brush = ImageBrush { image: picture.clone(), sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: if *smooth { ImageQuality::Medium } else { ImageQuality::Low }, alpha: 1.0 } };
                     sc.fill(Fill::NonZero, shift, &Brush::Image(brush), Some(*transform), &rect);
                 }
                 Item::Op(Op::PushLayer { clip, blend, alpha }) => match clip {

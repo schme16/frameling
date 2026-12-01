@@ -104,15 +104,29 @@ pub fn shadow_shape(rect: Rect, rounding: f32, d: &super::theme::Drop) -> Shape 
 /// thumb in the line colour on no track, a little brighter under the pointer. egui reads the bar's colours from the widget
 /// colours, so they are set for this area only.
 pub fn themed_scroll<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
-    themed_scroll_in(ui, pal, id, None, add)
+    themed_scroll_in(ui, pal, id, Fit::Fill, add)
+}
+
+/// A panel body whose section is exactly as tall as the body (it measures itself and the dock gives it that much): a clip with no bar.
+/// A bar here would take its width from the rows, the rows would wrap differently without it, and the measured height would flip back
+/// and forth every frame, so the panel shuddered. The Properties column scrolls, not this.
+pub fn self_sized_scroll<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+    themed_scroll_in(ui, pal, id, Fit::Whole, add)
 }
 
 /// The same, as tall as its rows and no taller than `max_height`: a pop-up menu that scrolls only when the window hasn't room for it.
 pub fn themed_scroll_fit<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, max_height: f32, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
-    themed_scroll_in(ui, pal, id, Some(max_height), add)
+    themed_scroll_in(ui, pal, id, Fit::UpTo(max_height), add)
 }
 
-fn themed_scroll_in<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, fit: Option<f32>, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
+enum Fit {
+    Fill,
+    UpTo(f32),
+    /// As tall as its rows already, so it never scrolls and has no bar.
+    Whole,
+}
+
+fn themed_scroll_in<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Hash + std::fmt::Debug, fit: Fit, add: impl FnOnce(&mut egui::Ui) -> R) -> egui::scroll_area::ScrollAreaOutput<R> {
     ui.scope(|ui| {
         let s = ui.style_mut();
         s.spacing.scroll = egui::style::ScrollStyle { bar_width: 8.0, bar_inner_margin: 2.0, bar_outer_margin: 0.0, handle_min_length: 28.0, ..egui::style::ScrollStyle::solid() };
@@ -124,8 +138,9 @@ fn themed_scroll_in<R>(ui: &mut egui::Ui, pal: &Palette, id: impl std::hash::Has
             w.corner_radius = egui::CornerRadius::same(4);
         }
         match fit {
-            Some(h) => egui::ScrollArea::vertical().id_salt(id).max_height(h).auto_shrink([true, true]).show(ui, add),
-            None => egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, add),
+            Fit::UpTo(h) => egui::ScrollArea::vertical().id_salt(id).max_height(h).auto_shrink([true, true]).show(ui, add),
+            Fit::Fill => egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show(ui, add),
+            Fit::Whole => egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden).show(ui, add),
         }
     })
     .inner
@@ -169,6 +184,39 @@ mod scroll_tests {
         assert!(bar_drawn(false));
         // A row as wide as the whole box hides the bar in egui; the menu's rows take the room the bar leaves instead.
         assert!(!bar_drawn(true));
+    }
+
+    /// The width a body is given inside a 200 tall box when its rows add up to `rows` tall, after a few frames.
+    fn body_width(self_sized: bool, rows: f32) -> f32 {
+        let ctx = egui::Context::default();
+        let pal = Palette::from_theme(&super::super::theme::Themes::from_json(&serde_json::from_str(super::super::data::THEMES).unwrap()).list[0]);
+        let mut width = 0.0;
+        for i in 0..6 {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0))), time: Some(i as f64 * 0.5), ..Default::default() };
+            let mut out = ctx.run_ui(raw, |ui| {
+                let inner = Rect::from_min_size(pos2(100.0, 50.0), vec2(300.0, 200.0));
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+                let body = |ui: &mut egui::Ui| {
+                    width = ui.available_width();
+                    ui.allocate_exact_size(vec2(10.0, rows), egui::Sense::hover());
+                };
+                if self_sized {
+                    self_sized_scroll(&mut child, &pal, "s", body);
+                } else {
+                    themed_scroll(&mut child, &pal, "s", body);
+                }
+            });
+            out.textures_delta.clear();
+        }
+        width
+    }
+
+    #[test]
+    fn a_self_sized_body_keeps_its_width_whether_or_not_it_overflows() {
+        // The ordinary bar takes width from a body that is too tall, so rows that wrap on width change height as the bar comes and
+        // goes; a self-sized panel measuring its own height would then never settle.
+        assert!(body_width(false, 400.0) < body_width(false, 100.0), "the ordinary bar takes room");
+        assert_eq!(body_width(true, 400.0), body_width(true, 100.0));
     }
 }
 

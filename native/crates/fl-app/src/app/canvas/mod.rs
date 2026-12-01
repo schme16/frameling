@@ -22,6 +22,7 @@ pub mod surface;
 pub mod turn;
 pub mod view;
 pub mod wheel;
+pub mod zoom_hold;
 
 #[cfg(test)]
 mod testutil;
@@ -40,6 +41,7 @@ use std::rc::Rc;
 use surface::Surface;
 use turn::{box_offset, drag_angle, flipped, is_turned, turn_angle_for, turn_box, turned_by, unturn_vector, window_to_box, Turn, NO_TURN};
 use view::{zoom_about, Pt, View};
+use zoom_hold::ZoomHold;
 use wheel::{alt_press_moved, AltPress, NotchLearner, SpaceTap, WheelCtrl, WheelEventLike, WheelIntent, WheelLike, WheelMode, WheelStream, ZoomSpeed};
 
 /// A drag that is in progress.
@@ -110,6 +112,9 @@ pub struct CanvasView {
     pub unsupported: Vec<String>,
     /// Paper tooth pictures were put off to a later frame (`fl_render::tooth`), so the picture is drawn again until they are sharp.
     tooth_settling: bool,
+    /// While the zoom moves and the sharp pictures catch up, the whole overview stays up and is swapped for the sharp pictures in one
+    /// frame (`fl_render::tooth::set_hold`), so lines do not pop in a few at a time.
+    zoom_hold: ZoomHold,
     /// Show the drawing times in the corner.
     pub stats_visible: bool,
     /// The clip picked in the timeline: playing, and First and Last frame, keep to it. The host sets it each frame.
@@ -186,6 +191,7 @@ impl CanvasView {
             wants_open: false,
             unsupported: Vec::new(),
             tooth_settling: false,
+            zoom_hold: ZoomHold::default(),
             stats_visible: false,
             clip_id: None,
             shared: Rc::new(Shared::default()),
@@ -672,6 +678,7 @@ impl CanvasView {
         let _p = crate::app::prof::span("picture.rebuild");
         let t0 = std::time::Instant::now();
         let ui = store.ui();
+        self.zoom_hold.begin(ui.zoom, (self.turn.angle.to_bits(), self.turn.flip), self.now_ms);
         let frame = CanvasFrame {
             doc: self.erased_doc.as_ref().unwrap_or_else(|| store.doc()),
             blobs: &store.blobs,
@@ -692,10 +699,11 @@ impl CanvasView {
             },
         };
         let scene = build_canvas_scene(&frame);
+        self.zoom_hold.end();
         self.stats.scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.stats.ops = scene.ops.len();
         self.unsupported = scene.unsupported.iter().cloned().collect();
-        self.tooth_settling = fl_render::tooth::take_pending() > 0;
+        self.tooth_settling = self.zoom_hold.after(fl_render::tooth::take_pending(), fl_render::tooth::take_held());
         match surface.draw(&scene) {
             Ok(id) => {
                 self.stats.draw_ms = surface.last_ms;

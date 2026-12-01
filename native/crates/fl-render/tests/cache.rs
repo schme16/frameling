@@ -11,7 +11,7 @@ fn ops(scene: &fl_render::Scene) -> String {
     let mut out = String::new();
     for op in &scene.ops {
         match op {
-            fl_render::Op::Image { image, transform } => out += &format!("Image {}x{} {} {:?}\n", image.width, image.height, image.rgba.iter().map(|b| *b as u64).sum::<u64>(), transform),
+            fl_render::Op::Image { image, transform, .. } => out += &format!("Image {}x{} {} {:?}\n", image.width, image.height, image.rgba.iter().map(|b| *b as u64).sum::<u64>(), transform),
             fl_render::Op::Fill { path, rule, paint: fl_render::Paint::Picture(p) } => out += &format!("Fill {path:?} {rule:?} Picture {} {} {}x{} {}\n", p.x, p.y, p.width, p.height, p.rgba.iter().map(|b| *b as u64).sum::<u64>()),
             other => out += &format!("{other:?}\n"),
         }
