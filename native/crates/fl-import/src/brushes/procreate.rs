@@ -1,0 +1,1206 @@
+//! Procreate brushes: a .brush (one brush) and a .brushset (many) (`src/brushes/import/procreate.ts`). Each brush is a zip holding
+//! `Brush.archive` (the settings, an Apple keyed archive: see bplist.rs), `Shape.png` (the tip), sometimes `Grain.png` (the paper),
+//! `QuickLook/Thumbnail.png` (Procreate's own picture of a stroke) and, for a dual brush, a `Sub01` folder. A set is a zip of one such
+//! folder per brush with a list, `brushset.plist`, for the set's name and the order.
+//!
+//! Read from real free files (a CC0 pack and an MIT repo), from notes others published about the format (topsd's, CC BY 4.0) and
+//! from Procreate's own handbook for what each setting is called. Not from any code with a copyleft licence. Procreate does not
+//! publish the format, so what a number means on screen was settled by laying a stroke drawn here beside Procreate's own thumbnail
+//! of the same brush. Anything that could not be mapped honestly is left out with a note, never guessed at silently.
+
+use super::bplist::{Dict, PlistValue, parse_plist, unarchive};
+use super::krita::decode_tip_png;
+use super::stand_in::{StandInTip, canvas_paper, charcoal_paper, fibre_paper, pastel_paper, splatter_paper, stand_in_tip};
+use super::tip::{Tip, tip_from};
+use super::types::{BrushProblem, Format, ImportResult, ImportedBrush, R, plural, problem};
+use super::zip::{Zip, ZipItem, open_zip};
+use super::{Route, clean, stamp_json};
+use fl_dab::curve::clean_curve;
+use fl_dab::js_round;
+use fl_dab::packed::packed_data;
+use fl_dab::stamp::{MAX_SOFT_STAMP, PixelStamp};
+use regex::Regex;
+use serde_json::{Map, Value, json};
+use std::sync::OnceLock;
+
+/// The most one brush's settings may unpack to (the biggest real ones are about 10 KB).
+const MAX_ARCHIVE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_PICTURE_BYTES: usize = 32 * 1024 * 1024;
+const MAX_LIST_BYTES: usize = 4 * 1024 * 1024;
+/// Tip and grain pixels a whole file may decode: a set of full size tips stops here, with a note, not after a minute of work.
+const MAX_PIXEL_BUDGET: i64 = 256 * 1024 * 1024;
+
+/// How big a brush comes in when there is nothing better to go on: 1 is a hundred pixels.
+pub const PIXELS_PER_SIZE: f64 = 100.0;
+/// The widest a brush comes in at, whatever its stroke picture shows.
+const MAX_SIZE: f64 = 300.0;
+
+const TIP_GAMMA: f64 = 2.2;
+pub const TIP_HAZE: f64 = 0.4;
+const HALO_MIN: f64 = 1.15;
+const HALO_MIN_SIZE: f64 = 40.0;
+/// A tip under this share covered (cells with over a tenth of paint) is a few specks on empty paper.
+pub const SPECKLED_UNDER: f64 = 0.1;
+
+/// The width of the picture most files carry. Procreate draws every brush's picture on one preview canvas and shrinks it to the
+/// file's picture, so a narrower picture (22 files have one 327 wide) shows a brush that many times smaller. Sizes and lengths here
+/// are in pixels of a picture this wide, whatever the file's own picture is.
+pub const PREVIEW_WIDTH: f64 = 1060.0;
+/// How many pixels of a 1060 wide picture one pixel of a picture `width` wide is.
+fn preview_scale(width: usize) -> f64 {
+    PREVIEW_WIDTH / width.max(1) as f64
+}
+/// How long a taper of 1 is, in pixels of that picture: half its width.
+const TAPER_PIXELS: f64 = 530.0;
+/// A taper's fade counts only for a taper whose size is under this.
+const TAPER_FADE_MAX: f64 = 0.95;
+const JITTER_THROW: f64 = 0.19;
+/// The smallest a brush comes in at: a hairline, one pixel across (1px, Line and Sketch brush are one or two pixel lines in Procreate).
+const MIN_SIZE: f64 = 1.0;
+const SHALLOW_GRAIN: f64 = 0.25;
+const GRIT_HOLD: f64 = 0.12;
+const MAX_ROUTES: usize = 16;
+
+fn tip_light() -> &'static (Vec<f64>, Vec<f64>) {
+    static L: OnceLock<(Vec<f64>, Vec<f64>)> = OnceLock::new();
+    L.get_or_init(|| {
+        let light: Vec<f64> = (0..256).map(|v| 255.0 * libm::pow(v as f64 / 255.0, TIP_GAMMA)).collect();
+        let haze = light.iter().enumerate().map(|(i, v)| v.max(255.0 * TIP_HAZE * (i as f64 / 255.0))).collect();
+        (light, haze)
+    })
+}
+
+fn throw_of(jitter: f64) -> f64 {
+    JITTER_THROW * libm::pow(jitter, 1.5)
+}
+
+/// True for a tip that is mostly empty, a scatter of specks (see SPECKLED_UNDER).
+pub fn speckled(st: &PixelStamp) -> bool {
+    let strong: Vec<bool> = st.colours.iter().map(|h| (if h.len() > 7 { u32::from_str_radix(h.get(7..9).unwrap_or("ff"), 16).unwrap_or(0) } else { 255 }) > 25).collect();
+    let n = st.cells.iter().filter(|c| **c > 0 && strong[**c as usize - 1]).count();
+    !st.cells.is_empty() && (n as f64 / st.cells.len() as f64) < SPECKLED_UNDER
+}
+
+/// How far the tip's farthest visible cell is from its centre, as a share of half its longer side.
+pub fn reach_of(st: &PixelStamp) -> f64 {
+    let cx = (st.w as f64 - 1.0) / 2.0;
+    let cy = (st.h as f64 - 1.0) / 2.0;
+    let mut far = 0f64;
+    for y in 0..st.h {
+        for x in 0..st.w {
+            if st.cells[y * st.w + x] != 0 {
+                far = far.max(fl_dab::hypot(x as f64 - cx, y as f64 - cy));
+            }
+        }
+    }
+    far / 0.5f64.max((st.w.max(st.h) as f64 - 1.0) / 2.0)
+}
+
+// ---------------------------------------------------------------- papers
+
+/// What the files name for a paper, and which paper Frameling draws for it.
+struct StandIn {
+    words: Regex,
+    paper: &'static str,
+    crisp: bool,
+    fibre: bool,
+    make: Option<fn() -> Value>,
+    scale: Option<f64>,
+    hold: Option<f64>,
+    grit: bool,
+    share: f64,
+    what: &'static str,
+}
+
+fn stand_ins() -> &'static Vec<StandIn> {
+    static S: OnceLock<Vec<StandIn>> = OnceLock::new();
+    S.get_or_init(|| {
+        let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
+        vec![
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: None, hold: Some(0.05), grit: true, share: 0.9, what: "a gritty paper drawn to look like charcoal paper" },
+            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper" },
+            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper" },
+            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave" },
+            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper" },
+            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper" },
+            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave" },
+        ]
+    })
+}
+
+fn blank_grain() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new("(?i)blank").unwrap())
+}
+
+/// The stand in for a named paper. A crisp one is only for a brush that does not filter its paper.
+fn stand_in_for(s: &Settings, name: &str) -> Option<&'static StandIn> {
+    let filtered = s.bool("textureFilter");
+    stand_ins().iter().find(|g| g.words.is_match(name) && !(g.crisp && filtered))
+}
+
+/// Whether the brush's named paper is a soft one (pastel, watercolour), which is the kind that gets the blotch tip's soft edge.
+fn on_soft_paper(s: &Settings) -> bool {
+    let name = s.str("bundledGrainPath").unwrap_or("");
+    stand_ins().iter().find(|g| g.words.is_match(name)).is_some_and(|g| g.fibre)
+}
+
+/// The last part of a path, whichever slash it uses.
+fn base(p: &str) -> &str {
+    &p[p.rfind(['/', '\\']).map(|i| i + 1).unwrap_or(0)..]
+}
+
+// ---------------------------------------------------------------- the settings
+
+pub struct Settings<'a> {
+    d: &'a Dict,
+}
+
+impl Settings<'_> {
+    fn num(&self, k: &str, fallback: f64) -> f64 {
+        match self.d.get(k) {
+            Some(PlistValue::Num(v)) if v.is_finite() => *v,
+            _ => fallback,
+        }
+    }
+    /// A number only when the file really has one.
+    fn has(&self, k: &str) -> bool {
+        matches!(self.d.get(k), Some(PlistValue::Num(_)))
+    }
+    fn bool(&self, k: &str) -> bool {
+        matches!(self.d.get(k), Some(PlistValue::Bool(true)))
+    }
+    fn str(&self, k: &str) -> Option<&str> {
+        match self.d.get(k) {
+            Some(PlistValue::Str(s)) if !s.is_empty() => Some(s),
+            _ => None,
+        }
+    }
+    /// A pen curve (`{ points: ["{0.0, 0.0}", ...] }`) as points, or None when it is not one or not there.
+    fn curve(&self, k: &str) -> Option<Vec<[f64; 2]>> {
+        let PlistValue::Dict(d) = self.d.get(k)? else { return None };
+        let PlistValue::Array(pts) = d.get("points")? else { return None };
+        let mut out = Vec::new();
+        for p in pts.iter().take(64) {
+            let PlistValue::Str(p) = p else { continue };
+            if let Some(q) = point_of(p) {
+                out.push(q);
+            }
+        }
+        if out.len() >= 2 { Some(out) } else { None }
+    }
+}
+
+/// `{x, y}` as two numbers.
+fn point_of(p: &str) -> Option<[f64; 2]> {
+    let inner = p.trim().strip_prefix('{')?.strip_suffix('}')?;
+    let mut parts = inner.split(',');
+    let (a, b) = (parts.next()?.trim(), parts.next()?.trim());
+    if parts.next().is_some() {
+        return None;
+    }
+    let ok = |t: &str| !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'e' | b'E' | b'+' | b'-'));
+    if !ok(a) || !ok(b) {
+        return None;
+    }
+    let (x, y) = (a.parse::<f64>().ok()?, b.parse::<f64>().ok()?);
+    (x.is_finite() && y.is_finite()).then_some([x, y])
+}
+
+/// The settings of a brush's `Brush.archive`. A `BrushProblem` when it is not a Procreate brush's.
+fn settings_dict(bytes: &[u8]) -> R<Dict> {
+    let root = unarchive(&parse_plist(bytes)?)?;
+    let not = || problem("That does not look like a Procreate brush: the settings in it are not in the shape Procreate keeps them.");
+    let Some(PlistValue::Dict(d)) = root else { return not() };
+    // A brush has at least a size or a name and says its class; anything else is some other keyed archive.
+    if !matches!(d.get("$classname"), Some(PlistValue::Str(s)) if s == "SilicaBrush") && !d.has("paintSize") && !d.has("plotSpacing") {
+        return problem("That does not look like a Procreate brush: it has none of the settings a brush has.");
+    }
+    Ok(d)
+}
+
+// ---------------------------------------------------------------- pictures
+
+#[derive(Default)]
+pub struct Pictures {
+    pub shape: Option<Vec<u8>>,
+    pub grain: Option<Vec<u8>>,
+    /// Procreate's own picture of a stroke with this brush (`QuickLook/Thumbnail.png`), when the file carries one.
+    pub thumb: Option<Vec<u8>>,
+    /// The brush has a second brush inside it (a dual brush).
+    pub sub: bool,
+    /// The dual brush's own `Sub01/Brush.archive`, `Sub01/Shape.png` and why they could not be read, when the file has them.
+    pub sub_archive: Option<Vec<u8>>,
+    pub sub_shape: Option<Vec<u8>>,
+    pub sub_problem: Option<String>,
+}
+
+/// Spends the file's pixel budget; a plain message when it is gone.
+pub struct Budget {
+    left: i64,
+}
+impl Default for Budget {
+    fn default() -> Budget {
+        Budget { left: MAX_PIXEL_BUDGET }
+    }
+}
+impl Budget {
+    pub fn spend(&mut self, px: usize) -> R<()> {
+        self.left -= px as i64;
+        if self.left < 0 {
+            return problem("That file has more tip pictures than Frameling will open at once.");
+        }
+        Ok(())
+    }
+}
+
+enum Shaped {
+    Solid,
+    Tip { w: usize, h: usize, tip: Tip, hazy: Option<Tip>, halo: f64 },
+}
+
+/// In Procreate's tip white paints. `inverted` flips it, as the brush's own flag does.
+fn shape_tip(png: &[u8], inverted: bool, budget: &mut Budget) -> R<Shaped> {
+    let (w, h, px) = decode_tip_png(png)?;
+    budget.spend(w * h)?;
+    let lum = |i: usize| ((px[i] as u32 * 77 + px[i + 1] as u32 * 151 + px[i + 2] as u32 * 28) >> 8) as usize;
+    let (light, haze) = tip_light();
+    let paint_with = |table: &[f64], i: usize| -> f64 { (table[if inverted { 255 - lum(i) } else { lum(i) }] * px[i + 3] as f64) / 255.0 };
+    // A tip that is white all over (some brushes paint with a plain square) is a square, not a picture of one.
+    let mut weakest = 255f64;
+    let mut i = 0;
+    while i < px.len() && weakest > 250.0 {
+        weakest = weakest.min(paint_with(light, i));
+        i += 4;
+    }
+    if weakest > 250.0 {
+        return Ok(Shaped::Solid);
+    }
+    let mut read_plain = |x: usize, y: usize, out: &mut [f64; 4]| *out = [0.0, 0.0, 0.0, paint_with(light, (y * w + x) * 4)];
+    let plain = tip_from(w, h, &mut read_plain, false, MAX_SOFT_STAMP)?;
+    // Does the faint speckle add a halo? Then keep it, and say how much further out the tip now reaches.
+    let mut read_hazy = |x: usize, y: usize, out: &mut [f64; 4]| *out = [0.0, 0.0, 0.0, paint_with(haze, (y * w + x) * 4)];
+    let hazy = tip_from(w, h, &mut read_hazy, false, MAX_SOFT_STAMP)?;
+    let halo = reach_of(&hazy.stamp) / 0.01f64.max(reach_of(&plain.stamp));
+    Ok(Shaped::Tip { w, h, tip: plain, hazy: if halo >= HALO_MIN { Some(hazy) } else { None }, halo })
+}
+
+/// How wide one dab is in Procreate's own picture of the stroke, in pixels, or None when the picture cannot say.
+fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ran: &mut usize, picture_w: &mut usize, filled: &mut bool) -> R<Option<f64>> {
+    let (w, h, px) = decode_tip_png(png)?;
+    budget.spend(w * h)?;
+    if w < 8 || h < 8 {
+        return Ok(None);
+    }
+    let mut runs: Vec<usize> = Vec::new();
+    // Columns whose paint reaches both the top and the bottom edge of the picture.
+    let mut reaching = 0usize;
+    for x in 0..w {
+        let (mut best, mut run) = (0usize, 0usize);
+        let (mut first, mut last) = (-1i64, -1i64);
+        for y in 0..h {
+            if px[(y * w + x) * 4 + 3] > 12 {
+                run += 1;
+                best = best.max(run);
+                if first < 0 {
+                    first = y as i64;
+                }
+                last = y as i64;
+            } else {
+                run = 0;
+            }
+        }
+        // A brush that throws its dabs off the line draws a cloud: there the longest unbroken run is one speck, so the
+        // whole reach of the cloud is measured instead, and the caller takes the throw back off it.
+        if first >= 0 && first <= 1 && last >= h as i64 - 2 {
+            reaching += 1;
+        }
+        if best > 0 {
+            runs.push(if thrown { (last - first + 1) as usize } else { best });
+        }
+    }
+    if runs.len() < 8 {
+        return Ok(None);
+    }
+    *ran = runs.len();
+    *picture_w = w;
+    runs.sort_unstable();
+    // A long thin tip that turns along the line is cut on the slant by most columns, which reads it thicker than it is: there the middle column is the fair one.
+    let wide = runs[(runs.len() as f64 * if slanted { 0.5 } else { 0.9 }).floor() as usize];
+    // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is, only that it is
+    // at least as tall as the picture, so that is what comes back (Flat Paint Hatcher and the stipplers draw far past the edges).
+    if wide >= h - 1 || reaching * 5 >= runs.len() {
+        *filled = true;
+        return Ok(Some(h as f64));
+    }
+    Ok(if wide > 0 { Some(wide as f64) } else { None })
+}
+
+// ---------------------------------------------------------------- one brush
+
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    v.max(lo).min(hi)
+}
+fn pct(v: f64) -> String {
+    format!("{}%", js_round(v * 100.0) as i64)
+}
+
+const SOURCES: [(&str, &str, &str); 4] = [("Pressure", "pressure", "pressure"), ("Tilt", "tilt", "tilt"), ("Speed", "speed", "speed"), ("Roll", "twist", "pen twist")];
+const TARGETS: [(&[&str], &str, &str); 5] = [
+    (&["Size"], "size", "size"),
+    (&["Opacity"], "opacity", "opacity"),
+    (&["Hue"], "hue", "hue"),
+    (&["Saturation"], "saturation", "saturation"),
+    (&["Brightness", "Lightness"], "lightness", "brightness"),
+];
+
+/// Settings that Frameling has nothing for, said only when the brush really uses them (more than this).
+struct Drop {
+    keys: &'static [&'static str],
+    flag: bool,
+    over: f64,
+    words: &'static str,
+}
+const DROPS: [Drop; 11] = [
+    Drop { keys: &["shapeFlipXJitter", "shapeFlipYJitter"], flag: true, over: 0.0, words: "Its random flipping of the tip." },
+    Drop { keys: &["shapeAzimuth", "shapeRoll"], flag: true, over: 0.0, words: "Its tip turning with the pen's direction or roll." },
+    Drop { keys: &["plotSmoothing", "plotMovingAverageStabilization", "plotFFTSmoothingAmount", "dynamicsPressureSmoothing"], flag: false, over: 0.01, words: "Its stroke smoothing. Frameling's stabiliser is a setting of the tool, not of the brush." },
+    Drop { keys: &["metallicAmount"], flag: false, over: 0.01, words: "Its metallic look." },
+    Drop { keys: &["burntEdgesAmount"], flag: false, over: 0.01, words: "Its burnt edges." },
+    Drop { keys: &["wetEdgesAmount"], flag: false, over: 0.01, words: "Its wet edges." },
+    Drop { keys: &["dynamicsGlaze", "renderingModulatedTransfer", "renderingRecursiveMixing"], flag: true, over: 0.0, words: "Its glazing (how the paint builds up over itself)." },
+    Drop { keys: &["dynamicsPressureBleed", "dynamicsTiltBleed", "dynamicsRollBleed", "dynamicsBlur", "dynamicsBlurJitter"], flag: false, over: 0.01, words: "Its bleed and blur." },
+    Drop { keys: &["dynamicsPressureSecondaryColor", "dynamicsTiltSecondaryColor", "dynamicsRollSecondaryColor", "jitterSecondary", "jitterStrokeSecondary"], flag: false, over: 0.01, words: "Its secondary colour." },
+    Drop { keys: &["dynamicsJitterStrokeHue", "dynamicsJitterStrokeSaturation", "dynamicsJitterStrokeLightness", "dynamicsJitterStrokeDarkness"], flag: false, over: 0.01, words: "Its colour change from one stroke to the next." },
+    Drop { keys: &["dynamicsJitterDarkness"], flag: false, over: 0.01, words: "Its darkness jitter." },
+];
+
+/// A grey picture's cells held to bytes the way a clamped typed array holds them: halves go to the even number.
+fn clamped_byte(v: f64) -> u8 {
+    let v = v.clamp(0.0, 255.0);
+    let f = v.floor();
+    let d = v - f;
+    (if d < 0.5 {
+        f
+    } else if d > 0.5 {
+        f + 1.0
+    } else if f % 2.0 == 0.0 {
+        f
+    } else {
+        f + 1.0
+    }) as u8
+}
+
+/// A texture picture from pixels (RGBA, `w` by `h`): each cell is the average lightness of the patch of picture under it, with see-through counting as white paper. None when flat.
+fn picture_from_pixels(w: usize, h: usize, rgba: &[u8], most: usize) -> Option<Value> {
+    if w < 1 || h < 1 || rgba.len() < w * h * 4 {
+        return None;
+    }
+    let longer = w.max(h) as f64;
+    let p = 2f64.powf(js_round(longer.max(1.0).log2()));
+    let side = most.min(8f64.max(p) as usize);
+    let mut out = vec![0u8; side * side];
+    let (mut lo, mut hi) = (255i32, 0i32);
+    for sy in 0..side {
+        let y0 = sy * h / side;
+        let y1 = (y0 + 1).max((sy + 1) * h / side);
+        for sx in 0..side {
+            let x0 = sx * w / side;
+            let x1 = (x0 + 1).max((sx + 1) * w / side);
+            let (mut sum, mut n) = (0f64, 0f64);
+            let mut y = y0;
+            while y < y1 && y < h {
+                let mut x = x0;
+                while x < x1 && x < w {
+                    let i = (y * w + x) * 4;
+                    let a = rgba[i + 3] as f64 / 255.0;
+                    sum += (0.2126 * rgba[i] as f64 + 0.7152 * rgba[i + 1] as f64 + 0.0722 * rgba[i + 2] as f64) * a + 255.0 * (1.0 - a);
+                    n += 1.0;
+                    x += 1;
+                }
+                y += 1;
+            }
+            let v = if n > 0.0 { js_round(sum / n) } else { 0.0 } as i32;
+            out[sy * side + sx] = v as u8;
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+    }
+    if hi - lo < 8 {
+        return None;
+    }
+    Some(json!({ "side": side, "data": packed_data(&out) }))
+}
+
+/// The width of a PNG, read from its header (no decoding), or None when the bytes are not a PNG.
+pub fn png_width(bytes: &[u8]) -> Option<usize> {
+    if bytes.len() < 24 || bytes[..4] != [0x89, 0x50, 0x4e, 0x47] {
+        return None;
+    }
+    let w = u32::from_be_bytes(bytes[16..20].try_into().unwrap());
+    (1..65536).contains(&w).then_some(w as usize)
+}
+
+/// How big a Procreate grain picture is on the page (`procreatePaper.ts`).
+pub fn paper_scale(texture_scale: f64, picture_width: Option<usize>, grain_pixels: usize, tile_side: usize) -> f64 {
+    let s = if texture_scale.is_finite() && texture_scale > 0.0 { texture_scale } else { 1.0 };
+    let k = picture_width.unwrap_or(1060) as f64 / 1500.0;
+    let v = s * k * (grain_pixels as f64 / 1f64.max(tile_side as f64));
+    js_round(v.clamp(0.25, 8.0) * 1000.0) / 1000.0
+}
+
+fn cut_words(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// One brush from its settings and pictures, or a `BrushProblem` saying why not.
+pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, budget: &mut Budget) -> R<ImportedBrush> {
+    let dict = settings_dict(archive)?;
+    let s = Settings { d: &dict };
+    let name = {
+        let n = s.str("name").unwrap_or(fallback_name).split_whitespace().collect::<Vec<_>>().join(" ");
+        let n = cut_words(&n, 80);
+        if n.is_empty() { fallback_name.to_string() } else { n }
+    };
+    let mut dropped: Vec<String> = Vec::new();
+    let mut changed: Vec<String> = Vec::new();
+    let mut raw: Map<String, Value> = Map::new();
+    raw.insert("aliased".into(), json!(false));
+
+    // ---- the tip
+    let inverted = s.bool("shapeInverted");
+    let mut share = 1f64;
+    // How much further out a hazy tip reaches than its strong part does (1 when it adds nothing).
+    let mut hazy: Option<Tip> = None;
+    let mut halo = 1f64;
+    let mut tip_side = 1f64;
+    let mut picture_stamp: Option<PixelStamp> = None;
+    if let Some(shape) = &pics.shape {
+        match shape_tip(shape, inverted, budget)? {
+            Shaped::Solid => {
+                raw.insert("tip".into(), json!("square"));
+                raw.insert("hardness".into(), json!(1));
+            }
+            Shaped::Tip { w, h, tip, hazy: hz, halo: ha } => {
+                raw.insert("tip".into(), json!("picture"));
+                // Procreate paints a tip without smoothing it down, so a tip that is a few specks keeps crisp black dots where
+                // Frameling's smoothing made a soft grey haze. A solid or soft shape looks the same either way, so only a speckled tip is switched.
+                if speckled(&tip.stamp) {
+                    raw.insert("sharp".into(), json!(true));
+                }
+                hazy = hz;
+                halo = ha;
+                tip_side = w.max(h) as f64;
+                share = clamp(tip.size / w.max(h) as f64, 0.02, 1.0);
+                if tip.shrunk {
+                    changed.push(format!("Its tip picture was shrunk from {w} by {h} to {} by {} pixels, the most a picture tip holds, so fine detail is lost.", tip.stamp.w, tip.stamp.h));
+                }
+                picture_stamp = Some(tip.stamp);
+            }
+        }
+    } else if stand_in_tip(base(s.str("bundledShapePath").unwrap_or("")), on_soft_paper(&s)).is_some() {
+        // A shape Procreate keeps to itself, drawn here from a recipe: it goes through the same reading as a tip picture from a file.
+        let named = cut_words(base(s.str("bundledShapePath").unwrap_or("")), 40);
+        let Some(made): Option<StandInTip> = stand_in_tip(&named, on_soft_paper(&s)) else { return problem("Frameling could not read that Procreate file. It may be damaged.") };
+        let mut read = |x: usize, y: usize, out: &mut [f64; 4]| *out = [0.0, 0.0, 0.0, (made.paint)(x, y)];
+        let tip = tip_from(made.w, made.h, &mut read, false, MAX_SOFT_STAMP)?;
+        raw.insert("tip".into(), json!("picture"));
+        share = clamp(tip.size / made.w.max(made.h) as f64, 0.02, 1.0);
+        changed.push(format!("Its tip is one of Procreate's own built in shapes (\"{named}\"), which is not in the file, so {} of Frameling's own stood in for it.", made.what));
+        picture_stamp = Some(tip.stamp);
+    } else {
+        raw.insert("tip".into(), json!("round"));
+        // A brush with a paper is a pencil or a chalk, and Procreate's tips for those fade at the edge, which is where the paper shows through.
+        let grain_path = s.str("bundledGrainPath").unwrap_or("");
+        let has_paper = pics.grain.is_some() || (!grain_path.is_empty() && !blank_grain().is_match(grain_path) && stand_ins().iter().any(|g| g.words.is_match(grain_path)));
+        // A soft paper's brush is softer still: Background's edge is a blur in Procreate's picture, the pencils' a ragged line.
+        let soft_paper = pics.grain.is_none() && stand_ins().iter().find(|g| g.words.is_match(grain_path)).is_some_and(|g| g.fibre);
+        let from_paper = if soft_paper { 0.3 } else if has_paper { 0.65 } else { 1.0 };
+        // Procreate's own round presets (Soft, Ultra-Soft) are not in the file; a brush with a paper keeps the paper's edge.
+        let hardness = if has_paper { from_paper } else { preset_hardness(base(s.str("bundledShapePath").unwrap_or(""))).unwrap_or(from_paper) };
+        raw.insert("hardness".into(), json!(hardness));
+        let named = cut_words(base(s.str("bundledShapePath").unwrap_or("")), 40);
+        changed.push(format!("Its tip is one of Procreate's own built in shapes{}, which is not in the file, so it came as a plain round tip.", if named.is_empty() { String::new() } else { format!(" (\"{named}\")") }));
+    }
+    if let Some(st) = &picture_stamp {
+        raw.insert("picture".into(), stamp_json(st));
+    }
+
+    // ---- size, spacing, scatter, angle
+    let roundness = clamp(s.num("shapeRoundness", 1.0), 0.05, 1.0);
+    raw.insert("roundness".into(), json!(roundness));
+    // How much of the brush's own size one dab actually lays across the line: a picture tip's longer side runs along the line, so only its shorter side shows across.
+    let across = clamp(picture_stamp.as_ref().map_or(1.0, |st| st.h as f64 / st.w.max(st.h) as f64) * roundness, 0.05, 1.0);
+    let paint_size = s.num("paintSize", 0.2);
+    // How far a dab lands off the line is Procreate's jitter (Stroke path), a share of the brush width.
+    let jitter = s.num("plotJitter", 0.0);
+    let mut scatter = throw_of(jitter) / share;
+    // Files from before Procreate 5 (they have no `shapeCount`) had one scatter that threw the tip as well as turning it.
+    if !s.has("shapeCount") {
+        scatter += (s.num("shapeScatter", 0.0) * s.num("plotSpacing", 0.0)) / share;
+    }
+    let mut measured: Option<f64> = None;
+    let mut filled = false;
+    if let Some(thumb) = &pics.thumb {
+        // Only a new file's jitter makes a cloud; an old file's scatter goes with wide spacing, where each dab stands alone.
+        let thrown = throw_of(jitter) / share > 0.1;
+        let mut ran = 0usize;
+        let mut picture_w = 0usize;
+        let slanted = across < 0.5 && s.num("shapeRotation", 0.0) >= 0.5;
+        // A BrushProblem here only costs the measuring.
+        if let Ok(wide) = stroke_width(thumb, budget, thrown, slanted, &mut ran, &mut picture_w, &mut filled) {
+            // Everything below is worked out in pixels of a 1060 wide picture.
+            let to_preview = preview_scale(picture_w);
+            let ran = (ran as f64 * to_preview).round() as usize;
+            let mut wide = wide.map(|v| v * to_preview);
+            // The picture is drawn with the taper on, so its widest point may be short of the brush's real width.
+            let tv = if s.has("pencilTaperStartLength") || s.has("pencilTaperEndLength") { "pencilTaper" } else { "taper" };
+            let t_end_len = clamp(s.num(&format!("{tv}EndLength"), 0.0), 0.0, 1.0) * TAPER_PIXELS;
+            let t_start_len = if s.num("taperVersion", 0.0) < 1.0 && s.num(&format!("{tv}StartLength"), 0.0) < 0.02 { t_end_len } else { clamp(s.num(&format!("{tv}StartLength"), 0.0), 0.0, 1.0) * TAPER_PIXELS };
+            let t_amount = clamp(s.num(&format!("{tv}Size"), 0.0), 0.0, 1.0);
+            if let Some(wd) = wide.as_mut()
+                && t_amount > 0.01
+            {
+                let whole = ran >= 500;
+                let mut most = 0f64;
+                let mut x = 0usize;
+                while x <= ran {
+                    let a = if t_start_len > 0.0 { 1.0 - t_amount * (1.0 - 1f64.min(x as f64 / t_start_len)) } else { 1.0 };
+                    let b = if whole && t_end_len > 0.0 { 1.0 - t_amount * (1.0 - 1f64.min((ran as f64 - x as f64) / t_end_len)) } else { 1.0 };
+                    most = most.max(a * b);
+                    x += 4;
+                }
+                *wd /= 0.2f64.max(most);
+            }
+            // The picture shows the tip and the throw together; most dabs land well inside the furthest throw.
+            if let Some(wd) = wide {
+                measured = Some(js_round(clamp(wd / (across + if thrown { (1.5 * throw_of(jitter)) / share } else { 0.0 }), MIN_SIZE, MAX_SIZE)));
+            }
+        }
+    }
+    let wanted = js_round(paint_size * PIXELS_PER_SIZE * share);
+    // A wide brush with a haze round its tip takes the haze. The tip is bigger with it, and one that turns at random sweeps a cloud as wide as its reach.
+    if let (Some(hz), Some(m)) = (&hazy, measured)
+        && m >= HALO_MIN_SIZE
+    {
+        raw.insert("picture".into(), stamp_json(&hz.stamp));
+        share = clamp(hz.size / tip_side, 0.02, 1.0);
+        if s.bool("shapeRandomise") || s.num("shapeScatter", 0.0) >= 0.5 {
+            measured = Some(MIN_SIZE.max(js_round(m / halo)));
+        }
+        changed.push("Its tip keeps the faint speckle round its edge, which is what makes the soft cloud round the line in Procreate.".into());
+    }
+    let size = measured.unwrap_or(MIN_SIZE.max(wanted));
+    raw.insert("size".into(), json!(size));
+    if let (Some(m), true) = (measured, filled) {
+        changed.push(format!(
+            "Its stroke fills Procreate's own picture from top to bottom, so the brush is at least as big as the picture, which is {} pixels across here: that is the size it came at. It is probably bigger still. Set the size you want after it lands.",
+            m as i64
+        ));
+    } else if let Some(m) = measured {
+        changed.push(format!(
+            "It came {} pixels across, measured off Procreate's own picture of the stroke in the file. Procreate's size is a share of its own slider and never says how many pixels it is, so the picture is the closest thing to an answer the file has. Set the size you want after it lands.",
+            m as i64
+        ));
+    } else if wanted < MIN_SIZE {
+        changed.push(format!("It asked for a brush {} pixel{} across, too small to draw with, so it came at {}. Procreate's sizes are a share of its own slider and do not say how many pixels they are, so set the size you want after it lands.", wanted as i64, if wanted == 1.0 { "" } else { "s" }, MIN_SIZE as i64));
+    }
+    // Procreate counts spacing and scatter in the whole tip picture; ours count in the part you can see, which is `share` of it.
+    // Procreate can stamp the tip several times at each step (count, 1 to 16), each turned its own way.
+    let count = 1 + js_round(clamp(s.num("shapeCount", 0.0), 0.0, 1.0) * 15.0) as i64;
+    let spacing = s.num("plotSpacing", 0.1) / count as f64;
+    if count > 1 {
+        changed.push(format!("It stamps its tip {count} times at each step. Frameling lays one dab a step, so its steps came {count} times closer instead."));
+    }
+    let raw_spacing = spacing / share;
+    raw.insert("spacing".into(), json!(raw_spacing));
+    if raw_spacing > 4.0 {
+        changed.push(format!("Its spacing of {} was wider than Frameling goes, so it came at the widest, 400%.", pct(spacing)));
+    }
+    if s.num("plotSpacingVersion", 0.0) >= 1.0 && raw_spacing > 0.06 {
+        changed.push("This file keeps its spacing the way newer Procreate does. That has not been checked, so the dabs may sit closer or further apart than in Procreate.".into());
+    }
+    let raw_scatter = clamp(scatter, 0.0, 2.0);
+    raw.insert("scatter".into(), json!(raw_scatter));
+    if scatter > 0.01 {
+        changed.push("Its jitter came as scatter, which spreads dabs in every direction, not only across the line. How far it throws them was matched by eye against Procreate's own picture of the stroke.".into());
+    }
+    if scatter > 2.0 {
+        changed.push("Its scatter was more than Frameling goes, so it came at the most, 200%.".into());
+    }
+    let rot = s.num("shapeRotation", 0.0);
+    if rot >= 0.5 {
+        raw.insert("follow".into(), json!(true));
+    }
+    if rot > 0.01 && rot < 0.99 {
+        changed.push(format!("Its tip follows the line {} of the way; Frameling's tip either follows it or does not, so it came as {}.", pct(rot), if rot >= 0.5 { "following" } else { "not following" }));
+    }
+    // Procreate's scatter turns the tip at random for each dab, up to the whole way round at 1.
+    let turn = if s.bool("shapeRandomise") { 1.0 } else { clamp(s.num("shapeScatter", 0.0), 0.0, 1.0) };
+    if turn > 0.01 {
+        raw.insert("angleJitter".into(), json!(turn));
+    }
+    // ---- taper: the line thinning to a point at each end. Procreate keeps one for a pen and one for a finger.
+    let pen = if s.has("pencilTaperStartLength") || s.has("pencilTaperEndLength") { "pencilTaper" } else { "taper" };
+    let t_end = clamp(s.num(&format!("{pen}EndLength"), 0.0), 0.0, 1.0);
+    // An older file (taper version 0) keeps one length that counts at both ends, whatever its start says.
+    let one_length = s.num("taperVersion", 0.0) < 1.0 && s.num(&format!("{pen}StartLength"), 0.0) < 0.02;
+    let t_start = if one_length { t_end } else { clamp(s.num(&format!("{pen}StartLength"), 0.0), 0.0, 1.0) };
+    let t_size = clamp(s.num(&format!("{pen}Size"), 0.0), 0.0, 1.0);
+    let t_opacity = clamp(s.num(&format!("{pen}Opacity"), 0.0), 0.0, 1.0);
+    // The fade a taper asks for: as strong as the thinning, and only when there is a tip left to fade.
+    // The fade can only go as far down as the brush's opacity range allows: Coloring brush keeps 79% at the least, and its picture fades by about a fifth of what the file's taper asks.
+    let opacity_range = clamp(s.num("maxOpacity", 1.0) - s.num("minOpacity", 0.0), 0.0, 1.0);
+    let t_fade = if t_size > 0.01 && t_size < TAPER_FADE_MAX { t_opacity * t_size * opacity_range } else { 0.0 };
+    if (t_start > 0.01 || t_end > 0.01) && (t_size > 0.01 || t_fade > 0.01) {
+        // The fade belongs to the end the file gives a length for: a start taper that was only borrowed from the end does not fade.
+        let mut taper = json!({
+            "start": if t_start > 0.01 { (t_start * TAPER_PIXELS) / size } else { 0.0 },
+            "end": if t_end > 0.01 { (t_end * TAPER_PIXELS) / size } else { 0.0 },
+            "size": t_size,
+            "opacity": t_fade,
+        });
+        if one_length && t_fade > 0.01 {
+            taper["startOpacity"] = json!(0);
+        }
+        raw.insert("taper".into(), taper);
+        changed.push("Its taper came across: the line thins to a point at each end. The end is drawn when you lift the pen. How long a taper is was measured off Procreate's own pictures, at the size the brush came in at.".into());
+        if t_fade > 0.01 {
+            changed.push(format!("Its taper also fades the line toward its tip ({}), as Procreate's pictures of brushes like it do. How strongly was measured on only a few brushes.", pct(t_fade)));
+        }
+    }
+    if t_opacity > 0.05 && t_fade < 0.01 && (t_start > 0.01 || t_end > 0.01) {
+        dropped.push("Its taper's fade. Procreate's own picture of the stroke shows none, so the line only thins (or, when it does not thin, keeps its strength to the end).".into());
+    }
+    let fixed = s.num("shapeAngle", 0.0);
+    if fixed.abs() > 0.001 {
+        dropped.push("Its fixed tip angle. Frameling has not seen how Procreate stores it, so the tip came at its own angle.".into());
+    }
+
+    // ---- opacity and what the pen does
+    // `paintOpacity` is where the opacity slider was left, like `paintSize` for size.
+    raw.insert("opacity".into(), json!(1));
+    let slider = s.num("paintOpacity", 1.0);
+    if slider < 0.97 {
+        changed.push(format!("It was saved with the opacity slider at {}. It came at full strength, as in Procreate's own picture of the stroke: turn the opacity down if you want it as it was left.", pct(slider)));
+    }
+    raw.insert("flow".into(), json!(1));
+    // Under a gritty paper a lighter touch reaches fewer of the peaks, so the line breaks into specks instead of going evenly faint: there Procreate's opacity controls come as flow.
+    let grain_path = s.str("bundledGrainPath").unwrap_or("");
+    let stand_in = if pics.grain.is_some() { None } else { stand_in_for(&s, base(grain_path)) };
+    let fade: &'static str = if stand_in.is_some_and(|g| g.grit) && !blank_grain().is_match(grain_path) { "flow" } else { "opacity" };
+    let mut routes: Vec<Route> = Vec::new();
+    let mut used: Vec<String> = Vec::new();
+    for (sw, sfrom, swhat) in SOURCES {
+        for (words, to, twhat) in TARGETS {
+            let Some(key) = words.iter().map(|w| format!("dynamics{sw}{w}")).find(|k| s.has(k)) else { continue };
+            let v = s.num(&key, 0.0);
+            let amount = v.abs();
+            if amount < 0.02 {
+                continue;
+            }
+            // Procreate's speed runs the other way from its pressure: a positive number thins or fades the line as the hand goes faster.
+            let curve = clean_curve(s.curve(&format!("{key}Curve")).map(|p| json!(p)).as_ref()).map(|c| c.points);
+            let route = Route { from: sfrom, to: if to == "opacity" { fade } else { to }, amount: amount.min(1.0), invert: if sfrom == "speed" { v > 0.0 } else { v < 0.0 }, curve };
+            if routes.len() >= MAX_ROUTES {
+                dropped.push(format!("Its {swhat} control of {twhat}: Frameling holds at most {MAX_ROUTES} pen controls."));
+                continue;
+            }
+            routes.push(route);
+            used.push(format!("{swhat} on {twhat}"));
+        }
+    }
+    if !used.is_empty() {
+        changed.push(format!(
+            "Its pen controls ({}{}) are read by their names only: they have not been checked against Procreate, so they may feel different.",
+            used.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
+            if used.len() > 6 { ", and more" } else { "" }
+        ));
+    }
+    let j_size = s.num("dynamicsJitterSize", 0.0).abs();
+    if j_size >= 0.02 {
+        raw.insert("sizeJitter".into(), json!(j_size.min(1.0)));
+    }
+    let j_opacity = s.num("dynamicsJitterOpacity", 0.0).abs();
+    if j_opacity >= 0.02 && routes.len() < MAX_ROUTES {
+        routes.push(Route { from: "random", to: fade, amount: j_opacity.min(1.0), invert: false, curve: None });
+    }
+    for (word, to) in [("Hue", "hue"), ("Saturation", "saturation"), ("Lightness", "lightness"), ("Brightness", "lightness")] {
+        let j = s.num(&format!("dynamicsJitter{word}"), 0.0).abs();
+        if j >= 0.02 && routes.len() < MAX_ROUTES && !routes.iter().any(|r| r.from == "random" && r.to == to) {
+            routes.push(Route { from: "random", to, amount: j.min(1.0), invert: false, curve: None });
+        }
+    }
+    if s.num("dynamicsPressureShapeRoundness", 0.0).abs() > 0.01 && s.num("dynamicsPressureShapeRoundnessMinimum", 1.0) < 0.99 {
+        dropped.push("Its tip getting rounder or flatter with pen pressure.".into());
+    }
+    if s.num("dynamicsTiltShapeRoundness", 0.0).abs() > 0.01 && s.num("dynamicsTiltShapeRoundnessMinimum", 1.0) < 0.99 {
+        dropped.push("Its tip getting rounder or flatter with pen tilt.".into());
+    }
+
+    // ---- grain (the paper)
+    let grain_name = cut_words(base(grain_path), 40);
+    let grain_depth = clamp(s.num("grainDepth", 0.8), 0.0, 1.0);
+    if let Some(grain) = &pics.grain
+        && grain_depth < SHALLOW_GRAIN
+    {
+        let _ = grain;
+        changed.push(format!("Its grain picture is only {} deep, so faint that Procreate's own picture of the stroke shows none of it, and here it greyed the line. It came without the paper.", pct(grain_depth)));
+    } else if let Some(grain) = &pics.grain {
+        let made = (|| -> R<()> {
+            let (gw, gh, mut px) = decode_tip_png(grain)?;
+            budget.spend(gw * gh)?;
+            // Procreate's brightness and contrast for the grain are baked into the picture.
+            let bright = clamp(s.num("textureBrightness", 0.0), -1.0, 1.0);
+            let contrast = clamp(s.num("textureContrast", 0.0), -1.0, 1.0);
+            if bright.abs() > 0.01 || contrast.abs() > 0.01 {
+                let k = 1.0 + contrast;
+                let mut i = 0;
+                while i < px.len() {
+                    for c in 0..3 {
+                        px[i + c] = clamped_byte(clamp((px[i + c] as f64 - 127.5) * k + 127.5 + bright * 255.0, 0.0, 255.0));
+                    }
+                    i += 4;
+                }
+            }
+            // The whole tile's worth of the picture is kept (256 across), not the 64 a picture you pick is boiled down to.
+            if let Some(pic) = picture_from_pixels(gw, gh, &px, 256) {
+                let side = pic["side"].as_u64().unwrap_or(256) as usize;
+                let mut g = Map::new();
+                g.insert("picture".into(), pic);
+                if s.bool("textureInverted") {
+                    g.insert("invert".into(), json!(true));
+                }
+                g.insert("depth".into(), json!(grain_depth));
+                // Procreate's scale is a fraction of its own preview canvas, so it is carried smoothly.
+                g.insert("scale".into(), json!(paper_scale(s.num("textureScale", 1.0), Some(PREVIEW_WIDTH as usize), gw.max(gh), side)));
+                g.insert("smooth".into(), json!(true));
+                // A grain picture stays put under the stroke.
+                g.insert("moving".into(), json!(false));
+                g.insert("thin".into(), json!(true));
+                raw.insert("grain".into(), Value::Object(g));
+                let zoom = if s.has("textureZoom") { clamp(s.num("textureZoom", 0.0), 0.0, 1.0) } else { 0.0 };
+                changed.push(format!(
+                    "Its grain picture came as a repeating paper, at the size Procreate's own picture of the stroke shows. Which way round the light and dark parts catch the paint has not been checked against Procreate.{}",
+                    if zoom > 0.01 { format!(" Procreate's Zoom for the paper is {}, which may make the paper grow and shrink with the brush; here it keeps its size when the brush is resized.", pct(zoom)) } else { String::new() }
+                ));
+            }
+            Ok(())
+        })();
+        if let Err(e) = made {
+            dropped.push(format!("Its grain picture: {}", e.0));
+        }
+    } else if !grain_name.is_empty() && !blank_grain().is_match(&grain_name) {
+        if let Some(stand) = stand_in_for(&s, &grain_name) {
+            let mut g = Map::new();
+            match stand.make {
+                Some(make) => g.insert("picture".into(), make()),
+                None if stand.fibre => g.insert("picture".into(), fibre_paper()),
+                None => g.insert("paper".into(), json!(stand.paper)),
+            };
+            g.insert("depth".into(), json!(clamp(s.num("grainDepth", 1.0) * stand.share, 0.1, 1.0)));
+            // `textureScale` is about Procreate's own picture of the paper, so it says nothing about a stand in's.
+            g.insert("scale".into(), json!(stand.scale.unwrap_or(1.0)));
+            if stand.scale.is_some_and(|v| v != 0.0) {
+                g.insert("smooth".into(), json!(true));
+            }
+            g.insert("moving".into(), json!(s.num("textureMovement", 1.0) < 0.5));
+            if !stand.grit {
+                g.insert("thin".into(), json!(true));
+            } else {
+                g.insert("hold".into(), json!(stand.hold.unwrap_or(GRIT_HOLD)));
+            }
+            raw.insert("grain".into(), Value::Object(g));
+            changed.push(format!("Its paper (\"{grain_name}\") is one of Procreate's own, which is not in the file, so {} of Frameling's own stood in for it. Pick another in the brush options if it is not the tooth you wanted.", stand.what));
+        } else {
+            dropped.push(format!("Its paper (\"{grain_name}\") is one of Procreate's own, which is not in the file, and its name says nothing about the tooth it has, so this brush came with no paper. Pick one in the brush options if you want the paint to catch."));
+        }
+    }
+
+    // ---- wet mix, dual brush, blend
+    let mix = s.num("dynamicsMix", 0.0);
+    if mix > 0.01 {
+        raw.insert("wet".into(), json!(clamp(mix, 0.0, 1.0)));
+        changed.push("Its wet mix came as Frameling's wet setting at the same amount. How the two compare has not been checked.".into());
+    }
+    if pics.sub {
+        let dual = laid_from_sub(&s, pics)?;
+        if let Some(laid) = dual.laid {
+            raw.insert("dual".into(), json!({ "tip": "round", "size": 3, "density": 0.4, "cut": false, "laid": laid }));
+        }
+        changed.extend(dual.changed);
+        dropped.extend(dual.dropped);
+    }
+    let blend = s.num("blendMode", 0.0);
+    let ext = s.num("extendedBlend", 0.0);
+    if blend != 0.0 || ext != 0.0 {
+        dropped.push(format!("Its blend mode (number {}). Frameling has not checked how Procreate numbers its blend modes.", js_round(if blend != 0.0 { blend } else { ext }) as i64));
+    }
+
+    // ---- what Frameling has nothing for
+    for d in &DROPS {
+        let hit = d.keys.iter().any(|k| if d.flag { s.bool(k) } else { s.num(k, 0.0).abs() > d.over });
+        if hit {
+            dropped.push(d.words.to_string());
+        }
+    }
+    raw.insert("dynamics".into(), Value::Array(routes.iter().map(Route::json).collect()));
+    Ok(ImportedBrush { name, dab: clean(Value::Object(raw)), dropped, changed })
+}
+
+// ---------------------------------------------------------------- the dual brush
+
+/// How hard the edge is for Procreate's own round presets, which are not in the file (`Brush-Preset-Soft.png`). Settled against Procreate's pictures.
+fn preset_hardness(shape: &str) -> Option<f64> {
+    let n = shape.to_lowercase();
+    let w = n.strip_prefix("brush-preset-")?;
+    match w.rsplit_once('.').map_or(w, |x| x.0) {
+        "hard" => Some(1.0),
+        "medium-hard" => Some(0.75),
+        "medium" => Some(0.5),
+        "soft" => Some(0.25),
+        "ultra-soft" => Some(0.0),
+        _ => None,
+    }
+}
+
+struct Sub {
+    laid: Option<Value>,
+    changed: Vec<String>,
+    dropped: Vec<String>,
+}
+
+/// The second brush of a dual brush (`Sub01/`). It is read but not laid, because the file does not say how wide it is.
+///
+/// The second brush keeps its own `paintSize` and `maxSize`, and read as a share of the first's they come out 8 to 158 times wider on
+/// every real file (Graphite ink 8, The Eraser 17, Dappled Metal Brush 158). Those are where the second brush's own slider was left,
+/// the same as `paintSize` on the first, which never gives pixels. Laid at 0.6 of the first's width it made the line narrower than Procreate's own picture of it on all three files (error against
+/// the picture in the lab, with none and at 0.6 and 0.3: Graphite ink 0.22, 0.49, 1.07; The Eraser 0.10, 0.53, 1.55; Dappled Metal 1.47,
+/// 1.71, 2.55). Laid at or over the first's width it came out about level, since the first's size is measured off a picture that
+/// already shows the dual brush at work. So the second brush is left out until two saves of one dual brush with only its
+/// size moved say how the number works.
+fn laid_from_sub(main: &Settings, pics: &Pictures) -> R<Sub> {
+    let mut changed: Vec<String> = Vec::new();
+    let mut dropped: Vec<String> = Vec::new();
+    if let Some(p) = &pics.sub_problem {
+        dropped.push(format!("Its dual brush (a second brush the first is painted through): {p}"));
+        return Ok(Sub { laid: None, changed, dropped });
+    }
+    let Some(arch) = &pics.sub_archive else {
+        dropped.push("Its dual brush (a second brush the first is painted through): Frameling could not find its settings.".into());
+        return Ok(Sub { laid: None, changed, dropped });
+    };
+    let sub_note = match settings_dict(arch) {
+        Ok(d) => {
+            let sub = Settings { d: &d };
+            let own = |x: &Settings| x.num("paintSize", 0.0) * x.num("maxSize", 1.0);
+            if own(main) > 0.0 && own(&sub) > 0.0 { format!(" Its size number reads {} times the first's, which cannot be the pixels.", js_round(own(&sub) / own(main)) as i64) } else { String::new() }
+        }
+        Err(_) => String::new(),
+    };
+    let mode = js_round(main.num("dualBlendMode", 0.0)) as i64;
+    changed.push(format!(
+        "Its dual brush (a second brush the first is painted through) was left out. The file gives the second brush's size only as where its own slider was left, which says nothing about how wide it is next to the first.{sub_note} Procreate's own picture of the stroke already shows the two together, and that is what the size was measured from.{}",
+        if mode != 0 { format!(" It asks for blend mode number {mode}, which has not been checked either.") } else { String::new() }
+    ));
+    Ok(Sub { laid: None, changed, dropped })
+}
+
+// ---------------------------------------------------------------- the files
+
+const GENERAL_ERROR: &str = "Frameling could not read that Procreate file. It may be damaged.";
+
+fn far_more(e: &BrushProblem) -> bool {
+    e.0.contains("far more than")
+}
+
+/// The folders of a zip that hold a brush: the part of each name before `Brush.archive`.
+fn brush_folders(zip: &Zip) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let sub = Regex::new(r"(?i)(^|/)(Sub\d+|Reset)/$").unwrap();
+    for it in &zip.items {
+        let lower = it.name.to_lowercase();
+        if !(lower == "brush.archive" || lower.ends_with("/brush.archive")) {
+            continue;
+        }
+        let prefix = &it.name[..it.name.len() - "Brush.archive".len()];
+        if sub.is_match(prefix) || prefix.starts_with("__MACOSX/") || prefix.contains("/__MACOSX/") {
+            continue;
+        }
+        if !out.iter().any(|p| p == prefix) {
+            out.push(prefix.to_string());
+        }
+    }
+    out.truncate(1000);
+    out
+}
+
+/// A close stand-in for `localeCompare`: case and accents count last, punctuation sorts before digits before letters.
+fn locale_compare(a: &str, b: &str) -> std::cmp::Ordering {
+    fn class(c: char) -> u8 {
+        if c.is_alphabetic() { 2 } else if c.is_numeric() { 1 } else { 0 }
+    }
+    fn key(s: &str) -> Vec<(u8, char)> {
+        s.chars().map(|c| (class(c), c.to_lowercase().next().unwrap_or(c))).collect()
+    }
+    key(a).cmp(&key(b)).then_with(|| {
+        // Lower case before upper case at the first difference.
+        for (x, y) in a.chars().zip(b.chars()) {
+            if x != y {
+                return if x.is_lowercase() { std::cmp::Ordering::Less } else { std::cmp::Ordering::Greater };
+            }
+        }
+        a.len().cmp(&b.len())
+    })
+}
+
+struct Ordered {
+    order: Vec<String>,
+    name: Option<String>,
+    listed: bool,
+}
+
+/// The brush folders of a set, in the order `brushset.plist` gives when it can be read, else by name.
+fn order_folders(zip: &Zip, folders: &[String]) -> R<Ordered> {
+    let by_name: std::collections::HashMap<String, &String> = folders.iter().map(|f| (f.trim_end_matches('/').to_lowercase(), f)).collect();
+    let mut sorted: Vec<String> = folders.to_vec();
+    sorted.sort_by(|a, b| locale_compare(a, b));
+    let plist = Regex::new(r"(?i)^(?:[^/]+/)?brushset\.plist$").unwrap();
+    let Some(item) = zip.items.iter().find(|i| plist.is_match(&i.name)) else { return Ok(Ordered { order: sorted, name: None, listed: false }) };
+    let attempt = (|| -> R<Ordered> {
+        let list = parse_plist(&zip.read(item, MAX_LIST_BYTES)?)?;
+        let mut strings: Vec<Vec<String>> = Vec::new();
+        let mut name: Option<String> = None;
+        let mut seen = 0usize;
+        fn walk(v: &PlistValue, depth: usize, strings: &mut Vec<Vec<String>>, name: &mut Option<String>, seen: &mut usize) {
+            *seen += 1;
+            if depth > 6 || *seen > 5000 {
+                return;
+            }
+            match v {
+                PlistValue::Array(a) => {
+                    let own: Vec<String> = a.iter().filter_map(|x| if let PlistValue::Str(s) = x { Some(s.clone()) } else { None }).collect();
+                    if !own.is_empty() && own.len() == a.len() {
+                        strings.push(own);
+                    }
+                    for x in a {
+                        walk(x, depth + 1, strings, name, seen);
+                    }
+                }
+                PlistValue::Dict(d) => {
+                    for (k, x) in &d.entries {
+                        if k == "name"
+                            && let PlistValue::Str(s) = x
+                            && name.is_none()
+                        {
+                            let n = s.split_whitespace().collect::<Vec<_>>().join(" ");
+                            let n: String = n.chars().take(80).collect();
+                            *name = if n.is_empty() { None } else { Some(n) };
+                        }
+                        walk(x, depth + 1, strings, name, seen);
+                    }
+                }
+                _ => {}
+            }
+        }
+        walk(&list, 0, &mut strings, &mut name, &mut seen);
+        // The first list whose entries are folders we have, whole or in part, is the order.
+        for own in &strings {
+            let hits: Vec<&String> = own.iter().filter_map(|n| by_name.get(&n.trim_end_matches('/').to_lowercase()).copied()).collect();
+            if !hits.is_empty() {
+                let rest: Vec<&String> = sorted.iter().filter(|f| !hits.contains(f)).collect();
+                let mut order: Vec<String> = Vec::new();
+                for f in hits.into_iter().chain(rest) {
+                    if !order.contains(f) {
+                        order.push(f.clone());
+                    }
+                }
+                return Ok(Ordered { order, name, listed: true });
+            }
+        }
+        Ok(Ordered { order: sorted.clone(), name, listed: false })
+    })();
+    match attempt {
+        Ok(o) => Ok(o),
+        Err(e) if far_more(&e) => Err(e),
+        Err(_) => Ok(Ordered { order: sorted, name: None, listed: false }),
+    }
+}
+
+fn find_item<'a>(zip: &'a Zip, folder: &str, n: &str) -> Option<&'a ZipItem> {
+    let want = format!("{folder}{n}").to_lowercase();
+    zip.items.iter().find(|i| i.name.to_lowercase() == want)
+}
+
+/// The dual brush's own files (`Sub01/`). A file that cannot be unpacked costs only the dual brush, unless it is the ceiling on the whole file.
+fn read_sub(zip: &Zip, folder: &str, pics: &mut Pictures) -> R<()> {
+    let one = (|| -> R<(Option<Vec<u8>>, Option<Vec<u8>>)> {
+        let arch = find_item(zip, folder, "Sub01/Brush.archive");
+        let shape = find_item(zip, folder, "Sub01/Shape.png");
+        Ok((arch.map(|a| zip.read(a, MAX_ARCHIVE_BYTES)).transpose()?, shape.map(|a| zip.read(a, MAX_PICTURE_BYTES)).transpose()?))
+    })();
+    match one {
+        Ok((a, s)) => {
+            pics.sub_archive = a;
+            pics.sub_shape = s;
+            Ok(())
+        }
+        Err(e) if far_more(&e) => Err(e),
+        Err(e) => {
+            pics.sub_problem = Some(e.0);
+            Ok(())
+        }
+    }
+}
+
+fn read_zip_brushes(bytes: &[u8], file_name: &str, expect_set: bool) -> R<ImportResult> {
+    let zip = open_zip(bytes, "Procreate brush")?;
+    let folders = brush_folders(&zip);
+    if folders.is_empty() {
+        return Ok(ImportResult::Err {
+            format: Some(Format::Procreate),
+            error: format!("That {} has no brush in it (no Brush.archive file). It may be damaged, or not from Procreate.", if expect_set { "Procreate brush set" } else { "Procreate brush" }),
+        });
+    }
+    let is_set = folders.len() > 1 || !folders[0].is_empty();
+    let ordered = if is_set { order_folders(&zip, &folders)? } else { Ordered { order: folders.clone(), name: None, listed: true } };
+    let mut budget = Budget::default();
+    let mut brushes: Vec<ImportedBrush> = Vec::new();
+    let mut broken = 0usize;
+    let mut first_reason = String::new();
+    for folder in &ordered.order {
+        if brushes.len() >= 1000 {
+            break;
+        }
+        let find = |n: &str| find_item(&zip, folder, n);
+        let one = (|| -> R<Option<ImportedBrush>> {
+            let Some(arch) = find("Brush.archive") else { return Ok(None) };
+            let shape = find("Shape.png");
+            let grain = find("Grain.png");
+            let thumb = find("QuickLook/Thumbnail.png");
+            let sub_prefix = format!("{folder}sub").to_lowercase();
+            let mut pics = Pictures {
+                shape: shape.map(|i| zip.read(i, MAX_PICTURE_BYTES)).transpose()?,
+                grain: grain.map(|i| zip.read(i, MAX_PICTURE_BYTES)).transpose()?,
+                thumb: thumb.map(|i| zip.read(i, MAX_PICTURE_BYTES)).transpose()?,
+                sub: zip.items.iter().any(|i| i.name.to_lowercase().starts_with(&sub_prefix) && i.name.to_lowercase().ends_with("/brush.archive")),
+                ..Default::default()
+            };
+            if pics.sub {
+                read_sub(&zip, folder, &mut pics)?;
+            }
+            let fallback = folder.trim_end_matches('/').rsplit('/').next().filter(|f| !f.is_empty()).unwrap_or(file_name).to_string();
+            let archive = zip.read(arch, MAX_ARCHIVE_BYTES)?;
+            let used = if is_set { cut_words(&fallback, 40) } else { file_name.to_string() };
+            Ok(Some(brush_from_archive(&archive, &pics, &used, &mut budget)?))
+        })();
+        match one {
+            Ok(Some(b)) => brushes.push(b),
+            Ok(None) => {}
+            Err(e) => {
+                // A ceiling (too much unpacked) ends the whole file; anything else only costs that one brush.
+                if far_more(&e) {
+                    return Err(e);
+                }
+                if first_reason.is_empty() {
+                    first_reason = e.0;
+                }
+                broken += 1;
+            }
+        }
+    }
+    if brushes.is_empty() {
+        return Ok(ImportResult::Err { format: Some(Format::Procreate), error: if first_reason.is_empty() { GENERAL_ERROR.to_string() } else { first_reason } });
+    }
+    let mut notes = Vec::new();
+    if broken > 0 {
+        notes.push(format!("{} could not be read (damaged or not understood), so {} left out.", plural(broken, "brush", "brushes"), if broken == 1 { "it was" } else { "they were" }));
+    }
+    if is_set && !ordered.listed {
+        notes.push("The set's own list of brushes could not be read, so the brushes are in name order, not the order Procreate shows them.".into());
+    }
+    let set_name = if is_set {
+        match ordered.name {
+            Some(n) => n,
+            None => {
+                let f = file_name.split('_').collect::<Vec<_>>().join(" ");
+                let f = f.trim().to_string();
+                if f.is_empty() { "Procreate brushes".to_string() } else { f }
+            }
+        }
+    } else {
+        brushes[0].name.clone()
+    };
+    Ok(ImportResult::Ok { format: Format::Procreate, set_name, brushes, notes })
+}
+
+/// A `.brush`: one Procreate brush (a set that was renamed is read as a set).
+pub fn read_procreate_file(bytes: &[u8], file_name: &str) -> R<ImportResult> {
+    read_zip_brushes(bytes, file_name, false)
+}
+
+/// A `.brushset`: many Procreate brushes, one folder each.
+pub fn read_brushset_file(bytes: &[u8], file_name: &str) -> R<ImportResult> {
+    read_zip_brushes(bytes, file_name, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn picture(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool) -> Vec<u8> {
+        let mut px = vec![0u8; w * h * 4];
+        for y in 0..h {
+            for x in 0..w {
+                if ink(x, y) {
+                    px[(y * w + x) * 4 + 3] = 255;
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w as u32, h as u32);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        enc.write_header().unwrap().write_image_data(&px).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_narrow_picture_counts_in_pixels_of_a_wide_one() {
+        assert_eq!(preview_scale(1060), 1.0);
+        assert!((preview_scale(327) - 3.2416).abs() < 0.001);
+        assert_eq!(preview_scale(0), PREVIEW_WIDTH);
+    }
+
+    #[test]
+    fn the_round_presets_have_an_edge_to_match_their_name() {
+        assert_eq!(preset_hardness("Brush-Preset-Hard.png"), Some(1.0));
+        assert_eq!(preset_hardness("Brush-Preset-Ultra-Soft.jpg"), Some(0.0));
+        assert_eq!(preset_hardness("Brush-Preset-Soft.png"), Some(0.25));
+        assert_eq!(preset_hardness("Brush-Preset-Medium-Hard.png"), Some(0.75));
+        assert_eq!(preset_hardness("Brush-Preset-Blotch.jpg"), None);
+        assert_eq!(preset_hardness("Brush-Artery-Splatters.png"), None);
+    }
+
+    #[test]
+    fn a_stroke_picture_says_how_wide_the_dab_is_in_its_own_pixels() {
+        let png = picture(327, 100, |x, y| (20..300).contains(&x) && (40..50).contains(&y));
+        let (mut ran, mut pw, mut filled) = (0, 0, false);
+        let wide = stroke_width(&png, &mut Budget::default(), false, false, &mut ran, &mut pw, &mut filled).unwrap();
+        assert_eq!((wide, pw, filled), (Some(10.0), 327, false));
+        assert_eq!(ran, 280);
+    }
+
+    #[test]
+    fn a_stroke_that_fills_the_picture_is_at_least_as_big_as_the_picture() {
+        let png = picture(400, 100, |x, _| x > 20 && x < 380);
+        let (mut ran, mut pw, mut filled) = (0, 0, false);
+        let wide = stroke_width(&png, &mut Budget::default(), false, false, &mut ran, &mut pw, &mut filled).unwrap();
+        assert_eq!((wide, filled), (Some(100.0), true));
+        // Stripes that reach both edges in a fifth of the columns count too, even when no run is unbroken.
+        let gaps = picture(400, 100, |x, y| x > 20 && x < 380 && (x % 10 < 5 || y < 2 || y > 97) && y % 7 != 3);
+        let mut filled = false;
+        let _ = stroke_width(&gaps, &mut Budget::default(), false, false, &mut 0, &mut 0, &mut filled).unwrap();
+        assert!(filled);
+    }
+}

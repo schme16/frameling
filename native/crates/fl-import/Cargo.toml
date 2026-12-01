@@ -14,6 +14,8 @@ flate2 = "1"
 png.workspace = true
 zip.workspace = true
 fl-pixel = { path = "../fl-pixel" }
+fl-dab = { path = "../fl-dab" }
+libm = "0.2"
 fl-geom = { path = "../fl-geom" }
 fl-text = { path = "../fl-text" }
 regex = "1"

@@ -28,6 +28,7 @@ pub mod spec;
 pub mod stamp;
 pub mod stroke;
 pub mod texture;
+pub mod value;
 
 /// `Math.round`: halves go up.
 pub use fl_pen::js_round;

@@ -1,0 +1,6 @@
+Native Procreate reader, before | after | Procreate (the lab's pictures of strokes only, none of the user's brush files).
+Drawn by native/crates/fl-import/examples/procreate_lab.rs with the native engine; "Procreate" is the picture inside each file.
+Error is the lab's profile + core + ink-ratio score (procreate-lab/h2/score3.py); mean over 121 brushes 0.975 before, 0.839 after.
+dual-brush.png: the three real dual brushes; the "Tried" columns lay the second brush at 0.6 and 0.3 of the first's width.
+narrow-pictures-taper-size.png: the worst of the 22 files with a 327 wide picture (the taper and size problem).
+wider-set.png: hairlines, filled strokes, the Ultra-Soft preset. 'one' is the brush the lab names `one`.

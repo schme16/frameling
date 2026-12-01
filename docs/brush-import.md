@@ -432,3 +432,49 @@ picture is `scripts/docs/help/brush-import.cjs` (a made-up Photoshop set, `_brus
 `sh scripts/docs/ab-procreate/make.sh` draws the stroke Procreate drew for each of the three Procreate fixtures again with the
 real importer and stroke engine (in Node, no screen), and lays Procreate's own picture beside the first guess and the current
 mapping in `brand/ab/procreate-import/`. It is how the units in [Procreate](#procreate-brush-brushset) were settled.
+
+## The native app
+
+The native app (`native/`) reads the same files into the same brushes: `native/crates/fl-import/src/brushes/` is a line for line port
+of `src/brushes/import/`, and `fl_dab::value` writes a brush out as `cleanDab` gives it. `native/goldens/brushes` holds what today's
+code makes of the sample files, of a set built in `test/native/brushImport.gen.test.ts` and of the user's own Procreate brushes (results
+only, never the files); `cargo test -p fl-import --test brushes` holds the port to them. Change a reader here and the goldens need
+regenerating (`NATIVE_GOLDENS=1 npx vitest run test/native/brushImport.gen.test.ts`).
+
+Where it differs: **Add brushes from a file...** takes the formats above (not Frameling's own `.json` yet), a brush file dropped on the
+window (or handed over on the command line) opens the same window, and the brushes land in the pixel brush picker under their group
+after the starters, kept in `brushes.json` beside the other settings. `scripts/native/brush-import-ab.py` lays both apps' window
+and stroke side by side.
+
+### Where the native Procreate reader moved on from the TypeScript (Dec 2026)
+
+The Electron app is being retired, so the native reader (`native/crates/fl-import/src/brushes/procreate.rs`) was fixed where the lab
+showed it wrong, and the TypeScript was left alone. The expected results in `native/goldens/brushes` for the Procreate cases that
+changed were rewritten with `UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`, which lists what it moved. Measured against
+Procreate's own pictures of 121 strokes (profile, core and ink error of `procreate-lab/h2/score3.py`, lower is better, drawn by
+`native/crates/fl-import/examples/procreate_lab.rs`): **mean 0.975 before, 0.839 after**; the 22 files with a 327 wide picture 1.613 to 0.976.
+
+- **Sizes and lengths are in pixels of a 1060 wide picture** (`PREVIEW_WIDTH`), whatever picture the file carries. Procreate draws every
+  preview on one canvas and shrinks it, so a 327 wide picture showed a brush 3.24 times smaller and the brush came 3.24 times too small
+  (and its taper, in pixels of the picture, 3.24 times too long). The measured width, the picture's run of ink and the paper's scale
+  (`paper_scale`) are all taken to that width first. Coloring brush 2.80 to 0.70, Lineart brush 1.41 to 0.46, Base colour brush 1.14 to 0.42,
+  Detailing brush 1.59 to 0.85; the 99 files with a 1060 picture draw the same pixels.
+- **A hairline can be one pixel** (`MIN_SIZE` 1, was 6). 1px 12.5 to 4.0, Line 3.2 to 1.0. Two stamps (D01 Grime Stamp 2.0 to 3.3, D02 Fiber Stamp 2.6 to 3.9, one
+  tap each in Procreate) score worse only because the lab draws a stroke where Procreate tapped once, and the old floor of 6 happened to draw more of it.
+- **A stroke that fills the picture gives its height as a lower bound** (it gave no size, and the brush came at the paint size slider's
+  guess). Flat Paint Speckles 2.14 to 0.53 and a stroke of the built set 3.4 to 2.1, with a note saying the brush is probably bigger still. Flat Paint Hatcher
+  (stripes with gaps, not a filled picture) and the stipplers C05 and C06 (the cloud measures as the blob) are not fixed.
+- **Procreate's round presets have an edge to match their name** (`Brush-Preset-Soft`, `-Medium`, `-Ultra-Soft`...) when the brush has
+  no paper: Airbrush 1.68 to 1.13 once the width is fixed (0.95 before everything, when a hard edge on a brush 64 across was nearer by the
+  numbers than a soft one 97 across; by eye the soft edge is the right picture), Line (ultra soft) 2.2 to 1.0, Smudge brush 0.53 to 0.42. Hard
+  is still 1; Soft is 0.25 and Medium-Hard 0.75, which no brush without paper tests (the ink profile sees an edge poorly).
+- **A taper's fade is limited by the opacity range** (`maxOpacity` less `minOpacity`): Coloring brush keeps 79% at the least and shows no
+  fade in its picture, where the inking pens (range 1) show it fully. Coloring brush 0.70 to 0.36 after the width fix (its fade had been strong, now it is a fifth of that).
+- **The dual brush is read but not laid.** The second brush's `paintSize` x `maxSize` over the first's comes out 8, 17 and 158 times
+  wider (Graphite ink, The Eraser, Dappled Metal), and it is where the second brush's own slider was left, like `paintSize`. Laid at 0.6
+  of the first's width the three score 0.49, 0.53 and 1.71 against 0.22, 0.10 and 1.47 with none, at 0.3 they score 1.07, 1.55 and 2.55,
+  and at the first's width or wider they are level with none, so none was better than leaving it out. A note says so. What would settle it is two saves of one dual brush with only the
+  second brush's size moved (`procreate-dual-size`).
+- **The taper unit is settled, not its per brush wishes.** 530 pixels a unit of length scaled by the picture width is the best of
+  0.1 to 1.4 times (error over all 121 brushes 0.974 at 0.1, 0.915 at 0.5, 0.863 at 1, 0.883 at 1.4; the 29 tapered brushes 0.577 before and 0.408 now). No key tells apart the brushes that
+  want more or less: Barely There, Basic 01 and Velvet int carry the same taper keys and want 1.4, 0.1 and 0.1 times.
