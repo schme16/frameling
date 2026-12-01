@@ -39,7 +39,7 @@ pub const GIF_MAX_FRAMES: usize = 10000;
 
 pub fn picture_ext(path: &str) -> bool {
     let l = path.to_lowercase();
-    ["png", "apng", "gif", "webp", "jpg", "jpeg"].iter().any(|e| l.ends_with(&format!(".{e}")))
+    ["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"].iter().any(|e| l.ends_with(&format!(".{e}")))
 }
 
 pub fn is_gif(b: &[u8]) -> bool {
@@ -736,7 +736,10 @@ pub fn decode_picture(bytes: &[u8]) -> Res<Picture> {
             return Ok(Picture { width: w, height: h, frames: vec![PictureFrame { pixels: px, delay: None }], kind: PictureKind::Png, notes, loops: None });
         }
     }
-    let mut p = if is_jpeg(bytes) {
+    let mut p = if crate::bmp::is_bmp(bytes) {
+        let (width, height, px) = crate::bmp::decode_bmp(bytes)?;
+        Picture { width, height, frames: vec![PictureFrame { pixels: px, delay: None }], kind: PictureKind::Other, notes: Vec::new(), loops: None }
+    } else if is_jpeg(bytes) {
         decode_jpeg(bytes)?
     } else if bytes.len() > 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         decode_webp(bytes)?

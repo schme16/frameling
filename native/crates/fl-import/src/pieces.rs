@@ -82,12 +82,47 @@ pub fn shift_drawing(d: &Value, bytes: &[u8], dx: i64, dy: i64, grid_w: i64, gri
     Some((Value::Object(out), tr.pixels))
 }
 
-/// Vector shapes moved by (dx, dy), with the scale: only a text shape is carried here (the shapes from a layered file).
-fn move_shape(s: &Value, k: f64, dx: f64, dy: f64) -> Value {
+/// One shape moved and scaled (`mapShape`): points, curves, line widths, gradients and text.
+pub fn move_shape(s: &Value, k: f64, dx: f64, dy: f64) -> Value {
     let mut s = s.clone();
-    if s["type"] == "text" {
+    let f = |t: &Value, key: &str| t.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    let pt = |p: &mut Value| {
+        let (x, y) = (f(p, "x"), f(p, "y"));
+        p["x"] = n(x * k + dx);
+        p["y"] = n(y * k + dy);
+    };
+    let grad = |g: &mut Value| {
+        for key in ["from", "to"] {
+            if let Some(p) = g.get_mut(key) {
+                pt(p);
+            }
+        }
+    };
+    if s["type"] == "path" {
+        if let Some(paths) = s.get_mut("paths").and_then(Value::as_array_mut) {
+            for sp in paths {
+                if let Some(points) = sp.get_mut("points").and_then(Value::as_array_mut) {
+                    for p in points {
+                        pt(p);
+                        if p.get("c1").is_some() && p.get("c2").is_some() {
+                            pt(&mut p["c1"]);
+                            pt(&mut p["c2"]);
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(st) = s.get_mut("stroke").filter(|v| v.is_object()) {
+            let w = f(st, "width");
+            st["width"] = n(w * k);
+        }
+        for key in ["fillGradient", "strokeGradient"] {
+            if let Some(g) = s.get_mut(key) {
+                grad(g);
+            }
+        }
+    } else if s["type"] == "text" {
         if let Some(t) = s.get_mut("transform") {
-            let f = |t: &Value, key: &str| t.get(key).and_then(Value::as_f64).unwrap_or(0.0);
             let (x, y, sx, sy) = (f(t, "x"), f(t, "y"), f(t, "scaleX"), f(t, "scaleY"));
             t["x"] = n(x * k + dx);
             t["y"] = n(y * k + dy);
@@ -96,6 +131,48 @@ fn move_shape(s: &Value, k: f64, dx: f64, dy: f64) -> Value {
         }
     }
     s
+}
+
+/// One vector layer per group of shapes, each on a drawing held for `length` frames (`vectorPieces`).
+pub struct VectorLayerIn {
+    pub name: String,
+    pub visible: bool,
+    pub opacity: Option<f64>,
+    pub locked: bool,
+    pub shapes: Vec<Value>,
+}
+
+pub fn vector_pieces(layers: &[VectorLayerIn], size: Stage, stage: Option<Stage>, length: f64) -> Pieces {
+    // Into an open drawing: as big as it was drawn when it fits, smaller when it doesn't, and in the middle.
+    let k = match stage {
+        Some(st) => fit_scale(size.width, size.height, st),
+        None => fl_geom::js::min(1.0, MAX_SIDE / fl_geom::js::max(size.width, size.height)),
+    };
+    let (dx, dy) = match stage {
+        Some(st) => (((st.width - size.width * k) / 2.0).floor(), ((st.height - size.height * k) / 2.0).floor()),
+        None => (0.0, 0.0),
+    };
+    let (w, h) = match stage {
+        Some(st) => (st.width, st.height),
+        None => (fl_geom::js::max(1.0, fl_geom::js::round(size.width * k)), fl_geom::js::max(1.0, fl_geom::js::round(size.height * k))),
+    };
+    let mut out = Pieces { width: w, height: h, scale: (k < 1.0).then_some(k), ..Default::default() };
+    for l in layers {
+        let mut layer = new_vector_layer(&l.name);
+        layer["visible"] = json!(l.visible);
+        if let Some(o) = l.opacity {
+            layer["opacity"] = n(o);
+        }
+        if l.locked {
+            layer["locked"] = json!(true);
+        }
+        let id = uid("v");
+        let shapes: Vec<Value> = if k == 1.0 && dx == 0.0 && dy == 0.0 { l.shapes.clone() } else { l.shapes.iter().map(|s| move_shape(s, k, dx, dy)).collect() };
+        out.drawings.insert(id.clone(), json!({"id": id, "kind": "vector", "shapes": shapes}));
+        layer["cels"].as_array_mut().unwrap().push(json!({"id": uid("c"), "start": 0, "length": n(length), "drawingId": id}));
+        out.layers.push(layer);
+    }
+    out
 }
 
 /// Pixel pieces centred on `stage` (cut off where they hang over). Returns the pieces and whether anything was cut off.

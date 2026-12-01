@@ -108,5 +108,5 @@ pub fn sequence_sprite(pics: &[DecodedPicture], t: SequenceTiming) -> Res<Sprite
     }
     let (width, height) = (frames[0].image.width, frames[0].image.height);
     let groups = vec![("Frames".to_string(), (0..frames.len()).collect())];
-    Ok(Sprite { width, height, frames, tags: Vec::new(), groups, notes })
+    Ok(Sprite { width, height, frames, tags: Vec::new(), slices: Vec::new(), groups, notes })
 }

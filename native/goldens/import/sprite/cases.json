@@ -90317,6 +90317,6890 @@
    }
   }
  },
+ "many/whole": {
+  "sprite": {
+   "width": 40,
+   "height": 40,
+   "frames": [
+    {
+     "w": 40,
+     "h": 40,
+     "fnv": "7251f925",
+     "delay": null,
+     "name": null,
+     "row": 0
+    }
+   ],
+   "tags": [],
+   "groups": [
+    {
+     "name": "Frame 1",
+     "frames": [
+      0
+     ]
+    }
+   ],
+   "notes": []
+  },
+  "docs": {
+   "picture|false|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "picture"
+     }
+    },
+    "notes": []
+   },
+   "picture|false|false|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ]
+    }
+   },
+   "picture|false|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "picture"
+     },
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "picture|false|true|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "palette": {
+      "name": "Cosy Sixteen",
+      "colors": [
+       "#1d1b26",
+       "#4a4557",
+       "#8a8598",
+       "#e8e3ee",
+       "#5a1f33",
+       "#b33a4c",
+       "#ff6f91",
+       "#ffc2cf",
+       "#a8501f",
+       "#ff9e3d",
+       "#ffe066",
+       "#1f4d3a",
+       "#4f9a45",
+       "#a8e070",
+       "#2b4a9e",
+       "#6fb8ff",
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658"
+      ],
+      "ramps": [
+       4,
+       8,
+       11,
+       14
+      ]
+     }
+    }
+   },
+   "picture|true|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "picture"
+     }
+    },
+    "notes": []
+   },
+   "picture|true|false|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ]
+    }
+   },
+   "picture|true|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "picture"
+     },
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "picture|true|true|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "palette": {
+      "name": "Cosy Sixteen",
+      "colors": [
+       "#1d1b26",
+       "#4a4557",
+       "#8a8598",
+       "#e8e3ee",
+       "#5a1f33",
+       "#b33a4c",
+       "#ff6f91",
+       "#ffc2cf",
+       "#a8501f",
+       "#ff9e3d",
+       "#ffe066",
+       "#1f4d3a",
+       "#4f9a45",
+       "#a8e070",
+       "#2b4a9e",
+       "#6fb8ff",
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658"
+      ],
+      "ramps": [
+       4,
+       8,
+       11,
+       14
+      ]
+     }
+    }
+   },
+   "animation|false|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "animation"
+     }
+    },
+    "notes": []
+   },
+   "animation|false|false|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ]
+    }
+   },
+   "animation|false|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "animation"
+     },
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "animation|false|true|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "palette": {
+      "name": "Cosy Sixteen",
+      "colors": [
+       "#1d1b26",
+       "#4a4557",
+       "#8a8598",
+       "#e8e3ee",
+       "#5a1f33",
+       "#b33a4c",
+       "#ff6f91",
+       "#ffc2cf",
+       "#a8501f",
+       "#ff9e3d",
+       "#ffe066",
+       "#1f4d3a",
+       "#4f9a45",
+       "#a8e070",
+       "#2b4a9e",
+       "#6fb8ff",
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658"
+      ],
+      "ramps": [
+       4,
+       8,
+       11,
+       14
+      ]
+     }
+    }
+   },
+   "animation|true|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "animation"
+     }
+    },
+    "notes": []
+   },
+   "animation|true|false|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ]
+    }
+   },
+   "animation|true|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c14",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p13"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p13": {
+       "id": "p13",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "animation"
+     },
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "animation|true|true|into": {
+    "notes": [
+     "The picture is bigger than the stage (40 x 40 against 20 x 12), so the edges were cut off."
+    ],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      },
+      {
+       "id": "l13",
+       "name": "many whole",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 2,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 20,
+       "height": 12,
+       "pixels": {
+        "bytes": 960,
+        "fnv": "aa527cc1"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "palette": {
+      "name": "Cosy Sixteen",
+      "colors": [
+       "#1d1b26",
+       "#4a4557",
+       "#8a8598",
+       "#e8e3ee",
+       "#5a1f33",
+       "#b33a4c",
+       "#ff6f91",
+       "#ffc2cf",
+       "#a8501f",
+       "#ff9e3d",
+       "#ffe066",
+       "#1f4d3a",
+       "#4f9a45",
+       "#a8e070",
+       "#2b4a9e",
+       "#6fb8ff",
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658"
+      ],
+      "ramps": [
+       4,
+       8,
+       11,
+       14
+      ]
+     }
+    }
+   },
+   "boards|false|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "boards"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Frame 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1",
+     "sharedLayers": true
+    },
+    "notes": []
+   },
+   "boards|false|false|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   },
+   "boards|false|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "boards"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Frame 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1",
+     "sharedLayers": true,
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "boards|false|true|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   },
+   "boards|true|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "boards"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Frame 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1",
+     "sharedLayers": true
+    },
+    "notes": []
+   },
+   "boards|true|false|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   },
+   "boards|true|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "boards"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Frame 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1",
+     "sharedLayers": true,
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "boards|true|true|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   },
+   "sheet|false|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "sheet"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Sprite 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    },
+    "notes": []
+   },
+   "sheet|false|false|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   },
+   "sheet|false|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "sheet"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Sprite 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1",
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "sheet|false|true|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   },
+   "sheet|true|false": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "sheet"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Frame 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    },
+    "notes": []
+   },
+   "sheet|true|false|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole Frame 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   },
+   "sheet|true|true": {
+    "doc": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "many whole",
+     "width": 40,
+     "height": 40,
+     "fps": 12,
+     "length": 1,
+     "background": null,
+     "layers": [
+      {
+       "id": "l13",
+       "name": "Sprite",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "c15",
+         "start": 0,
+         "length": 1,
+         "drawingId": "p14"
+        }
+       ]
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "sprite": {
+      "way": "sheet"
+     },
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Frame 1",
+       "x": 0,
+       "y": 0
+      }
+     ],
+     "activeArtboard": "artboard-1",
+     "palette": {
+      "name": "many whole",
+      "colors": [
+       "#0b0701",
+       "#0b1906",
+       "#271918",
+       "#1a2b1c",
+       "#2b2f34",
+       "#a69393",
+       "#91a793",
+       "#c1b6be",
+       "#deccd9",
+       "#e9ecd7",
+       "#260806",
+       "#410709",
+       "#610508",
+       "#7e0407",
+       "#860c22",
+       "#a1050f",
+       "#bd0200",
+       "#c40821",
+       "#de0200",
+       "#e20926",
+       "#c8330e",
+       "#e52d0a",
+       "#c13b30",
+       "#a44941",
+       "#e3332c",
+       "#d83744",
+       "#a25161",
+       "#c14359",
+       "#82635e",
+       "#df3c63",
+       "#df6356",
+       "#bd796a",
+       "#dc6b7d",
+       "#e29383",
+       "#df9aaa",
+       "#79520a",
+       "#8e4811",
+       "#a83e15",
+       "#7b5721",
+       "#8e5031",
+       "#855b45",
+       "#a3760a",
+       "#be6817",
+       "#df5814",
+       "#d66131",
+       "#a37d28",
+       "#c16f45",
+       "#a1864b",
+       "#da840c",
+       "#a38d71",
+       "#e08631",
+       "#ca9741",
+       "#e28d5e",
+       "#cd9e73",
+       "#e0ab16",
+       "#c7a88d",
+       "#eab054",
+       "#e2c2a7",
+       "#63640c",
+       "#666c29",
+       "#6c7146",
+       "#8a9018",
+       "#bd9916",
+       "#a7af1b",
+       "#bca658",
+       "#aab853",
+       "#c1c719",
+       "#d6b93a",
+       "#bbb5a1",
+       "#d9bd62",
+       "#c0d149",
+       "#e5cf0b",
+       "#d3c881",
+       "#d0e30d",
+       "#dcdd31",
+       "#e0e268",
+       "#dfe3a4",
+       "#4c840b",
+       "#528522",
+       "#56893d",
+       "#6a7b5d",
+       "#459a21",
+       "#3baa10",
+       "#73a80a",
+       "#7ea029",
+       "#87a049",
+       "#6bbb1f",
+       "#8aa871",
+       "#61cd20",
+       "#7cb567",
+       "#8fc909",
+       "#57e31a",
+       "#98c430",
+       "#9dc759",
+       "#81e11e",
+       "#acbf81",
+       "#8fe34a",
+       "#94da6d",
+       "#a9e419",
+       "#b7e168",
+       "#bee5a7",
+       "#062d07",
+       "#08410d",
+       "#06560d",
+       "#086c15",
+       "#028103",
+       "#0b8824",
+       "#01a200",
+       "#07a31b",
+       "#03bb0a",
+       "#5b8d5c",
+       "#49a443",
+       "#07cd22",
+       "#01db00",
+       "#50a563",
+       "#3ac12c",
+       "#31cc0c",
+       "#07e526",
+       "#42bf56",
+       "#2ee419",
+       "#38e050",
+       "#6ec751",
+       "#73cc7c",
+       "#61df4f",
+       "#67e37d",
+       "#a9cca9",
+       "#95e08d",
+       "#1a422d",
+       "#165931",
+       "#166e3f",
+       "#138742",
+       "#1a865b",
+       "#37864e",
+       "#0ea23a",
+       "#16a55c",
+       "#1dac83",
+       "#0dc541",
+       "#5e9783",
+       "#13c662",
+       "#19ca84",
+       "#55ac8b",
+       "#0de34b",
+       "#46c87b",
+       "#16e583",
+       "#4ec7a4",
+       "#40e38f",
+       "#80c0a2",
+       "#6ee1a0",
+       "#5de5c0",
+       "#98e3b2",
+       "#23544e",
+       "#226d63",
+       "#228779",
+       "#288c98",
+       "#6b8580",
+       "#27a2aa",
+       "#2ea5ca",
+       "#1fc6a5",
+       "#26c2c5",
+       "#60abc0",
+       "#2dc1e9",
+       "#1fe1bc",
+       "#54caca",
+       "#27dee9",
+       "#7fcecd",
+       "#50e2e7",
+       "#78e3e8",
+       "#a4dee1",
+       "#cae2dc",
+       "#2f4250",
+       "#315b74",
+       "#306f8d",
+       "#4468bf",
+       "#3579a8",
+       "#338abc",
+       "#4480eb",
+       "#3a8fdf",
+       "#6a92a0",
+       "#658ddc",
+       "#36a6ef",
+       "#6e96bb",
+       "#6da5e5",
+       "#5fbfef",
+       "#8cc2e1",
+       "#3d4570",
+       "#4e4185",
+       "#45549b",
+       "#5a51c1",
+       "#6854eb",
+       "#526cec",
+       "#7e7eb0",
+       "#7f88d8",
+       "#9080ef",
+       "#7f91f7",
+       "#a0a1b8",
+       "#9fabe7",
+       "#bfc0ee",
+       "#4b3160",
+       "#663691",
+       "#7c34ab",
+       "#6842b5",
+       "#8537c1",
+       "#7d41da",
+       "#8f3adc",
+       "#8545f5",
+       "#a437ef",
+       "#857196",
+       "#9074bf",
+       "#a36ee5",
+       "#bf60ef",
+       "#b29ae4",
+       "#412b48",
+       "#66286a",
+       "#822377",
+       "#8b2a98",
+       "#a427ab",
+       "#bf209e",
+       "#a62ecb",
+       "#954495",
+       "#c626c6",
+       "#e020b9",
+       "#c02ee9",
+       "#dd28e9",
+       "#a063ab",
+       "#ac61c3",
+       "#de4cca",
+       "#c558cf",
+       "#df52ef",
+       "#e475ce",
+       "#c189cf",
+       "#d681ee",
+       "#daa4cf",
+       "#dfa5ed",
+       "#481526",
+       "#3c2132",
+       "#651129",
+       "#5f1d46",
+       "#82174b",
+       "#a10e35",
+       "#9e1658",
+       "#c50e41",
+       "#a71d7b",
+       "#c61463",
+       "#e30f4b",
+       "#c71a84",
+       "#e31887",
+       "#86697b",
+       "#9b5c89",
+       "#ad5485",
+       "#bf4b85",
+       "#d84380",
+       "#c84fa9",
+       "#e7449b",
+       "#df6fa0",
+       "#bc829d",
+       "#cd7cb3"
+      ]
+     }
+    },
+    "notes": []
+   },
+   "sheet|true|true|into": {
+    "notes": [],
+    "after": {
+     "format": "frameling",
+     "version": 3,
+     "lineage": true,
+     "id": "d1",
+     "name": "Host",
+     "width": 20,
+     "height": 12,
+     "fps": 12,
+     "length": 4,
+     "background": "#ffffff",
+     "layers": [
+      {
+       "id": "l12",
+       "name": "Layer 1",
+       "kind": "pixel",
+       "pixelSize": 1,
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": []
+      }
+     ],
+     "drawings": {
+      "p14": {
+       "id": "p14",
+       "kind": "pixel",
+       "width": 40,
+       "height": 40,
+       "pixels": {
+        "bytes": 6400,
+        "fnv": "7251f925"
+       }
+      }
+     },
+     "clips": [],
+     "markers": [],
+     "swatches": [
+      {
+       "id": "s2",
+       "name": "Ink",
+       "color": "#1d1b26"
+      },
+      {
+       "id": "s3",
+       "name": "Paper",
+       "color": "#fffaf0"
+      },
+      {
+       "id": "s4",
+       "name": "Sunny",
+       "color": "#ffc94a"
+      },
+      {
+       "id": "s5",
+       "name": "Peach",
+       "color": "#ff9e6d"
+      },
+      {
+       "id": "s6",
+       "name": "Rose",
+       "color": "#ff6f91"
+      },
+      {
+       "id": "s7",
+       "name": "Grape",
+       "color": "#9b7bff"
+      },
+      {
+       "id": "s8",
+       "name": "Sky",
+       "color": "#5ab8ff"
+      },
+      {
+       "id": "s9",
+       "name": "Mint",
+       "color": "#4fd1a5"
+      },
+      {
+       "id": "s10",
+       "name": "Leaf",
+       "color": "#6abf4b"
+      },
+      {
+       "id": "s11",
+       "name": "Stone",
+       "color": "#8a8598"
+      }
+     ],
+     "artboards": [
+      {
+       "id": "artboard-1",
+       "name": "Artboard 1",
+       "x": 0,
+       "y": 0
+      },
+      {
+       "id": "ab17",
+       "name": "many whole Frame 1",
+       "x": 52,
+       "y": 0,
+       "content": {
+        "width": 40,
+        "height": 40,
+        "background": null,
+        "length": 1,
+        "layers": [
+         {
+          "id": "l13",
+          "name": "Sprite",
+          "kind": "pixel",
+          "pixelSize": 1,
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "cels": [
+           {
+            "id": "c15",
+            "start": 0,
+            "length": 1,
+            "drawingId": "p14"
+           }
+          ]
+         }
+        ],
+        "clips": [],
+        "markers": []
+       }
+      }
+     ],
+     "activeArtboard": "artboard-1"
+    }
+   }
+  }
+ },
  "sequence": {
   "sprite": {
    "width": 8,

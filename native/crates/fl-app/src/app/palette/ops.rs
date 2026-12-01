@@ -163,14 +163,16 @@ pub fn swatches_to_palette(bytes: &[u8], file: &str) -> Result<(Palette, String)
 /// A picture file ready for "how many colours?": its solid pixels and how many different colours they hold.
 pub fn picture_to_ask(path: &std::path::Path) -> Result<super::Picture, String> {
     let bytes = std::fs::read(path).map_err(|_| "That picture couldn't be read.".to_string())?;
-    let raw = fl_export::pngio::decode_png(&bytes).map_err(|_| "That picture couldn't be read. Only PNG pictures can be used for now.".to_string())?;
+    // Any kind of picture Frameling reads (PNG, GIF, WebP, JPEG, BMP): the first frame's colours.
+    let pic = fl_import::picture::decode_picture(&bytes).map_err(|e| e.0)?;
+    let rgba: Vec<u8> = pic.frames.into_iter().next().map(|f| f.pixels).unwrap_or_default();
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "That picture".into());
-    let distinct = fl_pixel::quantise::table_of(&raw.rgba).keys.len();
+    let distinct = fl_pixel::quantise::table_of(&rgba).keys.len();
     if distinct == 0 {
         return Err("That picture has no solid colours to take.".into());
     }
     let max = distinct.clamp(fl_pixel::quantise::MIN_COLOURS, fl_pixel::quantise::DEFAULT_COLOURS);
-    Ok(super::Picture::new(name, raw.rgba, distinct, max))
+    Ok(super::Picture::new(name, rgba, distinct, max))
 }
 
 #[cfg(test)]

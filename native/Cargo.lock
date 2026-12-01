@@ -1451,6 +1451,7 @@ dependencies = [
  "jpeg-encoder",
  "png",
  "regex",
+ "ruzstd",
  "serde_json",
  "zip",
  "zune-jpeg",
@@ -1524,6 +1525,7 @@ dependencies = [
  "fl-media",
  "fl-particles",
  "fl-text",
+ "jpeg-encoder",
  "kurbo",
  "png",
  "pollster",
@@ -1533,6 +1535,7 @@ dependencies = [
  "vello",
  "vello_cpu 0.4.0",
  "wgpu",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -3773,6 +3776,12 @@ dependencies = [
  "rand",
  "snap",
 ]
+
+[[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
 
 [[package]]
 name = "ryu-js"

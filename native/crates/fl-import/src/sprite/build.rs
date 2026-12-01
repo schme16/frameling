@@ -10,7 +10,6 @@ use fl_doc::doc::{new_pixel_layer, uid};
 use fl_format::blobs::Blobs;
 use fl_format::load::js::n;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
 
 pub const DEFAULT_FPS: f64 = 12.0;
 const MAX_SIDE: usize = 4096;
@@ -20,6 +19,8 @@ pub enum Cutting {
     Whole,
     Grid(GridSpec),
     Auto(AutoSpec),
+    /// The frames, animations and slices a sheet's JSON describes.
+    Json(Box<super::sheet_json::SheetData>),
 }
 
 #[derive(Clone, Debug)]
@@ -45,7 +46,7 @@ pub struct SpriteFrame {
     pub row: i64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SheetTag {
     pub name: String,
     pub from: usize,
@@ -62,6 +63,7 @@ pub struct Sprite {
     pub height: usize,
     pub frames: Vec<SpriteFrame>,
     pub tags: Vec<SheetTag>,
+    pub slices: Vec<super::sheet_json::SheetSlice>,
     /// Frame numbers grouped by the row (or tag) they came from, for "a sprite for each row".
     pub groups: Vec<(String, Vec<usize>)>,
     pub notes: Vec<String>,
@@ -76,30 +78,51 @@ pub fn cut_picture(pic: &Picture, o: &CutOptions) -> Sprite {
     let whole_sprite = |notes: Vec<String>| -> Sprite {
         let frames: Vec<SpriteFrame> = pic.frames.iter().enumerate().map(|(i, f)| SpriteFrame { image: RawImage { width: pic.width, height: pic.height, pixels: f.pixels.clone() }, delay: f.delay.filter(|d| *d != 0.0), name: None, row: i as i64 }).collect();
         let groups = (0..frames.len()).map(|i| (format!("Frame {}", i + 1), vec![i])).collect();
-        Sprite { width: pic.width, height: pic.height, frames, tags: Vec::new(), groups, notes }
+        Sprite { width: pic.width, height: pic.height, frames, tags: Vec::new(), slices: Vec::new(), groups, notes }
     };
     if o.cutting == Cutting::Whole || pic.frames.len() > 1 {
         return whole_sprite(notes);
     }
     let img = RawImage { width: pic.width, height: pic.height, pixels: pic.frames[0].pixels.clone() };
+    let from_json = matches!(o.cutting, Cutting::Json(_));
+    let mut tags: Vec<SheetTag> = Vec::new();
+    let mut slices = Vec::new();
     let mut cells = match &o.cutting {
-        Cutting::Grid(g) => grid_cells(img.width, img.height, g),
-        Cutting::Auto(a) => auto_cells(&img, a),
+        Cutting::Json(d) => {
+            let inside: Vec<Cell> = d.cells.iter().filter(|c| c.x >= 0 && c.y >= 0 && c.x + c.w <= img.width as i64 && c.y + c.h <= img.height as i64).cloned().collect();
+            if inside.len() < d.cells.len() {
+                notes.push(format!("{} frames in the JSON are outside this picture and were left out.", d.cells.len() - inside.len()));
+            }
+            tags = d.tags.clone();
+            slices = d.slices.clone();
+            notes.extend(d.notes.iter().cloned());
+            inside
+        }
+        Cutting::Grid(g) => order_cells(grid_cells(img.width, img.height, g), o.order),
+        Cutting::Auto(a) => order_cells(auto_cells(&img, a), o.order),
         Cutting::Whole => unreachable!(),
     };
-    cells = order_cells(cells, o.order);
     if cells.is_empty() {
         notes.push("No cells to cut with these settings.".into());
-        return Sprite { frames: Vec::new(), groups: Vec::new(), ..whole_sprite(notes) };
+        return Sprite { frames: Vec::new(), groups: Vec::new(), width: img.width, height: img.height, ..whole_sprite(notes) };
     }
     let mut pieces: Vec<RawImage> = cells.iter().map(|c| {
         let cut = cut_cell(&img, c);
         if c.rotated { unrotate(&cut) } else { cut }
     }).collect();
-    let keep: Vec<usize> = (0..pieces.len()).filter(|i| !(o.skip_blank && is_blank(&pieces[*i]))).collect();
+    let keep: Vec<usize> = (0..pieces.len()).filter(|i| !(o.skip_blank && !from_json && is_blank(&pieces[*i]))).collect();
     if keep.len() < cells.len() {
         let dropped = cells.len() - keep.len();
         notes.push(format!("{dropped} empty {} left out.", if dropped == 1 { "cell was" } else { "cells were" }));
+        // Tags count frames, so they follow the frames that stay.
+        tags = tags
+            .into_iter()
+            .filter_map(|t| {
+                let inside: Vec<usize> = keep.iter().copied().filter(|k| *k >= t.from && *k <= t.to).collect();
+                let at = |k: usize| keep.iter().position(|x| *x == k).unwrap();
+                (!inside.is_empty()).then(|| SheetTag { from: at(inside[0]), to: at(inside[inside.len() - 1]), ..t })
+            })
+            .collect();
         cells = keep.iter().map(|k| cells[*k].clone()).collect();
         pieces = keep.iter().map(|k| pieces[*k].clone()).collect();
     }
@@ -128,11 +151,12 @@ pub fn cut_picture(pic: &Picture, o: &CutOptions) -> Sprite {
         width,
         height,
         frames: frames.into_iter().enumerate().map(|(i, image)| SpriteFrame { image, row: cells[i].row, delay: cells[i].delay.filter(|d| *d != 0.0), name: cells[i].name.clone() }).collect(),
-        tags: Vec::new(),
+        tags,
+        slices,
         groups: Vec::new(),
         notes,
     };
-    sprite.groups = groups_of(&sprite);
+    sprite.groups = groups_of(&sprite, from_json);
     sprite
 }
 
@@ -155,8 +179,19 @@ fn place_at(img: &RawImage, w: usize, h: usize, at: (i64, i64)) -> RawImage {
     RawImage { width: w, height: h, pixels: out }
 }
 
-/// Which frames go together as one sprite: a row of the picture.
-fn groups_of(s: &Sprite) -> Vec<(String, Vec<usize>)> {
+/// Which frames go together as one sprite: a row of the picture, or an animation the JSON names.
+fn groups_of(s: &Sprite, from_json: bool) -> Vec<(String, Vec<usize>)> {
+    if from_json && !s.tags.is_empty() {
+        let mut groups: Vec<(String, Vec<usize>)> = s.tags.iter().map(|t| (t.name.clone(), (t.from..=t.to).collect())).collect();
+        let rest: Vec<usize> = (0..s.frames.len()).filter(|i| !groups.iter().any(|g| g.1.contains(i))).collect();
+        if !rest.is_empty() {
+            groups.push(("Other frames".into(), rest));
+        }
+        return groups;
+    }
+    if from_json {
+        return s.frames.iter().enumerate().map(|(i, f)| (f.name.clone().unwrap_or_else(|| format!("Frame {}", i + 1)), vec![i])).collect();
+    }
     let mut rows: Vec<(i64, Vec<usize>)> = Vec::new();
     for (i, f) in s.frames.iter().enumerate() {
         match rows.iter_mut().find(|r| r.0 == f.row) {
@@ -192,34 +227,14 @@ pub fn sampled_frames(frames: &[SpriteFrame]) -> Vec<&SpriteFrame> {
     }
 }
 
-/// Palette colours of a sprite: every solid colour it uses (up to 256, the most used kept). None for no colours. A picture with more
-/// colours than that keeps the 256 most used (today's picker also merges close colours; that is not ported yet).
+/// Palette colours of a sprite: every solid colour it uses (up to 256, the most used kept exactly). A picture with more colours than that
+/// takes 256 that stand for it, close colours merged (`spritePalette`). None for no colours.
 pub fn sprite_palette(s: &Sprite, name: &str) -> Option<Value> {
-    let mut counts: HashMap<u32, u64> = HashMap::new();
-    let mut order: Vec<u32> = Vec::new();
+    let mut pixels: Vec<u8> = Vec::new();
     for f in sampled_frames(&s.frames) {
-        for p in f.image.pixels.chunks_exact(4) {
-            if p[3] < 128 {
-                continue;
-            }
-            let k = (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32;
-            let e = counts.entry(k).or_insert_with(|| {
-                order.push(k);
-                0
-            });
-            *e += 1;
-        }
+        pixels.extend_from_slice(&f.image.pixels);
     }
-    if order.is_empty() {
-        return None;
-    }
-    let mut keys = order.clone();
-    if keys.len() > 256 {
-        keys.sort_by(|a, b| counts[b].cmp(&counts[a]));
-        keys.truncate(256);
-    }
-    let sorted = fl_pixel::palette_io::sort_for_ramps(&keys);
-    Some(json!({"name": name, "colors": sorted.iter().map(|k| format!("#{:02x}{:02x}{:02x}", (k >> 16) & 255, (k >> 8) & 255, k & 255)).collect::<Vec<_>>()}))
+    fl_pixel::palette_io::palette_from_pixels(&pixels, name, 256).ok().map(|p| p.to_json())
 }
 
 /// How many different solid colours the frames use (counting stops at `cap`).
@@ -347,6 +362,68 @@ fn tag_clips(s: &Sprite, starts: &[usize], holds: &[usize], from: usize) -> Vec<
         .collect()
 }
 
+/// Where a sheet's keys sit on the timeline: the frame each starts at, and the place the layer was put.
+struct SliceAt<'a> {
+    starts: &'a [usize],
+    from: usize,
+    ox: i64,
+    oy: i64,
+}
+
+/// Slices land on the layer, so they follow it (`slicesOf`).
+fn slices_of(list: &[super::sheet_json::SheetSlice], at: Option<SliceAt>) -> Vec<Value> {
+    use super::sheet_json::Rect;
+    let (ox, oy) = at.as_ref().map(|a| (a.ox, a.oy)).unwrap_or((0, 0));
+    let rect_json = |r: &Rect| json!({"x": r.x + ox, "y": r.y + oy, "w": r.w, "h": r.h});
+    let pt_json = |p: &super::sheet_json::Pt| json!({"x": p.x + ox, "y": p.y + oy});
+    list.iter()
+        .map(|s| {
+            let mut o = Map::new();
+            o.insert("id".into(), json!(uid("sl")));
+            o.insert("name".into(), json!(s.name));
+            o.insert("x".into(), json!(s.r.x + ox));
+            o.insert("y".into(), json!(s.r.y + oy));
+            o.insert("w".into(), json!(s.r.w));
+            o.insert("h".into(), json!(s.r.h));
+            if let Some(c) = &s.center {
+                o.insert("center".into(), rect_json(c));
+            }
+            if let Some(p) = &s.pivot {
+                o.insert("pivot".into(), pt_json(p));
+            }
+            if let Some(c) = &s.color {
+                o.insert("color".into(), json!(c));
+            }
+            // Keys of a sheet's slices are at sheet frames; they go to where those frames start on the timeline (animation only).
+            if let (Some(keys), Some(a)) = (&s.keys, at.as_ref().filter(|a| !a.starts.is_empty())) {
+                let mut out: Vec<Value> = Vec::new();
+                for k in keys {
+                    let frame = a.from + a.starts[(k.frame as usize).min(a.starts.len() - 1)];
+                    let mut key = Map::new();
+                    key.insert("frame".into(), json!(frame));
+                    key.insert("x".into(), json!(k.r.x + ox));
+                    key.insert("y".into(), json!(k.r.y + oy));
+                    key.insert("w".into(), json!(k.r.w));
+                    key.insert("h".into(), json!(k.r.h));
+                    if let Some(c) = &k.center {
+                        key.insert("center".into(), rect_json(c));
+                    }
+                    if let Some(p) = &k.pivot {
+                        key.insert("pivot".into(), pt_json(p));
+                    }
+                    if out.last().is_some_and(|l| l["frame"] == json!(frame)) {
+                        *out.last_mut().unwrap() = Value::Object(key);
+                    } else {
+                        out.push(Value::Object(key));
+                    }
+                }
+                o.insert("keys".into(), Value::Array(out));
+            }
+            Value::Object(o)
+        })
+        .collect()
+}
+
 fn name_for(s: &str) -> String {
     plain(s).chars().take(80).collect()
 }
@@ -463,6 +540,14 @@ pub fn sprite_doc(s: &Sprite, o: &BuildOptions) -> Res<(Value, Blobs, Vec<String
             }
         }
     }
+    // Slices go on the first board's layer.
+    if !s.slices.is_empty() {
+        let at = (o.way == "animation").then_some(SliceAt { starts: &timing.starts, from: 0, ox: 0, oy: 0 });
+        let sl = slices_of(&s.slices, at);
+        if let Some(l) = doc["layers"].as_array_mut().and_then(|l| l.iter_mut().find(|l| l["kind"] == "pixel")) {
+            l["slices"] = Value::Array(sl);
+        }
+    }
     if o.palette {
         let p = match &o.colours {
             Some(c) => c.clone(),
@@ -516,6 +601,9 @@ pub fn sprite_into(doc: &mut Value, blobs: &mut Blobs, s: &Sprite, o: &BuildOpti
             let id = add_artboard(doc, &board_spec(&name_for(&g.0), s.width, s.height, made.length));
             set_board_content(doc, &id, match &into { Some(i) => on_stack(made.content, i), None => made.content });
         }
+        if !s.slices.is_empty() {
+            notes.push("Slices were not added to the new boards.".into());
+        }
         return notes;
     }
     let ps = doc["layers"].as_array().and_then(|l| l.iter().find(|l| l["kind"] == "pixel")).and_then(|l| l["pixelSize"].as_f64()).unwrap_or(1.0);
@@ -537,6 +625,11 @@ pub fn sprite_into(doc: &mut Value, blobs: &mut Blobs, s: &Sprite, o: &BuildOpti
     if way == "animation" {
         let extra = tag_clips(&Sprite { frames: owned, ..s.clone() }, &starts, &holds, from);
         doc["clips"].as_array_mut().unwrap().extend(extra);
+    }
+    if !s.slices.is_empty() {
+        let (ox, oy) = (((cw as i64 - s.width as i64).div_euclid(2)), ((ch as i64 - s.height as i64).div_euclid(2)));
+        let empty: Vec<usize> = Vec::new();
+        layer["slices"] = Value::Array(slices_of(&s.slices, Some(SliceAt { starts: if way == "animation" { &starts } else { &empty }, from, ox, oy })));
     }
     doc["layers"].as_array_mut().unwrap().push(layer);
     let len = doc["length"].as_f64().unwrap_or(1.0);

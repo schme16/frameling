@@ -11,6 +11,7 @@ pub mod page_resize;
 pub mod jsmap;
 pub mod keymap_sets;
 pub mod keys;
+pub mod new_doc;
 pub mod notes;
 pub mod offset;
 pub mod owners;

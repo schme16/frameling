@@ -10,5 +10,6 @@ pub mod psdfonts;
 pub mod psdtext;
 pub mod psdtype;
 pub mod read;
+pub mod zstd_safe;
 
 pub use model::*;

@@ -17,6 +17,7 @@ fl-pixel = { path = "../fl-pixel" }
 fl-geom = { path = "../fl-geom" }
 fl-text = { path = "../fl-text" }
 regex = "1"
+ruzstd = { version = "0.9", default-features = false, features = ["std"] }
 fl-export = { path = "../fl-export" }
 zune-jpeg = "0.5"
 image-webp = { version = "0.2", default-features = false }
