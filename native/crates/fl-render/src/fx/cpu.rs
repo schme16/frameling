@@ -14,17 +14,43 @@ pub const MIN_SIGMA: f32 = 0.05;
 /// The widest sigma blurred at full size: a wider one is blurred on a picture halved until it fits (`blur_levels`).
 pub const DIRECT_SIGMA: f32 = 6.0;
 
-/// A picture of premultiplied floats, four to a pixel.
+/// A picture of premultiplied floats, four to a pixel. It is `w` x `h`, but it may keep only the part of it that has any ink: `px`
+/// holds the rectangle of `sw` pixels across that starts at (`sx`, `sy`), and every pixel outside it is see-through. A picture
+/// made whole (`new`, `from_straight`) has `px` for all of it, as it always did.
 #[derive(Clone, Debug)]
 pub struct Img {
     pub w: usize,
     pub h: usize,
     pub px: Vec<f32>,
+    pub sx: usize,
+    pub sy: usize,
+    pub sw: usize,
 }
+
+/// What a pixel outside the kept part reads as.
+static CLEAR: [f32; 4] = [0.0; 4];
 
 impl Img {
     pub fn new(w: usize, h: usize) -> Img {
-        Img { w, h, px: vec![0.0; w * h * 4] }
+        Img { w, h, px: vec![0.0; w * h * 4], sx: 0, sy: 0, sw: w }
+    }
+
+    /// A see-through picture of `w` x `h` that keeps room only for the rectangle `win` (x0, y0, x1, y1, end exclusive, cut to the picture).
+    pub fn windowed(w: usize, h: usize, win: (usize, usize, usize, usize)) -> Img {
+        let (x1, y1) = (win.2.min(w), win.3.min(h));
+        if win.0 >= x1 || win.1 >= y1 {
+            return Img { w, h, px: Vec::new(), sx: 0, sy: 0, sw: 0 };
+        }
+        Img { w, h, px: vec![0.0; (x1 - win.0) * (y1 - win.1) * 4], sx: win.0, sy: win.1, sw: x1 - win.0 }
+    }
+
+    /// How many rows of the picture are kept.
+    pub fn sh(&self) -> usize {
+        if self.sw == 0 {
+            0
+        } else {
+            self.px.len() / (self.sw * 4)
+        }
     }
 
     /// Straight RGBA8 to premultiplied floats (`toPremult`).
@@ -37,40 +63,87 @@ impl Img {
             o[2] = i[2] as f32 / 255.0 * a;
             o[3] = a;
         });
-        Img { w, h, px }
+        Img { w, h, px, sx: 0, sy: 0, sw: w }
+    }
+
+    /// [`Img::from_straight`] keeping only the rectangle that has any ink (every other pixel converts to see-through anyway).
+    pub fn from_straight_windowed(rgba: &[u8], w: usize, h: usize) -> Img {
+        let rows: Vec<(usize, usize, usize)> = (0..h)
+            .into_par_iter()
+            .filter_map(|y| {
+                let row = &rgba[y * w * 4..(y + 1) * w * 4];
+                let first = row.chunks_exact(4).position(|p| p[3] > 0)?;
+                let last = row.chunks_exact(4).rposition(|p| p[3] > 0)?;
+                Some((y, first, last))
+            })
+            .collect();
+        let (Some(y0), Some(y1), Some(x0), Some(x1)) = (rows.iter().map(|r| r.0).min(), rows.iter().map(|r| r.0).max(), rows.iter().map(|r| r.1).min(), rows.iter().map(|r| r.2).max()) else {
+            return Img::windowed(w, h, (0, 0, 0, 0));
+        };
+        let mut out = Img::windowed(w, h, (x0, y0, x1 + 1, y1 + 1));
+        let sw = out.sw;
+        out.px.par_chunks_mut(sw * 4).enumerate().for_each(|(yi, row)| {
+            let src = &rgba[((y0 + yi) * w + x0) * 4..];
+            for (o, i) in row.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                let a = i[3] as f32 / 255.0;
+                o[0] = i[0] as f32 / 255.0 * a;
+                o[1] = i[1] as f32 / 255.0 * a;
+                o[2] = i[2] as f32 / 255.0 * a;
+                o[3] = a;
+            }
+        });
+        out
     }
 
     /// Back to straight RGBA8 (`fromPremult`).
     pub fn to_straight(&self) -> Vec<u8> {
         let mut out = vec![0u8; self.w * self.h * 4];
-        out.par_chunks_mut(4).zip(self.px.par_chunks(4)).for_each(|(o, f)| {
-            let a = f[3];
-            if a <= 0.0 {
+        if self.sw == 0 {
+            return out;
+        }
+        let (sx, sy, sw, sh) = (self.sx, self.sy, self.sw, self.sh());
+        out.par_chunks_mut(self.w * 4).enumerate().for_each(|(y, orow)| {
+            if y < sy || y >= sy + sh {
                 return;
             }
-            for c in 0..3 {
-                o[c] = ((f[c] / a).min(1.0) * 255.0 + 0.5).floor() as u8;
+            let row = &self.px[(y - sy) * sw * 4..(y - sy + 1) * sw * 4];
+            for (o, f) in orow[sx * 4..(sx + sw) * 4].chunks_exact_mut(4).zip(row.chunks_exact(4)) {
+                let a = f[3];
+                if a <= 0.0 {
+                    continue;
+                }
+                for c in 0..3 {
+                    o[c] = ((f[c] / a).min(1.0) * 255.0 + 0.5).floor() as u8;
+                }
+                o[3] = (a.min(1.0) * 255.0 + 0.5).floor() as u8;
             }
-            o[3] = (a.min(1.0) * 255.0 + 0.5).floor() as u8;
         });
         out
     }
 
     #[inline]
     fn at(&self, x: usize, y: usize) -> &[f32] {
-        let o = (y * self.w + x) * 4;
+        if x < self.sx || y < self.sy || x >= self.sx + self.sw || y >= self.sy + self.sh() {
+            return &CLEAR;
+        }
+        let o = ((y - self.sy) * self.sw + (x - self.sx)) * 4;
         &self.px[o..o + 4]
     }
 
     /// The rectangle (x0, y0, x1, y1, end exclusive) with any alpha, or None for an empty picture.
     pub fn ink(&self) -> Option<(usize, usize, usize, usize)> {
-        let rows: Vec<(usize, usize, usize)> = (0..self.h)
-            .into_par_iter()
-            .filter_map(|y| {
-                let row = &self.px[y * self.w * 4..(y + 1) * self.w * 4];
+        if self.sw == 0 {
+            return None;
+        }
+        let (sx, sy) = (self.sx, self.sy);
+        let rows: Vec<(usize, usize, usize)> = self
+            .px
+            .par_chunks(self.sw * 4)
+            .enumerate()
+            .filter_map(|(yi, row)| {
                 let first = row.chunks_exact(4).position(|p| p[3] > 0.0)?;
                 let last = row.chunks_exact(4).rposition(|p| p[3] > 0.0)?;
-                Some((y, first, last))
+                Some((sy + yi, sx + first, sx + last))
             })
             .collect();
         if rows.is_empty() {
@@ -83,28 +156,39 @@ impl Img {
         Some((x0, y0, x1 + 1, y1 + 1))
     }
 
-    /// A copy of a rectangle.
+    /// A copy of a rectangle, as a picture of its own (see-through where this one keeps nothing).
     fn crop(&self, x0: usize, y0: usize, x1: usize, y1: usize) -> Img {
         let (w, h) = (x1 - x0, y1 - y0);
         let mut out = Img::new(w, h);
-        for y in 0..h {
-            out.px[y * w * 4..(y + 1) * w * 4].copy_from_slice(&self.px[((y0 + y) * self.w + x0) * 4..((y0 + y) * self.w + x0 + w) * 4]);
+        let (kx0, kx1) = (x0.max(self.sx), x1.min(self.sx + self.sw));
+        if kx0 >= kx1 {
+            return out;
+        }
+        for y in y0.max(self.sy)..y1.min(self.sy + self.sh()) {
+            let from = ((y - self.sy) * self.sw + (kx0 - self.sx)) * 4;
+            let to = ((y - y0) * w + (kx0 - x0)) * 4;
+            out.px[to..to + (kx1 - kx0) * 4].copy_from_slice(&self.px[from..from + (kx1 - kx0) * 4]);
         }
         out
     }
 
-    /// Lays `part` over the rectangle at (x0, y0), replacing what was there.
+    /// Lays `part` over the rectangle at (x0, y0), replacing what was there (what falls outside the kept part is left out).
     fn paste(&mut self, part: &Img, x0: usize, y0: usize) {
-        for y in 0..part.h {
-            let o = ((y0 + y) * self.w + x0) * 4;
-            self.px[o..o + part.w * 4].copy_from_slice(&part.px[y * part.w * 4..(y + 1) * part.w * 4]);
+        let (kx0, kx1) = (x0.max(self.sx), (x0 + part.w).min(self.sx + self.sw));
+        if kx0 >= kx1 {
+            return;
+        }
+        for y in y0.max(self.sy)..(y0 + part.h).min(self.sy + self.sh()) {
+            let to = ((y - self.sy) * self.sw + (kx0 - self.sx)) * 4;
+            let from = ((y - y0) * part.w + (kx0 - x0)) * 4;
+            self.px[to..to + (kx1 - kx0) * 4].copy_from_slice(&part.px[from..from + (kx1 - kx0) * 4]);
         }
     }
 }
 
 /// Runs a chain on a straight RGBA8 picture of `w` x `h`.
 pub fn apply(chain: &Chain, rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
-    let mut img = Img::from_straight(rgba, w, h);
+    let mut img = Img::from_straight_windowed(rgba, w, h);
     for st in &chain.steps {
         img = run_step(st, &img);
     }
@@ -119,7 +203,7 @@ pub fn run_step(st: &Step, src: &Img) -> Img {
         fl_media::tooth::tooth_bytes(&mut bytes, src.w, src.h, &fl_media::tooth::tooth_params(values), &view);
         return Img::from_straight(&bytes, src.w, src.h);
     }
-    let Some((x0, y0, x1, y1)) = region(st, src) else { return Img::new(src.w, src.h) };
+    let Some((x0, y0, x1, y1)) = region(st, src) else { return Img::windowed(src.w, src.h, (0, 0, 0, 0)) };
     let win = (x0, y0, x1, y1);
     match st {
         Step::Blur { sigma } => blur_in(src, *sigma, win),
@@ -290,7 +374,7 @@ pub fn blur_in(src: &Img, sigma: f32, win: (usize, usize, usize, usize)) -> Img 
         }
         up(&conv_v(&conv_h(&small, &k), &k), n, part.w, part.h)
     };
-    let mut out = Img::new(src.w, src.h);
+    let mut out = Img::windowed(src.w, src.h, (x0, y0, win.2, win.3));
     out.paste(&blurred, x0, y0);
     out
 }
@@ -311,11 +395,10 @@ fn over(src: &[f32], back: &[f32; 4]) -> [f32; 4] {
 
 fn glow(src: &Img, sigma: f32, rgba: [f32; 4], strength: f32, win: (usize, usize, usize, usize)) -> Img {
     let blurred = blur_all(src, sigma, win);
-    let mut out = Img::new(src.w, src.h);
-    out.px.par_chunks_mut(src.w * 4).enumerate().for_each(|(y, row)| {
-        if y < win.1 || y >= win.3 {
-            return;
-        }
+    let mut out = Img::windowed(src.w, src.h, win);
+    let (sx, sy, sw) = (out.sx, out.sy, out.sw);
+    out.px.par_chunks_mut(sw.max(1) * 4).enumerate().for_each(|(yi, row)| {
+        let y = sy + yi;
         for x in win.0..win.2 {
             let a = blurred.at(x, y)[3] * rgba[3];
             let g = [rgba[0] * a, rgba[1] * a, rgba[2] * a, a];
@@ -331,7 +414,7 @@ fn glow(src: &Img, sigma: f32, rgba: [f32; 4], strength: f32, win: (usize, usize
                 left -= 1.0;
             }
             let o = over(src.at(x, y), &acc);
-            row[x * 4..x * 4 + 4].copy_from_slice(&o);
+            row[(x - sx) * 4..(x - sx) * 4 + 4].copy_from_slice(&o);
         }
     });
     out
@@ -339,16 +422,15 @@ fn glow(src: &Img, sigma: f32, rgba: [f32; 4], strength: f32, win: (usize, usize
 
 fn shadow(src: &Img, sigma: f32, dx: f32, dy: f32, rgba: [f32; 4], win: (usize, usize, usize, usize)) -> Img {
     let blurred = blur_all(src, sigma, win);
-    let mut out = Img::new(src.w, src.h);
-    out.px.par_chunks_mut(src.w * 4).enumerate().for_each(|(y, row)| {
-        if y < win.1 || y >= win.3 {
-            return;
-        }
+    let mut out = Img::windowed(src.w, src.h, win);
+    let (sx, sy, sw) = (out.sx, out.sy, out.sw);
+    out.px.par_chunks_mut(sw.max(1) * 4).enumerate().for_each(|(yi, row)| {
+        let y = sy + yi;
         for x in win.0..win.2 {
             let a = bilinear(&blurred, x as f32 + 0.5 - dx, y as f32 + 0.5 - dy, false)[3] * rgba[3];
             let sh = [rgba[0] * a, rgba[1] * a, rgba[2] * a, a];
             let o = over(src.at(x, y), &sh);
-            row[x * 4..x * 4 + 4].copy_from_slice(&o);
+            row[(x - sx) * 4..(x - sx) * 4 + 4].copy_from_slice(&o);
         }
     });
     out
@@ -386,11 +468,10 @@ pub fn adjust_rgb(rgb: [f32; 3], hue: f32, sat: f32, bright: f32, contrast: f32)
 }
 
 fn adjust(src: &Img, hue: f32, sat: f32, bright: f32, contrast: f32, win: (usize, usize, usize, usize)) -> Img {
-    let mut out = Img::new(src.w, src.h);
-    out.px.par_chunks_mut(src.w * 4).enumerate().for_each(|(y, row)| {
-        if y < win.1 || y >= win.3 {
-            return;
-        }
+    let mut out = Img::windowed(src.w, src.h, win);
+    let (sx, sy, sw) = (out.sx, out.sy, out.sw);
+    out.px.par_chunks_mut(sw.max(1) * 4).enumerate().for_each(|(yi, row)| {
+        let y = sy + yi;
         for x in win.0..win.2 {
             let p = src.at(x, y);
             let a = p[3];
@@ -400,18 +481,17 @@ fn adjust(src: &Img, hue: f32, sat: f32, bright: f32, contrast: f32, win: (usize
             // The canvas holds 8-bit straight colour here, so the colour is brought to a whole level before and after.
             let rgb = [(p[0] / a).min(1.0), (p[1] / a).min(1.0), (p[2] / a).min(1.0)];
             let c = adjust_rgb(rgb, hue, sat, bright, contrast);
-            row[x * 4..x * 4 + 4].copy_from_slice(&[c[0] * a, c[1] * a, c[2] * a, a]);
+            row[(x - sx) * 4..(x - sx) * 4 + 4].copy_from_slice(&[c[0] * a, c[1] * a, c[2] * a, a]);
         }
     });
     out
 }
 
 fn outline(src: &Img, offsets: &[[f32; 2]], rgba: [f32; 4], win: (usize, usize, usize, usize)) -> Img {
-    let mut out = Img::new(src.w, src.h);
-    out.px.par_chunks_mut(src.w * 4).enumerate().for_each(|(y, row)| {
-        if y < win.1 || y >= win.3 {
-            return;
-        }
+    let mut out = Img::windowed(src.w, src.h, win);
+    let (sx, sy, sw) = (out.sx, out.sy, out.sw);
+    out.px.par_chunks_mut(sw.max(1) * 4).enumerate().for_each(|(yi, row)| {
+        let y = sy + yi;
         for x in win.0..win.2 {
             // The picture stamped at every offset, each laid over the last: see-through is what is left of every copy's see-through.
             let mut clear = 1.0f32;
@@ -421,7 +501,7 @@ fn outline(src: &Img, offsets: &[[f32; 2]], rgba: [f32; 4], win: (usize, usize, 
             let a = (1.0 - clear) * rgba[3];
             let tint = [rgba[0] * a, rgba[1] * a, rgba[2] * a, a];
             let o = over(src.at(x, y), &tint);
-            row[x * 4..x * 4 + 4].copy_from_slice(&o);
+            row[(x - sx) * 4..(x - sx) * 4 + 4].copy_from_slice(&o);
         }
     });
     out
@@ -510,15 +590,14 @@ fn pixelate(src: &Img, cell: f32, ox: f32, oy: f32, win: (usize, usize, usize, u
             *cellpx = if cx < 0.0 || cy < 0.0 || cx > src.w as f32 || cy > src.h as f32 { [0.0; 4] } else { mip_sample(src, &chain, cell, cx, cy) };
         }
     });
-    let mut out = Img::new(src.w, src.h);
-    out.px.par_chunks_mut(src.w * 4).enumerate().for_each(|(y, row)| {
-        if y < win.1 || y >= win.3 {
-            return;
-        }
+    let mut out = Img::windowed(src.w, src.h, win);
+    let (sx, sy, sw) = (out.sx, out.sy, out.sw);
+    out.px.par_chunks_mut(sw.max(1) * 4).enumerate().for_each(|(yi, row)| {
+        let y = sy + yi;
         let j = (((y as f32 + 0.5 - oy) / cell).floor().max(0.0) as usize).min(ch - 1);
         for x in win.0..win.2 {
             let i = (((x as f32 + 0.5 - ox) / cell).floor().max(0.0) as usize).min(cw - 1);
-            row[x * 4..x * 4 + 4].copy_from_slice(&cells[j * cw + i]);
+            row[(x - sx) * 4..(x - sx) * 4 + 4].copy_from_slice(&cells[j * cw + i]);
         }
     });
     out
@@ -544,14 +623,13 @@ fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
 }
 
 fn kernel(src: &Img, p: &KernelParams, win: (usize, usize, usize, usize)) -> Img {
-    let mut out = Img::new(src.w, src.h);
-    out.px.par_chunks_mut(src.w * 4).enumerate().for_each(|(y, row)| {
-        if y < win.1 || y >= win.3 {
-            return;
-        }
+    let mut out = Img::windowed(src.w, src.h, win);
+    let (sx, sy, sw) = (out.sx, out.sy, out.sw);
+    out.px.par_chunks_mut(sw.max(1) * 4).enumerate().for_each(|(yi, row)| {
+        let y = sy + yi;
         for x in win.0..win.2 {
             let o = kernel_pixel(src, p, x, y);
-            row[x * 4..x * 4 + 4].copy_from_slice(&o);
+            row[(x - sx) * 4..(x - sx) * 4 + 4].copy_from_slice(&o);
         }
     });
     out

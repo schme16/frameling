@@ -186,8 +186,17 @@ fn check(cancel: &AtomicBool) -> Result<(), Stop> {
     if cancel.load(Ordering::Relaxed) { Err(Stop::Cancelled) } else { Ok(()) }
 }
 
+/// Lets the picture caches give back what a big frame made them keep, when an export is over (however it ends).
+struct Relax;
+impl Drop for Relax {
+    fn drop(&mut self) {
+        fl_render::cache::relax();
+    }
+}
+
 /// Runs the export the settings ask for.
 pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
+    let _relax = Relax;
     let st = ctx.settings;
     let plan = plan_export(ctx.doc, st, ctx.current_frame);
     if let Some(p) = &plan.problem {

@@ -257,3 +257,38 @@ fn a_pixelate_grid_turns_with_a_turned_copy() {
     assert!(flat > 0.6, "square to the stage: {flat}");
     assert!(tilted < 0.35, "turned with the copy: {tilted}");
 }
+
+/// A chain run on just the part of the picture that has ink (`apply`) comes out as the same bytes as the chain run on the whole
+/// picture a step at a time: the ink in the middle, at a corner, touching the edges, and none.
+#[test]
+fn a_chain_on_the_inked_part_is_the_chain_on_the_whole_picture() {
+    use fl_render::fx::{KernelKind, KernelParams};
+    let (w, h) = (130usize, 97usize);
+    let kern = |kind, a, b, c| Step::Kernel(KernelParams { kind, a, b, c, i: 3, n: 5 });
+    let chains = vec![
+        vec![Step::Blur { sigma: 20.0 }, Step::Glow { sigma: 7.0, rgba: [1.0, 0.5, 0.2, 0.8], strength: 1.5 }, Step::Shadow { sigma: 3.3, dx: 2.3, dy: -1.7, rgba: [0.0, 0.0, 0.0, 0.6] }, Step::Adjust { hue: 40.0, saturation: 1.2, brightness: 1.1, contrast: 0.9 }],
+        vec![Step::Outline { offsets: vec![[2.0, 0.0], [0.0, 2.0], [-1.4, -1.4], [1.4, 1.4]], rgba: [1.0, 0.0, 0.0, 1.0] }, Step::Pixelate { cell: 9.0, ox: -3.0, oy: -4.0 }],
+        vec![kern(KernelKind::Wave, [3.0, 0.2, 1.0, 0.5], [1.0, 0.0, 0.0, 1.0], [10.0, 10.0]), kern(KernelKind::Fringe, [2.5, 1.0, 0.0, 0.0], [0.0; 4], [0.0; 2]), kern(KernelKind::MotionBlur, [1.0, 0.5, -6.0, 6.0], [0.0; 4], [0.0; 2])],
+        vec![kern(KernelKind::Vignette, [65.0, 48.0, 70.0, 50.0], [0.0, 0.0, 0.0, 0.5], [0.3, 1.0]), kern(KernelKind::Grain, [0.1, 2.0, 0.0, 0.0], [0.5, 0.0, 0.0, 0.0], [0.0; 2]), Step::Blur { sigma: 1.0 }],
+    ];
+    let boxes: [Option<(usize, usize, usize, usize)>; 5] = [Some((40, 30, 80, 60)), Some((0, 0, 20, 15)), Some((100, 80, 130, 97)), Some((0, 0, 130, 97)), None];
+    for ink in boxes {
+        let mut rgba = vec![0u8; w * h * 4];
+        if let Some((x0, y0, x1, y1)) = ink {
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let o = (y * w + x) * 4;
+                    rgba[o..o + 4].copy_from_slice(&[(x * 3) as u8, (y * 5) as u8, 90, 60 + ((x + y) % 190) as u8]);
+                }
+            }
+        }
+        for steps in &chains {
+            let chain = Chain { steps: steps.clone() };
+            let mut whole = Img::from_straight(&rgba, w, h);
+            for st in steps {
+                whole = cpu::run_step(st, &whole);
+            }
+            assert_eq!(cpu::apply(&chain, &rgba, w, h), whole.to_straight(), "ink {ink:?}");
+        }
+    }
+}

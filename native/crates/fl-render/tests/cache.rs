@@ -57,6 +57,8 @@ fn a_changed_stroke_is_drawn_changed_and_a_changed_colour_keeps_the_path() {
     let opts = RenderOptions::default();
     cache::clear();
     let a = build_scene_blobs(&doc, &fl_format::load::Blobs::new(), 0.0, &opts, &view);
+    // A path in a view is kept once the view has held for a frame (a moving view would only fill the caches), so draw it again.
+    build_scene_blobs(&doc, &fl_format::load::Blobs::new(), 0.0, &opts, &view);
     let before = cache::stats();
     doc["drawings"]["v3i"]["shapes"][0]["color"] = serde_json::json!("#123456");
     let b = build_scene_blobs(&doc, &fl_format::load::Blobs::new(), 0.0, &opts, &view);

@@ -14,6 +14,16 @@ use std::time::{Duration, Instant};
 
 /// How long one frame spends copying.
 pub const SLICE: Duration = Duration::from_millis(3);
+/// How long one frame spends copying when nobody is touching the window: the copy is over about four times sooner, and the first thing
+/// done (a key, a click, a move of the pointer) takes the next frame back to `SLICE`.
+pub const IDLE_SLICE: Duration = Duration::from_millis(12);
+/// How long the window must have been left alone before the longer slices begin.
+pub const LEFT_ALONE_FOR: f64 = 0.5;
+
+/// How long this frame's slice is, given how many seconds the window has been left alone.
+pub fn slice_for(alone_for: f64) -> Duration {
+    if alone_for > LEFT_ALONE_FOR { IDLE_SLICE } else { SLICE }
+}
 /// A container with more children than this is copied child by child, not in one go.
 const SPLIT_OVER: usize = 96;
 /// How deep the splitting goes (the root is depth 0).
@@ -303,5 +313,13 @@ mod tests {
         drop(all_at_once);
         let snap = run(&store);
         eprintln!("copy at once: {:.1} ms; sliced: {} slices, worst slice {:.2} ms", at_once.as_secs_f64() * 1000.0, snap.slices, snap.worst_slice_ms);
+    }
+
+    #[test]
+    fn a_window_left_alone_gets_longer_slices_and_a_touched_one_the_short_ones() {
+        assert_eq!(slice_for(0.0), SLICE);
+        assert_eq!(slice_for(LEFT_ALONE_FOR), SLICE);
+        assert_eq!(slice_for(LEFT_ALONE_FOR + 0.01), IDLE_SLICE);
+        assert!(IDLE_SLICE > SLICE && IDLE_SLICE < Duration::from_millis(16));
     }
 }
