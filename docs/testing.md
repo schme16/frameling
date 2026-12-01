@@ -2176,3 +2176,19 @@ one contact sheet: use it to ask of any new brush whether its picture reads as i
 ## The stick picker: test/brushes/sticks.test.ts, pickerSticks.test.tsx, scripts/docs/ab-stick-picker/
 
 The nine sticks of a chalk or charcoal tip are a third picker under Brush and Tip (`src/brushes/stickList.ts`, the same `BrushPicker` and `Panel` with `side="stick"`). `sticks.test.ts` holds every picture in it to the real line: each row's dab and stroke go through `thumbFor` and must carry the Paper tooth values the tool builds for that stick (`toothEffects`), and all nine must differ, so no stick is another standing in. `pickerSticks.test.tsx` covers the button, the list, picking, search, the greyed state while Catch on paper is off, and that folding the tip groups never closes the stick groups. `optionsOrder.test.tsx` holds the order: preview, Brush, Tip, Stick, the paper controls, Size, then Save as. The look is `scripts/docs/ab-stick-picker/shots.cjs` (before and after builds, same steps as `ab-brush-opts`) laid out by `scripts/ab/stick-picker-compose.py` into `brand/ab/stick-picker/`.
+
+## Native keys: native/scripts/keys-test.sh
+
+Types keys at the native app with xdotool on a hidden display, the way a person's keys reach the window, and checks the commands that ran
+(the app prints a `COMMAND <id>` line for each one when `FRAMELING_LOG_COMMANDS` is set). Ctrl+Z and Ctrl+Shift+Z are also checked against the
+picture of the page, Delete, Backspace, copy, cut, paste, duplicate, select all and the nudges against their commands, and Edit > Undo and the
+palette's Redo are clicked and typed. It needs `cargo build -p fl-app` first.
+
+```bash
+native/scripts/keys-test.sh        # re-runs itself inside xvfb; KEEP=<dir> keeps its pictures
+```
+
+A bare Xvfb has no window manager, so the window is never given the X input focus and drops every key it is sent: Ctrl+Z, Delete and the rest
+arrive as nothing at all. A window manager does this for a person; the script does it with `xdotool windowfocus --sync` (and checks first that
+Ctrl+K does nothing without it). Any harness that sends keys to the native app has to do the same. `FRAMELING_AUDIT_EDIT=1` prints which Edit menu
+and global commands have a handler yet (`app/edit/audit.rs`).

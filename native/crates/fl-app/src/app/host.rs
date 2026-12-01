@@ -84,6 +84,9 @@ pub struct App {
     /// The pencil's and eraser's sizes and the pen options the Tool options panel changes, and the version of them last copied over.
     tool_state: Rc<RefCell<crate::app::tool_options::ToolState>>,
     tool_version: u64,
+    /// What a tool holds that Undo takes back before the drawing (a shape's points not yet placed): tools plug in here (`edit/`).
+    /// Whether a lasso or polygon is left open, which Undo takes a corner back from first.
+    lasso_open: Rc<std::cell::Cell<bool>>,
 }
 
 /// A scrub along the timeline for the pictures of a clip.
@@ -126,6 +129,11 @@ impl App {
         // The file commands replace the canvas's plain Open: they know about unsaved work and the recent list.
         let files = Files::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
         files.register(&mut shell);
+        // Undo, Redo and Go back or forward 10 steps, with the step named in the menu and the palette.
+        let undo_hooks = Rc::new(crate::app::edit::UndoHooks::default());
+        let lasso_open = Rc::new(std::cell::Cell::new(false));
+        undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: lasso_open.clone(), cmds: draw.cmds.clone() }));
+        crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
         let export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
         export.register(&mut shell);
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
@@ -143,6 +151,7 @@ impl App {
         crate::app::colours::register(&mut shell.commands, &store, theme_fill.clone());
         dock.plug(Box::new(crate::app::colours::ColoursPanel::new(recent.clone(), theme_fill.clone())));
         dock.plug(Box::new(crate::app::layers::LayersPanel::new(hub.clone())));
+        dock.plug(Box::new(crate::app::history::HistoryPanel));
         let tool_state = Rc::new(RefCell::new(crate::app::tool_options::ToolState::load()));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));
@@ -154,7 +163,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, recent, theme_fill, tool_state, tool_version: 0 };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, recent, theme_fill, tool_state, tool_version: 0, lasso_open };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -184,6 +193,11 @@ impl App {
             // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
             // asked for on the command line, goes straight to the work.
             app.files.open_welcome();
+        }
+        if std::env::var_os("FRAMELING_AUDIT_EDIT").is_some() {
+            for line in crate::app::edit::audit::report(&app.shell) {
+                println!("AUDIT {line}");
+            }
         }
         if let Some(path) = args.save_test.clone() {
             app.files.start_save_test(path);
@@ -540,6 +554,7 @@ impl App {
 
     /// Copies what the Tool options panel changed into the drawing tools and the pen path, and keeps the colours' shared bits current.
     fn sync_tool_options(&mut self) {
+        self.lasso_open.set(self.draw.sel.lasso_open());
         let fill = crate::app::colours::theme_fill_of(self.shell.palette());
         if *self.theme_fill.borrow() != fill {
             *self.theme_fill.borrow_mut() = fill;

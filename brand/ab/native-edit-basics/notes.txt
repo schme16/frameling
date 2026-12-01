@@ -1,0 +1,4 @@
+Undo and Redo, Electron on the left, native on the right (edit-dark-side-by-side.mp4, edit-light-side-by-side.mp4): two strokes, Ctrl+Z twice,
+Ctrl+Shift+Z twice, Ctrl+Z, then the Edit menu with the pointer on Undo. menu-*-side-by-side.png is the Edit menu on its own.
+Native's Edit menu names the step ("Undo Draw stroke", "Redo Draw stroke"); today's Electron menu says plain "Undo" and "Redo".
+Made by native/scripts/edit-ab.sh <dark|light> <outDir>.
