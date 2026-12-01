@@ -16,6 +16,7 @@ pub mod help;
 pub mod flow;
 pub mod history;
 pub mod host;
+pub mod imports;
 pub mod layers;
 pub mod lipsync;
 pub mod palette;

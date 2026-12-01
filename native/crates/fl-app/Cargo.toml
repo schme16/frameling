@@ -22,6 +22,7 @@ fl-geom = { path = "../fl-geom" }
 fl-export = { path = "../fl-export" }
 fl-audio = { path = "../fl-audio" }
 fl-lipsync = { path = "../fl-lipsync" }
+fl-import = { path = "../fl-import" }
 serde_json.workspace = true
 serde.workspace = true
 kurbo = "0.13"

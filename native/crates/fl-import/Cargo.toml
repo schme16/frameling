@@ -1,0 +1,23 @@
+[package]
+name = "fl-import"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Bringing work in from elsewhere (phase 7, `src/import/`, `src/aseprite/`, `src/pixel/import/`): reading each kind of file and
+# turning it into a document, as plain functions. The window, the dialogs and the undo steps are in fl-app (`app/imports/`).
+[dependencies]
+fl-format = { path = "../fl-format" }
+fl-doc = { path = "../fl-doc" }
+serde_json.workspace = true
+flate2 = "1"
+png.workspace = true
+zip.workspace = true
+fl-pixel = { path = "../fl-pixel" }
+fl-export = { path = "../fl-export" }
+zune-jpeg = "0.5"
+image-webp = { version = "0.2", default-features = false }
+jpeg-encoder = "0.7"
+
+[dev-dependencies]
+flate2 = "1"

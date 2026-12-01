@@ -90,6 +90,8 @@ pub struct App {
     pub files: Files,
     /// File > Export: the Export window and its worker (`export/`).
     pub export: crate::app::export::Export,
+    /// File > Import and the drop: Aseprite, layered files, pictures, sequences and video (`imports/`).
+    imports: crate::app::imports::Imports,
     /// Swap fonts: the command raises the flag, the window (`draw/swap_ui.rs`) reads the drawing's fonts and lowers it.
     swap: crate::app::draw::swap_ui::SwapWindow,
     open_swap: crate::app::draw::text_commands::OpenSwap,
@@ -168,6 +170,8 @@ impl App {
         crate::app::edit::register(&mut shell.commands, &store, &undo_hooks);
         let export = crate::app::export::Export::new(&cc.egui_ctx, store.clone());
         export.register(&mut shell);
+        let imports = crate::app::imports::Imports::new(&cc.egui_ctx, store.clone(), shell.prefs_win.choices.clone());
+        imports.register(&mut shell);
         shell.enable_blur();
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
@@ -239,7 +243,7 @@ impl App {
         crate::app::dock::demo::apply(&mut dock);
         let store_for_dialogs = store.clone();
         let draw_cmds_for_dialogs = draw.cmds.clone();
-        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync };
+        let mut app = App { store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs), edit_state, sound, lipsync };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -288,6 +292,11 @@ impl App {
 
     /// Reads a file on a worker.
     pub fn open(&mut self, path: PathBuf, ctx: &egui::Context) {
+        // Aseprite, layered files, pictures and videos are brought in, not opened as a Frameling file.
+        if crate::app::imports::Imports::handles(&path) {
+            self.imports.open_path(path);
+            return;
+        }
         self.status = Some(format!("Opening {}...", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
         let ctx = ctx.clone();
         self.opening = Some(Opening::file(path, move || ctx.request_repaint()));
@@ -569,12 +578,13 @@ impl eframe::App for App {
         self.hub.run_pending(&mut self.store.borrow_mut());
         self.sound.frame(&ctx);
         self.lipsync.frame();
-        // A file dropped on the window opens; a sound file dropped on it is added as a sound.
-        if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| Some(f.path().to_path_buf()))) {
-            if crate::app::sound::Sound::is_sound_file(&path) {
-                self.sound.import_path(&path, 0.0);
-            } else {
-                self.open(path, &ctx);
+        // A file dropped on the window opens; a sound file dropped on it is added as a sound; pictures, Aseprite, Photoshop and video go to the importers.
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if let Some(first) = dropped.first().cloned() {
+            if crate::app::sound::Sound::is_sound_file(&first) {
+                self.sound.import_path(&first, 0.0);
+            } else if !self.imports.drop_files(&dropped) {
+                self.open(first, &ctx);
             }
         }
         // The shell first: it reads the keys, runs what they and the palette asked for, and lays its theme on egui.
@@ -683,6 +693,8 @@ impl eframe::App for App {
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
         self.export.show(&ctx, &mut self.shell);
+        let acts = self.imports.show(&ctx, &mut self.shell, &mut self.files);
+        self.do_acts(acts);
         if self.open_swap.take() {
             self.swap.start(&self.store.borrow(), &self.shell.prefs_win.choices);
         }
