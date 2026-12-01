@@ -1,8 +1,13 @@
 // The themes Frameling comes with. Each one is a full set of colour tokens, built from the core colours plus a few
 // hand-picked extras, so it can be cloned and tweaked like any other. Every pair that matters for reading has been
-// checked (see contrast.ts and test/ui/themes.test.ts), and the chosen-state rule holds in nearly all of them: chosen
-// tabs, tools and switches are gold with dark text. The few in CHOSEN_FROM_PALETTE pick their chosen colour from their
-// own palette instead, still with dark text on it.
+// checked (see contrast.ts and test/ui/themes.test.ts).
+//
+// The chosen-state rule: the chosen colour (picked tabs, tools and switches, always with dark text on it) is the house
+// gold only where gold belongs to the theme: the two Frameling defaults (Midnight Sketchbook, Paper & Honey), the two
+// extra-contrast themes (Lantern Night, Sunbeam) and the ones whose own palette is that yellow (Strawberry seeds,
+// Batwing, Retro Groove, Gumdrop Night). Every other theme takes its chosen colour from its own palette, so it is in
+// CHOSEN_FROM_PALETTE. The accent (links, the lit row in a drop-down list) is a second colour from the same palette and
+// never the same hue as the other default theme's: it belongs to its theme, in dark and in light.
 import { BRAND, SNAP_DEFAULTS, deriveTokens, type ThemeMode, type ThemeTokens } from './tokens';
 
 export interface Theme {
@@ -42,49 +47,49 @@ export const BUILT_IN_THEMES: Theme[] = [
   make('moonlit-pond', 'Moonlit Pond', 'dark', 'Calm blue-grey, like water at night. Easy on the eyes.', {
     bg: '#12181f', panel: '#1a222c', 'panel-2': '#222c38', raised: '#2a3644', line: '#394758',
     text: '#e8eef5', muted: '#a8b6c6', faint: '#94a2b3', 'canvas-bg': '#0d1217',
-    'chosen-bg': GOLD, 'chosen-fg': GOLD_TEXT, accent: '#6cc3f2', focus: GOLD, danger: '#ff8a8a', ok: '#5fd8b0',
+    'chosen-bg': '#8fcdf5', 'chosen-fg': '#0d1b28', accent: '#5f95f0', focus: '#8fcdf5', danger: '#ff8a8a', ok: '#5fd8b0',
     'cel-key': '#5ab8ff', playhead: '#ff8fa8',
   }),
 
   make('hot-cocoa', 'Hot Cocoa', 'dark', 'Warm browns and marshmallow cream. Cosy by the fire.', {
     bg: '#1d1510', panel: '#2a1f18', 'panel-2': '#352820', raised: '#403028', line: '#58443a',
     text: '#f8ecdd', muted: '#cdb29c', faint: '#ad998b', 'canvas-bg': '#150f0b',
-    'chosen-bg': GOLD, 'chosen-fg': GOLD_TEXT, accent: '#ff9e6d', focus: GOLD, danger: '#ff8080', ok: '#7fd8a8',
+    'chosen-bg': '#f3d9b1', 'chosen-fg': '#2a1c12', accent: '#e58f55', focus: '#f3d9b1', danger: '#ff8080', ok: '#7fd8a8',
     'cel-key': '#e8895a', playhead: '#ff7f9d',
   }),
 
   make('lantern-night', 'Lantern Night', 'dark', 'Extra contrast: bright words, strong borders. Easiest to see.', {
     bg: '#07060b', panel: '#100e17', 'panel-2': '#1a1724', raised: '#241f33', line: '#8c86a8',
     text: '#ffffff', muted: '#e2ddf2', faint: '#b8b0d0', 'canvas-bg': '#000000',
-    'chosen-bg': '#ffd24d', 'chosen-fg': '#000000', accent: '#c2b0ff', focus: '#ffe066', danger: '#ff9c9c', ok: '#70f0c4',
+    'chosen-bg': '#ffd24d', 'chosen-fg': '#000000', accent: '#5fe3ff', focus: '#ffe066', danger: '#ff9c9c', ok: '#70f0c4',
     'cel-key': '#b49cff', playhead: '#ff8aa6',
   }, { grape: '#b49cff', sky: '#7ccbff', 'line-soft': '#6a6585' }),
 
   make('paper-and-honey', 'Paper & Honey', 'light', 'Warm paper and golden honey. The classic Frameling daytime.', {
     bg: '#f3eee6', panel: '#fffaf2', 'panel-2': '#f7f0e4', raised: '#ffffff', line: '#e2d8c7',
     text: '#2a2533', muted: '#665e73', faint: '#71697c', 'canvas-bg': '#e8e1d5',
-    'chosen-bg': GOLD, 'chosen-fg': GOLD_TEXT, accent: '#6f4de6', focus: '#a86200', danger: '#c93d3d', ok: '#2f9e79',
+    'chosen-bg': GOLD, 'chosen-fg': GOLD_TEXT, accent: '#b04f22', focus: '#a86200', danger: '#c93d3d', ok: '#2f9e79',
     'cel-key': '#8a68f2', playhead: '#e0446b',
   }, { 'hover-bg': '#f0e7d8', 'sunny-deep': '#f2a91c' }),
 
   make('studio-white', 'Studio White', 'light', 'Clean, neutral and bright. Colours stand out against it.', {
     bg: '#eceef1', panel: '#ffffff', 'panel-2': '#f4f5f7', raised: '#ffffff', line: '#d3d8de',
     text: '#1f2328', muted: '#56606b', faint: '#68717c', 'canvas-bg': '#dde0e5',
-    'chosen-bg': GOLD, 'chosen-fg': GOLD_TEXT, accent: '#5b45d6', focus: '#a86200', danger: '#c62f2f', ok: '#1f8f6a',
+    'chosen-bg': '#8db4ff', 'chosen-fg': '#0d1a30', accent: '#2457d6', focus: '#2457d6', danger: '#c62f2f', ok: '#1f8f6a',
     'cel-key': '#7a68e0', playhead: '#e0345f',
   }),
 
   make('strawberry-milk', 'Strawberry Milk', 'light', 'Soft pink pastels, sweet and gentle.', {
     bg: '#fbeaee', panel: '#fff7f9', 'panel-2': '#fadfe5', raised: '#ffffff', line: '#eec6d0',
     text: '#3d2630', muted: '#74505d', faint: '#7f5d69', 'canvas-bg': '#f4d6dd',
-    'chosen-bg': GOLD, 'chosen-fg': GOLD_TEXT, accent: '#c02f6c', focus: '#a86200', danger: '#c62f3f', ok: '#23916c',
+    'chosen-bg': '#f59ab9', 'chosen-fg': '#2e1019', accent: '#c02f6c', focus: '#c02f6c', danger: '#c62f3f', ok: '#23916c',
     'cel-key': '#d63f7c', playhead: '#7b5cf0',
   }),
 
   make('sunbeam', 'Sunbeam', 'light', 'Extra contrast: near-black words on bright paper, strong borders.', {
     bg: '#f1eee7', panel: '#ffffff', 'panel-2': '#ece8df', raised: '#ffffff', line: '#6e687c',
     text: '#000000', muted: '#2e2a38', faint: '#554f63', 'canvas-bg': '#d6d1c5',
-    'chosen-bg': '#ffc21a', 'chosen-fg': '#000000', accent: '#4a2fc4', focus: '#b36b00', danger: '#a80f2a', ok: '#0a6a4a',
+    'chosen-bg': '#ffc21a', 'chosen-fg': '#000000', accent: '#0b4cc2', focus: '#b36b00', danger: '#a80f2a', ok: '#0a6a4a',
     'cel-key': '#5b3fd9', playhead: '#c2003f',
   }, { 'hover-bg': '#e2ddd1', 'line-soft': '#8a8497' }),
 
@@ -156,7 +161,7 @@ export const BUILT_IN_THEMES: Theme[] = [
   make('bat-nap', 'Bat Nap', 'light', 'Darcula\'s daytime twin: crisp white and grey, inky blue, plum and a warm lamp.', {
     bg: '#f2f2f2', panel: '#ffffff', 'panel-2': '#f7f8fa', raised: '#ffffff', line: '#d1d1d1',
     text: '#1e1f22', muted: '#4d5157', faint: '#6c707e', 'canvas-bg': '#e4e4e6',
-    'chosen-bg': '#ffc66d', 'chosen-fg': '#1e1f22', accent: '#0033b3', focus: '#3574f0', danger: '#c7222d', ok: '#067d17',
+    'chosen-bg': '#a9c4f7', 'chosen-fg': '#1e1f22', accent: '#0033b3', focus: '#3574f0', danger: '#c7222d', ok: '#067d17',
     'cel-key': '#871094', playhead: '#d1365c',
   }),
 
@@ -208,6 +213,7 @@ export const BUILT_IN_THEMES: Theme[] = [
 
 /** Built-ins whose chosen colour comes from their own palette rather than gold. Text on it is still dark. */
 export const CHOSEN_FROM_PALETTE: ReadonlySet<string> = new Set([
+  'moonlit-pond', 'hot-cocoa', 'studio-white', 'strawberry-milk', 'bat-nap',
   'glacier-grid', 'ice-camo', 'lilac-static', 'lavender-hum', 'gumdrop-night', 'gumdrop-day', 'mocha-kitten', 'latte-kitten',
   'puppy-socks', 'kitty-socks',
 ]);

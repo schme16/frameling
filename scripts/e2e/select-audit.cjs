@@ -146,8 +146,43 @@ const MEASURE = `
     rowRight: par.right, pokesOutOfParent: Math.round((r.right - par.right) * 10) / 10,
     clip, sideways,
     disabled: s.disabled,
+    radius: cs.borderTopLeftRadius, bg: cs.backgroundColor, border: cs.borderTopWidth + ' ' + cs.borderTopColor,
+    pad: [cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft].join(' '),
   };
 `;
+
+/**
+ * Where the ink sits inside a closed drop-down, read from the screen picture: the gap above and below the words (so a box
+ * whose words ride high or low shows), the gap before the words and after the arrow (so uneven side padding shows), and
+ * whether the corners are round (the corner pixel is the page colour, not the box colour).
+ */
+function measureInk(file, m) {
+  const x0 = Math.round(m.x), y0 = Math.round(m.y), w = Math.round(m.w), h = Math.round(m.h);
+  if (w < 20 || h < 12 || x0 < 0 || y0 < 0) return null;
+  const raw = execFileSync('convert', [file, '-crop', `${w}x${h}+${x0}+${y0}`, '+repage', '-depth', '8', 'rgb:-'], { maxBuffer: 64 * 1024 * 1024 });
+  const px = (x, y) => { const i = (y * w + x) * 3; return [raw[i], raw[i + 1], raw[i + 2]]; };
+  const dist = (a, b) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+  // The box colour: just inside the top edge, a third of the way across (clear of the corner and the words).
+  const fill = px(Math.round(w / 3), 3);
+  const edge = px(Math.round(w / 2), 0);
+  const corner = px(0, 0);
+  const inset = 3;
+  const textEnd = w - 22;
+  let top = null, bottom = null, left = null, right = null, arrowL = null;
+  for (let y = inset; y < h - inset; y++) {
+    for (let x = inset; x < w - inset; x++) {
+      if (dist(px(x, y), fill) < 90) continue;
+      if (x < textEnd) { if (top === null) top = y; bottom = y; if (left === null || x < left) left = x; }
+      else { right = right === null || x > right ? x : right; arrowL = arrowL === null || x < arrowL ? x : arrowL; }
+    }
+  }
+  return {
+    gapTop: top, gapBottom: bottom === null ? null : h - 1 - bottom, gapLeft: left, gapRight: right === null ? null : w - 1 - right,
+    // Positive: the words sit low. Words with a tail (g, p, y) read up to two pixels low.
+    vOff: top === null ? null : Math.round(((top - (h - 1 - bottom)) / 2) * 10) / 10,
+    roundCorner: dist(corner, edge) > 40,
+  };
+}
 
 async function openPlace(win, place) {
   // A fresh page each time, so no dialog left open by the last place stands in the way.
@@ -244,6 +279,8 @@ async function pictures(win, tmp) {
         screen(closed);
         const ctx = { x: Math.max(0, m.x - 180), y: Math.max(0, m.y - 16), w: Math.max(m.w + 360, 520), h: m.h + 32 };
         const base = `${place.id}-${n}`;
+        m.ink = measureInk(closed, m);
+        if (process.env.SA_FULL) fs.copyFileSync(closed, path.join(outDir, theme, `${base}-full.png`));
         crop(closed, path.join(outDir, theme, `${base}-closed.png`), ctx);
         // Open it with a real click on the box.
         await click(win, Math.round(m.x + m.w / 2), Math.round(m.y + m.h / 2));
@@ -264,6 +301,21 @@ async function pictures(win, tmp) {
     report.push(row);
   }
   fs.writeFileSync(path.join(outDir, theme, 'places.json'), JSON.stringify(report, null, 2));
+  // The look of every closed box, from what was measured: rounded, filled, words in the middle top to bottom (within 2.5px,
+  // since a word with no tail reads a little high), and the room before the words matching the room after the arrow.
+  let boxes = 0;
+  const bad = [];
+  for (const r of report) for (const x of r.selects) {
+    boxes++;
+    const i = x.ink ?? {};
+    const why = [];
+    if (!(parseFloat(x.radius) > 0)) why.push('square');
+    if (i.vOff == null || Math.abs(i.vOff) > 2.5) why.push(`words ${i.vOff} off the middle`);
+    if (i.gapLeft == null || i.gapRight == null || Math.abs(i.gapLeft - i.gapRight) > 2.5) why.push(`sides ${i.gapLeft}/${i.gapRight}`);
+    if (why.length) bad.push(`${r.id} #${x.n} (${x.label}): ${why.join(', ')}`);
+  }
+  console.log(`${theme}: ${boxes} drop-downs, ${boxes - bad.length} styled and centred`);
+  for (const b of bad) console.log(`  not right: ${b}`);
 }
 
 // ---- the keyboard and pointer run ----

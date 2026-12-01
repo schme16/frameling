@@ -257,7 +257,7 @@ fn the_two_default_themes_are_the_css_ones() {
     assert_eq!((dark.bg, dark.panel, dark.raised, dark.line, dark.text, dark.muted, dark.faint, dark.canvas_bg), (hex("#17151f"), hex("#211e2c"), hex("#322d43"), hex("#3a3550"), hex("#f4efe6"), hex("#b3aac4"), hex("#9d97b0"), hex("#121019")));
     assert_eq!((dark.chosen_bg, dark.chosen_fg, dark.accent, dark.danger), (hex("#ffc94a"), hex("#1d1b26"), hex("#9b7bff"), hex("#ff7b7b")));
     assert_eq!((light.bg, light.panel, light.raised, light.line, light.text, light.muted, light.faint, light.canvas_bg), (hex("#f3eee6"), hex("#fffaf2"), hex("#ffffff"), hex("#e2d8c7"), hex("#2a2533"), hex("#665e73"), hex("#71697c"), hex("#e8e1d5")));
-    assert_eq!((light.accent, light.focus, light.danger, light.hover_bg), (hex("#6f4de6"), hex("#a86200"), hex("#c93d3d"), hex("#f0e7d8")));
+    assert_eq!((light.accent, light.focus, light.danger, light.hover_bg), (hex("#b04f22"), hex("#a86200"), hex("#c93d3d"), hex("#f0e7d8")));
     assert_eq!(dark.shadow, theme::Drop { x: 0.0, y: 8.0, blur: 28.0, color: egui::Color32::from_rgba_unmultiplied(0, 0, 0, 89) });
     let cosy = Look::Cosy.metrics();
     let crisp = Look::Crisp.metrics();
