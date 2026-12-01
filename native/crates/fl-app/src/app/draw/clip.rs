@@ -70,6 +70,10 @@ pub enum ToolCmd {
     Clone(super::dab::retouch::CloneCmd),
     /// Turn the picked brush lines into plain shapes (`brush.flatten`).
     Flatten,
+    /// What the options of the Edit points and Width tools asked for (`gestures/`).
+    Gest(super::gestures::GAct),
+    /// The Transform tool's commands: apply, put back, pivot to the middle (`transform/cmds.rs`).
+    Xform(super::transform::XCmd),
 }
 
 #[derive(Default)]
@@ -208,6 +212,10 @@ impl Draw {
                 }
             }
         }
+        // The Transform tool takes Escape and the arrow keys while it is in hand.
+        if self.xf_intercept(&c, cx) {
+            return;
+        }
         // On a pixel layer the selection is of pixels.
         if self.pixel_cmd(&c, cx) {
             return;
@@ -220,13 +228,13 @@ impl Draw {
             }
             // Escape lets go of a lasso left open first, then of the selection.
             ToolCmd::SelectNone => {
-                if !self.cancel_open_lasso() {
+                if !self.cancel_open_lasso() && !self.pen_end_open(cx) && !self.points_key_escape(cx) && !self.width_key_escape(cx) {
                     self.set_selection(cx, Vec::new());
                 }
             }
             // Backspace takes the last corner back from a polygon or lasso left open.
             ToolCmd::Delete => {
-                if !self.back_open_lasso(cx.zoom) {
+                if !self.back_open_lasso(cx.zoom) && !self.pen_back() && !self.points_key_delete(cx) && !self.width_key_delete(cx) {
                     self.delete_selected(cx, "Delete")
                 }
             }
@@ -246,6 +254,8 @@ impl Draw {
             ToolCmd::TypeInto(id) => self.type_into(cx, &id),
             ToolCmd::Clone(c) => self.clone_cmd(c, cx),
             ToolCmd::Flatten => self.flatten_brush(cx),
+            ToolCmd::Gest(a) => self.gest_act(a, cx),
+            ToolCmd::Xform(x) => self.xf_cmd(x, cx),
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);
@@ -301,6 +311,7 @@ impl Draw {
     pub(super) fn sync_clip_flags(&self) {
         self.set_clip_flag(super::commands::HAS_PIXELS, self.px.clip.is_some());
         self.set_clip_flag(super::commands::HAS_PIXEL_SELECTION, self.px.sel.is_some() || self.px.float.is_some());
+        self.set_clip_flag(super::commands::XFORM_DIRTY, self.xf_dirty());
     }
 
     fn copy_selected(&mut self, store: &Store) {

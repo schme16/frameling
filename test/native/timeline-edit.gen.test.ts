@@ -552,6 +552,11 @@ function opTable(E: Env): Record<string, (...a: any[]) => unknown> {
   t.goToSide = (side: 'pixel' | 'vector') => void E.mode.goToSide(side);
   t.makeMotion = (id: string, layerId?: string, frame?: number) => E.motionops.makeMotion(id as never, layerId, frame);
   t.makeTween = (layerId?: string, frame?: number, kind?: 'classic' | 'shape') => E.symops.makeTween(layerId, frame, kind);
+  // The path the in-betweens follow: a line drawn by hand (simplified at the zoom it was drawn at), or the picked line.
+  t.drawMotionPath = (pts: { x: number; y: number }[], zoom: number) => E.symops.setMotionPath(E.symops.simplify(pts, 1.5 / zoom));
+  t.setMotionPath = (pts: { x: number; y: number }[]) => E.symops.setMotionPath(pts);
+  t.pathFromSelection = () => E.symops.pathFromSelection();
+  t.clearMotionPath = () => E.symops.clearMotionPath();
   // Lines that draw themselves: the model's own functions inside the same undo steps the Draw on panel and commands make.
   t.drawLine = (way: 'on' | 'off', layerId: string, frame: number, lines: string[], frames: number, order?: 'inOrder') => {
     let out: unknown = null;
@@ -1567,6 +1572,20 @@ function handScripts(): void {
     at({ activeLayerId: 'Lk', frame: 0 }), op('setEase', 'easeIn'), op('removeTween'),
     at({ activeLayerId: 'Vec', frame: 12 }), op('setEase', 'easeOut'), at({ activeLayerId: 'Vec', frame: 0 }), op('setEase', 'easeInOut'), op('setEase', 'elasticOut'),
   ]);
+  // ---- the path to follow
+  const wob = (n: number, x0: number, y0: number, x1: number, y1: number, amp: number) => Array.from({ length: n }, (_, i) => ({ x: x0 + ((x1 - x0) * i) / (n - 1), y: y0 + ((y1 - y0) * i) / (n - 1) + Math.sin(i * 0.7) * amp }));
+  S('motion-path-drawn', 'h-tween', { frame: 0, layer: 'Sym' }, {}, [
+    op('drawMotionPath', wob(40, 10, 40, 200, 90, 14), 1), undo, redo, op('drawMotionPath', wob(40, 10, 40, 200, 90, 14), 4), op('drawMotionPath', [{ x: 5, y: 5 }], 1),
+    op('clearMotionPath'), undo, op('clearMotionPath'), op('setMotionPath', [{ x: 0, y: 0 }, { x: 30, y: 40 }, { x: 80, y: 10 }]),
+    at({ activeLayerId: 'Lk', frame: 0 }), op('drawMotionPath', wob(20, 0, 0, 90, 90, 5), 1),
+    at({ activeLayerId: 'Lone', frame: 2 }), op('drawMotionPath', wob(30, 0, 0, 120, 20, 9), 2),
+  ]);
+  S('motion-path-from-a-line', 'h-tween', { frame: 0, layer: 'Vec' }, {}, [
+    op('pathFromSelection'), at({ selection: ['vas1'] }), op('pathFromSelection'), undo, redo,
+    at({ activeLayerId: 'Sym', frame: 0, selection: ['nothing-here'] }), op('pathFromSelection'),
+    at({ activeLayerId: 'Vec', frame: 4, selection: ['vbs1'] }), op('pathFromSelection'),
+  ]);
+  S('motion-path-asks-morph', 'h-tween', { frame: 0, layer: 'Vec' }, { 'tween.plainDrawing': 'morph' }, [op('drawMotionPath', wob(30, 0, 0, 150, 60, 6), 1), undo]);
   S('tween-ease-asks-morph', 'h-tween', { frame: 0, layer: 'Vec' }, { 'tween.plainDrawing': 'morph' }, [op('setEase', 'easeIn'), undo, at({ activeLayerId: 'Vec', frame: 0 }), op('setEase', 'linear')]);
   // ---- reference pictures
   S('reference-fit-fill-and-reset', 'h-reference', { frame: 0, layer: 'Ref' }, {}, [

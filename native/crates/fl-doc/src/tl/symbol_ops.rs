@@ -18,6 +18,8 @@ pub const NO_TWEEN_HERE: &str = "There are no in-betweens here to remove.";
 pub const PICK_A_TWEEN: &str = "Pick a frame with in-betweens first.";
 pub const SELECT_A_SYMBOL: &str = "Select a symbol on the canvas first (or double-click it).";
 pub const SYMBOL_MISSING: &str = "That symbol is missing, so there's nothing to edit.";
+pub const LONGER_LINE: &str = "Draw a longer line for it to follow.";
+pub const SELECT_A_LINE: &str = "Select a line you drew (with the Select tool), then use it as the path.";
 pub const ALREADY_INSIDE: &str = "You're already inside that symbol.";
 
 /// The key whose in-betweens cover the playhead on the active layer (it may not have any yet): the layer id, the cel id, whether it
@@ -189,6 +191,50 @@ impl<'a> Ops<'a> {
         })
     }
 
+    /// `setMotionPath`: makes the in-betweens at the playhead follow this line.
+    pub fn set_motion_path(&mut self, kinds: &ShapeKinds, morph_if_plain: bool, points: Vec<Value>) -> Result<(), String> {
+        if points.len() < 2 {
+            return Err(LONGER_LINE.into());
+        }
+        self.update_tween(kinds, "Follow a path", None, morph_if_plain, move |t| {
+            if let Value::Object(o) = t {
+                let orient = o.get("path").and_then(|p| p.get("orient")).filter(|v| crate::jv::truthy(Some(v))).cloned().unwrap_or(Value::Bool(false));
+                o.insert("path".into(), json!({"points": points, "orient": orient}));
+                o.shift_remove("facing");
+            }
+        })
+    }
+
+    /// `clearMotionPath`: stop following the path.
+    pub fn clear_motion_path(&mut self, kinds: &ShapeKinds, morph_if_plain: bool) -> Result<(), String> {
+        self.update_tween(kinds, "Stop following the path", None, morph_if_plain, |t| {
+            if let Value::Object(o) = t {
+                o.shift_remove("path");
+                o.shift_remove("facing");
+            }
+        })
+    }
+
+    /// `pathFromSelection`: uses the selected line on this drawing as the path (and takes the line out of the drawing).
+    pub fn path_from_selection(&mut self, kinds: &ShapeKinds, morph_if_plain: bool) -> Result<(), String> {
+        let found = current_vector_key(self.store).and_then(|(did, _)| {
+            let sel = &self.store.ui().selection;
+            let line = list(&self.store.doc()["drawings"][did.as_str()], "shapes").iter().find(|x| sel.iter().any(|i| Some(i.as_str()) == s(x, "id")) && matches!(s(x, "type"), Some("stroke" | "path")))?.clone();
+            Some((did, line))
+        });
+        let Some((did, line)) = found else { return Err(SELECT_A_LINE.into()) };
+        let pts: Vec<Value> = if s(&line, "type") == Some("stroke") { simplify(list(&line, "points"), 1.0) } else { list(&line, "paths").first().map(|p| list(p, "points").to_vec()).unwrap_or_default() };
+        // The line usually sits on the end key or a guide: take it out of the drawing it's in.
+        let id = s_or_empty(&line, "id").to_string();
+        self.plain("Use line as path", None, move |d, _| {
+            if let Some(Value::Array(shapes)) = d.at(&crate::path!["drawings", &did, "shapes"]) {
+                shapes.retain(|x| s(x, "id") != Some(id.as_str()));
+            }
+        });
+        self.store.set_ui(UiPatch { selection: Some(Vec::new()), ..Default::default() });
+        self.set_motion_path(kinds, morph_if_plain, pts)
+    }
+
     /// `deleteUnused`: one symbol (only when nothing uses it) or, with no id, every unused one. Says how many went.
     pub fn delete_unused(&mut self, id: Option<&str>) -> usize {
         let mut n = 0;
@@ -288,4 +334,175 @@ impl<'a> Ops<'a> {
             i += 1.0;
         }
     }
+}
+
+/// `simplify`: a hand-drawn line with fewer points (Ramer-Douglas-Peucker), so a motion path stays small and smooth. The points that stay
+/// are the line's own (a brush point keeps its pressure).
+pub fn simplify(points: &[Value], tol: f64) -> Vec<Value> {
+    if points.len() < 3 {
+        return points.to_vec();
+    }
+    let mut keep = vec![false; points.len()];
+    keep[0] = true;
+    keep[points.len() - 1] = true;
+    let mut stack: Vec<(usize, usize)> = vec![(0, points.len() - 1)];
+    while let Some((i, j)) = stack.pop() {
+        let (a, b) = ((f(&points[i], "x"), f(&points[i], "y")), (f(&points[j], "x"), f(&points[j], "y")));
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        let len = dx.hypot(dy);
+        let len = if len == 0.0 { 1.0 } else { len };
+        let (mut far, mut best) = (None, tol);
+        for (k, p) in points.iter().enumerate().take(j).skip(i + 1) {
+            let dist = (dy * f(p, "x") - dx * f(p, "y") + b.0 * a.1 - b.1 * a.0).abs() / len;
+            if dist > best {
+                best = dist;
+                far = Some(k);
+            }
+        }
+        if let Some(k) = far {
+            keep[k] = true;
+            stack.push((i, k));
+            stack.push((k, j));
+        }
+    }
+    points.iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| p.clone()).collect()
+}
+
+// ---------------------------------------------------------------- shape hints
+
+/// The most hints a morph can have (letters a to z).
+pub const MAX_HINTS: usize = 26;
+pub const HINTS_ON_A_MORPH: &str = "Shape hints go on a morph. Make one first (Animation > In-betweens and easing > Morph between shapes), then add hints on its first or last key.";
+pub const NO_HINTS_HERE: &str = "There are no shape hints here to remove.";
+
+/// Which end of a morph the playhead is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintEnd {
+    From,
+    To,
+}
+
+impl HintEnd {
+    pub fn key(self) -> &'static str {
+        match self {
+            HintEnd::From => "from",
+            HintEnd::To => "to",
+        }
+    }
+}
+
+/// `hintTarget`: the morph the hints go on: the layer, its key that starts the morph and the key it ends at (both as places in the layer's
+/// keys), and which end the playhead is on.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HintTarget {
+    pub layer_id: String,
+    pub cel_id: String,
+    pub cel_start: f64,
+    pub cel_drawing: String,
+    pub next_start: f64,
+    pub next_drawing: String,
+    pub end: HintEnd,
+    pub locked: bool,
+    pub hints: Vec<Value>,
+}
+
+pub fn hint_target(store: &crate::store::Store) -> Option<HintTarget> {
+    let (doc, ui) = (store.doc(), store.ui());
+    let layer = find_layer(doc, ui.active_layer_id.as_deref()).filter(|l| s(l, "kind") == Some("vector"))?;
+    let cels = list(layer, "cels");
+    let ci = cel_at(layer, ui.frame)?;
+    let cel = &cels[ci];
+    let shape = |c: &Value| s(c.get("tween").unwrap_or(&Value::Null), "kind") == Some("shape");
+    let make = |from: usize, next: usize, end: HintEnd| HintTarget {
+        layer_id: s_or_empty(layer, "id").to_string(),
+        cel_id: s_or_empty(&cels[from], "id").to_string(),
+        cel_start: f(&cels[from], "start"),
+        cel_drawing: s_or_empty(&cels[from], "drawingId").to_string(),
+        next_start: f(&cels[next], "start"),
+        next_drawing: s_or_empty(&cels[next], "drawingId").to_string(),
+        end,
+        locked: has(layer, "locked"),
+        hints: list(cels[from].get("tween").unwrap_or(&Value::Null), "hints").to_vec(),
+    };
+    // On a morph's own key: its start shapes.
+    let next = crate::symbols::next_key(layer, ci);
+    if let (true, Some(n)) = (shape(cel) && ui.frame == f(cel, "start"), next) {
+        return Some(make(ci, n, HintEnd::From));
+    }
+    // On the key a morph ends at: the end shapes.
+    if ci > 0 && shape(&cels[ci - 1]) && ui.frame == f(cel, "start") && crate::symbols::next_key(layer, ci - 1) == Some(ci) {
+        return Some(make(ci - 1, ci, HintEnd::To));
+    }
+    // Anywhere in the morph: the start shapes.
+    if let (true, Some(n)) = (shape(cel), next) {
+        return Some(make(ci, n, HintEnd::From));
+    }
+    None
+}
+
+fn update_hints(store: &mut crate::store::Store, label: &str, t: &HintTarget, coalesce: Option<&str>, change: impl FnOnce(&mut Vec<Value>)) -> Result<(), String> {
+    if t.locked {
+        return Err(HINT_LOCKED.into());
+    }
+    let (li, ci) = {
+        let layers = list(store.doc(), "layers");
+        let Some(li) = layers.iter().position(|l| s(l, "id") == Some(t.layer_id.as_str())) else { return Ok(()) };
+        let Some(ci) = list(&layers[li], "cels").iter().position(|c| s(c, "id") == Some(t.cel_id.as_str())) else { return Ok(()) };
+        (li, ci)
+    };
+    store.update(label, |d| {
+        let Some(tw) = d.at(&crate::path!["layers", li, "cels", ci, "tween"]).filter(|t| t.is_object()) else { return };
+        let mut hs: Vec<Value> = tw.get("hints").and_then(Value::as_array).cloned().unwrap_or_default();
+        change(&mut hs);
+        if let Some(o) = tw.as_object_mut() {
+            if hs.is_empty() {
+                o.shift_remove("hints");
+            } else {
+                o.insert("hints".into(), Value::Array(hs));
+            }
+        }
+    }, crate::store::UpdateOpts { coalesce: coalesce.map(String::from), ..Default::default() });
+    Ok(())
+}
+
+/// `addShapeHint`: a hint (a, b, c...) at a point, on both keys at once; its twin on the last key is dragged into place afterwards. Gives
+/// the new hint's id.
+pub fn add_shape_hint(store: &mut crate::store::Store, at: (f64, f64)) -> Result<String, String> {
+    let t = hint_target(store).ok_or(HINTS_ON_A_MORPH)?;
+    if t.hints.len() >= MAX_HINTS {
+        return Err("That is the most hints a morph can have (26).".into());
+    }
+    let id = crate::doc::uid("h");
+    let (x, y) = (crate::jv::num(at.0), crate::jv::num(at.1));
+    let hint = json!({"id": id, "from": {"x": x, "y": y}, "to": {"x": x, "y": y}});
+    update_hints(store, "Add a shape hint", &t, None, move |hs| hs.push(hint))?;
+    Ok(id)
+}
+
+/// `moveShapeHint`: one end of a hint to a point (the drag is one undo step by `coalesce`).
+pub fn move_shape_hint(store: &mut crate::store::Store, id: &str, end: HintEnd, at: (f64, f64), coalesce: Option<&str>) -> Result<(), String> {
+    let Some(t) = hint_target(store) else { return Ok(()) };
+    let (id, key) = (id.to_string(), end.key());
+    update_hints(store, "Move a shape hint", &t, coalesce, move |hs| {
+        if let Some(h) = hs.iter_mut().find(|x| s(x, "id") == Some(id.as_str())) {
+            h[key] = json!({"x": crate::jv::num(at.0), "y": crate::jv::num(at.1)});
+        }
+    })
+}
+
+/// `removeShapeHint`.
+pub fn remove_shape_hint(store: &mut crate::store::Store, id: &str) -> Result<(), String> {
+    let Some(t) = hint_target(store) else { return Ok(()) };
+    let id = id.to_string();
+    update_hints(store, "Remove a shape hint", &t, None, move |hs| {
+        if let Some(i) = hs.iter().position(|x| s(x, "id") == Some(id.as_str())) {
+            hs.remove(i);
+        }
+    })
+}
+
+/// `clearShapeHints`.
+pub fn clear_shape_hints(store: &mut crate::store::Store) -> Result<(), String> {
+    let t = hint_target(store).filter(|t| !t.hints.is_empty()).ok_or(NO_HINTS_HERE)?;
+    update_hints(store, "Remove all shape hints", &t, None, |hs| hs.clear())
 }

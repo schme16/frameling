@@ -538,6 +538,17 @@ fn run_op(store: &mut Store, keep: &mut Keep, op: &str, a: &Args) -> Value {
             let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
             ops.set_ease(&fl_doc::shape_kinds::ShapeKinds::new(), a.get(0).cloned().unwrap(), morph, None).map_or_else(Value::String, |_| Value::Null)
         }
+        "drawMotionPath" | "setMotionPath" => {
+            let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
+            let pts: Vec<Value> = a.get(0).and_then(Value::as_array).cloned().unwrap_or_default();
+            let pts = if op == "drawMotionPath" { fl_doc::tl::symbol_ops::simplify(&pts, 1.5 / a.n(1).unwrap_or(1.0)) } else { pts };
+            ops.set_motion_path(&fl_doc::shape_kinds::ShapeKinds::new(), morph, pts).map_or_else(Value::String, |_| Value::Null)
+        }
+        "pathFromSelection" | "clearMotionPath" => {
+            let morph = keep.choice("tween.plainDrawing", "symbol") == "morph";
+            let kinds = fl_doc::shape_kinds::ShapeKinds::new();
+            (if op == "pathFromSelection" { ops.path_from_selection(&kinds, morph) } else { ops.clear_motion_path(&kinds, morph) }).map_or_else(Value::String, |_| Value::Null)
+        }
         "copyKeys" | "cutKeys" | "pasteKeys" => {
             let f = ops.follow.clone();
             drop(ops);
