@@ -1,0 +1,183 @@
+//! Counts the work of opening, saving, scrubbing and drawing a document, for before-and-after runs on a busy machine: for each
+//! step the median wall time, the CPU time (user plus system, every thread) and how many allocations and bytes it took. CPU time
+//! and allocation counts hold still when the machine is loaded; wall time does not.
+//!
+//! ```text
+//! cargo run --release -p fl-render --example native-perf -- doc.frameling [open|save|scrub|zoom|cpu|all] [runs]
+//! ```
+use fl_format::load::load_file;
+use fl_render::{build_scene_blobs, render_cpu, CpuOptions, RenderOptions, View};
+use serde_json::Value;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
+
+struct Counting;
+static ZOOMS: AtomicU64 = AtomicU64::new(100);
+static SAMPLE_EVERY: AtomicU64 = AtomicU64::new(3);
+static SAMPLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! { static IN_SAMPLE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+static SAMPLES: std::sync::Mutex<Vec<(usize, std::backtrace::Backtrace)>> = std::sync::Mutex::new(Vec::new());
+static ALLOCS: AtomicU64 = AtomicU64::new(0);
+static BYTES: AtomicU64 = AtomicU64::new(0);
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+        let n = ALLOCS.fetch_add(1, Ordering::Relaxed);
+        BYTES.fetch_add(l.size() as u64, Ordering::Relaxed);
+        if SAMPLING.load(Ordering::Relaxed) && n % SAMPLE_EVERY.load(Ordering::Relaxed) == 0 && l.size() >= 48 && !IN_SAMPLE.with(|c| c.replace(true)) {
+            let bt = std::backtrace::Backtrace::force_capture();
+            if let Ok(mut v) = SAMPLES.lock() {
+                if v.len() < 6000 {
+                    v.push((l.size(), bt));
+                }
+            }
+            IN_SAMPLE.with(|c| c.set(false));
+        }
+        unsafe { System.alloc(l) }
+    }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+        unsafe { System.dealloc(p, l) }
+    }
+    unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+        ALLOCS.fetch_add(1, Ordering::Relaxed);
+        BYTES.fetch_add(n as u64, Ordering::Relaxed);
+        unsafe { System.realloc(p, l, n) }
+    }
+}
+#[global_allocator]
+static A: Counting = Counting;
+
+unsafe extern "C" {
+    fn getrusage(who: i32, usage: *mut [i64; 18]) -> i32;
+}
+/// CPU seconds this process has used so far (user plus system, all threads).
+fn cpu() -> f64 {
+    let mut u = [0i64; 18];
+    unsafe { getrusage(0, &mut u) };
+    (u[0] + u[2]) as f64 + (u[1] + u[3]) as f64 / 1e6
+}
+fn rss_mb() -> f64 {
+    std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split_whitespace().nth(1).and_then(|x| x.parse::<f64>().ok())).unwrap_or(0.0) * 4096.0 / 1048576.0
+}
+
+fn median(mut v: Vec<f64>) -> f64 {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    v[v.len() / 2]
+}
+
+/// Runs `f` `runs` times; reports the median wall ms and CPU ms, and the allocations and MB of the last run.
+fn step(name: &str, runs: usize, mut f: impl FnMut() -> String) {
+    let (mut wall, mut cpus) = (vec![], vec![]);
+    let (mut allocs, mut bytes, mut note) = (0, 0, String::new());
+    for _ in 0..runs {
+        let (a0, b0, c0, t0) = (ALLOCS.load(Ordering::Relaxed), BYTES.load(Ordering::Relaxed), cpu(), Instant::now());
+        note = f();
+        wall.push(t0.elapsed().as_secs_f64() * 1000.0);
+        cpus.push((cpu() - c0) * 1000.0);
+        allocs = ALLOCS.load(Ordering::Relaxed) - a0;
+        bytes = BYTES.load(Ordering::Relaxed) - b0;
+    }
+    let load = std::fs::read_to_string("/proc/loadavg").unwrap_or_default().split(' ').next().unwrap_or("?").to_string();
+    println!("{name:<28} wall {:>9.1} ms  cpu {:>9.1} ms  allocs {:>9}  alloc MB {:>9.1}  rss {:>7.0} MB  load {load}  {note}", median(wall), median(cpus), allocs, bytes as f64 / 1048576.0, rss_mb());
+}
+
+fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let path = &args[1];
+    let what = args.get(2).map(String::as_str).unwrap_or("all");
+    let runs: usize = args.get(3).and_then(|s| s.parse().ok()).unwrap_or(5);
+    let want = |n: &str| what == "all" || what == n;
+    let bytes = std::fs::read(path)?;
+    println!("{path}: {} KiB on disk, rss at start {:.0} MB", bytes.len() / 1024, rss_mb());
+    let mut loaded = None;
+    step("open (unzip+parse+repair)", runs, || {
+        loaded = Some(load_file(&bytes).expect("load"));
+        String::new()
+    });
+    let l = loaded.unwrap();
+    let (doc, blobs) = (&l.doc, &l.blobs);
+    println!("  after open: rss {:.0} MB", rss_mb());
+    let w = doc.get("width").and_then(Value::as_f64).unwrap_or(1280.0);
+    let h = doc.get("height").and_then(Value::as_f64).unwrap_or(720.0);
+    let len = doc.get("length").and_then(Value::as_f64).unwrap_or(1.0) as usize;
+    if want("save") {
+        let opts = fl_format::save::SaveOptions { preview: None, history: None };
+        step("save (pack+zip)", runs.min(3), || {
+            let out = fl_format::save::save_file(doc, blobs, "perf", "2026-12-02T00:00:00.000Z", &opts).expect("save");
+            format!("{} KiB", out.len() / 1024)
+        });
+    }
+    // The editor's view: a 860 x 578 canvas, the page fitted.
+    let z = (860.0 / w).min(578.0 / h);
+    let view = View::window(860, 578, (w / 2.0, h / 2.0), z, 1.0);
+    let opts = RenderOptions { background: true, ..RenderOptions::default() };
+    if want("scrub") {
+        let frames: Vec<usize> = (0..len).step_by((len / 60).max(1)).collect();
+        step("scrub (scene per frame)", runs, || {
+            let mut ops = 0;
+            for &f in &frames {
+                ops += build_scene_blobs(doc, blobs, f as f64, &opts, &view).ops.len();
+            }
+            format!("{} frames, {} ops, per frame: see /{}", frames.len(), ops, frames.len())
+        });
+        step("scene, one held frame", runs * 4, || format!("{} ops", build_scene_blobs(doc, blobs, 0.0, &opts, &view).ops.len()));
+    }
+    if what == "sites" {
+        if let Some(n) = args.get(4).and_then(|s| s.parse().ok()) { SAMPLE_EVERY.store(n, Ordering::Relaxed); }
+        // Where the bytes of one warm frame are allocated: a sample of the allocations, grouped by the first few frames of the stack
+        // that belong to the app's own crates.
+        let target = args.get(3).map(String::as_str).unwrap_or("scene");
+        let so = fl_format::save::SaveOptions { preview: None, history: None };
+        let go = || match target {
+            "save" => drop(fl_format::save::save_file(doc, blobs, "perf", "2026-12-02T00:00:00.000Z", &so)),
+            "open" => drop(load_file(&bytes)),
+            "cpu" => {
+                let v = View::export(w, h, 1.0);
+                let sc = build_scene_blobs(doc, blobs, 0.0, &opts, &v);
+                drop(render_cpu(&sc, CpuOptions::default()));
+            }
+            "zoom" => {
+                ZOOMS.fetch_add(1, Ordering::Relaxed);
+                let i = ZOOMS.load(Ordering::Relaxed) as f64;
+                drop(build_scene_blobs(doc, blobs, 0.0, &opts, &View::window(860, 578, (w / 2.0 + i * 7.0, h / 2.0), z * (1.0 + i * 0.04), 1.0)));
+            }
+            _ => drop(build_scene_blobs(doc, blobs, 0.0, &opts, &view)),
+        };
+        go();
+        SAMPLING.store(true, Ordering::Relaxed);
+        go();
+        SAMPLING.store(false, Ordering::Relaxed);
+        let samples = std::mem::take(&mut *SAMPLES.lock().unwrap());
+        let mut by: std::collections::HashMap<String, (usize, usize)> = Default::default();
+        for (size, bt) in &samples {
+            let text = format!("{bt}");
+            let frames: Vec<&str> = text.lines().filter(|l| l.contains("::") && !l.trim_start().starts_with("at ")).map(|l| l.trim()).filter(|l| l.contains("fl_") || l.contains("serde_json") || l.contains("zip") || l.contains("flate")).skip_while(|l| !l.contains("fl_")).take(3).collect();
+            let key = frames.join(" <- ");
+            let e = by.entry(key).or_default();
+            e.0 += size;
+            e.1 += 1;
+        }
+        let mut rows: Vec<_> = by.into_iter().collect();
+        rows.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+        for (k, (b, n)) in rows.iter().take(14) {
+            println!("{:>8} B sampled in {:>5} allocs: {}", b, n, k);
+        }
+    }
+    if want("zoom") {
+        // A pan and zoom around a held frame: the content cache is warm, the view changes.
+        let views: Vec<View> = (0..20).map(|i| View::window(860, 578, (w / 2.0 + i as f64 * 7.0, h / 2.0 + i as f64 * 3.0), z * (1.0 + i as f64 * 0.04), 1.0)).collect();
+        step("pan+zoom (scene x20 views)", runs, || {
+            let ops: usize = views.iter().map(|v| build_scene_blobs(doc, blobs, 0.0, &opts, v).ops.len()).sum();
+            format!("{ops} ops")
+        });
+    }
+    if want("cpu") {
+        let v = View::export(w, h, 1.0);
+        step("export frame (scene+cpu)", runs.min(3), || {
+            let s = build_scene_blobs(doc, blobs, 0.0, &opts, &v);
+            let img = render_cpu(&s, CpuOptions::default()).expect("draw");
+            format!("{}x{}", img.width, img.height)
+        });
+    }
+    Ok(())
+}

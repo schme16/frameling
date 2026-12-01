@@ -3,7 +3,20 @@
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 use std::time::Instant;
+
+static LAUNCH: OnceLock<Instant> = OnceLock::new();
+
+/// Notes the moment the program started (first thing in `main`).
+pub fn mark_launch() {
+    LAUNCH.get_or_init(Instant::now);
+}
+
+/// Milliseconds since `mark_launch`.
+pub fn since_launch_ms() -> f64 {
+    LAUNCH.get().map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0)
+}
 
 thread_local! {
     static TOTALS: RefCell<BTreeMap<&'static str, (f64, u32, f64)>> = const { RefCell::new(BTreeMap::new()) };

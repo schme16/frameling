@@ -680,16 +680,17 @@ fn source_of<'a>(doc: &'a Obj, a: &Obj) -> Option<&'a Value> {
 
 /// `closedForSave`: the document with a variation that is open closed first, so the file's own fields are a real
 /// artboard, and the variation to open again.
-pub fn closed_for_save(doc: &Obj) -> (Obj, Option<String>) {
-    let mut out = doc.clone();
+pub fn closed_for_save(doc: &Obj) -> (std::borrow::Cow<'_, Obj>, Option<String>) {
+    // Most documents have no variation: they are handed back as they are, not copied.
     if !boards(doc).iter().any(|a| string(a.get("variationOf")).is_some_and(|v| !v.is_empty())) {
-        return (out, None);
+        return (std::borrow::Cow::Borrowed(doc), None);
     }
-    let Some(open_id) = active_id(doc) else { return (out, None) };
-    let Some(open) = boards(doc).iter().find(|a| id_of(a) == open_id).and_then(|a| a.as_object()) else { return (out, None) };
-    let Some(src) = source_of(doc, open) else { return (out, None) };
+    let Some(open_id) = active_id(doc) else { return (std::borrow::Cow::Borrowed(doc), None) };
+    let Some(open) = boards(doc).iter().find(|a| id_of(a) == open_id).and_then(|a| a.as_object()) else { return (std::borrow::Cow::Borrowed(doc), None) };
+    let Some(src) = source_of(doc, open) else { return (std::borrow::Cow::Borrowed(doc), None) };
+    let mut out = doc.clone();
     switch_artboard(&mut out, id_of(src));
-    (out, Some(open_id))
+    (std::borrow::Cow::Owned(out), Some(open_id))
 }
 
 /// `isDerivedDrawing`: true for a drawing worked out from the original (an alias nothing needs to store).

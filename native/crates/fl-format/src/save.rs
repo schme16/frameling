@@ -11,6 +11,7 @@
 //! - The PNG and drawing-text caches: everything is written out afresh every time (what Save and Save As do anyway).
 
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
@@ -85,7 +86,8 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
     let Some(open) = open.as_object() else { return Err(not_saved()) };
     // Saved as if no symbol were open for editing.
     // And with a variation that is open closed, so the file's own fields are a real artboard.
-    let (doc, reopen) = closed_for_save(&root_doc(open));
+    let root = root_doc(open);
+    let (doc, reopen) = closed_for_save(&root);
     let mut files: Vec<SavedEntry> = Vec::new();
     let add = |files: &mut Vec<SavedEntry>, name: String, bytes: Vec<u8>, stored: bool| {
         // A later entry of the same name replaces the earlier one, in its place (an object key set twice).
@@ -139,10 +141,26 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
                 }
                 Some("vector") => {
                     // Points go in as flat numbers, with any shapes of a kind this build does not know put back where they were.
-                    let mut rest = d.clone();
-                    rest.shift_remove("kept");
-                    let shapes = shapes_for_save(d);
-                    rest.insert("shapes".into(), Value::Array(shapes.iter().map(pack_shape).collect()));
+                    // The drawing's other fields are copied in their order, with the shapes where the old ones were (or last).
+                    let shapes = Value::Array(shapes_for_save(d).iter().map(pack_shape).collect());
+                    let mut rest = Obj::new();
+                    let mut shapes = Some(shapes);
+                    for (k, v) in d {
+                        match k.as_str() {
+                            "kept" => {}
+                            "shapes" => {
+                                if let Some(sh) = shapes.take() {
+                                    rest.insert(k.clone(), sh);
+                                }
+                            }
+                            _ => {
+                                rest.insert(k.clone(), v.clone());
+                            }
+                        }
+                    }
+                    if let Some(sh) = shapes {
+                        rest.insert("shapes".into(), sh);
+                    }
                     drawings.insert(id.clone(), Value::Object(rest));
                 }
                 _ => {
@@ -183,7 +201,10 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
 
     // `{ ...doc, version, drawings, audio, pictures, ...packArtboards(...) }`: a key the document has keeps its place,
     // a new one goes on the end, and an undefined one is left out.
-    let mut out = doc.clone();
+    let mut out = Obj::new();
+    for (k, v) in doc.iter() {
+        out.insert(k.clone(), if k == "drawings" { Value::Null } else { v.clone() });
+    }
     out.insert("version".into(), n(version));
     out.insert("drawings".into(), Value::Object(drawings));
     set_or_drop(&mut out, "audio", audio);
@@ -242,10 +263,10 @@ fn blob_of<'a>(v: Option<&Value>, blobs: &'a Blobs) -> Option<&'a [u8]> {
 // ---------------------------------------------------------------- the document as saved
 
 /// `rootDoc`: the document with every symbol open for editing closed again (innermost first).
-fn root_doc(doc: &Obj) -> Obj {
+fn root_doc(doc: &Obj) -> Cow<'_, Obj> {
     let editing = list(doc.get("editing"));
     if editing.is_empty() {
-        return doc.clone();
+        return Cow::Borrowed(doc);
     }
     let mut layers = doc.get("layers").cloned();
     let mut length = doc.get("length").cloned();
@@ -267,7 +288,7 @@ fn root_doc(doc: &Obj) -> Obj {
     put(&mut r, "length", length);
     r.insert("symbols".into(), Value::Object(symbols));
     r.shift_remove("editing");
-    r
+    Cow::Owned(r)
 }
 
 /// `o[key] = v`, where an undefined `v` keeps the key's place but is not written (so here: left out).
@@ -328,12 +349,12 @@ fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>, FileProblem> {
 // ---------------------------------------------------------------- shapes and points
 
 /// `shapesForSave`: the drawing's shapes with the kept ones (kinds this build does not know) put back where they were.
-fn shapes_for_save(d: &Obj) -> Vec<Value> {
-    let mut out: Vec<Value> = list(d.get("shapes")).to_vec();
+fn shapes_for_save(d: &Obj) -> Cow<'_, [Value]> {
     let kept = list(d.get("kept"));
     if kept.is_empty() {
-        return out;
+        return Cow::Borrowed(list(d.get("shapes")));
     }
+    let mut out: Vec<Value> = list(d.get("shapes")).to_vec();
     let at = |k: &Value| num(obj(Some(k)).and_then(|k| k.get("at")), f64::NAN);
     let mut order: Vec<(usize, &Value)> = kept.iter().enumerate().collect();
     // `a.k.at - b.k.at || a.i - b.i`: a NaN difference counts as equal, so the stable sort keeps the list's order.
@@ -349,7 +370,7 @@ fn shapes_for_save(d: &Obj) -> Vec<Value> {
         let i = if i.is_nan() { 0 } else { i.trunc().max(0.0) as usize };
         out.insert(i.min(out.len()), obj(Some(k)).and_then(|k| k.get("shape")).cloned().unwrap_or(Value::Null));
     }
-    out
+    Cow::Owned(out)
 }
 
 /// `packable`: a list of point objects with something in it.
@@ -379,10 +400,11 @@ fn pt(p: &Obj, k: &str) -> Value {
 
 fn pack_stroke(points: &[Value]) -> Vec<Value> {
     let mut out = Vec::with_capacity(points.len() * 3);
+    let none = Obj::new();
     for p in points {
-        let p = obj(Some(p)).cloned().unwrap_or_default();
-        out.push(pt(&p, "x"));
-        out.push(pt(&p, "y"));
+        let p = obj(Some(p)).unwrap_or(&none);
+        out.push(pt(p, "x"));
+        out.push(pt(p, "y"));
         // `p.p ?? 0.5`
         out.push(match p.get("p") {
             None | Some(Value::Null) => n(0.5),
@@ -402,18 +424,19 @@ fn truthy(v: Option<&Value>) -> bool {
 }
 
 fn pack_path(points: &[Value]) -> Vec<Value> {
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(points.len() * 3);
+    let none = Obj::new();
     for p in points {
-        let p = obj(Some(p)).cloned().unwrap_or_default();
+        let p = obj(Some(p)).unwrap_or(&none);
         let (c1, c2) = (truthy(p.get("c1")), truthy(p.get("c2")));
         out.push(n((c1 as u8 | (c2 as u8) << 1) as f64));
-        out.push(pt(&p, "x"));
-        out.push(pt(&p, "y"));
+        out.push(pt(p, "x"));
+        out.push(pt(p, "y"));
         for (has, k) in [(c1, "c1"), (c2, "c2")] {
             if has {
-                let c = obj(p.get(k)).cloned().unwrap_or_default();
-                out.push(pt(&c, "x"));
-                out.push(pt(&c, "y"));
+                let c = obj(p.get(k)).unwrap_or(&none);
+                out.push(pt(c, "x"));
+                out.push(pt(c, "y"));
             }
         }
     }
@@ -426,33 +449,46 @@ fn pack_shape(v: &Value) -> Value {
     if string(s.get("type")).is_none() || !shape_has_points(s) {
         return v.clone();
     }
-    let mut out = s.clone();
-    if packable(s.get("points")) {
-        let pts = list(s.get("points"));
-        let packed = if string(s.get("type")) == Some("stroke") { pack_stroke(pts) } else { pack_path(pts) };
-        out.insert("points".into(), Value::Array(packed));
-    }
-    if let Some(Value::Array(paths)) = s.get("paths") {
-        let paths = paths
-            .iter()
-            .map(|p| match p.as_object() {
-                Some(po) if packable(po.get("points")) => {
-                    let mut q = po.clone();
-                    q.insert("points".into(), Value::Array(pack_path(list(po.get("points")))));
-                    Value::Object(q)
+    // The fields are copied in order, the point lists swapped for their packed ones where they stand (no copy of them first).
+    let stroke = string(s.get("type")) == Some("stroke");
+    let curve = curve_of(s).filter(|c| packable(c.get("points")));
+    let mut out = Obj::new();
+    for (k, val) in s {
+        let packed = match k.as_str() {
+            "points" if packable(Some(val)) => {
+                let pts = list(Some(val));
+                Some(Value::Array(if stroke { pack_stroke(pts) } else { pack_path(pts) }))
+            }
+            "paths" => match val {
+                Value::Array(paths) => Some(Value::Array(
+                    paths
+                        .iter()
+                        .map(|p| match p.as_object() {
+                            Some(po) if packable(po.get("points")) => {
+                                let mut q = Obj::new();
+                                for (pk, pv) in po {
+                                    q.insert(pk.clone(), if pk == "points" { Value::Array(pack_path(list(Some(pv)))) } else { pv.clone() });
+                                }
+                                Value::Object(q)
+                            }
+                            _ => p.clone(),
+                        })
+                        .collect(),
+                )),
+                _ => None,
+            },
+            "onPath" if curve.is_some() => {
+                let mut on = obj(Some(val)).cloned().unwrap_or_default();
+                let mut c = Obj::new();
+                for (ck, cv) in curve.into_iter().flatten() {
+                    c.insert(ck.clone(), if ck == "points" { Value::Array(pack_path(list(Some(cv)))) } else { cv.clone() });
                 }
-                _ => p.clone(),
-            })
-            .collect();
-        out.insert("paths".into(), Value::Array(paths));
-    }
-    if let Some(c) = curve_of(s).filter(|c| packable(c.get("points"))) {
-        let mut c = c.clone();
-        let pts = pack_path(list(c.get("points")));
-        c.insert("points".into(), Value::Array(pts));
-        let mut on = obj(s.get("onPath")).cloned().unwrap_or_default();
-        on.insert("curve".into(), Value::Object(c));
-        out.insert("onPath".into(), Value::Object(on));
+                on.insert("curve".into(), Value::Object(c));
+                Some(Value::Object(on))
+            }
+            _ => None,
+        };
+        out.insert(k.clone(), packed.unwrap_or_else(|| val.clone()));
     }
     Value::Object(out)
 }
