@@ -115,6 +115,55 @@ fn ghost_groups(f: &CanvasFrame, items: &[GhostItem], opts: &RenderOptions, scen
     out
 }
 
+/// Where on the window a live stroke needs drawing: the box round its points (and its widest line), in device pixels, kept to whole
+/// blocks so the picture is only made again when the stroke leaves one. `reach` is the most the line can be wide, in document pixels.
+/// Returns the corner and the size, never bigger than the window's own picture.
+pub fn live_region(f: &CanvasFrame, points: &[(f64, f64)], reach: f64) -> ((u32, u32), (u32, u32)) {
+    let (tw, th) = target_size(f.window, f.dpr);
+    let (m, ..) = doc_to_window(f);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in points {
+        let q = m * kurbo::Point::new(p.0, p.1);
+        (x0, y0, x1, y1) = (x0.min(q.x), y0.min(q.y), x1.max(q.x), y1.max(q.y));
+    }
+    if x0 > x1 {
+        return ((0, 0), (tw, th));
+    }
+    // The scale the page is shown at, for turning a width into pixels.
+    let [a, b, ..] = m.as_coeffs();
+    let pad = reach * a.hypot(b) + 16.0;
+    let (cx0, cy0) = (((x0 - pad).max(0.0) / LIVE_BLOCK).floor() * LIVE_BLOCK, ((y0 - pad).max(0.0) / LIVE_BLOCK).floor() * LIVE_BLOCK);
+    let (cx1, cy1) = ((x1 + pad).min(tw as f64), (y1 + pad).min(th as f64));
+    let w = (((cx1 - cx0) / LIVE_BLOCK).ceil() * LIVE_BLOCK).clamp(LIVE_BLOCK, tw as f64);
+    let h = (((cy1 - cy0) / LIVE_BLOCK).ceil() * LIVE_BLOCK).clamp(LIVE_BLOCK, th as f64);
+    // Never off the edge: move the corner back rather than make the picture bigger than the window.
+    let ox = cx0.min(tw as f64 - w).max(0.0);
+    let oy = cy0.min(th as f64 - h).max(0.0);
+    ((ox as u32, oy as u32), (w as u32, h as u32))
+}
+
+/// The size, in device pixels, the live picture grows in.
+pub const LIVE_BLOCK: f64 = 128.0;
+
+/// What is being drawn right now (a stroke the pen has not lifted from) as a picture of its own, laid in the window the same way the
+/// page's picture is but only over `region` (`live_region`): a box `size` big whose corner is `origin` in the window's device pixels.
+/// Cut to the page. `live_doc` is a one-frame document holding just the stroke (`draw::live::stroke_doc`).
+pub fn build_live_scene(f: &CanvasFrame, live_doc: &Value, origin: (u32, u32), size: (u32, u32)) -> Scene {
+    let (m, page, to_view) = doc_to_window(f);
+    // The corner of the region is where this picture starts: everything moves up and left by it.
+    let shift = Affine::translate((-(origin.0 as f64), -(origin.1 as f64)));
+    let scene_view = SceneView { width: size.0, height: size.1, transform: (shift * m).as_coeffs() };
+    let mut sc = Scene { width: size.0, height: size.1, ..Default::default() };
+    let page_path = polygon(&[(page.x0, page.y0), (page.x1, page.y0), (page.x1, page.y1), (page.x0, page.y1)], &(shift * to_view));
+    sc.ops.push(Op::PushLayer { clip: Some(page_path), blend: BlendMode::default(), alpha: 1.0 });
+    let opts = RenderOptions { background: false, include_hidden: false, camera: false, dither: false, ..RenderOptions::default() };
+    let picture = build_scene_blobs(live_doc, f.blobs, 0.0, &opts, &scene_view);
+    sc.unsupported = picture.unsupported;
+    sc.ops.extend(picture.ops);
+    sc.ops.push(Op::PopLayer);
+    sc
+}
+
 /// The whole picture of the canvas for one frame.
 pub fn build_canvas_scene(f: &CanvasFrame) -> Scene {
     let (tw, th) = target_size(f.window, f.dpr);

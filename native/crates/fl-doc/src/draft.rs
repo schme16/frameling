@@ -80,7 +80,10 @@ impl<'a> Draft<'a> {
 
     /// The value at `path`, to change. None when the path doesn't lead anywhere (nothing is put aside then).
     pub fn at(&mut self, path: &[Seg]) -> Option<&mut Value> {
-        if !self.saved.iter().any(|(p, _)| starts_with(path, p)) {
+        // Inside a key the recipe put in or took out with `put_key`: that key's final value is what the patches say, so what is
+        // changed inside it afterwards is already covered (putting it aside as well would add the change twice).
+        let in_keyed = self.keyed.iter().any(|(p, _)| starts_with(path, p));
+        if !in_keyed && !self.saved.iter().any(|(p, _)| starts_with(path, p)) {
             let mut old = get(self.doc, path)?.clone();
             // Places inside this one that were changed already: their values from before go back into the copy.
             let mut i = 0;

@@ -13,8 +13,12 @@ pub struct Surface {
     renderer: GpuRenderer,
     state: RenderState,
     target: Option<Target>,
+    /// What is being drawn right now (a stroke the pen has not lifted from), on its own transparent picture over the page's.
+    live: Option<Target>,
     /// How long the last draw took to build on the card's side (encoding and submit, not the card's own time), in ms.
     pub last_ms: f64,
+    /// The same for the live picture.
+    pub live_ms: f64,
 }
 
 struct Target {
@@ -28,7 +32,7 @@ impl Surface {
     pub fn new(state: &RenderState) -> Result<Surface> {
         let name = state.adapter.get_info().name;
         let renderer = GpuRenderer::from_device(state.device.clone(), state.queue.clone(), name).map_err(|e| anyhow!("start the picture's renderer: {e}"))?;
-        Ok(Surface { renderer, state: state.clone(), target: None, last_ms: 0.0 })
+        Ok(Surface { renderer, state: state.clone(), target: None, live: None, last_ms: 0.0, live_ms: 0.0 })
     }
 
     pub fn adapter(&self) -> &str {
@@ -37,8 +41,15 @@ impl Surface {
 
     /// The texture of this size, made again (and given to egui) only when the size changed.
     fn target(&mut self, size: (u32, u32)) -> &Target {
-        if self.target.as_ref().is_none_or(|t| t.size != size) {
-            let texture = self.state.device.create_texture(&wgpu::TextureDescriptor {
+        let mut slot = self.target.take();
+        Self::make(&self.state, &mut slot, size);
+        self.target = slot;
+        self.target.as_ref().unwrap()
+    }
+
+    fn make(state: &RenderState, slot: &mut Option<Target>, size: (u32, u32)) {
+        if slot.as_ref().is_none_or(|t| t.size != size) {
+            let texture = state.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("frameling canvas"),
                 size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
                 mip_level_count: 1,
@@ -49,18 +60,17 @@ impl Surface {
                 view_formats: &[],
             });
             let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-            let mut r = self.state.renderer.write();
-            let id = match self.target.take() {
+            let mut r = state.renderer.write();
+            let id = match slot.take() {
                 // The same egui id, pointing at the new texture, so what was queued for drawing still has a texture to name.
                 Some(old) => {
-                    r.update_egui_texture_from_wgpu_texture(&self.state.device, &view, wgpu::FilterMode::Nearest, old.id);
+                    r.update_egui_texture_from_wgpu_texture(&state.device, &view, wgpu::FilterMode::Nearest, old.id);
                     old.id
                 }
-                None => r.register_native_texture(&self.state.device, &view, wgpu::FilterMode::Nearest),
+                None => r.register_native_texture(&state.device, &view, wgpu::FilterMode::Nearest),
             };
-            self.target = Some(Target { size, texture, id });
+            *slot = Some(Target { size, texture, id });
         }
-        self.target.as_ref().unwrap()
     }
 
     /// Draws the scene into the texture and gives egui's name for it.
@@ -74,6 +84,21 @@ impl Surface {
         let t0 = std::time::Instant::now();
         self.renderer.render_to_view(scene, &view)?;
         self.last_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        Ok(id)
+    }
+
+    /// Draws the live scene (a transparent picture of what is being drawn) and gives egui's name for it. The time it took is `live_ms`.
+    pub fn draw_live(&mut self, scene: &Scene) -> Result<egui::TextureId> {
+        let size = (scene.width, scene.height);
+        let mut slot = self.live.take();
+        Self::make(&self.state, &mut slot, size);
+        self.live = slot;
+        let t = self.live.as_ref().unwrap();
+        let (texture, id) = (t.texture.clone(), t.id);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let t0 = std::time::Instant::now();
+        self.renderer.render_to_view(scene, &view)?;
+        self.live_ms = t0.elapsed().as_secs_f64() * 1000.0;
         Ok(id)
     }
 

@@ -78,7 +78,22 @@ pub struct ProcessCtx<'a> {
     pub modifiers: egui::Modifiers,
 }
 
+/// Where a press may start a stroke: inside this part of the window, and not under a panel, a menu or a window that floats over it.
+pub struct Gate {
+    pub rect: egui::Rect,
+    pub ctx: egui::Context,
+}
+
+impl Gate {
+    pub fn accepts(&self, pos: egui::Pos2) -> bool {
+        self.rect.contains(pos) && self.ctx.layer_id_at(pos).is_none_or(|l| l.order == egui::Order::Background)
+    }
+}
+
 pub struct PenInput {
+    /// Set each frame by whoever draws: presses outside it are left to the rest of the window (the strokes that began inside carry on).
+    pub gate: Option<Gate>,
+    press_refused: bool,
     queue: Queue,
     status: SharedStatus,
     buttons: Buttons,
@@ -117,6 +132,8 @@ impl PenInput {
         #[cfg(target_os = "linux")]
         win.set_ppp(ctx.pixels_per_point());
         PenInput {
+            gate: None,
+            press_refused: false,
             queue,
             status,
             buttons,
@@ -330,6 +347,16 @@ impl PenInput {
         let cx = Context { pen: &self.settings, host, tool: p.tool, zoom: p.zoom, effect: p.effect, hover_drag: p.hover_drag, paint_wells: p.paint_wells, hand: p.hand, phases };
         for e in &self.frame.events {
             let Some(pos) = e.raw.pos else { continue };
+            // A press the gate refuses, and the moves and the lift that go with it, never reach the strokes.
+            if e.kind == fl_pen::stream::Kind::Down {
+                self.press_refused = self.gate.as_ref().is_some_and(|g| !g.accepts(egui::pos2(pos[0], pos[1])));
+            }
+            if self.press_refused {
+                if matches!(e.kind, fl_pen::stream::Kind::Up | fl_pen::stream::Kind::Cancel | fl_pen::stream::Kind::Lost) {
+                    self.press_refused = false;
+                }
+                continue;
+            }
             let (x, y) = to_doc(egui::pos2(pos[0], pos[1]));
             let ev = pointer_event(e, x, y, p.modifiers);
             outs.extend(self.stream.event(&ev, &cx));

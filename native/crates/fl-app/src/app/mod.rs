@@ -3,6 +3,7 @@
 pub mod canvas;
 pub mod ask;
 pub mod dock;
+pub mod draw;
 pub mod host;
 pub mod pen;
 pub mod prefs;
