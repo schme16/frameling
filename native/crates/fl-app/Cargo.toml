@@ -12,6 +12,7 @@ path = "src/main.rs"
 fl-format = { path = "../fl-format" }
 fl-render = { path = "../fl-render" }
 fl-doc = { path = "../fl-doc" }
+fl-geom = { path = "../fl-geom" }
 serde_json.workspace = true
 kurbo = "0.13"
 vello = "0.12"

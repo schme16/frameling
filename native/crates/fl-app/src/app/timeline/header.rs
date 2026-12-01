@@ -1,0 +1,484 @@
+//! The controls along the top (`Header.tsx`): playback, the frame counter, the speed, the play range and light table chips, the
+//! drawing and hold buttons, onion skin, and the zoom. Narrow, it drops the words beside icons and then folds the rarest buttons
+//! into a "more" menu, in the order `header_fold` says, only as far as the real width needs.
+
+use super::geometry::seconds;
+use super::header_fold::*;
+use super::state::{cw_to_slider, slider_to_cw};
+use super::style::*;
+use crate::app::canvas::playback::{in_out_range, play_range};
+use crate::app::shell::widgets::with_alpha;
+use egui::{pos2, vec2, Align2, Color32, CursorIcon, Painter, Rect, Sense, Stroke, StrokeKind, Ui};
+use fl_doc::jv::{f, list, s, s_or_empty};
+use fl_doc::store::Store;
+use serde_json::Value;
+
+/// A button: where it is, what is on it, and what it runs.
+#[derive(Clone)]
+pub struct Btn {
+    pub id: String,
+    pub rect: Rect,
+    pub icon: Option<&'static str>,
+    pub text: Option<String>,
+    /// The command it runs (through the shell, so a greyed one says why).
+    pub cmd: Option<&'static str>,
+    pub tip: String,
+    pub on: bool,
+    /// Small (22 px, the zoom and look buttons).
+    pub mini: bool,
+    /// A pill (the play button).
+    pub pill: bool,
+    /// Drawn with a border (the buttons over the layer list).
+    pub bordered: bool,
+}
+
+pub fn text_w(p: &Painter, env: &Env, text: &str, weight: u16, size: f32) -> f32 {
+    p.layout_no_wrap(text.to_string(), env.font(weight, size), Color32::WHITE).size().x
+}
+
+/// A button's width: icon, gap and text, padding 8 and a 1 px border either side.
+fn btn_w(p: &Painter, env: &Env, icon: bool, text: Option<&str>, mini: bool, pad: f32) -> f32 {
+    if mini {
+        return 22.0;
+    }
+    let inner = (if icon { 16.0 } else { 0.0 }) + text.map_or(0.0, |t| text_w(p, env, t, 400, env.small()) + if icon { 5.0 } else { 0.0 });
+    (inner + 2.0 * pad + 2.0).max(28.0)
+}
+
+/// What the width of the panel changes (the container queries in `timeline.css`).
+#[derive(Clone, Copy)]
+pub struct Bp {
+    pub w: f32,
+}
+
+impl Bp {
+    pub fn gap(self) -> f32 {
+        if self.w <= 860.0 { 4.0 } else if self.w <= 1040.0 { 6.0 } else { 10.0 }
+    }
+    pub fn pad(self) -> f32 {
+        if self.w <= 1040.0 { 6.0 } else { 8.0 }
+    }
+    /// The time under the frame number, the word "fps" and the word "for" in "Hold for".
+    pub fn roomy(self) -> bool {
+        self.w > 1040.0
+    }
+    pub fn seps(self) -> bool {
+        self.w > 860.0
+    }
+    pub fn hold_buttons(self) -> bool {
+        self.w > 1180.0
+    }
+    pub fn long_chip(self) -> bool {
+        self.w > 1240.0
+    }
+    pub fn zoom_w(self) -> f32 {
+        if self.w <= 960.0 { 40.0 } else if self.w <= 1040.0 { 48.0 } else if self.w <= 1180.0 { 64.0 } else { 90.0 }
+    }
+}
+
+pub fn draw_btn(env: &mut Env, p: &Painter, b: &Btn, hover: bool, down: bool, disabled: bool) {
+    let pal = env.pal;
+    let mut r = b.rect;
+    if down && !disabled {
+        r = r.shrink(r.width().min(r.height()) * 0.025);
+    }
+    let radius = if b.pill { 999.0 } else { env.radius() };
+    let (fill, ink) = if b.on { (pal.chosen_bg, pal.chosen_fg) } else if hover && !disabled { (pal.hover_bg, pal.text) } else if b.pill { (pal.panel_2, pal.text) } else { (Color32::TRANSPARENT, pal.text) };
+    let alpha = if disabled { 0.4 } else { 1.0 };
+    p.rect_filled(r, radius, with_alpha(fill, alpha));
+    if b.pill {
+        p.rect_stroke(r, radius, Stroke::new(1.0, with_alpha(pal.line, alpha)), StrokeKind::Inside);
+    } else if b.bordered {
+        p.rect_stroke(r, radius, Stroke::new(1.0, with_alpha(pal.line, alpha)), StrokeKind::Inside);
+    }
+    let ink = with_alpha(ink, alpha);
+    let size = if b.mini { 14.0 } else if b.pill { 18.0 } else if b.bordered { 15.0 } else { 16.0 };
+    match (b.icon, &b.text) {
+        (Some(i), None) => env.icon(p, i, r.center(), size, ink),
+        (None, Some(t)) => {
+            p.text(r.center(), Align2::CENTER_CENTER, t, env.font(if b.id.starts_with("hold") && t.len() == 1 { 700 } else { 400 }, env.small()), ink);
+        }
+        (Some(i), Some(t)) => {
+            let g = p.layout_no_wrap(t.clone(), env.font(400, env.small()), ink);
+            let total = size + 5.0 + g.size().x;
+            let x = r.center().x - total / 2.0;
+            env.icon(p, i, pos2(x + size / 2.0, r.center().y), size, ink);
+            p.galley(pos2(x + size + 5.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        }
+        _ => {}
+    }
+}
+
+/// What the header found out from the person this frame.
+#[derive(Default)]
+pub struct HeaderOut {
+    pub zoom_to: Option<f64>,
+    pub fit: bool,
+    pub toggle_clean: bool,
+    pub open_onion: Option<egui::Pos2>,
+    pub open_hold: Option<egui::Pos2>,
+    pub open_more: Option<egui::Pos2>,
+    pub clear_range: bool,
+}
+
+/// The header's own memory between frames.
+#[derive(Default)]
+pub struct HeaderState {
+    pub level: i32,
+    /// The widest width the header has needed, for the tests.
+    pub needed: f32,
+}
+
+struct Plan {
+    items: Vec<Placed>,
+    folded: &'static [&'static str],
+}
+
+enum Kind {
+    Btn(Btn),
+    Counter,
+    Fps,
+    Range(String, String),
+    Light,
+    Sep(u8),
+    Hold,
+    Onion,
+    Grow,
+    More,
+    Zoom,
+}
+
+struct Placed {
+    kind: Kind,
+    w: f32,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plan(env: &Env, p: &Painter, store: &Store, level: i32, panel_w: f32, clean: bool, cw: f64) -> Plan {
+    let folded = folded_at_level(level);
+    let dropped = dropped_at(level);
+    let ui = store.ui();
+    let doc = store.doc();
+    let bp = Bp { w: panel_w };
+    let mut items: Vec<Placed> = Vec::new();
+    let b = |env: &Env, id: &str, icon: Option<&'static str>, text: Option<&str>, cmd: Option<&'static str>, tip: &str, on: bool, mini: bool, pill: bool| -> Placed {
+        let w = if pill { 38.0 } else { btn_w(p, env, icon.is_some(), text, mini, bp.pad()) };
+        Placed { kind: Kind::Btn(Btn { id: id.into(), rect: Rect::NOTHING, icon, text: text.map(String::from), cmd, tip: tip.into(), on, mini, pill, bordered: false }), w }
+    };
+    let word = |w: &str, t: &'static str| -> Option<&'static str> { if dropped.contains(&w) { None } else { Some(t) } };
+    // Playback.
+    items.push(b(env, "first", Some("first"), None, Some("timeline.firstFrame"), "Go to the first frame", false, false, false));
+    items.push(b(env, "prev", Some("prev"), None, Some("timeline.prevFrame"), "Back one frame", false, false, false));
+    items.push(b(env, "play", Some(if ui.playing { "pause" } else { "play" }), None, Some("timeline.play"), if ui.playing { "Pause" } else { "Play your animation" }, ui.playing, false, true));
+    items.push(b(env, "next", Some("next"), None, Some("timeline.nextFrame"), "Forward one frame", false, false, false));
+    items.push(b(env, "last", Some("last"), None, Some("timeline.lastFrame"), "Go to the last frame", false, false, false));
+    items.push(b(env, "loop", Some("loop"), None, Some("timeline.toggleLoop"), "Loop: start again at the end", ui.loop_playback, false, false));
+    if !folded.contains(&"pingpong") {
+        items.push(b(env, "pingpong", Some("pingpong"), None, Some("timeline.togglePingPong"), "Play back and forth", ui.ping_pong == Some(true), false, false));
+    }
+    // The playback group's buttons are 2 px apart, the rest of the header 10: mark where the group ends with a zero-width note.
+    let cw_ = text_w(p, env, &format!("Frame {} / {}", ui.frame as i64 + 1, f(doc, "length") as i64), 400, if panel_w <= 860.0 { 11.0 } else { env.small() }) + 6.0;
+    items.push(Placed { kind: Kind::Counter, w: if bp.roomy() { 96.0f32.max(cw_) } else { cw_ } });
+    items.push(Placed { kind: Kind::Fps, w: 36.0 + if bp.roomy() { 4.0 + text_w(p, env, "fps", 400, env.small()) } else { 0.0 } });
+    // The play range, or the clip.
+    if let Some((a, z)) = in_out_range(doc) {
+        let long = format!("Frames {} to {}", a as i64 + 1, z as i64 + 1);
+        let short = format!("{}-{}", a as i64 + 1, z as i64 + 1);
+        let use_long = bp.long_chip();
+        let w = 8.0 + 14.0 + 5.0 + text_w(p, env, if use_long { &long } else { &short }, 400, env.small()) + 5.0 + 22.0 + 4.0;
+        items.push(Placed { kind: Kind::Range(long, short), w });
+    }
+    if let Some(lt) = &ui.light_table {
+        let w = 2.0 + 28.0 + 4.0 + text_w(p, env, &format!("Light table: frame {}", lt.frame as i64 + 1), 400, env.small()) + 64.0 + 22.0 + 12.0;
+        items.push(Placed { kind: Kind::Light, w });
+    }
+    if bp.seps() {
+        items.push(Placed { kind: Kind::Sep(1), w: 1.0 });
+    }
+    if !folded.contains(&"edit") {
+        items.push(b(env, "newKey", Some("key"), word("new", "New drawing"), Some("timeline.newKey"), "Start a new blank drawing on this frame (new key)", false, false, false));
+        items.push(b(env, "duplicateKey", Some("duplicate"), word("copy", "Copy"), Some("timeline.duplicateKey"), "Copy this drawing to the next frame (duplicate key)", false, false, false));
+        items.push(b(env, "insertFrame", Some("plus"), word("frame", "Add a frame"), Some("timeline.insertFrame"), "Add a frame: hold this drawing one frame longer", false, false, false));
+        items.push(b(env, "removeFrame", Some("minus"), None, Some("timeline.removeFrame"), "Remove a frame: take one frame out", false, false, false));
+    }
+    if !folded.contains(&"hold") {
+        let wide = bp.hold_buttons();
+        let w = if wide { text_w(p, env, "Hold for", 400, env.small()) + 4.0 + 4.0 * 28.0 + 8.0 } else { text_w(p, env, if bp.roomy() { "Hold for 12" } else { "Hold 12" }, 400, env.small()) + 5.0 + 14.0 + 2.0 * bp.pad() + 2.0 };
+        items.push(Placed { kind: Kind::Hold, w });
+    }
+    if bp.seps() && bp.roomy() && !(folded.contains(&"onion") && folded.contains(&"hold")) {
+        items.push(Placed { kind: Kind::Sep(2), w: 1.0 });
+    }
+    if !folded.contains(&"onion") {
+        let t = word("onion", "Onion skin");
+        let w1 = btn_w(p, env, true, t, false, bp.pad());
+        items.push(Placed { kind: Kind::Onion, w: w1 + 2.0 + 22.0 });
+    }
+    items.push(Placed { kind: Kind::Grow, w: 0.0 });
+    if !folded.is_empty() {
+        items.push(b(env, "more", Some("more"), None, None, "More timeline buttons", false, false, false));
+        if let Some(Placed { kind: Kind::Btn(bn), .. }) = items.last_mut() {
+            bn.on = false;
+        }
+        let last = items.pop().unwrap();
+        items.push(Placed { kind: Kind::More, w: last.w });
+    }
+    if !folded.contains(&"clean") {
+        items.push(b(env, "clean", Some("sliders"), None, Some("view.cleanTimeline"), "Clean timeline: plain blocks, no property rows", clean, true, false));
+    }
+    let zw = (if folded.contains(&"fit") { 0.0 } else { 22.0 + 6.0 }) + if folded.contains(&"zoom") { 0.0 } else { bp.zoom_w() };
+    if zw > 0.0 {
+        items.push(Placed { kind: Kind::Zoom, w: zw });
+    }
+    let _ = cw;
+    Plan { items, folded }
+}
+
+/// The header's width at a level: padding, every shown item at its own width, and the gaps.
+fn width_of(pl: &Plan, gap: f32) -> f32 {
+    let n = pl.items.len();
+    // The playback group's buttons sit 2 px apart, not a full gap.
+    let group = pl.items.iter().take_while(|i| matches!(i.kind, Kind::Btn(_))).count();
+    let mut sum = 20.0 + pl.items.iter().map(|i| i.w).sum::<f32>();
+    sum += gap * (n.saturating_sub(1) as f32);
+    sum -= (gap - 2.0) * (group.saturating_sub(1) as f32);
+    sum
+}
+
+/// Draws the header into `rect` and says what was asked of it.
+pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut HeaderState, clean: bool, cw: f64) -> HeaderOut {
+    let mut out = HeaderOut::default();
+    let p = ui.painter_at(rect);
+    let pal = env.pal;
+    p.rect_filled(rect, 0.0, pal.panel);
+    hbar(&p, rect.left(), rect.right(), rect.bottom() - 1.0, 1.0, pal.line);
+    let panel_w = rect.width();
+    let bp = Bp { w: panel_w };
+    let gap = bp.gap();
+    // How far to fold: only as far as the width needs, and back only with a little room to spare.
+    let level = choose_fold(st.level, LEVELS, &|l| width_of(&plan(env, &p, store, l, panel_w, clean, cw), gap) as f64, panel_w as f64, FOLD_SLACK, true);
+    st.level = level;
+    let pl = plan(env, &p, store, level, panel_w, clean, cw);
+    st.needed = width_of(&pl, gap);
+    // Spare room goes to the spacer; none left and the items just keep their widths.
+    let spare = (panel_w - width_of(&pl, gap)).max(0.0);
+    let cy = rect.center().y - 0.5;
+    let mut x = rect.left() + 10.0;
+    let ui_state = store.ui();
+    let doc = store.doc();
+    let group_n = pl.items.iter().take_while(|k| matches!(k.kind, Kind::Btn(_))).count();
+    for (i, it) in pl.items.iter().enumerate() {
+        let w = it.w + if matches!(it.kind, Kind::Grow) { spare } else { 0.0 };
+        match &it.kind {
+            Kind::Btn(b) => {
+                let h = if b.mini { 22.0 } else { 28.0 };
+                let mut bn = b.clone();
+                bn.rect = Rect::from_min_size(pos2(x, cy - h / 2.0), vec2(w, h));
+                let id = ui.id().with(("tl-header", b.id.as_str()));
+                let resp = ui.interact(bn.rect, id, Sense::click()).on_hover_text(bn.tip.clone()).on_hover_cursor(CursorIcon::PointingHand);
+                draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
+                if resp.clicked() {
+                    match (b.id.as_str(), b.cmd) {
+                        ("clean", _) => out.toggle_clean = true,
+                        (_, Some(c)) => env.requests.push(c.to_string()),
+                        _ => {}
+                    }
+                }
+            }
+            Kind::Counter => {
+                let frame = ui_state.frame;
+                let length = f(doc, "length");
+                let fps = f(doc, "fps");
+                let g1 = p.layout_no_wrap(format!("Frame {} / {}", frame as i64 + 1, length as i64), env.font(400, env.small()), pal.text);
+                let r = Rect::from_min_size(pos2(x, cy - 13.0), vec2(w, 26.0));
+                // "Frame" plain, the number in bold: laid out in three pieces so it reads the same.
+                let _ = g1;
+                let fs = if panel_w <= 860.0 { 11.0 } else { env.small() };
+                let a = p.layout_no_wrap("Frame ".into(), env.font(400, fs), pal.text);
+                let bnum = p.layout_no_wrap(format!("{}", frame as i64 + 1), env.font(700, fs), pal.text);
+                let rest = p.layout_no_wrap(format!(" / {}", length as i64), env.font(400, fs), pal.text);
+                let ty = r.top() + 1.0;
+                p.galley(pos2(x, ty), a.clone(), Color32::PLACEHOLDER);
+                p.galley(pos2(x + a.size().x, ty), bnum.clone(), Color32::PLACEHOLDER);
+                p.galley(pos2(x + a.size().x + bnum.size().x, ty), rest, Color32::PLACEHOLDER);
+                if bp.roomy() {
+                    p.text(pos2(x, ty + 14.0), Align2::LEFT_TOP, format!("{}s of {}s", seconds(frame, fps), seconds(length, fps)), env.font(400, 11.0), pal.muted);
+                }
+                ui.interact(r, ui.id().with("tl-counter"), Sense::hover()).on_hover_text("The frame you are on, out of all the frames. Frames are counted from 1, like flipbook pages.");
+            }
+            Kind::Fps => {
+                let fps = f(doc, "fps");
+                let box_ = Rect::from_min_size(pos2(x, cy - 13.0), vec2(36.0, 26.0));
+                p.rect_filled(box_, env.radius(), pal.panel_2);
+                p.rect_stroke(box_, env.radius(), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+                p.text(pos2(box_.right() - 5.0, box_.center().y), Align2::RIGHT_CENTER, format!("{}", fps as i64), env.font(400, env.small()), pal.text);
+                if bp.roomy() {
+                    p.text(pos2(box_.right() + 4.0, box_.center().y), Align2::LEFT_CENTER, "fps", env.font(400, env.small()), pal.muted);
+                }
+                ui.interact(box_, ui.id().with("tl-fps"), Sense::hover()).on_hover_text("How many frames play each second (fps). 12 is a classic hand-drawn pace, 24 is smooth film.");
+            }
+            Kind::Range(long, short) => {
+                let r = Rect::from_min_size(pos2(x, cy - 14.0), vec2(w, 28.0));
+                p.rect_filled(r, 999.0, mix(pal.sky, pal.panel_2, 0.25));
+                p.rect_stroke(r, 999.0, Stroke::new(1.0, soft(pal.sky, 0.55)), StrokeKind::Inside);
+                env.icon(&p, "range", pos2(r.left() + 8.0 + 7.0, r.center().y), 14.0, pal.text);
+                let t = if bp.long_chip() { long } else { short };
+                p.text(pos2(r.left() + 8.0 + 14.0 + 5.0, r.center().y), Align2::LEFT_CENTER, t, env.font(400, env.small()), pal.text);
+                let xr = Rect::from_center_size(pos2(r.right() - 4.0 - 11.0, r.center().y), vec2(22.0, 22.0));
+                let resp = ui.interact(xr, ui.id().with("tl-range-x"), Sense::click()).on_hover_text("Play everything again");
+                if resp.hovered() {
+                    p.rect_filled(xr, env.radius(), pal.hover_bg);
+                }
+                env.icon(&p, "close", xr.center(), 12.0, pal.text);
+                ui.interact(r, ui.id().with("tl-range"), Sense::hover()).on_hover_text("Only the play range plays. Drag its ends on the ruler, or Shift and drag along the ruler to mark a new one.");
+                if resp.clicked() {
+                    out.clear_range = true;
+                }
+            }
+            Kind::Light => {
+                if let Some(lt) = &ui_state.light_table {
+                    let r = Rect::from_min_size(pos2(x, cy - 14.0), vec2(w, 28.0));
+                    p.rect_filled(r, 999.0, mix(pal.sky, pal.panel_2, 0.25));
+                    p.rect_stroke(r, 999.0, Stroke::new(1.0, soft(pal.sky, 0.55)), StrokeKind::Inside);
+                    env.icon(&p, "image", pos2(r.left() + 16.0, r.center().y), 14.0, pal.text);
+                    p.text(pos2(r.left() + 30.0, r.center().y), Align2::LEFT_CENTER, format!("Light table: frame {}", lt.frame as i64 + 1), env.font(400, env.small()), pal.text);
+                    ui.interact(r, ui.id().with("tl-light"), Sense::hover()).on_hover_text("Shown faintly on every frame, to trace over (light table).");
+                }
+            }
+            Kind::Sep(_) => {
+                vbar(&p, x, cy - 10.0, cy + 10.0, 1.0, pal.line);
+            }
+            Kind::Hold => {
+                let len = hold_of(doc, &ui_state);
+                let r = Rect::from_min_size(pos2(x, cy - 14.0), vec2(w, 28.0));
+                if bp.hold_buttons() {
+                    p.text(pos2(x, cy), Align2::LEFT_CENTER, "Hold for", env.font(400, env.small()), pal.muted);
+                    let mut bx = x + text_w(&p, env, "Hold for", 400, env.small()) + 4.0;
+                    for k in 1..=4 {
+                        let bn = Btn { id: format!("hold{k}"), rect: Rect::from_min_size(pos2(bx, cy - 14.0), vec2(26.0, 28.0)), icon: None, text: Some(k.to_string()), cmd: None, tip: String::new(), on: len == Some(k as f64), mini: false, pill: false, bordered: false };
+                        let resp = ui.interact(bn.rect, ui.id().with(("hold", k)), Sense::click()).on_hover_text(format!("Hold this drawing for {k} frame{} (on {})", if k == 1 { "" } else { "s" }, ["", "ones", "twos", "threes", "fours"][k]));
+                        draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
+                        if resp.clicked() {
+                            env.requests.push(format!("timeline.hold{k}"));
+                        }
+                        bx += 28.0;
+                    }
+                } else {
+                    p.rect_stroke(r, env.radius(), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+                    let t = format!("{} {}", if bp.roomy() { "Hold for" } else { "Hold" }, len.map_or("none".to_string(), |l| (l as i64).to_string()));
+                    p.text(pos2(r.left() + 8.0, cy), Align2::LEFT_CENTER, t, env.font(400, env.small()), pal.text);
+                    env.icon(&p, "chevron-down", pos2(r.right() - 16.0, cy), 14.0, pal.text);
+                    let resp = ui.interact(r, ui.id().with("tl-hold-menu"), Sense::click()).on_hover_text("How many frames this drawing stays on screen before the next one (exposure)");
+                    if resp.clicked() {
+                        out.open_hold = Some(pos2(r.left(), r.bottom() + 4.0));
+                    }
+                }
+            }
+            Kind::Onion => {
+                let t = word_onion(level);
+                let bw = btn_w(&p, env, true, t, false, bp.pad());
+                let mut bn = Btn { id: "onion".into(), rect: Rect::from_min_size(pos2(x, cy - 14.0), vec2(bw, 28.0)), icon: Some("onion"), text: t.map(String::from), cmd: Some("timeline.toggleOnion"), tip: "See the frames around this one (onion skin)".into(), on: ui_state.onion.enabled, mini: false, pill: false, bordered: false };
+                let resp = ui.interact(bn.rect, ui.id().with("tl-onion"), Sense::click()).on_hover_text(bn.tip.clone());
+                draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
+                if resp.clicked() {
+                    env.requests.push("timeline.toggleOnion".into());
+                }
+                bn.rect = Rect::from_min_size(pos2(x + bw + 2.0, cy - 11.0), vec2(22.0, 22.0));
+                bn.icon = Some("chevron-down");
+                bn.text = None;
+                bn.on = false;
+                bn.mini = true;
+                let resp = ui.interact(bn.rect, ui.id().with("tl-onion-set"), Sense::click()).on_hover_text("Onion skin settings");
+                draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
+                if resp.clicked() {
+                    out.open_onion = Some(pos2(bn.rect.left(), bn.rect.bottom() + 4.0));
+                }
+            }
+            Kind::Grow => {}
+            Kind::More => {
+                let on = false;
+                let bn = Btn { id: "more".into(), rect: Rect::from_min_size(pos2(x, cy - 14.0), vec2(w, 28.0)), icon: Some("more"), text: None, cmd: None, tip: "More timeline buttons".into(), on, mini: false, pill: false, bordered: false };
+                let resp = ui.interact(bn.rect, ui.id().with("tl-more"), Sense::click()).on_hover_text("More timeline buttons");
+                draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
+                if resp.clicked() {
+                    out.open_more = Some(pos2(bn.rect.left(), bn.rect.bottom() + 4.0));
+                }
+            }
+            Kind::Zoom => {
+                let mut zx = x;
+                if !pl.folded.contains(&"fit") {
+                    let bn = Btn { id: "fit".into(), rect: Rect::from_min_size(pos2(zx, cy - 11.0), vec2(22.0, 22.0)), icon: Some("zoom"), text: None, cmd: Some("timeline.zoomFit"), tip: "Fit the whole animation in view".into(), on: false, mini: true, pill: false, bordered: false };
+                    let resp = ui.interact(bn.rect, ui.id().with("tl-fit"), Sense::click()).on_hover_text(bn.tip.clone());
+                    draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
+                    if resp.clicked() {
+                        out.fit = true;
+                    }
+                    zx += 28.0;
+                }
+                if !pl.folded.contains(&"zoom") {
+                    let sw = (x + w) - zx;
+                    let track = Rect::from_min_size(pos2(zx, cy - 8.0), vec2(sw, 16.0));
+                    let resp = ui.interact(track, ui.id().with("tl-zoom"), Sense::click_and_drag()).on_hover_text("Zoom the timeline (or hold Ctrl and scroll)");
+                    let v = cw_to_slider(cw) as f32;
+                    p.rect_filled(Rect::from_center_size(track.center(), vec2(sw, 4.0)), 2.0, pal.raised);
+                    p.rect_filled(Rect::from_min_max(pos2(track.left(), cy - 2.0), pos2(track.left() + v * sw, cy + 2.0)), 2.0, pal.accent);
+                    let tx = track.left() + 7.0 + v * (sw - 14.0);
+                    p.circle_filled(pos2(tx, cy), 7.0, pal.accent);
+                    if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
+                        let nv = ((pos.x - track.left() - 7.0) / (sw - 14.0)).clamp(0.0, 1.0);
+                        out.zoom_to = Some(slider_to_cw(nv as f64));
+                    }
+                }
+            }
+        }
+        x += w;
+        // The playback buttons sit 2 px apart; everything else a full gap.
+        x += if i + 1 < group_n { 2.0 } else { gap };
+    }
+    out
+}
+
+fn word_onion(level: i32) -> Option<&'static str> {
+    if dropped_at(level).contains(&"onion") { None } else { Some("Onion skin") }
+}
+
+/// How long the drawing under the playhead is held, on the layer being worked on (the top one when none is picked).
+fn hold_of(doc: &Value, ui: &fl_doc::store::UiState) -> Option<f64> {
+    let layers = list(doc, "layers");
+    let layer = ui.active_layer_id.as_deref().and_then(|id| layers.iter().find(|l| s(l, "id") == Some(id))).or(layers.last())?;
+    let i = fl_doc::doc::cel_at(layer, ui.frame)?;
+    Some(f(&list(layer, "cels")[i], "length"))
+}
+
+
+/// The commands behind each folded step, for the "more" menu: `(command, step, words)`.
+pub const STEP_COMMANDS: &[(&str, &str, &str)] = &[
+    ("timeline.togglePingPong", "pingpong", "Play back and forth"),
+    ("view.cleanTimeline", "clean", "Clean timeline (simple blocks)"),
+    ("timeline.zoomFit", "fit", "Fit the whole animation in the timeline"),
+    ("timeline.newKey", "edit", "New drawing here (new key)"),
+    ("timeline.duplicateKey", "edit", "Copy this drawing to the next frame (duplicate key)"),
+    ("timeline.insertFrame", "edit", "Add a frame (hold one longer)"),
+    ("timeline.removeFrame", "edit", "Remove a frame (take one out)"),
+    ("timeline.hold1", "hold", "Hold for 1 frame (on ones)"),
+    ("timeline.hold2", "hold", "Hold for 2 frames (on twos)"),
+    ("timeline.hold3", "hold", "Hold for 3 frames (on threes)"),
+    ("timeline.hold4", "hold", "Hold for 4 frames (on fours)"),
+    ("timeline.toggleOnion", "onion", "See the frames around this one (onion skin)"),
+];
+
+/// The commands in the "more" menu at the current fold, with their words.
+pub fn overflow_commands(level: i32) -> Vec<(&'static str, &'static str)> {
+    let folded = folded_at_level(level);
+    STEP_COMMANDS.iter().filter(|(_, st, _)| folded.contains(st)).map(|(c, _, w)| (*c, *w)).collect()
+}
+
+/// The play range or clip the chip names, for tests and the accessibility text.
+pub fn range_words(doc: &Value, clip: Option<&str>) -> Option<String> {
+    if let Some(id) = clip {
+        let c = list(doc, "clips").iter().find(|c| s(c, "id") == Some(id))?;
+        let r = play_range(doc, Some(id));
+        return Some(format!("{} (frames {} to {})", s_or_empty(c, "name"), r.start as i64 + 1, r.end as i64 + 1));
+    }
+    in_out_range(doc).map(|(a, b)| format!("Frames {} to {}", a as i64 + 1, b as i64 + 1))
+}

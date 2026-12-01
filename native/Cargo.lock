@@ -1167,6 +1167,7 @@ dependencies = [
  "env_logger",
  "fl-doc",
  "fl-format",
+ "fl-geom",
  "fl-render",
  "flate2",
  "kurbo",

@@ -1,0 +1,6 @@
+sink-dark-*, sink-light-*: the kitchen sink on frame 7, detailed look, 854 px wide panel; electron is the Electron app's Timeline, native is the Rust one, side-by-side has Electron above native. The native header folds a little later (no Sound button yet).
+tween-dark-*, tween-light-*: tween-classic on frame 5 with every layer opened to its property rows (position, size, turn, see-through, tint), same two apps.
+clean-dark-*: the kitchen sink on the clean look (plain blocks, a grip on each layer), same two apps.
+scrub-dark-electron.mp4, scrub-dark-native.mp4: the playhead dragged out along the ruler and back over the kitchen sink, dark theme (H.264, 854x394).
+scrub-light-electron.mp4, scrub-light-native.mp4: the same in the light theme.
+Made by scripts/native/timeline-compare.py and scripts/native/timeline-clip.sh, inside xvfb. Native is a debug build; it scrubs a 600 frame, 40 layer drawing with the slowest whole frame at about 8 ms (20 ms with every layer open at 640 px tall).

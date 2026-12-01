@@ -15,6 +15,7 @@ pub mod ctl;
 pub mod host;
 pub mod keys;
 pub mod load;
+pub mod perf_doc;
 pub mod onion;
 pub mod playback;
 pub mod surface;

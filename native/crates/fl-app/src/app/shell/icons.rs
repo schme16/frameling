@@ -58,6 +58,16 @@ impl Icons {
         }
     }
 
+    /// Paints an icon into a rect with a painter of the caller's (so its clip rect holds).
+    pub fn paint_with(&mut self, p: &egui::Painter, name: &str, rect: Rect, color: Color32) {
+        let ppp = p.ctx().pixels_per_point();
+        let px = (rect.width().max(rect.height()) * ppp).round().max(1.0) as u32;
+        if let Some(t) = self.texture(p.ctx(), name, px) {
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            p.image(t.id(), rect, uv, color);
+        }
+    }
+
     /// Paints an icon of `size` points centred on a point.
     pub fn paint_at(&mut self, ui: &Ui, name: &str, centre: egui::Pos2, size: f32, color: Color32) {
         self.paint(ui, name, Rect::from_center_size(centre, Vec2::splat(size)), color);
