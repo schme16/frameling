@@ -1,5 +1,7 @@
-//! A zoom over lines with paper tooth: one smooth overview while the view moves, one swap to the sharp pictures when they are all
-//! ready (what the Electron canvas does in `zoomProxy.ts`).
+//! A zoom over lines with paper tooth. The canvas draws on a card, so it lets the card draw each chalk line at the view it is at
+//! (`fl_render::tooth_gpu`): sharp at every step of a zoom, with no picture made, and the same picture at rest. What follows is the
+//! way it was, still used when the card is not asked (`FRAMELING_TOOTH_GPU=0`): one smooth overview while the view moves, one swap to
+//! the sharp pictures when they are all ready (what the Electron canvas does in `zoomProxy.ts`).
 //!
 //! Each line wants a new picture for a new zoom (`fl_render::tooth`). Showing the ones that are ready beside stretched copies of the
 //! rest makes lines pop in and out, so while this holds, every line with an overview keeps showing it. Nothing new is made while the
@@ -14,6 +16,8 @@ const NONE_MS: f64 = 1e-9;
 
 #[derive(Default)]
 pub struct ZoomHold {
+    /// The canvas draws on a real card, so it may let the card draw chalk lines (not so on software Vulkan, where pictures are cheaper).
+    pub card: bool,
     /// The slice the host set for new pictures (0: no limit, and then nothing here applies).
     base_ms: f64,
     zoom: f64,
@@ -28,6 +32,7 @@ pub struct ZoomHold {
 impl ZoomHold {
     /// Before a frame is built: says what the builder on this thread should do.
     pub fn begin(&mut self, zoom: f64, turn: (u64, bool), now_ms: f64) {
+        fl_render::tooth::set_gpu(self.card && fl_render::tooth::gpu_allowed());
         if !self.seen {
             self.base_ms = fl_render::tooth::slice_ms();
         }
@@ -52,6 +57,7 @@ impl ZoomHold {
 
     /// After the frame is built: puts the thread back as the host set it.
     pub fn end(&self) {
+        fl_render::tooth::set_gpu(false);
         if self.base_ms > 0.0 {
             fl_render::tooth::set_slice_ms(self.base_ms);
         }

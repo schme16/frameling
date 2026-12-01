@@ -11,6 +11,8 @@ use fl_render::{GpuRenderer, Scene};
 
 pub struct Surface {
     renderer: GpuRenderer,
+    /// The adapter is the CPU in disguise (software Vulkan): drawing chalk per pixel on it costs more than showing pictures.
+    pub software: bool,
     state: RenderState,
     target: Option<Target>,
     /// What is being drawn right now (a stroke the pen has not lifted from), on its own transparent picture over the page's.
@@ -32,9 +34,10 @@ struct Target {
 impl Surface {
     /// Starts Vello on the device egui draws with. Compiles Vello's shaders, which takes a moment: do it once, on the first frame.
     pub fn new(state: &RenderState) -> Result<Surface> {
-        let name = state.adapter.get_info().name;
+        let info = state.adapter.get_info();
+        let (name, software) = (info.name, info.device_type == wgpu::DeviceType::Cpu);
         let renderer = GpuRenderer::from_device(state.device.clone(), state.queue.clone(), name).map_err(|e| anyhow!("start the picture's renderer: {e}"))?;
-        Ok(Surface { renderer, state: state.clone(), target: None, live: None, spare: None, last_ms: 0.0, live_ms: 0.0 })
+        Ok(Surface { renderer, software, state: state.clone(), target: None, live: None, spare: None, last_ms: 0.0, live_ms: 0.0 })
     }
 
     pub fn adapter(&self) -> &str {

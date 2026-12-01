@@ -1513,6 +1513,7 @@ name = "fl-render"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "fl-dab",
  "fl-doc",
  "fl-format",
  "fl-geom",

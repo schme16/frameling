@@ -1,0 +1,4 @@
+Chalk lines staying sharp while you zoom (1,500 lines, 1920x1080 page, zoom out to in to out).
+zoom-dark-before-after.mp4 and zoom-light-before-after.mp4: left, today's Electron app; middle, the native app before (the lines stretch into a soft overview while the view moves and swap to sharp once it is still); right, the native app now (the card draws every line at the view it is at, so they are sharp on every frame).
+zoom-dark-mid-zoom.png and zoom-light-mid-zoom.png: frame 52 of 240 (about 1.7x, still moving), the same place cropped: before on the left, now on the right.
+numbers-gpu.txt (RTX 4080 SUPER) and numbers-software.txt (llvmpipe): frame times and sharpness against the settled picture, from native/crates/fl-render/examples/zoom-cost.rs. Clips made by native/scripts/zoom-sharp-ab.sh.

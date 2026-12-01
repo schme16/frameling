@@ -27,6 +27,7 @@ pub mod scene;
 pub mod seams;
 pub mod tolerance;
 pub mod tooth;
+pub mod tooth_gpu;
 
 use anyhow::Result;
 use serde_json::Value;

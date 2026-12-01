@@ -13,6 +13,7 @@ png.workspace = true
 fl-doc = { path = "../fl-doc" }
 fl-geom = { path = "../fl-geom" }
 fl-media = { path = "../fl-media" }
+fl-dab = { path = "../fl-dab" }
 fl-text = { path = "../fl-text" }
 fl-particles = { path = "../fl-particles" }
 kurbo = "0.13"

@@ -14,6 +14,12 @@
 //! has an overview at another scale shows that overview even when its sharp picture is ready (it is made and kept, and counted in
 //! [`take_held`]). The canvas holds until a frame finds nothing left to make, then lets go, and every line swaps in one frame.
 //! Stretched pictures are flagged so they are drawn with linear filtering, not nearest.
+//!
+//! **Sharp while it moves.** With `set_gpu(true)` (the canvas, which draws on a card), a line is handed to the card as an
+//! [`Op::Tooth`](crate::scene::Op::Tooth): its dabs go in at the view and the paper is read per pixel by `tooth_gpu.rs`, so the line is
+//! as sharp mid-zoom as it is at rest, and no picture is made, kept, stretched or swapped in. The card's line is laid where the CPU's
+//! picture would be (the paper's offset to a quarter of a pixel) and agrees with it to a step or two of 255. The picture path below is
+//! what exports, tests and a window with no card use.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -31,6 +37,9 @@ use crate::cache::{Fresh, Hasher, Key, Reader};
 use crate::scene::Picture;
 
 thread_local! {
+    /// Whether the card can draw a line's tooth itself (`tooth_gpu.rs`), so a line that has no sharp picture yet is drawn sharp by it
+    /// instead of stretched. Set by the canvas, which draws on a card; exports and tests leave it off and get pictures only.
+    static GPU: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// Whether frames built on this thread show the overview even for lines whose sharp picture is ready (see the top of this file).
     static HOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// How long a frame built on this thread may spend working out new pictures, in milliseconds. 0 (the default) is no limit: exports
@@ -43,6 +52,21 @@ static PENDING: AtomicUsize = AtomicUsize::new(0);
 static HELD: AtomicUsize = AtomicUsize::new(0);
 /// Pictures made, for the tests and the measurements.
 static MADE: AtomicUsize = AtomicUsize::new(0);
+
+/// Lets frames built on this thread give a line to the card to draw (see the top of this file), or not.
+pub fn set_gpu(on: bool) {
+    GPU.with(|c| c.set(on));
+}
+
+pub fn gpu() -> bool {
+    GPU.with(|c| c.get())
+}
+
+/// Whether the canvas may let the card draw chalk lines: yes, unless `FRAMELING_TOOTH_GPU=0` (to see the picture path, as it was).
+pub fn gpu_allowed() -> bool {
+    static ALLOWED: LazyLock<bool> = LazyLock::new(|| std::env::var("FRAMELING_TOOTH_GPU").map(|v| v != "0").unwrap_or(true));
+    *ALLOWED
+}
 
 /// Sets the time frames built on this thread may spend on new pictures (0: no limit).
 pub fn set_slice_ms(ms: f64) {
@@ -100,13 +124,14 @@ pub(crate) fn first_tooth(sh: &Value) -> Option<(&Value, bool)> {
     if sh.get("type").and_then(Value::as_str) != Some("stroke") {
         return None;
     }
-    // A shape's effects are never animated, so what counts is the settings as they are saved.
+    // A shape's effects are never animated, so what counts is the settings as they are saved. Paper tooth always does something, so
+    // only another kind of effect has to be looked into to say whether it does.
     let mut on = sh.get("effects")?.as_array()?.iter().filter(|e| {
         if e.get("on") == Some(&Value::Bool(false)) {
             return false;
         }
         let kind = e.get("kind").and_then(Value::as_str).unwrap_or("");
-        fl_doc::effects::is_effect_kind(kind) && !fl_doc::effects::is_noop(kind, &fl_doc::effects::values_at(&serde_json::json!({"kind": kind, "values": e.get("values")}), 0.0))
+        kind == "tooth" || (fl_doc::effects::is_effect_kind(kind) && !fl_doc::effects::is_noop(kind, &fl_doc::effects::values_at(&serde_json::json!({"kind": kind, "values": e.get("values")}), 0.0)))
     });
     let first = on.next()?;
     if first.get("kind").and_then(Value::as_str) != Some("tooth") {
@@ -116,9 +141,16 @@ pub(crate) fn first_tooth(sh: &Value) -> Option<(&Value, bool)> {
     Some((first.get("values").unwrap_or(&EMPTY), on.next().is_some()))
 }
 
-/// What a line's tooth came to for this frame: where to lay which picture.
-/// A line's picture, where it goes, and whether it is a stretched overview (drawn with linear filtering).
-pub(crate) type Placed = Option<(Arc<Picture>, Affine, bool)>;
+/// What a line's tooth came to for this frame.
+#[derive(Clone)]
+pub(crate) enum Put {
+    /// A line's picture, where it goes, and whether it is a stretched overview (drawn with linear filtering).
+    Picture(Arc<Picture>, Affine, bool),
+    /// The line itself, for the card to draw at this view.
+    Card(Arc<ToothLine>, Affine),
+}
+
+pub(crate) type Placed = Option<Put>;
 
 pub(crate) struct ToothCtx<'a> {
     pub cache: &'a Reader,
@@ -131,6 +163,8 @@ pub(crate) struct ToothCtx<'a> {
     pub slice_ms: f64,
     /// Show the overview even where the sharp picture is ready.
     pub hold: bool,
+    /// The card draws a line's tooth itself, so a line that would be stretched or held is handed to it.
+    pub gpu: bool,
 }
 
 const BIG: f64 = 6_000_000.0;
@@ -191,6 +225,10 @@ impl ToothCtx<'_> {
         // The part of the offset under a pixel, to a quarter of one: the paper moves less than an eighth of a pixel against the page, and a
         // slow pan finds its pictures again instead of working them out for every fraction it passes.
         let (fe, ff) = (((c[4] - ix) * 4.0).round() / 4.0, ((c[5] - iy) * 4.0).round() / 4.0);
+        // With the card drawing, a line is its dabs at this view: no picture to make, keep or swap in.
+        if self.gpu {
+            return self.card(sh, values, line_key, (ix + fe, iy + ff));
+        }
         let mut h = Hasher::default();
         h.u64((line_key >> 64) as u64);
         h.u64(line_key as u64);
@@ -244,7 +282,18 @@ impl ToothCtx<'_> {
         if pic.width == 0 {
             return None;
         }
-        Some((pic.clone(), Affine::translate((pic.x as f64 + ix, pic.y as f64 + iy)), false))
+        Some(Put::Picture(pic.clone(), Affine::translate((pic.x as f64 + ix, pic.y as f64 + iy)), false))
+    }
+
+    /// The line for the card to draw at this view (None when the card is not drawing, or the line shows nothing).
+    fn card(&self, sh: &Value, values: &Value, line_key: Key, shift: (f64, f64)) -> Placed {
+        if !self.gpu {
+            return None;
+        }
+        // Laid where its picture would be (the paper's offset to a quarter of a pixel), so the swap to the picture changes nothing.
+        let c = self.m.as_coeffs();
+        let at = Affine::new([c[0], c[1], c[2], c[3], shift.0, shift.1]);
+        line_for(sh, values, line_key).map(|l| Put::Card(l, at))
     }
 
     /// The picture a line last had, laid on this view by the matrix that takes that view to this one.
@@ -256,12 +305,20 @@ impl ToothCtx<'_> {
         if det == 0.0 || !det.is_finite() {
             return None;
         }
-        Some((pic, self.m * s.m.inverse() * Affine::translate(s.at), true))
+        Some(Put::Picture(pic, self.m * s.m.inverse() * Affine::translate(s.at), true))
     }
 }
 
-/// The picture of a line in a view, worked out now: a line's own box, or (`clip`) only the part inside the canvas.
-pub fn make(sh: &Value, values: &Value, view: &View, clip: Option<(u32, u32)>) -> Option<fl_media::tooth::ToothPicture> {
+/// What a line's picture is made from, whatever the view: the points that show, the width law, the settings and the colour.
+struct Prepared {
+    points: Vec<fl_format::types::StrokePoint>,
+    law: WidthLaw,
+    p: fl_media::tooth::ToothParams,
+    rgb: [u8; 3],
+    opacity: f64,
+}
+
+fn prepare(sh: &Value, values: &Value) -> Option<Prepared> {
     let t: StrokeShape = serde_json::from_value(sh.clone()).ok()?;
     let all = stroke_point_list(&t.points);
     let cut = trim_stroke_points(&all, t.trim.as_ref())?;
@@ -275,10 +332,84 @@ pub fn make(sh: &Value, values: &Value, view: &View, clip: Option<(u32, u32)>) -
         taper_start: if cut.cut_start { 0.0 } else { b.taper_start },
         taper_end: if cut.cut_end { 0.0 } else { b.taper_end },
     };
-    let p = tooth_params(values);
     let rgba = fl_doc::colour::parse_hex(&t.color).unwrap_or([0, 0, 0, 255]);
-    let dabs = stroke_dabs(&cut.points, &law, p.press, view);
-    tooth_stroke(&dabs, &p, [rgba[0], rgba[1], rgba[2]], t.opacity * (rgba[3] as f64 / 255.0), view, clip)
+    Some(Prepared { points: cut.points, law, p: tooth_params(values), rgb: [rgba[0], rgba[1], rgba[2]], opacity: t.opacity * (rgba[3] as f64 / 255.0) })
+}
+
+/// The picture of a line in a view, worked out now: a line's own box, or (`clip`) only the part inside the canvas.
+pub fn make(sh: &Value, values: &Value, view: &View, clip: Option<(u32, u32)>) -> Option<fl_media::tooth::ToothPicture> {
+    let pr = prepare(sh, values)?;
+    let dabs = stroke_dabs(&pr.points, &pr.law, pr.p.press, view);
+    tooth_stroke(&dabs, &pr.p, pr.rgb, pr.opacity, view, clip)
+}
+
+/// How many times finer than a document pixel the dabs' own limits are worked out (the smallest radius and the closest spacing are a
+/// half pixel on the page at 1x, so a thin line zoomed in is not spaced wider than its width asks).
+const FINE: f64 = 4.0;
+
+/// A line as the card draws it (`tooth_gpu.rs`): its dabs in document pixels, whatever the view, and the numbers its pigment is worked out
+/// from. Kept by line (the same text is the same line), so a zoom reads it and makes nothing.
+#[derive(Debug)]
+pub struct ToothLine {
+    /// The dabs along the line, in document pixels, with the stick's heading in document pixels too. Their spacing is a third of the
+    /// width there, as the CPU picture has it once a line is on screen at least three pixels wide.
+    pub(crate) dabs: Vec<fl_media::tooth::Dab>,
+    pub(crate) p: fl_media::tooth::ToothParams,
+    pub(crate) rgb: [u8; 3],
+    pub(crate) opacity: f64,
+    /// The line and its settings as saved, for the CPU picture of the same line.
+    sh: Value,
+    values: Value,
+}
+
+static LINES: LazyLock<RwLock<HashMap<Key, Option<Arc<ToothLine>>>>> = LazyLock::new(Default::default);
+
+/// How many lines are kept before the oldest are let go (the dabs of one line are a few kilobytes).
+const LINES_KEPT: usize = 20_000;
+
+/// The card's line for a shape (kept by the line's key), or None when it draws nothing.
+pub(crate) fn line_for(sh: &Value, values: &Value, key: Key) -> Option<Arc<ToothLine>> {
+    if let Some(l) = LINES.read().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return l.clone();
+    }
+    let line = prepare(sh, values).and_then(|pr| {
+        let fine = View { a: FINE, b: 0.0, c: 0.0, d: FINE, e: 0.0, f: 0.0 };
+        let mut dabs = stroke_dabs(&pr.points, &pr.law, pr.p.press, &fine);
+        for d in &mut dabs {
+            d.x /= FINE;
+            d.y /= FINE;
+            d.r /= FINE;
+        }
+        (!dabs.is_empty()).then(|| Arc::new(ToothLine { dabs, p: pr.p, rgb: pr.rgb, opacity: pr.opacity, sh: sh.clone(), values: values.clone() }))
+    });
+    let mut all = LINES.write().unwrap_or_else(|e| e.into_inner());
+    if all.len() >= LINES_KEPT {
+        all.clear();
+    }
+    all.insert(key, line.clone());
+    line
+}
+
+/// Forgets the lines kept for the card (tests and measuring).
+pub fn clear_lines() {
+    LINES.write().unwrap_or_else(|e| e.into_inner()).clear();
+}
+
+impl ToothLine {
+    #[cfg(test)]
+    pub(crate) fn for_test(dabs: Vec<fl_media::tooth::Dab>) -> ToothLine {
+        let values = serde_json::json!({});
+        ToothLine { dabs, p: tooth_params(&values), rgb: [0, 0, 0], opacity: 1.0, sh: Value::Null, values }
+    }
+
+    /// The same line as a CPU picture at a view (the back end that has no card, and the tests that compare the two).
+    pub fn picture(&self, m: &Affine) -> Option<(Arc<Picture>, Affine)> {
+        let c = m.as_coeffs();
+        let (ix, iy) = (c[4].round(), c[5].round());
+        let view = View { a: c[0], b: c[1], c: c[2], d: c[3], e: c[4] - ix, f: c[5] - iy };
+        let made = make(&self.sh, &self.values, &view, None)?;
+        Some((Arc::new(Picture::new(made.x, made.y, made.w, made.h, made.data)), Affine::translate((made.x as f64 + ix, made.y as f64 + iy))))
+    }
 }
 
 #[cfg(test)]
@@ -376,6 +507,78 @@ mod tests {
         assert_eq!(take_pending(), 0);
         assert_eq!(images(&s), 40);
         assert_eq!(made(), before + 40);
+    }
+
+    fn cards(s: &crate::scene::Scene) -> Vec<Affine> {
+        s.ops.iter().filter_map(|o| if let Op::Tooth { m, .. } = o { Some(*m) } else { None }).collect()
+    }
+
+    #[test]
+    fn with_the_card_drawing_every_line_is_handed_over_and_no_picture_is_made() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        set_slice_ms(0.0);
+        set_hold(false);
+        clear_stale();
+        take_pending();
+        take_held();
+        let d = doc(40);
+        let o = RenderOptions { background: false, ..RenderOptions::default() };
+        set_gpu(true);
+        let before = made();
+        let first = crate::build_scene(&d, 0.0, &o, &view(1.0, 0.0));
+        // A zoom, with the hold the canvas puts on while the view moves: the same, line for line.
+        set_hold(true);
+        set_slice_ms(1e-9);
+        let zoomed = crate::build_scene(&d, 0.0, &o, &view(2.7, 3.0));
+        set_slice_ms(0.0);
+        set_hold(false);
+        set_gpu(false);
+        assert_eq!(cards(&first).len(), 40);
+        assert!(!cards(&zoomed).is_empty(), "the lines in view are handed over (the rest are off the picture)");
+        for s in [&first, &zoomed] {
+            assert_eq!(images(s), 0, "no picture for a line the card draws");
+            assert_eq!(s.fills(), 0);
+        }
+        assert_eq!(made(), before, "nothing was worked out for the CPU");
+        assert_eq!((take_pending(), take_held()), (0, 0), "nothing to catch up on, nothing held back for a swap");
+    }
+
+    #[test]
+    fn a_card_line_sits_where_its_picture_would() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        set_slice_ms(0.0);
+        let d = doc(1);
+        let o = RenderOptions { background: false, ..RenderOptions::default() };
+        // The picture is made at an offset of a whole pixel plus a quarter-pixel step; the card's line takes the same offset.
+        set_gpu(true);
+        let s = crate::build_scene(&d, 0.0, &o, &view(2.0, 5.3));
+        set_gpu(false);
+        let m = cards(&s)[0].as_coeffs();
+        assert_eq!((m[0], m[3]), (2.0, 2.0));
+        assert_eq!((m[4], m[5]), (5.25, 0.0));
+        // ...and the CPU's picture of that very matrix is the picture the plain frame lays.
+        let Some(Op::Tooth { line, m }) = s.ops.iter().find(|o| matches!(o, Op::Tooth { .. })) else { panic!("no line") };
+        let (pic, at) = line.picture(m).expect("a picture");
+        let plain = crate::build_scene(&d, 0.0, &o, &view(2.0, 5.3));
+        let Some(Op::Image { image, transform, .. }) = plain.ops.iter().find(|o| matches!(o, Op::Image { .. })) else { panic!("no picture") };
+        assert_eq!(*image.rgba, *pic.rgba);
+        assert_eq!(transform.as_coeffs()[4..], at.as_coeffs()[4..]);
+    }
+
+    #[test]
+    fn a_line_with_other_effects_after_its_tooth_is_still_the_first_tooth() {
+        let mut l = line(0);
+        l["effects"] = json!([
+            {"id": "a", "kind": "blur", "on": true, "values": {"radius": 0}},
+            {"id": "b", "kind": "tooth", "on": true, "values": {"press": 80}},
+            {"id": "c", "kind": "glow", "on": true, "values": {"strength": 50}},
+        ]);
+        // The blur does nothing, so the tooth is the first effect that does something, and the glow runs on its picture.
+        assert!(matches!(first_tooth(&l), Some((_, true))));
+        l["effects"][2]["on"] = json!(false);
+        assert!(matches!(first_tooth(&l), Some((_, false))));
+        l["effects"][0]["values"]["radius"] = json!(4);
+        assert!(first_tooth(&l).is_none(), "a blur that blurs comes first");
     }
 
     /// The images of a scene with, for each, whether it was drawn smooth.

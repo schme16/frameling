@@ -14,6 +14,7 @@ use crate::layers::LayerTextures;
 use crate::passes::{pass_plan, Item};
 use crate::scene::{Op, PassBlend, Paint, Scene};
 use crate::fx::{self, gpu::GpuFx};
+use crate::tooth_gpu::ToothGpu;
 
 /// A straight-alpha picture as a brush, drawn 1:1 (nearest) from its own top left.
 fn image_brush(image: ImageData) -> ImageBrush {
@@ -40,6 +41,8 @@ pub struct GpuRenderer {
     layer_images: HashMap<usize, ImageData>,
     /// The effects' pipelines and working pictures (`fx`).
     fx: GpuFx,
+    /// Chalk lines drawn by the card (`tooth_gpu.rs`).
+    tooth: ToothGpu,
 }
 
 /// A whole-picture texture, registered with Vello as an image.
@@ -77,7 +80,7 @@ impl GpuRenderer {
     /// Vello on a device the caller already has (the app's own, so the picture can go straight into its textures).
     pub fn from_device(device: wgpu::Device, queue: wgpu::Queue, adapter: String) -> Result<GpuRenderer> {
         let renderer = Renderer::new(&device, RendererOptions { use_cpu: false, antialiasing_support: AaSupport::area_only(), num_init_threads: None, pipeline_cache: None }).map_err(|e| anyhow!("start vello: {e:?}"))?;
-        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None, pool: Vec::new(), blend: None, layers: LayerTextures::default(), layer_images: HashMap::new(), fx: GpuFx::default() })
+        Ok(GpuRenderer { device, queue, renderer, adapter, target: None, band: None, pool: Vec::new(), blend: None, layers: LayerTextures::default(), layer_images: HashMap::new(), fx: GpuFx::default(), tooth: ToothGpu::default() })
     }
 
     fn vello_scene(width: u32, height: u32, items: &[Item<'_>], pictures: &[ImageData], layers: &HashMap<usize, ImageData>, shift: Affine) -> vello::Scene {
@@ -120,6 +123,8 @@ impl GpuRenderer {
                 // Likewise a group with effects: drawn plainly, without them.
                 Item::Op(Op::PushFx { .. }) => sc.push_layer(Fill::NonZero, BlendMode::default(), 1.0, shift, &view.to_path(0.1)),
                 Item::Op(Op::PopLayer) => sc.pop_layer(),
+                // Drawn by the card into a picture of its own before it gets here (`GpuRun::surface`).
+                Item::Op(Op::Tooth { .. }) => {}
                 Item::Picture(i) => sc.fill(Fill::NonZero, shift, &Brush::Image(image_brush(pictures[*i].clone())), None, &view),
             }
         }
@@ -138,13 +143,18 @@ impl GpuRenderer {
         self.layers.last
     }
 
+    /// What the last run of chalk lines cost the card: lines, dabs, atlas chunks.
+    pub fn tooth_sent(&self) -> crate::tooth_gpu::Sent {
+        self.tooth.last
+    }
+
     pub fn render_to_view(&mut self, scene: &Scene, view: &wgpu::TextureView) -> Result<()> {
         let layers = scene.ops.iter().filter_map(|o| match o {
             Op::Image { image, .. } if image.links.is_some() => Some(image),
             _ => None,
         });
         self.layer_images = self.layers.prepare(&mut self.renderer, &self.device, &self.queue, layers);
-        if scene.ops.iter().any(|o| matches!(o, Op::PushPassLayer { .. } | Op::PushFx { .. })) {
+        if scene.ops.iter().any(|o| matches!(o, Op::PushPassLayer { .. } | Op::PushFx { .. } | Op::Tooth { .. })) {
             self.run_passes(scene, view)?;
             return Ok(());
         }
@@ -498,6 +508,22 @@ impl<'a> GpuRun<'a> {
                     items.push(Item::Picture(pictures.len() - 1));
                     items.push(Item::Op(&ops[e]));
                     i = e + 1;
+                }
+                // A run of chalk lines drawn one after the other is one picture, made by the card, laid where the first of them was.
+                Op::Tooth { .. } => {
+                    let mut j = i;
+                    while j < to && matches!(ops[j], Op::Tooth { .. }) {
+                        j += 1;
+                    }
+                    let s = self.g.take_surface(self.w, self.h);
+                    let g = &mut *self.g;
+                    if g.tooth.draw(&g.device, &g.queue, &ops[i..j], &s.tex) {
+                        pictures.push(s);
+                        items.push(Item::Picture(pictures.len() - 1));
+                    } else {
+                        self.g.give_back(s);
+                    }
+                    i = j;
                 }
                 op => {
                     items.push(Item::Op(op));

@@ -185,11 +185,12 @@ pub(crate) struct Builder<'a> {
     tooth_started: std::time::Instant,
     tooth_slice_ms: f64,
     tooth_hold: bool,
+    tooth_gpu: bool,
 }
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, leave: None, blobs, frame, sym_lin: None, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms(), tooth_hold: crate::tooth::hold() }
+        Builder { doc, leave: None, blobs, frame, sym_lin: None, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms(), tooth_hold: crate::tooth::hold(), tooth_gpu: crate::tooth::gpu() }
     }
 }
 
@@ -333,8 +334,13 @@ impl Builder<'_> {
         if list.is_empty() {
             return None;
         }
+        let tooth = crate::tooth::first_tooth(sh);
+        // A line with nothing after its Paper tooth has no chain to work out.
+        if matches!(tooth, Some((_, false))) {
+            return None;
+        }
         let mut active = fl_doc::effects::active_effects(list, frame, false);
-        if crate::tooth::first_tooth(sh).is_some() && !active.is_empty() {
+        if tooth.is_some() && !active.is_empty() {
             active.remove(0);
         }
         self.chain_for(active, m)
@@ -464,7 +470,7 @@ impl Builder<'_> {
         if !shapes.iter().any(|sh| crate::tooth::first_tooth(sh).is_some()) {
             return vec![None; shapes.len()];
         }
-        let ctx = crate::tooth::ToothCtx { cache: self.cache, w: self.w, h: self.h, m: *m, started: self.tooth_started, slice_ms: self.tooth_slice_ms, hold: self.tooth_hold };
+        let ctx = crate::tooth::ToothCtx { cache: self.cache, w: self.w, h: self.h, m: *m, started: self.tooth_started, slice_ms: self.tooth_slice_ms, hold: self.tooth_hold, gpu: self.tooth_gpu };
         let work = |sh: &Value, fresh: &mut Fresh| crate::tooth::first_tooth(sh).map(|(v, _)| ctx.place(sh, v, fresh));
         if shapes.len() < 8 {
             let mut fresh = Fresh::default();
@@ -489,10 +495,15 @@ impl Builder<'_> {
 
     /// Lays a line's paper tooth picture, and says so when its other effects (which run on the picture) are left out.
     fn tooth_op(&mut self, placed: crate::tooth::Placed) {
-        let Some((pic, transform, smooth)) = placed else { return };
-        let image = Arc::new(pixels::Bitmap { width: pic.width, height: pic.height, rgba: pic.rgba.clone(), image: pic.image.clone(), links: None, anchor: None });
         let at = self.scene.ops.len();
-        self.image_as((image, transform), smooth);
+        match placed {
+            None => return,
+            Some(crate::tooth::Put::Picture(pic, transform, smooth)) => {
+                let image = Arc::new(pixels::Bitmap { width: pic.width, height: pic.height, rgba: pic.rgba.clone(), image: pic.image.clone(), links: None, anchor: None });
+                self.image_as((image, transform), smooth);
+            }
+            Some(crate::tooth::Put::Card(line, m)) => self.scene.ops.push(Op::Tooth { line, m }),
+        }
         if self.scene.ops.len() > at {
             self.strokes.push(at);
         }

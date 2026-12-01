@@ -767,6 +767,7 @@ impl CanvasView {
         let size = compose::target_size(self.win, dpr);
         let key = self.draw_key(store, size, dpr);
         let surface = self.surface.as_mut()?;
+        self.zoom_hold.card = !surface.software;
         if self.drawn.as_ref() == Some(&key) || self.hold_left > 0 {
             return surface.texture_id();
         }
