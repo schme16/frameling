@@ -56,7 +56,13 @@ impl Dialog {
     }
 
     pub fn plan(&self) -> Plan {
-        plan_export(&self.doc, &self.settings(), self.frame())
+        let st = self.settings();
+        let mut p = plan_export(&self.doc, &st, self.frame());
+        // A video needs FFmpeg, and says so here, before anyone waits for a drawing.
+        if p.problem.is_none() && matches!(st.format.as_str(), "mp4" | "webm") {
+            p.problem = fl_export::video::support(&st.format, st.webm_codec.as_deref().unwrap_or("av1"), false).err();
+        }
+        p
     }
 }
 
@@ -71,18 +77,18 @@ pub enum Out {
 const W: f32 = 860.0;
 const PAD: f32 = 20.0;
 
-fn heading(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
+pub(super) fn heading(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
     ui::words(ui, text, 800, cx.look.metrics().fs, cx.pal.text, cx.look, width);
     ui::gap(ui, 6.0);
 }
 
-fn note(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
+pub(super) fn note(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
     ui::words(ui, text, 400, cx.look.metrics().fs_small, cx.pal.muted, cx.look, width);
     ui::gap(ui, 4.0);
 }
 
 /// A note with a link at its end (`.ex-link`). True when the link was pressed.
-fn note_link(ui: &mut Ui, cx: &Cx, id: Id, text: &str, link: &str, width: f32) -> bool {
+pub(super) fn note_link(ui: &mut Ui, cx: &Cx, id: Id, text: &str, link: &str, width: f32) -> bool {
     let m = cx.look.metrics();
     let mut job = LayoutJob::default();
     job.wrap = TextWrapping::wrap_at_width(width);
@@ -169,7 +175,7 @@ pub fn pills(ui: &mut Ui, cx: &Cx, id: &str, width: f32, items: &[Pill], on: Opt
 }
 
 /// A tick box with its words (`Check`), faint with a reason under it when it can't be used.
-fn check(ui: &mut Ui, cx: &Cx, id: &str, on: bool, label: &str, enabled: bool, why: &str, width: f32) -> Option<bool> {
+pub(super) fn check(ui: &mut Ui, cx: &Cx, id: &str, on: bool, label: &str, enabled: bool, why: &str, width: f32) -> Option<bool> {
     let mut v = on && enabled;
     let colour = if enabled { cx.pal.text } else { with_alpha(cx.pal.text, 0.6) };
     let pressed = ui::tick(ui, cx, Id::unique(("export-check", id)), &mut v, label, 400, colour, cx.look.metrics().fs);
@@ -180,7 +186,7 @@ fn check(ui: &mut Ui, cx: &Cx, id: &str, on: bool, label: &str, enabled: bool, w
     (pressed && enabled).then_some(v)
 }
 
-fn seg(ui: &mut Ui, cx: &mut Cx, id: &str, width: f32, options: &[(&str, &str)], value: &str) -> Option<String> {
+pub(super) fn seg(ui: &mut Ui, cx: &mut Cx, id: &str, width: f32, options: &[(&str, &str)], value: &str) -> Option<String> {
     // Short rows of choices share the pill look of the dialog.
     let items: Vec<Pill> = options.iter().map(|o| Pill::on(o.1)).collect();
     let on = options.iter().position(|o| o.0 == value);
@@ -188,7 +194,7 @@ fn seg(ui: &mut Ui, cx: &mut Cx, id: &str, width: f32, options: &[(&str, &str)],
 }
 
 /// The drop-down for which clip.
-fn clip_select(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, width: f32) {
+pub(super) fn clip_select(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, width: f32) {
     let clips: Vec<(String, String)> = list(&d.doc, "clips")
         .iter()
         .map(|c| {
@@ -379,7 +385,7 @@ fn size_options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     note(ui, cx, &words, w);
 }
 
-fn playback(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w: f32, gif: bool) {
+pub(super) fn playback(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w: f32, gif: bool) {
     heading(ui, cx, "Playback", w);
     if let Some(v) = check(ui, cx, "loop", plan.r#loop, "Loop forever", true, "", w) {
         d.st.r#loop = v;
@@ -418,7 +424,9 @@ fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     if let Some(e) = ENGINES.iter().find(|e| e.0 == engine) {
         note(ui, cx, &format!("{}.", e.2), w);
     }
-    note(ui, cx, "Godot, Unity and the web page come in a later version of the new Frameling.", w);
+    if engine == "godot" {
+        note(ui, cx, "Godot's clip flow script and the pixel art slices are not made by the new Frameling yet.", w);
+    }
     if engine == "json" {
         let v = if d.st.sheet.json_style == JsonStyle::Hash { "hash" } else { "array" };
         if let Some(n) = seg(ui, cx, "json-style", w, &[("array", "Frames as a list"), ("hash", "Frames by name")], v) {
@@ -504,16 +512,23 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     }
     what_to_export(ui, cx, d, w);
     ui::gap(ui, 12.0);
-    size_options(ui, cx, d, w);
+    if !super::more::size_section(ui, cx, d, &plan, w) {
+        size_options(ui, cx, d, w);
+    }
     ui::gap(ui, 12.0);
     heading(ui, cx, "Background", w);
-    if let Some(v) = check(ui, cx, "transparent", d.st.transparent, "Transparent background", info.alpha, "", w) {
+    let (alpha_ok, alpha_why) = super::more::alpha_support(d, info);
+    if let Some(v) = check(ui, cx, "transparent", d.st.transparent, "Transparent background", alpha_ok, alpha_why, w) {
         d.st.transparent = v;
     }
     ui::gap(ui, 8.0);
     heading(ui, cx, "What carries over", w);
     let summary = match id.as_str() {
         "gif" => "Everything looks exactly as it does on the canvas: each frame is a finished picture. GIF has only 256 colours and hard see-through edges.",
+        "jpeg" => "Everything looks exactly as it does on the canvas: each frame is a finished picture. JPEG has no see-through, and it changes colours very slightly to keep the file small.",
+        "webp" => "Everything looks exactly as it does on the canvas: each frame is a finished picture. Frames that repeat are stored once.",
+        "icons" | "favicon" => "The frame you are looking at, drawn fresh at each size so small icons stay sharp.",
+        "contact" => "Every frame as a small picture on one page, numbered, with the name of the drawing on top.",
         "svg" => "This frame as vector shapes, with blend modes, masks and clipping kept, inside symbols too. Effects, text and a few other things are left out of the new Frameling's SVG for now, and it says so after.",
         _ => "Everything looks exactly as it does on the canvas: each frame is a finished picture.",
     };
@@ -527,7 +542,7 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
             ui::gap(ui, 12.0);
             sheet_layout(ui, cx, d, w);
         }
-        _ => {}
+        _ => super::more::after(ui, cx, d, &plan, w),
     }
 }
 
@@ -561,7 +576,7 @@ pub fn show(ctx: &Context, cx: &mut Cx, d: &mut Dialog, can_export: bool) -> Out
     let (pal, look) = (cx.pal.clone(), cx.look);
     let m = look.metrics();
     let plan = d.plan();
-    let summary = if let Some(p) = &plan.problem { p.clone() } else { format!("{} frame{}, {} × {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height) };
+    let summary = if let Some(p) = &plan.problem { p.clone() } else if let Some(t) = super::more::summary(d, &plan) { t } else { format!("{} frame{}, {} × {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height) };
     let problem = plan.problem.is_some();
     ui::window(ctx, cx, "export", width, false, |ui, cx| {
         let inner = width - 2.0 * PAD;
@@ -615,6 +630,7 @@ pub fn show(ctx: &Context, cx: &mut Cx, d: &mut Dialog, can_export: bool) -> Out
                     if id == "sheet" && was != "sheet" {
                         d.st.transparent = true;
                     }
+                    super::more::picked(d, id);
                     d.error = None;
                 }
             });

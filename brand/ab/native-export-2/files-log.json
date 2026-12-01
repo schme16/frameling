@@ -1,0 +1,76 @@
+{
+ "native": {
+  "jpeg": "wrote /tmp/tmpje54p72_/native/jpeg/kitchen.jpg (1 file, 1 frame, 320 x 192, 6 KB, 5 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "webp": "wrote /tmp/tmpje54p72_/native/webp/kitchen.webp (1 file, 24 frames, 320 x 192, 26 KB, 71 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "contact": "wrote /tmp/tmpje54p72_/native/contact/kitchen.png (1 file, 24 frames, 320 x 192, 93 KB, 44 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "icons": "wrote /tmp/tmpje54p72_/native/icons/kitchen.zip (1 file, 1 frame, 320 x 192, 114 KB, 33 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "favicon": "wrote /tmp/tmpje54p72_/native/favicon/kitchen.zip (1 file, 1 frame, 320 x 192, 21 KB, 12 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "mp4": "wrote /tmp/tmpje54p72_/native/mp4/kitchen.mp4 (1 file, 24 frames, 320 x 192, 8 KB, 82 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "webm": "wrote /tmp/tmpje54p72_/native/webm/kitchen.webm (1 file, 24 frames, 320 x 192, 5 KB, 256 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "sheet-css": "wrote /tmp/tmpje54p72_/native/sheet-css/kitchen-sink.png (3 files, 24 frames, 320 x 192, 82 KB, 53 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "sheet-unity": "wrote /tmp/tmpje54p72_/native/sheet-unity/kitchen-sink.png (4 files, 24 frames, 320 x 192, 92 KB, 67 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.",
+  "sheet-godot": "wrote /tmp/tmpje54p72_/native/sheet-godot/kitchen-sink.png (3 files, 24 frames, 320 x 192, 83 KB, 73 ms)\nBones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests."
+ },
+ "electron": {
+  "jpeg": {
+   "outcome": "done",
+   "ms": 453,
+   "progress": 2,
+   "wall": 465
+  },
+  "webp": {
+   "outcome": "done",
+   "ms": 959,
+   "progress": 25,
+   "wall": 1180
+  },
+  "contact": {
+   "outcome": "done",
+   "ms": 247,
+   "progress": 25,
+   "wall": 253
+  },
+  "icons": {
+   "outcome": "done",
+   "ms": 713,
+   "progress": 10,
+   "wall": 714
+  },
+  "favicon": {
+   "outcome": "done",
+   "ms": 443,
+   "progress": 7,
+   "wall": 448
+  },
+  "mp4": {
+   "outcome": "done",
+   "ms": 1032,
+   "progress": 25,
+   "wall": 1033
+  },
+  "webm": {
+   "outcome": "done",
+   "ms": 944,
+   "progress": 25,
+   "wall": 951
+  },
+  "sheet-css": {
+   "outcome": "done",
+   "ms": 645,
+   "progress": 25,
+   "wall": 646
+  },
+  "sheet-unity": {
+   "outcome": "done",
+   "ms": 587,
+   "progress": 25,
+   "wall": 589
+  },
+  "sheet-godot": {
+   "outcome": "done",
+   "ms": 613,
+   "progress": 25,
+   "wall": 612
+  }
+ }
+}

@@ -1,0 +1,220 @@
+{
+  "format": "frameling-unity",
+  "version": 1,
+  "image": "kitchen-sink.png",
+  "width": 1280,
+  "height": 960,
+  "pixelsPerUnit": 192,
+  "pixelArt": false,
+  "frames": [
+    {
+      "name": "whole_0",
+      "x": 0,
+      "y": 768,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_1",
+      "x": 320,
+      "y": 768,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_2",
+      "x": 640,
+      "y": 768,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_3",
+      "x": 960,
+      "y": 768,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_4",
+      "x": 0,
+      "y": 576,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_5",
+      "x": 320,
+      "y": 576,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_6",
+      "x": 640,
+      "y": 576,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_7",
+      "x": 960,
+      "y": 576,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_8",
+      "x": 0,
+      "y": 384,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_9",
+      "x": 320,
+      "y": 384,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_10",
+      "x": 640,
+      "y": 384,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_11",
+      "x": 960,
+      "y": 384,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_12",
+      "x": 0,
+      "y": 192,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_13",
+      "x": 320,
+      "y": 192,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_14",
+      "x": 640,
+      "y": 192,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_15",
+      "x": 960,
+      "y": 192,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_16",
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "whole_17",
+      "x": 320,
+      "y": 0,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    }
+  ],
+  "animations": [
+    {
+      "name": "whole",
+      "fps": 12,
+      "loop": true,
+      "frames": [
+        "whole_0",
+        "whole_1",
+        "whole_2",
+        "whole_3",
+        "whole_4",
+        "whole_5",
+        "whole_6",
+        "whole_7",
+        "whole_8",
+        "whole_9",
+        "whole_10",
+        "whole_11",
+        "whole_12",
+        "whole_13",
+        "whole_14",
+        "whole_15",
+        "whole_16",
+        "whole_17"
+      ],
+      "holds": [
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        2,
+        2,
+        2,
+        2,
+        2,
+        2
+      ]
+    }
+  ]
+}

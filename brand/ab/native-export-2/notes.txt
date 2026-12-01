@@ -1,0 +1,35 @@
+Electron (today) on the left, native on the right, the kitchen sink without effects.
+
+dialog-contact-dark.png: The Export window with Contact sheet picked: the page size, pictures per row, light or dark page and the numbers.
+dialog-contact-light.png: The Export window with Contact sheet picked: the page size, pictures per row, light or dark page and the numbers.
+dialog-favicon-dark.png: The Export window with Favicon set picked: what you get in the zip.
+dialog-favicon-light.png: The Export window with Favicon set picked: what you get in the zip.
+dialog-icons-dark.png: The Export window with App icon set picked: which parts to make, how a drawing that is not square fits.
+dialog-icons-light.png: The Export window with App icon set picked: which parts to make, how a drawing that is not square fits.
+dialog-jpeg-dark.png: The Export window with JPEG picture picked: the frame, the size, the background that gets painted in, and the quality slider.
+dialog-jpeg-light.png: The Export window with JPEG picture picked: the frame, the size, the background that gets painted in, and the quality slider.
+dialog-mp4-dark.png: The Export window with MP4 video picked (Electron needs a computer whose Chromium can make H.264; where it cannot, the card is greyed there).
+dialog-mp4-light.png: The Export window with MP4 video picked (Electron needs a computer whose Chromium can make H.264; where it cannot, the card is greyed there).
+dialog-sheet_css-dark.png: The Export window with Sprite sheet for a web page (CSS) picked.
+dialog-sheet_css-light.png: The Export window with Sprite sheet for a web page (CSS) picked.
+dialog-sheet_godot-dark.png: The Export window with Sprite sheet for Godot picked.
+dialog-sheet_godot-light.png: The Export window with Sprite sheet for Godot picked.
+dialog-sheet_unity-dark.png: The Export window with Sprite sheet for Unity picked.
+dialog-sheet_unity-light.png: The Export window with Sprite sheet for Unity picked.
+dialog-webm-dark.png: The Export window with WebM video picked: the codec choice and what this computer will make it with.
+dialog-webm-light.png: The Export window with WebM video picked: the codec choice and what this computer will make it with.
+dialog-webp-dark.png: The Export window with WebP picture picked: the playback loop, lossless and the quality slider.
+dialog-webp-light.png: The Export window with WebP picture picked: the playback loop, lossless and the quality slider.
+file-contact.png: the contact sheet of the whole kitchen sink (medium pictures, light page, numbers on); the page words use the font each app carries.
+file-favicon.png: three of the pictures in the favicon zip (apple-touch-icon.png, favicon-32x32.png, icon-512.png), each app's own; the zips hold 9 files in Electron and 9 native, the same names.
+file-icons.png: three of the pictures in the icons zip (png/kitchen-sink-1024.png, png/kitchen-sink-32.png, png/kitchen-sink-64.png), each app's own; the zips hold 10 files in Electron and 10 native, the same names.
+file-jpeg.png: the JPEG of frame 7 at quality 90, written by each app (4412 bytes in Electron, 5986 native).
+file-mp4.mp4: the MP4 of the whole kitchen sink, Electron left and native right, decoded and re-encoded as an H.264 clip. Electron: codec_name=h264 width=320 height=192 pix_fmt=yuv420p r_frame_rate=12/1 nb_frames=24 duration=2.000000 size=21583. Native: codec_name=h264 width=320 height=192 pix_fmt=yuv420p r_frame_rate=12/1 nb_frames=24 duration=2.000000 size=7789.
+file-sheet-css.png: the sheet picture for css; files kitchen-sink.css, kitchen-sink.html, kitchen-sink.png; text files identical byte for byte: kitchen-sink.css, kitchen-sink.html.
+file-sheet-godot.png: the sheet picture for godot; files kitchen-sink.png, kitchen-sink.tres, kitchen-sink.tscn; text files identical byte for byte: kitchen-sink.tres, kitchen-sink.tscn.
+file-sheet-unity.png: the sheet picture for unity; files FramelingSheetImporter.asmdef, FramelingSheetImporter.cs, kitchen-sink.json, kitchen-sink.png; text files identical byte for byte: FramelingSheetImporter.asmdef, FramelingSheetImporter.cs, kitchen-sink.json.
+file-webm.mp4: the WEBM of the whole kitchen sink, Electron left and native right, decoded and re-encoded as an H.264 clip. Electron: codec_name=av1 width=320 height=192 pix_fmt=yuv420p r_frame_rate=12/1 nb_frames=N/A duration=2.000000 size=9151. Native: codec_name=av1 width=320 height=192 pix_fmt=yuv420p r_frame_rate=12/1 nb_frames=N/A duration=2.000000 size=5303.
+file-webp.mp4: the moving WebP (lossy, quality 85) of the whole kitchen sink, Electron left and native right (36780 and 26394 bytes; 18 and 18 frames stored, repeats stored once).
+
+Known differences: the bones layer (the purple bar) rests in place natively until bones are ported. Electron's dialogs also show "Your ways out" and the help icon. The contact sheet words use Ubuntu Light (the font egui carries) natively and the system font in Electron. Native video needs FFmpeg on the computer; Electron uses Chromium's own encoders (here H.264 and AV1 both worked).
+Timings (kitchen sink, 320 x 192, 24 frames, Electron wall time from its real exporter, native debug build on the command line, ms): jpeg 453 vs 5; webp 959 vs 71; contact sheet 247 vs 44; icon set 713 vs 33; favicon set 443 vs 12; mp4 1032 vs 82; webm 956 vs 256 (files-log.json).

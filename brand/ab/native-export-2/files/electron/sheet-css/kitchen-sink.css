@@ -1,0 +1,52 @@
+/* Made with Frameling. Use: <div class="kitchen-sink kitchen-sink-whole"></div> */
+.kitchen-sink {
+  display: inline-block;
+  background: url("kitchen-sink.png") no-repeat;
+  width: 320px;
+  height: 192px;
+}
+
+.kitchen-sink-frame-whole-0 { background-position: 0 0; }
+.kitchen-sink-frame-whole-1 { background-position: -320px 0; }
+.kitchen-sink-frame-whole-2 { background-position: -640px 0; }
+.kitchen-sink-frame-whole-3 { background-position: -960px 0; }
+.kitchen-sink-frame-whole-4 { background-position: 0 -192px; }
+.kitchen-sink-frame-whole-5 { background-position: -320px -192px; }
+.kitchen-sink-frame-whole-6 { background-position: -640px -192px; }
+.kitchen-sink-frame-whole-7 { background-position: -960px -192px; }
+.kitchen-sink-frame-whole-8 { background-position: 0 -384px; }
+.kitchen-sink-frame-whole-9 { background-position: -320px -384px; }
+.kitchen-sink-frame-whole-10 { background-position: -640px -384px; }
+.kitchen-sink-frame-whole-11 { background-position: -960px -384px; }
+.kitchen-sink-frame-whole-12 { background-position: 0 -576px; }
+.kitchen-sink-frame-whole-13 { background-position: -320px -576px; }
+.kitchen-sink-frame-whole-14 { background-position: -640px -576px; }
+.kitchen-sink-frame-whole-15 { background-position: -960px -576px; }
+.kitchen-sink-frame-whole-16 { background-position: 0 -768px; }
+.kitchen-sink-frame-whole-17 { background-position: -320px -768px; }
+
+.kitchen-sink-whole {
+  background-position: 0 0;
+  animation: kitchen-sink-whole 2s step-end infinite;
+}
+@keyframes kitchen-sink-whole {
+  0% { background-position: 0 0; }
+  4.167% { background-position: -320px 0; }
+  8.333% { background-position: -640px 0; }
+  12.5% { background-position: -960px 0; }
+  16.667% { background-position: 0 -192px; }
+  20.833% { background-position: -320px -192px; }
+  25% { background-position: -640px -192px; }
+  29.167% { background-position: -960px -192px; }
+  33.333% { background-position: 0 -384px; }
+  37.5% { background-position: -320px -384px; }
+  41.667% { background-position: -640px -384px; }
+  45.833% { background-position: -960px -384px; }
+  50% { background-position: 0 -576px; }
+  58.333% { background-position: -320px -576px; }
+  66.667% { background-position: -640px -576px; }
+  75% { background-position: -960px -576px; }
+  83.333% { background-position: 0 -768px; }
+  91.667% { background-position: -320px -768px; }
+  100% { background-position: -320px -768px; }
+}

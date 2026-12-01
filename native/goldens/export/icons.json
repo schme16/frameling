@@ -1,0 +1,1192 @@
+{
+ "plans": [
+  {
+   "parts": {},
+   "plan": {
+    "sizes": [
+     16,
+     24,
+     32,
+     48,
+     64,
+     128,
+     256,
+     512,
+     1024
+    ],
+    "pngs": [
+     {
+      "path": "png/hero-run-16.png",
+      "size": 16
+     },
+     {
+      "path": "png/hero-run-32.png",
+      "size": 32
+     },
+     {
+      "path": "png/hero-run-48.png",
+      "size": 48
+     },
+     {
+      "path": "png/hero-run-64.png",
+      "size": 64
+     },
+     {
+      "path": "png/hero-run-128.png",
+      "size": 128
+     },
+     {
+      "path": "png/hero-run-256.png",
+      "size": 256
+     },
+     {
+      "path": "png/hero-run-512.png",
+      "size": 512
+     },
+     {
+      "path": "png/hero-run-1024.png",
+      "size": 1024
+     }
+    ],
+    "ico": {
+     "path": "hero-run.ico",
+     "sizes": [
+      16,
+      24,
+      32,
+      48,
+      64,
+      128,
+      256
+     ]
+    },
+    "icns": {
+     "path": "hero-run.icns",
+     "types": [
+      {
+       "type": "icp4",
+       "size": 16
+      },
+      {
+       "type": "icp5",
+       "size": 32
+      },
+      {
+       "type": "icp6",
+       "size": 64
+      },
+      {
+       "type": "ic07",
+       "size": 128
+      },
+      {
+       "type": "ic08",
+       "size": 256
+      },
+      {
+       "type": "ic09",
+       "size": 512
+      },
+      {
+       "type": "ic10",
+       "size": 1024
+      }
+     ]
+    }
+   }
+  },
+  {
+   "parts": {
+    "png": false
+   },
+   "plan": {
+    "sizes": [
+     16,
+     24,
+     32,
+     48,
+     64,
+     128,
+     256,
+     512,
+     1024
+    ],
+    "pngs": [],
+    "ico": {
+     "path": "hero-run.ico",
+     "sizes": [
+      16,
+      24,
+      32,
+      48,
+      64,
+      128,
+      256
+     ]
+    },
+    "icns": {
+     "path": "hero-run.icns",
+     "types": [
+      {
+       "type": "icp4",
+       "size": 16
+      },
+      {
+       "type": "icp5",
+       "size": 32
+      },
+      {
+       "type": "icp6",
+       "size": 64
+      },
+      {
+       "type": "ic07",
+       "size": 128
+      },
+      {
+       "type": "ic08",
+       "size": 256
+      },
+      {
+       "type": "ic09",
+       "size": 512
+      },
+      {
+       "type": "ic10",
+       "size": 1024
+      }
+     ]
+    }
+   }
+  },
+  {
+   "parts": {
+    "ico": false,
+    "icns": false
+   },
+   "plan": {
+    "sizes": [
+     16,
+     32,
+     48,
+     64,
+     128,
+     256,
+     512,
+     1024
+    ],
+    "pngs": [
+     {
+      "path": "png/hero-run-16.png",
+      "size": 16
+     },
+     {
+      "path": "png/hero-run-32.png",
+      "size": 32
+     },
+     {
+      "path": "png/hero-run-48.png",
+      "size": 48
+     },
+     {
+      "path": "png/hero-run-64.png",
+      "size": 64
+     },
+     {
+      "path": "png/hero-run-128.png",
+      "size": 128
+     },
+     {
+      "path": "png/hero-run-256.png",
+      "size": 256
+     },
+     {
+      "path": "png/hero-run-512.png",
+      "size": 512
+     },
+     {
+      "path": "png/hero-run-1024.png",
+      "size": 1024
+     }
+    ]
+   }
+  },
+  {
+   "parts": {
+    "mobile": true
+   },
+   "plan": {
+    "sizes": [
+     16,
+     20,
+     24,
+     29,
+     32,
+     40,
+     48,
+     58,
+     60,
+     64,
+     72,
+     76,
+     80,
+     87,
+     96,
+     120,
+     128,
+     144,
+     152,
+     167,
+     180,
+     192,
+     256,
+     512,
+     1024
+    ],
+    "pngs": [
+     {
+      "path": "png/hero-run-16.png",
+      "size": 16
+     },
+     {
+      "path": "png/hero-run-32.png",
+      "size": 32
+     },
+     {
+      "path": "png/hero-run-48.png",
+      "size": 48
+     },
+     {
+      "path": "png/hero-run-64.png",
+      "size": 64
+     },
+     {
+      "path": "png/hero-run-128.png",
+      "size": 128
+     },
+     {
+      "path": "png/hero-run-256.png",
+      "size": 256
+     },
+     {
+      "path": "png/hero-run-512.png",
+      "size": 512
+     },
+     {
+      "path": "png/hero-run-1024.png",
+      "size": 1024
+     },
+     {
+      "path": "ios/icon-20.png",
+      "size": 20
+     },
+     {
+      "path": "ios/icon-29.png",
+      "size": 29
+     },
+     {
+      "path": "ios/icon-40.png",
+      "size": 40
+     },
+     {
+      "path": "ios/icon-58.png",
+      "size": 58
+     },
+     {
+      "path": "ios/icon-60.png",
+      "size": 60
+     },
+     {
+      "path": "ios/icon-76.png",
+      "size": 76
+     },
+     {
+      "path": "ios/icon-80.png",
+      "size": 80
+     },
+     {
+      "path": "ios/icon-87.png",
+      "size": 87
+     },
+     {
+      "path": "ios/icon-120.png",
+      "size": 120
+     },
+     {
+      "path": "ios/icon-152.png",
+      "size": 152
+     },
+     {
+      "path": "ios/icon-167.png",
+      "size": 167
+     },
+     {
+      "path": "ios/icon-180.png",
+      "size": 180
+     },
+     {
+      "path": "ios/icon-1024.png",
+      "size": 1024
+     },
+     {
+      "path": "android/mipmap-mdpi/ic_launcher.png",
+      "size": 48
+     },
+     {
+      "path": "android/mipmap-hdpi/ic_launcher.png",
+      "size": 72
+     },
+     {
+      "path": "android/mipmap-xhdpi/ic_launcher.png",
+      "size": 96
+     },
+     {
+      "path": "android/mipmap-xxhdpi/ic_launcher.png",
+      "size": 144
+     },
+     {
+      "path": "android/mipmap-xxxhdpi/ic_launcher.png",
+      "size": 192
+     },
+     {
+      "path": "android/play-store-512.png",
+      "size": 512
+     }
+    ],
+    "ico": {
+     "path": "hero-run.ico",
+     "sizes": [
+      16,
+      24,
+      32,
+      48,
+      64,
+      128,
+      256
+     ]
+    },
+    "icns": {
+     "path": "hero-run.icns",
+     "types": [
+      {
+       "type": "icp4",
+       "size": 16
+      },
+      {
+       "type": "icp5",
+       "size": 32
+      },
+      {
+       "type": "icp6",
+       "size": 64
+      },
+      {
+       "type": "ic07",
+       "size": 128
+      },
+      {
+       "type": "ic08",
+       "size": 256
+      },
+      {
+       "type": "ic09",
+       "size": 512
+      },
+      {
+       "type": "ic10",
+       "size": 1024
+      }
+     ]
+    }
+   }
+  },
+  {
+   "parts": {
+    "png": false,
+    "ico": false,
+    "icns": false,
+    "mobile": false
+   },
+   "plan": {
+    "sizes": [],
+    "pngs": []
+   }
+  },
+  {
+   "parts": {
+    "png": false,
+    "mobile": true
+   },
+   "plan": {
+    "sizes": [
+     16,
+     20,
+     24,
+     29,
+     32,
+     40,
+     48,
+     58,
+     60,
+     64,
+     72,
+     76,
+     80,
+     87,
+     96,
+     120,
+     128,
+     144,
+     152,
+     167,
+     180,
+     192,
+     256,
+     512,
+     1024
+    ],
+    "pngs": [
+     {
+      "path": "ios/icon-20.png",
+      "size": 20
+     },
+     {
+      "path": "ios/icon-29.png",
+      "size": 29
+     },
+     {
+      "path": "ios/icon-40.png",
+      "size": 40
+     },
+     {
+      "path": "ios/icon-58.png",
+      "size": 58
+     },
+     {
+      "path": "ios/icon-60.png",
+      "size": 60
+     },
+     {
+      "path": "ios/icon-76.png",
+      "size": 76
+     },
+     {
+      "path": "ios/icon-80.png",
+      "size": 80
+     },
+     {
+      "path": "ios/icon-87.png",
+      "size": 87
+     },
+     {
+      "path": "ios/icon-120.png",
+      "size": 120
+     },
+     {
+      "path": "ios/icon-152.png",
+      "size": 152
+     },
+     {
+      "path": "ios/icon-167.png",
+      "size": 167
+     },
+     {
+      "path": "ios/icon-180.png",
+      "size": 180
+     },
+     {
+      "path": "ios/icon-1024.png",
+      "size": 1024
+     },
+     {
+      "path": "android/mipmap-mdpi/ic_launcher.png",
+      "size": 48
+     },
+     {
+      "path": "android/mipmap-hdpi/ic_launcher.png",
+      "size": 72
+     },
+     {
+      "path": "android/mipmap-xhdpi/ic_launcher.png",
+      "size": 96
+     },
+     {
+      "path": "android/mipmap-xxhdpi/ic_launcher.png",
+      "size": 144
+     },
+     {
+      "path": "android/mipmap-xxxhdpi/ic_launcher.png",
+      "size": 192
+     },
+     {
+      "path": "android/play-store-512.png",
+      "size": 512
+     }
+    ],
+    "ico": {
+     "path": "hero-run.ico",
+     "sizes": [
+      16,
+      24,
+      32,
+      48,
+      64,
+      128,
+      256
+     ]
+    },
+    "icns": {
+     "path": "hero-run.icns",
+     "types": [
+      {
+       "type": "icp4",
+       "size": 16
+      },
+      {
+       "type": "icp5",
+       "size": 32
+      },
+      {
+       "type": "icp6",
+       "size": 64
+      },
+      {
+       "type": "ic07",
+       "size": 128
+      },
+      {
+       "type": "ic08",
+       "size": 256
+      },
+      {
+       "type": "ic09",
+       "size": 512
+      },
+      {
+       "type": "ic10",
+       "size": 1024
+      }
+     ]
+    }
+   }
+  }
+ ],
+ "fits": [
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fit",
+   "box": {
+    "scale": 0.08,
+    "width": 16,
+    "height": 8,
+    "x": 0,
+    "y": 4
+   }
+  },
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fill",
+   "box": {
+    "scale": 0.16,
+    "width": 32,
+    "height": 16,
+    "x": -8,
+    "y": 0
+   }
+  },
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fit",
+   "box": {
+    "scale": 0.32,
+    "width": 64,
+    "height": 32,
+    "x": 0,
+    "y": 16
+   }
+  },
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fill",
+   "box": {
+    "scale": 0.64,
+    "width": 128,
+    "height": 64,
+    "x": -32,
+    "y": 0
+   }
+  },
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fit",
+   "box": {
+    "scale": 1.85,
+    "width": 370,
+    "height": 185,
+    "x": 0,
+    "y": 68
+   }
+  },
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fill",
+   "box": {
+    "scale": 3.2,
+    "width": 640,
+    "height": 320,
+    "x": -135,
+    "y": 0
+   }
+  },
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fit",
+   "box": {
+    "scale": 5.12,
+    "width": 1024,
+    "height": 512,
+    "x": 0,
+    "y": 256
+   }
+  },
+  {
+   "w": 200,
+   "h": 100,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fill",
+   "box": {
+    "scale": 10.24,
+    "width": 2048,
+    "height": 1024,
+    "x": -512,
+    "y": 0
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fit",
+   "box": {
+    "scale": 0.08,
+    "width": 8,
+    "height": 16,
+    "x": 4,
+    "y": 0
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fill",
+   "box": {
+    "scale": 0.16,
+    "width": 16,
+    "height": 32,
+    "x": 0,
+    "y": -8
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fit",
+   "box": {
+    "scale": 0.32,
+    "width": 32,
+    "height": 64,
+    "x": 16,
+    "y": 0
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fill",
+   "box": {
+    "scale": 0.64,
+    "width": 64,
+    "height": 128,
+    "x": 0,
+    "y": -32
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fit",
+   "box": {
+    "scale": 1.6,
+    "width": 160,
+    "height": 320,
+    "x": 105,
+    "y": 0
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fill",
+   "box": {
+    "scale": 3.7,
+    "width": 370,
+    "height": 740,
+    "x": 0,
+    "y": -210
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fit",
+   "box": {
+    "scale": 5.12,
+    "width": 512,
+    "height": 1024,
+    "x": 256,
+    "y": 0
+   }
+  },
+  {
+   "w": 100,
+   "h": 200,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fill",
+   "box": {
+    "scale": 10.24,
+    "width": 1024,
+    "height": 2048,
+    "x": 0,
+    "y": -512
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fit",
+   "box": {
+    "scale": 0.25,
+    "width": 16,
+    "height": 16,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fill",
+   "box": {
+    "scale": 0.25,
+    "width": 16,
+    "height": 16,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fit",
+   "box": {
+    "scale": 1,
+    "width": 64,
+    "height": 64,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fill",
+   "box": {
+    "scale": 1,
+    "width": 64,
+    "height": 64,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fit",
+   "box": {
+    "scale": 5,
+    "width": 320,
+    "height": 320,
+    "x": 25,
+    "y": 0
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fill",
+   "box": {
+    "scale": 5.78125,
+    "width": 370,
+    "height": 370,
+    "x": 0,
+    "y": -25
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fit",
+   "box": {
+    "scale": 16,
+    "width": 1024,
+    "height": 1024,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 64,
+   "h": 64,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fill",
+   "box": {
+    "scale": 16,
+    "width": 1024,
+    "height": 1024,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fit",
+   "box": {
+    "scale": 0.016,
+    "width": 1,
+    "height": 16,
+    "x": 8,
+    "y": 0
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fill",
+   "box": {
+    "scale": 5.333333333333333,
+    "width": 16,
+    "height": 5333,
+    "x": 0,
+    "y": -2658
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fit",
+   "box": {
+    "scale": 0.064,
+    "width": 1,
+    "height": 64,
+    "x": 32,
+    "y": 0
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fill",
+   "box": {
+    "scale": 21.333333333333332,
+    "width": 64,
+    "height": 21333,
+    "x": 0,
+    "y": -10634
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fit",
+   "box": {
+    "scale": 0.32,
+    "width": 1,
+    "height": 320,
+    "x": 185,
+    "y": 0
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fill",
+   "box": {
+    "scale": 123.33333333333333,
+    "width": 370,
+    "height": 123333,
+    "x": 0,
+    "y": -61506
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fit",
+   "box": {
+    "scale": 1.024,
+    "width": 3,
+    "height": 1024,
+    "x": 511,
+    "y": 0
+   }
+  },
+  {
+   "w": 3,
+   "h": 1000,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fill",
+   "box": {
+    "scale": 341.3333333333333,
+    "width": 1024,
+    "height": 341333,
+    "x": 0,
+    "y": -170154
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fit",
+   "box": {
+    "scale": 0.043243243243243246,
+    "width": 16,
+    "height": 14,
+    "x": 0,
+    "y": 1
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 16,
+   "bh": 16,
+   "mode": "fill",
+   "box": {
+    "scale": 0.05,
+    "width": 19,
+    "height": 16,
+    "x": -1,
+    "y": 0
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fit",
+   "box": {
+    "scale": 0.17297297297297298,
+    "width": 64,
+    "height": 55,
+    "x": 0,
+    "y": 5
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 64,
+   "bh": 64,
+   "mode": "fill",
+   "box": {
+    "scale": 0.2,
+    "width": 74,
+    "height": 64,
+    "x": -5,
+    "y": 0
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fit",
+   "box": {
+    "scale": 1,
+    "width": 370,
+    "height": 320,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 370,
+   "bh": 320,
+   "mode": "fill",
+   "box": {
+    "scale": 1,
+    "width": 370,
+    "height": 320,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fit",
+   "box": {
+    "scale": 2.7675675675675677,
+    "width": 1024,
+    "height": 886,
+    "x": 0,
+    "y": 69
+   }
+  },
+  {
+   "w": 370,
+   "h": 320,
+   "bw": 1024,
+   "bh": 1024,
+   "mode": "fill",
+   "box": {
+    "scale": 3.2,
+    "width": 1184,
+    "height": 1024,
+    "x": -80,
+    "y": 0
+   }
+  }
+ ],
+ "favicon": {
+  "sizes": [
+   16,
+   32,
+   48,
+   180,
+   192,
+   512
+  ],
+  "ico": {
+   "path": "favicon.ico",
+   "sizes": [
+    16,
+    32,
+    48
+   ]
+  },
+  "pngs": [
+   {
+    "path": "favicon-16x16.png",
+    "size": 16
+   },
+   {
+    "path": "favicon-32x32.png",
+    "size": 32
+   },
+   {
+    "path": "apple-touch-icon.png",
+    "size": 180
+   },
+   {
+    "path": "icon-192.png",
+    "size": 192
+   },
+   {
+    "path": "icon-512.png",
+    "size": 512
+   }
+  ]
+ },
+ "html": "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"48x48\">\n<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"/favicon-32x32.png\">\n<link rel=\"icon\" type=\"image/png\" sizes=\"16x16\" href=\"/favicon-16x16.png\">\n<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\">\n<link rel=\"manifest\" href=\"/site.webmanifest\">\n",
+ "readme": "Put these files at the top of your website (next to index.html).\n\nThen paste the lines from head.html into the <head> of each page.\n",
+ "manifests": [
+  {
+   "name": "Hero run",
+   "text": "{\n  \"name\": \"Hero run\",\n  \"short_name\": \"Hero run\",\n  \"icons\": [\n    {\n      \"src\": \"/icon-192.png\",\n      \"sizes\": \"192x192\",\n      \"type\": \"image/png\"\n    },\n    {\n      \"src\": \"/icon-512.png\",\n      \"sizes\": \"512x512\",\n      \"type\": \"image/png\"\n    }\n  ]\n}\n"
+  },
+  {
+   "name": "A very long name indeed",
+   "text": "{\n  \"name\": \"A very long name indeed\",\n  \"short_name\": \"A very long \",\n  \"icons\": [\n    {\n      \"src\": \"/icon-192.png\",\n      \"sizes\": \"192x192\",\n      \"type\": \"image/png\"\n    },\n    {\n      \"src\": \"/icon-512.png\",\n      \"sizes\": \"512x512\",\n      \"type\": \"image/png\"\n    }\n  ]\n}\n"
+  },
+  {
+   "name": "Café 😀 party time",
+   "text": "{\n  \"name\": \"Café 😀 party time\",\n  \"short_name\": \"Café 😀 part\",\n  \"icons\": [\n    {\n      \"src\": \"/icon-192.png\",\n      \"sizes\": \"192x192\",\n      \"type\": \"image/png\"\n    },\n    {\n      \"src\": \"/icon-512.png\",\n      \"sizes\": \"512x512\",\n      \"type\": \"image/png\"\n    }\n  ]\n}\n"
+  }
+ ]
+}

@@ -1,8 +1,9 @@
 //! The data files each engine wants next to a sprite sheet, and the step that turns rendered frames into the finished set of files
 //! (`src/export/engines.ts`). This build writes the generic JSON, Phaser and PixiJS files and the bare picture; Unity, Godot and
-//! the web page come later.
+//! the web page, with Unity and Godot's sheet, are in `engines_more`.
 
 use crate::clip_play::direction_name;
+use crate::engines_more::{css_preview_page, css_sprites, godot_atlas_texture, godot_node_name, godot_resource_path, godot_scene, godot_sprite_frames, godot_texture_path, unity_sheet, Data as MoreData, UNITY_ASMDEF, UNITY_ASMDEF_NAME, UNITY_SCRIPT, UNITY_SCRIPT_NAME};
 use crate::pack::At;
 use crate::plan::slug;
 use crate::pngio::encode_png;
@@ -164,6 +165,10 @@ pub struct SheetJob<'a> {
     /// Name for the files when the engine doesn't decide it.
     pub name: &'a str,
     pub max_side: u32,
+    /// A drawing made only of pixels: CSS and Unity are told, and Godot's scene filters it hard.
+    pub pixel_art: bool,
+    /// Let Godot bounce a back and forth clip that loops itself.
+    pub native_bounce: bool,
 }
 
 pub struct SheetFiles {
@@ -197,9 +202,14 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
         cuts.insert(a.min(b) as i64 - start as i64);
         cuts.insert(a.max(b) as i64 + 1 - start as i64);
     }
-    let Cells { cells, cell_of_frame } = build_cells(&job.frames, sheet.trim, sheet.dedupe && !separate, &cuts);
+    // CSS animations show every frame in the same box, so they keep frames whole.
+    let trim = sheet.trim && !(engine == "css" && !separate);
+    let Cells { cells, cell_of_frame } = build_cells(&job.frames, trim, sheet.dedupe && !separate, &cuts);
     let names = if separate { separate_sprite_names(start, end, &clips, &markers) } else { animation_cell_names(&animations, &cell_of_frame, cells.len()) };
-    let base = slug(job.name, "sprites");
+    let doc_name = fl_doc::jv::s(job.doc, "name").unwrap_or("");
+    let texture_path = godot_texture_path(&sheet.godot_path, doc_name);
+    let godot_base = texture_path.rsplit('/').next().map(|f| match f.rfind('.') { Some(i) => f[..i].to_string(), None => f.to_string() }).unwrap_or_default();
+    let base = if engine == "godot" && !godot_base.is_empty() { godot_base } else { slug(job.name, "sprites") };
 
     if separate && sheet.separate_files {
         let mut files = Vec::new();
@@ -237,7 +247,39 @@ pub fn build_sheet_files(job: &SheetJob) -> Result<SheetFiles> {
             }
         }
         "pixi" => files.push((format!("{base}.json"), json_text(&pixi_sheet(&d)))),
+        "unity" => {
+            let md = MoreData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
+            files.push((format!("{base}.json"), json_text(&unity_sheet(&md, job.pixel_art))));
+            if sheet.unity_script {
+                files.push((UNITY_SCRIPT_NAME.to_string(), UNITY_SCRIPT.as_bytes().to_vec()));
+                files.push((UNITY_ASMDEF_NAME.to_string(), UNITY_ASMDEF.as_bytes().to_vec()));
+            }
+        }
+        "css" => {
+            let md = MoreData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
+            files.push((format!("{base}.css"), css_sprites(&md, &base, job.pixel_art, separate).into_bytes()));
+            files.push((format!("{base}.html"), css_preview_page(&md, &base, &format!("{base}.css"), doc_name, job.pixel_art, separate).into_bytes()));
+        }
+        "godot" => {
+            let md = MoreData { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, names: &names };
+            if separate {
+                for (i, c) in cells.iter().enumerate() {
+                    files.push((format!("{base}-{}.tres", slug(&names[i], "sprite")), godot_atlas_texture(&texture_path, c, layout.positions[i]).into_bytes()));
+                }
+            } else {
+                files.push((format!("{base}.tres"), godot_sprite_frames(&texture_path, &md, job.native_bounce).into_bytes()));
+                if sheet.godot_scene {
+                    let scene = godot_scene(&godot_resource_path(&texture_path), &godot_node_name(doc_name), &animations[0].name, job.pixel_art);
+                    files.push((format!("{base}.tscn"), scene.into_bytes()));
+                }
+            }
+        }
         _ => {}
+    }
+    // The generic JSON can ride along with engines that don't already write a JSON file.
+    if sheet.json && matches!(engine, "godot" | "css") {
+        let a = build_atlas(&AtlasInput { image: &image, layout: &layout, cells: &cells, cell_of_frame: &cell_of_frame, animations: &animations, fps, scale: job.scale, frame_count: job.frames.len(), names: &names, hash: sheet.json_style == JsonStyle::Hash });
+        files.push((format!("{base}.json"), json_text(&a)));
     }
     Ok(SheetFiles { files, main: image, width: layout.width, height: layout.height })
 }
@@ -272,7 +314,7 @@ mod tests {
         let d = doc();
         let frames = vec![solid(4, 4, [255, 0, 0, 255]), solid(4, 4, [0, 255, 0, 255])];
         let sheet = SheetSettings::default();
-        let out = build_sheet_files(&SheetJob { doc: &d, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096 }).unwrap();
+        let out = build_sheet_files(&SheetJob { doc: &d, sheet: &sheet, frames, range: (0, 1), whole: true, clip_id: None, scale: 1.0, name: "Hero run", max_side: 4096, pixel_art: false, native_bounce: false }).unwrap();
         assert_eq!(out.files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["hero-run.png", "hero-run.json"]);
         let atlas: Value = serde_json::from_slice(&out.files[1].1).unwrap();
         assert_eq!(atlas["frames"].as_array().unwrap().len(), 2);

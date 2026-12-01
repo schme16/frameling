@@ -7,6 +7,9 @@
  *   gif/           today's GIF bytes for the same frames (palette, dither, loop, timing) and what a reader finds in each
  *   apng/          the same for animated PNGs
  *   sheet/         today's `buildSheetFiles` for a set of settings: every file it writes (the picture and the data)
+ *   webp/          today's moving WebP packer over still WebPs made by ffmpeg (the fixtures), and the delays
+ *   contact.json   the contact sheet's layout for a set of sizes and settings
+ *   icons/         today's .ico and .icns containers over small PNGs, the plans for the icon parts, the favicon words
  *   svg.json.gz    today's `frameToSvg` for every document in goldens/render (ids from a counter, so compare them normalised)
  *
  * The pictures are the render goldens' (what the real renderer drew), so the writers are held to exact bytes or exact pixels
@@ -17,6 +20,7 @@
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import type { Doc } from '../../src/core/format';
@@ -30,6 +34,13 @@ import { loadShapeExports } from '../../src/export/shapeExport';
 import { frameSvgExport } from '../../src/export/svg';
 import { DEFAULT_SHEET, type ExportSettings, type SheetSettings } from '../../src/export/types';
 import { newDoc } from '../../src/core/doc';
+import { UNITY_ASMDEF, UNITY_SCRIPT } from '../../src/export/engines';
+import { buildAnimatedWebp, webpDelays } from '../../src/export/webp';
+import { rgbaToI420 } from '../../src/export/yuv';
+import { planMix } from '../../src/audio/mix';
+import { clipGain } from '../../src/audio/clips';
+import { CONTACT_SIDE, contactSheetSize, contactSubtitle, type ContactSize } from '../../src/export/contact';
+import { buildIco, buildIcns, faviconHtml, faviconManifest, faviconReadme, fitRect, ICNS_TYPES, planFavicon, planIcons } from '../../src/export/icons';
 
 const ROOT = join(__dirname, '../..');
 const RENDER = join(ROOT, 'native/goldens/render');
@@ -151,6 +162,7 @@ interface SheetCase {
   clipId: string | null;
   sheet: SheetSettings;
   maxSide: number;
+  pixelArt?: boolean;
 }
 
 function sheetCases(see: string[]): SheetCase[] {
@@ -171,6 +183,16 @@ function sheetCases(see: string[]): SheetCase[] {
     { name: 'picture-only', ...base, sheet: s({ engine: 'none', json: false, columns: 2 }) },
     { name: 'separate-one-sheet', ...base, markers: [{ frame: 1, name: 'Hero face' }], sheet: s({ engine: 'json', content: 'separate' }) },
     { name: 'separate-files', ...base, sheet: s({ engine: 'json', content: 'separate', separateFiles: true, trim: true }) },
+    { name: 'css', ...base, sheet: s({ engine: 'css', json: false }) },
+    { name: 'css-json-trim-pixel', ...base, frames: see, pixelArt: true, sheet: s({ engine: 'css', json: true, trim: true, padding: 2 }) },
+    { name: 'css-separate', ...base, markers: [{ frame: 1, name: 'Hero face' }], sheet: s({ engine: 'css', json: false, content: 'separate' }) },
+    { name: 'css-numbered-name-clips', ...base, clips: [{ id: 'a', name: 'Idle', start: 0, end: 1, loop: true }, { id: 'b', name: 'idle', start: 2, end: 3, loop: false, direction: 'reverse', repeat: 3 }, { id: 'c', name: '2 Jump!', start: 0, end: 3, loop: true, direction: 'pingpong' }], sheet: s({ engine: 'css', json: false }) },
+    { name: 'unity', ...base, sheet: s({ engine: 'unity', json: false }) },
+    { name: 'unity-trim-pixel-noscript', ...base, frames: see, pixelArt: true, sheet: s({ engine: 'unity', json: false, trim: true, unityScript: false, layout: 'packed' }) },
+    { name: 'godot', ...base, sheet: s({ engine: 'godot', json: false }) },
+    { name: 'godot-scene-json-pixel', ...base, frames: see, pixelArt: true, sheet: s({ engine: 'godot', json: true, godotScene: true, godotPath: 'art\\hero\\Run Cycle.png', trim: true }) },
+    { name: 'godot-res-path-separate', ...base, sheet: s({ engine: 'godot', json: false, content: 'separate', godotPath: 'res://sprites/heroes/face.png' }) },
+    { name: 'godot-one-clip', ...base, whole: false, clipId: 'run', sheet: s({ engine: 'godot', json: false, godotScene: true }) },
   ];
 }
 
@@ -262,7 +284,7 @@ describe.skipIf(!run)('native export goldens', () => {
         clipId: c.clipId,
         scale: c.scale,
         name: 'Kitchen sink',
-        pixelArt: false,
+        pixelArt: c.pixelArt ?? false,
         maxSide: c.maxSide,
         slices: [],
       });
@@ -270,6 +292,103 @@ describe.skipIf(!run)('native export goldens', () => {
       index.push({ ...c, files: out.files.map((f) => f.name), main: out.main, width: out.width, height: out.height });
     }
     write('sheet.json', JSON.stringify({ cases: index }, null, 1));
+    write('unity-importer/FramelingSheetImporter.cs', UNITY_SCRIPT);
+    write('unity-importer/FramelingSheetImporter.asmdef', UNITY_ASMDEF);
+  });
+
+  it('writes the moving WebP packing', () => {
+    const see = seeThroughSet();
+    const out: unknown[] = [];
+    mkdirSync(join(OUT, 'webp'), { recursive: true });
+    const stillsOf = (names: string[], lossless: boolean) =>
+      names.map((n, i) => {
+        const file = join(OUT, 'webp', `in-${lossless ? 'l' : 'y'}-${n}.webp`);
+        execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', join(RENDER, `${n}.png`), '-c:v', 'libwebp', ...(lossless ? ['-lossless', '1'] : ['-quality', '80']), file]);
+        return { name: `in-${lossless ? 'l' : 'y'}-${n}.webp`, bytes: new Uint8Array(readFileSync(file)), i };
+      });
+    const cases = [
+      { name: 'kitchen-lossless', pics: KITCHEN, lossless: true, fps: 12, loop: true },
+      { name: 'kitchen-lossy-once', pics: KITCHEN, lossless: false, fps: 24, loop: false },
+      { name: 'see-through-lossless', pics: see, lossless: true, fps: 10, loop: true },
+      { name: 'see-through-lossy', pics: see, lossless: false, fps: 7, loop: true },
+    ];
+    for (const c of cases) {
+      const stills = stillsOf(c.pics, c.lossless);
+      const delays = webpDelays(stills.length, c.fps);
+      const first = picture(c.pics[0]);
+      const bytes = buildAnimatedWebp(stills.map((s, i) => ({ file: s.bytes, ms: delays[i] })), { width: first.width, height: first.height, loop: c.loop });
+      write(`webp/${c.name}.webp`, bytes);
+      out.push({ ...c, inputs: stills.map((s) => s.name), delays, width: first.width, height: first.height, file: `webp/${c.name}.webp` });
+    }
+    const delays: unknown[] = [];
+    for (const fps of [1, 7, 8, 12, 15, 23.976, 24, 25, 30, 48, 60, 100, 1000, 0]) for (const count of [1, 2, 3, 10, 24, 101]) delays.push({ fps, count, delays: webpDelays(count, fps) });
+    write('webp.json', JSON.stringify({ cases: out, delays }, null, 1));
+  });
+
+  it('writes the contact sheet layouts', () => {
+    const out: unknown[] = [];
+    const docs = [{ width: 320, height: 192 }, { width: 64, height: 64 }, { width: 1920, height: 1080 }, { width: 100, height: 400 }, { width: 3, height: 3 }, { width: 1000, height: 1000 }];
+    for (const d of docs) {
+      for (const count of [1, 2, 5, 12, 24, 60, 300]) {
+        for (const o of [{}, { contactSize: 'small' as ContactSize }, { contactSize: 'large' as ContactSize, contactColumns: 5 }, { contactLabels: false }, { contactColumns: 99 }, { contactColumns: 0.4 }]) {
+          const { thumb, layout } = contactSheetSize(d, count, o);
+          out.push({ doc: d, count, opts: o, thumb, columns: layout.columns, rows: layout.rows, width: layout.width, height: layout.height, labelH: layout.labelH, cells: layout.cells });
+        }
+      }
+    }
+    const subtitles = [[1, 12, 512, 512], [24, 12, 64, 32], [3, 23.976, 100, 100], [100, 30, 1920, 1080]].map(([n, f, w, h]) => ({ n, f, w, h, text: contactSubtitle(n, f, w, h) }));
+    write('contact.json', JSON.stringify({ cases: out, subtitles, sides: CONTACT_SIDE }));
+  });
+
+  it('writes the icon containers and plans', () => {
+    mkdirSync(join(OUT, 'icons'), { recursive: true });
+    const sizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
+    const pngs = new Map<number, Uint8Array>();
+    sizes.forEach((size, k) => {
+      const px = new Uint8ClampedArray(2 * 2 * 4).map((_, i) => (i * 17 + k * 31) % 256);
+      pngs.set(size, encodePng({ width: 2, height: 2, pixels: px } as RawImage));
+    });
+    const ico = buildIco([16, 24, 32, 48, 64, 128, 256].map((size) => ({ size, png: pngs.get(size)! })));
+    const icns = buildIcns(ICNS_TYPES.map((t) => ({ type: t.type, png: pngs.get(t.size)! })));
+    write('icons/test.ico', ico);
+    write('icons/test.icns', icns);
+    const fav = buildIco([16, 32, 48].map((size) => ({ size, png: pngs.get(size)! })));
+    write('icons/fav.ico', fav);
+    for (const [k, p] of pngs) write(`icons/in-${k}.png`, p);
+    const parts = [{}, { png: false }, { ico: false, icns: false }, { mobile: true }, { png: false, ico: false, icns: false, mobile: false }, { png: false, mobile: true }];
+    const plans = parts.map((p) => ({ parts: p, plan: planIcons(p, 'hero-run') }));
+    const fits = [];
+    for (const [w, h] of [[200, 100], [100, 200], [64, 64], [3, 1000], [370, 320]]) for (const [bw, bh] of [[16, 16], [64, 64], [370, 320], [1024, 1024]]) for (const mode of ['fit', 'fill'] as const) fits.push({ w, h, bw, bh, mode, box: fitRect(w, h, bw, bh, mode) });
+    write('icons.json', JSON.stringify({ plans, fits, favicon: planFavicon(), html: faviconHtml(), readme: faviconReadme(), manifests: ['Hero run', 'A very long name indeed', 'Caf\u00e9 \ud83d\ude00 party time'].map((n) => ({ name: n, text: faviconManifest(n) })) }, null, 1));
+  });
+
+  it('writes the video colour maths and the sound plan', () => {
+    mkdirSync(join(OUT, 'video'), { recursive: true });
+    const cases: { name: string; width: number; height: number; file: string }[] = [];
+    const synth = (w: number, h: number, seed: number) => {
+      const px = new Uint8ClampedArray(w * h * 4);
+      let x = seed;
+      for (let i = 0; i < px.length; i++) {
+        x = (x * 1103515245 + 12345) & 0x7fffffff;
+        px[i] = i % 4 === 3 ? 255 : (x >> 16) & 255;
+      }
+      return px;
+    };
+    for (const [name, w, h] of [['even', 16, 12], ['odd', 7, 5], ['one', 1, 1], ['wide', 33, 2]] as const) {
+      const px = synth(w, h, w * 31 + h);
+      write(`video/${name}.rgba`, new Uint8Array(px.buffer));
+      write(`video/${name}.i420`, rgbaToI420(px, w, h));
+      cases.push({ name, width: w, height: h, file: name });
+    }
+    const kitchen = picture('kitchen-sink-f0');
+    write('video/kitchen.i420', rgbaToI420(new Uint8ClampedArray(kitchen.pixels), kitchen.width, kitchen.height));
+    cases.push({ name: 'kitchen', width: kitchen.width, height: kitchen.height, file: 'kitchen' });
+    const clips = [{ start: 0, volume: 0.5 }, { start: 12 }, { start: 0, muted: true }, { start: 100 }, { start: 3, volume: 7 }, { start: 8, volume: -1 }, { start: 5, volume: Number.NaN }] as never[];
+    const mixes = [];
+    for (const [fps, start, count] of [[12, 6, 24], [24, 0, 48], [12, 0, 1], [30, 10, 5]]) {
+      mixes.push({ fps, start, count, parts: planMix(clips, fps, start, count, () => 3).map((p) => ({ index: (clips as unknown[]).indexOf(p.clip), when: p.when, offset: p.offset, length: p.length, gain: p.gain })) });
+    }
+    write('video.json', JSON.stringify({ cases, clips: clips.map((c) => ({ ...(c as object), volume: Number.isNaN((c as { volume?: number }).volume) ? 'NaN' : (c as { volume?: number }).volume })), gains: (clips as unknown[]).map((c) => clipGain(c as never)), mixes }, null, 1));
   });
 
   it('writes the SVGs of every document in the render goldens', async () => {

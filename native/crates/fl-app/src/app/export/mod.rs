@@ -9,6 +9,7 @@
 pub mod cli;
 pub mod dialog;
 pub mod job;
+mod more;
 
 #[cfg(test)]
 mod tests;
@@ -37,7 +38,12 @@ use std::time::Instant;
 enum Cmd {
     Open,
     Again,
+    /// File > Export a JPEG picture... and the like: the window opens with that format picked.
+    Format(&'static str),
 }
+
+/// The menu and palette lines that open the window with one format picked (`src/export/commands.ts`).
+const FORMAT_COMMANDS: &[(&str, &str)] = &[("file.exportJpeg", "jpeg"), ("file.exportWebp", "webp"), ("file.exportContactSheet", "contact"), ("file.exportIcons", "icons"), ("file.exportFavicon", "favicon")];
 
 #[derive(Default)]
 struct Shared {
@@ -112,6 +118,11 @@ impl Export {
             let shared = self.shared.clone();
             shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
         }
+        for (id, format) in FORMAT_COMMANDS {
+            let shared = self.shared.clone();
+            let cmd = Cmd::Format(format);
+            shell.commands.register(id, Handler::new(move || shared.cmds.borrow_mut().push(cmd)));
+        }
     }
 
     /// Notes how long a frame of the window took while the worker is running (the window must keep turning).
@@ -142,6 +153,14 @@ impl Export {
     fn open_dialog(&mut self, snap: Snapshot, error: Option<String>, again: bool, shell: &mut Shell) {
         let mut st = starting_settings(&self.saved, &snap.doc);
         if let Some(f) = self.demo.take() {
+            // `sheet:css` is a sprite sheet with that engine picked.
+            let (f, engine) = match f.split_once(':') {
+                Some((f, e)) => (f.to_string(), Some(e.to_string())),
+                None => (f, None),
+            };
+            if let Some(e) = engine.filter(|e| fl_export::settings::ENGINES.iter().any(|x| x.0 == e)) {
+                st.sheet.engine = Some(e);
+            }
             if fl_export::settings::has_format(&f) {
                 // Picked from the cards: a sprite sheet starts see-through, as today's does.
                 st.transparent |= f == "sheet";
@@ -236,6 +255,9 @@ impl Export {
         }
         let cmds: Vec<Cmd> = std::mem::take(&mut *self.shared.cmds.borrow_mut());
         for c in cmds {
+            if let Cmd::Format(f) = c {
+                self.demo = Some(f.to_string());
+            }
             self.start_copy(matches!(c, Cmd::Again));
         }
         let pal = shell.palette().clone();
