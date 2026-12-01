@@ -145,10 +145,11 @@ pub fn input(ui: &mut Ui, cx: &Cx, id: Id, text: &mut String, width: f32, hint: 
 /// A tick box with words beside it (`.ui-check`). True when it was pressed.
 pub fn tick(ui: &mut Ui, cx: &Cx, id: Id, on: &mut bool, label: &str, weight: u16, color: Color32, size: f32) -> bool {
     let pal = cx.pal;
-    let g = ui.painter().layout_no_wrap(label.to_string(), font(cx.look, weight, size), color);
+    // The words wrap under themselves when there is no room, rather than running off the edge.
+    let g = ui.painter().layout(label.to_string(), font(cx.look, weight, size), color, (ui.available_width() - 24.0).max(24.0));
     let (r, _) = ui.allocate_exact_size(vec2(16.0 + 8.0 + g.size().x, 20f32.max(g.size().y)), Sense::hover());
     let resp = ui.interact(r, id, Sense::click());
-    let boxr = Rect::from_center_size(pos2(r.left() + 8.0, r.center().y), vec2(16.0, 16.0));
+    let boxr = Rect::from_center_size(pos2(r.left() + 8.0, r.top() + 10.0), vec2(16.0, 16.0));
     let p = ui.painter();
     p.rect_filled(boxr, cr(3.0), if *on { pal.sunny } else { pal.bg });
     p.rect_stroke(boxr, cr(3.0), Stroke::new(1.0, if *on { pal.sunny } else { pal.faint }), StrokeKind::Inside);

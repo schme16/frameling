@@ -8,6 +8,8 @@ use serde_json::Value;
 pub enum Tgt {
     Layer(String),
     Folder(String),
+    /// The shapes picked right now (their changes go through `shapes::run`, never through `as_target`).
+    Shapes,
 }
 
 impl Tgt {
@@ -15,6 +17,8 @@ impl Tgt {
         match self {
             Tgt::Layer(id) => Target::Layer(id),
             Tgt::Folder(id) => Target::Folder(id),
+            // Not a layer or a folder: the panel does a shapes change itself before it asks for this.
+            Tgt::Shapes => Target::Layer(""),
         }
     }
 }

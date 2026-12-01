@@ -267,7 +267,8 @@ impl App {
         }
         app.timeline.borrow_mut().clean = args.clean;
         app.canvas.stats_visible = args.stats;
-        if args.perf {
+        // `--perf` on its own scrubs a made-up drawing; with a drawing given it scrubs that one (effects, say, in the app window).
+        if args.perf && args.path.is_none() {
             let doc = crate::app::canvas::perf_doc::perf_doc(600, 40);
             app.store.borrow_mut().load(doc, Default::default(), Some("perf-600x40.frameling".into()), None);
         }
@@ -532,11 +533,13 @@ impl App {
         self.perf.frames += 1;
         let at = (n % length).floor();
         self.store.borrow_mut().set_ui(UiPatch { frame: Some(at), playing: Some(false), ..Default::default() });
-        if n >= length * 2.0 {
+        // Two passes along the drawing, and at least 120 frames, so a short drawing is not all start-up.
+        if n >= (length * 2.0).max(120.0) {
             self.perf.done = true;
             let s = self.timeline.borrow().stats;
             let scrubbed = (self.perf.frames - 20) as f64;
-            eprintln!("perf: {scrubbed} frames scrubbed over 600 frames x 40 layers: whole frame mean {:.2} ms, worst {:.2} ms, {} over 20 ms; timeline alone worst {:.2} ms; working out the whole drawing once took {:.1} ms ({} time(s))", self.perf.total / scrubbed, self.perf.worst, self.perf.over20, s.worst_ms, s.rebuild_ms, s.rebuilds);
+            let of = if self.args.path.is_some() { format!("{} frames of {}", length, self.store.borrow().doc().get("name").and_then(|n| n.as_str()).unwrap_or("the drawing")) } else { "600 frames x 40 layers".to_string() };
+            eprintln!("perf: {scrubbed} frames scrubbed over {of}: whole frame mean {:.2} ms, worst {:.2} ms, {} over 20 ms; timeline alone worst {:.2} ms; working out the whole drawing once took {:.1} ms ({} time(s))", self.perf.total / scrubbed, self.perf.worst, self.perf.over20, s.worst_ms, s.rebuild_ms, s.rebuilds);
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
     }

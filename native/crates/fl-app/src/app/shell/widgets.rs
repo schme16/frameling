@@ -272,7 +272,8 @@ pub fn select(ui: &mut egui::Ui, look: Look, pal: &Palette, s: &Select, rect: Re
         p.rect_stroke(rect.expand(4.0), CornerRadius::same((m.radius_small + 4.0).round() as u8), Stroke::new(2.0, pal.focus), StrokeKind::Inside);
     }
     let shown = s.labels.get(s.selected).copied().unwrap_or("");
-    let g = layout(&p, shown, font(look, 400, m.fs), with_alpha(pal.text, fade));
+    // Cut with an ellipsis before the chevron, never run into it.
+    let g = layout_fit(&p, shown, font(look, 400, m.fs), with_alpha(pal.text, fade), (rect.width() - 14.0 - 26.0).max(10.0), false);
     p.galley(pos2(rect.left() + 14.0, rect.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
     // The chevron: two strokes meeting in a point, nine across, its centre nine from the right edge.
     let c = pos2(rect.right() - 9.0, rect.center().y + 0.5);

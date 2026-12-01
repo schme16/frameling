@@ -36,7 +36,9 @@ pub fn head(ui: &mut Ui, s: Skin, label: &str, value: Option<&str>) -> Rect {
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
     let p = ui.painter();
-    let g = layout(p, label, font(s.look, 700, s.small()), s.pal.muted);
+    // The value keeps its place at the right; a long name is cut to leave room for it.
+    let vw = value.map_or(0.0, |v| layout(p, v, font(s.look, 400, s.small()), s.pal.text).size().x + 8.0);
+    let g = layout_fit(p, label, font(s.look, 700, s.small()), s.pal.muted, (w - vw).max(20.0), false);
     p.galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
     let mut vr = Rect::from_min_max(r.right_top(), r.right_bottom());
     if let Some(v) = value {
@@ -229,14 +231,16 @@ fn fmt_typed(v: f64) -> String {
 pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, on: bool, enabled: bool) -> bool {
     let id = Id::unique(id);
     let w = ui.available_width();
-    let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
+    // The name wraps under itself when the panel is narrow, rather than being cut or running off the edge.
+    let g = ui.painter().layout(label.to_string(), font(s.look, 600, s.look.metrics().fs), with_alpha(s.pal.text, if enabled { 1.0 } else { 0.5 }), (w - 44.0).max(20.0));
+    let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y.max(22.0)), Sense::hover());
     let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
     if enabled {
         crate::app::shell::pointer::hand(&resp);
     }
     let fade = if enabled { 1.0 } else { 0.5 };
     let p = ui.painter();
-    let track = Rect::from_min_size(pos2(r.left(), r.center().y - 10.0), vec2(34.0, 20.0));
+    let track = Rect::from_min_size(pos2(r.left(), r.top() + (22.0f32.min(r.height()) - 20.0) / 2.0), vec2(34.0, 20.0));
     let (bg, border, knob) = if on { (s.pal.chosen_bg, s.pal.chosen_bg, s.pal.chosen_fg) } else { (s.pal.raised, s.pal.line, s.pal.muted) };
     p.rect_filled(track, CornerRadius::same(10), with_alpha(bg, fade));
     p.rect_stroke(track, CornerRadius::same(10), Stroke::new(1.0, with_alpha(border, fade)), StrokeKind::Inside);
@@ -245,7 +249,6 @@ pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     if enabled && resp.has_focus() {
         p.rect_stroke(track.expand(2.0), CornerRadius::same(12), Stroke::new(2.0, s.pal.focus), StrokeKind::Outside);
     }
-    let g = layout_fit(p, label, font(s.look, 600, s.look.metrics().fs), with_alpha(s.pal.text, fade), (w - 44.0).max(20.0), false);
     p.galley(pos2(track.right() + 10.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
     enabled && resp.clicked()
 }

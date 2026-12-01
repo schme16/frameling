@@ -2,11 +2,12 @@
 //! round it) mixes with what is under it, and its stack of effects. Every change is one undo step with today's label (`fl_doc::tl::ops::Ops`,
 //! held to today's in `native/goldens/timeline-edit`), and shows on the canvas straight away.
 //!
-//! Left for later: effects on just the picked shapes (the panel changes the layer or a folder), and the A/B "Add effect" menu look (the tiles
-//! are the default, as today's).
+//! The panel can also change just the shapes picked on the canvas (`shapes.rs`): the "Change" row says which, and it asks nothing the first time
+//! it is opened. Left for later: the A/B "Add effect" menu look (the tiles are the default, as today's).
 
 pub mod commands;
 mod logic;
+pub mod shapes;
 #[cfg(test)]
 mod tests;
 
@@ -46,7 +47,8 @@ enum Act {
 
 pub struct EffectsPanel {
     hub: Rc<Hub>,
-    /// A folder round the active layer that is being changed instead of the layer.
+    /// What the panel changes when asked to: "layer", or a folder round the active layer. None is the picked shapes when there are
+    /// some, else the layer.
     pick: Option<String>,
     /// The "more" menu of an effect: its id and where it opened.
     menu: Option<(String, egui::Pos2)>,
@@ -114,11 +116,11 @@ fn words(ui: &mut Ui, s: Skin, text: &str, weight: u16, size: f32, colour: Color
 
 impl EffectsPanel {
     fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
-        let (layer, folders, frame) = {
+        let (layer, folders, frame, picked) = {
             let st = cx.store.borrow();
             let doc = st.doc();
             let layer = fl_doc::doc::find_layer(doc, st.ui().active_layer_id.as_deref()).or_else(|| fl_doc::doc::layers(doc).last()).cloned();
-            (layer, doc.get("folders").cloned().unwrap_or(Value::Null), st.ui().frame)
+            (layer, doc.get("folders").cloned().unwrap_or(Value::Null), st.ui().frame, shapes::picked(&st))
         };
         let Some(layer) = layer else {
             controls::tip(ui, s, "Add a layer to give it effects.");
@@ -126,33 +128,42 @@ impl EffectsPanel {
         };
         let layer_id = s_or_empty(&layer, "id").to_string();
         let near = around(&folders, fl_doc::jv::s(&layer, "folder"));
-        // Which one the panel changes: a folder round the layer when asked for, else the layer.
+        // Which one the panel changes: a folder round the layer when asked for, else the picked shapes, else the layer.
         let folder = self.pick.as_ref().and_then(|p| near.iter().find(|f| &f.0 == p)).cloned();
-        let target = match &folder {
-            Some((id, _)) => Tgt::Folder(id.clone()),
-            None => Tgt::Layer(layer_id.clone()),
+        let on_shapes = folder.is_none() && !picked.is_empty() && self.pick.as_deref() != Some("layer");
+        let target = match (&folder, on_shapes) {
+            (Some((id, _)), _) => Tgt::Folder(id.clone()),
+            (None, true) => Tgt::Shapes,
+            (None, false) => Tgt::Layer(layer_id.clone()),
         };
         let look: Value = match &folder {
             Some((id, _)) => folders.get(id).cloned().unwrap_or(Value::Null),
             None => layer.clone(),
         };
+        let (stack, mixed) = if on_shapes { shapes::stack_of(&picked) } else { (list(&look, "effects").to_vec(), false) };
+        let word = if picked.len() == 1 { "the picked shape".to_string() } else { format!("the {} picked shapes", picked.len()) };
         let is_mask = has(&layer, "mask");
 
-        if near.is_empty() {
+        if near.is_empty() && picked.is_empty() {
             words(ui, s, &format!("{}", s_or_empty(&layer, "name")), 800, 14.0, s.pal.text);
         } else {
-            let mut labels: Vec<String> = vec![format!("Layer: {}", s_or_empty(&layer, "name"))];
+            let mut labels: Vec<String> = Vec::new();
+            if !picked.is_empty() {
+                labels.push(if picked.len() == 1 { "Shape: the one you picked".to_string() } else { format!("Shape: {} you picked", picked.len()) });
+            }
+            let first_layer = labels.len();
+            labels.push(format!("Layer: {}", s_or_empty(&layer, "name")));
             labels.extend(near.iter().map(|f| format!("Folder: {}", f.1)));
             let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let at = folder.as_ref().and_then(|f| near.iter().position(|n| n.0 == f.0)).map_or(0, |i| i + 1);
+            let at = if on_shapes { 0 } else { first_layer + folder.as_ref().and_then(|f| near.iter().position(|n| n.0 == f.0)).map_or(0, |i| i + 1) };
             if let Some(i) = controls::choice_rows(ui, s, "fx-target", "Change", &refs, at, true, 1) {
-                self.pick = if i == 0 { None } else { Some(near[i - 1].0.clone()) };
+                self.pick = if i < first_layer { Some("shapes".to_string()) } else if i == first_layer { Some("layer".to_string()) } else { Some(near[i - first_layer - 1].0.clone()) };
             }
         }
         ui.add_space(controls::FIELD_GAP);
 
-        // A mask only decides where, so how see-through it is changes nothing.
-        if !is_mask || folder.is_some() {
+        // A mask only decides where, so how see-through it is changes nothing; a shape has neither opacity nor blend of its own here.
+        if !on_shapes && (!is_mask || folder.is_some()) {
             let pct = (f_or(&look, "opacity", 1.0) * 100.0).round();
             let o = slider(ui, s, "fx-opacity", "See-through (opacity)", pct, &SliderSpec::new(0.0, 100.0), &format!("{}%", pct as i64), true);
             if let Some(v) = o.value {
@@ -175,13 +186,22 @@ impl EffectsPanel {
             ui.add_space(controls::FIELD_GAP);
         }
 
-        if folder.is_none() {
+        if folder.is_none() && !on_shapes {
             self.clip_and_mask(ui, s, &layer, acts);
             ui.add_space(controls::FIELD_GAP);
         }
+        if on_shapes {
+            let note = if mixed {
+                "These shapes have different effects. You see the first one's. Adding or changing an effect here goes on every shape that has it.".to_string()
+            } else {
+                format!("These go on {word} only, before anything the layer does to all of it. They stay the same on every frame; to change them over time, give the shape a new key.")
+            };
+            words(ui, s, &note, 400, 12.0, s.pal.muted);
+            ui.add_space(8.0);
+        }
 
         // The stack.
-        let fx: Vec<Value> = list(&look, "effects").to_vec();
+        let fx: Vec<Value> = stack;
         {
             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 16.0), Sense::hover());
             let p = ui.painter();
@@ -204,7 +224,12 @@ impl EffectsPanel {
         self.add_grid(ui, cx, s, &target, acts);
         ui.add_space(10.0);
         let plain = list(&look, "effects").is_empty() && s_or_empty(&look, "blend") == "" || (list(&look, "effects").is_empty() && s_or_empty(&look, "blend") == "normal");
-        if controls::button(ui, s, "fx-reset-all", "Reset all", true, !plain).tip("Normal blend and no effects").clicked() {
+        if on_shapes {
+            let none = !picked.iter().any(|x| !list(x, "effects").is_empty());
+            if controls::button(ui, s, "fx-reset-all", "Take effects off", true, !none).tip("Take every effect off the picked shapes").clicked() {
+                acts.push(Act::ResetAll(target));
+            }
+        } else if controls::button(ui, s, "fx-reset-all", "Reset all", true, !plain).tip("Normal blend and no effects").clicked() {
             acts.push(Act::ResetAll(target));
         }
     }
@@ -244,14 +269,32 @@ impl EffectsPanel {
     }
 
     fn add_grid(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, target: &Tgt, acts: &mut Vec<Act>) {
-        let cols = 3usize;
         let gap = 6.0;
-        let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
+        let avail = ui.available_width();
         let h = 52.0;
-        for row in EFFECTS.chunks(cols) {
+        // Each tile keeps its name whole and shares what is left of its row (`flex: 1 1 64px`, `min-width: max-content`), so a narrow
+        // panel puts fewer tiles in a row instead of cutting the names.
+        let fit = font(s.look, 600, 11.0);
+        let mins: Vec<f32> = EFFECTS.iter().map(|e| (layout(ui.painter(), e.label, fit.clone(), cx.pal.text).size().x + 10.0).max(64.0)).collect();
+        let mut rows: Vec<(usize, usize)> = Vec::new();
+        let mut at = 0;
+        while at < EFFECTS.len() {
+            let mut end = at + 1;
+            let mut sum = mins[at];
+            while end < EFFECTS.len() && sum + gap + mins[end] <= avail {
+                sum += gap + mins[end];
+                end += 1;
+            }
+            rows.push((at, end));
+            at = end;
+        }
+        for (from, to) in rows {
+            let sum: f32 = mins[from..to].iter().sum::<f32>() + gap * (to - from - 1) as f32;
+            let extra = ((avail - sum) / (to - from) as f32).max(0.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                for e in row {
+                for (e, min) in EFFECTS[from..to].iter().zip(&mins[from..to]) {
+                    let w = min + extra;
                     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
                     let resp = ui.interact(r, Id::unique(("fx-add", e.kind)), Sense::click());
                     crate::app::shell::pointer::hand(&resp);
@@ -259,7 +302,7 @@ impl EffectsPanel {
                     p.rect_filled(r, s.look_radius(), if resp.hovered() { cx.pal.hover_bg } else { cx.pal.raised });
                     p.rect_stroke(r, s.look_radius(), Stroke::new(1.0, cx.pal.line), StrokeKind::Inside);
                     cx.shell.icons_mut().paint(ui, e.icon, Rect::from_center_size(pos2(r.center().x, r.top() + 18.0), vec2(18.0, 18.0)), cx.pal.text);
-                    let g = layout_fit(&p, e.label, font(s.look, 600, 11.0), cx.pal.text, w - 6.0, false);
+                    let g = layout_fit(&p, e.label, fit.clone(), cx.pal.text, w - 6.0, false);
                     p.galley(pos2(r.center().x - g.size().x / 2.0, r.bottom() - g.size().y - 5.0), g, Color32::PLACEHOLDER);
                     if resp.tip(format!("{} ({}): {}", e.label, e.term, e.description)).clicked() {
                         acts.push(Act::Add(target.clone(), e.kind));
@@ -276,9 +319,11 @@ impl EffectsPanel {
         let kind = s_or_empty(e, "kind").to_string();
         let Some(info) = effects::info(&kind) else { return };
         let on = e.get("on") != Some(&Value::Bool(false));
-        let animated = !list(e, "keys").is_empty();
+        // A shape's effects are the same on every frame: no keys, so no Animate button.
+        let shapes = *target == Tgt::Shapes;
+        let animated = !shapes && !list(e, "keys").is_empty();
         let key_here = list(e, "keys").iter().any(|k| f_or(k, "frame", f64::NAN) == frame);
-        let v = effects::values_at(e, frame);
+        let v = effects::values_at(e, if shapes { 0.0 } else { frame });
         let pal: Palette = cx.pal.clone();
         egui::Frame::NONE.fill(pal.panel_2).stroke(Stroke::new(1.0, pal.line)).corner_radius(s.look_radius()).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -289,12 +334,12 @@ impl EffectsPanel {
                 }
                 let (ir, _) = ui.allocate_exact_size(vec2(18.0, 26.0), Sense::hover());
                 cx.shell.icons_mut().paint(ui, info.icon, Rect::from_center_size(ir.center(), vec2(16.0, 16.0)), if on { pal.text } else { pal.faint });
-                let room = (ui.available_width() - 26.0 * 2.0 - 12.0).max(40.0);
+                let room = (ui.available_width() - 26.0 * if shapes { 1.0 } else { 2.0 } - 12.0).max(40.0);
                 let name = if info.term == info.label { info.label.to_string() } else { format!("{}  {}", info.label, info.term) };
                 let g = layout_fit(ui.painter(), &name, font(s.look, 700, 12.0), if on { pal.text } else { pal.faint }, room, false);
                 let (nr, _) = ui.allocate_exact_size(vec2(room, 26.0), Sense::hover());
                 ui.painter().galley(pos2(nr.left(), nr.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-                if icon_button(ui, cx, ("fx-anim", &id), "key", animated, if animated { "Animated: moving a slider sets a key on this frame. Click to stop animating." } else { "Animate: change the settings over time with keys" }) {
+                if !shapes && icon_button(ui, cx, ("fx-anim", &id), "key", animated, if animated { "Animated: moving a slider sets a key on this frame. Click to stop animating." } else { "Animate: change the settings over time with keys" }) {
                     acts.push(Act::Animate(target.clone(), id.clone(), !animated));
                 }
                 let more = icon_button(ui, cx, ("fx-more", &id), "more", self.menu.as_ref().is_some_and(|m| m.0 == id), "More: move up or down, reset, remove");
@@ -387,6 +432,12 @@ impl EffectsPanel {
             let hub = self.hub.clone();
             let store = cx.store.clone();
             let mut st = store.borrow_mut();
+            if let Some(edit) = shape_edit(&a) {
+                if let Err(why) = shapes::run(&mut st, &hub.choices, &edit) {
+                    hub.asks.toast(why, crate::app::ask::ToastOpts::default());
+                }
+                continue;
+            }
             match a {
                 Act::Add(t, kind) => drop(hub.run(&mut st, |o| o.add_effect(t.as_target(), kind))),
                 Act::Remove(t, id) => drop(hub.run(&mut st, |o| o.remove_effect(t.as_target(), &id))),
@@ -399,6 +450,7 @@ impl EffectsPanel {
                 Act::ResetAll(t) => drop(hub.run(&mut st, |o| o.reset_look(t.as_target()))),
                 Act::Opacity(Tgt::Layer(id), v) => drop(hub.run_say(&mut st, |o| o.set_layer_opacity(&id, v))),
                 Act::Opacity(Tgt::Folder(id), v) => drop(hub.run(&mut st, |o| o.set_folder_opacity(&id, v))),
+                Act::Opacity(Tgt::Shapes, _) => {}
                 Act::Blend(t, mode) => drop(hub.run(&mut st, |o| o.set_blend(t.as_target(), &mode))),
                 Act::MaskOn(id, on) => drop(hub.run(&mut st, |o| o.set_mask_on(&id, on))),
                 Act::SetMask(id, mode) => drop(hub.run(&mut st, |o| o.set_mask(&id, mode))),
@@ -406,6 +458,21 @@ impl EffectsPanel {
             }
         }
     }
+}
+
+/// An action on the picked shapes, as the change to make; None for an action on a layer or a folder.
+fn shape_edit(a: &Act) -> Option<shapes::ShapeEdit> {
+    use shapes::ShapeEdit as E;
+    Some(match a {
+        Act::Add(Tgt::Shapes, kind) => E::Add((*kind).to_string()),
+        Act::Remove(Tgt::Shapes, id) => E::Remove(id.clone()),
+        Act::Move(Tgt::Shapes, id, dir) => E::Move(id.clone(), *dir),
+        Act::On(Tgt::Shapes, id, on) => E::On(id.clone(), *on),
+        Act::Value(Tgt::Shapes, id, key, v) => E::Value(id.clone(), key.clone(), v.clone()),
+        Act::Reset(Tgt::Shapes, id) => E::Reset(id.clone()),
+        Act::ResetAll(Tgt::Shapes) => E::Clear,
+        _ => return None,
+    })
 }
 
 impl Skin<'_> {
