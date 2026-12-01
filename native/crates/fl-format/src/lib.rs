@@ -9,6 +9,7 @@ pub mod types;
 pub mod blobs;
 pub mod load;
 pub mod save;
+pub mod reuse;
 pub mod patch;
 pub mod history;
 pub mod variations;

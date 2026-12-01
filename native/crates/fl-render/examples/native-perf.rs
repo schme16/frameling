@@ -171,6 +171,9 @@ fn main() -> anyhow::Result<()> {
             format!("{} KiB", out.len() / 1024)
         });
     }
+    if what == "save-again" {
+        save_again(doc, blobs, runs.min(3));
+    }
     // The editor's view: a 860 x 578 canvas, the page fitted.
     let z = (860.0 / w).min(578.0 / h);
     let view = View::window(860, 578, (w / 2.0, h / 2.0), z, 1.0);
@@ -244,4 +247,121 @@ fn main() -> anyhow::Result<()> {
         });
     }
     Ok(())
+}
+
+/// What a second save of the same drawing does after one small change, against a first save with nothing kept: each save's pack and
+/// zip timed on their own, the bytes made, and how much of it is the same bytes as the first save.
+/// `native-perf doc.frameling save-again [runs]`.
+fn save_again(doc: &Value, blobs: &fl_format::load::Blobs, runs: usize) {
+    use fl_format::reuse::SaveCache;
+    use fl_format::save::{files_to_save, zip_entries, SaveOptions, SavedEntry};
+    let opts = SaveOptions { preview: None, history: None };
+    let when = "2026-12-02T00:00:00.000Z";
+    let kib = |n: usize| format!("{:.0} KiB", n as f64 / 1024.0);
+    let cache = SaveCache::global();
+    let load = || std::fs::read_to_string("/proc/loadavg").unwrap_or_default().split(' ').next().unwrap_or("?").to_string();
+
+    // One small change: a point moved by one, or one pixel of one picture flipped.
+    let mut doc2 = doc.clone();
+    let mut blobs2 = blobs.clone();
+    let mut what = String::from("nothing found to change");
+    if let Some(drawings) = doc2.get_mut("drawings").and_then(Value::as_object_mut) {
+        for (id, d) in drawings.iter_mut() {
+            let key = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str).map(str::to_string);
+            if let Some(k) = key {
+                let mut b = blobs2.get(&k).cloned().unwrap_or_default();
+                if let Some(i) = (0..b.len() / 4).find(|i| b[i * 4 + 3] != 0) {
+                    b[i * 4] ^= 0x40;
+                    blobs2.insert(k, b);
+                    what = format!("one pixel of {id}");
+                    break;
+                }
+            } else if let Some(x) = first_x(d) {
+                *x = Value::from(x.as_f64().unwrap_or(0.0) + 1.0);
+                what = format!("one point of {id}");
+                break;
+            }
+        }
+    }
+    println!("  the change: {what}");
+
+    // Each round: forget everything kept, save (nothing kept), change, save again (what the first save kept).
+    let (mut p1, mut z1, mut p2, mut z2) = (vec![], vec![], vec![], vec![]);
+    let (mut c1, mut c2) = (vec![], vec![]);
+    let (mut first, mut second) = (Vec::new(), Vec::new());
+    let (mut zip1, mut zip2) = (Vec::new(), Vec::new());
+    let (mut a1, mut a2) = (0u64, 0u64);
+    let (mut held1, mut held2) = ((0, 0), (0, 0));
+    for _ in 0..runs {
+        cache.forget_all();
+        let (b0, t0, c0) = (BYTES.load(Ordering::Relaxed), Instant::now(), cpu());
+        first = files_to_save(doc, blobs, "perf", when, &opts).expect("pack");
+        p1.push(t0.elapsed().as_secs_f64() * 1000.0);
+        let t1 = Instant::now();
+        zip1 = zip_entries(&first, when).expect("zip");
+        z1.push(t1.elapsed().as_secs_f64() * 1000.0);
+        c1.push((cpu() - c0) * 1000.0);
+        a1 = BYTES.load(Ordering::Relaxed) - b0;
+        held1 = cache.held();
+        let (b0, t0, c0) = (BYTES.load(Ordering::Relaxed), Instant::now(), cpu());
+        second = files_to_save(&doc2, &blobs2, "perf", when, &opts).expect("pack");
+        p2.push(t0.elapsed().as_secs_f64() * 1000.0);
+        let t1 = Instant::now();
+        zip2 = zip_entries(&second, when).expect("zip");
+        z2.push(t1.elapsed().as_secs_f64() * 1000.0);
+        c2.push((cpu() - c0) * 1000.0);
+        a2 = BYTES.load(Ordering::Relaxed) - b0;
+        held2 = cache.held();
+    }
+    let (m_p1, m_z1, m_p2, m_z2) = (median(p1), median(z1), median(p2), median(z2));
+    println!("save 1 (nothing kept)        pack {m_p1:>8.1} ms  zip {m_z1:>8.1} ms  total {:>8.1} ms  cpu {:>8.1} ms  alloc MB {:>7.1}  file {}  load {}", m_p1 + m_z1, median(c1), a1 as f64 / 1048576.0, kib(zip1.len()), load());
+    println!("save 2 (after the change)    pack {m_p2:>8.1} ms  zip {m_z2:>8.1} ms  total {:>8.1} ms  cpu {:>8.1} ms  alloc MB {:>7.1}  file {}  load {}", m_p2 + m_z2, median(c2), a2 as f64 / 1048576.0, kib(zip2.len()), load());
+    println!(
+        "  kept after save 1: {} pictures, {} squeezed pieces; save 2 made {} new pictures and {} new pieces",
+        held1.0,
+        held1.1,
+        held2.0.saturating_sub(held1.0),
+        held2.1.saturating_sub(held1.1)
+    );
+
+    let (stored, squeezed): (Vec<&SavedEntry>, Vec<&SavedEntry>) = first.iter().partition(|e| e.stored);
+    let (sb, qb): (usize, usize) = (stored.iter().map(|e| e.bytes.len()).sum(), squeezed.iter().map(|e| e.bytes.len()).sum());
+    println!("  entries: {} kept as they are (PNGs, sounds) {}; {} squeezed {}", stored.len(), kib(sb), squeezed.len(), kib(qb));
+    let (mut same, mut same_bytes, mut diff, mut diff_bytes, mut same_squeezed_bytes) = (0, 0, 0, 0, 0);
+    let by_name: std::collections::HashMap<&str, &SavedEntry> = first.iter().map(|e| (e.name.as_str(), e)).collect();
+    for e in &second {
+        if by_name.get(e.name.as_str()).is_some_and(|f| f.bytes == e.bytes) {
+            same += 1;
+            same_bytes += e.bytes.len();
+            if !e.stored {
+                same_squeezed_bytes += e.bytes.len();
+            }
+        } else {
+            diff += 1;
+            diff_bytes += e.bytes.len();
+            println!("    changed: {} {}", e.name, kib(e.bytes.len()));
+        }
+    }
+    let total = same_bytes + diff_bytes;
+    println!(
+        "  second save against the first: {same} entries identical ({}, {:.1}% of the bytes made), {diff} changed ({}); {} of the identical bytes are squeezed entries",
+        kib(same_bytes),
+        same_bytes as f64 * 100.0 / total.max(1) as f64,
+        kib(diff_bytes),
+        kib(same_squeezed_bytes)
+    );
+}
+
+/// The first "x" number found anywhere under `v`.
+fn first_x(v: &mut Value) -> Option<&mut Value> {
+    match v {
+        Value::Object(o) => {
+            if o.get("x").is_some_and(Value::is_number) {
+                return o.get_mut("x");
+            }
+            o.values_mut().find_map(first_x)
+        }
+        Value::Array(a) => a.iter_mut().find_map(first_x),
+        _ => None,
+    }
 }

@@ -1,6 +1,6 @@
 //! Taking a copy of the open drawing so a worker can save it while the window keeps turning.
 //!
-//! A big drawing is a lot of memory to copy (the document as text-shaped data, and every pixel layer's bytes), and a copy made all
+//! A big drawing is a lot of memory to copy (the document as text-shaped data; the pixel layers are shared, not copied), and a copy made all
 //! at once in one frame would hold the window for as long as it takes. So the copy is made a slice at a time: each frame the job
 //! copies for about three milliseconds and hands the rest to the next frame. The drawing may change between frames, and a copy
 //! stitched from before and after would not be a drawing that ever existed, so the job looks at the store's `doc_version` each
@@ -28,8 +28,6 @@ pub fn slice_for(alone_for: f64) -> Duration {
 const SPLIT_OVER: usize = 96;
 /// How deep the splitting goes (the root is depth 0).
 const SPLIT_DEPTH: usize = 4;
-/// Pixel layers are copied in pieces of this many bytes, so one big layer does not take a frame whole.
-const CHUNK: usize = 2 * 1024 * 1024;
 
 /// The undo and redo steps, the way the store hands them out.
 pub type Steps = (Vec<Step>, Vec<Step>);
@@ -73,8 +71,6 @@ pub struct SnapJob {
     next_leaf: usize,
     keys: Vec<String>,
     next_key: usize,
-    /// The big blob being copied in pieces: its key, and the bytes so far.
-    partial: Option<(String, Vec<u8>)>,
     blobs: Blobs,
     slices: u32,
     worst: Duration,
@@ -152,7 +148,7 @@ impl SnapJob {
         let began = Instant::now();
         let frame = store.ui().frame;
         let version = store.doc_version;
-        let mut job = SnapJob { version, want_history, frame, skeleton: Value::Null, leaves: Vec::new(), next_leaf: 0, keys: Vec::new(), next_key: 0, partial: None, blobs: Blobs::new(), slices: 0, worst: Duration::ZERO, restarts, whole: None };
+        let mut job = SnapJob { version, want_history, frame, skeleton: Value::Null, leaves: Vec::new(), next_leaf: 0, keys: Vec::new(), next_key: 0, blobs: Blobs::new(), slices: 0, worst: Duration::ZERO, restarts, whole: None };
         // A tile open for editing: the saved drawing is the one around it with the tile put back in, which is made whole.
         if store.nested_tag().is_some() {
             job.whole = Some(Snapshot { doc: store.root_doc().into_owned(), blobs: store.blobs.clone(), steps: None, version, frame, slices: 1, worst_slice_ms: 0.0, restarts });
@@ -183,27 +179,15 @@ impl SnapJob {
             self.next_leaf += 1;
         }
         while self.next_leaf >= self.leaves.len() && t0.elapsed() < budget {
-            if let Some((key, mut bytes)) = self.partial.take() {
-                let src = &store.blobs[&key];
-                let end = (bytes.len() + CHUNK).min(src.len());
-                bytes.extend_from_slice(&src[bytes.len()..end]);
-                if bytes.len() == src.len() {
-                    self.blobs.insert(key, bytes);
-                } else {
-                    self.partial = Some((key, bytes));
-                }
-                continue;
-            }
             let Some(key) = self.keys.get(self.next_key).cloned() else { break };
             self.next_key += 1;
-            let src = &store.blobs[&key];
-            if src.len() > CHUNK {
-                self.partial = Some((key, Vec::with_capacity(src.len())));
-            } else {
-                self.blobs.insert(key, src.clone());
+            // A block is never changed once it is in the store (an edit makes a new one), so the copy holds the same block, not its bytes.
+            // That is also how a save knows a picture it made last time is still the right one.
+            if let Some(block) = store.blobs.get_shared(&key) {
+                self.blobs.insert(key, block.clone());
             }
         }
-        let finished = self.next_leaf >= self.leaves.len() && self.next_key >= self.keys.len() && self.partial.is_none();
+        let finished = self.next_leaf >= self.leaves.len() && self.next_key >= self.keys.len();
         if !finished {
             self.note(t0);
             return Progress::More;

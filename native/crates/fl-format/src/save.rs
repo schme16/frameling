@@ -7,15 +7,21 @@
 //! and pictures are their file bytes. Every step keeps the TypeScript's key order, so `doc.json` comes out as the same
 //! text today's Frameling would write for the same document.
 //!
+//! Two things are kept from one save to the next (`reuse.rs`): a pixel drawing's PNG, by the block it was made from, and the
+//! squeezed pieces of long entries like `doc.json`, by their bytes. Neither can give a different answer from a fresh save.
+//!
 //! Not ported yet (TODO):
-//! - The PNG and drawing-text caches: everything is written out afresh every time (what Save and Save As do anyway).
+//! - The drawing-text cache for autosave (the text of an unchanged vector drawing): see the board task `perf-save-reuse-option`.
 
 use serde_json::Value;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
+use std::sync::Arc;
+use rayon::prelude::*;
 
 use crate::json;
+use crate::reuse::{PixelPacked, SaveCache, Trimmed};
 use crate::load::js::*;
 use crate::load::{Blobs, FileProblem};
 use crate::variations::{alias_id, changed_rects, changes_of, closed_for_save, is_derived_drawing, recolour_pixels, union_rect, Block, MAX_DIFF_RECTS};
@@ -89,14 +95,19 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
     let root = root_doc(open);
     let (doc, reopen) = closed_for_save(&root);
     let mut files: Vec<SavedEntry> = Vec::new();
-    let add = |files: &mut Vec<SavedEntry>, name: String, bytes: Vec<u8>, stored: bool| {
+    // Where each entry is, by name, so a thousand pictures don't each look through the others.
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let add = |files: &mut Vec<SavedEntry>, index: &mut HashMap<String, usize>, name: String, bytes: Vec<u8>, stored: bool| {
         // A later entry of the same name replaces the earlier one, in its place (an object key set twice).
-        match files.iter_mut().find(|e| e.name == name) {
-            Some(e) => {
-                e.bytes = bytes;
-                e.stored = stored;
+        match index.get(&name) {
+            Some(&at) => {
+                files[at].bytes = bytes;
+                files[at].stored = stored;
             }
-            None => files.push(SavedEntry { name, bytes, stored }),
+            None => {
+                index.insert(name.clone(), files.len());
+                files.push(SavedEntry { name, bytes, stored });
+            }
         }
     };
 
@@ -105,10 +116,31 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
     let mut drawings = Obj::new();
     // A drawing a variation redrew is stored as what differs from its original's, when that is smaller.
     let diffs = variation_diffs(&doc, blobs, &mut files)?;
+    for (at, e) in files.iter().enumerate() {
+        index.entry(e.name.clone()).or_insert(at);
+    }
+    let skipped = |id: &str| is_derived_drawing(&doc, id) || diffs.contains_key(id);
+    // Every pixel drawing's picture and every vector drawing's packed shapes, worked out together on a few cores (and the pictures
+    // from what the last save kept), then used in order.
+    let generation = crate::reuse::begin_save();
+    let cache = SaveCache::global();
+    let mut prepared: HashMap<&str, Prepared> = {
+        let jobs: Vec<(&String, &Obj)> = obj(doc.get("drawings")).map(|ds| ds.iter().filter(|(id, _)| !skipped(id)).filter_map(|(id, d)| Some((id, d.as_object()?))).collect()).unwrap_or_default();
+        let tileset = doc.get("tileset");
+        crate::reuse::in_pool(|| {
+            jobs.par_iter()
+                .filter_map(|&(id, d)| match string(d.get("kind")) {
+                    Some("pixel") => Some((id.as_str(), Prepared::Pixel(pack_pixel_drawing(d, blobs, tile_frames.contains(id), tileset, cache, generation)))),
+                    Some("vector") => Some((id.as_str(), Prepared::Vector(pack_vector_drawing(d)))),
+                    _ => None,
+                })
+                .collect()
+        })
+    };
     if let Some(ds) = obj(doc.get("drawings")) {
         for (id, d) in ds {
             // A variation's drawings that are worked out from its original are not stored.
-            if is_derived_drawing(&doc, id) || diffs.contains_key(id) {
+            if skipped(id) {
                 continue;
             }
             let Some(d) = d.as_object() else {
@@ -117,50 +149,33 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
             };
             match string(d.get("kind")) {
                 Some("pixel") => {
-                    let whole = tile_frames.contains(id);
-                    let pixels = blob_of(d.get("pixels"), blobs).unwrap_or(&[]);
-                    let t = if whole { whole_tile_frame(d, pixels, doc.get("tileset")) } else { trimmed_drawing(d, pixels) };
-                    let (mut t, px) = t;
-                    if num(t.get("width"), 0.0) < 1.0 || num(t.get("height"), 0.0) < 1.0 {
+                    let picture = match prepared.remove(id.as_str()) {
+                        Some(Prepared::Pixel(done)) => done?,
+                        _ => pack_pixel_drawing(d, blobs, tile_frames.contains(id), doc.get("tileset"), cache, generation)?,
+                    };
+                    let PixelOut { mut t, png } = picture;
+                    let Some(png) = png else {
                         // Nothing painted: no picture entry at all.
                         t.insert("width".into(), n(0.0));
                         t.insert("height".into(), n(0.0));
                         t.insert("pixels".into(), Value::String(String::new()));
                         drawings.insert(id.clone(), Value::Object(t));
                         continue;
-                    }
+                    };
                     let mut name = format!("pixels/{}.png", safe_name(id));
                     while used.contains(&name) {
                         name = format!("{}_.png", &name[..name.len() - 4]);
                     }
                     used.insert(name.clone());
-                    let (w, h) = (num(t.get("width"), 0.0) as u32, num(t.get("height"), 0.0) as u32);
-                    add(&mut files, name.clone(), encode_png(w, h, &px)?, true);
+                    add(&mut files, &mut index, name.clone(), png, true);
                     t.insert("pixels".into(), Value::String(name));
                     drawings.insert(id.clone(), Value::Object(t));
                 }
                 Some("vector") => {
-                    // Points go in as flat numbers, with any shapes of a kind this build does not know put back where they were.
-                    // The drawing's other fields are copied in their order, with the shapes where the old ones were (or last).
-                    let shapes = Value::Array(shapes_for_save(d).iter().map(pack_shape).collect());
-                    let mut rest = Obj::new();
-                    let mut shapes = Some(shapes);
-                    for (k, v) in d {
-                        match k.as_str() {
-                            "kept" => {}
-                            "shapes" => {
-                                if let Some(sh) = shapes.take() {
-                                    rest.insert(k.clone(), sh);
-                                }
-                            }
-                            _ => {
-                                rest.insert(k.clone(), v.clone());
-                            }
-                        }
-                    }
-                    if let Some(sh) = shapes {
-                        rest.insert("shapes".into(), sh);
-                    }
+                    let rest = match prepared.remove(id.as_str()) {
+                        Some(Prepared::Vector(done)) => done,
+                        _ => pack_vector_drawing(d),
+                    };
                     drawings.insert(id.clone(), Value::Object(rest));
                 }
                 _ => {
@@ -180,23 +195,23 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
     if let Some(name) = doc.get("name") {
         manifest.insert("name".into(), name.clone());
     }
-    add(&mut files, "manifest.json".into(), json::to_vec_pretty(&Value::Object(manifest)).map_err(|_| not_saved())?, false);
+    add(&mut files, &mut index, "manifest.json".into(), json::to_vec_pretty(&Value::Object(manifest)).map_err(|_| not_saved())?, false);
     if let Some(p) = opts.preview.filter(|p| !p.is_empty()) {
-        add(&mut files, "preview.png".into(), p.to_vec(), true);
+        add(&mut files, &mut index, "preview.png".into(), p.to_vec(), true);
     }
 
     let mut packed: Vec<(String, Vec<u8>)> = Vec::new();
     let audio = pack_audio(doc.get("audio"), blobs, &mut packed);
     for (name, bytes) in packed.drain(..) {
-        add(&mut files, name, bytes, true);
+        add(&mut files, &mut index, name, bytes, true);
     }
     let pictures = pack_pictures(&doc, blobs, &mut packed);
     for (name, bytes) in packed.drain(..) {
-        add(&mut files, name, bytes, true);
+        add(&mut files, &mut index, name, bytes, true);
     }
     let boards = pack_artboards(&doc, blobs, &mut packed, &diffs);
     for (name, bytes) in packed.drain(..) {
-        add(&mut files, name, bytes, true);
+        add(&mut files, &mut index, name, bytes, true);
     }
 
     // `{ ...doc, version, drawings, audio, pictures, ...packArtboards(...) }`: a key the document has keeps its place,
@@ -220,12 +235,13 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
     }
     if let Some(h) = opts.history.and_then(|h| crate::history::encode_history(h, blobs, crate::history::FILE_HISTORY_BYTES)) {
         for (name, bytes) in h.files {
-            add(&mut files, name, bytes, false);
+            add(&mut files, &mut index, name, bytes, false);
         }
         report.history = Some(HistoryReport { kept_undo: h.kept_undo, kept_redo: h.kept_redo, dropped: h.dropped });
         out.insert("history".into(), h.note);
     }
-    add(&mut files, "doc.json".into(), json::to_vec(&Value::Object(out)).map_err(|_| not_saved())?, false);
+    add(&mut files, &mut index, "doc.json".into(), doc_text(&out).map_err(|_| not_saved())?, false);
+    cache.end_save(generation);
     Ok((files, report))
 }
 
@@ -345,24 +361,148 @@ fn whole_tile_frame(d: &Obj, pixels: &[u8], tileset: Option<&Value>) -> (Obj, Ve
     (out, out_px)
 }
 
-/// `trimmedDrawing`: the drawing cut down to its painted part, with its pixels.
-fn trimmed_drawing(d: &Obj, pixels: &[u8]) -> (Obj, Vec<u8>) {
+/// What one drawing was made into ahead of the loop that puts the drawings in order.
+enum Prepared {
+    Pixel(Result<PixelOut, FileProblem>),
+    Vector(Obj),
+}
+
+/// A vector drawing as it is saved: points as flat numbers, with any shapes of a kind this build does not know put back where they
+/// were. The drawing's other fields are copied in their order, with the shapes where the old ones were (or last).
+fn pack_vector_drawing(d: &Obj) -> Obj {
+    let shapes = Value::Array(shapes_for_save(d).iter().map(pack_shape).collect());
+    let mut rest = Obj::new();
+    let mut shapes = Some(shapes);
+    for (k, v) in d {
+        match k.as_str() {
+            "kept" => {}
+            "shapes" => {
+                if let Some(sh) = shapes.take() {
+                    rest.insert(k.clone(), sh);
+                }
+            }
+            _ => {
+                rest.insert(k.clone(), v.clone());
+            }
+        }
+    }
+    if let Some(sh) = shapes {
+        rest.insert("shapes".into(), sh);
+    }
+    rest
+}
+
+/// `JSON.stringify(out)`, with the drawings (nearly all of the text) written in stretches on a few cores at once. Each value is written by
+/// the same writer and joined with the same commas and colons, so the bytes are the ones a single pass would make.
+fn doc_text(out: &Obj) -> serde_json::Result<Vec<u8>> {
+    const STRETCH: usize = 64;
+    let mut bytes = Vec::with_capacity(1 << 16);
+    bytes.push(b'{');
+    for (i, (k, v)) in out.iter().enumerate() {
+        if i > 0 {
+            bytes.push(b',');
+        }
+        bytes.extend(json::to_vec(k.as_str())?);
+        bytes.push(b':');
+        match v {
+            Value::Object(ds) if k == "drawings" && ds.len() > STRETCH => {
+                let entries: Vec<(&String, &Value)> = ds.iter().collect();
+                let stretches: Vec<Vec<u8>> = crate::reuse::in_pool(|| {
+                    entries
+                        .par_chunks(STRETCH)
+                        .map(|chunk| -> serde_json::Result<Vec<u8>> {
+                            let mut b = Vec::with_capacity(1 << 14);
+                            for (j, (id, d)) in chunk.iter().enumerate() {
+                                if j > 0 {
+                                    b.push(b',');
+                                }
+                                b.extend(json::to_vec(id.as_str())?);
+                                b.push(b':');
+                                b.extend(json::to_vec(*d)?);
+                            }
+                            Ok(b)
+                        })
+                        .collect::<serde_json::Result<Vec<_>>>()
+                })?;
+                bytes.push(b'{');
+                for (j, st) in stretches.iter().enumerate() {
+                    if j > 0 {
+                        bytes.push(b',');
+                    }
+                    bytes.extend_from_slice(st);
+                }
+                bytes.push(b'}');
+            }
+            _ => bytes.extend(json::to_vec(v)?),
+        }
+    }
+    bytes.push(b'}');
+    Ok(bytes)
+}
+
+/// One pixel drawing as it is saved: its fields (the box trimmed to the painted part) and its PNG (None when nothing is painted).
+struct PixelOut {
+    t: Obj,
+    png: Option<Vec<u8>>,
+}
+
+/// `trimmedDrawing` and the PNG: the drawing cut down to its painted part, and that part as a picture. A block that was cut
+/// the same way before is not cut and encoded again (see `reuse.rs`).
+fn pack_pixel_drawing(d: &Obj, blobs: &Blobs, whole: bool, tileset: Option<&Value>, cache: &SaveCache, generation: u64) -> Result<PixelOut, FileProblem> {
+    let shared = obj(d.get("pixels")).and_then(|o| string(o.get("$blob"))).and_then(|key| blobs.get_shared(key));
+    let pixels: &[u8] = shared.map_or(&[], |b| b.as_slice());
+    if whole {
+        let (t, px) = whole_tile_frame(d, pixels, tileset);
+        let (w, h) = (num(t.get("width"), 0.0), num(t.get("height"), 0.0));
+        let png = if w < 1.0 || h < 1.0 { None } else { Some(encode_png(w as u32, h as u32, &px)?) };
+        return Ok(PixelOut { t, png });
+    }
+    let geometry = [num(d.get("width"), 0.0), num(d.get("height"), 0.0), num(d.get("x"), 0.0), num(d.get("y"), 0.0)];
+    if let Some(hit) = shared.and_then(|b| cache.pixel_get(b, geometry, generation)) {
+        return Ok(apply_packed(d, &hit));
+    }
+    let packed = Arc::new(pack_pixels(d, pixels)?);
+    if let Some(b) = shared {
+        cache.pixel_put(b, geometry, packed.clone(), generation);
+    }
+    Ok(apply_packed(d, &packed))
+}
+
+/// The drawing with its box as it was trimmed.
+fn apply_packed(d: &Obj, p: &PixelPacked) -> PixelOut {
+    let mut t = d.clone();
+    if let Some(c) = &p.trimmed {
+        t.insert("width".into(), n(c.width));
+        t.insert("height".into(), n(c.height));
+        t.insert("pixels".into(), Value::Null);
+        put(&mut t, "x", c.x.map(n));
+        put(&mut t, "y", c.y.map(n));
+    }
+    PixelOut { t, png: p.png.clone() }
+}
+
+/// Cut a drawing's pixels to the painted part and encode it.
+fn pack_pixels(d: &Obj, pixels: &[u8]) -> Result<PixelPacked, FileProblem> {
+    use crate::load::img::{crop_pixels, painted_bounds};
     let (w, h) = (num(d.get("width"), 0.0), num(d.get("height"), 0.0));
     let (ox, oy) = (num(d.get("x"), 0.0), num(d.get("y"), 0.0));
-    if w < 0.0 || h < 0.0 || w.fract() != 0.0 || h.fract() != 0.0 || pixels.len() as f64 != w * h * 4.0 {
-        return (d.clone(), pixels.to_vec());
+    let mut trimmed = None;
+    let mut cut: Option<Vec<u8>> = None;
+    if !(w < 0.0 || h < 0.0 || w.fract() != 0.0 || h.fract() != 0.0 || pixels.len() as f64 != w * h * 4.0) {
+        let (wu, hu) = (w as usize, h as usize);
+        let (tx, ty, tw, th, crop) = match painted_bounds(pixels, wu, hu) {
+            None => (0, 0, 0, 0, Some(Vec::new())),
+            Some(b) if b.2 == wu && b.3 == hu => (ox as i64, oy as i64, wu, hu, None),
+            Some(b) => (ox as i64 + b.0 as i64, oy as i64 + b.1 as i64, b.2, b.3, Some(crop_pixels(pixels, wu, b))),
+        };
+        if !(tw as f64 == w && th as f64 == h && tx as f64 == ox && ty as f64 == oy) {
+            trimmed = Some(Trimmed { width: tw as f64, height: th as f64, x: (tx != 0).then_some(tx as f64), y: (ty != 0).then_some(ty as f64) });
+            cut = crop;
+        }
     }
-    let (tx, ty, tw, th, px) = crate::load::img::trim_pixels(pixels, w as usize, h as usize, ox as i64, oy as i64);
-    if tw as f64 == w && th as f64 == h && tx as f64 == ox && ty as f64 == oy {
-        return (d.clone(), pixels.to_vec());
-    }
-    let mut out = d.clone();
-    out.insert("width".into(), n(tw as f64));
-    out.insert("height".into(), n(th as f64));
-    out.insert("pixels".into(), Value::Null);
-    put(&mut out, "x", (tx != 0).then(|| n(tx as f64)));
-    put(&mut out, "y", (ty != 0).then(|| n(ty as f64)));
-    (out, px)
+    let (fw, fh) = trimmed.as_ref().map_or((w, h), |c| (c.width, c.height));
+    let png = if fw < 1.0 || fh < 1.0 { None } else { Some(encode_png(fw as u32, fh as u32, cut.as_deref().unwrap_or(pixels))?) };
+    Ok(PixelPacked { trimmed, png })
 }
 
 fn encode_png(w: u32, h: u32, rgba: &[u8]) -> Result<Vec<u8>, FileProblem> {
@@ -873,8 +1013,26 @@ fn zip_time(iso: &str) -> zip::DateTime {
 }
 
 pub fn zip_entries(entries: &[SavedEntry], created: &str) -> Result<Vec<u8>, FileProblem> {
-    use zip::write::SimpleFileOptions;
+    use crate::reuse::{squeezed_part, stored_part, write_zip, Part};
     let when = zip_time(created);
+    let cache = SaveCache::global();
+    let generation = crate::reuse::begin_save();
+    // Every entry on every core; a long one is squeezed in pieces, and the pieces seen last time are not squeezed again.
+    let parts: Result<Vec<Part>, std::io::Error> = crate::reuse::in_pool(|| {
+        entries.par_iter().map(|e| if e.stored { Ok(stored_part(&e.name, &e.bytes)) } else { squeezed_part(cache, &e.name, &e.bytes, generation) }).collect()
+    });
+    let parts = parts.map_err(|_| not_saved())?;
+    let zip = write_zip(&parts, (when.timepart(), when.datepart()));
+    cache.end_save(generation);
+    match zip {
+        Some(z) => Ok(z),
+        None => zip_entries_plain(entries, when),
+    }
+}
+
+/// The long way, with the zip crate: for a file that needs Zip64.
+fn zip_entries_plain(entries: &[SavedEntry], when: zip::DateTime) -> Result<Vec<u8>, FileProblem> {
+    use zip::write::SimpleFileOptions;
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for e in entries {
         let opts = if e.stored {
@@ -917,6 +1075,117 @@ mod tests {
         let mut px = vec![0u8; 4 * 4 * 4];
         px[(1 * 4 + 2) * 4..(1 * 4 + 2) * 4 + 4].copy_from_slice(&[255, 0, 0, 255]);
         px
+    }
+
+    /// A document of `n` pixel drawings (some trimmed, one blank, one the whole box) and its pixel blocks.
+    fn pixel_doc(n: usize) -> (Value, Blobs) {
+        let mut drawings = serde_json::Map::new();
+        let mut blobs = Blobs::new();
+        for i in 0..n {
+            let id = format!("p{i}");
+            let mut px = vec![0u8; 8 * 8 * 4];
+            match i % 3 {
+                0 => px[(((i % 5) + 1) * 8 + (i % 4)) * 4..][..4].copy_from_slice(&[200, 10, i as u8, 255]),
+                1 => px.chunks_mut(4).enumerate().for_each(|(k, c)| c.copy_from_slice(&[k as u8, i as u8, 7, 255])),
+                _ => {}
+            }
+            drawings.insert(id.clone(), json!({"id": id, "kind": "pixel", "x": i as i64 - 2, "width": 8, "height": 8, "pixels": {"$blob": format!("drawing:{id}")}}));
+            blobs.insert(format!("drawing:{id}"), px);
+        }
+        (doc_with(Value::Object(drawings), json!({})), blobs)
+    }
+
+    #[test]
+    fn a_picture_kept_from_the_last_save_is_the_one_a_fresh_save_would_make() {
+        let (doc, blobs) = pixel_doc(30);
+        let first = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        // The same blocks again: every picture comes from the cache.
+        let again = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        // The same pixels in new blocks: every picture is made afresh.
+        let mut fresh = Blobs::new();
+        for (k, v) in blobs.iter() {
+            fresh.insert(k.clone(), v.clone());
+        }
+        let made = files_to_save(&doc, &fresh, "t", WHEN, &SaveOptions::default()).unwrap();
+        let view = |f: &[SavedEntry]| f.iter().map(|e| (e.name.clone(), e.bytes.clone(), e.stored)).collect::<Vec<_>>();
+        assert_eq!(view(&first), view(&again));
+        assert_eq!(view(&first), view(&made));
+        assert!(first.iter().filter(|e| e.name.ends_with(".png")).count() >= 20);
+    }
+
+    #[test]
+    fn a_change_to_one_picture_changes_only_that_picture() {
+        let (doc, mut blobs) = pixel_doc(30);
+        let first = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let mut px = blobs.get("drawing:p4").unwrap().clone();
+        px[(5 * 8 + 5) * 4..][..4].copy_from_slice(&[1, 2, 3, 255]);
+        blobs.insert("drawing:p4".to_string(), px);
+        let second = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let changed: Vec<&str> = second.iter().filter(|e| first.iter().find(|f| f.name == e.name).is_none_or(|f| f.bytes != e.bytes)).map(|e| e.name.as_str()).collect();
+        assert_eq!(changed, ["pixels/p4.png"]);
+        let back = load_file(&zip_entries(&second, WHEN).unwrap()).unwrap();
+        assert_eq!(&back.blobs["drawing:p4"][(5 * 8 + 5) * 4..][..4], &[1, 2, 3, 255]);
+    }
+
+    #[test]
+    fn a_picture_is_not_kept_for_another_size_or_place() {
+        let (mut doc, blobs) = pixel_doc(3);
+        let a = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        doc["drawings"]["p0"]["x"] = json!(40);
+        let b = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let text = |f: &[SavedEntry]| String::from_utf8(f.iter().find(|e| e.name == "doc.json").unwrap().bytes.clone()).unwrap();
+        assert_ne!(text(&a), text(&b));
+        assert!(text(&b).contains("\"x\":40"), "{}", text(&b));
+    }
+
+    #[test]
+    fn many_entries_keep_their_order_and_their_names() {
+        let (doc, blobs) = pixel_doc(600);
+        let files = files_to_save(&doc, &blobs, "t", WHEN, &SaveOptions::default()).unwrap();
+        let pngs: Vec<&str> = files.iter().filter(|e| e.name.starts_with("pixels/")).map(|e| e.name.as_str()).collect();
+        let mut want: Vec<String> = (0..600).filter(|i| i % 3 != 2).map(|i| format!("pixels/p{i}.png")).collect();
+        want.sort_by_key(|n| n[8..n.len() - 4].parse::<usize>().unwrap());
+        assert_eq!(pngs, want);
+        let zipped = zip_entries(&files, WHEN).unwrap();
+        assert_eq!(zip::ZipArchive::new(std::io::Cursor::new(&zipped)).unwrap().len(), files.len());
+        assert!(load_file(&zipped).is_ok());
+    }
+
+    #[test]
+    fn a_long_document_is_squeezed_in_pieces_and_opens_as_the_same_document() {
+        // About 3 MB of text, so doc.json goes in many pieces.
+        let mut drawings = serde_json::Map::new();
+        for i in 0..2500 {
+            let shapes: Vec<Value> = (0..4).map(|s| json!({"id": format!("s{i}_{s}"), "type": "stroke", "color": "#1d1b26", "opacity": 1, "brush": {"size": 6, "thinning": 0.6}, "points": (0..24).map(|k| json!({"x": k as f64 * 5.5 + i as f64, "y": (k * s) as f64 * 1.25, "p": 0.5})).collect::<Vec<_>>()})).collect();
+            drawings.insert(format!("v{i}"), json!({"id": format!("v{i}"), "kind": "vector", "shapes": shapes}));
+        }
+        let doc = doc_with(Value::Object(drawings), json!({"layers": []}));
+        let files = files_to_save(&doc, &Blobs::new(), "t", WHEN, &SaveOptions::default()).unwrap();
+        let text = files.iter().find(|e| e.name == "doc.json").unwrap().bytes.len();
+        assert!(text > 1_000_000, "{text} bytes of text");
+        // Written in stretches on several cores, it is the text a single pass writes.
+        let one_pass: Value = serde_json::from_slice(&files.iter().find(|e| e.name == "doc.json").unwrap().bytes).unwrap();
+        assert!(json::to_vec(&one_pass).unwrap() == files.iter().find(|e| e.name == "doc.json").unwrap().bytes);
+        assert!(crate::reuse::piece_count(&files.iter().find(|e| e.name == "doc.json").unwrap().bytes) > 2);
+        let zipped = zip_entries(&files, WHEN).unwrap();
+        // Today's reader, and the zip crate's own check of every entry's CRC.
+        let mut z = zip::ZipArchive::new(std::io::Cursor::new(&zipped)).unwrap();
+        for i in 0..z.len() {
+            let mut buf = Vec::new();
+            std::io::copy(&mut z.by_index(i).unwrap(), &mut buf).unwrap();
+            assert_eq!(buf, files[i].bytes, "{}", files[i].name);
+        }
+        let back = load_file(&zipped).unwrap();
+        let again = load_file(&zip_entries(&files_to_save(&back.doc, &back.blobs, "t", WHEN, &SaveOptions::default()).unwrap(), WHEN).unwrap()).unwrap();
+        assert_eq!(back.doc, again.doc);
+        // And the pieces make a file about as small as one squeeze of the whole.
+        let whole = {
+            use std::io::Write as _;
+            let mut e = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::new(6));
+            e.write_all(&files.iter().find(|e| e.name == "doc.json").unwrap().bytes).unwrap();
+            e.finish().unwrap().len()
+        };
+        assert!(zipped.len() < whole * 103 / 100 + 2000, "{} against {whole}", zipped.len());
     }
 
     #[test]
