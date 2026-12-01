@@ -15,6 +15,7 @@ pub mod registry;
 pub mod select;
 pub mod settle;
 pub mod store;
+pub mod tl;
 pub mod variations;
 
 pub mod camera;
@@ -30,6 +31,7 @@ pub mod shape_geom;
 pub mod shape_kinds;
 pub mod shape_tween;
 pub mod shared_layers;
+pub mod shared_drawings;
 pub mod symbols;
 pub mod trim_tween;
 pub mod tween_cut;

@@ -10,15 +10,25 @@
 //! tweens, holds and the play range. Editing (moving keys, stretching holds, layer changes) comes with phase 5.
 
 pub mod clip_layout;
+pub mod edit;
 pub mod fit_height;
 pub mod geometry;
+pub mod drag;
 pub mod grid;
+pub mod grid_edit;
 pub mod header;
 pub mod header_fold;
+pub mod grid_menus;
+pub mod hit;
 pub mod layer_extras;
+pub mod layer_marks;
+pub mod layer_menu;
+pub mod layer_parts;
+pub mod layer_ui;
 pub mod layers;
 pub mod layout;
 pub mod matters;
+pub mod name_box;
 pub mod piece_row;
 pub mod range;
 pub mod rows;
@@ -27,9 +37,16 @@ pub mod slots;
 pub mod state;
 pub mod style;
 pub mod tracks;
+pub mod tween_offer;
 
 #[cfg(test)]
+mod grid_tests;
+#[cfg(test)]
 mod header_widths;
+#[cfg(test)]
+mod layer_tests;
+#[cfg(test)]
+mod perf_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -76,12 +93,59 @@ struct Cache {
     layout: Layout,
     shared: BTreeMap<String, shared::DrawingUse>,
     content_end: f64,
+    /// Each layer's property rows, kept so a change to one layer only works that layer out again.
+    tracks: Vec<Vec<tracks::Track>>,
+    layer_ids: Vec<String>,
+    doc_version: u64,
+    loads: u64,
+}
+
+/// What one change to the document touched, read off its patches: the layers whose property rows have to be worked out again,
+/// and whether the drawings shown in more than one place can have changed. None when the change is too wide to tell (a layer
+/// added, moved or removed, a symbol, a folder...): then everything is worked out again.
+fn touched(doc: &Value, patches: &[fl_format::patch::Patch]) -> Option<(Vec<usize>, bool)> {
+    let layers = list(doc, "layers");
+    let mut dirty: Vec<usize> = Vec::new();
+    let mut shared = false;
+    for p in patches {
+        let first = match p.path.first()? {
+            fl_format::patch::Seg::Key(k) => k.as_str(),
+            _ => return None,
+        };
+        match first {
+            "layers" => {
+                let i = p.path.get(1)?.index()?;
+                if p.path.len() < 3 || i >= layers.len() {
+                    return None;
+                }
+                if p.path[2].is_key("cels") {
+                    shared = true;
+                }
+                if !dirty.contains(&i) {
+                    dirty.push(i);
+                }
+            }
+            "drawings" => {
+                let id = p.path.get(1)?.as_key();
+                for (i, l) in layers.iter().enumerate() {
+                    if !dirty.contains(&i) && list(l, "cels").iter().any(|c| s(c, "drawingId") == Some(id.as_str())) {
+                        dirty.push(i);
+                    }
+                }
+            }
+            "length" | "fps" | "markers" | "clips" | "inOut" | "name" | "swatches" | "background" => {}
+            _ => return None,
+        }
+    }
+    Some((dirty, shared))
 }
 
 #[derive(Clone, Debug)]
 enum Drag {
     Scrub,
     Pan { from: egui::Pos2, scroll: (f32, f32) },
+    /// An edit of the frames area (`grid_edit.rs` has what it is).
+    Edit,
     ScrollX { grab: f32 },
     ScrollY { grab: f32 },
 }
@@ -122,6 +186,14 @@ pub struct TimelinePanel {
     pub stats: Stats,
     /// How many px of layers are below the fold (what "Fit layers" grows the zone by).
     pub hidden_h: f64,
+    /// What editing needs besides the document (see `edit`). None in the tests that only look.
+    pub hub: Option<Rc<edit::Hub>>,
+    /// The layer column's own state (menus, drags, name boxes).
+    side: layer_ui::SideState,
+    /// The look as the settings last had it, so a change from either side (the panel's button or Preferences) is told from the other.
+    pub clean_synced: bool,
+    /// What the frames area is editing with the pointer, and its menu and name box.
+    pub ge: grid_edit::GridEdit,
 }
 
 impl Default for TimelinePanel {
@@ -132,7 +204,7 @@ impl Default for TimelinePanel {
 
 impl TimelinePanel {
     pub fn new() -> TimelinePanel {
-        TimelinePanel { tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0 }
+        TimelinePanel { ge: Default::default(), tl: TlState::default(), clean: false, scroll: (0.0, 0.0), cache: None, header: HeaderState::default(), drag: None, pop: Pop::None, shared: Rc::new(Shared::default()), grid_w: 800.0, last_frame: -1.0, space_held: false, stats: Stats::default(), hidden_h: 0.0, hub: None, side: Default::default(), clean_synced: false }
     }
 
     /// Hands the timeline's commands (the ones that only move the view) to the shell's table. The handlers leave a note for the
@@ -147,6 +219,29 @@ impl TimelinePanel {
         let (a, b) = (sh.clone(), sh.clone());
         commands.register("view.cleanTimeline", Handler::new(push(Act::ToggleClean, &sh)).checked(move || a.clean.get()));
         commands.register("timeline.toggleProperties", Handler::new(push(Act::ToggleProps, &sh)).enabled(move || b.can_props.get()));
+    }
+
+    /// Hands the panel what editing needs (the remembered answers, the toasts, what was copied).
+    pub fn set_hub(&mut self, hub: Rc<edit::Hub>) {
+        self.hub = Some(hub);
+    }
+
+    /// Does what an edit asked of the panel's own state: pick or let go of keys, open a name box, pick a clip.
+    pub fn apply_wants(&mut self) {
+        let Some(hub) = self.hub.clone() else { return };
+        let w = std::mem::take(&mut *hub.wants.borrow_mut());
+        if w.clear_keys {
+            self.tl.clear_keys();
+        }
+        if let Some((refs, add)) = w.pick {
+            self.tl.pick_keys(refs, add);
+        }
+        if let Some(e) = w.edit {
+            self.tl.editing = Some(e);
+        }
+        if let Some(c) = w.clip {
+            self.tl.clip_id = c;
+        }
     }
 
     pub fn style(&self) -> Style {
@@ -187,9 +282,23 @@ impl TimelinePanel {
         let rows = timeline_rows(doc, &self.tl.shut);
         let layers = list(doc, "layers");
         let style = self.style();
-        let layout = build_layout(doc, &rows, style, &self.tl.open, &mut |i| tracks::layer_tracks(doc, &layers[i]));
+        let layer_ids: Vec<String> = layers.iter().map(|l| s_or_empty(l, "id").to_string()).collect();
+        // One change to the document, with the layers the same ones as before: only what it touched is worked out again.
+        let prev = self.cache.take();
+        let reuse = prev.as_ref().filter(|c| c.loads == store.loads && c.doc_version + 1 == store.doc_version && c.layer_ids == layer_ids).and_then(|c| touched(doc, store.last_patches()).map(|t| (c, t)));
+        let (tracks, shared) = match reuse {
+            Some((c, (dirty, shared_changed))) => {
+                let mut tr = c.tracks.clone();
+                for i in dirty {
+                    tr[i] = tracks::layer_tracks(doc, &layers[i]);
+                }
+                (tr, if shared_changed { shared::shared_drawings(doc) } else { c.shared.clone() })
+            }
+            None => ((0..layers.len()).map(|i| tracks::layer_tracks(doc, &layers[i])).collect(), shared::shared_drawings(doc)),
+        };
+        let layout = build_layout(doc, &rows, style, &self.tl.open, &mut |i| tracks[i].clone());
         let content_end = layers.iter().map(|l| list(l, "cels").last().map_or(0.0, |c| f(c, "start") + f(c, "length"))).fold(0.0, f64::max);
-        self.cache = Some(Cache { key, layout, shared: shared::shared_drawings(doc), content_end });
+        self.cache = Some(Cache { key, layout, shared, content_end, tracks, layer_ids, doc_version: store.doc_version, loads: store.loads });
         self.stats.rebuilds += 1;
         self.stats.rebuild_ms = self.stats.rebuild_ms.max(t0.elapsed().as_secs_f64() * 1000.0);
     }
@@ -316,7 +425,7 @@ impl TimelinePanel {
 
         // ---- the pointer: scrolling, zooming, pressing and dragging
         let ctx = ui.ctx().clone();
-        let hover = ctx.input(|i| i.pointer.hover_pos()).filter(|h| body.contains(*h) && self.pop == Pop::None);
+        let hover = ctx.input(|i| i.pointer.hover_pos()).filter(|h| body.contains(*h) && self.pop == Pop::None && !self.side.blocks());
         let over_grid = hover.is_some_and(|h| h.x >= grid_left);
         if let Some(h) = hover {
             let (zoom, scroll) = ctx.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
@@ -356,6 +465,8 @@ impl TimelinePanel {
         let ox = grid_left - self.scroll.0;
         let oy = rows_top - self.scroll.1;
         let (pressed, down, released, middle, shift, sp) = ctx.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.primary_released(), i.pointer.middle_down(), i.modifiers.shift, i.key_down(egui::Key::Space)));
+        let alt = ctx.input(|i| i.modifiers.alt);
+        let ggeo = grid_edit::Geo { ox: grid_left - self.scroll.0, oy: rows_top - self.scroll.1, top: body.top(), rows_grid: Rect::from_min_size(pos2(grid_left, rows_top), vec2(grid_w, view_h)), sizes, cw, detailed, length: doc_length };
         self.space_held = sp;
         let pos = ctx.input(|i| i.pointer.interact_pos());
         let active_id: Option<String> = store.ui().active_layer_id.clone().or_else(|| list(store.doc(), "layers").last().and_then(|l| s(l, "id")).map(str::to_string));
@@ -370,7 +481,7 @@ impl TimelinePanel {
         let thumb_x = thumb(max_x, grid_w, content_w, self.scroll.0, hbar_rect.width());
 
         if pressed {
-            if let Some(pt) = pos.filter(|p| body.contains(*p) && self.pop == Pop::None) {
+            if let Some(pt) = pos.filter(|p| body.contains(*p) && self.pop == Pop::None && !self.side.blocks()) {
                 if middle || (sp && over_grid) {
                     self.drag = Some(Drag::Pan { from: pt, scroll: self.scroll });
                 } else if max_y > 0.0 && vbar_rect.contains(pt) {
@@ -381,6 +492,8 @@ impl TimelinePanel {
                     let (t0, t1) = thumb_x;
                     let left = hbar_rect.left() + t0;
                     self.drag = Some(Drag::ScrollX { grab: if pt.x >= left && pt.x <= left + (t1 - t0) { pt.x - left } else { (t1 - t0) / 2.0 } });
+                } else if (pt.y < rows_top && pt.x >= grid_left || rows_grid.contains(pt)) && self.ge_press(env, ui, store, ggeo, pt, shift, alt) {
+                    // The frames area has taken it.
                 } else if ruler_rect.contains(pt) {
                     Self::go_to(store, frame_at(pt.x, true));
                     self.drag = Some(Drag::Scrub);
@@ -388,7 +501,7 @@ impl TimelinePanel {
                     self.press_row(store, pt.y - oy, frame_at(pt.x, true), shift);
                     self.drag = Some(Drag::Scrub);
                 } else if side_rows.contains(pt) {
-                    self.press_side(store, pt.x - body.left(), (pt.y - oy) as f64);
+                    self.press_side(store, layer_ui::Geo { origin: pos2(body.left(), oy), side_w, view: side_rows }, pt, ctx.input(|i| i.time));
                 }
             }
         } else if down {
@@ -396,6 +509,13 @@ impl TimelinePanel {
                 Some(Drag::Scrub) => {
                     if let Some(pt) = pos {
                         Self::go_to(store, frame_at(pt.x, true));
+                    }
+                }
+                Some(Drag::Edit) => {
+                    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                        self.ge_cancel();
+                    } else if let Some(pt) = pos {
+                        self.ge_drag(store, ggeo, pt, alt);
                     }
                 }
                 Some(Drag::Pan { from, scroll }) => {
@@ -421,8 +541,28 @@ impl TimelinePanel {
             }
         }
         if released || (!down && !pressed) {
+            if matches!(self.drag, Some(Drag::Edit)) {
+                if let Some(pt) = pos.or(hover) {
+                    self.ge_release(store, ggeo, pt, alt);
+                }
+                self.ge.edit = None;
+                self.ge.ghost = None;
+            }
             self.drag = None;
         }
+        // Double and right clicks in the frames area.
+        if let (Some(pt), false) = (hover.filter(|h| (h.y < rows_top && h.x >= grid_left) || rows_grid.contains(*h)), self.side.blocks()) {
+            let (dbl, ctx_click) = ctx.input(|i| (i.pointer.button_double_clicked(egui::PointerButton::Primary), i.pointer.button_clicked(egui::PointerButton::Secondary)));
+            if dbl {
+                self.ge_double(env, ui, store, ggeo, pt);
+            } else if ctx_click {
+                self.ge_context(store, ggeo, pt);
+            }
+        }
+
+        // The layer column: releases, drags, right-clicks, F2.
+        let side_geo = layer_ui::Geo { origin: pos2(body.left(), oy), side_w, view: side_rows };
+        self.side_pre(&ctx, store, side_geo, hover);
 
         // ---- the picture
         let cache = self.cache.as_ref().unwrap();
@@ -448,8 +588,8 @@ impl TimelinePanel {
         }
         // The layer column.
         let sp_ = ui.painter_at(side_rows);
-        let hover_y = hover.filter(|h| side_rows.contains(*h)).map(|h| (h.y - oy) as f64);
-        layers::paint_side(env, &sp_, &c, body.left(), oy, win, hover_y);
+        let side_hover = hover.filter(|h| side_rows.contains(*h));
+        layers::paint_side(env, &sp_, &c, body.left(), oy, win, &self.side_view(side_hover));
         // The top: the ruler, the markers and the clips, over the rows.
         let top_rect = Rect::from_min_size(pos2(grid_left, body.top()), vec2(grid_w, head_h));
         let tp = ui.painter_at(top_rect);
@@ -459,6 +599,7 @@ impl TimelinePanel {
             grid::paint_clips(env, &tp, &c, ox, body.top() + sizes.ruler_h + sizes.marks_h, top_rect.right(), self.tl.clip_id.as_deref());
         }
         grid::paint_playhead(env, &tp, &c, ox, body.top(), body.top() + head_h, body.top(), true);
+        self.ge_paint(env, &gp, &tp, store, ggeo);
         hbar(&tp, top_rect.left(), top_rect.right(), body.top() + head_h - 1.0, 1.0, pal.line);
         // The corner.
         let cp = ui.painter_at(corner);
@@ -466,13 +607,14 @@ impl TimelinePanel {
         let mut marked = Vec::new();
         for b in btns {
             let id = ui.scope_id().with(("tl-corner", b.id.as_str()));
-            let resp = ui.interact(b.rect, id, Sense::click()).on_hover_text(b.tip.clone());
-            if resp.clicked() {
+            let off = layers::corner_off(store.doc(), active_id.as_deref(), &b.id);
+            let resp = ui.interact(b.rect, id, if off.is_some() { Sense::hover() } else { Sense::click() }).on_hover_text(off.map_or_else(|| b.tip.clone(), str::to_string));
+            if resp.clicked() && !self.side.blocks() {
                 if let Some(cmd) = b.cmd {
                     env.requests.push(cmd.to_string());
                 }
             }
-            marked.push((b, resp.hovered(), resp.is_pointer_button_down_on(), false));
+            marked.push((b, resp.hovered(), resp.is_pointer_button_down_on(), off.is_some()));
         }
         layers::paint_corner(env, &cp, corner, &marked, list(store.doc(), "layers").len());
         // Scroll bars, only when there is somewhere to go.
@@ -484,6 +626,10 @@ impl TimelinePanel {
         }
         painter.line_segment([pos2(body.left(), body.top() + head_h - 0.5), pos2(body.left() + side_w, body.top() + head_h - 0.5)], Stroke::new(1.0, pal.line));
         let _ = Align2::CENTER_CENTER;
+        // What the layer column puts over the rows: tips, the drag, the name box, the menu.
+        self.side_post(ui, env, store, side_geo, hover.filter(|h| side_rows.contains(*h)));
+        let over_grid_area = hover.is_some_and(|h| h.x >= grid_left);
+        self.ge_post(ui, env, store, ggeo, over_grid_area);
     }
 
     /// A press in the grid's rows: pick the layer and the frame, or the key under it.
@@ -524,37 +670,6 @@ impl TimelinePanel {
                 }
                 Self::pick_layer(store, &id, Some(frame));
             }
-        }
-    }
-
-    /// A press in the layer column.
-    fn press_side(&mut self, store: &mut Store, x: f32, y: f64) {
-        let Some(cache) = self.cache.as_ref() else { return };
-        let doc = store.doc();
-        let layers = list(doc, "layers");
-        let sizes = Sizes::of(!self.clean);
-        let empty = BTreeSet::new();
-        let c = GridCtx { doc, ui: store.ui(), layout: &cache.layout, shared: &cache.shared, picked: &empty, cw: 1.0, from: 0.0, to: 0.0, detailed: !self.clean, sizes, active_id: None, total: 0.0, fps: 1.0, length: 1.0, clip: None };
-        match layers::hit(&c, x, y) {
-            Some(layers::SideHit::Layer { layer }) => {
-                let id = s_or_empty(&layers[layer], "id").to_string();
-                Self::pick_layer(store, &id, None);
-            }
-            Some(layers::SideHit::Twisty { layer }) => {
-                let id = s_or_empty(&layers[layer], "id").to_string();
-                self.tl.toggle_open(&id, None);
-            }
-            Some(layers::SideHit::Folder { id }) => self.tl.toggle_folder(&id, None),
-            Some(layers::SideHit::Prop { layer, track }) => {
-                let id = s_or_empty(&layers[layer], "id").to_string();
-                let refs: Vec<String> = cache.layout.rows.iter().find_map(|r| match &r.kind {
-                    RowKind::Prop { layer: l, track: t, .. } if *l == layer && t.id == track => Some(t.keys.iter().map(|k| k.r#ref.clone()).collect()),
-                    _ => None,
-                }).unwrap_or_default();
-                self.tl.pick_keys(refs, false);
-                Self::pick_layer(store, &id, None);
-            }
-            None => {}
         }
     }
 

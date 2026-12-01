@@ -1,0 +1,7 @@
+key-drag-<theme>-side-by-side.mp4: grabbing a key (the diamond on Face's second drawing) and dragging it three frames later, Electron on the left, native on the right; one undo step "Move a key" in both.
+hold-extend-<theme>-side-by-side.mp4: dragging the end of Hat's first drawing three frames longer so it holds longer and pushes the next one along; both apps tell it with the same "Moved the drawings after it later. Change" toast.
+layer-reorder-<theme>-side-by-side.mp4: dragging the Body layer to the top of the list; the native side moves it, Electron's side does not move because its HTML5 drag and drop does not start from the X test pointer (the behaviour in Electron is the reference, seen in a real run).
+key-drag-/hold-extend-/layer-reorder-<theme>-after.png: the last frame of each clip, cropped to the timeline, Electron then native.
+layer-menu-<theme>-side-by-side.png: the right-click menu on a layer's name, Electron then native (native greys Effects and blend: not in the native app yet).
+drawing-menu-<theme>-side-by-side.png: the right-click menu on a drawing's key, Electron then native.
+Made by native/scripts/timeline-edit-ab.sh <dark|light> brand/ab/native-tl-edit.

@@ -9,7 +9,7 @@
 mod build;
 pub(crate) mod img;
 pub mod js;
-mod read;
+pub mod read;
 mod shapes;
 pub mod variations;
 

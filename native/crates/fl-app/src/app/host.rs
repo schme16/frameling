@@ -40,6 +40,8 @@ struct Shot {
 }
 
 pub struct App {
+    /// What editing in the timeline needs besides the document (see `timeline::edit`).
+    hub: Rc<crate::app::timeline::edit::Hub>,
     /// Shared with the shell's command handlers, which ask it whether a command is on or ticked. Never borrowed across a frame.
     pub store: Rc<RefCell<Store>>,
     pub shell: Shell,
@@ -117,6 +119,10 @@ impl App {
         files.register(&mut shell);
         let timeline = Rc::new(RefCell::new(TimelinePanel::new()));
         timeline.borrow().register(&mut shell.commands);
+        // Editing in the timeline: the remembered answers and toasts it needs, and every edit command.
+        let hub = crate::app::timeline::edit::Hub::new(shell.prefs_win.choices.clone(), shell.asks.clone());
+        timeline.borrow_mut().set_hub(hub.clone());
+        crate::app::timeline::edit::commands::register(&mut shell.commands, &store, &timeline, &hub);
         let mut dock = Dock::new(&shell.registry, shell.dock_pref());
         dock.register_commands(&mut shell);
         // A part with a panel of its own plugs it in here, in place of the placeholder.
@@ -127,7 +133,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw: crate::app::draw::Draw::new(), live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw: crate::app::draw::Draw::new(), live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -385,6 +391,10 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.pen_frame(&ctx, frame);
         self.take_opened();
+        // What answers to questions left to do, and what edits asked of the timeline panel's own state.
+        self.timeline.borrow_mut().apply_wants();
+        self.canvas.clip_id = self.timeline.borrow().tl.clip_id.clone();
+        self.hub.run_pending(&mut self.store.borrow_mut());
         // A file dropped on the window opens.
         if let Some(path) = ctx.input(|i| i.raw.dropped_files.first().and_then(|f| Some(f.path().to_path_buf()))) {
             self.open(path, &ctx);
@@ -435,6 +445,20 @@ impl eframe::App for App {
             let t0 = std::time::Instant::now();
             self.dock.show(ui, &mut env, &mut centre);
             self.dock_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        }
+        // Clean timeline is a setting: the panel's button and Preferences both change it, and it is kept (a picture run with --clean is not).
+        if !self.args.clean {
+            let mut tlp = self.timeline.borrow_mut();
+            if tlp.clean != tlp.clean_synced {
+                self.shell.prefs.clean_timeline = tlp.clean;
+                self.shell.prefs_changed();
+            } else if self.shell.prefs.clean_timeline != tlp.clean {
+                tlp.clean = self.shell.prefs.clean_timeline;
+            }
+            tlp.clean_synced = tlp.clean;
+        }
+        for id in self.hub.take_commands() {
+            self.shell.request(&id);
         }
         let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
         self.shell.env.pointer_over_canvas = over;

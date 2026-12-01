@@ -24,3 +24,21 @@ pub fn layer_colour_name(layer: &Value) -> String {
     }
     s(layer, "kind").unwrap_or("vector").to_string()
 }
+
+/// The colour labels a layer can have, in the order today's menu lists them (`LAYER_LABELS`).
+pub const LAYER_LABELS: [&str; 8] = ["red", "orange", "yellow", "green", "teal", "blue", "purple", "pink"];
+
+/// A label in the words the menu uses (`LABEL_WORDS`).
+pub fn label_words(label: &str) -> &'static str {
+    match label {
+        "red" => "Red",
+        "orange" => "Orange",
+        "yellow" => "Yellow",
+        "green" => "Green",
+        "teal" => "Teal",
+        "blue" => "Blue",
+        "purple" => "Purple",
+        "pink" => "Pink",
+        _ => "None",
+    }
+}
