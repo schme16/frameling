@@ -18,6 +18,10 @@ pub fn apply(dock: &mut Dock) {
                 "float" => m.float_placement("layers", at.0, at.1, 360.0, 300.0),
                 "float2" => m.float_placement("preview", at.0 + 40.0, at.1 + 40.0, 320.0, 260.0),
                 "folded" => m.toggle_collapsed(Zone::Right, Some(true)),
+                "rail-float" => m.place_tools(ToolsPlace::Float, Some((at.0, at.1)), false),
+                "rail-top" => m.place_tools(ToolsPlace::Zone(Zone::Top), None, false),
+                "rail-bottom" => m.place_tools(ToolsPlace::Zone(Zone::Bottom), None, false),
+                "rail-right" => m.place_tools(ToolsPlace::Zone(Zone::Right), None, false),
                 "left" => {
                     m.move_panel("notes", Zone::Left, None);
                     m.move_panel("history", Zone::Left, None);
@@ -26,6 +30,10 @@ pub fn apply(dock: &mut Dock) {
             }
         }
         m.save_due = false;
+    }
+    // Put the panels back, with a window out: the dock asks what to do with the window.
+    if name.split('+').any(|n| n == "ask") {
+        dock.shared.pending.borrow_mut().push(super::menus::Act::PutBack);
     }
     let target = if name.contains("band") {
         Some(DropTarget::zone(Zone::Left))

@@ -118,12 +118,14 @@ pub struct Env {
     pub audience_on: bool,
     /// The pointer is over the drawing, which is where a bare Tab is a shortcut.
     pub pointer_over_canvas: bool,
+    /// A line you pull (a splitter, a window's grip) has the keyboard, so the arrows, Home, End and Enter are its own.
+    pub focus_moving: bool,
 }
 
 impl Default for Env {
     fn default() -> Env {
         // A new drawing is a still picture, which is what Frameling opens to.
-        Env { animated: false, layer_kind: None, audience_on: false, pointer_over_canvas: false }
+        Env { animated: false, layer_kind: None, audience_on: false, pointer_over_canvas: false, focus_moving: false }
     }
 }
 

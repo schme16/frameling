@@ -1,0 +1,6 @@
+Native dock, wave 4c: the tool rail, the Properties side and the Put-the-panels-back question. Electron on the left, native on the right, cosy look, dark and light.
+The native side shows the dock at 1400 x 900 on a hidden display (native/scripts/dock-shots.sh; the question is FRAMELING_DOCK_DEMO=float+ask); the Electron side is scripts/shoot.cjs (draw workspace, or a floated Preview and the Put the panels back command).
+
+rail-<theme>          the tool rail on the left: grip, Pixels | Vectors switch, group names with their "off" chips, buttons, the picked tool, corner marks on buttons with more behind them. Same sizes, spacing and colours; the native rail has no scroll bar showing.
+properties-<theme>    the right side as Properties and a labelled rail (the Right side setting, picked here by default). Native shows every section as a "Not in the native app yet" card, since the panels have no body yet and what makes a section relevant lives with the panel; the rail beside it matches.
+put-back-question-<theme>   the first-time question Put the panels back asks when a panel has its own window: two answer cards, remember tick, Answer all the usual way (first sheet only), Learn more, OK. The native backdrop is a plain dim (no blur).

@@ -15,6 +15,8 @@ pub struct Gaps {
     pub gap: f32,
     pub pad: f32,
     pub tab_h: f32,
+    /// What the right side's own rail takes across (the Properties style), or nothing for the tabs style.
+    pub right_rail: f32,
 }
 
 #[derive(Clone, Debug)]
@@ -26,6 +28,11 @@ pub struct Rects {
     pub canvas: Rect,
     /// The line to pull to change a zone's size.
     pub splitter: [Option<Rect>; 4],
+    /// Where a docked tool rail goes (None: it floats, or is not wanted).
+    pub rail: Option<Rect>,
+    /// The whole work area, and the middle column of it (what the tool rail's drop bands are measured on).
+    pub body: Rect,
+    pub centre: Rect,
 }
 
 impl Rects {
@@ -36,10 +43,17 @@ impl Rects {
 
 /// How much room a zone asks for across (width for the sides, height for the top and bottom): its size, or its rail when folded.
 fn wants(z: Zone, l: &Layout, folded: bool, g: &Gaps) -> f32 {
+    let rail = if z == Zone::Right { g.right_rail } else { 0.0 };
     if folded {
-        return if z.horizontal() { g.tab_h + 4.0 } else { RAIL };
+        return if z.horizontal() { g.tab_h + 4.0 } else if rail > 0.0 { rail } else { RAIL };
     }
-    l[z].size as f32
+    l[z].size as f32 + rail
+}
+
+/// What a zone gives way down to, folded or not.
+fn least(z: Zone, folded: bool, g: &Gaps) -> f32 {
+    let rail = if z == Zone::Right { g.right_rail } else { 0.0 };
+    if folded { if rail > 0.0 { rail } else { RAIL } } else { z.min_size() as f32 + rail }
 }
 
 /// Takes `deficit` off the zones in proportion to what they ask, each down to its least.
@@ -62,12 +76,30 @@ fn shrink(sizes: &mut [(f32, f32)], mut deficit: f32) {
 }
 
 pub fn compute(avail: Rect, l: &Layout, g: &Gaps, away: bool, was_x: Folds, was_y: Folds) -> (Rects, Folds, Folds) {
+    compute_with_rail(avail, l, g, away, was_x, was_y, None)
+}
+
+/// `compute`, with room for the tool rail on a side: `rail` says which side it is docked on and how much room it asks across (its
+/// width on the left and right, its height along the top and bottom).
+pub fn compute_with_rail(avail: Rect, l: &Layout, g: &Gaps, away: bool, was_x: Folds, was_y: Folds, rail: Option<(Zone, f32)>) -> (Rects, Folds, Folds) {
     let present = |z: Zone| !away && !zone_tabs(&l[z]).is_empty();
-    let body = Rect::from_min_max(pos2(avail.left() + g.pad, avail.top()), pos2(avail.right() - g.pad, avail.bottom() - g.pad));
-    let mut out = Rects { zone: [None; 4], folded: [false; 4], canvas: body, splitter: [None; 4] };
+    let full = Rect::from_min_max(pos2(avail.left() + g.pad, avail.top()), pos2(avail.right() - g.pad, avail.bottom() - g.pad));
+    // The rail on the left or right is the first or last thing across, with a gap beside it.
+    let (rail_l, rail_r) = match rail {
+        Some((Zone::Left, w)) => (w + g.gap, 0.0),
+        Some((Zone::Right, w)) => (0.0, w + g.gap),
+        _ => (0.0, 0.0),
+    };
+    let body = Rect::from_min_max(pos2(full.left() + rail_l, full.top()), pos2(full.right() - rail_r, full.bottom()));
+    let (rail_t, rail_b) = match rail {
+        Some((Zone::Top, h)) => (h + g.gap, 0.0),
+        Some((Zone::Bottom, h)) => (0.0, h + g.gap),
+        _ => (0.0, 0.0),
+    };
+    let mut out = Rects { zone: [None; 4], folded: [false; 4], canvas: body, splitter: [None; 4], rail: None, body: full, centre: full };
 
     // Across: the left side, the middle, the right side.
-    let fz = |z: Zone| FitZone { present: present(z) && !l[z].collapsed, min: z.min_size() as f64, folded: RAIL as f64 };
+    let fz = |z: Zone| FitZone { present: present(z) && !l[z].collapsed, min: least(z, false, g) as f64, folded: least(z, true, g) as f64 };
     let fx = folds_for(body.width() as f64, 0.0, CANVAS_LEAST.0, fz(Zone::Left), fz(Zone::Right), was_x);
     let folded_x = [fx.start, fx.end];
     // Down: the top zone, the canvas, the bottom zone.
@@ -88,7 +120,7 @@ pub fn compute(avail: Rect, l: &Layout, g: &Gaps, away: bool, was_x: Folds, was_
         out.folded[z.idx()] = present(z) && is_folded(z);
     }
 
-    let mut side: Vec<(Zone, f32, f32)> = [Zone::Left, Zone::Right].iter().filter(|z| present(**z)).map(|z| (*z, wants(*z, l, is_folded(*z), g), if is_folded(*z) { RAIL } else { z.min_size() as f32 })).collect();
+    let mut side: Vec<(Zone, f32, f32)> = [Zone::Left, Zone::Right].iter().filter(|z| present(**z)).map(|z| (*z, wants(*z, l, is_folded(*z), g), least(*z, is_folded(*z), g))).collect();
     let gaps_x = side.len() as f32 * g.gap;
     let deficit = side.iter().map(|s| s.1).sum::<f32>() + gaps_x + CANVAS_LEAST.0 as f32 - body.width();
     let mut sz: Vec<(f32, f32)> = side.iter().map(|s| (s.1, s.2)).collect();
@@ -112,24 +144,32 @@ pub fn compute(avail: Rect, l: &Layout, g: &Gaps, away: bool, was_x: Folds, was_
 
     let mut col: Vec<(Zone, f32, f32)> = [Zone::Top, Zone::Bottom].iter().filter(|z| present(**z)).map(|z| (*z, wants(*z, l, is_folded(*z), g), if is_folded(*z) { g.tab_h + 4.0 } else { z.min_size() as f32 })).collect();
     let gaps_y = col.len() as f32 * g.gap;
-    let deficit = col.iter().map(|s| s.1).sum::<f32>() + gaps_y + CANVAS_LEAST.1 as f32 - body.height();
+    let deficit = col.iter().map(|s| s.1).sum::<f32>() + gaps_y + CANVAS_LEAST.1 as f32 + rail_t + rail_b - body.height();
     let mut sz: Vec<(f32, f32)> = col.iter().map(|s| (s.1, s.2)).collect();
     shrink(&mut sz, deficit);
     for (s, n) in col.iter_mut().zip(&sz) {
         s.1 = n.0;
     }
     let height_of = |z: Zone| col.iter().find(|s| s.0 == z).map(|s| s.1);
-    let mut y = body.top();
+    let mut y = body.top() + rail_t;
     if let Some(h) = height_of(Zone::Top) {
         out.zone[Zone::Top.idx()] = Some(Rect::from_min_max(pos2(centre_left, y), pos2(centre_right, y + h)));
         y += h + g.gap;
     }
-    let mut canvas_bottom = body.bottom();
+    let bottom_edge = body.bottom() - rail_b;
+    let mut canvas_bottom = bottom_edge;
     if let Some(h) = height_of(Zone::Bottom) {
-        out.zone[Zone::Bottom.idx()] = Some(Rect::from_min_max(pos2(centre_left, body.bottom() - h), pos2(centre_right, body.bottom())));
-        canvas_bottom = body.bottom() - h - g.gap;
+        out.zone[Zone::Bottom.idx()] = Some(Rect::from_min_max(pos2(centre_left, bottom_edge - h), pos2(centre_right, bottom_edge)));
+        canvas_bottom = bottom_edge - h - g.gap;
     }
     out.canvas = Rect::from_min_max(pos2(centre_left, y), pos2(centre_right, canvas_bottom.max(y)));
+    out.centre = Rect::from_min_max(pos2(centre_left, body.top()), pos2(centre_right, body.bottom()));
+    out.rail = rail.map(|(z, e)| match z {
+        Zone::Left => Rect::from_min_max(pos2(full.left(), full.top()), pos2(full.left() + e, full.bottom())),
+        Zone::Right => Rect::from_min_max(pos2(full.right() - e, full.top()), pos2(full.right(), full.bottom())),
+        Zone::Top => Rect::from_min_max(pos2(centre_left, body.top()), pos2(centre_right, body.top() + e)),
+        Zone::Bottom => Rect::from_min_max(pos2(centre_left, body.bottom() - e), pos2(centre_right, body.bottom())),
+    });
 
     // The lines between a zone and the canvas: a strip as wide as the gap (at least 8) centred on it, as long as the zone.
     let hit = g.gap.max(8.0);
@@ -162,7 +202,7 @@ mod tests {
         l
     }
 
-    const CAL: Gaps = Gaps { gap: 8.0, pad: 8.0, tab_h: 36.0 };
+    const CAL: Gaps = Gaps { gap: 8.0, pad: 8.0, tab_h: 36.0, right_rail: 0.0 };
 
     #[test]
     fn the_zones_and_the_canvas_share_the_window() {

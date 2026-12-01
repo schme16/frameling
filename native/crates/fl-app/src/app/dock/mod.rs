@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 #![allow(deprecated)]
 
+pub mod ask;
 pub mod back;
 pub mod commands;
 pub mod demo;
@@ -17,9 +18,13 @@ pub mod model;
 pub mod overlays;
 pub mod panel;
 pub mod rects;
+pub mod right;
 pub mod screens;
 pub mod state;
 pub mod timeline_panel;
+pub mod tip;
+pub mod toast;
+pub mod toolrail;
 pub mod ui;
 pub mod view;
 

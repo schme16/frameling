@@ -31,6 +31,10 @@ pub trait Panel {
     fn icon(&self) -> &str;
     /// Draws the panel's body into `ui`, which is the room it has.
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>);
+    /// True for the stand-in a panel without a body has, which a section of Properties shows in a small box.
+    fn is_stand_in(&self) -> bool {
+        false
+    }
 }
 
 /// The stand-in for a panel the native app doesn't have a body for yet.
@@ -48,6 +52,9 @@ impl Placeholder {
 }
 
 impl Panel for Placeholder {
+    fn is_stand_in(&self) -> bool {
+        true
+    }
     fn id(&self) -> &str {
         &self.id
     }
@@ -90,6 +97,9 @@ impl Panels {
     }
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Box<dyn Panel>> {
         self.by_id.get_mut(id)
+    }
+    pub fn is_stand_in(&self, id: &str) -> bool {
+        self.by_id.get(id).is_none_or(|p| p.is_stand_in())
     }
     pub fn has(&self, id: &str) -> bool {
         self.by_id.contains_key(id)
