@@ -1,6 +1,7 @@
 // Writes the scripts the pixel brush's pictures and timing run from (see native/crates/fl-app/src/app/draw/dab/demo.rs):
 //   node native/scripts/dab-demo/make.cjs <out dir>
 //   perf-4k.json   a long fast stroke with a big soft brush on a 4K page, for the frame times
+//   perf-4k-after.json  a big first stroke that fills a 4K page, then three short ones on the full drawing: the frames after each pen lift
 //   ab.json        the same four strokes with four of today's dab starter brushes, one frame a step, for the side by side clip
 //   ab-events.json the same strokes' samples and brushes, for the Electron side (scripts/docs/ab-native-dab/dab.cjs)
 // The brushes are the ones the goldens hold (native/goldens/dab/cases.json.gz), so both apps are given exactly the same numbers.
@@ -52,6 +53,31 @@ function samples(pts, speed, eventMs) {
   }
   const big = { size: 300, hardness: 0.15, aliased: false, spacing: 0.1, flow: 0.6, opacity: 1, dynamics: [{ from: 'pressure', to: 'size', amount: 0.5, invert: false }] };
   fs.writeFileSync(path.join(out, 'perf-4k.json'), JSON.stringify({ doc: { width: W, height: H, pixelSize: 1, background: '#ffffff' }, brush: big, colour: '#3b6fd8', back: '#ffc94a', eventMs: 4, strokes: [{ path: pts, speed: 4 }] }));
+}
+
+// ---------------------------------------------------------------- the frames after the pen lifts: a full 4K drawing, then short strokes on it
+{
+  const W = 3840;
+  const H = 2160;
+  const pts = [];
+  for (let row = 0; row < 9; row++) {
+    const y = 160 + row * 230;
+    const [x0, x1] = row % 2 ? [W - 160, 160] : [160, W - 160];
+    for (let i = 0; i <= 24; i++) {
+      const t = i / 24;
+      pts.push([x0 + (x1 - x0) * t, y + 90 * Math.sin(t * Math.PI * 3 + row), 0.35 + 0.6 * Math.abs(Math.sin(t * Math.PI * 2 + row))]);
+    }
+  }
+  // Corner marks, so the first stroke's block covers the page and later strokes do not grow it.
+  const corners = [[2, 2], [W - 3, 2], [2, H - 3], [W - 3, H - 3]].map(([x, y]) => [x, y, 0.5]);
+  const big = { size: 300, hardness: 0.15, aliased: false, spacing: 0.1, flow: 0.6, opacity: 1, dynamics: [{ from: 'pressure', to: 'size', amount: 0.5, invert: false }] };
+  const small = { size: 40, hardness: 0.8, aliased: false, spacing: 0.1, flow: 1, opacity: 1, dynamics: [] };
+  const short = (x, y, c) => ({ path: [[x, y, 0.5], [x + 260, y + 80, 0.8], [x + 520, y - 40, 0.6]], speed: 1.5, brush: small, colour: c });
+  const first = [...pts, ...corners];
+  fs.writeFileSync(
+    path.join(out, 'perf-4k-after.json'),
+    JSON.stringify({ doc: { width: W, height: H, pixelSize: 1, background: '#ffffff' }, brush: big, colour: '#3b6fd8', back: '#ffc94a', eventMs: 4, strokes: [{ path: first, speed: 6 }, short(900, 700, '#d64034'), short(2200, 1300, '#1d1b26'), short(1500, 1800, '#2e9d5b'), short(300, 400, '#d64034'), short(3000, 900, '#3b6fd8')] }),
+  );
 }
 
 // ---------------------------------------------------------------- the clip: four brushes, the same four strokes

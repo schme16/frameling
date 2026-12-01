@@ -60,6 +60,14 @@ pub struct Demo {
     idle: Vec<f64>,
     /// The frames right after a stroke ended: the layer is written and the page is drawn again with it.
     after: Vec<f64>,
+    /// The first of those frames after each stroke: the one the pen lift lands in.
+    lift: Vec<f64>,
+    /// The wall time of the same frames (the card's wait in).
+    lift_wall: Vec<f64>,
+    /// Where in `apply_ms` each stroke's pen-down frame is: the frame the stroke starts from the drawing.
+    down_at: Vec<usize>,
+    /// The wall time of the last of the settling frames: nothing changed in it, so what any frame costs here at least.
+    floor_wall: Vec<f64>,
 }
 
 fn pen_at(x: f64, y: f64, pressure: f64, time: f64) -> ToolPointer {
@@ -123,6 +131,10 @@ impl Demo {
             apply_ms: Vec::new(),
             idle: Vec::new(),
             after: Vec::new(),
+            lift: Vec::new(),
+            lift_wall: Vec::new(),
+            down_at: Vec::new(),
+            floor_wall: Vec::new(),
         })
     }
 
@@ -154,10 +166,17 @@ impl Demo {
             }
             Stage::Settle { i, left } => {
                 if *left > 0 {
-                    *left -= 1;
+                    if *left == 1 {
+                        self.floor_wall.push(wall);
+                    }
                     if let Some(c) = cpu_ms {
                         self.after.push(c);
+                        if *left == 3 && *i > 0 {
+                            self.lift.push(c);
+                            self.lift_wall.push(wall);
+                        }
                     }
+                    *left -= 1;
                     self.shoot(ctx);
                 } else if *i >= self.strokes.len() {
                     self.stage = Stage::Closing(if self.shot.is_some() { 8 } else { 2 });
@@ -184,6 +203,7 @@ impl Demo {
                 while *next <= last && (events[*next].0 <= *at || !*down) {
                     let (_, p) = events[*next];
                     if !*down {
+                        self.down_at.push(self.apply_ms.len());
                         outs.push(Out::Down { ptr: p, tool: tool(), restore: None, pick: false, right_click: false, filtered: false, meaning: None });
                         *down = true;
                     } else if *next == last {
@@ -232,7 +252,7 @@ impl Demo {
             let at = |q: f64| s.get(((s.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0.0);
             json!({"frames": s.len(), "median": at(0.5), "p95": at(0.95), "max": at(1.0), "over20": s.iter().filter(|x| **x > 20.0).count()})
         };
-        let report = json!({"wall": stats(&self.walls[1.min(self.walls.len())..]), "cpu": stats(&self.cpus), "idle_cpu": stats(&self.idle), "after_stroke_cpu": stats(&self.after), "tool_ms": stats(&self.apply_ms), "send_to_card_ms": stats(&self.live_ms)});
+        let report = json!({"wall": stats(&self.walls[1.min(self.walls.len())..]), "cpu": stats(&self.cpus), "idle_cpu": stats(&self.idle), "after_stroke_cpu": stats(&self.after), "lift_frame_cpu": stats(&self.lift), "lift_frames_ms": self.lift, "lift_wall": stats(&self.lift_wall), "floor_wall": stats(&self.floor_wall), "lift_wall_ms": self.lift_wall, "tool_ms": stats(&self.apply_ms), "down_frames_ms": self.down_at.iter().filter_map(|i| self.apply_ms.get(*i)).collect::<Vec<_>>(), "send_to_card_ms": stats(&self.live_ms)});
         eprintln!("dab demo: frames over the strokes, in ms: {report}");
         if let Some(p) = &self.report {
             let _ = std::fs::write(p, report.to_string());
