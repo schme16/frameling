@@ -35,6 +35,7 @@ pub mod onboarding;
 pub mod palette;
 pub mod particles;
 pub mod pen;
+pub mod pen_script;
 pub mod plugins;
 pub mod perf;
 pub mod prof;

@@ -1,0 +1,8 @@
+Electron on the left, native on the right, the canvas of a 1400 x 900 window, cosy look. Clips are H.264, one step a little over half a second.
+
+pen-dark.mp4 and .png: The Pen: click for a corner, drag for a curve, click the first point to close. Four points, one curved, closed into a shape.
+shape-builder-dark.mp4 and .png: The Shape builder: two boxes overlap; dragging across the bits joins them into one shape.
+motion-path-dark.mp4 and .png: The Path to follow tool: draw the line the in-betweens travel along. The line is made simpler as it lands.
+pen-light.mp4 and .png: The Pen: click for a corner, drag for a curve, click the first point to close. Four points, one curved, closed into a shape.
+shape-builder-light.mp4 and .png: The Shape builder: two boxes overlap; dragging across the bits joins them into one shape.
+motion-path-light.mp4 and .png: The Path to follow tool: draw the line the in-betweens travel along. The line is made simpler as it lands.

@@ -231,7 +231,7 @@ pub fn poly_star_sub_path(kind: Kind, r: &ShapeBox, even: bool, s: &ShapeSetting
     json!({"closed": true, "points": pts})
 }
 
-fn outline(color: &str, width: f64, join: LineJoin, s: &ShapeSettings) -> Value {
+pub(crate) fn outline(color: &str, width: f64, join: LineJoin, s: &ShapeSettings) -> Value {
     let base = PathStroke { color: color.to_string(), width, join, cap: LineCap::Round, dash: None, dash_offset: None, arrow_start: None, arrow_end: None, arrow_size: None, widths: None, trim: None, rest: Default::default() };
     super::stroke::norm(serde_json::to_value(stroke_with_style(&base, &s.line)).expect("an outline is JSON"))
 }

@@ -57,7 +57,7 @@ impl super::ToolOptionsPanel {
             let st = cx.store.borrow();
             (st.ui().stroke_on, ())
         };
-        let is_line = tool == "line";
+        let is_line = tool == "line" || tool == "pen";
         let (settings, range) = (self.state.borrow().settings.clone(), t::brush_range(w, h, 1.0));
         self.merge_switch(ui, cx, s);
         match tool {
@@ -85,9 +85,9 @@ impl super::ToolOptionsPanel {
             }
             _ => {}
         }
-        if is_line || stroke_on {
+        if tool == "line" || stroke_on {
             let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
-            let o = slider(ui, s, "tool-shape-stroke", if is_line { "Thickness" } else { "Outline thickness" }, settings.shape_stroke, &spec, &format!("{}px", fmt(settings.shape_stroke)), true);
+            let o = slider(ui, s, "tool-shape-stroke", if tool == "line" { "Thickness" } else if tool == "pen" { "Line thickness" } else { "Outline thickness" }, settings.shape_stroke, &spec, &format!("{}px", fmt(settings.shape_stroke)), true);
             if let Some(v) = o.value {
                 let v = t::typed_size(v, false);
                 self.state.borrow_mut().set_settings(|t| t.shape_stroke = v);
@@ -112,7 +112,9 @@ impl super::ToolOptionsPanel {
         controls::tip(
             ui,
             s,
-            &if is_line {
+            &if tool == "pen" {
+                "Click for a corner, drag for a curve. Click the first point to close the shape, or press Enter to finish a line. Backspace takes back a point.".to_string()
+            } else if is_line {
                 "Hold Shift for straight and 45 degree lines. Hold Alt to draw from the middle.".to_string()
             } else {
                 format!("Hold Shift to keep it {}. Hold Alt to draw from the middle.", match tool { "ellipse" => "a circle", "polygon" => "even (all sides the same)", "star" => "even (equal arms)", _ => "square" })

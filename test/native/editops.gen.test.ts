@@ -109,6 +109,7 @@ describe.skipIf(!runGoldens)('copy as svg goldens', () => {
 
 // Offset path, the shapes' Grow and Shrink (src/geometry/offset.ts) with the original replaced, for native/crates/fl-app (draw/offset_path.rs).
 import { offsetShapes } from '../../src/geometry/offset';
+import { setUidSource } from '../../src/core/doc';
 describe.skipIf(!runGoldens)('offset path goldens', () => {
   it('writes them', () => {
     const rnd = seeded(21);
@@ -122,10 +123,13 @@ describe.skipIf(!runGoldens)('offset path goldens', () => {
       const ids = new Set(['a', 'b', 'c', 'd', 'e'].filter((_, k) => (i + k) % 3 !== 0 || i % 2 === 0));
       const d = [4, -4, 10, -10, 2.5, -2.5, 0.01, 40, -40, 100, -100, 12][i % 12];
       const corners = i % 2 ? 'sharp' : 'round';
+      // A copy left beside the original, or the shape itself changed: both, with the ids the copies are given counted the way the native side counts.
+      const keep = i % 3 === 1 ? 'copy' : 'replace';
       let n = 0;
-      const out = offsetShapes(shapes as never, ids, d, corners as never, 'replace');
-      void n;
-      return { shapes, ids: [...ids], d, corners, out };
+      setUidSource((p) => `${p}u${++n}`);
+      const out = offsetShapes(shapes as never, ids, d, corners as never, keep);
+      setUidSource(null);
+      return { shapes, ids: [...ids], d, corners, keep, out };
     });
     writeGolden('editops', 'offset', cases);
   });

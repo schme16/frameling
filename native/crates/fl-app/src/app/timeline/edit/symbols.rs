@@ -302,6 +302,55 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hub: &Rc<Hub
             .enabled(on(store, super::anywhere::tween_here)),
         );
     }
+    // Shape hints: pick the tool (on a morph), and take them all away.
+    {
+        let st = store.clone();
+        add(
+            "tween.hints",
+            Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    s.set_ui(UiPatch { tool: Some("shape-hints".into()), ..Default::default() });
+                }
+            })
+            .enabled(on(store, |s| fl_doc::tl::symbol_ops::hint_target(s).is_some())),
+        );
+        let (st, hub) = (store.clone(), hub.clone());
+        add(
+            "tween.hints.clear",
+            Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                if let Err(why) = fl_doc::tl::symbol_ops::clear_shape_hints(&mut s) {
+                    hub.warn(&why);
+                }
+            })
+            .enabled(on(store, |s| fl_doc::tl::symbol_ops::hint_target(s).is_some_and(|t| !t.hints.is_empty()))),
+        );
+    }
+    // The line the in-betweens travel along: draw it with the Path to follow tool, or use a line you drew and picked.
+    {
+        let st = store.clone();
+        add(
+            "tween.drawPath",
+            Handler::new(move || {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    s.set_ui(UiPatch { tool: Some("motion-path".into()), ..Default::default() });
+                }
+            })
+            .enabled(on(store, |s| fl_doc::doc::find_layer(s.doc(), s.ui().active_layer_id.as_deref()).is_some() && fl_doc::tl::symbol_ops::current_vector_key(s).is_some())),
+        );
+        let (st, hub) = (store.clone(), hub.clone());
+        add(
+            "tween.pathFromSelection",
+            Handler::new(move || {
+                let Ok(mut s) = st.try_borrow_mut() else { return };
+                let (kinds, morph) = (crate::app::draw::kinds::kinds(), hub.choices.current_choice("tween.plainDrawing").as_deref() == Some("morph"));
+                if let Err(why) = hub.run(&mut s, |ops| ops.path_from_selection(&kinds, morph)) {
+                    hub.warn(&why);
+                }
+            })
+            .enabled(on(store, |s| !s.ui().selection.is_empty())),
+        );
+    }
     for p in PRESETS.iter() {
         let (st, hub, id) = (store.clone(), hub.clone(), p.id);
         add(&format!("tween.ease.{id}"), Handler::new(move || if let Ok(mut s) = st.try_borrow_mut() { set_ease(&mut s, &hub, serde_json::json!(id), None) }).enabled(on(store, super::anywhere::tween_here)));

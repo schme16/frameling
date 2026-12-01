@@ -1,0 +1,101 @@
+//! The options of the point tools and the view tools (`PointsOptions.tsx`, `WidthOptions.tsx`, `ViewOptions.tsx`): a few buttons and a
+//! line of what to do. The buttons ask the tools in hand (`GAct`); the zoom buttons run the view's own commands.
+
+use super::GAP;
+use crate::app::controls::{self, Skin};
+use crate::app::dock::panel::PanelCx;
+use crate::app::draw::gestures::GAct;
+use egui::Ui;
+
+impl super::ToolOptionsPanel {
+    pub(super) fn points_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        let point = self.state.borrow().gest_info.point;
+        let (smooth, can_delete) = point.unwrap_or((false, false));
+        let mut ask: Option<GAct> = None;
+        if controls::button(ui, s, "points-corner", "Make corner", true, point.is_some() && smooth).clicked() {
+            ask = Some(GAct::PointsSmooth);
+        }
+        ui.add_space(4.0);
+        if controls::button(ui, s, "points-smooth", "Make smooth", true, point.is_some() && !smooth).clicked() {
+            ask = Some(GAct::PointsSmooth);
+        }
+        ui.add_space(4.0);
+        if controls::button(ui, s, "points-delete", "Delete point", true, can_delete).clicked() {
+            ask = Some(GAct::PointsDelete);
+        }
+        ui.add_space(4.0);
+        if controls::button(ui, s, "points-width", "Shape the width", true, true).clicked() {
+            cx.shell.request("width.tool");
+        }
+        if let Some(a) = ask {
+            self.state.borrow_mut().gest_acts.push(a);
+        }
+        ui.add_space(GAP);
+        controls::tip(ui, s, "Click a shape to see its points. Drag a point to move it, or a handle to bend the curve (Alt bends one side). Click the line to add a point. Alt+click a point to switch corner and smooth.");
+    }
+
+    pub(super) fn width_options(&mut self, ui: &mut Ui, s: Skin) {
+        let (stops, picked) = self.state.borrow().gest_info.stops.unwrap_or((0, false));
+        let has = self.state.borrow().gest_info.stops.is_some();
+        let mut ask: Option<GAct> = None;
+        if controls::button(ui, s, "width-delete", "Delete point", true, picked).clicked() {
+            ask = Some(GAct::WidthDelete);
+        }
+        ui.add_space(4.0);
+        if controls::button(ui, s, "width-even", "Make even", true, has && stops > 0).clicked() {
+            ask = Some(GAct::WidthEven);
+        }
+        if let Some(a) = ask {
+            self.state.borrow_mut().gest_acts.push(a);
+        }
+        ui.add_space(GAP);
+        controls::tip(ui, s, "Click a line, then drag its edge to make it fat or thin there. Shift+drag a point slides it along the line. Alt+click a point takes it away. For a quick start, pick a shape under Dashes, arrows and width.");
+    }
+
+    pub(super) fn zoom_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        controls::tip(ui, s, "Click to zoom in. Alt+click to zoom out. Drag a box to zoom right to it.");
+        ui.add_space(GAP);
+        for (id, label, command) in [("zoom-in", "Zoom in", "view.zoomIn"), ("zoom-out", "Zoom out", "view.zoomOut"), ("zoom-fit", "Fit to window", "view.fit"), ("zoom-100", "100%", "view.zoom100")] {
+            if controls::button(ui, s, id, label, true, true).clicked() {
+                cx.shell.request(command);
+            }
+            ui.add_space(4.0);
+        }
+    }
+
+    pub(super) fn camera_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        controls::tip(ui, s, "Drag the camera's frame to pan, its corners to zoom and its knob to turn. Change it on another frame and it glides there.");
+        ui.add_space(GAP);
+        if controls::button(ui, s, "camera-reset", "Whole stage again", true, true).clicked() {
+            cx.shell.request("camera.reset");
+        }
+        ui.add_space(4.0);
+        if controls::button(ui, s, "camera-look", "Look through the camera", true, true).clicked() {
+            cx.shell.request("camera.lookThrough");
+        }
+    }
+
+    pub(super) fn builder_options(&mut self, ui: &mut Ui, s: Skin) {
+        let join = self.state.borrow().gest_info.build_join;
+        if let Some(i) = controls::choice(ui, s, "builder-mode", "Dragging across", &["Joins them", "Takes them away"], if join { 0 } else { 1 }, true) {
+            self.state.borrow_mut().gest_acts.push(GAct::BuildJoin(i == 0));
+        }
+        ui.add_space(GAP);
+        let now = self.choices.current_choice("shapes.buildLook").unwrap_or_else(|| "dragged".into());
+        if let Some(i) = controls::choice(ui, s, "builder-look", "Joined shape wears", &["Where you began", "Bottom shape"], if now == "bottom" { 1 } else { 0 }, true) {
+            self.choices.set_choice("shapes.buildLook", Some(if i == 1 { "bottom" } else { "dragged" }));
+        }
+        ui.add_space(GAP);
+        controls::tip(ui, s, "Where shapes overlap, they make little bits. Drag across the ones you want as one shape. Alt-drag (or Shift-drag) does the other thing. Pick two or more shapes first to work on just those.");
+    }
+
+    pub(super) fn notes_options(&mut self, ui: &mut Ui, s: Skin) {
+        let now = self.choices.current_choice("notes.pin").unwrap_or_else(|| "frame".into());
+        let list = ["frame", "page", "layer"];
+        if let Some(i) = controls::choice(ui, s, "notes-pin", "New notes belong to", &["The frame", "The page", "The layer"], list.iter().position(|w| *w == now).unwrap_or(0), true) {
+            self.choices.set_choice("notes.pin", Some(list[i]));
+        }
+        ui.add_space(GAP);
+        controls::tip(ui, s, "Click the picture to leave a note, then type. A note on a frame only shows while you are on that frame; a note on the page shows all the time. You can move any note later from its card.");
+    }
+}
