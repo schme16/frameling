@@ -57,6 +57,8 @@ pub struct Cmd {
     pub codec: Option<String>,
     /// Stickers: the apps to make them for, as a comma list (every app when missing).
     pub apps: Option<String>,
+    /// Illustrator: what several frames become (`one`, `files`, `artboards` or `pages`).
+    pub ai_frames: Option<String>,
 }
 
 fn number(flag: &str, v: Option<String>) -> Result<f64, String> {
@@ -75,7 +77,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cmd>, Stri
     while let Some(a) = it.next() {
         match a.as_str() {
             "--export" => out = Some(it.next().ok_or("--export needs a file to write, like out.png")?.into()),
-            "--format" => c.format = Some(it.next().ok_or("--format needs png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf or stickers")?),
+            "--format" => c.format = Some(it.next().ok_or("--format needs png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf, ai or stickers")?),
             "--scale" => c.scale = Some(number("--scale", it.next())?),
             "--frame" => c.frame = Some(number("--frame", it.next())?),
             "--clip" => c.clip = Some(it.next().ok_or("--clip needs the name of a clip")?),
@@ -100,6 +102,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Option<Cmd>, Stri
             "--fill" => c.fill = true,
             "--mobile" => c.mobile = true,
             "--apps" => c.apps = Some(it.next().ok_or("--apps needs a list of apps, like slack,line")?),
+            "--ai-frames" => c.ai_frames = Some(it.next().filter(|v| matches!(v.as_str(), "one" | "files" | "artboards" | "pages")).ok_or("--ai-frames needs one, files, artboards or pages")?),
             "--codec" => c.codec = Some(it.next().ok_or("--codec needs av1 or vp9")?),
             "--threads" => c.threads = Some(number("--threads", it.next())? as u16),
             flag if flag.starts_with("--") => return Err(format!("I don't know {flag}")),
@@ -122,6 +125,7 @@ pub fn format_of(out: &std::path::Path) -> Option<&'static str> {
         "webm" => Some("webm"),
         "zip" => Some("pngseq"),
         "pdf" => Some("pdf"),
+        "ai" => Some("ai"),
         "json" => Some("lottie"),
         "lottie" => Some("lottie"),
         _ => None,
@@ -135,10 +139,10 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
         (None, Some(f)) => f.to_string(),
         // A folder (no ending) is where a sprite sheet goes.
         (None, None) if c.out.extension().is_none() => "sheet".into(),
-        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf or stickers.", c.out.display())),
+        (None, None) => return Err(format!("I can't tell the format from {}. Add --format png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf, ai or stickers.", c.out.display())),
     };
     if !has_format(&format) || !format_info(&format).live {
-        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf and stickers."));
+        return Err(format!("{format} is not a format this version makes. It makes png, apng, gif, pngseq, svg, sheet, jpeg, webp, mp4, webm, contact, icons, favicon, lottie, svganim, pdf, ai and stickers."));
     }
     let mut s = fl_export::plan::default_settings(doc);
     s.format = format;
@@ -171,7 +175,10 @@ pub fn settings_for(c: &Cmd, doc: &Value) -> Result<ExportSettings, String> {
     if s.format == "lottie" && c.out.extension().is_some_and(|e| e.eq_ignore_ascii_case("lottie")) {
         s.lottie_file = Some("dotlottie".into());
     }
-    if s.format == "lottie" || s.format == "pdf" {
+    if s.format == "ai" {
+        s.ai_frames = c.ai_frames.clone().filter(|v| v != "one");
+    }
+    if matches!(s.format.as_str(), "lottie" | "pdf" | "ai") {
         s.scale = c.scale.unwrap_or(1.0);
     }
     let sheet = &mut s.sheet;
@@ -309,6 +316,11 @@ mod tests {
         assert_eq!(s("x --export o.zip --format icons --mobile --fill").unwrap().icon_files.map(|p| p.mobile), Some(true));
         assert_eq!(s("x --export o.png --format contact --page dark --no-labels --columns 4").unwrap().contact_columns, Some(4.0));
         assert!(s("x --export o.xyz").unwrap_err().contains("can't tell the format"));
-        assert!(s("x --export o.gif --format ai").unwrap_err().contains("not a format this version makes"));
+        assert!(s("x --export o.gif --format prores").unwrap_err().contains("not a format this version makes"));
+        // Illustrator: one frame unless asked, and the way several frames come out.
+        assert_eq!(s("x --export o.ai").unwrap().format, "ai");
+        assert_eq!(s("x --export o.ai").unwrap().ai_frames, None);
+        assert_eq!(s("x --export o.ai --ai-frames artboards --all").unwrap().ai_frames.as_deref(), Some("artboards"));
+        assert!(parse(["x", "--export", "o.ai", "--ai-frames", "sideways"].map(String::from)).unwrap_err().contains("--ai-frames needs"));
     }
 }

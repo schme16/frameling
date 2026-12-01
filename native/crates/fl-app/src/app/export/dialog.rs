@@ -326,11 +326,15 @@ fn cards(ui: &mut Ui, cx: &mut Cx, d: &Dialog, list_of: &[&'static FormatInfo], 
 
 // ---------------------------------------------------------------- what each format asks
 
+fn id_is_ai_one(st: &fl_export::settings::ExportSettings) -> bool {
+    st.format == "ai" && fl_export::settings::ai_frames_of(st) == "one"
+}
+
 fn what_to_export(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let doc = d.doc.clone();
     let info = format_info(&d.st.format);
     let still = !fl_export::plan::doc_length(&doc).gt(&1) && !doc.get("animated").and_then(|v| v.as_bool()).unwrap_or(false);
-    if !info.animated {
+    if !info.animated || (id_is_ai_one(&d.st)) {
         let f = d.plan().range.start;
         note(ui, cx, &format!("Exports frame {}, the one you are looking at.", f + 1), w);
         return;
@@ -534,6 +538,9 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     }
     super::third::ways_block(ui, cx, d, w);
     ui::gap(ui, 12.0);
+    if super::third::before(ui, cx, d, w) {
+        ui::gap(ui, 12.0);
+    }
     what_to_export(ui, cx, d, w);
     ui::gap(ui, 12.0);
     if !(super::more::size_section(ui, cx, d, &plan, w) || super::third::size_section(ui, cx, d, &plan, w)) {

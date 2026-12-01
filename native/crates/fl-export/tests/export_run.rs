@@ -446,3 +446,78 @@ fn particles_play_in_png_gif_and_mp4_exports() {
         assert_eq!((v["codec_name"].as_str(), v["width"].as_u64(), v["height"].as_u64(), v["nb_read_frames"].as_str()), (Some("h264"), Some(384), Some(216), Some("36")));
     }
 }
+
+// ---------------------------------------------------------------- Illustrator
+
+fn kitchen_doc() -> (serde_json::Value, fl_format::load::Blobs) {
+    let cases = Cases::load().unwrap();
+    let c = cases.cases.iter().find(|c| c.name == "kitchen-sink-f0").unwrap();
+    let loaded = c.load_doc(&cases).unwrap();
+    (loaded.doc, loaded.blobs)
+}
+
+fn ai_settings(frames: &str, range: RangeKind) -> ExportSettings {
+    ExportSettings { format: "ai".into(), range, ai_frames: Some(frames.into()), ..Default::default() }
+}
+
+fn has(bytes: &[u8], needle: &[u8]) -> bool {
+    bytes.windows(needle.len()).any(|w| w == needle)
+}
+
+#[test]
+fn an_illustrator_file_is_one_frame_with_illustrators_own_data_unless_asked_otherwise() {
+    let (doc, blobs) = kitchen_doc();
+    let plan = plan_export(&doc, &ExportSettings { format: "ai".into(), ..Default::default() }, 6);
+    assert_eq!((plan.count, plan.range.start, plan.problem.as_deref()), (1, 6, None));
+    assert_eq!(plan.name, "Kitchen sink-frame-7");
+    let made = run(&doc, &blobs, &ExportSettings { format: "ai".into(), ..Default::default() }, 6);
+    let Output::File { name, bytes } = &made.output else { panic!("one file") };
+    assert_eq!(name, "Kitchen sink-frame-7.ai");
+    assert_eq!(&bytes[..8], b"%PDF-1.7");
+    assert!(has(bytes, b"/PieceInfo << /Illustrator"), "Illustrator's own data is in the file");
+    assert!(has(bytes, b"PDF compatible Illustrator file"));
+}
+
+#[test]
+fn illustrator_artboards_put_every_frame_side_by_side_in_one_file() {
+    let (doc, blobs) = kitchen_doc();
+    let st = ai_settings("artboards", RangeKind::All);
+    let plan = plan_export(&doc, &st, 0);
+    assert_eq!(plan.count, 24);
+    let made = run(&doc, &blobs, &st, 0);
+    let Output::File { name, bytes } = &made.output else { panic!("one file") };
+    assert_eq!(name, "Kitchen sink.ai");
+    assert!(has(bytes, b"/PieceInfo << /Illustrator"));
+    assert!(has(bytes, b"/Count 24"), "a page for each frame, which Illustrator's data lays out as artboards");
+}
+
+#[test]
+fn illustrator_pages_stay_a_pdf_without_illustrators_own_data() {
+    let (doc, blobs) = kitchen_doc();
+    let made = run(&doc, &blobs, &ai_settings("pages", RangeKind::All), 0);
+    let Output::File { name, bytes } = &made.output else { panic!("one file") };
+    assert!(name.ends_with(".ai"));
+    assert!(!has(bytes, b"/PieceInfo"), "pages are plain PDF pages");
+    assert!(has(bytes, b"PDF compatible Illustrator file"));
+}
+
+#[test]
+fn illustrator_files_one_per_frame_come_in_a_zip() {
+    let (doc, blobs) = kitchen_doc();
+    let mut st = ai_settings("files", RangeKind::All);
+    st.range = RangeKind::Frame;
+    // "This frame" is still one frame, in the zip.
+    assert_eq!(fl_export::plan::extension_of(&st), "zip");
+    let made = run(&doc, &blobs, &st, 3);
+    let Output::File { name, bytes } = &made.output else { panic!("one file") };
+    assert_eq!(name, "Kitchen sink-frame-4.zip");
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+    assert_eq!(z.len(), 1);
+    let f = z.by_index(0).unwrap();
+    assert_eq!(f.name().unwrap().as_ref(), "Kitchen sink-frame-4-0001.ai");
+    // The whole animation: a .ai for every frame.
+    let all = run(&doc, &blobs, &ai_settings("files", RangeKind::All), 0);
+    let Output::File { bytes, .. } = &all.output else { panic!("one file") };
+    let z = zip::ZipArchive::new(std::io::Cursor::new(bytes.clone())).unwrap();
+    assert_eq!(z.len(), 24);
+}
