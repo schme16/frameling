@@ -42,16 +42,16 @@ fn show_page(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &
         }
     }
     let was_words = pc.show_words;
-    pc.title("Streaming");
-    pc.intro("Everything for streaming and sharing your screen. The switch is for the streaming tools: chat dares, votes, a prompt jar, Twitch, a stream overlay and more. Off, they go out of the menus, lists and help. Nothing is lost, and they come back with this switch. The sharing settings stay for anybody.");
     let count = STREAM_FEATURES.iter().filter(|f| s.feature_on(f)).count();
     let on = count > 0;
     let audience_on = s.audience_on();
-    if let Some(Change::Switch(v)) = pc.row("streaming.tools", "Streaming tools", Some("One switch for everything that is for streaming: audience features, the actions door, the overlay, Twitch, dares, votes and the rest. Off, they all tuck away."), switch(on), None) {
+    // The one switch for the lot sits opposite the page's title, as today's `PrefTitle` has it, with what it means under the words.
+    if let Some(v) = pc.title_switch("streaming.tools", "Streaming", "Streaming tools", false, on, true) {
         s.set_streaming(v);
     }
+    pc.intro("Everything for streaming and sharing your screen. The switch is for the streaming tools: chat dares, votes, a prompt jar, Twitch, a stream overlay and more. Off, they go out of the menus, lists and help. Nothing is lost, and they come back with this switch. The sharing settings stay for anybody.");
     pc.show_words = true;
-    pc.intro(if !on { "The streaming tools are tucked away. Switch it on to bring them all back, or pick single ones under Choose one by one." } else if audience_on { "Audience features are on." } else { "Audience features are off, so none of these does anything yet. They only work once you switch on audience features, below." });
+    pc.status(if !on { "The streaming tools are tucked away. Switch it on to bring them all back, or pick single ones under Choose one by one." } else if audience_on { "Audience features are on." } else { "Audience features are off, so none of these does anything yet. They only work once you switch on audience features, below." });
     if on {
         if let Some(Change::Button(i)) = pc.row("streaming.start", "Getting your viewers taking part", Some("Twitch events need only a connection. Votes, guesses and typed prompts need a chat bot as well. Read the whole route on one page."), Some(Control::Buttons(vec![Btn::new("Show me how").small().icon("help"), Btn::new("Walk me through it").small()])), None) {
             if i == 1 {
@@ -72,9 +72,12 @@ fn show_page(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &
     }
     if on {
         // Audience features.
-        if let Some(Change::Switch(v)) = pc.row("streaming.audience", "Audience features", Some("Let viewers and stream tools join in, in small safe ways. Off until you switch it on, and a yellow Audience participation: on pill shows while it is on, and pressing it turns it off."), switch(audience_on), None) {
+        // A group of its own: the title with its switch, what it is, and what on or off means now (today's `AudiencePrefsRow`).
+        if let Some(v) = pc.title_switch("streaming.audience", "Audience features", "Audience features", true, audience_on, true) {
             s.set_audience_on(v);
         }
+        pc.intro("Let viewers and stream tools join in, in small safe ways. Off until you switch it on, and a yellow Audience participation: on pill shows while it is on, and pressing it turns it off.");
+        pc.status(if audience_on { "On. Viewers and stream tools can join in, in the small safe ways below." } else { "Off. Nothing from your viewers or stream tools reaches Frameling, and the tools below wait until you switch this on." });
         let drawing = s.st.borrow().gate.drawing_allowed();
         if let Some(Change::Switch(v)) = pc.row("streaming.drawing", "Let the audience interrupt your drawing", Some("Lets dares and pen tricks from your audience change your drawing, each as one step that Undo takes back. Off until you switch it on. While it is off, anything that would touch your drawing is turned away."), switch(drawing), None) {
             s.set_drawing_allowed(v);

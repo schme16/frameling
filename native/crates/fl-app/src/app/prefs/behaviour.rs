@@ -7,6 +7,7 @@ use fl_doc::choices::{ChoiceDef, Choices};
 use super::index::tables;
 use super::page::PageCx;
 use super::widgets::{Change, Control, Opt};
+use crate::app::shell::widgets::select_width;
 
 /// The words on the button that answers them all (`usualAnswersLabel`).
 pub fn usual_label(n: usize) -> String {
@@ -35,6 +36,27 @@ pub fn on_streaming(c: &ChoiceDef) -> bool {
     tables().stream_choice_groups.contains(&c.category)
 }
 
+/// The widest a drop-down on this page grows. A longer answer is cut with dots rather than push the words off the row.
+const EVEN_MAX: f32 = 300.0;
+
+/// One width for every drop-down in a list: the longest answer of any of them, so the boxes line up and no answer is cut. The test
+/// is the longest each can show (the "(default)" wording counts, as it shows until an answer is picked).
+fn even_width(pc: &PageCx, defs: &[&ChoiceDef]) -> f32 {
+    even_width_of(pc.ui.painter(), pc.cx.look, defs)
+}
+
+fn even_width_of(p: &egui::Painter, look: crate::app::shell::theme::Look, defs: &[&ChoiceDef]) -> f32 {
+    let longest = defs
+        .iter()
+        .flat_map(|c| [options_for(c, false), options_for(c, true)])
+        .map(|o| {
+            let labels: Vec<&str> = o.iter().map(|x| x.label.as_str()).collect();
+            select_width(p, look, &labels, 1000.0)
+        })
+        .fold(0.0, f32::max);
+    longest.min(EVEN_MAX)
+}
+
 /// The rows for a list of choices, grouped by category. Returns what the person answered, if anything.
 pub fn rows(pc: &mut PageCx, defs: &[&ChoiceDef], choices: &Choices, heading: bool) -> Option<(String, Option<String>)> {
     let mut changed = None;
@@ -42,13 +64,14 @@ pub fn rows(pc: &mut PageCx, defs: &[&ChoiceDef], choices: &Choices, heading: bo
     // Each question stays in view under its name: they are what the answers are for.
     let was = pc.show_words;
     pc.show_words = true;
+    let even = even_width(pc, defs);
     for c in defs {
         if heading && c.category != last {
             pc.group(&c.category);
             last = c.category.clone();
         }
         let answer = choices.remembered_choice(&c.id);
-        let ctl = Control::Select { options: options_for(c, answer.is_some()), value: answer.clone().unwrap_or_default(), max: 220.0 };
+        let ctl = Control::Select { options: options_for(c, answer.is_some()), value: answer.clone().unwrap_or_default(), max: even, min: even };
         if let Some(Change::Select(v)) = pc.row(&format!("choice.{}", c.id), &c.title, Some(&c.question), Some(ctl), None) {
             changed = Some((c.id.clone(), if v.is_empty() { None } else { Some(v) }));
         }
@@ -72,6 +95,7 @@ pub fn grouped(defs: &[std::rc::Rc<ChoiceDef>]) -> Vec<&ChoiceDef> {
 /// The page. Returns a note to show when something happened.
 pub fn show(pc: &mut PageCx, defs: &[std::rc::Rc<ChoiceDef>], choices: &Choices, asks: Option<&crate::app::ask::Queue>) -> Option<String> {
     let mut say = None;
+    pc.title("Behaviour");
     pc.intro("How Frameling behaves where people like different things. Anything set to \"Ask me\" asks the first time it comes up.");
     let left = choices.usual_answer_ids().len();
     if left > 0 {
@@ -131,6 +155,29 @@ mod tests {
         }
         assert!(seen.iter().position(|c| *c == "Drawing") < seen.iter().position(|c| *c == "Export"));
         assert_eq!(list.len(), 147 - 28);
+    }
+
+    #[test]
+    fn every_drop_down_is_as_wide_as_the_longest_answer_on_the_page() {
+        let (_, defs) = data::load_catalogue();
+        let defs: Vec<_> = defs.into_iter().map(std::rc::Rc::new).collect();
+        let list = grouped(&defs);
+        let ctx = egui::Context::default();
+        let look = crate::app::shell::theme::Look::Cosy;
+        let mut w = 0.0;
+        let mut each = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            w = even_width_of(ui.painter(), look, &list);
+            each = list.iter().map(|c| {
+                let o = options_for(c, false);
+                let labels: Vec<&str> = o.iter().map(|x| x.label.as_str()).collect();
+                select_width(ui.painter(), look, &labels, 1000.0)
+            }).collect();
+        });
+        out.textures_delta.clear();
+        assert!(w <= EVEN_MAX && w >= 100.0, "{w}");
+        // Nobody needs more than the shared width unless it is past the cap.
+        assert!(each.iter().all(|x| *x <= w || w == EVEN_MAX), "a list is wider than the shared width {w}");
     }
 
     #[test]

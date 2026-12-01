@@ -31,6 +31,12 @@ fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     Color32::from_rgb(l(a.r(), b.r()), l(a.g(), b.g()), l(a.b(), b.b()))
 }
 
+/// Where scrolling words are cut: a little inside the frame's border, so the foot of a line scrolled up under the top edge
+/// never shows as a speck on the border, and nothing paints over the frame's rounded corners.
+pub fn scroll_clip(rect: Rect) -> Rect {
+    Rect::from_min_max(pos2(rect.left(), rect.top() + 2.0), pos2(rect.right(), (rect.bottom() - 2.0).max(rect.top() + 2.0)))
+}
+
 impl Dock {
     /// The right side in the Properties style. `merge` folds the sections into Properties; off, every panel is a place on the rail.
     #[allow(clippy::too_many_arguments)]
@@ -124,7 +130,7 @@ impl Dock {
         }
         let active = plan.active.clone();
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
-        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        child.set_clip_rect(scroll_clip(rect).intersect(ui.clip_rect()));
         // Asking for a section (the View menu, a button elsewhere) opens it.
         if let Some(a) = active.as_ref().filter(|a| sections.contains(a)) {
             if self.st.last_section.as_ref() != Some(a) {

@@ -358,7 +358,7 @@ impl App {
             let model = dock.model.clone();
             crate::app::brushes::commands::register(&mut shell.commands, &shell.registry, &brushes, &store, Rc::new(move |id: &str| model.borrow_mut().show_panel(id)));
         }
-        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone()).with_library(brushes.clone()).with_tiles(tile_hub.clone())));
+        dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_boards(boards.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone()).with_library(brushes.clone()).with_tiles(tile_hub.clone())));
         dock.plug(Box::new(crate::app::tiles::panel::TilesetPanel::new(tile_hub.clone())));
         let pal_reqs: crate::app::palette::Reqs = Default::default();
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone()).with_reqs(pal_reqs.clone())));

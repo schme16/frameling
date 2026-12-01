@@ -55,11 +55,13 @@ pub struct ToolOptionsPanel {
     in_text_panel: bool,
     /// The brush library: the picker and the tip under the brush preview.
     library: Option<Rc<crate::app::brushes::Library>>,
+    /// The Artboard tool's fields and buttons (the Artboards panel's own, so they edit the same way).
+    boards: Option<crate::app::boards::panel::ArtboardsPanel>,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None, boards: None }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -87,6 +89,12 @@ impl ToolOptionsPanel {
     /// Gives the panel the rig's options for the bone, pose and weights tools.
     pub fn with_tiles(mut self, hub: crate::app::tiles::TileHub) -> ToolOptionsPanel {
         self.tiles = Some(crate::app::tiles::options::TileOptions::new(hub));
+        self
+    }
+
+    /// Gives the panel the artboards, for the Artboard tool's options.
+    pub fn with_boards(mut self, boards: Rc<crate::app::boards::Boards>) -> ToolOptionsPanel {
+        self.boards = Some(crate::app::boards::panel::ArtboardsPanel::for_tool_options(boards));
         self
     }
 
@@ -153,7 +161,8 @@ impl ToolOptionsPanel {
         }
         ui.add_space(8.0);
         let mut edit: Option<BrushEdit> = None;
-        if pixel {
+        // The pixel tools show their options on any layer, as today's do; the tool itself says "pick a pixel layer" when it is used.
+        if pixel || matches!(tool.as_str(), "spray" | "shade" | "dither" | "jumble") {
             let stroke_on = cx.store.borrow().ui().stroke_on;
             let grid = ((w / pixel_size).ceil(), (h / pixel_size).ceil());
             if self.pixel_options(ui, cx, s, &tool, grid, stroke_on) {
@@ -187,6 +196,14 @@ impl ToolOptionsPanel {
             "shape-builder" if !pixel => self.builder_options(ui, s),
             "notes" => self.notes_options(ui, s),
             "zoom" => self.zoom_options(ui, cx, s),
+            "hand" => self.hand_options(ui, cx, s),
+            "gradient" => self.gradient_options(ui, s),
+            "artboard" => {
+                if let Some(mut b) = self.boards.take() {
+                    b.tool_options(ui, cx);
+                    self.boards = Some(b);
+                }
+            }
             "camera" => self.camera_options(ui, cx, s),
             "motion-path" => controls::tip(ui, s, "Draw the line the in-betweens travel along. Lift the pen and they follow it. Pick \"Follow the selected line\" instead to use a line you already drew."),
             "fill" => self.bucket(ui, cx, s, pixel),

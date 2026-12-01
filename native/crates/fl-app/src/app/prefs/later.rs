@@ -47,7 +47,12 @@ pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choice
     // These rows have nothing to point at yet, so their words stay in view rather than behind a `?`.
     let was = pc.show_words;
     pc.show_words = true;
-    pc.title(heading(page));
+    if page == Page::Snapping {
+        // The master switch sits opposite the title, as today's does; it is set in the Snapping options window for now, so it stays greyed.
+        pc.title_switch("snapping.master", heading(page), "Snapping", false, false, false);
+    } else {
+        pc.title(heading(page));
+    }
     // Snapping is on the canvas and its choices are in their own window, so these rows only point there.
     if page == Page::Snapping {
         pc.intro("Snapping is set in its own window, so you can change it while you draw: View > Snapping options. These are the choices it holds. Hold Ctrl while dragging to skip snapping for a moment.");
@@ -59,7 +64,7 @@ pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choice
     for f in tables().features.iter().filter(|f| (f.streaming && page == Page::Streaming) || (!f.streaming && page == Page::Features)) {
         pc.row(&format!("feature.{}", f.id), &f.name, Some(&f.about), Some(Control::Switch { on: !f.streaming }), Some(&n));
     }
-    for r in tables().setting_rows.iter().filter(|r| r.page == page && r.kind == Kind::Setting) {
+    for r in tables().setting_rows.iter().filter(|r| r.page == page && r.kind == Kind::Setting && !(page == Page::Snapping && r.label == "Snapping")) {
         let ctl = match r.label.as_str() {
             l if l.starts_with("Put ") || l.starts_with("Back to") || l.starts_with("Install") || l.starts_with("Make a") || l.starts_with("Save my") || l.starts_with("Share") || l.starts_with("Try your") || l.starts_with("Check my") || l.starts_with("Telling") || l.starts_with("What the remote") => Some(Control::Buttons(vec![Btn::new("Open").small()])),
             _ => Some(Control::Switch { on: false }),

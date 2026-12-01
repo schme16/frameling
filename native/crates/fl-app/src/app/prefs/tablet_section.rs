@@ -71,7 +71,7 @@ fn row(pc: &mut PageCx, tb: &mut Tablet, id: &str, label: &str) {
     let mut options = vec![Opt::new(NONE, "Does nothing yet")];
     options.extend(ACTIONS.iter().map(|(cmd, name)| Opt::new(cmd, name)));
     let value = b.as_ref().and_then(|b| b.command.clone()).unwrap_or_else(|| NONE.to_string());
-    if let Some(Change::Select(v)) = widgets::control(pc.ui, pc.cx, Id::unique(("tablet-do", id)), sel_rect, &Control::Select { options, value, max: 280.0 }, true) {
+    if let Some(Change::Select(v)) = widgets::control(pc.ui, pc.cx, Id::unique(("tablet-do", id)), sel_rect, &Control::Select { options, value, max: 280.0, min: 0.0 }, true) {
         tb.set_command(id, (v != NONE).then_some(v));
     }
     if b.is_some() && matches!(widgets::control(pc.ui, pc.cx, Id::unique(("tablet-clear", id)), clear_rect, &Control::Buttons(vec![Btn::new("Clear").quiet().small()]), true), Some(Change::Button(_))) {

@@ -171,7 +171,7 @@ pub fn show(pc: &mut PageCx, link: &mut PenLink) {
         s.pen.eraser_end = v;
     }
     let actions: Vec<Opt> = BarrelAction::ALL.iter().map(|a| Opt::new(a.id(), a.label())).collect();
-    let ctl = |a: BarrelAction| Control::Select { options: actions.clone(), value: a.id().to_string(), max: 220.0 };
+    let ctl = |a: BarrelAction| Control::Select { options: actions.clone(), value: a.id().to_string(), max: 220.0, min: 0.0 };
     if let Some(Change::Select(v)) = pc.row("pen.barrel1", "Button nearest the tip", Some("While you hold it. Wacom and Huion drivers call this the right click."), Some(ctl(s.pen.barrel1)), None) {
         s.pen.barrel1 = BarrelAction::from_id(&v).unwrap_or(s.pen.barrel1);
     }
