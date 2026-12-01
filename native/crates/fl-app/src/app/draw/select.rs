@@ -29,6 +29,9 @@ use std::rc::Rc;
 /// How far off (screen pixels) a click can be and still hit a thin line.
 pub const HIT_TOL: f64 = 5.0;
 /// A drag shorter than this (screen pixels) is still a click.
+/// A drawing with fewer shapes than this is cheap enough to draw the page without the picked ones when the move starts.
+const AHEAD_MIN_SHAPES: usize = 200;
+
 const DRAG_PX: f64 = 3.0;
 /// A click this close (screen pixels) to the first point closes an open lasso.
 const CLOSE_PX: f64 = 8.0;
@@ -85,7 +88,7 @@ struct Gesture {
     start: Pt,
     cur: ToolPointer,
     drawing_id: String,
-    originals: Vec<Value>,
+    originals: Rc<Vec<Value>>,
     bounds: Option<ShapeBox>,
     handle: Option<Handle>,
     start_angle: f64,
@@ -149,7 +152,17 @@ pub struct SelectState {
     hits: Option<(u64, String, HitIndex)>,
     /// What the overlay works out of the picked shapes (their boxes), kept while they are what they were.
     base: Option<(BaseKey, OverlayBase)>,
+    /// The picked shapes as one shared list with their box, made once for a selection and kept: a press and the overlay both want it,
+    /// and a big selection costs real time to copy out.
+    picked: Option<(PickedKey, Rc<Vec<Value>>, Option<ShapeBox>)>,
+    /// The ids of the picked shapes as a set, with the number that names this page-without-them (`hide_of`), for the same selection.
+    ahead: Option<(PickedKey, Rc<std::collections::HashSet<String>>, u64)>,
+    /// Frames since a pointer was last down: the preparing for a press waits a frame or two so the frame of a release stays small.
+    quiet: u8,
 }
+
+/// What a picked list was made for: the drawing as it stood, which one, the selection and its picked points.
+type PickedKey = (u64, u64, String, Vec<String>, PartMap);
 
 /// What a picked shape's boxes were worked out for.
 #[derive(PartialEq)]
@@ -184,7 +197,7 @@ fn pick_ids(shapes: &[Value], base: &[String], pick: &ScopedPick) -> Vec<String>
 /// A gesture's own fields as a copy (a box that is concluding keeps its base while the pick looks at the drawing).
 fn clone_base(g: &Gesture) -> Gesture {
     Gesture {
-        mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Vec::new(), bounds: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
+        mode: g.mode, start: g.start, cur: g.cur, drawing_id: g.drawing_id.clone(), originals: Rc::new(Vec::new()), bounds: None, handle: None, start_angle: 0.0, toggle_off_on_click: None,
         base: g.base.clone(), moved: false, lasso: None, open: false, marks: Vec::new(), poly: false, m: None, hide: None, serial: 0, page: None, parts: PartMap::new(), base_pick: g.base_pick.clone(), mag: None, shared: None, pulls: RefCell::new([None, None]),
             corner_pulls: RefCell::new([None, None]),
     }
@@ -238,8 +251,36 @@ pub(super) fn vector_drawing(store: &fl_doc::store::Store) -> Option<std::borrow
     (s(&d, "kind") == Some("vector")).then_some(d)
 }
 
+fn picked_shared_in(slot: &mut Option<(PickedKey, Rc<Vec<Value>>, Option<ShapeBox>)>, kinds: &fl_doc::shape_kinds::ShapeKinds, store: &fl_doc::store::Store, d: &Value, selection: &[String], parts: &PartMap) -> (Rc<Vec<Value>>, Option<ShapeBox>) {
+    let key: PickedKey = (store.doc_version, store.loads, s(d, "id").unwrap_or("").to_string(), selection.to_vec(), parts.clone());
+    if let Some((k, shared, b)) = slot {
+        if *k == key {
+            return (shared.clone(), *b);
+        }
+    }
+    let _p = crate::app::prof::span("sel.picked");
+    let shared = Rc::new(selected_on(d, selection));
+    let b = picked_bounds(store.doc(), kinds, shared.iter(), parts);
+    *slot = Some((key, shared.clone(), b));
+    (shared, b)
+}
+
+/// The ids of the shapes a move leaves out of the page, and a number that names that page: the same for the same shapes of the same
+/// drawing, so a page drawn ahead is the one the move wants.
+fn hide_of(drawing_id: &str, originals: &[Value]) -> (Rc<std::collections::HashSet<String>>, u64) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    drawing_id.hash(&mut h);
+    let ids: std::collections::HashSet<String> = originals.iter().filter_map(|o| s(o, "id").map(String::from)).collect();
+    for o in originals {
+        s(o, "id").hash(&mut h);
+    }
+    (Rc::new(ids), (h.finish() >> 2) | (1 << 61))
+}
+
 fn selected_on(d: &Value, selection: &[String]) -> Vec<Value> {
-    list(d, "shapes").iter().filter(|v| selection.iter().any(|id| Some(id.as_str()) == s(v, "id"))).cloned().collect()
+    let want: std::collections::HashSet<&str> = selection.iter().map(String::as_str).collect();
+    list(d, "shapes").iter().filter(|v| s(v, "id").is_some_and(|id| want.contains(id))).cloned().collect()
 }
 
 pub(super) fn set_selection(store: &mut fl_doc::store::Store, ids: Vec<String>) {
@@ -250,12 +291,21 @@ pub(super) fn set_selection(store: &mut fl_doc::store::Store, ids: Vec<String>) 
 
 impl Draw {
     /// Works out what each shape of the drawing is hit on, kept until the document changes.
+    fn hits_fresh(&self, store: &fl_doc::store::Store, d: &Value) -> bool {
+        matches!(&self.sel.hits, Some((v, i, _)) if *v == store.doc_version && Some(i.as_str()) == s(d, "id"))
+    }
+
     fn ensure_hits(&mut self, store: &fl_doc::store::Store, d: &Value) {
         let id = s(d, "id").unwrap_or("").to_string();
-        let fresh = matches!(&self.sel.hits, Some((v, i, _)) if *v == store.version && *i == id);
-        if !fresh {
-            self.sel.hits = Some((store.version, id, HitIndex::new(store.doc(), &self.kinds, list(d, "shapes"))));
+        if !self.hits_fresh(store, d) {
+            let _p = crate::app::prof::span("sel.hits.build");
+            self.sel.hits = Some((store.doc_version, id, HitIndex::new(store.doc(), &self.kinds, list(d, "shapes"))));
         }
+    }
+
+    /// The picked shapes as one shared list and the box round them, made once for a selection (see `SelectState::picked`).
+    fn picked_shared(&mut self, store: &fl_doc::store::Store, d: &Value, selection: &[String], parts: &PartMap) -> (Rc<Vec<Value>>, Option<ShapeBox>) {
+        picked_shared_in(&mut self.sel.picked, &self.kinds, store, d, selection, parts)
     }
 
     /// The topmost shape under a point, as its index in the drawing's shapes.
@@ -291,12 +341,14 @@ impl Draw {
         if li.is_some_and(|i| s(&list(cx.store.doc(), "layers")[i], "kind") != Some("vector")) {
             return self.hints.push("Select works on vector layers. Pick a vector layer in the timeline first.".into());
         }
+        let _p = crate::app::prof::span("sel.down.drawing");
         let Some(d) = vector_drawing(cx.store) else {
             if !e.shift {
                 set_selection(cx.store, Vec::new());
             }
             return;
         };
+        drop(_p);
         let did = s(&d, "id").unwrap_or("").to_string();
         let selection = cx.store.ui().selection.clone();
         let shapes: &[Value] = list(&d, "shapes");
@@ -304,15 +356,14 @@ impl Draw {
         // The magnetic lasso starts at an outline, so a click on a shape begins a trace instead of picking the shape up.
         let magnetic = way == Way::Magnetic;
         let cut = self.pending_cut(cx.store).map(|c| (c.lifted.clone(), Rc::new(c.page())));
-        let originals = match &cut {
-            Some((lifted, _)) => lifted.clone(),
-            None => selected_on(&d, &selection),
-        };
         let parts = if cut.is_some() { PartMap::new() } else { self.sel.current_parts(&did, &selection) };
-        let bounds = if cut.is_some() { shapes_bounds(cx.store.doc(), &self.kinds, &originals) } else { picked_bounds(cx.store.doc(), &self.kinds, &originals, &parts) };
+        let (originals, bounds) = match &cut {
+            Some((lifted, _)) => (Rc::new(lifted.clone()), shapes_bounds(cx.store.doc(), &self.kinds, lifted)),
+            None => self.picked_shared(cx.store, &d, &selection, &parts),
+        };
         let zoom = cx.zoom;
         let outlines = magnetic.then(|| super::magnetic::Outlines::new(cx.store.doc(), shapes));
-        let base = |bounds: Option<ShapeBox>, originals: Vec<Value>| Gesture {
+        let base = |bounds: Option<ShapeBox>, originals: Rc<Vec<Value>>| Gesture {
             mode: Mode::Marquee,
             start: (e.x, e.y),
             cur: *e,
@@ -371,7 +422,10 @@ impl Draw {
         if cut.is_some() {
             self.sel.cut = None;
         }
+        let _p = crate::app::prof::span("sel.down.hit");
         let hit = if magnetic { None } else { self.top_hit(cx.store, &d, e.x, e.y, HIT_TOL / zoom) };
+        drop(_p);
+        let _p = crate::app::prof::span("sel.down.pick");
         if let Some(hi) = hit {
             let hid = s(&shapes[hi], "id").unwrap_or("").to_string();
             let mut ids: Vec<String> = if cut.is_some() { Vec::new() } else { selection.clone() };
@@ -395,8 +449,14 @@ impl Draw {
             // Shift+click on another shape keeps the points already picked; a click on a shape already picked keeps them too.
             let same = list_ids == selection;
             let keep: PartMap = if e.shift { parts.iter().filter(|(id, _)| ids.contains(id)).map(|(k, v)| (k.clone(), v.clone())).collect() } else if same { parts.clone() } else { PartMap::new() };
-            let originals: Vec<Value> = shapes.iter().filter(|v| list_ids.iter().any(|x| Some(x.as_str()) == s(v, "id"))).cloned().collect();
-            let b = picked_bounds(cx.store.doc(), &self.kinds, &originals, &keep);
+            // The same picked shapes again (a press on what is already picked): nothing to copy out or measure.
+            let (originals, b) = if same && cut.is_none() && keep == parts {
+                (originals.clone(), bounds)
+            } else {
+                let originals: Vec<Value> = shapes.iter().filter(|v| list_ids.iter().any(|x| Some(x.as_str()) == s(v, "id"))).cloned().collect();
+                let b = picked_bounds(cx.store.doc(), &self.kinds, &originals, &keep);
+                (Rc::new(originals), b)
+            };
             set_selection(cx.store, list_ids.clone());
             self.sel.set_parts(&did, &list_ids, keep.clone());
             let mut g = base(b, originals);
@@ -425,7 +485,7 @@ impl Draw {
             Some(m) => Some(m.pts.clone()),
             None => (way == Way::Lasso || poly).then(|| vec![(e.x, e.y)]),
         };
-        let mut g = base(bounds, Vec::new());
+        let mut g = base(bounds, Rc::new(Vec::new()));
         g.mag = mag;
         g.base = if e.shift { selection } else { Vec::new() };
         g.lasso = lasso;
@@ -570,6 +630,67 @@ impl Draw {
 
     /// A press that may turn into a drag of the picked shapes looks up what the move pulls onto now, while nothing is moving yet, so the
     /// first frame of the drag does not.
+    /// What a press will want, got ready in quiet frames while nothing is held, one piece to a frame so no frame is a long one: what each
+    /// shape is hit on, then the picked shapes' list. True while there is more to do (the host then asks for another frame, and waits
+    /// with the page ahead of a move until this is done).
+    pub(super) fn prep_select(&mut self, cx: &Cx) -> bool {
+        if self.sel.g.is_some() {
+            self.sel.quiet = 0;
+            return false;
+        }
+        if self.sel.quiet < 2 {
+            self.sel.quiet += 1;
+            return true;
+        }
+        let Some(d) = vector_drawing(cx.store) else { return false };
+        let _p = crate::app::prof::span("sel.prep");
+        if !self.hits_fresh(cx.store, &d) {
+            self.ensure_hits(cx.store, &d);
+            return true;
+        }
+        let selection = cx.store.ui().selection.clone();
+        if !selection.is_empty() && self.pending_cut(cx.store).is_none() {
+            let parts = self.sel.current_parts(s(&d, "id").unwrap_or(""), &selection);
+            let key: PickedKey = (cx.store.doc_version, cx.store.loads, s(&d, "id").unwrap_or("").to_string(), selection.clone(), parts.clone());
+            if self.sel.picked.as_ref().is_none_or(|(k, ..)| *k != key) {
+                self.picked_shared(cx.store, &d, &selection, &parts);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The page a move of the picked shapes would start from, when it can be drawn ahead: the drawing's id, the shapes left out, and the
+    /// number that names it. Only for a plain pick of whole shapes on a drawing big enough for the page to cost something.
+    pub fn move_ahead(&mut self, store: &fl_doc::store::Store) -> Option<(String, Rc<std::collections::HashSet<String>>, u64)> {
+        if !matches!(crate::app::draw::Tool::of(&store.ui().tool), Some(crate::app::draw::Tool::Select(_))) {
+            return None;
+        }
+        if self.sel.g.as_ref().is_some_and(|g| g.mode != Mode::Move || g.moved) {
+            return None;
+        }
+        let selection = store.ui().selection.clone();
+        if selection.is_empty() || self.pending_cut(store).is_some() {
+            return None;
+        }
+        let d = vector_drawing(store)?;
+        if list(&d, "shapes").len() < AHEAD_MIN_SHAPES {
+            return None;
+        }
+        let did = s(&d, "id").unwrap_or("").to_string();
+        if !self.sel.current_parts(&did, &selection).is_empty() {
+            return None;
+        }
+        let key: PickedKey = (store.doc_version, store.loads, did.clone(), selection.clone(), PartMap::new());
+        if self.sel.ahead.as_ref().is_none_or(|(k, ..)| *k != key) {
+            let (picked, _) = self.picked_shared(store, &d, &selection, &PartMap::new());
+            let (hide, named) = hide_of(&did, &picked);
+            self.sel.ahead = Some((key, hide, named));
+        }
+        let (_, hide, named) = self.sel.ahead.as_ref()?;
+        Some((did, hide.clone(), *named))
+    }
+
     pub(super) fn prime_move(&mut self, cx: &Cx) {
         if self.sel.g.as_ref().is_some_and(|g| g.mode == Mode::Move && g.lasso.is_none() && g.originals.len() > 20) {
             let _ = self.gesture_matrix(cx, true);
@@ -590,9 +711,12 @@ impl Draw {
         let g = self.sel.g.as_mut().expect("held");
         if !g.moved {
             // The first frame of a move: the page without the moved shapes, once.
-            g.hide = Some(Rc::new(g.originals.iter().filter_map(|o| s(o, "id").map(String::from)).collect()));
-            g.shared = Some(Rc::new(g.originals.clone()));
-            g.serial = serial_now;
+            let (hide, named) = hide_of(&g.drawing_id, &g.originals);
+            g.hide = Some(hide);
+            g.shared = Some(g.originals.clone());
+            // The same shapes on the same page are the same picture, so one drawn ahead (`move_ahead`) is the one this move wants. A
+            // lifted part has a page of its own for every move.
+            g.serial = if g.page.is_some() { serial_now } else { named };
         }
         g.moved = true;
         g.m = Some(m);
@@ -1025,7 +1149,7 @@ impl Draw {
         let cut = if in_gesture.is_some() { None } else { self.pending_cut(store) };
         let parts_now: &PartMap = in_gesture.map_or(&now_parts, |g| &g.parts);
         let key = BaseKey {
-            version: store.version,
+            version: store.doc_version,
             loads: store.loads,
             drawing: s(&d, "id").unwrap_or("").to_string(),
             selection: selection.clone(),
@@ -1035,13 +1159,15 @@ impl Draw {
         };
         if self.sel.base.as_ref().is_none_or(|(k, _)| *k != key) {
             let _p = crate::app::prof::span("overlay.boxes");
-            let (sel, b0): (Vec<Value>, Option<ShapeBox>) = match in_gesture {
-                Some(g) => (g.originals.clone(), g.bounds),
+            // The picked shapes by reference: a big pick is not copied out just to be measured.
+            let (sel, b0): (Vec<&Value>, Option<ShapeBox>) = match in_gesture {
+                Some(g) => (g.originals.iter().collect(), g.bounds),
                 None => match cut {
-                    Some(c) => (c.lifted.clone(), shapes_bounds(store.doc(), &self.kinds, &c.lifted)),
+                    Some(c) => (c.lifted.iter().collect(), shapes_bounds(store.doc(), &self.kinds, &c.lifted)),
                     None => {
-                        let sel = selected_on(&d, &selection);
-                        let b = picked_bounds(store.doc(), &self.kinds, &sel, parts_now);
+                        let want: std::collections::HashSet<&str> = selection.iter().map(String::as_str).collect();
+                        let sel: Vec<&Value> = list(&d, "shapes").iter().filter(|v| s(v, "id").is_some_and(|id| want.contains(id))).collect();
+                        let b = picked_bounds(store.doc(), &self.kinds, sel.iter().copied(), parts_now);
                         (sel, b)
                     }
                 },

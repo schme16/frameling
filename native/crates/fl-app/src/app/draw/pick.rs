@@ -321,7 +321,7 @@ pub fn remove_points(sh: &Value, keys: &BTreeSet<String>) -> Option<Value> {
 }
 
 /// The box round the picked points (or the whole shape when it is picked whole).
-pub fn picked_bounds(doc: &Value, kinds: &ShapeKinds, shapes: &[Value], parts: &PartMap) -> Option<ShapeBox> {
+pub fn picked_bounds<'a>(doc: &Value, kinds: &ShapeKinds, shapes: impl IntoIterator<Item = &'a Value>, parts: &PartMap) -> Option<ShapeBox> {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     let mut take = |x: f64, y: f64| {
         x0 = x0.min(x);
@@ -352,6 +352,13 @@ pub fn picked_bounds(doc: &Value, kinds: &ShapeKinds, shapes: &[Value], parts: &
 pub fn transform_picked(doc: &Value, kinds: &ShapeKinds, sh: &Value, m: &Matrix, parts: &PartMap) -> Value {
     match parts.get(s(sh, "id").unwrap_or("")) {
         Some(keys) => move_points(doc, kinds, sh, m, keys),
-        None => transform_shape(doc, kinds, sh, m),
+        None => {
+            let out = transform_shape(doc, kinds, sh, m);
+            // A plain slide keeps each stroke's box (shifted), so a big move's boxes are not worked out again from the outlines.
+            if m[0] == 1.0 && m[1] == 0.0 && m[2] == 0.0 && m[3] == 1.0 {
+                fl_doc::shape_geom::note_slid(sh, &out, m[4], m[5]);
+            }
+            out
+        }
     }
 }

@@ -69,7 +69,8 @@ pub struct App {
     /// Moves whenever what is being drawn changed, so the canvas draws it again.
     live_ver: u64,
     /// A stroke was just lifted: its numbers are printed once the frame that settled it is over (with `--stats`).
-    summary_due: bool,
+    /// Frames left before the summary is printed (a stroke or drag was let go: the frames after it, which draw the page again, count too).
+    summary_in: u8,
     /// How long putting the last stroke into the document took, in ms.
     settle_ms: f64,
     /// How long the panels and the canvas took to lay out and draw last frame, in ms.
@@ -173,7 +174,7 @@ impl App {
             dock.model.borrow_mut().resize_zone(crate::app::dock::model::Zone::Bottom, h as f64, false);
         }
         crate::app::dock::demo::apply(&mut dock);
-        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_due: false, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, tool_version: 0, lasso_open };
+        let mut app = App { store, shell, canvas, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, swap: Default::default(), open_swap, recent, theme_fill, tool_state, tool_version: 0, lasso_open };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -662,7 +663,7 @@ impl App {
                 }
             }
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
-                self.summary_due = true;
+                self.summary_in = 3;
             }
             for h in self.draw.hints.drain(..) {
                 self.canvas.hint(h);
@@ -689,8 +690,28 @@ impl App {
     }
 
     fn pen_overlay(&mut self, ctx: &egui::Context) {
+        {
+            // Quiet-frame work ahead of a move: the page without the picked shapes, drawn now so the first frame of a drag has nothing to make.
+            let store = self.store.borrow();
+            // (After the tools have got their own things ready, one thing to a frame.)
+            if self.draw.prep_wanted {
+                ctx.request_repaint();
+            } else {
+                let ahead = self.draw.move_ahead(&store);
+                if self.canvas.page_ahead(&store, ahead) {
+                    ctx.request_repaint();
+                }
+            }
+        }
         self.pen.end_frame();
-        if std::mem::take(&mut self.summary_due) && self.canvas.stats_visible {
+        let print_now = self.summary_in == 1 && self.canvas.stats_visible;
+        if self.summary_in > 0 {
+            self.summary_in -= 1;
+            if self.canvas.stats_visible {
+                ctx.request_repaint();
+            }
+        }
+        if print_now {
             let (m, st) = (&self.pen.meter, self.canvas.stats);
             let l = self.canvas.live_latency.unwrap_or_default();
             eprintln!(
@@ -700,6 +721,8 @@ impl App {
             // Every frame's work since the press, for pooling several drags into one median and 95th percentile (`move-measure.sh`).
             let list: Vec<String> = m.frame_times.iter().map(|t| format!("{:.1}", t * 1000.0)).collect();
             eprintln!("frames: {}", list.join(" "));
+            let gaps: Vec<String> = m.gaps.iter().map(|t| format!("{:.1}", t * 1000.0)).collect();
+            eprintln!("gaps: {}", gaps.join(" "));
             eprintln!("prof: {}", crate::app::prof::take_line());
         }
         let Some(rect) = self.dock.st.canvas else { return };

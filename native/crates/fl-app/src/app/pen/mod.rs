@@ -267,6 +267,7 @@ impl PenInput {
     /// The frame's work, once the listeners have had their say (`begin_frame` without the window; the tests play frames through it).
     fn take_frame(&mut self, now: f64) {
         self.frame_began = now;
+        self.meter.began(now);
         let events = std::mem::take(&mut self.egui_events);
         let samples = self.take_samples(&events, now);
         self.meter.feed(&samples, now);

@@ -266,6 +266,24 @@ pub fn shape_bounds(doc: &Value, kinds: &ShapeKinds, sh: &Value) -> ShapeBox {
     b
 }
 
+/// A stroke that was only slid by `(dx, dy)` has the box it had, slid too: say so, and its box is not worked out again from its outline.
+/// (Landing a move of a big selection asks for every box once more, and an outline is most of the cost of a box.)
+pub fn note_slid(from: &Value, to: &Value, dx: f64, dy: f64) {
+    if s(from, "type") != Some("stroke") || s(to, "type") != Some("stroke") {
+        return;
+    }
+    let (kf, kt) = (stroke_key(from), stroke_key(to));
+    STROKE_BOXES.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some(b) = c.get(&kf).copied() {
+            if c.len() > 100_000 {
+                c.clear();
+            }
+            c.insert(kt, ShapeBox { x: b.x + dx, y: b.y + dy, w: b.w, h: b.h });
+        }
+    });
+}
+
 fn stroke_box(sh: &Value) -> ShapeBox {
     let outline: Vec<Pt> = typed_stroke(sh).map(|t| fl_geom::outline::stroke_outline_whole(&t).iter().map(|p| (p[0], p[1])).collect()).unwrap_or_default();
     let own = if outline.is_empty() { None } else { bounds_of_points(&outline) };

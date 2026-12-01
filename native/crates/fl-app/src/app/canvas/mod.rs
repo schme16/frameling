@@ -142,6 +142,15 @@ pub struct CanvasView {
     erased_doc: Option<serde_json::Value>,
     /// Which move the picked part's page (`erased_doc`) was made for.
     moved_gen: Option<u64>,
+    /// What the spare picture of the page (the page without the shapes a move is about to carry, drawn ahead) was made for.
+    spare_key: Option<DrawKey>,
+    /// Frames shown so far, and the one the page was last drawn in (ahead-of-time work waits for a frame the page was not drawn in).
+    frame_no: u64,
+    page_built_at: u64,
+    /// A move just let go: its slid picture stays one more frame, so the frame of the release has the edit to do and not the whole page too.
+    hold_left: u8,
+    /// The document's version when the move began, to tell a landing from a cancel.
+    moved_at: u64,
     /// When the newest pen sample behind what is on screen arrived (`pen::sample::clock`), and what it came to once the card had it.
     pub live_latency: Option<LiveLatency>,
     pen_arrived: Option<f64>,
@@ -212,6 +221,11 @@ impl CanvasView {
             live_key: None,
             erased_doc: None,
             moved_gen: None,
+            spare_key: None,
+            frame_no: 0,
+            page_built_at: 0,
+            hold_left: 0,
+            moved_at: 0,
             live_latency: None,
             pen_arrived: None,
             live_tex: None,
@@ -269,6 +283,18 @@ impl CanvasView {
                 self.moved_gen = None;
             }
         }
+        // A plain move let go (and landed): keep its slid picture on show for one more frame, so this frame does the edit and the next
+        // draws the whole page again, where one frame did both.
+        let landed = matches!(&self.live, Some(Live::Moved { shift: Some(_), page: None, .. })) && live.is_none() && store.doc_version != self.moved_at;
+        if matches!(&live, Some(Live::Moved { .. })) && !matches!(&self.live, Some(Live::Moved { .. })) {
+            self.moved_at = store.doc_version;
+        }
+        if landed && self.surface.is_some() {
+            self.hold_left = 1;
+            self.live_ver = version;
+            return;
+        }
+        self.hold_left = 0;
         if version != self.live_ver {
             self.pen_arrived = arrived.or(self.pen_arrived);
         }
@@ -628,14 +654,73 @@ impl CanvasView {
     // ---------------------------------------------------------------- drawing
 
     fn draw_key(&self, store: &Store, size: (u32, u32), dpr: f64) -> DrawKey {
-        let mut traced: Vec<String> = self.traced.iter().cloned().collect();
-        traced.sort();
         let erased = match &self.live {
             Some(Live::Erased { .. }) => self.live_ver.max(1),
-            Some(Live::Moved { serial, .. }) => (1 << 40) + serial,
+            Some(Live::Moved { serial, .. }) => moved_page_name(*serial),
             _ => 0,
         };
+        self.key_with(store, size, dpr, erased)
+    }
+
+    fn key_with(&self, store: &Store, size: (u32, u32), dpr: f64, erased: u64) -> DrawKey {
+        let mut traced: Vec<String> = self.traced.iter().cloned().collect();
+        traced.sort();
         DrawKey { version: store.version, loads: store.loads, size, dpr: (dpr * 1000.0) as u32, turn: (self.turn.angle.to_bits(), self.turn.flip), settings: self.settings, colours: self.colours, traced, erased }
+    }
+
+    /// Draws the page without the shapes a move would carry, into the spare picture, while nothing else is going on (a quiet frame, the
+    /// page itself already up to date): the first frame of the move then has nothing to build. `ahead` is the drawing, the shapes left out
+    /// and the name `Live::Moved` will give that page. True when it wants another frame to do it in.
+    pub fn page_ahead(&mut self, store: &Store, ahead: Option<(String, std::rc::Rc<std::collections::HashSet<String>>, u64)>) -> bool {
+        let Some((drawing, hide, serial)) = ahead else {
+            self.spare_key = None;
+            return false;
+        };
+        if self.live.is_some() || self.surface.is_none() || self.hold_left > 0 {
+            return false;
+        }
+        let dpr = self.last_dpr;
+        let size = compose::target_size(self.win, dpr);
+        if self.drawn.as_ref() != Some(&self.draw_key(store, size, dpr)) {
+            return false;
+        }
+        let want = self.key_with(store, size, dpr, moved_page_name(serial));
+        if self.spare_key.as_ref() == Some(&want) {
+            return false;
+        }
+        // The page was drawn in this very frame: leave the next for this.
+        if self.frame_no <= self.page_built_at {
+            return true;
+        }
+        let _p = crate::app::prof::span("page.ahead");
+        let ui = store.ui();
+        let frame = CanvasFrame {
+            doc: store.doc(),
+            blobs: &store.blobs,
+            frame: ui.frame,
+            view: View { zoom: ui.zoom, pan_x: ui.pan_x, pan_y: ui.pan_y },
+            turn: self.turn,
+            window: self.win,
+            dpr,
+            playing: ui.playing,
+            onion: &ui.onion,
+            light_table: ui.light_table.as_ref(),
+            settings: self.settings,
+            colours: &self.colours,
+            traced: &self.traced,
+            leave: Some(Leave { drawing: &drawing, shapes: &hide }),
+        };
+        let scene = build_canvas_scene(&frame);
+        let Some(surface) = self.surface.as_mut() else { return false };
+        // A scene that put pictures off is not kept: it would be sharper next time.
+        if fl_render::tooth::take_pending() > 0 {
+            return false;
+        }
+        match surface.draw_spare(&scene) {
+            Ok(()) => self.spare_key = Some(want),
+            Err(_) => self.spare_key = None,
+        }
+        false
     }
 
     /// Draws the picture if anything it depends on changed. Returns the texture to show.
@@ -650,7 +735,14 @@ impl CanvasView {
         let size = compose::target_size(self.win, dpr);
         let key = self.draw_key(store, size, dpr);
         let surface = self.surface.as_mut()?;
-        if self.drawn.as_ref() == Some(&key) {
+        if self.drawn.as_ref() == Some(&key) || self.hold_left > 0 {
+            return surface.texture_id();
+        }
+        // The page for a move was drawn ahead: show it as it stands.
+        if self.spare_key.as_ref() == Some(&key) && surface.promote_spare() {
+            self.spare_key = None;
+            self.drawn = Some(key);
+            self.page_built_at = self.frame_no;
             return surface.texture_id();
         }
         let _p = crate::app::prof::span("picture.rebuild");
@@ -675,20 +767,29 @@ impl CanvasView {
                 _ => None,
             },
         };
+        let _s = crate::app::prof::span("picture.scene");
         let scene = build_canvas_scene(&frame);
+        drop(_s);
         self.stats.scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.stats.ops = scene.ops.len();
         self.unsupported = scene.unsupported.iter().cloned().collect();
         self.tooth_settling = fl_render::tooth::take_pending() > 0;
-        match surface.draw(&scene) {
+        let _s = crate::app::prof::span("picture.draw");
+        let drawn = surface.draw(&scene);
+        drop(_s);
+        match drawn {
             Ok(id) => {
                 self.stats.draw_ms = surface.last_ms;
                 self.stats.drawn += 1;
                 if self.stats.drawn == 1 {
                     self.stats.first_ms = self.made.elapsed().as_secs_f64() * 1000.0;
+                    if self.stats_visible {
+                        eprintln!("adapter: {}", surface.adapter());
+                    }
                 }
                 // A frame that put pictures off is drawn again next time, sharper.
                 self.drawn = if self.tooth_settling { None } else { Some(key) };
+                self.page_built_at = self.frame_no;
                 Some(id)
             }
             Err(e) => {
@@ -727,6 +828,19 @@ impl CanvasView {
             self.relayout(store, false);
         }
         self.shared.settings.set(self.settings);
+        self.frame_no += 1;
+        match self.hold_left {
+            1 => {
+                self.hold_left = 2;
+                ui.ctx().request_repaint();
+            }
+            2 => {
+                self.hold_left = 0;
+                self.live = None;
+                self.live_key = None;
+            }
+            _ => {}
+        }
 
         self.input(ui, store, rect, response.hovered() || self.gesture.is_some());
         let acts: Vec<Act> = self.queue.borrow_mut().drain(..).collect();
@@ -951,4 +1065,9 @@ impl ForPlay for serde_json::Value {
         }
         serde_json::Value::Object(o)
     }
+}
+
+/// What the page of a move is called in a picture's key: the shapes it leaves out, named by the number the move gives it.
+fn moved_page_name(serial: u64) -> u64 {
+    serial.wrapping_add(1 << 40)
 }
