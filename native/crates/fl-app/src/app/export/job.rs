@@ -109,7 +109,7 @@ pub fn pick_target(format: &str, plan: &Plan, start_dir: &Path) -> Option<Target
         return Some(Target::Folder(picked));
     }
     let ext = extension_for(format);
-    let kind = if format == "pngseq" { "Zip file" } else { info.title };
+    let kind = if matches!(format, "pngseq" | "icons" | "favicon") { "Zip file" } else if format == "jpeg" { "JPEG picture" } else { info.title };
     let picked = rfd::FileDialog::new().set_title(format!("Export {}", info.title)).set_directory(start_dir).set_file_name(format!("{}.{ext}", plan.name)).add_filter(kind, &[ext]).save_file()?;
     // A name typed without its ending gets it.
     let has_ext = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
@@ -189,8 +189,8 @@ mod tests {
         let s = repaired(&last, &doc());
         assert_eq!((s.range, s.clip_id.as_deref(), s.scale), (RangeKind::Clip, Some("a"), 2.0));
         // A format this version doesn't make yet starts the drawing's own way.
-        let mp4 = ExportSettings { format: "mp4".into(), ..Default::default() };
-        assert_eq!(repaired(&mp4, &doc()).format, "gif");
+        let pdf = ExportSettings { format: "pdf".into(), ..Default::default() };
+        assert_eq!(repaired(&pdf, &doc()).format, default_settings(&doc()).format);
     }
 
     #[test]

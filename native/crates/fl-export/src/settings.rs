@@ -29,36 +29,40 @@ pub struct FormatInfo {
     pub live: bool,
     /// What it says on a card that is greyed.
     pub later: &'static str,
+    /// Added to the file name (`-icons`), for formats that are a set of files and not the frame itself.
+    pub name_suffix: Option<&'static str>,
+    /// Why "Transparent background" is off for it.
+    pub no_alpha_why: &'static str,
 }
 
 const fn f(id: &'static str, title: &'static str, tag: &'static str, good_for: &'static str, icon: &'static str, ext: &'static str, animated: bool, alpha: bool) -> FormatInfo {
-    FormatInfo { id, title, tag, good_for, icon, ext, animated, alpha, popular: None, baked: false, stills: false, loops: false, video: false, live: false, later: "Comes in a later version of the new Frameling." }
+    FormatInfo { id, title, tag, good_for, icon, ext, animated, alpha, popular: None, baked: false, stills: false, loops: false, video: false, live: false, later: "Comes in a later version of the new Frameling.", name_suffix: None, no_alpha_why: "" }
 }
 
 const VIDEO_LATER: &str = "Video comes in a later version of the new Frameling. GIF will do for now.";
 
 /// Every format today's dialog lists, in its order. The ones with `live` set are made by this build.
 pub const FORMATS: &[FormatInfo] = &[
-    FormatInfo { popular: Some(2), baked: true, video: true, later: VIDEO_LATER, ..f("mp4", "MP4 video", "H.264", "Sharing and social media. Plays nearly everywhere.", "film", "mp4", true, false) },
-    FormatInfo { video: true, later: VIDEO_LATER, ..f("webm", "WebM video", "AV1", "The web, and videos with a see-through background.", "film", "webm", true, true) },
+    FormatInfo { popular: Some(2), baked: true, video: true, live: true, no_alpha_why: "MP4 videos can't be see-through. Try WebM, GIF or PNG.", ..f("mp4", "MP4 video", "H.264", "Sharing and social media. Plays nearly everywhere.", "film", "mp4", true, false) },
+    FormatInfo { video: true, baked: true, live: true, no_alpha_why: "This computer can't make see-through WebM. Try GIF, APNG or PNG sequence.", ..f("webm", "WebM video", "AV1", "The web, and videos with a see-through background.", "film", "webm", true, true) },
     FormatInfo { popular: Some(1), baked: true, loops: true, live: true, ..f("gif", "Animated GIF", "GIF", "Chats, forums and anywhere a video will not play.", "image", "gif", true, true) },
     FormatInfo { baked: true, loops: true, live: true, ..f("apng", "Animated PNG", "APNG", "Sharper than a GIF, with soft see-through edges.", "image", "png", true, true) },
     FormatInfo { live: true, ..f("png", "PNG picture", "This frame", "A single still picture you can use anywhere.", "image", "png", false, true) },
-    FormatInfo { ..f("jpeg", "JPEG picture", "This frame", "Forms and sites that will not take a PNG. Small files, no see-through.", "image", "jpg", false, false) },
-    FormatInfo { ..f("webp", "WebP picture", "Still or moving", "Small pictures for chats and web pages, moving or still, with soft see-through edges.", "image", "webp", true, true) },
+    FormatInfo { live: true, no_alpha_why: "JPEG pictures can't be see-through, so the background is painted in. Try PNG or WebP for a see-through picture.", ..f("jpeg", "JPEG picture", "This frame", "Forms and sites that will not take a PNG. Small files, no see-through.", "image", "jpg", false, false) },
+    FormatInfo { baked: true, loops: true, live: true, ..f("webp", "WebP picture", "Still or moving", "Small pictures for chats and web pages, moving or still, with soft see-through edges.", "image", "webp", true, true) },
     FormatInfo { popular: Some(3), baked: true, stills: true, live: true, ..f("pngseq", "PNG sequence", ".zip", "Video editors and other tools that want one picture per frame.", "grid", "zip", true, true) },
     FormatInfo { live: true, ..f("svg", "SVG drawing", "This frame", "Vector art that stays sharp at any size.", "image", "svg", false, true) },
     FormatInfo { popular: Some(4), live: true, ..f("sheet", "Sprite sheet", "For games", "Godot, Unity, Phaser, PixiJS or a web page: every frame on one picture.", "grid", "png", true, true) },
-    FormatInfo { ..f("lottie", "Lottie animation", "JSON", "Apps and websites: a small vector animation that plays at any size.", "play", "json", true, true) },
-    FormatInfo { loops: true, ..f("svganim", "Moving SVG", "Animated SVG", "A web page or an <img> tag: one file that plays by itself, sharp at any size.", "image", "svg", true, true) },
-    FormatInfo { video: true, later: VIDEO_LATER, ..f("prores", "ProRes video", ".mov 4444", "Video editors (Premiere, Final Cut, Resolve), with a see-through background.", "film", "mov", true, true) },
+    FormatInfo { baked: true, loops: true, ..f("lottie", "Lottie animation", "JSON", "Apps and websites: a small vector animation that plays at any size.", "play", "json", true, true) },
+    FormatInfo { baked: true, loops: true, ..f("svganim", "Moving SVG", "Animated SVG", "A web page or an <img> tag: one file that plays by itself, sharp at any size.", "image", "svg", true, true) },
+    FormatInfo { video: true, baked: true, later: VIDEO_LATER, ..f("prores", "ProRes video", ".mov 4444", "Video editors (Premiere, Final Cut, Resolve), with a see-through background.", "film", "mov", true, true) },
     FormatInfo { ..f("psd", "Photoshop layers", "PSD", "This frame with every layer kept: names, blend modes, folders.", "layers", "psd", false, true) },
-    FormatInfo { ..f("pdf", "PDF", "Vector", "Printing and sharing sharp vector art. A page per frame, layers kept.", "vector", "pdf", true, true) },
+    FormatInfo { baked: true, stills: true, ..f("pdf", "PDF", "Vector", "Printing and sharing sharp vector art. A page per frame, layers kept.", "vector", "pdf", true, true) },
     FormatInfo { ..f("ai", "Illustrator", ".ai", "Opens in Adobe Illustrator with real layers and every shape editable.", "vector", "ai", true, true) },
-    FormatInfo { ..f("icons", "App icon set", ".zip", "An icon at every size: PNGs, a Windows .ico, a Mac .icns and the phone sizes.", "grid", "zip", false, true) },
-    FormatInfo { ..f("favicon", "Favicon set", ".zip", "The icon files a website needs, with the lines to paste into the page.", "image", "zip", false, true) },
-    FormatInfo { ..f("stickers", "Sticker and emoji pack", ".zip", "Slack, Teams, Discord, Telegram, WhatsApp, Signal, iMessage and LINE sizes, a folder for each.", "grid", "zip", true, true) },
-    FormatInfo { ..f("contact", "Contact sheet", "All frames", "Every frame on one numbered page, for a review or a quick look.", "grid", "png", true, false) },
+    FormatInfo { live: true, name_suffix: Some("-icons"), ..f("icons", "App icon set", ".zip", "An icon at every size: PNGs, a Windows .ico, a Mac .icns and the phone sizes.", "grid", "zip", false, true) },
+    FormatInfo { live: true, name_suffix: Some("-favicon"), ..f("favicon", "Favicon set", ".zip", "The icon files a website needs, with the lines to paste into the page.", "image", "zip", false, true) },
+    FormatInfo { baked: true, stills: true, name_suffix: Some("-stickers"), ..f("stickers", "Sticker and emoji pack", ".zip", "Slack, Teams, Discord, Telegram, WhatsApp, Signal, iMessage and LINE sizes, a folder for each.", "grid", "zip", true, true) },
+    FormatInfo { baked: true, stills: true, live: true, name_suffix: Some("-contact-sheet"), no_alpha_why: "A contact sheet is a page of pictures, so each picture has a background (the page colour, or white).", ..f("contact", "Contact sheet", "All frames", "Every frame on one numbered page, for a review or a quick look.", "grid", "png", true, false) },
 ];
 
 pub fn format_info(id: &str) -> &'static FormatInfo {
@@ -113,13 +117,13 @@ pub enum JsonStyle {
 /// Where a sprite sheet is going. Only the engines made by this build are listed in `ENGINES`.
 pub const ENGINES: &[(&str, &str, &str, bool, bool)] = &[
     // id, title, files, game, live
-    ("unity", "Unity", "Sliced sprites and animation clips", true, false),
+    ("unity", "Unity", "Sliced sprites and animation clips", true, true),
     ("phaser", "Phaser", "Atlas and animations JSON", true, true),
     ("pixi", "PixiJS", "Spritesheet JSON with animations", true, true),
-    ("css", "Web page (CSS)", "CSS classes and keyframes", false, false),
+    ("css", "Web page (CSS)", "CSS classes and keyframes", false, true),
     ("json", "Any engine (JSON)", "A common JSON atlas", false, true),
     ("none", "Just the picture", "Only the PNG", false, true),
-    ("godot", "Godot", "A SpriteFrames resource and a ready scene", true, false),
+    ("godot", "Godot", "A SpriteFrames resource and a ready scene", true, true),
 ];
 
 /// `SheetSettings` in types.ts.
@@ -152,11 +156,11 @@ impl Default for SheetSettings {
 }
 
 impl SheetSettings {
-    /// The engine, worked out from the older ticks when the settings were saved before engines existed. Godot is not made by
-    /// this build, so settings made for it fall back to what they would have been without it.
+    /// The engine, worked out from the older ticks when the settings were saved before engines existed.
     pub fn engine_id(&self) -> &str {
         match self.engine.as_deref() {
             Some(e) if ENGINES.iter().any(|x| x.0 == e) => e,
+            _ if self.godot || self.godot_scene => "godot",
             _ if self.json => "json",
             _ => "none",
         }
@@ -184,11 +188,88 @@ pub struct ExportSettings {
     /// GIF only.
     pub dither: bool,
     pub sheet: SheetSettings,
+    /// JPEG only: 1 to 100 (missing = 90).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jpeg_quality: Option<f64>,
+    /// WebP only: 1 to 100 (missing = 85).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webp_quality: Option<f64>,
+    /// WebP only: lose nothing (missing = yes for pixel art, no otherwise).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webp_lossless: Option<bool>,
+    /// Contact sheet: `small`, `medium` (missing) or `large`; the columns (0 or missing picks them); the numbers; `light` (missing) or `dark`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_size: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_columns: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_labels: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contact_page: Option<String>,
+    /// App icon set only: which parts to make (missing = the pictures, .ico and .icns, not the phone sizes).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_files: Option<IconParts>,
+    /// Icons and favicons: a drawing that is not square is shown whole (`fit`, missing) or fills the square (`fill`). Today's keeps this
+    /// as a remembered choice (`export.iconFit`), so it is a setting here.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_fit: Option<String>,
+    /// Lottie only.
+    /// WebM only: `av1` (missing) or `vp9`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webm_codec: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lottie_pictures: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lottie_file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dot_lottie_version: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lottie_soft: Option<String>,
+}
+
+/// `IconParts` in icons.ts: which parts of an app icon set to make.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct IconParts {
+    pub png: bool,
+    pub ico: bool,
+    pub icns: bool,
+    pub mobile: bool,
+}
+
+impl Default for IconParts {
+    fn default() -> Self {
+        IconParts { png: true, ico: true, icns: true, mobile: false }
+    }
 }
 
 impl Default for ExportSettings {
     fn default() -> Self {
-        ExportSettings { format: "png".into(), range: RangeKind::All, clip_id: None, scale: 1.0, transparent: false, r#loop: true, loop_touched: false, dither: false, sheet: SheetSettings::default() }
+        ExportSettings {
+            format: "png".into(),
+            range: RangeKind::All,
+            clip_id: None,
+            scale: 1.0,
+            transparent: false,
+            r#loop: true,
+            loop_touched: false,
+            dither: false,
+            sheet: SheetSettings::default(),
+            jpeg_quality: None,
+            webp_quality: None,
+            webp_lossless: None,
+            contact_size: None,
+            contact_columns: None,
+            contact_labels: None,
+            contact_page: None,
+            icon_files: None,
+            icon_fit: None,
+            webm_codec: None,
+            lottie_pictures: None,
+            lottie_file: None,
+            dot_lottie_version: None,
+            lottie_soft: None,
+        }
     }
 }
 

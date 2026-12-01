@@ -1,0 +1,176 @@
+{
+  "meta": {
+    "app": "Frameling",
+    "format": "frameling-atlas",
+    "version": 1,
+    "image": "kitchen-sink.png",
+    "size": {
+      "w": 200,
+      "h": 134
+    },
+    "scale": 1,
+    "fps": 12,
+    "frameCount": 6
+  },
+  "frames": [
+    {
+      "index": 0,
+      "filename": "Idle_0",
+      "frame": {
+        "x": 2,
+        "y": 2,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "duration": 83
+    },
+    {
+      "index": 1,
+      "filename": "Idle_1",
+      "frame": {
+        "x": 68,
+        "y": 2,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "duration": 83
+    },
+    {
+      "index": 2,
+      "filename": "Run_0",
+      "frame": {
+        "x": 134,
+        "y": 2,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "duration": 83
+    },
+    {
+      "index": 3,
+      "filename": "Run_1",
+      "frame": {
+        "x": 2,
+        "y": 68,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "duration": 83
+    },
+    {
+      "index": 4,
+      "filename": "frame_4",
+      "frame": {
+        "x": 68,
+        "y": 68,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "duration": 83
+    },
+    {
+      "index": 5,
+      "filename": "frame_5",
+      "frame": {
+        "x": 134,
+        "y": 68,
+        "w": 64,
+        "h": 64
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 64,
+        "h": 64
+      },
+      "sourceSize": {
+        "w": 64,
+        "h": 64
+      },
+      "duration": 83
+    }
+  ],
+  "animations": {
+    "Idle": {
+      "fps": 12,
+      "loop": true,
+      "frames": [
+        0,
+        1
+      ]
+    },
+    "Run": {
+      "fps": 12,
+      "loop": false,
+      "direction": "pingpong",
+      "repeat": 2,
+      "frames": [
+        2,
+        3,
+        2
+      ]
+    }
+  }
+}

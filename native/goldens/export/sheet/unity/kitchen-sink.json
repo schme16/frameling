@@ -1,0 +1,79 @@
+{
+  "format": "frameling-unity",
+  "version": 1,
+  "image": "kitchen-sink.png",
+  "width": 640,
+  "height": 384,
+  "pixelsPerUnit": 192,
+  "pixelArt": false,
+  "frames": [
+    {
+      "name": "Idle_0",
+      "x": 0,
+      "y": 192,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "Idle_1",
+      "x": 320,
+      "y": 192,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "Run_0",
+      "x": 0,
+      "y": 0,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    },
+    {
+      "name": "Run_1",
+      "x": 320,
+      "y": 0,
+      "w": 320,
+      "h": 192,
+      "pivotX": 0.5,
+      "pivotY": 0.5
+    }
+  ],
+  "animations": [
+    {
+      "name": "Idle",
+      "fps": 12,
+      "loop": true,
+      "frames": [
+        "Idle_0",
+        "Idle_1"
+      ],
+      "holds": [
+        1,
+        1
+      ]
+    },
+    {
+      "name": "Run",
+      "fps": 12,
+      "loop": false,
+      "direction": "pingpong",
+      "repeat": 2,
+      "frames": [
+        "Run_0",
+        "Run_1",
+        "Run_0"
+      ],
+      "holds": [
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}
