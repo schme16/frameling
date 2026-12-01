@@ -70,11 +70,17 @@ pub struct SliderSpec {
     pub curve: bool,
     /// Where the number box stops accepting (more than the slider reaches).
     pub type_max: f64,
+    /// Filled in the theme's accent colour (the timeline's menu sliders, `accent-color: var(--accent)`), not the usual gold.
+    pub accent: bool,
 }
 
 impl SliderSpec {
     pub fn new(min: f64, max: f64) -> SliderSpec {
-        SliderSpec { min, max, step: 1.0, curve: false, type_max: max }
+        SliderSpec { min, max, step: 1.0, curve: false, type_max: max, accent: false }
+    }
+    pub fn accented(mut self) -> SliderSpec {
+        self.accent = true;
+        self
     }
     pub fn step(mut self, s: f64) -> SliderSpec {
         self.step = s;
@@ -201,8 +207,9 @@ pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     let p = ui.painter();
     p.rect_filled(track, CornerRadius::same(3), with_alpha(s.pal.line, fade));
     let x = r.left() + THUMB + frac * (r.width() - 2.0 * THUMB);
-    p.rect_filled(Rect::from_min_max(track.min, pos2(x, track.bottom())), CornerRadius::same(3), with_alpha(s.pal.sunny_deep, fade));
-    p.circle_filled(pos2(x, r.center().y), THUMB, with_alpha(s.pal.sunny_deep, fade));
+    let fill = if spec.accent { s.pal.accent } else { s.pal.sunny_deep };
+    p.rect_filled(Rect::from_min_max(track.min, pos2(x, track.bottom())), CornerRadius::same(3), with_alpha(fill, fade));
+    p.circle_filled(pos2(x, r.center().y), THUMB, with_alpha(fill, fade));
     if enabled && resp.has_focus() {
         p.circle_stroke(pos2(x, r.center().y), THUMB + 2.0, Stroke::new(2.0, s.pal.focus));
     }

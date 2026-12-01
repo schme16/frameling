@@ -170,6 +170,8 @@ pub struct Stats {
     /// The longest the document-wide work took (rows, layout and property rows for every layer), which happens on a change to the
     /// document and never while scrubbing.
     pub rebuild_ms: f64,
+    /// How many layers had their property rows worked out, all told: a change that touched one layer adds one, not every layer.
+    pub layers_worked: u64,
 }
 
 pub struct TimelinePanel {
@@ -293,10 +295,14 @@ impl TimelinePanel {
                 let mut tr = c.tracks.clone();
                 for i in dirty {
                     tr[i] = tracks::layer_tracks(doc, &layers[i]);
+                    self.stats.layers_worked += 1;
                 }
                 (tr, if shared_changed { shared::shared_drawings(doc) } else { c.shared.clone() })
             }
-            None => ((0..layers.len()).map(|i| tracks::layer_tracks(doc, &layers[i])).collect(), shared::shared_drawings(doc)),
+            None => {
+                self.stats.layers_worked += layers.len() as u64;
+                ((0..layers.len()).map(|i| tracks::layer_tracks(doc, &layers[i])).collect(), shared::shared_drawings(doc))
+            }
         };
         let layout = build_layout(doc, &rows, style, &self.tl.open, &mut |i| tracks[i].clone());
         let content_end = layers.iter().map(|l| list(l, "cels").last().map_or(0.0, |c| f(c, "start") + f(c, "length"))).fold(0.0, f64::max);
