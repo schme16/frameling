@@ -4,6 +4,7 @@
 //! (`test/native/audio.gen.test.ts`); the rest is tested without speakers.
 
 pub mod bank;
+pub mod chime;
 pub mod clips;
 pub mod decode;
 pub mod engine;

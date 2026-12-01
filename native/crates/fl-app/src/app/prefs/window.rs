@@ -166,7 +166,9 @@ impl Window {
         let commands = registry.all_commands();
         let layered = keys::layered_overrides(&prefs.keymap_set, &commands, &prefs.keymap);
         let defs: Vec<ChoiceDef> = self.defs.iter().map(|d| (**d).clone()).collect();
-        let rows = index::all_rows(&commands, &defs, &layered);
+        let mut rows = index::all_rows(&commands, &defs, &layered);
+        // What only the native app has, so the search finds it too.
+        rows.extend(index::native_rows());
         if self.palette_index.is_none() {
             self.palette_index = Some(Index::new(palette_link::palette_rows(&rows)));
         }

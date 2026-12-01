@@ -22,6 +22,8 @@ pub const WORDS_MAX: usize = 120;
 pub const LABEL_MAX: usize = 40;
 pub const OPTIONS_MAX: usize = 6;
 pub const CHIPS_MAX: usize = 3;
+pub const TIMER_SPLITS_MAX: usize = 4;
+pub const TIMER_KINDS: [&str; 3] = ["pomodoro", "stopwatch", "countdown"];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Quill {
@@ -43,6 +45,23 @@ pub struct Countdown {
     pub ends_at: f64,
     pub over: bool,
     pub until: f64,
+}
+/// A split on the timer card: what it was called, the time it was taken at, how far ahead or behind the best run, and whether the lap was the best yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TimerSplit {
+    pub name: String,
+    pub time: String,
+    pub delta: Option<String>,
+    pub gold: bool,
+}
+/// The timer the streamer is showing (the Timers panel): which kind, what it is called now, the time on its face, and the last few splits.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Timer {
+    pub kind: String,
+    pub label: String,
+    pub text: String,
+    pub running: bool,
+    pub splits: Vec<TimerSplit>,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Chip {
@@ -85,6 +104,8 @@ pub struct State {
     pub chips: Vec<Chip>,
     pub prompt: Option<Prompt>,
     pub vote: Option<Vote>,
+    /// Only the native app has this (its Timers panel); today's overlay has no timer.
+    pub timer: Option<Timer>,
 }
 
 /// A number as JavaScript writes it: a whole one has no `.0`.
@@ -94,6 +115,14 @@ pub fn n(v: f64) -> Value {
 
 impl State {
     pub fn to_json(&self) -> Value {
+        let mut out = self.base_json();
+        if let (Some(t), Some(o)) = (&self.timer, out.as_object_mut()) {
+            o.insert("timer".into(), json!({"kind": t.kind, "label": t.label, "text": t.text, "running": t.running, "splits": t.splits.iter().map(|x| json!({"name": x.name, "time": x.time, "delta": x.delta, "gold": x.gold})).collect::<Vec<_>>()}));
+        }
+        out
+    }
+
+    fn base_json(&self) -> Value {
         json!({
             "theme": self.theme.as_ref().map(|t| json!({"dark": t.dark, "text": t.text, "raised": t.raised, "accent": t.accent, "line": t.line})),
             "quill": self.quill.as_ref().map(|q| json!({"id": q.id, "anim": q.anim, "words": q.words, "sign": q.sign, "until": n(q.until)})),
@@ -221,6 +250,19 @@ pub fn clean_overlay_state(raw: &Value, now: f64) -> State {
             out.prompt = Some(Prompt { id: trunc(num(p.get("id")).unwrap_or(0.0)), text });
         }
     }
+    if let Some(t) = o.get("timer").and_then(Value::as_object) {
+        let kind = t.get("kind").and_then(Value::as_str).filter(|k| TIMER_KINDS.contains(k));
+        let text = overlay_text(t.get("text").unwrap_or(&Value::Null), 12);
+        if let (Some(kind), false, true) = (kind, text.is_empty(), text.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.')) {
+            let splits = t.get("splits").and_then(Value::as_array).map(|l| l.iter().rev().take(TIMER_SPLITS_MAX).rev().filter_map(Value::as_object).filter_map(|x| {
+                let name = overlay_text(x.get("name").unwrap_or(&Value::Null), LABEL_MAX);
+                let time = overlay_text(x.get("time").unwrap_or(&Value::Null), 12);
+                let delta = Some(overlay_text(x.get("delta").unwrap_or(&Value::Null), 12)).filter(|d| !d.is_empty());
+                (!name.is_empty() && !time.is_empty()).then(|| TimerSplit { name, time, delta, gold: x.get("gold") == Some(&json!(true)) })
+            }).collect()).unwrap_or_default();
+            out.timer = Some(Timer { kind: kind.to_string(), label: overlay_text(t.get("label").unwrap_or(&Value::Null), LABEL_MAX), text, running: t.get("running") == Some(&json!(true)), splits });
+        }
+    }
     if let Some(v) = o.get("vote").and_then(Value::as_object) {
         if let Some(list) = v.get("options").and_then(Value::as_array) {
             let question = overlay_text(v.get("question").unwrap_or(&Value::Null), 80);
@@ -264,12 +306,13 @@ pub fn live_overlay(s: &State, now: f64) -> State {
         chips: s.chips.iter().filter(|c| c.ends_at > now).cloned().collect(),
         prompt: s.prompt.clone(),
         vote: s.vote.clone(),
+        timer: s.timer.clone(),
     }
 }
 
 /// True when there is nothing at all to show.
 pub fn overlay_is_empty(s: &State) -> bool {
-    s.quill.is_none() && s.banner.is_none() && s.countdown.is_none() && s.chips.is_empty() && s.prompt.is_none() && s.vote.is_none()
+    s.quill.is_none() && s.banner.is_none() && s.countdown.is_none() && s.chips.is_empty() && s.prompt.is_none() && s.vote.is_none() && s.timer.is_none()
 }
 
 /// Words that must never appear on the overlay whatever the app says: who is signed in to this computer, and what it is called.
@@ -326,6 +369,15 @@ pub fn state_from_json(v: &Value) -> State {
     }
     if let Some(p) = get("prompt").and_then(Value::as_object) {
         s.prompt = Some(Prompt { id: f(p, "id") as i64, text: st(p, "text") });
+    }
+    if let Some(t) = get("timer").and_then(Value::as_object) {
+        s.timer = Some(Timer {
+            kind: st(t, "kind"),
+            label: st(t, "label"),
+            text: st(t, "text"),
+            running: t.get("running") == Some(&json!(true)),
+            splits: t.get("splits").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_object).map(|x| TimerSplit { name: st(x, "name"), time: st(x, "time"), delta: x.get("delta").and_then(Value::as_str).map(String::from), gold: x.get("gold") == Some(&json!(true)) }).collect()).unwrap_or_default(),
+        });
     }
     if let Some(v) = get("vote").and_then(Value::as_object) {
         s.vote = Some(Vote {

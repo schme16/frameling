@@ -114,6 +114,8 @@ pub enum Tool {
     Shade,
     Dither,
     Spray,
+    /// Stirs the pixels under the brush about (`pixel/jumble.rs`).
+    Jumble,
     /// The Gradient tool on a pixel layer (`pixel/gradient.rs`).
     Gradient,
     /// Select on a pixel layer: a box, a lasso, a polygon or the wand (`pixel/select.rs`).
@@ -135,6 +137,7 @@ impl Tool {
             "shade" => Some(Tool::Shade),
             "dither" => Some(Tool::Dither),
             "spray" => Some(Tool::Spray),
+            "jumble" => Some(Tool::Jumble),
             "gradient" => Some(Tool::Gradient),
             id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
@@ -152,6 +155,7 @@ impl Tool {
             Tool::Shade => "Shading",
             Tool::Dither => "The dither brush",
             Tool::Spray => "The spray",
+            Tool::Jumble => "Jumble",
             Tool::Gradient => "The gradient tool",
             Tool::PixelSelect(_) => "Select",
             Tool::Media(t) => t.what(),

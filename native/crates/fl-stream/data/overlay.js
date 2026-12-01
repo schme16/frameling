@@ -4,7 +4,7 @@
   var FOREVER = { eat: 1, nuzzle: 1, holding: 1, think: 1 };
   var FALLBACK = { eat: 'talk', nuzzle: 'idle', hop: 'cheer', holding: 'draw' };
   var $ = function (id) { return document.getElementById(id); };
-  var el = { chips: $('chips'), banner: $('banner'), bannerText: $('bannerText'), bannerBar: $('bannerBar'), count: $('count'), countN: $('countN'), countT: $('countT'), vote: $('vote'), voteQ: $('voteQ'), voteList: $('voteList'), voteFoot: $('voteFoot'), quill: $('quill'), sprite: $('sprite'), bubble: $('bubble'), prompt: $('prompt'), promptText: $('promptText') };
+  var el = { chips: $('chips'), banner: $('banner'), bannerText: $('bannerText'), bannerBar: $('bannerBar'), count: $('count'), countN: $('countN'), countT: $('countT'), vote: $('vote'), voteQ: $('voteQ'), voteList: $('voteList'), voteFoot: $('voteFoot'), quill: $('quill'), sprite: $('sprite'), bubble: $('bubble'), prompt: $('prompt'), promptText: $('promptText'), timer: $('timer'), timerLabel: $('timerLabel'), timerText: $('timerText'), timerSplits: $('timerSplits') };
   var skew = 0;
   var state = null;
   var sheet = null;
@@ -156,9 +156,36 @@
     }
     toggle(el.prompt, !!p);
 
+    var tm = s && s.timer ? s.timer : null;
+    if (tm) paintTimer(tm);
+    toggle(el.timer, !!tm);
+
     var v = s && s.vote ? s.vote : null;
     if (v) paintVote(v, t);
     toggle(el.vote, !!v);
+  }
+
+  function paintTimer(tm) {
+    say(el.timerLabel, tm.label || tm.kind);
+    say(el.timerText, tm.text);
+    el.timer.classList.toggle('paused', !tm.running);
+    var list = tm.splits || [];
+    while (el.timerSplits.children.length > list.length) el.timerSplits.removeChild(el.timerSplits.lastChild);
+    list.forEach(function (x, i) {
+      var node = el.timerSplits.children[i];
+      if (!node) {
+        node = document.createElement('li');
+        node.appendChild(document.createElement('span'));
+        node.appendChild(document.createElement('i'));
+        node.appendChild(document.createElement('b'));
+        el.timerSplits.appendChild(node);
+      }
+      say(node.children[0], x.name);
+      say(node.children[1], x.delta || '');
+      say(node.children[2], x.time);
+      node.classList.toggle('gold', !!x.gold);
+      node.classList.toggle('ahead', !!x.delta && x.delta.charAt(0) === '-');
+    });
   }
 
   function paintVote(v, t) {

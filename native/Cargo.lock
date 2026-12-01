@@ -2105,6 +2105,7 @@ version = "0.1.0"
 dependencies = [
  "fl-dab",
  "fl-doc",
+ "fl-format",
  "fl-geom",
  "fl-pen",
  "flate2",

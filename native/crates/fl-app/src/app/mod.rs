@@ -11,6 +11,7 @@ pub mod edit;
 pub mod drawings;
 pub mod effects;
 pub mod export;
+pub mod extras;
 pub mod files;
 pub mod help;
 pub mod flow;
@@ -34,6 +35,8 @@ pub mod sharing;
 pub mod snap;
 pub mod sound;
 pub mod stream;
+pub mod tablet;
+pub mod timers;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.
 #[allow(dead_code)]
 pub mod timeline;

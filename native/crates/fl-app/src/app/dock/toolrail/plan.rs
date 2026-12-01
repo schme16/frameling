@@ -84,10 +84,12 @@ pub fn doc_facts(store: &fl_doc::store::Store) -> DocFacts {
 
 /// The tools a workspace narrows the strip to for a kind of layer (the Pixel workspace on a pixel layer).
 pub fn only_for(workspace_id: &str, user_tools: Option<&serde_json::Map<String, Value>>, kind: &str) -> Option<Vec<String>> {
+    let pixel = workspace_id == "pixel";
+    let fix = |list: Vec<String>| if pixel { crate::app::dock::state::with_native_tools(list) } else { list };
     if let Some(t) = user_tools {
-        return t.get(kind).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect());
+        return t.get(kind).and_then(Value::as_array).map(|a| fix(a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()));
     }
-    (workspace_id == "pixel" && kind == "pixel").then(|| PIXEL_TOOLS.iter().map(|s| s.to_string()).collect())
+    (pixel && kind == "pixel").then(|| fix(PIXEL_TOOLS.iter().map(|s| s.to_string()).collect()))
 }
 
 pub fn plan(table: &ToolTable, facts: &DocFacts, set: RailSettings, sizes: RailSizes, saved: Option<&[ToolGroup]>, only: Option<Vec<String>>, front: &HashMap<String, String>) -> Plan {

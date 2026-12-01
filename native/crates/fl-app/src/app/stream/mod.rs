@@ -89,6 +89,8 @@ pub struct Stream {
     pub choices: Choices,
     pub st: RefCell<St>,
     me: RefCell<Weak<Stream>>,
+    /// The timer the Timers panel wants on the overlay (plain facts, set each frame; the gate cleans them like the rest).
+    pub timer: Rc<RefCell<Option<Value>>>,
 }
 
 /// Epoch milliseconds, the clock the gate and the overlay share.
@@ -128,7 +130,7 @@ impl Stream {
             saved::forget_jar();
         }
         let st = St { gate, core, saved, server, twitch, rewards: None, quill, view: view::Mem::default(), ui: ui::UiSt::default(), theme: None, last_kills: 0, last_on: false, last_push: 0.0, last_gate_version: 0, last_keep: false };
-        let s = Rc::new(Stream { ctx: ctx.clone(), store, hub, choices, st: RefCell::new(st), me: RefCell::new(Weak::new()) });
+        let s = Rc::new(Stream { ctx: ctx.clone(), store, hub, choices, st: RefCell::new(st), me: RefCell::new(Weak::new()), timer: Rc::new(RefCell::new(None)) });
         *s.me.borrow_mut() = Rc::downgrade(&s);
         CURRENT.with(|c| *c.borrow_mut() = Some(Rc::downgrade(&s)));
         s.sync_enabled();
@@ -676,6 +678,9 @@ impl Stream {
             let view = v.view();
             let winner = if let fl_stream::votes::Outcome::Winner(i) = view.outcome { i as i64 } else { -1 };
             o.insert("vote".into(), json!({"status": if view.open { "open" } else { "ended" }, "question": view.question, "options": view.options.iter().enumerate().map(|(i, l)| json!({"label": l, "votes": view.counts.get(i).copied().unwrap_or(0)})).collect::<Vec<_>>(), "endsAt": view.ends_at, "winner": winner}));
+        }
+        if let Some(t) = self.timer.borrow().clone() {
+            o.insert("timer".into(), t);
         }
         Value::Object(o)
     }

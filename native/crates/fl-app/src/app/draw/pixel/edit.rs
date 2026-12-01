@@ -69,6 +69,28 @@ impl PixelEdit {
         self.session.borrow().base_at(x as usize, y as usize)
     }
 
+    /// Is this pixel on the grid and inside the selection (when there is one)? A tool that moves pixels about only reads and writes these.
+    pub fn allows(&self, x: i64, y: i64) -> bool {
+        if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
+            return false;
+        }
+        match &self.clip {
+            Some(m) => {
+                let at = y as usize * self.width + x as usize;
+                m.soft.as_ref().map_or(m.bits[at] != 0, |soft| soft[at] != 0)
+            }
+            None => true,
+        }
+    }
+
+    /// The pixel as it is now, with what this edit has painted so far.
+    pub fn now(&self, x: i64, y: i64) -> Rgba {
+        if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {
+            return [0; 4];
+        }
+        self.session.borrow().now_at(x as usize, y as usize)
+    }
+
     /// Paints one pixel (replacing what was there), inside the selection.
     pub fn set(&mut self, x: i64, y: i64, mut c: Rgba) {
         if x < 0 || y < 0 || x >= self.width as i64 || y >= self.height as i64 {

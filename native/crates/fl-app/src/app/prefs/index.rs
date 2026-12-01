@@ -187,6 +187,25 @@ pub fn command_rows(commands: &[std::rc::Rc<Command>], overrides: &Overrides) ->
         .collect()
 }
 
+/// The rows of what only the native app has: the tablet's buttons and dials on the Pen and tablet page.
+pub fn native_rows() -> Vec<PrefRow> {
+    let row = |id: &str, label: &str, hint: &str, also: &[&str], find: &str| PrefRow {
+        id: id.into(),
+        page: Page::Pen,
+        label: label.into(),
+        hint: Some(hint.into()),
+        also: also.iter().map(|s| s.to_string()).collect(),
+        group: Some("Your tablet's buttons and dials".into()),
+        find: Some(find.into()),
+        kind: Kind::Setting,
+        command_id: None,
+    };
+    vec![
+        row("pen.tablet", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each does.", &["kamvas", "huion", "wacom", "express keys", "pad", "dial", "wheel", "learn", "driver", "shortcut keys"], "Your tablet's buttons and dials"),
+        row("pen.tablet.also", "Also do what a key normally does", "Keep a tablet key's usual job as well as the action you gave it.", &["tablet key", "pad", "shortcut"], "Also do what a key normally does"),
+    ]
+}
+
 /// Every row there is right now: the fixed ones, the choices, the features, and the commands (`allPrefRows`). The guide picker
 /// only has a row once there is more than one mascot to pick from, and there is one.
 pub fn all_rows(commands: &[std::rc::Rc<Command>], choices: &[ChoiceDef], overrides: &Overrides) -> Vec<PrefRow> {

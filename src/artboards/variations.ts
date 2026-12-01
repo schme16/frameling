@@ -780,7 +780,8 @@ function touchedOriginals(ids: Set<Id>, vid: Id): Set<Id> {
   return out;
 }
 
-registerSettler((doc, ctx) => settleVariations(doc, ctx));
+// Last, and with the earlier settlers' patches too: a pair's follower fixed in this change reaches the closed copies.
+registerSettler((doc, ctx) => settleVariations(doc, ctx), { last: true });
 
 // ---------------------------------------------------------------- what a variation shares
 

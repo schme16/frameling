@@ -18,6 +18,8 @@ pub mod stroke;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod jumble_tests;
 
 use super::dab::session::Placed;
 use super::edit::active_layer;
@@ -31,6 +33,7 @@ use fl_pen::js_round;
 use fl_pen::settings::ToolPen;
 use fl_pen::stream::ToolPointer;
 use fl_pixel::ink::Ink;
+use fl_pixel::jumble::{jumble, jumble_cells};
 use fl_pixel::mask::Mask;
 use fl_pixel::px::{doc_to_pixel, pixel_size_through_camera};
 use fl_pixel::raster::Px;
@@ -60,6 +63,7 @@ enum Gesture {
     Ink { stroke: Box<PixelStroke>, label: &'static str, adds: bool },
     Shape { edit: Box<PixelEdit>, kind: PixelShapeKind, start: Px, size: f64, label: &'static str },
     Spray { edit: Box<PixelEdit>, ink: Ink, rng: Seeded, last: Option<Px>, radius: f64, density: f64 },
+    Jumble { edit: Box<PixelEdit>, rng: Seeded, last: Option<Px>, size: f64, strength: f64, empty: bool },
     Gradient { edit: Box<PixelEdit>, drag: gradient::Drag, big: bool, pixel_size: f64 },
 }
 
@@ -127,7 +131,7 @@ impl Pixel {
     pub(super) fn live(&self) -> Option<Rc<RefCell<super::dab::session::Session>>> {
         match self.gesture.as_ref() {
             Some(Gesture::Ink { stroke, .. }) => Some(stroke.edit.session.clone()),
-            Some(Gesture::Shape { edit, .. } | Gesture::Spray { edit, .. } | Gesture::Gradient { edit, big: false, .. }) => Some(edit.session.clone()),
+            Some(Gesture::Shape { edit, .. } | Gesture::Spray { edit, .. } | Gesture::Jumble { edit, .. } | Gesture::Gradient { edit, big: false, .. }) => Some(edit.session.clone()),
             Some(Gesture::Gradient { .. }) => None,
             None => self.float_live(),
         }
@@ -146,6 +150,7 @@ fn pencil_tool_id(t: Tool) -> &'static str {
         Tool::Shade => "shade",
         Tool::Dither => "dither",
         Tool::Spray => "spray",
+        Tool::Jumble => "jumble",
         _ => "pencil",
     }
 }
@@ -154,8 +159,8 @@ impl Draw {
     /// The pen came down with a pixel tool on a pixel layer. Returns false when the tool is not one that works on pixels here (the vector
     /// side takes it), true when this took the gesture or said why it could not.
     pub(super) fn pixel_down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) -> bool {
-        let pixel_only = matches!(t, Tool::Shade | Tool::Dither | Tool::Spray | Tool::Gradient);
-        let drawable = matches!(t, Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither | Tool::Spray | Tool::Gradient | Tool::Shape(ShapeKind::Rect | ShapeKind::Ellipse | ShapeKind::Line));
+        let pixel_only = matches!(t, Tool::Shade | Tool::Dither | Tool::Spray | Tool::Jumble | Tool::Gradient);
+        let drawable = matches!(t, Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither | Tool::Spray | Tool::Jumble | Tool::Gradient | Tool::Shape(ShapeKind::Rect | ShapeKind::Ellipse | ShapeKind::Line));
         if !drawable {
             return false;
         }
@@ -174,6 +179,7 @@ impl Draw {
                 Tool::Shade => "Shading",
                 Tool::Dither => "The dither brush",
                 Tool::Gradient => "The gradient tool",
+                Tool::Jumble => "Jumble",
                 _ => "The spray",
             };
             self.hints.push(format!("{what} works on pixel layers. Pick a pixel layer in the timeline first."));
@@ -183,6 +189,7 @@ impl Draw {
         match t {
             Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither => self.ink_down(t, &layer, e, cx),
             Tool::Spray => self.spray_down(&layer, e, cx),
+            Tool::Jumble => self.jumble_down(&layer, e, cx),
             Tool::Gradient => self.gradient_down(&layer, e, cx),
             Tool::Shape(k) => self.px_shape_down(k, &layer, e, cx),
             _ => {}
@@ -278,6 +285,47 @@ impl Draw {
         *last = Some(at);
     }
 
+    /// Jumble goes down: it only moves the pixels that are there, so it adds nothing and a held frame is left as one drawing.
+    fn jumble_down(&mut self, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
+        let o = self.px.opts.clone();
+        let edit = Box::new(PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), false));
+        let now = self.px.clock_ms.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0));
+        let rng = seeded(((now as u64) & 0xffff) as u32 + 1);
+        self.px.gesture = Some(Gesture::Jumble { edit, rng, last: None, size: o.jumble_size, strength: o.jumble_strength, empty: o.jumble_empty });
+        self.jumble_go(e, true, cx);
+    }
+
+    /// Stirs the pixels under the brush, and along the way from the last place so a quick drag mixes an even trail. A pen: pressure makes the
+    /// brush bigger and the stirring stronger.
+    fn jumble_go(&mut self, e: &ToolPointer, first: bool, cx: &Cx) {
+        let tp = self.tool_pen(cx, "jumble");
+        let (grow, flow) = (size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()), flow_factor(&tp, &e.reading()));
+        let Some(Gesture::Jumble { edit, rng, last, size, strength, empty }) = self.px.gesture.as_mut() else { return };
+        let (across, how_much) = ((*size * grow).max(1.0), (*strength * flow).clamp(1.0, 100.0));
+        let at = doc_to_pixel(e.x, e.y, edit.pixel_size);
+        let from = if first { at } else { last.unwrap_or(at) };
+        // One stir every few pixels of the drag, so the amount is how far you go and not how fast the pen reports.
+        let stride = 1.max((across / 3.0).round() as i64);
+        let steps = 1.max((at.x - from.x).abs().max((at.y - from.y).abs()));
+        let mut i = if first { 0 } else { stride.min(steps) };
+        loop {
+            let (fx, fy) = (from.x as f64 + ((at.x - from.x) as f64 * i as f64) / steps as f64, from.y as f64 + ((at.y - from.y) as f64 * i as f64) / steps as f64);
+            let cells: Vec<Px> = jumble_cells(js_round(fx) as i64, js_round(fy) as i64, across).into_iter().filter(|c| edit.allows(c.x, c.y) && (*empty || edit.now(c.x, c.y)[3] != 0)).collect();
+            let before: Vec<[u8; 4]> = cells.iter().map(|c| edit.now(c.x, c.y)).collect();
+            let after = jumble(&before, how_much, rng);
+            for ((c, was), now) in cells.iter().zip(&before).zip(&after) {
+                if was != now {
+                    edit.set(c.x, c.y, *now);
+                }
+            }
+            if i >= steps {
+                break;
+            }
+            i = (i + stride).min(steps);
+        }
+        *last = Some(at);
+    }
+
     fn px_shape_down(&mut self, k: ShapeKind, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
         let kind = match k {
             ShapeKind::Rect => PixelShapeKind::Rect,
@@ -342,6 +390,7 @@ impl Draw {
             }
             Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
             Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
+            Some(Gesture::Jumble { .. }) => self.jumble_go(e, false, cx),
             Some(Gesture::Gradient { .. }) => self.gradient_move(e, cx),
             None => {}
         }
@@ -359,6 +408,7 @@ impl Draw {
             }
             Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
             Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
+            Some(Gesture::Jumble { .. }) => self.jumble_go(e, false, cx),
             Some(Gesture::Gradient { .. }) | None => {}
         }
         let Some(g) = self.px.gesture.take() else { return };
@@ -369,6 +419,7 @@ impl Draw {
             }
             Gesture::Shape { edit, label, .. } => (*edit, label, true, None),
             Gesture::Spray { edit, .. } => (*edit, "Spray pixels", true, None),
+            Gesture::Jumble { edit, .. } => (*edit, "Jumble pixels", false, None),
             Gesture::Gradient { .. } => return,
         };
         if let Some(at) = end {

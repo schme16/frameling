@@ -132,3 +132,20 @@ html, body {
 .vote li.win { outline: 0.3vmin solid var(--accent); }
 .vote .foot { margin-top: 1.2vmin; font-size: 0.8em; opacity: 0.8; }
 .vote .foot:empty { display: none; }
+
+/* The timer (the Timers panel): a small card low on the left, with the time big and the last few splits under it. */
+.timer {
+  left: 3vmin; bottom: 3vmin;
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.8vmin;
+  padding: 1.4vmin 2.2vmin;
+  min-width: 18vmin;
+}
+.timer .n { font-size: 4.2em; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+.timer.paused .n { opacity: 0.65; }
+.timer .splits { list-style: none; margin: 0; padding: 0; width: 100%; }
+.timer .splits li { display: flex; gap: 1.6vmin; align-items: baseline; font-size: 0.9em; }
+.timer .splits li span { flex: 1; font-weight: 600; }
+.timer .splits li i { font-style: normal; opacity: 0.8; }
+.timer .splits li.ahead i { color: var(--accent); }
+.timer .splits li.gold b { color: var(--accent); }
+.timer .splits li b { font-variant-numeric: tabular-nums; }

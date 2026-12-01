@@ -4,8 +4,10 @@
 //! tools read, and the drawing's swatches. The logic is in `fl_doc::colour`, held to today's.
 //!
 //! Left for the gradient tool: the Linear, Radial, Angular and Diamond tiles (they are shown and greyed), and recolouring selected shapes.
+//! The Recolour the whole drawing button opens `recolour.rs`.
 
 mod paint;
+pub mod recolour;
 mod recent;
 
 /// The pieces of the colour picker the Palette panel's colour window draws too: the square, the hue strip and the opacity strip.
@@ -46,6 +48,8 @@ enum Act {
     RenameSwatch(String, String),
     RemoveSwatch(String),
     Eyedropper,
+    /// The Recolour the whole drawing button: opens its window.
+    Recolour,
 }
 
 pub struct ColoursPanel {
@@ -187,7 +191,10 @@ impl ColoursPanel {
         ui.add_space(GAP + 4.0);
         let word = if animated { "Recolour the whole animation..." } else { "Recolour the whole drawing..." };
         let r = controls::button(ui, s, "colours-recolour", word, false, true);
-        r.tip("Swap one colour for another everywhere, on every frame and every layer, vector and pixel (palette swap). This window is not in the native app yet.");
+        if r.clicked() {
+            acts.push(Act::Recolour);
+        }
+        r.tip("Swap one colour for another everywhere, on every frame and every layer, vector and pixel (palette swap), picking the new colour from your own palette.");
         self.swatch_menu(ui, s, acts);
     }
 
@@ -483,6 +490,7 @@ impl ColoursPanel {
                 }
                 Act::RemoveSwatch(id) => update_swatches(cx.store, "Remove swatch", |v| v.retain(|x| x.get("id").and_then(Value::as_str) != Some(id.as_str()))),
                 Act::Eyedropper => cx.shell.request("tools.eyedropper"),
+                Act::Recolour => cx.shell.request("colors.recolourAll"),
             }
         }
     }

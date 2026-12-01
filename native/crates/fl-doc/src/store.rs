@@ -223,7 +223,7 @@ impl<'a> Before<'a> {
 
 /// What a change did, for a settler that only wants to look at what it touched.
 pub struct SettleContext<'a> {
-    /// The patches of the change itself (not of earlier settlers).
+    /// The patches of the change itself (not of earlier settlers, except for a settler added with `add_last_settler`).
     pub patches: &'a [Patch],
     pub before: &'a Before<'a>,
     /// Byte arrays the settler's fix needs made (a pixel drawing it copies or adds). The store makes them if the fix lands.
@@ -263,6 +263,7 @@ pub struct Store {
     nested: Option<Nested>,
     follow: Option<FollowMemory>,
     settlers: Vec<Settler>,
+    last_settlers: Vec<Settler>,
     guards: Vec<Guard>,
     blocked: Option<String>,
     join_to: Option<u64>,
@@ -312,6 +313,7 @@ impl Store {
             nested: None,
             follow: None,
             settlers: Vec::new(),
+            last_settlers: Vec::new(),
             guards: Vec::new(),
             blocked: None,
             join_to: None,
@@ -337,6 +339,11 @@ impl Store {
 
     pub fn add_settler(&mut self, s: Settler) {
         self.settlers.push(s);
+    }
+    /// A settler that runs after all the others, whatever order they were added in, and is given the change's patches
+    /// plus everything the earlier settlers did (variations needs to see what pairs did to the original).
+    pub fn add_last_settler(&mut self, s: Settler) {
+        self.last_settlers.push(s);
     }
     pub fn add_guard(&mut self, g: Guard) {
         self.guards.push(g);
@@ -385,11 +392,14 @@ impl Store {
         let own_len = patches.len();
         let mut settled = false;
         let copies = std::cell::RefCell::new(Vec::new());
-        for s in &self.settlers {
+        let ordinary = self.settlers.len();
+        for (at, s) in self.settlers.iter().chain(self.last_settlers.iter()).enumerate() {
+            // The last ones see what the earlier settlers did as well as the change itself.
+            let seen = if at < ordinary { own_len } else { patches.len() };
             // Every inverse so far, newest first, takes the document as it is now back to before the change.
             let fix = {
                 let before = Before { now: &self.doc, inverse: &inverse, made: Default::default() };
-                let ctx = SettleContext { patches: &patches[..own_len], before: &before, blob_copies: &copies };
+                let ctx = SettleContext { patches: &patches[..seen], before: &before, blob_copies: &copies };
                 s(&self.doc, &ctx)
             };
             let Some(fix) = fix else {
