@@ -4,6 +4,7 @@
 
 pub mod catalogue;
 pub mod checks;
+pub mod demos;
 pub mod effects;
 pub mod engine;
 pub mod pages;

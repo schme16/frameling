@@ -47,6 +47,12 @@ pub struct Shared {
     /// The ids of what each plugin added to the registry, so turning it off takes it away.
     pub added: RefCell<HashMap<String, Vec<String>>>,
     pub tools: RefCell<Vec<(String, ToolDef)>>,
+    /// The kinds of shape each plugin draws, with the settings Properties shows for them.
+    pub shape_kinds: RefCell<Vec<(String, ShapeDef)>>,
+    /// Why the last redraw from Properties did not work, by the shape's instance id.
+    pub shape_error: RefCell<Option<(String, String)>>,
+    /// The handle of a plugin's tool the pointer is over or dragging, to draw a little bigger.
+    pub hot: RefCell<Option<String>>,
     pub exporters: RefCell<Vec<(String, String, ExporterDef)>>,
     pub removed: RefCell<Vec<String>>,
     /// Plugins made from scripts, waiting for the question about their powers.
@@ -59,7 +65,7 @@ pub struct Shared {
 
 impl Shared {
     pub fn new(store: Rc<RefCell<Store>>, hub: Rc<Hub>, ctx: egui::Context) -> Rc<Shared> {
-        Rc::new(Shared { store, hub, todo: RefCell::new(Vec::new()), panels: RefCell::new(Vec::new()), overlays: RefCell::new(HashMap::new()), handlers: RefCell::new(HashMap::new()), commands: RefCell::new(Vec::new()), added: RefCell::new(HashMap::new()), tools: RefCell::new(Vec::new()), exporters: RefCell::new(Vec::new()), removed: RefCell::new(Vec::new()), make_plugin: RefCell::new(Vec::new()), diagnostics: Cell::new(false), ctx, kinds: crate::app::draw::kinds::kinds() })
+        Rc::new(Shared { store, hub, todo: RefCell::new(Vec::new()), panels: RefCell::new(Vec::new()), overlays: RefCell::new(HashMap::new()), handlers: RefCell::new(HashMap::new()), commands: RefCell::new(Vec::new()), added: RefCell::new(HashMap::new()), tools: RefCell::new(Vec::new()), shape_kinds: RefCell::new(Vec::new()), shape_error: RefCell::new(None), hot: RefCell::new(None), exporters: RefCell::new(Vec::new()), removed: RefCell::new(Vec::new()), make_plugin: RefCell::new(Vec::new()), diagnostics: Cell::new(false), ctx, kinds: crate::app::draw::kinds::kinds() })
     }
 }
 
@@ -73,6 +79,11 @@ fn drawing_id_of(doc: &Value, layer_id: Option<&str>, frame: f64) -> Option<Stri
     let layer = fl_doc::doc::find_layer(doc, layer_id)?;
     let i = fl_doc::doc::cel_at(layer, frame)?;
     layer.get("cels")?.get(i)?.get("drawingId")?.as_str().map(str::to_string)
+}
+
+/// The drawing under the playhead on the layer being drawn on.
+pub fn active_drawing(st: &Store) -> Option<String> {
+    drawing_id_of(st.doc(), st.ui().active_layer_id.as_deref(), st.ui().frame)
 }
 
 /// Why a plugin cannot change the drawing right now, in plain words, or None.
@@ -169,6 +180,17 @@ impl Hooks for AppHooks {
         t.push((self.pid.clone(), def.clone()));
     }
 
+    fn add_shape_kind(&mut self, def: &ShapeDef) {
+        let mut k = self.shared.shape_kinds.borrow_mut();
+        k.retain(|(p, d)| !(p == &self.pid && d.kind == def.kind));
+        k.push((self.pid.clone(), def.clone()));
+        self.shared.ctx.request_repaint();
+    }
+
+    fn place_shape(&mut self, p: &ShapePlacement) -> Result<String, String> {
+        place_shape(&self.shared, &self.name, p)
+    }
+
     fn set_overlay(&mut self, target: &str, list: Vec<Value>) {
         let mut o = self.shared.overlays.borrow_mut();
         let mine = o.entry(self.pid.clone()).or_default();
@@ -235,6 +257,57 @@ impl Hooks for AppHooks {
     }
 
     fn printed(&mut self, _level: &str, _text: &str) {}
+}
+
+/// The proper name of a font when it is here (the two Frameling ships, or one found on this computer), else None.
+pub fn known_font(name: &str) -> Option<String> {
+    let want = name.trim().to_lowercase();
+    if want.is_empty() {
+        return None;
+    }
+    fl_text::fonts::SHIPPED_FONTS.iter().find(|f| f.name.to_lowercase() == want).map(|f| f.name.to_string()).or_else(|| fl_text::fonts::system_fonts().into_iter().find(|f| f.to_lowercase() == want))
+}
+
+/// Adds one of a plugin's shapes to the drawing, or draws one again, as one step in Undo. The new shape is picked, so it can be moved or changed
+/// straight away.
+fn place_shape(shared: &Shared, name: &str, p: &ShapePlacement) -> Result<String, String> {
+    use fl_plugins::shapes::{add_plugin_shape, find_inst, redraw_plugin_shape, AddShape, Cx, Redraw};
+    let mut st = shared.store.try_borrow_mut().map_err(|_| "Frameling is busy. Try again.".to_string())?;
+    if let Some(why) = cannot_edit(&st) {
+        return Err(why.into());
+    }
+    let (frame, active) = (st.ui().frame, st.ui().active_layer_id.clone());
+    let drawing_id = p.drawing_id.clone().or_else(|| drawing_id_of(st.doc(), active.as_deref(), frame));
+    // The lock that counts is the one on the layer the shape goes into (or is already in), not on whatever layer is active.
+    let target = match &p.inst {
+        Some(inst) => find_inst(st.doc(), &p.plugin_id, inst, drawing_id.as_deref()).map(|(d, _)| d).or_else(|| drawing_id.clone()),
+        None => drawing_id.clone(),
+    };
+    let layer = target.as_deref().and_then(|t| fl_doc::doc::layers(st.doc()).iter().find(|l| l.get("cels").and_then(Value::as_array).is_some_and(|cs| cs.iter().any(|c| c.get("drawingId").and_then(Value::as_str) == Some(t)))).cloned()).or_else(|| fl_doc::doc::find_layer(st.doc(), active.as_deref()).cloned());
+    if layer.as_ref().is_some_and(|l| l.get("locked").is_some_and(|v| fl_plugins::js_truthy(Some(v)))) {
+        return Err("That layer is locked.".into());
+    }
+    let label = format!("{name}: {} {}", if p.inst.is_some() { "Redraw" } else { "Add" }, p.kind);
+    let kinds = &shared.kinds;
+    let mut made: Option<Result<fl_plugins::shapes::Made, String>> = None;
+    st.update(&label, |d| {
+        let mut ids = |prefix: &str| fl_doc::doc::uid(prefix);
+        let known: &dyn Fn(&str) -> Option<String> = &known_font;
+        let mut cx = Cx { kinds, known_font: known, ids: &mut ids };
+        made = Some(match &p.inst {
+            Some(inst) => redraw_plugin_shape(d, &mut cx, &Redraw { drawing_id: drawing_id.as_deref(), plugin_id: &p.plugin_id, kind: &p.kind, props: &p.props, list: &p.drawn, inst }),
+            None => {
+                let at = (p.at.0.unwrap_or_else(|| fl_doc::doc::num(d.doc(), "width") / 2.0), p.at.1.unwrap_or_else(|| fl_doc::doc::num(d.doc(), "height") / 2.0));
+                add_plugin_shape(d, &mut cx, &AddShape { drawing_id: drawing_id.as_deref(), plugin_id: &p.plugin_id, kind: &p.kind, props: &p.props, list: &p.drawn, at })
+            }
+        });
+    }, UpdateOpts::default());
+    let made = made.ok_or("Nothing was added.")??;
+    let sel = st.ui().selection.clone();
+    if made.replaced.is_empty() || made.replaced.iter().all(|id| sel.contains(id)) || sel.is_empty() {
+        st.set_ui_with(|u| u.selection = made.ids.clone());
+    }
+    Ok(made.inst)
 }
 
 /// `{ id, label, category, description, keys, enabled }` for each command a script may press.

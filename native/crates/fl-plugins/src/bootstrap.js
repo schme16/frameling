@@ -104,6 +104,96 @@
     return s;
   };
 
+  // ---- fetch: only for a plugin that was allowed the internet (the prelude takes it away from the others). The request is made by the host,
+  // which reaches only the https sites the plugin listed. What comes back is a Response with the parts a plugin uses.
+  var fetching = new Map();
+  var nextFetch = 1;
+  function Headers(init) {
+    this.map = {};
+    var self = this;
+    if (init instanceof Headers) init = init.entries();
+    if (Array.isArray(init)) init.forEach(function (p) { self.append(p[0], p[1]); });
+    else if (init && typeof init === 'object') Object.keys(init).forEach(function (k) { self.append(k, init[k]); });
+  }
+  Headers.prototype.append = function (k, v) {
+    k = String(k).toLowerCase();
+    this.map[k] = this.map[k] === undefined ? String(v) : this.map[k] + ', ' + String(v);
+  };
+  Headers.prototype.set = function (k, v) { this.map[String(k).toLowerCase()] = String(v); };
+  Headers.prototype.get = function (k) { var v = this.map[String(k).toLowerCase()]; return v === undefined ? null : v; };
+  Headers.prototype.has = function (k) { return this.map[String(k).toLowerCase()] !== undefined; };
+  Headers.prototype.delete = function (k) { delete this.map[String(k).toLowerCase()]; };
+  Headers.prototype.entries = function () { var m = this.map; return Object.keys(m).sort().map(function (k) { return [k, m[k]]; }); };
+  Headers.prototype.forEach = function (fn, that) { this.entries().forEach(function (p) { fn.call(that, p[1], p[0]); }); };
+  Headers.prototype.keys = function () { return this.entries().map(function (p) { return p[0]; }); };
+  Headers.prototype.values = function () { return this.entries().map(function (p) { return p[1]; }); };
+  g.Headers = Headers;
+
+  function Response(body, init) {
+    init = init || {};
+    this._body = body === undefined || body === null ? new ArrayBuffer(0) : typeof body === 'string' ? g.TextEncoder.prototype.encode.call(null, body).buffer : body instanceof ArrayBuffer ? body : ArrayBuffer.isView(body) ? body.buffer.slice(body.byteOffset, body.byteOffset + body.byteLength) : g.TextEncoder.prototype.encode.call(null, String(body)).buffer;
+    this.status = init.status === undefined ? 200 : init.status;
+    this.statusText = init.statusText || '';
+    this.url = init.url || '';
+    this.headers = new Headers(init.headers);
+    this.ok = this.status >= 200 && this.status < 300;
+    this.redirected = false;
+    this.type = 'basic';
+    this.bodyUsed = false;
+  }
+  Response.prototype._take = function () {
+    if (this.bodyUsed) return Promise.reject(new TypeError('Body has already been consumed.'));
+    this.bodyUsed = true;
+    return Promise.resolve(this._body);
+  };
+  Response.prototype.arrayBuffer = function () { return this._take(); };
+  Response.prototype.text = function () { return this._take().then(function (b) { return g.TextDecoder.prototype.decode.call(null, b); }); };
+  Response.prototype.json = function () { return this.text().then(function (t) { return JSON.parse(t); }); };
+  Response.prototype.clone = function () {
+    if (this.bodyUsed) throw new TypeError('Body has already been consumed.');
+    return new Response(this._body.slice(0), { status: this.status, statusText: this.statusText, url: this.url, headers: this.headers });
+  };
+  g.Response = Response;
+
+  g.fetch = function fetch(input, init) {
+    return new Promise(function (resolve, reject) {
+      try {
+        init = init || {};
+        var url = typeof input === 'string' ? input : input && input.url ? input.url : String(input);
+        var method = String(init.method || (input && input.method) || 'GET').toUpperCase();
+        var headers = new Headers(init.headers || (input && input.headers));
+        var body = init.body;
+        if (body !== undefined && body !== null && (method === 'GET' || method === 'HEAD')) throw new TypeError('Request with GET/HEAD method cannot have body.');
+        var bytes;
+        if (typeof body === 'string') {
+          bytes = g.TextEncoder.prototype.encode.call(null, body);
+          if (!headers.has('content-type')) headers.set('content-type', 'text/plain;charset=UTF-8');
+        } else if (body instanceof ArrayBuffer) bytes = new Uint8Array(body);
+        else if (ArrayBuffer.isView(body)) bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+        else if (body !== undefined && body !== null) {
+          bytes = g.TextEncoder.prototype.encode.call(null, String(body));
+        }
+        var id = nextFetch++;
+        fetching.set(id, { resolve: resolve, reject: reject });
+        var sent = g.__fetch(id, JSON.stringify({ url: url, method: method, headers: headers.entries() }), bytes);
+        if (!sent) {
+          fetching.delete(id);
+          reject(new TypeError('Failed to fetch'));
+        }
+      } catch (e) {
+        reject(e instanceof TypeError ? e : new TypeError(String((e && e.message) || e)));
+      }
+    });
+  };
+  g.__fetched = function (id, ok, head, body) {
+    var p = fetching.get(id);
+    if (!p) return;
+    fetching.delete(id);
+    if (!ok) return p.reject(new TypeError('Failed to fetch'));
+    var h = JSON.parse(head);
+    p.resolve(new Response(body, { status: h.status, statusText: h.statusText, url: h.url, headers: h.headers }));
+  };
+
   // ---- the port: messages out and in as JSON, with binary data on the side
   var KINDS = ['Uint8Array', 'Uint8ClampedArray', 'Int8Array', 'Uint16Array', 'Int16Array', 'Uint32Array', 'Int32Array', 'Float32Array', 'Float64Array', 'ArrayBuffer'];
   function pack(v) {

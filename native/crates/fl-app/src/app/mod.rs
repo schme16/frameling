@@ -20,6 +20,7 @@ pub mod imports;
 pub mod layers;
 pub mod lipsync;
 pub mod mascot;
+pub mod onboarding;
 pub mod palette;
 pub mod particles;
 pub mod pen;

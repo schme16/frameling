@@ -780,6 +780,10 @@ impl Shell {
         egui::Panel::top("shell-top-bar").frame(frame).exact_size(m.bar_h).show_separator_line(false).show(ui, |ui| {
             let rects = menu_ui::bar(ui, &mut self.menu, &titles, &pal, look, logo.as_ref(), &mut self.icons);
             self.bar_rects = rects.menus;
+            // Where a quest can point at "the menus".
+            if let Some(first) = self.bar_rects.first() {
+                crate::app::quests::targets::note(ui.ctx(), "menubar", *first);
+            }
             self.more_rect = rects.more;
             if look == Look::Crisp {
                 let r = ui.max_rect();

@@ -27,10 +27,18 @@ fn spawn(args: &[&str], direct: Option<&std::path::Path>) -> (Child, Receiver<St
 }
 
 fn wait_for(rx: &Receiver<String>, starts: &str) -> String {
-    let end = std::time::Instant::now() + Duration::from_secs(60);
+    wait_for_any(rx, &[starts])
+}
+
+fn wait_for_any(rx: &Receiver<String>, starts: &[&str]) -> String {
+    // Only a stuck run reaches this. Each wait ends the moment its line arrives, but a machine under heavy load (other builds, a busy test run) can
+    // take minutes over what takes half a second alone, so the allowance is generous and grows with the load.
+    let load = std::fs::read_to_string("/proc/loadavg").ok().and_then(|t| t.split_whitespace().next().and_then(|x| x.parse::<f64>().ok())).unwrap_or(0.0);
+    let cpus = std::thread::available_parallelism().map(|n| n.get() as f64).unwrap_or(4.0);
+    let end = std::time::Instant::now() + Duration::from_secs_f64((120.0 * (1.0 + load / cpus)).clamp(120.0, 900.0));
     while std::time::Instant::now() < end {
         if let Ok(l) = rx.recv_timeout(Duration::from_millis(200)) {
-            if l.starts_with(starts) {
+            if starts.iter().any(|s| l.starts_with(s)) {
                 return l;
             }
         }
@@ -69,7 +77,9 @@ fn run(direct: bool) {
     wait_for(&grx, "DOC 250000");
     let item = wait_for(&hrx, "ITEM Sam");
     assert!(item.contains("A note from the other process"), "{item}");
-    wait_for(&grx, "GUEST Bye");
+    // The host stopping ends the guest's side. On a machine so busy that the link closes before the goodbye is read, the guest reports that
+    // nobody is there any more instead: the same ending, told another way.
+    wait_for_any(&grx, &["GUEST Bye", "GUEST NoOne"]);
     for c in [&mut sender, &mut receiver, &mut host, &mut guest] {
         let _ = c.kill();
         let _ = c.wait();

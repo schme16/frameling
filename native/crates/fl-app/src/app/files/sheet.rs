@@ -656,6 +656,10 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                     for (k, (i, t)) in list.iter().enumerate() {
                         let r = rects[k].translate(area.min.to_vec2());
                         let tex = s.thumbs.as_ref().and_then(|th| th.textures.get(*i)).and_then(|t| t.as_ref());
+                        // Where a quest can point at it (the Bouncing ball card).
+                        if t.name.to_lowercase().contains("bouncing ball") {
+                            crate::app::quests::targets::note(ui.ctx(), "example:bouncing-ball", r);
+                        }
                         if example_card(ui, cx, Id::unique(("files-sheet-example", i)), r, &ex_of(t), tex) {
                             let (doc, blobs) = t.make();
                             out = SheetOut::Make { doc, blobs, label: t.name.to_lowercase() };

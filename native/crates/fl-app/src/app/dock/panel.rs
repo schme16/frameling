@@ -100,6 +100,10 @@ impl Panels {
     pub fn plug(&mut self, p: Box<dyn Panel>) {
         self.by_id.insert(p.id().to_string(), p);
     }
+    /// Takes a panel away (a section that has no reason to be there now).
+    pub fn unplug(&mut self, id: &str) {
+        self.by_id.remove(id);
+    }
     pub fn get_mut(&mut self, id: &str) -> Option<&mut Box<dyn Panel>> {
         self.by_id.get_mut(id)
     }

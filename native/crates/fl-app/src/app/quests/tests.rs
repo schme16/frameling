@@ -398,3 +398,47 @@ fn the_card_points_are_there_for_every_step_that_asks_for_one() {
     seen_prog.insert("x".into(), Value::Null);
     assert!(progress_from(None).to_json()["completed"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn an_arrow_key_moves_the_card_a_step_and_never_off_the_window() {
+    use super::runtime::{nudged, MOVE_STEP};
+    // One step each way, four times as far with Shift.
+    assert_eq!(nudged(100.0, 100.0, 300.0, 200.0, 1, 0, MOVE_STEP, (1000.0, 800.0)), (124.0, 100.0));
+    assert_eq!(nudged(100.0, 100.0, 300.0, 200.0, 0, -1, MOVE_STEP * 4.0, (1000.0, 800.0)), (100.0, 4.0));
+    // The edges stop it with a little room left (4 pixels), the right and bottom ones counting the card's own size.
+    assert_eq!(nudged(10.0, 10.0, 300.0, 200.0, -1, -1, MOVE_STEP, (1000.0, 800.0)), (4.0, 4.0));
+    assert_eq!(nudged(690.0, 590.0, 300.0, 200.0, 1, 1, MOVE_STEP, (1000.0, 800.0)), (696.0, 596.0));
+    // A window smaller than the card does not push it the wrong way.
+    assert_eq!(nudged(50.0, 50.0, 300.0, 200.0, 1, 1, MOVE_STEP, (200.0, 100.0)), (4.0, 4.0));
+}
+
+#[test]
+fn the_steps_with_a_rule_of_their_own_point_at_the_cards_and_buttons_they_name() {
+    use super::targets::rule_keys;
+    assert_eq!(rule_keys("bouncing-ball", "open"), ["example:bouncing-ball"]);
+    assert_eq!(rule_keys("share-it", "gif"), ["format:gif"]);
+    // A format card, then the File menu's own Export, then the menus: the next best place when the window is not open.
+    assert_eq!(rule_keys("one-tiny-picture", "export"), ["format:png", "cmd:file.export", "menubar"]);
+    assert_eq!(rule_keys("board-by-board", "sheet"), rule_keys("cast-on-a-sheet", "sheet"));
+    assert!(rule_keys("first-animation", "draw").is_empty());
+}
+
+#[test]
+fn show_me_has_something_to_do_for_each_step_that_paints_or_changes_a_look() {
+    use super::effects::{show, Eff};
+    for (q, s, e) in [
+        ("pixel-pal", "draw", Eff::PixelRing),
+        ("pixel-pal", "fill", Eff::Bucket),
+        ("pixel-pal", "change", Eff::PixelTweak),
+        ("shade-and-shine", "outline", Eff::PixelBlob),
+        ("shade-and-shine", "shade", Eff::PixelShade),
+        ("one-tiny-picture", "back", Eff::PixelBack),
+        ("tiles", "edge", Eff::TileWave),
+        ("make-it-glow", "size", Eff::GlowSize),
+        ("make-it-glow", "blend", Eff::LightAdd),
+        ("make-it-glow", "flicker", Eff::GlowFlicker),
+        ("share-it", "gif", Eff::OpenExport("gif")),
+    ] {
+        assert!(show(q, s).contains(&e), "{q} {s}");
+    }
+}
