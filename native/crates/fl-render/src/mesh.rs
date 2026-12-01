@@ -8,6 +8,8 @@
 //!
 //! As there, each triangle is grown a little (0.6 of a pixel) so neighbours overlap and no hairline shows between them.
 
+use std::sync::{Arc, LazyLock, Mutex};
+
 use fl_doc::jv::{list, s};
 use fl_doc::rig::triangle_transform;
 use fl_doc::shape_geom::{inflate_rect, shape_bounds};
@@ -17,7 +19,46 @@ use serde_json::Value;
 use vello::peniko::BlendMode;
 
 use crate::build::Builder;
+use crate::cache::Hasher;
+use crate::cpu::{render_cpu, CpuOptions};
+use crate::pixels::Bitmap;
 use crate::scene::Op;
+
+/// A bent drawing with at least this many shapes is drawn once, at rest, to a picture, and each triangle shows its piece of the
+/// picture (as today's does), rather than drawing the shapes again for every triangle on every frame. Fewer are cheaper drawn as they
+/// are, and stay sharp at any zoom.
+pub const HEAVY: usize = 64;
+
+static HEAVY_FROM: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(HEAVY);
+
+/// Changes how many shapes make a bent drawing heavy (the examples set it to see the cost of drawing the shapes for every triangle).
+pub fn set_heavy_from(n: usize) {
+    HEAVY_FROM.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+/// The most pictures of bent drawings kept, and the most bytes they take together.
+const KEPT: usize = 6;
+const KEPT_BYTES: usize = 128_000_000;
+/// The biggest side of the picture, in pixels.
+const MAX_SIDE: f64 = 4096.0;
+
+/// A bent drawing's picture at rest: where its corner sits in the drawing's own space, and how many of its pixels make one unit.
+#[derive(Clone)]
+pub struct Rest {
+    pub bitmap: Arc<Bitmap>,
+    pub x: f64,
+    pub y: f64,
+    pub k: f64,
+}
+
+static KEEP: LazyLock<Mutex<Vec<(u128, Rest)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+/// How many pictures of bent drawings have been made, for the tests.
+pub static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Whether a shape is a plain stroke, fill or path (no repeat, no effects): the kinds that are the same on every frame.
+fn is_plain(sh: &Value) -> bool {
+    matches!(s(sh, "type"), Some("stroke" | "fill" | "path")) && !sh.get("repeat").is_some_and(|r| !r.is_null()) && !sh.get("effects").is_some_and(|x| !x.is_null())
+}
 
 fn nums(v: &Value, key: &str) -> Vec<f64> {
     list(v, key).iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()
@@ -69,7 +110,9 @@ impl Builder<'_> {
         // Vector art is cut to the shapes that reach each triangle; anything else (a pixel drawing) is drawn whole.
         let vector = s(d, "kind") == Some("vector");
         let shapes = if vector { self.shapes_of(d) } else { Vec::new() };
-        let boxes = reach_boxes(self.doc, &shapes);
+        // A heavy drawing of plain shapes is laid from a picture of it at rest.
+        let rest = if vector && shapes.len() >= HEAVY_FROM.load(std::sync::atomic::Ordering::Relaxed) && shapes.iter().all(|sh| is_plain(sh)) { self.rest_picture(d, &shapes, &src, scale) } else { None };
+        let boxes = if rest.is_some() { Vec::new() } else { reach_boxes(self.doc, &shapes) };
         let (w, h) = (self.w, self.h);
         for k in tri.chunks_exact(3) {
             let at = |i: f64| (i * 2.0) as usize;
@@ -104,7 +147,10 @@ impl Builder<'_> {
                 continue;
             }
             let m = *inner * Affine::new(am);
-            if vector {
+            if let Some(r) = &rest {
+                self.scene.ops.push(Op::PushLayer { clip: Some(clip), blend: BlendMode::default(), alpha: 1.0 });
+                self.image_as((r.bitmap.clone(), m * Affine::new([1.0 / r.k, 0.0, 0.0, 1.0 / r.k, r.x, r.y])), true);
+            } else if vector {
                 let picked = picked(&shapes, &boxes, &triangle_box(&s6));
                 if picked.is_empty() {
                     continue;
@@ -117,5 +163,44 @@ impl Builder<'_> {
             }
             self.scene.ops.push(Op::PopLayer);
         }
+    }
+
+    /// The drawing at rest as a picture, made once and kept by what it is made of (None when it cannot be made). Scales snap to powers of
+    /// two, so zooming does not draw it again at every step.
+    fn rest_picture(&mut self, d: &Value, shapes: &[&Value], src: &[f64], scale: f64) -> Option<Rest> {
+        let k = 2f64.powf(scale.max(0.01).log2().ceil().clamp(-2.0, 3.0));
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for p in src.chunks_exact(2) {
+            (x0, y0, x1, y1) = (x0.min(p[0]), y0.min(p[1]), x1.max(p[0]), y1.max(p[1]));
+        }
+        if !(x1 > x0 && y1 > y0 && x0.is_finite() && x1.is_finite() && y0.is_finite() && y1.is_finite()) {
+            return None;
+        }
+        let pad = 2.0;
+        let (w, h) = (((x1 - x0) * k).ceil().clamp(1.0, MAX_SIDE) + pad * 2.0, ((y1 - y0) * k).ceil().clamp(1.0, MAX_SIDE) + pad * 2.0);
+        let mut hs = Hasher::default();
+        hs.value(d, &[]);
+        for v in [k, x0, y0, x1, y1] {
+            hs.f64(v);
+        }
+        let key = hs.key();
+        if let Some(hit) = KEEP.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|e| e.0 == key) {
+            return Some(hit.1.clone());
+        }
+        let mut sub = self.sub_builder(w as u32, h as u32, self.frame);
+        sub.shapes_drawn(shapes, &Affine::new([k, 0.0, 0.0, k, pad - x0 * k, pad - y0 * k]));
+        if sub.seams {
+            let strokes = std::mem::take(&mut sub.strokes);
+            crate::seams::fix(&mut sub.scene.ops, 0, &strokes);
+        }
+        let img = render_cpu(&sub.scene, CpuOptions::default()).ok()?;
+        let made = Rest { bitmap: Arc::new(Bitmap::new(img.width, img.height, img.rgba)), x: x0 - pad / k, y: y0 - pad / k, k };
+        MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut keep = KEEP.lock().unwrap_or_else(|e| e.into_inner());
+        keep.push((key, made.clone()));
+        while keep.len() > KEPT || (keep.len() > 1 && keep.iter().map(|e| e.1.bitmap.rgba.len()).sum::<usize>() > KEPT_BYTES) {
+            keep.remove(0);
+        }
+        Some(made)
     }
 }

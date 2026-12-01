@@ -241,6 +241,7 @@ impl App {
             crate::app::flow::commands::register(&mut shell.commands, &flow, Rc::new(move || model.borrow_mut().show_panel("clip-flow")));
         }
         dock.plug(Box::new(crate::app::flow::panel::FlowPanel::new(flow.clone())));
+        dock.plug(Box::new(crate::app::draw::text_panel::TextPanel::new(crate::app::tool_options::ToolOptionsPanel::for_text_panel(tool_state.clone(), shell.prefs_win.choices.clone()), draw.cmds.clone())));
         dock.plug(Box::new(crate::app::tool_options::ToolOptionsPanel::new(tool_state.clone(), shell.prefs_win.choices.clone()).with_rig(rig_acts.clone()).with_view(overlays.opts.clone())));
         dock.plug(Box::new(crate::app::palette::PalettePanel::new(shell.prefs_win.choices.clone(), recent.clone(), wells.clone())));
         let find_drawing = Rc::new(std::cell::Cell::new(false));

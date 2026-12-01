@@ -470,3 +470,33 @@ fn typing_on_a_pixel_layer_floats_the_words_then_paints_them_in_one_step() {
     assert!(painted > 8);
     let _ = pixel_text::style();
 }
+
+#[test]
+fn a_click_away_from_pixel_text_finishes_it_and_starts_new_words_only_when_the_choice_says_so() {
+    let sc = first_pixel_scene();
+    let layer = sc["doc"]["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "pixel").unwrap().clone();
+    let ps = layer["pixelSize"].as_f64().unwrap_or(1.0).max(1.0);
+    let at = |x: f64, y: f64| ToolPointer { x: x * ps + 0.5, y: y * ps + 0.5, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: 0.0, tilt_x: None, tilt_y: None, twist: None };
+    let ctx = egui::Context::default();
+    for (answer, again) in [(None, false), (Some("finish"), false), (Some("new"), true)] {
+        let mut run = Run::new(&sc["doc"]);
+        run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(layer["id"].as_str().unwrap().to_string())), tool: Some("text".into()), ..Default::default() });
+        run.store.set_ui_with(|ui| ui.color = "#ff0000".into());
+        run.choices.set_choice("text.pixelClickAway", answer);
+        {
+            let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+            run.draw.down(Tool::Text, &at(3.0, 4.0), &mut cx);
+            run.draw.up(&at(3.0, 4.0), &mut cx);
+            run.draw.text_events(&[egui::Event::Text("Hi".into())], &ctx, &mut cx);
+            // A click well away from the words.
+            run.draw.down(Tool::Text, &at(30.0, 20.0), &mut cx);
+            run.draw.up(&at(30.0, 20.0), &mut cx);
+        }
+        let ses = run.draw.text.pixel.as_ref();
+        assert_eq!(ses.is_some(), again, "choice {answer:?}");
+        if let Some(s) = ses {
+            assert_eq!((s.at, s.text.as_str()), ((30, 20), ""), "new words start where the click landed");
+        }
+        assert_eq!(run.store.undo_label(), Some("Type pixel text"), "the first words were painted either way");
+    }
+}

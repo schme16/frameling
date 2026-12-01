@@ -86,8 +86,10 @@ impl super::ToolOptionsPanel {
                 cx.shell.asks.toast(why, ToastOpts::default());
             }
         };
-        controls::tip(ui, sk, if one.is_some() { "These change the picked text, and what the next new text starts with." } else { "Click the page and type. These are what the new text starts with; pick some text to change it." });
-        ui.add_space(GAP);
+        if !self.in_text_panel {
+            controls::tip(ui, sk, if one.is_some() { "These change the picked text, and what the next new text starts with." } else { "Click the page and type. These are what the new text starts with; pick some text to change it." });
+            ui.add_space(GAP);
+        }
         // Font.
         let font = one.as_ref().and_then(|t| s(t, "font")).unwrap_or(&d.font).to_string();
         controls::head(ui, sk, "Font", None);

@@ -15,6 +15,7 @@ icu_normalizer = "2"
 parley = { version = "0.11.1", default-features = true, features = ["std", "system"] }
 skrifa = "0.44"
 unicode-segmentation = "1"
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "u8_pipeline", "f32_pipeline"] }
 
 [dev-dependencies]
 serde_json.workspace = true

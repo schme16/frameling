@@ -1,0 +1,8 @@
+Electron:
+heavy.frameling: first draw 47.70 ms, then 0.43 ms a frame on average and 0.30 ms at best (frames 6,12,18, 12 laps)
+Native, before (shapes for every triangle):
+median: build 40.13 ms   cpu draw 32.60 ms   card draw+read 55.40 ms
+best:   build 30.29 ms   cpu draw 30.16 ms   card draw+read 35.26 ms
+Native, after (a picture each triangle shows):
+median: build 23.52 ms   cpu draw 0.61 ms   card draw+read 0.72 ms
+best:   build 18.30 ms   cpu draw 0.54 ms   card draw+read 0.63 ms
