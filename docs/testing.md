@@ -1514,6 +1514,30 @@ pixel density; `SHOT_LOG=1` prints console errors as they happen; `SHOT_W`, `SHO
 x 900), `SHOT_DISPLAY` a JSON screen (what the desktop side reports) so the app knows which screen it is on, as `screen-shoot.cjs` below sets it. Console errors are printed after each shot anyway. A step can open a real file with
 `{"eval": "__framelingIo.openPath('/abs/path.frameling')"}`.
 
+## Every drop-down, closed and open: scripts/e2e/select-audit.cjs
+
+Every `<select>` in the app is a themed one (`appearance: base-select`, `src/renderer/theme.css`), whose open list is part of the
+page, so a rule or a key handler can reach it in ways the browser's own list never allowed. This walks each place that has
+one (`scripts/e2e/select-audit-places.cjs`: Preferences pages, dialogs, panels, a plugin's panel and export), in the real app, and
+measures and shoots it. The pictures are taken of the X screen, not the page, because the old list was a window of its own.
+
+```bash
+npm run build
+xvfb-run -a -s "-screen 0 1600x1000x24" npx electron scripts/e2e/select-audit.cjs <outDir> [--theme dark|light] [--only a,b] [--renderer <dist/renderer>]
+```
+
+| Mode | |
+|---|---|
+| (none) | A closed and an open picture of each drop-down, and `<theme>/places.json`: its box, whether its row cuts it off or scrolls sideways, whether its words sit on one line, and where the open list landed. |
+| `--keys` | The keyboard and pointer: Space, Enter and Alt+Down open it; Down, Home, End and a letter move; Enter picks; Escape leaves the dialog behind alone; Tab; a click on an answer. One line each, with how many `change` events fired and the value. |
+| `--each` | Two checks on every place: pick an answer with the mouse, and with the keys. Each must fire exactly one `change` with that answer's value. |
+| `--seq "Space,Down,Enter" --only place` | Presses those keys on that place's first drop-down and prints its state after each. |
+
+`--renderer` points at another build's `dist/renderer` (a `vite build` of an older commit), so the same run shoots a "before". `python3
+scripts/e2e/select-audit-sheet.py <beforeDir> <afterDir> <theme> <out.png>` lays the two side by side, closed and open, one row per
+drop-down. A drop-down with no place in the list is not covered: add one when a new `<select>` goes in. The maths (`widthFor`, the Escape
+rule and the arrow-key steps) is tested in `test/ui/selectFit.test.ts`; the run also lists any file in `src` with a `<select>` that no place covers.
+
 ## Every panel on one sheet: scripts/panels-sheet.cjs
 
 A contact sheet of every panel, with its name under it, in dark and in light. It is the browsable gallery a component

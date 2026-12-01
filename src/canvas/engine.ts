@@ -80,7 +80,7 @@ const WARM_SKIP_AFTER_MS = 8;
 /** The pixel grid appears once an art pixel is at least this many screen pixels wide (600% on 1:1 pixel art). */
 export const GRID_MIN_CELL = 6;
 
-const TYPING = /^(INPUT|TEXTAREA|SELECT)$/;
+const TYPING = /^(INPUT|TEXTAREA|SELECT|OPTION|OPTGROUP)$/;
 
 function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;

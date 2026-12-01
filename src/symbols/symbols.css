@@ -102,6 +102,7 @@
 }
 .sy-select {
   width: 100%;
+  min-width: 0;
   height: 30px;
   padding: 0 8px;
   border: 1px solid var(--line);

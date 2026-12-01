@@ -3423,6 +3423,7 @@ body.ui-resizing * {
 }
 .ui-behaviour select {
   max-width: 220px;
+  min-width: min(var(--fit-w, 0px), 220px);
   padding: 6px 8px;
   border-radius: var(--radius-small);
   border: 1px solid var(--line);

@@ -83,6 +83,9 @@
   font: inherit;
   resize: vertical;
 }
+.tpl-save-body select {
+  min-width: 0;
+}
 .tpl-save-body .ui-choice-foot {
   margin: 4px 0 0;
   padding-bottom: 16px;

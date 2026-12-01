@@ -196,26 +196,58 @@ select,
 }
 select {
   --on-accent: oklch(from var(--accent) clamp(0.14, (0.59 - l) * 1000, 0.99) 0 0);
+  /* As wide as its longest answer. A minimum, so a drop-down that is stretched (a row, a grid cell, width: 100%) still fills its
+     room; one that must shrink with a narrow column says min-width: 0 for itself. */
   min-width: var(--fit-w, 0px);
 }
-/* The room the browser's own box leaves before the words (4px) and above and below them (the box is a line and 2px tall). */
+/* A drop-down nobody styled keeps the browser's own box (square, grey, one line) rather than the rounded, see-through one
+   base-select starts from. A rule that styles it overrides these, as before. */
 select {
+  min-height: 0;
+  padding: 0;
   gap: 0;
+  border: 1px solid light-dark(#767676, #858585);
+  border-radius: 0;
+  background-color: light-dark(#fff, #3b3b3b);
+  white-space: nowrap;
+  overflow: clip;
 }
+select:disabled {
+  opacity: 0.6;
+}
+/* The room the browser's own box leaves before the words (4px) and above and below them (the box is a line and 2px tall). */
 select::before {
   content: '';
   flex: none;
   width: 4px;
   height: calc(1lh + 2px);
 }
+/* Words too long for the box are cut at the arrow, as the browser's own box did, instead of running under it: a patch the
+   colour of the box sits over the end of the words, and the arrow sits over the patch. */
+select {
+  position: relative;
+}
+select::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 16px;
+  background-color: inherit;
+  border-radius: inherit;
+  pointer-events: none;
+}
 select::picker-icon {
+  position: relative;
+  z-index: 1;
   content: '';
   display: block;
   flex: none;
   align-self: center;
   width: 10px;
   height: 10px;
-  margin-inline-end: -4px;
+  /* The arrow sits 5px in from the edge whatever the box's own padding is (src/ui/selectFit.ts hands over --pad-end). */
+  margin-inline-end: calc(4px - var(--pad-end, 8px));
   background: currentColor;
   mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1.5 3.2 5 6.8l3.5-3.6' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
   transition: none;
@@ -223,12 +255,23 @@ select::picker-icon {
 }
 ::picker(select) {
   box-sizing: border-box;
+  /* As wide as its longest answer (the old list was), but never narrower than the box it opens from. */
+  width: max-content;
+  min-width: anchor-size(width);
+  max-width: calc(100vw - 16px);
+  /* Opens below the box, as the old list did, and goes above only when there is not room below (the browser's own rule opens
+     it on whichever side has more room, which flipped it up for a box in the middle of the window). */
+  position-try-order: normal;
+  position-try-fallbacks: flip-block;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 0;
   background: var(--panel-2);
   color: var(--text);
   box-shadow: var(--shadow-small);
+}
+select optgroup {
+  white-space: nowrap;
 }
 select option {
   display: flex;

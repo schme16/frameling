@@ -28,7 +28,7 @@
 }
 .scr-row > select {
   flex: 1 1 140px;
-  min-width: 0;
+  min-width: min(var(--fit-w, 0px), 100%);
 }
 .scr-label {
   min-width: 32px;
@@ -282,6 +282,7 @@
   }
   .scr-pick > .scr-row > select {
     flex: 0 1 220px;
+    min-width: 0;
   }
   .scr-pick > .scr-row:last-child {
     flex: 1 1 auto;
