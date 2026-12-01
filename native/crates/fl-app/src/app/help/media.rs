@@ -62,11 +62,12 @@ pub fn media_files(media: &str) -> Vec<String> {
         .collect()
 }
 
-/// The folder the help pictures and clips are read from. They are not inside the program: like today's, they sit beside it on the
-/// disk and are read when a topic is opened, so the program stays small. In order: `FRAMELING_HELP_DIR`, a `help` folder next to the
-/// program, `../share/frameling/help` (a Linux install), `../Resources/help` (a Mac bundle), then the repository's own `public/help`
-/// (running from a build in `native/target`).
-pub fn media_dir() -> Option<PathBuf> {
+/// The folders the help pictures and clips are read from, best first. They are not inside the program: like today's, they sit beside it on
+/// the disk and are read when a topic is opened, so the program stays small. In order: `FRAMELING_HELP_DIR`, a `help` folder next to the
+/// program, `../share/frameling/help` (a Linux install), `../Resources/help` (a Mac bundle), then the repository's own `native/help`
+/// (pictures of this app, made by `native/help-media/shoot.py`) and, behind it, `public/help` (today's app's, for any topic not yet
+/// re-shot), when running from a build in `native/target`.
+pub fn media_dirs() -> Vec<PathBuf> {
     let mut tries: Vec<PathBuf> = Vec::new();
     if let Some(d) = std::env::var_os("FRAMELING_HELP_DIR") {
         tries.push(PathBuf::from(d));
@@ -77,10 +78,35 @@ pub fn media_dir() -> Option<PathBuf> {
             tries.push(dir.join("../share/frameling/help"));
             tries.push(dir.join("../Resources/help"));
             for up in dir.ancestors().take(6) {
+                tries.push(up.join("native/help"));
                 tries.push(up.join("public/help"));
             }
         }
     }
-    tries.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../public/help"));
-    tries.into_iter().find(|p| p.is_dir())
+    let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    tries.push(manifest.join("../../help"));
+    tries.push(manifest.join("../../../public/help"));
+    let mut out: Vec<PathBuf> = Vec::new();
+    for p in tries {
+        if p.is_dir() && !out.iter().any(|q| same_dir(q, &p)) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn same_dir(a: &std::path::Path, b: &std::path::Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
+/// The first folder that has this file: the native pictures win, today's fill in for a topic not yet re-shot.
+pub fn find(file: &str) -> Option<PathBuf> {
+    find_in(&media_dirs(), file)
+}
+
+pub fn find_in(dirs: &[PathBuf], file: &str) -> Option<PathBuf> {
+    dirs.iter().map(|d| d.join(file)).find(|p| p.is_file())
 }
