@@ -81,10 +81,10 @@ impl Pass for CpuPass {
                     }
                     ctx.fill_path(path);
                 }
-                Item::Op(Op::Image { image, transform }) => {
+                Item::Op(Op::Image { image, transform, smooth }) => {
                     let pm = Pixmap::from_parts(image.rgba.to_vec(), image.width as u16, image.height as u16, PixelMetadata { may_have_transparency: true, alpha_type: ImageAlphaType::Alpha });
                     // Nearest neighbour, and nothing outside the bitmap: the rectangle below is what shows.
-                    let sampler = ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Low, alpha: 1.0 };
+                    let sampler = ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: if *smooth { ImageQuality::Medium } else { ImageQuality::Low }, alpha: 1.0 };
                     ctx.set_fill_rule(Fill::NonZero);
                     ctx.set_paint_transform(*transform);
                     ctx.set_paint(PaintImage { image: ImageSource::Pixmap(Arc::new(pm)), sampler });

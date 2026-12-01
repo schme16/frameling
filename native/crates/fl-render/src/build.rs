@@ -182,11 +182,12 @@ pub(crate) struct Builder<'a> {
     /// When this frame began, for the time paper tooth may spend (`tooth.rs`).
     tooth_started: std::time::Instant,
     tooth_slice_ms: f64,
+    tooth_hold: bool,
 }
 
 impl<'a> Builder<'a> {
     fn new(doc: &'a Value, blobs: &'a Blobs, frame: f64, opts: &RenderOptions, view: &View, cache: &'a cache::Reader) -> Builder<'a> {
-        Builder { doc, leave: None, blobs, frame, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms() }
+        Builder { doc, leave: None, blobs, frame, kinds: kinds(), scene: Scene { width: view.width, height: view.height, ..Default::default() }, w: view.width as f64, h: view.height as f64, flatten: Some(opts.flatten).filter(|t| *t > 0.0), seams: opts.seams, cache, fresh: Fresh::default(), strokes: Vec::new(), tooth_started: std::time::Instant::now(), tooth_slice_ms: crate::tooth::slice_ms(), tooth_hold: crate::tooth::hold() }
     }
 }
 
@@ -412,7 +413,7 @@ impl Builder<'_> {
         if !shapes.iter().any(|sh| crate::tooth::first_tooth(sh).is_some()) {
             return vec![None; shapes.len()];
         }
-        let ctx = crate::tooth::ToothCtx { cache: self.cache, w: self.w, h: self.h, m: *m, started: self.tooth_started, slice_ms: self.tooth_slice_ms };
+        let ctx = crate::tooth::ToothCtx { cache: self.cache, w: self.w, h: self.h, m: *m, started: self.tooth_started, slice_ms: self.tooth_slice_ms, hold: self.tooth_hold };
         let work = |sh: &Value, fresh: &mut Fresh| crate::tooth::first_tooth(sh).map(|(v, _)| ctx.place(sh, v, fresh));
         if shapes.len() < 8 {
             let mut fresh = Fresh::default();
@@ -440,10 +441,10 @@ impl Builder<'_> {
         if crate::tooth::first_tooth(sh).is_some_and(|(_, rest)| rest) {
             self.flag("shape effects");
         }
-        let Some((pic, transform)) = placed else { return };
+        let Some((pic, transform, smooth)) = placed else { return };
         let image = Arc::new(pixels::Bitmap { width: pic.width, height: pic.height, rgba: pic.rgba.clone(), image: pic.image.clone(), links: None, anchor: None });
         let at = self.scene.ops.len();
-        self.image((image, transform));
+        self.image_as((image, transform), smooth);
         if self.scene.ops.len() > at {
             self.strokes.push(at);
         }
@@ -609,14 +610,19 @@ impl Builder<'_> {
     }
 
     /// Adds a bitmap, unless none of it is in view.
-    fn image(&mut self, (image, transform): pixels::Placed) {
+    fn image(&mut self, placed: pixels::Placed) {
+        self.image_as(placed, false);
+    }
+
+    /// Lays a bitmap; `smooth` blends between its pixels (a stretched overview) instead of showing each one hard.
+    fn image_as(&mut self, (image, transform): pixels::Placed, smooth: bool) {
         let q = pixels::image_quad(&image, &transform);
         let (x0, x1) = (q.iter().map(|p| p.x).fold(f64::MAX, f64::min), q.iter().map(|p| p.x).fold(f64::MIN, f64::max));
         let (y0, y1) = (q.iter().map(|p| p.y).fold(f64::MAX, f64::min), q.iter().map(|p| p.y).fold(f64::MIN, f64::max));
         if x1 < 0.0 || y1 < 0.0 || x0 > self.w || y0 > self.h {
             return;
         }
-        self.scene.ops.push(Op::Image { image, transform });
+        self.scene.ops.push(Op::Image { image, transform, smooth });
     }
 
     /// Adds a fill of a view-space path, unless nothing of it can show.

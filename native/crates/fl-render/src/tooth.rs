@@ -9,6 +9,11 @@
 //! the lines left are drawn from the picture they last had, stretched to the new view (the overview, as the canvas did in
 //! `zoomProxy.ts`), and counted in [`take_pending`], so the canvas asks for another frame and the sharp pictures catch up a few
 //! milliseconds at a time.
+//!
+//! Showing some lines sharp and the rest stretched makes them pop in and out. So while the canvas says `set_hold(true)` a line that
+//! has an overview at another scale shows that overview even when its sharp picture is ready (it is made and kept, and counted in
+//! [`take_held`]). The canvas holds until a frame finds nothing left to make, then lets go, and every line swaps in one frame.
+//! Stretched pictures are flagged so they are drawn with linear filtering, not nearest.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,12 +31,16 @@ use crate::cache::{Fresh, Hasher, Key, Reader};
 use crate::scene::Picture;
 
 thread_local! {
+    /// Whether frames built on this thread show the overview even for lines whose sharp picture is ready (see the top of this file).
+    static HOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// How long a frame built on this thread may spend working out new pictures, in milliseconds. 0 (the default) is no limit: exports
     /// and tests want every picture sharp. The canvas sets a few milliseconds on its own thread, so nothing else is held to it.
     static SLICE_MS: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 /// Lines that wanted a new picture and were put off to a later frame.
 static PENDING: AtomicUsize = AtomicUsize::new(0);
+/// Lines whose sharp picture was ready but whose overview was shown, for the hold.
+static HELD: AtomicUsize = AtomicUsize::new(0);
 /// Pictures made, for the tests and the measurements.
 static MADE: AtomicUsize = AtomicUsize::new(0);
 
@@ -42,6 +51,20 @@ pub fn set_slice_ms(ms: f64) {
 
 pub fn slice_ms() -> f64 {
     SLICE_MS.with(|c| c.get())
+}
+
+/// Holds the overview on screen (true) until every sharp picture is ready, or lets the sharp ones show (false).
+pub fn set_hold(on: bool) {
+    HOLD.with(|c| c.set(on));
+}
+
+pub fn hold() -> bool {
+    HOLD.with(|c| c.get())
+}
+
+/// How many lines showed their overview although a sharp picture was ready, since this was last asked, and forgets them.
+pub fn take_held() -> usize {
+    HELD.swap(0, Ordering::Relaxed)
 }
 
 /// How many lines were put off since this was last asked, and forgets them. More than none means draw again soon.
@@ -87,7 +110,8 @@ pub(crate) fn first_tooth(sh: &Value) -> Option<(&Value, bool)> {
 }
 
 /// What a line's tooth came to for this frame: where to lay which picture.
-pub(crate) type Placed = Option<(Arc<Picture>, Affine)>;
+/// A line's picture, where it goes, and whether it is a stretched overview (drawn with linear filtering).
+pub(crate) type Placed = Option<(Arc<Picture>, Affine, bool)>;
 
 pub(crate) struct ToothCtx<'a> {
     pub cache: &'a Reader,
@@ -98,6 +122,8 @@ pub(crate) struct ToothCtx<'a> {
     pub started: Instant,
     /// The time the frame may spend on new pictures, in ms (0: no limit).
     pub slice_ms: f64,
+    /// Show the overview even where the sharp picture is ready.
+    pub hold: bool,
 }
 
 const BIG: f64 = 6_000_000.0;
@@ -189,6 +215,17 @@ impl ToothCtx<'_> {
                 pic
             }
         };
+        // On hold the overview stays up even though this line's sharp picture is ready (it is kept for the swap).
+        if self.hold && pic.width > 0 {
+            let other_scale = STALE.read().unwrap_or_else(|e| e.into_inner()).get(&line_key).is_some_and(|s| (s.m.as_coeffs()[0], s.m.as_coeffs()[3]) != (c[0], c[3]));
+            if other_scale {
+                let st = self.stretched(line_key);
+                if st.is_some() {
+                    HELD.fetch_add(1, Ordering::Relaxed);
+                    return st;
+                }
+            }
+        }
         // Kept for stretching while a later zoom catches up: the first picture a line has, and the one at each new scale.
         if pic.width > 0 {
             let same_scale = |s: &Stale| (s.m.as_coeffs()[0], s.m.as_coeffs()[3]) == (c[0], c[3]);
@@ -200,7 +237,7 @@ impl ToothCtx<'_> {
         if pic.width == 0 {
             return None;
         }
-        Some((pic.clone(), Affine::translate((pic.x as f64 + ix, pic.y as f64 + iy))))
+        Some((pic.clone(), Affine::translate((pic.x as f64 + ix, pic.y as f64 + iy)), false))
     }
 
     /// The picture a line last had, laid on this view by the matrix that takes that view to this one.
@@ -212,7 +249,7 @@ impl ToothCtx<'_> {
         if det == 0.0 || !det.is_finite() {
             return None;
         }
-        Some((pic, self.m * s.m.inverse() * Affine::translate(s.at)))
+        Some((pic, self.m * s.m.inverse() * Affine::translate(s.at), true))
     }
 }
 
@@ -301,7 +338,7 @@ mod tests {
         let d = doc(1);
         let o = RenderOptions { background: false, ..RenderOptions::default() };
         let s = crate::build_scene(&d, 0.0, &o, &view(1.0, 0.0));
-        let Some(Op::Image { image, transform }) = s.ops.iter().find(|o| matches!(o, Op::Image { .. })) else { panic!("no picture") };
+        let Some(Op::Image { image, transform, .. }) = s.ops.iter().find(|o| matches!(o, Op::Image { .. })) else { panic!("no picture") };
         let sh = &d["drawings"]["d"]["shapes"][0];
         let want = make(sh, &sh["effects"][0]["values"], &View { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 }, None).unwrap();
         assert_eq!((image.width, image.height), (want.w, want.h));
@@ -332,6 +369,43 @@ mod tests {
         assert_eq!(take_pending(), 0);
         assert_eq!(images(&s), 40);
         assert_eq!(made(), before + 40);
+    }
+
+    /// The images of a scene with, for each, whether it was drawn smooth.
+    fn smooth(s: &crate::scene::Scene) -> Vec<bool> {
+        s.ops.iter().filter_map(|o| if let Op::Image { smooth, .. } = o { Some(*smooth) } else { None }).collect()
+    }
+
+    #[test]
+    fn on_hold_every_line_shows_its_overview_until_the_hold_is_let_go() {
+        let _t = TURN.lock().unwrap_or_else(|e| e.into_inner());
+        set_slice_ms(0.0);
+        clear_stale();
+        let d = doc(40);
+        let o = RenderOptions { background: false, ..RenderOptions::default() };
+        let first = crate::build_scene(&d, 0.0, &o, &view(0.75, 0.0));
+        assert!(smooth(&first).iter().all(|s| !s), "sharp pictures are drawn plainly");
+        take_pending();
+        take_held();
+        // Zoomed with a few milliseconds a frame: the lines made are kept but not shown, so no line is sharp while others are stretched.
+        set_hold(true);
+        set_slice_ms(1e-9);
+        let s = crate::build_scene(&d, 0.0, &o, &view(1.75, 0.0));
+        assert_eq!(smooth(&s), vec![true; 40], "all overview, smoothly stretched");
+        assert!(take_pending() >= 39);
+        // Time to make them all: still all overview (the sharp ones are ready and held back).
+        set_slice_ms(0.0);
+        let s = crate::build_scene(&d, 0.0, &o, &view(1.75, 0.0));
+        assert_eq!(smooth(&s), vec![true; 40]);
+        assert_eq!(take_pending(), 0);
+        assert_eq!(take_held(), 40);
+        // Let go: all of them are sharp at once, from what was kept, and nothing is made.
+        set_hold(false);
+        let before = made();
+        let s = crate::build_scene(&d, 0.0, &o, &view(1.75, 0.0));
+        assert_eq!(smooth(&s), vec![false; 40]);
+        assert_eq!(made(), before);
+        assert_eq!(take_held(), 0);
     }
 }
 

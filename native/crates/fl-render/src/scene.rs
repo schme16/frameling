@@ -90,8 +90,9 @@ pub enum Op {
     /// Fill a path (view space).
     Fill { path: SharedPath, rule: Fill, paint: Paint },
     /// Lay a bitmap (a pixel layer, a tilemap) on the picture: `transform` takes its pixels to view space (composed in f64, over
-    /// the part in view only). Sampled nearest neighbour, so every pixel is a hard block at any scale.
-    Image { image: Arc<Bitmap>, transform: Affine },
+    /// the part in view only). Sampled nearest neighbour, so every pixel is a hard block at any scale, unless `smooth` (a picture
+    /// stretched to stand in for a sharper one), which blends between pixels.
+    Image { image: Arc<Bitmap>, transform: Affine, smooth: bool },
     /// Start a layer: what follows is drawn on its own, then laid on what is under it with `blend` and `alpha`, cut to `clip`
     /// (the whole view when None).
     PushLayer { clip: Option<BezPath>, blend: BlendMode, alpha: f32 },
