@@ -39,6 +39,7 @@ struct Pending {
     label: String,
     coalesce: Option<String>,
     adds: bool,
+    pixel: bool,
     recipe: Option<Recipe>,
     got: Answers,
     then: Then,
@@ -55,7 +56,7 @@ pub struct Editor {
 impl Editor {
     /// Makes the edit: now when nothing needs asking, otherwise once the answers are in (`None` until then).
     pub fn submit(&mut self, store: &mut Store, choices: &Choices, tracing: &mut Option<Tracing>, label: &str, opts: EditOpts, recipe: Recipe, then: Then) -> Option<Done> {
-        let mut p = Pending { label: label.to_string(), coalesce: opts.coalesce.map(String::from), adds: opts.adds, recipe: Some(recipe), got: Answers::new(), then, asking: None };
+        let mut p = Pending { label: label.to_string(), coalesce: opts.coalesce.map(String::from), adds: opts.adds, pixel: opts.pixel, recipe: Some(recipe), got: Answers::new(), then, asking: None };
         match advance(&mut p, store, choices, tracing) {
             Some(d) => Some(d),
             None => {
@@ -99,7 +100,7 @@ impl Editor {
 /// Goes as far as the answers allow: asks the next question, or makes the edit. None means it is waiting for an answer.
 fn advance(p: &mut Pending, store: &mut Store, choices: &Choices, tracing: &mut Option<Tracing>) -> Option<Done> {
     loop {
-        let opts = EditOpts { coalesce: p.coalesce.as_deref(), adds: p.adds };
+        let opts = EditOpts { coalesce: p.coalesce.as_deref(), adds: p.adds, pixel: p.pixel };
         let prep = match prepare(store, &opts) {
             Ok(prep) => prep,
             Err(result) => return Some(Done { result, then: std::mem::take(&mut p.then) }),
@@ -127,7 +128,7 @@ fn advance(p: &mut Pending, store: &mut Store, choices: &Choices, tracing: &mut 
             None => {
                 let recipe = p.recipe.take().expect("an edit is made once");
                 let mut cx = EditCx { choices, tracing, answers: Some(&p.got) };
-                let result = edit_active_drawing(store, &mut cx, &p.label, EditOpts { coalesce: p.coalesce.as_deref(), adds: p.adds }, recipe);
+                let result = edit_active_drawing(store, &mut cx, &p.label, EditOpts { coalesce: p.coalesce.as_deref(), adds: p.adds, pixel: p.pixel }, recipe);
                 return Some(Done { result, then: std::mem::take(&mut p.then) });
             }
         }

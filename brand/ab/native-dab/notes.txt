@@ -1,0 +1,4 @@
+dab-dark-side-by-side.mp4 / .png: four of today's dab starter brushes (Inking pen, Soft 6B pencil, Canvas brush, Rainbow trail) drawn with the same pen samples in the Electron app (left) and the native app (right), dark theme; the clip steps the pen 1/60 s a frame and plays at half speed.
+dab-light-side-by-side.mp4 / .png: the same in the light theme.
+dab-dark-electron.png, dab-dark-native.png, dab-light-electron.png, dab-light-native.png: the finished page from each app on its own, cut to the 560 x 500 page.
+Made by native/scripts/dab-demo/make.cjs (the strokes), FRAMELING_DAB_DEMO in the native app and scripts/docs/ab-native-dab/make-steps.cjs with scripts/docs/record.cjs for Electron.

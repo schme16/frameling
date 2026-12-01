@@ -159,7 +159,9 @@ impl App {
             let doc = crate::app::canvas::perf_doc::perf_doc(600, 40);
             app.store.borrow_mut().load(doc, Default::default(), Some("perf-600x40.frameling".into()), None);
         }
-        if args.shot.is_some() || args.scrub_dir.is_some() || args.perf {
+        // A scripted pen for pictures and timing of the pixel brush (`FRAMELING_DAB_DEMO`, see `draw/dab/demo.rs`).
+        app.draw.dab.demo = crate::app::draw::dab::demo::Demo::from_env(&mut app.store.borrow_mut(), &mut app.draw);
+        if args.shot.is_some() || args.scrub_dir.is_some() || args.perf || app.draw.dab.demo.is_some() {
             app.files.never_ask_on_close();
         }
         if args.dirty {
@@ -167,7 +169,7 @@ impl App {
         }
         if let Some(name) = &args.show {
             app.files.show_named(name);
-        } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() {
+        } else if app.shell.prefs.show_welcome && args.path.is_none() && args.shot.is_none() && args.scrub_dir.is_none() && !args.perf && !args.pen_debug && args.save_test.is_none() && args.ask.is_none() && args.prefs.is_none() && app.draw.dab.demo.is_none() {
             // The start screen, as today's does on every start (the Show welcome preference turns it off). A harness, or a drawing
             // asked for on the command line, goes straight to the work.
             app.files.open_welcome();
@@ -518,7 +520,7 @@ impl App {
         let hand = canvas.space_held() || !drawing;
         let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: None, hover_drag: false, paint_wells: false, hand, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_doc(p, rect));
-        self.draw_frame();
+        self.draw_frame(ctx, frame);
     }
 
     /// Copies what the Tool options panel changed into the drawing tools and the pen path, and keeps the colours' shared bits current.
@@ -554,11 +556,23 @@ impl App {
     }
 
     /// Tells the drawing tools what the frame's pen events came to, and the canvas what is being drawn.
-    fn draw_frame(&mut self) {
+    fn draw_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         let zoom = self.canvas.zoom();
         let mut store = self.store.borrow_mut();
         {
-            let outs = self.pen.frame().outs.clone();
+            let mut outs = self.pen.frame().outs.clone();
+            if let Some(mut demo) = self.draw.dab.demo.take() {
+                // The scripted pen stands in for the real one.
+                let drawn = self.canvas.stats.drawn > 0;
+                if drawn {
+                    if let Some(z) = demo.zoom() {
+                        self.canvas.zoom_to_at_open(&mut store, z);
+                    }
+                }
+                outs = demo.step(ctx, &mut store, &mut self.draw, drawn, frame.info().cpu_usage.map(|c| c as f64 * 1000.0));
+                demo.live_ms.push(self.canvas.dab_overlay.sync_ms);
+                self.draw.dab.demo = Some(demo);
+            }
             let camera = crate::app::canvas::compose::through_camera(&self.canvas.settings, store.ui().playing);
             let mut cx = crate::app::draw::Cx { store: &mut store, choices: &self.shell.prefs_win.choices, pen: &self.pen.settings, zoom, camera };
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Down { .. })) {
@@ -569,6 +583,9 @@ impl App {
             self.draw.apply(&outs, &mut cx);
             // What came since the last frame: the answers to a question, and the commands the shell queued.
             self.draw.frame(&mut cx);
+            if let Some(d) = self.draw.dab.demo.as_mut() {
+                d.apply_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+            }
             if outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Up { .. })) {
                 self.settle_ms = t0.elapsed().as_secs_f64() * 1000.0;
                 // The colour a line was drawn in counts as used.

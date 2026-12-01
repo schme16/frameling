@@ -12,6 +12,7 @@ pub mod backdrop;
 pub mod commands;
 pub mod compose;
 pub mod ctl;
+pub mod dab_overlay;
 pub mod keys;
 pub mod load;
 pub mod perf_doc;
@@ -142,6 +143,8 @@ pub struct CanvasView {
     pub live_latency: Option<LiveLatency>,
     pen_arrived: Option<f64>,
     live_tex: Option<egui::TextureId>,
+    /// The pixel brush's stroke on the card, tile by tile.
+    pub dab_overlay: dab_overlay::DabOverlay,
     /// Where the live picture sits in the window's picture (its corner, in device pixels) and how big that picture is.
     live_at: ((u32, u32), (u32, u32)),
     live_size: (u32, u32),
@@ -208,6 +211,7 @@ impl CanvasView {
             live_latency: None,
             pen_arrived: None,
             live_tex: None,
+            dab_overlay: Default::default(),
             live_at: ((0, 0), (1, 1)),
             live_size: (1, 1),
         }
@@ -736,14 +740,29 @@ impl CanvasView {
         } else {
             ui.painter().rect_filled(rect, 0.0, egui::Color32::from_rgb(self.colours.canvas_bg[0], self.colours.canvas_bg[1], self.colours.canvas_bg[2]));
         }
-        self.paint_live(ui, store, rect, dpr);
+        self.paint_live(ui, store, rect, dpr, state);
         self.chrome(ui, store, rect);
         self.last_turn = self.turn;
     }
 
     /// The stroke being drawn, on a transparent picture of its own over the page's: only this is drawn again as the line grows, the
     /// page's picture stays as it was. (The eraser has no picture of its own: its shapes are in the page's.)
-    fn paint_live(&mut self, ui: &egui::Ui, store: &Store, rect: egui::Rect, dpr: f64) {
+    fn paint_live(&mut self, ui: &egui::Ui, store: &Store, rect: egui::Rect, dpr: f64, state: Option<&eframe::egui_wgpu::RenderState>) {
+        // A pixel brush stroke is its own tiles on the card, over the page: only the rows that changed are sent.
+        if let (Some(Live::Dab(session)), Some(state)) = (&self.live, state) {
+            let session = session.clone();
+            let mut s = session.borrow_mut();
+            self.dab_overlay.sync(state, &mut s, std::rc::Rc::as_ptr(&session) as usize);
+            self.live_key = None;
+            let map = |d: (f64, f64)| self.doc_to_window(d, rect);
+            self.dab_overlay.paint(ui.painter(), &s, &map);
+            return;
+        }
+        if !self.dab_overlay.is_empty() {
+            if let Some(state) = state {
+                self.dab_overlay.clear(state);
+            }
+        }
         let (live_shapes, bounds) = match &self.live {
             Some(Live::Stroke(shape)) => (vec![shape.clone()], None),
             Some(Live::Moved { moved, bounds, .. }) => (moved.clone(), Some(*bounds)),

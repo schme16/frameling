@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/fl-format", "crates/fl-doc", "crates/fl-geom", "crates/fl-render", "crates/fl-pen", "crates/fl-app"]
+members = ["crates/fl-format", "crates/fl-doc", "crates/fl-geom", "crates/fl-render", "crates/fl-pen", "crates/fl-dab", "crates/fl-app"]
 
 [workspace.package]
 version = "0.1.0"
