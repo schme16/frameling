@@ -68,6 +68,8 @@ pub enum Action {
 #[derive(Default)]
 pub struct CommandTable {
     map: HashMap<String, Action>,
+    /// Ids a second registration replaced, so a part that registers what another already does is found (see `registered_twice`).
+    twice: Vec<String>,
 }
 
 impl CommandTable {
@@ -82,7 +84,15 @@ impl CommandTable {
 
     /// Adds (or replaces) the handler for a command id.
     pub fn register(&mut self, id: &str, h: Handler) {
+        if matches!(self.map.get(id), Some(Action::Handler(_))) {
+            self.twice.push(id.to_string());
+        }
         self.map.insert(id.into(), Action::Handler(h));
+    }
+
+    /// The ids registered more than once, where the last one won without a word. Should be empty: each command has one home.
+    pub fn registered_twice(&self) -> &[String] {
+        &self.twice
     }
 
     pub fn unregister(&mut self, id: &str) {

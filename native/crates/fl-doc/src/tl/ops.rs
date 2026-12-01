@@ -9,6 +9,7 @@
 
 use serde_json::Value;
 
+use super::blend::{self, Target};
 use super::edit::{self, Clash, Repeat};
 use super::effects_edit::{self as fx, FolderProps, Node};
 use super::frame_clip;
@@ -1107,6 +1108,12 @@ impl<'a> Ops<'a> {
     pub fn set_folder_opacity(&mut self, folder_id: &str, opacity: f64) -> bool {
         let p = FolderProps { opacity: Some(opacity), ..Default::default() };
         self.stack("Change folder opacity", Some(format!("folder-opacity:{folder_id}")), |doc| fx::set_folder_props(doc, folder_id, &p))
+    }
+
+    /// `setBlend`: how a layer or a folder mixes with what is under it. Undo reads "Blend mode: Darken like ink".
+    pub fn set_blend(&mut self, target: Target<'_>, mode: &str) -> bool {
+        let label = format!("Blend mode: {}", blend::blend_label(mode));
+        self.stack(&label, None, |doc| blend::set_blend(doc, target, mode))
     }
 
     pub fn move_layer_into(&mut self, layer_id: &str, to: f64, folder: Option<&str>) -> bool {

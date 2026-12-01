@@ -584,7 +584,7 @@ impl TimelinePanel {
             if let Some((rect, tip, key)) = self.tip_at(store, geo, h) {
                 if !tip.is_empty() {
                     let id = ui.scope_id().with(("tl-side-tip", key));
-                    ui.interact(rect, id, Sense::hover()).on_hover_text(tip);
+                    super::a11y::button(ui.interact(rect, id, Sense::hover()).on_hover_text(tip.clone()), tip);
                 }
             }
         }
@@ -609,6 +609,12 @@ impl TimelinePanel {
             let out = menu::show(&ctx, env.pal, env.look, &om.menu);
             match out {
                 menu::Outcome::Open => {}
+                menu::Outcome::Live(run) => {
+                    if let Some(hub) = self.hub.clone() {
+                        run(store, &hub);
+                        hub.run_pending(store);
+                    }
+                }
                 menu::Outcome::Close => {
                     if !fresh {
                         self.side.menu = None;

@@ -387,7 +387,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let mut bn = b.clone();
                 bn.rect = Rect::from_min_size(pos2(x, cy - h / 2.0), vec2(w, h));
                 let id = ui.scope_id().with(("tl-header", b.id.as_str()));
-                let resp = ui.interact(bn.rect, id, Sense::click()).on_hover_text(bn.tip.clone()).on_hover_cursor(CursorIcon::PointingHand);
+                let resp = super::a11y::button(ui.interact(bn.rect, id, Sense::click()).on_hover_text(bn.tip.clone()).on_hover_cursor(CursorIcon::PointingHand), bn.tip.clone());
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
                     match (b.id.as_str(), b.cmd) {
@@ -435,7 +435,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 p.text(pos2(r.left() + 1.0 + 8.0 + 14.0 + 5.0, r.center().y), Align2::LEFT_CENTER, t, env.font(400, env.small()), pal.text);
                 let xw = bp.mini_w(12.0);
                 let xr = Rect::from_min_size(pos2(r.right() - 1.0 - 4.0 - xw, r.center().y - 11.0), vec2(xw, 22.0));
-                let resp = ui.interact(xr, ui.scope_id().with("tl-range-x"), Sense::click()).on_hover_text("Play everything again");
+                let resp = super::a11y::button(ui.interact(xr, ui.scope_id().with("tl-range-x"), Sense::click()).on_hover_text("Play everything again"), "Play everything again");
                 if resp.hovered() {
                     p.rect_filled(xr, env.radius(), pal.hover_bg);
                 }
@@ -483,7 +483,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                         rx += sw + 5.0;
                     }
                     let cr = Rect::from_min_size(pos2(rx, cy - 11.0), vec2(Bp::chip_btn_w(12.0), 22.0));
-                    let resp = ui.interact(cr, ui.scope_id().with("tl-light-clear"), Sense::click()).on_hover_text("Clear the light table");
+                    let resp = super::a11y::button(ui.interact(cr, ui.scope_id().with("tl-light-clear"), Sense::click()).on_hover_text("Clear the light table"), "Clear the light table");
                     if resp.hovered() {
                         p.rect_filled(cr, env.radius(), pal.hover_bg);
                     }
@@ -528,7 +528,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let t = word_onion(level);
                 let bw = btn_w(&p, env, true, t, bp.pad());
                 let mut bn = Btn { id: "onion".into(), rect: Rect::from_min_size(pos2(x, cy - 14.0), vec2(bw, 28.0)), icon: Some("onion"), text: t.map(String::from), cmd: Some("timeline.toggleOnion"), tip: "See the frames around this one (onion skin)".into(), on: ui_state.onion.enabled, mini: false, pill: false, bordered: false };
-                let resp = ui.interact(bn.rect, ui.scope_id().with("tl-onion"), Sense::click()).on_hover_text(bn.tip.clone());
+                let resp = super::a11y::button(ui.interact(bn.rect, ui.scope_id().with("tl-onion"), Sense::click()).on_hover_text(bn.tip.clone()), bn.tip.clone());
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
                     env.requests.push("timeline.toggleOnion".into());
@@ -538,7 +538,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 bn.text = None;
                 bn.on = false;
                 bn.mini = true;
-                let resp = ui.interact(bn.rect, ui.scope_id().with("tl-onion-set"), Sense::click()).on_hover_text("Onion skin settings");
+                let resp = super::a11y::button(ui.interact(bn.rect, ui.scope_id().with("tl-onion-set"), Sense::click()).on_hover_text("Onion skin settings"), "Onion skin settings");
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
                     out.open_onion = Some(pos2(bn.rect.left(), bn.rect.bottom() + 4.0));
@@ -548,7 +548,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
             Kind::More => {
                 let on = false;
                 let bn = Btn { id: "more".into(), rect: Rect::from_min_size(pos2(x, cy - 14.0), vec2(w, 28.0)), icon: Some("more"), text: None, cmd: None, tip: "More timeline buttons".into(), on, mini: false, pill: false, bordered: false };
-                let resp = ui.interact(bn.rect, ui.scope_id().with("tl-more"), Sense::click()).on_hover_text("More timeline buttons");
+                let resp = super::a11y::button(ui.interact(bn.rect, ui.scope_id().with("tl-more"), Sense::click()).on_hover_text("More timeline buttons"), "More timeline buttons");
                 draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                 if resp.clicked() {
                     out.open_more = Some(pos2(bn.rect.left(), bn.rect.bottom() + 4.0));
@@ -558,7 +558,7 @@ pub fn show(env: &mut Env, ui: &mut Ui, rect: Rect, store: &Store, st: &mut Head
                 let mut zx = x;
                 if !pl.folded.contains(&"fit") {
                     let bn = Btn { id: "fit".into(), rect: Rect::from_min_size(pos2(zx, cy - 11.0), vec2(bp.mini_w(14.0), 22.0)), icon: Some("zoom"), text: None, cmd: Some("timeline.zoomFit"), tip: "Fit the whole animation in view".into(), on: false, mini: true, pill: false, bordered: false };
-                    let resp = ui.interact(bn.rect, ui.scope_id().with("tl-fit"), Sense::click()).on_hover_text(bn.tip.clone());
+                    let resp = super::a11y::button(ui.interact(bn.rect, ui.scope_id().with("tl-fit"), Sense::click()).on_hover_text(bn.tip.clone()), bn.tip.clone());
                     draw_btn(env, &p, &bn, resp.hovered(), resp.is_pointer_button_down_on(), false);
                     if resp.clicked() {
                         out.fit = true;

@@ -1,7 +1,7 @@
 //! The Layers panel (`src/timeline/LayersPanel.tsx`, `Layers.tsx`, `PieceRow.tsx`, `src/effects/TimelineBits.tsx`): the layers and their folders as
 //! a list, top of the picture first. Pick a layer, rename it (double-click), show or hide it, lock it, leave it out of the onion skin,
 //! drag it to reorder (or into a folder), add a vector or pixel layer, duplicate, delete, and set how see-through it is and how it blends.
-//! Every change is one undo step with today's label (`fl_doc::layer_ops::Layers`, held to today's in `native/goldens/panels/layers.json`).
+//! Every change is one undo step with today's label (`fl_doc::tl::ops::Ops`, the same edits the timeline makes, held to today's in `native/goldens/panels/layers.json` and `timeline-edit`).
 //!
 //! Left to the timeline's own edits (and the effects work): pairs of vector and pixel layers as one row, new folders and masks (a mask shows
 //! as a mark on its row), and the property rows under a layer. Both lists read the one document, so a change in one shows in the other.
@@ -12,16 +12,15 @@ mod tests;
 
 use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::{Panel, PanelCx};
-use crate::app::shell::commands::{CommandTable, Handler};
+use crate::app::timeline::edit::Hub;
 use crate::app::shell::theme::font;
 use crate::app::shell::widgets::{layout, layout_fit, select, select_height, themed_scroll, with_alpha, Select};
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
-use fl_doc::choices::Choices;
-use fl_doc::layer_ops::{self as ops, Drop, Layers, Node, SoloMemory, Target, BLEND_MODES};
-use fl_doc::store::Store;
+use fl_doc::tl::blend::{Target, BLEND_MODES};
+use fl_doc::tl::effects_edit::{self as fx, Drop, Node};
+use fl_doc::tl::ops::is_solo;
 use rows::{drop_at, rows as make_rows, LayerRow, Row};
 use serde_json::Value;
-use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -65,14 +64,13 @@ pub struct LayersPanel {
     editing: Option<Edit>,
     drag: Option<Node>,
     menu: Option<Menu>,
-    solo: Option<SoloMemory>,
-    choices: Choices,
+    hub: Rc<Hub>,
     height: f32,
 }
 
 impl LayersPanel {
-    pub fn new(choices: Choices) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, solo: None, choices, height: 300.0 }
+    pub fn new(hub: Rc<Hub>) -> LayersPanel {
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, hub, height: 300.0 }
     }
 }
 
@@ -146,7 +144,7 @@ impl LayersPanel {
             p.rect_stroke(b, rad, Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
             cx.shell.icons_mut().paint_at(ui, icon, pos2(b.left() + 8.0 + 7.5, b.center().y), 15.0, s.pal.text);
             p.galley(pos2(b.left() + 8.0 + 15.0 + 6.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            let resp = resp.on_hover_text(tip);
+            let resp = crate::app::timeline::a11y::button(resp.on_hover_text(tip), tip);
             if resp.clicked() {
                 acts.push(if vector { Act::AddVector(None) } else { Act::AddPixel(None) });
             }
@@ -163,7 +161,7 @@ impl LayersPanel {
             p.rect_stroke(b, rad, Stroke::new(1.0, with_alpha(s.pal.line, fade)), StrokeKind::Inside);
             cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, with_alpha(s.pal.text, fade));
             let tip = if off { "You need at least one layer".to_string() } else { tip.to_string() };
-            let resp = resp.on_hover_text(tip);
+            let resp = crate::app::timeline::a11y::button(resp.on_hover_text(tip.clone()), tip);
             if resp.clicked() {
                 acts.push(match id {
                     "delete" => Act::Delete(String::new()),
@@ -188,7 +186,7 @@ impl LayersPanel {
                 let frac = (y - i as f32 * ROW_H) / ROW_H;
                 let (target, at) = drop_at(&doc_rows[i], frac);
                 let mut probe = cx.store.borrow().doc().clone();
-                if ops::move_node(&mut probe, &dragged, &target, at) {
+                if fx::move_node(&mut probe, &dragged, &target, at) {
                     drop_mark = Some((i, at));
                     if released {
                         acts.push(Act::Move(dragged, target, at));
@@ -280,7 +278,7 @@ impl LayersPanel {
             for dx in [-5.0, 0.0, 5.0] {
                 p.circle_filled(pos2(more.center().x + dx, cy), 1.5, s.pal.muted);
             }
-            let r2 = r2.on_hover_text("More about this layer: rename, duplicate, move, solo...");
+            let r2 = crate::app::timeline::a11y::button(r2.on_hover_text("More about this layer: rename, duplicate, move, solo..."), "More about this layer: rename, duplicate, move, solo...");
             if r2.clicked() {
                 menu_open = true;
             }
@@ -295,7 +293,7 @@ impl LayersPanel {
             }
             cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, if on { s.pal.text } else { s.pal.faint });
             hit_button |= rs.hovered();
-            rs.on_hover_text(tip).clicked()
+            crate::app::timeline::a11y::button(rs.on_hover_text(tip), tip).clicked()
         };
         if button(ui, cx, bx, "onion", l.onion, if l.onion { "Leave this layer out of the onion skin" } else { "Show this layer in the onion skin" }, "layer-onion") {
             acts.push(Act::Onion(l.id.clone(), !l.onion));
@@ -479,7 +477,7 @@ impl LayersPanel {
                 return;
             };
             let l = &ls[i];
-            (l.get("name").and_then(Value::as_str).unwrap_or("").to_string(), l.get("visible").and_then(Value::as_bool).unwrap_or(false), l.get("locked").and_then(Value::as_bool).unwrap_or(false), l.get("onion").and_then(Value::as_bool) != Some(false), ops::is_solo(doc, &id), ls.len(), i)
+            (l.get("name").and_then(Value::as_str).unwrap_or("").to_string(), l.get("visible").and_then(Value::as_bool).unwrap_or(false), l.get("locked").and_then(Value::as_bool).unwrap_or(false), l.get("onion").and_then(Value::as_bool) != Some(false), is_solo(doc, &id), ls.len(), i)
         };
         let items: Vec<(&str, String, bool, bool)> = vec![
             ("rename", "Rename".into(), true, false),
@@ -554,57 +552,36 @@ impl LayersPanel {
         }
     }
 
-    /// Does what the controls asked, now the drawing of them is over. A refusal says why, in plain words.
+    /// Does what the controls asked, now the drawing of them is over. These are the timeline's own edits (`Hub::run_say`), so a refusal
+    /// says why in plain words, and whatever an edit leaves to settle (empty frames on the end, a mask out of its folder) is settled.
     fn apply(&mut self, acts: Vec<Act>, cx: &mut PanelCx<'_>) {
         for a in acts {
             if let Act::Command(c) = a {
                 cx.shell.request(c);
                 continue;
             }
-            let merge = self.choices.current_choice("draw.newLayerMode").as_deref() == Some("merge");
+            let hub = self.hub.clone();
             let store = cx.store.clone();
             let mut st = store.borrow_mut();
-            let mut l = Layers::new(&mut st);
-            l.new_layers_merge = merge;
-            let out = match a {
-                Act::Pick(id) => {
-                    l.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(id)), ..Default::default() });
-                    Ok(None)
-                }
-                Act::Rename(Node::Layer(id), name) => l.rename_layer(&id, &name),
-                Act::Rename(Node::Folder(id), name) => l.rename_folder(&id, &name),
-                Act::Visible(id, on) => l.set_layer_visible(&id, on),
-                Act::Locked(id, on) => l.set_layer_locked(&id, on),
-                Act::Onion(id, on) => l.set_layer_onion(&id, on),
-                Act::FolderVisible(id, on) => l.set_folder_visible(&id, on),
-                Act::AddVector(above) => l.add_vector_layer(above.as_deref().map(Some)),
-                Act::AddPixel(above) => l.add_pixel_layer(above.as_deref().map(Some), None),
-                Act::Duplicate(id) => {
-                    let id = if id.is_empty() { l.current_layer_id() } else { Some(id) };
-                    l.duplicate_layer(id.as_deref())
-                }
-                Act::Delete(id) => {
-                    let id = if id.is_empty() { l.current_layer_id() } else { Some(id) };
-                    l.delete_layer(id.as_deref())
-                }
-                Act::Move(d, t, at) => l.move_node(&d, &t, at),
-                Act::Step(id, up) => l.step_layer(up, Some(&id)),
-                Act::Solo(id) => {
-                    l.toggle_solo(&id, &mut self.solo);
-                    Ok(None)
-                }
-                Act::Opacity(id, v) => l.set_layer_opacity(&id, v),
-                Act::Blend(id, mode) => {
-                    let label = ops::blend_label(&mode);
-                    l.set_blend(Target::Layer(&id), &mode, label)
-                }
-                Act::Command(_) => Ok(None),
-            };
-            drop(st);
-            if let Err(why) = out {
-                if matches!(why, ops::Why::LastLayer | ops::Why::NoLayer) {
-                    cx.shell.say(why.words().to_string());
-                }
+            let named = |id: String| if id.is_empty() { None } else { Some(id) };
+            match a {
+                Act::Pick(id) => st.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(id)), ..Default::default() }),
+                Act::Rename(Node::Layer(id), name) => drop(hub.run_say(&mut st, |o| o.rename_layer(&id, &name))),
+                Act::Rename(Node::Folder(id), name) => drop(hub.run(&mut st, |o| o.rename_folder(&id, &name))),
+                Act::Visible(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_visible(&id, on))),
+                Act::Locked(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_locked(&id, on))),
+                Act::Onion(id, on) => drop(hub.run_say(&mut st, |o| o.set_layer_onion(&id, on))),
+                Act::FolderVisible(id, on) => drop(hub.run(&mut st, |o| o.set_folder_visible(&id, on))),
+                Act::AddVector(above) => drop(hub.run_say(&mut st, |o| o.add_vector_layer(above.as_deref().map(Some)))),
+                Act::AddPixel(above) => drop(hub.run_say(&mut st, |o| o.add_pixel_layer(above.as_deref().map(Some), None))),
+                Act::Duplicate(id) => drop(hub.run_say(&mut st, |o| o.duplicate_layer(named(id).as_deref()))),
+                Act::Delete(id) => drop(hub.run_say(&mut st, |o| o.delete_layer(named(id).as_deref()))),
+                Act::Move(d, t, at) => drop(hub.run(&mut st, |o| o.move_node(&d, &t, at))),
+                Act::Step(id, up) => drop(hub.run_say(&mut st, |o| o.step_layer(up, Some(&id)))),
+                Act::Solo(id) => hub.run(&mut st, |o| o.toggle_solo(&id, &mut hub.solo.borrow_mut())),
+                Act::Opacity(id, v) => drop(hub.run_say(&mut st, |o| o.set_layer_opacity(&id, v))),
+                Act::Blend(id, mode) => drop(hub.run(&mut st, |o| o.set_blend(Target::Layer(&id), &mode))),
+                Act::Command(_) => {}
             }
         }
     }
@@ -614,45 +591,3 @@ fn mix(a: Color32, b: Color32, pa: f32) -> Color32 {
     let m = |x: u8, y: u8| (x as f32 * pa + y as f32 * (1.0 - pa)).round() as u8;
     Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
 }
-
-/// The layer commands the palette, the menus and the keys run (`src/timeline/commands.ts`): New vector layer, New pixel layer, Delete,
-/// Duplicate, Show or hide, Lock or unlock, Move up and down.
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices) {
-    type Run = Rc<dyn Fn(&mut Layers)>;
-    let mut on = |id: &str, f: Run| {
-        let (st, ch) = (store.clone(), choices.clone());
-        table.register(id, Handler::new(move || {
-            if let Ok(mut s) = st.try_borrow_mut() {
-                let mut l = Layers::new(&mut s);
-                l.new_layers_merge = ch.current_choice("draw.newLayerMode").as_deref() == Some("merge");
-                f(&mut l);
-            }
-        }));
-    };
-    on("layers.addVector", Rc::new(|l| drop_out(l.add_vector_layer(None))));
-    on("layers.addPixel", Rc::new(|l| drop_out(l.add_pixel_layer(None, None))));
-    on("layers.delete", Rc::new(|l| drop_out(l.delete_layer(None))));
-    on("layers.duplicate", Rc::new(|l| drop_out(l.duplicate_layer(None))));
-    on(
-        "layers.toggleVisible",
-        Rc::new(|l| {
-            if let Some(id) = l.current_layer_id() {
-                let now = fl_doc::doc::find_layer(l.store.doc(), Some(&id)).and_then(|x| x.get("visible")).and_then(Value::as_bool).unwrap_or(true);
-                drop_out(l.set_layer_visible(&id, !now));
-            }
-        }),
-    );
-    on(
-        "layers.toggleLocked",
-        Rc::new(|l| {
-            if let Some(id) = l.current_layer_id() {
-                let now = fl_doc::doc::find_layer(l.store.doc(), Some(&id)).and_then(|x| x.get("locked")).and_then(Value::as_bool).unwrap_or(false);
-                drop_out(l.set_layer_locked(&id, !now));
-            }
-        }),
-    );
-    on("layers.up", Rc::new(|l| drop_out(l.step_layer(true, None))));
-    on("layers.down", Rc::new(|l| drop_out(l.step_layer(false, None))));
-}
-
-fn drop_out(_: ops::Outcome) {}
