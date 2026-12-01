@@ -5,7 +5,8 @@
 # each app's page is found on its screen from a picture. Needs the renderer in dist/renderer (`npm run build`, or a `vite build --outDir`
 # linked there), `cargo build --release -p fl-app` in native/, xdotool, ffmpeg, ImageMagick and Python with PIL.
 #
-#   native/scripts/pixel-ab.sh <pencil|fill|selection|palette> <dark|light> <outDir>
+#   native/scripts/pixel-ab.sh <pencil|fill|selection|palette|gradient|zoom|copypaste> <dark|light> <outDir>
+# AB_COLOURS="#d64034,#2a3a8a" sets Paint and Back in both apps first (the gradient scene needs both).
 set -u
 scene=${1:-pencil}; theme=${2:-dark}; out=${3:-brand/ab/native-pixel-1}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -13,6 +14,9 @@ mkdir -p "$root/$out"; out=$(cd "$root/$out" && pwd)
 work=$(mktemp -d)
 BIN=${BIN:-$root/native/target/release/frameling}
 W=1400; H=900
+COLOURS=${AB_COLOURS:-}
+SET_COLOURS=''
+if [ -n "$COLOURS" ]; then SET_COLOURS=", color: '${COLOURS%%,*}', fillColor: '${COLOURS##*,}'"; fi
 pids=()
 cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null; done; sleep 0.3; rm -rf "$work"; }
 trap cleanup EXIT
@@ -37,18 +41,19 @@ cat > "$work/steps.json" <<JSON
  {"wait": 500},
  {"eval": "(() => { const st = __frameling.store(); const d = structuredClone(st.get().doc); d.background = '#ffffff'; st.load(d); })(); true"},
  {"wait": 300},
- {"eval": "if (window.__shotTheme) __frameling.prefs.set({ theme: window.__shotTheme }); __frameling.store().setUi({ tool: 'pencil' }); __frameling.run('view.fit'); __frameling.run('view.pixelGrid'); true"},
+ {"eval": "if (window.__shotTheme) __frameling.prefs.set({ theme: window.__shotTheme }); __frameling.store().setUi({ tool: 'pencil'$SET_COLOURS }); __frameling.run('view.fit'); __frameling.run('view.pixelGrid'); true"},
  {"wait": 90000}
 ]
 JSON
 (cd "$root" && DISPLAY=:$DA SHOT_SHOW=1 SHOT_W=$W SHOT_H=$H timeout 110 npx electron scripts/shoot.cjs "$work/electron" "ab:cosy:$theme:$work/steps.json" >/dev/null 2>&1) & pids+=($!)
 mkdir -p "$work/config"; printf '{"showWelcome":false}' > "$work/config/shell.json"
-(cd "$root/native" && DISPLAY=:$DB FRAMELING_CONFIG_DIR="$work/config" timeout 110 "$BIN" "$work/blank.frameling" --size ${W}x${H} --theme "$theme" --workspace pixel >/dev/null 2>&1) & pids+=($!)
+(cd "$root/native" && DISPLAY=:$DB FRAMELING_CONFIG_DIR="$work/config" timeout 110 "$BIN" "$work/blank.frameling" --size ${W}x${H} --theme "$theme" --workspace pixel --run view.pixelGrid ${COLOURS:+--colours "$COLOURS"} >/dev/null 2>&1) & pids+=($!)
 sleep 10
 # With no window manager nothing has the keyboard until it is given it.
 WINB=$(DISPLAY=:$DB xdotool search --name 'Frameling$' | head -1); [ -n "$WINB" ] && DISPLAY=:$DB xdotool windowfocus $WINB
 DISPLAY=:$DA import -window root "$work/a-before.png"
 DISPLAY=:$DB import -window root "$work/b-before.png"
+[ -n "${AB_DEBUG:-}" ] && cp "$work/a-before.png" "$out/debug-a-before.png" && cp "$work/b-before.png" "$out/debug-b-before.png"
 
 python3 - "$work" "$scene" <<'PY'
 import json, sys
@@ -56,7 +61,7 @@ from PIL import Image
 work, scene = sys.argv[1:3]
 def page(path):
     im = Image.open(path).convert("RGB"); w, h = im.size; px = im.load()
-    white = lambda x, y: px[x, y] == (255, 255, 255)
+    white = lambda x, y: min(px[x, y]) >= 250
     # Runs of pure white along the middle row; the page is the longest (the Preview panel has a white box too).
     def runs(n, at):
         out, start = [], None
@@ -70,9 +75,10 @@ def page(path):
             if merged and r[0] - merged[-1][1] <= 40: merged[-1] = (merged[-1][0], r[1])
             else: merged.append(r)
         return merged
-    x0, x1 = max(runs(w, lambda x: white(x, h // 2)), key=lambda r: r[1] - r[0])
+    # A grid line can lie along any one row, so a few rows near the middle are tried and the longest run wins.
+    x0, x1 = max((r for k in range(0, 40, 3) for r in runs(w, lambda x, k=k: white(x, h // 2 + k))), key=lambda r: r[1] - r[0])
     cx = (x0 + x1) // 2
-    y0, y1 = max(runs(h, lambda y: white(cx, y)), key=lambda r: r[1] - r[0])
+    y0, y1 = max((r for k in range(0, 40, 3) for r in runs(h, lambda y, k=k: white(cx + k, y))), key=lambda r: r[1] - r[0])
     return [x0, y0, x1, y1]
 pages = {"a": page(work + "/a-before.png"), "b": page(work + "/b-before.png")}
 print("pages", pages, file=sys.stderr)
@@ -87,6 +93,9 @@ G = {
    ("key", "g")] + [("key", "bracketright")] * 5 + [("click", (7, 7))] + [("key", "bracketright")] * 4 + [("click", (13, 12))] + [("key", "bracketright")] * 3 + [("click", (20, 18))],
  "selection": [("key", "r"), ("drag", [(6, 6), (15, 14)]), ("key", "p"), ("drag", [(9, 8), (12, 10), (10, 12)]),
    ("key", "v"), ("drag", [(4, 4), (17, 16)]), ("drag", [(10, 10), (14, 12), (19, 14), (24, 14)]), ("click", (29, 29))],
+ "gradient": [("key", "f"), ("drag", [(3, 4), (28, 6)]), ("wait", 1.2), ("key", "v"), ("drag", [(8, 8), (24, 24)]), ("key", "f"), ("drag", [(8, 24), (24, 8)]), ("wait", 1.2)],
+ "zoom": [("key", "p"), ("drag", [(10, 12), (14, 10), (18, 12), (22, 10)]), ("drag", [(12, 17), (16, 21), (20, 17)]), ("wait", 0.8), ("key", "3"), ("wait", 1.4), ("key", "4"), ("wait", 1.4), ("key", "2"), ("wait", 1.4), ("key", "1"), ("wait", 1.2)],
+ "copypaste": [("key", "r"), ("drag", [(5, 5), (14, 12)]), ("key", "p"), ("drag", [(7, 7), (12, 10)]), ("key", "v"), ("drag", [(4, 4), (16, 14)]), ("wait", 0.6), ("key", "ctrl+c"), ("wait", 0.6), ("key", "ctrl+v"), ("wait", 0.8), ("drag", [(10, 9), (20, 17)]), ("wait", 0.6), ("key", "ctrl+v"), ("wait", 0.8), ("drag", [(10, 9), (18, 22)]), ("wait", 0.6), ("click", (29, 3))],
  "palette": [("key", "p"), ("drag", [(4, 6), (10, 6), (16, 10)]), ("key", "bracketright"), ("drag", [(4, 12), (10, 12), (16, 16)]),
    ("key", "bracketright"), ("drag", [(4, 18), (10, 18), (16, 22)]), ("key", "bracketright"), ("drag", [(4, 24), (10, 24), (16, 28)]),
    ("key", "bracketleft"), ("click", (24, 6)), ("key", "bracketleft"), ("click", (24, 10))],
@@ -99,6 +108,8 @@ for key in ("a", "b"):
     for kind, v in G:
         if kind == "key":
             out += ["key", v, "sleep", "0.35"]
+        elif kind == "wait":
+            out += ["sleep", str(v)]
         elif kind == "click":
             x, y = at(v)
             out += ["mousemove", str(x), str(y), "sleep", "0.15", "mousedown", "1", "sleep", "0.08", "mouseup", "1", "sleep", "1.0"]

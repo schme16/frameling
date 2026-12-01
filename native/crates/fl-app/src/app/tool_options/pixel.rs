@@ -77,6 +77,7 @@ impl ToolOptionsPanel {
                 ui.add_space(GAP);
                 self.pen_options(ui, cx, s, "spray", true, false, true);
             }
+            "gradient" => self.pixel_gradient(ui, cx, s),
             "rect" | "ellipse" | "line" => self.pixel_shapes(ui, cx, s, tool, grid, stroke_on),
             "fill" => self.pixel_bucket(ui, s),
             "brush" | "pixel-brush" => self.pixel_brush(ui, cx, s, tool == "brush", grid),
@@ -84,6 +85,58 @@ impl ToolOptionsPanel {
             _ => return false,
         }
         true
+    }
+
+    /// The Gradient tool on a pixel layer (`src/pixel/GradientOptions.tsx`): a strip showing what Paint to Back makes, how it steps, which colours
+    /// it uses, its shape, and whether it covers empty pixels.
+    fn pixel_gradient(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
+        use fl_pixel::gradient::{GradientColours, GradientShape};
+        let (dither, colours, shape) = {
+            let st = self.state.borrow();
+            (st.pixel.gradient_dither, GradientColours::of(&st.pixel.gradient_colours), GradientShape::of(&st.pixel.gradient_shape))
+        };
+        let (paint, back, palette) = {
+            let st = cx.store.borrow();
+            (fl_doc::colour::parse_hex(&st.ui().color), st.ui().fill_color.as_deref().and_then(fl_doc::colour::parse_hex), crate::app::draw::pixel::edit::doc_palette(st.doc()).colors)
+        };
+        controls::head(ui, s, "Preview", None);
+        ui.add_space(4.0);
+        if let (Some(from), Some(to)) = (paint, back) {
+            gradient_strip(ui, from, to, palette, colours, dither);
+        } else {
+            ui.add_space(8.0);
+        }
+        ui.add_space(GAP);
+        let names: Vec<&str> = GradientColours::ALL.iter().map(|g| g.2).collect();
+        if let Some(i) = controls::choice(ui, s, "px-grad-colours", "Colours", &names, GradientColours::ALL.iter().position(|g| g.0 == colours).unwrap_or(0), true) {
+            self.state.borrow_mut().set_pixel(|p| p.gradient_colours = GradientColours::ALL[i].1.to_string());
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, GradientColours::ALL.iter().find(|g| g.0 == colours).map_or("", |g| g.3));
+        ui.add_space(GAP);
+        if colours != GradientColours::Blend {
+            let names: Vec<&str> = fl_pixel::dither::GradientDither::ALL.iter().map(|g| g.2).collect();
+            let at = fl_pixel::dither::GradientDither::ALL.iter().position(|g| g.0 == dither).unwrap_or(0);
+            if let Some(i) = controls::choice_rows(ui, s, "px-grad-dither", "Dither", &names, at, true, 3) {
+                self.state.borrow_mut().set_pixel(|p| p.gradient_dither = fl_pixel::dither::GradientDither::ALL[i].0);
+            }
+            ui.add_space(4.0);
+            controls::tip(ui, s, fl_pixel::dither::GradientDither::ALL[at].3);
+            ui.add_space(GAP);
+        }
+        let names: Vec<&str> = GradientShape::ALL.iter().map(|g| g.2).collect();
+        if let Some(i) = controls::choice(ui, s, "px-grad-shape", "Shape", &names, GradientShape::ALL.iter().position(|g| g.0 == shape).unwrap_or(0), true) {
+            self.state.borrow_mut().set_pixel(|p| p.gradient_shape = GradientShape::ALL[i].1.to_string());
+        }
+        ui.add_space(GAP);
+        let painted = self.choices.current_choice("pixelGradient.where").as_deref() == Some("painted");
+        if let Some(i) = controls::choice(ui, s, "px-grad-where", "Covers", &["Everywhere", "Painted pixels only"], usize::from(painted), true) {
+            self.choices.set_choice("pixelGradient.where", Some(if i == 1 { "painted" } else { "all" }));
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, s, if painted { "Only the pixels that already have paint change colour. Empty ones stay empty." } else { "The whole selection, or the whole canvas when nothing is selected." });
+        ui.add_space(GAP);
+        controls::tip(ui, s, "Drag across the picture. The colours run from Paint to Back, stepping through your palette. Select first to keep it to one spot. Shift keeps 45 degree steps.");
     }
 
     fn pixel_size_and_perfect(&mut self, ui: &mut Ui, s: Skin, grid: (f64, f64)) {
@@ -512,7 +565,16 @@ impl ToolOptionsPanel {
     /// The button that says which starter brush is in hand, and the list of them by group.
     fn brush_picker(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush: &Value) {
         let all = starters::all();
-        let current = all.matching(brush).map(|st| st.name.clone()).unwrap_or_else(|| "Your brush".to_string());
+        let (tool, soft, dry) = {
+            let (st, ts) = (cx.store.borrow(), self.state.borrow());
+            (st.ui().tool.clone(), ts.soft.clone(), ts.dry.clone())
+        };
+        let media = all.matching_media(&tool, &soft, &dry).map(|st| st.id.clone());
+        let in_hand = |b: &starters::Starter| match &media {
+            Some(id) => *id == b.id,
+            None => all.matching(brush).is_some_and(|m| m.id == b.id),
+        };
+        let current = media.as_ref().and_then(|id| all.list.iter().find(|b| b.id == *id)).or_else(|| all.matching(brush)).map(|st| st.name.clone()).unwrap_or_else(|| "Your brush".to_string());
         let w = ui.available_width();
         let (r, resp) = ui.allocate_exact_size(vec2(w, select_height(s.look)), Sense::click());
         crate::app::shell::pointer::hand(&resp);
@@ -533,7 +595,7 @@ impl ToolOptionsPanel {
         let Some((anchor, mut st)) = self.pixel_ui.picker.take() else { return };
         let mut rows: Vec<Node> = Vec::new();
         for g in &all.groups {
-            let inner: Vec<Node> = all.in_group(g).map(|b| Node::Command { id: b.id.clone(), label: b.name.clone(), caps: vec![], enabled: true, checked: all.matching(brush).is_some_and(|m| m.id == b.id), why: None }).collect();
+            let inner: Vec<Node> = all.in_group(g).map(|b| Node::Command { id: b.id.clone(), label: b.name.clone(), caps: vec![], enabled: true, checked: in_hand(b), why: None }).collect();
             if !inner.is_empty() {
                 rows.push(Node::Submenu { label: g.clone(), rows: inner });
             }
@@ -542,7 +604,10 @@ impl ToolOptionsPanel {
         let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, look, cx.shell.icons_mut(), &[anchor]);
         if let Some(id) = res.run {
             if let Some(b) = all.list.iter().find(|b| b.id == id) {
-                self.state.borrow_mut().set_brush(b.spec.clone());
+                let tool = self.state.borrow_mut().use_starter(b);
+                if let Some(tool) = tool {
+                    cx.store.borrow_mut().set_ui(fl_doc::store::UiPatch { tool: Some(tool.to_string()), ..Default::default() });
+                }
             }
             return;
         }
@@ -577,4 +642,23 @@ pub fn sample_image(brush: &Value, colour: [u8; 4]) -> egui::ColorImage {
     let px = stroke.into_surface().pixels;
     let rgba: Vec<egui::Color32> = px.chunks_exact(4).map(|c| Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3])).collect();
     egui::ColorImage { size: [W, H], source_size: vec2(W as f32, H as f32), pixels: rgba }
+}
+
+/// A small picture of what the gradient makes from Paint to Back, as the tool would paint it: 48 pixels by 8, each drawn 4 wide.
+fn gradient_strip(ui: &mut Ui, from: [u8; 4], to: [u8; 4], palette: Vec<String>, colours: fl_pixel::gradient::GradientColours, dither: fl_pixel::dither::GradientDither) {
+    use fl_pixel::gradient::{GradientLine, GradientShape, GradientSpec};
+    const W: usize = 48;
+    const H: usize = 8;
+    const K: f32 = 4.0;
+    let spec = GradientSpec { shape: GradientShape::Linear, line: GradientLine { x0: 0.0, y0: 0.0, x1: W as f64, y1: 0.0 }, from, to, colours, dither, palette, painted_only: false };
+    let ramp = spec.ramp();
+    let (r, _) = ui.allocate_exact_size(vec2(W as f32 * K, H as f32 * K), Sense::hover());
+    for y in 0..H {
+        for x in 0..W {
+            if let Some(c) = spec.colour(&ramp, x as i64, y as i64, [0; 4]) {
+                let cell = egui::Rect::from_min_size(pos2(r.left() + x as f32 * K, r.top() + y as f32 * K), vec2(K, K));
+                ui.painter().rect_filled(cell, 0.0, Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]));
+            }
+        }
+    }
 }

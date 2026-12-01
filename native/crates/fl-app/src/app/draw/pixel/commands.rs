@@ -95,7 +95,7 @@ fn on_pixel_layer(store: &Store) -> bool {
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, cmds: &Rc<RefCell<Vec<super::super::clip::ToolCmd>>>) {
     // Picking the tools only the pixel side has.
-    for id in ["pixel-brush", "shade", "dither", "spray", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-wand"] {
+    for id in ["pixel-brush", "shade", "dither", "spray", "gradient", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-wand"] {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
         let h = Handler::new(move || {
@@ -187,6 +187,48 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
             });
         }),
     );
+    // The Gradient tool's switches: how it steps, which colours it uses, and its shape.
+    {
+        use fl_pixel::dither::GradientDither;
+        use fl_pixel::gradient::{GradientColours, GradientShape};
+        let (ts, st) = (tools.clone(), store.clone());
+        table.register(
+            "pixel.gradientDither",
+            Handler::new(move || {
+                if let Ok(mut t) = ts.try_borrow_mut() {
+                    let at = GradientDither::ALL.iter().position(|g| g.0 == t.pixel.gradient_dither).unwrap_or(0);
+                    let next = GradientDither::ALL[(at + 1) % GradientDither::ALL.len()].0;
+                    t.set_pixel(|p| p.gradient_dither = next);
+                }
+            })
+            .enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)),
+        );
+        let (ts, st) = (tools.clone(), store.clone());
+        table.register(
+            "pixel.gradientColours",
+            Handler::new(move || {
+                if let Ok(mut t) = ts.try_borrow_mut() {
+                    let at = GradientColours::ALL.iter().position(|g| g.0 == GradientColours::of(&t.pixel.gradient_colours)).unwrap_or(0);
+                    let next = GradientColours::ALL[(at + 1) % GradientColours::ALL.len()].1.to_string();
+                    t.set_pixel(|p| p.gradient_colours = next);
+                }
+            })
+            .enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)),
+        );
+        // Radial, angular and diamond each switch on from linear and back to it.
+        for (id, shape) in [("pixel.gradientRadial", GradientShape::Radial), ("pixel.gradientAngular", GradientShape::Angular), ("pixel.gradientDiamond", GradientShape::Diamond)] {
+            let (ts, ts2, st) = (tools.clone(), tools.clone(), store.clone());
+            let h = Handler::new(move || {
+                if let Ok(mut t) = ts.try_borrow_mut() {
+                    let now = GradientShape::of(&t.pixel.gradient_shape);
+                    t.set_pixel(|p| p.gradient_shape = if now == shape { "linear" } else { shape.id() }.to_string());
+                }
+            })
+            .checked(move || ts2.try_borrow().map(|t| GradientShape::of(&t.pixel.gradient_shape) == shape).unwrap_or(false))
+            .enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true));
+            table.register(id, h);
+        }
+    }
     // The pixel brush's switches.
     let brush_cmd = |table: &mut CommandTable, id: &str, tools: &Rc<RefCell<ToolState>>, store: &Rc<RefCell<Store>>, run: Rc<dyn Fn(&mut ToolState)>, checked: Rc<dyn Fn(&ToolState) -> bool>| {
         let (ts, ts2, st) = (tools.clone(), tools.clone(), store.clone());

@@ -472,3 +472,108 @@ pub fn mask_from_alpha(pixels: &[u8], width: usize, height: usize) -> Mask {
 pub fn u8_clamped(v: f64) -> u8 {
     if v.is_nan() { 0 } else { v.clamp(0.0, 255.0).round_ties_even() as u8 }
 }
+
+/// A mask on another grid: the part that fits stays where it is, at the top left (`resizeMask`).
+pub fn resize_mask(m: &Mask, width: usize, height: usize) -> Mask {
+    if m.width == width && m.height == height {
+        return m.clone();
+    }
+    let mut out = Mask::empty(width, height);
+    if m.soft.is_some() {
+        out.soft = Some(vec![0; width * height]);
+    }
+    let w = width.min(m.width);
+    for y in 0..height.min(m.height) {
+        out.bits[y * width..y * width + w].copy_from_slice(&m.bits[y * m.width..y * m.width + w]);
+        if let (Some(o), Some(src)) = (out.soft.as_mut(), m.soft.as_ref()) {
+            o[y * width..y * width + w].copy_from_slice(&src[y * m.width..y * m.width + w]);
+        }
+    }
+    out
+}
+
+/// Pixels on another grid, the same way (`resizePixels`).
+pub fn resize_pixels(pixels: &[u8], width: usize, height: usize, to_w: usize, to_h: usize) -> Vec<u8> {
+    if width == to_w && height == to_h {
+        return pixels.to_vec();
+    }
+    let mut out = vec![0u8; to_w * to_h * 4];
+    let w = width.min(to_w) * 4;
+    for y in 0..height.min(to_h) {
+        out[y * to_w * 4..y * to_w * 4 + w].copy_from_slice(&pixels[y * width * 4..y * width * 4 + w]);
+    }
+    out
+}
+
+/// The most a selection can grow, shrink or feather by in one go, in art pixels.
+pub const MAX_REACH: f64 = 100.0;
+
+/// The mask with its edge pushed out (r above 0) or in (r below 0) by that many pixels, as a hard edge (`growMask`).
+pub fn grow_mask(m: &Mask, r: f64) -> Mask {
+    let n = MAX_REACH.min(js_round(r.abs()));
+    let (w, h) = (m.width, m.height);
+    // Work on the part that is in (half cover or more); a soft edge is cut sharp first.
+    if n < 1.0 {
+        return Mask { width: w, height: h, bits: m.bits.clone(), soft: None };
+    }
+    if r > 0.0 {
+        return Mask { width: w, height: h, bits: fl_geom::morph::dilate(&m.bits, w, h, n), soft: None };
+    }
+    let out: Vec<u8> = m.bits.iter().map(|b| b ^ 1).collect();
+    // The edge of the picture doesn't eat in: only unselected pixels inside it push the selection back.
+    let grown = fl_geom::morph::dilate(&out, w, h, n);
+    Mask { width: w, height: h, bits: grown.iter().map(|b| b ^ 1).collect(), soft: None }
+}
+
+/// Coverage on a straight line of weights that add to 1: a bell curve of width `sigma`, cut at three sigma (`bellWeights`, 32 bit like the original).
+pub fn bell_weights(sigma: f64) -> Vec<f32> {
+    let reach = ((sigma * 3.0).ceil() as i64).max(1);
+    let mut k = vec![0f32; (reach * 2 + 1) as usize];
+    let mut sum = 0.0f64;
+    for i in -reach..=reach {
+        let v = (-((i * i) as f64) / (2.0 * sigma * sigma)).exp();
+        k[(i + reach) as usize] = v as f32;
+        sum += v;
+    }
+    for v in k.iter_mut() {
+        *v = (*v as f64 / sum) as f32;
+    }
+    k
+}
+
+/// The edge made soft: the cover fades over about twice `radius` pixels, centred on where the edge was, so a feather of 4 fades from 4 pixels in
+/// to 4 pixels out. Past the edge of the picture counts as more of the nearest pixel. A radius under half a pixel returns the mask as it was.
+pub fn feather_mask(m: &Mask, radius: f64) -> Mask {
+    let r = MAX_REACH.min(radius.max(0.0));
+    if r < 0.5 {
+        return m.clone();
+    }
+    let (w, h) = (m.width, m.height);
+    let k = bell_weights(r / 2.0);
+    let reach = ((k.len() - 1) / 2) as i64;
+    let src = cover_of(m);
+    let mut tmp = vec![0f32; w * h];
+    for y in 0..h {
+        let row = y * w;
+        for x in 0..w {
+            let mut v = 0.0f64;
+            for i in -reach..=reach {
+                let at = (x as i64 + i).clamp(0, w as i64 - 1) as usize;
+                v += src[row + at] as f64 * k[(i + reach) as usize] as f64;
+            }
+            tmp[row + x] = v as f32;
+        }
+    }
+    let mut out = vec![0u8; w * h];
+    for x in 0..w {
+        for y in 0..h {
+            let mut v = 0.0f64;
+            for i in -reach..=reach {
+                let at = (y as i64 + i).clamp(0, h as i64 - 1) as usize;
+                v += tmp[at * w + x] as f64 * k[(i + reach) as usize] as f64;
+            }
+            out[y * w + x] = js_round(v) as u8;
+        }
+    }
+    from_cover(w, h, out)
+}

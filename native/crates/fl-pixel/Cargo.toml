@@ -8,6 +8,7 @@ license.workspace = true
 fl-doc = { path = "../fl-doc" }
 fl-pen = { path = "../fl-pen" }
 fl-dab = { path = "../fl-dab" }
+fl-geom = { path = "../fl-geom" }
 serde_json.workspace = true
 
 [dev-dependencies]

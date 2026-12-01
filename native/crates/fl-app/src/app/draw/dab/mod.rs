@@ -121,6 +121,7 @@ impl Draw {
         let brush = self.dab.brush.clone();
         let mut p = DabParams::new(brush.clone(), colour, edge_for(brush.aliased));
         p.back = back;
+        p.wrap = self.px.opts.tile_mode;
         let stroke = DabStroke::new(SessionSurface(session.clone()), p);
         let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush };
         g.add(e, cx);
@@ -153,6 +154,7 @@ impl Draw {
     /// later frame of an automatic hold starts a new drawing. `from` is the blob the edit started from: with it, and the rectangles the block
     /// says changed, the card sends a layer it keeps only those.
     pub(in crate::app::draw) fn commit_block(&mut self, cx: &mut Cx, label: &str, placed: session::Placed, adds: bool, from: Option<String>) {
+        let (placed, from) = self.derived_from_drawing(cx, placed, adds, from);
         // The finished block goes in as a new blob, so Undo has the old one to go back to.
         let key = format!("stroke:{}", fl_doc::doc::uid("s"));
         let (x, y, w, h) = (placed.x, placed.y, placed.width, placed.height);
@@ -177,6 +179,24 @@ impl Draw {
                 }
             }
         });
+    }
+
+    /// A block built whole (the bucket, a move, a flip, a gradient) says what grew out of the drawing it replaces when it is the same size and
+    /// place: the rectangles that differ, so the card sends only those. A block that came with its own rectangles is left as it is.
+    fn derived_from_drawing(&self, cx: &Cx, mut placed: session::Placed, adds: bool, from: Option<String>) -> (session::Placed, Option<String>) {
+        if placed.changed.is_some() || (adds && from.is_none()) {
+            return (placed, from);
+        }
+        let ui = cx.store.ui();
+        let drawing = super::edit::active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame);
+        let (old, key) = block_of(drawing, &cx.store.blobs, false);
+        match (key, session::diff_rects(&old, &placed)) {
+            (Some(key), Some(rects)) => {
+                placed.changed = Some(rects);
+                (placed, Some(key))
+            }
+            _ => (placed, from),
+        }
     }
 
     /// What the stroke in progress looks like, for the canvas to draw over the page.

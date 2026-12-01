@@ -10,6 +10,7 @@ pub mod commands;
 pub mod cursor;
 pub mod edit;
 pub mod fill;
+pub mod gradient;
 pub mod select;
 pub mod settings;
 pub mod shapes;
@@ -59,6 +60,7 @@ enum Gesture {
     Ink { stroke: Box<PixelStroke>, label: &'static str, adds: bool },
     Shape { edit: Box<PixelEdit>, kind: PixelShapeKind, start: Px, size: f64, label: &'static str },
     Spray { edit: Box<PixelEdit>, ink: Ink, rng: Seeded, last: Option<Px>, radius: f64, density: f64 },
+    Gradient { edit: Box<PixelEdit>, drag: gradient::Drag, big: bool, pixel_size: f64 },
 }
 
 /// Where the last stroke ended, for Shift+click straight lines: one layer of one document.
@@ -81,10 +83,30 @@ pub struct Pixel {
     pub(in crate::app::draw) hist: select::History,
     /// What a new pick does, and the wand's settings.
     pub select: select::SelectOpts,
+    /// What Copy took from a pixel layer, for Paste.
+    pub clip: Option<select::PixelClip>,
+    /// A pixel copy has been made (the commands read this to know Paste is on).
+    pub clip_set: bool,
     /// This stroke paints with Back (a right-click in the Pixel workspace): Paint and Back are swapped until it ends.
     pub swapped: bool,
     /// The clock the spray seeds itself from (milliseconds); tests set it, otherwise the real one is read.
     pub clock_ms: Option<f64>,
+}
+
+/// How much a pixel brush size is scaled to come out the size you see (`cameraSizeFactor`, `src/tools/view-size.ts`): 1 unless the canvas is
+/// looking through a camera that is zoomed, and then the layer's own camera matrix decides, since a layer at another depth moves at another speed.
+/// The pen modifier's size factor (`pen_size_factor`) multiplies it once pen modifiers are there to ask.
+pub fn camera_size_factor(doc: &Value, frame: f64, layer_id: Option<&str>, through: bool) -> f64 {
+    if !through || !list(doc, "editing").is_empty() {
+        return 1.0;
+    }
+    let Some(cam) = fl_doc::camera::camera_layer_of(doc).filter(|c| fl_doc::jv::has(c, "visible")) else { return 1.0 };
+    let Some(view) = fl_doc::camera::camera_view_on(doc, cam, frame) else { return 1.0 };
+    let m = match fl_doc::doc::find_layer(doc, layer_id) {
+        Some(l) => fl_doc::camera::layer_camera_matrix(doc, l, Some(&view)),
+        None => Some(fl_doc::camera::camera_matrix(doc, &view, 1.0)),
+    };
+    fl_doc::camera::size_through_camera(m.as_ref()) * fl_pen::effect::pen_size_factor(None)
 }
 
 impl Pixel {
@@ -105,7 +127,8 @@ impl Pixel {
     pub(super) fn live(&self) -> Option<Rc<RefCell<super::dab::session::Session>>> {
         match self.gesture.as_ref() {
             Some(Gesture::Ink { stroke, .. }) => Some(stroke.edit.session.clone()),
-            Some(Gesture::Shape { edit, .. } | Gesture::Spray { edit, .. }) => Some(edit.session.clone()),
+            Some(Gesture::Shape { edit, .. } | Gesture::Spray { edit, .. } | Gesture::Gradient { edit, big: false, .. }) => Some(edit.session.clone()),
+            Some(Gesture::Gradient { .. }) => None,
             None => self.float_live(),
         }
     }
@@ -131,8 +154,8 @@ impl Draw {
     /// The pen came down with a pixel tool on a pixel layer. Returns false when the tool is not one that works on pixels here (the vector
     /// side takes it), true when this took the gesture or said why it could not.
     pub(super) fn pixel_down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) -> bool {
-        let pixel_only = matches!(t, Tool::Shade | Tool::Dither | Tool::Spray);
-        let drawable = matches!(t, Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither | Tool::Spray | Tool::Shape(ShapeKind::Rect | ShapeKind::Ellipse | ShapeKind::Line));
+        let pixel_only = matches!(t, Tool::Shade | Tool::Dither | Tool::Spray | Tool::Gradient);
+        let drawable = matches!(t, Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither | Tool::Spray | Tool::Gradient | Tool::Shape(ShapeKind::Rect | ShapeKind::Ellipse | ShapeKind::Line));
         if !drawable {
             return false;
         }
@@ -150,6 +173,7 @@ impl Draw {
             let what = match t {
                 Tool::Shade => "Shading",
                 Tool::Dither => "The dither brush",
+                Tool::Gradient => "The gradient tool",
                 _ => "The spray",
             };
             self.hints.push(format!("{what} works on pixel layers. Pick a pixel layer in the timeline first."));
@@ -159,10 +183,16 @@ impl Draw {
         match t {
             Tool::Pencil | Tool::Eraser | Tool::Shade | Tool::Dither => self.ink_down(t, &layer, e, cx),
             Tool::Spray => self.spray_down(&layer, e, cx),
+            Tool::Gradient => self.gradient_down(&layer, e, cx),
             Tool::Shape(k) => self.px_shape_down(k, &layer, e, cx),
             _ => {}
         }
         true
+    }
+
+    /// Sets the size factor from the camera, so a pixel brush comes out the size it looks.
+    pub(super) fn sync_view_factor(&mut self, cx: &Cx) {
+        self.px.opts.view_factor = camera_size_factor(cx.store.doc(), cx.store.ui().frame, cx.store.ui().active_layer_id.as_deref(), cx.camera);
     }
 
     fn tool_pen(&self, cx: &Cx, id: &str) -> ToolPen {
@@ -309,12 +339,16 @@ impl Draw {
             }
             Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
             Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
+            Some(Gesture::Gradient { .. }) => self.gradient_move(e, cx),
             None => {}
         }
     }
 
     pub(super) fn pixel_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         self.live_changed = true;
+        if matches!(self.px.gesture, Some(Gesture::Gradient { .. })) {
+            return self.gradient_up(e, cx);
+        }
         match self.px.gesture.as_mut() {
             Some(Gesture::Ink { stroke, .. }) => {
                 let p = stroke.cell(e.x, e.y);
@@ -322,7 +356,7 @@ impl Draw {
             }
             Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
             Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
-            None => {}
+            Some(Gesture::Gradient { .. }) | None => {}
         }
         let Some(g) = self.px.gesture.take() else { return };
         let (edit, label, adds, end): (PixelEdit, &str, bool, Option<Px>) = match g {
@@ -332,6 +366,7 @@ impl Draw {
             }
             Gesture::Shape { edit, label, .. } => (*edit, label, true, None),
             Gesture::Spray { edit, .. } => (*edit, "Spray pixels", true, None),
+            Gesture::Gradient { .. } => return,
         };
         if let Some(at) = end {
             let l = LastEnd { doc: s(cx.store.doc(), "id").unwrap_or("").to_string(), layer: cx.store.ui().active_layer_id.clone().unwrap_or_default(), at };

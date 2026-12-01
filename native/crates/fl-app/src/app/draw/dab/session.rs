@@ -332,6 +332,43 @@ impl Session {
     }
 }
 
+/// The side of the cells a diff is cut into, in art pixels: a small change is sent as small rectangles, not as one big box.
+const DIFF_CELL: usize = 64;
+
+/// The rectangles of `new` that differ from the old block, when it is the same size and in the same place (block pixels, end exclusive), so
+/// a tool that builds the whole block (the bucket, a move, a flip) can still say what changed. None when the boxes differ: the card then
+/// takes the whole block.
+pub fn diff_rects(old: &Block, new: &Placed) -> Option<Vec<[u32; 4]>> {
+    if old.width == 0 || old.height == 0 || (old.x, old.y, old.width, old.height) != (new.x, new.y, new.width, new.height) || old.pixels.len() != new.pixels.len() {
+        return None;
+    }
+    let (w, h) = (new.width, new.height);
+    let mut out = Vec::new();
+    for cy in (0..h).step_by(DIFF_CELL) {
+        for cx in (0..w).step_by(DIFF_CELL) {
+            let (x1, y1) = ((cx + DIFF_CELL).min(w), (cy + DIFF_CELL).min(h));
+            let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+            for y in cy..y1 {
+                let row = y * w * 4;
+                let (a, b) = (&old.pixels[row + cx * 4..row + x1 * 4], &new.pixels[row + cx * 4..row + x1 * 4]);
+                if a == b {
+                    continue;
+                }
+                let first = a.chunks_exact(4).zip(b.chunks_exact(4)).position(|(p, q)| p != q).unwrap_or(0);
+                let last = a.chunks_exact(4).zip(b.chunks_exact(4)).rposition(|(p, q)| p != q).unwrap_or(0);
+                bx0 = bx0.min(cx + first);
+                bx1 = bx1.max(cx + last + 1);
+                by0 = by0.min(y);
+                by1 = y + 1;
+            }
+            if bx0 != usize::MAX {
+                out.push([bx0 as u32, by0 as u32, bx1 as u32, by1 as u32]);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// What the tests look at: the tiles the stroke has reached, and the box it changed.
 #[cfg(test)]
 impl Session {

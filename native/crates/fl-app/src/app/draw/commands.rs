@@ -42,10 +42,20 @@ pub const SELECTION: &[(&str, ToolCmd)] = &[
 ];
 
 /// `enabled` for each: they need a selection, a drawing with shapes, or something copied.
-fn enabled(cmd: &ToolCmd, store: &Store, clip_has: bool) -> bool {
+/// What `clip_has` says: a bit for each thing the commands need to know. Shapes have been copied; pixels have been copied; pixels are selected.
+pub const HAS_SHAPES: u8 = 1;
+pub const HAS_PIXELS: u8 = 2;
+pub const HAS_PIXEL_SELECTION: u8 = 4;
+
+fn enabled(cmd: &ToolCmd, store: &Store, flags: u8) -> bool {
+    let clip_has = flags & HAS_SHAPES != 0;
     // On a pixel layer the selection is of pixels, which the pixel tools look after.
     if super::on_pixel_layer(store) {
-        return matches!(cmd, ToolCmd::SelectAll | ToolCmd::SelectNone | ToolCmd::Delete | ToolCmd::Flip { .. } | ToolCmd::Nudge { .. } | ToolCmd::Invert);
+        return match cmd {
+            ToolCmd::Copy | ToolCmd::Cut | ToolCmd::Duplicate => flags & HAS_PIXEL_SELECTION != 0,
+            ToolCmd::Paste => flags & HAS_PIXELS != 0,
+            _ => matches!(cmd, ToolCmd::SelectAll | ToolCmd::SelectNone | ToolCmd::Delete | ToolCmd::Flip { .. } | ToolCmd::Nudge { .. } | ToolCmd::Invert),
+        };
     }
     let ui = store.ui();
     let has_selection = !selected_shapes(store).is_empty();
@@ -79,7 +89,7 @@ pub fn merge_layer(store: &Store) -> Option<(String, String, bool)> {
     (s(l, "kind") == Some("vector")).then(|| (s(l, "id").unwrap_or("").to_string(), s(l, "name").unwrap_or("").to_string(), s(l, "drawMode") == Some("merge")))
 }
 
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue, cmds: &Rc<RefCell<Vec<ToolCmd>>>, clip_has: &Rc<std::cell::Cell<bool>>) {
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &Choices, asks: &Queue, cmds: &Rc<RefCell<Vec<ToolCmd>>>, clip_has: &Rc<std::cell::Cell<u8>>) {
     for id in TOOLS {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());

@@ -426,3 +426,264 @@ fn selections() {
         assert_eq!(mk, mask_of(&c["mask"]));
     }
 }
+
+fn rgba(v: &Value) -> [u8; 4] {
+    let n = ints(v);
+    [n[0] as u8, n[1] as u8, n[2] as u8, n[3] as u8]
+}
+
+fn strs(v: &Value) -> Vec<String> {
+    v.as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect()
+}
+
+fn close(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+#[test]
+fn gradients_work_out_the_same_positions_ramps_and_colours() {
+    use fl_pixel::gradient::*;
+    let g = &golden()["gradient"];
+    for c in g["position"].as_array().unwrap() {
+        let shape = GradientShape::of(c["shape"].as_str().unwrap());
+        let l = nums(&c["line"]);
+        let line = GradientLine { x0: l[0], y0: l[1], x1: l[2], y1: l[3] };
+        for (i, want) in nums(&c["out"]).iter().enumerate() {
+            let (x, y) = ((i % 12) as i64 * 2 - 2, (i / 12) as i64 * 2 - 2);
+            let got = gradient_position(shape, &line, x, y);
+            assert!(close(got, *want), "position {shape:?} {l:?} at {x},{y}: {got} vs {want}");
+        }
+    }
+    for c in g["ramps"].as_array().unwrap() {
+        let r = palette_ramp(rgba(&c["a"]), rgba(&c["b"]), &strs(&c["colors"]));
+        let want = &c["out"];
+        let wc: Vec<[u8; 4]> = want["colors"].as_array().unwrap().iter().map(rgba).collect();
+        assert_eq!(r.colors, wc, "ramp colours {c}");
+        let wa = nums(&want["at"]);
+        assert_eq!(r.at.len(), wa.len());
+        for (a, b) in r.at.iter().zip(&wa) {
+            assert!(close(*a, *b), "ramp stops {c}");
+        }
+    }
+    for c in g["mixes"].as_array().unwrap() {
+        assert_eq!(mix_colors(rgba(&c["a"]), rgba(&c["b"]), c["t"].as_f64().unwrap()).to_vec(), ints(&c["out"]).iter().map(|x| *x as u8).collect::<Vec<_>>(), "mix {c}");
+    }
+    for c in g["rampFors"].as_array().unwrap() {
+        let spec = GradientSpec {
+            shape: GradientShape::Linear,
+            line: GradientLine { x0: 0.0, y0: 0.0, x1: 1.0, y1: 0.0 },
+            from: [255, 0, 0, 255],
+            to: [0, 0, 0, 255],
+            colours: GradientColours::of(c["colours"].as_str().unwrap()),
+            dither: fl_pixel::dither::GradientDither::Classic,
+            palette: strs(&c["palette"]),
+            painted_only: false,
+        };
+        let r = spec.ramp();
+        let wc: Vec<[u8; 4]> = c["out"]["colors"].as_array().unwrap().iter().map(rgba).collect();
+        assert_eq!(r.colors, wc, "ramp for {c}");
+    }
+    for c in g["ramp"].as_array().unwrap() {
+        let r = palette_ramp([255, 0, 0, 255], [0, 0, 0, 255], &strs(&json!(["#000000", "#444444", "#888888", "#cccccc", "#ff0000", "#aa0000", "#550000", "#ffcc00", "#00aa44", "#2255ff", "#ffffff"])));
+        for (k, thr) in [0.1, 0.5, 0.9].iter().enumerate() {
+            assert_eq!(ramp_colour(&r, c["t"].as_f64().unwrap(), *thr), rgba(&c["out"][k]), "ramp colour {c}");
+        }
+    }
+    let px: [[u8; 4]; 4] = [[0, 0, 0, 0], [10, 20, 30, 255], [255, 255, 255, 128], [200, 40, 40, 255]];
+    for c in g["inks"].as_array().unwrap() {
+        let s = &c["spec"];
+        let l = nums(&s["line"]);
+        let spec = GradientSpec {
+            shape: GradientShape::of(s["shape"].as_str().unwrap()),
+            line: GradientLine { x0: l[0], y0: l[1], x1: l[2], y1: l[3] },
+            from: rgba(&s["from"]),
+            to: rgba(&s["to"]),
+            colours: GradientColours::of(s["colours"].as_str().unwrap()),
+            dither: fl_pixel::dither::GradientDither::of(s["dither"].as_str().unwrap()).unwrap(),
+            palette: strs(&s["palette"]),
+            painted_only: s["paintedOnly"].as_bool().unwrap(),
+        };
+        let mut ink = Ink::gradient(spec);
+        let mut i = 0;
+        let want = c["out"].as_array().unwrap();
+        let mut y = -2;
+        while y < 14 {
+            let mut x = -2;
+            while x < 20 {
+                let base = px[((x + y + 40) as usize) % px.len()];
+                let got = ink.colour(x, y, base);
+                let w = &want[i];
+                match (got, w.is_null()) {
+                    (None, true) => {}
+                    (Some(g), false) => assert_eq!(g, rgba(w), "ink {s} at {x},{y}"),
+                    (g, _) => panic!("ink {s} at {x},{y}: {g:?} vs {w}"),
+                }
+                i += 1;
+                x += 3;
+            }
+            y += 3;
+        }
+        assert_eq!(i, want.len());
+    }
+}
+
+#[test]
+fn the_pixel_zoom_keys_make_each_art_pixel_the_size_they_say() {
+    let g = &golden()["artZoom"];
+    assert_eq!(ART_ZOOM_PRESETS.iter().map(|p| *p as i64).collect::<Vec<_>>(), [100, 200, 400, 800, 1600, 3200]);
+    for c in g.as_array().unwrap() {
+        assert!(close(zoom_for_art_percent(c["percent"].as_f64().unwrap(), c["pixel"].as_f64().unwrap()), c["out"].as_f64().unwrap()), "{c}");
+    }
+}
+
+#[test]
+fn picture_colours_are_picked_the_same_way() {
+    use fl_pixel::palette_io::palette_from_pixels;
+    use fl_pixel::quantise::*;
+    let g = &golden()["quantise"];
+    // The same steady run of numbers the generator makes pictures from.
+    fn lcg(seed: u32) -> impl FnMut() -> u32 {
+        let mut x = seed;
+        move || {
+            x = x.wrapping_mul(1664525).wrapping_add(1013904223);
+            x
+        }
+    }
+    let centres: [[i32; 3]; 8] = [[200, 40, 40], [40, 200, 60], [40, 60, 220], [240, 220, 40], [20, 20, 20], [250, 250, 250], [120, 70, 30], [200, 100, 220]];
+    let make = |kind: &str, n: usize, seed: u32| -> Vec<u8> {
+        let mut r = lcg(seed);
+        let mut out = Vec::with_capacity(n * 4);
+        for i in 0..n {
+            let (rgb, a): ([i32; 3], u8) = match kind {
+                "noise" => {
+                    let x = r();
+                    ([((x >> 24) & 255) as i32, ((x >> 16) & 255) as i32, ((x >> 8) & 255) as i32], 255)
+                }
+                "clusters" => {
+                    let x = r();
+                    let c = centres[(x >> 29) as usize];
+                    let v = |k: usize| (c[k] + ((x >> (k * 5)) & 31) as i32 - 16).clamp(0, 255);
+                    ([v(0), v(1), v(2)], 255)
+                }
+                "steps" => {
+                    let k = ((i * 239) & 0xffffff) as i32;
+                    ([(k >> 16) & 255, (k >> 8) & 255, k & 255], 255)
+                }
+                "few" => (centres[(r() >> 29) as usize], 255),
+                "see-through" => {
+                    let x = r();
+                    ([((x >> 24) & 255) as i32, ((x >> 16) & 255) as i32, ((x >> 8) & 255) as i32], [0, 127, 128][i % 3])
+                }
+                _ => ([1, 2, 3], 0),
+            };
+            out.extend([rgb[0] as u8, rgb[1] as u8, rgb[2] as u8, a]);
+        }
+        out
+    };
+    for c in g["cases"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let px = make(c["kind"].as_str().unwrap(), c["n"].as_u64().unwrap() as usize, c["seed"].as_u64().unwrap() as u32);
+        let t = table_of(&px);
+        assert_eq!((t.exact, t.solid, t.keys.len() as u64), (b(&c["exact"]), c["solid"].as_u64().unwrap(), c["distinct"].as_u64().unwrap()), "{name} table");
+        let head: Vec<u32> = t.keys.iter().take(60).copied().collect();
+        assert_eq!(head.iter().map(|k| *k as i64).collect::<Vec<_>>(), ints(&c["head"]), "{name} most used colours");
+        assert_eq!(t.weights.iter().take(60).copied().collect::<Vec<_>>(), nums(&c["headWeights"]), "{name} weights");
+        assert_eq!(t.weights.iter().sum::<f64>(), c["weightSum"].as_f64().unwrap(), "{name} weight sum");
+        assert_eq!(t.keys.iter().map(|k| (*k % 1000003) as f64).sum::<f64>(), c["keySum"].as_f64().unwrap(), "{name} key sum");
+        for p in c["picks"].as_array().unwrap() {
+            let got = pick_colours(&t, p["max"].as_u64().unwrap() as usize);
+            assert_eq!(got.iter().map(|k| *k as i64).collect::<Vec<_>>(), ints(&p["out"]), "{name} pick {}", p["max"]);
+        }
+        for p in c["palette"].as_array().unwrap() {
+            let max = p["max"].as_u64().unwrap() as usize;
+            match palette_from_pixels(&px, "From image", max) {
+                Ok(q) => assert_eq!(q.to_json(), p["out"], "{name} palette {max}"),
+                Err(e) => assert_eq!(e, p["error"].as_str().unwrap()),
+            }
+        }
+    }
+    let mut h = Histogram::new();
+    let px = make("clusters", 6000, 21);
+    for chunk in px.chunks(4096) {
+        h.add(chunk);
+    }
+    assert_eq!(h.table().keys.iter().map(|k| *k as i64).collect::<Vec<_>>(), ints(&g["chunks"]["keys"]), "counting in chunks is counting in one go");
+    for c in g["clamp"].as_array().unwrap() {
+        let v = if c["in"] == "nan" { f64::NAN } else { c["in"].as_f64().unwrap() };
+        assert_eq!(clamp_colours(v, DEFAULT_COLOURS) as i64, c["out"].as_i64().unwrap(), "{c}");
+    }
+}
+
+#[test]
+fn adobe_swatch_files_read_the_same() {
+    use fl_pixel::ase::*;
+    let g = &golden()["swatches"];
+    let b64 = |s: &str| {
+        let mut out = Vec::new();
+        let (mut acc, mut bits) = (0u32, 0);
+        for c in s.bytes().filter(|c| *c != b'=') {
+            let v = match c {
+                b'A'..=b'Z' => c - b'A',
+                b'a'..=b'z' => c - b'a' + 26,
+                b'0'..=b'9' => c - b'0' + 52,
+                b'+' => 62,
+                _ => 63,
+            } as u32;
+            acc = (acc << 6) | v;
+            bits += 6;
+            if bits >= 8 {
+                bits -= 8;
+                out.push(((acc >> bits) & 255) as u8);
+            }
+        }
+        out
+    };
+    for c in g.as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        let bytes = b64(c["bytes"].as_str().unwrap());
+        match parse_adobe_swatches(&bytes, "File") {
+            Ok(r) => {
+                let w = &c["ok"];
+                assert_eq!(r.palette.to_json(), w["palette"], "{name} palette");
+                assert_eq!((r.total as i64, r.cut as i64, r.skipped as i64, r.groups as i64), (w["total"].as_i64().unwrap(), w["cut"].as_i64().unwrap(), w["skipped"].as_i64().unwrap(), w["groups"].as_i64().unwrap()), "{name} counts");
+            }
+            Err(e) => assert_eq!(e, c["error"].as_str().unwrap(), "{name}"),
+        }
+    }
+    assert!(is_adobe_swatches(b"ASEF\0\x01\0\0\0\0\0\0"));
+    assert!(!is_adobe_swatches(b"ASEF"));
+}
+
+#[test]
+fn selection_edges_grow_shrink_and_feather_the_same() {
+    use fl_pixel::mask::*;
+    let g = &golden()["masks"];
+    let (bw, bh) = (g["BW"].as_u64().unwrap() as usize, g["BH"].as_u64().unwrap() as usize);
+    let bases: Vec<(&str, Mask)> = vec![
+        ("box", rect_mask(bw, bh, 5, 4, 20, 14)),
+        ("lasso", polygon_mask(bw, bh, &[(3.0, 3.0), (22.5, 2.2), (27.0, 18.0), (10.0, 20.0), (8.0, 9.0)])),
+        ("edge-touching", rect_mask(bw, bh, 0, 0, 12, bh as i64 - 1)),
+        ("two", combine_masks(Some(&rect_mask(bw, bh, 2, 2, 8, 8)), rect_mask(bw, bh, 12, 6, 24, 16), SelectOp::Add)),
+        ("soft", feather_mask(&rect_mask(bw, bh, 6, 5, 22, 15), 6.0)),
+    ];
+    let cases = g["edges"].as_array().unwrap();
+    assert_eq!(cases.len(), 5 * 11 * 3);
+    for c in cases {
+        let name = c["name"].as_str().unwrap();
+        let m = &bases.iter().find(|b| b.0 == name).unwrap().1;
+        let r = c["r"].as_f64().unwrap();
+        let way = c["way"].as_str().unwrap();
+        let got = match way {
+            "grow" => grow_mask(m, r),
+            "shrink" => grow_mask(m, -r),
+            _ => feather_mask(m, r),
+        };
+        let want = &c["out"];
+        assert_eq!(got.bits, b64(&want["bits"]), "{name} {way} {r} bits");
+        match (&got.soft, want["soft"].as_str()) {
+            (None, None) => {}
+            (Some(s), Some(w)) => assert_eq!(*s, b64(&json!(w)), "{name} {way} {r} cover"),
+            (g, w) => panic!("{name} {way} {r}: soft {:?} vs {w:?}", g.as_ref().map(|s| s.len())),
+        }
+    }
+}

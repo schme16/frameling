@@ -187,6 +187,15 @@ pub(super) fn apply_settings(draw: &mut Draw, a: &Value) {
             if let Some(v) = n("spraySize") {
                 o.spray_size = v;
             }
+            if let Some(v) = t("gradientDither") {
+                o.gradient_dither = fl_pixel::dither::GradientDither::of(v).unwrap();
+            }
+            if let Some(v) = t("gradientColours") {
+                o.gradient_colours = v.to_string();
+            }
+            if let Some(v) = t("gradientShape") {
+                o.gradient_shape = v.to_string();
+            }
             if let Some(v) = p.get("shapeFilled").and_then(Value::as_bool) {
                 o.shape_filled = v;
             }
@@ -242,6 +251,7 @@ fn the_pixel_tools_make_the_same_pixels_and_steps_as_todays() {
                         run.draw.fill.tolerance = v;
                     }
                 }
+                "tile" => run.draw.px.opts.tile_mode = a["on"].as_bool().unwrap(),
                 "choice" => run.choices.set_choice(a["id"].as_str().unwrap(), a["value"].as_str()),
                 "undo" => {
                     run.store.undo();
@@ -287,4 +297,124 @@ fn the_pixel_tools_make_the_same_pixels_and_steps_as_todays() {
         }
         set_uid_source(None);
     }
+}
+
+#[test]
+fn the_brush_size_follows_a_zoomed_camera() {
+    let doc = json!({
+        "width": 100, "height": 100, "length": 10,
+        "layers": [
+            {"id": "p", "kind": "pixel", "pixelSize": 1, "visible": true, "cels": []},
+            {"id": "c", "kind": "camera", "visible": true, "cels": [{"id": "k1", "start": 0, "length": 10, "drawingId": "kd"}]},
+        ],
+        "drawings": {"kd": {"id": "kd", "kind": "camera", "view": {"x": 50, "y": 50, "zoom": 2, "rotation": 0}}},
+    });
+    assert_eq!(camera_size_factor(&doc, 0.0, Some("p"), false), 1.0, "not looking through the camera");
+    let through = camera_size_factor(&doc, 0.0, Some("p"), true);
+    assert!((through - 0.5).abs() < 1e-9, "a camera at 2x makes a size of 10 come out as 5 on the stage: {through}");
+    assert!((camera_size_factor(&doc, 3.0, None, true) - 0.5).abs() < 1e-9);
+    let mut hidden = doc.clone();
+    hidden["layers"][1]["visible"] = json!(false);
+    assert_eq!(camera_size_factor(&hidden, 0.0, Some("p"), true), 1.0, "a hidden camera does nothing");
+    assert_eq!(fl_pixel::px::pixel_size_through_camera(10.0, through), 5);
+}
+
+#[test]
+fn a_block_built_whole_says_which_rectangles_changed() {
+    use crate::app::draw::dab::session::{diff_rects, Block, Placed};
+    let (w, h) = (200usize, 70usize);
+    let old = Block { x: 3, y: 4, width: w, height: h, pixels: std::sync::Arc::new(vec![0u8; w * h * 4]) };
+    let mut new = Placed { x: 3, y: 4, width: w, height: h, pixels: vec![0u8; w * h * 4], changed: None };
+    assert_eq!(diff_rects(&old, &new), Some(vec![]), "nothing differs");
+    for (x, y) in [(5usize, 6usize), (9, 8), (150, 66)] {
+        new.pixels[(y * w + x) * 4 + 3] = 255;
+    }
+    assert_eq!(diff_rects(&old, &new), Some(vec![[5, 6, 10, 9], [150, 66, 151, 67]]), "one box in each 64 pixel cell that changed");
+    new.width = 199;
+    assert_eq!(diff_rects(&old, &new), None, "a block of another size is sent whole");
+}
+
+#[test]
+fn the_bucket_and_the_gradient_land_blocks_that_say_what_changed() {
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 64, "height": 64, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mut run = Run::new(&doc);
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    run.store.set_ui_with(|ui| {
+        ui.color = "#102030".into();
+        ui.fill_color = None;
+    });
+    // A rectangle outline gives the drawing something; its blob is the one the next blocks should grow from.
+    run.stroke("rect", &[mk(4.5, 4.5, 0.0), mk(30.5, 30.5, 8.0), mk(30.5, 30.5, 12.0)], false);
+    let links = |r: &Run| r.store.blobs.links().0.len();
+    let before = links(&run);
+    run.store.set_ui_with(|ui| ui.fill_color = Some("#ffc94a".into()));
+    run.stroke("fill", &[mk(10.5, 10.5, 0.0), mk(10.5, 10.5, 4.0)], false);
+    assert!(links(&run) > before, "the bucket's block is linked to the one it replaces");
+    // The first gradient covers the whole grid, so the block grows and goes whole; the second one has the same box to compare with.
+    run.store.set_ui_with(|ui| ui.fill_color = Some("#ffffff".into()));
+    run.stroke("gradient", &[mk(0.5, 0.5, 0.0), mk(20.5, 5.5, 8.0), mk(40.5, 10.5, 12.0)], false);
+    let before = links(&run);
+    run.stroke("gradient", &[mk(0.5, 0.5, 0.0), mk(20.5, 5.5, 8.0), mk(30.5, 40.5, 12.0)], false);
+    assert!(links(&run) > before, "the gradient's block is linked too");
+}
+
+#[test]
+fn lines_from_all_layers_wall_the_bucket_in() {
+    // A vector layer with a ring of line art (four thin bars), a pixel layer under the bucket.
+    let bar = |id: &str, (x0, y0, x1, y1): (f64, f64, f64, f64)| json!({ "id": id, "type": "path", "paths": [{ "closed": true, "points": [{ "x": x0, "y": y0 }, { "x": x1, "y": y0 }, { "x": x1, "y": y1 }, { "x": x0, "y": y1 }] }], "fill": "#000000", "opacity": 1 });
+    let shapes = [bar("a", (8.0, 8.0, 40.0, 11.0)), bar("b", (8.0, 37.0, 40.0, 40.0)), bar("c", (8.0, 8.0, 11.0, 40.0)), bar("d", (37.0, 8.0, 40.0, 40.0))];
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 64, "height": 64, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [
+            {"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []},
+            {"id": "l2", "name": "Lines", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 4, "drawingId": "d1"}]},
+        ],
+        "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": shapes}}, "clips": [], "markers": [], "swatches": []});
+    let mut run = Run::new(&doc);
+    let layer = doc["layers"][0].clone();
+    let w = fill::walls_for(run.store.doc(), &run.store.blobs, &layer, 0.0).expect("the lines are walls");
+    assert_eq!(w.len(), 64 * 64);
+    assert_eq!((w[9 * 64 + 20], w[24 * 64 + 24], w[50 * 64 + 50]), (1, 0, 0), "on a line, inside the ring, outside it");
+    let mut empty = doc.clone();
+    empty["layers"][1]["visible"] = json!(false);
+    assert!(fill::walls_for(&empty, &run.store.blobs, &layer, 0.0).is_none(), "no other layer, no walls");
+    // The bucket inside the ring stays inside it; on the line it says so.
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    run.store.set_ui_with(|ui| ui.active_layer_id = Some("l1".into()));
+    run.draw.fill.all_layers = true;
+    run.stroke("fill", &[mk(24.5, 24.5, 0.0), mk(24.5, 24.5, 4.0)], false);
+    let cels = run.cels();
+    let grid = base64_grid(&cels[0]["grid"]);
+    assert_eq!((grid[(24 * 64 + 24) * 4 + 3], grid[(50 * 64 + 50) * 4 + 3]), (255, 0), "filled inside the ring only");
+    run.hints.clear();
+    run.stroke("fill", &[mk(20.5, 9.5, 0.0), mk(20.5, 9.5, 4.0)], false);
+    assert_eq!(run.hints, vec![crate::app::draw::bucket::ON_LINE.to_string()]);
+}
+
+fn base64_grid(v: &Value) -> Vec<u8> {
+    crate::app::files::b64::decode(v.as_str().unwrap()).unwrap()
+}
+
+#[test]
+fn grow_shrink_and_feather_work_on_the_pixel_selection() {
+    use crate::app::edit::cmds::{EdgeWay, EditCmd};
+    let doc = json!({"format": "frameling", "version": 5, "id": "d", "name": "T", "width": 40, "height": 40, "fps": 12, "length": 4, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Pixels", "kind": "pixel", "pixelSize": 1, "visible": true, "locked": false, "opacity": 1, "cels": []}], "drawings": {}, "clips": [], "markers": [], "swatches": []});
+    let mut run = Run::new(&doc);
+    let mk = |x: f64, y: f64, t: f64| ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: t, tilt_x: None, tilt_y: None, twist: None };
+    run.stroke("pixel-select", &[mk(10.5, 10.5, 0.0), mk(20.5, 20.5, 8.0), mk(20.5, 20.5, 12.0)], false);
+    let count = |r: &Run| fl_pixel::mask::mask_count(&r.draw.px.selection().unwrap());
+    assert_eq!(count(&run), 121);
+    let edge = |run: &mut Run, way, px| {
+        let mut cx = Cx { store: &mut run.store, choices: &run.choices, pen: &run.pen, zoom: 1.0, camera: false };
+        run.draw.run_cmd(crate::app::draw::clip::ToolCmd::Edit(EditCmd::Edge { way, px }), &mut cx);
+    };
+    edge(&mut run, EdgeWay::Grow, 2.0);
+    assert!(count(&run) > 121 && count(&run) < 17 * 17 + 1, "a box grows into a rounded box: {}", count(&run));
+    edge(&mut run, EdgeWay::Shrink, 2.0);
+    assert!(count(&run) >= 121 - 20, "and back");
+    edge(&mut run, EdgeWay::Feather, 4.0);
+    assert!(run.draw.px.selection().unwrap().soft.is_some(), "the edge is soft");
+    edge(&mut run, EdgeWay::Shrink, 50.0);
+    assert!(run.draw.says.iter().any(|m| m.starts_with("Shrinking by 50")), "{:?}", run.draw.says);
 }

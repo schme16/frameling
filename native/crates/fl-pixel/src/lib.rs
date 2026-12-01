@@ -4,12 +4,15 @@
 //!
 //! `fl-app` (`app/draw/pixel`) drives these on a pixel layer and puts the result in the document.
 
+pub mod ase;
 pub mod dither;
+pub mod gradient;
 pub mod ink;
 pub mod mask;
 pub mod palette;
 pub mod palette_io;
 pub mod px;
+pub mod quantise;
 pub mod raster;
 pub mod spray;
 pub mod thick;

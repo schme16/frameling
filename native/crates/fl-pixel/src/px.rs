@@ -134,3 +134,11 @@ pub fn brush_offsets(size: f64, shape: BrushShape) -> Vec<Px> {
 pub fn doc_to_pixel(x: f64, y: f64, pixel_size: f64) -> Px {
     px((x / pixel_size).floor() as i64, (y / pixel_size).floor() as i64)
 }
+
+/// The zoom presets of keys 1 to 6, as Aseprite has them, in percent of an art pixel (`ART_ZOOM_PRESETS`, `src/pixel/units.ts`).
+pub const ART_ZOOM_PRESETS: [u32; 6] = [100, 200, 400, 800, 1600, 3200];
+
+/// The zoom that shows each art pixel `percent` percent as big (`zoomForArtPercent`).
+pub fn zoom_for_art_percent(percent: f64, pixel: f64) -> f64 {
+    percent / 100.0 / pixel.max(1.0)
+}

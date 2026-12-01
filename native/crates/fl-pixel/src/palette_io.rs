@@ -210,3 +210,19 @@ pub fn sort_for_ramps(keys: &[u32]) -> Vec<u32> {
     info.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)));
     info.into_iter().map(|i| i.2).collect()
 }
+
+/// A palette from packed 0xRRGGBB colours, grouped by hue and dark to light so similar colours sit together (`paletteOfKeys`).
+pub fn palette_of_keys(keys: &[u32], name: &str) -> Palette {
+    let colors = sort_for_ramps(keys).into_iter().map(|k| format!("#{:02x}{:02x}{:02x}", (k >> 16) & 255, (k >> 8) & 255, k & 255)).collect();
+    Palette { name: name.to_string(), colors, ..Default::default() }
+}
+
+/// The colours of an image as a palette, at most `max`. A picture with no more distinct colours than that keeps them as they are; with more,
+/// `pick_colours` picks `max` colours that stand for the picture (`paletteFromPixels`).
+pub fn palette_from_pixels(pixels: &[u8], name: &str, max: usize) -> Result<Palette, String> {
+    let table = crate::quantise::table_of(pixels);
+    if table.keys.is_empty() {
+        return Err("That picture has no solid colours to take.".into());
+    }
+    Ok(palette_of_keys(&crate::quantise::pick_colours(&table, max), name))
+}

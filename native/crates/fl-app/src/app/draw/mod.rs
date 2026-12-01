@@ -105,6 +105,8 @@ pub enum Tool {
     Shade,
     Dither,
     Spray,
+    /// The Gradient tool on a pixel layer (`pixel/gradient.rs`).
+    Gradient,
     /// Select on a pixel layer: a box, a lasso, a polygon or the wand (`pixel/select.rs`).
     PixelSelect(pixel::select::Pick),
     /// The soft paint tools and the chalk and charcoal tool (`media/`).
@@ -124,6 +126,7 @@ impl Tool {
             "shade" => Some(Tool::Shade),
             "dither" => Some(Tool::Dither),
             "spray" => Some(Tool::Spray),
+            "gradient" => Some(Tool::Gradient),
             id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
             _ => ShapeKind::of(id).map(Tool::Shape).or_else(|| Way::of(id).map(Tool::Select)),
@@ -140,6 +143,7 @@ impl Tool {
             Tool::Shade => "Shading",
             Tool::Dither => "The dither brush",
             Tool::Spray => "The spray",
+            Tool::Gradient => "The gradient tool",
             Tool::PixelSelect(_) => "Select",
             Tool::Media(t) => t.what(),
             _ => "This tool",
@@ -247,7 +251,8 @@ pub struct Draw {
     /// Commands for the tools to run on the next frame (the shell's table puts them here).
     pub cmds: Rc<RefCell<Vec<ToolCmd>>>,
     /// Something is copied (the Paste command is greyed until it is).
-    pub clip_has: Rc<std::cell::Cell<bool>>,
+    /// What the commands need to know about the clipboard and the selection (`commands::HAS_*`).
+    pub clip_has: Rc<std::cell::Cell<u8>>,
     pub pop: Option<Pop>,
     /// Where the pointer is over the canvas with nothing pressed, for the brush ring and where a stroke would start.
     pub hover: Option<(f64, f64)>,
@@ -389,6 +394,7 @@ impl Draw {
         self.psel_follow(cx);
         self.psel_watch(cx);
         self.psel_follow(cx);
+        self.sync_clip_flags();
         if std::mem::take(&mut self.enter) && (self.close_open_lasso(cx) || self.psel_close_open(cx)) {
             self.live_changed = true;
         }
@@ -465,6 +471,7 @@ impl Draw {
     }
 
     pub fn down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) {
+        self.sync_view_factor(cx);
         match t {
             // Select says its own reason for a layer it cannot work on.
             Tool::PixelSelect(mode) => return self.psel_down(mode, e, cx),
@@ -604,6 +611,7 @@ impl Draw {
     pub fn hover_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
         let tool = Tool::of(&cx.store.ui().tool);
         let was = self.hover;
+        self.sync_view_factor(cx);
         self.hover = Some((e.x, e.y));
         // A polygon waiting for its next corner follows the pointer.
         self.px.rubber_to((e.x, e.y));

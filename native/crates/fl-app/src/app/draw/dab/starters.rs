@@ -34,9 +34,26 @@ pub struct Starters {
 }
 
 impl Starters {
-    /// The dab starters of one group.
+    /// The starters of one group: dab brushes, soft paint tools and dry media.
     pub fn in_group<'a>(&'a self, group: &'a str) -> impl Iterator<Item = &'a Starter> {
-        self.list.iter().filter(move |s| s.group == group && s.kind == Kind::Dab)
+        self.list.iter().filter(move |s| s.group == group)
+    }
+
+    /// The soft or dry starter that matches the tool in hand and its settings (so the picker can show which one is in use).
+    pub fn matching_media(&self, tool: &str, soft: &fl_media::settings::SoftSettings, dry: &fl_media::settings::DrySettings) -> Option<&Starter> {
+        self.list.iter().find(|s| match s.kind {
+            Kind::Dab => false,
+            Kind::Soft => {
+                let Some(k) = s.spec["tool"].as_str().and_then(fl_media::soft::SoftKind::of) else { return false };
+                let o = soft.tool(k);
+                tool == k.id() && o.size == s.spec["size"].as_f64().unwrap_or(-1.0) && (o.hardness - s.spec["hardness"].as_f64().unwrap_or(-1.0)).abs() < 1e-9 && (o.flow - s.spec["flow"].as_f64().unwrap_or(-1.0)).abs() < 1e-9
+            }
+            Kind::Dry => {
+                let Some(m) = s.spec["medium"].as_str().and_then(fl_media::dry::medium_of) else { return false };
+                let o = dry.tool(m.id);
+                tool == "charcoal" && dry.medium == m.id && o.size == s.spec["size"].as_f64().unwrap_or(-1.0) && (o.hardness - s.spec["hardness"].as_f64().unwrap_or(-1.0)).abs() < 1e-9 && (o.press - s.spec["press"].as_f64().unwrap_or(-1.0)).abs() < 1e-9
+            }
+        })
     }
 
     /// The starter whose brush is exactly this one (so the picker can show which is in hand).
