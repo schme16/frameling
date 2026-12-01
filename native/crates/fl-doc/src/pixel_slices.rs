@@ -471,3 +471,95 @@ pub fn drag_slice(start: &Slice, grab: Grab, dx: f64, dy: f64) -> Slice {
     s.tidy();
     s
 }
+
+// ---------------------------------------------------------------- slices on every board
+
+/// A pixel layer with slices, and the board it is on (`SliceOwner`): the board's index in `artboards` (none for the open board, whose layers are
+/// the document's own) and the layer's index in that board's stack.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SliceOwner {
+    pub board_id: String,
+    pub board_name: String,
+    /// True for the board that is open: the timeline frame is its own, so keys can be set at it.
+    pub open: bool,
+    pub board_idx: Option<usize>,
+    pub layer_idx: usize,
+}
+
+impl SliceOwner {
+    /// Where the layer sits in the document, as a path.
+    pub fn layer_path(&self) -> Vec<fl_format::patch::Seg> {
+        match self.board_idx {
+            None => crate::path!["layers", self.layer_idx],
+            Some(b) => crate::path!["artboards", b, "content", "layers", self.layer_idx],
+        }
+    }
+
+    /// The layer itself.
+    pub fn layer<'a>(&self, doc: &'a Value) -> &'a Value {
+        match self.board_idx {
+            None => &list(doc, "layers")[self.layer_idx],
+            Some(b) => &list(&list(doc, "artboards")[b]["content"], "layers")[self.layer_idx],
+        }
+    }
+}
+
+/// `boardLayers`: where every board's layers live, the open board's first. With shared layers the slices belong to the layers, which every board
+/// has, so they are listed once, on the open board.
+fn board_stacks(doc: &Value) -> Vec<(String, String, bool, Option<usize>)> {
+    let open = crate::boards::active_id(doc);
+    let shared = crate::jv::has(doc, "sharedLayers");
+    let boards = crate::boards::artboards_of(doc);
+    let mut list_: Vec<(String, String, bool, Option<usize>)> = boards
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let id = s(a, "id").unwrap_or("").to_string();
+            let is_open = id == open;
+            (id, s(a, "name").unwrap_or("").to_string(), is_open, if is_open { None } else { Some(i) })
+        })
+        .collect();
+    if shared {
+        list_.retain(|b| b.2);
+    }
+    list_.sort_by_key(|b| !b.2);
+    list_
+}
+
+/// `sliceOwners`: every pixel layer with slices on any board (hidden layers included, for editing), the open board first and the active layer first
+/// within it, otherwise the top layer first.
+pub fn slice_owners(doc: &Value, active_layer_id: Option<&str>) -> Vec<SliceOwner> {
+    let mut out = Vec::new();
+    for (id, name, open, idx) in board_stacks(doc) {
+        let layers: &[Value] = match idx {
+            None => list(doc, "layers"),
+            Some(i) => list(&list(doc, "artboards")[i]["content"], "layers"),
+        };
+        let mut mine: Vec<usize> = (0..layers.len()).filter(|&i| s(&layers[i], "kind") == Some("pixel") && !crate::jv::has(&layers[i], "reference") && !list(&layers[i], "slices").is_empty()).collect();
+        mine.reverse();
+        mine.sort_by_key(|&i| s(&layers[i], "id") != active_layer_id || active_layer_id.is_none());
+        for li in mine {
+            out.push(SliceOwner { board_id: id.clone(), board_name: name.clone(), open, board_idx: idx, layer_idx: li });
+        }
+    }
+    out
+}
+
+/// `findSlice`: the slice with this id on any board, as the owner of its layer and its place in that layer.
+pub fn find_slice_any(doc: &Value, id: &str) -> Option<(SliceOwner, usize)> {
+    for (bid, name, open, idx) in board_stacks(doc) {
+        let layers: &[Value] = match idx {
+            None => list(doc, "layers"),
+            Some(i) => list(&list(doc, "artboards")[i]["content"], "layers"),
+        };
+        for (li, l) in layers.iter().enumerate() {
+            if s(l, "kind") != Some("pixel") {
+                continue;
+            }
+            if let Some(si) = list(l, "slices").iter().position(|x| s(x, "id") == Some(id)) {
+                return Some((SliceOwner { board_id: bid, board_name: name, open, board_idx: idx, layer_idx: li }, si));
+            }
+        }
+    }
+    None
+}

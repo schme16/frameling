@@ -13,6 +13,7 @@ pub mod krita;
 pub mod procreate;
 pub mod stand_in;
 pub mod tip;
+pub mod tip_grid;
 pub mod types;
 pub mod xml;
 pub mod zip;

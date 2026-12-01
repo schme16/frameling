@@ -1,0 +1,6 @@
+Electron on the left, native on the right, a 1400 x 900 window, cosy look.
+
+brush-from-shapes-dark.png: A brush made from the five shapes picked on a drawing layer: the options show the new stamp brush, sized like the drawing, with Undo in the toast.
+convert-window-dark.png: Turn into pixels on a drawing of four shapes. The pixel size has its exact number in a box beside the usual sizes, as in Electron.
+brush-from-shapes-light.png: A brush made from the five shapes picked on a drawing layer: the options show the new stamp brush, sized like the drawing, with Undo in the toast.
+convert-window-light.png: Turn into pixels on a drawing of four shapes. The pixel size has its exact number in a box beside the usual sizes, as in Electron.

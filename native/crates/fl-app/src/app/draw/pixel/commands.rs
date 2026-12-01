@@ -123,11 +123,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
             table.register(id, Handler::new(move || q.borrow_mut().push(ToolCmd::PixelOp(op))).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
         }
     }
-    // A brush made from the selected pixels (Ctrl+Alt+B).
-    {
-        let (q, st) = (cmds.clone(), store.clone());
-        table.register("brush.fromSelection", Handler::new(move || q.borrow_mut().push(super::super::clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::BrushFromSelection))).enabled(move || st.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)));
-    }
+    // `brush.fromSelection` (Ctrl+Alt+B) is in `brushes/commands.rs`: pixels here, shapes there.
     // A bigger or smaller brush for the tool in hand.
     for (id, dir) in [("pixel.sizeUp", 1), ("pixel.sizeDown", -1)] {
         let (st, ts) = (store.clone(), tools.clone());

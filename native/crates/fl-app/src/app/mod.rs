@@ -10,6 +10,7 @@ pub mod canvas;
 pub mod cmd_feed;
 pub mod colours;
 pub mod controls;
+pub mod convert;
 pub mod ask;
 pub mod dock;
 pub mod draw;

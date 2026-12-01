@@ -8,6 +8,7 @@
 pub mod fit;
 pub mod join;
 pub mod ops;
+pub mod preview;
 pub mod rates;
 pub mod shared;
 pub mod way;

@@ -1,4 +1,4 @@
-//! The Slices panel (`src/pixel/slices/SlicesPanel.tsx`): every slice on the open board's pixel layers, each with its name, rectangle, 9-patch
+//! The Slices panel (`src/pixel/slices/SlicesPanel.tsx`): every slice on every board's pixel layers (the open board first), each with its name, rectangle, 9-patch
 //! borders, pivot, and (when it changes between frames) its keys. Picking a row picks the slice on the canvas too.
 
 use super::slices::{create_slice, delete_slice, edit_slice, find_slice, key_slice, KeyWhat};
@@ -7,14 +7,15 @@ use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::theme::font;
 use crate::app::shell::widgets::self_sized_scroll;
 use egui::{vec2, Id, Sense, Ui};
-use fl_doc::jv::{f_or, list, s};
-use fl_doc::pixel_slices::{borders, default_borders, set_borders, slice_at, slice_color, slices_of, Borders, Rect, Slice};
+use fl_doc::jv::{list, s};
+use fl_doc::pixel_slices::{borders, default_borders, set_borders, slice_at, slice_color, slice_owners, slices_of, Borders, Rect, Slice};
 use std::cell::RefCell;
 use std::rc::Rc;
 
 const PAD: f32 = 12.0;
 
 pub struct SlicesPanel {
+    boards: Rc<crate::app::boards::Boards>,
     tools: Rc<RefCell<crate::app::tool_options::ToolState>>,
     picked: Rc<RefCell<Option<String>>>,
     height: f32,
@@ -23,8 +24,8 @@ pub struct SlicesPanel {
 }
 
 impl SlicesPanel {
-    pub fn new(tools: Rc<RefCell<crate::app::tool_options::ToolState>>, picked: Rc<RefCell<Option<String>>>) -> SlicesPanel {
-        SlicesPanel { tools, picked, height: 200.0, typing: None }
+    pub fn new(boards: Rc<crate::app::boards::Boards>, tools: Rc<RefCell<crate::app::tool_options::ToolState>>, picked: Rc<RefCell<Option<String>>>) -> SlicesPanel {
+        SlicesPanel { boards, tools, picked, height: 200.0, typing: None }
     }
 }
 
@@ -69,17 +70,34 @@ fn num(ui: &mut Ui, sk: Skin, id: (&str, &str), label: &str, v: f64, lo: f64, hi
 
 impl SlicesPanel {
     fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin) {
-        let all: Vec<(String, f64, f64, f64, Vec<Slice>)> = {
+        // Every layer with slices, on every board: the heading it gets, whether its board is open, and the slices.
+        let active = cx.store.borrow().ui().active_layer_id.clone();
+        let (all, many_boards, any_closed): (Vec<Group>, bool, bool) = {
             let st = cx.store.borrow();
-            list(st.doc(), "layers")
+            let doc = st.doc();
+            let owners = slice_owners(doc, active.as_deref());
+            let boards: std::collections::HashSet<&str> = owners.iter().map(|o| o.board_id.as_str()).collect();
+            let many = boards.len() > 1 || list(doc, "artboards").len() > 1;
+            let any_closed = owners.iter().any(|o| !o.open);
+            let groups = owners
                 .iter()
-                .filter(|l| s(l, "kind") == Some("pixel") && !fl_doc::jv::has(l, "reference"))
-                .map(|l| {
-                    let (w, h) = crate::app::draw::dab::pixel_grid(st.doc(), l);
-                    (s(l, "name").unwrap_or("").to_string(), w as f64, h as f64, f_or(l, "pixelSize", 1.0), slices_of(l))
+                .map(|o| {
+                    let l = o.layer(doc);
+                    let (w, h) = crate::app::draw::dab::pixel_grid(doc, l);
+                    let layer = s(l, "name").unwrap_or("").to_string();
+                    Group {
+                        title: if many { format!("{} / {layer}", o.board_name) } else { layer.clone() },
+                        layer,
+                        layer_id: s(l, "id").unwrap_or("").to_string(),
+                        board_id: o.board_id.clone(),
+                        open: o.open,
+                        hidden: l.get("visible").and_then(|v| v.as_bool()) == Some(false),
+                        grid: (w as f64, h as f64),
+                        slices: slices_of(l),
+                    }
                 })
-                .filter(|(.., sl)| !sl.is_empty())
-                .collect()
+                .collect();
+            (groups, many, any_closed)
         };
         let frame = cx.store.borrow().ui().frame;
         let picked = self.picked.borrow().clone();
@@ -115,20 +133,38 @@ impl SlicesPanel {
             }
         }
         // One layer with slices, the one you are on: the plain list. Slices on other layers bring headings.
-        let plain = all.len() == 1 && here.as_ref().is_some_and(|(n, c)| *c > 0 && *n == all[0].0);
+        let plain = all.len() == 1 && !many_boards && here.as_ref().is_some_and(|(n, c)| *c > 0 && *n == all[0].layer);
         let mut action: Option<Act> = None;
-        for (layer, gw, gh, _ps, slices) in &all {
+        let mut open_board: Option<String> = None;
+        for g in &all {
             if !plain {
-                controls::head(ui, sk, layer, None);
+                // The board and the layer, with where it is and a way to open the board.
+                let note = if g.open && active.as_deref() == Some(g.layer_id.as_str()) {
+                    Some("this layer")
+                } else if g.hidden {
+                    Some("hidden, left out of exports")
+                } else {
+                    None
+                };
+                controls::head(ui, sk, &g.title, note);
+                if !g.open && controls::button(ui, sk, ("slices-open", g.board_id.as_str()), "Open board", false, true).on_hover_text("Open this board to draw on it and key its slices").clicked() {
+                    open_board = Some(g.board_id.clone());
+                }
                 ui.add_space(4.0);
             }
-            for sl in slices {
-                let now = slice_at(sl, frame);
+            for sl in &g.slices {
+                let now = slice_at(sl, if g.open { frame } else { 0.0 });
                 let open = picked.as_deref() == Some(sl.id.as_str());
-                self.row(ui, sk, sl, &now, open, (*gw, *gh), frame, &mut action);
+                self.row(ui, sk, sl, &now, open, g.grid, frame, g.open, &mut action);
                 ui.add_space(4.0);
             }
             ui.add_space(8.0);
+        }
+        if any_closed {
+            controls::tip(ui, sk, "Slices on other boards show where they sit on their first frame. Open the board to key them at a frame.");
+        }
+        if let Some(id) = open_board {
+            self.boards.go(&id);
         }
         let mut st = cx.store.borrow_mut();
         match action {
@@ -150,7 +186,7 @@ impl SlicesPanel {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn row(&mut self, ui: &mut Ui, sk: Skin, sl: &Slice, s: &Slice, open: bool, grid: (f64, f64), frame: f64, action: &mut Option<Act>) {
+    fn row(&mut self, ui: &mut Ui, sk: Skin, sl: &Slice, s: &Slice, open: bool, grid: (f64, f64), frame: f64, can_key: bool, action: &mut Option<Act>) {
         let b = borders(&s.g);
         let hex = slice_color(&s.name, s.color.as_deref());
         let dot = fl_doc::colour::parse_hex(&hex).map(|c| egui::Color32::from_rgb(c[0], c[1], c[2])).unwrap_or(sk.pal.accent);
@@ -259,6 +295,10 @@ impl SlicesPanel {
             }
         }
         ui.add_space(6.0);
+        // Keys belong to the open board's timeline, so a slice on another board has none to set.
+        if !can_key {
+            return;
+        }
         // Moving between frames: a key starts a new place from this frame on.
         let here = sl.keys.as_ref().is_some_and(|k| k.iter().any(|k| k.frame == frame));
         controls::head(ui, sk, "Between frames", None);
@@ -280,6 +320,18 @@ impl SlicesPanel {
         }
         ui.add_space(4.0);
     }
+}
+
+/// A layer with slices, on a board.
+struct Group {
+    title: String,
+    layer: String,
+    layer_id: String,
+    board_id: String,
+    open: bool,
+    hidden: bool,
+    grid: (f64, f64),
+    slices: Vec<Slice>,
 }
 
 enum Act {

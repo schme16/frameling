@@ -1,0 +1,8 @@
+Electron on the left, native on the right, a 1400 x 900 window, cosy look.
+
+convert-to-pixels-dark.png: Turn into pixels on a drawing of four shapes: what you lose, where it goes, how many frames, the pixel size and edges, and this frame before and after. Native has a slider for the exact size where Electron has a number box; its previews are a little smaller.
+convert-to-pixels-light.png: Turn into pixels on a drawing of four shapes: what you lose, where it goes, how many frames, the pixel size and edges, and this frame before and after. Native has a slider for the exact size where Electron has a number box; its previews are a little smaller.
+picture-tip-editor-dark.png: The picture tip editor opened on a leaf picture file: the grid to paint on, the tools, the live dab and stroke, flips and turns, and start from a picture or the selection.
+picture-tip-editor-light.png: The picture tip editor opened on a leaf picture file: the grid to paint on, the tools, the live dab and stroke, flips and turns, and start from a picture or the selection.
+edged-brush-stroke-dark.png: A stroke of the Battlements edged brush round a rounded rectangle: the same pieces repeat along each line in both. Native's canvas has its grid and rulers on, so it sits at a different zoom.
+edged-brush-stroke-light.png: A stroke of the Battlements edged brush round a rounded rectangle: the same pieces repeat along each line in both. Native's canvas has its grid and rulers on, so it sits at a different zoom.

@@ -194,7 +194,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
         }
     }
     // On a pixel layer the mirror lines stand in art pixels.
-    if matches!(tool, "pencil" | "eraser" | "shade" | "dither" | "spray" | "line" | "rect" | "ellipse" | "brush" | "pixel-brush") {
+    if matches!(tool, "pencil" | "eraser" | "shade" | "dither" | "spray" | "line" | "rect" | "ellipse" | "brush" | "pixel-brush" | "clone-stamp") {
         if let Some((ax, ay, w, h)) = draw.pixel_mirror_lines(store) {
             let line = |a: (f64, f64), b: (f64, f64)| {
                 let pts = [to_win(a), to_win(b)];

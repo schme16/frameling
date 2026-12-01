@@ -90,6 +90,8 @@ pub struct Session {
     /// Set for an edit that replaces pixels (the pixel pencil, the eraser, shapes): the tiles hold the whole picture, not only what the
     /// edit laid, and the canvas leaves this drawing (its id) off the page while it shows them.
     pub hide: Option<String>,
+    /// The pixel selection the stroke keeps to: it paints only inside it, and part way where the edge is soft (`PixelSession.clip`).
+    clip: Option<fl_pixel::mask::Mask>,
 }
 
 impl Session {
@@ -101,7 +103,14 @@ impl Session {
             let from = src.pixels.clone();
             std::thread::spawn(move || (*from).clone())
         });
-        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), share_dirty: BTreeMap::new(), share_on: false, changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0, hide: None }
+        Session { width, height, pixel_size, src, across, result: vec![None; n], overlay: vec![None; n], dirty: BTreeMap::new(), share_dirty: BTreeMap::new(), share_on: false, changed_in: vec![None; n], work, touched: None, painted: None, changed: false, version: 0, hide: None, clip: None }
+    }
+
+    /// Keeps the stroke inside a selection of the same size as the grid (anything else is left alone).
+    pub fn set_clip(&mut self, m: fl_pixel::mask::Mask) {
+        if m.width == self.width && m.height == self.height {
+            self.clip = Some(m);
+        }
     }
 
     /// Makes this an edit that replaces pixels: every tile the old picture reaches is made now, with the old picture in both pictures of it,
@@ -211,6 +220,28 @@ impl Session {
 
     /// Puts a finished pixel in, and (with the colour and share of paint that made it) the stroke's own picture.
     pub fn put(&mut self, x: usize, y: usize, px: [u8; 4], paint: Option<(&[f64; 4], f64)>) {
+        let (mut px, mut paint) = (px, paint);
+        if let Some(c) = &self.clip {
+            let at = y * self.width + x;
+            match &c.soft {
+                Some(soft) => {
+                    let k = soft[at];
+                    if k == 0 {
+                        return;
+                    }
+                    if k < 255 {
+                        // A feathered edge: the new colour goes in part way, mixed with what was there.
+                        px = fl_pixel::mask::mix_pixel(self.base_at(x, y), px, k);
+                        paint = None;
+                    }
+                }
+                None => {
+                    if c.bits[at] == 0 {
+                        return;
+                    }
+                }
+            }
+        }
         let ti = (y / TILE) * self.across + x / TILE;
         let i = ((y % TILE) * TILE + x % TILE) * 4;
         if self.result[ti].is_none() {
