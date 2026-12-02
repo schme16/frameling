@@ -117,8 +117,10 @@ pub fn curve_editor(ui: &mut Ui, sk: Skin, ease_now: &Value) -> Option<CurveOut>
     let m = sk.look.metrics();
     let width = ui.available_width().min(MAX_WIDTH).max(80.0);
     let k = width / W as f32;
-    let (rect, _) = ui.allocate_exact_size(vec2(width, H as f32 * k), Sense::hover());
-    let at = |x: f64, y: f64| -> Pos2 { pos2(rect.left() + x as f32 * k, rect.top() + y as f32 * k) };
+    // The height stays put whatever the width, so a scroll bar coming and going can't make the panel pulse.
+    let ky = MAX_WIDTH / W as f32;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, H as f32 * ky), Sense::hover());
+    let at = |x: f64, y: f64| -> Pos2 { pos2(rect.left() + x as f32 * k, rect.top() + y as f32 * ky) };
     let held_id = Id::unique("sy-ease-held");
     let held: Option<Held> = ui.data(|d| d.get_temp(held_id));
     let handles = handles_of(ease_now);
@@ -178,7 +180,7 @@ pub fn curve_editor(ui: &mut Ui, sk: Skin, ease_now: &Value) -> Option<CurveOut>
         }
         if resp.dragged() {
             if let (Some(pos), Some(h)) = (resp.interact_pointer_pos(), ui.data(|d| d.get_temp::<Held>(held_id))) {
-                let (gx, gy) = (((pos.x - rect.left()) / k) as f64, ((pos.y - rect.top()) / k) as f64);
+                let (gx, gy) = (((pos.x - rect.left()) / k) as f64, ((pos.y - rect.top()) / ky) as f64);
                 out = Some(CurveOut::Drag(as_value(drag_to(handles, which, gx, gy, h.lo, h.hi)), h.drag));
             }
         }
