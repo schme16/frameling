@@ -49,7 +49,7 @@ export const lockItem = (kind: LockKind): DockMenuItem => {
   return { label: `${on ? 'Unlock' : 'Lock'} the ${kind}`, onClick: () => (kind === 'tools' ? setRailLock(!on) : setLock('panels', !on)) };
 };
 
-/** What Put the panels back does with panels that were moved out to a window of their own. */
+/** What Reset panels to defaults does with panels that were moved out to a window of their own. */
 export const PANELS_BACK_WINDOWS = 'panels.putBackWindows';
 
 registerChoice<WindowsBack>({
@@ -105,7 +105,7 @@ export function putPanelsBack(): void {
 /** The menu entry, greyed with its reason when there is nothing to put back. */
 export const putBackItem = (): Extract<DockMenuItem, { label: string }> => {
   const changed = panelsAreChanged();
-  return { label: 'Put the panels back', command: 'view.panelsReset', disabled: !changed, why: changed || isLocked('panels') ? undefined : ALREADY, onClick: putPanelsBack };
+  return { label: 'Reset panels to defaults', command: 'view.panelsReset', disabled: !changed, why: changed || isLocked('panels') ? undefined : ALREADY, onClick: putPanelsBack };
 };
 
 /** What can be done with a panel: where it lives, what it's called, closing it. */
@@ -147,7 +147,7 @@ export function floatMenu(floatId: string, at: { x: number; y: number }): DockMe
   if (!f) return [];
   const items: DockMenuItem[] = [{ heading: floatTitle(l, f, (x) => panelTitle(x, l)) }, { label: 'Rename window...', onClick: () => askRename('float', floatId, at.x, at.y) }];
   if (f.name) items.push({ label: 'Name it after its panel again', onClick: () => renameFloat(floatId, '') });
-  items.push({ separator: true }, { label: 'Make it bigger', onClick: () => resizeFloatBy(floatId, 64, 48) }, { label: 'Make it smaller', onClick: () => resizeFloatBy(floatId, -64, -48) }, { label: 'Back to the usual size', onClick: () => resetFloatSize(floatId) });
+  items.push({ separator: true }, { label: 'Make it bigger', onClick: () => resizeFloatBy(floatId, 64, 48) }, { label: 'Make it smaller', onClick: () => resizeFloatBy(floatId, -64, -48) }, { label: 'Reset to default size', onClick: () => resetFloatSize(floatId) });
   items.push({ separator: true }, { label: 'Dock back where it started', onClick: () => dockFloatBack(floatId) });
   items.push({ separator: true }, putBackItem());
   items.push({ separator: true }, { label: 'Close window', onClick: () => closeFloatWindow(floatId) }, { label: 'Dock every window back', command: 'view.dockAllWindows', disabled: l.floats.length < 2, onClick: () => dockEverythingBack() });
@@ -164,7 +164,7 @@ export function toolsMenu(): DockMenuItem[] {
     l.tools.place === 'float' ? { label: `Dock them back on ${WHERE[home]}`, onClick: () => placeTools(home) } : { label: 'To move them, drag the grip', onClick: () => openHelp('tool-strip') },
     { separator: true },
     { label: 'Change the tools...', onClick: () => setToolbarEditing(true) },
-    { label: 'Put the tools back', disabled: !toolbarIsChanged(), onClick: putToolsBack },
+    { label: 'Reset tools to defaults', disabled: !toolbarIsChanged(), onClick: putToolsBack },
   ];
   return [
     { heading: 'Tools' },

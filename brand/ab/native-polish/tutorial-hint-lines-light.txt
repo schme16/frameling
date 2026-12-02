@@ -1,0 +1,1 @@
+The Close gaps step: before, the hint ran as one paragraph and the buttons overlapped the dots; after, a sentence to a line, buttons on their own line, and the Tool options panel it names scrolled fully into view. light theme.

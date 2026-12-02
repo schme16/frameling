@@ -1,5 +1,5 @@
 // Help clip for A brush, its tip, its stick and its paper: Sketch pencil picked, then its tip changed to Chalk (the preview
-// names it and the Tip and Stick both say changed), then Back to how it came. The panel only, so it stays small.
+// names it and the Tip and Stick both say changed), then Reset to defaults. The panel only, so it stays small.
 const L = require('./_lib.cjs');
 
 const pickBrush = (id) => L.js(`__frameling.run('brush.pick.starter:${id}')`);

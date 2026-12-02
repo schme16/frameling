@@ -33,7 +33,7 @@ Open **Preferences** (**Ctrl+,**), choose **Keyboard**, and pick a **Shortcut se
 
 ## Your own changes stay
 
-Anything you changed yourself sits on top of the set, so switching sets never loses it. **Reset all** takes you back to the set's keys. A key the set gives to one command is taken off whatever had it before, so nothing clashes.
+Anything you changed yourself sits on top of the set, so switching sets never loses it. **Reset to defaults** takes you back to the set's keys. A key the set gives to one command is taken off whatever had it before, so nothing clashes.
 
 See [Keyboard shortcuts](help:keyboard-shortcuts) to change any single key.`,
 };

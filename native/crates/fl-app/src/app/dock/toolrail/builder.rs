@@ -166,7 +166,7 @@ impl Dock {
             }
             ui.add_space(12.0);
             ui.horizontal(|ui| {
-                if link(ui, skin, "put-back", "Put the tools back", changed) {
+                if link(ui, skin, "put-back", "Reset tools to defaults", changed) {
                     want.push("view.toolsReset");
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

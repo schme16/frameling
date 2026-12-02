@@ -124,7 +124,7 @@ export function MenusPage() {
           disabled={!marks.has(key) && !(here.menu === null && (!!edits.custom || marks.has(BAR)))}
           onClick={putThisBack}
         >
-          {here.menu === null ? 'Put the bar back' : 'Put this menu back'}
+          {here.menu === null ? 'Reset to defaults' : 'Reset to defaults'}
         </button>
       </span>
     </nav>
@@ -163,7 +163,7 @@ export function MenusPage() {
       )}
       <div className="ui-pref-foot">
         <button type="button" className="ui-btn" data-testid="menus.put-all-back" disabled={!anything} onClick={putAllBack}>
-          Put all the menus back
+          Reset all menus to defaults
         </button>
         <button type="button" className="ui-btn" data-testid="menus.everywhere" disabled={!canShare} onClick={() => everywhere && runCommand(everywhere)} title="Copy these menus to every other workspace">
           Use these in every workspace

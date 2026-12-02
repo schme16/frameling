@@ -472,7 +472,7 @@ const entries = [
     ],
   },
 
-  // Put the panels back: a window dragged out, a panel stacked, two renamed or closed, the side pulled wide; then the menu entry, and its Undo.
+  // Reset panels to defaults: a window dragged out, a panel stacked, two renamed or closed, the side pulled wide; then the menu entry, and its Undo.
   {
     name: 'panels-back',
     prefs: CALM,
@@ -491,14 +491,14 @@ const entries = [
       wait(1500),
       { rclick: [1233, 165] },
       wait(1300),
-      { clickOn: '.ui-menu-item', text: 'Put the panels back', after: 900 },
+      { clickOn: '.ui-menu-item', text: 'Reset panels to defaults', after: 900 },
       { move: [640, 420] },
       wait(2600),
       { clickOn: '.ui-toast button', text: 'Undo', after: 900 },
       wait(1600),
       { rclick: [1233, 165] },
       wait(900),
-      { clickOn: '.ui-menu-item', text: 'Put the panels back', after: 900 },
+      { clickOn: '.ui-menu-item', text: 'Reset panels to defaults', after: 900 },
       { move: [640, 420] },
       wait(2200),
       { rec: 'stop' },

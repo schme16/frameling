@@ -111,7 +111,7 @@ impl Dock {
         let mut rest = vec![if l.tools.place == ToolsPlace::Float { item(format!("Dock them back on {}", WHERE.iter().find(|w| w.0 == home).map_or("the left", |w| w.1)), RailAct::DockBack(home)) } else { note("To move them, drag the grip", "") }];
         rest.push(Entry::Sep);
         rest.push(note("Change the tools...", "The panel that changes the tools is not in the native app yet."));
-        rest.push(off("Put the tools back", RailAct::PutBack, !env_changed));
+        rest.push(off("Reset tools to defaults", RailAct::PutBack, !env_changed));
         let mut items = vec![Entry::Heading("Tools".into()), item(format!("{} the tools", if locked { "Unlock" } else { "Lock" }), RailAct::Lock(!locked)), Entry::Sep];
         items.extend(if locked { when_locked(true, rest) } else { rest });
         items.push(item(if plan.set.style == super::width::RailStyle::Two { "Show one button per group" } else { "Show every tool, two wide" }, RailAct::Style));

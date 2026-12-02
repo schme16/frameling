@@ -648,3 +648,15 @@ fn panel_info_matches_panel_info_ts() {
     let _ = HashMap::<u8, u8>::new();
     let _: Map<String, Value> = Map::new();
 }
+
+#[test]
+fn a_tutorial_step_gets_its_panels_back_in_view() {
+    let g = gold("state.json.gz");
+    let mut m = DockModel::new(metas(&g["panels"]), IdGen::fixed(0));
+    m.reset_dock();
+    m.hide_panel("colors");
+    assert!(!m.is_visible("colors"));
+    m.reveal(&["colors", "no-such-panel"]);
+    assert!(m.is_visible("colors"), "a panel put away comes back");
+    assert_eq!(m.reveal, vec!["colors".to_string()], "only real panels are asked for, once the dock draws");
+}

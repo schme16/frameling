@@ -55,7 +55,7 @@ pub fn show(ctx: &Context, q: &Queue, pal: &Palette, look: Look, icons: &mut Ico
     let screen = ctx.content_rect();
     let measure = ctx.layer_painter(egui::LayerId::new(Order::Tooltip, Id::unique("toast-measure")));
     let max_w = 560.0_f32.min(screen.width() * 0.9);
-    // Each card: 4px edge, 10px gap between its parts, 14 and 8 of padding.
+    // Each card: 4px edge, 10px gap between its parts, 18 on the left, 12 on the right and 13 above and below.
     struct Part {
         t: Toast,
         text: std::sync::Arc<egui::Galley>,
@@ -67,9 +67,9 @@ pub fn show(ctx: &Context, q: &Queue, pal: &Palette, look: Look, icons: &mut Ico
     for t in toasts {
         let iw = if shown.contains(&t.id) { 40.0 } else { 16.0 };
         let btns: Vec<(String, f32)> = [&t.action, &t.decline].into_iter().flatten().map(|a| (a.label.clone(), layout(&measure, &a.label, font(look, 800, m.fs), pal.chosen_fg).size().x + 24.0)).collect();
-        let fixed = 1.0 + 4.0 + 14.0 + iw + 10.0 + btns.iter().map(|b| b.1 + 10.0).sum::<f32>() + 24.0 + 8.0 + 8.0 + 1.0;
+        let fixed = 1.0 + 4.0 + 18.0 + iw + 10.0 + btns.iter().map(|b| b.1 + 10.0).sum::<f32>() + 24.0 + 8.0 + 12.0 + 1.0;
         let text = wrap(&measure, &t.msg, font(look, 400, m.fs), pal.text, (max_w - fixed).max(120.0), 1.35);
-        let h = (text.size().y + 18.0 + 2.0).max(if iw > 16.0 { 36.0 } else { 26.0 } + 18.0 + 2.0);
+        let h = (text.size().y + 26.0 + 2.0).max(if iw > 16.0 { 36.0 } else { 26.0 } + 26.0 + 2.0);
         let w = fixed + text.size().x;
         parts.push(Part { t, text, btns, size: vec2(w, h), iw });
     }
@@ -92,7 +92,7 @@ pub fn show(ctx: &Context, q: &Queue, pal: &Palette, look: Look, icons: &mut Ico
             p.rect_stroke(r, cr(m.radius), Stroke::new(1.0, pal.line), StrokeKind::Inside);
             p.rect_filled(Rect::from_min_size(r.min + vec2(0.0, 1.0), vec2(4.0, r.height() - 2.0)), 0.0, colour);
             let cy = r.center().y;
-            let mut x = r.left() + 1.0 + 4.0 + 14.0;
+            let mut x = r.left() + 1.0 + 4.0 + 18.0;
             if part.iw > 16.0 {
                 // Quill, 48 across with a margin of -6 on the left, so he leans out over the edge of the card.
                 let beats = t.quill.clone().unwrap_or_default();
@@ -126,7 +126,7 @@ pub fn show(ctx: &Context, q: &Queue, pal: &Palette, look: Look, icons: &mut Ico
                 }
                 x += w + 10.0;
             }
-            let xr = Rect::from_center_size(pos2(r.right() - 1.0 - 8.0 - 12.0, cy), vec2(24.0, 24.0));
+            let xr = Rect::from_center_size(pos2(r.right() - 1.0 - 12.0 - 12.0, cy), vec2(24.0, 24.0));
             let xresp = ui.interact(xr, Id::unique(("toast-x", t.id)), Sense::click()).hand();
             if xresp.hovered() {
                 p.rect_filled(xr, cr(m.radius_small), pal.hover_bg);

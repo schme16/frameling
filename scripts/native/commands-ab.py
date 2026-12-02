@@ -57,7 +57,7 @@ SHOTS = [
     ('where-did-it-go', 'stroke-taper.frameling+hidden', "__frameling.run('view.whereDidItGo'); true", ['--run', 'view.whereDidItGo'],
      'View > Where did my drawing go? on a drawing whose layer is hidden: Quill says why, with a button that brings it back.'),
     ('tool-builder', 'stroke-taper.frameling', "__frameling.run('view.toolbarBuilder'); true", ['--run', 'view.toolbarBuilder'],
-     'View > Change the tools: the shelf of put-away tools, the button size, group names, tools that do not work on this layer, the rail style, Put the tools back and Done, beside the tool rail.'),
+     'View > Change the tools: the shelf of put-away tools, the button size, group names, tools that do not work on this layer, the rail style, Reset tools to defaults and Done, beside the tool rail.'),
     ('reference-place', 'stroke-taper.frameling+reference', "(() => { const s = __frameling.store(); const d = s.get().doc; const l = d.layers.find((x) => x.picture); s.setUi({ activeLayerId: l.id }); __frameling.run('reference.place'); return true; })()", ['--run', 'reference.place'],
      'View > Move, size and turn the reference picture: the box with a handle at each corner and a knob above to turn it, and the bar with the exact numbers, Fit, Fill, Own size, Lock and Done.'),
     ('quill-house-room', 'stroke-taper.frameling', "(() => { __frameling.showPanel('quill-pet'); return true; })()", ['--run', 'quillPet.open'],

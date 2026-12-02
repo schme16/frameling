@@ -146,9 +146,9 @@ pub fn show(pc: &mut PageCx, link: &mut PerfLink) -> Option<Page> {
     }
 
     let disabled = s.is_default() && on;
-    let mut put = Btn::new("Put these back to how they were");
+    let mut put = Btn::new("Reset to defaults");
     put.enabled = !disabled;
-    if let Some(Change::Button(_)) = pc.row("perf.put-back", "Put these back to how they were", Some("Kept drawings, scrubbing, the limit and hardware drawing."), Some(Control::Buttons(vec![put])), None) {
+    if let Some(Change::Button(_)) = pc.row("perf.put-back", "Reset to defaults", Some("Kept drawings, scrubbing, the limit and hardware drawing."), Some(Control::Buttons(vec![put])), None) {
         s = PerfSettings::default();
         if r.off_file {
             link.hardware = Some(true);

@@ -168,7 +168,7 @@ describe('the rail with a width', () => {
     }
   });
 
-  it('Put the tools back puts the width back', () => {
+  it('Reset tools to defaults puts the width back', () => {
     setRailWidth(220);
     mount(<ToolSlot at="left" />);
     expect(toolbarIsChanged()).toBe(true);
@@ -178,7 +178,7 @@ describe('the rail with a width', () => {
     expect(toolbarIsChanged()).toBe(false);
   });
 
-  it('Put the tools back from a slim, pulled rail goes back to the natural width, which holds the switch', () => {
+  it('Reset tools to defaults from a slim, pulled rail goes back to the natural width, which holds the switch', () => {
     setPrefs({ toolNames: false });
     setRailWidth(100);
     mount(<ToolSlot at="left" />);

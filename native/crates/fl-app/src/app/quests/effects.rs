@@ -138,3 +138,48 @@ pub fn show(quest: &str, step: &str) -> Vec<Eff> {
         _ => Vec::new(),
     }
 }
+
+/// What the panels are called in a step's words, and the Properties section each one is. A step that names one of them needs it in view.
+const PANEL_WORDS: &[(&str, &str)] = &[
+    ("Tool options", "tool-options"),
+    ("Colours panel", "colors"),
+    ("Palette", "palette"),
+    ("Particles panel", "particles"),
+    ("Effects panel", "effects"),
+    ("Camera panel", "camera"),
+    ("Rig panel", "rig"),
+    ("Tileset panel", "tileset"),
+    ("Symbol and motion panel", "symbol-props"),
+    ("Text panel", "text"),
+    ("Repeat panel", "repeat"),
+];
+
+/// The panels a step's words send you to (what it says, why, and its hint), in the order they are first named, each once.
+pub fn panels_in(texts: &[&str]) -> Vec<&'static str> {
+    let all = texts.join("\n");
+    let mut found: Vec<(usize, &'static str)> = PANEL_WORDS.iter().filter_map(|(word, id)| all.find(word).map(|at| (at, *id))).collect();
+    found.sort();
+    found.dedup_by_key(|(_, id)| *id);
+    found.into_iter().map(|(_, id)| id).collect()
+}
+
+#[cfg(test)]
+mod panel_tests {
+    use super::panels_in;
+
+    #[test]
+    fn the_panels_a_step_names_come_in_the_order_it_says_them() {
+        assert_eq!(panels_in(&["The bucket pours the fill colour: the solid box in the Colours panel.", "", "The Tool options panel is on the right."]), vec!["colors", "tool-options"]);
+        assert_eq!(panels_in(&["Draw in the Particles panel, then the Effects panel.", "Particles panel again"]), vec!["particles", "effects"]);
+    }
+
+    #[test]
+    fn a_step_that_names_no_panel_asks_for_none() {
+        assert!(panels_in(&["Draw a closed shape.", "", ""]).is_empty());
+    }
+
+    #[test]
+    fn the_top_of_the_palette_is_the_palette_panel() {
+        assert_eq!(panels_in(&["Press X to swap Paint and Back. Watch the two big squares at the top of the Palette trade places."]), vec!["palette"]);
+    }
+}

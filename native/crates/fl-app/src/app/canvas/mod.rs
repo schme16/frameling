@@ -1208,7 +1208,7 @@ impl CanvasView {
         if let Some((text, until)) = self.hint.clone() {
             if self.now_ms < until {
                 egui::Area::new(egui::Id::unique("canvas hint")).fade_in(false).fixed_pos(rect.center_bottom() - egui::vec2(0.0, 18.0)).pivot(egui::Align2::CENTER_BOTTOM).show(ui.ctx(), |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| ui.label(text));
+                    egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(20, 14)).show(ui, |ui| ui.label(text));
                 });
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(250));
             } else {

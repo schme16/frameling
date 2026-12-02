@@ -1017,11 +1017,11 @@ impl Shell {
         let m = look.metrics();
         egui::Area::new(egui::Id::unique("shell-notice")).order(egui::Order::Tooltip).fixed_pos(egui::pos2(screen.center().x, screen.bottom() - 48.0)).pivot(egui::Align2::CENTER_CENTER).interactable(false).show(ctx, |ui| {
             let g = widgets::layout_fit(ui.painter(), msg, theme::font(look, 600, m.fs_small), pal.tip_fg, (screen.width() - 80.0).min(640.0), false);
-            let (r, _) = ui.allocate_exact_size(g.size() + vec2(28.0, 18.0), Sense::hover());
+            let (r, _) = ui.allocate_exact_size(g.size() + vec2(40.0, 26.0), Sense::hover());
             ui.painter().add(widgets::shadow_shape(r, m.radius_small, &pal.shadow_small));
             ui.painter().rect_filled(r, m.radius_small, pal.tip_bg);
             ui.painter().rect_stroke(r, m.radius_small, egui::Stroke::new(1.0, pal.tip_line), egui::StrokeKind::Inside);
-            ui.painter().galley(r.min + vec2(14.0, 9.0), g, Color32::PLACEHOLDER);
+            ui.painter().galley(r.min + vec2(20.0, 13.0), g, Color32::PLACEHOLDER);
         });
     }
 

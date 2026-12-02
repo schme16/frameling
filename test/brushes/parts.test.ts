@@ -112,7 +112,7 @@ describe('in use', () => {
     expect(partsNow()).toMatchObject({ stick: false, other: true, paper: false });
     expect(store().get().ui.brush.size).toBe(41);
   });
-  it('Back to how it came puts everything back', () => {
+  it('Reset to defaults puts everything back', () => {
     pickTip('tip:chalk');
     store().setUi((u) => ({ brush: { ...u.brush, size: 41 } }));
     expect(backToHowItCame()).toBe(true);

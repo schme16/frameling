@@ -75,7 +75,7 @@ describe('choosing a stabilizer', () => {
     setToolPen('shade', { size: true });
     expect(getPen().tools.shade).toMatchObject({ size: true, stabilizer: 12, stabSet: false });
   });
-  it('Put the pen settings back puts every tool back to 12% on, not off', () => {
+  it('Reset to defaults puts every tool back to 12% on, not off', () => {
     for (const id of PEN_TOOLS) setToolPen(id, { stabilizer: 0 });
     resetPen();
     for (const id of PEN_TOOLS) expect(getPen().tools[id]).toMatchObject({ stabilizer: 12, stabSet: false });

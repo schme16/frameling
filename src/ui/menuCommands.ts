@@ -47,9 +47,9 @@ registerCommands([
   },
   {
     id: 'view.menusReset',
-    label: 'Put the menus back',
+    label: 'Reset menus to defaults',
     category: 'View',
-    description: 'Every menu in this workspace back to how it came with Frameling, and your own menus gone. Other workspaces keep theirs.',
+    description: 'Every menu in this workspace back to its default, and your own menus gone. Other workspaces keep theirs.',
     help: 'change-the-menus',
     keywords: ['reset menus', 'default menus', 'restore menus', 'undo menu changes'],
     enabled: () => !isUnchanged(getMenuEdits()),

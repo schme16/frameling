@@ -96,7 +96,7 @@ export const LEFT_OUT_OF_MENUS: Record<string, string> = {
   'brush.fromSelection': 'Brush from selection, in the Brush options and the pixel brush options',
   'brush.makeAlong': 'Use the selection as the drawing, in the Along the line tip options',
   ...Object.fromEntries(['sides', 'start', 'end', 'inner', 'outer'].map((k) => [`brush.edged.${k}`, 'Use selection, in the parts of the Edged tip options'])),
-  'brush.backToHowItCame': 'The Back to how it came button, under Parts of this brush in the Brush options',
+  'brush.backToHowItCame': 'The Reset to defaults button, under Parts of this brush in the Brush options',
   'brush.resetTip': 'The small reset beside Tip, under Parts of this brush in the Brush options',
   'brush.resetStick': 'The small reset beside Stick, under Parts of this brush in the Brush options',
   'brush.resetPaper': 'The small reset beside Paper, in the Brush options, for a brush that keeps its own paper',

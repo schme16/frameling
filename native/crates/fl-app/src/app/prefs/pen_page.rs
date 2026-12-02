@@ -206,7 +206,7 @@ pub fn show(pc: &mut PageCx, link: &mut PenLink) {
     tools_table(pc, &mut s);
 
     pc.ui.add_space(8.0);
-    if pc.button("pen-reset", "Put the pen settings back", Some("Put the pen settings back")) {
+    if pc.button("pen-reset", "Reset to defaults", Some("Reset to defaults")) {
         let seen = s.seen;
         s = PenSettings::default();
         s.seen = seen;

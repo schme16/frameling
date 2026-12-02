@@ -109,7 +109,7 @@ registerCommands([
   },
   {
     id: 'brush.resetTip',
-    label: 'Put the tip back as the brush comes',
+    label: 'Reset the tip to defaults as the brush comes',
     category: 'Draw',
     description: 'Give the brush the tip it came with, and the stick that goes with it, and leave the rest as it is.',
     help: 'brush-parts',
@@ -120,7 +120,7 @@ registerCommands([
   },
   {
     id: 'brush.resetStick',
-    label: 'Put the stick back as the brush comes',
+    label: 'Reset the stick to defaults as the brush comes',
     category: 'Draw',
     description: 'Give the brush the stick it came with, and leave the tip and the rest as they are.',
     help: 'brush-parts',

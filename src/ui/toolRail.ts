@@ -301,7 +301,7 @@ export function fitToolRailNames(): void {
   setToolRailWidth(toolRailWidth() === fit ? usual : fit);
 }
 
-/** The preferences "Put the tools back" puts back with the arrangement. */
+/** The preferences "Reset tools to defaults" puts back with the arrangement. */
 const TOOL_PREF_KEYS = ['toolSize', 'toolNames', 'toolRail', 'toolsOffLayer'] as const;
 
 /**

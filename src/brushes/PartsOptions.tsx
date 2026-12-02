@@ -84,7 +84,7 @@ interface View {
   footer: string | null;
 }
 
-/** The parts box itself, the same for both sides: a title, Back to how it came, and a row for each part the brush has. */
+/** The parts box itself, the same for both sides: a title, Reset to defaults, and a row for each part the brush has. */
 function PartsView({ parts: p, was, tip, stick, footer }: View) {
   return (
     <section className="bp-parts" data-changed={p.changed} aria-label="Parts of this brush">
@@ -93,7 +93,7 @@ function PartsView({ parts: p, was, tip, stick, footer }: View) {
         {p.changed && (
           <button type="button" className="bp-back" data-control="revert" data-command="brush.backToHowItCame" onClick={() => void backToHowItCame()} title={`Put the tip, the stick and the rest back as ${was} comes`}>
             <Undo />
-            Back to how it came
+            Reset to defaults
           </button>
         )}
       </header>

@@ -57,7 +57,7 @@ export const SETTING_ROWS: PrefRow[] = [
   // Keyboard
   row('keyboard', 'Shortcut set', 'Start from Frameling keys, or from another app.', ['keymap', 'key bindings', 'keybindings', 'hotkeys', 'shortcuts', 'presets', 'photoshop shortcuts', 'aseprite keys', 'krita shortcuts', 'key layout', 'schemes', 'keyboard layout', 'keymaps', 'key map']),
   row('keyboard', 'Search shortcuts', 'Find a command or a key.', ['find shortcut', 'search keys', 'look up key', 'what key', 'which key'], { find: 'Search shortcuts' }),
-  row('keyboard', 'Reset all', 'Put every shortcut back how it came.', ['default shortcuts', 'restore shortcuts', 'reset keys', 'factory keys', 'reset hotkeys', 'clear shortcuts']),
+  row('keyboard', 'Reset to defaults', 'Every shortcut back to its default.', ['default shortcuts', 'restore shortcuts', 'reset keys', 'factory keys', 'reset hotkeys', 'clear shortcuts']),
   row('keyboard', 'Keyboard shortcuts', 'A key for every command, and you can change them all.', ['shortcuts', 'hotkeys', 'keymap', 'key bindings', 'keybindings', 'keys', 'rebind', 'remap', 'customise keyboard', 'change shortcut', 'keybinds', 'key mapping', 'accelerators'], { find: 'Keyboard' }),
   row('keyboard', 'Shortcut used twice', 'A warning mark shows where two commands share keys.', ['conflict', 'clash', 'duplicate shortcut', 'used twice', 'overlap', 'same key'], { find: 'Search shortcuts' }),
 
@@ -71,7 +71,7 @@ export const SETTING_ROWS: PrefRow[] = [
   row('snapping', 'Snap distance', 'How close something has to come before it snaps.', ['snap threshold', 'snap radius', 'tolerance', 'sensitivity', 'magnet strength', 'snap strength', 'how close', 'snap range']),
   row('snapping', 'Pen, pencil and brush snap their start and end', 'The start and end of a line you draw pull onto the end of another line, guides, the grid and the page. Ctrl skips it.', ['snap while drawing', 'snap drawing', 'snap pen', 'snap pencil', 'snap brush', 'freehand', 'join lines', 'line ends', 'endpoints', 'meet', 'magnetic lines']),
   row('snapping', 'Pull for drawing tools', 'How close the start or end of a line has to be before it is pulled.', ['drawing snap distance', 'snap strength', 'pen snap', 'brush snap', 'how close', 'sensitivity']),
-  row('snapping', 'Back to the usual choices', 'Put the snapping ticks back how they came.', ['reset snapping', 'default snap', 'restore snap']),
+  row('snapping', 'Reset to defaults', 'Every snapping tick back to its default.', ['reset snapping', 'default snap', 'restore snap']),
 
   // Pen and tablet
   row('pen', 'Try your pen', 'A pad to see what your pen does.', ['tablet test', 'pen test', 'pressure test', 'test pad', 'check pen working', 'wacom test', 'scribble']),
@@ -91,7 +91,7 @@ export const SETTING_ROWS: PrefRow[] = [
   row('pen', 'One finger', 'What a single finger does.', ['touch drawing', 'finger painting', 'finger draw', 'touch input', 'draw with finger'], { group: 'Fingers and palms' }),
   row('pen', 'Stabilizer', 'Smooth a wobbly line by letting the brush trail behind the pen, for each tool.', ['smoothing', 'line smoothing', 'lazy mouse', 'lazy brush', 'brush smoothing', 'streamline', 'stabilization', 'steady line', 'wobble', 'jitter', 'shake reduction', 'correction', 'pulled string', 'smooth'], { find: 'What each tool does with the pen' }),
   row('pen', 'Pressure for each tool', 'Which tools change size, strength or amount with pressure, and which lean.', ['pressure size', 'pressure opacity', 'flow', 'opacity', 'brush dynamics', 'size jitter', 'tilt', 'per tool', 'shape dynamics'], { find: 'What each tool does with the pen' }),
-  row('pen', 'Put the pen settings back', 'Back to how the pen came.', ['reset pen', 'default pen', 'restore pen', 'reset pressure', 'reset tablet']),
+  row('pen', 'Reset to defaults', 'Every pen setting back to its default.', ['reset pen', 'default pen', 'restore pen', 'reset pressure', 'reset tablet']),
 
   // Performance
   row('performance', 'What Frameling found', 'The graphics card in use, how it is drawing, and whether that is good. Copy it for a bug report.', ['gpu', 'graphics card', 'video card', 'gpu info', 'gpu detected', 'which gpu', 'renderer', 'driver', 'vram', 'video memory', 'graphics memory', 'vulkan', 'opengl', 'directx', 'metal', 'software rendering', 'slow', 'lag', 'laggy', 'performance', 'system info', 'about gpu', 'bug report'], { find: 'What Frameling found' }),
@@ -99,7 +99,7 @@ export const SETTING_ROWS: PrefRow[] = [
   row('performance', 'Drawings kept ready', 'How much memory keeps drawings ready, so stepping and playing do not redraw them.', ['cache', 'cache size', 'layer cache', 'memory', 'ram', 'vram', 'memory limit', 'bitmap cache', 'tile cache', 'cache limit', 'memory usage', 'performance', 'photoshop memory', 'performance memory', 'prefetch', 'pre-render']),
   row('performance', 'Scrubbing the timeline', 'Full quality, or quick while you drag along the timeline.', ['scrub', 'scrubbing', 'quality while scrubbing', 'draft mode', 'preview quality', 'low quality preview', 'proxy', 'fast preview', 'draft', 'timeline drag', 'realtime preview', 'performance', 'onion skin while scrubbing']),
   row('performance', 'Playback frame rate limit', 'The most frames a second playback shows, for a computer that cannot keep up.', ['fps limit', 'frame rate cap', 'fps cap', 'max fps', 'frame skipping', 'drop frames', 'frame dropping', 'playback speed', 'playback quality', 'realtime playback', 'slow playback', 'preview fps', 'performance', 'vsync']),
-  row('performance', 'Put these back to how they were', 'Back to how the performance settings came.', ['reset performance', 'default performance', 'restore performance', 'reset cache', 'reset gpu', 'defaults']),
+  row('performance', 'Reset to defaults', 'Every performance setting back to its default.', ['reset performance', 'default performance', 'restore performance', 'reset cache', 'reset gpu', 'defaults']),
 
   // Workspaces
   row('workspaces', 'Workspaces', 'Ways of arranging your panels, and switching between them.', ['layout', 'panel layout', 'arrangement', 'window layout', 'saved layouts', 'perspectives', 'workspace presets', 'essentials', 'layouts'], { find: 'Workspaces' }),
@@ -110,7 +110,7 @@ export const SETTING_ROWS: PrefRow[] = [
   // Menus
   row('menus', 'Menus', 'Move, rename, take out and add menu entries, and make menus of your own.', ['menu bar', 'customise menus', 'customize menus', 'edit menus', 'rearrange menus', 'reorder', 'hide a menu', 'remove from menu', 'submenu'], { find: 'Menus' }),
   row('menus', 'Make a menu of your own', 'A new name on the menu bar, with the commands you use most.', ['my menu', 'favourites', 'favorites', 'custom menu', 'new menu', 'add menu'], { find: 'Make a menu of your own' }),
-  row('menus', 'Put the menus back', 'Every menu in this workspace back to how it came with Frameling.', ['reset menus', 'default menus', 'restore menus', 'undo menu changes'], { find: 'Put all the menus back' }),
+  row('menus', 'Reset menus to defaults', 'Every menu in this workspace back to its default.', ['reset menus', 'default menus', 'restore menus', 'undo menu changes'], { find: 'Reset all menus to defaults' }),
 
   // Plugins
   row('plugins', 'Plugins', 'Add commands, exports, panels and tools. Each runs in its own sandbox.', ['add-ons', 'addons', 'extensions', 'scripts', 'mods', 'plug-ins', 'scripting', 'api', 'automation', 'macros'], { find: 'Plugins' }),

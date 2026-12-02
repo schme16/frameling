@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// What a lock refuses, in the page: the rail's grip, edge and tools, its menu and commands, Put the tools back, the
+// What a lock refuses, in the page: the rail's grip, edge and tools, its menu and commands, Reset tools to defaults, the
 // Change the tools panel; the panels' tabs, windows, sizes and menus. Each says why, once. And what Quill teaches.
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../src/core/commands';
@@ -119,7 +119,7 @@ describe('a locked rail', () => {
   it('its menu has Unlock, and greys what it stops, each with the reason', () => {
     const items = toolsMenu();
     expect(byLabel(items, /^Unlock the tools$/)).toBeTruthy();
-    for (const re of [/^To move them/, /^Change the tools/, /^Put the tools back/]) {
+    for (const re of [/^To move them/, /^Change the tools/, /^Reset tools to defaults/]) {
       const it = byLabel(items, re);
       expect(it.disabled).toBe(true);
       expect(it.why).toMatch(/Unlock the tools/);
@@ -301,7 +301,7 @@ describe('the commands', () => {
     expect(dock.get().layout.tools.place).toBe('left');
     expect(said()[0]).toMatch(/tool rail can't be moved/);
   });
-  it('Put the tools back refuses from the command search too', () => {
+  it('Reset tools to defaults refuses from the command search too', () => {
     setToolGroups([{ id: 'mine', tools: currentGroups().flatMap((g) => g.tools).reverse() }]);
     setLock('tools', true);
     getCommand('view.toolsReset')!.run();

@@ -4,6 +4,7 @@
 use super::catalogue::{catalogue, is_unlocked};
 use super::place::{Boxf, CardMode, Insets, Place, PlaceIn, Size, Spot, place_card, pointer_near};
 use super::runtime::{Cmd, QState};
+use super::sentences::break_sentences;
 use super::targets;
 use super::types::{Badge, QuestDef, Show, StepDef, Target};
 use crate::app::files::quill::{Qx, says, says_parts};
@@ -135,6 +136,18 @@ fn dots(ui: &mut Ui, cx: &Cx, at: Pos2, n: usize, step: usize) -> f32 {
     n as f32 * 14.0 - 5.0
 }
 
+/// How wide a row of those buttons is, with the gaps between.
+fn buttons_width(ui: &Ui, cx: &Cx, list: &[(&str, Option<&'static str>, bool, bool)]) -> f32 {
+    list.iter()
+        .map(|(label, icon, _, _)| {
+            let mut b = Btn::new(label).small();
+            b.icon = *icon;
+            btn_size(ui, cx, &b).x
+        })
+        .sum::<f32>()
+        + 6.0 * list.len().saturating_sub(1) as f32
+}
+
 /// Buttons laid out from the right edge: each is `(label, icon, quiet, primary)`; says which was pressed.
 fn button_row(ui: &mut Ui, cx: &mut Cx, right: f32, cy: f32, key: &str, list: &[(&str, Option<&'static str>, bool, bool)]) -> Option<usize> {
     let mut x = right;
@@ -190,9 +203,10 @@ fn card_ui(ui: &mut Ui, cx: &mut Cx, st: &mut QState, quest: &'static QuestDef, 
     let m = cx.look.metrics();
     let mut cmds: Vec<Cmd> = Vec::new();
     let origin = ui.cursor().min;
-    let pad_x = 12.0;
+    // Room round the words: 18 at the sides, 14 above and below, 10 between the parts.
+    let pad_x = 18.0;
     let inner = width - pad_x * 2.0;
-    let mut y = 10.0f32;
+    let mut y = 14.0f32;
     let hint_on = st.progress().hint && step.hint.is_some();
 
     // The header: the quest's icon, its name, how far along, tuck away, put down.
@@ -230,7 +244,7 @@ fn card_ui(ui: &mut Ui, cx: &mut Cx, st: &mut QState, quest: &'static QuestDef, 
     if round_btn(ui, cx, Id::unique("quest-x"), pos2(head.right() - 12.0, head.center().y), "close", "Put this quest down for now") {
         cmds.push(Cmd::Stop);
     }
-    y += 24.0 + 6.0;
+    y += 24.0 + 10.0;
 
     let last = index + 1 == quest.steps.len();
     let praise = st.praise.as_ref().map(|p| (p.key, p.text.clone(), p.did.clone()));
@@ -244,9 +258,9 @@ fn card_ui(ui: &mut Ui, cx: &mut Cx, st: &mut QState, quest: &'static QuestDef, 
         if let Some((_, text, did)) = &praise {
             let did = did.clone().unwrap_or_else(|| format!("That's step {} of {} done.", index, quest.steps.len()));
             let great = if qx_on { text.clone() } else { "Great work!".to_string() };
-            says_parts(&mut sub, cx, &qx, inner, &[(great, pal.ok, 700), (format!(" {did}"), pal.text, 600)], &beats, 96.0);
+            says_parts(&mut sub, cx, &qx, inner, &[(great, pal.ok, 700), (format!("\n{}", break_sentences(&did)), pal.text, 600)], &beats, 96.0);
         } else {
-            says(&mut sub, cx, &qx, inner, &step.say, &beats, 96.0, 600);
+            says(&mut sub, cx, &qx, inner, &break_sentences(&step.say), &beats, 96.0, 600);
         }
         words_y = sub.min_rect().max.y - top;
     }
@@ -254,42 +268,33 @@ fn card_ui(ui: &mut Ui, cx: &mut Cx, st: &mut QState, quest: &'static QuestDef, 
 
     if praise.is_none() {
         if let Some(why) = &step.why {
-            y += 6.0;
-            let g = wrap_text(&p, why, font(cx.look, 400, m.fs_small), pal.muted, inner, m.fs_small * 1.45);
+            y += 10.0;
+            let g = wrap_text(&p, &break_sentences(why), font(cx.look, 400, m.fs_small), pal.muted, inner, m.fs_small * 1.45);
             p.galley(origin + vec2(pad_x, y), g.clone(), Color32::PLACEHOLDER);
             y += g.size().y;
         }
         if hint_on {
-            y += 6.0;
-            let hint = step.hint.as_deref().unwrap_or("");
-            let g = wrap_text(&p, hint, font(cx.look, 400, m.fs_small), pal.text, inner - 16.0 - 20.0, m.fs_small * 1.45);
-            let h = g.size().y + 12.0;
+            y += 10.0;
+            let hint = break_sentences(step.hint.as_deref().unwrap_or(""));
+            let g = wrap_text(&p, &hint, font(cx.look, 400, m.fs_small), pal.text, inner - 16.0 - 20.0 - 8.0, m.fs_small * 1.45);
+            let h = g.size().y + 20.0;
             let r = Rect::from_min_size(origin + vec2(pad_x, y), vec2(inner, h));
             let tint = Color32::from_rgb(((pal.sunny.r() as u16 * 14 + pal.panel_2.r() as u16 * 86) / 100) as u8, ((pal.sunny.g() as u16 * 14 + pal.panel_2.g() as u16 * 86) / 100) as u8, ((pal.sunny.b() as u16 * 14 + pal.panel_2.b() as u16 * 86) / 100) as u8);
             p.rect_filled(r, cr(m.radius_small), tint);
-            cx.icons.paint_at(ui, "info", r.left_top() + vec2(8.0 + 7.0, 6.0 + 8.0), 14.0, pal.sunny_deep);
-            p.galley(r.left_top() + vec2(8.0 + 14.0 + 6.0, 6.0), g, Color32::PLACEHOLDER);
+            cx.icons.paint_at(ui, "info", r.left_top() + vec2(12.0 + 7.0, 10.0 + 8.0), 14.0, pal.sunny_deep);
+            p.galley(r.left_top() + vec2(12.0 + 14.0 + 8.0, 10.0), g, Color32::PLACEHOLDER);
             y += h;
         }
     }
 
-    // The foot: how far along, and what to press.
-    y += 8.0;
-    let cy = origin.y + y + 12.0;
-    dots(ui, cx, pos2(origin.x + pad_x, cy), quest.steps.len(), index);
-    let right = origin.x + width - pad_x;
+    // The foot: how far along, and what to press. The buttons that go with this card, then whether they fit beside the dots.
+    y += 14.0;
+    let can_show = matches!(step.show, Show::Command(_)) || !super::effects::show(&quest.id, &step.id).is_empty();
+    let mut list: Vec<(&str, Option<&'static str>, bool, bool)> = Vec::new();
+    let mut keys: Vec<&str> = Vec::new();
     if praise.is_some() {
-        if let Some(0) = button_row(ui, cx, right, cy, "great", &[("Next", None, false, true)]) {
-            cmds.push(Cmd::ClearPraise);
-        }
-        // Enter and Space carry on, as the focused Next button does in Electron.
-        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            cmds.push(Cmd::ClearPraise);
-        }
+        list.push(("Next", None, false, true));
     } else {
-        let can_show = matches!(step.show, Show::Command(_)) || !super::effects::show(&quest.id, &step.id).is_empty();
-        let mut list: Vec<(&str, Option<&'static str>, bool, bool)> = Vec::new();
-        let mut keys: Vec<&str> = Vec::new();
         if index > 0 {
             list.push(("Back", None, true, false));
             keys.push("back");
@@ -304,16 +309,47 @@ fn card_ui(ui: &mut Ui, cx: &mut Cx, st: &mut QState, quest: &'static QuestDef, 
             list.push(("Show me", Some("show-me"), false, true));
             keys.push("show");
         }
-        if let Some(i) = button_row(ui, cx, right, cy, "step", &list) {
-            match keys[i] {
-                "back" => cmds.push(Cmd::Back),
-                "help" => cmds.push(Cmd::Help(step.help.clone().unwrap_or_default())),
-                "skip" => cmds.push(if step.has_done { Cmd::Skip } else { Cmd::Next }),
-                _ => cmds.push(Cmd::ShowMe),
-            }
+    }
+    // Four buttons and the dots will not sit on one line in the narrow card. The dots take a line of their own above them, and when the
+    // buttons are too wide even alone the main one goes on the dots' line and the quiet ones below it.
+    let dots_w = quest.steps.len() as f32 * 14.0 - 5.0;
+    let all_w = buttons_width(ui, cx, &list);
+    let right = origin.x + width - pad_x;
+    let split = all_w > inner && list.len() > 1;
+    let stacked = all_w + dots_w + 16.0 > inner;
+    dots(ui, cx, pos2(origin.x + pad_x, origin.y + y + 12.0), quest.steps.len(), index);
+    let key = if praise.is_some() { "great" } else { "step" };
+    let mut hit: Option<usize> = None;
+    if split {
+        let last_i = list.len() - 1;
+        if button_row(ui, cx, right, origin.y + y + 12.0, key, &list[last_i..]).is_some() {
+            hit = Some(last_i);
+        }
+        y += 24.0 + 6.0;
+        hit = button_row(ui, cx, right, origin.y + y + 12.0, key, &list[..last_i]).or(hit);
+    } else {
+        if stacked {
+            y += 24.0 + 6.0;
+        }
+        hit = button_row(ui, cx, right, origin.y + y + 12.0, key, &list);
+    }
+    if praise.is_some() {
+        if hit == Some(0) {
+            cmds.push(Cmd::ClearPraise);
+        }
+        // Enter and Space carry on, as the focused Next button does in Electron.
+        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            cmds.push(Cmd::ClearPraise);
+        }
+    } else if let Some(i) = hit {
+        match keys[i] {
+            "back" => cmds.push(Cmd::Back),
+            "help" => cmds.push(Cmd::Help(step.help.clone().unwrap_or_default())),
+            "skip" => cmds.push(if step.has_done { Cmd::Skip } else { Cmd::Next }),
+            _ => cmds.push(Cmd::ShowMe),
         }
     }
-    y += 24.0 + 10.0;
+    y += 24.0 + 14.0;
     Drawn { height: y, cmds, drag, drag_end, home }
 }
 
@@ -357,7 +393,19 @@ pub fn show(ctx: &Context, shell: &mut Shell, st: &mut QState, canvas: Option<Re
     let m = look.metrics();
     let screen = ctx.content_rect();
 
+    if st.playing().is_none() {
+        st.revealed = None;
+    }
     if let Some((quest, step, index)) = st.playing() {
+        // Every panel the step's words send you to is put where it can be seen as the step begins, so none has to be hunted for.
+        let key = (quest.id.clone(), step.id.clone());
+        if st.revealed.as_ref() != Some(&key) {
+            st.revealed = Some(key);
+            let named = super::effects::panels_in(&[step.say.as_str(), step.why.as_deref().unwrap_or(""), step.hint.as_deref().unwrap_or("")]);
+            if !named.is_empty() {
+                st.hooks.dock.borrow_mut().reveal(&named);
+            }
+        }
         let sels: &[String] = match &step.target {
             Target::Sel(s) => s,
             _ => &[],
@@ -381,10 +429,26 @@ pub fn show(ctx: &Context, shell: &mut Shell, st: &mut QState, canvas: Option<Re
         let sizes: Vec<Size> = widths.iter().map(|w| Size { w: *w, h: height_at(*w, st) }).collect();
         // The canvas, and a question Frameling is asking (a quest that is about one): its buttons must stay clickable.
         let question = targets::find(ctx, "question");
-        let avoid: Vec<Boxf> = canvas.into_iter().chain(question).map(boxf).collect();
+        // The panels the step's words send you to stay uncovered too, so the card never hides what it is telling you to use.
+        let named = super::effects::panels_in(&[step.say.as_str(), step.why.as_deref().unwrap_or(""), step.hint.as_deref().unwrap_or("")]);
+        let named_boxes: Vec<Rect> = named.iter().filter_map(|id| targets::find(ctx, &format!("panel:{id}"))).filter(|r| r.intersects(screen)).collect();
+        let plain_avoid: Vec<Boxf> = canvas.into_iter().chain(question).map(boxf).collect();
+        let avoid: Vec<Boxf> = plain_avoid.iter().copied().chain(named_boxes.into_iter().map(boxf)).collect();
         let input = PlaceIn { view, insets: Insets { top: Some(m.bar_h as f64 + 8.0), bottom: Some(36.0), ..Default::default() }, sizes, bar: BAR, target: target.map(boxf), avoid, current: st.placed, pinned: st.card.pinned, tucked: st.card.tucked, peek: st.card.peek };
-        let place = place_card(&input);
-        st.no_room = place_card(&PlaceIn { pinned: None, ..input.clone() }).mode == CardMode::Bar;
+        // When keeping off those panels leaves room only for the small bar, the card goes where it used to: reading the step matters more.
+        let has_named = input.avoid.len() > plain_avoid.len();
+        let solve = |inp: &PlaceIn| {
+            let placed = place_card(inp);
+            if placed.mode == CardMode::Bar && !inp.tucked && has_named {
+                let plain = place_card(&PlaceIn { avoid: plain_avoid.clone(), ..inp.clone() });
+                if plain.mode == CardMode::Card {
+                    return plain;
+                }
+            }
+            placed
+        };
+        let place = solve(&input);
+        st.no_room = solve(&PlaceIn { pinned: None, ..input.clone() }).mode == CardMode::Bar;
         st.placed = Some(place);
         st.seen_boxes = [target, canvas].into_iter().flatten().collect();
         let at = st.drag.map(|d| Place { left: d.left, top: d.top, ..place }).unwrap_or(place);

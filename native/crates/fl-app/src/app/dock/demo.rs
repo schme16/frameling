@@ -47,7 +47,7 @@ pub fn apply(dock: &mut Dock) {
         }
         m.save_due = false;
     }
-    // Put the panels back, with a window out: the dock asks what to do with the window.
+    // Reset panels to defaults, with a window out: the dock asks what to do with the window.
     if name.split('+').any(|n| n == "ask") {
         dock.shared.pending.borrow_mut().push(super::menus::Act::PutBack);
     }

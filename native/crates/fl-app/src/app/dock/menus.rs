@@ -79,7 +79,7 @@ pub fn panels_are_changed(m: &DockModel, windows: WindowsBack) -> bool {
 
 fn put_back_item(m: &DockModel, dock: &Dock, locked: bool) -> Entry {
     let changed = panels_are_changed(m, dock.windows_back());
-    Entry::Item { label: "Put the panels back".into(), act: Act::PutBack, disabled: !changed, why: if changed || locked { None } else { Some(ALREADY.into()) } }
+    Entry::Item { label: "Reset panels to defaults".into(), act: Act::PutBack, disabled: !changed, why: if changed || locked { None } else { Some(ALREADY.into()) } }
 }
 
 /// What can be done with a panel: where it lives, what it's called, closing it.
@@ -150,7 +150,7 @@ pub fn float_menu(m: &DockModel, dock: &Dock, float_id: &str) -> Menu {
         Entry::Sep,
         item("Make it bigger", Act::ResizeFloat(id.clone(), 64.0, 48.0)),
         item("Make it smaller", Act::ResizeFloat(id.clone(), -64.0, -48.0)),
-        item("Back to the usual size", Act::ResetFloatSize(id.clone())),
+        item("Reset to default size", Act::ResetFloatSize(id.clone())),
         Entry::Sep,
         item("Dock back where it started", Act::DockBack(id.clone())),
         Entry::Sep,
@@ -279,5 +279,5 @@ impl Dock {
     }
 }
 
-/// What Put the panels back does with panels that were moved out to a window of their own.
+/// What Reset panels to defaults does with panels that were moved out to a window of their own.
 pub const PANELS_BACK_WINDOWS: &str = "panels.putBackWindows";

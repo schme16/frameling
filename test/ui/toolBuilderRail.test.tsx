@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The rail on the page while it is built: names over groups, put-away tools and their chip, groups folded one by one,
-// a press that opens a menu while the tools are being changed, and Put the tools back with its Undo.
+// a press that opens a menu while the tools are being changed, and Reset tools to defaults with its Undo.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -164,7 +164,7 @@ describe('the rail while it is built', () => {
   });
 });
 
-describe('Put the tools back', () => {
+describe('Reset tools to defaults', () => {
   beforeEach(() => {
     resetDock();
     resetPrefs();

@@ -145,7 +145,7 @@ export function BrushPresetActions({ side = 'vector', revert = true }: { side?: 
           )}
           {changed && revert && (
             <ActionButton control="revert" onClick={() => void revertActive()} title="Go back to this brush as it was saved">
-              Back to how it came
+              Reset to defaults
             </ActionButton>
           )}
           {own && (

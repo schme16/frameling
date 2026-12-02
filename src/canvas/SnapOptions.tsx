@@ -112,7 +112,7 @@ export function SnapPanel({ wide = false, master = true }: { wide?: boolean; /**
       </div>
       <Explainer className="sn-note">Angle steps work with Shift, so the switch and Ctrl don&apos;t stop them. Pen, pencil and brush only pull the start and end of a line, never the middle. Perspective lines and the grid only snap while they show.</Explainer>
       <button type="button" className="ui-btn ui-btn-small ui-btn-quiet sn-reset" onClick={resetSnapPicks}>
-        Back to the usual choices
+        Reset to defaults
       </button>
     </div>
   );

@@ -8,9 +8,9 @@ export const bodies: Record<string, string> = {
 - **Stick:** only for the **Chalk** and **Charcoal** tips, and only while **Catch on paper** is on. It decides how the line catches on the paper.
 - **Paper:** the sheet's grain, from **Smooth** to **Rough**. Every tool that catches on paper uses the same one, unless a brush keeps its own.
 
-**Parts of this brush:** under the **Brush** picker, **Tip** and **Stick** each say **as it comes** or **changed**, and so does **Paper** for a brush that keeps its own. **Changed** has its own small arrow that puts that one part back, and **Back to how it came** puts all of it back. The palette (**Ctrl+K**) has the same. The **Pixel brush** has a **Tip** and **Chalk and charcoal** a **Stick** in the same box.
+**Parts of this brush:** under the **Brush** picker, **Tip** and **Stick** each say **as it comes** or **changed**, and so does **Paper** for a brush that keeps its own. **Changed** has its own small arrow that puts that one part back, and **Reset to defaults** puts all of it back. The palette (**Ctrl+K**) has the same. The **Pixel brush** has a **Tip** and **Chalk and charcoal** a **Stick** in the same box.
 
-**A brush follows you from layer to layer.** Pick Ink on a vector layer, move to a pixel layer and the same brush is picked, drawn as pixels. Each kind of layer keeps its own changes: change the size on a vector layer, hop to a pixel layer and back, and it is still changed, still with its **Back to how it came**. What the other kind can't draw is said under the picker, greyed, and kept.
+**A brush follows you from layer to layer.** Pick Ink on a vector layer, move to a pixel layer and the same brush is picked, drawn as pixels. Each kind of layer keeps its own changes: change the size on a vector layer, hop to a pixel layer and back, and it is still changed, still with its **Reset to defaults**. What the other kind can't draw is said under the picker, greyed, and kept.
 
 **Why two parts change at once:** picking a **Chalk** tip also gives the brush the **Chalk** stick, so both say **changed**. Pick the stick you want afterwards and only the tip stays marked.
 
@@ -18,7 +18,7 @@ export const bodies: Record<string, string> = {
 
 **Good to know:**
 - The marks survive closing Frameling, as long as the brush was a saved one.
-- Size is part of the brush, so moving it also shows **Back to how it came**.
+- Size is part of the brush, so moving it also shows **Reset to defaults**.
 
 Next: [Saved brushes](help:brush-presets), [Brush tips](help:brush-tips), [Paper](help:paper).`,
 
@@ -35,7 +35,7 @@ Next: [Saved brushes](help:brush-presets), [Brush tips](help:brush-tips), [Paper
 
 It is kept as the kind of brush you were on, and the other kind is worked out from it. Pick one of yours to **Rename** it or **Delete** it (there is an **Undo**).
 
-**Changed it afterwards?** The **Tip** and **Stick** under **Parts of this brush** say **changed**. Press **Back to how it came** to go back, or **Update** to keep the change. See [A brush, its tip, its stick and its paper](help:brush-parts). To keep every change by itself, set **Changing a saved brush** in **Preferences, Behaviour**.
+**Changed it afterwards?** The **Tip** and **Stick** under **Parts of this brush** say **changed**. Press **Reset to defaults** to go back, or **Update** to keep the change. See [A brush, its tip, its stick and its paper](help:brush-parts). To keep every change by itself, set **Changing a saved brush** in **Preferences, Behaviour**.
 
 **Share them:** **Share your brushes**, under **Save as...**, saves a file or copies text to send a friend, and adds ones you were sent.
 

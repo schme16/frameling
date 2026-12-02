@@ -53,7 +53,7 @@ const type = (input: HTMLInputElement, value: string) => {
 describe('the Menus page', () => {
   it('lists the menu bar in order, the way it is', () => {
     expect(rows()).toEqual(['File', 'Edit', 'View', 'Draw', 'Layers', 'Animate', 'Extras', 'Effects', 'Streaming', 'Help']);
-    expect(button('Put all the menus back')?.disabled).toBe(true);
+    expect(button('Reset all menus to defaults')?.disabled).toBe(true);
   });
   it('moves an entry up with the arrow, shows it in the real menu, and puts the menu back', () => {
     open('Edit');
@@ -107,8 +107,8 @@ describe('the Menus page', () => {
   it('puts all the menus back in one press', () => {
     open('Help');
     click(host.querySelector('[data-entry="help.about"] button[aria-label="Move up"]'));
-    expect(button('Put all the menus back')?.disabled).toBe(false);
-    click(button('Put all the menus back'));
+    expect(button('Reset all menus to defaults')?.disabled).toBe(false);
+    click(button('Reset all menus to defaults'));
     expect(getMenuEdits()).toEqual({ v: 1 });
     expect(rows()).toEqual(['File', 'Edit', 'View', 'Draw', 'Layers', 'Animate', 'Extras', 'Effects', 'Streaming', 'Help']);
   });

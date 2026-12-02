@@ -1,4 +1,4 @@
-// Put the panels back, as plain functions: what a workspace's panels look like when they are the way it comes, how to get
+// Reset panels to defaults, as plain functions: what a workspace's panels look like when they are the way it comes, how to get
 // there from where they are now, whether there is anything to do, and what Undo puts back. No store and no registry in
 // here, so it can be tested alone. dockMenus.ts does the asking, the lock check and the toast.
 import { clone, groupsOf, retainTabs, sharesOf, ZONES, type Layout } from './dockModel';

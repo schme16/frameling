@@ -1196,7 +1196,7 @@
   },
   "choice.panels.putBackWindows.title": { "text": "Panels in their own window, when putting the panels back", "where": "Name of this choice in Preferences > Behaviour (group: Workspaces)." },
   "choice.panels.putBackWindows.question": {
-    "text": "Some panels are in windows of their own. Should Put the panels back dock them too?",
+    "text": "Some panels are in windows of their own. Should Reset panels to defaults dock them too?",
     "where": "The question the \"Panels in their own window, when putting the panels back\" dialog asks."
   },
   "choice.panels.putBackWindows.dock.label": {

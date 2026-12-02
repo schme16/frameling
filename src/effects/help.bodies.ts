@@ -102,7 +102,7 @@ To soften or glow just one shape instead of the whole layer, pick the shape firs
 Effects run from the top of the list down: an outline then a glow puts the glow round the outline. Use **⋯ > Move up** or **Move down** to change the order.
 
 - The **eye** turns an effect off for a moment. **⋯ > Remove** takes it away.
-- **Reset all** takes every effect off and sets the blend back to Normal.
+- **Reset to defaults** takes every effect off and sets the blend back to Normal.
 
 ## Animate an effect
 

@@ -223,7 +223,7 @@ registerHelpTopics([
     id: 'panels-back',
     order: 4,
     media: 'panels-back.mp4',
-    title: 'Put the panels back',
+    title: 'Reset panels to defaults',
     section: 'Workspace',
     summary: 'Panels dragged about, closed or renamed? One press sets this workspace\'s panels the way it comes, with Undo.',
     keywords: ['reset', 'put back', 'restore', 'default', 'tidy', 'mess', 'undo changes', 'panels', 'dock', 'tabs', 'groups', 'windows', 'lost panel', 'panel gone', 'rearrange', 'order', 'sizes'],

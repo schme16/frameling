@@ -146,6 +146,8 @@ pub struct QState {
     pub heights: HashMap<i64, f32>,
     pub placed: Option<Place>,
     pub drag: Option<Spot>,
+    /// The step whose panels have been put in view, so it happens once as the step begins.
+    pub revealed: Option<(String, String)>,
     pub script: Option<((String, String, usize, bool), Vec<Beat>)>,
     /// What the card pointed at and where the canvas was when last placed, for fading near them.
     pub seen_boxes: Vec<egui::Rect>,
@@ -203,6 +205,7 @@ impl Quests {
             heights: HashMap::new(),
             placed: None,
             drag: None,
+            revealed: None,
             script: None,
             seen_boxes: Vec::new(),
             no_room: false,

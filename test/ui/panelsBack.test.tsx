@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Put the panels back: the pure part (what the panels go back to, whether there is anything to do, what Undo restores)
+// Reset panels to defaults: the pure part (what the panels go back to, whether there is anything to do, what Undo restores)
 // and the real thing on the dock (the lock, "already", Undo in its own workspace only, the question about windows).
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import '../../src/core/commands';
@@ -154,7 +154,7 @@ describe('the layout the panels go back to', () => {
   });
 });
 
-describe('Put the panels back, on the dock', () => {
+describe('Reset panels to defaults, on the dock', () => {
   beforeEach(() => {
     localStorage.clear();
     _resetChoicesForTests();
@@ -279,7 +279,7 @@ describe('Put the panels back, on the dock', () => {
     it('is greyed in the menu with its reason when nothing is left to do', () => {
       setChoice('panels.putBackWindows', 'leave');
       floatPanel('layers');
-      const item = labelled(floatMenu(dock.get().layout.floats[0].id, { x: 0, y: 0 })).find((i) => i.label === 'Put the panels back')!;
+      const item = labelled(floatMenu(dock.get().layout.floats[0].id, { x: 0, y: 0 })).find((i) => i.label === 'Reset panels to defaults')!;
       expect(item.disabled).toBe(true);
       expect(item.why).toBe('The panels are already the way they come.');
     });
@@ -287,13 +287,13 @@ describe('Put the panels back, on the dock', () => {
 
   it('is in a panel menu, a window menu and the command search, and greys with the lock', () => {
     mess();
-    expect(labelled(panelMenu('layers', { x: 0, y: 0 })).find((i) => i.label === 'Put the panels back')?.disabled).toBeFalsy();
+    expect(labelled(panelMenu('layers', { x: 0, y: 0 })).find((i) => i.label === 'Reset panels to defaults')?.disabled).toBeFalsy();
     expect(putBackItem().disabled).toBe(false);
     const cmd = getCommand('view.panelsReset')!;
-    expect(cmd.label).toBe('Put the panels back');
+    expect(cmd.label).toBe('Reset panels to defaults');
     expect(cmd.enabled?.({} as never)).toBe(true);
     setLock('panels', true);
-    const locked = labelled(panelMenu('layers', { x: 0, y: 0 })).find((i) => i.label === 'Put the panels back')!;
+    const locked = labelled(panelMenu('layers', { x: 0, y: 0 })).find((i) => i.label === 'Reset panels to defaults')!;
     expect(locked.disabled).toBe(true);
     expect(locked.why).toMatch(/Locked/);
     setLock('panels', false);

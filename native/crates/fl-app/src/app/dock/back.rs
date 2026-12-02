@@ -1,4 +1,4 @@
-//! Put the panels back (`src/ui/dockBack.ts`), as plain functions: what a workspace's panels look like when they are the way it
+//! Reset panels to defaults (`src/ui/dockBack.ts`), as plain functions: what a workspace's panels look like when they are the way it
 //! comes, how to get there from where they are now, whether there is anything to do, and what Undo puts back.
 
 use std::collections::{BTreeMap, HashSet};

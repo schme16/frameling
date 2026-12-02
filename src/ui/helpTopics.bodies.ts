@@ -160,7 +160,7 @@ Open **Help, Keyboard shortcuts**, or **Preferences, Keyboard**. Commands are gr
 2. Press the keys you want. **Esc** cancels.
 3. If something else already uses those keys, Frameling tells you. You can **take it** for this command, or cancel.
 
-Press the small **x** on a shortcut to remove it. **Reset** puts a command back how it came.
+Press the small **x** on a shortcut to remove it. **Reset** puts a command back to its default.
 
 ## Keys from another tool
 
@@ -538,7 +538,7 @@ A shared workspace moves panels around (including any [stacked groups](help:pane
 
 ## Reset
 
-**View > Panel windows and tools > Put the panels back** puts the panels back where the current workspace began, with **Undo** (see [Put the panels back](help:panels-back)). Typing "reset layout" in the command palette finds it too. Your tool arrangement is separate: **Put the tools back** (see [Arrange your tools](help:tool-arrange)).
+**View > Panel windows and tools > Reset panels to defaults** puts the panels back where the current workspace began, with **Undo** (see [Reset panels to defaults](help:panels-back)). Typing "reset layout" in the command palette finds it too. Your tool arrangement is separate: **Reset tools to defaults** (see [Arrange your tools](help:tool-arrange)).
 
 See also [Panels](help:panels).`,
   properties: `**Properties** is the first place on the right side's rail. It shows the settings for what you're doing right now, as sections in one list, so you don't have to know which panel holds what.
@@ -641,9 +641,9 @@ The right side has one rail for all its groups. Each group gets a heading on the
 Groups are part of the layout, so they are saved in your [workspaces](help:workspaces) and travel in the files you share. A layout from an older Frameling opens as one group per side, just as it was.
 
 See also [Panels](help:panels).`,
-  'panels-back': `Dragged the panels about, closed a few, stacked some and renamed others, and now it's a muddle? **Put the panels back** sets the workspace you're in the way it comes, in one go.
+  'panels-back': `Dragged the panels about, closed a few, stacked some and renamed others, and now it's a muddle? **Reset panels to defaults** sets the workspace you're in the way it comes, in one go.
 
-**Do it:** right-click a panel's tab (or a window's title) and choose **Put the panels back**. It's also in **View**, **Panel windows and tools**, and in the command search. A message says it's done, and has **Undo** on it, because it changes more than one thing.
+**Do it:** right-click a panel's tab (or a window's title) and choose **Reset panels to defaults**. It's also in **View**, **Panel windows and tools**, and in the command search. A message says it's done, and has **Undo** on it, because it changes more than one thing.
 
 ## What it puts back
 
@@ -655,7 +655,7 @@ See also [Panels](help:panels).`,
 
 ## What it leaves alone
 
-- The tool strip. **Put the tools back** does that: see [Change the tools](help:tool-builder).
+- The tool strip. **Reset tools to defaults** does that: see [Change the tools](help:tool-builder).
 - Your other workspaces. Only the one you're in changes.
 - Which tab is in front, and your drawing.
 - Anything locked. If the panels are locked, it says so and does nothing until you unlock them: see [Lock the tools and panels](help:lock-layout).
@@ -707,7 +707,7 @@ The tool strip has a small grip at its top. Drag it to move the strip: [Move the
 
 ## With the keyboard
 
-Press the menu key on a tab, a window's grip or the tool strip's grip to open its menu. On a window's grip, the arrow keys nudge it, and **Alt** with the arrow keys makes it bigger or smaller (right and down grow it, left and up shrink it). **Shift** makes bigger steps, and **Alt** with **Enter** goes back to the usual size. The new size is read out. The window's menu has **Make it bigger**, **Make it smaller** and **Back to the usual size** too. Every move is also in the command search.
+Press the menu key on a tab, a window's grip or the tool strip's grip to open its menu. On a window's grip, the arrow keys nudge it, and **Alt** with the arrow keys makes it bigger or smaller (right and down grow it, left and up shrink it). **Shift** makes bigger steps, and **Alt** with **Enter** goes back to the usual size. The new size is read out. The window's menu has **Make it bigger**, **Make it smaller** and **Reset to default size** too. Every move is also in the command search.
 
 See also [Panels](help:panels) and [Workspaces](help:workspaces).`,
   'drawing-mode': `At the top of the tool strip is a switch: **Pixels** on the left, **Vectors** on the right. It lights the kind of layer you're drawing on, so you can always see whether your tools paint pixels or make shapes.
@@ -791,7 +791,7 @@ Let go anywhere that isn't a band or the canvas (over the panels, the top bar, o
 See also [The tool strip](help:tool-strip) and [Change the tools](help:tool-builder).`,
   'lock-layout': `Lock the tool strip, the panels, or both, and nothing about them moves until you unlock them. It is for the day a slip of the mouse drags the strip to the other side, or a panel off into a window.
 
-**Lock the tools:** right-click the tool strip and choose **Lock the tools**, or search for it. The grip and the width edge simply go. The strip can't be moved to another side, made wider, rearranged or changed, and **Change the tools** won't open. **Put the tools back** says so and leaves it alone.
+**Lock the tools:** right-click the tool strip and choose **Lock the tools**, or search for it. The grip and the width edge simply go. The strip can't be moved to another side, made wider, rearranged or changed, and **Change the tools** won't open. **Reset tools to defaults** says so and leaves it alone.
 
 **Lock the panels:** right-click a panel's tab and choose **Lock the panels**. No dragging a tab, moving or resizing a window, pulling a side wider, closing, renaming or regrouping.
 
@@ -809,7 +809,7 @@ Things that invite a move, like the strip's grip and the edges of windows, go wh
 
 - The first time something moves by accident, Quill offers a **Lock it** button on the spot. He only says it once.
 - Each [workspace](help:workspaces) has its own lock. It goes with the workspace when you save or share it.
-- **Put the panels back** and **Reset layout** leave a locked strip alone, and won't run at all while the panels are locked.
+- **Reset panels to defaults** and **Reset layout** leave a locked strip alone, and won't run at all while the panels are locked.
 
 See also [Change the tools](help:tool-builder), [Panels](help:panels) and [Floating windows](help:floating-windows).`,
   'tool-builder': `**Change the tools** lets you set the strip up the way you work: name your groups, make your own, put away the tools you never touch and fold a whole group into one button. Nothing is lost: every tool still has its key and its place in the command search.
@@ -830,7 +830,7 @@ See also [Change the tools](help:tool-builder), [Panels](help:panels) and [Float
 
 **Make the strip wider:** drag its inner edge, the line between the strip and the canvas. A wider strip fits more buttons across, and room for longer names of your own. Double-click the edge to fit the longest name; double-click again for the usual width. A name that doesn't fit drops to a second line first. The command search has **Tool rail: wider**, **narrower** and **fit the group names** too.
 
-**Put the tools back** undoes all of it for this workspace, and width, size, names and style too. The message that follows has **Undo**.
+**Reset tools to defaults** undoes all of it for this workspace, and width, size, names and style too. The message that follows has **Undo**.
 
 **Lock it:** right-click the strip and choose **Lock the tools** and none of this can change by accident. See [Lock the tools and panels](help:lock-layout).
 
@@ -878,7 +878,7 @@ A group you make is called **Group 2**, **Group 3** and so on. Give it a name of
 
 ## Put them back
 
-Right-click the strip and choose **Put the tools back**. It puts back the tools and the group names of the workspace you are in, the way that workspace comes. It is also in the command search.
+Right-click the strip and choose **Reset tools to defaults**. It puts back the tools and the group names of the workspace you are in, the way that workspace comes. It is also in the command search.
 
 ## One for each workspace
 

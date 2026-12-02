@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The Brush options' top: Tip and Stick under the Brush as its parts, each "as it comes" or "changed" with its own reset,
-// one Back to how it came, the tag on the preview, and the flash that honours reduced motion.
+// one Reset to defaults, the tag on the preview, and the flash that honours reduced motion.
 import fs from 'node:fs';
 import path from 'node:path';
 import { act } from 'react';
@@ -61,7 +61,7 @@ describe('the parts of this brush', () => {
     expect(status('tip-picker')).toBe('changed');
     expect(status('stick-picker')).toBe('changed');
     expect(host.querySelector('.bf-tag')!.textContent).toBe('Tip: Chalk, Stick: Chalk');
-    expect(host.querySelector('[data-control="revert"]')!.textContent).toContain('Back to how it came');
+    expect(host.querySelector('[data-control="revert"]')!.textContent).toContain('Reset to defaults');
   });
   it('mark only the stick when only the stick changed, and each reset puts back its own part', () => {
     act(() => void pickStick('stick:crayon'));
@@ -72,7 +72,7 @@ describe('the parts of this brush', () => {
     expect(status('stick-picker')).toBe('as it comes');
     expect(host.querySelector('[data-control="revert"]')).toBeNull();
   });
-  it('Back to how it came puts every part back', () => {
+  it('Reset to defaults puts every part back', () => {
     act(() => void pickTip('tip:chalk'));
     act(() => host.querySelector<HTMLElement>('[data-control="revert"]')!.click());
     expect(status('tip-picker')).toBe('as it comes');

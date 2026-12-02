@@ -150,6 +150,16 @@ impl Dock {
                 self.st.scroll_to = Some(a.clone());
             }
         }
+        // A tutorial step asked for these sections: open them, and scroll to them once they have been laid out.
+        let asked = std::mem::take(&mut self.model.borrow_mut().reveal);
+        if !asked.is_empty() {
+            self.st.reveal = asked.into_iter().filter(|id| sections.contains(id)).collect();
+            self.st.reveal_seen.clear();
+            for id in self.st.reveal.clone() {
+                self.st.folded.remove(&id);
+            }
+        }
+        let view_h = rect.height();
         themed_scroll(&mut child, pal, "rd-props", |ui| {
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             let w = ui.available_width();
@@ -167,6 +177,19 @@ impl Dock {
                 self.section(ui, env, skin, layout, id, &sections, w);
             }
             ui.add_space(12.0);
+            // All the asked-for sections in view together when they fit, else the first one at the top.
+            if !self.st.reveal.is_empty() {
+                let seen = std::mem::take(&mut self.st.reveal_seen);
+                self.st.reveal.clear();
+                if let Some(first) = seen.first().copied() {
+                    let all = seen.iter().fold(first, |a, r| a.union(*r));
+                    if all.height() <= view_h - 8.0 {
+                        ui.scroll_to_rect(all, None);
+                    } else {
+                        ui.scroll_to_rect(Rect::from_min_size(first.min, vec2(first.width(), 38.0)), Some(egui::Align::TOP));
+                    }
+                }
+            }
         });
     }
 
@@ -237,6 +260,11 @@ impl Dock {
             if ui.is_rect_visible(body) {
                 self.panel_body(ui, env, skin, id, body);
             }
+            if self.st.reveal.iter().any(|r| r == id) {
+                self.st.reveal_seen.push(head.union(body));
+            }
+        } else if self.st.reveal.iter().any(|r| r == id) {
+            self.st.reveal_seen.push(head);
         }
     }
 

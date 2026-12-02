@@ -12,6 +12,7 @@ pub mod panel;
 pub mod place;
 pub mod predicates;
 pub mod runtime;
+pub mod sentences;
 pub mod saved;
 pub mod targets;
 pub mod types;
