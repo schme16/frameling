@@ -54,6 +54,8 @@ fn preview_scale(width: usize) -> f64 {
 const TAPER_PIXELS: f64 = 530.0;
 /// A taper's fade counts only for a taper whose size is under this.
 const TAPER_FADE_MAX: f64 = 0.95;
+/// The power Procreate raises a taper's opacity loss to (`pow(taperOpacity * (1 - amount ^ shape), 2.5)`).
+const TAPER_FADE_POWER: f64 = 2.5;
 const JITTER_THROW: f64 = 0.19;
 /// The smallest a brush comes in at: a hairline, one pixel across (1px, Line and Sketch brush are one or two pixel lines in Procreate).
 const MIN_SIZE: f64 = 1.0;
@@ -992,7 +994,8 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // ---- taper: the line thinning to a point at each end. Procreate keeps one for a pen and one for a finger.
     let pen = if s.has("pencilTaperStartLength") || s.has("pencilTaperEndLength") { "pencilTaper" } else { "taper" };
     let t_end = clamp(s.num(&format!("{pen}EndLength"), 0.0), 0.0, 1.0);
-    // An older file (taper version 0) keeps one length that counts at both ends, whatever its start says.
+    // An older file (taper version 0) keeps one length that counts at both ends, whatever its start says. (Tried the plain reading at Procreate's
+    // own stroke: Basic 01 and Barely There began closer, but the 6B Pencil, Velvet int, Dry Ink v2 and the Inking Pens came out wider along the whole line.)
     let one_length = s.num("taperVersion", 0.0) < 1.0 && s.num(&format!("{pen}StartLength"), 0.0) < 0.02;
     let t_start = if one_length { t_end } else { clamp(s.num(&format!("{pen}StartLength"), 0.0), 0.0, 1.0) };
     let t_size = clamp(s.num(&format!("{pen}Size"), 0.0), 0.0, 1.0);
@@ -1000,17 +1003,31 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // The fade a taper asks for: as strong as the thinning, and only when there is a tip left to fade.
     // The fade can only go as far down as the brush's opacity range allows: Coloring brush keeps 79% at the least, and its picture fades by about a fifth of what the file's taper asks.
     let opacity_range = clamp(s.num("maxOpacity", 1.0) - s.num("minOpacity", 0.0), 0.0, 1.0);
-    let t_fade = if t_size > 0.01 && t_size < TAPER_FADE_MAX { t_opacity * t_size * opacity_range } else { 0.0 };
-    if (t_start > 0.01 || t_end > 0.01) && (t_size > 0.01 || t_fade > 0.01) {
-        // The fade belongs to the end the file gives a length for: a start taper that was only borrowed from the end does not fade.
+    let t_shape = clamp(s.num(&format!("{pen}Shape"), 0.0), -1.0, 1.0);
+    // How the taper climbs from its tip: the share of the way along, raised to this power (a positive shape is a sharp tip that fills out quickly).
+    let t_power = if t_shape >= 0.0 { 1.0 - 0.984375 * t_shape } else { 1.0 / (1.0 + 0.6666666 * t_shape) };
+    // How much of the pen's pressure the taper lets down as well (the line is thinner along the taper than its size alone makes it).
+    // Only for an older (version 0) file: the newer files that carry a full 1 (Smudge brush, Dry Ink 1) came out pinched at the ends.
+    let t_pressure = if s.num("taperVersion", 0.0) < 1.0 { clamp(s.num("taperPressure", 0.0), 0.0, 1.0) } else { 0.0 };
+    let t_fade = if t_size > 0.01 && t_size < TAPER_FADE_MAX { libm::pow(t_opacity, TAPER_FADE_POWER) * opacity_range } else { 0.0 };
+    if (t_start > 0.01 || t_end > 0.01) && (t_size > 0.01 || t_fade > 0.01 || t_pressure > 0.02) {
         let mut taper = json!({
             "start": if t_start > 0.01 { (t_start * TAPER_PIXELS) / size } else { 0.0 },
             "end": if t_end > 0.01 { (t_end * TAPER_PIXELS) / size } else { 0.0 },
             "size": t_size,
             "opacity": t_fade,
         });
+        if (t_power - 1.0).abs() > 0.01 {
+            taper["shape"] = json!(t_power);
+        }
         if one_length && t_fade > 0.01 {
             taper["startOpacity"] = json!(0);
+        }
+        if t_fade > 0.01 {
+            taper["fade"] = json!(TAPER_FADE_POWER);
+        }
+        if t_pressure > 0.02 {
+            taper["pressure"] = json!(t_pressure);
         }
         raw.insert("taper".into(), taper);
         changed.push("Its taper came across: the line thins to a point at each end. The end is drawn when you lift the pen. How long a taper is was measured off Procreate's own pictures, at the size the brush came in at.".into());
@@ -1051,7 +1068,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         for (words, to, twhat) in TARGETS {
             let Some(key) = words.iter().map(|w| format!("dynamics{sw}{w}")).find(|k| s.has(k)) else { continue };
             let v = s.num(&key, 0.0);
-            let amount = v.abs();
+            // The opacity can only move between `minOpacity` and `maxOpacity`: Detailing brush has both at 1, so its speed on opacity has no
+            // room and does nothing (Procreate's picture of it is solid black). A range with some room is left alone (Background's looks right at full).
+            let amount = if to == "opacity" && opacity_range < 0.05 { 0.0 } else { v.abs() };
             if amount < 0.02 {
                 continue;
             }
@@ -1082,6 +1101,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     raw.insert("flow".into(), json!(if builds { clamp(1.0 - libm::pow(1.0 - SOFT_BUILD, raw_spacing), 0.05, 1.0) } else { 1.0 }));
     if builds && transfer >= 0.02 && routes.len() < MAX_ROUTES {
         routes.push(Route { from: "pressure", to: "flow", amount: transfer.min(1.0), invert: false, curve: None });
+        used.push("pressure on flow".into());
     } else if !builds && transfer.abs() >= 0.02 {
         // The file keeps a second pressure-to-opacity setting beside the first, and published readers disagree on which is opacity and
         // which is flow. Procreate's own pictures settle it (`docs/brush-import.md`): the first stays opacity, and the second is flow, as
@@ -1104,7 +1124,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     if j_size >= 0.02 {
         raw.insert("sizeJitter".into(), json!(j_size.min(1.0)));
     }
-    let j_opacity = s.num("dynamicsJitterOpacity", 0.0).abs();
+    let j_opacity = if opacity_range < 0.05 { 0.0 } else { s.num("dynamicsJitterOpacity", 0.0).abs() };
     if j_opacity >= 0.02 && routes.len() < MAX_ROUTES {
         routes.push(Route { from: "random", to: fade, amount: j_opacity.min(1.0), invert: false, curve: None });
     }
@@ -1242,6 +1262,18 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         let hit = d.keys.iter().any(|k| if d.flag { s.bool(k) } else { s.num(k, 0.0).abs() > d.over });
         if hit {
             dropped.push(d.words.to_string());
+        }
+    }
+    // The taper lets down the pen's pressure, which only thins a line whose width follows the pressure: Coloring brush and Lineart (pressure
+    // on flow) keep their width in Procreate's pictures, and Teardrop Ink, Basic 01 (pressure on size) are thinner along the taper.
+    if !routes.iter().any(|r| r.from == "pressure" && r.to == "size") {
+        let mut empty = false;
+        if let Some(t) = raw.get_mut("taper").and_then(Value::as_object_mut) {
+            t.remove("pressure");
+            empty = t.get("size").and_then(Value::as_f64).unwrap_or(0.0) <= 0.01 && t.get("opacity").and_then(Value::as_f64).unwrap_or(0.0) <= 0.01;
+        }
+        if empty {
+            raw.remove("taper");
         }
     }
     raw.insert("dynamics".into(), Value::Array(routes.iter().map(Route::json).collect()));

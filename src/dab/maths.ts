@@ -28,6 +28,19 @@ export interface Taper {
   opacity: number;
   /** The same at the start of the line, when it differs (a Procreate taper fades the end it has a length for). Left out: the same as `opacity`. */
   startOpacity?: number;
+  /**
+   * How the taper climbs from its tip to full: the share of the way along, raised to this. Left out (1) it is a straight
+   * ramp. Under 1 the line fills out quickly and only the very tip is thin (Procreate's sharp tip shape); over 1 it stays
+   * thin for longer (its blunt tip shape).
+   */
+  shape?: number;
+  /** How the fade climbs: the loss of opacity at a point is `opacity` times (how far it is from full) to this power. Left out (1) it is a straight ramp; Procreate's own is 2.5, which keeps the fade light until near the tip. */
+  fade?: number;
+  /**
+   * 0 to 1: how much the pen's pressure is let down along the taper as well, so the line is thinner than the taper alone makes it
+   * (Procreate's own taper pressure: the width is multiplied by `1 - pressure + pressure x (how far along) ^ shape`). Left out: none.
+   */
+  pressure?: number;
 }
 export const TAPER_RANGE = { min: 0, max: 60 };
 export const DEFAULT_TAPER: Taper = { start: 4, end: 4, size: 1, opacity: 0 };
@@ -40,9 +53,15 @@ export function cleanTaper(raw: unknown): Taper | null {
   const t: Taper = { start: n(r.start, TAPER_RANGE.max, 0), end: n(r.end, TAPER_RANGE.max, 0), size: n(r.size, 1, 1), opacity: n(r.opacity, 1, 0) };
   const so = typeof r.startOpacity === 'number' && Number.isFinite(r.startOpacity) ? n(r.startOpacity, 1, t.opacity) : t.opacity;
   if (so !== t.opacity) t.startOpacity = so;
+  const sh = typeof r.shape === 'number' && Number.isFinite(r.shape) ? Math.round(Math.min(4, Math.max(0.05, r.shape)) * 1000) / 1000 : 1;
+  if (sh !== 1) t.shape = sh;
+  const fd = typeof r.fade === 'number' && Number.isFinite(r.fade) ? Math.round(Math.min(4, Math.max(1, r.fade)) * 1000) / 1000 : 1;
+  if (fd !== 1) t.fade = fd;
+  const pr = n(r.pressure, 1, 0);
+  if (pr > 0) t.pressure = pr;
   return (t.start > 0 || t.end > 0) && (t.size > 0 || t.opacity > 0) ? t : null;
 }
-export const sameTaper = (a: Taper | null | undefined, b: Taper | null | undefined): boolean => (!a || !b ? !a === !b : a.start === b.start && a.end === b.end && a.size === b.size && a.opacity === b.opacity && (a.startOpacity ?? a.opacity) === (b.startOpacity ?? b.opacity));
+export const sameTaper = (a: Taper | null | undefined, b: Taper | null | undefined): boolean => (!a || !b ? !a === !b : a.start === b.start && a.end === b.end && a.size === b.size && a.opacity === b.opacity && (a.startOpacity ?? a.opacity) === (b.startOpacity ?? b.opacity) && (a.shape ?? 1) === (b.shape ?? 1) && (a.fade ?? 1) === (b.fade ?? 1) && (a.pressure ?? 0) === (b.pressure ?? 0));
 
 /** True when the brush's paper stops paint that cannot reach a pit (see texture.ts), so faint paint is specks on the peaks. */
 export const gritty = (b: DabBrush): boolean => !!b.grain && b.grain.depth > 0 && !b.grain.thin;
@@ -50,7 +69,9 @@ export const gritty = (b: DabBrush): boolean => !!b.grain && b.grain.depth > 0 &
 /** How much of a dab's width and opacity is left `along` pixels into a taper `length` pixels long (the tip is at 0). */
 export function taperAt(t: Taper, along: number, length: number, opacity: number = t.opacity): { size: number; cap: number } {
   const k = length <= 0 ? 1 : Math.min(1, Math.max(0, along / length));
-  return { size: 1 - t.size * (1 - k), cap: 1 - opacity * (1 - k) };
+  const a = t.shape === undefined ? k : Math.pow(k, t.shape);
+  const press = t.pressure === undefined ? 1 : 1 - t.pressure + t.pressure * a;
+  return { size: (1 - t.size * (1 - a)) * press, cap: 1 - opacity * (t.fade === undefined ? 1 - a : Math.pow(1 - a, t.fade)) };
 }
 export const TIP_SHAPES: TipShape[] = ['round', 'square', 'picture'];
 

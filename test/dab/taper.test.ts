@@ -57,6 +57,41 @@ describe('taper: the numbers', () => {
   });
 });
 
+describe('taper: shape, fade and pressure (Procreate readings)', () => {
+  it('are left out of a plain taper and held in range when read back', () => {
+    expect(cleanTaper({ ...taper, shape: 1, fade: 1, pressure: 0 })).toEqual(taper);
+    expect(cleanTaper({ ...taper, shape: 0.475, fade: 2.5, pressure: 0.6 })).toEqual({ ...taper, shape: 0.475, fade: 2.5, pressure: 0.6 });
+    expect(cleanTaper({ ...taper, shape: 0, fade: 0.2, pressure: 9 })).toEqual({ ...taper, shape: 0.05, pressure: 1 });
+    expect(sameTaper(taper, { ...taper, shape: 0.5 })).toBe(false);
+    expect(sameTaper(taper, { ...taper, fade: 2.5 })).toBe(false);
+    expect(sameTaper(taper, { ...taper, pressure: 0.5 })).toBe(false);
+  });
+
+  it('a sharp shape fills out sooner and a blunt one later, tip and full still where they were', () => {
+    const sharp = { ...taper, shape: 0.5 };
+    const blunt = { ...taper, shape: 2 };
+    expect(taperAt(sharp, 0, 80).size).toBe(0);
+    expect(taperAt(sharp, 20, 80).size).toBeCloseTo(0.5);
+    expect(taperAt(blunt, 40, 80).size).toBeCloseTo(0.25);
+    expect(taperAt(sharp, 80, 80).size).toBe(1);
+    expect(taperAt(blunt, 80, 80).size).toBe(1);
+  });
+
+  it('the fade power keeps a moderate fade light until near the tip, and the whole fade at the tip', () => {
+    const f = { ...taper, size: 0.5, opacity: 1, fade: 2.5 };
+    expect(taperAt(f, 0, 80).cap).toBe(0);
+    expect(taperAt(f, 40, 80).cap).toBeCloseTo(1 - 0.5 ** 2.5);
+    expect(taperAt(f, 80, 80).cap).toBe(1);
+  });
+
+  it('pressure thins the width further along the taper and does nothing at full', () => {
+    const p = { ...taper, size: 0.5, pressure: 0.6 };
+    expect(taperAt(p, 0, 80).size).toBeCloseTo(0.5 * 0.4);
+    expect(taperAt(p, 40, 80).size).toBeCloseTo(0.75 * (0.4 + 0.6 * 0.5));
+    expect(taperAt(p, 80, 80).size).toBe(1);
+  });
+});
+
 describe('taper: the line', () => {
   it('thin at the start, full in the middle, thin at the end', () => {
     const px = draw({ taper });

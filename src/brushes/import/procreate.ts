@@ -106,10 +106,12 @@ export const previewScale = (width: number): number => PREVIEW_WIDTH / Math.max(
  * A taper's fade (`pencilTaperOpacity`) counts only for a taper whose size is under this: the thinning leaves a tip to
  * fade. At 1 it comes to a point (the 6B Pencil, Dry Ink 1: as dark at the tip as in the middle). At 0 there is no
  * thinning at all (Shenbot's Background: only the pressure fades it, which fits Procreate's picture to 0.05 rms
- * against 0.16 with the taper fading it as well). In between, the fade is `opacity x size`: Inking Pen, Inking Pen 1
- * and Dry Ink v2 (all 0.829) end grey and wide where a point would end solid and thin.
+ * against 0.16 with the taper fading it as well). In between the fade counts: Inking Pen, Inking Pen 1 and Dry Ink v2
+ * (all 0.829) end grey and wide where a point would end solid and thin.
  */
 const TAPER_FADE_MAX = 0.95;
+/** The power Procreate raises a taper's opacity loss to (spec: `pow(taperOpacity * (1 - amount ^ shape), 2.5)`). */
+const TAPER_FADE_POWER = 2.5;
 
 /**
  * How far Procreate's jitter throws a dab off the line, as a share of the brush width for a jitter of 1. Settled by
@@ -120,12 +122,26 @@ const JITTER_THROW = 0.19;
 /** How far a jitter throws a dab, as a share of the brush width: it grows faster than the slider does (see JITTER_THROW). */
 const throwOf = (jitter: number): number => JITTER_THROW * Math.pow(jitter, 1.5);
 
-/**
- * The smallest a brush comes in at. Some files ask for a size near nothing (Cat Thorne's Basic 01 asks for 0.0177 of
- * the slider, which is one pixel), and a one pixel brush draws a faint dotted thread rather than the stroke Procreate
- * shows. Since the size is a choice anyway, nothing arrives unusable.
- */
-const MIN_SIZE = 6;
+/** The smallest a brush comes in at: a hairline, one pixel across (1px, Line and Sketch brush are one or two pixel lines in Procreate). */
+const MIN_SIZE = 1;
+
+/** A round tip this soft or softer, with no paper, builds up dab by dab (see `softRound`). */
+const SOFT_ROUND_MAX = 0.5;
+/** How much of its paint a soft round brush lays along a run of dabs one tip wide (what the airbrush's picture peaks near). */
+const SOFT_BUILD = 0.99;
+/** Under this many pixels across a soft tip is a fine line, not a spray, and keeps its full strength (Line is 4 pixels and dark in Procreate's picture). */
+const SOFT_ROUND_MIN_SIZE = 12;
+
+/** How hard the edge is for Procreate's own round presets, which are not in the file (`Brush-Preset-Soft.png`). Settled against Procreate's pictures. */
+function presetHardness(shape: string): number | null {
+  const m = /^brush-preset-(.*?)(\.[a-z]+)?$/i.exec(shape);
+  if (!m) return null;
+  const table: Record<string, number> = { hard: 1, 'medium-hard': 0.75, medium: 0.5, soft: 0.25, 'ultra-soft': 0 };
+  return table[m[1].toLowerCase()] ?? null;
+}
+
+/** A stroke picture's line this many pixels across or less is a hairline, measured by its ink and not by how far it smears. */
+const HAIRLINE_RUN = 4;
 
 /** The built in blank grain Procreate names when a brush has no paper: nothing to catch on. */
 const BLANK_GRAIN = /blank/i;
@@ -300,6 +316,9 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
   budget.spend(w * h);
   if (w < 8 || h < 8) return null;
   const runs: number[] = [];
+  // How much ink each column holds, as pixels of full paint: a hairline shrunk into a small picture is only a faint smear a
+  // pixel or two wide, so its run overstates it, and this is the width it would have as a solid line.
+  const ink: number[] = [];
   for (let x = 0; x < w; x++) {
     let best = 0;
     let run = 0;
@@ -315,7 +334,12 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
     }
     // A brush that throws its dabs off the line draws a cloud: there the longest unbroken run is one speck, so the
     // whole reach of the cloud is measured instead, and the caller takes the throw back off it.
-    if (best > 0) runs.push(thrown ? last - first + 1 : best);
+    if (best > 0) {
+      runs.push(thrown ? last - first + 1 : best);
+      let sum = 0;
+      for (let y = 0; y < h; y++) sum += px[(y * w + x) * 4 + 3] / 255;
+      ink.push(sum);
+    }
   }
   if (runs.length < 8) return null;
   if (ran) {
@@ -328,7 +352,13 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
   // thicker than it is: there the middle column is the fair one, not the ninth of ten.
   const wide = runs[Math.floor(runs.length * (slanted ? 0.5 : 0.9))];
   // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is.
-  return wide > 0 && wide < h - 1 ? wide : null;
+  if (wide >= h - 1) return null;
+  // A line four pixels across or less is a hairline: measured by its ink, as the width it would have solid.
+  if (wide > 0 && wide <= HAIRLINE_RUN && !thrown) {
+    ink.sort((a, b) => a - b);
+    return Math.min(wide, Math.max(0.5, ink[Math.floor(ink.length * 0.9)]));
+  }
+  return wide > 0 ? wide : null;
 }
 
 // ---------------------------------------------------------------- one brush
@@ -430,6 +460,9 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   let hazy: ReturnType<typeof tipFrom> | null = null;
   let halo = 1;
   let tipSide = 1;
+  // A soft round tip with no paper (Procreate's Soft and Ultra-Soft presets): it builds up by its own falloff, a dab at a time.
+  let softRound = false;
+  let pictureStamp = false;
   if (pics.shape) {
     const t = shapeTip(pics.shape, inverted, budget);
     if (t.solid) {
@@ -438,6 +471,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     } else {
       raw.tip = 'picture';
       raw.picture = t.tip.stamp;
+      pictureStamp = true;
       // Procreate paints a tip without smoothing it down, so a tip that is a few specks (Graphite ink) keeps crisp black dots
       // where Frameling's smoothing made a soft grey haze: 56% of its ink pixels are fully dark in Procreate's picture, 40%
       // smoothed, 57% sampled as it is. A solid or soft shape looks the same either way, so only a speckled tip is switched.
@@ -464,6 +498,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     }, false, MAX_SOFT_STAMP);
     raw.tip = 'picture';
     raw.picture = tip.stamp;
+    pictureStamp = true;
     share = clamp(tip.size / Math.max(made.w, made.h), 0.02, 1);
     changed.push(`Its tip is one of Procreate's own built in shapes ("${named}"), which is not in the file, so ${made.what} of Frameling's own stood in for it.`);
   } else {
@@ -473,7 +508,11 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     const hasPaper = !!pics.grain || (!!s.str('bundledGrainPath') && !BLANK_GRAIN.test(s.str('bundledGrainPath') ?? '') && PAPER_STAND_INS.some((g) => g.words.test(s.str('bundledGrainPath') ?? '')));
     // A soft paper's brush is softer still: Background's edge is a blur in Procreate's picture, the pencils' a ragged line.
     const softPaper = !pics.grain && !!PAPER_STAND_INS.find((g) => g.words.test(s.str('bundledGrainPath') ?? ''))?.fibre;
-    raw.hardness = softPaper ? 0.3 : hasPaper ? 0.65 : 1;
+    const fromPaper = softPaper ? 0.3 : hasPaper ? 0.65 : 1;
+    // Procreate's own round presets (Soft, Ultra-Soft) are not in the file; a brush with a paper keeps the paper's edge.
+    const hardness = hasPaper ? fromPaper : presetHardness((s.str('bundledShapePath') ?? '').replace(/^.*[/\\]/, '')) ?? fromPaper;
+    raw.hardness = hardness;
+    softRound = !hasPaper && hardness <= SOFT_ROUND_MAX;
     const named = (s.str('bundledShapePath') ?? '').replace(/^.*[/\\]/, '').slice(0, 40);
     changed.push(`Its tip is one of Procreate's own built in shapes${named ? ` ("${named}")` : ''}, which is not in the file, so it came as a plain round tip.`);
   }
@@ -599,26 +638,42 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   const tEnd = clamp(s.num(`${pen}EndLength`, 0), 0, 1);
   // An older file (taper version 0) keeps one length that counts at both ends, whatever its start says: Velvet int,
   // Basic 01, the 6B Pencil and Dry Ink v2 all have a start of nearly nothing, and Procreate's pictures of all four
-  // grow from a point over the length their end gives.
+  // grow from a point over the length their end gives. (Tried the plain reading, a start of nearly nothing, at Procreate's own
+  // stroke: Basic 01 and Barely There began closer, but the 6B Pencil, Velvet int, Dry Ink v2 and the Inking Pens came out
+  // wider along the whole line than Procreate draws them, so the borrowed length stays.)
   const oneLength = s.num('taperVersion', 0) < 1 && s.num(`${pen}StartLength`, 0) < 0.02;
   const tStart = oneLength ? tEnd : clamp(s.num(`${pen}StartLength`, 0), 0, 1);
   const tSize = clamp(s.num(`${pen}Size`, 0), 0, 1);
   const tOpacity = clamp(s.num(`${pen}Opacity`, 0), 0, 1);
-  // The fade a taper asks for (see TAPER_FADE_MAX): as strong as the thinning, and only when there is a tip left to fade.
-  // Measured on the Inking Pens and Dry Ink v2 (size 0.829, a grey end), against the 6B Pencil and Dry Ink 1 (size 1,
-  // as dark at the tip as in the middle) and Shenbot's Background (size 0, its end is the pressure and nothing more).
-  const tFade = tSize > 0.01 && tSize < TAPER_FADE_MAX ? tOpacity * tSize : 0;
-  if ((tStart > 0.01 || tEnd > 0.01) && (tSize > 0.01 || tFade > 0.01)) {
+  // How far the opacity can move: from `minOpacity` up to `maxOpacity`. Detailing brush has both at 1, so its speed on opacity (full)
+  // has no room and does nothing, and Procreate's picture of it is solid black. (A range with some room is left alone: Background's
+  // pen fade, with a minimum of 13%, looks as Procreate's does at full.)
+  const opacityRange = clamp(s.num('maxOpacity', 1) - s.num('minOpacity', 0), 0, 1);
+  const opacityRoom = opacityRange >= 0.05;
+  const tShapeRaw = clamp(s.num(`${pen}Shape`, 0), -1, 1);
+  // How the taper climbs from its tip: Procreate raises the share of the way along to this power (a positive shape is a sharp tip,
+  // which fills out quickly; a negative one is a blunt tip, which stays thin for longer).
+  const tPower = tShapeRaw >= 0 ? 1 - 0.984375 * tShapeRaw : 1 / (1 + 0.6666666 * tShapeRaw);
+  // How much of the pen's pressure the taper lets down as well (the line is thinner along the taper than its size alone makes it).
+  // Only for an older (version 0) file: Teardrop Ink, Basic 01 and Velvet int (0.6) come out as thin as Procreate's pictures with it,
+  // while the newer files that carry a full 1 (Smudge brush, Dry Ink 1) came out pinched at the ends, where Procreate's are cones.
+  const tPressure = s.num('taperVersion', 0) < 1 ? clamp(s.num('taperPressure', 0), 0, 1) : 0;
+  // The fade: Procreate takes the opacity off by `(asked for x how far from full)` to the power 2.5, so a moderate fade is light until near
+  // the tip (0.5 is 18% at the very tip). It counts only where there is a tip left to fade (see TAPER_FADE_MAX: the 6B Pencil and Dry Ink 1,
+  // size 1, are as dark at the tip as in the middle; Shenbot's Background, size 0, has only the pressure) and only as far as the opacity
+  // range allows (Coloring brush keeps 79% at the least). `opacity` is the loss at the tip and `fade` the power.
+  const tFade = tSize > 0.01 && tSize < TAPER_FADE_MAX ? Math.pow(tOpacity, TAPER_FADE_POWER) * opacityRange : 0;
+  if ((tStart > 0.01 || tEnd > 0.01) && (tSize > 0.01 || tFade > 0.01 || tPressure > 0.02)) {
     const size = raw.size as number;
-    // The fade belongs to the end the file gives a length for: a start taper that was only borrowed from the end
-    // (`oneLength` above, Dry Ink v2's start is 0 in its file) does not fade. Dry Ink v2's picture is solid where it
-    // starts and grey where it ends.
     raw.taper = {
       start: tStart > 0.01 ? (tStart * TAPER_PIXELS) / size : 0,
       end: tEnd > 0.01 ? (tEnd * TAPER_PIXELS) / size : 0,
       size: tSize,
       opacity: tFade,
       ...(oneLength && tFade > 0.01 ? { startOpacity: 0 } : {}),
+      ...(Math.abs(tPower - 1) > 0.01 ? { shape: tPower } : {}),
+      ...(tFade > 0.01 ? { fade: TAPER_FADE_POWER } : {}),
+      ...(tPressure > 0.02 ? { pressure: tPressure } : {}),
     };
     changed.push("Its taper came across: the line thins to a point at each end. The end is drawn when you lift the pen. How long a taper is was measured off Procreate's own pictures, at the size the brush came in at.");
     if (tFade > 0.01) changed.push(`Its taper also fades the line toward its tip (${pct(tFade)}), as Procreate's pictures of brushes like it do. How strongly was measured on only a few brushes.`);
@@ -651,7 +706,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       const key = tg.words.map((w) => `dynamics${src.word}${w}`).find((k) => s.has(k));
       if (!key) continue;
       const v = s.num(key, 0);
-      const amount = Math.abs(v);
+      const amount = tg.to === 'opacity' && !opacityRoom ? 0 : Math.abs(v);
       if (amount < 0.02) continue;
       // Procreate's speed runs the other way from its pressure: a positive number thins or fades the line as the hand
       // goes faster, so a slow hand draws at full strength.
@@ -671,7 +726,19 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // pens that carry it (Base color, Pressure Round, Coloring), which Procreate draws solid. As flow they stay solid, as
   // Procreate's are, which is how ProCraft and ToonCraft read it.
   const pressure2 = s.num('dynamicsPressureOpacityTransfer', 0);
-  if (Math.abs(pressure2) >= 0.02) {
+  // A soft round tip, or a picture tip (a fluff) whose only pen control is transfer, lays each dab thin, so the stroke builds up to a bell
+  // across the line (Procreate's airbrush peaks at about 0.85 and has no flat top) instead of saturating: the share of paint a dab leaves
+  // is what makes a whole run of them lay `SOFT_BUILD` of it.
+  const onlyTransfer = routes.length === 0 && Math.abs(s.num('dynamicsJitterSize', 0)) < 0.02 && Math.abs(s.num('dynamicsJitterOpacity', 0)) < 0.02;
+  const bigEnough = (raw.size as number) >= SOFT_ROUND_MIN_SIZE;
+  const builds = (softRound && bigEnough) || (pictureStamp && pressure2 >= 0.5 && onlyTransfer && bigEnough);
+  if (builds) raw.flow = clamp(1 - Math.pow(1 - SOFT_BUILD, raw.spacing as number), 0.05, 1);
+  if (builds) {
+    if (pressure2 >= 0.02 && routes.length < MAX_ROUTES) {
+      routes.push({ from: 'pressure', to: 'flow', amount: Math.min(1, pressure2), invert: false });
+      used.push('pressure on flow');
+    }
+  } else if (Math.abs(pressure2) >= 0.02) {
     if (routes.length >= MAX_ROUTES) dropped.push(`Its second pressure control (flow): Frameling holds at most ${MAX_ROUTES} pen controls.`);
     else {
       routes.push({ from: 'pressure', to: 'flow', amount: Math.min(1, Math.abs(pressure2)), invert: pressure2 < 0 });
@@ -679,11 +746,18 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     }
   }
   raw.dynamics = routes;
+  // The taper lets down the pen's pressure, which only thins a line whose width follows the pressure: Coloring brush and Lineart (pressure
+  // on flow) keep their width in Procreate's pictures, and Teardrop Ink, Basic 01 (pressure on size) are thinner along the taper.
+  const taper = raw.taper as { pressure?: number; size: number; opacity: number } | undefined;
+  if (taper?.pressure !== undefined && !routes.some((r) => r.from === 'pressure' && r.to === 'size')) {
+    delete taper.pressure;
+    if (taper.size <= 0.01 && taper.opacity <= 0.01) delete raw.taper;
+  }
   if (used.length)
     changed.push(`Its pen controls (${used.slice(0, 6).join(', ')}${used.length > 6 ? ', and more' : ''}) are read by their names only: they have not been checked against Procreate, so they may feel different.`);
   const jSize = Math.abs(s.num('dynamicsJitterSize', 0));
   if (jSize >= 0.02) raw.sizeJitter = Math.min(1, jSize);
-  const jOpacity = Math.abs(s.num('dynamicsJitterOpacity', 0));
+  const jOpacity = opacityRoom ? Math.abs(s.num('dynamicsJitterOpacity', 0)) : 0;
   if (jOpacity >= 0.02 && routes.length < MAX_ROUTES) {
     routes.push({ from: 'random', to: fade, amount: Math.min(1, jOpacity), invert: false });
   }
