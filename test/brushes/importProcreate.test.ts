@@ -807,16 +807,17 @@ describe('settings, built to the layout', () => {
       const b = one(brush(main, sub({ paintSize: 0.2, maxSize: 1, plotSpacing: 0.25, plotJitter: 0.5, shapeScatter: 0.3 })));
       const l = b.dab.dual?.laid;
       expect(l).toBeDefined();
-      // A plain disc tip is a round tip; half the first brush's size; spacing counted in what shows of the tip (a disc fills 70% of its picture).
+      // A plain disc tip is a round tip; its picture drawn as big as the first's whatever the second brush's own paintSize says;
+      // spacing counted in what shows of the tip (a disc fills 70% of its picture).
       expect(l?.tip).toBe('round');
-      expect(l?.size).toBeCloseTo(0.5, 1);
+      expect(l?.size).toBeCloseTo(1, 1);
       expect(l?.spacing).toBeGreaterThan(0.3);
       expect(l?.spacing).toBeLessThan(0.45);
       expect(l?.scatter).toBeGreaterThan(0);
       expect(l?.angleJitter).toBeCloseTo(0.3, 2);
       const said = b.changed.join(' | ');
       expect(said).toMatch(/dual brush \(a second brush the first is painted through\) came as a second round tip/);
-      expect(said).toMatch(/have not been checked against Procreate/);
+      expect(said).toMatch(/as big as the first's/);
       expect(b.dropped.join(' ')).not.toMatch(/dual/);
     });
 
@@ -845,11 +846,11 @@ describe('settings, built to the layout', () => {
       expect(five.spacing).toBeCloseTo(one1.spacing / 5, 1);
     });
 
-    it('a plain disc far wider than the first brush lets all of it through, so it is left out and says so', () => {
-      const b = one(brush(main, sub({ paintSize: 0.9, maxSize: 1 })));
-      expect(b.dab.dual).toBeNull();
-      expect(b.changed.join(' ')).toMatch(/lets all of it through/);
-      expect(b.dropped.join(' ')).not.toMatch(/dual/);
+    it('the second brush\'s own paintSize is only where its slider was left: it does not change the width', () => {
+      const small = one(brush(main, sub({ paintSize: 0.01, maxSize: 1 }))).dab.dual?.laid;
+      const big = one(brush(main, sub({ paintSize: 0.9, maxSize: 1 }))).dab.dual?.laid;
+      expect(small?.size).toBeCloseTo(1, 1);
+      expect(big?.size).toBeCloseTo(1, 1);
     });
 
     it('with no size of its own to go by, the two are taken as the same width', () => {
@@ -857,13 +858,15 @@ describe('settings, built to the layout', () => {
       expect(l?.size).toBeCloseTo(1, 1);
     });
 
-    it('a blend mode other than the plain one is named, and the mask is laid all the same', () => {
+    it('a blend mode other than the plain one is kept on the laid tip and named', () => {
       const ten = one(brush({ ...main, dualBlendMode: 10 }, sub({ paintSize: 0.2 })));
-      expect(ten.dab.dual?.laid).toBeDefined();
+      expect(ten.dab.dual?.laid?.blend).toBe(10);
       expect(ten.changed.join(' ')).toMatch(/combined in Colour burn mode/);
-      expect(ten.changed.join(' ')).toMatch(/only as a mask/);
-      const zero = one(brush({ ...main, dualBlendMode: 0 }, sub({ paintSize: 0.2 })));
-      expect(zero.changed.join(' ')).not.toMatch(/combined in/);
+      for (const plain of [0, 1, 3]) {
+        const b = one(brush({ ...main, dualBlendMode: plain }, sub({ paintSize: 0.2 })));
+        expect(b.dab.dual?.laid).not.toHaveProperty('blend');
+        expect(b.changed.join(' ')).not.toMatch(/combined in/);
+      }
     });
 
     it('a second brush that is not readable costs only the dual brush', () => {
@@ -927,11 +930,13 @@ describe('settings, built to the layout', () => {
     });
 
     it('its second brush is laid in a real stroke: paint stays near the line', () => {
-      const b = one(brush({ paintSize: 0.3, maxSize: 1, plotSpacing: 0.1 }, sub({ paintSize: 0.1, maxSize: 1, plotSpacing: 0.05 })));
-      expect(b.dab.dual?.laid).toBeDefined();
+      const imported = one(brush({ paintSize: 0.3, maxSize: 1, plotSpacing: 0.1 }, sub({ paintSize: 0.1, maxSize: 1, plotSpacing: 0.05 })));
+      expect(imported.dab.dual?.laid).toBeDefined();
+      // A second brush a third as wide as the first (the import draws it as wide as the first), so paint stays near the line.
+      const b: typeof imported = { ...imported, dab: { ...imported.dab, dual: { ...imported.dab.dual!, laid: { ...imported.dab.dual!.laid!, size: 0.3 } } } };
       const W = 200;
       const H = 140;
-      const run = (dab: typeof b.dab): number => {
+      const run = (dab: typeof imported.dab): number => {
         const px = new Uint8ClampedArray(W * H * 4).fill(255);
         const s = new DabStroke(bufferSurface(px, W, H), { brush: { ...dab, size: 40, dynamics: [], taper: null }, color: [0, 0, 0, 255], edge: 'smooth', seed: 3 });
         for (let i = 0; i <= 10; i++) s.moveTo({ x: 30 + i * 14, y: 70 }, 40, 1);
@@ -977,6 +982,13 @@ describe('settings, built to the layout', () => {
     expect(shallow.dab.grain).toBe(null);
     expect(shallow.changed.join(' ')).toMatch(/only 16% deep/);
     expect(one(brush({ grainDepth: 0.3 }, { 'Grain.png': grainPng })).dab.grain).toMatchObject({ depth: 0.3 });
+    // A blend other than Multiply, Height and Linear height is kept as Procreate's number (Subtract and Linear burn make crisp dots).
+    const rise = (n: number) => one(brush({ grainBlendMode: n }, { 'Grain.png': grainPng })).dab.grain?.rise;
+    expect(rise(7)).toBe(7);
+    expect(rise(8)).toBe(8);
+    expect(rise(27)).toBe('height');
+    expect(rise(28)).toBe('linear');
+    expect(rise(1)).toBeUndefined();
     // It keeps up to the whole tile, 256 across, so its fine tooth survives.
     const fine = new Uint8ClampedArray(512 * 512 * 4);
     for (let i = 0; i < 512 * 512; i++) fine.set([(i * 97) % 256, (i * 97) % 256, (i * 97) % 256, 255], i * 4);

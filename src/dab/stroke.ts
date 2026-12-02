@@ -16,6 +16,7 @@ import { shiftColour, mixRgb, pickUp, type Rgb } from './colour';
 import { touchesColour } from './dynamics';
 import { cleanDab, DabPath, gritty, makeRng, mirrorDabs, samplerFor, snapAxis, taperAt, type Dab, type DabBrush, type Sampler, type Sense } from './maths';
 import { LAID_MAX_PIXELS } from './dualLaid';
+import { blendChannel } from './pblend';
 import { dualAt, dualTile, grainCut, grainIsSmooth, grainTile, placeTilePx, riseCut, tileMips, tileSide, type GrainPlace } from './texture';
 import { TILE, type PaperKind } from '../dry/paper';
 
@@ -136,7 +137,7 @@ export class DabStroke {
   private readonly grainSide: number;
   private readonly grainMoving: boolean;
   private readonly grainThin: boolean;
-  private readonly grainRise: 'height' | 'linear' | null;
+  private readonly grainRise: 'height' | 'linear' | number | null;
   private readonly grainHold: number;
   private readonly dual: Uint8Array | null;
   private readonly dualOx: number;
@@ -146,6 +147,12 @@ export class DabStroke {
   private readonly laidBrush: DabBrush | null;
   private readonly laidShare: number;
   private readonly maskTiles: (Float32Array | undefined)[] | null;
+  /**
+   * How the second stroke combines with the paint (`LaidTip.blend`). Anything but the plain cap (1) puts a second half in each of the
+   * stroke's tiles: the paint amount before the blend, which the blend is worked out from.
+   */
+  private readonly dualBlend: number;
+  private readonly tileLen: number;
   private gOx = 0;
   private gOy = 0;
   // Procreate's way of laying a grain picture (`Grain.place`): per dab, how many picture pixels one page pixel covers, and where the picture starts.
@@ -190,6 +197,8 @@ export class DabStroke {
     this.across = Math.ceil(this.w / TS);
     this.tiles = new Array(this.across * Math.ceil(this.h / TS));
     this.maskTiles = p.brush.dual?.laid ? new Array(this.tiles.length) : null;
+    this.dualBlend = p.brush.dual?.laid?.blend ?? 1;
+    this.tileLen = this.dualBlend !== 1 ? 2 * TS * TS : TS * TS;
     this.crisp = p.edge === 'crisp';
     this.mixTiles = p.brush.wet > 0 && !p.pick && !(p.brush.tip === 'picture' && p.brush.picture?.keep) ? new Array(this.tiles.length) : null;
     this.blend = p.brush.blend;
@@ -234,7 +243,7 @@ export class DabStroke {
   }
 
   /** Adds this much paint to a pixel (up to the opacity) and repaints it when its look changed. */
-  private touch(x: number, y: number, add: number, cell: Uint8Array, ceiling = 1, edge = false): void {
+  private touch(x: number, y: number, add: number, cell: Uint8Array, ceiling = 1, edge = false, second = -1): void {
     // `ceiling` already holds the dab's own opacity when a pen control drives it (see stampAt).
     if (this.wrapEdges) {
       x = wrap(x, this.w);
@@ -247,7 +256,7 @@ export class DabStroke {
       this.tileRun[ti] = this.runNo;
       this.runs[this.runs.length - 1]?.saved.set(ti, t ? t.slice() : null);
     }
-    if (!t) t = this.tiles[ti] = new Float32Array(TS * TS);
+    if (!t) t = this.tiles[ti] = new Float32Array(this.tileLen);
     const i = (y & MASK) * TS + (x & MASK);
     const have = t[i];
     // A paper that stays put holds the stroke back, not each dab: once a valley has taken all the paint the paper lets
@@ -255,11 +264,22 @@ export class DabStroke {
     // when its dabs sit a twentieth of a width apart. A paper that moves finds fresh ground for every dab, so it holds
     // nothing back across the stroke.
     const cap = this.p.brush.opacity * ceiling;
-    if (have >= cap) return;
-    // On the anti-aliasing ramp of a hard tip the stroke keeps the widest coverage instead of piling dabs up: a line of
-    // dabs a hundredth of a width apart would otherwise turn the ramp into a hard, stair-stepped edge.
-    let next = edge ? Math.max(have, add) : have + add * (1 - have);
-    if (next > cap) next = cap;
+    let next: number;
+    if (second >= 0) {
+      // The paint piles up as it would on its own (the second half of the tile), and the second stroke is then blended with the
+      // result: what shows is the blend, so it can rise as the second stroke grows over a pixel the first has finished with.
+      const raw = t[TS * TS + i];
+      let up = edge ? Math.max(raw, add) : raw + add * (1 - raw);
+      if (up > cap) up = cap;
+      if (up > raw) t[TS * TS + i] = up;
+      next = Math.min(cap, blendChannel(this.dualBlend, Math.max(up, raw), second));
+    } else {
+      if (have >= cap) return;
+      // On the anti-aliasing ramp of a hard tip the stroke keeps the widest coverage instead of piling dabs up: a line of
+      // dabs a hundredth of a width apart would otherwise turn the ramp into a hard, stair-stepped edge.
+      next = edge ? Math.max(have, add) : have + add * (1 - have);
+      if (next > cap) next = cap;
+    }
     if (next <= have) return;
     t[i] = next;
     let s = next;
@@ -424,7 +444,8 @@ export class DabStroke {
             height = grain[sy * gside + sx] / 255;
           }
           if (rise !== null) {
-            add = riseCut(add, height, depth, rise);
+            // A blend by number works on the tip's own shape (`c`) before the dab's flow takes its share.
+            add = typeof rise === 'number' ? riseCut(c, height, depth, rise) * d.flow : riseCut(add, height, depth, rise);
             if (add <= 0) continue;
           } else if (thin) {
             // A paper that thins: every dab leaves a share of its paint wherever it lands, so a light touch is an
@@ -439,13 +460,16 @@ export class DabStroke {
             if (!this.grainMoving) ceiling = dabCap * (1 - hold * (1 - height));
           }
         }
+        let second = -1;
         if (mask !== null) {
-          // The second brush's stroke is a mask on the whole stroke: the pixel can only get as much paint as the mask lets through.
           const m = this.maskAt(x, y);
-          if (m <= 0) continue;
-          ceiling *= m;
+          if (this.dualBlend === 1) {
+            // The second brush's stroke is a mask on the whole stroke: the pixel can only get as much paint as the mask lets through.
+            if (m <= 0) continue;
+            ceiling *= m;
+          } else second = m;
         }
-        this.touch(x, y, add, cell, ceiling, hardEdge && c < 1 && grain === null);
+        this.touch(x, y, add, cell, ceiling, hardEdge && c < 1 && grain === null, second);
       }
     }
   }
@@ -572,7 +596,7 @@ export class DabStroke {
       for (const [ti, kept] of runs[j].saved) {
         const now = this.tiles[ti];
         if (now && !was.has(ti)) was.set(ti, now);
-        this.tiles[ti] = kept ? kept.slice() : new Float32Array(TS * TS);
+        this.tiles[ti] = kept ? kept.slice() : new Float32Array(this.tileLen);
       }
     const grit = gritty(this.p.brush);
     const again: Dab[] = [];

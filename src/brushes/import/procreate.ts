@@ -853,7 +853,14 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
           // Barely There's own picture (0.16) found it fixed to the canvas too, as the rolling brushes were.
           moving: false,
           thin: true,
-          ...(s.num('grainBlendMode', 1) === 27 ? { rise: 'height' as const } : s.num('grainBlendMode', 1) === 28 ? { rise: 'linear' as const } : {}),
+          ...(s.num('grainBlendMode', 1) === 27
+            ? { rise: 'height' as const }
+            : s.num('grainBlendMode', 1) === 28
+              ? { rise: 'linear' as const }
+              : s.num('grainBlendMode', 1) > 1 && s.num('grainBlendMode', 1) < 27
+                ? // Any other blend of the paint with the picture, by Procreate's number (Multiply is the plain default).
+                  { rise: Math.round(s.num('grainBlendMode', 1)) }
+                : {}),
           // A moving grain (Procreate's default) is laid through each dab by its own rules: see `placeTilePx`. A texturized grain is a paper under the page, which is what the rest of this reading is.
           ...(s.num('textureApplication', 0) === 0
             ? { place: { scale: clamp(s.num('textureScale', 1), 0.03125, 16), zoom: clamp(s.num('textureZoom', 0), 0, 1), drift: clamp(s.num('textureMovement', 1), 0, 1), crisp: !s.bool('textureFilter'), jitter: s.bool('textureOffsetJitter'), turn: clamp(s.num('textureRotation', 0), -1, 1) } }
@@ -952,6 +959,7 @@ function isDisc(st: { w: number; h: number; cells: number[] }): boolean {
 function laidFromSub(main: Settings, pics: Pictures, mainShare: number, mainScatter: number, budget: Budget): { laid: LaidTip | null; changed: string[]; dropped: string[] } {
   const changed: string[] = [];
   const dropped: string[] = [];
+  const mode = Math.round(main.num('dualBlendMode', 0));
   const none = (why: string): { laid: null; changed: string[]; dropped: string[] } => ({ laid: null, changed, dropped: [...dropped, `Its dual brush (a second brush the first is painted through): ${why}`] });
   if (pics.subProblem) return none(pics.subProblem);
   if (!pics.subArchive) return none('Frameling could not find its settings.');
@@ -982,9 +990,12 @@ function laidFromSub(main: Settings, pics: Pictures, mainShare: number, mainScat
       return none(e.message);
     }
   } else changed.push("The second brush's tip is one of Procreate's own built in shapes, which is not in the file, so it came as a plain round one.");
-  // How wide it is against the first brush: their own sizes against each other, and how much of its picture each tip shows.
-  const own = (x: Settings): number => x.num('paintSize', 0) * x.num('maxSize', 1);
-  const ratio = own(main) > 0 && own(sub) > 0 ? (own(sub) / own(main)) * (share / Math.max(0.02, mainShare)) : 1;
+  // How wide it is against the first brush. Both are drawn from one slider, and the spec has each between its own smallest and biggest
+  // size, which puts Graphite ink's second brush at 0.79 of the first and The Eraser's at 0.58: the strokes then come out 7% and 14%
+  // narrower than Procreate's pictures, where a second tip as big as the first's (the same picture box, so the same size whatever is
+  // drawn in it) comes out the same width and with the same amount of ink. The second brush's own `paintSize` is only where its
+  // slider was left, and is not read.
+  const ratio = share / Math.max(0.02, mainShare);
   const size = clamp(ratio, LAID_SIZE.min, LAID_SIZE.max);
   const count = stampCount(sub.num('shapeCount', 0));
   const spacing = clamp(sub.num('plotSpacing', 0.1) / count / share, LAID_SPACING.min, LAID_SPACING.max);
@@ -1000,20 +1011,19 @@ function laidFromSub(main: Settings, pics: Pictures, mainShare: number, mainScat
     scatter: Math.round(scatter * 1000) / 1000,
     angleJitter: Math.round(turn * 1000) / 1000,
     follow: sub.num('shapeRotation', 0) >= 0.5,
+    // Procreate works the first brush's paint out on its own and then blends it with the second brush's stroke, in the mode the file names.
+    ...(mode >= 2 && mode <= 26 && mode !== 3 ? { blend: mode } : {}),
   };
-  const mode = Math.round(main.num('dualBlendMode', 0));
-  const modeNote = `Its dual brush asks to be combined in ${BLEND_NAMES[mode] ? `${BLEND_NAMES[mode].term} mode` : `blend mode number ${mode}`}. Frameling lays a dual brush only as a mask (Multiply), so Procreate may combine the two differently.`;
+  const modeNote = mode >= 2 && mode <= 26 && mode !== 3 ? `The two are combined in ${BLEND_NAMES[mode] ? `${BLEND_NAMES[mode].term} mode` : `blend mode number ${mode}`}, the way Procreate does it: the first brush's paint is worked out on its own, then blended with the second brush's stroke.` : '';
   // A plain disc or square at least twice as wide as everything the first brush lays across the line lets all of it
   // through (Graphite ink's is eight times as wide): drawing it would only cost time.
   if ((tip === 'round' || tip === 'square') && laid.roundness >= 0.9 && ratio >= 2 * (1 + 2 * mainScatter)) {
     changed.push(`Its dual brush (a second brush the first is painted through) is a plain ${tip === 'square' ? 'square' : 'disc'} ${Math.round(ratio * 100)}% as wide as the first, wider than all of what the first paints, so it lets all of it through and Frameling left it out. That size comparison has not been checked against Procreate.`);
-    if (mode !== 0) changed.push(modeNote);
     return { laid: null, changed, dropped };
   }
   changed.push(
-    `Its dual brush (a second brush the first is painted through) came as a second ${tip === 'picture' ? 'tip picture' : tip === 'square' ? 'square' : 'round'} tip laid along the line on its own spacing, ${Math.round(laid.size * 100)}% as wide as the first, and the first only paints where it has been. Its size against the first, and the way the two are combined, have not been checked against Procreate.`,
+    `Its dual brush (a second brush the first is painted through) came as a second ${tip === 'picture' ? 'tip picture' : tip === 'square' ? 'square' : 'round'} tip laid along the line on its own spacing, ${Math.round(laid.size * 100)}% as wide as the first (its tip picture drawn as big as the first's), and the first only paints where it has been.${modeNote ? ` ${modeNote}` : ''}`,
   );
-  if (mode !== 0) changed.push(modeNote);
   if (ratio !== size) changed.push(`Its dual brush came out ${Math.round(ratio * 100)}% as wide as the first, more than Frameling goes, so it came at ${Math.round(size * 100)}%.`);
   return { laid, changed, dropped };
 }

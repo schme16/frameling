@@ -68,6 +68,8 @@ pub struct GrainPlace {
 pub enum Rise {
     Height,
     Linear,
+    /// Any other Procreate blend of the paint with the grain (`pblend::blend_channel`), by its number.
+    Mode(u8),
 }
 
 fn clean_place(raw: Option<&Value>) -> Option<GrainPlace> {
@@ -120,6 +122,8 @@ pub fn rise_cut(add: f64, g: f64, depth: f64, rise: Rise) -> f64 {
     let v = match rise {
         Rise::Height => s - g,
         Rise::Linear => (s * (1.0 - g)).max((s - g).clamp(0.0, 1.0)),
+        // Procreate's own: the paint mixes toward its blend with the grain by the grain's depth.
+        Rise::Mode(m) => return add + (crate::pblend::blend_channel(m as i64, add, g) - add) * depth,
     };
     v.clamp(0.0, 1.0)
 }
@@ -139,6 +143,9 @@ pub struct LaidTip {
     /// Lay the second brush afresh through each dab of the first (Procreate's way: every dab is speckled its own way, so where dabs
     /// pile up the line fills in and only its fringe stays speckled), not once as a mask over the whole line.
     pub each: bool,
+    /// How the second stroke combines with the first's paint (Procreate's blend number): 1, the default, caps the paint at what the
+    /// second stroke holds; any other number blends the paint's amount with it (`pblend::blend_channel`; 10 is Color Burn).
+    pub blend: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,7 +194,7 @@ pub fn clean_grain(raw: Option<&Value>) -> Option<Grain> {
             _ => None,
         },
         place: if picture_ok { clean_place(r.get("place")) } else { None },
-        rise: if picture_ok { match r.get("rise").and_then(Value::as_str) { Some("height") => Some(Rise::Height), Some("linear") => Some(Rise::Linear), _ => None } } else { None },
+        rise: if picture_ok { match r.get("rise") { Some(Value::String(t)) if t == "height" => Some(Rise::Height), Some(Value::String(t)) if t == "linear" => Some(Rise::Linear), Some(Value::Number(n)) => n.as_u64().filter(|m| (2..=26).contains(m)).map(|m| Rise::Mode(m as u8)), _ => None } } else { None },
     })
 }
 
@@ -213,6 +220,7 @@ pub fn clean_laid(raw: Option<&Value>) -> Option<LaidTip> {
         angle_jitter: r3(num(r.get("angleJitter"), 0.0, 1.0, 0.0)),
         follow: r.get("follow").and_then(Value::as_bool) == Some(true),
         each: r.get("each").and_then(Value::as_bool) == Some(true),
+        blend: match r.get("blend").and_then(Value::as_u64) { Some(m) if (2..=26).contains(&m) && m != 3 => m as u8, _ => 1 },
     })
 }
 
@@ -462,4 +470,22 @@ pub fn dual_tile(d: &Dual) -> Arc<Vec<u8>> {
         }
         t
     })
+}
+
+#[cfg(test)]
+mod rise_tests {
+    use super::*;
+
+    #[test]
+    fn a_blend_by_number_mixes_the_paint_toward_its_blend_with_the_picture() {
+        // Subtract (7) at full depth: a light spot takes the paint away, a dark one lets it stay.
+        assert!((rise_cut(1.0, 0.25, 1.0, Rise::Mode(7)) - 0.75).abs() < 1e-12);
+        assert_eq!(rise_cut(1.0, 1.0, 1.0, Rise::Mode(7)), 0.0);
+        // Half depth goes half the way.
+        assert!((rise_cut(1.0, 0.5, 0.5, Rise::Mode(7)) - 0.75).abs() < 1e-12);
+        // Linear burn (8): paint plus picture, less one.
+        assert!((rise_cut(0.8, 0.5, 1.0, Rise::Mode(8)) - 0.3).abs() < 1e-12);
+        // Zero depth leaves the paint alone.
+        assert_eq!(rise_cut(0.6, 0.1, 0.0, Rise::Mode(8)), 0.6);
+    }
 }

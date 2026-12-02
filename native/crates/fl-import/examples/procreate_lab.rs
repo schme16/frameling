@@ -91,17 +91,20 @@ fn main() {
         let mut p = DabParams::new(brush, [20, 20, 20, 255], EdgeMode::Smooth);
         p.seed = Some(7.0);
         let mut stroke = DabStroke::new(BufferSurface::new(vec![0; bw * bh * 4], bw, bh), p);
+        // `SPEED` is the pen's speed 0 to 1 the whole stroke (Procreate's own thumbnail stroke is about 0.975); the first point is still.
+        let speed = std::env::var("SPEED").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.1);
+        let speed_first = std::env::var("SPEED").is_ok();
         let mut prev: Option<[f64; 3]> = None;
         for q in &pts {
             if let Some(pr) = prev {
                 let n = ((q[0] - pr[0]).hypot(q[1] - pr[1]) / 1.5).ceil().max(1.0) as usize;
                 for k in 1..=n {
                     let f = k as f64 / n as f64;
-                    let sense = Sense { pressure: Some(pr[2] + (q[2] - pr[2]) * f), speed: Some(0.1), ..Sense::default() };
+                    let sense = Sense { pressure: Some(pr[2] + (q[2] - pr[2]) * f), speed: Some(speed), ..Sense::default() };
                     stroke.move_to(Pt { x: pr[0] + (q[0] - pr[0]) * f, y: pr[1] + (q[1] - pr[1]) * f }, size, flow, &sense);
                 }
             } else {
-                let sense = Sense { pressure: Some(q[2]), speed: Some(0.1), ..Sense::default() };
+                let sense = Sense { pressure: Some(q[2]), speed: Some(if speed_first { 0.0 } else { 0.1 }), ..Sense::default() };
                 stroke.move_to(Pt { x: q[0], y: q[1] }, size, flow, &sense);
             }
             prev = Some(*q);

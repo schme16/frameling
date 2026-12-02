@@ -6,6 +6,7 @@
  */
 import { isPaper, paperTile, TILE, type PaperKind } from '../dry/paper';
 import { cleanLaid, sameLaid, type LaidTip } from './dualLaid';
+import { blendChannel } from './pblend';
 import { cleanPicture, dualPictureScale, dualTileFromPicture, grainTileFromPicture, samePicture, scaleTile, type TexturePicture } from './texturePicture';
 
 /** A paper the paint catches on. */
@@ -49,9 +50,11 @@ export interface Grain {
    * Procreate's Height blends (blend numbers 27 and 28), for a brush read from one of its files: the picture does not thin the
    * paint, it is a level the paint has to rise above. `height` leaves what is left of twelve times the dab's paint (times the
    * depth) once the picture's grey is taken off, so a solid middle stays solid and only the soft edge shows the grain, with the
-   * dark parts of the picture letting paint through first. `linear` is the softer of the two. Left out: the paper thins the paint.
+   * dark parts of the picture letting paint through first. `linear` is the softer of the two. Any other Procreate blend number (2 to 26)
+   * mixes the dab's paint toward its blend with the picture (`blendChannel`) by the depth: Subtract and Linear burn make crisp dots.
+   * Left out: the paper thins the paint.
    */
-  rise?: 'height' | 'linear';
+  rise?: 'height' | 'linear' | number;
 }
 
 /** How a Procreate grain picture sits under each dab. The numbers are Procreate's own (`textureScale`, `textureZoom`, `textureMovement`). */
@@ -87,7 +90,7 @@ export interface Dual {
   scale?: number;
   /**
    * A second brush laid along the stroke on its own spacing, instead of a field of dots: the first brush only paints where
-   * this one's stroke is (its paint is multiplied by it). Set, `tip`, `size`, `density`, `picture` and `cut` do not count.
+   * this one's stroke is (its paint is multiplied by it, or blended with it by `blend`). Set, `tip`, `size`, `density`, `picture` and `cut` do not count.
    */
   laid?: LaidTip;
 }
@@ -117,7 +120,7 @@ export function cleanGrain(raw: unknown): Grain | null {
     moving: r.moving === true,
     ...(r.smooth === true ? { smooth: true } : {}),
     ...(r.thin === true ? { thin: true } : {}),
-    ...(picture && (r.rise === 'height' || r.rise === 'linear') ? { rise: r.rise } : {}),
+    ...(picture && (r.rise === 'height' || r.rise === 'linear' || (typeof r.rise === 'number' && Number.isInteger(r.rise) && r.rise >= 2 && r.rise <= 26)) ? { rise: r.rise } : {}),
     ...(picture && cleanPlace(r.place) ? { place: cleanPlace(r.place)! } : {}),
     ...(typeof r.hold === 'number' && Number.isFinite(r.hold) && r.hold < 1 ? { hold: r3(Math.max(0, r.hold)) } : {}),
   };
@@ -287,7 +290,9 @@ export function tileMips(tile: Uint8Array): Uint8Array[] {
 }
 
 /** What a dab's paint (0 to 1) becomes under a Height blend (`rise`) on a picture grey `g` (0 to 1), at the grain's depth. */
-export function riseCut(add: number, g: number, depth: number, rise: 'height' | 'linear'): number {
+export function riseCut(add: number, g: number, depth: number, rise: 'height' | 'linear' | number): number {
+  // A blend by Procreate's number: the paint mixes toward its blend with the picture by the grain's depth.
+  if (typeof rise === 'number') return add + (blendChannel(rise, add, g) - add) * depth;
   const s = add * 12 * depth;
   const v = rise === 'height' ? s - g : Math.max(s * (1 - g), Math.min(1, Math.max(0, s - g)));
   return Math.min(1, Math.max(0, v));
