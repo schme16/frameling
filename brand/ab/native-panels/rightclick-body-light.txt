@@ -1,0 +1,1 @@
+Left: before, right: after (light theme). Right-click on a bare part of a panel (here the Palette's body): before nothing happens, after it gives the panel's menu, as its heading does.

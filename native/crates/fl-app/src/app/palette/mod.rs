@@ -105,6 +105,8 @@ pub struct PalettePanel {
     /// A picture waiting to become the palette: its pixels, its name, and the most colours to take.
     picture: Option<Picture>,
     drag: Option<usize>,
+    /// How tall the body was last time, so a section of Properties is as tall as the palette needs: no cut-off colours, no empty gap.
+    height: f32,
     /// The Pixel workspace is showing: Paint and Back stand in for Fill and Stroke.
     wells: Rc<std::cell::Cell<bool>>,
 }
@@ -117,7 +119,7 @@ impl PalettePanel {
     }
 
     pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>) -> PalettePanel {
-        PalettePanel { reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None }
+        PalettePanel { reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0 }
     }
 }
 
@@ -148,15 +150,24 @@ impl Panel for PalettePanel {
     fn icon(&self) -> &str {
         "palette"
     }
+    fn section_height(&self) -> Option<f32> {
+        Some(self.height)
+    }
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
         let pal = cx.pal.clone();
         let mut acts: Vec<Act> = Vec::new();
-        themed_scroll(ui, &pal, "palette-scroll", |ui| {
+        let out = themed_scroll(ui, &pal, "palette-scroll", |ui| {
             egui::Frame::NONE.inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| {
                 let skin = Skin::new(&pal, cx.look);
                 self.body(ui, cx, skin, &mut acts);
             });
         });
+        // Whole pixels, and only a real change: half a pixel of noise would ask for a frame for ever.
+        let used = out.content_size.y.ceil();
+        if used > 0.0 && (used - self.height).abs() > 0.5 {
+            self.height = used;
+            ui.ctx().request_repaint();
+        }
         let store = cx.store.clone();
         for r in std::mem::take(&mut *self.reqs.borrow_mut()) {
             acts.push(match r {

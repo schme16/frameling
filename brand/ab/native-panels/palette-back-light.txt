@@ -1,0 +1,1 @@
+Left: before, right: after (light theme). The Palette put into a window and docked back: before its section is cut short (the ramps are clipped at a fixed height), after the section is as tall as the Palette needs, no cut-off and no gap.

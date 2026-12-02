@@ -159,6 +159,10 @@ pub struct UiState {
     /// Sections a tutorial step wants in view: opened, then scrolled to together once their places are known.
     pub reveal: Vec<String>,
     pub reveal_seen: Vec<Rect>,
+    /// The right side is Properties (or the rail): one group, never Top and Bottom ones. Set as the main window draws.
+    pub one_group_right: bool,
+    /// Whether the floating windows were last told to stay above the main window.
+    pub floats_on_top: Option<bool>,
 }
 
 pub struct Dock {
@@ -413,6 +417,8 @@ impl Dock {
 
     /// Draws one panel's body into `rect`.
     pub fn panel_body(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, id: &str, rect: Rect) {
+        // A ground under the whole panel: right-clicking anywhere that nothing in the panel answers gives the panel's menu.
+        let ground = self.menu_ground(ui, rect, id, "body");
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(super::right::scroll_clip(rect).intersect(ui.clip_rect()));
         crate::app::quests::targets::note(ui.ctx(), &format!("panel:{id}"), rect);
@@ -424,6 +430,22 @@ impl Dock {
         if ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|p| rect.contains(p)) {
             *self.shared.last_panel.borrow_mut() = Some(id.to_string());
         }
+        self.open_menu_on(ui, &ground, id);
+    }
+
+    /// A ground to lay under a panel's box before its widgets, so they sit above it and answer first (see `open_menu_on`).
+    pub(super) fn menu_ground(&self, ui: &mut Ui, rect: Rect, id: &str, part: &str) -> egui::Response {
+        ui.interact(rect, egui::Id::new(("panel-ground", id, part)), egui::Sense::click())
+    }
+
+    /// The panel's right-click menu, when the ground under it was right-clicked: a click on a button or field of the panel itself
+    /// went to that, so only the empty parts, the headings and the words get here.
+    pub(super) fn open_menu_on(&mut self, ui: &Ui, ground: &egui::Response, id: &str) {
+        if !ground.secondary_clicked() {
+            return;
+        }
+        let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or(ground.rect.left_bottom());
+        self.st.menu = Some(Menu { at, ..super::menus::panel_menu(&self.model.borrow(), self, id) });
     }
 
     // ------------------------------------------------------------ calls the menus and commands make
