@@ -354,14 +354,13 @@ impl Panel for QuillPetPanel {
         themed_scroll(ui, &pal, "quill-pet-scroll", |ui| {
             egui::Frame::NONE.inner_margin(egui::Margin::same(12)).show(ui, |ui| {
                 controls::head(ui, sk, "Quill", None);
-                ui.horizontal_wrapped(|ui| {
-                    for (t, label) in TABS {
-                        let text = if t == Tab::Presents && unopened_count(&pet) > 0 { format!("{label} ({})", unopened_count(&pet)) } else { label.to_string() };
-                        if chip(ui, sk, Id::unique(("quill-tab", label)), &text, tab == t, true).clicked() {
-                            acts.push(Act::Tab(t));
-                        }
-                    }
-                });
+                // The three tabs as one segmented control (`.qp-tabs`), the one in hand in gold.
+                let labels: Vec<String> = TABS.iter().map(|(t, label)| if *t == Tab::Presents && unopened_count(&pet) > 0 { format!("{label} ({})", unopened_count(&pet)) } else { label.to_string() }).collect();
+                let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let now = TABS.iter().position(|(t, _)| *t == tab).unwrap_or(0);
+                if let Some(i) = controls::choice_row(ui, sk, "quill-tabs", &names, now, true) {
+                    acts.push(Act::Tab(TABS[i].0));
+                }
                 ui.add_space(8.0);
                 if tab != Tab::Room {
                     self.lately = None;
@@ -444,7 +443,7 @@ impl Panel for QuillPetPanel {
                             let said = self.shared.said.borrow().clone();
                             let g = ui.painter().layout(said, font(look, 400, look.metrics().fs_small + 1.0), pal.text, ui.available_width() - 20.0);
                             let (br, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 16.0), Sense::hover());
-                            ui.painter().rect_filled(br, cr(10.0), pal.panel_2);
+                            ui.painter().rect_filled(br, crate::app::shell::theme::card_radius(), pal.panel_2);
                             ui.painter().galley(pos2(br.left() + 10.0, br.top() + 8.0), g, Color32::PLACEHOLDER);
                         } else {
                             controls::tip(ui, sk, "Quill is switched off in Preferences, so he isn't here. Turn Show Quill back on and he'll come straight back.");
@@ -504,11 +503,11 @@ impl Panel for QuillPetPanel {
                                     Happening::Drew { seed, colours, .. } => paint_doodle(ui.painter(), pic, *seed, colours),
                                     Happening::Moved { thing_id, .. } | Happening::Remembered { thing_id, .. } => {
                                         if let Some(t) = pet.things.iter().find(|t| &t.id == thing_id) {
-                                            ui.painter().rect_filled(pic, cr(6.0), pal.panel_2);
+                                            ui.painter().rect_filled(pic, crate::app::shell::theme::control_radius(), pal.panel_2);
                                             if let Some(tx) = self.thumb(ui.ctx(), &t.id, &t.picture) {
                                                 ui.painter().image(tx.id(), pic.shrink(2.0), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                                             }
-                                            ui.painter().rect_stroke(pic, cr(6.0), Stroke::new(1.0, pal.line), egui::StrokeKind::Inside);
+                                            ui.painter().rect_stroke(pic, crate::app::shell::theme::control_radius(), Stroke::new(1.0, pal.line), egui::StrokeKind::Inside);
                                         }
                                     }
                                     _ => {}

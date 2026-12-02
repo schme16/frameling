@@ -246,7 +246,7 @@ fn bar(ui: &mut egui::Ui, cx: &Cx, done: u64, total: u64, inner: f32) {
 }
 
 fn code_big(ui: &mut egui::Ui, cx: &Cx, code: &str, inner: f32) {
-    egui::Frame::new().fill(cx.pal.panel_2).corner_radius(cr(10.0)).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
+    egui::Frame::new().fill(cx.pal.panel_2).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(egui::Margin::symmetric(14, 12)).show(ui, |ui| {
         ui.set_width(inner - 28.0);
         // Long words shrink a little so a code always sits on one line.
         let size = ((inner - 28.0) / (code.chars().count().max(1) as f32 * 0.6)).clamp(15.0, 26.0);

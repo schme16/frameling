@@ -123,6 +123,16 @@ impl<'a, 'b> PageCx<'a, 'b> {
         self.note(r, idx);
     }
 
+    /// Runs `add` with the room between plain egui widgets that every other control has: the page itself lays its own rows out with none.
+    pub fn spaced<R>(&mut self, add: impl FnOnce(&mut Self) -> R) -> R {
+        let space = self.cx.look.metrics().space;
+        let was = self.ui.spacing().item_spacing.y;
+        self.ui.spacing_mut().item_spacing.y = space;
+        let out = add(self);
+        self.ui.spacing_mut().item_spacing.y = was;
+        out
+    }
+
     pub fn intro(&mut self, text: &str) {
         widgets::intro(self.ui, self.cx, text);
     }

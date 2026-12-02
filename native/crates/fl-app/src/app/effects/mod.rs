@@ -101,7 +101,7 @@ fn icon_button(ui: &mut Ui, cx: &mut PanelCx<'_>, id: impl std::hash::Hash + std
     let resp = ui.interact(r, Id::unique(id), Sense::click());
     crate::app::shell::pointer::hand(&resp);
     if resp.hovered() || on {
-        ui.painter().rect_filled(r, CornerRadius::same(6), if on { with_alpha(cx.pal.chosen_bg, 0.9) } else { cx.pal.hover_bg });
+        ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), if on { with_alpha(cx.pal.chosen_bg, 0.9) } else { cx.pal.hover_bg });
     }
     let colour = if on { cx.pal.chosen_fg } else { cx.pal.muted };
     cx.shell.icons_mut().paint(ui, icon, Rect::from_center_size(r.center(), vec2(15.0, 15.0)), colour);

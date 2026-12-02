@@ -204,34 +204,38 @@ pub fn ways_block(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         }
         let forget: Vec<(String, String)> = d.ways.iter().map(|x| (s(x, "id").unwrap_or("").to_string(), s(x, "name").unwrap_or("").to_string())).collect();
         ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(12.0, 2.0);
             for (id, name) in forget {
-                if ui::btn(ui, cx, Id::unique(("export-forget", &id)), &format!("Forget {name}"), ui::Kind::Plain, true) {
+                if super::dialog::link(ui, cx, Id::unique(("export-forget", &id)), &format!("Forget {name}"), true) {
                     d.way_cmd = Some(WayCmd::Forget(id.clone()));
                     d.ways.retain(|x| s(x, "id") != Some(id.as_str()));
                 }
             }
         });
+        ui::gap(ui, 4.0);
     }
     if d.naming {
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
             let mut text = std::mem::take(&mut d.way_name);
             ui::input(ui, cx, Id::unique("export-way-name"), &mut text, w - 190.0, "The sprite sheet, the web video...");
             text.truncate(fl_export::ways::MAX_WAY_NAME);
             d.way_name = text;
             let go = !clean_name(&d.way_name).is_empty() && !full;
-            if ui::btn(ui, cx, Id::unique("export-way-save"), if named { "Update it" } else { "Save" }, ui::Kind::Plain, go) {
+            if super::dialog::link(ui, cx, Id::unique("export-way-save"), if named { "Update it" } else { "Save" }, go) {
                 let name = clean_name(&d.way_name);
                 d.way_cmd = Some(WayCmd::Save(name));
                 d.naming = false;
                 d.way_name.clear();
             }
-            if ui::btn(ui, cx, Id::unique("export-way-cancel"), "Cancel", ui::Kind::Plain, true) {
+            if super::dialog::link(ui, cx, Id::unique("export-way-cancel"), "Cancel", true) {
                 d.naming = false;
             }
         });
-    } else if ui::btn(ui, cx, Id::unique("export-way-new"), "Save these choices as...", ui::Kind::Plain, true) {
+    } else if super::dialog::link(ui, cx, Id::unique("export-way-new"), "Save these choices as...", true) {
         d.naming = true;
     }
+    ui::gap(ui, 4.0);
     let words = if full {
         format!("A drawing keeps {MAX_WAYS} ways. Forget one to make room.")
     } else if !d.ways.is_empty() {

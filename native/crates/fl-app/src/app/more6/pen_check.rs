@@ -7,16 +7,21 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::mpsc::{channel, Receiver};
 
-use egui::{pos2, vec2, Color32, Context, Id, Key, Modifiers, Sense};
+use egui::{pos2, vec2, Color32, Context, Id, Key, Modifiers, Rect, Sense, Stroke};
 use serde_json::{json, Value};
 
 use crate::app::ask::{Kind, ToastOpts};
+use crate::app::files::quill::{self, Qx};
 use crate::app::files::ui;
+use crate::app::mascot::{scripts, stage};
+use crate::app::shell::theme::font;
 use crate::app::mascot::lines::line;
 use crate::app::pen::sample::{bits, RawPen};
 use crate::app::prefs::widgets::{cr, Cx};
 use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::shell::Shell;
+
+const MAX_WIDTH: f32 = 900.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
@@ -292,7 +297,6 @@ impl PenCheck {
             }
         }
         let (mut skip, mut next, mut close, mut save) = (false, false, false, false);
-        let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
         let id = STEPS[self.step];
         let step_done_now = self.done.contains(&id);
         let says = match self.phase {
@@ -302,78 +306,116 @@ impl PenCheck {
             Phase::Save => self.problem.map(|p| line(p, &[])).unwrap_or_else(|| line("pen.check.save", &[])),
             Phase::Saved => line("pen.check.saved", &[]),
         };
+        let mood = match self.phase {
+            Phase::Run if step_done_now => "cheer",
+            Phase::Run => "think",
+            Phase::Save if self.problem.is_some() => "oops",
+            Phase::Save => "cheer",
+            Phase::Saved => "cheer",
+        };
         let (done, skipped, step, phase, trail) = (self.done.clone(), self.skipped.clone(), self.step, self.phase, self.trail.clone());
         let last = self.stats[self.step].clone();
-        ui::window(ctx, &mut cx, "pen-check", 520.0, true, |u, cx| {
+        // Quill is in the window while he holds the "check" claim and is turned on (`QuillSays surface="check"`).
+        let (icons, quill, on) = shell.icons_and_quill(ctx);
+        let here = on && {
+            stage::want(ctx, "check", "");
+            stage::holds(ctx, "check", "")
+        };
+        let qx = Qx { on, here, q: quill };
+        let mut cx = Cx { pal: &pal, look, icons };
+        let width = (ctx.content_rect().width() - 48.0).clamp(420.0, MAX_WIDTH);
+        ui::window(ctx, &mut cx, "pen-check", width, true, |u, cx| {
             let (pal, look) = (cx.pal.clone(), cx.look);
             let m = look.metrics();
-            let inner = 520.0 - 44.0;
-            egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 18, bottom: 6 }).show(u, |u| {
+            let inner = width - 32.0;
+            // The title, with a line under it like every sheet's.
+            egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 20, top: 16, bottom: 12 }).show(u, |u| {
+                u.set_width(width - 40.0);
+                ui::words(u, "Pen check with Quill", 800, 17.0, pal.text, look, width - 40.0);
+            });
+            ui::line(u, &pal, width);
+            egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 16, top: 14, bottom: 16 }).show(u, |u| {
                 u.set_width(inner);
-                ui::words(u, "Check my pen with Quill", 800, 17.0, pal.text, look, inner);
-                ui::gap(u, 6.0);
-                ui::words(u, &says, 400, m.fs, pal.muted, look, inner);
-                ui::gap(u, 8.0);
-                // The steps, ticked off as they are seen.
-                u.horizontal_wrapped(|u| {
-                    for (i, s) in STEPS.iter().enumerate() {
-                        let mark = if done.contains(s) { "done" } else if skipped.contains(s) { "skipped" } else if i == step && phase == Phase::Run { "now" } else { "later" };
-                        let col = match mark {
-                            "done" => pal.accent,
-                            "now" => pal.text,
-                            _ => pal.faint,
-                        };
-                        let text = format!("{} {}", match mark { "done" => "[x]", "skipped" => "[-]", _ => "[ ]" }, s.label());
-                        let g = u.painter().layout_no_wrap(text, crate::app::shell::theme::font(look, if mark == "now" { 800 } else { 500 }, m.fs_small), col);
-                        let (r, _) = u.allocate_exact_size(g.size() + vec2(10.0, 4.0), Sense::hover());
-                        u.painter().galley(r.min + vec2(0.0, 2.0), g, Color32::PLACEHOLDER);
+                // Quill, with what he says in a bubble beside him.
+                if qx.on {
+                    quill::says(u, cx, &qx, inner, &says, &scripts::held_then_idle(mood, 2400.0), 96.0, 400);
+                } else {
+                    ui::words(u, &says, 400, m.fs, pal.text, look, inner);
+                }
+                ui::gap(u, 12.0);
+                // The nine steps in a grid, the one in hand as a gold pill, ticked off as they are seen (`.tb-check-steps`).
+                let gap = 12.0;
+                let cols = (((inner + gap) / (170.0 + gap)).floor() as usize).max(1);
+                let cw = (inner - gap * (cols as f32 - 1.0)) / cols as f32;
+                let rows = STEPS.len().div_ceil(cols);
+                let lh = m.fs_small * 1.4 + 6.0;
+                let (area, _) = u.allocate_exact_size(vec2(inner, rows as f32 * lh + 4.0 * (rows as f32 - 1.0)), Sense::hover());
+                for (i, s) in STEPS.iter().enumerate() {
+                    let (rw, cl) = (i / cols, i % cols);
+                    let r = Rect::from_min_size(area.min + vec2(cl as f32 * (cw + gap), rw as f32 * (lh + 4.0)), vec2(cw, lh));
+                    let (status, now) = if done.contains(s) { ("Done", false) } else if skipped.contains(s) { ("Skipped", false) } else if i == step && phase == Phase::Run { ("Now", true) } else { ("", false) };
+                    let (ink, bg) = if now { (pal.chosen_fg, Some(pal.chosen_bg)) } else if status == "Done" { (pal.text, None) } else { (pal.muted, None) };
+                    if let Some(bg) = bg {
+                        u.painter().rect_filled(r, cr(m.radius_small), bg);
                     }
-                });
-                ui::gap(u, 8.0);
-                // The pad: the pen's marks, and what it said last.
-                let (pad, _) = u.allocate_exact_size(vec2(inner, 170.0), Sense::hover());
-                u.painter().rect_filled(pad, cr(m.radius_small), pal.raised);
+                    let f = font(look, 400, m.fs_small);
+                    let g = u.painter().layout_no_wrap(s.label().to_string(), f.clone(), ink);
+                    u.painter().galley(pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                    let st = u.painter().layout_no_wrap(status.to_string(), font(look, 600, m.fs_small), ink);
+                    u.painter().galley(pos2(r.right() - 8.0 - st.size().x, r.center().y - st.size().y / 2.0), st, Color32::PLACEHOLDER);
+                }
+                ui::gap(u, 12.0);
+                // The pad: a grey box with a dashed edge for the pen's marks (`.tb-pad`).
+                let (pad, _) = u.allocate_exact_size(vec2(inner, 180.0), Sense::hover());
+                u.painter().rect_filled(pad, cr(m.radius_small), pal.panel_2);
                 let clip = u.painter().with_clip_rect(pad);
                 for (p, pr) in &trail {
                     if pad.contains(*p) {
-                        clip.circle_filled(*p, 1.0 + 6.0 * pr, pal.text.gamma_multiply(0.7));
+                        clip.circle_filled(*p, 1.0 + 6.0 * pr, pal.accent);
                     }
                 }
-                let readout = format!("Readings {}   Touching {}   Pressure {}   Lean {}", last.pen, last.contact, last.pressure.max.map_or("-".into(), |v| format!("{v:.2}")), last.tilt_x.max.map_or("-".into(), |v| format!("{v:.0} deg")));
-                u.painter().text(pad.left_bottom() + vec2(8.0, -6.0), egui::Align2::LEFT_BOTTOM, readout, crate::app::shell::theme::font(look, 400, m.fs_small), pal.faint);
+                let b = pad.shrink(0.5);
+                let outline = [b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom(), b.left_top()];
+                u.painter().extend(egui::Shape::dashed_line(&outline, Stroke::new(1.0, pal.line), 4.0, 3.0));
                 if trail.is_empty() {
-                    u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", crate::app::shell::theme::font(look, 600, m.fs), pal.faint);
+                    u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", font(look, 600, m.fs), pal.faint);
                 }
-            });
-            ui::line(u, &pal, 520.0);
-            egui::Frame::new().inner_margin(egui::Margin { left: 22, right: 22, top: 12, bottom: 14 }).show(u, |u| {
-                u.set_width(inner);
-                ui::right_aligned(u, inner, 36.0, |u| match phase {
-                    Phase::Run => {
-                        if ui::btn(u, cx, Id::unique("pen-next"), "Next", ui::Kind::Primary, step_done_now) {
-                            next = true;
+                ui::gap(u, 12.0);
+                let readout = if last.pen == 0 && last.contact == 0 {
+                    "Waiting for your pen.".to_string()
+                } else {
+                    format!("Readings {}   Touching {}   Pressure {}   Lean {}", last.pen, last.contact, last.pressure.max.map_or("-".into(), |v| format!("{v:.2}")), last.tilt_x.max.map_or("-".into(), |v| format!("{v:.0} deg")))
+                };
+                ui::words(u, &readout, 400, m.fs_small, pal.muted, look, inner);
+                ui::gap(u, 12.0);
+                // The buttons, side by side (`.tb-check-buttons`): the next thing to do first, then a way out.
+                u.horizontal(|u| {
+                    u.spacing_mut().item_spacing.x = 8.0;
+                    match phase {
+                        Phase::Run => {
+                            if step_done_now {
+                                if ui::btn(u, cx, Id::unique("pen-next"), "Next", ui::Kind::Primary, true) {
+                                    next = true;
+                                }
+                            } else if ui::btn(u, cx, Id::unique("pen-skip"), "Skip this one", ui::Kind::Plain, true) {
+                                skip = true;
+                            }
+                            if ui::btn(u, cx, Id::unique("pen-close"), "Stop for now", ui::Kind::Plain, true) {
+                                close = true;
+                            }
                         }
-                        u.add_space(8.0);
-                        if ui::btn(u, cx, Id::unique("pen-skip"), "Skip this one", ui::Kind::Plain, !step_done_now) {
-                            skip = true;
+                        Phase::Save => {
+                            if ui::btn(u, cx, Id::unique("pen-save"), "Save the report", ui::Kind::Primary, true) {
+                                save = true;
+                            }
+                            if ui::btn(u, cx, Id::unique("pen-close2"), "Not yet", ui::Kind::Plain, true) {
+                                close = true;
+                            }
                         }
-                        u.add_space(8.0);
-                        if ui::btn(u, cx, Id::unique("pen-close"), "Close", ui::Kind::Plain, true) {
-                            close = true;
-                        }
-                    }
-                    Phase::Save => {
-                        if ui::btn(u, cx, Id::unique("pen-save"), "Save the report", ui::Kind::Primary, true) {
-                            save = true;
-                        }
-                        u.add_space(8.0);
-                        if ui::btn(u, cx, Id::unique("pen-close2"), "Close", ui::Kind::Plain, true) {
-                            close = true;
-                        }
-                    }
-                    Phase::Saved => {
-                        if ui::btn(u, cx, Id::unique("pen-done"), "Done", ui::Kind::Primary, true) {
-                            close = true;
+                        Phase::Saved => {
+                            if ui::btn(u, cx, Id::unique("pen-done"), "Done", ui::Kind::Primary, true) {
+                                close = true;
+                            }
                         }
                     }
                 });

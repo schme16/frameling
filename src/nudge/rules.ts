@@ -33,7 +33,8 @@ function allDrawingsBlank(drawings: Doc['drawings']): boolean {
 
 /** An empty page that is a plain vector drawing: nothing drawn, no pixel or tile layers, no artboards, not inside a symbol. */
 export function isFreshVectorPage(doc: Doc): boolean {
-  if (doc.artboards?.length || doc.editing?.length || doc.layers.length === 0) return false;
+  // A mark over the picture (an arrow, a circle, a scribble) is something on the page too.
+  if (doc.artboards?.length || doc.editing?.length || doc.marks?.length || doc.layers.length === 0) return false;
   if (!doc.layers.every((l) => l.kind === 'vector')) return false;
   return allDrawingsBlank(doc.drawings);
 }

@@ -659,7 +659,7 @@ impl Dock {
                     let word = format!("{} {}", n_off, if plan.set.grey { "grey" } else { "off" });
                     let gg = layout(ui.painter(), &word, font(skin.look, 800, 9.0), pal.text);
                     let chip = Rect::from_min_size(pos2(r.left() + 8.0 + g.size().x + 6.0, r.top() + 3.0 + 1.0), vec2(gg.size().x + 10.0, 12.0));
-                    ui.painter().rect_filled(chip, cr(6.0), pal.hover_bg);
+                    ui.painter().rect_filled(chip, crate::app::shell::theme::control_radius(), pal.hover_bg);
                     ui.painter().galley(pos2(chip.left() + 5.0, chip.center().y - gg.size().y / 2.0), gg, Color32::PLACEHOLDER);
                 }
                 let resp = ui.interact(r, Id::new(("dock-rail-head", text.as_str())), Sense::click()).hand();
@@ -675,7 +675,7 @@ impl Dock {
                 let name_r = Rect::from_min_max(pos2(r.left() + 6.0, fold_r.top()), pos2(fold_r.left() - 2.0, fold_r.bottom()));
                 let nresp = ui.interact(name_r, Id::new(("dock-rail-name", gid.as_str())), Sense::click()).hand();
                 if nresp.hovered() {
-                    ui.painter().rect_filled(name_r, cr(6.0), pal.hover_bg);
+                    ui.painter().rect_filled(name_r, crate::app::shell::theme::control_radius(), pal.hover_bg);
                 }
                 let text_w = (name_r.width() - 8.0).max(10.0);
                 let galley = match name {
@@ -694,9 +694,9 @@ impl Dock {
                 let stacked = plan.stacked();
                 let fresp = ui.interact(fold_r, Id::new(("dock-rail-fold", gid.as_str())), Sense::click()).hand();
                 if *folded {
-                    ui.painter().rect_filled(fold_r, cr(6.0), pal.chosen_bg);
+                    ui.painter().rect_filled(fold_r, crate::app::shell::theme::control_radius(), pal.chosen_bg);
                 } else if fresp.hovered() && !stacked {
-                    ui.painter().rect_filled(fold_r, cr(6.0), pal.hover_bg);
+                    ui.painter().rect_filled(fold_r, crate::app::shell::theme::control_radius(), pal.hover_bg);
                 }
                 let fcol = if *folded { pal.chosen_fg } else if fresp.hovered() && !stacked { pal.text } else { pal.faint };
                 let fcol = if stacked { with_alpha(fcol, 0.4) } else { fcol };
@@ -785,11 +785,11 @@ impl Dock {
             let resp = ui.interact(br, Id::new(("dock-rail-side", *side)), Sense::click()).hand();
             if on {
                 if skin.look == Look::Cosy {
-                    ui.painter().rect_filled(br.translate(vec2(0.0, 2.0)), cr(8.0), with_alpha(pal.sunny_deep, 0.7));
+                    ui.painter().rect_filled(br.translate(vec2(0.0, 2.0)), crate::app::shell::theme::control_radius(), with_alpha(pal.sunny_deep, 0.7));
                 }
-                ui.painter().rect_filled(br, cr(8.0), pal.chosen_bg);
+                ui.painter().rect_filled(br, crate::app::shell::theme::control_radius(), pal.chosen_bg);
             } else if resp.hovered() {
-                ui.painter().rect_filled(br, cr(8.0), pal.hover_bg);
+                ui.painter().rect_filled(br, crate::app::shell::theme::control_radius(), pal.hover_bg);
             }
             let col = if on { pal.chosen_fg } else if resp.hovered() { pal.text } else { pal.muted };
             if icons {

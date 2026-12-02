@@ -3,7 +3,8 @@
 //! The packing is `fl_export::artboard_atlas`, held to today's. Each artboard as its own file, and all in order as one film, are the Artboards
 //! panel's Export (`artboards.export`).
 
-use super::dialog::{check, heading, note, pills, Dialog, Pill};
+use super::dialog::{heading, note, pills, Dialog, Pill};
+use crate::app::files::ui;
 use crate::app::prefs::widgets::Cx;
 use egui::Ui;
 use fl_doc::boards::artboards_of;
@@ -59,18 +60,29 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         return;
     }
     let picked = chosen(d);
-    for a in list.iter() {
-        let id = s_or_empty(a, "id").to_string();
-        let on = picked.contains(&id);
-        if let Some(v) = check(ui, cx, &format!("artboard-{id}"), on, s_or_empty(a, "name"), true, "", w) {
-            let mut next: Vec<String> = list.iter().map(|x| s_or_empty(x, "id").to_string()).filter(|x| if *x == id { v } else { picked.contains(x) }).collect();
-            if next.len() == list.len() {
-                d.atlas.ids = None;
-            } else {
-                d.atlas.ids = Some(std::mem::take(&mut next));
+    // The tick boxes run along the row and wrap (`.ab-export-list`), a short gap between them.
+    ui::gap(ui, 2.0);
+    let mut toggled: Option<(String, bool)> = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(14.0, 2.0);
+        for a in list.iter() {
+            let id = s_or_empty(a, "id").to_string();
+            let mut on = picked.contains(&id);
+            let colour = cx.pal.text;
+            if crate::app::files::ui::tick(ui, cx, egui::Id::unique(("export-check", format!("artboard-{id}"))), &mut on, s_or_empty(a, "name"), 400, colour, cx.look.metrics().fs) {
+                toggled = Some((id, on));
             }
         }
+    });
+    if let Some((id, v)) = toggled {
+        let mut next: Vec<String> = list.iter().map(|x| s_or_empty(x, "id").to_string()).filter(|x| if *x == id { v } else { picked.contains(x) }).collect();
+        if next.len() == list.len() {
+            d.atlas.ids = None;
+        } else {
+            d.atlas.ids = Some(std::mem::take(&mut next));
+        }
     }
+    ui::gap(ui, 4.0);
     note(ui, cx, "Each artboard becomes an animation in the JSON, named after it; its clips come along as \"artboard/clip\".", w);
 }
 

@@ -452,7 +452,7 @@ impl ColoursPanel {
             let rm = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 64.0), vec2(170.0, 30.0));
             let rr = ui.interact(rm, Id::unique("swatch-remove"), Sense::click()).hand();
             if rr.hovered() {
-                ui.painter().rect_filled(rm, CornerRadius::same(4), s.pal.hover_bg);
+                ui.painter().rect_filled(rm, crate::app::shell::theme::control_radius(), s.pal.hover_bg);
             }
             let g = layout(ui.painter(), "Remove from swatches", font(s.look, 600, s.look.metrics().fs), s.pal.danger);
             ui.painter().galley(pos2(rm.left() + 8.0, rm.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);

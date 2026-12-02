@@ -40,7 +40,8 @@ pub fn nudges_allowed(m: Mood) -> bool {
 
 /// An empty page that is a plain vector drawing: nothing drawn, no pixel or tile layers, no artboards, not inside a symbol (`isFreshVectorPage`).
 pub fn is_fresh_vector_page(doc: &Value) -> bool {
-    if !list(doc, "artboards").is_empty() || !list(doc, "editing").is_empty() || list(doc, "layers").is_empty() {
+    // A mark over the picture (an arrow, a circle, a scribble) is something on the page too: the line goes with the first one.
+    if !list(doc, "artboards").is_empty() || !list(doc, "editing").is_empty() || list(doc, "layers").is_empty() || !list(doc, "marks").is_empty() {
         return false;
     }
     if !list(doc, "layers").iter().all(|l| s(l, "kind") == Some("vector")) {
@@ -168,11 +169,11 @@ impl Nudge {
     }
 
     /// The faint line on the page, in the middle: sized to read at any zoom, and shrunk to fit a small page (`registerDecoration`).
-    pub fn paint(&mut self, painter: &Painter, to_window: &dyn Fn([f64; 2]) -> Pos2, zoom: f64, st: &Store, quill: bool, choices: &Choices, tool_label: &str, tool_id: &str) {
+    pub fn paint(&mut self, painter: &Painter, to_window: &dyn Fn([f64; 2]) -> Pos2, zoom: f64, st: &Store, quill: bool, choices: &Choices, tool_label: &str, tool_id: &str, stroking: bool) {
         let doc = st.doc();
         let id = s_or_empty(doc, "id").to_string();
         let m = Self::mood(quill, choices, "nudge.page");
-        if !page_line_shows(m, is_fresh_vector_page(doc), self.drawn_on.contains(&id), st.ui().playing, false) {
+        if !page_line_shows(m, is_fresh_vector_page(doc), self.drawn_on.contains(&id), st.ui().playing, stroking) {
             return;
         }
         let named = DRAWING_TOOLS.contains(&tool_id);
@@ -225,6 +226,8 @@ mod tests {
         assert!(!is_fresh_vector_page(&json!({"layers": [{"kind": "pixel"}], "drawings": {}})));
         assert!(!is_fresh_vector_page(&json!({"layers": [], "drawings": {}})));
         assert!(!is_fresh_vector_page(&json!({"layers": [{"kind": "vector"}], "artboards": [{"id": "a"}], "drawings": {}})));
+        // Marks over the picture count as something drawn.
+        assert!(!is_fresh_vector_page(&json!({"layers": [{"kind": "vector"}], "marks": [{"id": "m", "kind": "arrow", "pts": [0, 0, 5, 5]}], "drawings": {}})));
         assert!(page_line_shows(ON, true, false, false, false));
         assert!(!page_line_shows(ON, true, true, false, false));
         assert!(!page_line_shows(ON, true, false, true, false));

@@ -496,7 +496,7 @@ fn section_head(ui: &mut Ui, s: Skin, name: &str, count: usize, open: bool, here
     }
     let p = ui.painter();
     if resp.hovered() {
-        p.rect_filled(r, CornerRadius::same(5), s.pal.hover_bg);
+        p.rect_filled(r, crate::app::shell::theme::control_radius(), s.pal.hover_bg);
     }
     let c = pos2(r.left() + 10.0, r.center().y);
     let pts = if open { vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 3.0)] } else { vec![pos2(c.x - 2.0, c.y - 4.0), pos2(c.x - 2.0, c.y + 4.0), pos2(c.x + 3.0, c.y)] };

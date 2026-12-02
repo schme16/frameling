@@ -455,6 +455,12 @@ impl Shell {
         &mut self.icons
     }
 
+    /// What a window that has Quill in it needs: the icons to draw with, him (his sheet loaded), and whether he is turned on.
+    pub fn icons_and_quill(&mut self, ctx: &egui::Context) -> (&mut Icons, &crate::app::files::quill::Quill, bool) {
+        self.quill.ensure(ctx);
+        (&mut self.icons, &self.quill, self.prefs.show_quill)
+    }
+
     pub fn palette(&self) -> &Palette {
         &self.pal
     }

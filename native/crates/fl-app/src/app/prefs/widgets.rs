@@ -185,10 +185,17 @@ pub fn control(ui: &mut Ui, cx: &mut Cx, id: Id, rect: Rect, c: &Control, enable
             p.rect_stroke(outer, cr(pillr), Stroke::new(1.0, with_alpha(pal.line, fade)), StrokeKind::Inside);
             let mut x = outer.left() + 1.0 + 3.0;
             let inner_r = if cx.look == Look::Cosy { SEG_H / 2.0 } else { (m.radius_small - 1.0).max(0.0) };
-            for (i, o) in options.iter().enumerate() {
+            let mut cells = Vec::with_capacity(options.len());
+            for o in options.iter() {
                 let icon = if o.icon.is_some() { 14.0 + 6.0 } else { 0.0 };
                 let w = text_w(ui, &o.label, f.clone()) + 24.0 + icon;
-                let r = Rect::from_min_size(pos2(x, outer.center().y - SEG_H / 2.0), vec2(w, SEG_H));
+                cells.push(Rect::from_min_size(pos2(x, outer.center().y - SEG_H / 2.0), vec2(w, SEG_H)));
+                x += w + 2.0;
+            }
+            crate::app::shell::widgets::segment_dividers(&p, pal, &cells, options.iter().position(|o| &o.id == value), fade);
+            for (i, o) in options.iter().enumerate() {
+                let w = cells[i].width();
+                let r = cells[i];
                 let resp = ui.interact(r, id.with(i), sense);
                 let chosen = &o.id == value;
                 let fg = if chosen { pal.chosen_fg } else if resp.hovered() && enabled { pal.text } else { pal.muted };
@@ -208,7 +215,7 @@ pub fn control(ui: &mut Ui, cx: &mut Cx, id: Id, rect: Rect, c: &Control, enable
                 if enabled && resp.hovered() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                 }
-                x += w + 2.0;
+                let _ = w;
             }
         }
         Control::Slider { value, min, max, step, text } => {
@@ -406,7 +413,8 @@ pub fn row(ui: &mut Ui, cx: &mut Cx, id: Id, text: &RowText, show_words: bool, c
     // Lit for a moment: a wash of the sunny colour with a ring.
     if lit > 0.0 {
         let a = lit.clamp(0.0, 1.0);
-        let lr = rect.shrink2(vec2(0.0, 2.0));
+        // Wider than the words by the row's side padding, so they sit inside the wash and not on its edge.
+        let lr = rect.expand2(vec2(m.row_pad_x, 0.0)).shrink2(vec2(0.0, 2.0));
         p.rect_filled(lr, cr(m.radius_small), with_alpha(pal.focus, 0.26 * a + 0.0));
         p.rect_stroke(lr, cr(m.radius_small), Stroke::new(2.0, with_alpha(pal.focus, 0.6 * a)), StrokeKind::Outside);
     }

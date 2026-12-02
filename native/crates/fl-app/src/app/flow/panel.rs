@@ -582,7 +582,7 @@ fn x_button(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, tip: &str) -> bool {
     let (r, _) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::hover());
     let resp = ui.interact(r, Id::unique(("fl-x", tip)), Sense::click()).hand().tip(tip);
     if resp.hovered() {
-        ui.painter().rect_filled(r, CornerRadius::same(5), sk.pal.hover_bg);
+        ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), sk.pal.hover_bg);
     }
     cx.shell.icons_mut().paint_at(ui, "close", r.center(), 12.0, sk.pal.muted);
     resp.clicked()

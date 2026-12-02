@@ -319,8 +319,8 @@ impl Panel for TilesetPanel {
                         let resp = ui.interact(pr, Id::unique("tz-size"), Sense::click());
                         crate::app::shell::pointer::hand(&resp);
                         let pr = Rect::from_center_size(pr.center(), pr.size());
-                        ui.painter().rect_filled(pr, CornerRadius::same(12), if resp.hovered() { pal.hover_bg } else { pal.raised });
-                        ui.painter().rect_stroke(pr, CornerRadius::same(12), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+                        ui.painter().rect_filled(pr, crate::app::shell::theme::card_radius(), if resp.hovered() { pal.hover_bg } else { pal.raised });
+                        ui.painter().rect_stroke(pr, crate::app::shell::theme::card_radius(), Stroke::new(1.0, pal.line), StrokeKind::Inside);
                         ui.painter().galley(pos2(pr.center().x - pill.size().x / 2.0, pr.center().y - pill.size().y / 2.0), pill, Color32::PLACEHOLDER);
                         resp.clone().tip("Change the tile size, and where the tile grid starts");
                         if resp.clicked() {

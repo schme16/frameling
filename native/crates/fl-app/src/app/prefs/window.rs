@@ -329,7 +329,9 @@ impl Window {
 
             // The page.
             let page_area = Rect::from_min_max(pos2(nav.right() + 1.0, body.top()), pos2(body.right() - 5.0, body.bottom() - 5.0));
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(page_area.shrink2(vec2(18.0, 0.0))).layout(egui::Layout::top_down(egui::Align::Min)));
+            // The words sit this far in from the page's edge, so a lit row's wash has room round them.
+            let row_pad = look.metrics().row_pad_x;
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(page_area.shrink2(vec2(18.0 - row_pad, 0.0))).layout(egui::Layout::top_down(egui::Align::Min)));
             child.set_clip_rect(page_area.intersect(ui.clip_rect()));
             let page = self.page;
             // F1 over a page reads the page's own help topic.
@@ -356,47 +358,49 @@ impl Window {
                 let mut result = None;
                 let _ = reset_top;
                 themed_scroll(&mut child, &pal, scroll_id, |ui| {
-                    ui.add_space(9.0);
-                    ui.spacing_mut().item_spacing.y = 0.0;
-                    let salt = Id::unique(("prefs", page.id()));
-                    let show_words = prefs.show_explanations;
-                    let mut pc = PageCx::new(ui, &mut cx, show_words, lit, scroll_now, salt);
-                    let po = match page {
-                        Page::General => general::show(&mut pc, prefs),
-                        Page::Themes => themes::show(&mut pc, theme_list, prefs),
-                        Page::Behaviour => {
-                            let say = behaviour::show(&mut pc, defs, choices, asks.as_ref());
-                            general::PageOut { say, ..Default::default() }
-                        }
-                        Page::Diagnostics => super::diagnostics::show(&mut pc, prefs),
-                        Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),
-                        Page::Menus => {
-                            super::menus_page::show(&mut pc, menus_state, menus_link, registry, mac);
-                            general::PageOut::default()
-                        }
-                        Page::Pen => {
-                            super::pen_page::show(&mut pc, pen_link);
-                            general::PageOut::default()
-                        }
-                        Page::Plugins => {
-                            super::plugins_page::show(&mut pc, plugins_link);
-                            general::PageOut::default()
-                        }
-                        Page::Features => {
-                            super::plugins_page::show_features(&mut pc, plugins_link);
-                            general::PageOut::default()
-                        }
-                        Page::Performance => {
-                            let go = super::perf_page::show(&mut pc, perf_link);
-                            general::PageOut { go, ..Default::default() }
-                        }
-                        other => {
-                            let changed = later::show(&mut pc, other, defs, choices, prefs);
-                            general::PageOut { changed, ..Default::default() }
-                        }
-                    };
-                    pc.ui.add_space(24.0);
-                    result = Some((std::mem::take(&mut pc.said), po, pc.explain.take(), scroll_now && !pc.scroll));
+                    egui::Frame::new().inner_margin(egui::Margin::symmetric(row_pad as i8, 0)).show(ui, |ui| {
+                        ui.add_space(9.0);
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        let salt = Id::unique(("prefs", page.id()));
+                        let show_words = prefs.show_explanations;
+                        let mut pc = PageCx::new(ui, &mut cx, show_words, lit, scroll_now, salt);
+                        let po = match page {
+                            Page::General => general::show(&mut pc, prefs),
+                            Page::Themes => themes::show(&mut pc, theme_list, prefs),
+                            Page::Behaviour => {
+                                let say = behaviour::show(&mut pc, defs, choices, asks.as_ref());
+                                general::PageOut { say, ..Default::default() }
+                            }
+                            Page::Diagnostics => super::diagnostics::show(&mut pc, prefs),
+                            Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),
+                            Page::Menus => {
+                                super::menus_page::show(&mut pc, menus_state, menus_link, registry, mac);
+                                general::PageOut::default()
+                            }
+                            Page::Pen => {
+                                super::pen_page::show(&mut pc, pen_link);
+                                general::PageOut::default()
+                            }
+                            Page::Plugins => {
+                                super::plugins_page::show(&mut pc, plugins_link);
+                                general::PageOut::default()
+                            }
+                            Page::Features => {
+                                super::plugins_page::show_features(&mut pc, plugins_link);
+                                general::PageOut::default()
+                            }
+                            Page::Performance => {
+                                let go = super::perf_page::show(&mut pc, perf_link);
+                                general::PageOut { go, ..Default::default() }
+                            }
+                            other => {
+                                let changed = later::show(&mut pc, other, defs, choices, prefs);
+                                general::PageOut { changed, ..Default::default() }
+                            }
+                        };
+                        pc.ui.add_space(24.0);
+                        result = Some((std::mem::take(&mut pc.said), po, pc.explain.take(), scroll_now && !pc.scroll));
+                    });
                 });
                 result.expect("the page drew")
             };

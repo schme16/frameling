@@ -14,6 +14,30 @@ pub fn with_alpha(c: Color32, a: f32) -> Color32 {
     Color32::from_rgba_unmultiplied(r, g, b, (a0 as f32 * a).round() as u8)
 }
 
+/// The thin lines between the segments of a segmented control, so a row of words reads as one control with parts and not loose words.
+/// `cells` are the segments left to right; a line is left out beside the chosen one, whose own fill is the edge. Every segmented
+/// control draws these through here, so they all look alike.
+pub fn segment_dividers(p: &Painter, pal: &Palette, cells: &[Rect], chosen: Option<usize>, fade: f32) {
+    for (x, y0, y1) in divider_lines(cells, chosen) {
+        p.line_segment([pos2(x, y0), pos2(x, y1)], Stroke::new(1.0, with_alpha(pal.line, fade)));
+    }
+}
+
+/// Where the lines go: an x, and the top and bottom of each. None beside the chosen segment, and none at the ends.
+pub fn divider_lines(cells: &[Rect], chosen: Option<usize>) -> Vec<(f32, f32, f32)> {
+    let mut out = Vec::new();
+    for i in 0..cells.len().saturating_sub(1) {
+        if chosen == Some(i) || chosen == Some(i + 1) {
+            continue;
+        }
+        let (a, b) = (cells[i], cells[i + 1]);
+        let x = ((a.right() + b.left()) / 2.0).round() - 0.5;
+        let half = a.height().min(b.height()) * 0.3;
+        out.push((x, a.center().y - half, a.center().y + half));
+    }
+    out
+}
+
 pub fn layout(p: &Painter, text: &str, f: FontId, color: Color32) -> Arc<Galley> {
     p.layout_no_wrap(text.to_string(), f, color)
 }
@@ -446,5 +470,35 @@ mod select_tests {
         };
         click(&ctx, rect.center(), &mut draw);
         assert!(!ctx.data(|d| d.get_temp::<bool>(id.with("open"))).unwrap_or(false));
+    }
+}
+
+#[cfg(test)]
+mod divider_tests {
+    use super::*;
+
+    fn cells(n: usize) -> Vec<Rect> {
+        (0..n).map(|i| Rect::from_min_size(pos2(i as f32 * 52.0, 0.0), vec2(50.0, 26.0))).collect()
+    }
+
+    #[test]
+    fn a_line_goes_between_neighbours_but_not_beside_the_chosen_one_or_at_the_ends() {
+        // Four segments, the first chosen: lines after the second and the third only.
+        let l = divider_lines(&cells(4), Some(0));
+        assert_eq!(l.len(), 2);
+        assert!(l[0].0 > 50.0 && l[0].0 < 110.0, "{l:?}");
+        // The third chosen: only the line between the first two.
+        assert_eq!(divider_lines(&cells(4), Some(2)).len(), 1);
+        // Nothing chosen: every join.
+        assert_eq!(divider_lines(&cells(4), None).len(), 3);
+        // One segment has no joins.
+        assert!(divider_lines(&cells(1), None).is_empty());
+    }
+
+    #[test]
+    fn the_lines_are_inside_the_segments_height() {
+        for (_, y0, y1) in divider_lines(&cells(3), None) {
+            assert!(y0 > 0.0 && y1 < 26.0 && y1 > y0);
+        }
     }
 }
