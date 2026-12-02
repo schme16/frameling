@@ -57,7 +57,7 @@ fn grain_value(g: &Grain) -> Value {
         o.insert("thin".into(), json!(true));
     }
     if let Some(r) = g.rise {
-        o.insert("rise".into(), json!(match r { crate::texture::Rise::Height => "height", crate::texture::Rise::Linear => "linear" }));
+        o.insert("rise".into(), match r { crate::texture::Rise::Height => json!("height"), crate::texture::Rise::Linear => json!("linear"), crate::texture::Rise::Mode(m) => json!(m) });
     }
     if let Some(pl) = &g.place {
         let mut po = Map::new();
@@ -91,6 +91,9 @@ fn laid_value(l: &LaidTip) -> Value {
     o.insert("follow".into(), json!(l.follow));
     if l.each {
         o.insert("each".into(), json!(true));
+    }
+    if l.blend != 1 {
+        o.insert("blend".into(), json!(l.blend));
     }
     Value::Object(o)
 }

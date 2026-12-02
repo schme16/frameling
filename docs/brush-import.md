@@ -685,3 +685,47 @@ contrast 1), the other blend numbers. Frameling's own grainy brushes: the 120 br
 Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`): `pro-grain-file`, `pro-grain-file-big` (place, no invert flag),
 `pro-paper-0`, `pro-paper-with-dynamics`, `pro-shape-unknown` (the charcoal stand-in) in `cases.json.gz`; in `lab.json.gz` the Pixel Perfect textures,
 YumyumHime and the TOMB stipplers (place, rise) and every charcoal brush.
+
+### Blend modes: how a dual brush and a grain combine (3 Dec 2026)
+
+Judged on the exact thumbnail stroke (`procreate-lab/web/sheets/procreate-blends/`: Procreate, before, final). Both importers and both engines
+(`src/dab/pblend.ts`, `native/crates/fl-dab/src/pblend.rs`: `blendChannel` / `blend_channel`).
+
+**Procreate's blend modes on one number.** `blend_channel(mode, base, blend)` is the usual formula for each of Procreate's numbers (1 Multiply, 2 Screen, 3 Add,
+4 Lighten, 5 Exclusion, 6 Difference, 7 Subtract, 8 Linear burn, 9 Colour dodge, 10 Colour burn, 11 Overlay, 12 Hard light, 17 Soft light, 18 Behind, 19 Darken,
+20 Hard mix, 21 Vivid light, 22 Linear light, 23 Pin light, 24 Lighter, 25 Darker, 26 Divide). The colour modes (13 to 16) have nothing to do on one number and act
+as Normal. Heights (27, 28) are the grain's `rise`. The spec gives no formulas, only the numbers, so these are the standard ones; Colour burn is the W3C one (a base of
+1 stays 1, a blend of 0 takes everything else away). Tested in `fl-dab` and `test/dab/pblend.test.ts`.
+
+**A dual brush is blended with the first brush's paint, as Procreate does it.** `dual.laid.blend` is the file's `dualBlendMode` (2 to 26, not 3: Add loads as Normal;
+left out, the default, is 1: the old cap, paint held to what the second stroke holds). Procreate works the first brush's paint out on its own and then blends the result
+with the second brush's stroke. Here, for a stroke-wide second brush, each tile of the stroke carries a second half holding the paint before the blend, so the blend can
+rise as the second stroke grows over a pixel the first has finished with. Colour burn leaves solid paint alone (a pixel that has built up to full stays full) and takes
+faint paint away where the second stroke is thin: that is a crisp edge on The Eraser (the second brush's own edge shows through the first's soft one, as Procreate's does) and
+leaves Graphite ink's body as it was. The "each dab" kind of second brush (Dappled Metal's splatter, native only) blends per dab, which gives the solid core
+with a speckled fringe.
+
+**The dual brush's size: the spec's rule does not match Procreate's pictures.** Spec section 10 (and `procreate-rev-engineer-dual-brush`): both brushes are drawn from one
+slider, each between its own smallest and biggest size held to the cap its spacing gives, and the second brush's `paintSize` is not read. That part is right (the old reading
+of `paintSize` was the 8x to 158x bug). But with the real blend laid, the rule gives Graphite ink's second brush 0.79 and The Eraser's 0.58 of the first's width and the strokes
+come out narrower than Procreate's: the width of the middle (rows holding 96% of the ink) is 93 and 83 against Procreate's 100 and 97, and The Eraser has 49,800 of ink against
+Procreate's 55,800 (sheet 6). A second tip as big as the first's (the same picture box) gives 101 and 93 wide and 27,600 and 55,800 of ink: the Eraser's ink is within 0.1% of Procreate's. So
+**a second brush with no stroke picture of its own is drawn the same size as the first** (its picture box against the first's, whatever is drawn in it); a second brush with its own
+picture (Dappled Metal's) is still measured off that, which was matched by eye and the spec's rule did not beat. What would settle it properly is still two saves of one dual brush
+with only the second brush's size moved. Both measures are in `procreate-lab/h/width.py`.
+
+**The Electron importer's Eraser was never 236 px thick.** The lab drew a 327 wide picture on a 327 wide canvas with sizes meant for the 1060 canvas (`DRAW1060=1` in
+`h/sheet-ref.cjs` draws it right): the TypeScript Eraser is 95 wide against Procreate's 97, so there was nothing to fix. What the Eraser lacked was the crisp edge.
+
+**A grain blend by number** (`Grain.rise` is a number, 2 to 26) mixes the dab's paint toward its blend with the picture by the depth. C05 Pattern Stippler (Subtract, 7) was a grey
+mass of soft dots and now has Procreate's crisp black dots (denser than Procreate's: its size and pressure fade are not matched). The other brushes with a blend of 10, 11 or 20
+(Gouache - Dry Round, Rough Liner, Gouache - Dry Brush Flat, Dry Brush - Flat Paint Round and others) use a stand-in paper because their picture is not in the file, so the number
+changes nothing visible there (sheet 4); they are left as they were. Dappled Metal's grain blend (Linear burn, 8) has no picture in the file, so it is not used.
+
+**Not done.** The brush's own `blendMode` for the whole stroke (Sketch brush's 24, Lighter colour) stays as it was: Frameling's brush blend list has no Lighter colour, Linear burn,
+Hard mix, Vivid, Linear or Pin light, so those still come in as Normal with a note. Wet Edges, Burnt Edges, Bleed and the six Glaze and Blending modes (spec sections 3 and 4) are not
+built: no brush in the lab shows them as the thing that is wrong. Dappled Metal's main size is too wide (it comes in at the 300 limit, and Procreate's picture is clearly narrower: the measured width includes the
+second brush's band) and Graphite ink is thinner and sparser than Procreate's. The Electron engine has no "each dab" second brush, so Dappled Metal is still a grey cloud there.
+
+Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`): the four synthetic `pro-dual-*` cases whose note now says how the size and blend came, in `lab.json.gz`
+cats-basics (Graphite ink's dual brush is laid now), The Triumvirate (The Eraser's, and Dappled Metal's blend) and STIPPLE BEAST (C05's `rise: 7`). Frameling's own brushes: the 120 brush-hash check is unchanged.

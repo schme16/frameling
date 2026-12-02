@@ -1213,6 +1213,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                     g.insert("rise".into(), json!("height"));
                 } else if blend == 28.0 {
                     g.insert("rise".into(), json!("linear"));
+                } else if blend > 1.0 && blend < 27.0 {
+                    // Any other blend of the paint with the picture (the number is Procreate's; Multiply is the plain default).
+                    g.insert("rise".into(), json!(blend as i64));
                 }
                 raw.insert("grain".into(), Value::Object(g));
                 let zoom = if s.has("textureZoom") { clamp(s.num("textureZoom", 0.0), 0.0, 1.0) } else { 0.0 };
@@ -1260,7 +1263,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         changed.push("Its wet mix came as Frameling's wet setting at the same amount. How the two compare has not been checked.".into());
     }
     if pics.sub {
-        let dual = laid_from_sub(&s, pics, size, budget)?;
+        let dual = laid_from_sub(&s, pics, size, share, budget)?;
         if let Some(laid) = dual.laid {
             raw.insert("dual".into(), json!({ "tip": "round", "size": 3, "density": 0.4, "cut": false, "laid": laid }));
         }
@@ -1341,7 +1344,7 @@ struct Sub {
 /// real file: they are where its own slider was left, which never gives pixels. What does is the second brush's own picture of a stroke
 /// (`Sub01/QuickLook/Thumbnail.png`), measured the way the first's is, so the second brush's width comes from that, as a share of the first's.
 /// A second brush whose tip is not in the file and not one we draw, or whose picture cannot be measured, is left out with a note.
-fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut Budget) -> R<Sub> {
+fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, main_share: f64, budget: &mut Budget) -> R<Sub> {
     let mut changed: Vec<String> = Vec::new();
     let mut dropped: Vec<String> = Vec::new();
     if let Some(p) = &pics.sub_problem {
@@ -1353,12 +1356,7 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut 
         return Ok(Sub { laid: None, changed, dropped });
     };
     let mode = js_round(main.num("dualBlendMode", 0.0)) as i64;
-    let mode_note = if mode != 0 {
-        let what = blend_name(mode).map_or_else(|| format!("blend mode number {mode}"), |(t, _)| format!("{t} mode"));
-        format!(" It asks to be combined in {what}, which Frameling's dual brush does not do (it lays the second brush as a mask).")
-    } else {
-        String::new()
-    };
+    let mode_note = String::new();
     let left_out = |why: &str| format!("Its dual brush (a second brush the first is painted through) was left out: {why}.{mode_note}");
     let Ok(d) = settings_dict(arch) else {
         dropped.push("Its dual brush (a second brush the first is painted through): Frameling could not read its settings.".into());
@@ -1368,6 +1366,7 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut 
     // The second brush's tip: a picture in the file, or one of Procreate's own that we draw.
     let named = base(sub.str("bundledShapePath").unwrap_or("")).to_string();
     let mut share = 1f64;
+    let mut stood_in = false;
     let stamp: Option<PixelStamp> = if let Some(png) = &pics.sub_shape {
         match shape_tip(png, sub.bool("shapeInverted"), budget)? {
             Shaped::Tip { w, h, tip, .. } => {
@@ -1380,6 +1379,7 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut 
         let mut read = |x: usize, y: usize, out: &mut [f64; 4]| *out = [0.0, 0.0, 0.0, (made.paint)(x, y)];
         let tip = tip_from(made.w, made.h, &mut read, false, MAX_SOFT_STAMP)?;
         share = clamp(tip.size / made.w.max(made.h) as f64, 0.02, 1.0);
+        stood_in = true;
         changed.push(format!("The dual brush's tip is one of Procreate's own built in shapes (\"{}\"), which is not in the file, so {} of Frameling's own stood in for it.", cut_words(&named, 40), made.what));
         Some(tip.stamp)
     } else {
@@ -1389,21 +1389,26 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut 
         changed.push(left_out("its tip is a plain shape the file does not carry, and its size is only where its own slider was left"));
         return Ok(Sub { laid: None, changed, dropped });
     };
-    // How wide one of its dabs is, off its own picture of a stroke.
+    // How wide one of its dabs is. A second brush with its own picture of a stroke (Dappled Metal's) is measured off that, the way the
+    // first's is. One without (Graphite ink's, The Eraser's) has only size numbers, and read the way the spec has it (both brushes drawn
+    // from the same slider, each between its own smallest and biggest size) they come out narrower than Procreate's pictures show: the
+    // spec's rule gives the second brush 0.79 and 0.58 of the first's width and the strokes end up 7% and 14% narrower than Procreate's,
+    // where a second brush tip as big as the first's (same picture box, so the same size whatever is drawn in it) ends up the same width
+    // and the same amount of ink. The second brush's own `paintSize` is only where its slider was left and is not read.
     let jitter = sub.num("plotJitter", 0.0);
     let throw = throw_of(jitter) / share;
     let thrown = throw > 0.1;
-    let (mut ran, mut picture_w, mut filled) = (0usize, 0usize, false);
-    let wide = match &pics.sub_thumb {
-        Some(t) => stroke_width(t, budget, thrown, false, &mut ran, &mut picture_w, &mut filled).ok().flatten(),
-        None => None,
+    let measured = pics.sub_thumb.as_ref().and_then(|t| {
+        let (mut ran, mut picture_w, mut filled) = (0usize, 0usize, false);
+        stroke_width(t, budget, thrown, false, &mut ran, &mut picture_w, &mut filled).ok().flatten().map(|wide| (wide, picture_w))
+    });
+    let share_of_first = match measured {
+        Some((wide, picture_w)) => {
+            let sub_size = wide * preview_scale(picture_w) / (1.0 + if thrown { 1.5 * throw } else { 0.0 });
+            clamp(LAID_EACH_BIGGER * sub_size / main_size.max(1.0), LAID_SHARE.0, LAID_SHARE.1)
+        }
+        None => clamp(share / main_share.max(0.02), LAID_SHARE.0, LAID_SHARE.1),
     };
-    let Some(wide) = wide else {
-        changed.push(left_out("the file has no picture of its stroke to measure its width from"));
-        return Ok(Sub { laid: None, changed, dropped });
-    };
-    let sub_size = wide * preview_scale(picture_w) / (1.0 + if thrown { 1.5 * throw } else { 0.0 });
-    let share_of_first = clamp(LAID_EACH_BIGGER * sub_size / main_size.max(1.0), LAID_SHARE.0, LAID_SHARE.1);
     let count = stamp_count(sub.num("shapeCount", 0.0));
     let spacing = clamp(sub.num("plotSpacing", 0.1) / count as f64 / share, 0.02, 4.0);
     let turn = if sub.bool("shapeRandomise") { 1.0 } else { clamp(sub.num("shapeScatter", 0.0), 0.0, 1.0) };
@@ -1414,13 +1419,27 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut 
         "hardness": 1,
         "roundness": 1,
         "spacing": spacing,
-        "scatter": 1,
+        "scatter": if stood_in { 1.0 } else { clamp(throw_of(jitter) / share, 0.0, 2.0) },
         "angleJitter": turn,
         "follow": false,
-        "each": true,
+        "each": stood_in,
     });
+    let mut laid = laid;
+    if (2..=26).contains(&mode) && mode != 3 {
+        laid["blend"] = json!(mode);
+    }
+    let how = if measured.is_some() {
+        "measured off the second brush's own picture of a stroke in the file"
+    } else {
+        "its tip picture drawn as big as the first's, which is as wide as Procreate's own pictures show a second brush that has no stroke picture of its own"
+    };
+    let blend_note = match (2..=26).contains(&mode).then(|| blend_name(mode)) {
+        Some(Some((term, _))) if mode != 3 => format!(" The two are combined in {term} mode, the way Procreate does it: the first brush's paint is worked out on its own, then blended with the second brush's stroke."),
+        Some(None) if mode != 3 => format!(" The two are combined with Procreate's blend number {mode}."),
+        _ => String::new(),
+    };
     changed.push(format!(
-        "Its dual brush (a second brush the first is painted through) came across: the line is laid only where the second brush's own stroke goes, as {} of the first's width, measured off the second brush's own picture of a stroke in the file.{mode_note}",
+        "Its dual brush (a second brush the first is painted through) came across: the line is laid only where the second brush's own stroke goes, as {} of the first's width, {how}.{blend_note}",
         pct(share_of_first)
     ));
     Ok(Sub { laid: Some(laid), changed, dropped })

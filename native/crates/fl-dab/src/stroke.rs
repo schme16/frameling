@@ -11,6 +11,7 @@ use crate::path::{Dab, DabPath, Pt, Sampler, mirror_dabs, sampler_for};
 use crate::rng::{Rng, to_i32};
 use crate::soft::{EdgeMode, Mirror, mix_towards, paint_over, threshold};
 use crate::spec::{DabBrush, TipShape, picture_of, snap_axis, taper_at};
+use crate::pblend::blend_channel;
 use crate::texture::{LAID_MAX_PIXELS, LaidShape, grain_cut, grain_is_smooth, grain_tile, dual_tile, place_tile_px, rise_cut, tile_mips, tile_side, GrainPlace, Rise};
 use crate::js_round;
 use std::collections::HashMap;
@@ -170,6 +171,10 @@ pub struct DabStroke<S: Surface> {
     each_now: Option<(Sampler, f64, f64)>,
     each_rng: Rng,
     mask_tiles: Option<Tiles>,
+    /// How the second stroke combines with the paint (`LaidTip::blend`), and for a stroke-wide second stroke that is not the plain cap
+    /// (1) the stroke's tiles each carry a second half: the paint amount before the blend, which the blend is worked out from.
+    dual_blend: u8,
+    tile_len: usize,
     g_ox: i64,
     g_oy: i64,
     look: Rng,
@@ -270,6 +275,8 @@ impl<S: Surface> DabStroke<S> {
             dual_ox,
             dual_oy,
             mask_tiles: laid_brush.as_ref().map(|_| vec![None; n]),
+            dual_blend: laid.map_or(1, |l| l.blend),
+            tile_len: if laid.is_some_and(|l| l.blend != 1 && !l.each) { 2 * TS * TS } else { TS * TS },
             laid_share: laid.map_or(0.0, |l| l.size),
             each,
             each_now: None,
@@ -318,7 +325,7 @@ impl<S: Surface> DabStroke<S> {
     }
 
     /// Adds this much paint to a pixel (up to the opacity) and repaints it when its look changed.
-    fn touch(&mut self, mut x: i64, mut y: i64, add: f64, cell: &[u8; 4], ceiling: f64, edge: bool) {
+    fn touch(&mut self, mut x: i64, mut y: i64, add: f64, cell: &[u8; 4], ceiling: f64, edge: bool, second: Option<f64>) {
         if self.p.wrap {
             x = wrap_to(x, self.w);
             y = wrap_to(y, self.h);
@@ -334,18 +341,35 @@ impl<S: Surface> DabStroke<S> {
                 r.saved.insert(ti, held);
             }
         }
-        let t = self.tiles[ti].get_or_insert_with(|| vec![0f32; TS * TS].into_boxed_slice());
+        let tile_len = self.tile_len;
+        let blend = self.dual_blend as i64;
+        let t = self.tiles[ti].get_or_insert_with(|| vec![0f32; tile_len].into_boxed_slice());
         let i = (y & MASK) as usize * TS + (x & MASK) as usize;
         let have = t[i] as f64;
         let cap = self.p.brush.opacity * ceiling;
-        if have >= cap {
-            return;
-        }
-        // On the anti-aliasing ramp of a hard tip the stroke keeps the widest coverage instead of piling dabs up: a line of
-        // dabs a hundredth of a width apart would otherwise turn the ramp into a hard, stair-stepped edge.
-        let mut next = if edge { have.max(add) } else { have + add * (1.0 - have) };
-        if next > cap {
-            next = cap;
+        let mut next;
+        if let Some(m) = second {
+            // The paint piles up as it would on its own (the second half of the tile), and the second stroke is then blended with the
+            // result: what shows is the blend, so it can rise as the second stroke grows over a pixel the first has finished with.
+            let raw = t[TS * TS + i] as f64;
+            let mut up = if edge { raw.max(add) } else { raw + add * (1.0 - raw) };
+            if up > cap {
+                up = cap;
+            }
+            if up > raw {
+                t[TS * TS + i] = up as f32;
+            }
+            next = blend_channel(blend, up.max(raw), m).min(cap);
+        } else {
+            if have >= cap {
+                return;
+            }
+            // On the anti-aliasing ramp of a hard tip the stroke keeps the widest coverage instead of piling dabs up: a line of
+            // dabs a hundredth of a width apart would otherwise turn the ramp into a hard, stair-stepped edge.
+            next = if edge { have.max(add) } else { have + add * (1.0 - have) };
+            if next > cap {
+                next = cap;
+            }
         }
         if next <= have {
             return;
@@ -496,10 +520,17 @@ impl<S: Surface> DabStroke<S> {
                 let mut add = c * d.flow;
                 if let Some((ds, ox, oy)) = each.as_mut() {
                     let m = ds.cov(x as f64 + 0.5 - d.x - *ox, dy - *oy);
-                    if m <= 0.0 {
-                        continue;
+                    if self.dual_blend == 1 {
+                        if m <= 0.0 {
+                            continue;
+                        }
+                        add *= m;
+                    } else {
+                        add = blend_channel(self.dual_blend as i64, add, m);
+                        if add <= 0.0 {
+                            continue;
+                        }
                     }
-                    add *= m;
                 }
                 let mut ceiling = dab_cap;
                 if let Some(gr) = &grain {
@@ -535,7 +566,11 @@ impl<S: Surface> DabStroke<S> {
                         gr[(sy * gside + sx) as usize] as f64 / 255.0
                     };
                     if let Some(rs) = rise {
-                        add = rise_cut(add, height, depth, rs);
+                        // A blend with the picture works on the tip's own shape (`c`) before the dab's flow takes its share.
+                        add = match rs {
+                            Rise::Mode(_) => rise_cut(c, height, depth, rs) * d.flow,
+                            _ => rise_cut(add, height, depth, rs),
+                        };
                         if add <= 0.0 {
                             continue;
                         }
@@ -557,16 +592,21 @@ impl<S: Surface> DabStroke<S> {
                         }
                     }
                 }
+                let mut second = None;
                 if has_mask {
-                    // The second brush's stroke is a mask on the whole stroke: the pixel can only get as much paint as the mask lets through.
                     let m = self.mask_at(x, y);
-                    if m <= 0.0 {
-                        continue;
+                    if self.dual_blend == 1 {
+                        // The second brush's stroke is a mask on the whole stroke: the pixel can only get as much paint as the mask lets through.
+                        if m <= 0.0 {
+                            continue;
+                        }
+                        ceiling *= m;
+                    } else {
+                        second = Some(m);
                     }
-                    ceiling *= m;
                 }
                 let cell = sm.cell;
-                self.touch(x, y, add, &cell, ceiling, hard_edge && c < 1.0 && grain.is_none());
+                self.touch(x, y, add, &cell, ceiling, hard_edge && c < 1.0 && grain.is_none(), second);
             }
         }
         self.each_now = each;
@@ -738,7 +778,7 @@ impl<S: Surface> DabStroke<S> {
                 }
                 self.tiles[*ti] = Some(match kept {
                     Some(t) => t.clone(),
-                    None => vec![0f32; TS * TS].into_boxed_slice(),
+                    None => vec![0f32; self.tile_len].into_boxed_slice(),
                 });
             }
         }
