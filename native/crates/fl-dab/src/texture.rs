@@ -47,6 +47,81 @@ pub struct Grain {
     pub moving: bool,
     pub thin: bool,
     pub hold: Option<f64>,
+    /// Procreate's own way of laying a grain picture (a moving grain): the picture is read through each dab.
+    pub place: Option<GrainPlace>,
+    /// Procreate's Height blends (27 and 28): the picture is a level the paint has to rise above, not a thinning.
+    pub rise: Option<Rise>,
+}
+
+/// How a Procreate grain picture sits under each dab (`textureScale`, `textureZoom`, `textureMovement`, `textureRotation`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GrainPlace {
+    pub scale: f64,
+    pub zoom: f64,
+    pub drift: f64,
+    pub crisp: bool,
+    pub jitter: bool,
+    pub turn: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rise {
+    Height,
+    Linear,
+}
+
+fn clean_place(raw: Option<&Value>) -> Option<GrainPlace> {
+    let r = raw?.as_object()?;
+    let flag = |k: &str| r.get(k).and_then(Value::as_bool) == Some(true);
+    let turn = match r.get("turn").and_then(Value::as_f64) {
+        Some(t) if t.is_finite() && t.abs() > 1e-6 => r3(t.clamp(-1.0, 1.0)),
+        _ => 0.0,
+    };
+    Some(GrainPlace {
+        scale: r3(num(r.get("scale"), 0.03125, 16.0, 1.0)),
+        zoom: r3(num(r.get("zoom"), 0.0, 1.0, 1.0)),
+        drift: r3(num(r.get("drift"), 0.0, 1.0, 1.0)),
+        crisp: flag("crisp"),
+        jitter: flag("jitter"),
+        turn,
+    })
+}
+
+/// Where a Procreate grain picture lies under one dab: the width of one picture repeat in page pixels.
+pub fn place_tile_px(p: &GrainPlace, radius: f64) -> f64 {
+    let r = radius.max(1e-6);
+    let span = (r / (p.scale * 128.0).max(0.03125)) * p.zoom + (1.0 - p.zoom) * (1.0 / p.scale.max(0.03125));
+    (2.0 * r / (span * std::f64::consts::FRAC_1_SQRT_2)).max(0.05)
+}
+
+/// A 256 pixel tile and its halves down to 1 pixel (each pixel the average of four).
+pub fn tile_mips(tile: &[u8]) -> Vec<Vec<u8>> {
+    let mut out = vec![tile.to_vec()];
+    let mut side = tile_side(tile);
+    while side > 1 {
+        let n = side >> 1;
+        let src = out.last().unwrap();
+        let mut next = vec![0u8; n * n];
+        for y in 0..n {
+            for x in 0..n {
+                let a = src[2 * y * side + 2 * x] as u32 + src[2 * y * side + 2 * x + 1] as u32 + src[(2 * y + 1) * side + 2 * x] as u32 + src[(2 * y + 1) * side + 2 * x + 1] as u32;
+                next[y * n + x] = ((a + 2) >> 2) as u8;
+            }
+        }
+        out.push(next);
+        side = n;
+    }
+    out
+}
+
+/// What a dab's paint (0 to 1) becomes under a Height blend on a picture grey `g` (0 to 1), at the grain's depth.
+pub fn rise_cut(add: f64, g: f64, depth: f64, rise: Rise) -> f64 {
+    let s = add * 12.0 * depth;
+    let v = match rise {
+        Rise::Height => s - g,
+        Rise::Linear => (s * (1.0 - g)).max((s - g).clamp(0.0, 1.0)),
+    };
+    v.clamp(0.0, 1.0)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +172,7 @@ pub fn clean_grain(raw: Option<&Value>) -> Option<Grain> {
     let picture = clean_picture(r.get("picture"));
     let flag = |k: &str| r.get(k).and_then(Value::as_bool) == Some(true);
     let smooth = flag("smooth");
+    let picture_ok = picture.is_some();
     Some(Grain {
         paper: PaperKind::parse(r.get("paper")),
         invert: picture.is_some() && flag("invert"),
@@ -110,6 +186,8 @@ pub fn clean_grain(raw: Option<&Value>) -> Option<Grain> {
             Some(h) if h.is_finite() && h < 1.0 => Some(r3(h.max(0.0))),
             _ => None,
         },
+        place: if picture_ok { clean_place(r.get("place")) } else { None },
+        rise: if picture_ok { match r.get("rise").and_then(Value::as_str) { Some("height") => Some(Rise::Height), Some("linear") => Some(Rise::Linear), _ => None } } else { None },
     })
 }
 
@@ -327,7 +405,7 @@ pub fn grain_tile(g: &Grain, sheet: Option<PaperKind>, aliased: bool) -> Arc<Vec
         Some(p) => grain_tile_from_picture(p, g.invert, g.thin),
         None => paper_tile(g.paper.or(sheet).unwrap_or(PaperKind::Medium)),
     };
-    if !grain_is_smooth(g, aliased) {
+    if g.place.is_some() || !grain_is_smooth(g, aliased) {
         return base;
     }
     let key = match &g.picture {

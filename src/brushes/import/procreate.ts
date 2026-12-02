@@ -14,7 +14,7 @@ import type { PaperKind } from '../../dry/paper';
 import { cleanCurve } from '../../dab/curve';
 import { type DynRoute, type DynSource, type DynTarget, MAX_ROUTES } from '../../dab/dynamics';
 import { MAX_FILE_TEXTURE_SIDE, pictureFromPixels } from '../../dab/texturePicture';
-import { paperScale, pngWidth } from './procreatePaper';
+import { paperScale } from './procreatePaper';
 import { parsePlist, PlistDate, Uid, unarchive, type PlistDict, type PlistValue } from './bplist';
 import { decodeTipPng } from './krita';
 import { tipFrom, type PixelReader } from './tip';
@@ -166,10 +166,12 @@ const BLANK_GRAIN = /blank/i;
  * paper and they fill each other in. Dry Ink 1 names the same paper, rolling, and its stroke is rough all through.
  */
 const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string }[] = [
+  // Charcoal is held to the 6B Pencil on the exact stroke: its middle is 98% covered with a few pin holes, so it takes 0.7 of the depth
+  // (0.9 left it 20% open), drawn a little finer (0.6) than the picture it was first made at.
   // Papers drawn here (standInGrit.ts), each matched by eye to Procreate's picture of a stroke made with it, so they
   // come before the general words below. Charcoal is the 6B Pencil's paper, Splatters the Dry Inks', Pastel Paper the
   // Background brush's.
-  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.05, grit: true, share: 0.9, what: 'a gritty paper drawn to look like charcoal paper' },
+  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.05, scale: 0.6, grit: true, share: 0.7, what: 'a gritty paper drawn to look like charcoal paper' },
   { words: /splatter/i, paper: 'fine', crisp: true, make: splatterPaper, hold: 0.05, grit: true, share: 0.98, what: 'a speckled paper' },
   { words: /pastel/i, paper: 'laid', make: pastelPaper, fibre: true, grit: false, share: 1, what: 'a fine toothed paper drawn to look like pastel paper' },
   // Canvas, drawn with threads 8 pixels apart and blown up a quarter: in Procreate's picture of Simple Oil Blender (the one
@@ -784,13 +786,18 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     try {
       const g = decodeTipPng(pics.grain);
       budget.spend(g.w * g.h);
-      // Procreate's brightness and contrast for the grain are baked into the picture: Basic 01 lifts its grain by
-      // three quarters, which is why it draws a dense stroke with only the darkest threads of the paper showing.
+      // Procreate flips the grain first, then lifts it by brightness and contrast: both are baked into the picture here, in that
+      // order, and Basic 01 lifts its grain by three quarters, which is why it draws a dense stroke with only the darkest threads showing.
       const bright = clamp(s.num('textureBrightness', 0), -1, 1);
       const contrast = clamp(s.num('textureContrast', 0), -1, 1);
-      if (Math.abs(bright) > 0.01 || Math.abs(contrast) > 0.01) {
+      const flip = s.bool('textureInverted');
+      if (flip || Math.abs(bright) > 0.01 || Math.abs(contrast) > 0.01) {
         const k = 1 + contrast;
-        for (let i = 0; i < g.px.length; i += 4) for (let c = 0; c < 3; c++) g.px[i + c] = clamp((g.px[i + c] - 127.5) * k + 127.5 + bright * 255, 0, 255);
+        for (let i = 0; i < g.px.length; i += 4)
+          for (let c = 0; c < 3; c++) {
+            const v = flip ? 255 - g.px[i + c] : g.px[i + c];
+            g.px[i + c] = Math.abs(bright) > 0.01 || Math.abs(contrast) > 0.01 ? clamp((v - 127.5) * k + 127.5 + bright * 255, 0, 255) : v;
+          }
       }
       // The whole tile's worth of the picture is kept (256 across), not the 64 a picture you pick is boiled down to:
       // the fine tooth is what makes Barely There a wisp of specks, and at 64 it was a few grey lumps.
@@ -798,10 +805,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       if (r.ok) {
         raw.grain = {
           picture: r.picture,
-          ...(s.bool('textureInverted') ? { invert: true } : {}),
           depth: grainDepth,
           // Procreate's scale is a fraction of its own preview canvas (see procreatePaper.ts), so it is carried smoothly.
-          scale: paperScale(s.num('textureScale', 1), pics.thumb ? pngWidth(pics.thumb) : null, Math.max(g.w, g.h), r.picture.side),
+          // Sizes here are on the 1060 wide canvas whatever width the file's picture has (as the brush size is), so the paper is too.
+          scale: paperScale(s.num('textureScale', 1), null, Math.max(g.w, g.h), r.picture.side),
           smooth: true,
           // A grain picture stays put under the stroke. Procreate's movement runs from stamped (0) to rolling (1),
           // but Barely There is nearly stamped (0.16) and its picture is a sparse wisp, which only a paper that
@@ -809,6 +816,11 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
           // Barely There's own picture (0.16) found it fixed to the canvas too, as the rolling brushes were.
           moving: false,
           thin: true,
+          ...(s.num('grainBlendMode', 1) === 27 ? { rise: 'height' as const } : s.num('grainBlendMode', 1) === 28 ? { rise: 'linear' as const } : {}),
+          // A moving grain (Procreate's default) is laid through each dab by its own rules: see `placeTilePx`. A texturized grain is a paper under the page, which is what the rest of this reading is.
+          ...(s.num('textureApplication', 0) === 0
+            ? { place: { scale: clamp(s.num('textureScale', 1), 0.03125, 16), zoom: clamp(s.num('textureZoom', 0), 0, 1), drift: clamp(s.num('textureMovement', 1), 0, 1), crisp: !s.bool('textureFilter'), jitter: s.bool('textureOffsetJitter'), turn: clamp(s.num('textureRotation', 0), -1, 1) } }
+            : {}),
         };
         // Its size was read off 20 texture brushes and Barely There (see procreatePaper.ts). What Procreate's Zoom means when
         // the brush is resized is not settled: every picture is drawn at one size, so none shows it.

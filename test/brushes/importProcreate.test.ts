@@ -953,15 +953,19 @@ describe('settings, built to the layout', () => {
     // The depth is the file's own, and the paper thins the paint the way Procreate's does. Movement runs from stamped
     // (0) to rolling (1), and rolling is a paper that stays put.
     // Its size is Procreate's textureScale of a 1500 pixel preview canvas, shrunk to the picture's 1060 (none here): 2 x 1060 / 1500.
-    expect(withPicture.grain).toMatchObject({ scale: 1.413, smooth: true, moving: false, invert: true, thin: true, depth: 0.5 });
-    // The picture's own width decides it: 327 wide is 327 / 1500 (the Triumvirate and Pixel Perfect sets), and a 512 pixel
+    expect(withPicture.grain).toMatchObject({ scale: 1.413, smooth: true, moving: false, thin: true, depth: 0.5 });
+    // The flip is baked into the picture before brightness and contrast (Procreate flips first), so no flag is left.
+    expect(withPicture.grain?.invert).toBeUndefined();
+    // A moving grain (Procreate's default) is laid by its own rules, in Procreate's own numbers.
+    expect(withPicture.grain?.place).toMatchObject({ scale: 2, zoom: 0, drift: 1, crisp: true, jitter: false });
+    // The picture's width does not matter: sizes are on the 1060 wide canvas whatever the file's picture is (the Triumvirate and Pixel Perfect sets are 327 wide), and a 512 pixel
     // grain kept at 256 has two of its pixels in each kept one. The note says what Zoom may mean when it is not 0.
     const small = new Uint8ClampedArray(327 * 100 * 4);
     small.fill(255);
     const wideGrain = new Uint8ClampedArray(512 * 512 * 4);
     for (let i = 0; i < 512 * 512; i++) wideGrain.set([(i * 97) % 256, (i * 97) % 256, (i * 97) % 256, 255], i * 4);
     const lace = one(brush({ textureScale: 1, textureZoom: 1 }, { 'Grain.png': encodePng({ width: 512, height: 512, pixels: wideGrain }), 'QuickLook/Thumbnail.png': encodePng({ width: 327, height: 100, pixels: small }) }));
-    expect(lace.dab.grain?.scale).toBeCloseTo((327 / 1500) * 2, 3);
+    expect(lace.dab.grain?.scale).toBeCloseTo((1060 / 1500) * 2, 3);
     expect(lace.changed.join(' ')).toMatch(/Zoom for the paper is 100%.*keeps its size/);
     expect(one(brush({ textureScale: 2, textureZoom: 0 }, { 'Grain.png': grainPng })).changed.join(' ')).not.toMatch(/Zoom/);
     // A grain picture stays put whatever its movement says: Barely There is nearly stamped (0.16) and its picture is
@@ -978,6 +982,11 @@ describe('settings, built to the layout', () => {
     for (let i = 0; i < 512 * 512; i++) fine.set([(i * 97) % 256, (i * 97) % 256, (i * 97) % 256, 255], i * 4);
     expect(one(brush({}, { 'Grain.png': encodePng({ width: 512, height: 512, pixels: fine }) })).dab.grain?.picture?.side).toBe(256);
     expect(withPicture.grain?.picture?.side).toBeGreaterThanOrEqual(8);
+    // Texturized grain (application 1) is a paper under the page: no placing. Height blends (27, 28) come as a rise.
+    expect(one(brush({ textureApplication: 1 }, { 'Grain.png': grainPng })).dab.grain?.place).toBeUndefined();
+    expect(one(brush({ grainBlendMode: 27 }, { 'Grain.png': grainPng })).dab.grain?.rise).toBe('height');
+    expect(one(brush({ grainBlendMode: 28 }, { 'Grain.png': grainPng })).dab.grain?.rise).toBe('linear');
+    expect(one(brush({}, { 'Grain.png': grainPng })).dab.grain?.rise).toBeUndefined();
     // The grain's brightness is baked into the picture: lifted all the way, there is nothing left to catch on.
     expect(one(brush({ textureBrightness: 1 }, { 'Grain.png': grainPng })).dab.grain).toBe(null);
     // Procreate's own papers are not in the file, only named. A name that says what tooth it has gets the nearest
@@ -986,7 +995,7 @@ describe('settings, built to the layout', () => {
     // Charcoal paper is drawn here (standInGrit.ts). It keeps Frameling's own way with paper (specks on the peaks
     // first) and holds the whole stroke back only a little, so a firm stroke fills in nearly solid with pin holes.
     // Under it, opacity controls come as flow.
-    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.9, hold: 0.05 });
+    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.7, hold: 0.05, scale: 0.6, smooth: true });
     expect(named.dab.grain!.picture!.side).toBe(256);
     expect(named.dab.grain!.paper).toBeUndefined();
     expect(named.dab.grain!.thin).toBeUndefined();

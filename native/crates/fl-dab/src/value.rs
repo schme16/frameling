@@ -56,6 +56,21 @@ fn grain_value(g: &Grain) -> Value {
     if g.thin {
         o.insert("thin".into(), json!(true));
     }
+    if let Some(r) = g.rise {
+        o.insert("rise".into(), json!(match r { crate::texture::Rise::Height => "height", crate::texture::Rise::Linear => "linear" }));
+    }
+    if let Some(pl) = &g.place {
+        let mut po = Map::new();
+        po.insert("scale".into(), n(pl.scale));
+        po.insert("zoom".into(), n(pl.zoom));
+        po.insert("drift".into(), n(pl.drift));
+        po.insert("crisp".into(), json!(pl.crisp));
+        po.insert("jitter".into(), json!(pl.jitter));
+        if pl.turn != 0.0 {
+            po.insert("turn".into(), n(pl.turn));
+        }
+        o.insert("place".into(), Value::Object(po));
+    }
     if let Some(h) = g.hold {
         o.insert("hold".into(), n(h));
     }
