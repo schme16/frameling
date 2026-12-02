@@ -1,0 +1,1 @@
+Pan at 4x over chalk and bristle lines, before on the left, after on the right, shown at a third of real speed (26 ms against 10 ms of work a frame). The two pictures are identical in every frame.

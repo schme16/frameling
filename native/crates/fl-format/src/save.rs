@@ -74,7 +74,15 @@ pub struct HistoryReport {
 /// `save_file`, and what it did with the history.
 pub fn save_file_report(doc: &Value, blobs: &Blobs, app: &str, created: &str, opts: &SaveOptions) -> Result<(Vec<u8>, SaveReport), FileProblem> {
     let (entries, report) = files_to_save_report(doc, blobs, app, created, opts)?;
-    Ok((zip_entries(&entries, created)?, report))
+    let bytes = zip_entries(&entries, created)?;
+    drop(entries);
+    // A save of a document of packed drawings opened thousands of them on the saving threads: those threads (and this one) give back
+    // what they freed, so the memory does not stay resident until the next save.
+    if crate::packed::has_stubs(doc) {
+        crate::packed::release_memory();
+        crate::reuse::release_on_pool();
+    }
+    Ok((bytes, report))
 }
 
 fn not_saved() -> FileProblem {
@@ -114,6 +122,8 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
     let tile_frames: HashSet<String> = tile_frame_ids(&doc);
     let mut used: HashSet<String> = HashSet::new();
     let mut drawings = Obj::new();
+    // A vector drawing is written out as text as soon as it is made (its tree is let go of at once), and goes into doc.json from here.
+    let mut texts: HashMap<String, Vec<u8>> = HashMap::new();
     // A drawing a variation redrew is stored as what differs from its original's, when that is smaller.
     let diffs = variation_diffs(&doc, blobs, &mut files)?;
     for (at, e) in files.iter().enumerate() {
@@ -131,11 +141,13 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
         crate::reuse::in_pool(|| {
             jobs.par_iter()
                 .filter_map(|&(id, slot)| {
-                    let d = crate::packed::resolve(slot);
+                    // Opened for this job only: the save does not fill the cache with every drawing of the document (and push out the ones
+                    // someone is looking at).
+                    let d = crate::packed::resolve_once(slot);
                     let d = d.as_object()?;
                     match string(d.get("kind")) {
                         Some("pixel") => Some((id.as_str(), Prepared::Pixel(pack_pixel_drawing(d, blobs, tile_frames.contains(id), tileset, cache, generation)))),
-                        Some("vector") => Some((id.as_str(), Prepared::Vector(pack_vector_drawing(d)))),
+                        Some("vector") => Some((id.as_str(), Prepared::Vector(vector_text(d)))),
                         _ => None,
                     }
                 })
@@ -198,14 +210,16 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
                     drawings.insert(id.clone(), Value::Object(t));
                 }
                 Some("vector") => {
-                    let rest = match prepared.remove(id.as_str()) {
-                        Some(Prepared::Vector(done)) => done,
+                    let text = match prepared.remove(id.as_str()) {
+                        Some(Prepared::Vector(done)) => done?,
                         _ => {
-                            let d = crate::packed::resolve(slot);
-                            pack_vector_drawing(d.as_object().expect("a vector drawing is an object"))
+                            let d = crate::packed::resolve_once(slot);
+                            vector_text(d.as_object().expect("a vector drawing is an object"))?
                         }
                     };
-                    drawings.insert(id.clone(), Value::Object(rest));
+                    texts.insert(id.clone(), text);
+                    // A stand-in that keeps the drawing's place; its text goes in when doc.json is written.
+                    drawings.insert(id.clone(), Value::Null);
                 }
                 _ => {
                     drawings.insert(id.clone(), Value::Object(d.cloned().unwrap_or_default()));
@@ -269,7 +283,7 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
         report.history = Some(HistoryReport { kept_undo: h.kept_undo, kept_redo: h.kept_redo, dropped: h.dropped });
         out.insert("history".into(), h.note);
     }
-    add(&mut files, &mut index, "doc.json".into(), doc_text(&out).map_err(|_| not_saved())?, false);
+    add(&mut files, &mut index, "doc.json".into(), doc_text(&out, &texts).map_err(|_| not_saved())?, false);
     cache.end_save(generation);
     Ok((files, report))
 }
@@ -393,7 +407,12 @@ fn whole_tile_frame(d: &Obj, pixels: &[u8], tileset: Option<&Value>) -> (Obj, Ve
 /// What one drawing was made into ahead of the loop that puts the drawings in order.
 enum Prepared {
     Pixel(Result<PixelOut, FileProblem>),
-    Vector(Obj),
+    Vector(Result<Vec<u8>, FileProblem>),
+}
+
+/// A vector drawing as it is saved, written as the text doc.json holds for it.
+fn vector_text(d: &Obj) -> Result<Vec<u8>, FileProblem> {
+    json::to_vec(&pack_vector_drawing(d)).map_err(|_| not_saved())
 }
 
 /// A vector drawing as it is saved: points as flat numbers, with any shapes of a kind this build does not know put back where they
@@ -423,7 +442,7 @@ fn pack_vector_drawing(d: &Obj) -> Obj {
 
 /// `JSON.stringify(out)`, with the drawings (nearly all of the text) written in stretches on a few cores at once. Each value is written by
 /// the same writer and joined with the same commas and colons, so the bytes are the ones a single pass would make.
-fn doc_text(out: &Obj) -> serde_json::Result<Vec<u8>> {
+fn doc_text(out: &Obj, texts: &HashMap<String, Vec<u8>>) -> serde_json::Result<Vec<u8>> {
     const STRETCH: usize = 64;
     let mut bytes = Vec::with_capacity(1 << 16);
     bytes.push(b'{');
@@ -434,7 +453,7 @@ fn doc_text(out: &Obj) -> serde_json::Result<Vec<u8>> {
         bytes.extend(json::to_vec(k.as_str())?);
         bytes.push(b':');
         match v {
-            Value::Object(ds) if k == "drawings" && ds.len() > STRETCH => {
+            Value::Object(ds) if k == "drawings" && (ds.len() > STRETCH || !texts.is_empty()) => {
                 let entries: Vec<(&String, &Value)> = ds.iter().collect();
                 let stretches: Vec<Vec<u8>> = crate::reuse::in_pool(|| {
                     entries
@@ -447,7 +466,10 @@ fn doc_text(out: &Obj) -> serde_json::Result<Vec<u8>> {
                                 }
                                 b.extend(json::to_vec(id.as_str())?);
                                 b.push(b':');
-                                b.extend(json::to_vec(*d)?);
+                                match texts.get(id.as_str()) {
+                                    Some(text) => b.extend_from_slice(text),
+                                    None => b.extend(json::to_vec(*d)?),
+                                }
                             }
                             Ok(b)
                         })

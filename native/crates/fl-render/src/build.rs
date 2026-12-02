@@ -499,6 +499,7 @@ impl Builder<'_> {
                     self.fill_style(&path, t.gradient.as_ref(), &t.color, t.opacity, m);
                 }
             }
+            "path" if self.kept_path(sh, m) => {}
             "path" => {
                 if let Ok(t) = <PathShape as serde::Deserialize>::deserialize(sh) {
                     if has_line_style(t.stroke.as_ref()) {
@@ -663,6 +664,53 @@ impl Builder<'_> {
         self.scene.ops.push(Op::Fill { path, rule: Fill::NonZero, paint: Paint::Solid(c) });
     }
 
+    /// A geometric shape with a plain outline, drawn from what is kept of it: its path (made once from the points, kept by what they are)
+    /// and its stroked outline (kept by that and the line's style and scale). The brush tips' bristles and the like are hundreds of these,
+    /// and reading each one's points out of the document and stroking them again was most of a frame of a pan. False for a shape that is
+    /// not a plain one (a dashed or headed line, a shape that does not read), which goes the long way.
+    fn kept_path(&mut self, sh: &Value, m: &Affine) -> bool {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Look {
+            fill: Option<String>,
+            stroke: Option<PathStroke>,
+            opacity: f64,
+            #[serde(default)]
+            fill_gradient: Option<FGradient>,
+            #[serde(default)]
+            stroke_gradient: Option<FGradient>,
+        }
+        let Ok(look) = <Look as serde::Deserialize>::deserialize(sh) else { return false };
+        if has_line_style(look.stroke.as_ref()) {
+            return false;
+        }
+        let Some(paths) = sh.get("paths") else { return false };
+        let mut h = Hasher::default();
+        h.value(paths, &[]);
+        let local_key = h.key();
+        let local: Arc<BezPath> = match self.cache.outline(local_key) {
+            Some(p) => p,
+            None => {
+                let Ok(sp) = <Vec<SubPath> as serde::Deserialize>::deserialize(paths) else { return false };
+                let p = Arc::new(sub_paths(&sp, false));
+                self.fresh.outline(local_key, p.clone());
+                p
+            }
+        };
+        if let Some(c) = look.fill.as_ref().filter(|c| !c.is_empty()) {
+            self.fill_style(&local, look.fill_gradient.as_ref(), c, look.opacity, m);
+        }
+        if let Some(st) = &look.stroke {
+            // The line's style is all of its fields but the colour; the path's own key is the other half.
+            let mut hs = Hasher::default();
+            hs.u64(local_key as u64);
+            hs.u64((local_key >> 64) as u64);
+            hs.value(&sh["stroke"], &["color"]);
+            self.line_kept(&local, st, look.stroke_gradient.as_ref(), look.opacity, m, Some(hs.key()));
+        }
+        true
+    }
+
     fn plain_path(&mut self, s: &PathShape, m: &Affine) {
         let local = sub_paths(&s.paths, false);
         if let Some(c) = s.fill.as_ref().filter(|c| !c.is_empty()) {
@@ -688,6 +736,12 @@ impl Builder<'_> {
     /// Strokes a local-space path: the outline of the line is worked out in local space (so a squashed matrix squashes the
     /// pen, as a canvas does) and then mapped to the view.
     fn line(&mut self, local: &BezPath, st: &PathStroke, g: Option<&FGradient>, opacity: f64, m: &Affine) {
+        self.line_kept(local, st, g, opacity, m, None)
+    }
+
+    /// `line`, with the line's outline kept by `kept` (what the path and the line's style are made of) and the scale it was cut at,
+    /// so a pan finds it and does not stroke the path again. Nothing else about it changes: the same outline is moved to the view.
+    fn line_kept(&mut self, local: &BezPath, st: &PathStroke, g: Option<&FGradient>, opacity: f64, m: &Affine, kept: Option<cache::Key>) {
         if st.width.is_nan() || st.width <= 0.0 {
             return;
         }
@@ -707,7 +761,24 @@ impl Builder<'_> {
             style = style.with_dashes(dash_offset_px(st), Dashes::from(d.as_slice()));
         }
         let tol = 0.02 / scale_of(m).max(1e-9);
-        let outline = kurbo::stroke(local.iter(), &style, &StrokeOpts::default(), tol);
+        let outline: Arc<BezPath> = match kept {
+            Some(k) => {
+                let mut h = Hasher::default();
+                h.u64(k as u64);
+                h.u64((k >> 64) as u64);
+                h.f64(tol);
+                let key = h.key();
+                match self.cache.outline(key) {
+                    Some(o) => o,
+                    None => {
+                        let o = Arc::new(kurbo::stroke(local.iter(), &style, &StrokeOpts::default(), tol));
+                        self.fresh.outline(key, o.clone());
+                        o
+                    }
+                }
+            }
+            None => Arc::new(kurbo::stroke(local.iter(), &style, &StrokeOpts::default(), tol)),
+        };
         match g {
             Some(g) if g.kind == GradientKind::Diamond => self.diamond(&outline, g, opacity, m, Fill::NonZero),
             Some(g) => {
