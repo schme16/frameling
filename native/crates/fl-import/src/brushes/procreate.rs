@@ -597,6 +597,47 @@ pub fn stamp_count(raw: f64) -> i64 {
     (js_round(clamp(raw, 0.0, 1.0) * 16.0) as i64).clamp(1, 16)
 }
 
+/// One unit of `maxSize` is a tip 256 pixels across.
+const PIXELS_PER_MAX_SIZE: f64 = 256.0;
+/// From this spacing on a brush's stamps stand apart (half a tip or more between them).
+const WIDE_SPACING: f64 = 0.5;
+
+/// Procreate holds the sizes to a cap that goes with the spacing: 1 unit when close, 16 from 2% on.
+pub fn size_cap(plot_spacing: f64) -> f64 {
+    1.0 + 15.0 * clamp(plot_spacing / 0.02, 0.0, 1.0)
+}
+
+/// Where the size slider sits for Procreate's picture of a stroke (spec section 12).
+pub fn preview_slider(max_size: f64, preview_size: f64, speed_size: f64, stamp: bool) -> f64 {
+    if stamp {
+        return clamp(preview_size, 0.0, 1.0);
+    }
+    let speed_boost = speed_size.abs() * 0.3;
+    let small_boost = if max_size < 4.0 { (0.1 - max_size.min(0.08)) * 9.5 } else { 0.0 };
+    clamp(speed_boost + small_boost + preview_size / 1f64.max(max_size * 0.5), 0.0, 1.0)
+}
+
+/// How many pixels across the whole tip picture is at slider position `s` (the pressure is full).
+pub fn tip_diameter(min_size: f64, max_size: f64, plot_spacing: f64, s: f64) -> f64 {
+    let cap = size_cap(plot_spacing);
+    let lo = min_size.min(cap);
+    let hi = max_size.min(cap);
+    (lo + (hi - lo) * clamp(s, 0.0, 1.0)).max(0.0) * PIXELS_PER_MAX_SIZE
+}
+
+/// The size measured off Procreate's picture of the stroke, or the one the file's own numbers give. The picture cannot say
+/// how wide the tip is when it is made of separate marks, or has no width to measure (a stamp, a stroke that fills the
+/// picture); a brush with a taper is left on the picture, whose short start the numbers cannot see. Returns the size and
+/// whether it came from the numbers.
+pub fn pick_size(measured: Option<f64>, formula: Option<f64>, stamp: bool, plot_spacing: f64, tapered: bool) -> (Option<f64>, bool) {
+    let Some(formula) = formula else { return (measured, false) };
+    let numbers = match measured {
+        None => true,
+        Some(m) => stamp || plot_spacing >= WIDE_SPACING || (!tapered && m < 0.75 * formula),
+    };
+    if numbers { (Some(formula), true) } else { (measured, false) }
+}
+
 const SOURCES: [(&str, &str, &str); 4] = [("Pressure", "pressure", "pressure"), ("Tilt", "tilt", "tilt"), ("Speed", "speed", "speed"), ("Roll", "twist", "pen twist")];
 const TARGETS: [(&[&str], &str, &str); 5] = [
     (&["Size"], "size", "size"),
@@ -868,9 +909,30 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         }
         changed.push("Its tip keeps the faint speckle round its edge, which is what makes the soft cloud round the line in Procreate.".into());
     }
+    // The size the file's own numbers give at the slider Procreate draws its picture with, against the one measured off that picture.
+    // A pattern cropped to the page (crop_f under 1) already has its size from the picture.
+    let mut from_numbers = false;
+    if crop_f >= 1.0 {
+        let tapered = ["taper", "pencilTaper"].iter().any(|v| s.num(&format!("{v}StartLength"), 0.0) > 0.02 || s.num(&format!("{v}EndLength"), 0.0) > 0.02);
+        let slider = preview_slider(s.num("maxSize", 1.0), s.num("previewSize", 0.3), s.num("dynamicsSpeedSize", 0.0), s.bool("stamp"));
+        let diameter = tip_diameter(s.num("minSize", 0.0), s.num("maxSize", 1.0), s.num("plotSpacing", 0.1), slider);
+        let formula = (s.has("maxSize") && s.has("plotSpacingVersion")).then(|| js_round(clamp(diameter * share, MIN_SIZE, MAX_SIZE)));
+        let (size, numbers) = pick_size(measured, formula, s.bool("stamp"), s.num("plotSpacing", 0.1), tapered);
+        measured = size;
+        from_numbers = numbers;
+        if numbers {
+            filled = false;
+        }
+    }
     let size = measured.unwrap_or(MIN_SIZE.max(wanted));
     raw.insert("size".into(), json!(size));
-    if let (Some(m), true) = (measured, filled) {
+    if from_numbers {
+        changed.push(format!(
+            "It came {} pixel{} across, worked out from the size settings in the file: they give how wide Procreate drew the tip in its own picture of the stroke, and that picture could not be measured here (separate marks, or a stroke that fills the picture). Set the size you want after it lands.",
+            size as i64,
+            if size as i64 == 1 { "" } else { "s" }
+        ));
+    } else if let (Some(m), true) = (measured, filled) {
         changed.push(format!(
             "Its stroke fills Procreate's own picture from top to bottom, so the brush is at least as big as the picture, which is {} pixels across here: that is the size it came at. It is probably bigger still. Set the size you want after it lands.",
             m as i64
@@ -887,7 +949,13 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // Procreate can stamp the tip several times at each step (count, 1 to 16), each turned its own way.
     let count = stamp_count(s.num("shapeCount", 0.0));
     let newer = s.num("plotSpacingVersion", 0.0) >= 1.0;
-    let spacing = s.num("plotSpacing", 0.1) / count as f64 / crop_f;
+    let mut spacing = s.num("plotSpacing", 0.1) / count as f64 / crop_f;
+    // A newer file's steps are the square root of two further apart than the number says, which Procreate's pictures show for stamps
+    // that stand apart once the tip is the size the file's numbers give (see docs/brush-import.md). Only taken there.
+    let wider = newer && from_numbers && s.num("plotSpacing", 0.1) >= WIDE_SPACING;
+    if wider {
+        spacing *= std::f64::consts::SQRT_2;
+    }
     if count > 1 {
         changed.push(format!("It stamps its tip {count} times at each step. Frameling lays one dab a step, so its steps came {count} times closer instead."));
     }
@@ -896,7 +964,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     if raw_spacing > 4.0 {
         changed.push(format!("Its spacing of {} was wider than Frameling goes, so it came at the widest, 400%.", pct(spacing)));
     }
-    if newer && raw_spacing > 0.06 {
+    if wider {
+        changed.push("This file keeps its spacing the way newer Procreate does, where the steps are the square root of two (about 1.4 times) further apart than the number says, so its stamps came that much further apart. That matched Procreate's own pictures of stamps that stand apart.".into());
+    } else if newer && raw_spacing > 0.06 {
         changed.push("This file keeps its spacing the way newer Procreate does. Procreate's own pictures put wide gaps between stamps about 1.4 to 1.75 times further apart than this reads them, but close brushes such as the 3D stitches fill in more solid, so the plain number was kept and the dabs may sit closer than in Procreate.".into());
     }
     let raw_scatter = clamp(scatter, 0.0, 2.0);
@@ -1545,6 +1615,28 @@ pub fn read_brushset_file(bytes: &[u8], file_name: &str) -> R<ImportResult> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn size_from_the_numbers() {
+        assert_eq!(size_cap(0.0), 1.0);
+        assert_eq!(size_cap(0.02), 16.0);
+        assert!((preview_slider(0.206, 0.498, 0.0, false) - 0.688).abs() < 0.001);
+        assert_eq!(preview_slider(1.0, 0.7, 1.0, true), 0.7);
+        assert_eq!(tip_diameter(0.0, 1.0, 0.1, 1.0), 256.0);
+        // Coloring Pen: 37 pixels across in Procreate's own picture
+        assert!((tip_diameter(0.003, 0.206, 0.01, 0.688) - 36.7).abs() < 0.5);
+    }
+
+    #[test]
+    fn size_picks_the_picture_or_the_numbers() {
+        assert_eq!(pick_size(Some(40.0), Some(42.0), false, 0.01, false), (Some(40.0), false));
+        assert_eq!(pick_size(None, Some(42.0), false, 0.01, false), (Some(42.0), true));
+        assert_eq!(pick_size(Some(100.0), Some(232.0), false, 0.01, false), (Some(232.0), true));
+        assert_eq!(pick_size(Some(100.0), Some(232.0), false, 0.01, true), (Some(100.0), false));
+        assert_eq!(pick_size(Some(6.0), Some(218.0), true, 0.05, false).0, Some(218.0));
+        assert_eq!(pick_size(Some(52.0), Some(150.0), false, 0.95, false).0, Some(150.0));
+        assert_eq!(pick_size(Some(7.0), None, false, 0.01, false), (Some(7.0), false));
+    }
     use super::*;
 
     fn picture(w: usize, h: usize, ink: impl Fn(usize, usize) -> bool) -> Vec<u8> {

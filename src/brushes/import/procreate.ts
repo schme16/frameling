@@ -26,6 +26,7 @@ import { standInTip } from './standInTip';
 import { canvasPaper, charcoalPaper, pastelPaper, splatterPaper } from './standInGrit';
 import type { TexturePicture } from '../../dab/texturePicture';
 import { openZip, type Zip, type ZipItem } from './zip';
+import { pickSize, previewSlider, tipDiameter } from './procreateSize';
 import { LAID_SIZE, LAID_SPACING, type LaidTip } from '../../dab/dualLaid';
 
 /** The most one brush's settings may unpack to (the biggest real ones are about 10 KB). */
@@ -94,6 +95,12 @@ export function reachOf(st: { w: number; h: number; cells: number[] }): number {
  * at 14 and 80 pixels across, so the length does not go with the brush's size.
  */
 const TAPER_PIXELS = 530;
+/** From this spacing on, a brush's stamps stand apart (half a tip or more between them). */
+const WIDE_SPACING = 0.5;
+/** The width of the picture most files carry; sizes and lengths here are in pixels of a picture this wide. */
+export const PREVIEW_WIDTH = 1060;
+/** How many pixels of a 1060 wide picture one pixel of a picture `width` wide is. */
+export const previewScale = (width: number): number => PREVIEW_WIDTH / Math.max(1, width);
 
 /**
  * A taper's fade (`pencilTaperOpacity`) counts only for a taper whose size is under this: the thinning leaves a tip to
@@ -288,7 +295,7 @@ function shapeTip(png: Uint8Array, inverted: boolean, budget: Budget) {
  * Checked against the three brushes whose dabs were measured by hand off their pictures: Sequins comes out 57 where the
  * hand said 57, Seed 219 where the hand said 190, Plain Stitch 27 where the hand said 34.
  */
-function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = false, ran?: { length: number }): number | null {
+function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = false, ran?: { length: number; width?: number; height?: number }): number | null {
   const { w, h, px } = decodeTipPng(png);
   budget.spend(w * h);
   if (w < 8 || h < 8) return null;
@@ -311,7 +318,11 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
     if (best > 0) runs.push(thrown ? last - first + 1 : best);
   }
   if (runs.length < 8) return null;
-  if (ran) ran.length = runs.length;
+  if (ran) {
+    ran.length = runs.length;
+    ran.width = w;
+    ran.height = h;
+  }
   runs.sort((a, b) => a - b);
   // A long thin tip that turns along the line (a stitch, a dash) is cut on the slant by most columns, which reads it
   // thicker than it is: there the middle column is the fair one, not the ninth of ten.
@@ -474,9 +485,8 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // line, so only its shorter side shows across, and roundness squashes either tip the same way.
   const stamp = raw.picture as { w: number; h: number } | undefined;
   const across = clamp((stamp ? stamp.h / Math.max(stamp.w, stamp.h) : 1) * roundness, 0.05, 1);
-  // The size comes from Procreate's own picture of the stroke when the file has one, measured across the line, because
-  // `paintSize` cannot be turned into pixels. Without a picture it falls back to the plain `paintSize` reading.
-  const paintSize = s.num('paintSize', 0.2);
+  // The size is measured off Procreate's own picture of the stroke, across the line, or worked out from the file's size
+  // settings when the picture cannot be measured (see pickSize). `paintSize` is only where the slider was left.
   // How far a dab lands off the line is Procreate's jitter (Stroke path), a share of the brush width. Its scatter
   // (Shape) is something else: how far the tip is turned at random for each dab. The two were read as one thing at
   // first, which is what made inking pens arrive as clouds (their scatter is 1 and their jitter 0) and then, once
@@ -492,8 +502,14 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     try {
       // Only a new file's jitter makes a cloud; an old file's scatter goes with wide spacing, where each dab stands alone.
       const thrown = throwOf(jitter) / share > 0.1;
-      const ran = { length: 0 };
+      const ran: { length: number; width?: number; height?: number } = { length: 0 };
       let wide = strokeWidth(pics.thumb, budget, thrown, across < 0.5 && s.num('shapeRotation', 0) >= 0.5, ran);
+      // Procreate draws every preview on one canvas and shrinks it, so a 327 wide picture shows a brush 3.24 times smaller than
+      // a 1060 wide one. Sizes and lengths are worked in pixels of a 1060 wide picture, whatever picture the file carries.
+      // Only a picture shaped like the preview canvas (the 2015 files carry a 440 by 276 one that was drawn some other way).
+      const toPreview = ran.width && ran.height && ran.width / ran.height > 3 ? previewScale(ran.width) : 1;
+      if (wide !== null) wide *= toPreview;
+      ran.length = Math.round(ran.length * toPreview);
       // The picture is drawn with the taper on, so its widest point may be short of the brush's real width. A short
       // picture is the start of a stroke that never gets out of its start taper (Teardrop Ink's runs 177 pixels of a
       // taper 530 long). A whole one whose two tapers meet in the middle never reaches full width either (the 6B
@@ -519,7 +535,6 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       if (!(e instanceof BrushProblem)) throw e;
     }
   }
-  const wanted = Math.round(paintSize * PIXELS_PER_SIZE * share);
   // A wide brush with a haze round its tip takes the haze (see TIP_HAZE). The tip is bigger with it, and one that turns
   // at random sweeps a cloud as wide as its reach, so the size measured off the picture comes down by as much.
   if (hazy && measured !== null && measured >= HALO_MIN_SIZE) {
@@ -528,8 +543,22 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     if (s.bool('shapeRandomise') || s.num('shapeScatter', 0) >= 0.5) measured = Math.max(MIN_SIZE, Math.round(measured / halo));
     changed.push('Its tip keeps the faint speckle round its edge, which is what makes the soft cloud round the line in Procreate.');
   }
+  // The size the file's own numbers give, at the slider Procreate draws its picture with (procreateSize.ts), against the one
+  // measured off that picture: pickSize says which to take.
+  const previewAt = previewSlider({ maxSize: s.num('maxSize', 1), previewSize: s.num('previewSize', 0.3), speedSize: s.num('dynamicsSpeedSize', 0), stamp: s.bool('stamp') });
+  const diameter = tipDiameter({ minSize: s.num('minSize', 0), maxSize: s.num('maxSize', 1), plotSpacing: s.num('plotSpacing', 0.1) }, previewAt);
+  const tapered = ['taper', 'pencilTaper'].some((v) => s.num(`${v}StartLength`, 0) > 0.02 || s.num(`${v}EndLength`, 0) > 0.02);
+  // A file from before Procreate 5 (no `plotSpacingVersion`, and its `maxSize` was not seen to mean this) has nothing to work it out from: there `paintSize` is read the plain way.
+  const wanted = Math.round(s.num('paintSize', 0.2) * PIXELS_PER_SIZE * share);
+  const formula = s.has('maxSize') && s.has('plotSpacingVersion') ? Math.round(clamp(diameter * share, MIN_SIZE, MAX_SIZE)) : null;
+  const picked = pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered });
+  measured = picked.size;
   raw.size = measured ?? Math.max(MIN_SIZE, wanted);
-  if (measured !== null)
+  if (picked.fromFile)
+    changed.push(
+      `It came ${picked.size} pixel${picked.size === 1 ? '' : 's'} across, worked out from the size settings in the file: they give how wide Procreate drew the tip in its own picture of the stroke, and that picture could not be measured here (separate marks, or a stroke that fills the picture). Set the size you want after it lands.`,
+    );
+  else if (measured !== null)
     changed.push(
       `It came ${measured} pixels across, measured off Procreate's own picture of the stroke in the file. Procreate's size is a share of its own slider and never says how many pixels it is, so the picture is the closest thing to an answer the file has. Set the size you want after it lands.`,
     );
@@ -539,12 +568,19 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // one dab a step, so the same number of dabs comes from steps that many times closer.
   const count = stampCount(s.num('shapeCount', 0));
   const newer = s.num('plotSpacingVersion', 0) >= 1;
-  const spacing = s.num('plotSpacing', 0.1) / count;
+  let spacing = s.num('plotSpacing', 0.1) / count;
+  // A newer file's steps come out the square root of two further apart than the number says (spec section 4.3), which is what
+  // Procreate's own pictures show for the stamps that stand apart (Bullseye, Hatching, the stipplers) once the tip is the size
+  // the file's numbers give. It is only taken where the size came from those numbers: a size measured off a picture is not the
+  // tip's true width, and there the plain number kept stitches, fills and chains closer (see docs/brush-import.md). Close
+  // spacing is left alone as well: Square Target (0.144) came out sparser than Procreate's picture with it.
+  const wider = newer && picked.fromFile && s.num('plotSpacing', 0.1) >= WIDE_SPACING;
+  if (wider) spacing *= Math.SQRT2;
   if (count > 1) changed.push(`It stamps its tip ${count} times at each step. Frameling lays one dab a step, so its steps came ${count} times closer instead.`);
   raw.spacing = spacing / share;
   if ((raw.spacing as number) > 4) changed.push(`Its spacing of ${pct(spacing)} was wider than Frameling goes, so it came at the widest, 400%.`);
-  // Newer files (spacing version 1) were measured against Procreate's pictures and left as the plain number: see docs/brush-import.md.
-  if (newer && (raw.spacing as number) > 0.06) changed.push("This file keeps its spacing the way newer Procreate does. Procreate's own pictures put wide gaps between stamps about 1.4 to 1.75 times further apart than this reads them, but close brushes such as the 3D stitches fill in more solid, so the plain number was kept and the dabs may sit closer than in Procreate.");
+  if (wider) changed.push("This file keeps its spacing the way newer Procreate does, where the steps are the square root of two (about 1.4 times) further apart than the number says, so its stamps came that much further apart. That matched Procreate's own pictures of stamps that stand apart.");
+  else if (newer && (raw.spacing as number) > 0.06) changed.push("This file keeps its spacing the way newer Procreate does. Procreate's own pictures put wide gaps between stamps about 1.4 to 1.75 times further apart than this reads them, but close brushes such as the 3D stitches fill in more solid, so the plain number was kept and the dabs may sit closer than in Procreate.");
   raw.scatter = clamp(scatter, 0, 2);
   if (scatter > 0.01) changed.push("Its jitter came as scatter, which spreads dabs in every direction, not only across the line. How far it throws them was matched by eye against Procreate's own picture of the stroke.");
   if (scatter > 2) changed.push('Its scatter was more than Frameling goes, so it came at the most, 200%.');

@@ -1226,22 +1226,40 @@ describe('a faint haze round a tip (the soft cloud of Velvet int)', () => {
 describe("size from Procreate's own picture of the stroke", () => {
   it('takes the width of one dab across the line, not paintSize', () => {
     // paintSize 0.3 would say 30 pixels (and 21 after the disc's share of the picture); the picture says 40.
-    const b = one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(400, 120, 40) }));
+    const b = one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(1060, 324, 40) }));
     expect(b.dab.size).toBe(40);
     expect(b.changed.join(' ')).toMatch(/40 pixels across, measured off Procreate's own picture/);
   });
 
   it('a gap between scattered dabs does not widen it', () => {
-    const solid = one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(400, 120, 30) })).dab.size;
-    const dashed = one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(400, 120, 30, 20) })).dab.size;
+    const solid = one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(1060, 324, 30) })).dab.size;
+    const dashed = one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(1060, 324, 30, 20) })).dab.size;
     expect(solid).toBe(30);
     expect(dashed).toBe(30);
   });
 
   it('a squashed tip is measured across the line, so the brush comes in wider than the mark', () => {
-    const d = one(brush({ paintSize: 0.3, shapeRoundness: 0.5 }, { 'QuickLook/Thumbnail.png': strokePng(400, 120, 30) })).dab;
+    const d = one(brush({ paintSize: 0.3, shapeRoundness: 0.5 }, { 'QuickLook/Thumbnail.png': strokePng(1060, 324, 30) })).dab;
     expect(d.roundness).toBe(0.5);
     expect(d.size).toBe(60);
+  });
+
+  it('with no picture to measure, the size comes from the numbers at the preview slider: 256 pixels across at a maxSize of 1', () => {
+    const b = one(brush({ paintSize: 0.1, maxSize: 1, minSize: 0, previewSize: 1, plotSpacing: 0.3, plotSpacingVersion: 1 }));
+    expect(b.dab.size).toBeGreaterThan(150);
+    expect(b.changed.join(' ')).toMatch(/worked out from the size settings/);
+  });
+
+  it('stamps that stand apart sit the square root of two further apart in a newer file, close spacing does not move', () => {
+    const wide = (v: number, sp: number) => one(brush({ maxSize: 1, previewSize: 1, plotSpacing: sp, plotSpacingVersion: v })).dab.spacing;
+    expect(wide(1, 0.8) / wide(0, 0.8)).toBeCloseTo(Math.SQRT2, 3);
+    expect(wide(1, 0.2)).toBeCloseTo(wide(0, 0.2), 3);
+  });
+
+  it('a 327 wide picture shows the brush 3.24 times smaller, so its size is taken to a 1060 wide picture', () => {
+    const b = one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(327, 100, 12) }));
+    expect(b.dab.size).toBe(39);
+    expect(one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(1060, 324, 39) })).dab.size).toBe(39);
   });
 
   it('falls back to paintSize when there is no picture, or when the picture cannot say', () => {
