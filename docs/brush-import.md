@@ -183,6 +183,19 @@ A zip. A `.brush` has the brush at the top; a `.brushset` has a list, `brushset.
 | `Sub01/` (with its own `Brush.archive`, `Shape.png`, `Grain.png`) | The second brush of a dual brush | Seen in Graphite ink (a plain disc, `dualBlendMode` 10). Read as a second tip laid along the line, or left out with a note when it changes nothing |
 | `Reset/`, `Signature/` | A copy to reset to, the author's signature picture | One source; the signature folder was seen in the new file. Not read |
 
+### What Procreate does as it opens a file (the load rules)
+
+Procreate fixes a few things in the settings as it decodes a brush (`initWithCoder:`, taken from the app's own loading code, board doc
+`procreate-rev-engineer-spec` section 2.2). `src/brushes/import/loadRules.ts` (and `apply_load_rules` in `fl-import`) do the same first, so the
+rest of the reader sees one settled set of keys: `extendedBlend`, when the file has it, is the blend mode (even a 0), else `blendMode`; a
+`dualBlendMode` of 3 (Add) is 0 (Normal); a missing `textureOrientation` is read from `grainOrientation`; each missing `pencilTaper...` is read from
+its `taper...` twin; a missing `dynamicsWetAccumulation` is read from `dynamicsSmudgeAccumulation` (0.5 when that is missing too); an old
+`dynamicsPressureSpeed` sets the four response settings the file leaves out. A file's `Brush-Preset-Blank.png` as a tip is a solid white square
+(as a grain it is no grain), and a `Reset/` folder is never a brush. **Seen** in the user's lab files: only the blank tip (Pixel Perfect's Texture
+Colour, now a square, where it had been a round) and the dual `3` in a built case; no file there leaves out a pencil taper, an orientation or the
+wet setting, or carries the old speed, so those rules are held by tests alone. Nothing reads the orientation, the wet setting or the four response
+settings yet: they are here so the tasks that do (grain, wet mix, pressure) start from Procreate's own values.
+
 ### What the thumbnail settled
 
 Every file carries Procreate's own picture of a stroke. Seen with the engine's own stroke code (`sh scripts/docs/ab-procreate/make.sh`, pictures in `brand/ab/procreate-import/`), drawn along the same path (read off the thumbnail) at the size the thumbnail shows, the first guess from the research notes and what the importer does now:
