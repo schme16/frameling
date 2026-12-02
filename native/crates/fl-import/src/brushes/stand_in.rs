@@ -112,12 +112,53 @@ fn rough_round() -> StandInTip {
     }
 }
 
+/// A splatter: a round of small hard blots, big and close in the middle and finer and further apart toward the rim, as Gouache-Splatter and
+/// Artery Splatters stamp. Procreate's own picture of a stroke made with it is a cloud of specks a few pixels across, dense at the middle.
+fn splatter() -> StandInTip {
+    const S: usize = 256;
+    const CELL: f64 = 16.0;
+    let half = S as f64 / 2.0;
+    StandInTip {
+        w: S,
+        h: S,
+        what: "a round of small blots, thick in the middle and thinning toward the rim",
+        paint: Box::new(move |x, y| {
+            let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
+            let (cx, cy) = ((px / CELL).floor() as i32, (py / CELL).floor() as i32);
+            let mut best = 0f64;
+            for j in -1..=1 {
+                for i in -1..=1 {
+                    let (gx, gy) = (cx + i, cy + j);
+                    // Where this cell's blot sits and how big it is.
+                    let (bx, by) = ((gx as f64 + 0.15 + 0.7 * hash(gx, gy, 101)) * CELL, (gy as f64 + 0.15 + 0.7 * hash(gx, gy, 102)) * CELL);
+                    let d = fl_dab::hypot((bx - half) / half, (by - half) / half);
+                    // Thinner toward the rim: a blot is kept with the chance of (1 - d^2), and is smaller the further out it is.
+                    if d >= 0.97 || hash(gx, gy, 103) > 0.95 - 0.5 * d * d {
+                        continue;
+                    }
+                    let r = (1.4 + 2.6 * hash(gx, gy, 104)) * (1.0 - 0.4 * d);
+                    // Some blots are faint, as the specks in Procreate's pictures are.
+                    let weight = 0.6 + 0.4 * hash(gx, gy, 106);
+                    let dist = fl_dab::hypot(px - bx, py - by);
+                    // A blot with a ragged rim, a pixel soft.
+                    let rim = r * (0.85 + 0.3 * tip_noise(px, py, 2.0, 105));
+                    best = best.max(clamp01(rim + 0.5 - dist) * weight);
+                }
+            }
+            js_round(255.0 * best)
+        }),
+    }
+}
+
 /// The tip drawn for a named Procreate shape (`on_soft_paper`: the brush's paper is a soft one), or None when none is drawn for it.
 pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
     let n = name.to_lowercase();
     // The same Blotch is under a soft paper's brush and under the inking pens: soft and frayed in one, a rough clean line in the other.
     if n.contains("blotch") {
         return Some(if on_soft_paper { blotch() } else { rough_round() });
+    }
+    if n.contains("splatter") {
+        return Some(splatter());
     }
     if n.contains("brick") {
         return Some(brick());

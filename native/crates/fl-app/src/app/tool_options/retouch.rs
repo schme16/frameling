@@ -8,7 +8,7 @@ use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
 use egui::Ui;
 use fl_dab::retouch::CloneSample;
-use fl_dab::spec::{FLOW_RANGE, SIZE_RANGE, SPACING_RANGE};
+use fl_dab::spec::{FLOW_RANGE, SIZE_RANGE, SIZE_SLIDER_MAX, SPACING_RANGE};
 
 impl ToolOptionsPanel {
     pub(super) fn clone_stamp(&mut self, ui: &mut Ui, _cx: &mut PanelCx<'_>, s: Skin, pixel: bool) {
@@ -45,7 +45,7 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         controls::tip(ui, s, if restart { "Every stroke begins by copying the spot you chose." } else { "The copy keeps the same gap from your hand, so the next stroke carries on in step with the last." });
         ui.add_space(GAP);
-        let r = slider(ui, s, "clone-size", "Size", c.size, &SliderSpec::new(SIZE_RANGE.0, 120.0).curved(SIZE_RANGE.1), &format!("{} pixel{} across", fmt(c.size), if c.size == 1.0 { "" } else { "s" }), true);
+        let r = slider(ui, s, "clone-size", "Size", c.size, &SliderSpec::new(SIZE_RANGE.0, 120.0).curved(SIZE_SLIDER_MAX), &format!("{} pixel{} across", fmt(c.size), if c.size == 1.0 { "" } else { "s" }), true);
         if let Some(v) = r.value {
             self.state.borrow_mut().set_clone(|c| c.size = v.round());
         }
@@ -90,7 +90,7 @@ impl ToolOptionsPanel {
             if kind == RetouchKind::Blur { st.blur.clone() } else { st.sharpen.clone() }
         };
         let id = |n: &str| format!("{}-{n}", kind.tool());
-        let r = slider(ui, s, id("size"), "Size", c.brush.size, &SliderSpec::new(SIZE_RANGE.0, 120.0).curved(SIZE_RANGE.1), &format!("{} pixel{} across", fmt(c.brush.size), if c.brush.size == 1.0 { "" } else { "s" }), true);
+        let r = slider(ui, s, id("size"), "Size", c.brush.size, &SliderSpec::new(SIZE_RANGE.0, 120.0).curved(SIZE_SLIDER_MAX), &format!("{} pixel{} across", fmt(c.brush.size), if c.brush.size == 1.0 { "" } else { "s" }), true);
         if let Some(v) = r.value {
             self.state.borrow_mut().set_amount(kind, |c| c.brush.size = v.round());
         }

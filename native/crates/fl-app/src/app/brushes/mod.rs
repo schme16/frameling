@@ -559,7 +559,7 @@ impl Library {
                 match s["kind"].as_str() {
                     Some("soft") => (s["size"].as_f64().unwrap_or(12.0), (1.0, 300.0)),
                     Some("dry") => (s["size"].as_f64().unwrap_or(12.0), (1.0, 300.0)),
-                    _ => (s["dab"]["size"].as_f64().unwrap_or(6.0), fl_dab::spec::SIZE_RANGE),
+                    _ => (s["dab"]["size"].as_f64().unwrap_or(6.0), (fl_dab::spec::SIZE_RANGE.0, fl_dab::spec::SIZE_SLIDER_MAX)),
                 }
             }
         }

@@ -47,7 +47,19 @@ impl Route {
 }
 
 /// A raw brush read and written the way a saved brush is (`cleanDab`).
-pub fn clean(raw: Value) -> Value {
+pub fn clean(mut raw: Value) -> Value {
+    // Frameling's own sliders stop at 300 pixels, and so does every reader but Procreate's, which can ask for more (`clean_wide`).
+    if let Some(o) = raw.as_object_mut()
+        && let Some(sz) = o.get("size").and_then(Value::as_f64)
+        && sz > fl_dab::spec::SIZE_SLIDER_MAX
+    {
+        o.insert("size".into(), json!(fl_dab::spec::SIZE_SLIDER_MAX));
+    }
+    fl_dab::value::clean_value(&raw)
+}
+
+/// `clean`, with a size up to the most the format holds: for a tip drawn as big as the page (a halftone pattern).
+pub fn clean_wide(raw: Value) -> Value {
     fl_dab::value::clean_value(&raw)
 }
 

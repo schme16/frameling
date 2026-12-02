@@ -167,7 +167,11 @@ pub struct DabBrush {
     pub sharp: bool,
 }
 
-pub const SIZE_RANGE: (f64, f64) = (1.0, 300.0);
+/// The widest a pixel brush may be. Frameling's own sliders stop at `SIZE_SLIDER_MAX`; a brush brought in from another app can be wider
+/// (a halftone tip drawn as big as the page), so the format holds it.
+pub const SIZE_RANGE: (f64, f64) = (1.0, 2000.0);
+/// Where Frameling's own size sliders end.
+pub const SIZE_SLIDER_MAX: f64 = 300.0;
 pub const SPACING_RANGE: (f64, f64) = (0.01, 4.0);
 pub const SCATTER_RANGE: (f64, f64) = (0.0, 2.0);
 pub const FLOW_RANGE: (f64, f64) = (0.05, 1.0);
