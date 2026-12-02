@@ -45,7 +45,7 @@ ENTRIES = [
     P("symbol-properties", doc="bouncing-logo", run=["view.panel.symbol-props"], ws="animate", crop="right"),
     P("tween-offer", doc="morphing-shapes", ws="animate"),
     C("tweens", [("wait", 3.0)], doc="bouncing-logo", run=["tween.make"], ws="animate"),
-    P("easing", doc="bouncing-logo", run=["tween.ease.easeInOut"], ws="animate", crop="right"),
+    P("easing", doc="bouncing-logo", run=["view.panel.symbol-props", "tween.ease.backOut"], ws="animate", crop="right", size=(1280, 1100)),
     C("one-click-motions", [("wait", 3.0)], doc="blank-vector", run=["motion.bounce"], ws="animate"),
     P("motion-paths", doc="bouncing-logo", run=["tools.motion-path"], ws="animate"),
     C("shape-tweens", [("wait", 3.0)], doc="morphing-shapes", run=["tween.morph", "timeline.play"], ws="animate"),

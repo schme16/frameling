@@ -77,6 +77,8 @@ enum Act {
     MakeSymbol,
     Kind(bool),
     Ease(String),
+    /// The easing curve's handles: the new curve, and the drag it belongs to (None for an arrow key).
+    Curve(Value, Option<u64>),
     Spin(f64),
     Orient(bool),
     Remove,
@@ -336,6 +338,12 @@ fn tween_section(ui: &mut Ui, sk: Skin, t: &TweenSeen, has_selection: bool, acts
             acts.push(Act::Ease(p.id.to_string()));
         }
     }
+    ui.add_space(6.0);
+    match super::curve_editor::curve_editor(ui, sk, &ease) {
+        Some(super::curve_editor::CurveOut::Drag(v, n)) => acts.push(Act::Curve(v, Some(n))),
+        Some(super::curve_editor::CurveOut::Key(v)) => acts.push(Act::Curve(v, None)),
+        None => {}
+    }
     for n in &t.notes {
         ui.add_space(4.0);
         note(ui, sk, n);
@@ -406,6 +414,14 @@ fn apply(store: &mut Store, hub: &Rc<Hub>, inst: Option<&InstSeen>, tw: Option<&
         Act::MakeSymbol => hub.run_command("symbols.make"),
         Act::Kind(shape) => crate::app::timeline::edit::anywhere::set_kind(store, hub, shape),
         Act::Ease(id) => say(hub.run(store, |ops| ops.set_ease(&kinds, json!(id), morph, cel_key("ease").as_deref()))),
+        // One drag is one undo step: each drag has its own key, and an arrow key shares a short one.
+        Act::Curve(v, drag) => {
+            let key = tw.map(|t| match drag {
+                Some(n) => format!("ease-curve-{}-{n}", t.cel_start),
+                None => format!("ease-curve-{}-keys", t.cel_start),
+            });
+            say(hub.run(store, |ops| ops.set_ease(&kinds, v, morph, key.as_deref())))
+        }
         Act::Spin(v) => {
             let n = v.round();
             say(hub.run(store, |ops| {
@@ -505,5 +521,81 @@ mod tests {
         assert_eq!((sh["play"].as_str(), sh["firstFrame"].as_f64()), (Some("once"), Some(2.0)));
         apply(&mut s, &h, i, None, Act::TintAmount(0.0));
         assert!(s.doc()["drawings"]["d1"]["shapes"][0].get("tint").is_none(), "a wash of nothing is no wash");
+    }
+
+    /// A store with a span of in-betweens on the layer, easing in and out.
+    fn tweened() -> Store {
+        let inst = |id: &str, x: f64| json!({"id": id, "type": "instance", "symbolId": "a", "transform": {"x": x, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1, "skew": 0}, "opacity": 1, "play": "loop", "firstFrame": 0});
+        let doc = json!({
+            "format": "frameling", "version": 1, "id": "d", "name": "t", "width": 64, "height": 48, "fps": 12, "length": 8, "background": "#ffffff",
+            "layers": [{"id": "L", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [
+                {"id": "c", "start": 0, "length": 4, "drawingId": "d1", "tween": {"ease": "easeInOut"}},
+                {"id": "c2", "start": 4, "length": 4, "drawingId": "d2"}]}],
+            "drawings": {"d1": {"id": "d1", "kind": "vector", "shapes": [inst("i1", 0.0)]}, "d2": {"id": "d2", "kind": "vector", "shapes": [inst("i1", 40.0)]}},
+            "symbols": {"a": {"id": "a", "name": "Zed", "length": 4, "origin": {"x": 0, "y": 0}, "layers": []}}, "clips": [], "markers": [], "swatches": []
+        });
+        let mut s = Store::new(doc);
+        s.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("L".into())), frame: Some(0.0), ..Default::default() });
+        s
+    }
+
+    fn ease_of(s: &Store) -> Value {
+        s.doc()["layers"][0]["cels"][0]["tween"]["ease"].clone()
+    }
+
+    #[test]
+    fn one_drag_of_a_handle_is_one_undo_step_however_far_it_travels() {
+        let mut s = tweened();
+        let h = hub();
+        let seen = read(&s);
+        let tw = seen.tween.as_ref();
+        let before = s.history_list().0.len();
+        for x in [0.3, 0.35, 0.4, 0.5] {
+            apply(&mut s, &h, None, tw, Act::Curve(json!([x, 0.9, 0.58, 1]), Some(1)));
+        }
+        assert_eq!(ease_of(&s), json!([0.5, 0.9, 0.58, 1]));
+        assert_eq!(s.history_list().0.len(), before + 1, "the whole drag is one step");
+        s.undo();
+        assert_eq!(ease_of(&s), json!("easeInOut"), "and one undo puts the old easing back");
+    }
+
+    #[test]
+    fn a_second_drag_is_a_second_step() {
+        let mut s = tweened();
+        let h = hub();
+        let seen = read(&s);
+        let tw = seen.tween.as_ref();
+        apply(&mut s, &h, None, tw, Act::Curve(json!([0.3, 0.9, 0.58, 1]), Some(1)));
+        apply(&mut s, &h, None, tw, Act::Curve(json!([0.3, 0.9, 0.7, 1.4]), Some(2)));
+        s.undo();
+        assert_eq!(ease_of(&s), json!([0.3, 0.9, 0.58, 1]), "undo takes back only the last drag");
+        s.undo();
+        assert_eq!(ease_of(&s), json!("easeInOut"));
+    }
+
+    #[test]
+    fn a_dragged_curve_is_read_back_as_a_custom_curve_and_a_preset_replaces_it() {
+        let mut s = tweened();
+        let h = hub();
+        let seen = read(&s);
+        apply(&mut s, &h, None, seen.tween.as_ref(), Act::Curve(json!([0.2, 1.5, 0.4, 1]), Some(1)));
+        let seen = read(&s);
+        let tw = seen.tween.as_ref().and_then(|t| t.tween.as_ref()).expect("still in-betweens");
+        assert!(tw["ease"].is_array(), "stored as four numbers, like today's");
+        assert_eq!(fl_doc::ease::ease_label(&tw["ease"]), "Custom curve");
+        apply(&mut s, &h, None, seen.tween.as_ref(), Act::Ease("bounceOut".into()));
+        assert_eq!(ease_of(&s), json!("bounceOut"));
+    }
+
+    #[test]
+    fn arrow_keys_on_a_handle_share_one_step_while_they_come_quickly() {
+        let mut s = tweened();
+        let h = hub();
+        let seen = read(&s);
+        let tw = seen.tween.as_ref();
+        let before = s.history_list().0.len();
+        apply(&mut s, &h, None, tw, Act::Curve(json!([0.44, 0, 0.58, 1]), None));
+        apply(&mut s, &h, None, tw, Act::Curve(json!([0.46, 0, 0.58, 1]), None));
+        assert_eq!(s.history_list().0.len(), before + 1);
     }
 }
