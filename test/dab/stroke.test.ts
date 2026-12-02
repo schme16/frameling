@@ -206,3 +206,31 @@ describe('a very thin smooth line', () => {
     expect(Math.min(a, b) / Math.max(a, b)).toBeGreaterThan(0.6);
   });
 });
+
+describe('the edge of a hard smooth brush', () => {
+  // A line of dabs a hundredth of a width apart used to pile each dab's one pixel ramp up into a hard, stair-stepped edge.
+  const edge = (spacing: number) => {
+    const g = draw({ size: 12, hardness: 1, spacing, aliased: false }, [[8, 20.3], [56, 20.3]], { size: 12 });
+    const col: number[] = [];
+    for (let y = 0; y < H; y++) col.push(at(g, 32, y)[3]);
+    return col;
+  };
+
+  it('keeps a see-through pixel on its edge however close the dabs are', () => {
+    for (const sp of [0.01, 0.05, 0.25]) {
+      const partial = edge(sp).filter((a) => a > 8 && a < 247);
+      expect(partial.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('gives the same edge at a hundredth spacing as at a quarter', () => {
+    const a = edge(0.01);
+    const b = edge(0.25);
+    for (let y = 0; y < H; y++) expect(Math.abs(a[y] - b[y])).toBeLessThan(40);
+  });
+
+  it('still builds up with a low flow in the middle of the line', () => {
+    const g = draw({ size: 12, hardness: 1, spacing: 0.05, aliased: false }, [[8, 20], [56, 20]], { size: 12, flow: 0.3 });
+    expect(at(g, 32, 20)[3]).toBeGreaterThan(200);
+  });
+});

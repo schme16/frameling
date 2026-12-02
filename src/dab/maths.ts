@@ -345,6 +345,8 @@ export interface Sampler {
   /** The width the dab is snapped to the pixel grid by, per axis. */
   acrossX: number;
   acrossY: number;
+  /** True for a round or square tip whose edge is only the anti-aliasing ramp (a hard brush): see `touch` in stroke.ts. */
+  hardEdge?: boolean;
 }
 
 /**
@@ -436,6 +438,9 @@ export function samplerFor(b: DabBrush, size: number, angle: number, crisp: bool
     reach,
     acrossX: across,
     acrossY: across,
+    // A hard smooth tip: its edge is the one pixel ramp and nothing more. Dabs a tiny step apart would pile that ramp up
+    // into a hard stair, so the stroke keeps the widest coverage there instead (see `touch` in stroke.ts).
+    hardEdge: !crisp && !thin && w <= MIN_SMOOTH_EDGE,
     cov(dx, dy) {
       const u = dx * cos + dy * sin;
       const v = (-dx * sin + dy * cos) * invRho;
@@ -510,8 +515,12 @@ export class DabPath {
   private lastSense: Sense = {};
   private lastSize = 0;
   private lastFlow = 1;
+  /** How far the pen has gone since the last dab. */
   private owed = 0;
-  private step = 0.5;
+  /** The width of the last dab laid, and of the line at the end of the last stretch (the start of this one). */
+  private dabSize = 0;
+  private endSize = -1;
+  private probing = false;
   private travelled = 0;
   private heading = 0;
   private dirX = 1;
@@ -550,7 +559,7 @@ export class DabPath {
     i.speed = s.speed;
     i.heading = this.heading;
     i.travelled = this.travelled;
-    i.random = this.rng;
+    i.random = this.probing ? undefined : this.rng;
     const fx = effectsOf(this.routes, i, this.b.fadeLength, newEffects());
     return { x: at.x, y: at.y, size: Math.max(0.5, size * fx.size), flow: Math.min(1, flow * fx.flow), fx, at: this.travelled, cap };
   }
@@ -567,7 +576,7 @@ export class DabPath {
     this.lastFlow = flow;
     if (!from) {
       const sp = this.spot(to, size, flow, sense);
-      this.step = stepFor(sp.size, this.b.spacing);
+      this.dabSize = this.endSize = sp.size;
       return [sp];
     }
     const out: Spot[] = [];
@@ -577,21 +586,46 @@ export class DabPath {
     if (len === 0) return out;
     this.heading = Math.atan2(dy, dx);
     const plain = this.routes.length === 0;
-    let d = this.step - this.owed;
     const base = this.travelled;
-    while (d <= len) {
-      const k = d / len;
+    // The width the line has at the two ends of this stretch (without dynamics or a start taper it is the event's own all along).
+    const varies = !plain || (!!this.b.taper && this.b.taper.start > 0);
+    const sA = varies ? (this.endSize >= 0 ? this.endSize : this.dabSize) : size;
+    let sB = size;
+    if (varies) {
+      this.travelled = base + len;
+      this.probing = true;
+      sB = this.spot(to, size, flow, sense).size;
+      this.probing = false;
+    }
+    this.endSize = sB;
+    // Procreate puts the next dab a spacing of the average width of the two dabs away (spec section 4.3), not of the width of the
+    // last one alone, so a line that thickens or thins does not crowd or stretch its steps. The width here is worked out along
+    // the stretch, so the dab goes where the distance since the last one has caught up with that.
+    const half = this.b.spacing / 2;
+    const slope = (sB - sA) / len;
+    const den = Math.max(0.25, 1 - half * slope);
+    let pos = 0;
+    let since = this.owed;
+    let last = this.dabSize;
+    for (;;) {
+      const here = sA + slope * pos;
+      let e = (half * (Math.max(0.5, last) + Math.max(0.5, here)) - since) / den;
+      if (e < MIN_STEP - since) e = MIN_STEP - since;
+      if (e < 0) e = 0;
+      if (pos + e > len) break;
+      pos += e;
+      const k = pos / len;
       const at = { x: from.x + dx * k, y: from.y + dy * k };
-      // Without dynamics the size is the event's own all along the segment, as it always was.
       const sz = plain ? size : size0 + (size - size0) * k;
       const fl = plain ? flow : flow0 + (flow - flow0) * k;
-      this.travelled = base + d;
+      this.travelled = base + pos;
       const sp = this.spot(at, sz, fl, plain ? sense : lerpInputs(s0, sense, k, this.sense));
       out.push(sp);
-      this.step = stepFor(sp.size, this.b.spacing);
-      d += this.step;
+      last = sp.size;
+      since = 0;
     }
-    this.owed = len - (d - this.step);
+    this.dabSize = last;
+    this.owed = since + (len - pos);
     this.travelled = base + len;
     return out;
   }

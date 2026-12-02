@@ -603,6 +603,8 @@ pub fn stamp_count(raw: f64) -> i64 {
 const PIXELS_PER_MAX_SIZE: f64 = 256.0;
 /// From this spacing on a brush's stamps stand apart (half a tip or more between them).
 const WIDE_SPACING: f64 = 0.5;
+/// How much further apart a newer file's wide stamps sit than the number says (see `WIDE_FACTOR` in `src/brushes/import/procreate.ts`).
+const WIDE_FACTOR: f64 = 1.35;
 
 /// Procreate holds the sizes to a cap that goes with the spacing: 1 unit when close, 16 from 2% on.
 pub fn size_cap(plot_spacing: f64) -> f64 {
@@ -952,11 +954,11 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     let count = stamp_count(s.num("shapeCount", 0.0));
     let newer = s.num("plotSpacingVersion", 0.0) >= 1.0;
     let mut spacing = s.num("plotSpacing", 0.1) / count as f64 / crop_f;
-    // A newer file's steps are the square root of two further apart than the number says, which Procreate's pictures show for stamps
+    // A newer file's steps are about 1.35 times (a little under the square root of two) further apart than the number says, which Procreate's pictures show for stamps
     // that stand apart once the tip is the size the file's numbers give (see docs/brush-import.md). Only taken there.
     let wider = newer && from_numbers && s.num("plotSpacing", 0.1) >= WIDE_SPACING;
     if wider {
-        spacing *= std::f64::consts::SQRT_2;
+        spacing *= WIDE_FACTOR;
     }
     if count > 1 {
         changed.push(format!("It stamps its tip {count} times at each step. Frameling lays one dab a step, so its steps came {count} times closer instead."));
@@ -967,7 +969,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         changed.push(format!("Its spacing of {} was wider than Frameling goes, so it came at the widest, 400%.", pct(spacing)));
     }
     if wider {
-        changed.push("This file keeps its spacing the way newer Procreate does, where the steps are the square root of two (about 1.4 times) further apart than the number says, so its stamps came that much further apart. That matched Procreate's own pictures of stamps that stand apart.".into());
+        changed.push("This file keeps its spacing the way newer Procreate does, where the steps are about a third (1.35 times) further apart than the number says, so its stamps came that much further apart. That matched Procreate's own pictures of stamps that stand apart.".into());
     } else if newer && raw_spacing > 0.06 {
         changed.push("This file keeps its spacing the way newer Procreate does. Procreate's own pictures put wide gaps between stamps about 1.4 to 1.75 times further apart than this reads them, but close brushes such as the 3D stitches fill in more solid, so the plain number was kept and the dabs may sit closer than in Procreate.".into());
     }

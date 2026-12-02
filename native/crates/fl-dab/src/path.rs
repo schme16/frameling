@@ -4,7 +4,7 @@
 use crate::dynamics::{Effects, Inputs, Sense, effects_of, lerp_inputs};
 use crate::rng::Rng;
 use crate::soft::{MIN_SMOOTH_EDGE, Mirror, mirror_centres};
-use crate::spec::{DabBrush, Picture, TipShape, level_for, step_for, taper_at};
+use crate::spec::{DabBrush, MIN_STEP, Picture, TipShape, level_for, taper_at};
 use crate::js_round;
 use std::f64::consts::PI;
 use std::sync::Arc;
@@ -53,6 +53,8 @@ pub struct Sampler {
     /// The width the dab is snapped to the pixel grid by, per axis.
     pub across_x: f64,
     pub across_y: f64,
+    /// True for a round or square tip whose edge is only the anti-aliasing ramp (a hard brush): see `touch` in stroke.rs.
+    pub hard_edge: bool,
 }
 
 /// Makes the sampler for one dab. `crisp` keeps the edge sharp (a pixel is in or out); otherwise the edge is at least about a pixel wide.
@@ -78,6 +80,7 @@ pub fn sampler_for(b: &DabBrush, size: f64, angle: f64, crisp: bool) -> Sampler 
                 reach,
                 across_x: js_round(pic.w as f64 * s),
                 across_y: js_round(pic.h as f64 * s),
+                hard_edge: false,
             };
         }
     }
@@ -90,7 +93,7 @@ pub fn sampler_for(b: &DabBrush, size: f64, angle: f64, crisp: bool) -> Sampler 
     let square = b.tip == TipShape::Square;
     let reach = if square { crate::hypot(r, r * rho) } else { r };
     let across = js_round(size);
-    Sampler { tip: Tip::Shape { square, inv_rho: 1.0 / rho, gain, w, inner, inner2, r, r2: r * r }, cos, sin, cell: [0; 4], reach, across_x: across, across_y: across }
+    Sampler { tip: Tip::Shape { square, inv_rho: 1.0 / rho, gain, w, inner, inner2, r, r2: r * r }, cos, sin, cell: [0; 4], reach, across_x: across, across_y: across, hard_edge: !crisp && !thin && w <= MIN_SMOOTH_EDGE }
 }
 
 impl Sampler {
@@ -211,8 +214,11 @@ pub struct DabPath {
     last_sense: Sense,
     last_size: f64,
     last_flow: f64,
+    /// How far the pen has gone since the last dab.
     owed: f64,
-    step: f64,
+    /// The width of the last dab laid, and of the line at the end of the last stretch (the start of this one).
+    dab_size: f64,
+    end_size: f64,
     travelled: f64,
     heading: f64,
     dir_x: f64,
@@ -224,7 +230,7 @@ pub struct DabPath {
 
 impl DabPath {
     pub fn new(b: DabBrush, rng: Rng) -> DabPath {
-        DabPath { b, rng, last: None, last_sense: Sense::default(), last_size: 0.0, last_flow: 1.0, owed: 0.0, step: 0.5, travelled: 0.0, heading: 0.0, dir_x: 1.0, dir_y: 0.0, prev: None, waiting: None, any: false }
+        DabPath { b, rng, last: None, last_sense: Sense::default(), last_size: 0.0, last_flow: 1.0, owed: 0.0, dab_size: 0.0, end_size: -1.0, travelled: 0.0, heading: 0.0, dir_x: 1.0, dir_y: 0.0, prev: None, waiting: None, any: false }
     }
 
     /// The dab spot at a point, with the dynamics worked out for it.
@@ -260,7 +266,8 @@ impl DabPath {
         self.last_flow = flow;
         let Some(from) = from else {
             let sp = self.spot(to, size, flow, sense);
-            self.step = step_for(sp.size, self.b.spacing);
+            self.dab_size = sp.size;
+            self.end_size = sp.size;
             return vec![sp];
         };
         let mut out = Vec::new();
@@ -271,21 +278,53 @@ impl DabPath {
         }
         self.heading = libm::atan2(dy, dx);
         let plain = self.b.dynamics.is_empty();
-        let mut d = self.step - self.owed;
         let base = self.travelled;
-        while d <= len {
-            let k = d / len;
+        // The width the line has at the two ends of this stretch (without dynamics or a start taper it is the event's own all along).
+        let varies = !plain || self.b.taper.is_some_and(|t| t.start > 0.0);
+        let s_a = if varies { if self.end_size >= 0.0 { self.end_size } else { self.dab_size } } else { size };
+        let mut s_b = size;
+        if varies {
+            self.travelled = base + len;
+            let spent = std::mem::replace(&mut self.rng, Rng::half());
+            s_b = self.spot(to, size, flow, sense).size;
+            self.rng = spent;
+        }
+        self.end_size = s_b;
+        // Procreate puts the next dab a spacing of the average width of the two dabs away, not of the width of the last one alone,
+        // so a line that thickens or thins does not crowd or stretch its steps. The width here is worked out along the stretch,
+        // so the dab goes where the distance since the last one has caught up with that.
+        let half = self.b.spacing / 2.0;
+        let slope = (s_b - s_a) / len;
+        let den = (1.0 - half * slope).max(0.25);
+        let mut pos = 0.0;
+        let mut since = self.owed;
+        let mut last = self.dab_size;
+        loop {
+            let here = s_a + slope * pos;
+            let mut e = (half * (last.max(0.5) + here.max(0.5)) - since) / den;
+            if e < MIN_STEP - since {
+                e = MIN_STEP - since;
+            }
+            if e < 0.0 {
+                e = 0.0;
+            }
+            if pos + e > len {
+                break;
+            }
+            pos += e;
+            let k = pos / len;
             let at = Pt { x: from.x + dx * k, y: from.y + dy * k };
             let sz = if plain { size } else { size0 + (size - size0) * k };
             let fl = if plain { flow } else { flow0 + (flow - flow0) * k };
-            self.travelled = base + d;
+            self.travelled = base + pos;
             let s = if plain { *sense } else { lerp_inputs(&s0, sense, k) };
             let sp = self.spot(at, sz, fl, &s);
-            self.step = step_for(sp.size, self.b.spacing);
             out.push(sp);
-            d += self.step;
+            last = sp.size;
+            since = 0.0;
         }
-        self.owed = len - (d - self.step);
+        self.dab_size = last;
+        self.owed = since + (len - pos);
         self.travelled = base + len;
         out
     }

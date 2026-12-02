@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { parseBplist, parsePlist, parsePlistXml, PLIST_LIMITS, PlistDate, Uid, unarchive, type PlistValue } from '../../src/brushes/import/bplist';
 import { readBrushFile, sniff } from '../../src/brushes/import';
 import { applyLoadRules, isBlankBuiltIn } from '../../src/brushes/import/loadRules';
-import { blendNumber, Budget, brushFromArchive, PIXELS_PER_SIZE, stampCount } from '../../src/brushes/import/procreate';
+import { blendNumber, Budget, brushFromArchive, PIXELS_PER_SIZE, stampCount, WIDE_FACTOR } from '../../src/brushes/import/procreate';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
 import { encodePng } from '../../src/io/png';
 
@@ -1268,9 +1268,9 @@ describe("size from Procreate's own picture of the stroke", () => {
     expect(b.changed.join(' ')).toMatch(/worked out from the size settings/);
   });
 
-  it('stamps that stand apart sit the square root of two further apart in a newer file, close spacing does not move', () => {
+  it('stamps that stand apart sit a third further apart in a newer file, close spacing does not move', () => {
     const wide = (v: number, sp: number) => one(brush({ maxSize: 1, previewSize: 1, plotSpacing: sp, plotSpacingVersion: v })).dab.spacing;
-    expect(wide(1, 0.8) / wide(0, 0.8)).toBeCloseTo(Math.SQRT2, 3);
+    expect(wide(1, 0.8) / wide(0, 0.8)).toBeCloseTo(WIDE_FACTOR, 3);
     expect(wide(1, 0.2)).toBeCloseTo(wide(0, 0.2), 3);
   });
 

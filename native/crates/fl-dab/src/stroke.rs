@@ -291,7 +291,7 @@ impl<S: Surface> DabStroke<S> {
     }
 
     /// Adds this much paint to a pixel (up to the opacity) and repaints it when its look changed.
-    fn touch(&mut self, mut x: i64, mut y: i64, add: f64, cell: &[u8; 4], ceiling: f64) {
+    fn touch(&mut self, mut x: i64, mut y: i64, add: f64, cell: &[u8; 4], ceiling: f64, edge: bool) {
         if self.p.wrap {
             x = wrap_to(x, self.w);
             y = wrap_to(y, self.h);
@@ -314,7 +314,9 @@ impl<S: Surface> DabStroke<S> {
         if have >= cap {
             return;
         }
-        let mut next = have + add * (1.0 - have);
+        // On the anti-aliasing ramp of a hard tip the stroke keeps the widest coverage instead of piling dabs up: a line of
+        // dabs a hundredth of a width apart would otherwise turn the ramp into a hard, stair-stepped edge.
+        let mut next = if edge { have.max(add) } else { have + add * (1.0 - have) };
         if next > cap {
             next = cap;
         }
@@ -418,6 +420,7 @@ impl<S: Surface> DabStroke<S> {
         let dual = self.dual.clone();
         let grain = self.grain_tile.clone();
         let has_mask = self.mask_tiles.is_some();
+        let hard_edge = sm.hard_edge && dual.is_none() && self.each_now.is_none();
         let mut each = self.each_now.take();
         for y in y0..=y1 {
             let dy = y as f64 + 0.5 - d.y;
@@ -502,7 +505,7 @@ impl<S: Surface> DabStroke<S> {
                     ceiling *= m;
                 }
                 let cell = sm.cell;
-                self.touch(x, y, add, &cell, ceiling);
+                self.touch(x, y, add, &cell, ceiling, hard_edge && c < 1.0 && grain.is_none());
             }
         }
         self.each_now = each;
