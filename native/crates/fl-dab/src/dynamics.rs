@@ -70,6 +70,8 @@ pub struct DynRoute {
     pub amount: f64,
     pub invert: bool,
     pub curve: Option<Curve>,
+    /// The power the route's push is raised to (Procreate raises the pen's opacity controls to 2.5, so a light touch is lighter than the straight line says). 1 is off.
+    pub power: f64,
 }
 
 pub const MAX_ROUTES: usize = 16;
@@ -93,13 +95,13 @@ pub fn clean_routes(raw: Option<&Value>) -> Vec<DynRoute> {
             Some(a) if a.is_finite() => clamp01(a),
             _ => 1.0,
         };
-        out.push(DynRoute { from, to, amount: r3(amount), invert: o.get("invert").and_then(Value::as_bool) == Some(true), curve: clean_curve(o.get("curve")) });
+        out.push(DynRoute { from, to, amount: r3(amount), invert: o.get("invert").and_then(Value::as_bool) == Some(true), curve: clean_curve(o.get("curve")), power: match o.get("power").and_then(Value::as_f64) { Some(p) if p.is_finite() => r3(p.clamp(1.0, 4.0)), _ => 1.0 } });
     }
     out
 }
 
 pub fn same_routes(a: &[DynRoute], b: &[DynRoute]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).all(|(r, s)| r.from == s.from && r.to == s.to && r.invert == s.invert && (r.amount - s.amount).abs() < 1e-6 && same_curve(r.curve.as_ref(), s.curve.as_ref()))
+    a.len() == b.len() && a.iter().zip(b).all(|(r, s)| r.from == s.from && r.to == s.to && r.invert == s.invert && (r.power - s.power).abs() < 1e-6 && (r.amount - s.amount).abs() < 1e-6 && same_curve(r.curve.as_ref(), s.curve.as_ref()))
 }
 
 /// What a dab can feel right now. A source the device cannot give (a mouse has no tilt) is left None, and its routes sit out.
@@ -183,10 +185,11 @@ pub fn effects_of(routes: &[DynRoute], i: &Inputs, fade: f64, rng: &mut Rng) -> 
             v = 1.0 - v;
         }
         let a = r.amount;
+        let push = if r.power != 1.0 { libm::pow(1.0 - a * (1.0 - v), r.power) } else { 1.0 - a * (1.0 - v) };
         match r.to {
             DynTarget::Size => out.size *= 1.0 - a * (1.0 - v),
-            DynTarget::Flow => out.flow *= 1.0 - a * (1.0 - v),
-            DynTarget::Opacity => out.opacity *= 1.0 - a * (1.0 - v),
+            DynTarget::Flow => out.flow *= push,
+            DynTarget::Opacity => out.opacity *= push,
             DynTarget::Angle => out.angle += a * v * std::f64::consts::PI * 2.0,
             DynTarget::Scatter => out.scatter += a * v,
             DynTarget::Mix => out.mix = clamp01(out.mix + a * v),

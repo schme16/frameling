@@ -23,6 +23,8 @@ export interface DynRoute {
   invert: boolean;
   /** How the source turns into what the route feels, before it is flipped: a bent line instead of a straight one (see curve.ts). Left out: straight. */
   curve?: Curve;
+  /** The power the push is raised to (Procreate raises its opacity controls to 2.5, so a light touch is lighter than a straight line says). Left out: 1. */
+  power?: number;
 }
 
 /** More routes than this in a brush are dropped when it is read: no real brush needs more, and a file is not trusted. */
@@ -50,13 +52,14 @@ export function cleanRoutes(raw: unknown): DynRoute[] {
     const route: DynRoute = { from: o.from, to: o.to, amount: round3(amount), invert: o.invert === true };
     const curve = cleanCurve(o.curve);
     if (curve) route.curve = curve;
+    if (typeof o.power === 'number' && Number.isFinite(o.power) && o.power > 1) route.power = round3(Math.min(4, o.power));
     out.push(route);
   }
   return out;
 }
 
 export const sameRoutes = (a: readonly DynRoute[], b: readonly DynRoute[]): boolean =>
-  a.length === b.length && a.every((r, i) => r.from === b[i].from && r.to === b[i].to && r.invert === b[i].invert && Math.abs(r.amount - b[i].amount) < 1e-6 && sameCurve(r.curve, b[i].curve));
+  a.length === b.length && a.every((r, i) => r.from === b[i].from && r.to === b[i].to && r.invert === b[i].invert && (r.power ?? 1) === (b[i].power ?? 1) && Math.abs(r.amount - b[i].amount) < 1e-6 && sameCurve(r.curve, b[i].curve));
 
 /** What a dab can feel right now. A source the device cannot give (a mouse has no tilt) is left undefined, and its routes sit out. */
 export interface Inputs {
@@ -159,10 +162,10 @@ export function effectsOf(routes: readonly DynRoute[], i: Inputs, fade: number, 
         out.size *= 1 - a * (1 - v);
         break;
       case 'flow':
-        out.flow *= 1 - a * (1 - v);
+        out.flow *= r.power ? Math.pow(1 - a * (1 - v), r.power) : 1 - a * (1 - v);
         break;
       case 'opacity':
-        out.opacity *= 1 - a * (1 - v);
+        out.opacity *= r.power ? Math.pow(1 - a * (1 - v), r.power) : 1 - a * (1 - v);
         break;
       case 'angle':
         out.angle += a * v * Math.PI * 2;

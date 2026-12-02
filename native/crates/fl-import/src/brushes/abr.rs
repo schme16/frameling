@@ -259,7 +259,7 @@ fn dynamics(b: &mut Build, group: Option<&DescObject>, to: &'static str, label: 
                 let min = pct(minimum.or(get_num(Some(g), "Mnm ")), 0.0).clamp(0.0, 1.0);
                 // Opacity and flow often both say "pen pressure": counting it twice would square it.
                 if !b.routes.iter().any(|x| x.from == from && x.to == to) {
-                    b.routes.push(Route { from, to, amount: 1.0 - min, invert: false, curve: None });
+                    b.routes.push(Route { from, to, amount: 1.0 - min, invert: false, curve: None, power: 1.0 });
                 }
                 if from == "fade" {
                     let steps = get_num(Some(g), "fStp").unwrap_or(25.0);
@@ -382,7 +382,7 @@ fn map_preset(preset: &DescObject, tips: &mut Tips, index: usize) -> R<ImportedB
             let g = get_obj(p, key);
             let j = dynamics(&mut b, g, "flow", label, px, None);
             if j > 0.0 {
-                b.routes.push(Route { from: "random", to: "flow", amount: j, invert: false, curve: None });
+                b.routes.push(Route { from: "random", to: "flow", amount: j, invert: false, curve: None, power: 1.0 });
             }
             if key == "opVr" && (j > 0.0 || get_num(g, "bVTy").is_some_and(|c| c != 0.0)) {
                 b.changed.push("Its opacity dynamics came as flow dynamics (the paint thins per dab instead of per stroke).".into());
@@ -390,7 +390,7 @@ fn map_preset(preset: &DescObject, tips: &mut Tips, index: usize) -> R<ImportedB
         }
         let mj = dynamics(&mut b, get_obj(p, "mxVr"), "mix", "Mix", px, None);
         if mj > 0.0 {
-            b.routes.push(Route { from: "random", to: "mix", amount: mj, invert: false, curve: None });
+            b.routes.push(Route { from: "random", to: "mix", amount: mj, invert: false, curve: None, power: 1.0 });
         }
         let wt = get_obj(p, "wtVr");
         if pct(get_num(wt, "jitter"), 0.0) > 0.0 || get_num(wt, "bVTy").is_some_and(|c| c != 0.0) {

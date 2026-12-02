@@ -128,6 +128,8 @@ export const previewScale = (width: number): number => PREVIEW_WIDTH / Math.max(
 const TAPER_FADE_MAX = 0.95;
 /** The power Procreate raises a taper's opacity loss to (spec: `pow(taperOpacity * (1 - amount ^ shape), 2.5)`). */
 const TAPER_FADE_POWER = 2.5;
+/** The power the pen's opacity controls (pressure, speed, tilt) are raised to: a light touch is lighter than a straight line says (Procreate's `pow(scaled, 2.5)`; 2 reads closer here, where dabs add up instead of the strongest one holding). */
+const OPACITY_POWER = 2;
 
 /**
  * How far Procreate's jitter throws a dab off the line, as a share of the brush width for a jitter of 1. Settled by
@@ -586,10 +588,11 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       // Pencil's tapers are each two thirds of the stroke). So the width is divided by the most the tapers let through.
       const tv = s.has('pencilTaperStartLength') || s.has('pencilTaperEndLength') ? 'pencilTaper' : 'taper';
       const tEndLen = clamp(s.num(`${tv}EndLength`, 0), 0, 1) * TAPER_PIXELS;
-      const tStartLen = s.num('taperVersion', 0) < 1 && s.num(`${tv}StartLength`, 0) < 0.02 ? tEndLen : clamp(s.num(`${tv}StartLength`, 0), 0, 1) * TAPER_PIXELS;
+      const tStartLen = clamp(s.num(`${tv}StartLength`, 0), 0, 1) * TAPER_PIXELS;
       const tAmount = clamp(s.num(`${tv}Size`, 0), 0, 1);
       if (wide !== null && tAmount > 0.01) {
-        const whole = ran.length >= 500;
+        // A classic (version 0) taper's end is drawn when the pen lifts, so Procreate's picture of the stroke never shows it.
+        const whole = ran.length >= 500 && s.num('taperVersion', 0) >= 1;
         let most = 0;
         for (let x = 0; x <= ran.length; x += 4) {
           const a = tStartLen > 0 ? 1 - tAmount * (1 - Math.min(1, x / tStartLen)) : 1;
@@ -682,13 +685,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // pictures are drawn with the pen's (Ink Bleed 1 and its copy differ only there, and their pictures differ).
   const pen = s.has('pencilTaperStartLength') || s.has('pencilTaperEndLength') ? 'pencilTaper' : 'taper';
   const tEnd = clamp(s.num(`${pen}EndLength`, 0), 0, 1);
-  // An older file (taper version 0) keeps one length that counts at both ends, whatever its start says: Velvet int,
-  // Basic 01, the 6B Pencil and Dry Ink v2 all have a start of nearly nothing, and Procreate's pictures of all four
-  // grow from a point over the length their end gives. (Tried the plain reading, a start of nearly nothing, at Procreate's own
-  // stroke: Basic 01 and Barely There began closer, but the 6B Pencil, Velvet int, Dry Ink v2 and the Inking Pens came out
-  // wider along the whole line than Procreate draws them, so the borrowed length stays.)
-  const oneLength = s.num('taperVersion', 0) < 1 && s.num(`${pen}StartLength`, 0) < 0.02;
-  const tStart = oneLength ? tEnd : clamp(s.num(`${pen}StartLength`, 0), 0, 1);
+  // Classic taper (version 0): the start is its own length, and a start of 0 means no start taper at all, so the line begins blunt as
+  // Procreate's does. (Frameling used to lend the end length to the start: that gave long thin tails Procreate's pictures do not have,
+  // and a bigger size to make up for them.)
+  const tStart = clamp(s.num(`${pen}StartLength`, 0), 0, 1);
   const tSize = clamp(s.num(`${pen}Size`, 0), 0, 1);
   const tOpacity = clamp(s.num(`${pen}Opacity`, 0), 0, 1);
   // How far the opacity can move: from `minOpacity` up to `maxOpacity`. Detailing brush has both at 1, so its speed on opacity (full)
@@ -716,7 +716,6 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       end: tEnd > 0.01 ? (tEnd * TAPER_PIXELS) / size : 0,
       size: tSize,
       opacity: tFade,
-      ...(oneLength && tFade > 0.01 ? { startOpacity: 0 } : {}),
       ...(Math.abs(tPower - 1) > 0.01 ? { shape: tPower } : {}),
       ...(tFade > 0.01 ? { fade: TAPER_FADE_POWER } : {}),
       ...(tPressure > 0.02 ? { pressure: tPressure } : {}),
@@ -759,6 +758,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       const route: DynRoute = { from: src.from, to: tg.to === 'opacity' ? fade : tg.to, amount: Math.min(1, amount), invert: src.from === 'speed' ? v > 0 : v < 0 };
       const curve = cleanCurve(s.curve(`${key}Curve`));
       if (curve) route.curve = curve;
+      if (tg.to === 'opacity') route.power = OPACITY_POWER;
       if (routes.length >= MAX_ROUTES) {
         dropped.push(`Its ${src.what} control of ${tg.what}: Frameling holds at most ${MAX_ROUTES} pen controls.`);
         continue;

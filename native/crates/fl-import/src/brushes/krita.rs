@@ -661,7 +661,7 @@ pub fn brush_from_preset(xml: &str, tips: Option<TipLookup>, fallback_name: &str
             if dupe {
                 continue;
             }
-            routes.push(Route { from, to, amount: shaped.amount, invert: shaped.invert, curve: shaped.curve });
+            routes.push(Route { from, to, amount: shaped.amount, invert: shaped.invert, curve: shaped.curve, power: 1.0 });
             if o.key == "Opacity" {
                 changed.push("Its opacity dynamics came as flow dynamics (the paint thins per dab instead of per stroke).".into());
             }
