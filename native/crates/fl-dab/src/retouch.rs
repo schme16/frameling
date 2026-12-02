@@ -99,7 +99,7 @@ impl CloneSettings {
         let d = CloneSettings::default();
         let num = |k: &str, lo: f64, hi: f64, dflt: f64| raw.get(k).and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(dflt, |v| v.clamp(lo, hi));
         CloneSettings {
-            size: num("size", crate::spec::SIZE_RANGE.0, crate::spec::SIZE_RANGE.1, d.size).round(),
+            size: num("size", crate::spec::SIZE_RANGE.0, crate::spec::SIZE_SLIDER_MAX, d.size).round(),
             hardness: num("hardness", 0.0, 1.0, d.hardness),
             spacing: num("spacing", crate::spec::SPACING_RANGE.0, crate::spec::SPACING_RANGE.1, d.spacing),
             flow: num("flow", crate::spec::FLOW_RANGE.0, 1.0, d.flow),

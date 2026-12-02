@@ -61,6 +61,9 @@ pub struct LaidTip {
     pub scatter: f64,
     pub angle_jitter: f64,
     pub follow: bool,
+    /// Lay the second brush afresh through each dab of the first (Procreate's way: every dab is speckled its own way, so where dabs
+    /// pile up the line fills in and only its fringe stays speckled), not once as a mask over the whole line.
+    pub each: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -131,6 +134,7 @@ pub fn clean_laid(raw: Option<&Value>) -> Option<LaidTip> {
         scatter: r3(num(r.get("scatter"), LAID_SCATTER.0, LAID_SCATTER.1, 0.0)),
         angle_jitter: r3(num(r.get("angleJitter"), 0.0, 1.0, 0.0)),
         follow: r.get("follow").and_then(Value::as_bool) == Some(true),
+        each: r.get("each").and_then(Value::as_bool) == Some(true),
     })
 }
 

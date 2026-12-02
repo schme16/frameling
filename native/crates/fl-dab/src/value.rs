@@ -74,6 +74,9 @@ fn laid_value(l: &LaidTip) -> Value {
         o.insert(k.into(), n(v));
     }
     o.insert("follow".into(), json!(l.follow));
+    if l.each {
+        o.insert("each".into(), json!(true));
+    }
     Value::Object(o)
 }
 

@@ -478,3 +478,62 @@ Procreate's own pictures of 121 strokes (profile, core and ink error of `procrea
 - **The taper unit is settled, not its per brush wishes.** 530 pixels a unit of length scaled by the picture width is the best of
   0.1 to 1.4 times (error over all 121 brushes 0.974 at 0.1, 0.915 at 0.5, 0.863 at 1, 0.883 at 1.4; the 29 tapered brushes 0.577 before and 0.408 now). No key tells apart the brushes that
   want more or less: Barely There, Basic 01 and Velvet int carry the same taper keys and want 1.4, 0.1 and 0.1 times.
+
+### The eye measure, and what the first measure missed (Dec 2026)
+
+The first lab score (profile, core and ink error) said Flat Paint Speckles, Airbrush and Dappled Metal had improved, while by eye they were
+still far from Procreate's pictures. It adds up the ink down each column, so it can't tell a hard dark bar from a soft fade of the same weight,
+tiny dots from big ones, or a solid line from a speckled one. `scripts/procreate-lab/eye.py` looks at what the eye does, and
+`compare.py` scores every brush with it and lists what moved (lower is closer, 0 is the same picture):
+
+- **mass**: where the ink sits, blurred at four scales (how big it is, how soft its edges are), as a share of Procreate's own ink.
+- **grain**: how strong the detail is at five sizes of speck, in the stroke only (tiny dots against big dots, smooth against speckled).
+- **edge** and **solid**: how wide the edge fades across the line, and how much of the line is as dark as ink gets (a soft airbrush never is).
+- **section**: the across-the-line profile of both, lined up on their middles.
+- **ssim** (structural similarity, blurred and shrunk three ways) and **ink** (the total, as a ratio).
+
+Over the 121 brushes the mean went **0.532 to 0.496**, no brush got worse, and eleven got closer: Airbrush 0.64 to 0.20, Halftone Halo 1.38 to
+0.84, Dappled Metal 1.10 to 0.72, 1px 1.44 to 0.26, Smudge brush 0.37 to 0.20, Scratched Fluff 0.77 to 0.27, Thin Fluff 0.63 to 0.21,
+Smallest Fluff 0.47 to 0.11, Sketch brush 1.08 to 0.86, Thick Fluff 0.40 to 0.34, Line 0.61 to 0.60. Ranked worst first, Halftone Halo was 5th
+and Dappled Metal 10th of 121 before (Airbrush 39th), which is how the user sees them; after, Halftone Halo is 19th, Dappled Metal 29th and
+Airbrush 101st. Flat Paint Speckles is 38th and did not move (below). `scripts/procreate-lab/prep.cjs` makes the lab's inputs from the files,
+`procreate_lab` draws, `compare.py` scores, `sheet.py` makes the before | after | Procreate pictures.
+
+What differed, and what was done:
+
+- **Airbrush** was a dark bar with a hard edge where Procreate's is a soft bell that peaks near 0.85 and fades along both sides. Every dab laid
+  full paint, and with 15 of them over each pixel the middle saturated into a flat top. A soft round tip with no paper (the Soft and Ultra-Soft
+  presets) now lays each dab thin, `1 - 0.01^spacing` of its paint, so a run of dabs one tip wide lays 99% and the stroke builds to a bell.
+  Procreate's "transfer" (`dynamicsPressureOpacityTransfer`, which was never read) sets that paint by the pen's pressure, which is why its picture is
+  paler where the pen was lighter. Under 12 pixels across (Line, the hairlines) a tip is a fine line and keeps full strength.
+  Smudge brush (the same cause) came closer too.
+- **Halftone Halo** (the big dots; the picture you sent is this brush) was tiny dots in rings where Procreate's are big. Its tip is a halftone
+  drawn about 3000 pixels across, so Procreate's picture shows only the middle of one dab, and the brush came in at the 300 pixel limit. The
+  reader now finds how far apart the marks of a pattern tip sit in the picture against in the tip (`pattern_size`, an autocorrelation along the
+  rows), and for a tip drawn bigger than the page brings in the middle of it at 2000 pixels (`PATTERN_MAX`). The format now holds a pixel brush up
+  to 2000 pixels (`SIZE_RANGE`); Frameling's own sliders still stop at 300 (`SIZE_SLIDER_MAX`), and every other reader still clamps to 300 (`clean`;
+  only Procreate's uses `clean_wide`), so no other brush file reads differently.
+- **Dappled Metal** was a grey cloud where Procreate's is a speckled scatter with a black core. The speckle is its dual brush, painted with
+  Procreate's built in **Gouache-Splatter** tip, which the file only names. Three changes: a stand-in splatter tip (`stand_in.rs`, a round of
+  small blots, thick in the middle and thinning to the rim, matched against the dual brush's own stroke picture in the file); the dual brush is
+  now laid, sized from its own picture (`Sub01/QuickLook/Thumbnail.png`, measured like the first brush's) and stamped 2.7 times bigger through the
+  first (matched by eye); and it is laid **through each dab** (`LaidTip::each`, new in `fl-dab`) and not once as a mask over the whole line, since
+  every dab then speckles its own way, so where dabs pile up the line fills in to black and only the fringe stays speckled, as in Procreate's
+  picture. Under such a speckled second brush a faint paper ripple and the pen's opacity controls are left out (they greyed the whole line).
+  The Eraser and Graphite ink (dual brushes with no stroke picture of their own for the second brush) are left as they were.
+- **Hairlines** (1px, Sketch brush, Line): a line shrunk into a 327 wide picture is a faint smear a pixel or two wide, and its run overstated
+  it (1px came as 6 pixels). A line four pixels across or less is now measured by its ink, as the width it would have solid.
+- **Fluffs** (picture tips whose only pen control is transfer) build up the same way as the airbrush; four of them came much closer.
+- **Flat Paint Speckles** did not move. Its picture is a black mass with small holes and a ragged edge; ours is a blobbier, greyer mass. Its paper
+  is `Brush-Preset-Brick`, which is not in the file and was not drawn (a gritty stand-in made it fuzzier, not closer), and its pen controls
+  fade the line where Procreate's stays black. Dropping the opacity controls for it alone made it closer (0.65 to 0.58), but the same change
+  over all the brushes helped some and hurt others, so it stays as it was.
+- **Still off, among the ten worst:** Noise Brush and Texture Brush (the stand-in paper is coarser and sparser than Procreate's noise; a
+  base flow of 0.3 to 0.5 helps them, and is not a rule yet), Texture Colour and Texture B (a stamped pattern at a size that is not read),
+  Hatcher (a bristle tip drawn far past the page), and C01, D01, D02 (one tap in Procreate, a stroke in the lab).
+
+Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`, read the list): the seven synthetic dual brush cases
+`pro-dual-*` in `cases.json.gz` (the dual brush is now read and laid, or left out with its reason in new words), and in `lab.json.gz` the
+Procreate files cats-basics (a dual brush note), Burgerpantzzz Fluff (flow and transfer), Essential Illustration Pack (Airbrush and Smudge flow),
+Halftone Halo (the pattern size), Lofi and Pixel Perfect (a hairline measured by its ink, 4 and 6 pixels to 2) and The Triumvirate (Dappled
+Metal's dual brush). Nothing but Procreate's reader moved.

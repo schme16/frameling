@@ -122,6 +122,13 @@ struct Run {
     saved: HashMap<usize, Option<Box<[f32]>>>,
 }
 
+struct EachDual {
+    brush: DabBrush,
+    share: f64,
+    scatter: f64,
+    turn: f64,
+}
+
 pub struct DabStroke<S: Surface> {
     surface: S,
     p: DabParams,
@@ -147,6 +154,10 @@ pub struct DabStroke<S: Surface> {
     laid_path: Option<DabPath>,
     laid_brush: Option<DabBrush>,
     laid_share: f64,
+    /// The second brush laid through each dab: its tip, scatter and how much it turns (see `LaidTip::each`), and the tip placed for the dab being stamped.
+    each: Option<EachDual>,
+    each_now: Option<(Sampler, f64, f64)>,
+    each_rng: Rng,
     mask_tiles: Option<Tiles>,
     g_ox: i64,
     g_oy: i64,
@@ -204,6 +215,10 @@ impl<S: Surface> DabStroke<S> {
             aliased: false,
             ..DabBrush::default()
         });
+        let each_on = laid.is_some_and(|l| l.each);
+        let each = laid.filter(|l| l.each).and_then(|l| laid_brush.clone().map(|b| EachDual { brush: b, share: l.size, scatter: l.scatter, turn: l.angle_jitter }));
+        // A second brush laid through each dab has no stroke-wide mask.
+        let laid_brush = if each_on { None } else { laid_brush };
         let laid_path = laid_brush.as_ref().map(|b| DabPath::new(b.clone(), Rng::new(seed.unwrap_or(1.0) + 313.0)));
         let mut start = Rng::new(seed.unwrap_or(1.0) + 77.0);
         let dual_ox = to_i32(start.next() * TILE as f64) as i64;
@@ -229,6 +244,9 @@ impl<S: Surface> DabStroke<S> {
             dual_oy,
             mask_tiles: laid_brush.as_ref().map(|_| vec![None; n]),
             laid_share: laid.map_or(0.0, |l| l.size),
+            each,
+            each_now: None,
+            each_rng: Rng::new(seed.unwrap_or(1.0) + 557.0),
             laid_brush,
             laid_path,
             look: Rng::new(seed.unwrap_or(1.0) + 991.0),
@@ -400,6 +418,7 @@ impl<S: Surface> DabStroke<S> {
         let dual = self.dual.clone();
         let grain = self.grain_tile.clone();
         let has_mask = self.mask_tiles.is_some();
+        let mut each = self.each_now.take();
         for y in y0..=y1 {
             let dy = y as f64 + 0.5 - d.y;
             let mut x0 = (d.x - reach).floor() as i64;
@@ -431,6 +450,13 @@ impl<S: Surface> DabStroke<S> {
                     continue;
                 }
                 let mut add = c * d.flow;
+                if let Some((ds, ox, oy)) = each.as_mut() {
+                    let m = ds.cov(x as f64 + 0.5 - d.x - *ox, dy - *oy);
+                    if m <= 0.0 {
+                        continue;
+                    }
+                    add *= m;
+                }
                 let mut ceiling = dab_cap;
                 if let Some(gr) = &grain {
                     let height = if gside == 0 {
@@ -479,6 +505,7 @@ impl<S: Surface> DabStroke<S> {
                 self.touch(x, y, add, &cell, ceiling);
             }
         }
+        self.each_now = each;
     }
 
     /// How much of the second brush's stroke is on a pixel so far, 0 to 1.
@@ -728,6 +755,15 @@ impl<S: Surface> DabStroke<S> {
             }
             let brush = self.p.brush.clone();
             let mut sm = sampler_for(&brush, d.size, d.angle, self.crisp);
+            if let Some(e) = &self.each {
+                // The second brush's tip lands somewhere new for each dab, turned any way, and speckles only that dab.
+                let px = LAID_MAX_PIXELS.min(0.5f64.max(d.size * e.share));
+                // It lands anywhere that still keeps the dab inside it (`scatter` is how much of that margin it may use).
+                let margin = ((px - d.size) / 2.0).max(0.0);
+                let (a, r) = (self.each_rng.next() * std::f64::consts::TAU, e.scatter.min(1.0) * margin * self.each_rng.next().sqrt());
+                let turn = (self.each_rng.next() * 2.0 - 1.0) * std::f64::consts::PI * e.turn;
+                self.each_now = Some((sampler_for(&e.brush, px, turn, false), libm::cos(a) * r, libm::sin(a) * r));
+            }
             // An aliased brush puts its middle on the pixel grid, so its shape is the same wherever it lands. Snap first and
             // mirror after, so the images are snapped too (the mirror lines sit on whole or half pixels).
             let at = if brush.aliased { Dab { x: snap_axis(d.x, sm.across_x), y: snap_axis(d.y, sm.across_y), ..*d } } else { *d };

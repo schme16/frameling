@@ -60,6 +60,13 @@ fn main() {
                 t.insert(k, v);
             }
         }
+        // `DROPROUTES` is a list like `pressure>opacity,speed>opacity`: pen controls left out, to find which readings help.
+        if let Ok(list) = std::env::var("DROPROUTES")
+            && let Some(Value::Array(rs)) = dab.get_mut("dynamics")
+        {
+            let drop: Vec<String> = list.split(',').map(|x| x.to_string()).collect();
+            rs.retain(|r| !drop.contains(&format!("{}>{}", r["from"].as_str().unwrap_or(""), r["to"].as_str().unwrap_or(""))));
+        }
         if let (Some(Value::Object(tw)), Some(o)) = (&tweak, dab.as_object_mut()) {
             for (k, v) in tw {
                 o.insert(k.clone(), v.clone());
@@ -75,6 +82,7 @@ fn main() {
         }
         let brush = DabBrush::clean(&dab);
         let size = brush.size;
+        let flow = brush.flow;
         // The reading is in pixels of a 1060 wide picture, so a narrower picture (a 327 wide one) is drawn on a canvas 1060 wide and
         // shrunk to the picture's size afterwards, which is how Procreate's own picture was made from its one preview canvas.
         let f = if std::env::var("NO_NORM").is_ok() { 1.0 } else { 1060.0 / w as f64 };
@@ -90,11 +98,11 @@ fn main() {
                 for k in 1..=n {
                     let f = k as f64 / n as f64;
                     let sense = Sense { pressure: Some(pr[2] + (q[2] - pr[2]) * f), speed: Some(0.1), ..Sense::default() };
-                    stroke.move_to(Pt { x: pr[0] + (q[0] - pr[0]) * f, y: pr[1] + (q[1] - pr[1]) * f }, size, 1.0, &sense);
+                    stroke.move_to(Pt { x: pr[0] + (q[0] - pr[0]) * f, y: pr[1] + (q[1] - pr[1]) * f }, size, flow, &sense);
                 }
             } else {
                 let sense = Sense { pressure: Some(q[2]), speed: Some(0.1), ..Sense::default() };
-                stroke.move_to(Pt { x: q[0], y: q[1] }, size, 1.0, &sense);
+                stroke.move_to(Pt { x: q[0], y: q[1] }, size, flow, &sense);
             }
             prev = Some(*q);
         }
