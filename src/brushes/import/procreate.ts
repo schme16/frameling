@@ -9,6 +9,7 @@
 // own thumbnail of the same brush (docs/brush-import.md says what that settled and what is still a guess). Anything that
 // could not be mapped honestly is left out with a note, never guessed at silently. Pure, no DOM.
 import { cleanDab } from '../../dab/maths';
+import type { BlendMode } from '../../core/format';
 import type { PaperKind } from '../../dry/paper';
 import { cleanCurve } from '../../dab/curve';
 import { type DynRoute, type DynSource, type DynTarget, MAX_ROUTES } from '../../dab/dynamics';
@@ -322,6 +323,55 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const pct = (v: number): string => `${Math.round(v * 100)}%`;
 
+/**
+ * Procreate's brush blend mode numbers. Two published readings of Procreate's own files agree on this table (the decoder
+ * that matched each setting to the app's screen, and notes made by taking the app apart), checked by us only for what it
+ * could show: Procreate's pictures of a stroke are drawn on nothing, so a blend mode cannot be seen in them. The numbers
+ * are the layer blend list's, but the list is not in order of the names. A name is Frameling's brush blend, or null where
+ * Frameling's brushes have none like it.
+ */
+const BLEND_NAMES: Record<number, { term: string; mode: BlendMode | null }> = {
+  1: { term: 'Multiply', mode: 'multiply' },
+  2: { term: 'Screen', mode: 'screen' },
+  3: { term: 'Add', mode: 'linear-dodge' },
+  4: { term: 'Lighten', mode: 'lighten' },
+  5: { term: 'Exclusion', mode: 'exclusion' },
+  6: { term: 'Difference', mode: 'difference' },
+  7: { term: 'Subtract', mode: 'subtract' },
+  8: { term: 'Linear burn', mode: null },
+  9: { term: 'Colour dodge', mode: 'color-dodge' },
+  10: { term: 'Colour burn', mode: 'color-burn' },
+  11: { term: 'Overlay', mode: 'overlay' },
+  12: { term: 'Hard light', mode: 'hard-light' },
+  13: { term: 'Colour', mode: 'color' },
+  14: { term: 'Luminosity', mode: 'luminosity' },
+  15: { term: 'Hue', mode: 'hue' },
+  16: { term: 'Saturation', mode: 'saturation' },
+  17: { term: 'Soft light', mode: 'soft-light' },
+  18: { term: 'Behind', mode: null },
+  19: { term: 'Darken', mode: 'darken' },
+  20: { term: 'Hard mix', mode: null },
+  21: { term: 'Vivid light', mode: null },
+  22: { term: 'Linear light', mode: null },
+  23: { term: 'Pin light', mode: null },
+  24: { term: 'Lighter colour', mode: null },
+  25: { term: 'Darker colour', mode: null },
+  26: { term: 'Divide', mode: 'divide' },
+  34: { term: 'Darken', mode: 'darken' },
+};
+
+/** The blend mode number a file asks for: the newer key holds the modes the old one has no room for. */
+export function blendNumber(blendMode: number, extendedBlend: number, extendedBlend2: number): number {
+  const ext = extendedBlend2 !== 0 ? extendedBlend2 : extendedBlend;
+  return Math.round(ext !== 0 ? ext : blendMode);
+}
+
+/** How many times Procreate stamps the tip at each step: its count slider runs 1 to 16 and the file keeps the count over 16. */
+export function stampCount(raw: number): number {
+  return Math.max(1, Math.min(16, Math.round(clamp(raw, 0, 1) * 16)));
+}
+
+
 /** Where each source of a pen control sits: the part of the setting's name, and our input. */
 const SOURCES: { word: string; from: DynSource; what: string }[] = [
   { word: 'Pressure', from: 'pressure', what: 'pressure' },
@@ -480,12 +530,14 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // Procreate counts spacing and scatter in the whole tip picture; ours count in the part you can see, which is `share` of it.
   // Procreate can stamp the tip several times at each step (count, 1 to 16), each turned its own way. Frameling lays
   // one dab a step, so the same number of dabs comes from steps that many times closer.
-  const count = 1 + Math.round(clamp(s.num('shapeCount', 0), 0, 1) * 15);
+  const count = stampCount(s.num('shapeCount', 0));
+  const newer = s.num('plotSpacingVersion', 0) >= 1;
   const spacing = s.num('plotSpacing', 0.1) / count;
   if (count > 1) changed.push(`It stamps its tip ${count} times at each step. Frameling lays one dab a step, so its steps came ${count} times closer instead.`);
   raw.spacing = spacing / share;
   if ((raw.spacing as number) > 4) changed.push(`Its spacing of ${pct(spacing)} was wider than Frameling goes, so it came at the widest, 400%.`);
-  if (s.num('plotSpacingVersion', 0) >= 1 && (raw.spacing as number) > 0.06) changed.push('This file keeps its spacing the way newer Procreate does. That has not been checked, so the dabs may sit closer or further apart than in Procreate.');
+  // Newer files (spacing version 1) were measured against Procreate's pictures and left as the plain number: see docs/brush-import.md.
+  if (newer && (raw.spacing as number) > 0.06) changed.push("This file keeps its spacing the way newer Procreate does. Procreate's own pictures put wide gaps between stamps about 1.4 to 1.75 times further apart than this reads them, but close brushes such as the 3D stitches fill in more solid, so the plain number was kept and the dabs may sit closer than in Procreate.");
   raw.scatter = clamp(scatter, 0, 2);
   if (scatter > 0.01) changed.push("Its jitter came as scatter, which spreads dabs in every direction, not only across the line. How far it throws them was matched by eye against Procreate's own picture of the stroke.");
   if (scatter > 2) changed.push('Its scatter was more than Frameling goes, so it came at the most, 200%.');
@@ -530,7 +582,13 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   }
   if (tOpacity > 0.05 && tFade < 0.01 && (tStart > 0.01 || tEnd > 0.01)) dropped.push("Its taper's fade. Procreate's own picture of the stroke shows none, so the line only thins (or, when it does not thin, keeps its strength to the end).");
   const fixed = s.num('shapeAngle', 0);
-  if (Math.abs(fixed) > 0.001) dropped.push('Its fixed tip angle. Frameling has not seen how Procreate stores it, so the tip came at its own angle.');
+  if (Math.abs(fixed) > 0.001) {
+    // Procreate keeps the angle in radians: its values land on the quarter turns (1.571, 3.142, 4.712, 6.283), which turns
+    // would not. It turns the tip anticlockwise on the screen (a published reading); Frameling's angles run clockwise.
+    // None of Procreate's own pictures has a lopsided tip at a fixed angle, so which way it turns is not checked.
+    raw.angle = (((-fixed * 180) / Math.PI) % 360 + 360) % 360;
+    changed.push(`Its fixed tip angle came across (${Math.round((((fixed * 180) / Math.PI) % 360 + 360) % 360)} degrees, turning the tip anticlockwise). Procreate keeps it in radians, which its values show. Which way it turns has not been checked against Procreate, so a lopsided tip at an odd angle could lean the wrong way.`);
+  }
 
   // ---- opacity and what the pen does
   // `paintOpacity` is where the opacity slider was left, like `paintSize` for size: Procreate's own picture of the
@@ -564,6 +622,19 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       routes.push(route);
       used.push(`${src.what} on ${tg.what}`);
     }
+  // Procreate keeps a second pressure-to-opacity setting beside the first, and published readers split on which is opacity and
+  // which is flow. Its own pictures settle it: the first as flow (the decoder's name) fits the 77 brushes that only have the
+  // first clearly worse than as opacity, so the first stays opacity; the second as opacity greys the solid strokes of the
+  // pens that carry it (Base color, Pressure Round, Coloring), which Procreate draws solid. As flow they stay solid, as
+  // Procreate's are, which is how ProCraft and ToonCraft read it.
+  const pressure2 = s.num('dynamicsPressureOpacityTransfer', 0);
+  if (Math.abs(pressure2) >= 0.02) {
+    if (routes.length >= MAX_ROUTES) dropped.push(`Its second pressure control (flow): Frameling holds at most ${MAX_ROUTES} pen controls.`);
+    else {
+      routes.push({ from: 'pressure', to: 'flow', amount: Math.min(1, Math.abs(pressure2)), invert: pressure2 < 0 });
+      used.push('pressure on flow');
+    }
+  }
   raw.dynamics = routes;
   if (used.length)
     changed.push(`Its pen controls (${used.slice(0, 6).join(', ')}${used.length > 6 ? ', and more' : ''}) are read by their names only: they have not been checked against Procreate, so they may feel different.`);
@@ -659,9 +730,15 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     changed.push(...dual.changed);
     dropped.push(...dual.dropped);
   }
-  const blend = s.num('blendMode', 0);
-  const ext = s.num('extendedBlend', 0);
-  if (blend !== 0 || ext !== 0) dropped.push(`Its blend mode (number ${Math.round(blend || ext)}). Frameling has not checked how Procreate numbers its blend modes.`);
+  const blendNo = blendNumber(s.num('blendMode', 0), s.num('extendedBlend', 0), s.num('extendedBlend2', 0));
+  if (blendNo !== 0) {
+    const named = BLEND_NAMES[blendNo];
+    if (named?.mode) {
+      raw.blend = named.mode;
+      changed.push(`Its blend mode (${named.term}) came across: the paint joins what is already on the layer that way. Procreate's own pictures of a stroke are drawn on nothing, so they cannot show a blend mode; the number was read from what others have published about Procreate's files.`);
+    } else if (named) dropped.push(`Its blend mode (${named.term}). Frameling's brushes have no blend like it, so the paint goes on as normal.`);
+    else dropped.push(`Its blend mode (number ${blendNo}). Frameling does not know that number, so the paint goes on as normal.`);
+  }
 
   // ---- what Frameling has nothing for
   for (const d of DROPS) {
@@ -696,7 +773,8 @@ function isDisc(st: { w: number; h: number; cells: number[] }): boolean {
  * The second brush of a dual brush (`Sub01/`), as a brush laid along the stroke on its own spacing that the first
  * brush is painted through. Read the way the main brush is: the same tip reading (light, gamma 2.2), the same spacing
  * and jitter. Only the size is new: it is the second brush's own size against the first's, taken off the two files'
- * `paintSize` and `maxSize`, which has not been checked against Procreate. A problem with the second brush costs only the dual.
+ * `paintSize` and `maxSize` (the pixels per unit of `maxSize`, 256 in one reading and a 128 radius in another, cancel in the ratio, and
+ * no dual brush in the pictures we have sits between the same size and many times wider, so none shows the ratio itself). A problem with the second brush costs only the dual.
  */
 function laidFromSub(main: Settings, pics: Pictures, mainShare: number, mainScatter: number, budget: Budget): { laid: LaidTip | null; changed: string[]; dropped: string[] } {
   const changed: string[] = [];
@@ -735,7 +813,7 @@ function laidFromSub(main: Settings, pics: Pictures, mainShare: number, mainScat
   const own = (x: Settings): number => x.num('paintSize', 0) * x.num('maxSize', 1);
   const ratio = own(main) > 0 && own(sub) > 0 ? (own(sub) / own(main)) * (share / Math.max(0.02, mainShare)) : 1;
   const size = clamp(ratio, LAID_SIZE.min, LAID_SIZE.max);
-  const count = 1 + Math.round(clamp(sub.num('shapeCount', 0), 0, 1) * 15);
+  const count = stampCount(sub.num('shapeCount', 0));
   const spacing = clamp(sub.num('plotSpacing', 0.1) / count / share, LAID_SPACING.min, LAID_SPACING.max);
   const scatter = clamp(throwOf(sub.num('plotJitter', 0)) / share, 0, 2);
   const turn = sub.bool('shapeRandomise') ? 1 : clamp(sub.num('shapeScatter', 0), 0, 1);
@@ -751,7 +829,7 @@ function laidFromSub(main: Settings, pics: Pictures, mainShare: number, mainScat
     follow: sub.num('shapeRotation', 0) >= 0.5,
   };
   const mode = Math.round(main.num('dualBlendMode', 0));
-  const modeNote = `Its dual brush asks for blend mode number ${mode}. Frameling lays a dual brush only as a mask (Multiply) and has not checked what that number is in Procreate, so Procreate may combine the two differently.`;
+  const modeNote = `Its dual brush asks to be combined in ${BLEND_NAMES[mode] ? `${BLEND_NAMES[mode].term} mode` : `blend mode number ${mode}`}. Frameling lays a dual brush only as a mask (Multiply), so Procreate may combine the two differently.`;
   // A plain disc or square at least twice as wide as everything the first brush lays across the line lets all of it
   // through (Graphite ink's is eight times as wide): drawing it would only cost time.
   if ((tip === 'round' || tip === 'square') && laid.roundness >= 0.9 && ratio >= 2 * (1 + 2 * mainScatter)) {
