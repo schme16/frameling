@@ -38,6 +38,7 @@ use vello::peniko::color::{AlphaColor, Srgb};
 use vello::peniko::{BlendMode, Compose, Fill, Mix};
 
 use kurbo::{BezPath, PathEl, Point, Shape};
+use rayon::prelude::*;
 use rayon::slice::ParallelSliceMut;
 
 use crate::scene::{Op, Paint};
@@ -52,6 +53,8 @@ const GRID: f64 = 1000.0;
 const TURNS: f64 = 100_000.0;
 /// The least a stretch two edges share may be, in pixels, to count.
 const LEAST: f64 = 1e-3;
+/// From this many fills in a group, their pieces are collected on several threads.
+const PARALLEL_FILLS: usize = 32;
 /// A run of see-through shapes is looked at only up to this many.
 const MOST_RUN: usize = 4000;
 /// How near two shapes' boxes are to be to count as meeting (more than the least that a pixel's corner can reach), in pixels.
@@ -519,11 +522,30 @@ fn apart(ops: &[Op], ids: &[usize]) -> bool {
 /// The ops that lay the bands under a group's fills (None when none of them share an edge). `fade` says the fills are see-through
 /// ones to be made opaque, which the caller does.
 fn bands_for(ops: &[Op], fills: &[usize], fade: bool, exact: bool) -> Option<Vec<Op>> {
-    // Every piece of every fill, in one list sorted by its line and where it lies on it, so the two sides of an edge are together.
+        // Every piece of every fill, in one list sorted by its line and where it lies on it, so the two sides of an edge are together.
     let mut pieces: Vec<Piece> = Vec::new();
-    for (n, i) in fills.iter().enumerate() {
-        let Op::Fill { path, .. } = &ops[*i] else { continue };
-        collect_pieces(path, n, &mut pieces);
+    if fills.len() >= PARALLEL_FILLS {
+        // Each fill's pieces on whichever thread is free, put back in the fills' order (the sort below keeps ties in that order).
+        let per: Vec<Vec<Piece>> = fills
+            .par_iter()
+            .enumerate()
+            .map(|(n, i)| {
+                let mut v = Vec::new();
+                if let Op::Fill { path, .. } = &ops[*i] {
+                    collect_pieces(path, n, &mut v);
+                }
+                v
+            })
+            .collect();
+        pieces.reserve(per.iter().map(Vec::len).sum());
+        for mut v in per {
+            pieces.append(&mut v);
+        }
+    } else {
+        for (n, i) in fills.iter().enumerate() {
+            let Op::Fill { path, .. } = &ops[*i] else { continue };
+            collect_pieces(path, n, &mut pieces);
+        }
     }
     let order = |a: &Piece, b: &Piece| (a.angle, a.offset).cmp(&(b.angle, b.offset)).then(a.t0.total_cmp(&b.t0));
     if pieces.len() >= 100_000 {

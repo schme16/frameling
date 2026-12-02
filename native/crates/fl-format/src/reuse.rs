@@ -36,8 +36,21 @@ fn pool() -> &'static rayon::ThreadPool {
     })
 }
 
+/// Asks every saving thread to give back the memory it freed (the allocator keeps each thread's free pages with that thread, so the
+/// main thread's own call does not reach them). A big save opens thousands of drawings on these threads, and without this their
+/// share of that stays resident until the next save.
+pub fn release_on_pool() {
+    if let Some(p) = POOL_STARTED.get() {
+        let _ = p;
+        pool().broadcast(|_| crate::packed::release_memory());
+    }
+}
+
+static POOL_STARTED: OnceLock<()> = OnceLock::new();
+
 /// Run `f` (and every parallel iterator in it) on the saving threads.
 pub fn in_pool<R: Send>(f: impl FnOnce() -> R + Send) -> R {
+    let _ = POOL_STARTED.set(());
     pool().install(f)
 }
 
@@ -139,6 +152,12 @@ impl SaveCache {
     pub fn held(&self) -> (usize, usize) {
         let c = self.lock();
         (c.pixels.len(), c.chunks.len())
+    }
+
+    /// How many bytes the kept stretches hold, and how much room they have taken (for the bench).
+    pub fn held_bytes(&self) -> (usize, usize) {
+        let c = self.lock();
+        (c.chunks.values().map(|e| e.data.len()).sum(), c.chunks.values().map(|e| e.data.capacity()).sum())
     }
 
     /// Forget everything kept (the bench's first-save numbers).
@@ -256,7 +275,9 @@ fn squeeze_piece(data: &[u8]) -> Result<Vec<u8>, std::io::Error> {
     let mut enc = flate2::write::DeflateEncoder::new(Vec::with_capacity(data.len() / 4 + 64), Compression::new(LEVEL));
     enc.write_all(data)?;
     enc.flush()?;
-    Ok(std::mem::take(enc.get_mut()))
+    // Copied to a block of its own size: the one it was made in has room for a much bigger result, and a block of a piece kept for
+    // the next save sat in the allocator's pages and held each of them (about 70 MB of them for a big document) for as long as it was kept.
+    Ok(enc.get_ref().as_slice().to_vec())
 }
 
 /// An empty block that ends the stream: final, fixed codes, nothing in it.

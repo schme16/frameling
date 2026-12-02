@@ -201,11 +201,14 @@ pub fn blob_value(key: &str) -> Value {
 
 /// Opens a `.frameling` file. The document is repaired the way `loadFile` repairs it; `Err` carries the message to show.
 pub fn load_file(bytes: &[u8]) -> Result<Loaded, FileProblem> {
-    let entries = unzip_file(bytes)?;
-    let (manifest, raw) = match (parse_json(&entries["manifest.json"]), parse_json(&entries["doc.json"])) {
+    let mut entries = unzip_file(bytes)?;
+    // The document's text is let go of as soon as it is read: for a big document it is tens of megabytes that would sit beside its tree.
+    let doc_text = entries.remove("doc.json").ok_or_else(FileProblem::not_a_file)?;
+    let (manifest, raw) = match (parse_json(&entries["manifest.json"]), parse_json(&doc_text)) {
         (Ok(m), Ok(d)) => (m, d),
         _ => return Err(FileProblem::damaged()),
     };
+    drop(doc_text);
     let (Some(mo), Value::Object(mut raw)) = (manifest.as_object(), raw) else { return Err(FileProblem::not_a_file()) };
     if string(mo.get("format")) != Some("frameling") {
         return Err(FileProblem::not_a_file());

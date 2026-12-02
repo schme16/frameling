@@ -149,7 +149,7 @@ pub fn trim_cache(keep_ticks: u64) {
 /// Lets go of every unpacked drawing nobody has asked for in the last `age`, so a drawing nobody looks at gives its memory back.
 /// Returns how many were let go. The app calls this about once a second.
 pub fn trim_idle(age: std::time::Duration) -> usize {
-    with_cache(|c| {
+    let dropped = with_cache(|c| {
         let now = std::time::Instant::now();
         let dead: Vec<(u64, usize)> = c.map.iter().filter(|(_, e)| now.duration_since(e.at) > age).map(|(k, _)| *k).collect();
         for k in &dead {
@@ -158,7 +158,14 @@ pub fn trim_idle(age: std::time::Duration) -> usize {
             }
         }
         dead.len()
-    })
+    });
+    // A good many let go at once: their memory was made on other threads (the loader's, the save's), and each of those hands it
+    // back only when it is asked to.
+    if dropped >= 32 {
+        release_memory();
+        crate::reuse::release_on_pool();
+    }
+    dropped
 }
 
 /// What the cache holds now: how many drawings, their weight in bytes, and the hits and misses so far.
@@ -367,6 +374,23 @@ pub fn resolve(v: &Value) -> Drawing<'_> {
         c.evict();
     });
     Drawing::Shared(value)
+}
+
+/// [`resolve`] for a reader that will not come back to the drawing (a save, an export): one that is already open is shared, and one
+/// that is not is opened for the caller alone, without going into the cache. A pass over every drawing of a big document then leaves
+/// the cache as it was (and holds one drawing at a time).
+pub fn resolve_once(v: &Value) -> Drawing<'_> {
+    if !is_stub(v) {
+        return Drawing::Plain(v);
+    }
+    let (Some(Value::String(text)), Some(h)) = (v.get(KEY), v.get(HASH).and_then(Value::as_u64)) else { return Drawing::Plain(v) };
+    if let Some(hit) = with_cache(|c| c.map.get(&(h, text.len())).map(|e| e.value.clone())) {
+        return Drawing::Shared(hit);
+    }
+    match unpack(v) {
+        Some(value) => Drawing::Owned(value),
+        None => Drawing::Plain(v),
+    }
 }
 
 /// The drawing `id`, if the document has one (a null slot comes back as null, as indexing would give it).

@@ -51,3 +51,52 @@ fn every_golden_file_reads_and_saves_the_same_packed() {
     }
     assert!(opened > 100 && with_packing > 50, "{opened} opened, {with_packing} had vector drawings to pack");
 }
+
+/// A document of more than a stretch of vector drawings (the size the save writes in parallel, from texts made as each drawing is
+/// done) saves to the same bytes packed or not, and `resolve_once` hands back the drawing without keeping it.
+#[test]
+fn a_big_document_saves_the_same_packed_and_resolve_once_keeps_nothing() {
+    use serde_json::json;
+    let mut drawings = serde_json::Map::new();
+    let mut cels = Vec::new();
+    for i in 0..150 {
+        let id = format!("v{i}");
+        let shapes: Vec<_> = (0..12).map(|j| json!({"id": format!("s{i}_{j}"), "type": "stroke", "color": "#336699", "opacity": 1, "brush": {"size": 6, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true}, "points": (0..30).map(|k| json!({"x": k as f64 * 3.5 + i as f64, "y": (k as f64 / 3.0).sin() * 20.0 + j as f64 * 9.0, "p": 0.5})).collect::<Vec<_>>()})).collect();
+        drawings.insert(id.clone(), json!({"id": id, "kind": "vector", "shapes": shapes}));
+        cels.push(json!({"id": format!("c{i}"), "start": i, "length": 1, "drawingId": id}));
+    }
+    let raw = json!({"format": "frameling", "version": 1, "id": "doc", "name": "big", "width": 400, "height": 300, "fps": 12, "length": 150, "animated": true, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Layer 1", "visible": true, "locked": false, "opacity": 1, "cels": cels, "kind": "vector"}], "drawings": drawings, "clips": [], "markers": [], "swatches": []});
+    let zipped = {
+        use std::io::Write;
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default();
+        w.start_file("manifest.json", o).unwrap();
+        w.write_all(json!({"format": "frameling", "version": 1}).to_string().as_bytes()).unwrap();
+        w.start_file("doc.json", o).unwrap();
+        w.write_all(raw.to_string().as_bytes()).unwrap();
+        w.finish().unwrap().into_inner()
+    };
+    let plain = load_file(&zipped).expect("the document opens");
+    let mut squeezed = plain.doc.clone();
+    assert_eq!(packed::pack_all(&mut squeezed, 0), 150);
+    let opts = SaveOptions { preview: None, history: None };
+    let a = files_to_save(&plain.doc, &plain.blobs, "t", "2026-01-01T00:00:00.000Z", &opts).expect("saves");
+    let b = files_to_save(&squeezed, &plain.blobs, "t", "2026-01-01T00:00:00.000Z", &opts).expect("saves packed");
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert_eq!(x.name, y.name);
+        assert_eq!(x.bytes, y.bytes, "{} is the same bytes", x.name);
+    }
+    // The saved text reads back as the document's drawings.
+    let text = &a.iter().find(|e| e.name == "doc.json").expect("doc.json").bytes;
+    let back: serde_json::Value = serde_json::from_slice(text).expect("doc.json is JSON");
+    assert_eq!(back["drawings"].as_object().unwrap().len(), 150);
+    // resolve_once opens a drawing for the caller and leaves the cache alone.
+    packed::clear_cache();
+    let stub = &squeezed["drawings"]["v3"];
+    assert!(packed::is_stub(stub));
+    let one = packed::resolve_once(stub);
+    assert_eq!(one["id"], "v3");
+    assert_eq!(packed::cache_stats().0, 0, "nothing kept");
+}

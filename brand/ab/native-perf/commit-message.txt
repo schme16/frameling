@@ -1,0 +1,7 @@
+Native performance: panning bristle lines costs a third, and a save no longer holds the whole document twice
+
+Panning at 4x over the undo-test drawing: 24.6 to 9.1 ms to build a frame, 32.0 to 11.4 ms all told (zoom 1: 36.7 to 14.9; zoom 16: 29.6 to 8.6). In the app: 25.5 to 10.0 ms of work a frame. All 180 frames of the pan (both themes) are the same pixel for pixel. The swapped-for-shapes drawing, each shape's path and each line's stroked outline are kept by what they are made from, so a pan, which changes none of them, finds them.
+
+Saving the 9,600 drawing document: 220 to 75 ms (second save), 290 to 150 ms (first). Each drawing is written as text as it is made and its tree dropped, saves no longer fill the cache of opened drawings, and the saving threads give back what they freed: resident after a save 500 to 145 MB, the real app's save 887 to 776 MB at most and 887 to 479 MB right after. doc.json comes out with the same md5. The open lets go of the document's text sooner (813 to 778 MB in the app).
+
+Numbers, method and what is left (the open's peak, chalk lines without paper tooth, the join-seam pass) are in brand/ab/native-perf/perf-wins-batch.md. New examples: pan-cost, open-peak.

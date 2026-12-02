@@ -106,6 +106,64 @@ pub fn expand_tips(d: &Value) -> Option<Value> {
     Some(with(d, "shapes", Value::Array(out)))
 }
 
+/// `expand_tips`, kept: the drawing with its tipped lines swapped for their shapes is a copy of every shape in it, and making that
+/// copy was the first thing every frame of a pan did (a drawing of fifty bristle lines spent 6 ms a frame on it). The copy is kept by
+/// the drawing's content (128 bits of it) and the same one is handed out while the drawing is as it was. None when there is nothing to swap.
+pub fn expand_tips_kept(d: &Value) -> Option<Arc<Value>> {
+    if s(d, "kind") != Some("vector") || !list(d, "shapes").iter().any(swaps_for_tip) {
+        return None;
+    }
+    let key = content_key(d);
+    if let Some(hit) = EXPANDED.lock().unwrap_or_else(|e| e.into_inner()).get(key) {
+        return Some(hit);
+    }
+    let made = Arc::new(expand_tips(d)?);
+    EXPANDED.lock().unwrap_or_else(|e| e.into_inner()).put(key, made.clone());
+    Some(made)
+}
+
+/// How many bytes the kept expanded drawings may take in all (the same weighing as the kept tip shapes).
+const EXPANDED_MAX: usize = 48 << 20;
+
+static EXPANDED: LazyLock<Mutex<Expanded>> = LazyLock::new(|| Mutex::new(Expanded::default()));
+
+#[derive(Default)]
+struct Expanded {
+    map: HashMap<u128, (Arc<Value>, usize)>,
+    order: VecDeque<u128>,
+    bytes: usize,
+}
+
+impl Expanded {
+    fn get(&mut self, key: u128) -> Option<Arc<Value>> {
+        let hit = self.map.get(&key)?.0.clone();
+        // The one just used goes to the back, so what is shown now is the last to go.
+        if self.order.back() != Some(&key) {
+            self.order.retain(|k| *k != key);
+            self.order.push_back(key);
+        }
+        Some(hit)
+    }
+
+    fn put(&mut self, key: u128, v: Arc<Value>) {
+        let w = weight(&v);
+        // One bigger than half the room is not kept: it would push out everything else for one drawing.
+        if w > EXPANDED_MAX / 2 || self.map.contains_key(&key) {
+            return;
+        }
+        self.bytes += w;
+        self.map.insert(key, (v, w));
+        self.order.push_back(key);
+        while self.bytes > EXPANDED_MAX && self.order.len() > 1 {
+            if let Some(old) = self.order.pop_front() {
+                if let Some((_, gone)) = self.map.remove(&old) {
+                    self.bytes = self.bytes.saturating_sub(gone);
+                }
+            }
+        }
+    }
+}
+
 /// What one tipped line is made of, as shapes (None when it cannot be worked out). It is a pure function of the line, and working
 /// it out is the most expensive thing a held frame of a drawing with a stamp, chalk, bristle or watercolour brush does, so the
 /// result is kept by the line's content (128 bits of it, so a stale hit is not possible) and found there on every later frame.
@@ -374,8 +432,8 @@ pub fn pose_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, dept
         Some(v) => Drawing::Owned(v),
         None => d,
     };
-    let d = match expand_tips(&d) {
-        Some(v) => Drawing::Owned(v),
+    let d = match expand_tips_kept(&d) {
+        Some(v) => Drawing::Shared(v),
         None => d,
     };
     Some(moved(layer, frame, d))
@@ -741,5 +799,20 @@ mod tip_cache_tests {
     fn plain_lines_are_left_alone() {
         let plain = json!({"id": "d2", "kind": "vector", "shapes": [{"id": "k2", "type": "stroke", "color": "#000", "opacity": 1, "brush": {"size": 4}, "points": []}]});
         assert!(expand_tips(&plain).is_none());
+    }
+
+    /// The drawing with its tips swapped is kept: the same drawing gets the very same copy back, a changed one gets its own, and the
+    /// copy is what `expand_tips` makes.
+    #[test]
+    fn the_swapped_drawing_is_kept_by_what_it_is() {
+        let a = expand_tips_kept(&drawing(10.0)).expect("tips swapped");
+        let again = expand_tips_kept(&drawing(10.0)).expect("tips swapped");
+        assert!(Arc::ptr_eq(&a, &again), "the same copy twice");
+        assert_eq!(*a, expand_tips(&drawing(10.0)).unwrap());
+        let moved = expand_tips_kept(&drawing(11.0)).expect("tips swapped");
+        assert!(!Arc::ptr_eq(&a, &moved));
+        assert_eq!(*moved, expand_tips(&drawing(11.0)).unwrap());
+        let plain = json!({"id": "d2", "kind": "vector", "shapes": [{"id": "k2", "type": "stroke", "color": "#000", "opacity": 1, "brush": {"size": 4}, "points": []}]});
+        assert!(expand_tips_kept(&plain).is_none());
     }
 }
