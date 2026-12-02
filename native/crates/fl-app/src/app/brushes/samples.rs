@@ -84,13 +84,37 @@ pub fn vector_stroke(brush: &Value, w: u32, h: u32, ink: [u8; 3], sheet: fl_dab:
     used["size"] = json!(sample_size(size, fh));
     used["taperStart"] = json!(brush["taperStart"].as_f64().unwrap_or(0.0) * 0.5);
     used["taperEnd"] = json!(brush["taperEnd"].as_f64().unwrap_or(0.0) * 0.5);
+    vector_line(used, &sample_points(fw, fh), (fw, fh), 1.0, ink, sheet)
+}
+
+/// The points of the Brush options' preview (`BrushPreview`): an S that swells in the middle like a real pen stroke, 14 in from each side.
+pub fn preview_points(w: f64, h: f64) -> Vec<(f64, f64, f64)> {
+    (0..=60)
+        .map(|i| {
+            let t = i as f64 / 60.0;
+            (14.0 + t * (w - 28.0), h / 2.0 + (t * std::f64::consts::TAU).sin() * h * 0.28, 0.25 + 0.6 * (t * std::f64::consts::PI).sin())
+        })
+        .collect()
+}
+
+/// The Brush options' preview: the brush exactly as set (its tip, tapers, caps and the paper it catches on), drawn through the renderer the way a line on the
+/// page is, in a box `w` by `h` points at `ppp` pixels to the point. Kept inside the box however big the brush gets.
+pub fn vector_preview(brush: &Value, w: f64, h: f64, ppp: f64, ink: [u8; 3], sheet: fl_dab::paper::PaperKind) -> ColorImage {
+    let mut used = brush.clone();
+    used["size"] = json!(brush["size"].as_f64().unwrap_or(8.0).min(h * 0.8));
+    vector_line(used, &preview_points(w, h), (w, h), ppp, ink, sheet)
+}
+
+/// A stroke of `brush` through `points` on a see-through page `page` points across, drawn at `scale` pixels to the point.
+fn vector_line(mut used: Value, points: &[(f64, f64, f64)], page: (f64, f64), scale: f64, ink: [u8; 3], sheet: fl_dab::paper::PaperKind) -> ColorImage {
+    let (fw, fh) = page;
     let typed: Option<fl_format::types::BrushSettings> = serde_json::from_value(used.clone()).ok();
     if let Some(b) = &typed {
         if b.tip.as_ref().is_some_and(|t| fl_geom::tip::uses_seed(&t.kind)) {
             used = serde_json::to_value(fl_geom::tip::brush_for_line(b, PREVIEW_SEED)).unwrap_or(used);
         }
     }
-    let points: Vec<Value> = sample_points(fw, fh).iter().map(|(x, y, p)| json!({"x": x, "y": y, "p": p})).collect();
+    let points: Vec<Value> = points.iter().map(|(x, y, p)| json!({"x": x, "y": y, "p": p})).collect();
     let mut shape = json!({"id": "sample", "type": "stroke", "points": points, "brush": used, "color": hex(ink), "opacity": 1});
     if let Some(b) = typed.as_ref().filter(|b| fl_geom::tip::is_dry(b)) {
         if let Some(t) = b.tip.as_ref() {
@@ -103,8 +127,8 @@ pub fn vector_stroke(brush: &Value, w: u32, h: u32, ink: [u8; 3], sheet: fl_dab:
     let mut doc = fl_doc::new_doc::new_doc(&fl_doc::new_doc::NewDoc { width: Some(fw), height: Some(fh), background: Some(None), animated: Some(false), ..Default::default() });
     doc["layers"][0]["cels"] = json!([{"id": "c1", "start": 0, "length": 1, "drawingId": "d1"}]);
     doc["drawings"] = json!({"d1": {"id": "d1", "kind": "vector", "shapes": [shape]}});
-    let view = fl_render::View::export(fw, fh, 1.0);
-    let view = fl_render::View { width: w, height: h, ..view };
+    let view = fl_render::View::export(fw, fh, scale);
+    let (w, h) = (view.width, view.height);
     let scene = fl_render::build_scene(&doc, 0.0, &fl_render::RenderOptions::default(), &view);
     match fl_render::render_cpu(&scene, fl_render::CpuOptions::default()) {
         Ok(img) => ColorImage::from_rgba_premultiplied([img.width as usize, img.height as usize], &img.rgba),
@@ -158,5 +182,46 @@ mod tests {
         assert!(dab_stroke(dab, 120, 24, ink).pixels.iter().any(|p| p.a() > 0), "the pixel line shows");
         let spec = super::super::translate::to_pixel(&stamp);
         assert!(pixel_stroke(&spec, 120, 24, ink, fl_dab::paper::PaperKind::Fine).pixels.iter().any(|p| p.a() > 0), "a vector stamp on pixels shows");
+    }
+
+    /// The chalk starter, as the Brush options hold it.
+    fn chalk() -> Value {
+        let v: Value = serde_json::from_str(include_str!("../../../../../goldens/commands2/starters.json")).expect("the starters read");
+        v["starters"].as_array().unwrap().iter().find(|s| s["name"] == "Soft pastel").expect("soft pastel is a starter")["brush"].clone()
+    }
+
+    fn covered(img: &ColorImage) -> usize {
+        img.pixels.iter().filter(|p| p.a() > 200).count()
+    }
+
+    #[test]
+    fn the_brush_options_preview_shows_the_tip_not_a_plain_line() {
+        let ink = [20, 20, 20];
+        let chalk = chalk();
+        let mut plain = chalk.clone();
+        plain.as_object_mut().unwrap().remove("tip");
+        let (w, h) = (240.0, 64.0);
+        let a = vector_preview(&chalk, w, h, 1.0, ink, fl_dab::paper::PaperKind::Fine);
+        let b = vector_preview(&plain, w, h, 1.0, ink, fl_dab::paper::PaperKind::Fine);
+        assert_eq!(a.size, [240, 64]);
+        assert!(covered(&a) > 0 && covered(&b) > 0);
+        // Chalk catches on the paper: it leaves gaps a plain line of the same size does not.
+        assert!(covered(&a) < covered(&b) * 9 / 10, "chalk {} plain {}", covered(&a), covered(&b));
+        assert_ne!(a.pixels, b.pixels);
+    }
+
+    #[test]
+    fn the_preview_stays_in_its_box_and_follows_the_size_and_the_pixel_density() {
+        let ink = [20, 20, 20];
+        let mut fat = serde_json::to_value(fl_doc::store::default_brush()).unwrap();
+        fat["size"] = serde_json::json!(400);
+        let img = vector_preview(&fat, 240.0, 64.0, 2.0, ink, fl_dab::paper::PaperKind::Fine);
+        // Twice the pixels for the same box, and a fat brush is held to four fifths of the box's height.
+        assert_eq!(img.size, [480, 128]);
+        let rows: Vec<usize> = (0..128).filter(|y| (0..480).any(|x| img.pixels[y * 480 + x].a() > 0)).collect();
+        assert!(!rows.is_empty() && rows.len() <= 128);
+        let mut thin = fat.clone();
+        thin["size"] = serde_json::json!(4);
+        assert!(covered(&vector_preview(&thin, 240.0, 64.0, 1.0, ink, fl_dab::paper::PaperKind::Fine)) < covered(&vector_preview(&fat, 240.0, 64.0, 1.0, ink, fl_dab::paper::PaperKind::Fine)));
     }
 }

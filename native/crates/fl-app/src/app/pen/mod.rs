@@ -195,7 +195,7 @@ impl PenInput {
     /// each of which is a sample of its own.
     pub fn raw_input_hook(&mut self, raw: &egui::RawInput) {
         self.egui_time = raw.time.unwrap_or(self.egui_time);
-        self.egui_events.extend(raw.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::Touch { .. })).cloned());
+        self.egui_events.extend(raw.events.iter().filter(|e| matches!(e, egui::Event::PointerMoved(_) | egui::Event::PointerButton { .. } | egui::Event::PointerGone | egui::Event::WindowFocused(false) | egui::Event::Touch { .. })).cloned());
     }
 
     /// Once the window exists, start the listeners that need it. Only the first call does anything.

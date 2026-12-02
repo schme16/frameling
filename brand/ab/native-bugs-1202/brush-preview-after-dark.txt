@@ -1,0 +1,1 @@
+After (dark): the same brush, and the preview is the grainy chalk line it draws, as the Electron app shows it.

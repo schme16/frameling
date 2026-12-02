@@ -780,6 +780,21 @@ impl Ctx<'_> {
         ws.stop = [0, 0];
     }
 
+    /// Picking a tool brings the box it paints with to the front (`pickTool`), so a swatch click changes the colour about to be painted with. Only when the
+    /// tool changed since last time, so a box the person then picks by hand stays.
+    pub fn follow_tool(&mut self, last: &mut String) {
+        let tool = self.store.ui().tool.clone();
+        if &tool == last {
+            return;
+        }
+        *last = tool.clone();
+        if let Some(w) = fl_doc::colour::well_for_tool(&tool, self.pixel_wells) {
+            if self.store.ui().active_well != w {
+                self.store.set_ui_with(|ui| ui.active_well = w.to_string());
+            }
+        }
+    }
+
     /// A box set to none drops its gradient (the store changed).
     pub fn keep_boxes_honest(&mut self) {
         let ui = self.store.ui();
@@ -981,5 +996,29 @@ mod tests {
         t.ctx().swap_boxes();
         assert!(t.wells.borrow().fill.is_none());
         assert_eq!(t.wells.borrow().stroke.as_ref().map(|s| s.kind.as_str()), Some("linear"));
+    }
+
+    #[test]
+    fn picking_a_line_tool_brings_the_stroke_box_forward_so_a_swatch_changes_what_it_paints() {
+        let mut t = T::new();
+        // The bucket pours the fill: its box comes forward.
+        t.store.set_ui_with(|u| u.tool = "fill".into());
+        let mut last = String::new();
+        t.ctx().follow_tool(&mut last);
+        assert_eq!(t.store.ui().active_well, "fill");
+        // Back to the brush: the stroke box is in front again, and a palette click (which sets the front box) paints with it.
+        t.store.set_ui_with(|u| u.tool = "brush".into());
+        t.ctx().follow_tool(&mut last);
+        assert_eq!(t.store.ui().active_well, "stroke");
+        // A box picked by hand while the same tool is on stays.
+        t.store.set_ui_with(|u| u.active_well = "fill".into());
+        t.ctx().follow_tool(&mut last);
+        assert_eq!(t.store.ui().active_well, "fill");
+        // In the Pixel workspace the boxes are Paint and Back and no tool moves them.
+        assert_eq!(fl_doc::colour::well_for_tool("fill", true), None);
+        // Tools that use neither box leave it alone.
+        t.store.set_ui_with(|u| u.tool = "select".into());
+        t.ctx().follow_tool(&mut last);
+        assert_eq!(t.store.ui().active_well, "fill");
     }
 }

@@ -41,6 +41,8 @@ pub struct Edges {
     /// The buttons down as of the last sample.
     down: u32,
     source: Option<Source>,
+    /// Where the last sample that was in range put the pointer: a pointer that goes away has no place of its own, so it lets go here.
+    last_pos: Option<[f32; 2]>,
 }
 
 impl Edges {
@@ -65,13 +67,17 @@ impl Edges {
         }
         self.source = Some(s.source);
         if !s.in_range {
-            // Gone: a press ends (a cancelled touch is thrown away), a hover just stops.
+            // Gone: a press ends (a cancelled touch is thrown away), a hover just stops. It ends where the pointer last was, not
+            // wherever the report says it went (a pen that moved off to another window), so the line doesn't jump.
             if self.down != 0 {
                 let kind = if s.source == Source::Touch { Kind::Cancel } else { Kind::Up };
-                out.push(ScreenEvent { kind, button: button_of_bit(first_bit(self.down)), buttons: 0, raw: RawPen { buttons: 0, touching: false, ..*s } });
+                out.push(ScreenEvent { kind, button: button_of_bit(first_bit(self.down)), buttons: 0, raw: RawPen { buttons: 0, touching: false, pos: self.last_pos.or(s.pos), ..*s } });
                 self.down = 0;
             }
             return out;
+        }
+        if s.pos.is_some() {
+            self.last_pos = s.pos;
         }
         let now = Self::press_of(s);
         let was = self.down;
@@ -97,6 +103,22 @@ mod tests {
     }
     fn kinds(v: &[ScreenEvent]) -> Vec<(Kind, i32, u32)> {
         v.iter().map(|e| (e.kind, e.button, e.buttons)).collect()
+    }
+
+    #[test]
+    fn a_pen_that_goes_away_mid_stroke_lets_go_where_it_last_was() {
+        let mut e = Edges::default();
+        let at = |x: f32, y: f32, touching: bool| RawPen { pos: Some([x, y]), ..pen(if touching { bits::TIP } else { 0 }, touching) };
+        e.feed(&at(10.0, 10.0, true));
+        e.feed(&at(20.0, 12.0, true));
+        // The next report is from over another window, far away, with the tip up: the line ends at (20, 12), it doesn't jump.
+        let gone = e.feed(&RawPen { in_range: false, pos: Some([800.0, 600.0]), source: Source::X11, ..Default::default() });
+        assert_eq!(kinds(&gone), vec![(Kind::Up, 0, 0)]);
+        assert_eq!(gone[0].raw.pos, Some([20.0, 12.0]));
+        // And with no position at all, the lift is still given one.
+        e.feed(&at(30.0, 30.0, true));
+        let gone = e.feed(&RawPen { in_range: false, source: Source::X11, ..Default::default() });
+        assert_eq!(gone[0].raw.pos, Some([30.0, 30.0]));
     }
 
     #[test]

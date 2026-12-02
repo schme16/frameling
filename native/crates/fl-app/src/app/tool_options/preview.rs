@@ -1,15 +1,15 @@
 //! The sample squiggle under the brush and pencil options (`BrushPreview` in `BrushOptions.tsx`): the line drawn as a hand would, an S that swells
-//! in the middle like a real pen stroke, with the brush's size and how much pressure thins it. Your drawing colour when it shows up against
+//! in the middle like a real pen stroke, by the same renderer a line on the page goes through, so the brush's tip, tapers, caps and paper all show. Your drawing colour when it shows up against
 //! the panel, otherwise the theme's own ink (near black on near black is no preview).
 
 use crate::app::controls::Skin;
 use crate::app::shell::contrast::contrast;
-use crate::app::shell::widgets::with_alpha;
-use egui::{pos2, vec2, Color32, CornerRadius, Sense, Stroke, StrokeKind, Ui};
+use crate::app::brushes::samples;
+use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui};
+use fl_format::types::BrushSettings;
 use fl_doc::colour::{parse_hex, solid_of};
 
 const HEIGHT: f32 = 64.0;
-const POINTS: usize = 40;
 
 /// The ink for a colour: itself when it reads against the box (3 to 1), else the text colour.
 fn ink_for(colour: &str, back: Color32, text: Color32) -> Color32 {
@@ -18,35 +18,35 @@ fn ink_for(colour: &str, back: Color32, text: Color32) -> Color32 {
     if contrast(c, back) >= 3.0 { c } else { text }
 }
 
-pub fn show(ui: &mut Ui, s: Skin, size: f64, thinning: f64, colour: &str) {
+/// The colour the sample is drawn in, as the renderer takes it.
+pub fn ink_of(colour: &str, back: Color32, text: Color32) -> [u8; 3] {
+    let c = ink_for(colour, back, text);
+    [c.r(), c.g(), c.b()]
+}
+
+/// The picture of the brush's sample line, kept from last time while nothing about it changed. `sheet` is the paper the page is on, for a stick that catches on it.
+pub fn picture(ui: &Ui, cache: &mut samples::Cache, brush: &BrushSettings, ink: [u8; 3], sheet: fl_dab::paper::PaperKind, w: f32) -> egui::TextureId {
+    let ppp = ui.ctx().pixels_per_point();
+    let spec = serde_json::to_value(brush).unwrap_or(serde_json::Value::Null);
+    // The box in whole device pixels, so the key doesn't change with every fraction of a point.
+    let (pw, ph) = ((w * ppp).round().max(1.0) as u32, (HEIGHT * ppp).round() as u32);
+    let key = samples::key_of("preview", &spec, pw, ph, ink, &format!("{sheet:?}"));
+    cache.texture(ui.ctx(), key, || samples::vector_preview(&spec, w as f64, HEIGHT as f64, ppp as f64, ink, sheet), false)
+}
+
+/// The sample line under the Brush and Pencil options: the brush as it is set, drawn the way the page would draw it (a chalk line grainy, a stamp in its
+/// shapes, tapers and caps as chosen), in the drawing colour when it reads against the box.
+pub fn show(ui: &mut Ui, s: Skin, brush: &BrushSettings, colour: &str, cache: &mut samples::Cache, sheet: fl_dab::paper::PaperKind) {
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, HEIGHT), Sense::hover());
     let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
     let p = ui.painter().clone();
     p.rect_filled(r, rad, s.pal.panel_2);
     p.rect_stroke(r, rad, Stroke::new(1.0, s.pal.line_soft), StrokeKind::Inside);
-    let ink = ink_for(colour, s.pal.panel_2, s.pal.text);
-    // Keep the preview inside its box however big the brush gets.
-    let size = (size as f32).min(HEIGHT * 0.8).max(1.0);
-    let clip = p.with_clip_rect(r.shrink(1.0));
-    let pts: Vec<(egui::Pos2, f32)> = (0..=POINTS)
-        .map(|i| {
-            let t = i as f32 / POINTS as f32;
-            let pressure = 0.25 + 0.6 * (t * std::f32::consts::PI).sin();
-            (pos2(r.left() + 14.0 + t * (w - 28.0), r.center().y + (t * std::f32::consts::TAU).sin() * HEIGHT * 0.28), pressure)
-        })
-        .collect();
-    let thin = thinning.clamp(0.0, 1.0) as f32;
-    for pair in pts.windows(2) {
-        let ((a, pa), (b, pb)) = (pair[0], pair[1]);
-        let steps = ((b - a).length() / (size * 0.25).max(0.75)).ceil().max(1.0) as usize;
-        for k in 0..=steps {
-            let f = k as f32 / steps as f32;
-            let at = a + (b - a) * f;
-            let pr = pa + (pb - pa) * f;
-            let width = size * (1.0 - thin * (1.0 - pr)).max(0.15);
-            clip.circle_filled(at, width / 2.0, with_alpha(ink, 1.0));
-        }
+    if !ui.is_rect_visible(r) {
+        return;
     }
-    let _ = vec2(0.0, 0.0);
+    let ink = ink_of(colour, s.pal.panel_2, s.pal.text);
+    let id = picture(ui, cache, brush, ink, sheet, w);
+    p.with_clip_rect(r.shrink(1.0)).image(id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
 }
