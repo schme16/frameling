@@ -40,6 +40,7 @@ pub mod prefs;
 pub mod place;
 pub mod reasons;
 pub mod popup;
+pub mod switcher;
 pub mod pointer;
 pub mod theme;
 pub mod tip;
@@ -124,6 +125,11 @@ pub struct Shell {
     /// What the Plugins and Features pages show and ask for (filled and answered by `app/plugins/`).
     pub plugins_link: std::rc::Rc<std::cell::RefCell<crate::app::prefs::plugins_link::PluginsLink>>,
     pub perf_link: crate::app::prefs::perf_page::PerfLink,
+    pub snap_link: crate::app::prefs::snap_page::SnapLink,
+    pub ws_link: crate::app::prefs::workspaces_page::WsLink,
+    /// The workspace list is open from the switcher on the bar, hung from this rectangle.
+    ws_list: Option<egui::Rect>,
+    ws_list_state: menu_ui::State,
     /// The question sheet and the toasts: what `with_choice` asks and tells with.
     pub asks: crate::app::ask::Queue,
     /// The help window: the topics, the search and the pictures and clips.
@@ -208,6 +214,10 @@ impl Shell {
             pen_link: Default::default(),
             plugins_link: Default::default(),
             perf_link: Default::default(),
+            snap_link: Default::default(),
+            ws_link: Default::default(),
+            ws_list: None,
+            ws_list_state: Default::default(),
             asks,
             help: crate::app::help::Help::new(),
             zoom: 1.0,
@@ -830,7 +840,23 @@ impl Shell {
         let logo = self.logo.clone();
         // The crisp look has a line under the bar (`border-bottom: 1px solid var(--line)`); the cosy one has none.
         egui::Panel::top("shell-top-bar").frame(frame).exact_size(m.bar_h).show_separator_line(false).show(ui, |ui| {
-            let rects = menu_ui::bar(ui, &mut self.menu, &titles, &pal, look, logo.as_ref(), &mut self.icons);
+            // The workspace switcher at the right end: what it lists comes from the dock (`ws_link`), what is pressed goes back to it.
+            let (window_w, sw) = (ui.ctx().content_rect().width(), self.prefs.workspace_switcher);
+            let items: Vec<switcher::Item> = self.ws_link.list.iter().map(|w| switcher::Item { id: w.id.clone(), name: w.name.clone() }).collect();
+            let current = self.ws_link.current.clone();
+            let end_w = switcher::width(ui, &items, &current, sw, window_w, look, &pal);
+            let (mut pick, listing) = (None, self.ws_list.is_some());
+            let rects = menu_ui::bar(ui, &mut self.menu, &titles, &pal, look, logo.as_ref(), &mut self.icons, end_w, &mut |ui, icons| {
+                pick = switcher::draw(ui, &items, &current, sw, window_w, look, &pal, icons, listing);
+            });
+            match pick {
+                Some(switcher::Pick::Use(id)) => self.ws_link.acts.push(crate::app::prefs::workspaces_page::WsAct::Use(id)),
+                Some(switcher::Pick::List(at)) => {
+                    self.ws_list = if listing { None } else { Some(at) };
+                    self.menu.close();
+                }
+                None => {}
+            }
             self.bar_rects = rects.menus;
             // Where a quest can point at "the menus".
             if let Some(first) = self.bar_rects.first() {
@@ -877,6 +903,29 @@ impl Shell {
             let out = menu_ui::dropdown(ctx, &mut self.menu, anchor, &nodes, &pal, look, &mut self.icons, &bar);
             self.after_menu(out);
         }
+        // The list of workspaces, hung from the switcher on the bar.
+        if let Some(anchor) = self.ws_list {
+            let mut rows: Vec<menu_ui::Node> = self.ws_link.list.iter().map(|w| menu_ui::Node::Command { id: format!("ws:{}", w.id), label: w.name.clone(), caps: vec![], enabled: true, checked: w.id == self.ws_link.current, why: None }).collect();
+            rows.push(menu_ui::Node::Separator);
+            rows.push(menu_ui::Node::Command { id: "view.saveWorkspace".into(), label: "Save layout as a workspace...".into(), caps: vec![], enabled: true, checked: false, why: None });
+            rows.push(menu_ui::Node::Command { id: "ws.manage".into(), label: "Manage workspaces...".into(), caps: vec![], enabled: true, checked: false, why: None });
+            let mut st = std::mem::take(&mut self.ws_list_state);
+            st.open = Some(0);
+            let out = menu_ui::dropdown(ctx, &mut st, anchor, &rows, &pal, look, &mut self.icons, &[anchor]);
+            let closed = st.open.is_none() || out.run.is_some();
+            self.ws_list_state = st;
+            if let Some(id) = out.run {
+                match id.strip_prefix("ws:") {
+                    Some(w) => self.ws_link.acts.push(crate::app::prefs::workspaces_page::WsAct::Use(w.to_string())),
+                    None if id == "ws.manage" => self.open_prefs("workspaces", None),
+                    None => self.request(&id),
+                }
+            }
+            if closed {
+                self.ws_list = None;
+                self.ws_list_state = Default::default();
+            }
+        }
         // The palette and the question sheet blur what is behind them: the first pass is kept back while a photo of the window is taken.
         let stage = self.frost.update(ctx, self.palette.open || self.asks.has_sheet());
         if stage == frost::Stage::Waiting && self.palette.open {
@@ -918,7 +967,7 @@ impl Shell {
             let mut link = crate::app::prefs::menus_page::Link::new(shape, self.menu_edits.clone(), self.workspace_name.clone(), built_in);
             let plugins_rc = self.plugins_link.clone();
             let mut plugins_ref = plugins_rc.borrow_mut();
-            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link, plugins: &mut plugins_ref, perf: &mut self.perf_link };
+            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link, plugins: &mut plugins_ref, perf: &mut self.perf_link, snap: &mut self.snap_link, ws: &mut self.ws_link };
             let out = self.prefs_win.show(ctx, &mut model);
             if let Some((next, undo)) = link.change.take() {
                 self.set_menu_edits(next);

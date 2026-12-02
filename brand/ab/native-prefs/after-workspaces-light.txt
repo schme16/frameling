@@ -1,0 +1,1 @@
+Workspaces page, after: light. Use, Rename, Update, reorder and delete your own, Save my layout, share as a file, text or paste, Reset layout and Dock every window back. Window style stays greyed (native windows have the compact style only).

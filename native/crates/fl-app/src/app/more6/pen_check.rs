@@ -17,6 +17,8 @@ use crate::app::mascot::{scripts, stage};
 use crate::app::shell::theme::font;
 use crate::app::mascot::lines::line;
 use crate::app::pen::sample::{bits, RawPen};
+use crate::app::tablet::trigger::Trigger;
+use super::pen_live::{self, Live};
 use crate::app::prefs::widgets::{cr, Cx};
 use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::shell::Shell;
@@ -100,13 +102,20 @@ pub struct Stats {
     pub bit4: u32,
     pub first_contact: Option<f64>,
     pub last_contact: Option<f64>,
+    /// Keys, dial turns and tablet buttons seen (a key that only moves around a window does not count).
     pub keys: u32,
+    /// Readings from a mouse or finger, which a pen should not be sending.
+    pub other: u32,
 }
 
 impl Stats {
     /// Takes one reading in (`t` in seconds).
     pub fn take(&mut self, s: &RawPen, t: f64) {
         if !s.in_range {
+            return;
+        }
+        if !s.source.is_pen() {
+            self.other += 1;
             return;
         }
         self.pen += 1;
@@ -207,16 +216,24 @@ pub struct PenCheck {
     saving: Option<Receiver<Result<(), String>>>,
     problem: Option<&'static str>,
     ever_pen: bool,
+    /// The live readout: the pen as it is now, the buttons, the keys and dials.
+    live: Live,
+    /// When the step in hand began, on the window's clock, for the "I can't hear a pen" hint.
+    step_began: f64,
+    /// The pen's tip was down at the last reading, to see a fresh press.
+    tip_down: bool,
 }
+
+/// Set by Preferences > Diagnostics (and any other button) to open the check; the window picks it up on its next frame.
+pub static CHECK_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl PenCheck {
     pub fn new() -> PenCheck {
-        PenCheck { open: Rc::default(), was_open: false, phase: Phase::Run, step: 0, stats: vec![Stats::default(); STEPS.len()], done: vec![], skipped: vec![], trail: vec![], clock: 0.0, saving: None, problem: None, ever_pen: false }
+        PenCheck { open: Rc::default(), was_open: false, phase: Phase::Run, step: 0, stats: vec![Stats::default(); STEPS.len()], done: vec![], skipped: vec![], trail: vec![], clock: 0.0, saving: None, problem: None, ever_pen: false, live: Live::default(), step_began: 0.0, tip_down: false }
     }
 
     pub fn register(&self, table: &mut CommandTable) {
-        let o = self.open.clone();
-        table.register("pen.check", Handler::new(move || o.set(true)));
+        table.register("pen.check", Handler::new(|| CHECK_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed)));
     }
 
     fn reset(&mut self) {
@@ -225,13 +242,38 @@ impl PenCheck {
 
     /// The pen's readings since the last frame, taken in for the step that is on.
     pub fn feed(&mut self, raw: &[RawPen], time: f64) {
-        if !self.open.get() || self.phase != Phase::Run {
+        if !self.open.get() {
+            return;
+        }
+        // The live readout follows the pen whatever the step, and after the last one too.
+        for s in raw {
+            self.live.take(s, time);
+        }
+        if self.phase != Phase::Run {
             return;
         }
         self.clock = time;
+        if self.step_began == 0.0 {
+            self.step_began = time;
+        }
         for s in raw {
-            if s.in_range {
+            if self.phase != Phase::Run {
+                break;
+            }
+            if s.in_range && s.source.is_pen() {
                 self.ever_pen = true;
+                // A step that is done waits for Next, but a fresh press of the pen means you have moved on: the next step starts and this
+                // press counts for it (never mid-stroke, so nothing moves under your hand).
+                let down = s.touching && !self.tip_down;
+                self.tip_down = s.touching;
+                if down && self.done.contains(&STEPS[self.step]) {
+                    self.advance();
+                    if self.phase != Phase::Run {
+                        break;
+                    }
+                }
+            } else if !s.in_range {
+                self.tip_down = false;
             }
             self.stats[self.step].take(s, if s.t != 0.0 { s.t } else { s.arrived });
             if let (Some(p), true) = (s.pos, s.touching) {
@@ -249,11 +291,47 @@ impl PenCheck {
     }
 
     fn advance(&mut self) {
+        self.step_began = 0.0;
         if self.step + 1 >= STEPS.len() {
             self.phase = Phase::Save;
         } else {
             self.step += 1;
             self.trail.clear();
+        }
+    }
+
+    /// Whether the check is on screen (the window then takes the tablet's keys and dials for itself, and the shortcuts keep still).
+    pub fn is_open(&self) -> bool {
+        self.open.get()
+    }
+
+    /// The keys, dial turns, mouse buttons and tablet buttons that arrived this frame (`pad` are the tablet's own buttons). Every one is
+    /// listed; the ones that count for the express keys step are counted in it.
+    pub fn note_events(&mut self, events: &[egui::Event], pad: &[u8]) {
+        if !self.open.get() {
+            return;
+        }
+        let mut got = pen_live::pressed_in(events);
+        got.extend(pad.iter().map(|n| Trigger::Pad(*n)));
+        self.note_triggers(&got);
+    }
+
+    /// Keys, dials and tablet buttons already read as triggers (the scripted hand for pictures gives them this way).
+    pub fn note_triggers(&mut self, got: &[Trigger]) {
+        if !self.open.get() {
+            return;
+        }
+        for t in got {
+            self.live.trigger(t);
+            if self.phase == Phase::Run && pen_live::counts_for_keys(t) {
+                self.stats[self.step].keys += 1;
+            }
+        }
+        if self.phase == Phase::Run {
+            let id = STEPS[self.step];
+            if id == Step::Keys && self.stats[self.step].keys >= 1 && !self.done.contains(&id) {
+                self.done.push(id);
+            }
         }
     }
 
@@ -268,10 +346,16 @@ impl PenCheck {
                 json!({"id": id.id(), "status": status, "pen": s.pen, "hover": s.hover, "contact": s.contact, "pressure": {"min": s.pressure.min, "max": s.pressure.max}, "tiltX": {"min": s.tilt_x.min, "max": s.tilt_x.max}, "tiltY": {"min": s.tilt_y.min, "max": s.tilt_y.max}, "twist": {"min": s.twist.min, "max": s.twist.max}, "eraser": s.eraser, "bit2": s.bit2, "bit4": s.bit4, "keys": s.keys, "readingsPerSecond": rate_of(s)})
             })
             .collect();
-        json!({"app": app, "native": true, "savedAt": now, "steps": steps})
+        let keys: Vec<Value> = self.live.keys.iter().map(|(k, n)| json!({"key": k, "times": n})).collect();
+        json!({"app": app, "native": true, "savedAt": now, "steps": steps, "buttonsSeen": self.live.buttons_seen, "keys": {"count": self.live.keys_total, "wheelEvents": self.live.wheels, "seen": keys}})
     }
 
     pub fn show(&mut self, ctx: &Context, shell: &mut Shell) {
+        // A button somewhere asked for the check: it opens, and Preferences gets out of its way (as today's does).
+        if CHECK_REQUESTED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.open.set(true);
+            shell.prefs_win.close();
+        }
         if !self.open.get() {
             self.was_open = false;
             return;
@@ -299,7 +383,10 @@ impl PenCheck {
         let (mut skip, mut next, mut close, mut save) = (false, false, false, false);
         let id = STEPS[self.step];
         let step_done_now = self.done.contains(&id);
+        // Only a mouse or a finger for a while: say so kindly.
+        let no_pen = self.phase == Phase::Run && !self.ever_pen && self.stats[self.step].other > 3 && self.clock - self.step_began > 8.0;
         let says = match self.phase {
+            Phase::Run if no_pen => line("pen.check.nopen", &[]),
             Phase::Run if !self.ever_pen && self.step == 0 => format!("{} {}", line("pen.check.hello", &[]), line("pen.check.step.hover", &[])),
             Phase::Run if step_done_now => line("pen.check.got", &[]),
             Phase::Run => line(&format!("pen.check.step.{}", id.id()), &[]),
@@ -307,6 +394,7 @@ impl PenCheck {
             Phase::Saved => line("pen.check.saved", &[]),
         };
         let mood = match self.phase {
+            Phase::Run if no_pen => "oops",
             Phase::Run if step_done_now => "cheer",
             Phase::Run => "think",
             Phase::Save if self.problem.is_some() => "oops",
@@ -314,7 +402,8 @@ impl PenCheck {
             Phase::Saved => "cheer",
         };
         let (done, skipped, step, phase, trail) = (self.done.clone(), self.skipped.clone(), self.step, self.phase, self.trail.clone());
-        let last = self.stats[self.step].clone();
+        let live = self.live.clone();
+        let now = ctx.input(|i| i.time);
         // Quill is in the window while he holds the "check" claim and is turned on (`QuillSays surface="check"`).
         let (icons, quill, on) = shell.icons_and_quill(ctx);
         let here = on && {
@@ -381,12 +470,7 @@ impl PenCheck {
                     u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", font(look, 600, m.fs), pal.faint);
                 }
                 ui::gap(u, 12.0);
-                let readout = if last.pen == 0 && last.contact == 0 {
-                    "Waiting for your pen.".to_string()
-                } else {
-                    format!("Readings {}   Touching {}   Pressure {}   Lean {}", last.pen, last.contact, last.pressure.max.map_or("-".into(), |v| format!("{v:.2}")), last.tilt_x.max.map_or("-".into(), |v| format!("{v:.0} deg")))
-                };
-                ui::words(u, &readout, 400, m.fs_small, pal.muted, look, inner);
+                pen_live::panel(u, &pal, look, inner, &live, now);
                 ui::gap(u, 12.0);
                 // The buttons, side by side (`.tb-check-buttons`): the next thing to do first, then a way out.
                 u.horizontal(|u| {
@@ -545,10 +629,59 @@ mod tests {
         let mut c = PenCheck::new();
         c.done.push(Step::Hover);
         c.skipped.push(Step::Pressure);
+        c.live.trigger(&Trigger::Key("Ctrl+B".into()));
         let r = c.report("0.1.0", "2026-12-02T00:00:00.000Z");
+        assert_eq!(r["keys"]["seen"][0]["key"], "Ctrl+B");
+        assert_eq!(r["keys"]["count"], 1);
         let steps = r["steps"].as_array().unwrap();
         assert_eq!(steps.len(), 9);
         assert_eq!((steps[0]["status"].as_str(), steps[1]["status"].as_str(), steps[2]["status"].as_str()), (Some("done"), Some("skipped"), Some("not-reached")));
         assert_eq!(report_file_name("2026-12-02"), "frameling-tablet-report-2026-12-02.json");
+    }
+
+    fn open_check() -> PenCheck {
+        let mut c = PenCheck::new();
+        c.open.set(true);
+        c
+    }
+
+    #[test]
+    fn a_mouse_never_ticks_a_step_off() {
+        let mut c = open_check();
+        let mouse = RawPen { source: crate::app::pen::sample::Source::Mouse, ..RawPen::default() };
+        c.feed(&vec![mouse; 40], 1.0);
+        assert!(c.done.is_empty(), "forty mouse moves are not a pen hovering");
+        assert_eq!(c.stats[0].other, 40);
+        c.feed(&vec![pen(false, 0.0); 6], 2.0);
+        assert_eq!(c.done, [Step::Hover]);
+    }
+
+    #[test]
+    fn a_fresh_press_moves_on_and_counts_for_the_next_step() {
+        let mut c = open_check();
+        c.feed(&vec![pen(false, 0.0); 6], 1.0);
+        assert_eq!((c.step, c.done.len()), (0, 1), "done, and waiting for Next");
+        // Pressing again: the next step begins with this very press.
+        c.feed(&[pen(true, 0.2)], 1.1);
+        assert_eq!(c.step, 1);
+        assert_eq!(c.stats[1].contact, 1);
+        // Still pressing is the same stroke: nothing moves under the hand.
+        c.feed(&vec![pen(true, 0.9); 10], 1.2);
+        assert_eq!(c.step, 1);
+    }
+
+    #[test]
+    fn keys_dials_and_tablet_buttons_tick_the_last_step_and_are_listed() {
+        let mut c = open_check();
+        c.step = STEPS.len() - 1;
+        c.note_triggers(&[Trigger::Key("Enter".into())]);
+        assert!(c.done.is_empty(), "a key that moves round the window is not an express key");
+        c.note_triggers(&[Trigger::Pad(2), Trigger::Key("Ctrl+Shift+B".into())]);
+        assert_eq!(c.done, [Step::Keys]);
+        assert_eq!(c.live.keys.iter().map(|(k, _)| k.as_str()).collect::<Vec<_>>(), ["Enter", "Tablet button 2", "Ctrl+Shift+B"]);
+        // Closed, it listens to nothing.
+        let mut closed = PenCheck::new();
+        closed.note_triggers(&[Trigger::Pad(1)]);
+        assert!(closed.live.keys.is_empty());
     }
 }

@@ -41,6 +41,10 @@ pub struct Model<'a> {
     pub plugins: &'a mut super::plugins_link::PluginsLink,
     /// The performance settings and what was found about drawing, for the Performance page.
     pub perf: &'a mut super::perf_page::PerfLink,
+    /// The snapping choices, for the Snapping page.
+    pub snap: &'a mut super::snap_page::SnapLink,
+    /// The workspaces, for the Workspaces page.
+    pub ws: &'a mut super::workspaces_page::WsLink,
 }
 
 /// What happened, for the shell to act on.
@@ -234,7 +238,9 @@ impl Window {
 
         // 900 by 640 of room inside, and the one-pixel border goes outside that (`.ui-modal` is content-box), so the box is 902 by 642.
         let width = (screen.width() - 48.0).min(900.0) + 2.0;
-        let height = (screen.height() - 48.0).min(640.0) + 2.0;
+        // `FRAMELING_PREFS_HEIGHT=1300` makes the window taller, for a picture of a whole page.
+        let room: f32 = std::env::var("FRAMELING_PREFS_HEIGHT").ok().and_then(|v| v.parse().ok()).unwrap_or(640.0);
+        let height = (screen.height() - 48.0).min(room) + 2.0;
         let rect = Rect::from_center_size(screen.center(), vec2(width, height));
         let radius = metrics.radius + if look == Look::Cosy { 4.0 } else { 0.0 };
         let mut tip: Option<(egui::Pos2, String, String)> = None;
@@ -351,11 +357,17 @@ impl Window {
                 let pen_link = &mut *m.pen;
                 let plugins_link = &mut *m.plugins;
                 let perf_link = &mut *m.perf;
+                let snap_link = &mut *m.snap;
+                let ws_link = &mut *m.ws;
                 let registry = m.registry;
                 let mac = m.mac;
                 let prefs = &mut *m.prefs;
                 let theme_list = m.themes;
                 let mut result = None;
+                // The wheel over Diagnostics' wheel box is the box's, not the page's.
+                if page == Page::Diagnostics {
+                    super::wheel_check::claim(ctx, &super::canvas_link::CanvasSettings::read(choices));
+                }
                 let _ = reset_top;
                 themed_scroll(&mut child, &pal, scroll_id, |ui| {
                     egui::Frame::new().inner_margin(egui::Margin::symmetric(row_pad as i8, 0)).show(ui, |ui| {
@@ -371,10 +383,19 @@ impl Window {
                                 let say = behaviour::show(&mut pc, defs, choices, asks.as_ref());
                                 general::PageOut { say, ..Default::default() }
                             }
-                            Page::Diagnostics => super::diagnostics::show(&mut pc, prefs),
+                            Page::Diagnostics => super::diagnostics::show(&mut pc, prefs, choices),
                             Page::Keyboard => keyboard::show(&mut pc, key_state, &env, prefs, focus_cmd.as_deref()),
                             Page::Menus => {
                                 super::menus_page::show(&mut pc, menus_state, menus_link, registry, mac);
+                                general::PageOut::default()
+                            }
+                            Page::Workspaces => {
+                                super::workspaces_page::show(&mut pc, ws_link);
+                                general::PageOut::default()
+                            }
+                            Page::Snapping => {
+                                // The view options are the canvas's, kept by the app, not by the preferences.
+                                super::snap_page::show(&mut pc, snap_link);
                                 general::PageOut::default()
                             }
                             Page::Pen => {

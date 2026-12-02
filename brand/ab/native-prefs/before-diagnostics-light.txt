@@ -1,0 +1,1 @@
+Diagnostics page, before: light. Plugin measuring and Check my pen greyed, no mouse wheel check.

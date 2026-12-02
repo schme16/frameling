@@ -1,0 +1,1 @@
+Mouse wheel check on Diagnostics, after: dark. Scrolling over the box shows what the wheel says and what the canvas does with it, and the last six events.

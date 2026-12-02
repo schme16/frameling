@@ -106,7 +106,7 @@ const RIGHT_KEEP: f32 = 8.0;
 /// The brand and the menu names. The ones that don't fit fold into a More button at the end (`menu_fold.rs`). Returns each shown
 /// name's rect, so the open menu hangs from it, and More's.
 #[allow(clippy::too_many_arguments)]
-pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: Look, logo: Option<&TextureHandle>, icons: &mut Icons) -> BarRects {
+pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: Look, logo: Option<&TextureHandle>, icons: &mut Icons, end_w: f32, end: &mut dyn FnMut(&mut Ui, &mut Icons)) -> BarRects {
     let m = look.metrics();
     let mut rects = BarRects::default();
     ui.horizontal_centered(|ui| {
@@ -126,7 +126,7 @@ pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: 
         // How many menus fit beside the brand; the rest go into More.
         let widths: Vec<f64> = titles.iter().map(|t| (layout(ui.painter(), t, font(look, 600, m.fs), pal.text).size().x + 2.0 * MENU_PAD) as f64).collect();
         let more_w = (layout(ui.painter(), "More", font(look, 600, m.fs), pal.text).size().x + 2.0 * MENU_PAD + 12.0 + 4.0) as f64;
-        let room = (ui.available_width() - RIGHT_KEEP).max(0.0) as f64;
+        let room = (ui.available_width() - RIGHT_KEEP - if end_w > 0.0 { end_w + 12.0 } else { 0.0 }).max(0.0) as f64;
         let shown = super::menu_fold::menus_that_fit(&widths, room, more_w, MENU_GAP as f64);
         st.shown = shown;
         if st.more && shown == titles.len() {
@@ -177,6 +177,10 @@ pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: 
                 *st = State { more: true, shown: s, ..State::default() };
             }
             rects.more = Some(r);
+        }
+        // Whatever sits at the right end (the workspace switcher), up against the edge.
+        if end_w > 0.0 {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| end(ui, icons));
         }
     });
     rects

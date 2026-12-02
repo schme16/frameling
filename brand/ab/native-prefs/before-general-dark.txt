@@ -1,0 +1,1 @@
+General page, before: dark. Most rows are greyed with an 'Arrives with...' note even though their parts are in the app.
