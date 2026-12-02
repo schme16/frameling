@@ -34,11 +34,16 @@ pub struct Route {
     pub amount: f64,
     pub invert: bool,
     pub curve: Option<Vec<[f64; 2]>>,
+    /// The power the route's push is raised to (1 is off).
+    pub power: f64,
 }
 
 impl Route {
     pub fn json(&self) -> Value {
         let mut v = json!({ "from": self.from, "to": self.to, "amount": self.amount, "invert": self.invert });
+        if self.power != 1.0 {
+            v["power"] = json!(self.power);
+        }
         if let Some(c) = &self.curve {
             v["curve"] = Value::Array(c.iter().map(|p| json!([p[0], p[1]])).collect());
         }

@@ -40,7 +40,9 @@ fn main() {
         };
         let mut dab = b.dab.clone();
         // A short picture is the start of a stroke with the pen still down: no end taper yet.
-        if !whole && let Some(t) = dab.get_mut("taper") {
+        // A classic (version 0) taper's end is drawn when the pen lifts, which Procreate's picture of the stroke never shows, so `live` has no end taper either.
+        let live = pj["live"].as_bool().unwrap_or(false) && std::env::var("ENDON").is_err();
+        if (!whole || live) && let Some(t) = dab.get_mut("taper") {
             t["end"] = Value::from(0);
         }
         // `TAPERMUL` scales both taper lengths (to find what each brush wants).

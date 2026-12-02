@@ -56,6 +56,8 @@ const TAPER_PIXELS: f64 = 530.0;
 const TAPER_FADE_MAX: f64 = 0.95;
 /// The power Procreate raises a taper's opacity loss to (`pow(taperOpacity * (1 - amount ^ shape), 2.5)`).
 const TAPER_FADE_POWER: f64 = 2.5;
+/// The power Procreate raises the pen's opacity controls (pressure, speed, tilt) to: a light touch is lighter than a straight line says (`pow(scaled, 2.5)`).
+const OPACITY_POWER: f64 = 2.0;
 const JITTER_THROW: f64 = 0.19;
 /// The smallest a brush comes in at: a hairline, one pixel across (1px, Line and Sketch brush are one or two pixel lines in Procreate).
 const MIN_SIZE: f64 = 1.0;
@@ -864,12 +866,13 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             // The picture is drawn with the taper on, so its widest point may be short of the brush's real width.
             let tv = if s.has("pencilTaperStartLength") || s.has("pencilTaperEndLength") { "pencilTaper" } else { "taper" };
             let t_end_len = clamp(s.num(&format!("{tv}EndLength"), 0.0), 0.0, 1.0) * TAPER_PIXELS;
-            let t_start_len = if s.num("taperVersion", 0.0) < 1.0 && s.num(&format!("{tv}StartLength"), 0.0) < 0.02 { t_end_len } else { clamp(s.num(&format!("{tv}StartLength"), 0.0), 0.0, 1.0) * TAPER_PIXELS };
+            let t_start_len = clamp(s.num(&format!("{tv}StartLength"), 0.0), 0.0, 1.0) * TAPER_PIXELS;
             let t_amount = clamp(s.num(&format!("{tv}Size"), 0.0), 0.0, 1.0);
             if let Some(wd) = wide.as_mut()
                 && t_amount > 0.01
             {
-                let whole = ran >= 500;
+                // A classic (version 0) taper's end is drawn when the pen lifts, so Procreate's picture of the stroke never shows it.
+                let whole = ran >= 500 && s.num("taperVersion", 0.0) >= 1.0;
                 let mut most = 0f64;
                 let mut x = 0usize;
                 while x <= ran {
@@ -1007,10 +1010,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // ---- taper: the line thinning to a point at each end. Procreate keeps one for a pen and one for a finger.
     let pen = if s.has("pencilTaperStartLength") || s.has("pencilTaperEndLength") { "pencilTaper" } else { "taper" };
     let t_end = clamp(s.num(&format!("{pen}EndLength"), 0.0), 0.0, 1.0);
-    // An older file (taper version 0) keeps one length that counts at both ends, whatever its start says. (Tried the plain reading at Procreate's
-    // own stroke: Basic 01 and Barely There began closer, but the 6B Pencil, Velvet int, Dry Ink v2 and the Inking Pens came out wider along the whole line.)
-    let one_length = s.num("taperVersion", 0.0) < 1.0 && s.num(&format!("{pen}StartLength"), 0.0) < 0.02;
-    let t_start = if one_length { t_end } else { clamp(s.num(&format!("{pen}StartLength"), 0.0), 0.0, 1.0) };
+    // Classic taper (version 0): the start is its own length, and a start of 0 means no start taper at all, so the line begins blunt as Procreate's does.
+    // (Frameling used to lend the end length to the start: that gave long thin tails Procreate's pictures do not have, and a bigger size to make up for them.)
+    let t_start = clamp(s.num(&format!("{pen}StartLength"), 0.0), 0.0, 1.0);
     let t_size = clamp(s.num(&format!("{pen}Size"), 0.0), 0.0, 1.0);
     let t_opacity = clamp(s.num(&format!("{pen}Opacity"), 0.0), 0.0, 1.0);
     // The fade a taper asks for: as strong as the thinning, and only when there is a tip left to fade.
@@ -1032,9 +1034,6 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         });
         if (t_power - 1.0).abs() > 0.01 {
             taper["shape"] = json!(t_power);
-        }
-        if one_length && t_fade > 0.01 {
-            taper["startOpacity"] = json!(0);
         }
         if t_fade > 0.01 {
             taper["fade"] = json!(TAPER_FADE_POWER);
@@ -1095,7 +1094,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             }
             // Procreate's speed runs the other way from its pressure: a positive number thins or fades the line as the hand goes faster.
             let curve = clean_curve(s.curve(&format!("{key}Curve")).map(|p| json!(p)).as_ref()).map(|c| c.points);
-            let route = Route { from: sfrom, to: if to == "opacity" { fade } else { to }, amount: amount.min(1.0), invert: if sfrom == "speed" { v > 0.0 } else { v < 0.0 }, curve };
+            let route = Route { from: sfrom, to: if to == "opacity" { fade } else { to }, amount: amount.min(1.0), invert: if sfrom == "speed" { v > 0.0 } else { v < 0.0 }, curve, power: if to == "opacity" { OPACITY_POWER } else { 1.0 } };
             if routes.len() >= MAX_ROUTES {
                 dropped.push(format!("Its {swhat} control of {twhat}: Frameling holds at most {MAX_ROUTES} pen controls."));
                 continue;
@@ -1113,7 +1112,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     let builds = soft_round || (picture_stamp.is_some() && transfer >= 0.5 && only_transfer && size >= SOFT_ROUND_MIN_SIZE);
     raw.insert("flow".into(), json!(if builds { clamp(1.0 - libm::pow(1.0 - SOFT_BUILD, raw_spacing), 0.05, 1.0) } else { 1.0 }));
     if builds && transfer >= 0.02 && routes.len() < MAX_ROUTES {
-        routes.push(Route { from: "pressure", to: "flow", amount: transfer.min(1.0), invert: false, curve: None });
+        routes.push(Route { from: "pressure", to: "flow", amount: transfer.min(1.0), invert: false, curve: None, power: 1.0 });
         used.push("pressure on flow".into());
     } else if !builds && transfer.abs() >= 0.02 {
         // The file keeps a second pressure-to-opacity setting beside the first, and published readers disagree on which is opacity and
@@ -1122,7 +1121,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         if routes.len() >= MAX_ROUTES {
             dropped.push(format!("Its second pressure control (flow): Frameling holds at most {MAX_ROUTES} pen controls."));
         } else {
-            routes.push(Route { from: "pressure", to: "flow", amount: transfer.abs().min(1.0), invert: transfer < 0.0, curve: None });
+            routes.push(Route { from: "pressure", to: "flow", amount: transfer.abs().min(1.0), invert: transfer < 0.0, curve: None, power: 1.0 });
             used.push("pressure on flow".into());
         }
     }
@@ -1139,12 +1138,12 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     }
     let j_opacity = if opacity_range < 0.05 { 0.0 } else { s.num("dynamicsJitterOpacity", 0.0).abs() };
     if j_opacity >= 0.02 && routes.len() < MAX_ROUTES {
-        routes.push(Route { from: "random", to: fade, amount: j_opacity.min(1.0), invert: false, curve: None });
+        routes.push(Route { from: "random", to: fade, amount: j_opacity.min(1.0), invert: false, curve: None, power: 1.0 });
     }
     for (word, to) in [("Hue", "hue"), ("Saturation", "saturation"), ("Lightness", "lightness"), ("Brightness", "lightness")] {
         let j = s.num(&format!("dynamicsJitter{word}"), 0.0).abs();
         if j >= 0.02 && routes.len() < MAX_ROUTES && !routes.iter().any(|r| r.from == "random" && r.to == to) {
-            routes.push(Route { from: "random", to, amount: j.min(1.0), invert: false, curve: None });
+            routes.push(Route { from: "random", to, amount: j.min(1.0), invert: false, curve: None, power: 1.0 });
         }
     }
     if s.num("dynamicsPressureShapeRoundness", 0.0).abs() > 0.01 && s.num("dynamicsPressureShapeRoundnessMinimum", 1.0) < 0.99 {

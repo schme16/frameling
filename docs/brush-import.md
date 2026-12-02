@@ -754,3 +754,44 @@ second brush's band) and Graphite ink is thinner and sparser than Procreate's. T
 
 Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`): the four synthetic `pro-dual-*` cases whose note now says how the size and blend came, in `lab.json.gz`
 cats-basics (Graphite ink's dual brush is laid now), The Triumvirate (The Eraser's, and Dappled Metal's blend) and STIPPLE BEAST (C05's `rise: 7`). Frameling's own brushes: the 120 brush-hash check is unchanged.
+
+### Taper and pressure again: no borrowed start, and a power on the pen's opacity (3 Dec 2026)
+
+Judged on the exact thumbnail stroke (`procreate-lab/web/sheets/procreate-dynamics/`: Procreate, before, final), native first, the TypeScript importer in step.
+
+**A classic (version 0) taper with a start of nothing has no start taper.** Frameling used to lend the end length to the start ("one length at both ends"), which gave
+every such brush a long thin tail where Procreate's pictures start blunt. The 6B Pencil (start 0, end 1) is the clear case: Procreate's picture starts as a blunt
+cap about a fifth as wide as the line, ours drew 500 pixels of sharpening point. The size the importer measures off the picture had been made bigger to make up for
+the lent taper (6B Pencil 220, formula 158); with no borrowing it measures 139. Velvet int and Basic 01 (start 0.016) now start like Procreate's pictures too. The
+spec's reading is the plain one (`taperFromStart = acc / (start x 512)`, and a start of 0 does nothing), and the lab agrees.
+
+**A version 0 end taper is not in the picture, so it is not measured and the lab draws the pen still down.** Procreate's 6B Pencil, Inking Pen and Dry Ink v2
+end blunt where their end tapers say to a point: a classic taper's end is worked out when the pen lifts, and the picture is the live stroke. The importer no longer
+divides the measured width by an end taper for these files (`taperVersion` 1 files, whose end does show, still do), and the lab's draw (`h/sheet-ref.cjs`,
+`procreate_lab`'s `live`) leaves the end taper off for version 0. The brush still carries its end taper, so a real stroke tapers when you lift, as in Procreate.
+
+**`power` on a pen control (new, optional, TS and native).** A route may carry `power` (more than 1, up to 4; left out is 1). The push `1 - amount x (1 - source)` is raised to it.
+Procreate raises its opacity controls (pressure, speed, tilt on opacity or flow) to 2.5 after combining them (`pow(scaled, 2.5)` in `opacityForPressure`), so a light touch is
+much lighter than the straight line says. The importer sets it on those routes, at **2**, not 2.5: Procreate's glaze mode keeps the strongest dab on a pixel, where
+Frameling's flow adds dabs up, so the plain power thins the 6B Pencil's whole body (sheet: 2.5 too sparse in the middle, 1.4 too dense at the ends, 2 is the best of the
+three). The random opacity jitter and the "transfer" route are left alone. 6B Pencil Sketch and Background gain Procreate's faint, thin ends; 6B Pencil's ends go speckled.
+The 120 brush-hash check of Frameling's own brushes is unchanged (no route of theirs has a power).
+
+**Read and not changed (no lab brush shows them as what is wrong):**
+
+- **Falloff, tilt and the 34 curves:** no brush in the lab has a falloff, and the lab's pen has no tilt, so there is no picture to judge them by. The curves that exist
+  (Velvet int's size curve) were already read.
+- **The `minOpacity` floor before the power** (`lerp(min, max, raw)`): Background (min 0.13) came out too pale at its ends with it, so it is not used.
+- **Wet Mix (Dilution, Charge, Attack, Wet Pull, Smudge Pull, Grade) and Smudge:** Dry Ink v2 is the only lab brush with a Dilution (0.49) and its picture has a soft, faint
+  start. Worked through, the spec's mixture (`(1 - dilution x p)^2.4 + charge`) is strongest at a light touch and weakest at a firm one, which is the opposite of that fade,
+  and on a blank canvas a wet-mix dab only lays its mixture as flow, which a run of overlapping dabs saturates. So wet mix does not explain it, nothing was changed
+  for it, and `dynamicsMix` still comes in as Frameling's `wet`. What would settle it: a Procreate picture of a wet-mix brush drawn over paint already on the canvas.
+- **Inking Pen's soft fade-in** (about 45 pixels at each end, faint, the line as wide as in the middle): not matched. Taking the finger taper's start (0.0965, 49 pixels)
+  gives a pointed tip where Procreate's is a wide soft one, and under a gritty paper any start fade is specks. Ours now starts as a blunt cap at the right width instead of
+  a long point.
+
+
+Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`, all Procreate readings): `fixtures|procreate/Seed.brush` (power on its pressure on opacity), the synthetic
+`pro-pencil-taper-old`, `pro-taper-dropped-fade`, `pro-dynamics`, `pro-dynamics-many`, `pro-paper-with-dynamics`, `pro-paper-blank-dynamics`, and in `lab.json.gz` the user's Procreate files
+(taper starts and sizes of 6B Pencil, Dry Ink v2, Inking Pens, Velvet int, Basic 01, Barely There; power on opacity routes). The 120 brush-hash check of Frameling's own brushes is unchanged
+(`procreate-lab/h/own-check.cjs`, main against this branch: same).

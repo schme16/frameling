@@ -219,3 +219,20 @@ describe('the options rows', () => {
     expect(withRoute([], 'flow', { amount: 0.5 })).toEqual([]);
   });
 });
+
+describe('a power on a route (Procreate raises its opacity controls to a power)', () => {
+  it('a light touch is lighter than the straight line says, a full one is untouched', () => {
+    const straight = fx([route('pressure', 'opacity', 0.5)], { pressure: 0.2 }).opacity;
+    const powered = fx([{ ...route('pressure', 'opacity', 0.5), power: 2 }], { pressure: 0.2 }).opacity;
+    expect(straight).toBeCloseTo(0.6, 9);
+    expect(powered).toBeCloseTo(0.36, 9);
+    expect(fx([{ ...route('pressure', 'flow', 1), power: 2 }], { pressure: 1 }).flow).toBe(1);
+    expect(fx([{ ...route('pressure', 'size', 1), power: 2 }], { pressure: 0.5 }).size).toBeCloseTo(0.5, 9);
+  });
+  it('is read back only when it is more than 1, and kept to 4', () => {
+    expect(cleanRoutes([{ from: 'pressure', to: 'flow', amount: 1, invert: false, power: 2 }])[0].power).toBe(2);
+    expect(cleanRoutes([{ from: 'pressure', to: 'flow', amount: 1, invert: false, power: 9 }])[0].power).toBe(4);
+    expect(cleanRoutes([{ from: 'pressure', to: 'flow', amount: 1, invert: false, power: 1 }])[0].power).toBeUndefined();
+    expect(cleanRoutes([{ from: 'pressure', to: 'flow', amount: 1, invert: false, power: 'x' }])[0].power).toBeUndefined();
+  });
+});

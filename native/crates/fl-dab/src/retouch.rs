@@ -293,7 +293,7 @@ impl AmountSettings {
     pub fn brush(&self) -> crate::spec::DabBrush {
         use crate::dynamics::{DynRoute, DynSource, DynTarget};
         let mut b = self.brush.brush();
-        b.dynamics = vec![DynRoute { from: DynSource::Pressure, to: DynTarget::Flow, amount: 0.8, invert: false, curve: None }];
+        b.dynamics = vec![DynRoute { from: DynSource::Pressure, to: DynTarget::Flow, amount: 0.8, invert: false, curve: None, power: 1.0 }];
         b
     }
 }

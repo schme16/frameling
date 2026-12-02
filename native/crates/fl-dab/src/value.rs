@@ -140,6 +140,9 @@ impl DabBrush {
                 q.insert("to".into(), json!(r.to.name()));
                 q.insert("amount".into(), n(r.amount));
                 q.insert("invert".into(), json!(r.invert));
+                if r.power != 1.0 {
+                    q.insert("power".into(), n(r.power));
+                }
                 if let Some(c) = &r.curve {
                     q.insert("curve".into(), Value::Array(c.points.iter().map(|p| json!([n(p[0]), n(p[1])])).collect()));
                 }

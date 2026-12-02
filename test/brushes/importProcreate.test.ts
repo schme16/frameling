@@ -415,7 +415,7 @@ describe('the real Procreate brushes', () => {
     expect(b.changed.join(' ')).toMatch(/measured off Procreate's own picture/);
     // plotSpacing 0.0026 is closer than Frameling's closest, which is 1%.
     expect(d.spacing).toBe(0.01);
-    expect(d.dynamics).toEqual([{ from: 'pressure', to: 'opacity', amount: 1, invert: false }]);
+    expect(d.dynamics).toEqual([{ from: 'pressure', to: 'opacity', amount: 1, invert: false, power: 2 }]);
     // grainDepth is 1, but the grain is Procreate's blank one, which catches nothing: so there is no grain.
     expect(d.grain).toBe(null);
     expect(d.dual).toBe(null);
@@ -618,9 +618,10 @@ describe('settings, built to the layout', () => {
     expect(b.dab.taper).toMatchObject({ size: 1, opacity: 0 });
     expect(b.changed.join(' ')).toMatch(/taper came across/);
     expect(b.dropped.join(' ')).toMatch(/taper's fade/);
-    // An older file keeps one length that counts at both ends.
+    // An older file with a start of nothing has no start taper: the line begins blunt, as Procreate's pictures of the 6B Pencil do.
     const old = one(brush({ pencilTaperStartLength: 0.01, pencilTaperEndLength: 0.4, pencilTaperSize: 1 })).dab.taper!;
-    expect(old.start).toBe(old.end);
+    expect(old.start).toBe(0);
+    expect(old.end).toBeGreaterThan(0);
     // A taper that only fades fades nothing: Shenbot's Background has the pressure and no taper at all in its picture.
     const bg = one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 0, pencilTaperOpacity: 1 }));
     expect(bg.dab.taper).toBeUndefined();
@@ -635,11 +636,12 @@ describe('settings, built to the layout', () => {
     const ranged = one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 0.8, pencilTaperOpacity: 1, minOpacity: 0.79 })).dab.taper!;
     expect(ranged.opacity).toBeCloseTo(0.21, 2);
     expect(pen.startOpacity).toBeUndefined();
-    // A start the file does not give (borrowed from the end, as Dry Ink v2's is) stays solid: only the end fades.
+    // A start the file does not give is no start taper (it is not borrowed from the end), and only the end fades.
     const dv2 = one(brush({ pencilTaperStartLength: 0, pencilTaperEndLength: 0.4, pencilTaperSize: 0.8, pencilTaperOpacity: 1 })).dab.taper!;
-    expect(dv2.start).toBe(dv2.end);
+    expect(dv2.start).toBe(0);
+    expect(dv2.end).toBeGreaterThan(0);
     expect(dv2.opacity).toBeCloseTo(1, 2);
-    expect(dv2.startOpacity).toBe(0);
+    expect(dv2.startOpacity).toBeUndefined();
     // A tip shape is the power the taper climbs by (Procreate's `taperShapePower`): sharp (positive) under 1, blunt (negative) over 1.
     const taperOf = (extra: Record<string, number>) => one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 1, ...extra })).dab.taper!;
     expect(taperOf({}).shape).toBeUndefined();
@@ -1011,7 +1013,7 @@ describe('settings, built to the layout', () => {
     expect(named.dab.grain!.picture!.side).toBe(256);
     expect(named.dab.grain!.paper).toBeUndefined();
     expect(named.dab.grain!.thin).toBeUndefined();
-    expect(named.dab.dynamics).toEqual([{ from: 'pressure', to: 'flow', amount: 0.5, invert: false }]);
+    expect(named.dab.dynamics).toEqual([{ from: 'pressure', to: 'flow', amount: 0.5, invert: false, power: 2 }]);
     // A pencil's stand in tip fades at the edge, which is where the paper shows through.
     expect(one(brush({ bundledGrainPath: 'Brush-Artery-Charcoal-Corse.jpg' }, {}, false)).dab.hardness).toBe(0.65);
     expect(named.changed.join(' ')).toMatch(/Charcoal-Corse\.jpg.*charcoal paper/);
