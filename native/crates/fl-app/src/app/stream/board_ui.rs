@@ -99,7 +99,7 @@ impl Stream {
             let p = board::prompt_view(Some((h.id, &h.text)), covers, if readp { Some(h.id) } else { None }, &|t| t.to_string());
             ui.add_space(8.0);
             if let Some(p) = p {
-                Frame::new().fill(sk.pal.panel).stroke(Stroke::new(1.0, sk.pal.line)).corner_radius(cr(12.0)).inner_margin(Margin::symmetric(16, 14)).show(ui, |ui| {
+                Frame::new().fill(sk.pal.panel).stroke(Stroke::new(1.0, sk.pal.line)).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(Margin::symmetric(16, 14)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
                         match &p.text {
@@ -166,8 +166,8 @@ impl Stream {
                     _ => (sk.pal.raised, sk.pal.text),
                 };
                 let fade = if t.enabled || arranging { 1.0 } else { 0.55 };
-                ui.painter().rect_filled(r, cr(14.0), with_alpha(if hover { sk.pal.hover_bg } else { fill }, fade));
-                ui.painter().rect_stroke(r, cr(14.0), Stroke::new(if is_lifted { 3.0 } else { 1.0 }, if is_lifted { sk.pal.accent } else { sk.pal.line }), StrokeKind::Inside);
+                ui.painter().rect_filled(r, crate::app::shell::theme::card_radius(), with_alpha(if hover { sk.pal.hover_bg } else { fill }, fade));
+                ui.painter().rect_stroke(r, crate::app::shell::theme::card_radius(), Stroke::new(if is_lifted { 3.0 } else { 1.0 }, if is_lifted { sk.pal.accent } else { sk.pal.line }), StrokeKind::Inside);
                 let label = ui.painter().layout(t.label.clone(), font(sk.look, 800, 20.0 + layout.size as f32 * 2.0), with_alpha(if hover { sk.pal.text } else { fg }, fade), w - 28.0);
                 let below = label.size().y;
                 ui.painter().galley(r.min + vec2(14.0, 12.0), label, Color32::PLACEHOLDER);
@@ -234,7 +234,7 @@ impl Stream {
         let right = |ui: &mut Ui| {
             // Is it private, and why, in the words the streamer reads.
             let line = board::privacy_line(&privacy);
-            Frame::new().fill(sk.pal.panel).stroke(Stroke::new(1.5, if privacy.private { sk.pal.ok } else { sk.pal.line })).corner_radius(cr(12.0)).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
+            Frame::new().fill(sk.pal.panel).stroke(Stroke::new(1.5, if privacy.private { sk.pal.ok } else { sk.pal.line })).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(Margin::symmetric(12, 10)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(sk.text(line, 700, 12.5, sk.pal.text));
                 if self.choices.current_choice("streamboard.onstream").as_deref() != Some("onstream") && sk.button(ui, "This board is on my stream", false, true) {
@@ -358,7 +358,7 @@ impl Stream {
                 for (i, o) in side.options.iter().enumerate() {
                     let colour = super::ui::OPTION_COLOURS[i % super::ui::OPTION_COLOURS.len()];
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
-                    ui.painter().rect_filled(r, cr(8.0), sk.pal.panel);
+                    ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), sk.pal.panel);
                     let mut fill = r;
                     fill.set_width(r.width() * (o.percent as f32 / 100.0));
                     ui.painter().rect_filled(fill, cr(8.0), with_alpha(colour, 0.55));
@@ -436,7 +436,7 @@ fn saved_any(st: &super::St) -> bool {
 }
 
 fn section(ui: &mut Ui, sk: &Skin, title: &str, add: impl FnOnce(&mut Ui)) {
-    Frame::new().fill(sk.pal.raised).stroke(Stroke::new(1.0, sk.pal.line)).corner_radius(cr(12.0)).inner_margin(Margin::same(12)).show(ui, |ui| {
+    Frame::new().fill(sk.pal.raised).stroke(Stroke::new(1.0, sk.pal.line)).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(Margin::same(12)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(title.to_uppercase()).font(font(sk.look, 800, 11.0)).color(sk.pal.muted));
         add(ui);

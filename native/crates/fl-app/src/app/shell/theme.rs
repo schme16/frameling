@@ -47,6 +47,11 @@ pub struct Metrics {
     pub bar_h: f32,
     pub tab_h: f32,
     pub control_h: f32,
+    /// The space between neighbouring controls (a button and the next, a label and its box), the same in both looks. Controls drawn by
+    /// hand and the plain egui ones both take it from here.
+    pub space: f32,
+    /// How far a selectable row's words sit in from its edge, so the wash of a hovered, picked or lit row has room round the words.
+    pub row_pad_x: f32,
     /// Interface text and the smaller size, in points.
     pub fs: f32,
     pub fs_small: f32,
@@ -56,8 +61,8 @@ pub struct Metrics {
 impl Look {
     pub fn metrics(self) -> Metrics {
         match self {
-            Look::Cosy => Metrics { radius: 12.0, radius_small: 8.0, gap: 8.0, pad: 8.0, bar_h: 46.0, tab_h: 36.0, control_h: 30.0, fs: 13.0, fs_small: 12.0, font: "nunito" },
-            Look::Crisp => Metrics { radius: 6.0, radius_small: 4.0, gap: 0.0, pad: 0.0, bar_h: 38.0, tab_h: 30.0, control_h: 26.0, fs: 13.0, fs_small: 12.0, font: "inter" },
+            Look::Cosy => Metrics { radius: 12.0, radius_small: 8.0, gap: 8.0, pad: 8.0, bar_h: 46.0, tab_h: 36.0, control_h: 30.0, space: 8.0, row_pad_x: 10.0, fs: 13.0, fs_small: 12.0, font: "nunito" },
+            Look::Crisp => Metrics { radius: 6.0, radius_small: 4.0, gap: 0.0, pad: 0.0, bar_h: 38.0, tab_h: 30.0, control_h: 26.0, space: 8.0, row_pad_x: 8.0, fs: 13.0, fs_small: 12.0, font: "inter" },
         }
     }
     pub fn name(self) -> &'static str {
@@ -306,7 +311,23 @@ fn text_transfer(mode: Mode) -> egui::epaint::FontColorTransferFunction {
     if mode == Mode::Dark { F::Gamma(0.85) } else { F::Gamma(1.2) }
 }
 
+thread_local! {
+    /// The look the interface is drawn in now, for the places that draw a corner and have no skin to ask (set by `apply`).
+    static CURRENT_LOOK: std::cell::Cell<Look> = const { std::cell::Cell::new(Look::Cosy) };
+}
+
+/// The corners of a card, a panel or a sheet in the look in use: one answer, so every card is as round as the next.
+pub fn card_radius() -> CornerRadius {
+    cr(CURRENT_LOOK.with(|l| l.get()).metrics().radius)
+}
+
+/// The corners of a control, a row's wash, a field or a small box in the look in use.
+pub fn control_radius() -> CornerRadius {
+    cr(CURRENT_LOOK.with(|l| l.get()).metrics().radius_small)
+}
+
 pub fn apply(ctx: &egui::Context, p: &Palette, look: Look) {
+    CURRENT_LOOK.with(|l| l.set(look));
     let m = look.metrics();
     let mut style = (*ctx.global_style()).clone();
     let v = &mut style.visuals;
@@ -357,8 +378,9 @@ pub fn apply(ctx: &egui::Context, p: &Palette, look: Look) {
     w.open.fg_stroke = Stroke::new(1.0, p.text);
     w.open.corner_radius = cr(m.radius_small);
 
-    style.spacing.item_spacing = Vec2::new(m.gap, 6.0);
-    style.spacing.button_padding = Vec2::new(14.0, 4.0);
+    // The same room between controls in both looks (`m.gap` is for the floating panels, and is nothing in the crisp look).
+    style.spacing.item_spacing = Vec2::new(m.space, m.space);
+    style.spacing.button_padding = Vec2::new(14.0, 5.0);
     style.spacing.interact_size = Vec2::new(30.0, m.control_h);
     style.spacing.menu_margin = Margin::same(6);
     style.spacing.window_margin = Margin::same(12);
@@ -387,4 +409,24 @@ pub fn apply(ctx: &egui::Context, p: &Palette, look: Look) {
     style.text_styles.insert(TextStyle::Heading, font(look, 800, 15.0));
     style.text_styles.insert(TextStyle::Monospace, mono(11.0));
     ctx.set_global_style(style);
+}
+
+#[cfg(test)]
+mod spacing_tests {
+    use super::*;
+
+    #[test]
+    fn both_looks_give_controls_the_same_room_and_rows_some_side_padding() {
+        let (a, b) = (Look::Cosy.metrics(), Look::Crisp.metrics());
+        assert_eq!(a.space, b.space);
+        assert!(a.space >= 8.0 && a.row_pad_x >= 8.0 && b.row_pad_x >= 8.0);
+    }
+
+    #[test]
+    fn corners_come_from_two_tiers_and_a_card_is_rounder_than_a_control() {
+        for look in [Look::Cosy, Look::Crisp] {
+            let m = look.metrics();
+            assert!(m.radius > m.radius_small && m.radius_small > 0.0);
+        }
+    }
 }

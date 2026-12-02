@@ -2111,7 +2111,7 @@ impl App {
             }
             {
                 let (tool_id, label) = (store.ui().tool.clone(), self.shell.registry.get_tool(&store.ui().tool).map(|t| t.label.clone()).unwrap_or_else(|| "brush".into()));
-                self.more.nudge.paint(&painter, &|d| canvas.art_to_window((d[0], d[1]), rect), canvas.zoom(), &store, self.shell.prefs.show_quill, &self.shell.prefs_win.choices, &label, &tool_id);
+                self.more.nudge.paint(&painter, &|d| canvas.art_to_window((d[0], d[1]), rect), canvas.zoom(), &store, self.shell.prefs.show_quill, &self.shell.prefs_win.choices, &label, &tool_id, self.draw.busy());
             }
             let mid = canvas.window_to_art(rect.center(), rect);
             self.more.centre.set(mid);

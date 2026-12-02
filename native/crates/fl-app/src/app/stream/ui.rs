@@ -491,7 +491,7 @@ impl Stream {
                 ui.add_space(4.0);
                 let read = self.st.borrow().ui.board.read_prompt == Some(h.id);
                 let hidden = covers && !read;
-                Frame::new().fill(sk.pal.panel_2).corner_radius(cr(10.0)).inner_margin(Margin::same(10)).show(ui, |ui| {
+                Frame::new().fill(sk.pal.panel_2).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(Margin::same(10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     if hidden {
                         ui.label(sk.text("\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}", 800, 18.0, sk.pal.muted));

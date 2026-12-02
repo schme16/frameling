@@ -13,6 +13,13 @@ pub fn icons() -> Vec<(&'static str, String)> {
         // A stopwatch: a round face, a button on top, and a hand.
         ("timer", wrap(r#"<circle cx="12" cy="13.5" r="7.5"></circle><path d="M12 13.5V9.5M9.5 3h5M12 3v3M18.2 6.8l1.3-1.3"></path>"#)),
         // The spray's tile with its pixels tangled up: two crossing arrows.
+        // Where a sprite sheet is going (`EnginePicker.tsx`): small plain pictures, not the engines' own logos.
+        ("engine-godot", wrap(r#"<rect x="2.5" y="7" width="19" height="11" rx="5"></rect><path d="M7 11v3M5.5 12.5h3"></path><circle cx="15.5" cy="11.5" r="0.6" fill="currentColor"></circle><circle cx="17.5" cy="13.5" r="0.6" fill="currentColor"></circle>"#)),
+        ("engine-unity", wrap(r#"<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"></path><path d="M4 7.5l8 4.5 8-4.5M12 12v9"></path>"#)),
+        ("engine-phaser", wrap(r#"<path d="M13 2L5 13h6l-1 9 8-11h-6z"></path>"#)),
+        ("engine-pixi", wrap(r#"<path d="M12 3.5l4.2 7H7.8z"></path><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"></rect><circle cx="17" cy="17" r="3.5"></circle>"#)),
+        ("engine-css", wrap(r#"<rect x="3" y="4" width="18" height="16" rx="2.5"></rect><path d="M3 8.5h18M6 6.3h.01M8.5 6.3h.01"></path>"#)),
+        ("engine-json", wrap(r#"<path d="M8 4c-2 0-2.5 1-2.5 3v2c0 1.5-.8 2.5-2 3 1.2.5 2 1.5 2 3v2c0 2 .5 3 2.5 3M16 4c2 0 2.5 1 2.5 3v2c0 1.5.8 2.5 2 3-1.2.5-2 1.5-2 3v2c0 2-.5 3-2.5 3"></path>"#)),
         ("jumble", wrap(r#"<rect x="4" y="4" width="16" height="16" rx="3"></rect><path d="M8 9h2.5c2.5 0 3 6 5.5 6M8 15h2.5c2.5 0 3-6 5.5-6"></path><path d="M14.5 7.5L16.5 9l-2 1.5M14.5 13.5L16.5 15l-2 1.5"></path>"#)),
     ]
 }

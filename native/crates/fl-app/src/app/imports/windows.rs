@@ -127,7 +127,7 @@ fn texture(ctx: &Context, name: &str, w: usize, h: usize, rgba: &[u8]) -> Textur
 
 fn picture_box(ui: &mut egui::Ui, cx: &Cx, tex: Option<&TextureHandle>, w: f32, h: f32, nearest: bool) {
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
-    ui.painter().rect_filled(r, cr(6.0), cx.pal.panel_2);
+    ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), cx.pal.panel_2);
     if let Some(t) = tex {
         let sz = t.size_vec2();
         let k = (w / sz.x).min(h / sz.y);

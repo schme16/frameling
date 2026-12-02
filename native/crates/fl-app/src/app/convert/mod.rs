@@ -19,7 +19,7 @@ use crate::app::shell::commands::{CommandTable, Handler};
 use crate::app::shell::theme::font;
 use crate::app::shell::widgets::{layout, themed_scroll_fit};
 use crate::app::shell::Shell;
-use egui::{pos2, vec2, Color32, ColorImage, Context, CornerRadius, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions};
+use egui::{pos2, vec2, Color32, ColorImage, Context, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions};
 use fl_doc::jv::{f, f_or, list, s, s_or_empty};
 use fl_doc::store::Store;
 use fl_format::blobs::Blobs;
@@ -442,12 +442,12 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, fm: &mut Form, choices: &fl_doc::choices
                 for (label, tex) in [("Now", &fm.now_pic), ("After", &fm.after_pic)] {
                     ui.vertical(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(PREVIEW, PREVIEW), Sense::hover());
-                        ui.painter().rect_filled(r, CornerRadius::same(6), pal.raised);
+                        ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), pal.raised);
                         if let Some(t) = tex {
                             let sz = t.size_vec2() / ui.ctx().pixels_per_point();
                             ui.painter().image(t.id(), Rect::from_center_size(r.center(), sz), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                         }
-                        ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+                        ui.painter().rect_stroke(r, crate::app::shell::theme::control_radius(), Stroke::new(1.0, pal.line), StrokeKind::Inside);
                         ui.add_space(4.0);
                         let g = layout(ui.painter(), label, font(look, 600, m.fs_small), pal.muted);
                         let (lr, _) = ui.allocate_exact_size(vec2(PREVIEW, g.size().y), Sense::hover());

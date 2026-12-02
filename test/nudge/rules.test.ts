@@ -50,6 +50,12 @@ describe('an empty page, on files with many drawings', () => {
     expect(isFreshVectorPage(withPixelLayer)).toBe(false);
     expect(isFreshVectorPage({ ...d, artboards: [{ id: 'a', name: 'A', x: 0, y: 0 }] as never })).toBe(false);
   });
+
+  it('is not empty once there is a mark over the picture: an arrow, a circle or a scribble', () => {
+    const d = many(3, null);
+    expect(isFreshVectorPage(d)).toBe(true);
+    expect(isFreshVectorPage({ ...d, marks: [{ id: 'm1', kind: 'arrow', pts: [0, 0, 5, 5] }] as never })).toBe(false);
+  });
 });
 
 describe('an empty page', () => {

@@ -478,13 +478,13 @@ fn body(ui: &mut Ui, cx: &mut Cx, f: &mut Form, current: &str, recent: &[String]
                 for (label, tex) in [("Now", &f.now_pic), ("After", &f.after_pic)] {
                     ui.vertical(|ui| {
                         let (r, _) = ui.allocate_exact_size(vec2(PREVIEW, PREVIEW), Sense::hover());
-                        ui.painter().rect_filled(r, CornerRadius::same(6), pal.raised);
+                        ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), pal.raised);
                         if let Some(t) = tex {
                             let sz = t.size_vec2();
                             let fit = Rect::from_center_size(r.center(), sz);
                             ui.painter().image(t.id(), fit, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                         }
-                        ui.painter().rect_stroke(r, CornerRadius::same(6), Stroke::new(1.0, pal.line), StrokeKind::Inside);
+                        ui.painter().rect_stroke(r, crate::app::shell::theme::control_radius(), Stroke::new(1.0, pal.line), StrokeKind::Inside);
                         ui.add_space(4.0);
                         let g = layout(ui.painter(), label, font(look, 600, m.fs_small), pal.muted);
                         let (lr, _) = ui.allocate_exact_size(vec2(PREVIEW, g.size().y), Sense::hover());

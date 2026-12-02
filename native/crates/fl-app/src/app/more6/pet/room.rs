@@ -36,7 +36,19 @@ pub fn paint_room(p: &egui::Painter, pal: &Palette, room: Rect) {
     clip.rect_stroke(w.shrink(1.5), cr(5.0), Stroke::new(3.0, pal.line), StrokeKind::Inside);
     // The cushion.
     let bx = x_of(room, Spot::Bed.x());
-    clip.rect_filled(Rect::from_min_size(pos2(bx - 32.0, room.bottom() - 16.0), vec2(64.0, 12.0)), cr(7.0), with_alpha(pal.accent, 0.4));
+    // Rounder on top than underneath (`border-radius: 8px 8px 4px 4px`), with a button in the middle and a stitched seam, so it reads as
+    // a cushion he can curl up on and not a bump in the floor.
+    let cushion = Rect::from_min_size(pos2(bx - 32.0, room.bottom() - 18.0), vec2(64.0, 14.0));
+    clip.rect_filled(cushion, egui::CornerRadius { nw: 8, ne: 8, sw: 4, se: 4 }, with_alpha(pal.accent, 0.4));
+    // A tassel at each corner.
+    for x in [cushion.left() + 2.0, cushion.right() - 2.0] {
+        clip.circle_filled(pos2(x, cushion.bottom() - 2.0), 2.0, with_alpha(pal.accent, 0.8));
+    }
+    clip.line_segment([cushion.left_top() + vec2(8.0, 1.5), cushion.right_top() + vec2(-8.0, 1.5)], Stroke::new(1.0, with_alpha(pal.text, 0.14)));
+    clip.circle_filled(cushion.center() + vec2(0.0, 1.0), 1.8, with_alpha(pal.accent, 0.9));
+    for dx in [-22.0, 22.0] {
+        clip.line_segment([cushion.center() + vec2(dx, -1.0), cushion.center() + vec2(dx, 4.0)], Stroke::new(1.0, with_alpha(pal.text, 0.12)));
+    }
     // The desk: a top and two sides.
     let dx = x_of(room, Spot::Desk.x());
     let d = Rect::from_min_size(pos2(dx - 27.0, room.bottom() - 16.0 - 22.0), vec2(54.0, 22.0));

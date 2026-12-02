@@ -146,7 +146,7 @@ pub fn draw_results(ui: &mut Ui, cx: &mut Cx, area: Rect, rows: &[PrefRow], hits
                 let cl = if active { CapLook::picked(fg, 1.0) } else { CapLook::plain(pal) };
                 right = paint_caps(ui.painter(), &cap, right, cy, cx.look, cl) - 12.0;
             }
-            let mut x = rr.left() + 10.0;
+            let mut x = rr.left() + m.row_pad_x;
             let g = layout(ui.painter(), &row.label, font(cx.look, 700, m.fs), fg);
             ui.painter().galley(pos2(x, cy - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
             x += g.size().x + 10.0;

@@ -1514,6 +1514,8 @@ file is a JSON array run in order with real input events:
 `scripts/native/stamp-deselect-ab.py` uses both to put today's app and the native one through the same pixel stamp (a brush made
 from a selection, Escape, a click and a drag) and print the two 16 x 16 grids side by side.
 
+`scripts/native/look-fixes-2-ab.py <outDir> --before <native binary>` shoots a handful of screens three across (today's app, the native app before, the native app after): the change-the-way window, Check my pen with Quill, Export, Quill's room, the Mirror control and the Streaming page's OBS rows, in the dark and light themes.
+
 Environment: `SHOT_SHOW=1` puts the window on the screen (use it under xvfb); `SHOT_SCALE=2` shoots at twice the
 pixel density; `SHOT_LOG=1` prints console errors as they happen; `SHOT_W`, `SHOT_H` set the window size (default 1400
 x 900), `SHOT_DISPLAY` a JSON screen (what the desktop side reports) so the app knows which screen it is on, as `screen-shoot.cjs` below sets it. Console errors are printed after each shot anyway. A step can open a real file with

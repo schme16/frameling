@@ -105,10 +105,34 @@ pub enum Out {
 
 const W: f32 = 860.0;
 const PAD: f32 = 20.0;
+/// The space between one section of the right column and the next.
+const SECTION_GAP: f32 = 18.0;
 
 pub(super) fn heading(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
     ui::words(ui, text, 800, cx.look.metrics().fs, cx.pal.text, cx.look, width);
+    ui::gap(ui, 8.0);
+}
+
+/// The small heading inside a section (`.ex-sub`): "For a game engine", "Something else".
+pub(super) fn sub_heading(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
+    ui::words(ui, text, 800, cx.look.metrics().fs_small, cx.pal.muted, cx.look, width);
     ui::gap(ui, 6.0);
+}
+
+/// Words that do something, as a link (`.ex-link`): the accent colour, underlined. True when pressed.
+pub(super) fn link(ui: &mut Ui, cx: &Cx, _id: Id, text: &str, enabled: bool) -> bool {
+    let m = cx.look.metrics();
+    let colour = if enabled { cx.pal.accent } else { cx.pal.faint };
+    let g = ui.painter().layout_no_wrap(text.to_string(), font(cx.look, 600, m.fs_small), colour);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x, g.size().y + 4.0), if enabled { Sense::click() } else { Sense::hover() });
+    let at = pos2(r.left(), r.top() + 2.0);
+    ui.painter().galley(at, g.clone(), Color32::PLACEHOLDER);
+    let y = at.y + g.size().y - 1.0;
+    ui.painter().line_segment([pos2(at.x, y), pos2(at.x + g.size().x, y)], Stroke::new(1.0, colour));
+    if enabled && resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    enabled && resp.clicked()
 }
 
 pub(super) fn note(ui: &mut Ui, cx: &Cx, text: &str, width: f32) {
@@ -444,20 +468,88 @@ pub(super) fn playback(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, plan: &Plan, w:
     }
 }
 
+/// One tile of the engine picker (`.ex-engine`): a small picture over the name, the chosen one in gold.
+fn engine_tile(ui: &mut Ui, cx: &mut Cx, r: Rect, id: &str, title: &str, chosen: bool, enabled: bool) -> bool {
+    let (pal, m) = (cx.pal, cx.look.metrics());
+    let resp = ui.interact(r, Id::unique(("export-engine", id)), if enabled { Sense::click() } else { Sense::hover() });
+    let hot = resp.hovered() && enabled && !chosen;
+    let fade = if enabled { 1.0 } else { 0.5 };
+    let rr = if hot { r.translate(vec2(0.0, -1.0)) } else { r };
+    let (bg, border, ink) = if chosen { (pal.chosen_bg, Color32::TRANSPARENT, pal.chosen_fg) } else { (if hot { pal.hover_bg } else { pal.panel_2 }, pal.line, pal.text) };
+    ui.painter().rect_filled(rr, cr(m.radius), with_alpha(bg, fade));
+    ui.painter().rect_stroke(rr, cr(m.radius), Stroke::new(1.0, with_alpha(border, fade)), StrokeKind::Inside);
+    let mut job = LayoutJob::simple_format(title.to_string(), TextFormat { font_id: font(cx.look, 700, m.fs_small), color: with_alpha(ink, fade), ..Default::default() });
+    job.wrap = TextWrapping::wrap_at_width(rr.width() - 8.0);
+    job.halign = egui::Align::Center;
+    let g = ui.painter().layout_job(job);
+    let total = 20.0 + 4.0 + g.size().y;
+    let top = rr.center().y - total / 2.0;
+    let icon = if id == "none" { "image".to_string() } else { format!("engine-{id}") };
+    cx.icons.paint_at(ui, &icon, pos2(rr.center().x, top + 10.0), 20.0, with_alpha(ink, fade));
+    ui.painter().galley(pos2(rr.center().x, top + 24.0), g, Color32::PLACEHOLDER);
+    if resp.has_focus() && enabled {
+        ui.painter().rect_stroke(rr.expand(2.0), cr(m.radius + 2.0), Stroke::new(2.0, pal.focus), StrokeKind::Outside);
+    }
+    if hot {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    enabled && resp.clicked()
+}
+
+/// Where it's going, as tiles in two groups (`EnginePicker.tsx`): "For a game engine" four across, "Something else" three across.
+fn engine_tiles(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32, engine: &str) -> Option<&'static str> {
+    let m = cx.look.metrics();
+    let mut pressed = None;
+    let groups: [(&str, &[&str]); 2] = [("For a game engine", &["godot", "unity", "phaser", "pixi"]), ("Something else", &["css", "json", "none"])];
+    for (gi, (name, ids)) in groups.iter().enumerate() {
+        if gi > 0 {
+            ui::gap(ui, 6.0);
+        }
+        sub_heading(ui, cx, name, w);
+        let gap = 6.0;
+        let tw = ((w - gap * (ids.len() as f32 - 1.0)) / ids.len() as f32).floor();
+        let rows: Vec<&(&str, &str, &str, bool, bool)> = ids.iter().filter_map(|id| ENGINES.iter().find(|e| e.0 == *id)).collect();
+        let th = rows.iter().map(|e| ui.painter().layout(e.1.to_string(), font(cx.look, 700, m.fs_small), cx.pal.text, tw - 8.0).size().y).fold(0.0, f32::max);
+        let h = (8.0 + 20.0 + 4.0 + th + 8.0).max(58.0);
+        let (area, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
+        for (i, e) in rows.iter().enumerate() {
+            let r = Rect::from_min_size(area.min + vec2(i as f32 * (tw + gap), 0.0), vec2(tw, h));
+            if engine_tile(ui, cx, r, e.0, e.1, e.0 == engine, e.4) {
+                pressed = Some(e.0);
+            }
+        }
+        ui::gap(ui, 6.0);
+    }
+    let _ = d;
+    pressed
+}
+
+/// The help topic with the steps for an engine (`EngineInfo.help`).
+fn engine_help(id: &str) -> &'static str {
+    match id {
+        "godot" => "export-godot",
+        "unity" => "export-unity",
+        "phaser" => "export-phaser",
+        "pixi" => "export-pixi",
+        "css" => "export-css-sprites",
+        _ => "export-sprite-sheets",
+    }
+}
+
 fn sheet_where(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let engine = d.st.sheet.engine_id().to_string();
     heading(ui, cx, "Where it's going", w);
-    let order = ["godot", "unity", "phaser", "pixi", "css", "json", "none"];
-    let rows: Vec<&(&str, &str, &str, bool, bool)> = order.iter().filter_map(|id| ENGINES.iter().find(|e| e.0 == *id)).collect();
-    let items: Vec<Pill> = rows.iter().map(|e| Pill::when(e.1, e.4)).collect();
-    if let Some(i) = pills(ui, cx, "engine", w, &items, rows.iter().position(|e| e.0 == engine)) {
-        d.st.sheet.engine = Some(rows[i].0.to_string());
-        if rows[i].0 == "json" {
+    if let Some(id) = engine_tiles(ui, cx, d, w, &engine) {
+        d.st.sheet.engine = Some(id.to_string());
+        if id == "json" {
             d.st.sheet.json = true;
         }
     }
     if let Some(e) = ENGINES.iter().find(|e| e.0 == engine) {
-        note(ui, cx, &format!("{}.", e.2), w);
+        let link_text = if e.3 { format!("How to use it in {}", e.1) } else { "How to use it".to_string() };
+        if note_link(ui, cx, Id::unique("export-engine-help"), &format!("{}.", e.2), &link_text, w) {
+            crate::app::help::ask(ui.ctx(), engine_help(&engine), None);
+        }
     }
     super::third::sheet_flow_notes(ui, cx, d, w);
     if engine == "json" {
@@ -534,33 +626,34 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let plan = d.plan();
     let id = d.st.format.clone();
     let info = format_info(&id);
-    // The order today's window has: where it's going (a sprite sheet), what to export, the size, the background, what carries over, then
-    // what the format itself asks (playback, or what is on the sheet and how it is laid out).
+    // The order today's window has: your ways out, which artboards, where it's going (a sprite sheet), what to export, the size, the
+    // background, what carries over, then what the format itself asks (playback, or what is on the sheet and how it is laid out).
+    // Every section is the same gap from the next (`.ex-options { gap: 18px }`).
+    super::third::ways_block(ui, cx, d, w);
+    ui::gap(ui, SECTION_GAP);
     if list(&d.doc, "artboards").len() > 1 {
         super::artboards::row(ui, cx, d, w);
-        ui::gap(ui, 8.0);
+        ui::gap(ui, SECTION_GAP);
     }
     if id == "sheet" {
         sheet_where(ui, cx, d, w);
-        ui::gap(ui, 12.0);
+        ui::gap(ui, SECTION_GAP);
     }
-    super::third::ways_block(ui, cx, d, w);
-    ui::gap(ui, 12.0);
     if super::third::before(ui, cx, d, w) {
-        ui::gap(ui, 12.0);
+        ui::gap(ui, SECTION_GAP);
     }
     what_to_export(ui, cx, d, w);
-    ui::gap(ui, 12.0);
+    ui::gap(ui, SECTION_GAP);
     if !(super::more::size_section(ui, cx, d, &plan, w) || super::third::size_section(ui, cx, d, &plan, w)) {
         size_options(ui, cx, d, w);
     }
-    ui::gap(ui, 12.0);
+    ui::gap(ui, SECTION_GAP);
     heading(ui, cx, "Background", w);
     let (alpha_ok, alpha_why) = super::more::alpha_support(d, info);
     if let Some(v) = check(ui, cx, "transparent", d.st.transparent, "Transparent background", alpha_ok, alpha_why, w) {
         d.st.transparent = v;
     }
-    ui::gap(ui, 8.0);
+    ui::gap(ui, SECTION_GAP);
     // A PDF or Illustrator file says what it keeps in a box of its own, so what carries over is then only the warnings.
     let own = super::third::layered_note(ui, cx, d, w);
     let warnings = if own { fl_export::carries::carry_lines(&d.doc, d.features(), &id) } else { Vec::new() };
@@ -591,11 +684,11 @@ fn options(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     }
     match id.as_str() {
         "gif" | "apng" => {
-            ui::gap(ui, 12.0);
+            ui::gap(ui, SECTION_GAP);
             playback(ui, cx, d, &plan, w, id == "gif");
         }
         "sheet" => {
-            ui::gap(ui, 12.0);
+            ui::gap(ui, SECTION_GAP);
             sheet_layout(ui, cx, d, w);
         }
         _ => {
@@ -817,4 +910,27 @@ pub fn progress(ctx: &Context, cx: &mut Cx, title: &str, done: usize, total: usi
         });
     });
     cancel
+}
+
+#[cfg(test)]
+mod engine_tests {
+    use super::*;
+
+    #[test]
+    fn every_place_a_sheet_can_go_has_a_help_topic_and_a_picture() {
+        for e in ENGINES {
+            assert!(!engine_help(e.0).is_empty());
+        }
+        assert_eq!(engine_help("godot"), "export-godot");
+        assert_eq!(engine_help("css"), "export-css-sprites");
+        assert_eq!(engine_help("json"), "export-sprite-sheets");
+    }
+
+    #[test]
+    fn the_tiles_come_in_two_groups_that_cover_every_engine() {
+        let groups: [&[&str]; 2] = [&["godot", "unity", "phaser", "pixi"], &["css", "json", "none"]];
+        for e in ENGINES {
+            assert!(groups.iter().any(|g| g.contains(&e.0)), "{} has no tile", e.0);
+        }
+    }
 }

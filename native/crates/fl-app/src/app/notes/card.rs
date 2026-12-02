@@ -127,7 +127,7 @@ impl Card {
                 egui::Frame::NONE
                     .fill(pal.raised)
                     .stroke(Stroke::new(1.0, pal.line))
-                    .corner_radius(egui::CornerRadius::same(10))
+                    .corner_radius(crate::app::shell::theme::card_radius())
                     .inner_margin(egui::Margin::same(10))
                     .shadow(egui::epaint::Shadow { offset: [0, 4], blur: 14, spread: 0, color: Color32::from_black_alpha(70) })
                     .show(ui, |ui| {

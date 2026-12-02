@@ -557,7 +557,7 @@ impl ArtboardsPanel {
         let mut chosen: Option<usize> = None;
         let mut close = false;
         let area = egui::Area::new(Id::unique("ab-menu")).order(egui::Order::Foreground).fixed_pos(at).show(ctx, |ui| {
-            let frame = egui::Frame::NONE.fill(pal.panel).stroke(Stroke::new(1.0, pal.line)).corner_radius(CornerRadius::same(6)).inner_margin(egui::Margin::same(4));
+            let frame = egui::Frame::NONE.fill(pal.panel).stroke(Stroke::new(1.0, pal.line)).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(egui::Margin::same(4));
             frame.show(ui, |ui| {
                 ui.set_min_width(220.0);
                 ui.label(egui::RichText::new(format!("{} (artboard, {})", s_or_empty(&a, "name"), size_words(doc, &a))).font(font(sk.look, 600, sk.look.metrics().fs_small)).color(pal.muted));
@@ -565,7 +565,7 @@ impl ArtboardsPanel {
                     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
                     let resp = ui.interact(r, Id::unique(("ab-menu-item", k)), if *on { Sense::click() } else { Sense::hover() });
                     if resp.hovered() && *on {
-                        ui.painter().rect_filled(r, CornerRadius::same(4), pal.hover_bg);
+                        ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), pal.hover_bg);
                     }
                     let g = layout(ui.painter(), word, font(sk.look, 400, sk.look.metrics().fs), with_alpha(pal.text, if *on { 1.0 } else { 0.4 }));
                     ui.painter().galley(pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);

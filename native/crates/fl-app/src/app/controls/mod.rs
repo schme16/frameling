@@ -294,7 +294,7 @@ pub(crate) fn segment_widths(text: &[f32], spare: f32) -> (Vec<f32>, f32) {
     }
 }
 
-fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
+pub(crate) fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
     let id = Id::unique(id);
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
@@ -310,10 +310,14 @@ fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     let fs = fs * shrink;
     let mut picked = None;
     let mut at = r.left() + 2.0;
+    let mut cells = Vec::with_capacity(options.len());
+    for (i, _) in options.iter().enumerate() {
+        cells.push(Rect::from_min_size(pos2(at, r.top() + 2.0), vec2(widths[i], r.height() - 4.0)));
+        at += widths[i] + 2.0;
+    }
+    crate::app::shell::widgets::segment_dividers(&p, s.pal, &cells, Some(selected), if enabled { 1.0 } else { 0.5 });
     for (i, o) in options.iter().enumerate() {
-        let each = widths[i];
-        let b = Rect::from_min_size(pos2(at, r.top() + 2.0), vec2(each, r.height() - 4.0));
-        at += each + 2.0;
+        let b = cells[i];
         let resp = ui.interact(b, id.with(i), if enabled { Sense::click() } else { Sense::hover() });
         if enabled {
             crate::app::shell::pointer::hand(&resp);

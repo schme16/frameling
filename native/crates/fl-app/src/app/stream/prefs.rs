@@ -93,15 +93,15 @@ fn show_page(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &
     }
     // The actions door.
     if s.feature_on("stream-door") {
-        door_box(pc, s, audience_on);
+        pc.spaced(|pc| door_box(pc, s, audience_on));
     }
     // The stream overlay.
     if s.feature_on("stream-overlay") {
-        overlay_box(pc, s, audience_on);
+        pc.spaced(|pc| overlay_box(pc, s, audience_on));
     }
     // Twitch.
     if s.feature_on("stream-twitch") {
-        twitch_box(pc, s);
+        pc.spaced(|pc| twitch_box(pc, s));
     }
     // Dares and pen modifiers.
     if s.feature_on("stream-dares") {
@@ -152,13 +152,28 @@ fn rest(pc: &mut PageCx, s: &Rc<Stream>, defs: &[Rc<ChoiceDef>], choices: &Choic
                 *changed = true;
             }
             if prefs.obs_link {
-                obs_box(pc, s, prefs, changed);
+                pc.spaced(|pc| obs_box(pc, s, prefs, changed));
             }
         }
     }
     if let Some((id, v)) = behaviour::rows(pc, &others, choices, false) {
         choices.set_choice(&id, v.as_deref());
     }
+}
+
+/// The room inside a text box (matches the controls' height).
+const FIELD_MARGIN: egui::Margin = egui::Margin { left: 8, right: 8, top: 5, bottom: 5 };
+
+/// A name and the box it is for, the names all the same width so the boxes line up.
+fn field_row<R>(ui: &mut egui::Ui, label: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.horizontal(|ui| {
+        let h = ui.spacing().interact_size.y;
+        ui.allocate_ui_with_layout(egui::vec2(110.0, h), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.label(label);
+        });
+        add(ui)
+    })
+    .inner
 }
 
 /// Going live with OBS, when it is on (`ObsPanel.tsx`): where the link is, OBS's address, its password and the way to look again. The
@@ -175,9 +190,9 @@ fn obs_box(pc: &mut PageCx, s: &Rc<Stream>, prefs: &mut Prefs, changed: &mut boo
     let parsed = obs::parse_address(&draft);
     let (mut commit, mut send, mut forget, mut look, mut help) = (false, false, false, false, false);
     let kept = saved && !typing.changing && state.link != obs::Link::Password;
-    pc.ui.horizontal(|ui| {
-        ui.label("OBS address");
-        let r = ui.add(egui::TextEdit::singleline(&mut draft).password(prefs.stream_safe).hint_text(obs::DEFAULT_ADDRESS).desired_width(220.0));
+    pc.ui.add_space(4.0);
+    field_row(pc.ui, "OBS address", |ui| {
+        let r = ui.add(egui::TextEdit::singleline(&mut draft).password(prefs.stream_safe).hint_text(obs::DEFAULT_ADDRESS).margin(FIELD_MARGIN).desired_width(220.0));
         commit = r.lost_focus();
     });
     if let Err(why) = &parsed {
@@ -194,9 +209,8 @@ fn obs_box(pc: &mut PageCx, s: &Rc<Stream>, prefs: &mut Prefs, changed: &mut boo
             }
         });
     } else {
-        pc.ui.horizontal(|ui| {
-            ui.label("OBS password");
-            let r = ui.add(egui::TextEdit::singleline(&mut typing.password).password(true).hint_text("Leave empty if OBS has none").desired_width(220.0));
+        field_row(pc.ui, "OBS password", |ui| {
+            let r = ui.add(egui::TextEdit::singleline(&mut typing.password).password(true).hint_text("Leave empty if OBS has none").margin(FIELD_MARGIN).desired_width(220.0));
             if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                 send = true;
             }

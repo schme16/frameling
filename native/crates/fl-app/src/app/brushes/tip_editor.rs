@@ -421,10 +421,10 @@ fn body(ui: &mut egui::Ui, cx: &mut Cx, f: &mut Form, go: &mut Option<bool>, lib
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 12.0;
                             let (r, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-                            ui.painter().rect_filled(r, CornerRadius::same(4), pal.raised);
+                            ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), pal.raised);
                             ui.painter().image(dab.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                             let (r, _) = ui.allocate_exact_size(vec2(stroke.size_vec2().x.min(inner - 440.0), 64.0), Sense::hover());
-                            ui.painter().rect_filled(r, CornerRadius::same(4), pal.raised);
+                            ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), pal.raised);
                             ui.painter().image(stroke.id(), r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                         });
                     }

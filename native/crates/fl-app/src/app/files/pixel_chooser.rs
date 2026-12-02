@@ -86,7 +86,7 @@ fn ask(way: Way) -> &'static str {
 }
 
 /// The picture on a card (`.px-way-art`): a purple wash with a little checkerboard (6px squares), and the drawing in the middle.
-fn art(ui: &mut Ui, cx: &Cx, r: Rect, way: Way, fade: f32) {
+pub fn art(ui: &mut Ui, cx: &Cx, r: Rect, way: Way, fade: f32) {
     let (pal, m) = (cx.pal, cx.look.metrics());
     let p = ui.painter().clone();
     p.rect_filled(r, cr(m.radius_small), ui::dim(pal.grape, 0.16).blend_over(pal.panel));

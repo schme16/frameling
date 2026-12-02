@@ -10,7 +10,7 @@ use egui::Ui;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-const WAYS: [(Mode, &str); 4] = [(Mode::Off, "Off"), (Mode::Across, "Left and right"), (Mode::Down, "Top and bottom"), (Mode::Both, "Both ways")];
+const WAYS: [(Mode, &str); 4] = [(Mode::Off, "Off"), (Mode::Across, "Left and right"), (Mode::Down, "Top and bottom"), (Mode::Both, "Both")];
 
 impl ToolOptionsPanel {
     /// "Mirror drawing" with its two lines, for a page `w` by `h`.

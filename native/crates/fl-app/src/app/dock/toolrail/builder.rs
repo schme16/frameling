@@ -25,6 +25,8 @@ fn segments(ui: &mut Ui, skin: &Skin, id: &str, options: &[&str], on: usize) -> 
     let (r, _) = ui.allocate_exact_size(vec2(w, h), Sense::hover());
     ui.painter().rect_stroke(r, cr(skin.m.radius - 2.0), Stroke::new(1.0, pal.line), StrokeKind::Inside);
     let each = w / options.len() as f32;
+    let cells: Vec<Rect> = (0..options.len()).map(|i| Rect::from_min_size(pos2(r.left() + each * i as f32, r.top()), vec2(each, h))).collect();
+    crate::app::shell::widgets::segment_dividers(ui.painter(), pal, &cells, Some(on), 1.0);
     let mut pressed = None;
     for (i, label) in options.iter().enumerate() {
         let cell = Rect::from_min_size(pos2(r.left() + each * i as f32, r.top()), vec2(each, h));

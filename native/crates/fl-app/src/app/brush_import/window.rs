@@ -4,7 +4,7 @@
 use super::library::MAX_GROUP;
 use super::sample::{Kind, render};
 use crate::app::files::ui;
-use crate::app::prefs::widgets::{Cx, cr};
+use crate::app::prefs::widgets::Cx;
 use crate::app::shell::Shell;
 use crate::app::shell::theme::font;
 use egui::{Color32, Context, Id, Key, Modifiers, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, pos2, vec2};
@@ -87,7 +87,7 @@ fn text(ui: &mut egui::Ui, cx: &Cx, s: &str, weight: u16, muted: bool, size: f32
 
 fn picture_box(ui: &mut egui::Ui, cx: &Cx, tex: Option<&TextureHandle>, size: egui::Vec2) {
     let (r, _) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect_filled(r, cr(6.0), cx.pal.raised);
+    ui.painter().rect_filled(r, crate::app::shell::theme::control_radius(), cx.pal.raised);
     if let Some(t) = tex {
         ui.painter().with_clip_rect(r).image(t.id(), egui::Rect::from_center_size(r.center(), t.size_vec2()), egui::Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
     }
@@ -193,7 +193,7 @@ fn row(ui: &mut egui::Ui, cx: &mut Cx, ctx: &Context, w: &mut ImportWin, i: usiz
     let b = &w.brushes[i];
     let v = verdict(b);
     let fs = cx.look.metrics().fs;
-    let frame = egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 6 }).corner_radius(cr(8.0)).stroke(Stroke::new(1.0, cx.pal.line));
+    let frame = egui::Frame::new().inner_margin(egui::Margin { left: 8, right: 8, top: 6, bottom: 6 }).corner_radius(crate::app::shell::theme::control_radius()).stroke(Stroke::new(1.0, cx.pal.line));
     frame.show(ui, |ui| {
         ui.set_width(width - 18.0);
         let top = ui.cursor().min;
