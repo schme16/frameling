@@ -172,6 +172,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, hooks: &Rc
 
 pub mod animation_cmds;
 pub mod audit;
+pub mod curve_editor;
 pub mod symbol_panel;
 pub mod cmds;
 pub mod commands;
