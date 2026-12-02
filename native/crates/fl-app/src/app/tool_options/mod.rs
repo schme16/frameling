@@ -236,16 +236,15 @@ impl ToolOptionsPanel {
     fn brush(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, brush: &fl_format::types::BrushSettings, color: &str, edit: &mut Option<BrushEdit>) {
         let range = t::brush_range(w, h, 1.0);
         let sheet = self.library.as_ref().map_or(fl_dab::paper::PaperKind::Fine, |l| l.sheet_paper());
-        preview::show(ui, s, brush, color, &mut self.previews, sheet);
-        ui.add_space(GAP);
-        controls::head(ui, s, "Brush", None);
-        ui.add_space(4.0);
         if let Some(lib) = self.library.clone() {
-            crate::app::brushes::picker::button(&lib, ui, cx, s);
+            // The preview is the picker: click the stroke to choose a brush. A brush brings its own tip, so there is no second choice.
+            let previews = &mut self.previews;
+            let mut paint = |ui: &Ui, r: egui::Rect| preview::paint(ui, s, r, brush, color, previews, sheet);
+            crate::app::brushes::picker::preview_button(&lib, ui, cx, s, &mut paint);
             crate::app::brushes::picker::kept_note(&lib, ui, s);
-            ui.add_space(4.0);
-            crate::app::brushes::picker::tip_button(&lib, ui, cx, s);
         } else {
+            preview::show(ui, s, brush, color, &mut self.previews, sheet);
+            ui.add_space(4.0);
             greyed_select(ui, s, "Plain brush", "Brush libraries come to the native app with the brush work.");
         }
         ui.add_space(GAP);

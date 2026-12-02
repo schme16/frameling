@@ -9,7 +9,7 @@ use egui::{pos2, vec2, Color32, CornerRadius, Rect, Sense, Stroke, StrokeKind, U
 use fl_format::types::BrushSettings;
 use fl_doc::colour::{parse_hex, solid_of};
 
-const HEIGHT: f32 = 64.0;
+pub const HEIGHT: f32 = crate::app::brushes::picker::PREVIEW_H;
 
 /// The ink for a colour: itself when it reads against the box (3 to 1), else the text colour.
 fn ink_for(colour: &str, back: Color32, text: Color32) -> Color32 {
@@ -34,7 +34,14 @@ pub fn picture(ui: &Ui, cache: &mut samples::Cache, brush: &BrushSettings, ink: 
     cache.texture(ui.ctx(), key, || samples::vector_preview(&spec, w as f64, HEIGHT as f64, ppp as f64, ink, sheet), false)
 }
 
-/// The sample line under the Brush and Pencil options: the brush as it is set, drawn the way the page would draw it (a chalk line grainy, a stamp in its
+/// Draws the sample line into `r`, which is as tall as the box (`HEIGHT`), on whatever is behind it.
+pub fn paint(ui: &Ui, s: Skin, r: egui::Rect, brush: &BrushSettings, colour: &str, cache: &mut samples::Cache, sheet: fl_dab::paper::PaperKind) {
+    let ink = ink_of(colour, s.pal.panel_2, s.pal.text);
+    let id = picture(ui, cache, brush, ink, sheet, r.width());
+    ui.painter().with_clip_rect(r.shrink(1.0)).image(id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+}
+
+/// The sample line under the Pencil options: the brush as it is set, drawn the way the page would draw it (a chalk line grainy, a stamp in its
 /// shapes, tapers and caps as chosen), in the drawing colour when it reads against the box.
 pub fn show(ui: &mut Ui, s: Skin, brush: &BrushSettings, colour: &str, cache: &mut samples::Cache, sheet: fl_dab::paper::PaperKind) {
     let w = ui.available_width();
@@ -46,7 +53,5 @@ pub fn show(ui: &mut Ui, s: Skin, brush: &BrushSettings, colour: &str, cache: &m
     if !ui.is_rect_visible(r) {
         return;
     }
-    let ink = ink_of(colour, s.pal.panel_2, s.pal.text);
-    let id = picture(ui, cache, brush, ink, sheet, w);
-    p.with_clip_rect(r.shrink(1.0)).image(id, r, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+    paint(ui, s, r, brush, colour, cache, sheet);
 }

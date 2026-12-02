@@ -457,11 +457,7 @@ impl ToolOptionsPanel {
             let st = self.state.borrow();
             (st.brush.clone(), cx.store.borrow().ui().color.clone())
         };
-        self.brush_sample(ui, s, &brush, &colour);
-        ui.add_space(GAP);
-        controls::head(ui, s, "Brush", None);
-        ui.add_space(4.0);
-        self.pixel_brush_picker(ui, cx, s, &brush);
+        self.pixel_brush_picker(ui, cx, s, &brush, &colour);
         ui.add_space(GAP);
         if let Some(lib) = self.library.clone() {
             crate::app::brushes::parts_ui::show(&lib, ui, cx, s, &brush);
@@ -616,12 +612,7 @@ impl ToolOptionsPanel {
     }
 
     /// The sample line under the brush: a short S drawn with the brush itself, shown as the pixels it makes.
-    fn brush_sample(&mut self, ui: &mut Ui, s: Skin, brush: &Value, colour: &str) {
-        let w = ui.available_width();
-        let (r, _) = ui.allocate_exact_size(vec2(w, 64.0), Sense::hover());
-        let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
-        ui.painter().rect_filled(r, rad, s.pal.panel_2);
-        ui.painter().rect_stroke(r, rad, Stroke::new(1.0, s.pal.line_soft), StrokeKind::Inside);
+    fn brush_sample(&mut self, ui: &Ui, s: Skin, r: egui::Rect, brush: &Value, colour: &str) {
         let ink = fl_doc::colour::parse_hex(&fl_doc::colour::solid_of(colour)).map(|c| Color32::from_rgb(c[0], c[1], c[2])).filter(|c| crate::app::shell::contrast::contrast(*c, s.pal.panel_2) >= 3.0).unwrap_or(s.pal.text);
         let key = {
             use std::hash::{Hash, Hasher};
@@ -647,14 +638,28 @@ impl ToolOptionsPanel {
 
     /// The one brush picker the vector Brush has, with what this kind of layer cannot draw of the brush and what you can do to it. Without the
     /// library (the text panel's own options) the old list of pixel starters stands in.
-    pub(super) fn pixel_brush_picker(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush: &Value) {
+    pub(super) fn pixel_brush_picker(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush: &Value, colour: &str) {
         let Some(lib) = self.library.clone() else {
+            self.brush_sample_box(ui, s, brush, colour);
+            ui.add_space(4.0);
             self.brush_picker(ui, cx, s, brush);
             return;
         };
-        crate::app::brushes::picker::button(&lib, ui, cx, s);
+        // The sample is the picker: click the stroke to choose a brush.
+        let mut paint = |ui: &Ui, r: egui::Rect| self.brush_sample(ui, s, r, brush, colour);
+        crate::app::brushes::picker::preview_button(&lib, ui, cx, s, &mut paint);
         crate::app::brushes::picker::kept_note(&lib, ui, s);
         crate::app::brushes::picker::actions(&lib, ui, s);
+    }
+
+    /// The sample on its own, in a box, when there is no library to pick from.
+    fn brush_sample_box(&mut self, ui: &mut Ui, s: Skin, brush: &Value, colour: &str) {
+        let w = ui.available_width();
+        let (r, _) = ui.allocate_exact_size(vec2(w, 64.0), Sense::hover());
+        let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+        ui.painter().rect_filled(r, rad, s.pal.panel_2);
+        ui.painter().rect_stroke(r, rad, Stroke::new(1.0, s.pal.line_soft), StrokeKind::Inside);
+        self.brush_sample(ui, s, r, brush, colour);
     }
 
     /// The button that says which starter brush is in hand, and the list of them by group.

@@ -1,0 +1,1 @@
+After: on a pixel layer the sample line is the picker too, with the name under it (the Round, Square, Picture row below is the pixel stamp shape, unchanged).

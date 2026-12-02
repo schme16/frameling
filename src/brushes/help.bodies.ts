@@ -4,7 +4,7 @@ export const bodies: Record<string, string> = {
 
 **The four, in one line each:**
 - **Brush:** the whole bundle, like Sketch pencil or Ink. Picking one replaces the tip, the stick and the rest.
-- **Tip:** smooth, a pen nib, bristles, chalk, charcoal, watercolour or stamps. Picking one gives the brush that tip with its usual settings.
+- **Tip:** what the line is made of: smooth, a pen nib, bristles, chalk, charcoal, watercolour or stamps. You don't pick it on its own, because every brush comes with its tip. The **Basic tips** group at the bottom of the brush picker has each tip by itself.
 - **Stick:** only for the **Chalk** and **Charcoal** tips, and only while **Catch on paper** is on. It decides how the line catches on the paper.
 - **Paper:** the sheet's grain, from **Smooth** to **Rough**. Every tool that catches on paper uses the same one, unless a brush keeps its own.
 
@@ -12,7 +12,7 @@ export const bodies: Record<string, string> = {
 
 **A brush follows you from layer to layer.** Pick Ink on a vector layer, move to a pixel layer and the same brush is picked, drawn as pixels. Each kind of layer keeps its own changes: change the size on a vector layer, hop to a pixel layer and back, and it is still changed, still with its **Reset to defaults**. What the other kind can't draw is said under the picker, greyed, and kept.
 
-**Why two parts change at once:** picking a **Chalk** tip also gives the brush the **Chalk** stick, so both say **changed**. Pick the stick you want afterwards and only the tip stays marked.
+**Why two parts change at once:** a chalk or charcoal brush comes with its stick, so choosing a different tip (from the palette, **Ctrl+K**) also gives it that tip's usual stick, and both say **changed**. Pick the stick you want afterwards and only the tip stays marked.
 
 **See what changed:** the preview shows a tag with what changed, like **Tip: Chalk**, and the row you used lights up for a moment.
 
@@ -44,13 +44,15 @@ It is kept as the kind of brush you were on, and the other kind is worked out fr
 - **Show what this layer cannot draw of the brush**, in **Ctrl+K**, opens the greyed controls. **Alt+Down** and **Alt+Up** step through the brushes.
 
 help:brush-picker help:brush-tips help:tool-options help:remembered-settings help:pen-tablet help:brush-import`,
-  'brush-picker': `The **brush picker** is the button under the preview, at the top of the Brush options. Click it and every brush drops down with a stroke across it, so you pick by what a brush *draws*, not only by its name. It works the same with forty brushes as with four hundred.
+  'brush-picker': `The **brush picker** is the preview itself: the stroke at the top of the Brush options, with the brush's name under it. Click it and every brush drops down with a stroke across it, so you pick by what a brush *draws*, not only by its name. It works the same with forty brushes as with four hundred.
 
 **The same list on every layer:** a pixel layer and a vector layer show the same brushes, each stroke drawn the way that kind of layer draws it. A brush made for the other kind is still there, drawn as close as this kind can (hover a row to see which). Pairs show once. See [Saved brushes](help:brush-presets).
 
-**Open it:** click the button, press **Alt+P**, or press **Ctrl+K** and type "brush picker". Pick a brush and it closes. **Esc** or a click away closes it without picking.
+**Open it:** click the preview, press **Alt+P**, or press **Ctrl+K** and type "brush picker". Pick a brush and it closes. **Esc** or a click away closes it without picking.
 
 **What you see:** **Size** and **Smoothing** at the top, so you can nudge a brush while you look. Each row has the brush's **real tip** with its size under it, a long **stroke** and its **name**. The brush you are using is highlighted and follows the sliders. **Row size** at the bottom makes the rows taller or smaller.
+
+**One choice, not two:** a brush comes with its tip, so there is no separate Tip menu. Chalk, charcoal, watercolour, stamps, nibs and bristles each have brushes in their own groups, and the **Basic tips** group at the bottom has a plain line and each tip by itself.
 
 **Find one:**
 - **Search.** Type a word and the list becomes the matches, each with its group. Every word has to match, in the name or the group.
@@ -66,7 +68,7 @@ help:brush-picker help:brush-tips help:tool-options help:remembered-settings hel
 help:brush-presets help:brush-tips help:tool-options`,
   'brush-tips': `A **tip** is what a brush line is made of. **Plain** is the smooth line you know. The others give your drawing a hand-made feel: dusty chalk, rough charcoal, a watercolour wash with a darker edge, or a shape repeated along the line. Chalk and charcoal catch on paper like the real thing, and stay lines you can reshape.
 
-**Pick one:** choose the **Brush** tool (**B**). The **Tip** button, under the Brush picker, shows every tip as a plain stroke on its own, including four you [build yourself](help:brush-own). Click one and draw. **Alt+Shift+Down** and **Alt+Shift+Up** step through them.
+**Pick one:** choose the **Brush** tool (**B**), click the preview to open the [brush picker](help:brush-picker) and look in **Basic tips** at the bottom: a plain line, and each tip as a plain stroke. Or pick any brush that uses it, like Chalk or Leaves. The palette (**Ctrl+K**) has each as **Brush tip: Chalk** and so on. **Alt+Shift+Down** and **Alt+Shift+Up** step through them.
 
 **Chalk and Charcoal:** a line that catches on paper. The **Stick** picker, under **Tip**, picks vine or compressed charcoal, chalk, pastel, crayon or a pencil. **Catch on paper** switches the paper on and **Grain size** sets how coarse it is. Press lightly for specks, firmly to fill in. Picking one of these tips gives the brush its usual stick, so both say **changed**: see [A brush, its tip, its stick and its paper](help:brush-parts).
 
