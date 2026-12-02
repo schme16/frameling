@@ -86,6 +86,75 @@ pub(super) struct Devices {
     pub mice: Vec<u16>,
     /// The tablet's own keys (a pad has buttons and no pressure).
     pub pads: HashSet<u16>,
+    /// Whether the pen is over this window, so a press on another window (a screenshot tool's overlay) never draws here.
+    pub gate: Gate,
+}
+
+/// Raw events reach every client whatever window the pointer is over, so the pen's presses on a screenshot tool's overlay, a dialog or any other
+/// window would arrive here as strokes. The gate keeps what the pen does over another window out. A press that starts over this window stays
+/// ours until it lifts (a stroke runs on past the edge, as it does with the mouse); a press that starts elsewhere is never ours.
+#[derive(Default)]
+pub(super) struct Gate {
+    /// This window's top level (the frame the window manager put it in), once looked up.
+    top: u32,
+    /// Whether the pen was over this window when last asked (unknown counts as over).
+    over: Option<bool>,
+    /// The press now held started over this window.
+    engaged: bool,
+    pressed: bool,
+}
+
+impl Gate {
+    /// Takes one report: whether any button is held, and (only asked when it matters) whether the pen is over this window now. Says whether the
+    /// report is this window's. `fresh` is true for the one report of a burst that asks where the pen is.
+    pub(super) fn admit(&mut self, pressed: bool, fresh: bool, over_now: impl FnOnce(&mut u32) -> Option<bool>) -> bool {
+        if pressed && !self.pressed {
+            // A new press: where it starts decides whose it is.
+            self.over = over_now(&mut self.top);
+            self.engaged = self.over.unwrap_or(true);
+        } else if !pressed && fresh {
+            self.over = over_now(&mut self.top);
+        }
+        self.pressed = pressed;
+        if !pressed {
+            self.engaged = false;
+        }
+        if pressed { self.engaged } else { self.over.unwrap_or(true) }
+    }
+}
+
+/// Is the pointer over this window? Looks at which top level window of the screen is under it, and compares with the one this window is in.
+fn over_us(conn: &impl Connection, root: u32, win: &WindowInfo, master: u16, top: &mut u32) -> Option<bool> {
+    let ours = win.window.load(Ordering::Relaxed);
+    if ours == 0 {
+        return None;
+    }
+    let under = conn.xinput_xi_query_pointer(root, master).ok()?.reply().ok()?.child;
+    if *top == 0 || under != *top {
+        // The window manager may have wrapped this window in a frame since the last look.
+        let mut w = ours;
+        for _ in 0..16 {
+            let tree = conn.query_tree(w).ok()?.reply().ok()?;
+            if tree.parent == root || tree.parent == 0 {
+                break;
+            }
+            w = tree.parent;
+        }
+        *top = w;
+    }
+    Some(under == *top)
+}
+
+/// Marks a report as the pen being away (over another window) when the gate says so: no buttons, no contact, no position.
+fn admit(conn: &impl Connection, root: u32, win: &WindowInfo, gate: &mut Gate, master: u16, s: &mut RawPen, fresh: bool) {
+    let pressed = s.touching || s.buttons & !bits::ERASER != 0;
+    if !gate.admit(pressed, fresh, |top| over_us(conn, root, win, master, top)) {
+        s.in_range = false;
+        s.buttons = 0;
+        s.touching = false;
+        s.pressure = 0.0;
+        s.pos = None;
+    }
 }
 
 impl PenDev {
@@ -206,7 +275,9 @@ fn run(queue: &Queue, status: &SharedStatus, buttons: &sample::Buttons, win: &Wi
             batch.push((e, clock()));
         }
         let mut changed = false;
-        let last = batch.len() - 1;
+        // The server sends each report twice (see `own` below), so the last event is usually the copy that is skipped: the position is asked
+        // of the last report that is read.
+        let last = batch.iter().rposition(|(e, _)| is_own(e)).unwrap_or(0);
         for (i, (event, got)) in batch.into_iter().enumerate() {
             let ask = i == last;
             let got = got;
@@ -217,30 +288,25 @@ fn run(queue: &Queue, status: &SharedStatus, buttons: &sample::Buttons, win: &Wi
             };
             // The server sends a raw event twice, once for the tablet itself and once for the master pointer it moves (the same
             // `sourceid`, a different `deviceid`). Only the tablet's own is read, or every sample would be in the queue twice.
-            let own = match &event {
-                Event::XinputRawMotion(e) => e.deviceid == e.sourceid,
-                Event::XinputRawButtonPress(e) | Event::XinputRawButtonRelease(e) => e.deviceid == e.sourceid,
-                _ => true,
-            };
-            if !own {
+            if !is_own(&event) {
                 continue;
             }
             changed |= match event {
                 Event::XinputRawMotion(e) => {
                     let lag = lag_of(e.time, &mut offset);
-                    on_raw(&conn, queue, status, win, &mut devices, e.sourceid, &e.valuator_mask, &e.axisvalues, None, e.time, got, lag, ask)
+                    on_raw(&conn, root, queue, status, win, &mut devices, e.sourceid, &e.valuator_mask, &e.axisvalues, None, e.time, got, lag, ask)
                 }
                 Event::XinputRawButtonPress(e) if e.detail == 1 && !devices.pads.contains(&e.sourceid) => {
                     let lag = lag_of(e.time, &mut offset);
-                    on_raw(&conn, queue, status, win, &mut devices, e.sourceid, &e.valuator_mask, &e.axisvalues, Some(true), e.time, got, lag, ask)
+                    on_raw(&conn, root, queue, status, win, &mut devices, e.sourceid, &e.valuator_mask, &e.axisvalues, Some(true), e.time, got, lag, ask)
                 }
                 Event::XinputRawButtonRelease(e) if e.detail == 1 && !devices.pads.contains(&e.sourceid) => {
                     let lag = lag_of(e.time, &mut offset);
-                    on_raw(&conn, queue, status, win, &mut devices, e.sourceid, &e.valuator_mask, &e.axisvalues, Some(false), e.time, got, lag, ask)
+                    on_raw(&conn, root, queue, status, win, &mut devices, e.sourceid, &e.valuator_mask, &e.axisvalues, Some(false), e.time, got, lag, ask)
                 }
                 // The barrel's buttons come from the pen's own device, the tablet's keys from its pad.
-                Event::XinputRawButtonPress(e) => other_button(&conn, queue, win, &mut devices, buttons, e.sourceid, e.detail, true, e.time, got, ask),
-                Event::XinputRawButtonRelease(e) => other_button(&conn, queue, win, &mut devices, buttons, e.sourceid, e.detail, false, e.time, got, ask),
+                Event::XinputRawButtonPress(e) => other_button(&conn, root, queue, win, &mut devices, buttons, e.sourceid, e.detail, true, e.time, got, ask),
+                Event::XinputRawButtonRelease(e) => other_button(&conn, root, queue, win, &mut devices, buttons, e.sourceid, e.detail, false, e.time, got, ask),
                 Event::XinputHierarchy(_) => {
                     devices = scan(&conn, &atoms)?;
                     publish_devices(status, &devices);
@@ -252,6 +318,15 @@ fn run(queue: &Queue, status: &SharedStatus, buttons: &sample::Buttons, win: &Wi
         if changed {
             ctx.request_repaint();
         }
+    }
+}
+
+/// Whether a raw event is the tablet's own report and not the copy the server sends for the master pointer it moves.
+fn is_own(event: &Event) -> bool {
+    match event {
+        Event::XinputRawMotion(e) => e.deviceid == e.sourceid,
+        Event::XinputRawButtonPress(e) | Event::XinputRawButtonRelease(e) => e.deviceid == e.sourceid,
+        _ => true,
     }
 }
 
@@ -268,7 +343,7 @@ fn where_is(conn: &impl Connection, win: &WindowInfo, master: u16) -> Option<[f3
 
 /// A button other than the tip: one on the pen's barrel or on the tablet's pad. True when it was one of those.
 #[allow(clippy::too_many_arguments)]
-fn other_button(conn: &impl Connection, queue: &Queue, win: &WindowInfo, devices: &mut Devices, buttons: &sample::Buttons, source: u16, detail: u32, pressed: bool, time_ms: u32, got: f64, ask: bool) -> bool {
+fn other_button(conn: &impl Connection, root: u32, queue: &Queue, win: &WindowInfo, devices: &mut Devices, buttons: &sample::Buttons, source: u16, detail: u32, pressed: bool, time_ms: u32, got: f64, ask: bool) -> bool {
     if devices.pads.contains(&source) {
         return sample::express_from_x11(detail).is_some_and(|b| {
             buttons.set(b, pressed);
@@ -285,7 +360,8 @@ fn other_button(conn: &impl Connection, queue: &Queue, win: &WindowInfo, devices
     let mut s = pen.sample(&[], &[], None);
     s.t = time_ms as f64 / 1000.0;
     s.arrived = got;
-    s.pos = if ask { where_is(conn, win, pen.master) } else { None };
+    admit(conn, root, win, &mut devices.gate, pen.master, &mut s, ask);
+    s.pos = if ask && s.in_range { where_is(conn, win, pen.master) } else { None };
     queue.push(s);
     true
 }
@@ -356,7 +432,7 @@ fn publish_devices(status: &SharedStatus, devices: &Devices) {
 
 /// Returns true when anything the UI shows changed.
 #[allow(clippy::too_many_arguments)]
-fn on_raw(conn: &impl Connection, queue: &Queue, status: &SharedStatus, win: &WindowInfo, devices: &mut Devices, source: u16, mask: &[u32], values: &[Fp3232], tip: Option<bool>, time_ms: u32, got: f64, lag: f64, ask: bool) -> bool {
+fn on_raw(conn: &impl Connection, root: u32, queue: &Queue, status: &SharedStatus, win: &WindowInfo, devices: &mut Devices, source: u16, mask: &[u32], values: &[Fp3232], tip: Option<bool>, time_ms: u32, got: f64, lag: f64, ask: bool) -> bool {
     let Some(pen) = devices.pens.get_mut(&source) else {
         // A mouse moved: pressure no longer applies to the pointer.
         if devices.mice.contains(&source) {
@@ -376,7 +452,8 @@ fn on_raw(conn: &impl Connection, queue: &Queue, status: &SharedStatus, win: &Wi
     s.t = time_ms as f64 / 1000.0;
     s.arrived = got;
     s.lag = lag;
-    s.pos = if ask { where_is(conn, win, pen.master) } else { None };
+    admit(conn, root, win, &mut devices.gate, pen.master, &mut s, ask);
+    s.pos = if ask && s.in_range { where_is(conn, win, pen.master) } else { None };
     let (name, levels) = (pen.name.clone(), (pen.pressure.max - pen.pressure.min) as u32 + 1);
     status.update(|st| {
         if st.device.as_deref() != Some(name.as_str()) {
@@ -392,6 +469,42 @@ fn on_raw(conn: &impl Connection, queue: &Queue, status: &SharedStatus, win: &Wi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn must_not_ask(_: &mut u32) -> Option<bool> {
+        panic!("a held press is not asked about again");
+    }
+
+    #[test]
+    fn a_press_that_starts_over_another_window_is_never_this_windows() {
+        let mut g = Gate::default();
+        // The pen hovers over the screenshot tool's overlay, presses, drags and lifts: none of it is ours.
+        assert!(!g.admit(false, true, |_| Some(false)));
+        assert!(!g.admit(true, true, |_| Some(false)));
+        assert!(!g.admit(true, true, must_not_ask));
+        assert!(!g.admit(true, false, must_not_ask));
+        assert!(!g.admit(false, true, |_| Some(false)));
+        // Back over this window, the pen is ours again.
+        assert!(g.admit(false, true, |_| Some(true)));
+        assert!(g.admit(true, true, |_| Some(true)));
+    }
+
+    #[test]
+    fn a_stroke_that_starts_here_runs_on_past_the_window_edge() {
+        let mut g = Gate::default();
+        assert!(g.admit(true, true, |_| Some(true)));
+        // The pen is over another window now, but the press began here, so the stroke is still this window's until it lifts.
+        assert!(g.admit(true, true, must_not_ask));
+        assert!(g.admit(true, false, must_not_ask));
+        // Lifted over the other window: that report says the pen is away, which ends the stroke where it last was.
+        assert!(!g.admit(false, true, |_| Some(false)));
+    }
+
+    #[test]
+    fn when_nobody_can_say_where_the_pen_is_it_counts_as_here() {
+        let mut g = Gate::default();
+        assert!(g.admit(true, true, |_| None));
+        assert!(g.admit(false, true, |_| None));
+    }
 
     fn pen() -> PenDev {
         PenDev {

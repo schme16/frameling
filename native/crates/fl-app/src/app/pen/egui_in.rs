@@ -39,9 +39,17 @@ pub fn samples(events: &[egui::Event], t: f64, arrived: f64, state: &mut MouseSt
                 }
                 out.push(mouse(state, true));
             }
-            egui::Event::PointerGone => {
-                out.push(mouse(state, false));
-                state.pos = None;
+            // The pointer left, or the window lost focus (a screenshot tool or another window took the pointer): a press ends here, where the
+            // pointer last was. The release may come to some other window, so a button still counted as held would only make the next move
+            // carry on the line from this spot to wherever the pointer turns up.
+            egui::Event::PointerGone | egui::Event::WindowFocused(false) => {
+                if matches!(e, egui::Event::PointerGone) || state.buttons != 0 {
+                    out.push(mouse(state, false));
+                }
+                state.buttons = 0;
+                if matches!(e, egui::Event::PointerGone) {
+                    state.pos = None;
+                }
             }
             egui::Event::Touch { id, phase, pos, force, .. } => {
                 let down = matches!(phase, egui::TouchPhase::Start | egui::TouchPhase::Move);
@@ -113,6 +121,25 @@ mod tests {
         let mut st = MouseState::default();
         let s = samples(&[moved(1.0, 1.0), egui::Event::PointerGone], 0.0, 0.0, &mut st);
         assert!(s[0].in_range && !s[1].in_range);
+    }
+
+    #[test]
+    fn a_window_that_loses_focus_lets_go_of_the_button_so_the_next_move_is_only_a_move() {
+        let mut st = MouseState::default();
+        let ev = [moved(1.0, 1.0), button(1.0, 1.0, egui::PointerButton::Primary, true), moved(5.0, 5.0), egui::Event::WindowFocused(false), moved(900.0, 700.0)];
+        let s = samples(&ev, 0.0, 0.0, &mut st);
+        // Press, move, then the loss says the pointer is gone, and the move after is a plain hover far away.
+        assert_eq!(s.iter().map(|s| (s.in_range, s.buttons)).collect::<Vec<_>>(), vec![(true, 0), (true, 1), (true, 1), (false, 1), (true, 0)]);
+        // With no button held, a lost focus says nothing at all.
+        let s = samples(&[egui::Event::WindowFocused(false)], 0.0, 0.0, &mut st);
+        assert!(s.is_empty());
+    }
+
+    #[test]
+    fn a_pointer_that_left_with_a_button_held_does_not_come_back_pressed() {
+        let mut st = MouseState::default();
+        let s = samples(&[button(1.0, 1.0, egui::PointerButton::Primary, true), egui::Event::PointerGone, moved(300.0, 300.0)], 0.0, 0.0, &mut st);
+        assert_eq!(s.last().map(|s| s.buttons), Some(0));
     }
 
     #[test]

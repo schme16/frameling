@@ -61,11 +61,13 @@ pub struct ToolOptionsPanel {
     marks: Option<crate::app::marks::Shared>,
     /// The Artboard tool's fields and buttons (the Artboards panel's own, so they edit the same way).
     boards: Option<crate::app::boards::panel::ArtboardsPanel>,
+    /// The brush and pencil previews, kept until the brush or the colour changes.
+    previews: crate::app::brushes::samples::Cache,
 }
 
 impl ToolOptionsPanel {
     pub fn new(state: Rc<RefCell<ToolState>>, choices: Choices) -> ToolOptionsPanel {
-        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None, marks: None, boards: None }
+        ToolOptionsPanel { state, choices, height: 420.0, rig: None, tiles: None, pixel_ui: Default::default(), view: None, in_text_panel: false, library: None, marks: None, boards: None, previews: Default::default() }
     }
 
     /// The text fields of the options for the Text panel in the dock (`app/draw/text_panel.rs`).
@@ -233,7 +235,8 @@ impl ToolOptionsPanel {
     #[allow(clippy::too_many_arguments)]
     fn brush(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, w: f64, h: f64, brush: &fl_format::types::BrushSettings, color: &str, edit: &mut Option<BrushEdit>) {
         let range = t::brush_range(w, h, 1.0);
-        preview::show(ui, s, brush.size, brush.thinning, color);
+        let sheet = self.library.as_ref().map_or(fl_dab::paper::PaperKind::Fine, |l| l.sheet_paper());
+        preview::show(ui, s, brush, color, &mut self.previews, sheet);
         ui.add_space(GAP);
         controls::head(ui, s, "Brush", None);
         ui.add_space(4.0);
@@ -343,8 +346,11 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_settings(|t| t.pencil_clean = i == 1);
         }
         ui.add_space(GAP);
-        preview::show(ui, s, size, 0.0, color);
-        ui.add_space(GAP);
+        if !clean {
+            let sheet = self.library.as_ref().map_or(fl_dab::paper::PaperKind::Fine, |l| l.sheet_paper());
+            preview::show(ui, s, &crate::app::draw::pencil_brush(size), color, &mut self.previews, sheet);
+            ui.add_space(GAP);
+        }
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max).step(0.5);
         let o = slider(ui, s, "tool-pencil-size", "Thickness", size, &spec, &format!("{}px", fmt(size)), true);
         if let Some(v) = o.value {

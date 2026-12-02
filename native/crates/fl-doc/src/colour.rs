@@ -323,6 +323,20 @@ pub fn active_colour(ui: &UiState) -> Option<String> {
     if ui.active_well == "fill" { ui.fill_color.clone() } else if ui.stroke_on { Some(ui.color.clone()) } else { None }
 }
 
+/// The box a tool paints with (`wellForTool`): the bucket pours the fill, line tools draw with the stroke, so picking one brings its box to the front and a
+/// swatch click then changes the colour about to be painted with. The other tools leave the boxes alone, and so does every tool in the Pixel workspace,
+/// where the two boxes are Paint and Back.
+pub fn well_for_tool(tool: &str, paint_wells: bool) -> Option<&'static str> {
+    if paint_wells {
+        return None;
+    }
+    match tool {
+        "fill" => Some("fill"),
+        "brush" | "pencil" | "line" | "shade" | "dither" => Some("stroke"),
+        _ => None,
+    }
+}
+
 /// The fill and outline shapes use (None is none).
 pub fn shape_colours(ui: &UiState) -> (Option<String>, Option<String>) {
     (ui.fill_color.clone(), if ui.stroke_on { Some(ui.color.clone()) } else { None })
