@@ -5,6 +5,10 @@ use fl_format::load::load_file;
 use fl_format::packed;
 use fl_format::save::{files_to_save, SaveOptions};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+// Both tests touch the shared opened-drawing cache, so they take turns.
+static CACHE: Mutex<()> = Mutex::new(());
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(dir) else { return };
@@ -20,6 +24,7 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn every_golden_file_reads_and_saves_the_same_packed() {
+    let _turn = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = Vec::new();
     files(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens"), &mut all);
     assert!(all.len() > 100, "found the golden files ({})", all.len());
@@ -56,6 +61,7 @@ fn every_golden_file_reads_and_saves_the_same_packed() {
 /// done) saves to the same bytes packed or not, and `resolve_once` hands back the drawing without keeping it.
 #[test]
 fn a_big_document_saves_the_same_packed_and_resolve_once_keeps_nothing() {
+    let _turn = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     use serde_json::json;
     let mut drawings = serde_json::Map::new();
     let mut cels = Vec::new();

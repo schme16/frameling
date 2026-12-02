@@ -376,7 +376,7 @@ describe('the real Procreate brushes', () => {
     expect(d.picture!.w).toBeGreaterThan(d.picture!.h * 2);
     // Measured off Procreate's picture, down the middle column of ten because most columns cut a turned stitch on the
     // slant. A stitch read off the picture by hand is 34 pixels long.
-    expect(d.size).toBe(38);
+    expect(d.size).toBe(39);
     // 0.551 of the whole picture is nearly one stitch length (0.54 of the picture), so the stitches sit end to end with a gap.
     expect(d.spacing).toBeGreaterThan(0.9);
     expect(d.spacing).toBeLessThan(1.1);
@@ -473,12 +473,12 @@ describe('settings, built to the layout', () => {
     expect(alpha).toBeLessThan(0.3);
   });
 
-  it('a big tip keeps up to 256 pixels across, so scratches and bristles survive', () => {
-    const d = one(brush({}, { 'Shape.png': discPng(512, 255, 0) })).dab;
+  it('a big tip keeps up to 512 pixels across, so scratches and bristles survive', () => {
+    const d = one(brush({}, { 'Shape.png': discPng(1024, 255, 0) })).dab;
     expect(d.picture!.soft).toBe(true);
     expect(Math.max(d.picture!.w, d.picture!.h)).toBeGreaterThan(64);
-    expect(Math.max(d.picture!.w, d.picture!.h)).toBeLessThanOrEqual(256);
-    expect(Math.max(d.picture!.w, d.picture!.h)).toBeGreaterThan(128);
+    expect(Math.max(d.picture!.w, d.picture!.h)).toBeLessThanOrEqual(512);
+    expect(Math.max(d.picture!.w, d.picture!.h)).toBeGreaterThan(256);
   });
 
   it('a shape that is all see-through has nothing to paint with, so it is refused', () => {
@@ -657,6 +657,13 @@ describe('settings, built to the layout', () => {
     // No taper, or one that thins nothing, is no taper.
     expect(one(brush({})).dab.taper).toBeUndefined();
     expect(one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 0 })).dab.taper).toBeUndefined();
+  });
+
+  it('a newer file with both tapers stacks them, as its picture shows; an older one, or one with one taper, does not', () => {
+    const both = { pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 1, pencilTaperOpacity: 1 };
+    expect(one(brush({ taperVersion: 1, ...both })).dab.taper!.stack).toBe(true);
+    expect(one(brush({ taperVersion: 0, ...both })).dab.taper!.stack).toBeUndefined();
+    expect(one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 1, pencilTaperOpacity: 1 })).dab.taper!.stack).toBeUndefined();
   });
 
   it('what has no equivalent is named, only when the brush really uses it', () => {
@@ -1241,8 +1248,8 @@ describe('a damaged or hostile Procreate file is refused in plain words, and not
 describe('a faint haze round a tip (the soft cloud of Velvet int)', () => {
   const settings = { paintSize: 0.3, shapeScatter: 1, shapeCount: 0, plotSpacing: 0.05 };
   it('is kept on a wide brush, and the size comes down by how much further out the tip now reaches', () => {
-    const wide = one(brush(settings, { 'Shape.png': hazyPng(512), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
-    const core = one(brush(settings, { 'Shape.png': hazyPng(512), 'QuickLook/Thumbnail.png': strokePng(600, 200, 30) })).dab;
+    const wide = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
+    const core = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 30) })).dab;
     // The haze is in the tip: it is a lot bigger than the core alone (a thin brush keeps the core only, below).
     expect(wide.picture!.w).toBeGreaterThan(core.picture!.w * 2);
     // A tip that turns at random sweeps its reach, so the same cloud in the picture needs a smaller brush.
@@ -1251,15 +1258,15 @@ describe('a faint haze round a tip (the soft cloud of Velvet int)', () => {
   });
 
   it('is left out on a thin brush (under a pixel wide there) and on a tip with no haze', () => {
-    const thin = one(brush(settings, { 'Shape.png': hazyPng(512), 'QuickLook/Thumbnail.png': strokePng(600, 200, 20) })).dab;
-    const wide = one(brush(settings, { 'Shape.png': hazyPng(512), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
+    const thin = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 20) })).dab;
+    const wide = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
     expect(thin.picture!.w).toBeLessThan(wide.picture!.w);
     const disc = one(brush(settings, { 'Shape.png': discPng(128, 255, 0), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
     expect(disc.size).toBe(80);
   });
 
   it('does not shrink a tip that does not turn', () => {
-    const still = one(brush({ ...settings, shapeScatter: 0 }, { 'Shape.png': hazyPng(512), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
+    const still = one(brush({ ...settings, shapeScatter: 0 }, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
     expect(still.size).toBe(80);
   });
 });

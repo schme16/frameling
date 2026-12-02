@@ -173,6 +173,9 @@ impl DabBrush {
             if t.pressure != 0.0 {
                 q.insert("pressure".into(), n(t.pressure));
             }
+            if t.stack {
+                q.insert("stack".into(), json!(true));
+            }
             o.insert("taper".into(), Value::Object(q));
         }
         if self.sharp {

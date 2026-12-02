@@ -1041,6 +1041,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         if t_pressure > 0.02 {
             taper["pressure"] = json!(t_pressure);
         }
+        // A newer file's two tapers are both in its picture of the stroke, multiplied (see `Taper.stack` in src/dab/maths.ts).
+        if t_start > 0.01 && t_end > 0.01 && s.num("taperVersion", 0.0) >= 1.0 {
+            taper["stack"] = json!(true);
+        }
         raw.insert("taper".into(), taper);
         changed.push("Its taper came across: the line thins to a point at each end. The end is drawn when you lift the pen. How long a taper is was measured off Procreate's own pictures, at the size the brush came in at.".into());
         if t_fade > 0.01 {

@@ -757,9 +757,10 @@ impl<S: Surface> DabStroke<S> {
         }
         let dabs = std::mem::take(&mut self.tail_dabs);
         let total = dabs[dabs.len() - 1].at;
-        // A line shorter than its two tapers shares itself between them, so a quick flick is still a line and not a dot.
+        // A line shorter than its two tapers shares itself between them, so a quick flick is still a line and not a dot. A stacked
+        // taper (Procreate's) thins the whole last stretch instead, on top of the start taper (see `Taper.stack` in src/dab/maths.ts).
         let start_len = tp.start * self.p.brush.size;
-        let len = self.tail_len.min(if start_len > 0.0 { (total * self.tail_len) / (self.tail_len + start_len) } else { total });
+        let len = self.tail_len.min(if start_len > 0.0 && !tp.stack { (total * self.tail_len) / (self.tail_len + start_len) } else { total });
         if len <= 0.0 {
             return;
         }

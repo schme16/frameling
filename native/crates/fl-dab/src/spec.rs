@@ -32,6 +32,8 @@ pub struct Taper {
     pub fade: f64,
     /// How much the pen's pressure is let down along the taper as well: the width is multiplied by `1 - pressure + pressure * (how far along) ^ shape`.
     pub pressure: f64,
+    /// The end taper thins the whole of its last stretch on top of the start taper, even on a line shorter than both (see `Taper.stack` in src/dab/maths.ts).
+    pub stack: bool,
 }
 
 pub const TAPER_MAX: f64 = 60.0;
@@ -43,7 +45,7 @@ pub fn clean_taper(raw: Option<&Value>) -> Option<Taper> {
         Some(v) if v.is_finite() => js_round(v.min(hi).max(0.0) * 1000.0) / 1000.0,
         _ => d,
     };
-    let mut t = Taper { start: n("start", TAPER_MAX, 0.0), end: n("end", TAPER_MAX, 0.0), size: n("size", 1.0, 1.0), opacity: n("opacity", 1.0, 0.0), start_opacity: None, shape: 1.0, fade: 1.0, pressure: 0.0 };
+    let mut t = Taper { start: n("start", TAPER_MAX, 0.0), end: n("end", TAPER_MAX, 0.0), size: n("size", 1.0, 1.0), opacity: n("opacity", 1.0, 0.0), start_opacity: None, shape: 1.0, fade: 1.0, pressure: 0.0, stack: r.get("stack").and_then(Value::as_bool) == Some(true) };
     t.pressure = n("pressure", 1.0, 0.0);
     if let Some(v) = r.get("shape").and_then(Value::as_f64).filter(|v| v.is_finite()) {
         t.shape = js_round(v.min(4.0).max(0.05) * 1000.0) / 1000.0;

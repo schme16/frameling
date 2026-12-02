@@ -38,6 +38,8 @@ pub struct Pt {
 
 enum Tip {
     Shape { square: bool, inv_rho: f64, gain: f64, w: f64, inner: f64, inner2: f64, r: f64, r2: f64 },
+    /// A hard smooth round or square tip with the edge of a pixel grid: the share of each pixel the shape covers.
+    Hard { square: bool, inv_rho: f64, gain: f64, r: f64, r_in: f64, r_in2: f64, r_out: f64, r_out2: f64 },
     Picture { pic: Arc<Picture>, level: usize, sharp: bool, inv: f64, inv_rho: f64, hw: f64, hh: f64 },
 }
 
@@ -56,6 +58,9 @@ pub struct Sampler {
     /// True for a round or square tip whose edge is only the anti-aliasing ramp (a hard brush): see `touch` in stroke.rs.
     pub hard_edge: bool,
 }
+
+/// How far past the outline a pixel can still be partly covered (half a pixel's diagonal).
+const AA_HALF: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// Makes the sampler for one dab. `crisp` keeps the edge sharp (a pixel is in or out); otherwise the edge is at least about a pixel wide.
 pub fn sampler_for(b: &DabBrush, size: f64, angle: f64, crisp: bool) -> Sampler {
@@ -93,7 +98,21 @@ pub fn sampler_for(b: &DabBrush, size: f64, angle: f64, crisp: bool) -> Sampler 
     let square = b.tip == TipShape::Square;
     let reach = if square { crate::hypot(r, r * rho) } else { r };
     let across = js_round(size);
-    Sampler { tip: Tip::Shape { square, inv_rho: 1.0 / rho, gain, w, inner, inner2, r, r2: r * r }, cos, sin, cell: [0; 4], reach, across_x: across, across_y: across, hard_edge: !crisp && !thin && w <= MIN_SMOOTH_EDGE }
+    let hard_edge = !crisp && !thin && w <= MIN_SMOOTH_EDGE;
+    if hard_edge {
+        let (r_in, r_out) = (r - AA_HALF, r + AA_HALF);
+        return Sampler {
+            tip: Tip::Hard { square, inv_rho: 1.0 / rho, gain, r, r_in, r_in2: r_in * r_in, r_out, r_out2: r_out * r_out },
+            cos,
+            sin,
+            cell: [0; 4],
+            reach: reach + AA_HALF,
+            across_x: across,
+            across_y: across,
+            hard_edge,
+        };
+    }
+    Sampler { tip: Tip::Shape { square, inv_rho: 1.0 / rho, gain, w, inner, inner2, r, r2: r * r }, cos, sin, cell: [0; 4], reach, across_x: across, across_y: across, hard_edge }
 }
 
 impl Sampler {
@@ -126,6 +145,41 @@ impl Sampler {
                     return *gain;
                 }
                 fall(d2.sqrt()) * gain
+            }
+            Tip::Hard { square, inv_rho, gain, r, r_in, r_in2, r_out, r_out2 } => {
+                let v = (-dx * self.sin + dy * self.cos) * inv_rho;
+                let (d, gx, gy);
+                if *square {
+                    let (au, av) = (u.abs(), v.abs());
+                    d = if au > av { au } else { av };
+                    if d >= *r_out {
+                        return 0.0;
+                    }
+                    if d <= *r_in {
+                        return *gain;
+                    }
+                    if au > av {
+                        gx = self.cos;
+                        gy = self.sin;
+                    } else {
+                        gx = -self.sin * inv_rho;
+                        gy = self.cos * inv_rho;
+                    }
+                } else {
+                    let d2 = u * u + v * v;
+                    if d2 >= *r_out2 {
+                        return 0.0;
+                    }
+                    if d2 <= *r_in2 {
+                        return *gain;
+                    }
+                    d = d2.sqrt();
+                    let (a, b) = (u / d, v / d);
+                    gx = a * self.cos - b * self.sin * inv_rho;
+                    gy = a * self.sin + b * self.cos * inv_rho;
+                }
+                let c = 0.5 + (r - d) / (gx.abs() + gy.abs());
+                if c >= 1.0 { *gain } else if c <= 0.0 { 0.0 } else { c * gain }
             }
             Tip::Picture { pic, level, sharp, inv, inv_rho, hw, hh } => {
                 let v = -dx * self.sin + dy * self.cos;

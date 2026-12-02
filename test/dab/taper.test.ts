@@ -155,6 +155,23 @@ describe('taper: the line', () => {
     expect(width(px, 97)).toBeLessThan(width(px, 70));
   });
 
+  it('a stacked taper (Procreate\'s) multiplies the two ramps on a short line, so its middle is thinner than the shared line\'s', () => {
+    const shared = draw({ taper }, 100);
+    const stacked = draw({ taper: { ...taper, stack: true } }, 100);
+    expect(width(stacked, 70)).toBeLessThan(width(shared, 70));
+    expect(width(stacked, 70)).toBeGreaterThan(0);
+    // A long line, longer than both tapers, is the same either way.
+    expect(Array.from(draw({ taper: { ...taper, stack: true } }, 360))).toEqual(Array.from(draw({ taper }, 360)));
+    // Only the end taper's tail moved: the start of the line is as it was.
+    expect(width(stacked, 44)).toBe(width(shared, 44));
+  });
+
+  it('stack is kept when a taper is read back, and left out otherwise', () => {
+    expect(cleanTaper({ ...taper, stack: true })).toEqual({ ...taper, stack: true });
+    expect(cleanTaper({ ...taper, stack: false })).toEqual(taper);
+    expect(sameTaper(taper, { ...taper, stack: true })).toBe(false);
+  });
+
   it('a wet brush comes to a point as well (Dry Ink v2 is wet and tapers), and its tail keeps the ink colour over a coloured sheet', () => {
     const under = new Uint8ClampedArray(W * H * 4);
     for (let i = 0; i < W * H; i++) under.set([200, 120, 40, 255], i * 4);

@@ -719,6 +719,8 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       ...(Math.abs(tPower - 1) > 0.01 ? { shape: tPower } : {}),
       ...(tFade > 0.01 ? { fade: TAPER_FADE_POWER } : {}),
       ...(tPressure > 0.02 ? { pressure: tPressure } : {}),
+      // A newer file's two tapers are both in its picture of the stroke, multiplied (see `Taper.stack`).
+      ...(tStart > 0.01 && tEnd > 0.01 && s.num('taperVersion', 0) >= 1 ? { stack: true } : {}),
     };
     changed.push("Its taper came across: the line thins to a point at each end. The end is drawn when you lift the pen. How long a taper is was measured off Procreate's own pictures, at the size the brush came in at.");
     if (tFade > 0.01) changed.push(`Its taper also fades the line toward its tip (${pct(tFade)}), as Procreate's pictures of brushes like it do. How strongly was measured on only a few brushes.`);
