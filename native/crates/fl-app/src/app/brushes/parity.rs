@@ -88,7 +88,9 @@ fn the_ones_listed_as_translating_fine_lose_nothing() {
 #[test]
 fn one_list_serves_both_kinds_of_layer_with_every_pair_once() {
     let g = golden();
+    // The Basic tips group is the native picker's own (the old Tip menu's rows in the one list), so today's list doesn't have it.
     let (listed, _) = starters_list();
+    let listed: Vec<super::Listed> = listed.into_iter().filter(|b| b.group != super::BASIC_TIPS_GROUP).collect();
     let same: Vec<(String, String)> = g["pairs"].as_array().unwrap().iter().filter(|p| p[2] == "same").map(|p| (p[0].as_str().unwrap().into(), p[1].as_str().unwrap().into())).collect();
     let (vec_ids, px_ids) = (ids(&g, "vectorIds"), ids(&g, "pixelIds"));
     assert_eq!(listed.len(), vec_ids.len() + px_ids.len() - same.len());

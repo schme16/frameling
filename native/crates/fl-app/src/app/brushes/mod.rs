@@ -127,10 +127,31 @@ fn starters_list() -> (Vec<Listed>, Vec<String>) {
         }
         out.push(Listed { id: p.id.clone(), name: p.name.clone(), group: p.group.clone(), builtin: true, vector: None, pixel: Some(Half::Starter(p.id.clone())) });
     }
+    // The tips on their own, a plain line first: the same ready-made line each tip gives, in the one list instead of a second choice.
+    for (id, name, brush) in basic_tips() {
+        out.push(Listed { id, name, group: BASIC_TIPS_GROUP.into(), builtin: true, vector: Some(brush), pixel: None });
+    }
     // The names every starter has, merged away or not: yours can't take them.
     let mut names: Vec<String> = v["starters"].as_array().into_iter().flatten().filter_map(|s| s["name"].as_str().map(String::from)).collect();
     names.extend(px.list.iter().map(|p| p.name.clone()));
+    names.extend(out.iter().filter(|p| p.group == BASIC_TIPS_GROUP).map(|p| p.name.clone()));
     (out, names)
+}
+
+/// The group the plain tips sit in, last in the picker.
+pub const BASIC_TIPS_GROUP: &str = "Basic tips";
+
+/// A plain line, and one brush for each tip with the tip's usual settings: (id, name, brush).
+pub fn basic_tips() -> Vec<(String, String, Value)> {
+    let plain = serde_json::to_value(fl_doc::store::default_brush()).unwrap_or(Value::Null);
+    let mut out = vec![("tip:plain".to_string(), "Plain line".to_string(), plain.clone())];
+    for t in fl_geom::tip::TIPS.iter() {
+        let kind = <fl_format::types::TipKind as std::str::FromStr>::from_str(t.id).unwrap_or_else(|e| match e {});
+        let mut b = plain.clone();
+        b["tip"] = serde_json::to_value(fl_geom::tip::default_tip(&kind)).unwrap_or(Value::Null);
+        out.push((format!("tip:{}", t.id), format!("{} tip", t.label), b));
+    }
+    out
 }
 
 /// The groups the vector starters sit in, in their own order.
@@ -834,11 +855,6 @@ impl Library {
         self.set_ui_brush(&b);
     }
 
-    /// The kind of tip the brush in use has, or none for a plain line.
-    pub fn tip_kind(&self) -> Option<String> {
-        self.ui_brush()["tip"]["kind"].as_str().map(String::from)
-    }
-
     pub fn step_tip(&self, by: i64) {
         let order: Vec<Option<&str>> = std::iter::once(None).chain(fl_geom::tip::TIPS.iter().map(|t| Some(t.id))).collect();
         let now = self.ui_brush()["tip"]["kind"].as_str().map(String::from);
@@ -914,5 +930,39 @@ fn own_listed(p: &Value) -> Listed {
         builtin: false,
         vector: (tool == "brush").then(|| p["brush"].clone()),
         pixel: if tool == "pixel" { Some(Half::Spec(p["pixel"].clone())) } else { pair.map(Half::Spec) },
+    }
+}
+
+#[cfg(test)]
+mod basic_tip_tests {
+    use super::*;
+
+    #[test]
+    fn every_tip_has_its_own_brush_in_the_one_list_and_a_plain_line_leads() {
+        let tips = basic_tips();
+        assert_eq!(tips.len(), fl_geom::tip::TIPS.len() + 1);
+        assert_eq!(tips[0].0, "tip:plain");
+        assert!(tips[0].2.get("tip").is_none_or(Value::is_null));
+        for (t, (id, name, brush)) in fl_geom::tip::TIPS.iter().zip(tips.iter().skip(1)) {
+            assert_eq!(id, &format!("tip:{}", t.id));
+            assert_eq!(brush["tip"]["kind"].as_str(), Some(t.id), "{name} draws with its own tip");
+        }
+        let mut ids: Vec<&String> = tips.iter().map(|t| &t.0).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), tips.len());
+    }
+
+    #[test]
+    fn the_tips_are_listed_in_the_basic_tips_group_and_their_names_are_taken() {
+        let (list, names) = starters_list();
+        let basic: Vec<&Listed> = list.iter().filter(|p| p.group == BASIC_TIPS_GROUP).collect();
+        assert_eq!(basic.len(), fl_geom::tip::TIPS.len() + 1);
+        assert!(basic.iter().all(|p| p.builtin && p.vector.is_some() && p.pixel.is_none()));
+        assert!(names.iter().any(|n| n == "Chalk tip"));
+        // No starter shares a name with one of them, so a search finds each one once.
+        for p in &basic {
+            assert_eq!(list.iter().filter(|q| q.name == p.name).count(), 1, "{} is named once", p.name);
+        }
     }
 }

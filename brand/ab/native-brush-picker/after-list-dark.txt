@@ -1,0 +1,1 @@
+After: clicking the preview drops the same brush list as before, Soft pastel lit.

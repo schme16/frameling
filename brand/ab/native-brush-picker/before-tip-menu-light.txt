@@ -1,0 +1,1 @@
+Before: the second dropdown, Tip, with its plain-text list (Plain, Chalk, Charcoal...) that changes the brush underneath.

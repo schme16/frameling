@@ -1,0 +1,1 @@
+Before: a pixel layer's Brush options, the sample line and a Round 6 select under it.

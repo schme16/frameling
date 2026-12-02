@@ -77,9 +77,13 @@ impl ToolOptionsPanel {
         };
         let crisp = self.choices.current_choice("soft.edge").as_deref().unwrap_or("crisp") == "crisp";
         if let Some(lib) = self.library.clone() {
-            controls::head(ui, s, "Brush", None);
-            ui.add_space(4.0);
-            crate::app::brushes::picker::button(&lib, ui, cx, s);
+            let ink = {
+                let colour = cx.store.borrow().ui().color.clone();
+                super::preview::ink_of(&colour, s.pal.panel_2, s.pal.text)
+            };
+            let lb = lib.clone();
+            let mut paint = |ui: &Ui, r: egui::Rect| crate::app::brushes::picker::pixel_paint(&lb, ui, ink, r);
+            crate::app::brushes::picker::preview_button(&lib, ui, cx, s, &mut paint);
             crate::app::brushes::picker::kept_note(&lib, ui, s);
             crate::app::brushes::picker::actions(&lib, ui, s);
             ui.add_space(GAP);

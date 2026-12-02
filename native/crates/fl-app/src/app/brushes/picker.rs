@@ -7,7 +7,6 @@ use super::samples;
 use super::{Library, Listed, Side};
 use crate::app::controls::{self, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
-use crate::app::shell::menu_ui::{self, Node};
 use crate::app::shell::theme::font;
 use crate::app::shell::tip::TipExt;
 use crate::app::shell::widgets::{layout, layout_fit, select_height};
@@ -19,8 +18,6 @@ use std::rc::Rc;
 pub struct State {
     /// Where the picker button is, when the list is open.
     pub open: Option<Rect>,
-    /// The tip's list, when it is open.
-    pub tip: Option<(Rect, menu_ui::State)>,
     /// A command asked for the picker: it opens the next time the button is drawn.
     /// How many more frames to keep asking (the options may not be on screen the first frame).
     pub wanted: u8,
@@ -121,14 +118,40 @@ pub fn search(all: &[Listed], query: &str) -> Vec<Listed> {
     in_name
 }
 
-/// The brush button: which brush is in use, and the list when it is open. Returns true when a brush was picked.
-pub fn button(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) -> bool {
+/// How tall the stroke is in the preview that doubles as the picker button.
+pub const PREVIEW_H: f32 = 64.0;
+/// The strip under the stroke that names the brush.
+const NAME_H: f32 = 28.0;
+
+/// Draws the brush's stroke into a rectangle of the button's own box.
+pub type Paint<'a> = &'a mut dyn FnMut(&Ui, Rect);
+
+/// The brush button, as a preview: which brush is in use, and the list when it is open (true when a brush was picked). The brush's own stroke drawn in a box with its name in a strip underneath, and clicking anywhere on it drops the
+/// list. This is the one brush control on a panel: there is no second choice for the tip.
+pub fn preview_button(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, paint: Paint<'_>) -> bool {
+    button_with(lib_, ui, cx, s, Some(paint))
+}
+
+/// The stroke of the pixel brush in use, for a panel that has no picture of it of its own (soft paint, chalk and charcoal).
+pub fn pixel_paint(lib_: &Rc<Library>, ui: &Ui, ink: [u8; 3], rect: Rect) {
+    let ppp = ui.ctx().pixels_per_point();
+    let spec = lib_.current_spec();
+    let (pw, ph) = ((rect.width() * ppp).round().max(1.0) as u32, (rect.height() * ppp).round().max(1.0) as u32);
+    let sheet = lib_.sheet_paper();
+    let key = samples::key_of("pv", &spec, pw, ph, ink, &format!("{sheet:?}"));
+    let id = lib_.samples.borrow_mut().texture(ui.ctx(), key, || samples::pixel_stroke(&spec, pw, ph, ink, sheet), true);
+    ui.painter().with_clip_rect(rect).image(id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+}
+
+fn button_with(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, mut paint: Option<Paint<'_>>) -> bool {
     let side = lib_.side();
     let (lit, changed) = lib_.state(side);
     let current = lit.as_deref().and_then(|id| lib_.find(id)).map(|p| p.name).unwrap_or_else(|| "Your own brush".to_string());
     let current = if changed { format!("{current} (changed)") } else { current };
     let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, select_height(s.look)), Sense::click());
+    let name_h = if paint.is_some() { NAME_H } else { select_height(s.look) };
+    let h = if paint.is_some() { PREVIEW_H + name_h } else { name_h };
+    let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
     crate::app::shell::pointer::hand(&resp);
     let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
     let wanted = {
@@ -138,15 +161,23 @@ pub fn button(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) ->
         w
     };
     let open = lib_.picker.borrow().open.is_some();
-    let p = ui.painter();
+    let p = ui.painter().clone();
     p.rect_filled(r, rad, s.pal.panel_2);
-    p.rect_stroke(r, rad, Stroke::new(1.0, if open || resp.hovered() { s.pal.accent } else { s.pal.line }), StrokeKind::Inside);
-    let g = layout(p, &current, font(s.look, 400, s.look.metrics().fs), s.pal.text);
-    p.galley(pos2(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-    let c = pos2(r.right() - 14.0, r.center().y);
+    let strip = Rect::from_min_max(pos2(r.left(), r.bottom() - name_h), r.max);
+    if let Some(paint) = paint.as_mut() {
+        let area = Rect::from_min_max(r.min, pos2(r.right(), strip.top()));
+        if ui.is_rect_visible(r) {
+            paint(ui, area);
+        }
+        p.line_segment([pos2(r.left() + 1.0, strip.top()), pos2(r.right() - 1.0, strip.top())], Stroke::new(1.0, s.pal.line_soft));
+    }
+    p.rect_stroke(r, rad, Stroke::new(1.0, if open || resp.hovered() { s.pal.accent } else if paint.is_some() { s.pal.line_soft } else { s.pal.line }), StrokeKind::Inside);
+    let g = layout_fit(&p, &current, font(s.look, if paint.is_some() { 600 } else { 400 }, s.look.metrics().fs), s.pal.text, strip.width() - 44.0, false);
+    p.galley(pos2(strip.left() + 14.0, strip.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    let c = pos2(strip.right() - 14.0, strip.center().y);
     p.add(egui::Shape::convex_polygon(vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 3.0)], s.pal.muted, Stroke::NONE));
     let clicked = resp.clicked();
-    resp.tip("Pick one of the ready-made brushes, or one you saved. Change any slider below and it becomes your own.");
+    resp.tip("Click to choose a brush: the line it draws is shown here. Pick a ready-made one or one you saved. Change any slider below and it becomes your own.");
     if wanted {
         // Asked for by a command: bring the button into view, since the options may sit scrolled away.
         ui.scroll_to_rect(r, Some(egui::Align::Center));
@@ -563,41 +594,6 @@ pub fn actions(lib_: &Rc<Library>, ui: &mut Ui, s: Skin) {
             }
         }
     });
-}
-
-/// The tip: a select that says which tip the brush draws with, and drops the list of them (plain, chalk, charcoal...).
-pub fn tip_button(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
-    let now = lib_.tip_kind();
-    let label = now.as_deref().and_then(|k| fl_geom::tip::TIPS.iter().find(|t| t.id == k)).map_or("Plain", |t| t.label);
-    let w = ui.available_width();
-    let (r, resp) = ui.allocate_exact_size(vec2(w, select_height(s.look)), Sense::click());
-    crate::app::shell::pointer::hand(&resp);
-    let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
-    let open = lib_.picker.borrow().tip.is_some();
-    let p = ui.painter();
-    p.rect_filled(r, rad, s.pal.panel_2);
-    p.rect_stroke(r, rad, Stroke::new(1.0, if open || resp.hovered() { s.pal.accent } else { s.pal.line }), StrokeKind::Inside);
-    let g = layout(p, &format!("Tip: {label}"), font(s.look, 400, s.look.metrics().fs), s.pal.text);
-    p.galley(pos2(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-    let c = pos2(r.right() - 14.0, r.center().y);
-    p.add(egui::Shape::convex_polygon(vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 3.0)], s.pal.muted, Stroke::NONE));
-    let clicked = resp.clicked();
-    resp.tip("What the line is made of: a smooth solid line, chalk, charcoal, watercolour, a stamp, a pen nib, your own drawing, or bristles.");
-    if clicked {
-        lib_.picker.borrow_mut().tip = if open { None } else { Some((r, menu_ui::State { open: Some(0), ..Default::default() })) };
-    }
-    let Some((anchor, mut st)) = lib_.picker.borrow_mut().tip.take() else { return };
-    let mut nodes = vec![Node::Command { id: "plain".into(), label: "Plain".into(), caps: vec![], enabled: true, checked: now.is_none(), why: None }];
-    nodes.extend(fl_geom::tip::TIPS.iter().map(|t| Node::Command { id: t.id.into(), label: t.label.into(), caps: vec![], enabled: true, checked: now.as_deref() == Some(t.id), why: None }));
-    let look = cx.look;
-    let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &nodes, &cx.pal, look, cx.shell.icons_mut(), &[anchor]);
-    if let Some(id) = res.run {
-        lib_.set_tip_kind(if id == "plain" { None } else { Some(id.as_str()) });
-        return;
-    }
-    if st.open.is_some() {
-        lib_.picker.borrow_mut().tip = Some((anchor, st));
-    }
 }
 
 #[allow(dead_code)]

@@ -1,0 +1,1 @@
+After: the preview is the dropdown, with the brush name on a strip under the stroke. No Brush select and no Tip select.
