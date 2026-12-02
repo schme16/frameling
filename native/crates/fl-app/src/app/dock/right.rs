@@ -22,6 +22,8 @@ use crate::app::shell::widgets::{themed_scroll, with_alpha};
 
 /// How wide the labelled rail on the far right is.
 pub const RAIL_W: f32 = 68.0;
+/// How tall a group's heading row is (its icon, name, help and close).
+const HEAD_H: f32 = 40.0;
 const PROPS: &str = "__properties";
 /// The Colours section (`COLOURS` in `propsOrder.ts`), which leads Properties.
 const COLOURS: &str = "colors";
@@ -77,13 +79,22 @@ impl Dock {
     /// One group's content: Properties, or its front panel under a heading with help and close.
     #[allow(clippy::too_many_arguments)]
     fn right_body(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, layout: &Layout, plan: &RightGroupPlan, rect: Rect, count: usize) {
-        let pal = &skin.pal;
-        // The whole group is a place a drop can land on; its edges toward the stack's ends make a new group.
+        // The whole group is a place a drop can land on; its edges toward the stack's ends make a new group. The heading row is not
+        // an edge: it is the group's title bar, so a drop there joins the group, as one on a tab bar does.
         let at = PlaceAt::Zone { zone: Zone::Right, group: if plan.index == 0 { None } else { Some(plan.index) } };
         let o = self.st.cur_origin;
         let area = AreaInfo { at: at.clone(), group: Some(plan.index), groups: Some(count), across: false, rect: to_r(rect.translate(o)), strip_rect: None };
-        self.st.regions.push(Region { rect: rect.translate(o), edge: None, strip: None, area: Some(area), in_float: None });
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD_H));
+        let bar = StripInfo { at: at.clone(), tabs: plan.tabs.clone(), vertical: false, drawn: Vec::new() };
+        self.st.regions.push(Region { rect: rect.translate(o), edge: None, strip: Some((head.translate(o), bar)), area: Some(area), in_float: None });
+        self.right_content(ui, env, skin, layout, plan, rect);
+        // The marks of a carried panel go on last, over the content: the dropdowns and fields would hide them otherwise.
         self.mark_target(ui, skin, Zone::Right, plan.index, rect, rect);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn right_content(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, layout: &Layout, plan: &RightGroupPlan, rect: Rect) {
+        let pal = &skin.pal;
         if plan.on_props {
             self.inspector(ui, env, skin, layout, plan, rect);
             return;
@@ -92,7 +103,7 @@ impl Dock {
         // F1 anywhere over the panel reads its help page.
         crate::app::help::point_at_rect(ui.ctx(), rect, &help_of(env, &id, "panels"));
         // The heading: the panel's icon and name, help, and close.
-        let head = Rect::from_min_size(rect.min, vec2(rect.width(), 40.0));
+        let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD_H));
         let icon = self.icon_of(&id);
         env.shell.icons_mut().paint_at(ui, &icon, pos2(head.left() + 12.0 + 8.0, head.center().y + 1.0), 16.0, pal.text);
         let title = self.title_of(layout, &id);

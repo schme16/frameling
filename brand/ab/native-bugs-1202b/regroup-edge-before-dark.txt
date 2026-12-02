@@ -1,0 +1,1 @@
+Before (dark): the lit half that shows where a new group would go is drawn under the dropdowns, sliders and buttons, which stay bright on top of it.

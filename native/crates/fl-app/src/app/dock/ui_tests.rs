@@ -23,6 +23,8 @@ struct Rig {
     pointer: Pos2,
     times: Vec<Duration>,
     time: f64,
+    /// What the last frame drew, bottom layer first, in paint order.
+    shapes: Vec<egui::epaint::ClippedShape>,
 }
 
 impl Rig {
@@ -33,7 +35,7 @@ impl Rig {
         shell.prefs.right_side = crate::app::prefs::fields::RightSide::Tabs;
         let dock = Dock::new(&shell.registry, None);
         dock.model.borrow_mut().save_due = false;
-        let mut r = Rig { ctx, shell, dock, store: Rc::new(RefCell::new(Store::new(blank_doc()))), pointer: pos2(10.0, 10.0), times: vec![], time: 0.0 };
+        let mut r = Rig { ctx, shell, dock, store: Rc::new(RefCell::new(Store::new(blank_doc()))), pointer: pos2(10.0, 10.0), times: vec![], time: 0.0, shapes: vec![] };
         // Warm up: the fonts and icons are made on the first frames, which is not what a drag is about.
         for _ in 0..4 {
             r.frame(vec![]);
@@ -60,6 +62,7 @@ impl Rig {
             shell.overlays(&ctx);
         });
         let shapes = std::mem::take(&mut out.shapes);
+        self.shapes = shapes.clone();
         let _ = self.ctx.tessellate(shapes, out.pixels_per_point);
         self.times.push(t.elapsed());
         out.textures_delta.clear();
@@ -375,4 +378,81 @@ fn the_arrow_keys_resize_a_splitter_that_has_the_keyboard() {
     assert_eq!(r.layout()[Zone::Right].size, before + 64.0);
     r.key(egui::Key::Enter, Modifiers::NONE);
     assert_eq!(r.layout()[Zone::Right].size, Zone::Right.default_size());
+}
+
+/// The right side in the Properties style, with the Palette taken out into a group of its own under Properties.
+fn right_in_two_groups() -> Rig {
+    let mut r = Rig::new();
+    r.shell.prefs.right_side = crate::app::prefs::fields::RightSide::Inspector;
+    let l = r.layout();
+    assert!(l[Zone::Right].tabs.iter().any(|t| t == "palette"), "the palette is a right side panel");
+    r.dock.model.borrow_mut().place_panel("palette", &DropTarget::Zone { zone: Zone::Right, index: None, group: Some(0), split: Some(Split::After) });
+    for _ in 0..4 {
+        r.frame(vec![]);
+    }
+    assert_eq!(groups_of(&r.layout()[Zone::Right]).len(), 2, "two groups now");
+    r
+}
+
+fn group_rect(r: &Rig, group: usize) -> Rect {
+    r.dock.st.regions.iter().find_map(|x| x.area.as_ref().filter(|a| a.group == Some(group) && matches!(&a.at, PlaceAt::Zone { zone: Zone::Right, .. })).map(|_| x.rect)).expect("a right side group")
+}
+
+#[test]
+fn a_carried_panel_dropped_on_a_groups_heading_joins_it_and_does_not_make_a_new_group() {
+    let mut r = right_in_two_groups();
+    let g1 = group_rect(&r, 1);
+    // On the heading row (its name, help and close): the group's title bar.
+    let on_heading = g1.left_top() + vec2(60.0, 20.0);
+    assert!(matches!(r.dock.target_at(on_heading, None), DropTarget::Zone { zone: Zone::Right, group: Some(1), split: None, .. }), "{:?}", r.dock.target_at(on_heading, None));
+    // Just under it, still toward the group's top edge: that is the edge that makes a new group above.
+    let on_edge = g1.left_top() + vec2(60.0, 50.0);
+    assert!(matches!(r.dock.target_at(on_edge, None), DropTarget::Zone { zone: Zone::Right, group: Some(1), split: Some(Split::Before), .. }), "{:?}", r.dock.target_at(on_edge, None));
+    // And the middle of the group joins as before.
+    let middle = g1.center();
+    assert!(matches!(r.dock.target_at(middle, None), DropTarget::Zone { zone: Zone::Right, group: Some(1), split: None, .. }));
+    // Carrying a section of Properties down onto that heading and letting go leaves one group less.
+    let props = group_rect(&r, 0);
+    r.pointer = props.left_top() + vec2(60.0, 200.0);
+    r.frame(vec![]);
+    r.dock.begin_panel_drag(&r.ctx, "layers", "Layers".into());
+    r.press();
+    r.drag_to(on_heading);
+    r.release();
+    let groups = groups_of(&r.layout()[Zone::Right]);
+    assert_eq!(groups.len(), 2, "joined, no third group");
+    assert!(groups[1].tabs.iter().any(|t| t == "layers"), "it joined the lower group: {groups:?}");
+}
+
+#[test]
+fn the_marks_of_a_carried_panel_are_drawn_over_the_content_of_the_group() {
+    let mut r = right_in_two_groups();
+    let g1 = group_rect(&r, 1);
+    r.pointer = group_rect(&r, 0).left_top() + vec2(60.0, 200.0);
+    r.frame(vec![]);
+    r.dock.begin_panel_drag(&r.ctx, "layers", "Layers".into());
+    r.press();
+    // On the edge toward the top of the lower group: the half it would take is lit.
+    r.drag_to(g1.left_top() + vec2(60.0, 50.0));
+    r.frame(vec![]);
+    let sunny = r.dock.skin(&r.shell).pal.sunny;
+    let lit = crate::app::shell::widgets::with_alpha(sunny, 0.28);
+    let at = r.shapes.iter().rposition(|c| matches!(&c.shape, egui::Shape::Rect(rect) if rect.fill == lit)).expect("the lit half is drawn");
+    let half = match &r.shapes[at].shape {
+        egui::Shape::Rect(rect) => rect.rect,
+        _ => unreachable!(),
+    };
+    assert!(half.height() > 40.0 && half.top() < g1.top() + 2.0, "it is the top half of the lower group: {half:?}");
+    // The words of the group's own content (its name, the palette's name box, buttons) are all drawn before it, so it is lit over
+    // them. Only the carried panel's own label, which floats over everything, comes after.
+    let later: Vec<String> = r.shapes[at + 1..]
+        .iter()
+        .filter(|c| c.shape.visual_bounding_rect().intersects(half.shrink(4.0)))
+        .filter_map(|c| match &c.shape {
+            egui::Shape::Text(t) => Some(t.galley.text().to_string()),
+            _ => None,
+        })
+        .filter(|t| t != "Layers" && !t.starts_with("new group"))
+        .collect();
+    assert!(later.is_empty(), "drawn over the lit half: {later:?}");
 }

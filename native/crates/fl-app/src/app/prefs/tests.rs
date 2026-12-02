@@ -42,6 +42,16 @@ fn as_golden(p: &Prefs) -> Value {
     j
 }
 
+/// The golden is what today's TypeScript wrote in a build with no report key. `betaReports` starts on only in a build made with
+/// one (`KEY_AT_BUILD`), so wherever the saved prefs don't say, the expected value is this build's, whatever the shell had.
+fn for_this_build(expected: &Value, saved: Option<&Value>) -> Value {
+    let mut e = expected.clone();
+    if !saved.and_then(|s| s.get("betaReports")).is_some_and(Value::is_boolean) {
+        e["betaReports"] = json!(crate::app::release::report::KEY_AT_BUILD);
+    }
+    e
+}
+
 /// JSON values equal, with numbers compared as numbers (1 and 1.0 are one).
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
@@ -58,8 +68,9 @@ fn same(a: &Value, b: &Value) -> bool {
 fn defaults_are_the_electron_apps_defaults() {
     let g = load("prefs.json.gz");
     let d = as_golden(&Prefs::default());
-    assert!(same(&d, &g["defaults"]), "defaults differ:\nrust   {d}\ntypescript {}", g["defaults"]);
-    assert!(same(&as_golden(&Prefs::from_json(&Value::Null)), &g["defaults"]));
+    let want = for_this_build(&g["defaults"], None);
+    assert!(same(&d, &want), "defaults differ:\nrust   {d}\ntypescript {want}");
+    assert!(same(&as_golden(&Prefs::from_json(&Value::Null)), &want));
     assert!(same(&g["uiScale"], &json!({ "min": super::fields::UI_SCALE_MIN, "max": super::fields::UI_SCALE_MAX, "step": super::fields::UI_SCALE_STEP })));
     assert!(same(&g["historySteps"], &json!({ "min": super::fields::HISTORY_MIN, "max": super::fields::HISTORY_MAX, "default": super::fields::HISTORY_DEFAULT })));
     assert!(same(&g["outline"], &json!({ "min": super::fields::OUTLINE_MIN, "max": super::fields::OUTLINE_MAX, "default": super::fields::OUTLINE_DEFAULT })));
@@ -75,8 +86,18 @@ fn damaged_saved_prefs_are_repaired_as_the_electron_app_repairs_them() {
     assert!(cases.len() > 800);
     for c in cases {
         let got = as_golden(&Prefs::from_json(&c["in"]));
-        assert!(same(&got, &c["out"]), "saved {}\nrust   {got}\ntypescript {}", c["in"], c["out"]);
+        let want = for_this_build(&c["out"], Some(&c["in"]));
+        assert!(same(&got, &want), "saved {}\nrust   {got}\ntypescript {want}", c["in"]);
     }
+}
+
+#[test]
+fn the_report_switch_starts_as_the_build_says_and_a_saved_answer_wins() {
+    let on = crate::app::release::report::KEY_AT_BUILD;
+    assert_eq!(Prefs::default().beta_reports, on);
+    assert_eq!(Prefs::from_json(&json!({ "betaReports": "maybe" })).beta_reports, on, "damaged: the build's default");
+    assert!(Prefs::from_json(&json!({ "betaReports": true })).beta_reports);
+    assert!(!Prefs::from_json(&json!({ "betaReports": false })).beta_reports);
 }
 
 #[test]
