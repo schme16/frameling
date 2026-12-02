@@ -26,9 +26,9 @@ pub fn cr(r: f32) -> CornerRadius {
 }
 
 /// A dashed outline (the drop target's mark).
-pub fn dashed(ui: &Ui, rect: Rect, stroke: Stroke) {
+pub fn dashed(p: &egui::Painter, rect: Rect, stroke: Stroke) {
     let pts = [rect.left_top(), rect.right_top(), rect.right_bottom(), rect.left_bottom(), rect.left_top()];
-    ui.painter().add(Shape::dashed_line(&pts, stroke, 6.0, 4.0));
+    p.add(Shape::dashed_line(&pts, stroke, 6.0, 4.0));
 }
 
 impl Dock {
@@ -43,6 +43,7 @@ impl Dock {
         // The page behind the zones: the gaps between them are this colour, not the window's own.
         ui.painter().rect_filled(avail, 0.0, skin.pal.bg);
         let gaps = Gaps { gap: skin.m.gap, pad: skin.m.pad, tab_h: skin.m.tab_h, right_rail: if env.shell.prefs.right_side == crate::app::prefs::fields::RightSide::Tabs { 0.0 } else { super::right::RAIL_W } };
+        self.st.one_group_right = env.shell.prefs.right_side != crate::app::prefs::fields::RightSide::Tabs;
         let away = self.shared.away.get();
         // The tool rail docked on a side asks for its room first.
         let docked = match layout.tools.place {
@@ -540,10 +541,12 @@ impl Dock {
         let Some(d) = self.st.drag.as_ref().filter(|d| d.state.kind != DragKind::Tools) else { return };
         let group = if gi == 0 { None } else { Some(gi) };
         let sunny = skin.pal.sunny;
-        dashed(ui, rect.shrink(4.0), Stroke::new(2.0, with_alpha(sunny, 0.8)));
+        // On a layer of its own above everything in the panels, so no dropdown or field can sit over the marks.
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("dock-drop-marks"))).with_clip_rect(rect);
+        dashed(&p, rect.shrink(4.0), Stroke::new(2.0, with_alpha(sunny, 0.8)));
         let over = drop_index_for(d.state.target.as_ref(), &PlaceAt::Zone { zone, group }, 0).is_some();
         if over {
-            ui.painter().rect_stroke(rect.shrink(3.0), cr(2.0), Stroke::new(2.0, sunny), StrokeKind::Inside);
+            p.rect_stroke(rect.shrink(3.0), cr(2.0), Stroke::new(2.0, sunny), StrokeKind::Inside);
         }
         if let Some(s) = split_for(d.state.target.as_ref(), zone, group) {
             let across = zone.horizontal();
@@ -555,8 +558,8 @@ impl Dock {
                 Rect::from_min_max(pos2(rect.left(), rect.center().y), rect.max)
             };
             let _ = body;
-            ui.painter().rect_filled(half, cr(skin.m.radius_small), with_alpha(sunny, 0.28));
-            ui.painter().rect_stroke(half, cr(skin.m.radius_small), Stroke::new(2.0, sunny), StrokeKind::Inside);
+            p.rect_filled(half, cr(skin.m.radius_small), with_alpha(sunny, 0.28));
+            p.rect_stroke(half, cr(skin.m.radius_small), Stroke::new(2.0, sunny), StrokeKind::Inside);
         }
     }
 

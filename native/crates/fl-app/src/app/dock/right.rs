@@ -12,7 +12,7 @@ use egui::epaint::text::{LayoutJob, TextFormat};
 use egui::{Color32, Id, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use super::drag::{AreaInfo, DragKind, PlaceAt, StripInfo, drop_index_for};
-use super::info::{RightGroupPlan, group_word, plan_right};
+use super::info::{RightGroupPlan, plan_right};
 use super::menus::panel_menu;
 use super::model::*;
 use super::ui::{Dock, Env, Region, Skin};
@@ -46,8 +46,14 @@ impl Dock {
         let zone = Zone::Right;
         let z = &layout[zone];
         let collapsed = z.collapsed || folded;
-        let groups = groups_of(z);
-        let input: Vec<(Vec<String>, Option<String>)> = groups.iter().map(|g| (g.tabs.clone(), g.active.clone())).collect();
+        // The right side is one group: Properties with its rail. Panels dropped here join it, and a layout that kept Top and Bottom
+        // groups from before is made one (the Tabs style is the one that has groups).
+        if group_count(z) > 1 {
+            self.model.borrow_mut().join_groups(zone);
+        }
+        let tabs = zone_tabs(z);
+        let active = groups_of(z).into_iter().find_map(|g| g.active.filter(|a| tabs.contains(a)));
+        let input: Vec<(Vec<String>, Option<String>)> = vec![(tabs, active)];
         let plans = plan_right(&self.info, &input, merge, layout.rail_at.as_ref());
         let rail = Rect::from_min_max(pos2(rect.right() - RAIL_W, rect.top()), rect.max);
         let body = Rect::from_min_max(rect.min, pos2(rail.left(), rect.bottom()));
@@ -83,7 +89,9 @@ impl Dock {
         // an edge: it is the group's title bar, so a drop there joins the group, as one on a tab bar does.
         let at = PlaceAt::Zone { zone: Zone::Right, group: if plan.index == 0 { None } else { Some(plan.index) } };
         let o = self.st.cur_origin;
-        let area = AreaInfo { at: at.clone(), group: Some(plan.index), groups: Some(count), across: false, rect: to_r(rect.translate(o)), strip_rect: None };
+        // No edges that make a new group: the right side is one group, so a drop anywhere on it joins.
+        let _ = count;
+        let area = AreaInfo { at: at.clone(), group: None, groups: None, across: false, rect: to_r(rect.translate(o)), strip_rect: None };
         let head = Rect::from_min_size(rect.min, vec2(rect.width(), HEAD_H));
         let bar = StripInfo { at: at.clone(), tabs: plan.tabs.clone(), vertical: false, drawn: Vec::new() };
         self.st.regions.push(Region { rect: rect.translate(o), edge: None, strip: Some((head.translate(o), bar)), area: Some(area), in_float: None });
@@ -100,6 +108,8 @@ impl Dock {
             return;
         }
         let Some(id) = plan.active.clone().filter(|a| plan.tabs.contains(a)) else { return };
+        // Right-click anywhere on the panel (the heading and its words too) gives its menu.
+        let ground = self.menu_ground(ui, rect, &id, "whole");
         // F1 anywhere over the panel reads its help page.
         crate::app::help::point_at_rect(ui.ctx(), rect, &help_of(env, &id, "panels"));
         // The heading: the panel's icon and name, help, and close.
@@ -128,6 +138,7 @@ impl Dock {
         if content.height() > 1.0 {
             self.panel_body(ui, env, skin, &id, content);
         }
+        self.open_menu_on(ui, &ground, &id);
     }
 
     /// Properties: the sections for what you are doing, folding, in one scroll.
@@ -201,6 +212,8 @@ impl Dock {
         let title = self.title_of(layout, id);
         let icon = self.icon_of(id);
         let (head, _) = ui.allocate_exact_size(vec2(w, 38.0), Sense::hover());
+        // The whole heading gives the panel's menu on a right-click; the fold button and help sit above this and answer first.
+        let ground = self.menu_ground(ui, head, id, "section-head");
         if self.st.scroll_to.as_deref() == Some(id) {
             self.st.scroll_to = None;
             ui.scroll_to_rect(head, Some(egui::Align::TOP));
@@ -253,6 +266,7 @@ impl Dock {
         if self.icon_btn(ui, env, skin, help_r, "help", 13.0, &format!("What is {title}?"), Id::new(("rd-sec-help", id))) {
             crate::app::help::ask(ui.ctx(), &help_of(env, id, "properties"), None);
         }
+        self.open_menu_on(ui, &ground, id);
         if open {
             // A panel that has no body here yet says so, in a small box; one that has its own body gets room to draw.
             let h = if self.panels.is_stand_in(id) { self.panels.stand_in_height(id, w) } else { self.panels.section_height(id).unwrap_or(260.0) };
@@ -383,16 +397,6 @@ impl Dock {
             let at = PlaceAt::Zone { zone, group: if p.index == 0 { None } else { Some(p.index) } };
             let drop_at = self.st.drag.as_ref().and_then(|d| drop_index_for(d.state.target.as_ref(), &at, p.tabs.len()));
             gy_start = y;
-            if stacked {
-                if p.index > 0 {
-                    y += 6.0;
-                    ui.painter().line_segment([pos2(inner.left(), y), pos2(inner.right(), y)], Stroke::new(1.0, pal.line));
-                    y += 4.0;
-                }
-                let g = crate::app::shell::widgets::layout(ui.painter(), group_word(p.index, plans.len()), font(skin.look, 700, 10.5), pal.muted);
-                ui.painter().galley(pos2(inner.center().x - g.size().x / 2.0, y + 2.0), g.clone(), Color32::PLACEHOLDER);
-                y += g.size().y + 5.0;
-            }
             let mut drawn: Vec<(String, super::drag::Rect)> = Vec::new();
             let mut index = 0i64;
             if !p.sections.is_empty() {
@@ -489,14 +493,18 @@ fn layout_job(ui: &Ui, text: &str, f: egui::FontId, c: Color32, width: f32) -> s
     ui.painter().layout_job(job)
 }
 
-/// A name centred under its icon, dropping to a second line rather than running past the edge.
+/// A name centred under its icon, dropping to a second line at a space rather than running past the edge. A single word too long
+/// for the line is the only thing broken part way.
 fn wrap_centered(ui: &Ui, text: &str, f: egui::FontId, c: Color32, width: f32) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::simple_format(text.to_string(), TextFormat { font_id: f.clone(), color: c, line_height: Some((f.size * 1.15).round()), ..Default::default() });
-    job.wrap.max_width = width.max(10.0);
-    job.wrap.break_anywhere = true;
-    job.halign = egui::Align::Center;
-    let g = ui.painter().layout_job(job);
-    g
+    let lay = |anywhere: bool| {
+        let mut job = LayoutJob::simple_format(text.to_string(), TextFormat { font_id: f.clone(), color: c, line_height: Some((f.size * 1.15).round()), ..Default::default() });
+        job.wrap.max_width = width.max(10.0);
+        job.wrap.break_anywhere = anywhere;
+        job.halign = egui::Align::Center;
+        ui.painter().layout_job(job)
+    };
+    let g = lay(false);
+    if g.size().x > width.max(10.0) + 0.5 { lay(true) } else { g }
 }
 
 /// The help topic a panel names (`panel.help`), or `fallback` when it names none.

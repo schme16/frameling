@@ -92,7 +92,9 @@ pub fn panel_menu(m: &DockModel, dock: &Dock, id: &str) -> Menu {
         _ => None,
     };
     let mut items = vec![item("To move it, drag its tab", Act::PutBack).tap_disabled()];
-    if let (Some(zone), Some(at)) = (zone, &here) {
+    // The right side as Properties (or the rail) is one group, so it has no groups to move between.
+    let one_group = zone == Some(Zone::Right) && dock.st.one_group_right;
+    if let (Some(zone), Some(at), false) = (zone, &here, one_group) {
         let group = match at {
             Place::Zone { group, .. } => group.unwrap_or(0),
             _ => 0,

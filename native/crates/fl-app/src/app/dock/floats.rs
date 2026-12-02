@@ -14,7 +14,7 @@ use super::drag::{AreaInfo, DragKind, DragState, PlaceAt, StripInfo, drop_index_
 use super::lock::Doing;
 use super::menus::float_menu;
 use super::model::*;
-use super::ui::{Dock, Drag, Env, FloatMove, Region, Skin};
+use super::ui::{Dock, Drag, Env, FloatMove, Region, Skin, UiState};
 use super::view::{cr, layout_text, layout_width, to_r};
 use crate::app::shell::Shell;
 use crate::app::shell::theme::{Look, font};
@@ -36,6 +36,30 @@ const EDGES: [(&str, ResizeDirection); 8] = [
     ("sw", ResizeDirection::SouthWest),
 ];
 
+/// The stacking a floating window asks the desktop for.
+pub fn window_level(on_top: bool) -> egui::viewport::WindowLevel {
+    if on_top { egui::viewport::WindowLevel::AlwaysOnTop } else { egui::viewport::WindowLevel::Normal }
+}
+
+impl UiState {
+    /// True when any of Frameling's windows has the keyboard, or when that isn't known yet (a window just made).
+    pub fn floats_on_top_now(&self, ctx: &Context, layout: &Layout) -> bool {
+        let mut known = false;
+        let mut focused = ctx.input_for(ViewportId::ROOT, |i| i.viewport().focused);
+        known |= focused.is_some();
+        let mut any = focused.unwrap_or(false);
+        for f in &layout.floats {
+            if self.float_sent.contains_key(&f.id) {
+                focused = ctx.input_for(viewport_of(&f.id), |i| i.viewport().focused);
+                known |= focused.is_some();
+                any |= focused.unwrap_or(false);
+            }
+        }
+        // Not told either way (some desktops never say): stay on top.
+        any || !known
+    }
+}
+
 impl Dock {
     /// Every floating window, each in its own native window. Called from the main window's pass, after it has drawn.
     pub fn draw_floats(&mut self, ctx: &Context, env: &mut Env, skin: &Skin) {
@@ -44,6 +68,10 @@ impl Dock {
             return;
         }
         let n = layout.floats.len();
+        // The windows stay above the main one while Frameling is the app in use, and no longer once something else is, so they don't
+        // hang over a browser.
+        let on_top = self.st.floats_on_top_now(ctx, &layout);
+        self.st.floats_on_top = Some(on_top);
         for (z, f) in layout.floats.iter().enumerate() {
             let title = float_title(&layout, f, &|id| self.title_of(&layout, id));
             let (mut x, mut y, mut w, mut h) = (f.x as f32, f.y as f32, f.w as f32, f.h as f32);
@@ -54,7 +82,7 @@ impl Dock {
                     self.model.borrow_mut().set_float_window_box(&f.id, Some(x as f64), Some(y as f64), Some(w as f64), Some(h as f64), true);
                 }
             }
-            let mut b = ViewportBuilder::default().with_title(title.clone()).with_inner_size([w, h]).with_min_inner_size([FLOAT_MIN.0 as f32, FLOAT_MIN.1 as f32]).with_decorations(false).with_taskbar(false).with_app_id("frameling");
+            let mut b = ViewportBuilder::default().with_title(title.clone()).with_inner_size([w, h]).with_min_inner_size([FLOAT_MIN.0 as f32, FLOAT_MIN.1 as f32]).with_decorations(false).with_taskbar(false).with_app_id("frameling").with_window_level(window_level(on_top));
             let known = self.st.float_sent.contains_key(&f.id);
             if !known {
                 // Made where it was left; a desktop that does not take a place leaves it to the compositor.

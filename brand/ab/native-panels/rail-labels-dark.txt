@@ -1,0 +1,1 @@
+Left: before, right: after (dark theme). The Rail style: 'Tool options' broke as 'Tool option' / 's' before, after it wraps at the space ('Tool' / 'options').

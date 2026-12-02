@@ -614,7 +614,7 @@ Your layout is remembered. Save arrangements as [workspaces](help:workspaces), o
 
 ## Make a group
 
-Drag a panel's tab (or its name on the right-hand rail) to the **top or bottom edge** of a group's body. A gold box lights up over the half the new group would take, and the label says **new group below** (or above). Let go. The panel now has a group of its own and the two share the room.
+Drag a panel's tab to the **top or bottom edge** of a group's body. A gold box lights up over the half the new group would take, and the label says **new group below** (or above). Let go. The panel now has a group of its own and the two share the room.
 
 Along the bottom and top, groups sit side by side, so the **left and right edges** do the same.
 
@@ -622,7 +622,7 @@ Prefer no dragging? Right-click a tab (or press the menu key on it) and choose *
 
 ## Fill a group
 
-Drag any tab (or a name on the right-hand rail) onto another group's tab bar or heading, or into its body, to put it there. Press **Move into the group above** or **below** in a tab's menu to do the same without dragging. A group left with no tabs goes away, and the one beside it takes the room.
+Drag any tab onto another group's tab bar or heading, or into its body, to put it there. Press **Move into the group above** or **below** in a tab's menu to do the same without dragging. A group left with no tabs goes away, and the one beside it takes the room.
 
 ## Resize
 
@@ -634,7 +634,7 @@ Drag the tabs into one group again, or right-click a tab and choose **Join this 
 
 ## On the right side
 
-The right side has one rail for all its groups. Each group gets a heading on the rail (**Top**, **Bottom**, and so on) with its panels listed under it, and the group's panel shows in its own box beside the rail, with the line between boxes to pull. **Properties** stays at the top of the first group. Drag a name on the rail to move a panel between groups. Fold the side away and the rail stays, headings and all. (If you set the right side to plain tabs in Preferences, each group has its own tab bar instead.)
+With **Properties** or **Rail** (the usual ways to lay out the right side), the right side is always one group: there is nothing to stack, and nothing to name "top" or "bottom". Drop a panel anywhere on it, or on the rail, and it joins. An older layout that had two groups is made one the first time you open it. Groups are for the **Tabs** style (**Preferences**, **General**, **Right side**), and the rest of this page is about them.
 
 ## Kept with your workspace
 
