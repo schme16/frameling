@@ -233,7 +233,77 @@ fn settings_dict(bytes: &[u8]) -> R<Dict> {
     if !matches!(d.get("$classname"), Some(PlistValue::Str(s)) if s == "SilicaBrush") && !d.has("paintSize") && !d.has("plotSpacing") {
         return problem("That does not look like a Procreate brush: it has none of the settings a brush has.");
     }
-    Ok(d)
+    Ok(apply_load_rules(d))
+}
+
+/// The six pencil taper settings and the finger taper setting each one falls back to.
+pub const PENCIL_TAPER_KEYS: [(&str, &str); 6] = [
+    ("pencilTaperStartLength", "taperStartLength"),
+    ("pencilTaperEndLength", "taperEndLength"),
+    ("pencilTaperShape", "taperShape"),
+    ("pencilTaperOpacity", "taperOpacity"),
+    ("pencilTaperSize", "taperSize"),
+    ("pencilTaperSizeLinked", "taperSizeLinked"),
+];
+
+/// The four settings an old `dynamicsPressureSpeed` fills in.
+pub const PRESSURE_RESPONSE_KEYS: [&str; 4] = ["dynamicsPressureResponse", "dynamicsPressureOpacitySpeed", "dynamicsPressureSizeSpeed", "dynamicsPressureBleedSpeed"];
+
+/// A key the file really has (a null counts as not there).
+fn there(d: &Dict, k: &str) -> bool {
+    !matches!(d.get(k), None | Some(PlistValue::Null))
+}
+
+/// What Procreate does to a brush's settings as it opens the file (`-[ValkyrieBrush initWithCoder:]`), so a file from an older
+/// Procreate, or one that leaves a setting out, reads the way Procreate reads it. The same rules, in the same order, are in
+/// src/brushes/import/loadRules.ts (the spec is board doc procreate-rev-engineer-spec, section 2.2):
+/// 1. `extendedBlend`, when there, is the blend mode (even 0); `blendMode` only when it is not.
+/// 2. A `dualBlendMode` of 3 (Add) becomes 0 (Normal).
+/// 3. A missing `textureOrientation` is read from `grainOrientation`.
+/// 4. Each missing `pencilTaper...` is read from its `taper...` twin.
+/// 5. A missing `dynamicsWetAccumulation` is read from `dynamicsSmudgeAccumulation` (0.5 when that is missing too).
+/// 6. An old `dynamicsPressureSpeed` sets the four response settings the file leaves out.
+/// Rules 7 (a blank built in is solid white) and 8 (a `Reset/` folder is never a brush) are about files: see `is_blank_built_in`
+/// and `brush_folders`.
+pub fn apply_load_rules(mut d: Dict) -> Dict {
+    if let Some(PlistValue::Num(e)) = d.get("extendedBlend") {
+        let e = *e;
+        d.set("blendMode".into(), PlistValue::Num(e));
+    }
+    if matches!(d.get("dualBlendMode"), Some(PlistValue::Num(v)) if *v == 3.0) {
+        d.set("dualBlendMode".into(), PlistValue::Num(0.0));
+    }
+    if !there(&d, "textureOrientation") && there(&d, "grainOrientation") {
+        let v = d.get("grainOrientation").cloned().unwrap();
+        d.set("textureOrientation".into(), v);
+    }
+    for (pencil, finger) in PENCIL_TAPER_KEYS {
+        if !there(&d, pencil) && there(&d, finger) {
+            let v = d.get(finger).cloned().unwrap();
+            d.set(pencil.into(), v);
+        }
+    }
+    if !there(&d, "dynamicsWetAccumulation") {
+        let v = match d.get("dynamicsSmudgeAccumulation") {
+            Some(PlistValue::Num(v)) => *v,
+            _ => 0.5,
+        };
+        d.set("dynamicsWetAccumulation".into(), PlistValue::Num(v));
+    }
+    if let Some(PlistValue::Num(speed)) = d.get("dynamicsPressureSpeed") {
+        let speed = *speed;
+        for k in PRESSURE_RESPONSE_KEYS {
+            if !there(&d, k) {
+                d.set(k.into(), PlistValue::Num(speed));
+            }
+        }
+    }
+    d
+}
+
+/// The built in "no picture" tip or paper Procreate names for a brush that has none: it binds a solid white texture.
+pub fn is_blank_built_in(name: &str) -> bool {
+    blank_grain().is_match(base(name))
 }
 
 // ---------------------------------------------------------------- pictures
@@ -682,6 +752,11 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 picture_stamp = Some(tip.stamp);
             }
         }
+    } else if is_blank_built_in(s.str("bundledShapePath").unwrap_or("")) {
+        // "Brush-Preset-Blank.png" is Procreate's solid white tip: the dab is the whole square.
+        raw.insert("tip".into(), json!("square"));
+        raw.insert("hardness".into(), json!(1));
+        changed.push("Its tip is Procreate's blank built in shape, a solid white square, so it came as a plain square tip.".to_string());
     } else if stand_in_tip(base(s.str("bundledShapePath").unwrap_or("")), on_soft_paper(&s)).is_some() {
         // A shape Procreate keeps to itself, drawn here from a recipe: it goes through the same reading as a tip picture from a file.
         let named = cut_words(base(s.str("bundledShapePath").unwrap_or("")), 40);
@@ -1643,4 +1718,108 @@ mod tests {
         assert_eq!(stamp_count(7.0), 16);
         assert_eq!(stamp_count(-1.0), 1);
     }
+    // ---- the load rules (Procreate's initWithCoder): the same cases as test/brushes/importProcreate.test.ts
+
+    fn dict(pairs: &[(&str, PlistValue)]) -> Dict {
+        let mut d = Dict::default();
+        for (k, v) in pairs {
+            d.set((*k).into(), v.clone());
+        }
+        d
+    }
+    fn num(v: f64) -> PlistValue {
+        PlistValue::Num(v)
+    }
+    fn n(d: &Dict, k: &str) -> Option<f64> {
+        match d.get(k) {
+            Some(PlistValue::Num(v)) => Some(*v),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn rule_1_extended_blend_is_the_blend_mode_when_the_file_has_it() {
+        assert_eq!(n(&apply_load_rules(dict(&[("blendMode", num(5.0)), ("extendedBlend", num(24.0))])), "blendMode"), Some(24.0));
+        // A 0 in extendedBlend counts: it is there.
+        assert_eq!(n(&apply_load_rules(dict(&[("blendMode", num(5.0)), ("extendedBlend", num(0.0))])), "blendMode"), Some(0.0));
+        assert_eq!(n(&apply_load_rules(dict(&[("blendMode", num(5.0))])), "blendMode"), Some(5.0));
+    }
+
+    #[test]
+    fn rule_2_a_dual_blend_of_add_is_normal() {
+        assert_eq!(n(&apply_load_rules(dict(&[("dualBlendMode", num(3.0))])), "dualBlendMode"), Some(0.0));
+        assert_eq!(n(&apply_load_rules(dict(&[("dualBlendMode", num(10.0))])), "dualBlendMode"), Some(10.0));
+        assert_eq!(n(&apply_load_rules(Dict::default()), "dualBlendMode"), None);
+    }
+
+    #[test]
+    fn rule_3_a_missing_texture_orientation_is_read_from_grain_orientation() {
+        assert_eq!(n(&apply_load_rules(dict(&[("grainOrientation", num(1.0))])), "textureOrientation"), Some(1.0));
+        assert_eq!(n(&apply_load_rules(dict(&[("grainOrientation", num(1.0)), ("textureOrientation", num(0.0))])), "textureOrientation"), Some(0.0));
+        assert_eq!(n(&apply_load_rules(Dict::default()), "textureOrientation"), None);
+    }
+
+    #[test]
+    fn rule_4_each_missing_pencil_taper_comes_from_its_finger_twin() {
+        let d = apply_load_rules(dict(&[
+            ("taperStartLength", num(0.2)),
+            ("taperEndLength", num(0.3)),
+            ("taperShape", num(0.4)),
+            ("taperOpacity", num(1.0)),
+            ("taperSize", num(0.6)),
+            ("taperSizeLinked", PlistValue::Bool(true)),
+            ("pencilTaperEndLength", num(0.9)),
+        ]));
+        assert_eq!(n(&d, "pencilTaperStartLength"), Some(0.2));
+        assert_eq!(n(&d, "pencilTaperEndLength"), Some(0.9));
+        assert_eq!(n(&d, "pencilTaperShape"), Some(0.4));
+        assert_eq!(n(&d, "pencilTaperOpacity"), Some(1.0));
+        assert_eq!(n(&d, "pencilTaperSize"), Some(0.6));
+        assert!(matches!(d.get("pencilTaperSizeLinked"), Some(PlistValue::Bool(true))));
+        assert_eq!(n(&apply_load_rules(dict(&[("taperSize", num(0.5))])), "pencilTaperStartLength"), None);
+    }
+
+    #[test]
+    fn rule_5_wet_accumulation_falls_back_to_smudge_accumulation_then_half() {
+        assert_eq!(n(&apply_load_rules(dict(&[("dynamicsSmudgeAccumulation", num(0.2))])), "dynamicsWetAccumulation"), Some(0.2));
+        assert_eq!(n(&apply_load_rules(dict(&[("dynamicsSmudgeAccumulation", num(0.2)), ("dynamicsWetAccumulation", num(0.8))])), "dynamicsWetAccumulation"), Some(0.8));
+        assert_eq!(n(&apply_load_rules(Dict::default()), "dynamicsWetAccumulation"), Some(0.5));
+    }
+
+    #[test]
+    fn rule_6_an_old_pressure_speed_sets_the_four_response_settings_the_file_leaves_out() {
+        let d = apply_load_rules(dict(&[("dynamicsPressureSpeed", num(0.7)), ("dynamicsPressureSizeSpeed", num(0.1))]));
+        assert_eq!(n(&d, "dynamicsPressureResponse"), Some(0.7));
+        assert_eq!(n(&d, "dynamicsPressureOpacitySpeed"), Some(0.7));
+        assert_eq!(n(&d, "dynamicsPressureSizeSpeed"), Some(0.1));
+        assert_eq!(n(&d, "dynamicsPressureBleedSpeed"), Some(0.7));
+        assert_eq!(n(&apply_load_rules(Dict::default()), "dynamicsPressureResponse"), None);
+    }
+
+    #[test]
+    fn rule_7_the_blank_built_in_is_a_solid_white_texture() {
+        assert!(is_blank_built_in("Brush-Preset-Blank.png"));
+        assert!(is_blank_built_in("Brushes/Brush-Preset-blank.png"));
+        assert!(!is_blank_built_in("Brush-Preset-Soft.png"));
+        assert!(!is_blank_built_in(""));
+    }
+
+    #[test]
+    fn rule_8_a_reset_folder_is_never_a_brush() {
+        use std::io::Write;
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let opts = zip::write::SimpleFileOptions::default();
+            for name in ["A-1/Brush.archive", "A-1/Reset/Brush.archive", "A-1/Sub01/Brush.archive", "Reset/Brush.archive", "B-2/Brush.archive"] {
+                z.start_file(name, opts).unwrap();
+                z.write_all(b"x").unwrap();
+            }
+            z.finish().unwrap();
+        }
+        let bytes = buf.into_inner();
+        let zip = open_zip(&bytes, "a brush set").unwrap();
+        assert_eq!(brush_folders(&zip), vec!["A-1/".to_string(), "B-2/".to_string()]);
+    }
+
 }

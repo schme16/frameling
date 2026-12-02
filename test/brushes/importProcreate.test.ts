@@ -6,6 +6,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { parseBplist, parsePlist, parsePlistXml, PLIST_LIMITS, PlistDate, Uid, unarchive, type PlistValue } from '../../src/brushes/import/bplist';
 import { readBrushFile, sniff } from '../../src/brushes/import';
+import { applyLoadRules, isBlankBuiltIn } from '../../src/brushes/import/loadRules';
 import { blendNumber, Budget, brushFromArchive, PIXELS_PER_SIZE, stampCount } from '../../src/brushes/import/procreate';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
 import { encodePng } from '../../src/io/png';
@@ -1280,5 +1281,82 @@ describe('a tip that is a few specks is sampled as it is', () => {
   });
   it('a tip from a recipe (a stand in) is not switched', () => {
     expect(one(brush({}, {}, false)).dab.sharp).toBeUndefined();
+  });
+});
+
+// ---------------------------------------------------------------- what Procreate does as it opens a file
+
+describe('the load rules (what initWithCoder does to the settings)', () => {
+  const rules = (o: Record<string, unknown>) => applyLoadRules(o as never) as Record<string, unknown>;
+
+  it('1: extendedBlend is the blend mode when the file has it, even a 0; blendMode only when it does not', () => {
+    expect(rules({ blendMode: 5, extendedBlend: 24 }).blendMode).toBe(24);
+    expect(rules({ blendMode: 5, extendedBlend: 0 }).blendMode).toBe(0);
+    expect(rules({ blendMode: 5 }).blendMode).toBe(5);
+    // And the brush comes out the way the migrated number says.
+    expect(one(brush({ blendMode: 1, extendedBlend: 0 })).dab.blend).toBe('normal');
+    expect(one(brush({ blendMode: 0, extendedBlend: 1 })).dab.blend).toBe('multiply');
+    expect(one(brush({ blendMode: 1 })).dab.blend).toBe('multiply');
+  });
+
+  it('2: a dual blend mode of 3 (Add) becomes 0 (Normal); others stay', () => {
+    expect(rules({ dualBlendMode: 3 }).dualBlendMode).toBe(0);
+    expect(rules({ dualBlendMode: 10 }).dualBlendMode).toBe(10);
+    expect(rules({}).dualBlendMode).toBeUndefined();
+  });
+
+  it('3: a missing textureOrientation is read from grainOrientation, and one that is there is kept', () => {
+    expect(rules({ grainOrientation: 1 }).textureOrientation).toBe(1);
+    expect(rules({ grainOrientation: 1, textureOrientation: 0 }).textureOrientation).toBe(0);
+    expect(rules({}).textureOrientation).toBeUndefined();
+  });
+
+  it('4: each pencil taper setting that is missing is read from its finger taper twin, one by one', () => {
+    const r = rules({ taperStartLength: 0.2, taperEndLength: 0.3, taperShape: 0.4, taperOpacity: 1, taperSize: 0.6, taperSizeLinked: true, pencilTaperEndLength: 0.9 });
+    expect(r).toMatchObject({ pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.9, pencilTaperShape: 0.4, pencilTaperOpacity: 1, pencilTaperSize: 0.6, pencilTaperSizeLinked: true });
+    expect(rules({ taperSize: 0.5 }).pencilTaperStartLength).toBeUndefined();
+  });
+
+  it('5: dynamicsWetAccumulation falls back to dynamicsSmudgeAccumulation, then to 0.5', () => {
+    expect(rules({ dynamicsSmudgeAccumulation: 0.2 }).dynamicsWetAccumulation).toBe(0.2);
+    expect(rules({ dynamicsSmudgeAccumulation: 0.2, dynamicsWetAccumulation: 0.8 }).dynamicsWetAccumulation).toBe(0.8);
+    expect(rules({}).dynamicsWetAccumulation).toBe(0.5);
+  });
+
+  it('6: an old dynamicsPressureSpeed sets the four response settings the file leaves out', () => {
+    const r = rules({ dynamicsPressureSpeed: 0.7, dynamicsPressureSizeSpeed: 0.1 });
+    expect(r).toMatchObject({ dynamicsPressureResponse: 0.7, dynamicsPressureOpacitySpeed: 0.7, dynamicsPressureSizeSpeed: 0.1, dynamicsPressureBleedSpeed: 0.7 });
+    expect(rules({}).dynamicsPressureResponse).toBeUndefined();
+  });
+
+  it('the rules work on a copy: the file settings are left alone', () => {
+    const src = { dualBlendMode: 3 };
+    rules(src);
+    expect(src.dualBlendMode).toBe(3);
+  });
+
+  it('7: Brush-Preset-Blank.png as a tip is a solid white square; as a paper it is no paper', () => {
+    expect(isBlankBuiltIn('Brush-Preset-Blank.png')).toBe(true);
+    expect(isBlankBuiltIn('Brushes/Brush-Preset-blank.png')).toBe(true);
+    expect(isBlankBuiltIn('Brush-Preset-Soft.png')).toBe(false);
+    expect(isBlankBuiltIn(undefined)).toBe(false);
+    expect(one(brush({ bundledShapePath: 'Brush-Preset-Blank.png' }, {}, false)).dab.tip).toBe('square');
+    // A named shape that is not blank still comes as the plain round stand in.
+    expect(one(brush({ bundledShapePath: 'Brush-Preset-Soft.png' }, {}, false)).dab.tip).toBe('round');
+    const g = one(brush({ bundledGrainPath: 'Brush-Preset-Blank.png', textureDepth: 1 }));
+    expect(g.dab.grain).toBeFalsy();
+  });
+
+  it('8: a Reset/ folder (the factory copy) is never a brush, in a set or in a single .brush', () => {
+    const arch = (name: string) => archive({ name, paintSize: 0.3, plotSpacing: 0.3 });
+    const shape = discPng(32, 255, 0);
+    const set = zipSync({ 'A-1/Brush.archive': arch('Real'), 'A-1/Shape.png': shape, 'A-1/Reset/Brush.archive': arch('Factory'), 'A-1/Reset/Shape.png': shape, 'A-1/Sub01/Brush.archive': arch('Second'), 'A-1/Sub01/Shape.png': shape });
+    const r = readBrushFile(set, 'pack.brushset');
+    if (!r.ok) throw new Error(r.error);
+    expect(r.brushes.map((b) => b.name)).toEqual(['Real']);
+    const single = zipSync({ 'Brush.archive': arch('Real'), 'Shape.png': shape, 'Reset/Brush.archive': arch('Factory'), 'Reset/Shape.png': shape });
+    const s = readBrushFile(single, 'one.brush');
+    if (!s.ok) throw new Error(s.error);
+    expect(s.brushes.map((b) => b.name)).toEqual(['Real']);
   });
 });

@@ -20,6 +20,7 @@ import { decodeTipPng } from './krita';
 import { tipFrom, type PixelReader } from './tip';
 import { MAX_SOFT_STAMP } from '../stamps';
 import { BrushProblem, plural, type ImportedBrush, type ImportResult } from './types';
+import { applyLoadRules, isBlankBuiltIn } from './loadRules';
 import { fibrePaper } from './standInPaper';
 import { standInTip } from './standInTip';
 import { canvasPaper, charcoalPaper, pastelPaper, splatterPaper } from './standInGrit';
@@ -121,6 +122,7 @@ const MIN_SIZE = 6;
 
 /** The built in blank grain Procreate names when a brush has no paper: nothing to catch on. */
 const BLANK_GRAIN = /blank/i;
+// (rule 7 of loadRules.ts: a blank built in binds a solid white texture; for a tip that is a plain square, below)
 
 /**
  * Procreate's own papers are not inside a .brush: the file only names one (`Brush-Artery-Charcoal-Corse.jpg`), and the
@@ -224,7 +226,7 @@ function settingsOf(bytes: Uint8Array): Settings {
   const d = root as PlistDict;
   // A brush has at least a size or a name and says its class; anything else is some other keyed archive.
   if (d.$classname !== 'SilicaBrush' && !('paintSize' in d) && !('plotSpacing' in d)) throw new BrushProblem('That does not look like a Procreate brush: it has none of the settings a brush has.');
-  return new Settings(d);
+  return new Settings(applyLoadRules(d));
 }
 
 // ---------------------------------------------------------------- pictures
@@ -435,6 +437,11 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       share = clamp(t.tip.size / Math.max(t.w, t.h), 0.02, 1);
       if (t.tip.shrunk) changed.push(`Its tip picture was shrunk from ${t.w} by ${t.h} to ${t.tip.stamp.w} by ${t.tip.stamp.h} pixels, the most a picture tip holds, so fine detail is lost.`);
     }
+  } else if (isBlankBuiltIn(s.str('bundledShapePath'))) {
+    // "Brush-Preset-Blank.png" is Procreate's solid white tip: the dab is the whole square.
+    raw.tip = 'square';
+    raw.hardness = 1;
+    changed.push('Its tip is Procreate\'s blank built in shape, a solid white square, so it came as a plain square tip.');
   } else if (standInTip((s.str('bundledShapePath') ?? '').replace(/^.*[/\\]/, ''), onSoftPaper(s))) {
     // A shape Procreate keeps to itself, drawn here from a recipe (standInTip.ts): it goes through the same reading as a
     // tip picture from a file, so its size and spacing are worked out the same way.
