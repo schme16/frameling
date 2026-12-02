@@ -1,0 +1,1 @@
+Paint bucket tool, light theme, before: nothing above the canvas; the settings are only in the Tool options panel on the right.

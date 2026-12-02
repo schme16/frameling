@@ -37,6 +37,8 @@ fn as_golden(p: &Prefs) -> Value {
     let mut j = p.to_json();
     let m = j.as_object_mut().unwrap();
     m.remove("recentCommands");
+    // The tool bar is the native app's own; today's has nothing like it.
+    m.remove("toolBar");
     let themes: Vec<Value> = p.custom_themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "mode": t.mode.name(), "basedOn": t.based_on })).collect();
     m.insert("customThemes".into(), Value::Array(themes));
     j

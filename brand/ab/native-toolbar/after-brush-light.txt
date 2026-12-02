@@ -1,0 +1,1 @@
+Brush tool, light theme: the bar along the top of the canvas holds the brush picker, Size and Steady.

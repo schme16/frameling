@@ -18,6 +18,8 @@ use std::rc::Rc;
 pub struct State {
     /// Where the picker button is, when the list is open.
     pub open: Option<Rect>,
+    /// The list was opened from the tool bar's button, which is the one that draws it (the panel's has one too).
+    pub from_bar: bool,
     /// A command asked for the picker: it opens the next time the button is drawn.
     /// How many more frames to keep asking (the options may not be on screen the first frame).
     pub wanted: u8,
@@ -122,6 +124,8 @@ pub fn search(all: &[Listed], query: &str) -> Vec<Listed> {
 pub const PREVIEW_H: f32 = 64.0;
 /// The strip under the stroke that names the brush.
 const NAME_H: f32 = 28.0;
+/// How wide the stroke is in the tool bar's brush button.
+const BAR_STROKE_W: f32 = 78.0;
 
 /// Draws the brush's stroke into a rectangle of the button's own box.
 pub type Paint<'a> = &'a mut dyn FnMut(&Ui, Rect);
@@ -129,7 +133,12 @@ pub type Paint<'a> = &'a mut dyn FnMut(&Ui, Rect);
 /// The brush button, as a preview: which brush is in use, and the list when it is open (true when a brush was picked). The brush's own stroke drawn in a box with its name in a strip underneath, and clicking anywhere on it drops the
 /// list. This is the one brush control on a panel: there is no second choice for the tip.
 pub fn preview_button(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, paint: Paint<'_>) -> bool {
-    button_with(lib_, ui, cx, s, Some(paint))
+    button_with(lib_, ui, cx, s, Some(paint), false)
+}
+
+/// The same button on one line, for the tool bar: a short stretch of the stroke, then the name, in the width it is given.
+pub fn bar_button(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, paint: Paint<'_>) -> bool {
+    button_with(lib_, ui, cx, s, Some(paint), true)
 }
 
 /// The stroke of the pixel brush in use, for a panel that has no picture of it of its own (soft paint, chalk and charcoal).
@@ -143,14 +152,14 @@ pub fn pixel_paint(lib_: &Rc<Library>, ui: &Ui, ink: [u8; 3], rect: Rect) {
     ui.painter().with_clip_rect(rect).image(id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
 }
 
-fn button_with(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, mut paint: Option<Paint<'_>>) -> bool {
+fn button_with(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, mut paint: Option<Paint<'_>>, bar: bool) -> bool {
     let side = lib_.side();
     let (lit, changed) = lib_.state(side);
     let current = lit.as_deref().and_then(|id| lib_.find(id)).map(|p| p.name).unwrap_or_else(|| "Your own brush".to_string());
     let current = if changed { format!("{current} (changed)") } else { current };
     let w = ui.available_width();
     let name_h = if paint.is_some() { NAME_H } else { select_height(s.look) };
-    let h = if paint.is_some() { PREVIEW_H + name_h } else { name_h };
+    let h = if bar { crate::app::controls::inline::ROW_H } else if paint.is_some() { PREVIEW_H + name_h } else { name_h };
     let (r, resp) = ui.allocate_exact_size(vec2(w, h), Sense::click());
     crate::app::shell::pointer::hand(&resp);
     let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
@@ -160,16 +169,21 @@ fn button_with(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, m
         p.wanted = p.wanted.saturating_sub(1);
         w
     };
-    let open = lib_.picker.borrow().open.is_some();
+    let open = lib_.picker.borrow().open.is_some() && lib_.picker.borrow().from_bar == bar;
     let p = ui.painter().clone();
     p.rect_filled(r, rad, s.pal.panel_2);
-    let strip = Rect::from_min_max(pos2(r.left(), r.bottom() - name_h), r.max);
+    // In the bar the stroke sits at the left and the name beside it; on a panel the stroke is above and the name in a strip under it.
+    let strip = if bar { Rect::from_min_max(pos2(r.left() + BAR_STROKE_W, r.top()), r.max) } else { Rect::from_min_max(pos2(r.left(), r.bottom() - name_h), r.max) };
     if let Some(paint) = paint.as_mut() {
-        let area = Rect::from_min_max(r.min, pos2(r.right(), strip.top()));
+        let area = if bar { Rect::from_min_max(r.min, pos2(strip.left(), r.bottom())) } else { Rect::from_min_max(r.min, pos2(r.right(), strip.top())) };
         if ui.is_rect_visible(r) {
             paint(ui, area);
         }
-        p.line_segment([pos2(r.left() + 1.0, strip.top()), pos2(r.right() - 1.0, strip.top())], Stroke::new(1.0, s.pal.line_soft));
+        if bar {
+            p.line_segment([pos2(strip.left(), r.top() + 1.0), pos2(strip.left(), r.bottom() - 1.0)], Stroke::new(1.0, s.pal.line_soft));
+        } else {
+            p.line_segment([pos2(r.left() + 1.0, strip.top()), pos2(r.right() - 1.0, strip.top())], Stroke::new(1.0, s.pal.line_soft));
+        }
     }
     p.rect_stroke(r, rad, Stroke::new(1.0, if open || resp.hovered() { s.pal.accent } else if paint.is_some() { s.pal.line_soft } else { s.pal.line }), StrokeKind::Inside);
     let g = layout_fit(&p, &current, font(s.look, if paint.is_some() { 600 } else { 400 }, s.look.metrics().fs), s.pal.text, strip.width() - 44.0, false);
@@ -188,13 +202,14 @@ fn button_with(lib_: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, m
             st.open = None;
         } else {
             st.open = Some(r);
+            st.from_bar = bar;
             st.query.clear();
             st.opened = None;
             st.first = true;
             st.scroll = true;
         }
     }
-    let Some(anchor) = lib_.picker.borrow().open else { return false };
+    let Some(anchor) = lib_.picker.borrow().open.filter(|_| lib_.picker.borrow().from_bar == bar) else { return false };
     let picked = popup(lib_, ui.ctx(), anchor, cx, side);
     if picked {
         let mut st = lib_.picker.borrow_mut();

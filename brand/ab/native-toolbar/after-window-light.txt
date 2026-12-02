@@ -1,0 +1,1 @@
+The whole window, light theme, brush tool: the tool bar sits along the top of the canvas, above the rulers and the page.

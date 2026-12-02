@@ -27,6 +27,57 @@ fn weight_at(w: f64) -> usize {
     WEIGHTS.iter().enumerate().min_by(|a, b| (a.1 .0 - w).abs().partial_cmp(&(b.1 .0 - w).abs()).unwrap()).map(|(i, _)| i).unwrap_or(1)
 }
 
+/// What a text field of the options (or of the tool bar) does: the next new text starts with it, and the picked text takes it in one undo step.
+pub(super) mod apply {
+    use super::*;
+
+    fn say(cx: &mut PanelCx<'_>, r: Result<(), &'static str>) {
+        if let Err(why) = r {
+            cx.shell.asks.toast(why, ToastOpts::default());
+        }
+    }
+
+    pub fn font(cx: &mut PanelCx<'_>, f: String) {
+        set_defaults(|t| t.font = f.clone());
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text font", None, None, move |t| t["font"] = json!(f)));
+    }
+
+    /// `picked` is the id of the one picked text, when there is one (a drag of the slider is one undo step for it).
+    pub fn size(cx: &mut PanelCx<'_>, picked: Option<String>, v: f64) {
+        let v = v.round().max(1.0);
+        set_defaults(|t| t.size = v);
+        let key = picked.map(|i| format!("text-size-{i}"));
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text size", key, None, move |t| t["size"] = json!(v)));
+    }
+
+    pub fn weight(cx: &mut PanelCx<'_>, w: f64) {
+        set_defaults(|t| t.weight = w);
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text weight", None, None, move |t| t["weight"] = json!(w)));
+    }
+
+    pub fn align(cx: &mut PanelCx<'_>, a: String) {
+        set_defaults(|t| t.align = a.clone());
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text alignment", None, None, move |t| t["align"] = json!(a)));
+    }
+}
+
+/// The weights and alignments the text fields offer, with the word for each.
+pub(super) fn weights() -> &'static [(f64, &'static str)] {
+    &WEIGHTS
+}
+
+pub(super) fn aligns() -> &'static [(&'static str, &'static str)] {
+    &ALIGNS
+}
+
+pub(super) fn weight_index(w: f64) -> usize {
+    weight_at(w)
+}
+
+pub(super) fn align_index(a: &str) -> usize {
+    at(&ALIGNS, a)
+}
+
 impl super::ToolOptionsPanel {
     /// The Text tool's options on a pixel layer (`PixelTextOptions.tsx`): the font, the size in whole pixels, bold, spacing and line up.
     pub(super) fn pixel_text(&mut self, ui: &mut Ui, sk: Skin) {
@@ -105,27 +156,21 @@ impl super::ToolOptionsPanel {
             }
         });
         if let Some(f) = pick {
-            set_defaults(|t| t.font = f.clone());
-            say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text font", None, None, move |t| t["font"] = json!(f)));
+            apply::font(cx, f);
         }
         ui.add_space(GAP);
         // Size.
         let size = one.as_ref().map(|t| f_or(t, "size", d.size)).unwrap_or(d.size);
         let o = slider(ui, sk, "text-size", "Size", size, &SliderSpec::new(6.0, 400.0).curved(400.0).step(1.0), &format!("{}px", fmt(size)), true);
         if let Some(v) = o.value {
-            let v = v.round().max(1.0);
-            set_defaults(|t| t.size = v);
-            let key = one.as_ref().and_then(|t| s(t, "id")).map(|i| format!("text-size-{i}"));
-            say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text size", key, None, move |t| t["size"] = json!(v)));
+            apply::size(cx, one.as_ref().and_then(|t| s(t, "id")).map(str::to_string), v);
         }
         ui.add_space(GAP);
         // Weight and italic.
         let weight = one.as_ref().map(|t| f_or(t, "weight", d.weight)).unwrap_or(d.weight);
         let labels: Vec<&str> = WEIGHTS.iter().map(|w| w.1).collect();
         if let Some(i) = controls::choice(ui, sk, "text-weight", "Weight", &labels, weight_at(weight), true) {
-            let w = WEIGHTS[i].0;
-            set_defaults(|t| t.weight = w);
-            say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text weight", None, None, move |t| t["weight"] = json!(w)));
+            apply::weight(cx, WEIGHTS[i].0);
         }
         ui.add_space(GAP);
         if one.is_some() {
@@ -148,9 +193,7 @@ impl super::ToolOptionsPanel {
         let align = one.as_ref().and_then(|t| s(t, "align")).unwrap_or(&d.align).to_string();
         let labels: Vec<&str> = ALIGNS.iter().map(|a| a.1).collect();
         if let Some(i) = controls::choice(ui, sk, "text-align", "Line up", &labels, at(&ALIGNS, &align), true) {
-            let a = ALIGNS[i].0.to_string();
-            set_defaults(|t| t.align = a.clone());
-            say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text alignment", None, None, move |t| t["align"] = json!(a)));
+            apply::align(cx, ALIGNS[i].0.to_string());
         }
         ui.add_space(GAP);
         let Some(t) = one else { return };

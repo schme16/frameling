@@ -1,0 +1,1 @@
+Text tool, light theme: the bar along the top of the canvas holds font, size and weight.

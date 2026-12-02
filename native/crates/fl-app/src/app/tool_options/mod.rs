@@ -7,6 +7,7 @@
 //! Left for the brush feel work (phase 6): the brush library, the tip and its parts, the dab settings and the textures, the pixel layer
 //! options, mirror drawing, Hold to tidy and the clean pencil line. They are shown greyed with a note, so nothing seems to be missing.
 
+mod bar;
 mod pixel;
 pub mod line_cmds;
 pub mod misc_cmds;
@@ -21,6 +22,7 @@ mod preview;
 mod shapes;
 pub mod state;
 mod text_ui;
+pub use bar::BAR_H;
 
 pub use state::{PenPatch, ToolState};
 
@@ -128,6 +130,9 @@ impl Panel for ToolOptionsPanel {
     }
     fn section_height(&self) -> Option<f32> {
         Some(self.height)
+    }
+    fn bar(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) -> bool {
+        self.draw_bar(ui, cx)
     }
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
         let pal = cx.pal.clone();

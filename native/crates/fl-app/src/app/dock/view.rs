@@ -51,7 +51,7 @@ impl Dock {
             ToolsPlace::Float => None,
         };
         let extent = docked.map(|z| (z, self.rail_extent(env, skin, z)));
-        let (rects, fx, fy) = compute_with_rail(avail, &layout, &gaps, away, self.st.folds_x, self.st.folds_y, extent);
+        let (mut rects, fx, fy) = compute_with_rail(avail, &layout, &gaps, away, self.st.folds_x, self.st.folds_y, extent);
         self.st.folds_x = fx;
         self.st.folds_y = fy;
         self.note_rail_geometry(&rects);
@@ -64,14 +64,43 @@ impl Dock {
         if let (Some(r), Some(z)) = (rects.rail, docked) {
             self.draw_tool_rail(ui, env, skin, r, z);
         }
+        // The tool bar takes a strip off the top of the canvas, so the rulers, the page and everything that asks where the canvas is sit below it.
+        let whole = rects.canvas;
+        if env.shell.prefs.tool_bar {
+            if let Some(strip) = self.tool_bar_strip(whole) {
+                self.draw_tool_bar(ui, env, skin, strip);
+                rects.canvas = Rect::from_min_max(pos2(whole.left(), strip.bottom()), whole.max);
+            }
+        }
         centre(ui, rects.canvas);
-        self.canvas_frame(ui, skin, rects.canvas);
+        self.canvas_frame(ui, skin, whole);
         self.draw_splitters(ui, env, skin, &layout, &rects);
         if docked.is_none() {
             let win = ui.ctx().content_rect();
             self.draw_tool_float(ui, env, skin, win);
         }
         self.st.canvas = Some(rects.canvas);
+    }
+
+    /// The strip of the canvas the tool bar takes, when there is room for it as well as a canvas worth drawing on.
+    fn tool_bar_strip(&self, canvas: Rect) -> Option<Rect> {
+        let h = crate::app::tool_options::BAR_H;
+        (self.panels.has("tool-options") && canvas.height() >= h + 160.0 && canvas.width() >= 320.0).then(|| Rect::from_min_size(canvas.min, vec2(canvas.width(), h)))
+    }
+
+    /// The tool bar (`app/tool_options/bar.rs`): the tool's few main settings in a row above the canvas, in the panel's own colour.
+    fn draw_tool_bar(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, strip: Rect) {
+        let pal = &skin.pal;
+        ui.painter().rect_filled(strip, 0.0, pal.panel);
+        ui.painter().line_segment([pos2(strip.left(), strip.bottom() - 0.5), pos2(strip.right(), strip.bottom() - 0.5)], Stroke::new(1.0, pal.line_soft));
+        let inner = strip.shrink2(vec2(14.0, 0.0));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        child.set_clip_rect(strip.intersect(ui.clip_rect()));
+        crate::app::quests::targets::note(ui.ctx(), "tool-bar", strip);
+        let mut cx = crate::app::dock::panel::PanelCx { store: env.store, shell: env.shell, pal: skin.pal.clone(), look: skin.look };
+        if let Some(p) = self.panels.get_mut("tool-options") {
+            p.bar(&mut child, &mut cx);
+        }
     }
 
     /// The canvas's own border (`.ui-canvas`): what is drawn on it is cut to the rounded corners of the zone, by painting the four

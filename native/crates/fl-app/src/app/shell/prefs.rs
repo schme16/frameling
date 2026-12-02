@@ -70,6 +70,8 @@ pub struct Prefs {
     pub show_explanations: bool,
     pub workspace_switcher: SwitcherLook,
     pub show_textures: bool,
+    /// The tool bar along the top of the canvas (native only). On unless turned off.
+    pub tool_bar: bool,
     pub show_quill: bool,
     pub mascot: String,
     pub beta_reports: bool,
@@ -142,6 +144,7 @@ impl Default for Prefs {
             show_explanations: false,
             workspace_switcher: SwitcherLook::Tabs,
             show_textures: true,
+            tool_bar: true,
             show_quill: true,
             mascot: "quill".into(),
             beta_reports: BETA_REPORTS_DEFAULT,
@@ -271,6 +274,7 @@ impl Prefs {
             show_explanations: flag("showExplanations", d.show_explanations),
             workspace_switcher: text("workspaceSwitcher").and_then(SwitcherLook::from_id).unwrap_or(d.workspace_switcher),
             show_textures: flag("showTextures", d.show_textures),
+            tool_bar: flag("toolBar", d.tool_bar),
             show_quill: flag("showQuill", d.show_quill),
             mascot: text("mascot").filter(|s| !s.is_empty()).map(|s| slice_utf16(s, 40)).unwrap_or(d.mascot),
             beta_reports: flag("betaReports", d.beta_reports),
@@ -325,6 +329,7 @@ impl Prefs {
         m.insert("showExplanations".into(), json!(self.show_explanations));
         m.insert("workspaceSwitcher".into(), json!(self.workspace_switcher.id()));
         m.insert("showTextures".into(), json!(self.show_textures));
+        m.insert("toolBar".into(), json!(self.tool_bar));
         m.insert("showQuill".into(), json!(self.show_quill));
         m.insert("mascot".into(), json!(self.mascot));
         m.insert("betaReports".into(), json!(self.beta_reports));

@@ -121,6 +121,17 @@ impl MenuData {
         }
     }
 
+    /// Puts a command that only the native app has next to one it sits beside (the menus in `menus.json` are today's).
+    pub fn add_after(&mut self, menu: &str, after: &str, id: &str) {
+        if let Some(m) = self.menus.iter_mut().find(|m| m.label == menu) {
+            if let Some(at) = m.items.iter().position(|i| i == after) {
+                if !m.items.iter().any(|i| i == id) {
+                    m.items.insert(at + 1, id.to_string());
+                }
+            }
+        }
+    }
+
     fn contributed_for(&self, key: &str) -> &[String] {
         self.contributed.get(key).map(Vec::as_slice).unwrap_or(&[])
     }
