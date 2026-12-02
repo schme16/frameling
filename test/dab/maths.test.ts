@@ -7,8 +7,8 @@ const brush = (p: Partial<DabBrush> = {}): DabBrush => ({ ...DEFAULT_DAB, ...p }
 const PIC = { w: 3, h: 2, colours: ['#ff0000', '#00ff0080'], cells: [1, 0, 2, 0, 1, 1], keep: true };
 
 describe('the tip of a dab', () => {
-  it('has the same fall from solid to nothing as the soft brush for a round tip', () => {
-    for (const hardness of [0, 0.3, 0.8, 1]) {
+  it('has the same fall from solid to nothing as the soft brush for a round tip with a soft edge', () => {
+    for (const hardness of [0, 0.3, 0.8]) {
       const s = samplerFor(brush({ hardness }), 20, 0, false);
       for (let d = 0; d < 12; d += 0.37) expect(s.cov(d, 0)).toBeCloseTo(falloff(d, 10, hardness, 0.75), 9);
     }
@@ -38,12 +38,38 @@ describe('the tip of a dab', () => {
     expect(turned.cov(4, 0)).toBe(0);
   });
 
-  it('keeps a smooth edge at least about a pixel wide, even when hard', () => {
+  it('gives a hard smooth edge the share of the pixel the shape covers: half at the outline, a pixel wide on the grid', () => {
     const s = samplerFor(brush({ hardness: 1 }), 20, 0, false);
-    const edge = [9.3, 9.6, 9.9].map((d) => s.cov(d, 0));
+    // Along a row, the outline is at 10: a pixel centre on it is half covered, half a pixel in is all covered, half a pixel out none.
+    expect(s.cov(10, 0)).toBeCloseTo(0.5, 6);
+    expect(s.cov(9.5, 0)).toBeCloseTo(1, 6);
+    expect(s.cov(10.5, 0)).toBeCloseTo(0, 6);
+    expect(s.cov(9.75, 0)).toBeCloseTo(0.75, 6);
+    const edge = [9.6, 9.9, 10.2].map((d) => s.cov(d, 0));
     expect(edge[0]).toBeGreaterThan(edge[1]);
     expect(edge[1]).toBeGreaterThan(edge[2]);
     expect(edge[0]).toBeLessThan(1);
+    expect(edge[2]).toBeGreaterThan(0);
+    // On the diagonal the ramp is wider (a pixel and a half across the grid), so the same distance in covers less.
+    const k = Math.SQRT1_2;
+    expect(s.cov(10 * k, 10 * k)).toBeCloseTo(0.5, 6);
+    expect(s.cov(9.75 * k, 9.75 * k)).toBeCloseTo(0.5 + 0.25 / 1.4142135623730951, 6);
+  });
+
+  it('reaches a little past the outline for a hard smooth tip, and exactly to it when crisp', () => {
+    expect(samplerFor(brush({ hardness: 1 }), 20, 0, false).reach).toBeCloseTo(10 + Math.SQRT1_2, 9);
+    expect(samplerFor(brush({ hardness: 1 }), 20, 0, true).reach).toBe(10);
+  });
+
+  it('a hard smooth square has the same pixel edge, turned or flattened', () => {
+    const sq = samplerFor(brush({ tip: 'square', hardness: 1 }), 10, 0, false);
+    expect(sq.cov(5, 0)).toBeCloseTo(0.5, 6);
+    expect(sq.cov(0, 5)).toBeCloseTo(0.5, 6);
+    expect(sq.cov(4, 4)).toBe(1);
+    const turned = samplerFor(brush({ tip: 'square', hardness: 1 }), 10, Math.PI / 4, false);
+    expect(turned.cov(5 * Math.SQRT1_2, 5 * Math.SQRT1_2)).toBeCloseTo(0.5, 6);
+    const flat = samplerFor(brush({ tip: 'square', hardness: 1, roundness: 0.5 }), 10, 0, false);
+    expect(flat.cov(0, 2.5)).toBeCloseTo(0.5, 6);
   });
 
   it('puts a picture on the pixels it was drawn on when it is not scaled or turned', () => {

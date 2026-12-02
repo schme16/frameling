@@ -1,0 +1,1 @@
+Frameling's own crisp pixel brushes (round 6, chisel) at 4x, before (left) and after (right): identical, still all-or-nothing pixels.

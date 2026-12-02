@@ -583,9 +583,11 @@ export class DabStroke {
     this.tailOn = false;
     if (!tp || dabs.length === 0 || runs.length === 0) return;
     const total = dabs[dabs.length - 1].at ?? 0;
-    // A line shorter than its two tapers shares itself between them, so a quick flick is still a line and not a dot.
+    // A line shorter than its two tapers shares itself between them, so a quick flick is still a line and not a dot. A stacked
+    // taper (Procreate's) thins the whole last stretch instead, on top of the start taper: its pictures of the Base color and
+    // Coloring brushes (a line 800 pixels long, two tapers of 530) are 57% of full width at the widest, the two ramps multiplied.
     const startLen = tp.start * this.p.brush.size;
-    const len = Math.min(this.tailLen, startLen > 0 ? (total * this.tailLen) / (this.tailLen + startLen) : total);
+    const len = Math.min(this.tailLen, startLen > 0 && !tp.stack ? (total * this.tailLen) / (this.tailLen + startLen) : total);
     if (len <= 0) return;
     const from = total - len;
     let k = 0;

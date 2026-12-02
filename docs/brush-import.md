@@ -795,3 +795,45 @@ Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test
 `pro-pencil-taper-old`, `pro-taper-dropped-fade`, `pro-dynamics`, `pro-dynamics-many`, `pro-paper-with-dynamics`, `pro-paper-blank-dynamics`, and in `lab.json.gz` the user's Procreate files
 (taper starts and sizes of 6B Pencil, Dry Ink v2, Inking Pens, Velvet int, Basic 01, Barely There; power on opacity routes). The 120 brush-hash check of Frameling's own brushes is unchanged
 (`procreate-lab/h/own-check.cjs`, main against this branch: same).
+
+### Smooth edges, finer tips, stacked tapers (3 Dec 2026)
+
+Sheets are in the lab (`web/sheets/procreate-edges/`, Procreate | before | final). All drawn along Procreate's exact thumbnail stroke with `DRAW1060=1` (a 327 wide picture is
+drawn on the 1060 wide canvas the importer's sizes are in and shrunk, as Procreate does it), no `SIZE=formula`, so the row is the importer's own size.
+
+**The pixelated look, in three parts.**
+
+- **A hard smooth tip now has a real anti-aliased edge** (`samplerFor` in `src/dab/maths.ts`, `Tip::Hard` in `native/crates/fl-dab/src/path.rs`). The old edge was a 0.75 pixel
+  smoothstep inside the outline, so the edge sat 0.4 px in and each row of an almost flat edge went from solid to nothing within two or three pixels: a stair of grey
+  steps. It is now the share of the pixel the shape covers: `0.5 + (r - d) / (|gx| + |gy|)`, where `d` is the distance from the middle and `g` the direction the outline runs
+  (a straight edge on the grid is a pixel wide, a diagonal one a pixel and a half, as an exact box coverage is). The outline is where half is covered, so the tip is the size it says.
+  Round, square, turned and flattened tips go through it; the keep-the-widest rule for overlapping dabs (`touch`'s `edge`) is as it was. Soft tips (hardness under 1 with a wider fall),
+  crisp (pixel art) edges and tips under 2 px across are untouched.
+- **Frameling's own brushes.** `own-check.cjs`: 40 of the 120 hashes move, all of them smooth edges on hard tips; every crisp hash is the same as before
+  (`brand/ab/procreate-edges/own-*`).
+- **A picture tip keeps up to 512 pixels across, not 256** (`MAX_SOFT_STAMP`, TS and native). A 2048 pixel tip of Graphite ink drawn 600 px across was a soft smudge at 256
+  and shows its scratches at 512; at the sizes the lab draws (under 160) the dab takes a halved copy of the tip anyway, so those pictures hardly move. A saved
+  tip is up to 512 by 512 cells (packed, so a sparse tip is still small). An older Frameling will not read a tip over 256, which a saved brush made before
+  December 2026 never has.
+- **Not the cause: the lab.** A 327 wide picture drawn on a 327 canvas has a one pixel edge where Procreate's is drawn big and shrunk (a three pixel ramp), so the lab's
+  `DRAW1060=1` is the fair way to look.
+
+**The 6B Pencil and the other grain brushes are still speckled where Procreate is soft**: its paper is one of Procreate's own pictures that is not in the file, so
+the stand-in is a hard pixel speckle. That needs the picture, not a reading.
+
+**Two taper tails drawn together (`taper.stack`).** Both tapers of Base color and Coloring brush are 530 pixels (`...TaperLength` 1) on a stroke 800 long, and Procreate's picture is
+57% of full width at the widest: the start ramp times the end ramp. The importer's measure already assumed that (235 for Base color, against the spec's 243), but the engine
+shared a short line between its two tapers (the end taper thinned only the last `end x total / (end + start)`), so it drew 78% and every pen was a third too wide in the middle.
+A taper now carries an optional `stack: true` that thins the whole of the last stretch on top of the start taper. The importer sets it for a newer (version 1) file with both
+lengths; Frameling's own tapers and older files keep the sharing rule (a quick flick stays a line). `cleanTaper`/`clean_taper` and `sameTaper` carry it. Base color and Coloring brush
+now sit on Procreate's outline to within a few pixels (sheet `5-pens-final.png`); Detailing and Dry Ink were already within a few.
+
+Goldens moved on purpose: `native/goldens/dab/cases.json.gz`, `pixel/scenes.json.gz`, `pixelrest/translate.json.gz`, `pixelrest2/blur.json.gz` and `clone.json.gz` (the new edge), written by
+`NATIVE_GOLDENS=1 npx vitest run test/native/dab.gen.test.ts test/native/pixel*.gen.test.ts test/native/media.gen.test.ts test/native/commands2.gen.test.ts`; and in `native/goldens/brushes`,
+`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes` (the tips over 256: Plain Stitch, the cats-basics and Maru brushes, Halftone Halo and others; the `stack` flag on the taper brushes). Do not
+regenerate `goldens/brushes` from TypeScript: the native reader is ahead of it on purpose (it scales a 440 wide picture to 1060), and the generator would write the TypeScript number over the native one.
+
+**Seen and left.** Graphite ink is still about a quarter narrower than Procreate's cloud (106 against about 135; the spec's size gives 127) and its flecks are smaller than Procreate's chunky ones; Velvet int
+is a tenth too wide. Ink Bleed 1 draws round beads inside the line (its picture is a ragged bleed): not from the edge, they are there with the edge rule off. The pictures
+that Procreate cuts short (Barely There, Basic 01, Teardrop Ink, Fuzzy ink) and the soft fade-in of the Inking Pens are as written above. Lineart is solid black in Procreate's picture
+and fades grey at both ends here (not looked into further).

@@ -56,7 +56,7 @@ describe('wet paint and the stroke\'s own paint', () => {
     const line: [number, number][] = [[10, 20], [40, 20]];
     const dry = run({ ...flow, wet: 0 }, line);
     const wet = run({ ...flow, wet: 0.01 }, line);
-    const p = (g: Uint8ClampedArray) => at(g, 14, 20);
+    const p = (g: Uint8ClampedArray) => at(g, 16, 20);
     expect(p(wet)).not.toEqual(p(dry));
     // Blue laid first is still in the mix, so the wet pixel is bluer than the last-dab-wins one.
     expect(p(wet)[2]).toBeGreaterThan(p(dry)[2]);

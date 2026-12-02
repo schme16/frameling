@@ -41,6 +41,12 @@ export interface Taper {
    * (Procreate's own taper pressure: the width is multiplied by `1 - pressure + pressure x (how far along) ^ shape`). Left out: none.
    */
   pressure?: number;
+  /**
+   * True: the end taper thins the whole of its last stretch on top of the start taper, even on a line shorter than both, so
+   * the middle of a short line is thinner than either taper alone makes it (the two ramps multiplied, as Procreate draws
+   * it). Left out: a short line shares itself between the two, so a quick flick is still a line and not a dot.
+   */
+  stack?: boolean;
 }
 export const TAPER_RANGE = { min: 0, max: 60 };
 export const DEFAULT_TAPER: Taper = { start: 4, end: 4, size: 1, opacity: 0 };
@@ -59,9 +65,10 @@ export function cleanTaper(raw: unknown): Taper | null {
   if (fd !== 1) t.fade = fd;
   const pr = n(r.pressure, 1, 0);
   if (pr > 0) t.pressure = pr;
+  if (r.stack === true) t.stack = true;
   return (t.start > 0 || t.end > 0) && (t.size > 0 || t.opacity > 0) ? t : null;
 }
-export const sameTaper = (a: Taper | null | undefined, b: Taper | null | undefined): boolean => (!a || !b ? !a === !b : a.start === b.start && a.end === b.end && a.size === b.size && a.opacity === b.opacity && (a.startOpacity ?? a.opacity) === (b.startOpacity ?? b.opacity) && (a.shape ?? 1) === (b.shape ?? 1) && (a.fade ?? 1) === (b.fade ?? 1) && (a.pressure ?? 0) === (b.pressure ?? 0));
+export const sameTaper = (a: Taper | null | undefined, b: Taper | null | undefined): boolean => (!a || !b ? !a === !b : a.start === b.start && a.end === b.end && a.size === b.size && a.opacity === b.opacity && (a.startOpacity ?? a.opacity) === (b.startOpacity ?? b.opacity) && (a.shape ?? 1) === (b.shape ?? 1) && (a.fade ?? 1) === (b.fade ?? 1) && (a.pressure ?? 0) === (b.pressure ?? 0) && !!a.stack === !!b.stack);
 
 /** True when the brush's paper stops paint that cannot reach a pit (see texture.ts), so faint paint is specks on the peaks. */
 export const gritty = (b: DabBrush): boolean => !!b.grain && b.grain.depth > 0 && !b.grain.thin;
@@ -351,6 +358,9 @@ export interface Sampler {
   hardEdge?: boolean;
 }
 
+/** How far past the outline a pixel can still be partly covered (half a pixel's diagonal). */
+const AA_HALF = Math.SQRT1_2;
+
 /**
  * Makes the sampler for one dab. `crisp` keeps the edge sharp (a pixel is in or out); otherwise the edge is at least
  * about a pixel wide, so a hard brush is still anti-aliased. Hardness shapes the fall from solid to nothing.
@@ -435,14 +445,61 @@ export function samplerFor(b: DabBrush, size: number, angle: number, crisp: bool
     return t <= 0 ? 1 : 1 - t * t * (3 - 2 * t);
   };
   const across = Math.round(size);
+  const hardEdge = !crisp && !thin && w <= MIN_SMOOTH_EDGE;
+  // A hard smooth tip has the edge of a pixel grid: the share of each pixel the shape covers, worked out from the
+  // distance to the outline and which way the outline runs (a straight edge on the grid turns a pixel's worth of
+  // distance into its coverage, a diagonal one a pixel and a half), so the line is as smooth as a supersampled one.
+  if (hardEdge) {
+    const rIn = r - AA_HALF;
+    const rIn2 = rIn * rIn;
+    const rOut = r + AA_HALF;
+    const rOut2 = rOut * rOut;
+    return {
+      cell,
+      reach: reach + AA_HALF,
+      acrossX: across,
+      acrossY: across,
+      hardEdge,
+      cov(dx, dy) {
+        const u = dx * cos + dy * sin;
+        const v = (-dx * sin + dy * cos) * invRho;
+        let d: number;
+        let gx: number;
+        let gy: number;
+        if (square) {
+          const au = Math.abs(u);
+          const av = Math.abs(v);
+          d = au > av ? au : av;
+          if (d >= rOut) return 0;
+          if (d <= rIn) return gain;
+          if (au > av) {
+            gx = cos;
+            gy = sin;
+          } else {
+            gx = -sin * invRho;
+            gy = cos * invRho;
+          }
+        } else {
+          const d2 = u * u + v * v;
+          if (d2 >= rOut2) return 0;
+          if (d2 <= rIn2) return gain;
+          d = Math.sqrt(d2);
+          const a = u / d;
+          const b = v / d;
+          gx = a * cos - b * sin * invRho;
+          gy = a * sin + b * cos * invRho;
+        }
+        const c = 0.5 + (r - d) / (Math.abs(gx) + Math.abs(gy));
+        return c >= 1 ? gain : c <= 0 ? 0 : c * gain;
+      },
+    };
+  }
   return {
     cell,
     reach,
     acrossX: across,
     acrossY: across,
-    // A hard smooth tip: its edge is the one pixel ramp and nothing more. Dabs a tiny step apart would pile that ramp up
-    // into a hard stair, so the stroke keeps the widest coverage there instead (see `touch` in stroke.ts).
-    hardEdge: !crisp && !thin && w <= MIN_SMOOTH_EDGE,
+    hardEdge,
     cov(dx, dy) {
       const u = dx * cos + dy * sin;
       const v = (-dx * sin + dy * cos) * invRho;

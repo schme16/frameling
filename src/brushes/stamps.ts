@@ -80,7 +80,7 @@ export const MAX_STAMP = 32;
  * is plenty; a tip from a painting app is a photograph of bristles or scratches, and at 32 across the scratches are gone.
  * A saved soft tip is packed small (see `SoftCells`), so this can be generous.
  */
-export const MAX_SOFT_STAMP = 256;
+export const MAX_SOFT_STAMP = 512;
 
 // ---------------------------------------------------------------- packed cells
 
@@ -88,7 +88,7 @@ export const MAX_SOFT_STAMP = 256;
 
 /**
  * The cells of a soft tip, as a plain list of numbers that knows how to save itself small. A soft tip from a brush file
- * is up to 256 by 256 cells, and as a list of numbers in JSON that is 180 KB; saved as `"z1:..."` (the cells as bytes,
+ * is up to 512 by 512 cells (256 before December 2026), and as a list of numbers in JSON that is 180 KB; saved as `"z1:..."` (the cells as bytes,
  * squeezed, in base 64) the same tip is a few KB. Anything that reads a cell reads it as before, and `JSON.stringify`
  * on a stamp does the packing, so no saving code had to learn about it. A copy made by `map` or `slice` is a plain list.
  */
