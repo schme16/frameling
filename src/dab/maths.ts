@@ -126,6 +126,8 @@ export interface DabBrush {
 }
 
 export const SIZE_RANGE = { min: 1, max: 300 };
+/** The widest a brush read from Procreate may be (a halftone tip drawn as big as the page). Frameling's own sliders stay at `SIZE_RANGE.max`, and the native app holds this in its format. */
+export const WIDE_SIZE_MAX = 2000;
 export const SPACING_RANGE = { min: 0.01, max: 4 };
 export const SCATTER_RANGE = { min: 0, max: 2 };
 export const FLOW_RANGE = { min: 0.05, max: 1 };
@@ -160,7 +162,7 @@ const num = (v: unknown, lo: number, hi: number, fallback: number): number => (t
 const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 
 /** A brush read from saved or shared data. Anything missing or odd takes its default, and nothing stays out of range. */
-export function cleanDab(raw: unknown, base: DabBrush = DEFAULT_DAB): DabBrush {
+export function cleanDab(raw: unknown, base: DabBrush = DEFAULT_DAB, widest: number = SIZE_RANGE.max): DabBrush {
   const r = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
   const picture = r.picture === null ? null : (readPixelStamp(r.picture) ?? (r.picture === undefined ? base.picture : null));
   let tip: TipShape = TIP_SHAPES.includes(r.tip as TipShape) ? (r.tip as TipShape) : base.tip;
@@ -170,7 +172,7 @@ export function cleanDab(raw: unknown, base: DabBrush = DEFAULT_DAB): DabBrush {
   return {
     tip,
     picture,
-    size: Math.round(num(r.size, SIZE_RANGE.min, SIZE_RANGE.max, base.size)),
+    size: Math.round(num(r.size, SIZE_RANGE.min, widest, base.size)),
     hardness: round3(num(r.hardness, 0, 1, base.hardness)),
     angle: Math.round(((num(r.angle, -3600, 3600, base.angle) % 360) + 360) % 360),
     roundness: round3(num(r.roundness, ROUND_RANGE.min, ROUND_RANGE.max, base.roundness)),

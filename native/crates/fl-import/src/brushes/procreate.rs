@@ -605,6 +605,9 @@ const PIXELS_PER_MAX_SIZE: f64 = 256.0;
 const WIDE_SPACING: f64 = 0.5;
 /// How much further apart a newer file's wide stamps sit than the number says (see `WIDE_FACTOR` in `src/brushes/import/procreate.ts`).
 const WIDE_FACTOR: f64 = 1.35;
+/// Between a tenth and half, a newer file's stamps (Square Target, 0.144) sit further apart still (see `CLOSE_WIDE_FACTOR` in `procreate.ts`).
+const CLOSE_WIDE_SPACING: f64 = 0.1;
+const CLOSE_WIDE_FACTOR: f64 = 1.5;
 
 /// Procreate holds the sizes to a cap that goes with the spacing: 1 unit when close, 16 from 2% on.
 pub fn size_cap(plot_spacing: f64) -> f64 {
@@ -886,10 +889,17 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // A pattern tip (halftone dots) drawn far bigger than a brush can be shows only its middle in Procreate's picture of the stroke. How big it
     // was is how far apart its marks sit in the picture against in the tip; the brush is then the middle of the tip at the biggest size.
     let mut crop_f = 1.0f64;
+    // A stamp brush's size is in its file (the spec's preview rule), which is exact where the measure off the picture is within a seventh: Halftone Halo's
+    // dots sat 14% too close with the measure.
+    let stamp_numbers = (s.has("maxSize") && s.has("plotSpacingVersion")).then(|| {
+        let slider = preview_slider(s.num("maxSize", 1.0), s.num("previewSize", 0.3), s.num("dynamicsSpeedSize", 0.0), true);
+        tip_diameter(s.num("minSize", 0.0), s.num("maxSize", 1.0), s.num("plotSpacing", 0.1), slider)
+    });
     if filled
         && picture_stamp.is_some()
         && let (Some(sh), Some(th)) = (&pics.shape, &pics.thumb)
-        && let Some(est) = pattern_size(sh, inverted, th)
+        && let Some(measured_est) = pattern_size(sh, inverted, th)
+        && let est = stamp_numbers.filter(|_| s.bool("stamp")).unwrap_or(measured_est)
         && est > MAX_SIZE * 1.2
     {
         crop_f = clamp(PATTERN_MAX / est, 0.03, 1.0);
@@ -956,9 +966,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     let mut spacing = s.num("plotSpacing", 0.1) / count as f64 / crop_f;
     // A newer file's steps are about 1.35 times (a little under the square root of two) further apart than the number says, which Procreate's pictures show for stamps
     // that stand apart once the tip is the size the file's numbers give (see docs/brush-import.md). Only taken there.
-    let wider = newer && from_numbers && s.num("plotSpacing", 0.1) >= WIDE_SPACING;
+    let plot_spacing = s.num("plotSpacing", 0.1);
+    let wider = newer && from_numbers && plot_spacing >= CLOSE_WIDE_SPACING;
     if wider {
-        spacing *= WIDE_FACTOR;
+        spacing *= if plot_spacing >= WIDE_SPACING { WIDE_FACTOR } else { CLOSE_WIDE_FACTOR };
     }
     if count > 1 {
         changed.push(format!("It stamps its tip {count} times at each step. Frameling lays one dab a step, so its steps came {count} times closer instead."));

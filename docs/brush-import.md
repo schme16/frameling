@@ -685,3 +685,28 @@ contrast 1), the other blend numbers. Frameling's own grainy brushes: the 120 br
 Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`): `pro-grain-file`, `pro-grain-file-big` (place, no invert flag),
 `pro-paper-0`, `pro-paper-with-dynamics`, `pro-shape-unknown` (the charcoal stand-in) in `cases.json.gz`; in `lab.json.gz` the Pixel Perfect textures,
 YumyumHime and the TOMB stipplers (place, rise) and every charcoal brush.
+
+### Wide stamps, Square Target, and what was checked and not (2 Dec 2026)
+
+Sheets: `procreate-lab/web/sheets/procreate-stamps/` (Procreate, before, final).
+
+- **Halftone Halo is the stamp Procreate draws 4096 pixels across** (`maxSize` 16, `previewSize` 1: `lerp(0, 16, 1) x 256`), so its picture shows only
+  the middle of the dot pattern, the zoomed in dots the user saw. The TypeScript importer held every size to 300 and drew the whole tip as a
+  speck of dots; native measured how far apart the dots sit (a size of about 3600) and was 14% short. Both now take the size from the file's numbers
+  for a stamp (`PATTERN_MAX`, 2000 pixels, the middle 49% of the tip at the widest a brush may be), and the dots land where Procreate's do. In the TypeScript
+  `cleanDab` takes a `widest` for the Procreate reader (`WIDE_SIZE_MAX`); Frameling's own sliders and the Electron app's saved brushes stay at 300, so
+  there the brush is clamped when it is applied. Native holds it (`SIZE_RANGE` 2000). The cropped tip is still the 254 pixel picture a tip holds,
+  so the dots' edges are softer than Procreate's.
+- **Square Target: a newer file's stamps at a spacing of a tenth to half sit 1.5 times further apart** (`CLOSE_WIDE_FACTOR`), where 0.5 and up keep 1.35.
+  The spec's step rule (a half pixel and a hundredth of the width on each step) is 1.49 at 0.144. It thins Procreate's frames out nearer to
+  the picture, but Procreate's are still fewer and thicker. Only Square Target and the single tap stamps D01 and D02 moved in the whole lab.
+- **Hatching's turn is not a sign.** Its `shapeAngle` is 0; it turns every stamp at random (`shapeScatter` 0.998, `shapeRandomise` on), from a
+  table Procreate keeps, so no reading of the file puts the four clusters at the angles of Procreate's picture. Flipping the sign of the fixed angle
+  changes no pixel of Hatching. **The fixed angle's sign** (the spec: positive is anticlockwise, as is read now) was drawn both ways over every brush with
+  a fixed angle in the lab (21 brushes changed): none has a lopsided tip at a visible angle, so the pictures cannot tell. It stays as the spec says.
+- **The dual brush's size.** The spec's rule (one size slider for both, each brush between its own `minSize` and `maxSize`, `paintSize` never read) gives
+  Graphite ink 0.69, The Eraser 0.57, Dappled Metal 1.61 times the first brush, and 1.0 for the Meadow 3D stitches (whose second brush is a copy of the
+  first). It agrees with native for Dappled Metal, whose second brush's own picture of a stroke gives 1.46. It does **not** hold laid as a mask on Graphite
+  ink and The Eraser: Graphite ink's cloud comes out 85 pixels across at the middle where Procreate's picture is 99 (97 with no dual at all), and
+  The Eraser's second tip at 0.57 would leave a stroke of 60 where Procreate's is 84. So the two keep leaving the dual brush out and nothing was changed in the
+  dual reading; the way the two are combined (Colour burn for all three) is what would settle it.

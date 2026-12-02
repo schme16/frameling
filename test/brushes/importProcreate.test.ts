@@ -1280,7 +1280,27 @@ describe("size from Procreate's own picture of the stroke", () => {
   it('stamps that stand apart sit a third further apart in a newer file, close spacing does not move', () => {
     const wide = (v: number, sp: number) => one(brush({ maxSize: 1, previewSize: 1, plotSpacing: sp, plotSpacingVersion: v })).dab.spacing;
     expect(wide(1, 0.8) / wide(0, 0.8)).toBeCloseTo(WIDE_FACTOR, 3);
-    expect(wide(1, 0.2)).toBeCloseTo(wide(0, 0.2), 3);
+    expect(wide(1, 0.05)).toBeCloseTo(wide(0, 0.05), 3);
+  });
+
+  it('between a tenth and half the spacing, a newer file sits half as far apart again (Square Target)', () => {
+    const wide = (v: number, sp: number) => one(brush({ maxSize: 1, previewSize: 1, plotSpacing: sp, plotSpacingVersion: v })).dab.spacing;
+    expect(wide(1, 0.2) / wide(0, 0.2)).toBeCloseTo(1.5, 2);
+  });
+
+  it('a stamp drawn far bigger than a brush can be keeps only its middle, at the biggest size', () => {
+    // maxSize 16 at a preview of 1 is 4096 pixels across: the brush takes the middle of the tip at 2000, as Procreate's picture of it shows.
+    // A white bar on black: not a plain disc, so it stays a picture.
+    const px = new Uint8ClampedArray(64 * 64 * 4);
+    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) px.set(y > 20 && y < 44 ? [255, 255, 255, 255] : [0, 0, 0, 255], (y * 64 + x) * 4);
+    const bar = { 'Shape.png': encodePng({ width: 64, height: 64, pixels: px }) };
+    const b = one(brush({ stamp: true, maxSize: 16, minSize: 0, previewSize: 1, plotSpacing: 0.7, plotSpacingVersion: 1 }, bar));
+    expect(b.dab.size).toBe(2000);
+    expect(b.changed.join(' ')).toMatch(/as big as the page/);
+    // A stamp that fits is left whole.
+    const small = one(brush({ stamp: true, maxSize: 1, minSize: 0, previewSize: 0.5, plotSpacing: 0.7, plotSpacingVersion: 1 }, bar));
+    expect(small.dab.size).toBeLessThan(300);
+    expect(small.changed.join(' ')).not.toMatch(/as big as the page/);
   });
 
   it('a 327 wide picture shows the brush 3.24 times smaller, so its size is taken to a 1060 wide picture', () => {
