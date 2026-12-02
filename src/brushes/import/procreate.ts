@@ -97,6 +97,13 @@ export function reachOf(st: { w: number; h: number; cells: number[] }): number {
 const TAPER_PIXELS = 530;
 /** From this spacing on, a brush's stamps stand apart (half a tip or more between them). */
 const WIDE_SPACING = 0.5;
+/**
+ * How much further apart a newer file's wide stamps sit than the number says. Measured off Procreate's own pictures with the
+ * steps counted from the average width of the two stamps either side (what the dab engine does now), Bullseye and Hatching
+ * both come to about 1.38, a little under the square root of two. 1.35 keeps Hatching's fourth cluster inside the stroke the lab
+ * draws, where Procreate's sits a few pixels past its last point.
+ */
+export const WIDE_FACTOR = 1.35;
 /** The width of the picture most files carry; sizes and lengths here are in pixels of a picture this wide. */
 export const PREVIEW_WIDTH = 1060;
 /** How many pixels of a 1060 wide picture one pixel of a picture `width` wide is. */
@@ -608,17 +615,17 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   const count = stampCount(s.num('shapeCount', 0));
   const newer = s.num('plotSpacingVersion', 0) >= 1;
   let spacing = s.num('plotSpacing', 0.1) / count;
-  // A newer file's steps come out the square root of two further apart than the number says (spec section 4.3), which is what
+  // A newer file's steps come out about 1.35 times (a little under the square root of two) further apart than the number says (spec section 4.3), which is what
   // Procreate's own pictures show for the stamps that stand apart (Bullseye, Hatching, the stipplers) once the tip is the size
   // the file's numbers give. It is only taken where the size came from those numbers: a size measured off a picture is not the
   // tip's true width, and there the plain number kept stitches, fills and chains closer (see docs/brush-import.md). Close
   // spacing is left alone as well: Square Target (0.144) came out sparser than Procreate's picture with it.
   const wider = newer && picked.fromFile && s.num('plotSpacing', 0.1) >= WIDE_SPACING;
-  if (wider) spacing *= Math.SQRT2;
+  if (wider) spacing *= WIDE_FACTOR;
   if (count > 1) changed.push(`It stamps its tip ${count} times at each step. Frameling lays one dab a step, so its steps came ${count} times closer instead.`);
   raw.spacing = spacing / share;
   if ((raw.spacing as number) > 4) changed.push(`Its spacing of ${pct(spacing)} was wider than Frameling goes, so it came at the widest, 400%.`);
-  if (wider) changed.push("This file keeps its spacing the way newer Procreate does, where the steps are the square root of two (about 1.4 times) further apart than the number says, so its stamps came that much further apart. That matched Procreate's own pictures of stamps that stand apart.");
+  if (wider) changed.push("This file keeps its spacing the way newer Procreate does, where the steps are about a third (1.35 times) further apart than the number says, so its stamps came that much further apart. That matched Procreate's own pictures of stamps that stand apart.");
   else if (newer && (raw.spacing as number) > 0.06) changed.push("This file keeps its spacing the way newer Procreate does. Procreate's own pictures put wide gaps between stamps about 1.4 to 1.75 times further apart than this reads them, but close brushes such as the 3D stitches fill in more solid, so the plain number was kept and the dabs may sit closer than in Procreate.");
   raw.scatter = clamp(scatter, 0, 2);
   if (scatter > 0.01) changed.push("Its jitter came as scatter, which spreads dabs in every direction, not only across the line. How far it throws them was matched by eye against Procreate's own picture of the stroke.");

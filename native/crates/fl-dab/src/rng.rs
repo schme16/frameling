@@ -3,15 +3,25 @@
 #[derive(Clone, Debug)]
 pub struct Rng {
     a: i32,
+    /// A source that always says the same number (a look ahead must not spend the stroke's own numbers).
+    fixed: Option<f64>,
 }
 
 impl Rng {
     /// `makeRng(seed)`: the seed is taken as a 32 bit integer, the way `seed | 0` does.
     pub fn new(seed: f64) -> Rng {
-        Rng { a: to_i32(seed) }
+        Rng { a: to_i32(seed), fixed: None }
+    }
+
+    /// A source that always gives one half and never moves.
+    pub fn half() -> Rng {
+        Rng { a: 0, fixed: Some(0.5) }
     }
 
     pub fn next(&mut self) -> f64 {
+        if let Some(v) = self.fixed {
+            return v;
+        }
         self.a = self.a.wrapping_add(0x6d2b79f5u32 as i32);
         let a = self.a;
         let mut t = (a ^ ((a as u32) >> 15) as i32).wrapping_mul(1 | a);

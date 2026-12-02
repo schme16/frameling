@@ -519,7 +519,8 @@ size (`procreate-lab/web/sheets/procreate-size/`). Only what visibly matched Pro
   a third too close (C02 had twice Procreate's stamps). Everywhere else it is **not taken**: the Meadow 3D stitches (Satin Fill, Long and Short,
   Lattice, Running Stitch) open gaps Procreate does not have, and Square Target (0.144) came out sparser than the picture. The spec's `stepAt` (a
   half pixel and a 1.5/128 of the radius added on) opened them further still. Hatching, with the factor, runs a little short of
-  Procreate's gaps (3 clusters where Procreate has 4), so the true factor is between 1 and the square root of two for it.
+  Procreate's gaps (3 clusters where Procreate has 4), so the true factor is between 1 and the square root of two for it. **Settled 2 Dec 2026
+  (see "Pixelated edges and Hatching" below): the factor is 1.35, together with counting the step from the average width of the two dabs.**
 - **Not taken: `shapeCount` as `floor(raw x 15) + 1`.** It would double the stipplers' stamps (C02 3 to 2 a step, C03, C04), and they were
   already more crowded than Procreate's picture with `round(raw x 16)`. It stays.
 - **Not taken: `plotJitter` as a throw of `(hypot(rx, ry) + 1) x plotJitter` pixels.** It makes the haze round Thin Fluff, F02 and Speckles too wide
@@ -615,3 +616,28 @@ Sheets are in the lab (`web/sheets/procreate-taper2/`), not the repo, since they
 - **Not matched:** the soft fade-in at the start of the Inking Pen, Inking Pen 1 and Dry Ink (Procreate's first visible mark is 40 to 60 pixels in, over a long soft ramp), and Velvet int's sharp point. Under a gritty paper the fade is specks, where Procreate's is smooth.
 
 Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`): `pro-thumb-taper` and `pro-taper-fade-grey` in `cases.json.gz` (the fade now `opacity ^ 2.5`, with the `fade` power), and in `lab.json.gz` the taper fields (`shape`, `fade`, `pressure`, `opacity`) and notes of the Procreate files, plus the dynamics of Detailing brush (Essential Illustration Pack) and two Maru brushes (opacity control left out, no room).
+
+### Pixelated edges and Hatching (2 Dec 2026)
+
+**Stair-stepped edges came from the dab engine, not the lab.** Procreate's 327 wide pictures and ours are enlarged the same way in the sheets. A hard
+round tip at a spacing of 1% (every Procreate pen: Coloring, Base color, Lineart, Detailing) had no see-through pixel left on its edge: each dab's
+one pixel ramp was added to the pixel again for every dab laid over it (`have + add x (1 - have)`), so the ramp piled up to all or nothing. The same tip at a
+spacing of 25% was smooth, so it depended on the spacing. The stroke now keeps the widest coverage on that ramp instead of adding to it (`touch`'s `edge`,
+`Sampler.hardEdge`, in `src/dab/` and `native/crates/fl-dab/`). Only a smooth round or square tip with a hard edge, no grain and no dual tip is touched; the
+middle of the line still builds up with flow, a soft tip, a picture tip and a crisp (pixel art) edge are as they were. Frameling's own smooth brushes moved
+(the 120 brush-hash check: 48 of 120 hashes, 37 smooth and 11 crisp). The crisp ones only moved where their width follows the pen (the new step rule puts the dabs a little differently); their pixels are still all or nothing.
+
+**Hatching and the other wide stamps.** Measured off Procreate's pictures, Bullseye's stamps are 1.06 times the average of the two neighbouring widths apart, steady
+at 1.06, 1.064, 1.056, where counting from the width of the earlier dab alone (what the engine did) gives 1.18, 1.1, 0.95. Hatching is the same (1.07, 1.07,
+1.11). So the engine now puts the next dab a spacing of the average width of the two dabs away (`DabPath.walk`, worked out along the stretch so it stays
+causal), and with that the factor on a newer file's wide spacing is 1.38 for both Bullseye and Hatching, a little under the square root of two. 1.35 is
+taken (`WIDE_FACTOR`): Hatching's fourth cluster in Procreate's picture sits at about x 939, a few pixels past the last point of the stroke the lab draws, so
+1.38 would drop it where 1.35 keeps it. Stamp positions on the 1060 wide picture (Procreate, ours): Bullseye 115, 345, 610, 855 and 119, 341, 597, 838;
+Hatching 116, 380, 674, 939 and 119, 374, 664, 921. The close spacing and stitch rules are as they were.
+
+**Not matched, and why.** Which way each Hatching cluster turns: Procreate turns every stamp at random (`shapeRandomise` on, `shapeScatter` 0.998), so the picture
+holds four draws of a random number that no reading of the file reproduces. The distribution is the same (a whole turn at random); the draws differ. Halftone
+Halo, C04 and the Meadow stitches are different from Procreate's pictures for other reasons (the stamp's own picture, the size, the grain) and were not touched.
+
+Goldens moved on purpose: `native/goldens/dab/cases.json.gz` and `native/goldens/pixelrest2/*.json.gz` (the edge and the step rule), written by
+`NATIVE_GOLDENS=1 npx vitest run test/native/dab.gen.test.ts test/native/pixelrest2.gen.test.ts`; native holds the new pixels.

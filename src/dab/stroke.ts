@@ -217,7 +217,7 @@ export class DabStroke {
   }
 
   /** Adds this much paint to a pixel (up to the opacity) and repaints it when its look changed. */
-  private touch(x: number, y: number, add: number, cell: Uint8Array, ceiling = 1): void {
+  private touch(x: number, y: number, add: number, cell: Uint8Array, ceiling = 1, edge = false): void {
     // `ceiling` already holds the dab's own opacity when a pen control drives it (see stampAt).
     if (this.wrapEdges) {
       x = wrap(x, this.w);
@@ -239,7 +239,9 @@ export class DabStroke {
     // nothing back across the stroke.
     const cap = this.p.brush.opacity * ceiling;
     if (have >= cap) return;
-    let next = have + add * (1 - have);
+    // On the anti-aliasing ramp of a hard tip the stroke keeps the widest coverage instead of piling dabs up: a line of
+    // dabs a hundredth of a width apart would otherwise turn the ramp into a hard, stair-stepped edge.
+    let next = edge ? Math.max(have, add) : have + add * (1 - have);
     if (next > cap) next = cap;
     if (next <= have) return;
     t[i] = next;
@@ -329,6 +331,7 @@ export class DabStroke {
     const hold = this.grainHold;
     // A pen control on opacity: this dab can only take a pixel so far, however many like it overlap. A heavier dab later lifts it.
     const dabCap = d.cap ?? 1;
+    const hardEdge = sm.hardEdge === true && dual === null;
     const gox = this.gOx;
     const goy = this.gOy;
     const dox = this.dualOx;
@@ -390,7 +393,7 @@ export class DabStroke {
           if (m <= 0) continue;
           ceiling *= m;
         }
-        this.touch(x, y, add, cell, ceiling);
+        this.touch(x, y, add, cell, ceiling, hardEdge && c < 1 && grain === null);
       }
     }
   }

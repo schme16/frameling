@@ -84,6 +84,32 @@ describe('spacing', () => {
   });
 });
 
+describe('spacing on a line that thickens or thins', () => {
+  // Procreate counts the step from the average width of the two dabs it lies between, not the width of the first alone.
+  const run = (from: number, to: number) => {
+    const p = new DabPath(brush({ spacing: 1, dynamics: [{ from: 'pressure', to: 'size', amount: 1, invert: false }] }), makeRng(1));
+    const out = [...p.to({ x: 0, y: 0 }, 20, 1, { pressure: from })];
+    for (let x = 1; x <= 200; x++) out.push(...p.to({ x, y: 0 }, 20, 1, { pressure: from + ((to - from) * x) / 200 }));
+    return out;
+  };
+
+  it('takes steps that are the spacing of the average of the two widths', () => {
+    const d = run(0.5, 1);
+    expect(d.length).toBeGreaterThan(4);
+    for (let i = 1; i < d.length; i++) {
+      const step = d[i].x - d[i - 1].x;
+      const mean = (d[i].size + d[i - 1].size) / 2;
+      expect(step / mean).toBeGreaterThan(0.93);
+      expect(step / mean).toBeLessThan(1.07);
+    }
+  });
+
+  it('is the old step when the width does not change', () => {
+    const d = run(1, 1);
+    for (let i = 1; i < d.length; i++) expect(d[i].x - d[i - 1].x).toBeCloseTo(d[i - 1].size, 6);
+  });
+});
+
 describe('scatter and jitter', () => {
   const run = (b: DabBrush, seed: number) => {
     const p = new DabPath(b, makeRng(seed));
