@@ -8,7 +8,7 @@
 // does not publish the format, so what a number means on screen was settled by laying a stroke drawn here beside Procreate's
 // own thumbnail of the same brush (docs/brush-import.md says what that settled and what is still a guess). Anything that
 // could not be mapped honestly is left out with a note, never guessed at silently. Pure, no DOM.
-import { cleanDab } from '../../dab/maths';
+import { cleanDab, WIDE_SIZE_MAX } from '../../dab/maths';
 import type { BlendMode } from '../../core/format';
 import type { PaperKind } from '../../dry/paper';
 import { cleanCurve } from '../../dab/curve';
@@ -46,6 +46,8 @@ export const PIXELS_PER_SIZE = 100;
 
 /** The widest a brush comes in at, whatever its stroke picture shows. */
 const MAX_SIZE = 300;
+/** The biggest a tip drawn as big as the page comes in at: the widest a brush may be. */
+const PATTERN_MAX = WIDE_SIZE_MAX;
 
 /**
  * Procreate keeps a tip as a grey picture with the usual screen gamma on it, and paints with it as light, not as the
@@ -104,6 +106,13 @@ const WIDE_SPACING = 0.5;
  * draws, where Procreate's sits a few pixels past its last point.
  */
 export const WIDE_FACTOR = 1.35;
+/**
+ * Between a tenth and half, a newer file's stamps (Square Target, 0.144) sit further apart still: the spec's step rule adds a half pixel and
+ * a hundredth of the width to each step, which counts for more the closer the spacing, and Procreate's picture of Square Target has
+ * clearly fewer, clearer frames than the plain number gave. Closer than a tenth the stamps run together and the step is left alone.
+ */
+const CLOSE_WIDE_SPACING = 0.1;
+const CLOSE_WIDE_FACTOR = 1.5;
 /** The width of the picture most files carry; sizes and lengths here are in pixels of a picture this wide. */
 export const PREVIEW_WIDTH = 1060;
 /** How many pixels of a 1060 wide picture one pixel of a picture `width` wide is. */
@@ -286,9 +295,22 @@ export class Budget {
 }
 
 /** Dark means paint? No: in Procreate's tip, white paints. `inverted` flips it, as the brush's own flag does. */
-function shapeTip(png: Uint8Array, inverted: boolean, budget: Budget) {
-  const { w, h, px } = decodeTipPng(png);
-  budget.spend(w * h);
+function shapeTip(png: Uint8Array, inverted: boolean, budget: Budget, crop = 1) {
+  const full = decodeTipPng(png);
+  budget.spend(full.w * full.h);
+  let { w, h, px } = full;
+  // Only the middle of the picture (`crop` of each side): a tip drawn far wider than a brush can be shows just its middle.
+  if (crop < 0.999) {
+    const cw = clamp(Math.round(w * crop), 8, w);
+    const ch = clamp(Math.round(h * crop), 8, h);
+    const ox = Math.floor((w - cw) / 2);
+    const oy = Math.floor((h - ch) / 2);
+    const out = new Uint8ClampedArray(cw * ch * 4);
+    for (let y = 0; y < ch; y++) out.set(px.subarray(((oy + y) * w + ox) * 4, ((oy + y) * w + ox + cw) * 4), y * cw * 4);
+    px = out;
+    w = cw;
+    h = ch;
+  }
   const lum = (i: number): number => (px[i] * 77 + px[i + 1] * 151 + px[i + 2] * 28) >> 8;
   const paintWith = (light: number[]) => (i: number): number => (light[inverted ? 255 - lum(i) : lum(i)] * px[i + 3]) / 255;
   const paint = paintWith(TIP_LIGHT);
@@ -595,18 +617,32 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // measured off that picture: pickSize says which to take.
   const previewAt = previewSlider({ maxSize: s.num('maxSize', 1), previewSize: s.num('previewSize', 0.3), speedSize: s.num('dynamicsSpeedSize', 0), stamp: s.bool('stamp') });
   const diameter = tipDiameter({ minSize: s.num('minSize', 0), maxSize: s.num('maxSize', 1), plotSpacing: s.num('plotSpacing', 0.1) }, previewAt);
+  // A stamp drawn far bigger than a brush can be (Halftone Halo is 4096 pixels across, as big as Procreate allows) shows only its middle in
+  // Procreate's picture of it. The brush is the middle of the tip at the biggest size, so the dots sit as far apart as Procreate's do.
+  let cropped = false;
+  if (pictureStamp && pics.shape && s.bool('stamp') && s.has('maxSize') && s.has('plotSpacingVersion') && diameter > MAX_SIZE * 1.2) {
+    const t = shapeTip(pics.shape, inverted, budget, clamp(PATTERN_MAX / diameter, 0.03, 1));
+    if (!t.solid) {
+      raw.picture = t.tip.stamp;
+      share = clamp(t.tip.size / Math.max(t.w, t.h), 0.02, 1);
+      measured = Math.round(Math.min(diameter, PATTERN_MAX));
+      cropped = true;
+      hazy = null;
+      changed.push(`Its tip is drawn ${Math.round(diameter)} pixels across in Procreate, as big as the page, so it came at ${measured} pixels with only the middle ${Math.round(clamp(PATTERN_MAX / diameter, 0.03, 1) * 100)}% of the tip (the rest would be off the page).`);
+    }
+  }
   const tapered = ['taper', 'pencilTaper'].some((v) => s.num(`${v}StartLength`, 0) > 0.02 || s.num(`${v}EndLength`, 0) > 0.02);
   // A file from before Procreate 5 (no `plotSpacingVersion`, and its `maxSize` was not seen to mean this) has nothing to work it out from: there `paintSize` is read the plain way.
   const wanted = Math.round(s.num('paintSize', 0.2) * PIXELS_PER_SIZE * share);
   const formula = s.has('maxSize') && s.has('plotSpacingVersion') ? Math.round(clamp(diameter * share, MIN_SIZE, MAX_SIZE)) : null;
-  const picked = pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered });
+  const picked = cropped ? { size: measured, fromFile: false } : pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered });
   measured = picked.size;
-  raw.size = measured ?? Math.max(MIN_SIZE, wanted);
+  raw.size = measured ?? clamp(wanted, MIN_SIZE, MAX_SIZE);
   if (picked.fromFile)
     changed.push(
       `It came ${picked.size} pixel${picked.size === 1 ? '' : 's'} across, worked out from the size settings in the file: they give how wide Procreate drew the tip in its own picture of the stroke, and that picture could not be measured here (separate marks, or a stroke that fills the picture). Set the size you want after it lands.`,
     );
-  else if (measured !== null)
+  else if (measured !== null && !cropped)
     changed.push(
       `It came ${measured} pixels across, measured off Procreate's own picture of the stroke in the file. Procreate's size is a share of its own slider and never says how many pixels it is, so the picture is the closest thing to an answer the file has. Set the size you want after it lands.`,
     );
@@ -622,8 +658,9 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // the file's numbers give. It is only taken where the size came from those numbers: a size measured off a picture is not the
   // tip's true width, and there the plain number kept stitches, fills and chains closer (see docs/brush-import.md). Close
   // spacing is left alone as well: Square Target (0.144) came out sparser than Procreate's picture with it.
-  const wider = newer && picked.fromFile && s.num('plotSpacing', 0.1) >= WIDE_SPACING;
-  if (wider) spacing *= WIDE_FACTOR;
+  const plotSpacing = s.num('plotSpacing', 0.1);
+  const wider = newer && picked.fromFile && plotSpacing >= CLOSE_WIDE_SPACING;
+  if (wider) spacing *= plotSpacing >= WIDE_SPACING ? WIDE_FACTOR : CLOSE_WIDE_FACTOR;
   if (count > 1) changed.push(`It stamps its tip ${count} times at each step. Frameling lays one dab a step, so its steps came ${count} times closer instead.`);
   raw.spacing = spacing / share;
   if ((raw.spacing as number) > 4) changed.push(`Its spacing of ${pct(spacing)} was wider than Frameling goes, so it came at the widest, 400%.`);
@@ -882,7 +919,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     if (hit) dropped.push(d.words);
   }
 
-  return { name, dab: cleanDab(raw), dropped, changed };
+  return { name, dab: cleanDab(raw, undefined, WIDE_SIZE_MAX), dropped, changed };
 }
 
 // ---------------------------------------------------------------- the dual brush
