@@ -126,7 +126,6 @@ impl Panel for ArtboardsPanel {
         let pal = cx.pal.clone();
         let sk = Skin::new(&pal, cx.look);
         let small = cx.look.metrics().fs_small;
-        let radius = CornerRadius::same(cx.look.metrics().radius_small.round() as u8);
         let doc = cx.store.borrow().doc().clone();
         let full = ui.max_rect();
         ui.allocate_rect(full, Sense::hover());
@@ -268,14 +267,15 @@ impl Panel for ArtboardsPanel {
                 let pad = if var { 18.0 } else { 0.0 };
                 let resp = ui.interact(r, Id::unique(("ab-row", &id)), Sense::click_and_drag()).hand();
                 let p = ui.painter().clone();
+                // The same row as the Layers list: a full-width band, a line under it, and a bar down the edge of the open one.
+                p.rect_filled(r, 0.0, if is_open || resp.hovered() { pal.hover_bg } else { pal.panel });
+                p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, pal.line_soft));
                 if is_open {
-                    p.rect_filled(r.shrink2(vec2(0.0, 1.0)), radius, pal.chosen_bg);
-                } else if resp.hovered() {
-                    p.rect_filled(r.shrink2(vec2(0.0, 1.0)), radius, pal.hover_bg);
+                    p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, pal.chosen_bg);
                 }
-                let fg = if is_open { pal.chosen_fg } else { pal.text };
+                let fg = pal.text;
                 // The picture: made when it first shows, and again when the board changed (the old one stays up meanwhile).
-                let pic = Rect::from_min_size(pos2(r.left() + 6.0 + pad, r.center().y - THUMB / 2.0), vec2(THUMB, THUMB));
+                let pic = Rect::from_min_size(pos2(r.left() + 10.0 + pad, r.center().y - THUMB / 2.0), vec2(THUMB, THUMB));
                 let stale = self.thumbs.get(&id).is_none_or(|t| t.made_at != version);
                 if stale && made < 2 {
                     if let Some(img) = render_thumb(&doc, &blobs, &id, THUMB, ppp) {
@@ -305,7 +305,7 @@ impl Panel for ArtboardsPanel {
                 let size = size_words(&doc, a);
                 let rate = if mixed { format!(" \u{b7} {} fps", rate_of(&doc, &id)) } else { String::new() };
                 let meta = format!("{size}{rate}");
-                let mg = layout(&p, &meta, font(cx.look, 400, small), if is_open { with_alpha(pal.chosen_fg, 0.75) } else { pal.muted });
+                let mg = layout(&p, &meta, font(cx.look, 400, small), pal.muted);
                 let editing = self.renaming.as_ref().is_some_and(|(rid, _)| *rid == id);
                 if editing {
                     let (rid, mut text) = self.renaming.clone().unwrap();
@@ -644,7 +644,7 @@ impl ArtboardsPanel {
                 Act::FitAll => b.ask(Ask::FitAll),
                 Act::LineUp => b.with(|o| o.arrange_all(0)),
                 Act::PlayAll => b.say("Play all in order isn't in the native app yet. Export the artboards in order as one film instead."),
-                Act::Export => b.ask(Ask::Panel("export-artboards")),
+                Act::Export => b.ask(Ask::ExportBoards(Vec::new())),
                 Act::ExportThis(id) => {
                     let doc = artboard_doc(b.store.borrow().doc(), &id);
                     b.ask(Ask::Export(doc));

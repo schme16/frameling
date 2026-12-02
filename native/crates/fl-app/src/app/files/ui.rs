@@ -7,18 +7,77 @@ use crate::app::shell::widgets::with_alpha;
 use egui::{Area, Color32, Context, Id, Order, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::sync::Arc;
 
-/// The dim wash behind a window. True when it was pressed.
+thread_local! {
+    /// The remembered answers, for what a press beside a dialog does (`ui.backdropClick`). Set once when the app starts.
+    static CHOICES: std::cell::RefCell<Option<fl_doc::choices::Choices>> = const { std::cell::RefCell::new(None) };
+    /// Dialogs whose question was just answered "close": the dialog closes on its next look at the wash.
+    static ANSWERED: std::cell::RefCell<Vec<(String, std::time::Instant)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Hands over the book of remembered answers, so every dialog follows `ui.backdropClick`.
+pub fn set_backdrop_choices(c: fl_doc::choices::Choices) {
+    CHOICES.with(|x| *x.borrow_mut() = Some(c));
+}
+
+/// The dim wash behind a window. True when the dialog should close because of it: a press within 24 px of the box does nothing, and one
+/// further away follows what "Pressing beside a dialog" is set to, which is asked the first time and then remembered (today's
+/// `pressedBackdrop`).
 pub fn backdrop(ctx: &Context, pal: &Palette, id: &str) -> bool {
-    backdrop_press(ctx, pal, id).is_some()
+    backdrop_with(ctx, pal.backdrop(), id)
+}
+
+/// The same, for a window that dims the page its own way.
+pub fn backdrop_with(ctx: &Context, fill: Color32, id: &str) -> bool {
+    backdrop_around(ctx, fill, id, last_window_rect(ctx, id))
+}
+
+/// The same, for a window that knows where its box is (Preferences, Help).
+pub fn backdrop_around(ctx: &Context, fill: Color32, id: &str, rect: Option<Rect>) -> bool {
+    use crate::app::ask::sheet::{backdrop_press_rule, Press, BACKDROP_CHOICE};
+    let answered = ANSWERED.with(|a| {
+        let mut a = a.borrow_mut();
+        a.retain(|(_, t)| t.elapsed().as_secs_f32() < 2.0);
+        let before = a.len();
+        a.retain(|(i, _)| i != id);
+        a.len() != before
+    });
+    let press = backdrop_press_fill(ctx, fill, id);
+    if answered {
+        return true;
+    }
+    let Some(choices) = CHOICES.with(|c| c.borrow().clone()) else { return press.is_some() };
+    let rect = rect.unwrap_or(Rect::NOTHING);
+    match backdrop_press_rule(press, rect, choices.remembered_choice(BACKDROP_CHOICE).as_deref()) {
+        Press::Nothing => false,
+        Press::Close => true,
+        Press::Ask => {
+            let (id, wake) = (id.to_string(), ctx.clone());
+            let _ = choices.with_choice(
+                BACKDROP_CHOICE,
+                move |v| {
+                    if v == "close" {
+                        ANSWERED.with(|a| a.borrow_mut().push((id.clone(), std::time::Instant::now())));
+                        wake.request_repaint();
+                    }
+                },
+                &Default::default(),
+            );
+            false
+        }
+    }
 }
 
 /// The dim wash behind a window, and where it was pressed (None when it was not).
 pub fn backdrop_press(ctx: &Context, pal: &Palette, id: &str) -> Option<egui::Pos2> {
+    backdrop_press_fill(ctx, pal.backdrop(), id)
+}
+
+fn backdrop_press_fill(ctx: &Context, fill: Color32, id: &str) -> Option<egui::Pos2> {
     let screen = ctx.content_rect();
     let mut hit = None;
     Area::new(Id::unique(("files-backdrop", id))).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let r = ui.allocate_rect(screen, Sense::click());
-        ui.painter().rect_filled(screen, 0.0, pal.backdrop());
+        ui.painter().rect_filled(screen, 0.0, fill);
         if r.clicked() {
             hit = r.interact_pointer_pos().or(Some(pos2(-1.0e6, -1.0e6)));
         }

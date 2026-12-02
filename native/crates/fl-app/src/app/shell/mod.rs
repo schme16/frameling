@@ -572,6 +572,11 @@ impl Shell {
         self.clipboard_route.as_ref().and_then(|r| r(id))
     }
 
+    /// The palette, a menu, Preferences, a sheet or a window of the file side is open (so nothing should land on top of it by itself).
+    pub fn overlay_up(&self) -> bool {
+        self.palette.open || self.menu.open.is_some() || self.menu.more || self.prefs_win.open || self.asks.has_sheet() || self.env.modal_up
+    }
+
     /// egui's key events into commands (`dispatchKey`).
     fn read_keys(&mut self, ctx: &Context) {
         // While a shortcut is being recorded in Preferences every key is the recorder's.
@@ -581,7 +586,7 @@ impl Shell {
         let typing = ctx.egui_wants_keyboard_input();
         let cx = KeyCx {
             typing,
-            overlay: self.palette.open || self.menu.open.is_some() || self.menu.more || self.prefs_win.open || self.asks.has_sheet() || self.env.modal_up,
+            overlay: self.overlay_up(),
             space_held: self.space_held,
             control_wants: self.env.tool_holds_enter,
             pointer_over_canvas: self.env.pointer_over_canvas,

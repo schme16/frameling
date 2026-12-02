@@ -26,6 +26,8 @@ pub enum Ask {
     ZoomToOpen,
     /// Open the export window on this document (a board, or every board joined into one film).
     Export(Value),
+    /// Open the export window on "Each as its own file" for these artboards (none given means all of them).
+    ExportBoards(Vec<String>),
     /// Show a panel.
     Panel(&'static str),
     /// Say something in a toast.

@@ -26,7 +26,7 @@ pub fn icons() -> Vec<(&'static str, String)> {
 
 /// The remembered answers only the native app asks.
 pub fn choices() -> Vec<ChoiceDef> {
-    vec![crate::app::timers::next_choice(), backdrop_choice()]
+    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice()]
 }
 
 /// What a press on the dim area beside a dialog does (`ui.backdropClick`, `src/ui/backdropClick.ts`). Closing the question leaves things open.
@@ -38,6 +38,17 @@ fn backdrop_choice() -> ChoiceDef {
     let mut d = ChoiceDef::new(crate::app::ask::sheet::BACKDROP_CHOICE, "Pressing beside a dialog", "Should pressing the dim area beside a dialog close it?", vec![close, stay], "stay", "Dialogs");
     d.dismiss = Some("stay".into());
     d.help = Some("behaviour#dialogs".into());
+    d
+}
+
+/// Where several artboards go when each is its own file (`artboards.exportAs`, `src/artboards/export.ts`).
+fn artboards_export_as_choice() -> ChoiceDef {
+    let mut folder = ChoiceOption::new("folder", "Into a folder");
+    folder.detail = Some("Pick a folder and every artboard lands in it, ready to use.".into());
+    let mut zip = ChoiceOption::new("zip", "One zip file");
+    zip.detail = Some("Everything in one .zip, handy for sending or uploading.".into());
+    let mut d = ChoiceDef::new("artboards.exportAs", "Exporting several artboards", "Where should the artboards go, one file each?", vec![folder, zip], "folder", "Export");
+    d.help = Some("Each artboard is saved as its own file, named after the artboard.".into());
     d
 }
 

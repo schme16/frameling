@@ -247,14 +247,6 @@ impl Help {
             out.close = true;
         }
 
-        Area::new(Id::unique("help-backdrop")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let r = ui.allocate_rect(screen, Sense::click());
-            ui.painter().rect_filled(screen, 0.0, pal.backdrop());
-            if r.clicked() {
-                out.close = true;
-            }
-        });
-
         // `.ui-modal-lg`: 900 by 640 of room, and a one pixel border outside that.
         let width = (screen.width() - 48.0).min(900.0) + 2.0;
         let height = (screen.height() - 48.0).min(640.0) + 2.0;
@@ -264,6 +256,10 @@ impl Help {
         let mut back = false;
         let mut click: Option<Click> = None;
 
+        // The dim wash behind: a press near the box does nothing, and one well clear of it follows "Pressing beside a dialog".
+        if crate::app::files::ui::backdrop_around(ctx, pal.backdrop(), "help", Some(rect)) {
+            out.close = true;
+        }
         Area::new(Id::unique("help-window")).order(Order::Foreground).fixed_pos(rect.min).show(ctx, |ui| {
             ui.set_clip_rect(rect.expand(40.0));
             ui.allocate_exact_size(rect.size(), Sense::click());

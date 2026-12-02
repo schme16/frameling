@@ -227,15 +227,6 @@ impl Window {
             out.close = true;
         }
 
-        // The dim wash behind: a press on it closes the window.
-        Area::new(Id::unique("prefs-backdrop")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-            let r = ui.allocate_rect(screen, Sense::click());
-            ui.painter().rect_filled(screen, 0.0, pal.backdrop());
-            if r.clicked() {
-                out.close = true;
-            }
-        });
-
         // 900 by 640 of room inside, and the one-pixel border goes outside that (`.ui-modal` is content-box), so the box is 902 by 642.
         let width = (screen.width() - 48.0).min(900.0) + 2.0;
         // `FRAMELING_PREFS_HEIGHT=1300` makes the window taller, for a picture of a whole page.
@@ -245,6 +236,10 @@ impl Window {
         let radius = metrics.radius + if look == Look::Cosy { 4.0 } else { 0.0 };
         let mut tip: Option<(egui::Pos2, String, String)> = None;
 
+        // The dim wash behind: a press near the box does nothing, and one well clear of it follows "Pressing beside a dialog".
+        if crate::app::files::ui::backdrop_around(ctx, pal.backdrop(), "prefs", Some(rect)) {
+            out.close = true;
+        }
         Area::new(Id::unique("prefs-window")).order(Order::Foreground).fixed_pos(rect.min).show(ctx, |ui| {
             ui.set_clip_rect(rect.expand(40.0));
             let (_, _) = ui.allocate_exact_size(rect.size(), Sense::click());

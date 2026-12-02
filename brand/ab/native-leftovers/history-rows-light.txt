@@ -1,0 +1,1 @@
+History panel: room between the words and the first row. Electron | native before | native after (light).

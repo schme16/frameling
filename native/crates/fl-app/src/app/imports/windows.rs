@@ -53,7 +53,7 @@ pub fn busy(ctx: &Context, shell: &mut Shell, msg: &str) {
     let (pal, look) = (shell.palette().clone(), shell.look());
     let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
     ui::raise(ctx, "import-busy");
-    ui::backdrop(ctx, cx.pal, "import-busy");
+    let _ = ui::backdrop_press(ctx, cx.pal, "import-busy");
     ui::window(ctx, &mut cx, "import-busy", 360.0, false, |ui, cx| {
         egui::Frame::new().inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| {
             ui.set_width(320.0);
@@ -418,7 +418,7 @@ pub fn reading(ctx: &Context, shell: &mut Shell, w: &mut VideoWin, done: usize, 
     let (pal, look) = (shell.palette().clone(), shell.look());
     let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
     ui::raise(ctx, "import-video-run");
-    ui::backdrop(ctx, cx.pal, "import-video-run");
+    let _ = ui::backdrop_press(ctx, cx.pal, "import-video-run");
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         stop = true;
     }

@@ -26,10 +26,11 @@ use crate::app::shell::commands::Handler;
 use crate::app::shell::Shell;
 use dialog::{Dialog, Out};
 use fl_doc::store::Store;
+use fl_export::artboard_export::Mode;
 use fl_export::plan::{plan_export, with_real_size, Plan};
 use fl_export::run::{run_export, Made, Output, Progress, RunCtx, Stop};
 use fl_export::settings::{format_info, ExportSettings};
-use job::{pick_target, starting_settings, write_made, Saved, Target, Written};
+use job::{pick_each_target, pick_target, starting_settings, write_made, Saved, Target, Written};
 use serde_json::Value;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -87,8 +88,8 @@ struct Run {
     settings: ExportSettings,
     plan: Plan,
     target: Target,
-    /// Packing artboards onto one sheet: which ones, and the window's row as it was (so Cancel puts it back).
-    atlas: Option<(Vec<String>, artboards::Atlas)>,
+    /// Exporting several artboards: how, which ones, and the window's row as it was (so Cancel puts it back).
+    atlas: Option<(Mode, Vec<String>, artboards::Atlas)>,
 }
 
 enum Stage {
@@ -98,6 +99,8 @@ enum Stage {
     Dialog(Box<Dialog>),
     /// The question "where to?" is open (on its own thread, so the window still turns).
     Asking { rx: Receiver<Option<Target>>, d: Box<Dialog>, settings: ExportSettings, plan: Plan },
+    /// Each artboard as its own file: the question "into a folder, or one zip?" is open.
+    AskingAs { rx: Receiver<String>, d: Box<Dialog>, settings: ExportSettings, plan: Plan },
     Running(Run, Option<Box<Dialog>>),
 }
 
@@ -124,8 +127,8 @@ pub struct Export {
     all_total: usize,
     /// Asked for, and waiting for the copy of the drawing to be ready to read the ways from.
     all_pending: bool,
-    /// Pack artboards was asked for: the next window opens on it.
-    atlas_next: bool,
+    /// Exporting several artboards was asked for: how, and which ones (none given means all). The next window opens on it.
+    boards_next: Option<(Mode, Vec<String>)>,
     /// The shots player, while its window is up.
     player: Option<player::Player>,
     /// Timelapse of a session (`timelapse/`): its commands, badge and window ride on this one's turn each frame.
@@ -148,7 +151,7 @@ impl Export {
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
         let tileset = tileset::TilesetExport::new(ctx, store.clone());
-        Export { shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, atlas_next: false, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
+        Export { shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, boards_next: None, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
@@ -181,6 +184,13 @@ impl Export {
         self.ctx.request_repaint();
     }
 
+    /// The artboard commands: the window opens on each artboard as its own file, for these artboards (none given means all of them).
+    pub fn open_boards(&mut self, ids: Vec<String>) {
+        self.boards_next = Some((Mode::Each, ids));
+        self.shared.cmds.borrow_mut().push(Cmd::Open);
+        self.ctx.request_repaint();
+    }
+
     /// Notes how long a frame of the window took while the worker is running (the window must keep turning).
     pub fn note_frame(&mut self, ms: f64) {
         if matches!(self.stage, Stage::Running(..)) {
@@ -197,6 +207,20 @@ impl Export {
         }
         if name.starts_with("exporttileset") {
             self.tileset.show_named();
+            return;
+        }
+        // `exportboards:each:png`: the window on a way of exporting several artboards, with that format picked.
+        if let Some(rest) = name.strip_prefix("exportboards:") {
+            let (how, format) = rest.split_once(':').map_or((rest, None), |(h, f)| (h, Some(f.to_string())));
+            let mode = match how {
+                "joined" => Mode::Joined,
+                "atlas" => Mode::Atlas,
+                _ => Mode::Each,
+            };
+            self.boards_next = Some((mode, Vec::new()));
+            self.demo = format;
+            self.demo_wait = 20;
+            self.shared.cmds.borrow_mut().push(Cmd::Open);
             return;
         }
         self.demo = name.split_once(':').map(|(_, f)| f.to_string());
@@ -250,7 +274,7 @@ impl Export {
             self.ask_where(d, shell);
             return;
         }
-        let packing = std::mem::take(&mut self.atlas_next);
+        let boards = self.boards_next.take();
         let mut st = starting_settings(&self.saved, &snap.doc);
         if let Some(f) = self.demo.take() {
             // `sheet:css` is a sprite sheet with that engine picked.
@@ -273,7 +297,10 @@ impl Export {
             self.ask_where(d, shell);
         } else {
             let mut d = Box::new(Dialog::new(snap, st, error));
-            d.atlas.on = packing;
+            if let Some((mode, ids)) = boards {
+                d.atlas.mode = mode;
+                d.atlas.ids = (!ids.is_empty()).then_some(ids);
+            }
             self.stage = Stage::Dialog(d);
         }
     }
@@ -288,14 +315,38 @@ impl Export {
             self.stage = Stage::Dialog(d);
             return;
         }
+        // Each artboard as its own file: into a folder, or one zip, asked once and then remembered (`artboards.exportAs`).
+        if artboards::mode(&d) == Mode::Each {
+            let (tx, rx) = channel();
+            let ctx = self.ctx.clone();
+            let asked = shell.prefs_win.choices.choose("artboards.exportAs", move |v| {
+                let _ = tx.send(v);
+                ctx.request_repaint();
+            });
+            if asked.is_err() {
+                self.stage = Stage::Dialog(d);
+                return;
+            }
+            self.stage = Stage::AskingAs { rx, d, settings, plan };
+            return;
+        }
+        self.pick_where(d, settings, plan, None);
+    }
+
+    /// Asks where the file goes, on a thread of its own so the window still turns. `zip` is the answer for several artboards, one file each.
+    fn pick_where(&mut self, d: Box<Dialog>, settings: ExportSettings, plan: Plan, zip: Option<bool>) {
         let (tx, rx) = channel();
         let (picked, name, dir) = (settings.clone(), plan.clone(), self.saved.dir());
+        let set = fl_export::artboard_export::set_name(&d.doc);
         let ctx = self.ctx.clone();
-        let _ = shell;
         std::thread::Builder::new()
             .name("export-where".into())
             .spawn(move || {
-                let _ = tx.send(pick_target(&picked, &name, &dir));
+                let target = match zip {
+                    Some(zip) => pick_each_target(zip, &set, &dir),
+                    None => pick_target(&picked, &name, &dir),
+                };
+                let _ = tx.send(target);
                 ctx.request_repaint();
             })
             .expect("a thread to ask on");
@@ -304,10 +355,22 @@ impl Export {
 
     fn run(&mut self, d: Box<Dialog>, settings: ExportSettings, plan: Plan, target: Target) {
         let frame = d.frame();
-        let atlas = artboards::active(&d).then(|| (artboards::chosen(&d), d.atlas.clone()));
-        let atlas_ids = atlas.as_ref().map(|a| a.0.clone());
+        let how = artboards::mode(&d);
+        let ids = artboards::chosen(&d);
+        let atlas = (how != Mode::One).then(|| (how, ids.clone(), d.atlas.clone()));
+        // What the worker makes: the open drawing, the artboards joined into a film, each on its own, or all on one sheet.
+        let film = match artboards::film(&d) {
+            Some(Ok(f)) => Some((f.doc.clone(), fl_export::artboard_export::film_settings(&settings))),
+            _ => None,
+        };
+        let frames: std::collections::HashMap<String, usize> = if how == Mode::Each {
+            ids.iter().map(|id| (id.clone(), crate::app::boards::underlay::remembered_frame(id, fl_export::plan::doc_length(&fl_doc::boards::artboard_doc(&d.doc, id))))).collect()
+        } else {
+            Default::default()
+        };
+        let zip_each = matches!(target, Target::File(_));
         let title = format!("Exporting {}", format_info(&settings.format).title);
-        let summary = format!("{} frame{}, {} × {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height);
+        let summary = artboards::summary(&d).unwrap_or_else(|| format!("{} frame{}, {} \u{d7} {} px", plan.count, if plan.count == 1 { "" } else { "s" }, plan.width, plan.height));
         let snap = d.into_snapshot();
         let (tx, rx) = channel();
         let progress = Arc::new(Mutex::new(Progress { done: 0, total: plan.count, label: "Getting ready".into() }));
@@ -325,10 +388,20 @@ impl Export {
                         wake.request_repaint();
                     };
                     let started = Instant::now();
-                    let made = match &atlas_ids {
-                        Some(ids) => fl_export::artboard_atlas::atlas_files(&fl_export::artboard_atlas::AtlasJob { root: &snap.doc, ids, blobs: &snap.blobs, scale: st2.scale, transparent: st2.transparent, pot: st2.sheet.pot, cancel: &c2, progress: &report, threads })
+                    let made = match how {
+                        Mode::Atlas => fl_export::artboard_atlas::atlas_files(&fl_export::artboard_atlas::AtlasJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, scale: st2.scale, transparent: st2.transparent, pot: st2.sheet.pot, cancel: &c2, progress: &report, threads })
                             .map(|(files, main)| Made { output: Output::Files { folder: String::new(), files, main }, notes: vec![] }),
-                        None => run_export(&RunCtx { doc: &snap.doc, blobs: &snap.blobs, settings: &st2, current_frame: frame, cancel: &c2, progress: &report, threads }),
+                        Mode::Each => {
+                            let of = |id: &str, _len: usize| frames.get(id).copied().unwrap_or(0);
+                            fl_export::artboard_export::each_files(&fl_export::artboard_export::EachJob { root: &snap.doc, ids: &ids, blobs: &snap.blobs, settings: &st2, frame_of: &of, cancel: &c2, progress: &report, threads }).and_then(|(files, notes)| {
+                                let zip = zip_each.then(|| format!("{}-artboards.zip", fl_export::artboard_export::set_name(&snap.doc)));
+                                fl_export::artboard_export::made_of(files, notes, zip.as_deref()).map_err(Stop::Problem)
+                            })
+                        }
+                        _ => match &film {
+                            Some((doc, fst)) => run_export(&RunCtx { doc, blobs: &snap.blobs, settings: fst, current_frame: frame, cancel: &c2, progress: &report, threads }),
+                            None => run_export(&RunCtx { doc: &snap.doc, blobs: &snap.blobs, settings: &st2, current_frame: frame, cancel: &c2, progress: &report, threads }),
+                        },
                     };
                     match made {
                         Ok(made) => {
@@ -394,7 +467,7 @@ impl Export {
             // Anything else asked for ends a run of saved ways.
             self.queue.clear();
             if matches!(c, Cmd::Atlas) {
-                self.atlas_next = true;
+                self.boards_next = Some((Mode::Atlas, Vec::new()));
                 self.demo = Some("sheet".to_string());
             }
             if let Cmd::Format(f) = c {
@@ -424,8 +497,17 @@ impl Export {
                 }
             }
             Stage::Dialog(mut d) => {
+                // How shots of other sizes are joined is remembered (`artboards.fit`, `artboards.pictureSize`, `artboards.barColor`).
+                let choices = shell.prefs_win.choices.clone();
+                let words = |id: &str| choices.current_choice(id).unwrap_or_default();
+                (d.atlas.fit, d.atlas.picture, d.atlas.bar) = (words("artboards.fit"), words("artboards.pictureSize"), words("artboards.barColor"));
                 let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
                 let out = dialog::show(ctx, &mut cx, &mut d, true);
+                for (id, now) in [("artboards.fit", &d.atlas.fit), ("artboards.pictureSize", &d.atlas.picture)] {
+                    if *now != words(id) {
+                        choices.set_choice(id, Some(now));
+                    }
+                }
                 if let Some(cmd) = d.way_cmd.take() {
                     self.apply_way(&mut d, cmd);
                 }
@@ -439,6 +521,18 @@ impl Export {
                     Out::Export => self.ask_where(d, shell),
                 }
             }
+            Stage::AskingAs { rx, d, settings, plan } => match rx.try_recv() {
+                Ok(answer) => self.pick_where(d, settings, plan, Some(answer == "zip")),
+                Err(TryRecvError::Disconnected) => {
+                    self.queue.clear();
+                    self.all_total = 0;
+                    self.stage = Stage::Dialog(d);
+                }
+                Err(TryRecvError::Empty) => {
+                    self.stage = Stage::AskingAs { rx, d, settings, plan };
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            },
             Stage::Asking { rx, d, settings, plan } => match rx.try_recv() {
                 Ok(Some(target)) => self.run(d, settings, plan, target),
                 Ok(None) | Err(TryRecvError::Disconnected) => {
@@ -475,7 +569,7 @@ impl Export {
         let back = |this: &mut Export, error: Option<String>| {
             let mut d = Box::new(Dialog::new(snap, run.settings.clone(), error));
             d.error = d.error.take();
-            if let Some((_, a)) = &run.atlas {
+            if let Some((_, _, a)) = &run.atlas {
                 d.atlas = a.clone();
             }
             this.stage = Stage::Dialog(d);
@@ -491,8 +585,12 @@ impl Export {
                 let shown: PathBuf = w.shown.clone();
                 let more = if w.paths.len() > 1 { format!(" and {} more file{}", w.paths.len() - 1, if w.paths.len() == 2 { "" } else { "s" }) } else { String::new() };
                 let said = match &run.atlas {
-                    Some((ids, _)) => format!("Exported {} artboards onto {name}.", ids.len()),
-                    None => format!("Exported {name}{more}."),
+                    Some((Mode::Atlas, ids, _)) => format!("Exported {} artboards onto {name}.", ids.len()),
+                    Some((Mode::Each, ids, _)) => {
+                        let what = format!("{} artboard{} as {}", ids.len(), if ids.len() == 1 { "" } else { "s" }, format_info(&run.settings.format).title);
+                        if matches!(run.target, Target::File(_)) { format!("Exported {what} in {name}.") } else { format!("Exported {what}.") }
+                    }
+                    _ => format!("Exported {name}{more}."),
                 };
                 shell.asks.toast(&said, ToastOpts { kind: Some(AskKind::Success), action: Some(Action::new("Show in folder", move || show_in_folder(&shown))), duration_ms: Some(9000), ..Default::default() });
                 if !notes.is_empty() {

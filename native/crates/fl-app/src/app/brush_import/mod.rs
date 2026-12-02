@@ -210,7 +210,7 @@ fn window_busy(ctx: &egui::Context, shell: &mut Shell) {
     let (pal, look) = (shell.palette().clone(), shell.look());
     let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
     ui::raise(ctx, "brush-busy");
-    ui::backdrop(ctx, cx.pal, "brush-busy");
+    let _ = ui::backdrop_press(ctx, cx.pal, "brush-busy");
     ui::window(ctx, &mut cx, "brush-busy", 360.0, false, |ui, cx| {
         egui::Frame::new().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
             ui.set_width(320.0);

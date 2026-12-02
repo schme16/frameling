@@ -117,6 +117,22 @@ pub fn pick_target(settings: &ExportSettings, plan: &Plan, start_dir: &Path) -> 
     Some(Target::File(if has_ext { picked } else { PathBuf::from(format!("{}.{ext}", picked.display())) }))
 }
 
+/// Asks where several artboards go, one file each: a folder, or one zip (what `artboards.exportAs` says). With `FRAMELING_AUTOMATION_DIR`
+/// set the question is skipped.
+pub fn pick_each_target(zip: bool, set_name: &str, start_dir: &Path) -> Option<Target> {
+    let name = format!("{set_name}-artboards");
+    if let Some(dir) = automation_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        return Some(if zip { Target::File(dir.join(format!("{name}.zip"))) } else { Target::Folder(dir) });
+    }
+    if !zip {
+        return rfd::FileDialog::new().set_title("Choose a folder for your artboards").set_directory(start_dir).pick_folder().map(Target::Folder);
+    }
+    let picked = rfd::FileDialog::new().set_title("Export artboards").set_directory(start_dir).set_file_name(format!("{name}.zip")).add_filter("Zip file", &["zip"]).save_file()?;
+    let has_ext = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
+    Some(Target::File(if has_ext { picked } else { PathBuf::from(format!("{}.zip", picked.display())) }))
+}
+
 /// A friendly sentence for a disk that said no (`friendly` in `src/main/ipc.ts`).
 fn friendly(e: &std::io::Error) -> String {
     crate::app::files::saver::friendly(e, "save")

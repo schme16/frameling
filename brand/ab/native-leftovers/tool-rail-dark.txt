@@ -1,0 +1,1 @@
+Tutorial step pointing at the bucket on a short window: the rail scrolls to show it (dark).

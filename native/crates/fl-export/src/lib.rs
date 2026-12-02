@@ -6,6 +6,7 @@ pub mod ai;
 pub mod ai_text;
 pub mod apng;
 pub mod artboard_atlas;
+pub mod artboard_export;
 pub mod carries;
 pub mod clip_play;
 pub mod contact;

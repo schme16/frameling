@@ -50,8 +50,11 @@ impl Panel for HistoryPanel {
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
         controls::tip(ui, sk, "The steps after the one you pick turn grey. Redo brings them back, until you draw something new.");
         if inside {
+            ui.add_space(4.0);
             controls::tip(ui, sk, "These are the steps of what you are editing inside the drawing.");
         }
+        // Room between the words and the first row, the same as the other lists have.
+        ui.add_space(8.0);
         let mut jump: Option<Option<u64>> = None;
         let list_h = ui.available_height().max(40.0);
         themed_scroll(ui, &pal, "history-list", |ui| {

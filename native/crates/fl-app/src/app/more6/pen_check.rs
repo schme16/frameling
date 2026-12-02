@@ -198,13 +198,68 @@ pub fn report_file_name(date: &str) -> String {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Phase {
+    /// Quill asks first (the first time a pen is seen): Let's go, Not now or Don't ask again.
+    Offer,
     Run,
     Save,
     Saved,
 }
 
+/// What is remembered about the check between runs (`checkMemory`): a saved report means it is never offered by itself again, and
+/// "Don't ask again" means the same. It is still there in Preferences, Diagnostics.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Memory {
+    pub done: bool,
+    pub declined: bool,
+}
+
+impl Memory {
+    fn file() -> Option<std::path::PathBuf> {
+        crate::app::shell::prefs::config_dir().map(|d| d.join("pen-check.json"))
+    }
+
+    /// What was kept in the settings folder.
+    pub fn load() -> Memory {
+        let v: Value = Memory::file().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+        Memory { done: v["done"] == true, declined: v["declined"] == true }
+    }
+
+    fn save(&self) {
+        let Some(p) = Memory::file() else { return };
+        if let Some(dir) = p.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::write(p, json!({"done": self.done, "declined": self.declined}).to_string());
+    }
+}
+
+/// How long Quill waits after a pen shows up before he asks (so it never lands mid line).
+pub const OFFER_DELAY: f64 = 0.9;
+/// How long the eraser step waits before Quill offers "it doesn't show up here".
+pub const ERASER_HELP_AFTER: f64 = 6.0;
+
+/// Linux with the pen coming in through X11 (or not known): the eraser end may not show up as one. Wayland marks it properly.
+pub fn eraser_may_hide() -> bool {
+    cfg!(target_os = "linux") && !(std::env::var("XDG_SESSION_TYPE").is_ok_and(|t| t == "wayland") && std::env::var_os("WAYLAND_DISPLAY").is_some())
+}
+
 pub struct PenCheck {
     pub open: Rc<Cell<bool>>,
+    memory: Memory,
+    /// Offered once per run of the app: "Not now", or closing it half way, waits for the next time the app is started.
+    offered: bool,
+    /// When a pen was seen: the time Quill's offer is due.
+    offer_due: Option<f64>,
+    /// The pen's tip is down right now (an offer waits for the stroke to end).
+    tip_now: bool,
+    /// The window about to open is Quill's offer, not the steps.
+    offer_now: bool,
+    /// The eraser step has gone quiet: Quill says so and offers "My pen's eraser end doesn't show up here".
+    eraser_help: bool,
+    /// What Quill said first after a skip, ahead of the next step's words.
+    lead: Option<&'static str>,
+    /// A step skipped for a reason worth putting in the report.
+    reasons: Vec<(Step, &'static str)>,
     was_open: bool,
     phase: Phase,
     step: usize,
@@ -229,7 +284,34 @@ pub static CHECK_REQUESTED: std::sync::atomic::AtomicBool = std::sync::atomic::A
 
 impl PenCheck {
     pub fn new() -> PenCheck {
-        PenCheck { open: Rc::default(), was_open: false, phase: Phase::Run, step: 0, stats: vec![Stats::default(); STEPS.len()], done: vec![], skipped: vec![], trail: vec![], clock: 0.0, saving: None, problem: None, ever_pen: false, live: Live::default(), step_began: 0.0, tip_down: false }
+        PenCheck { open: Rc::default(), memory: Memory::default(), offered: false, offer_due: None, tip_now: false, offer_now: false, eraser_help: false, lead: None, reasons: vec![], was_open: false, phase: Phase::Run, step: 0, stats: vec![Stats::default(); STEPS.len()], done: vec![], skipped: vec![], trail: vec![], clock: 0.0, saving: None, problem: None, ever_pen: false, live: Live::default(), step_began: 0.0, tip_down: false }
+    }
+
+    /// For pictures (`--show pencheck:offer` or `pencheck:eraser`): the window on Quill's offer, or on the eraser step after it has gone quiet.
+    pub fn show_named(&mut self, name: &str) {
+        self.offered = true;
+        self.open.set(true);
+        self.was_open = false;
+        match name {
+            "eraser" => {
+                self.reset();
+                let at = STEPS.iter().position(|s| *s == Step::Eraser).unwrap_or(0);
+                for s in &STEPS[..at] {
+                    self.done.push(*s);
+                }
+                self.step = at;
+                self.ever_pen = true;
+                self.eraser_help = true;
+                self.stats[at].pen = 8;
+            }
+            _ => self.offer_now = true,
+        }
+    }
+
+    /// The memory in the settings folder, for the app (a test starts with none).
+    pub fn with_memory(mut self) -> PenCheck {
+        self.memory = Memory::load();
+        self
     }
 
     pub fn register(&self, table: &mut CommandTable) {
@@ -237,12 +319,14 @@ impl PenCheck {
     }
 
     fn reset(&mut self) {
-        *self = PenCheck { open: self.open.clone(), was_open: true, ..PenCheck::new() };
+        let phase = if std::mem::take(&mut self.offer_now) { Phase::Offer } else { Phase::Run };
+        *self = PenCheck { open: self.open.clone(), memory: self.memory, offered: self.offered, phase, was_open: true, ..PenCheck::new() };
     }
 
     /// The pen's readings since the last frame, taken in for the step that is on.
     pub fn feed(&mut self, raw: &[RawPen], time: f64) {
         if !self.open.get() {
+            self.notice(raw, time);
             return;
         }
         // The live readout follows the pen whatever the step, and after the last one too.
@@ -290,7 +374,36 @@ impl PenCheck {
         }
     }
 
+    /// A pen has been seen: if the check was never finished or turned down, Quill offers it, once this run, a moment later.
+    fn notice(&mut self, raw: &[RawPen], time: f64) {
+        let pens = raw.iter().filter(|s| s.in_range && s.source.is_pen());
+        if let Some(last) = pens.clone().last() {
+            self.tip_now = last.touching;
+        }
+        if !self.offered && self.offer_due.is_none() && !self.memory.done && !self.memory.declined && pens.count() > 0 {
+            self.offer_due = Some(time + OFFER_DELAY);
+        }
+    }
+
+    /// Quill's offer is due and nothing is in the way: the window opens on it. If something is open or a stroke is on, it asks again with the
+    /// next pen reading.
+    fn offer_if_due(&mut self, now: f64, busy: bool) {
+        let Some(due) = self.offer_due else { return };
+        if now < due {
+            return;
+        }
+        self.offer_due = None;
+        if busy || self.tip_now || self.offered || self.memory.done || self.memory.declined {
+            return;
+        }
+        self.offered = true;
+        self.offer_now = true;
+        self.open.set(true);
+    }
+
     fn advance(&mut self) {
+        self.eraser_help = false;
+        self.lead = None;
         self.step_began = 0.0;
         if self.step + 1 >= STEPS.len() {
             self.phase = Phase::Save;
@@ -298,6 +411,14 @@ impl PenCheck {
             self.step += 1;
             self.trail.clear();
         }
+    }
+
+    /// The window is put away. Left half way it says it will ask again next time (not after the offer, or once the report is saved).
+    fn leave(&mut self, shell: &mut Shell) {
+        if !matches!(self.phase, Phase::Offer | Phase::Saved) {
+            shell.asks.toast(&line("pen.check.later", &[]), ToastOpts::default());
+        }
+        self.open.set(false);
     }
 
     /// Whether the check is on screen (the window then takes the tablet's keys and dials for itself, and the shortcuts keep still).
@@ -343,7 +464,7 @@ impl PenCheck {
             .map(|(i, id)| {
                 let s = &self.stats[i];
                 let status = if self.done.contains(id) { "done" } else if self.skipped.contains(id) { "skipped" } else { "not-reached" };
-                json!({"id": id.id(), "status": status, "pen": s.pen, "hover": s.hover, "contact": s.contact, "pressure": {"min": s.pressure.min, "max": s.pressure.max}, "tiltX": {"min": s.tilt_x.min, "max": s.tilt_x.max}, "tiltY": {"min": s.tilt_y.min, "max": s.tilt_y.max}, "twist": {"min": s.twist.min, "max": s.twist.max}, "eraser": s.eraser, "bit2": s.bit2, "bit4": s.bit4, "keys": s.keys, "readingsPerSecond": rate_of(s)})
+                json!({"id": id.id(), "status": status, "reason": self.reasons.iter().find(|r| r.0 == *id).map(|r| r.1), "pen": s.pen, "hover": s.hover, "contact": s.contact, "pressure": {"min": s.pressure.min, "max": s.pressure.max}, "tiltX": {"min": s.tilt_x.min, "max": s.tilt_x.max}, "tiltY": {"min": s.tilt_y.min, "max": s.tilt_y.max}, "twist": {"min": s.twist.min, "max": s.twist.max}, "eraser": s.eraser, "bit2": s.bit2, "bit4": s.bit4, "keys": s.keys, "readingsPerSecond": rate_of(s)})
             })
             .collect();
         let keys: Vec<Value> = self.live.keys.iter().map(|(k, n)| json!({"key": k, "times": n})).collect();
@@ -353,12 +474,18 @@ impl PenCheck {
     pub fn show(&mut self, ctx: &Context, shell: &mut Shell) {
         // A button somewhere asked for the check: it opens, and Preferences gets out of its way (as today's does).
         if CHECK_REQUESTED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            self.offered = true;
+            self.offer_now = false;
             self.open.set(true);
             shell.prefs_win.close();
         }
         if !self.open.get() {
             self.was_open = false;
-            return;
+            let busy = shell.overlay_up();
+            self.offer_if_due(ctx.input(|i| i.time), busy);
+            if !self.open.get() {
+                return;
+            }
         }
         if !self.was_open {
             self.reset();
@@ -366,7 +493,7 @@ impl PenCheck {
         let (pal, look) = (shell.palette().clone(), shell.look());
         ui::raise(ctx, "pen-check");
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            self.open.set(false);
+            self.leave(shell);
             return;
         }
         // The save dialog that finished.
@@ -380,20 +507,29 @@ impl PenCheck {
                 }
             }
         }
-        let (mut skip, mut next, mut close, mut save) = (false, false, false, false);
+        let (mut skip, mut skip_eraser, mut next, mut close, mut save, mut go, mut never) = (false, false, false, false, false, false, false);
         let id = STEPS[self.step];
+        // The eraser end on X11 often comes as a normal pen: after a while with nothing seen, say so kindly and offer to move on.
+        if self.phase == Phase::Run && id == Step::Eraser && !self.eraser_help && !self.done.contains(&id) && self.stats[self.step].pen > 0 && self.step_began > 0.0 && self.clock - self.step_began > ERASER_HELP_AFTER && eraser_may_hide() {
+            self.eraser_help = true;
+        }
+        let eraser_help = self.eraser_help && id == Step::Eraser;
         let step_done_now = self.done.contains(&id);
         // Only a mouse or a finger for a while: say so kindly.
         let no_pen = self.phase == Phase::Run && !self.ever_pen && self.stats[self.step].other > 3 && self.clock - self.step_began > 8.0;
+        let lead = self.lead.map(|l| format!("{} ", line(l, &[]))).unwrap_or_default();
         let says = match self.phase {
+            Phase::Offer => line("pen.check.offer", &[]),
             Phase::Run if no_pen => line("pen.check.nopen", &[]),
-            Phase::Run if !self.ever_pen && self.step == 0 => format!("{} {}", line("pen.check.hello", &[]), line("pen.check.step.hover", &[])),
+            Phase::Run if !self.ever_pen && self.step == 0 && self.lead.is_none() => format!("{} {}", line("pen.check.hello", &[]), line("pen.check.step.hover", &[])),
             Phase::Run if step_done_now => line("pen.check.got", &[]),
-            Phase::Run => line(&format!("pen.check.step.{}", id.id()), &[]),
+            Phase::Run if eraser_help => line("pen.check.eraser.hidden", &[]),
+            Phase::Run => format!("{lead}{}", line(&format!("pen.check.step.{}", id.id()), &[])),
             Phase::Save => self.problem.map(|p| line(p, &[])).unwrap_or_else(|| line("pen.check.save", &[])),
             Phase::Saved => line("pen.check.saved", &[]),
         };
         let mood = match self.phase {
+            Phase::Offer => "talk",
             Phase::Run if no_pen => "oops",
             Phase::Run if step_done_now => "cheer",
             Phase::Run => "think",
@@ -431,51 +567,64 @@ impl PenCheck {
                 } else {
                     ui::words(u, &says, 400, m.fs, pal.text, look, inner);
                 }
-                ui::gap(u, 12.0);
-                // The nine steps in a grid, the one in hand as a gold pill, ticked off as they are seen (`.tb-check-steps`).
-                let gap = 12.0;
-                let cols = (((inner + gap) / (170.0 + gap)).floor() as usize).max(1);
-                let cw = (inner - gap * (cols as f32 - 1.0)) / cols as f32;
-                let rows = STEPS.len().div_ceil(cols);
-                let lh = m.fs_small * 1.4 + 6.0;
-                let (area, _) = u.allocate_exact_size(vec2(inner, rows as f32 * lh + 4.0 * (rows as f32 - 1.0)), Sense::hover());
-                for (i, s) in STEPS.iter().enumerate() {
-                    let (rw, cl) = (i / cols, i % cols);
-                    let r = Rect::from_min_size(area.min + vec2(cl as f32 * (cw + gap), rw as f32 * (lh + 4.0)), vec2(cw, lh));
-                    let (status, now) = if done.contains(s) { ("Done", false) } else if skipped.contains(s) { ("Skipped", false) } else if i == step && phase == Phase::Run { ("Now", true) } else { ("", false) };
-                    let (ink, bg) = if now { (pal.chosen_fg, Some(pal.chosen_bg)) } else if status == "Done" { (pal.text, None) } else { (pal.muted, None) };
-                    if let Some(bg) = bg {
-                        u.painter().rect_filled(r, cr(m.radius_small), bg);
+                if phase != Phase::Offer {
+                    ui::gap(u, 12.0);
+                    // The nine steps in a grid, the one in hand as a gold pill, ticked off as they are seen (`.tb-check-steps`).
+                    let gap = 12.0;
+                    let cols = (((inner + gap) / (170.0 + gap)).floor() as usize).max(1);
+                    let cw = (inner - gap * (cols as f32 - 1.0)) / cols as f32;
+                    let rows = STEPS.len().div_ceil(cols);
+                    let lh = m.fs_small * 1.4 + 6.0;
+                    let (area, _) = u.allocate_exact_size(vec2(inner, rows as f32 * lh + 4.0 * (rows as f32 - 1.0)), Sense::hover());
+                    for (i, s) in STEPS.iter().enumerate() {
+                        let (rw, cl) = (i / cols, i % cols);
+                        let r = Rect::from_min_size(area.min + vec2(cl as f32 * (cw + gap), rw as f32 * (lh + 4.0)), vec2(cw, lh));
+                        let (status, now) = if done.contains(s) { ("Done", false) } else if skipped.contains(s) { ("Skipped", false) } else if i == step && phase == Phase::Run { ("Now", true) } else { ("", false) };
+                        let (ink, bg) = if now { (pal.chosen_fg, Some(pal.chosen_bg)) } else if status == "Done" { (pal.text, None) } else { (pal.muted, None) };
+                        if let Some(bg) = bg {
+                            u.painter().rect_filled(r, cr(m.radius_small), bg);
+                        }
+                        let f = font(look, 400, m.fs_small);
+                        let g = u.painter().layout_no_wrap(s.label().to_string(), f.clone(), ink);
+                        u.painter().galley(pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                        let st = u.painter().layout_no_wrap(status.to_string(), font(look, 600, m.fs_small), ink);
+                        u.painter().galley(pos2(r.right() - 8.0 - st.size().x, r.center().y - st.size().y / 2.0), st, Color32::PLACEHOLDER);
                     }
-                    let f = font(look, 400, m.fs_small);
-                    let g = u.painter().layout_no_wrap(s.label().to_string(), f.clone(), ink);
-                    u.painter().galley(pos2(r.left() + 8.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-                    let st = u.painter().layout_no_wrap(status.to_string(), font(look, 600, m.fs_small), ink);
-                    u.painter().galley(pos2(r.right() - 8.0 - st.size().x, r.center().y - st.size().y / 2.0), st, Color32::PLACEHOLDER);
-                }
-                ui::gap(u, 12.0);
-                // The pad: a grey box with a dashed edge for the pen's marks (`.tb-pad`).
-                let (pad, _) = u.allocate_exact_size(vec2(inner, 180.0), Sense::hover());
-                u.painter().rect_filled(pad, cr(m.radius_small), pal.panel_2);
-                let clip = u.painter().with_clip_rect(pad);
-                for (p, pr) in &trail {
-                    if pad.contains(*p) {
-                        clip.circle_filled(*p, 1.0 + 6.0 * pr, pal.accent);
+                    ui::gap(u, 12.0);
+                    // The pad: a grey box with a dashed edge for the pen's marks (`.tb-pad`).
+                    let (pad, _) = u.allocate_exact_size(vec2(inner, 180.0), Sense::hover());
+                    u.painter().rect_filled(pad, cr(m.radius_small), pal.panel_2);
+                    let clip = u.painter().with_clip_rect(pad);
+                    for (p, pr) in &trail {
+                        if pad.contains(*p) {
+                            clip.circle_filled(*p, 1.0 + 6.0 * pr, pal.accent);
+                        }
                     }
+                    let b = pad.shrink(0.5);
+                    let outline = [b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom(), b.left_top()];
+                    u.painter().extend(egui::Shape::dashed_line(&outline, Stroke::new(1.0, pal.line), 4.0, 3.0));
+                    if trail.is_empty() {
+                        u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", font(look, 600, m.fs), pal.faint);
+                    }
+                    ui::gap(u, 12.0);
+                    pen_live::panel(u, &pal, look, inner, &live, now);
+                    ui::gap(u, 12.0);
                 }
-                let b = pad.shrink(0.5);
-                let outline = [b.left_top(), b.right_top(), b.right_bottom(), b.left_bottom(), b.left_top()];
-                u.painter().extend(egui::Shape::dashed_line(&outline, Stroke::new(1.0, pal.line), 4.0, 3.0));
-                if trail.is_empty() {
-                    u.painter().text(pad.center(), egui::Align2::CENTER_CENTER, "Use your pen here", font(look, 600, m.fs), pal.faint);
-                }
-                ui::gap(u, 12.0);
-                pen_live::panel(u, &pal, look, inner, &live, now);
-                ui::gap(u, 12.0);
                 // The buttons, side by side (`.tb-check-buttons`): the next thing to do first, then a way out.
                 u.horizontal(|u| {
                     u.spacing_mut().item_spacing.x = 8.0;
                     match phase {
+                        Phase::Offer => {
+                            if ui::btn(u, cx, Id::unique("pen-go"), "Let's go", ui::Kind::Primary, true) {
+                                go = true;
+                            }
+                            if ui::btn(u, cx, Id::unique("pen-notnow"), "Not now", ui::Kind::Plain, true) {
+                                close = true;
+                            }
+                            if ui::btn(u, cx, Id::unique("pen-never"), "Don't ask again", ui::Kind::Plain, true) {
+                                never = true;
+                            }
+                        }
                         Phase::Run => {
                             if step_done_now {
                                 if ui::btn(u, cx, Id::unique("pen-next"), "Next", ui::Kind::Primary, true) {
@@ -483,6 +632,9 @@ impl PenCheck {
                                 }
                             } else if ui::btn(u, cx, Id::unique("pen-skip"), "Skip this one", ui::Kind::Plain, true) {
                                 skip = true;
+                            }
+                            if eraser_help && ui::btn(u, cx, Id::unique("pen-no-eraser"), "My pen's eraser end doesn't show up here", ui::Kind::Plain, true) {
+                                skip_eraser = true;
                             }
                             if ui::btn(u, cx, Id::unique("pen-close"), "Stop for now", ui::Kind::Plain, true) {
                                 close = true;
@@ -506,14 +658,29 @@ impl PenCheck {
             });
         });
         if close {
+            self.leave(shell);
+        }
+        if go {
+            self.phase = Phase::Run;
+            self.step_began = 0.0;
+        }
+        if never {
+            self.memory.declined = true;
+            self.memory.save();
+            shell.asks.toast(&line("pen.check.never", &[]), ToastOpts::default());
             self.open.set(false);
         }
         if next {
             self.advance();
         }
-        if skip {
-            self.skipped.push(STEPS[self.step]);
+        if skip || skip_eraser {
+            let step = STEPS[self.step];
+            self.skipped.push(step);
+            if skip_eraser {
+                self.reasons.push((step, "no-eraser-end"));
+            }
             self.advance();
+            self.lead = Some(if skip_eraser { "pen.check.eraser.noted" } else { "pen.check.skipped" });
         }
         if save && self.saving.is_none() {
             let now = jiff::Zoned::now();
@@ -531,6 +698,11 @@ impl PenCheck {
             });
             self.saving = Some(rx);
             self.problem = None;
+        }
+        // A saved report is the end of the offers (Preferences, Diagnostics still has the check).
+        if self.phase == Phase::Saved && !self.memory.done {
+            self.memory.done = true;
+            self.memory.save();
         }
         // Quill's thanks, once it is saved.
         if self.phase == Phase::Saved && self.was_open {
@@ -683,5 +855,59 @@ mod tests {
         let mut closed = PenCheck::new();
         closed.note_triggers(&[Trigger::Pad(1)]);
         assert!(closed.live.keys.is_empty());
+    }
+
+    #[test]
+    fn a_pen_makes_quill_offer_the_check_once_and_a_mouse_does_not() {
+        let mut c = PenCheck::new();
+        let mouse = RawPen { source: crate::app::pen::sample::Source::Mouse, ..RawPen::default() };
+        c.feed(&[mouse], 1.0);
+        assert_eq!(c.offer_due, None, "a mouse is not a pen");
+        c.feed(&[pen(false, 0.0)], 2.0);
+        assert_eq!(c.offer_due, Some(2.0 + OFFER_DELAY));
+        c.offer_if_due(2.5, false);
+        assert!(!c.is_open(), "not yet: he waits a moment");
+        c.offer_if_due(3.0, false);
+        assert!(c.is_open() && c.offer_now);
+        // Once this run, however it ends.
+        c.open.set(false);
+        c.feed(&[pen(false, 0.0)], 9.0);
+        assert_eq!(c.offer_due, None);
+    }
+
+    #[test]
+    fn the_offer_waits_for_a_stroke_to_end_and_for_other_windows_to_close() {
+        let mut c = PenCheck::new();
+        c.feed(&[pen(true, 0.5)], 1.0);
+        c.offer_if_due(2.0, false);
+        assert!(!c.is_open(), "never in the middle of a line");
+        assert_eq!(c.offer_due, None, "the next pen reading asks again");
+        c.feed(&[pen(false, 0.0)], 3.0);
+        c.offer_if_due(4.0, true);
+        assert!(!c.is_open(), "something else is open");
+        c.feed(&[pen(false, 0.0)], 5.0);
+        c.offer_if_due(6.0, false);
+        assert!(c.is_open());
+    }
+
+    #[test]
+    fn saying_no_or_finishing_ends_the_offers() {
+        for memory in [Memory { done: true, declined: false }, Memory { done: false, declined: true }] {
+            let mut c = PenCheck::new();
+            c.memory = memory;
+            c.feed(&[pen(false, 0.0)], 1.0);
+            assert_eq!(c.offer_due, None);
+        }
+    }
+
+    #[test]
+    fn a_skip_with_a_reason_is_in_the_report() {
+        let mut c = PenCheck::new();
+        c.skipped.push(Step::Eraser);
+        c.reasons.push((Step::Eraser, "no-eraser-end"));
+        let r = c.report("0.1.0", "2026-12-03T00:00:00.000Z");
+        let eraser = r["steps"].as_array().unwrap().iter().find(|s| s["id"] == "eraser").unwrap();
+        assert_eq!((eraser["status"].as_str(), eraser["reason"].as_str()), (Some("skipped"), Some("no-eraser-end")));
+        assert!(r["steps"][0]["reason"].is_null());
     }
 }
