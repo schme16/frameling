@@ -516,7 +516,7 @@ fn clone_content(d: &mut Value, c: &Value, copies: &mut Vec<BlobCopy>) -> Value 
             let nd = match ids.get(&old) {
                 Some(n) => n.clone(),
                 None => {
-                    let Some(src) = d.get("drawings").and_then(|x| x.get(&old)).cloned() else { continue };
+                    let Some(src) = fl_format::packed::drawing_cloned(d, &old) else { continue };
                     let prefix: String = s_or_empty(&src, "id").chars().next().map(String::from).unwrap_or_else(|| "v".into());
                     let nd = uid(if prefix.is_empty() { "v" } else { &prefix });
                     ids.insert(old.clone(), nd.clone());

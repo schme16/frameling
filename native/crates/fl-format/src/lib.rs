@@ -11,5 +11,6 @@ pub mod load;
 pub mod save;
 pub mod reuse;
 pub mod patch;
+pub mod packed;
 pub mod history;
 pub mod variations;

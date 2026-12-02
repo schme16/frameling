@@ -17,6 +17,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, LazyLock, Mutex};
 
+use fl_format::packed::Drawing;
 use serde_json::Value;
 
 use crate::folders::folder_chain;
@@ -58,8 +59,8 @@ impl Kinds {
     }
 }
 
-fn drawing_of<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
-    doc.get("drawings").and_then(|d| d.get(id)).filter(|d| !d.is_null())
+fn drawing_of<'a>(doc: &'a Value, id: &str) -> Option<Drawing<'a>> {
+    fl_format::packed::drawing(doc, id).filter(|d| !d.is_null())
 }
 
 fn cel_index(layer: &Value, frame: f64) -> Option<usize> {
@@ -273,9 +274,9 @@ pub fn cel_offset_at(layer: &Value, frame: f64) -> Option<Offset> {
 }
 
 /// A layer's drawing moved by its key's offset (the drawing itself when there is none).
-fn moved<'a>(layer: &Value, frame: f64, d: Cow<'a, Value>) -> Cow<'a, Value> {
+fn moved<'a>(layer: &Value, frame: f64, d: Drawing<'a>) -> Drawing<'a> {
     match cel_offset_at(layer, frame) {
-        Some(off) => Cow::Owned(offset_drawing(&d, Some(off), if s(layer, "kind") == Some("pixel") { f(layer, "pixelSize") } else { 1.0 })),
+        Some(off) => Drawing::Owned(offset_drawing(&d, Some(off), if s(layer, "kind") == Some("pixel") { f(layer, "pixelSize") } else { 1.0 })),
         None => d,
     }
 }
@@ -367,14 +368,14 @@ pub fn pose_instance(k: &Kinds, doc: &Value, inst: &Value, inner: f64, depth: u3
 
 /// `poseAt`: what a layer shows at `frame`: its drawing, with instances posed and moved by its bone if it's attached to
 /// one. Plain drawings come back unchanged. `depth` is 0 for a layer on the stage.
-pub fn pose_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Cow<'a, Value>> {
+pub fn pose_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Drawing<'a>> {
     let d = pose_at_plain(k, doc, layer, frame, depth)?;
     let d = match expand_repeats(doc, &k.shapes, &d) {
-        Some(v) => Cow::Owned(v),
+        Some(v) => Drawing::Owned(v),
         None => d,
     };
     let d = match expand_tips(&d) {
-        Some(v) => Cow::Owned(v),
+        Some(v) => Drawing::Owned(v),
         None => d,
     };
     Some(moved(layer, frame, d))
@@ -383,7 +384,7 @@ pub fn pose_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, dept
 /// A layer bent by a mesh, as it is in the document: the drawing borrowed (not copied into a posed group the way `pose_at` hands
 /// it back) and the mesh it is drawn through.
 pub struct Bent<'a> {
-    pub drawing: &'a Value,
+    pub drawing: Drawing<'a>,
     pub mesh: Value,
     pub pixel_size: f64,
 }
@@ -396,10 +397,10 @@ pub fn bent_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64) -> O
         return None;
     }
     let drawing = match pose_cel(k, doc, layer, frame, 0)? {
-        Cow::Borrowed(d) => d,
-        Cow::Owned(_) => return None,
+        d @ (Drawing::Plain(_) | Drawing::Shared(_)) => d,
+        Drawing::Owned(_) => return None,
     };
-    if s(drawing, "kind") == Some("tilemap") || cel_offset_at(layer, frame).is_some() {
+    if s(&drawing, "kind") == Some("tilemap") || cel_offset_at(layer, frame).is_some() {
         return None;
     }
     let (mesh, pixel_size) = crate::rig::bent_mesh(doc, layer, frame)?;
@@ -407,7 +408,7 @@ pub fn bent_at<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64) -> O
 }
 
 /// `poseAtPlain`: `pose_at` with brush tips left as the lines they were drawn as, for code that looks lines up by their id.
-pub fn pose_at_plain<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Cow<'a, Value>> {
+pub fn pose_at_plain<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Drawing<'a>> {
     let d = pose_cel(k, doc, layer, frame, depth)?;
     if jv::has(layer, "bind") { Some(k.layers.bind_layer_lean(doc, layer, frame, d)) } else { Some(d) }
 }
@@ -424,22 +425,23 @@ fn join_frames(frames: &[f64]) -> String {
     frames.iter().map(|x| num_to_string(*x)).collect::<Vec<_>>().join(",")
 }
 
-fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Cow<'a, Value>> {
+fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: u32) -> Option<Drawing<'a>> {
     let ci = cel_index(layer, frame)?;
     let cel = &list(layer, "cels")[ci];
-    let d = drawing_of(doc, s_or_empty(cel, "drawingId"));
+    let drawn = drawing_of(doc, s_or_empty(cel, "drawingId"));
     let tween = cel.get("tween").filter(|t| jv::truthy(Some(t)));
-    if let Some(d) = d.filter(|d| s(d, "kind") == Some("vector")) {
+    if let Some(d) = drawn.as_deref().filter(|d| s(d, "kind") == Some("vector")) {
         if tween.is_some_and(|t| s(t, "kind") == Some("shape")) {
             if let Some(m) = morph_at(k, doc, layer, ci, d, frame, depth) {
-                return Some(Cow::Owned(m));
+                return Some(Drawing::Owned(m));
             }
         }
     }
-    let d = d?;
-    if s(d, "kind") != Some("vector") {
-        return Some(Cow::Borrowed(d));
+    let drawn = drawn?;
+    if s(&drawn, "kind") != Some("vector") {
+        return Some(drawn);
     }
+    let d: &Value = &drawn;
     // Lines that draw themselves: the trims blend between this key and the next, so the shapes are the in-between's.
     let blended: Option<Value> = if tween.is_some_and(|t| s(t, "kind") != Some("shape")) { trim_blend(doc, layer, ci, d, frame) } else { None };
     let src: &Value = blended.as_ref().unwrap_or(d);
@@ -447,16 +449,16 @@ fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: 
     if !has_instances(Some(src)) {
         if !has_moving(k, Some(src)) {
             return Some(match blended {
-                Some(b) => Cow::Owned(b),
-                None => Cow::Borrowed(d),
+                Some(b) => Drawing::Owned(b),
+                None => drawn,
             });
         }
         if blended.is_none() {
-            return Some(Cow::Owned(pose_moving(k, doc, d, local, depth)));
+            return Some(Drawing::Owned(pose_moving(k, doc, d, local, depth)));
         }
         let shapes: Vec<Value> = list(src, "shapes").iter().map(|sh| pose_moving_shape(k, doc, sh, local, depth)).collect();
         let id = format!("{}@moving{}", s_or_empty(src, "id"), num_to_string(local));
-        return Some(Cow::Owned(with(&with(src, "id", Value::String(id)), "shapes", Value::Array(shapes))));
+        return Some(Drawing::Owned(with(&with(src, "id", Value::String(id)), "shapes", Value::Array(shapes))));
     }
     if depth > MAX_DEPTH {
         return None;
@@ -464,7 +466,7 @@ fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: 
 
     let tp = tween_progress(layer, ci, frame);
     let to = tp.and_then(|(_, n)| drawing_of(doc, s_or_empty(&list(layer, "cels")[n], "drawingId")));
-    let to_inst: Vec<&Value> = match to {
+    let to_inst: Vec<&Value> = match to.as_deref() {
         Some(t) if s(t, "kind") == Some("vector") => list(t, "shapes").iter().filter(|x| is_instance(x)).collect(),
         _ => Vec::new(),
     };
@@ -498,7 +500,7 @@ fn pose_cel<'a>(k: &Kinds, doc: &'a Value, layer: &'a Value, frame: f64, depth: 
             pose_instance(k, doc, &at, frames[i], depth)
         })
         .collect();
-    Some(Cow::Owned(obj(vec![("id", Value::String(format!("{}@{}", s_or_empty(d, "id"), key))), ("kind", "vector".into()), ("shapes", Value::Array(shapes))])))
+    Some(Drawing::Owned(obj(vec![("id", Value::String(format!("{}@{}", s_or_empty(d, "id"), key))), ("kind", "vector".into()), ("shapes", Value::Array(shapes))])))
 }
 
 /// The key's drawing with its lines' trims blended toward the next key's, at this frame; None when no line changes (so a
@@ -510,6 +512,7 @@ fn trim_blend(doc: &Value, layer: &Value, ci: usize, d: &Value, frame: f64) -> O
     }
     let nc = &list(layer, "cels")[next];
     let to = drawing_of(doc, s_or_empty(nc, "drawingId")).filter(|x| s(x, "kind") == Some("vector"))?;
+    let to: &Value = &to;
     if !has_trim(d) && !has_trim(to) {
         return None;
     }
@@ -526,6 +529,7 @@ fn morph_at(k: &Kinds, doc: &Value, layer: &Value, ci: usize, d: &Value, frame: 
     }
     let nc = &list(layer, "cels")[next];
     let to = drawing_of(doc, s_or_empty(nc, "drawingId")).filter(|x| s(x, "kind") == Some("vector"))?;
+    let to: &Value = &to;
     if depth > MAX_DEPTH {
         return None;
     }
@@ -572,11 +576,12 @@ pub fn instance_at(doc: &Value, layer: &Value, frame: f64, id: &str) -> Option<V
     let ci = cel_index(layer, frame)?;
     let cel = &list(layer, "cels")[ci];
     let d = drawing_of(doc, s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector"))?;
+    let d: &Value = &d;
     let from: Vec<&Value> = list(d, "shapes").iter().filter(|x| is_instance(x)).collect();
     let i = from.iter().position(|x| s(x, "id") == Some(id))?;
     let Some((t, next)) = tween_progress(layer, ci, frame) else { return Some(from[i].clone()) };
     let to = drawing_of(doc, s_or_empty(&list(layer, "cels")[next], "drawingId"));
-    let to_inst: Vec<&Value> = match to {
+    let to_inst: Vec<&Value> = match to.as_deref() {
         Some(t) if s(t, "kind") == Some("vector") => list(t, "shapes").iter().filter(|x| is_instance(x)).collect(),
         _ => Vec::new(),
     };
@@ -586,17 +591,19 @@ pub fn instance_at(doc: &Value, layer: &Value, frame: f64, id: &str) -> Option<V
 
 /// `shownDrawing`: the drawing on a layer as it shows at `frame`: on an in-between frame of a tween, the key's drawing
 /// with its instances where they are right now (plain instances, not posed). Otherwise the key's own drawing.
-pub fn shown_drawing<'a>(doc: &'a Value, layer: &'a Value, frame: f64) -> Option<Cow<'a, Value>> {
+pub fn shown_drawing<'a>(doc: &'a Value, layer: &'a Value, frame: f64) -> Option<Drawing<'a>> {
     let ci = cel_index(layer, frame);
     let cel = ci.map(|i| &list(layer, "cels")[i]);
     let d = cel.and_then(|c| drawing_of(doc, s_or_empty(c, "drawingId")));
-    let (Some(ci), Some(cel), Some(d)) = (ci, cel, d) else { return d.map(Cow::Borrowed) };
-    if s(d, "kind") != Some("vector") || frame <= f(cel, "start") || !has_instances(Some(d)) {
-        return Some(Cow::Borrowed(d));
+    let (Some(ci), Some(cel), Some(drawn)) = (ci, cel, d) else { return None };
+    if s(&drawn, "kind") != Some("vector") || frame <= f(cel, "start") || !has_instances(Some(&drawn)) {
+        return Some(drawn);
     }
+    let d: &Value = &drawn;
     let tp = tween_progress(layer, ci, frame);
     let to = tp.and_then(|(_, n)| drawing_of(doc, s_or_empty(&list(layer, "cels")[n], "drawingId")));
-    let (Some((t, _)), Some(to)) = (tp, to.filter(|t| s(t, "kind") == Some("vector"))) else { return Some(Cow::Borrowed(d)) };
+    let (Some((t, _)), Some(to)) = (tp, to.filter(|t| s(t, "kind") == Some("vector"))) else { return Some(drawn) };
+    let to: &Value = &to;
     let from: Vec<&Value> = list(d, "shapes").iter().filter(|x| is_instance(x)).collect();
     let to_inst: Vec<&Value> = list(to, "shapes").iter().filter(|x| is_instance(x)).collect();
     let pairs = pair_instances(&from, &to_inst);
@@ -614,7 +621,7 @@ pub fn shown_drawing<'a>(doc: &'a Value, layer: &'a Value, frame: f64) -> Option
             }
         })
         .collect();
-    Some(Cow::Owned(with(d, "shapes", Value::Array(shapes))))
+    Some(Drawing::Owned(with(d, "shapes", Value::Array(shapes))))
 }
 
 /// `isInBetween`: true when `frame` is an in-between of a tween on the layer (not the key itself).
@@ -625,7 +632,7 @@ pub fn is_in_between(doc: &Value, layer: &Value, frame: f64) -> bool {
         return false;
     }
     let d = drawing_of(doc, s_or_empty(cel, "drawingId"));
-    tween_progress(layer, ci, frame).is_some() && has_instances(d)
+    tween_progress(layer, ci, frame).is_some() && has_instances(d.as_deref())
 }
 
 /// `poseLive`: a drawing being changed right now (a stroke in progress), with its instances posed like the stored one's.
@@ -636,7 +643,7 @@ pub fn pose_live(k: &Kinds, doc: &Value, layer: &Value, frame: f64, live: &Value
         None => d,
     };
     let d = if jv::has(layer, "bind") { k.layers.bind_layer(doc, layer, frame, &d) } else { d };
-    moved(layer, frame, Cow::Owned(d)).into_owned()
+    moved(layer, frame, Drawing::Owned(d)).into_owned()
 }
 
 fn pose_live_cel(k: &Kinds, doc: &Value, layer: &Value, frame: f64, live: &Value) -> Value {

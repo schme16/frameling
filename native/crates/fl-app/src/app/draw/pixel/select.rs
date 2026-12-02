@@ -12,7 +12,7 @@ use crate::app::draw::magnetic::{MagneticTrace, PixelSource};
 use super::Pixel;
 use crate::app::draw::dab::session::{trim_pixels, Block, Session};
 use crate::app::draw::dab::{block_of, pixel_grid};
-use crate::app::draw::edit::{active_drawing, active_layer};
+use crate::app::draw::edit::{active_drawing_plain, active_layer};
 use crate::app::draw::{Cx, Draw};
 use fl_doc::colour::parse_hex;
 use fl_doc::jv::{f_or, list, s};
@@ -234,7 +234,7 @@ fn cell_of(p: (f64, f64), size: f64) -> (i64, i64) {
 /// The key of the pixels of the drawing on this frame.
 fn blob_key(cx: &Cx) -> Option<String> {
     let ui = cx.store.ui();
-    active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).and_then(|d| d.get("pixels")).and_then(|p| p.get("$blob")).and_then(Value::as_str).map(String::from)
+    active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).and_then(|d| d.get("pixels")).and_then(|p| p.get("$blob")).and_then(Value::as_str).map(String::from)
 }
 
 /// The active pixel layer, with the grid it paints on.
@@ -253,7 +253,7 @@ fn grid_of(cx: &Cx) -> Option<(Value, usize, usize)> {
 /// The drawing on this frame as a whole grid of pixels (clear when there is none).
 fn grid_pixels(cx: &Cx, w: usize, h: usize) -> (Vec<u8>, Option<String>) {
     let ui = cx.store.ui();
-    match active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) {
+    match active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) {
         Some(d) => (place_on_grid(&super::block_placed(d, &cx.store.blobs), w, h), s(d, "id").map(String::from)),
         None => (vec![0; w * h * 4], None),
     }
@@ -497,7 +497,7 @@ impl Draw {
     fn float_session(&self, cx: &Cx, layer: &Value, drawing: Option<&str>, w: usize, h: usize) -> Rc<RefCell<Session>> {
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let ui = cx.store.ui();
-        let (block, _): (Block, Option<String>) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, false);
+        let (block, _): (Block, Option<String>) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, false);
         let mut sess = Session::new(w, h, ps, Block { pixels: Arc::clone(&block.pixels), ..block });
         sess.replace_mode(drawing.unwrap_or("").to_string());
         Rc::new(RefCell::new(sess))
@@ -747,7 +747,7 @@ impl Draw {
         }
         let Some((_, w, h)) = grid_of(cx) else { return false };
         let ui = cx.store.ui().clone();
-        let Some(d) = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else {
+        let Some(d) = active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else {
             self.hints.push("There is nothing drawn on this frame yet.".into());
             return true;
         };
@@ -779,7 +779,7 @@ impl Draw {
         }
         let Some((layer, w, h)) = grid_of(cx) else { return false };
         let ui = cx.store.ui().clone();
-        let Some(d) = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else {
+        let Some(d) = active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else {
             self.hints.push("There is nothing drawn on this frame yet.".into());
             return true;
         };

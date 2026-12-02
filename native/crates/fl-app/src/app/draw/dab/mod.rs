@@ -19,7 +19,7 @@ pub mod starters;
 #[cfg(test)]
 mod tests;
 
-use super::edit::{active_drawing, active_layer, auto_held_at_frame, EditOpts};
+use super::edit::{active_drawing_plain, active_layer, auto_held_at_frame, EditOpts};
 use super::pending::Then;
 use super::{Cx, Draw};
 use fl_dab::dynamics::{drives_from, DynSource, DynTarget};
@@ -122,7 +122,7 @@ impl Draw {
         let back = ui.fill_color.as_deref().and_then(fl_doc::colour::parse_hex).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64, c[3] as f64]);
         let (w, h) = pixel_grid(cx.store.doc(), &layer);
         let fresh = auto_held_at_frame(&layer, ui.frame);
-        let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let (block, from) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
         let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
         let mut raw = Session::new(w, h, ps, block);
         let brush = self.dab.brush.clone();
@@ -217,7 +217,7 @@ impl Draw {
             return (placed, from);
         }
         let ui = cx.store.ui();
-        let drawing = super::edit::active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame);
+        let drawing = super::edit::active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame);
         let (old, key) = block_of(drawing, &cx.store.blobs, false);
         match (key, session::diff_rects(&old, &placed)) {
             (Some(key), Some(rects)) => {

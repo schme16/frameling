@@ -134,7 +134,8 @@ fn symbol_bounds_at(doc: &Value, kinds: &ShapeKinds, id: &str, bounds_depth: u32
     let mut rects: Vec<ShapeBox> = Vec::new();
     for l in c.layers {
         for cel in list(l, "cels") {
-            let Some(d) = doc.get("drawings").and_then(|d| d.get(s(cel, "drawingId").unwrap_or(""))).filter(|d| !d.is_null()) else { continue };
+            let Some(d) = fl_format::packed::drawing(doc, s(cel, "drawingId").unwrap_or("")).filter(|d| !d.is_null()) else { continue };
+            let d = &*d;
             if s(d, "kind") == Some("vector") {
                 let boxes: Vec<ShapeBox> = list(d, "shapes")
                     .iter()

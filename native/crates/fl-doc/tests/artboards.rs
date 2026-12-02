@@ -223,7 +223,7 @@ fn run_scene(sc: &Value) {
         }
         now.set(now.get() + 10.0);
         let s = store.borrow();
-        assert!(same(s.doc(), &want["doc"]), "{at}: the document differs at {}", first_diff(s.doc(), &want["doc"], ""));
+        assert!(same(&fl_format::packed::expanded_owned(s.doc()), &want["doc"]), "{at}: the document differs at {}", first_diff(&fl_format::packed::expanded_owned(s.doc()), &want["doc"], ""));
         let (done, undone) = s.history_list();
         assert_eq!(labels(done), want["done"], "{at}: the steps to undo");
         assert_eq!(labels(undone), want["undone"], "{at}: the steps to redo");

@@ -91,7 +91,7 @@ impl QState {
             let Some(layer) = layers(doc).iter().find(|l| l.get("kind").and_then(Value::as_str) == Some("pixel") && l.get("cels").and_then(Value::as_array).is_some_and(|cs| cs.iter().any(|c| c.get("drawingId").and_then(Value::as_str) == Some(did)))).cloned() else { return };
             let (gw, gh) = fl_doc::tl::frame_clip::pixel_grid(doc, &layer);
             let (gw, gh) = (gw as usize, gh as usize);
-            let dr = doc.get("drawings").and_then(|ds| ds.get(did)).cloned().unwrap_or(Value::Null);
+            let dr = fl_format::packed::drawing_cloned(doc, did).unwrap_or(Value::Null);
             let block = block_of(&dr, &blobs);
             let mut px = place_on_grid(&block, gw, gh);
             if let Some(f) = f.take() {

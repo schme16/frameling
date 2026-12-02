@@ -1,5 +1,11 @@
 //! The app, one folder per part: the shell (themes, menus, palette, keys) in `shell/`, the canvas in `canvas/`, the timeline in `timeline/`.
 
+/// Gives memory the program has freed back to the system (the allocator keeps what a big squeeze left behind otherwise).
+pub fn release_memory() {
+    // SAFETY: a plain call into the allocator that collects free pages; it takes no pointers.
+    unsafe { libmimalloc_sys::mi_collect(true) };
+}
+
 pub mod about;
 pub mod more6;
 pub mod boards;

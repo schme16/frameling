@@ -4,7 +4,7 @@
 
 use super::session::Session;
 use super::{block_of, edge_for, pixel_grid, Gesture};
-use crate::app::draw::edit::{active_drawing, active_layer, auto_held_at_frame};
+use crate::app::draw::edit::{active_drawing_plain, active_layer, auto_held_at_frame};
 use crate::app::draw::{Cx, Draw};
 use fl_dab::retouch::{blur_pick, sharpen_pick, RetouchKind, choose_source, clone_pick, preview_spot, stroke_offset, CloneAim, CloneSample, CloneSettings, Pt};
 use fl_dab::sense::SpeedMeter;
@@ -93,7 +93,7 @@ impl Draw {
         let ui = cx.store.ui();
         let (w, h) = pixel_grid(cx.store.doc(), &layer);
         let fresh = auto_held_at_frame(&layer, ui.frame);
-        let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let (block, from) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
         let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
         let settings = if kind == RetouchKind::Blur { self.dab.blur.clone() } else { self.dab.sharpen.clone() };
         let brush = settings.brush();
@@ -134,7 +134,7 @@ impl Draw {
         let ui = cx.store.ui();
         let (w, h) = pixel_grid(cx.store.doc(), &layer);
         let fresh = auto_held_at_frame(&layer, ui.frame);
-        let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let (block, from) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
         let frame = ui.frame;
         let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
         let settings = self.dab.clone.settings.clone();

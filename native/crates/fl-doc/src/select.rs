@@ -5,6 +5,7 @@
 //! key. Old documents have no `origin`: there the shape at the same place in the list stands in, and a jump over
 //! several keys walks through the keys in between.
 
+use fl_format::packed::Drawing;
 use serde_json::Value;
 
 use crate::doc::{cel_at, find_layer, layers, num};
@@ -90,8 +91,8 @@ fn is_vector(d: &Value) -> bool {
     d.get("kind").and_then(Value::as_str) == Some("vector")
 }
 
-fn drawing<'a>(doc: &'a Value, cel: &Value) -> Option<&'a Value> {
-    doc.get("drawings")?.get(cel.get("drawingId")?.as_str()?)
+fn drawing<'a>(doc: &'a Value, cel: &Value) -> Option<Drawing<'a>> {
+    fl_format::packed::drawing(doc, cel.get("drawingId")?.as_str()?)
 }
 
 fn resolve_across(doc: &Value, layer: &Value, a: Option<usize>, b: usize, db: &Value, wanted: &[Followed]) -> Vec<String> {
@@ -111,10 +112,10 @@ fn resolve_across(doc: &Value, layer: &Value, a: Option<usize>, b: usize, db: &V
         return direct;
     }
     let stops: Vec<usize> = if i < j { order[i + 1..j].to_vec() } else { order[j + 1..i].iter().rev().copied().collect() };
-    let mut steps: Vec<&Value> = Vec::new();
+    let mut steps: Vec<Drawing> = Vec::new();
     for c in stops {
         if let Some(d) = drawing(doc, &cels[c]) {
-            if is_vector(d) && !steps.last().is_some_and(|l| std::ptr::eq(*l, d)) {
+            if is_vector(&d) && !steps.last().is_some_and(|l| std::ptr::eq(&**l, &*d)) {
                 steps.push(d);
             }
         }
@@ -145,7 +146,7 @@ fn layer_or_top<'a>(doc: &'a Value, layer_id: Option<&str>) -> Option<&'a Value>
 }
 
 /// `undefined` when there is no layer, `null` when the frame has no vector key.
-fn vector_at<'a>(doc: &'a Value, layer_id: Option<&str>, frame: f64) -> Option<Option<&'a Value>> {
+fn vector_at<'a>(doc: &'a Value, layer_id: Option<&str>, frame: f64) -> Option<Option<Drawing<'a>>> {
     let layer = layer_or_top(doc, layer_id)?;
     let Some(cel) = cel_at(layer, frame) else { return Some(None) };
     Some(drawing(doc, &layer["cels"][cel]).filter(|d| is_vector(d)))
@@ -171,7 +172,7 @@ pub fn follow_selection(doc: &Value, layer_id: Option<&str>, selection: &[String
             if selection.is_empty() {
                 return None;
             }
-            let (wanted, other) = describe(da, selection);
+            let (wanted, other) = describe(&da, selection);
             FollowMemory { shown: selection.to_vec(), wanted, other }
         }
     };
@@ -180,7 +181,7 @@ pub fn follow_selection(doc: &Value, layer_id: Option<&str>, selection: &[String
     }
     let db = vector_at(doc, layer_id, to).flatten();
     let mut next = match (db, b) {
-        (Some(db), Some(b)) => resolve_across(doc, layer, a, b, db, &mem.wanted),
+        (Some(db), Some(b)) => resolve_across(doc, layer, a, b, &db, &mem.wanted),
         _ => Vec::new(),
     };
     next.extend(mem.other.iter().cloned());
@@ -196,7 +197,7 @@ pub fn existing_selection(doc: &Value, layer_id: Option<&str>, frame: f64, selec
     if selection.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<&Value> = Vec::new();
+    let mut found: Vec<Drawing> = Vec::new();
     found.extend(vector_at(doc, layer_id, frame).flatten());
     for l in layers(doc) {
         if let Some(c) = cel_at(l, frame) {

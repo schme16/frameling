@@ -3,7 +3,7 @@
 use super::edit::doc_palette;
 use crate::app::draw::bucket::{NO_FILL, ON_LINE, OUTSIDE, SAME};
 use crate::app::draw::dab::{pixel_grid, session::Placed};
-use crate::app::draw::edit::active_drawing;
+use crate::app::draw::edit::active_drawing_plain;
 use crate::app::draw::{Cx, Draw};
 use fl_doc::colour::parse_hex;
 use fl_doc::jv::{f_or, list, s};
@@ -99,7 +99,7 @@ impl Draw {
         let fo = self.fill;
         let (gw, gh) = pixel_grid(doc, &layer);
         let ui = cx.store.ui();
-        let existing = active_drawing(doc, ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned();
+        let existing = active_drawing_plain(doc, ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned();
         let mask = self.px.mask_for(gw, gh);
         let mode = if fo.all_of_colour { FillMode::All } else { FillMode::Contiguous };
         let points = fill_points(px, py, gw, gh, &self.px.opts);
@@ -197,7 +197,8 @@ impl Draw {
         let palette = doc_palette(doc);
         let mut swaps: Vec<(String, Placed)> = Vec::new();
         for (id, owner) in scope_drawings(doc, s(layer, "id").unwrap_or(""), frame, scope) {
-            let Some(d) = doc.get("drawings").and_then(|d| d.get(&id)) else { continue };
+            let Some(d) = fl_format::packed::drawing(doc, &id) else { continue };
+            let d = &*d;
             let (w, h) = pixel_grid(doc, &owner);
             let to = if fl_doc::jv::has(&owner, "paletteLock") { snap_to_palette(colour, &palette) } else { colour };
             let grid = place_on_grid(&super::block_placed(d, &cx.store.blobs), w, h);

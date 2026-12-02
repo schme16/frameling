@@ -3,7 +3,7 @@
 
 use super::settings::PixelOpts;
 use crate::app::draw::dab::{block_of, pixel_grid, session::{Placed, Session}};
-use crate::app::draw::edit::{active_drawing, auto_held_at_frame};
+use crate::app::draw::edit::{active_drawing_plain, auto_held_at_frame};
 use fl_doc::jv::{f_or, s};
 use fl_doc::store::Store;
 use fl_pixel::ink::{make_mirror, mirror_points, Ink, Mirror, Rgba};
@@ -40,7 +40,7 @@ impl PixelEdit {
         let (w, h) = pixel_grid(doc, layer);
         let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let fresh = adds && auto_held_at_frame(layer, ui.frame);
-        let drawing = active_drawing(doc, ui.active_layer_id.as_deref(), ui.frame);
+        let drawing = active_drawing_plain(doc, ui.active_layer_id.as_deref(), ui.frame);
         let (block, from) = block_of(drawing, &store.blobs, fresh);
         let mut session = Session::new(w, h, ps, block);
         session.replace_mode(drawing.and_then(|d| s(d, "id")).unwrap_or("").to_string());

@@ -89,7 +89,7 @@ pub fn colours(doc: &Value, blobs: &Blobs, limit: usize) -> Vec<String> {
     if let Some(ds) = doc.get("drawings").and_then(Value::as_object) {
         for (id, d) in ds {
             if used.contains(id) {
-                drawing_colours(d, blobs, &mut seen);
+                drawing_colours(&fl_format::packed::resolve(d), blobs, &mut seen);
             }
         }
     }
@@ -160,7 +160,7 @@ pub fn recolour_open_variation(doc: &Value, blobs: &Blobs, swaps: &[Change], blo
     let mut orig = Seen::new();
     for id in &used {
         if let Some(d) = drawings.and_then(|d| d.get(id)) {
-            drawing_colours(d, blobs, &mut orig);
+            drawing_colours(&fl_format::packed::resolve(d), blobs, &mut orig);
         }
     }
     for (k, hexv) in &orig.order {

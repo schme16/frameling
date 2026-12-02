@@ -1,0 +1,681 @@
+//! Drawings kept packed.
+//!
+//! A big document is mostly drawings, and a drawing is mostly points, each a small map in the tree (72 bytes a value). So a
+//! drawing nobody is looking at is kept as a **stub** in its place under `doc["drawings"]`: the drawing's JSON, squeezed and
+//! written as text, in a two-field object. Nothing else about the document changes, and nothing outside memory can tell.
+//!
+//! ```text
+//! {"$z": "<base64 of the squeezed JSON>", "$h": <hash of those bytes>, "$n": <how many shapes it holds>}
+//! ```
+//!
+//! A stub is made by [`pack`] and read by [`resolve`] (the drawing as a shared, read-only value, kept for a while in a small
+//! cache) or opened in place by [`unpack_in_place`] when it is about to change. Every way to reach one drawing goes through
+//! this module: [`drawing`] for a read, [`drawing_mut`] for a change. A stub never reaches a file: saving, exporting, the
+//! plugins and the typed model all see the drawing itself ([`expanded`], [`expand_deep`]).
+//!
+//! The rules the rest of the code keeps:
+//! - To look inside a drawing, ask [`drawing`] (or [`resolve`] if you already hold the value). Never index `doc["drawings"][id]`
+//!   and read fields off it: that can be a stub.
+//! - To change one, ask [`drawing_mut`], or work through a `Draft` path (which calls it for you).
+//! - Looking at *which* drawings there are (keys, how many, whether one exists, adding or removing one) needs no unpacking.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::ops::Deref;
+use std::sync::{Arc, Mutex};
+
+use serde_json::Value;
+
+/// The field that holds the packed text.
+pub const KEY: &str = "$z";
+/// The field that holds the hash of the packed bytes (the cache's key).
+const HASH: &str = "$h";
+/// The field that holds how many shapes the drawing has (so counting them needs no unpacking).
+const COUNT: &str = "$n";
+/// How many threads a big pack uses.
+const PACK_THREADS: usize = 6;
+/// A drawing whose JSON is shorter than this is not worth packing: the stub would be nearly as big.
+pub const MIN_PACK_BYTES: usize = 1024;
+/// What the cache of unpacked drawings may hold, counted as the packed text's length times [`INFLATE`].
+const DEFAULT_BUDGET: usize = 48 << 20;
+/// A drawing's tree takes about this many times its JSON's length (measured on the stress documents: 12 to 13).
+const INFLATE: usize = 13;
+
+/// Is this value a stub?
+pub fn is_stub(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => o.len() == 3 && matches!(o.get(KEY), Some(Value::String(_))) && matches!(o.get(HASH), Some(Value::Number(_))) && matches!(o.get(COUNT), Some(Value::Number(_))),
+        _ => false,
+    }
+}
+
+/// Is any drawing in this document a stub?
+pub fn has_stubs(doc: &Value) -> bool {
+    matches!(doc.get("drawings"), Some(Value::Object(ds)) if ds.values().any(is_stub))
+}
+
+// ---------------------------------------------------------------------------------------------------------- the cache
+
+struct Entry {
+    value: Arc<Value>,
+    cost: usize,
+    tick: u64,
+    at: std::time::Instant,
+}
+
+struct Cache {
+    map: HashMap<(u64, usize), Entry>,
+    bytes: usize,
+    tick: u64,
+    budget: usize,
+    hits: u64,
+    misses: u64,
+}
+
+static CACHE: Mutex<Option<Cache>> = Mutex::new(None);
+
+fn with_cache<T>(f: impl FnOnce(&mut Cache) -> T) -> T {
+    let mut g = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let c = g.get_or_insert_with(|| Cache { map: HashMap::new(), bytes: 0, tick: 0, budget: DEFAULT_BUDGET, hits: 0, misses: 0 });
+    f(c)
+}
+
+impl Cache {
+    fn evict(&mut self) {
+        if self.bytes <= self.budget {
+            return;
+        }
+        // Oldest first, down to three quarters of the budget so the next miss does not have to do this again.
+        let target = self.budget / 4 * 3;
+        let mut order: Vec<((u64, usize), u64)> = self.map.iter().map(|(k, e)| (*k, e.tick)).collect();
+        order.sort_by_key(|(_, t)| *t);
+        // The newest always stays, even when it alone is more than the budget (one drawing of thousands of lines).
+        order.pop();
+        for (k, _) in order {
+            if self.bytes <= target {
+                break;
+            }
+            if let Some(e) = self.map.remove(&k) {
+                self.bytes -= e.cost;
+            }
+        }
+    }
+}
+
+static RELEASE: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Who gives memory back to the system once a lot of drawings have been packed (the allocator's own call): the app sets this, so
+/// the document's old tree does not stay resident after it has been squeezed.
+pub fn set_release_hook(f: fn()) {
+    let _ = RELEASE.set(f);
+}
+
+/// Asks for freed memory to go back to the system, if the app said how.
+pub fn release_memory() {
+    if let Some(f) = RELEASE.get() {
+        f();
+    }
+}
+
+/// How much unpacked drawings the cache may hold, in bytes of tree (the default is 48 MB).
+pub fn set_budget(bytes: usize) {
+    with_cache(|c| {
+        c.budget = bytes;
+        c.evict();
+    });
+}
+
+/// Drops every unpacked drawing the cache holds. Whoever still holds one keeps it.
+pub fn clear_cache() {
+    with_cache(|c| {
+        c.map.clear();
+        c.bytes = 0;
+    });
+}
+
+/// Drops what has not been asked for in the last `keep_ticks` reads, so a drawing nobody looks at lets go of its memory.
+pub fn trim_cache(keep_ticks: u64) {
+    with_cache(|c| {
+        let now = c.tick;
+        let dead: Vec<(u64, usize)> = c.map.iter().filter(|(_, e)| now.saturating_sub(e.tick) > keep_ticks).map(|(k, _)| *k).collect();
+        for k in dead {
+            if let Some(e) = c.map.remove(&k) {
+                c.bytes -= e.cost;
+            }
+        }
+    });
+}
+
+/// Lets go of every unpacked drawing nobody has asked for in the last `age`, so a drawing nobody looks at gives its memory back.
+/// Returns how many were let go. The app calls this about once a second.
+pub fn trim_idle(age: std::time::Duration) -> usize {
+    with_cache(|c| {
+        let now = std::time::Instant::now();
+        let dead: Vec<(u64, usize)> = c.map.iter().filter(|(_, e)| now.duration_since(e.at) > age).map(|(k, _)| *k).collect();
+        for k in &dead {
+            if let Some(e) = c.map.remove(k) {
+                c.bytes -= e.cost;
+            }
+        }
+        dead.len()
+    })
+}
+
+/// What the cache holds now: how many drawings, their weight in bytes, and the hits and misses so far.
+pub fn cache_stats() -> (usize, usize, u64, u64) {
+    with_cache(|c| (c.map.len(), c.bytes, c.hits, c.misses))
+}
+
+// ---------------------------------------------------------------------------------------------------------- packing
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn b64_encode(data: &[u8]) -> String {
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        out.push(B64[(n >> 18) as usize & 63] as char);
+        out.push(B64[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { B64[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { B64[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+fn b64_decode(text: &str) -> Option<Vec<u8>> {
+    let mut rev = [255u8; 256];
+    for (i, b) in B64.iter().enumerate() {
+        rev[*b as usize] = i as u8;
+    }
+    let bytes = text.as_bytes();
+    if bytes.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for c in bytes.chunks(4) {
+        let pad = c.iter().rev().take_while(|b| **b == b'=').count();
+        let mut n = 0u32;
+        for (i, b) in c.iter().enumerate() {
+            let v = if *b == b'=' { 0 } else { rev[*b as usize] };
+            if v == 255 {
+                return None;
+            }
+            n |= (v as u32) << (18 - 6 * i);
+        }
+        out.push((n >> 16) as u8);
+        if pad < 2 {
+            out.push((n >> 8) as u8);
+        }
+        if pad < 1 {
+            out.push(n as u8);
+        }
+    }
+    Some(out)
+}
+
+fn hash_of(bytes: &[u8]) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    h.write(bytes);
+    h.finish()
+}
+
+fn squeeze(json: &[u8]) -> Vec<u8> {
+    lz4_flex::block::compress_prepend_size(json)
+}
+
+fn unsqueeze(zipped: &[u8]) -> Option<Vec<u8>> {
+    lz4_flex::block::decompress_size_prepended(zipped).ok()
+}
+
+/// A drawing as a stub, or `None` when it is not worth it (not a vector drawing, or smaller than [`MIN_PACK_BYTES`]).
+/// Packing a stub gives the stub back.
+pub fn pack(d: &Value) -> Option<Value> {
+    pack_if(d, MIN_PACK_BYTES)
+}
+
+/// [`pack`] with a size of your own (a test packs everything with 0).
+pub fn pack_if(d: &Value, min_bytes: usize) -> Option<Value> {
+    // Only a vector drawing: points are where the memory goes, and what pixels and tiles hold is already compact.
+    if !matches!(d, Value::Object(_)) || is_stub(d) || d.get("kind").and_then(Value::as_str) != Some("vector") || !matches!(d.get("shapes"), Some(Value::Array(_))) {
+        return None;
+    }
+    let json = serde_json::to_vec(d).ok()?;
+    if json.len() < min_bytes {
+        return None;
+    }
+    let zipped = squeeze(&json);
+    let mut o = serde_json::Map::new();
+    o.insert(KEY.into(), Value::String(b64_encode(&zipped)));
+    o.insert(HASH.into(), Value::from(hash_of(&zipped)));
+    o.insert(COUNT.into(), Value::from(d.get("shapes").and_then(Value::as_array).map_or(0, Vec::len)));
+    Some(Value::Object(o))
+}
+
+/// The drawing a stub holds. `None` for anything that is not a stub, or a stub that does not read.
+pub fn unpack(stub: &Value) -> Option<Value> {
+    let (Some(Value::String(text)), true) = (stub.get(KEY), is_stub(stub)) else { return None };
+    let zipped = b64_decode(text)?;
+    let json = unsqueeze(&zipped)?;
+    serde_json::from_slice(&json).ok()
+}
+
+// ---------------------------------------------------------------------------------------------------------- reading
+
+/// A drawing to look at: the one in the document, one made on the way, or the unpacked copy of a stub. Reads as a `&Value`, and
+/// is a `Cow` that can also hold a shared copy.
+#[derive(Debug, Clone)]
+pub enum Drawing<'a> {
+    Plain(&'a Value),
+    Owned(Value),
+    Shared(Arc<Value>),
+}
+
+impl Deref for Drawing<'_> {
+    type Target = Value;
+    fn deref(&self) -> &Value {
+        match self {
+            Drawing::Plain(v) => v,
+            Drawing::Owned(v) => v,
+            Drawing::Shared(a) => a,
+        }
+    }
+}
+
+impl<'a> Drawing<'a> {
+    /// The drawing as a value of its own.
+    pub fn into_owned(self) -> Value {
+        match self {
+            Drawing::Plain(v) => v.clone(),
+            Drawing::Owned(v) => v,
+            Drawing::Shared(a) => Arc::try_unwrap(a).unwrap_or_else(|a| (*a).clone()),
+        }
+    }
+    /// Is this the document's own copy (nothing made or shared)?
+    pub fn is_plain(&self) -> bool {
+        matches!(self, Drawing::Plain(_))
+    }
+    /// Are these the very same drawing of the document (not two that merely look alike)? A made one never is.
+    pub fn same_as(&self, other: &Drawing<'_>) -> bool {
+        match (self, other) {
+            (Drawing::Plain(a), Drawing::Plain(b)) => std::ptr::eq(*a, *b),
+            (Drawing::Shared(a), Drawing::Shared(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+    /// The same drawing, held for as long as the caller likes: borrowed ones stay borrowed, the rest are counted.
+    pub fn reborrow(&self) -> Drawing<'_> {
+        match self {
+            Drawing::Plain(v) => Drawing::Plain(v),
+            Drawing::Owned(v) => Drawing::Plain(v),
+            Drawing::Shared(a) => Drawing::Shared(a.clone()),
+        }
+    }
+}
+
+impl<'a> From<Cow<'a, Value>> for Drawing<'a> {
+    fn from(c: Cow<'a, Value>) -> Self {
+        match c {
+            Cow::Borrowed(v) => Drawing::Plain(v),
+            Cow::Owned(v) => Drawing::Owned(v),
+        }
+    }
+}
+
+impl<'a> From<&'a Value> for Drawing<'a> {
+    fn from(v: &'a Value) -> Self {
+        resolve(v)
+    }
+}
+
+impl PartialEq<Value> for Drawing<'_> {
+    fn eq(&self, other: &Value) -> bool {
+        **self == *other
+    }
+}
+
+/// The value of a drawing slot as a drawing: a stub is unpacked (through the cache), anything else is itself.
+pub fn resolve(v: &Value) -> Drawing<'_> {
+    if !is_stub(v) {
+        return Drawing::Plain(v);
+    }
+    let (Some(Value::String(text)), Some(h)) = (v.get(KEY), v.get(HASH).and_then(Value::as_u64)) else { return Drawing::Plain(v) };
+    let key = (h, text.len());
+    if let Some(hit) = with_cache(|c| {
+        c.tick += 1;
+        let t = c.tick;
+        c.map.get_mut(&key).map(|e| {
+            e.tick = t;
+            e.at = std::time::Instant::now();
+            c.hits += 1;
+            e.value.clone()
+        })
+    }) {
+        return Drawing::Shared(hit);
+    }
+    let Some(value) = unpack(v) else { return Drawing::Plain(v) };
+    let value = Arc::new(value);
+    let cost = text.len() * INFLATE;
+    with_cache(|c| {
+        c.misses += 1;
+        c.tick += 1;
+        let t = c.tick;
+        if let Some(old) = c.map.insert(key, Entry { value: value.clone(), cost, tick: t, at: std::time::Instant::now() }) {
+            c.bytes -= old.cost;
+        }
+        c.bytes += cost;
+        c.evict();
+    });
+    Drawing::Shared(value)
+}
+
+/// The drawing `id`, if the document has one (a null slot comes back as null, as indexing would give it).
+pub fn drawing<'a>(doc: &'a Value, id: &str) -> Option<Drawing<'a>> {
+    doc.get("drawings")?.get(id).map(resolve)
+}
+
+/// The drawing `id` as it stands in the document, for code that looks only at pixel, tile and camera drawings (which are never packed).
+/// Meeting a packed one there is a mistake in the caller: it stops a debug build, and in a release one gives nothing.
+pub fn drawing_plain<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
+    let d = doc.get("drawings")?.get(id)?;
+    if is_stub(d) {
+        debug_assert!(false, "a packed drawing was asked for as a plain one: use `packed::drawing`");
+        return None;
+    }
+    Some(d)
+}
+
+/// The drawing `id` as a value of its own.
+pub fn drawing_cloned(doc: &Value, id: &str) -> Option<Value> {
+    drawing(doc, id).map(Drawing::into_owned)
+}
+
+/// How many shapes a vector drawing holds, packed or not (`None` for any other kind of drawing).
+pub fn shape_count(d: &Value) -> Option<usize> {
+    if is_stub(d) {
+        return d.get(COUNT).and_then(Value::as_u64).map(|n| n as usize);
+    }
+    if d.get("kind").and_then(Value::as_str) != Some("vector") {
+        return None;
+    }
+    Some(d.get("shapes").and_then(Value::as_array).map_or(0, Vec::len))
+}
+
+/// Every drawing, unpacked one at a time as the loop asks for it.
+pub fn drawings(doc: &Value) -> impl Iterator<Item = (&String, Drawing<'_>)> {
+    doc.get("drawings").and_then(Value::as_object).into_iter().flat_map(|o| o.iter().map(|(k, v)| (k, resolve(v))))
+}
+
+/// The ids of the drawings, in the order the document keeps them. Needs no unpacking.
+pub fn ids(doc: &Value) -> impl Iterator<Item = &String> {
+    doc.get("drawings").and_then(Value::as_object).into_iter().flat_map(|o| o.keys())
+}
+
+// ---------------------------------------------------------------------------------------------------------- changing
+
+/// Opens a stub where it stands. Anything else is left alone.
+pub fn unpack_in_place(v: &mut Value) {
+    if is_stub(v) {
+        if let Some(d) = unpack(v) {
+            *v = d;
+        }
+    }
+}
+
+/// The drawing `id`, open and ready to change.
+pub fn drawing_mut<'a>(doc: &'a mut Value, id: &str) -> Option<&'a mut Value> {
+    let d = doc.get_mut("drawings")?.get_mut(id)?;
+    unpack_in_place(d);
+    Some(d)
+}
+
+/// Opens every stub along `path` where it stands, the last place included: a change about to be made there finds a plain tree.
+pub fn open_path(doc: &mut Value, path: &[crate::patch::Seg]) {
+    let mut at = doc;
+    for seg in path {
+        at = match at {
+            Value::Object(o) => match o.get_mut(&seg.as_key()) {
+                Some(x) => x,
+                None => return,
+            },
+            Value::Array(a) => match seg.index().and_then(|i| a.get_mut(i)) {
+                Some(x) => x,
+                None => return,
+            },
+            _ => return,
+        };
+        unpack_in_place(at);
+    }
+}
+
+/// Opens every stub in the document where it stands.
+pub fn unpack_all(doc: &mut Value) {
+    if let Some(Value::Object(ds)) = doc.get_mut("drawings") {
+        ds.values_mut().for_each(unpack_in_place);
+    }
+}
+
+/// Packs every drawing big enough that `keep` does not name. Returns how many were packed.
+pub fn pack_cold(doc: &mut Value, keep: &dyn Fn(&str) -> bool, min_bytes: usize) -> usize {
+    let Some(Value::Object(ds)) = doc.get_mut("drawings") else { return 0 };
+    let mut n = 0;
+    for (id, d) in ds.iter_mut() {
+        if !matches!(d, Value::Object(_)) || is_stub(d) || keep(id) {
+            continue;
+        }
+        if let Some(p) = pack_if(d, min_bytes) {
+            *d = p;
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Packs the named drawings (the ones big enough). Returns how many were packed.
+pub fn pack_ids(doc: &mut Value, ids: &[String], min_bytes: usize) -> usize {
+    let Some(Value::Object(ds)) = doc.get_mut("drawings") else { return 0 };
+    let mut n = 0;
+    for id in ids {
+        if let Some(d) = ds.get_mut(id) {
+            if let Some(p) = pack_if(d, min_bytes) {
+                *d = p;
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// Packs every drawing big enough that `keep` does not name, on several cores for a long list. Returns how many were packed.
+pub fn pack_except(doc: &mut Value, keep: &(dyn Fn(&str) -> bool + Sync), min_bytes: usize) -> usize {
+    use rayon::prelude::*;
+    let Some(Value::Object(ds)) = doc.get_mut("drawings") else { return 0 };
+    let one = |id: &String, d: &Value| if keep(id) { None } else { pack_if(d, min_bytes) };
+    if ds.len() < 64 {
+        let mut n = 0;
+        for (id, d) in ds.iter_mut() {
+            if let Some(p) = one(id, d) {
+                *d = p;
+                n += 1;
+            }
+        }
+        return n;
+    }
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, PACK_THREADS);
+    let entries: Vec<(&String, &Value)> = ds.iter().collect();
+    let stubs: Vec<Option<Value>> = match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+        Ok(pool) => pool.install(|| entries.par_iter().map(|(id, d)| one(id, d)).collect()),
+        Err(_) => entries.iter().map(|(id, d)| one(id, d)).collect(),
+    };
+    let mut n = 0;
+    for (d, stub) in ds.values_mut().zip(stubs) {
+        if let Some(stub) = stub {
+            *d = stub;
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Packs the drawings of a freshly made document, all of them that are big enough (`min_bytes` 0 packs every one).
+/// The packing is done on every core: it is what a big open spends its time on.
+pub fn pack_all(doc: &mut Value, min_bytes: usize) -> usize {
+    use rayon::prelude::*;
+    let Some(Value::Object(ds)) = doc.get_mut("drawings") else { return 0 };
+    // The stubs are made on every core, but the old drawings are let go here, by the thread that made them: memory freed by
+    // another thread waits in that thread's pages and is slow to go back to the system.
+    // The threads are a pool of their own for the length of the job: the pages each thread keeps for itself go back when it ends.
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, PACK_THREADS);
+    let stubs: Vec<Option<Value>> = match rayon::ThreadPoolBuilder::new().num_threads(threads).build() {
+        Ok(pool) => pool.install(|| ds.values().collect::<Vec<_>>().par_iter().map(|d| pack_if(d, min_bytes)).collect()),
+        Err(_) => ds.values().map(|d| pack_if(d, min_bytes)).collect(),
+    };
+    let mut n = 0;
+    for (d, stub) in ds.values_mut().zip(stubs) {
+        if let Some(stub) = stub {
+            *d = stub;
+            n += 1;
+        }
+    }
+    n
+}
+
+// ---------------------------------------------------------------------------------------------------------- whole documents
+
+/// Opens every stub found anywhere in the tree (a drawing copied into a look, a patch's value, a step's old value).
+pub fn expand_deep(v: &mut Value) {
+    if is_stub(v) {
+        unpack_in_place(v);
+        return;
+    }
+    match v {
+        Value::Object(o) => o.values_mut().for_each(expand_deep),
+        Value::Array(a) => a.iter_mut().for_each(expand_deep),
+        _ => {}
+    }
+}
+
+fn deep_has_stub(v: &Value) -> bool {
+    if is_stub(v) {
+        return true;
+    }
+    match v {
+        Value::Object(o) => o.values().any(deep_has_stub),
+        Value::Array(a) => a.iter().any(deep_has_stub),
+        _ => false,
+    }
+}
+
+/// The document with every drawing in the open, for something that reads it all (an export, a plugin, a file). A document
+/// with no stubs is lent as it is. One with stubs is copied, each drawing taken from the cache where it can be.
+pub fn expanded(doc: &Value) -> Cow<'_, Value> {
+    if !deep_has_stub(doc) {
+        return Cow::Borrowed(doc);
+    }
+    Cow::Owned(expanded_owned(doc))
+}
+
+/// [`expanded`], always a copy of its own.
+pub fn expanded_owned(doc: &Value) -> Value {
+    let mut out = doc.clone();
+    expand_deep(&mut out);
+    out
+}
+
+/// The document's drawings map as a copy of its own with every stub opened (an object, empty when there are none).
+pub fn expanded_drawings(doc: &Value) -> Value {
+    let mut out = doc.get("drawings").cloned().unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+    if let Value::Object(ds) = &mut out {
+        ds.values_mut().for_each(unpack_in_place);
+    }
+    out
+}
+
+/// The same value with every stub opened, borrowed when there is none.
+pub fn expanded_value(v: &Value) -> Cow<'_, Value> {
+    expanded(v)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn big(n: usize) -> Value {
+        let pts: Vec<Value> = (0..n).map(|i| json!({"x": i as f64 * 1.5, "y": 2, "p": 0.5})).collect();
+        json!({"id": "d1", "kind": "vector", "shapes": [{"id": "s", "type": "stroke", "points": pts, "color": "#fff"}]})
+    }
+
+    #[test]
+    fn base64_round_trips_every_length() {
+        for n in 0..40 {
+            let data: Vec<u8> = (0..n).map(|i| (i * 37 + 11) as u8).collect();
+            assert_eq!(b64_decode(&b64_encode(&data)).unwrap(), data);
+        }
+        assert!(b64_decode("a").is_none());
+        assert!(b64_decode("a!bc").is_none());
+    }
+
+    #[test]
+    fn a_drawing_packs_and_comes_back_the_same() {
+        let d = big(200);
+        let stub = pack(&d).expect("big enough");
+        assert!(is_stub(&stub));
+        assert_eq!(unpack(&stub).unwrap(), d);
+        assert_eq!(*resolve(&stub), d);
+        // Packing a stub, or a small drawing, does nothing.
+        assert!(pack(&stub).is_none());
+        assert!(pack(&json!({"id": "x"})).is_none());
+        assert!(pack_if(&json!({"id": "x"}), 0).is_none());
+        assert!(pack_if(&json!({"id": "x", "kind": "pixel", "pixels": "p"}), 0).is_none());
+        assert!(pack_if(&json!({"id": "x", "kind": "vector", "shapes": []}), 0).is_some());
+    }
+
+    #[test]
+    fn whole_and_fractional_numbers_survive() {
+        let d = json!({"kind": "vector", "shapes": [], "a": 3, "b": 3.0, "c": -0.5, "d": 1e21, "e": 0.1, "f": u64::MAX, "g": "é\u{1F600}", "h": null, "i": [true, false]});
+        let stub = pack_if(&d, 0).unwrap();
+        assert_eq!(unpack(&stub).unwrap(), d);
+    }
+
+    #[test]
+    fn a_document_reads_the_same_whether_or_not_it_is_packed() {
+        let mut doc = json!({"width": 10, "drawings": {"a": big(100), "b": {"id": "b", "kind": "vector", "shapes": []}, "c": {"id": "c", "kind": "pixel", "pixels": {"$blob": "k"}}}});
+        let plain = doc.clone();
+        assert_eq!(pack_cold(&mut doc, &|_| false, MIN_PACK_BYTES), 1);
+        assert!(is_stub(&doc["drawings"]["a"]) && !is_stub(&doc["drawings"]["b"]));
+        assert!(has_stubs(&doc));
+        assert_eq!(*drawing(&doc, "a").unwrap(), plain["drawings"]["a"]);
+        assert_eq!(*drawing(&doc, "b").unwrap(), plain["drawings"]["b"]);
+        assert!(drawing(&doc, "zz").is_none());
+        assert_eq!(drawings(&doc).count(), 3);
+        assert_eq!(ids(&doc).count(), 3);
+        assert_eq!(*expanded(&doc), plain);
+        assert!(matches!(expanded(&plain), Cow::Borrowed(_)));
+        // Opening one for a change.
+        drawing_mut(&mut doc, "a").unwrap()["name"] = json!("n");
+        assert!(!is_stub(&doc["drawings"]["a"]));
+        assert_eq!(doc["drawings"]["a"]["name"], "n");
+        // Packing every one, then opening every one.
+        assert_eq!(pack_all(&mut doc, 0), 2);
+        assert!(is_stub(&doc["drawings"]["a"]) && is_stub(&doc["drawings"]["b"]) && !is_stub(&doc["drawings"]["c"]));
+        unpack_all(&mut doc);
+        assert!(!has_stubs(&doc));
+    }
+
+    #[test]
+    fn the_cache_lets_go_of_the_oldest() {
+        clear_cache();
+        let stubs: Vec<Value> = (0..6).map(|i| pack_if(&json!({"kind": "vector", "shapes": [], "pad": "x".repeat(2000 + i)}), 0).unwrap()).collect();
+        let one = match &stubs[0] {
+            s => s[KEY].as_str().unwrap().len() * INFLATE,
+        };
+        set_budget(one * 3);
+        for s in &stubs {
+            let _ = resolve(s);
+        }
+        let (n, bytes, _, _) = cache_stats();
+        assert!(n <= 3 && bytes <= one * 4, "{n} held, {bytes} bytes");
+        set_budget(DEFAULT_BUDGET);
+    }
+}

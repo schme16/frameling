@@ -117,7 +117,7 @@ pub fn make_one(store: &mut Store, hub: &Rc<Hub>) -> bool {
         }
     }
     let frame = store.ui().frame;
-    let drawing = cel_at(&layer, frame).and_then(|ci| store.doc()["drawings"].get(s_or_empty(&list(&layer, "cels")[ci], "drawingId")).cloned()).filter(|d| s(d, "kind") == Some("vector"));
+    let drawing = cel_at(&layer, frame).and_then(|ci| fl_format::packed::drawing_cloned(store.doc(), s_or_empty(&list(&layer, "cels")[ci], "drawingId"))).filter(|d| s(d, "kind") == Some("vector"));
     let Some(drawing) = drawing.filter(|d| !list(d, "shapes").is_empty()) else {
         hub.warn("Draw something first, then make it into a symbol.");
         return false;
@@ -137,8 +137,11 @@ pub fn make_one(store: &mut Store, hub: &Rc<Hub>) -> bool {
     let mut cx = EditCx { choices: &hub.choices, tracing: &mut tracing, answers: None };
     let res = edit_active_drawing(store, &mut cx, "Make a symbol", EditOpts { coalesce: None, adds: false, pixel: false, tilemap: false }, move |d, t| {
         // A held frame may have handed over a fresh copy, whose shapes have new ids: fall back to all of them.
-        let have = list(&d.doc()["drawings"][&t.drawing_id], "shapes");
-        let pick: Vec<String> = if have.iter().any(|x| ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) { ids.clone() } else { have.iter().filter_map(|x| s(x, "id").map(String::from)).collect() };
+        let pick: Vec<String> = {
+            let held = fl_format::packed::drawing(d.doc(), &t.drawing_id);
+            let have = list(held.as_deref().unwrap_or(&Value::Null), "shapes");
+            if have.iter().any(|x| ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))) { ids.clone() } else { have.iter().filter_map(|x| s(x, "id").map(String::from)).collect() }
+        };
         *out.borrow_mut() = fl_doc::tl::symbols_make::make_symbol(d, &t.drawing_id, &pick, origin, None);
     });
     if let Some(h) = res.hint() {

@@ -9,7 +9,7 @@ use crate::wire::Msg;
 /// The document a plugin may see, with its pixel drawings' bytes attached.
 pub fn for_plugin(doc: &Value, blobs: &Blobs) -> Msg {
     let mut msg = Msg::new(Value::Null);
-    let mut out = doc.clone();
+    let mut out = fl_format::packed::expanded_owned(doc);
     if let Value::Object(o) = &mut out {
         // Notes and marks leave with `withoutNotes`.
         o.shift_remove("notes");

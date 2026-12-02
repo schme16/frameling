@@ -417,7 +417,7 @@ pub fn write_pose(d: &mut Draft, rig_id: &str, frame: f64, pose: &Value, glide: 
         *slot = layer["cels"].clone();
     }
     let drawing_id = s_or_empty(&cels[ci], "drawingId").to_string();
-    let is_vector = d.doc()["drawings"].get(&drawing_id).is_some_and(|dr| s(dr, "kind") == Some("vector"));
+    let is_vector = fl_format::packed::drawing(d.doc(), &drawing_id).as_deref().is_some_and(|dr| s(dr, "kind") == Some("vector"));
     if !is_vector {
         return;
     }
@@ -567,7 +567,8 @@ pub fn layer_art_box(store: &Store, kinds: &ShapeKinds, layer: &Value, frame: f6
     let doc = store.doc();
     let cels = list(layer, "cels");
     let cel = cel_at(layer, frame).map(|i| &cels[i]).or_else(|| cels.first())?;
-    let d = doc["drawings"].get(s_or_empty(cel, "drawingId")).filter(|d| !d.is_null())?;
+    let d = fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| !d.is_null())?;
+    let d = &*d;
     match s(d, "kind") {
         Some("vector") => shapes_bounds(doc, kinds, list(d, "shapes")).map(|b| Box4 { x: b.x, y: b.y, w: b.w, h: b.h }),
         Some("pixel") => {

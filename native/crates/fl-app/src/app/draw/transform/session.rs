@@ -9,7 +9,7 @@ use super::{PICK_LAYER, PICK_PIXELS};
 use crate::app::draw::dab::session::{trim_pixels, Block, Session as DabSession};
 use crate::app::draw::dab::{block_of, pixel_grid};
 use fl_doc::store::Store;
-use crate::app::draw::edit::{active_drawing, active_layer};
+use crate::app::draw::edit::{active_drawing_plain, active_layer};
 use crate::app::draw::pixel::fill::place_on_grid;
 use crate::app::draw::pick::{transform_picked, PartMap};
 use crate::app::draw::select::{hide_of, selected_on, vector_drawing, MatrixFor};
@@ -154,7 +154,7 @@ fn grid_of(store: &Store) -> Option<(Value, usize, usize)> {
 /// The drawing on this frame as a whole grid of pixels (clear when there is none), and the drawing's id.
 fn grid_pixels(store: &Store, w: usize, h: usize) -> (Vec<u8>, Option<String>) {
     let ui = store.ui();
-    match active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) {
+    match active_drawing_plain(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) {
         Some(d) => (place_on_grid(&crate::app::draw::pixel::block_placed(d, &store.blobs), w, h), s(d, "id").map(String::from)),
         None => (vec![0; w * h * 4], None),
     }
@@ -283,7 +283,7 @@ impl Draw {
     /// The picture the canvas shows while pixels are transformed: a session of the drawing's own pixels, filled in by `xf_show_pixels`.
     fn xf_float_session(&self, cx: &Cx, size: f64, drawing: Option<&str>, w: usize, h: usize) -> Rc<RefCell<DabSession>> {
         let ui = cx.store.ui();
-        let (block, _): (Block, Option<String>) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, false);
+        let (block, _): (Block, Option<String>) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, false);
         let mut sess = DabSession::new(w, h, size, Block { pixels: Arc::clone(&block.pixels), ..block });
         sess.replace_mode(drawing.unwrap_or("").to_string());
         Rc::new(RefCell::new(sess))
@@ -467,7 +467,7 @@ impl Draw {
         let how = Resample::of(cx.choices.current_choice(super::RESAMPLE_CHOICE).as_deref().unwrap_or("crisp"));
         let lossy = !is_lossless(&art, p.b);
         let ui = cx.store.ui().clone();
-        let Some(d) = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) else {
+        let Some(d) = active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) else {
             self.hints.push("There is nothing drawn on this frame yet.".into());
             return Landed { ok: false, lossy: false };
         };

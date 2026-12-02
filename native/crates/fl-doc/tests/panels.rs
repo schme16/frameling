@@ -450,7 +450,7 @@ fn the_layer_edits_match() {
             assert_eq!(json!(d), want["done"], "done after {at}");
             assert_eq!(json!(u), want["undone"], "undone after {at}");
             assert_eq!(st.ui().active_layer_id, opt_s(&want["activeLayerId"]), "active layer after {at}");
-            close(st.doc(), &want["doc"], 1e-12, &format!("doc after {at}"));
+            close(&fl_format::packed::expanded_owned(st.doc()), &want["doc"], 1e-12, &format!("doc after {at}"));
         }
         set_uid_source(None);
     }

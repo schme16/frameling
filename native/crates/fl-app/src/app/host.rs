@@ -216,6 +216,11 @@ impl App {
         let canvas = CanvasView::new();
         canvas.register(&registry);
         let store = Rc::new(RefCell::new(Store::new(blank_doc())));
+        // A big drawing nobody is working on is kept squeezed (`fl_format::packed`): `FRAMELING_NO_PACK=1` turns that off.
+        if std::env::var_os("FRAMELING_NO_PACK").is_none() {
+            fl_format::packed::set_release_hook(crate::app::release_memory);
+            store.borrow_mut().enable_packing(fl_format::packed::MIN_PACK_BYTES);
+        }
         // New paper tooth pictures get a few milliseconds a frame, so zooming a drawing full of chalk stays smooth and sharpens as it settles.
         fl_render::tooth::set_slice_ms(std::env::var("FRAMELING_TOOTH_SLICE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(8.0));
         // A picture can ask for a theme without touching the person's settings file.
@@ -713,8 +718,9 @@ impl App {
         for layer in fl_doc::jv::list(&doc, "layers") {
             let Some(ci) = fl_doc::doc::cel_at(layer, frame) else { continue };
             let Some(did) = fl_doc::jv::list(layer, "cels").get(ci).and_then(|c| fl_doc::jv::s(c, "drawingId")) else { continue };
-            if let Some(s) = doc.get("drawings").and_then(|d| d.get(did)).map(|d| fl_doc::jv::list(d, "shapes")).and_then(|l| l.iter().find(|s| fl_doc::jv::s(s, "id") == Some(inst))) {
-                found = s.get("transform").cloned();
+            let hit = fl_format::packed::drawing(&doc, did).and_then(|d| fl_doc::jv::list(&d, "shapes").iter().find(|s| fl_doc::jv::s(s, "id") == Some(inst)).map(|s| s.get("transform").cloned()));
+            if let Some(t) = hit {
+                found = t;
                 break;
             }
         }
@@ -1133,6 +1139,15 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // Drawings kept squeezed and opened to look at are let go of once nobody has looked for a few seconds; one wake-up per few
+        // seconds while there are any, none after.
+        {
+            const IDLE: std::time::Duration = std::time::Duration::from_secs(6);
+            fl_format::packed::trim_idle(IDLE);
+            if fl_format::packed::cache_stats().0 > 0 {
+                ctx.request_repaint_after(IDLE + std::time::Duration::from_secs(1));
+            }
+        }
         if self.args.stats {
             // How often the window is redrawn, every 5 seconds (an app at rest should be near nothing).
             use std::sync::atomic::{AtomicU64, Ordering};

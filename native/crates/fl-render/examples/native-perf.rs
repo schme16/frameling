@@ -8,7 +8,11 @@
 use fl_format::load::load_file;
 use fl_render::{build_scene_blobs, render_cpu, CpuOptions, RenderOptions, View};
 use serde_json::Value;
-use std::alloc::{GlobalAlloc, Layout, System};
+use std::alloc::{GlobalAlloc, Layout};
+#[cfg(feature = "mimalloc")]
+use mimalloc::MiMalloc as Inner;
+#[cfg(not(feature = "mimalloc"))]
+use std::alloc::System as Inner;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -33,15 +37,15 @@ unsafe impl GlobalAlloc for Counting {
             }
             IN_SAMPLE.with(|c| c.set(false));
         }
-        unsafe { System.alloc(l) }
+        unsafe { Inner.alloc(l) }
     }
     unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
-        unsafe { System.dealloc(p, l) }
+        unsafe { Inner.dealloc(p, l) }
     }
     unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
         ALLOCS.fetch_add(1, Ordering::Relaxed);
         BYTES.fetch_add(n as u64, Ordering::Relaxed);
-        unsafe { System.realloc(p, l, n) }
+        unsafe { Inner.realloc(p, l, n) }
     }
 }
 #[global_allocator]
@@ -99,9 +103,24 @@ fn main() -> anyhow::Result<()> {
     let bytes = std::fs::read(path)?;
     println!("{path}: {} KiB on disk, rss at start {:.0} MB", bytes.len() / 1024, rss_mb());
     let mut loaded = None;
+    let mut note = String::new();
     step("open (unzip+parse+repair)", runs, || {
-        loaded = Some(load_file(&bytes).expect("load"));
-        String::new()
+        let mut l = load_file(&bytes).expect("load");
+        // NATIVE_PERF_PACK=1: keep the drawings packed, as the app does once a document is open.
+        if std::env::var_os("NATIVE_PERF_PACK").is_some() {
+            eprintln!("loaded: rss {:.0}", rss_mb());
+            let n = fl_format::packed::pack_all(&mut l.doc, fl_format::packed::MIN_PACK_BYTES);
+            eprintln!("packed: rss {:.0}", rss_mb());
+            // What is left is small and scattered among the pages the big tree freed: copy it into pages of its own.
+            l.doc = l.doc.clone();
+            l.blobs = l.blobs.clone();
+            #[cfg(feature = "mimalloc")]
+            unsafe { libmimalloc_sys::mi_collect(true) };
+            eprintln!("collected: rss {:.0}", rss_mb());
+            note = format!("{n} drawings packed");
+        }
+        loaded = Some(l);
+        note.clone()
     });
     let l = loaded.unwrap();
     let (doc, blobs) = (&l.doc, &l.blobs);

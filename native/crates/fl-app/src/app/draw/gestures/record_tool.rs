@@ -290,7 +290,8 @@ impl Draw {
         let Some(layer) = find_layer(doc, ui.active_layer_id.as_deref()) else { return };
         let Some(first) = t.samples.first() else { return };
         let Some(ci) = cel_at(layer, t.start) else { return };
-        let Some(d0) = doc["drawings"].get(s_or_empty(&list(layer, "cels")[ci], "drawingId")).filter(|d| s(d, "kind") == Some("vector")) else { return };
+        let Some(d0) = fl_format::packed::drawing(doc, s_or_empty(&list(layer, "cels")[ci], "drawingId")).filter(|d| s(d, "kind") == Some("vector")) else { return };
+        let d0 = &*d0;
         let Some(at) = list(d0, "shapes").iter().position(|x| ui.selection.iter().any(|i| i == s_or_empty(x, "id")) && s(x, "type") == Some("instance")) else { return };
         let inst = &list(d0, "shapes")[at];
         let (ix, iy) = (f(&inst["transform"], "x"), f(&inst["transform"], "y"));
@@ -303,7 +304,8 @@ impl Draw {
             if f(c, "start") < t.start || f(c, "start") > t.start + t.frames {
                 continue;
             }
-            let Some(sh) = doc["drawings"].get(s_or_empty(c, "drawingId")).and_then(|dr| list(dr, "shapes").get(at)).filter(|sh| s(sh, "type") == Some("instance")) else { continue };
+            let drawn = fl_format::packed::drawing(doc, s_or_empty(c, "drawingId"));
+            let Some(sh) = drawn.as_deref().and_then(|dr| list(dr, "shapes").get(at)).filter(|sh| s(sh, "type") == Some("instance")) else { continue };
             let p = to((f(&sh["transform"], "x"), f(&sh["transform"], "y")));
             painter.circle_filled(p, 4.0, Color32::WHITE);
             painter.circle_stroke(p, 4.0, Stroke::new(1.4, ink));

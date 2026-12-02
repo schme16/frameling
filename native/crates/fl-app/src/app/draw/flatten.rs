@@ -23,7 +23,7 @@ impl Draw {
         let drawing = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector"));
         let on_vector = li.is_some_and(|i| s(&list(cx.store.doc(), "layers")[i], "kind") == Some("vector"));
         let picked: HashSet<String> = ui.selection.iter().cloned().collect();
-        let swapped = match (on_vector, drawing) {
+        let swapped = match (on_vector, drawing.as_deref()) {
             (true, Some(d)) => fl_doc::brush_flatten::flatten_brush_lines(list(d, "shapes"), &picked),
             _ => None,
         };

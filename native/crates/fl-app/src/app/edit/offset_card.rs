@@ -119,7 +119,7 @@ impl OffsetCard {
         let d = if fm.out { want.1 } else { -want.1 };
         let all = crate::app::draw::active_shapes(&st);
         let ui = st.ui();
-        let drawing = crate::app::draw::edit::active_drawing(st.doc(), ui.active_layer_id.as_deref(), ui.frame).and_then(|d| fl_doc::jv::s(d, "id").map(String::from));
+        let drawing = crate::app::draw::edit::active_drawing(st.doc(), ui.active_layer_id.as_deref(), ui.frame).as_deref().and_then(|d| fl_doc::jv::s(d, "id").map(String::from));
         match (offset_shapes(&all, &fm.ids, d, fm.corners, Keep::Copy), drawing) {
             (Ok(o), Some(id)) => {
                 fm.problem = None;

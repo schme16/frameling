@@ -16,7 +16,7 @@ mod tests;
 
 use super::dab::session::Session;
 use super::dab::{block_of, pixel_grid};
-use super::edit::{active_drawing, active_layer, auto_held_at_frame, EditOpts};
+use super::edit::{active_drawing_plain, active_layer, auto_held_at_frame, EditOpts};
 use super::pending::Then;
 use super::{Cx, Draw};
 use fl_dab::stroke::Surface;
@@ -233,7 +233,7 @@ impl Draw {
         let colour = colour.unwrap_or([0, 0, 0, 255]);
         let (w, h) = pixel_grid(cx.store.doc(), &layer);
         let fresh = auto_held_at_frame(&layer, ui.frame);
-        let (block, from) = block_of(active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
+        let (block, from) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
         let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
         let session = Rc::new(RefCell::new(Session::new(w, h, ps, block)));
         let background = fl_doc::colour::parse_hex(s(cx.store.doc(), "background").unwrap_or("")).filter(|c| c[3] > 0).unwrap_or([255, 255, 255, 255]);

@@ -13,8 +13,8 @@ use fl_doc::symbols::symbol_frame;
 use fl_doc::tl::{add_drawing, layer_index, layer_path, prune_drawings};
 use serde_json::{json, Value};
 
-fn drawing<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
-    doc.get("drawings").and_then(|d| d.get(id))
+fn drawing<'a>(doc: &'a Value, id: &str) -> Option<fl_format::packed::Drawing<'a>> {
+    fl_format::packed::drawing(doc, id)
 }
 
 fn s<'a>(v: &'a Value, k: &str) -> &'a str {
@@ -46,7 +46,7 @@ pub fn mark_used(d: &mut Draft) {
 }
 
 /// The first instance in a drawing whose symbol has frame labels.
-pub fn mouth_instance<'a>(doc: &'a Value, d: Option<&'a Value>) -> Option<&'a Value> {
+pub fn mouth_instance<'a>(doc: &Value, d: Option<&'a Value>) -> Option<&'a Value> {
     let d = d?;
     if s(d, "kind") != "vector" {
         return None;
@@ -54,10 +54,16 @@ pub fn mouth_instance<'a>(doc: &'a Value, d: Option<&'a Value>) -> Option<&'a Va
     d.get("shapes")?.as_array()?.iter().find(|sh| s(sh, "type") == "instance" && labelled(doc.get("symbols").and_then(|y| y.get(s(sh, "symbolId")))))
 }
 
+/// The mouth in the drawing `id` (the instance, as a value of its own), if it holds one.
+fn mouth_in(doc: &Value, id: &str) -> Option<Value> {
+    let d = drawing(doc, id)?;
+    mouth_instance(doc, Some(&*d)).cloned()
+}
+
 /// True when any drawing on the layer holds a mouth symbol.
 pub fn is_mouth_layer(doc: &Value, layer: Option<&Value>) -> bool {
     let Some(layer) = layer else { return false };
-    s(layer, "kind") == "vector" && cels(layer).iter().any(|c| mouth_instance(doc, drawing(doc, s(c, "drawingId"))).is_some())
+    s(layer, "kind") == "vector" && cels(layer).iter().any(|c| mouth_in(doc, s(c, "drawingId")).is_some())
 }
 
 /// Every mouth layer, top of the stack first.
@@ -76,28 +82,29 @@ pub fn pick_mouth_layer<'a>(doc: &'a Value, active: Option<&str>) -> Option<&'a 
     mouth_layers(doc).into_iter().next()
 }
 
-fn first_instance<'a>(doc: &'a Value, layer: &'a Value) -> Option<&'a Value> {
-    cels(layer).iter().find_map(|c| mouth_instance(doc, drawing(doc, s(c, "drawingId"))))
+fn first_instance(doc: &Value, layer: &Value) -> Option<Value> {
+    cels(layer).iter().find_map(|c| mouth_in(doc, s(c, "drawingId")))
 }
 
 /// The labels of the mouth symbol a layer uses (the first one it finds).
 pub fn layer_labels(doc: &Value, layer: &Value) -> Vec<String> {
     let Some(inst) = first_instance(doc, layer) else { return Vec::new() };
+    let inst = &inst;
     doc.get("symbols").and_then(|y| y.get(s(inst, "symbolId"))).and_then(|d| d.get("frameLabels")).and_then(Value::as_array).map(|l| l.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect()).unwrap_or_default()
 }
 
 /// The mouth symbol a layer uses (the first one it finds), for pictures of each mouth.
 pub fn layer_mouth_symbol(doc: &Value, layer: &Value) -> Option<String> {
-    first_instance(doc, layer).map(|i| s(i, "symbolId").to_string())
+    first_instance(doc, layer).map(|i| s(&i, "symbolId").to_string())
 }
 
 /// Which frame of the mouth symbol shows on a layer at `frame` (-1 when no mouth shows).
 pub fn mouth_frame_at(doc: &Value, layer: &Value, frame: f64) -> f64 {
     let Some(ci) = cel_at(layer, frame) else { return -1.0 };
     let cel = &cels(layer)[ci];
-    let Some(inst) = mouth_instance(doc, drawing(doc, s(cel, "drawingId"))) else { return -1.0 };
-    let def = &doc["symbols"][s(inst, "symbolId")];
-    symbol_frame(inst, frame - f(cel, "start"), f(def, "length"))
+    let Some(inst) = mouth_in(doc, s(cel, "drawingId")) else { return -1.0 };
+    let def = &doc["symbols"][s(&inst, "symbolId")];
+    symbol_frame(&inst, frame - f(cel, "start"), f(def, "length"))
 }
 
 fn set_mouth_frame(doc: &Value, d: &mut Value, index: usize) {
@@ -114,19 +121,19 @@ fn set_mouth_frame(doc: &Value, d: &mut Value, index: usize) {
 
 /// A drawing to copy for a new key: the layer's drawing nearest to `frame` that holds a mouth.
 fn template_for(doc: &Value, layer: &Value, frame: f64) -> Option<Value> {
-    let mut best: Option<(&Value, f64)> = None;
+    let mut best: Option<(fl_format::packed::Drawing, f64)> = None;
     for c in cels(layer) {
         let Some(d) = drawing(doc, s(c, "drawingId")) else { continue };
-        if s(d, "kind") != "vector" || mouth_instance(doc, Some(d)).is_none() {
+        if s(&d, "kind") != "vector" || mouth_instance(doc, Some(&*d)).is_none() {
             continue;
         }
         let (start, len) = (f(c, "start"), f(c, "length"));
         let dist = if frame < start { start - frame } else if frame >= start + len { frame - (start + len - 1.0) } else { 0.0 };
-        if best.is_none_or(|(_, bd)| dist < bd) {
+        if best.as_ref().is_none_or(|(_, bd)| dist < *bd) {
             best = Some((d, dist));
         }
     }
-    best.map(|(d, _)| d.clone())
+    best.map(|(d, _)| d.into_owned())
 }
 
 /// A copy of `template` showing frame `index`, put in the drawings table; its id.
@@ -236,7 +243,7 @@ fn merge_around(doc: &Value, cels: &mut Vec<Value>, mut id: String) {
             if f(&x, "start") + f(&x, "length") != f(&y, "start") || x.get("tween").is_some_and(|t| !t.is_null()) {
                 continue;
             }
-            if look(drawing(doc, s(&x, "drawingId"))) != look(drawing(doc, s(&y, "drawingId"))) {
+            if look(drawing(doc, s(&x, "drawingId")).as_deref()) != look(drawing(doc, s(&y, "drawingId")).as_deref()) {
                 continue;
             }
             // Keep the earlier cel and let it run on.
@@ -275,7 +282,7 @@ pub fn set_mouth_at(d: &mut Draft, layer_id: &str, frame: f64, index: usize) -> 
         }
         Some(ci) => {
             let cel = list[ci].clone();
-            let src = drawing(d.doc(), s(&cel, "drawingId")).filter(|sd| mouth_instance(d.doc(), Some(sd)).is_some()).cloned();
+            let src = drawing(d.doc(), s(&cel, "drawingId")).filter(|sd| mouth_instance(d.doc(), Some(sd)).is_some()).map(fl_format::packed::Drawing::into_owned);
             let base = src.unwrap_or(template);
             let end = f(&cel, "start") + f(&cel, "length");
             if f(&cel, "start") == frame {

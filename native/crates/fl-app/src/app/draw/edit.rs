@@ -67,11 +67,19 @@ pub fn active_layer(doc: &Value, active: Option<&str>) -> (Option<usize>, Option
 }
 
 /// The drawing showing on the active layer at the current frame, if any (read only).
-pub fn active_drawing<'a>(doc: &'a Value, active: Option<&str>, frame: f64) -> Option<&'a Value> {
+/// [`active_drawing`] for the pixel and tile tools, which only ever look at drawings that are never packed.
+pub fn active_drawing_plain<'a>(doc: &'a Value, active: Option<&str>, frame: f64) -> Option<&'a Value> {
     let (li, _) = active_layer(doc, active);
     let layer = &list(doc, "layers")[li?];
     let cel = &list(layer, "cels")[cel_at(layer, frame)?];
-    doc.get("drawings")?.get(s(cel, "drawingId")?)
+    fl_format::packed::drawing_plain(doc, s(cel, "drawingId")?)
+}
+
+pub fn active_drawing<'a>(doc: &'a Value, active: Option<&str>, frame: f64) -> Option<fl_format::packed::Drawing<'a>> {
+    let (li, _) = active_layer(doc, active);
+    let layer = &list(doc, "layers")[li?];
+    let cel = &list(layer, "cels")[cel_at(layer, frame)?];
+    fl_format::packed::drawing(doc, s(cel, "drawingId")?)
 }
 
 fn end(c: &Value) -> f64 {
@@ -269,7 +277,7 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
                 if f(&cels[ci], "start") < frame {
                     // Make a new key here: the held cel ends just before this frame, and a copy of its drawing takes over.
                     let src_id = s(&cels[ci], "drawingId").unwrap_or("").to_string();
-                    let src = d.doc()["drawings"][&src_id].clone();
+                    let src = fl_format::packed::drawing_cloned(d.doc(), &src_id).unwrap_or(Value::Null);
                     // The new key sits where the old one was (or where its glide had got to), so a moved drawing doesn't jump.
                     let moved = cel_offset_at(&layer_now, frame);
                     let mut copy = shown.clone().unwrap_or_else(|| src.clone());
@@ -285,7 +293,7 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
                     let cut = if tweened && cels[ci].get("tween").is_some() { Some(cut_tween(&cels[ci]["tween"], (frame - f(&cels[ci], "start")) / f(&cels[ci], "length"), true)) } else { None };
                     if let Some(cut) = &cut {
                         let next = next_key(&layer_now, ci).map(|n| &list(&layer_now, "cels")[n]);
-                        let next_d = next.and_then(|n| s(n, "drawingId")).and_then(|id| d.doc()["drawings"].get(id)).cloned();
+                        let next_d = next.and_then(|n| s(n, "drawingId")).and_then(|id| fl_format::packed::drawing_cloned(d.doc(), id));
                         take_turns(&mut copy, (s(&src, "kind") == Some("vector")).then_some(&src), next_d.as_ref(), cut.turns);
                         cels[ci]["tween"] = cut.first.clone();
                     }
@@ -307,7 +315,7 @@ pub fn edit_active_drawing(store: &mut Store, cx: &mut EditCx, label: &str, opts
             if own {
                 if let Some(ci) = cel_i {
                     let old_id = s(&cels[ci], "drawingId").unwrap_or("").to_string();
-                    let src = d.doc()["drawings"][&old_id].clone();
+                    let src = fl_format::packed::drawing_cloned(d.doc(), &old_id).unwrap_or(Value::Null);
                     let copy = clone_drawing(&src, &mut copies);
                     let cid = s(&copy, "id").unwrap_or("").to_string();
                     cels[ci]["drawingId"] = json!(cid);

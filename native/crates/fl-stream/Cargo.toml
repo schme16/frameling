@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 serde_json.workspace = true
 fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
 fl-pen = { path = "../fl-pen" }
 regex = "1"
 sha2 = "0.10"

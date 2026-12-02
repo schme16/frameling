@@ -26,8 +26,8 @@ pub struct TweenOffer {
 }
 
 fn plain(doc: &Value, cel: &Value) -> bool {
-    let d = doc.get("drawings").and_then(|d| d.get(s_or_empty(cel, "drawingId")));
-    d.is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").iter().any(is_instance))
+    let d = fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId"));
+    d.as_deref().is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").iter().any(is_instance))
 }
 
 /// What to offer for a click on `frame` of `layer` (`tweenOfferAt`): a frame after a key (held, or empty) with another key later
@@ -54,13 +54,13 @@ pub fn tween_offer_at(doc: &Value, layer: &Value, frame: f64, pixel_art: &dyn Fn
     if fl_doc::jv::f(prev, "start") == frame || truthy(prev.get("tween")) {
         return None;
     }
-    let drawings = doc.get("drawings");
-    let d = drawings.and_then(|d| d.get(s_or_empty(prev, "drawingId")));
+    let drawn = fl_format::packed::drawing(doc, s_or_empty(prev, "drawingId"));
+    let d = drawn.as_deref();
     if kind == "vector" && !d.is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty()) {
         return None;
     }
     // Pixel art moves between two drawings that both have something painted (each becomes a symbol when you accept).
-    if kind == "pixel" && !(pixel_art(d) && pixel_art(drawings.and_then(|d| d.get(s_or_empty(next, "drawingId"))))) {
+    if kind == "pixel" && !(pixel_art(d) && pixel_art(fl_format::packed::drawing(doc, s_or_empty(next, "drawingId")).as_deref())) {
         return None;
     }
     Some(TweenOffer {

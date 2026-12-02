@@ -175,6 +175,10 @@ fn pack(v: &Value, place: Place, bytes: &mut Bytes, blobs: &Blobs, depth: usize)
     if depth > 40 {
         return Err(Bad);
     }
+    // A drawing kept packed goes into the file as the drawing it is.
+    if crate::packed::is_stub(v) {
+        return pack(&crate::packed::resolve(v), place, bytes, blobs, depth);
+    }
     if let Some(key) = blob_key(v) {
         let b = blobs.get(key).map(|b| b.as_slice()).unwrap_or(&[]);
         let kind = if place.key == Some("pixels") { Kind::U8c } else { Kind::U8 };
@@ -558,7 +562,7 @@ fn restore(rec: &Value, data: &[u8], state: &Value, own_after: bool, blobs: &mut
     for raw in px {
         let raw = raw.as_object().ok_or(Bad)?;
         let id = string(raw.get("id")).ok_or(Bad)?;
-        let d = state.get("drawings").and_then(|ds| ds.get(id)).ok_or(Bad)?;
+        let d = state.get("drawings").and_then(|ds| ds.get(id)).ok_or(Bad)?; // a pixel drawing: never packed
         let side = pixel_side(d, blobs).ok_or(Bad)?;
         let b = read_block(raw.get("b"))?;
         let a = read_block(raw.get("a"))?;
@@ -692,7 +696,8 @@ enum Made {
 }
 
 fn drawing<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
-    doc.get("drawings")?.get(id)
+    // Only pixel drawings are looked into (a packed one is a vector drawing, and shows as neither pixel nor tile here).
+    doc.get("drawings")?.get(id) // pixel drawings only
 }
 
 const PIXEL_KEYS: [&str; 5] = ["pixels", "width", "height", "x", "y"];

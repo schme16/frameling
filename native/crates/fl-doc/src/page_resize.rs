@@ -403,7 +403,7 @@ pub fn resize_canvas_with(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, ancho
             notes.push(n);
         }
     };
-    let mut drawings = doc.get("drawings").cloned().unwrap_or_else(|| json!({}));
+    let mut drawings = fl_format::packed::expanded_drawings(doc);
     if let Some(map) = drawings.as_object_mut() {
         for (id, d) in map.iter_mut() {
             let Some((layer, stage)) = own.get(id) else { continue };
@@ -478,7 +478,7 @@ pub fn scale_artwork_with(doc: &Value, kinds: &ShapeKinds, w: f64, h: f64, blobs
         }
     }
     let sized: HashMap<String, Value> = layers.iter().filter_map(|l| s(l, "id").map(|id| (id.to_string(), l.clone()))).collect();
-    let mut drawings = doc.get("drawings").cloned().unwrap_or_else(|| json!({}));
+    let mut drawings = fl_format::packed::expanded_drawings(doc);
     if let Some(map) = drawings.as_object_mut() {
         for (id, d) in map.iter_mut() {
             let Some((layer, is_stage)) = own.get(id) else { continue };

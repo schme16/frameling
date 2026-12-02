@@ -73,7 +73,8 @@ pub fn trail_points(store: &fl_doc::store::Store) -> Option<Trail> {
     let cel = &list(layer, "cels")[ci];
     let tween = cel.get("tween").filter(|t| fl_doc::jv::truthy(Some(t)))?;
     let nk = next_key(layer, ci)?;
-    let d = doc["drawings"].get(s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector"))?;
+    let d = fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector"))?;
+    let d = &*d;
     let first = list(d, "shapes").iter().find(|x| is_instance(x))?;
     let xy = |v: &Value| (f(&v["transform"], "x"), f(&v["transform"], "y"));
     let mut pts = Vec::new();
@@ -85,15 +86,15 @@ pub fn trail_points(store: &fl_doc::store::Store) -> Option<Trail> {
             pts.push(xy(&a));
         } else if let Some(n) = cel_at(layer, fr) {
             // The end key: its own first instance.
-            let nd = doc["drawings"].get(s_or_empty(&list(layer, "cels")[n], "drawingId")).filter(|d| s(d, "kind") == Some("vector"));
-            if let Some(sh) = nd.and_then(|d| list(d, "shapes").iter().find(|x| is_instance(x))) {
+            let nd = fl_format::packed::drawing(doc, s_or_empty(&list(layer, "cels")[n], "drawingId")).filter(|d| s(d, "kind") == Some("vector"));
+            if let Some(sh) = nd.as_deref().and_then(|d| list(d, "shapes").iter().find(|x| is_instance(x))) {
                 pts.push(xy(sh));
             }
         }
         fr += 1.0;
     }
-    let nd = doc["drawings"].get(s_or_empty(&list(layer, "cels")[nk], "drawingId")).filter(|d| s(d, "kind") == Some("vector"));
-    let to_shapes: Vec<&Value> = nd.map(|d| list(d, "shapes").iter().filter(|x| is_instance(x)).collect()).unwrap_or_default();
+    let nd = fl_format::packed::drawing(doc, s_or_empty(&list(layer, "cels")[nk], "drawingId")).filter(|d| s(d, "kind") == Some("vector"));
+    let to_shapes: Vec<&Value> = nd.as_deref().map(|d| list(d, "shapes").iter().filter(|x| is_instance(x)).collect()).unwrap_or_default();
     let to = pair_instances(&[first], &to_shapes).first().copied().flatten().and_then(|i| to_shapes.get(i).copied());
     let line: Vec<(f64, f64)> = (0..=64).map(|k| xy(&tween_instance(first, to, tween, k as f64 / 64.0))).collect();
     Some(Trail { pts, line, current: ui.frame - start })

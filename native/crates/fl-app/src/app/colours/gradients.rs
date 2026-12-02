@@ -199,6 +199,7 @@ impl Ctx<'_> {
             return Vec::new();
         }
         let Some(d) = active_drawing(self.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")) else { return Vec::new() };
+        let d = &*d;
         list(d, "shapes").iter().filter(|x| ui.selection.iter().any(|i| Some(i.as_str()) == s(x, "id"))).cloned().collect()
     }
 

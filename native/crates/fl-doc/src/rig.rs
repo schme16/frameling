@@ -114,9 +114,9 @@ pub fn rig_pose_at(doc: &Value, layer: &Value, frame: f64) -> Value {
     let Some(index) = pose_key_at(layer, frame) else { return Value::Object(Map::new()) };
     let cels = list(layer, "cels");
     let cel = &cels[index];
-    let drawing = |c: &Value| doc.get("drawings").and_then(|d| d.get(s_or_empty(c, "drawingId"))).filter(|d| !d.is_null());
+    let drawing = |c: &Value| fl_format::packed::drawing(doc, s_or_empty(c, "drawingId")).filter(|d| !d.is_null());
     let a = drawing(cel);
-    let pa = pose_of(a);
+    let pa = pose_of(a.as_deref());
     let next = cels.get(index + 1);
     let tw = cel.get("tween").filter(|t| crate::jv::truthy(Some(t)));
     let (start, length) = (f_or(cel, "start", f64::NAN), f_or(cel, "length", f64::NAN));
@@ -132,7 +132,7 @@ pub fn rig_pose_at(doc: &Value, layer: &Value, frame: f64) -> Value {
     if t == 0.0 {
         return pa;
     }
-    lerp_pose(&pa, &pose_of(b), t)
+    lerp_pose(&pa, &pose_of(b.as_deref()), t)
 }
 
 // ---------------------------------------------------------------- rest and pose (src/rig/math.ts)

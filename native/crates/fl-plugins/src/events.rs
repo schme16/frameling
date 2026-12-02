@@ -29,9 +29,7 @@ pub fn summarize(doc: &Value, frame: f64, label: Option<&str>) -> Value {
     if let Some(ds) = doc.get("drawings").and_then(Value::as_object) {
         for d in ds.values() {
             drawings += 1;
-            if d.get("kind").and_then(Value::as_str) == Some("vector") {
-                shapes += d.get("shapes").and_then(Value::as_array).map_or(0, Vec::len);
-            }
+            shapes += fl_format::packed::shape_count(d).unwrap_or(0);
         }
     }
     json!({

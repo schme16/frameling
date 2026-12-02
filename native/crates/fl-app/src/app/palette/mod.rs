@@ -13,7 +13,7 @@ pub mod ops;
 use crate::app::controls::{self, Skin};
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::draw::pixel::block_placed;
-use crate::app::draw::edit::active_drawing;
+use crate::app::draw::edit::active_drawing_plain;
 use crate::app::shell::menu_ui::{self, Node};
 use crate::app::shell::pointer::PointerExt;
 use crate::app::shell::theme::font;
@@ -175,7 +175,7 @@ impl PalettePanel {
             let doc = st.doc();
             let palette = ops::doc_palette(doc);
             let layer = fl_doc::doc::find_layer(doc, ui_.active_layer_id.as_deref()).or_else(|| list(doc, "layers").last()).filter(|l| s_kind(l) == Some("pixel")).cloned();
-            let drawing = layer.as_ref().and_then(|_| active_drawing(doc, ui_.active_layer_id.as_deref(), ui_.frame)).filter(|d| s_kind(d) == Some("pixel"));
+            let drawing = layer.as_ref().and_then(|_| active_drawing_plain(doc, ui_.active_layer_id.as_deref(), ui_.frame)).filter(|d| s_kind(d) == Some("pixel"));
             let used = drawing.map(|d| colour_use(&block_placed(d, &st.blobs).pixels, &palette.rgb())).unwrap_or_default();
             let front = if ui_.active_well == "fill" { ui_.fill_color.clone().unwrap_or_default() } else { ui_.color.clone() };
             (palette, ui_.color.clone(), ui_.fill_color.clone(), front, self.wells.get(), layer, used, drawing.is_some(), ui_.active_well.clone())

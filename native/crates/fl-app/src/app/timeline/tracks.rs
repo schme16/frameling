@@ -127,7 +127,7 @@ fn same_json(a: Option<&Value>, b: Option<&Value>) -> bool {
 }
 
 /// What a row reads off one drawing key: the things it holds for the row (symbol copies, a drawing, a camera view).
-type Holders<'a> = Vec<Option<Vec<&'a Value>>>;
+type Holders<'a> = Vec<Option<Vec<std::borrow::Cow<'a, Value>>>>;
 
 /// A row whose keys can be read: its id, words, and how to read and word its numbers off what a drawing key holds.
 struct Row<'a> {
@@ -142,7 +142,7 @@ struct Row<'a> {
 
 impl Row<'_> {
     /// All the holders' numbers in a row, or None when a key holds none.
-    fn read(&self, list: &[&Value]) -> Option<Vec<f64>> {
+    fn read(&self, list: &[std::borrow::Cow<Value>]) -> Option<Vec<f64>> {
         if list.is_empty() { None } else { Some(list.iter().flat_map(|h| (self.get)(h)).collect()) }
     }
 }
@@ -274,30 +274,43 @@ fn tween_spans(layer: &Value, keys: &[TrackKey]) -> Vec<TrackSpan> {
 // ---------------------------------------------------------------- the rows a layer can have
 
 /// The drawing of a cel.
-fn drawing_of<'a>(doc: &'a Value, cel: &Value) -> Option<&'a Value> {
-    doc.get("drawings").and_then(|d| d.get(s_or_empty(cel, "drawingId"))).filter(|d| !d.is_null())
+fn drawing_of<'a>(doc: &'a Value, cel: &Value) -> Option<fl_format::packed::Drawing<'a>> {
+    fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| !d.is_null())
+}
+
+/// A holder: the document's own value when its drawing is in the open there, a copy of the small part the row reads when the drawing
+/// is kept packed.
+type Holder<'a> = std::borrow::Cow<'a, Value>;
+
+/// The values `pick` takes from a drawing's shapes: the document's own when the drawing stands in the document, copies otherwise.
+fn shape_holders<'a>(d: &fl_format::packed::Drawing<'a>, pick: &dyn Fn(&Value) -> bool) -> Vec<Holder<'a>> {
+    match d {
+        fl_format::packed::Drawing::Plain(p) => list(p, "shapes").iter().filter(|x| pick(x)).map(std::borrow::Cow::Borrowed).collect(),
+        other => list(other, "shapes").iter().filter(|x| pick(x)).cloned().map(std::borrow::Cow::Owned).collect(),
+    }
 }
 
 /// Instances on each key, paired with the key before so the same thing is compared with itself.
 pub fn instance_lists<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
-    let mut prev: Option<Vec<&'a Value>> = None;
+    let mut prev: Option<Vec<Holder<'a>>> = None;
     list(layer, "cels")
         .iter()
         .map(|c| {
             let d = drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector"));
-            let items: Vec<&'a Value> = d.map(|d| list(d, "shapes").iter().filter(|x| is_instance(x)).collect()).unwrap_or_default();
+            let items: Vec<Holder<'a>> = d.as_ref().map(|d| shape_holders(d, &|x| is_instance(x))).unwrap_or_default();
             if items.is_empty() {
                 prev = None;
                 return None;
             }
-            let paired: Vec<&'a Value> = match &prev {
+            let paired: Vec<Holder<'a>> = match &prev {
                 Some(p) => {
-                    let pairs = pair_instances(p, &items);
+                    let (pr, it): (Vec<&Value>, Vec<&Value>) = (p.iter().map(|x| &**x).collect(), items.iter().map(|x| &**x).collect());
+                    let pairs = pair_instances(&pr, &it);
                     // An instance new on this key goes on the end, so the lists line up.
                     let mut idx: Vec<usize> = pairs.iter().enumerate().filter_map(|(i, x)| x.or(if i < items.len() { Some(i) } else { None })).collect();
                     let have: HashSet<usize> = idx.iter().copied().collect();
                     idx.extend((0..items.len()).filter(|i| !have.contains(i)));
-                    idx.into_iter().map(|i| items[i]).collect()
+                    idx.into_iter().map(|i| items[i].clone()).collect()
                 }
                 None => items,
             };
@@ -309,26 +322,36 @@ pub fn instance_lists<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
 
 /// The lines that carry a trim anywhere on the layer, on each key, so a line plain on one key still shows its row there.
 pub fn trim_lists<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
-    let drawn: Vec<Vec<&'a Value>> = list(layer, "cels").iter().map(|c| drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter(|x| can_trim(x)).collect()).unwrap_or_default()).collect();
-    let lines: HashSet<&str> = drawn.iter().flatten().filter(|sh| trim_of(sh).is_some()).map(|sh| shape_line(sh)).collect();
+    let drawings: Vec<Option<fl_format::packed::Drawing<'a>>> = list(layer, "cels").iter().map(|c| drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector"))).collect();
+    let lines: HashSet<String> = drawings.iter().flatten().flat_map(|d| list(d, "shapes").iter().filter(|x| can_trim(x) && trim_of(x).is_some()).map(|sh| shape_line(sh).to_string()).collect::<Vec<_>>()).collect();
     if lines.is_empty() {
-        return drawn.iter().map(|_| None).collect();
+        return drawings.iter().map(|_| None).collect();
     }
-    drawn
+    drawings
         .iter()
-        .map(|l| {
-            let mine: Vec<&Value> = l.iter().copied().filter(|sh| lines.contains(shape_line(sh))).collect();
+        .map(|d| {
+            let mine: Vec<Holder<'a>> = d.as_ref().map(|d| shape_holders(d, &|sh| can_trim(sh) && lines.contains(shape_line(sh)))).unwrap_or_default();
             if mine.is_empty() { None } else { Some(mine) }
         })
         .collect()
 }
 
 fn pose_holders<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
-    list(layer, "cels").iter().map(|c| drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector")).map(|d| vec![d])).collect()
+    list(layer, "cels")
+        .iter()
+        .map(|c| {
+            drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector")).map(|d| match d {
+                fl_format::packed::Drawing::Plain(p) => vec![std::borrow::Cow::Borrowed(p)],
+                // Only the pose is read off it.
+                other => vec![std::borrow::Cow::Owned(json!({"pose": other.get("pose").cloned().unwrap_or(Value::Null)}))],
+            })
+        })
+        .collect()
 }
 
 fn camera_holders<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
-    list(layer, "cels").iter().map(|c| drawing_of(doc, c).filter(|d| s(d, "kind") == Some("camera")).and_then(|d| d.get("view")).map(|v| vec![v])).collect()
+    // A camera drawing is never packed, so its view is the document's own.
+    list(layer, "cels").iter().map(|c| fl_format::packed::drawing_plain(doc, s_or_empty(c, "drawingId")).filter(|d| !d.is_null() && s(d, "kind") == Some("camera")).and_then(|d| d.get("view")).map(|v| vec![std::borrow::Cow::Borrowed(v)])).collect()
 }
 
 fn tf(sh: &Value, k: &str, d: f64) -> f64 {

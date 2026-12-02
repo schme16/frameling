@@ -45,8 +45,8 @@ fn say(v: Option<&Value>) -> String {
 
 fn drawing_path(doc: &Value, id: Option<&Value>) -> Result<(String, Value), String> {
     if let Some(Value::String(s)) = id {
-        if let Some(d) = doc.get("drawings").and_then(|d| d.get(s)) {
-            return Ok((s.clone(), d.clone()));
+        if let Some(d) = fl_format::packed::drawing(doc, s) {
+            return Ok((s.clone(), d.into_owned()));
         }
     }
     Err(format!("There's no drawing \"{}\".", say(id)))

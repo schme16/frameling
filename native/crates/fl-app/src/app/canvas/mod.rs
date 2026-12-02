@@ -318,7 +318,7 @@ impl CanvasView {
             Some(Live::Erased { drawing_id, shapes }) => {
                 if version != self.live_ver || self.erased_doc.is_none() {
                     let doc = self.erased_doc.get_or_insert_with(|| store.doc().clone());
-                    if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(drawing_id.as_str())) {
+                    if let Some(d) = fl_format::packed::drawing_mut(doc, drawing_id.as_str()) {
                         d["shapes"] = serde_json::Value::Array(shapes.clone());
                     }
                 }
@@ -335,7 +335,7 @@ impl CanvasView {
             Some(Live::Moved { drawing_id, serial, page: Some(page), .. }) => {
                 if self.moved_gen != Some(*serial) || self.erased_doc.is_none() {
                     let mut doc = store.doc().clone();
-                    if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(drawing_id.as_str())) {
+                    if let Some(d) = fl_format::packed::drawing_mut(&mut doc, drawing_id.as_str()) {
                         d["shapes"] = serde_json::Value::Array(page.to_vec());
                     }
                     self.erased_doc = Some(doc);
@@ -348,7 +348,7 @@ impl CanvasView {
                 if self.moved_gen != Some(key) || self.erased_doc.is_none() {
                     let mut doc = store.doc().clone();
                     if let Some(id) = sess.borrow().hide.clone() {
-                        if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(id.as_str())) {
+                        if let Some(d) = fl_format::packed::drawing_mut(&mut doc, id.as_str()) {
                             d["width"] = serde_json::json!(0);
                             d["height"] = serde_json::json!(0);
                         }
@@ -1256,7 +1256,7 @@ pub fn page_of_art(lens: Option<&fl_doc::symbols::Mat>, a: (f64, f64)) -> (f64, 
 fn live_cells(doc: &mut serde_json::Value, layer_id: &str, drawing_id: Option<&str>, frame: f64, columns: i64, rows: i64, cells: &[u32]) {
     use serde_json::json;
     let cells_v = serde_json::Value::Array(cells.iter().map(|c| json!(c)).collect());
-    if let Some(d) = drawing_id.and_then(|id| doc.get_mut("drawings").and_then(|d| d.get_mut(id))) {
+    if let Some(d) = drawing_id.and_then(|id| fl_format::packed::drawing_mut(doc, id)) {
         d["columns"] = json!(columns);
         d["rows"] = json!(rows);
         d["cells"] = cells_v;

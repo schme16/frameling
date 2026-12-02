@@ -50,12 +50,12 @@ pub(super) fn write_trim_of(sh: &mut Value, t: Option<Value>) {
 pub fn split_cel(doc: &Value, layer: &mut Value, frame: f64, cx: &mut Cx) -> Option<(usize, Value)> {
     let ci = cels_of(layer).iter().position(|c| start_of(c) < frame && frame < end_of(c))?;
     let cel = cels_of(layer)[ci].clone();
-    let d = doc.get("drawings")?.get(s_or_empty(&cel, "drawingId")).filter(|d| !d.is_null())?.clone();
+    let d = fl_format::packed::drawing(doc, s_or_empty(&cel, "drawingId")).filter(|d| !d.is_null())?.clone();
     let local = frame - start_of(&cel);
     let tw = cel.get("tween").filter(|t| crate::jv::truthy(Some(t))).cloned();
     let tp = tween_progress(layer, ci, frame);
     let here = cel_offset_at(layer, frame);
-    let to_drawing: Option<Value> = tp.and_then(|(_, n)| doc["drawings"].get(s_or_empty(&cels_of(layer)[n], "drawingId")).cloned());
+    let to_drawing: Option<Value> = tp.and_then(|(_, n)| fl_format::packed::drawing_cloned(doc, s_or_empty(&cels_of(layer)[n], "drawingId")));
     let mut nd;
     match s(&d, "kind") {
         Some("camera") => {

@@ -168,11 +168,15 @@ fn plural(n: usize, one: &str) -> String {
 /// Whether there is anything drawn yet: a blank page has nothing to add to.
 fn has_drawing(doc: &Value) -> bool {
     doc.get("drawings").and_then(Value::as_object).is_some_and(|d| {
-        d.values().any(|v| match v["kind"].as_str() {
+        d.values().any(|v| {
+        let v = fl_format::packed::resolve(v);
+        let v = &*v;
+        match v["kind"].as_str() {
             Some("pixel") => v["width"].as_f64().unwrap_or(0.0) > 0.0 && v["height"].as_f64().unwrap_or(0.0) > 0.0,
             Some("vector") => v["shapes"].as_array().is_some_and(|s| !s.is_empty()),
             Some("tilemap") => v["cells"].as_array().is_some_and(|c| c.iter().any(|x| x.as_f64().unwrap_or(0.0) != 0.0)),
             _ => false,
+        }
         })
     })
 }

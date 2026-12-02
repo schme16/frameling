@@ -67,11 +67,14 @@ pub struct Draft<'a> {
     keyed: Vec<(Vec<Seg>, Option<Value>)>,
     /// Items added at the end of an array by [`Draft::append`], each with the length the array had before.
     appended: Vec<(Vec<Seg>, usize)>,
+    /// Packed drawings a read had to open (a read cannot open one where it stands): kept until the recipe is done, so what
+    /// the read handed out stays where it is.
+    opened: std::cell::RefCell<Vec<std::sync::Arc<Value>>>,
 }
 
 impl<'a> Draft<'a> {
     pub fn new(doc: &'a mut Value) -> Self {
-        Draft { doc, saved: Vec::new(), saved_at: Default::default(), saved_below: Default::default(), keyed: Vec::new(), appended: Vec::new() }
+        Draft { doc, saved: Vec::new(), saved_at: Default::default(), saved_below: Default::default(), keyed: Vec::new(), appended: Vec::new(), opened: Default::default() }
     }
 
     /// Is this place at or inside one the recipe already asked for?
@@ -101,13 +104,38 @@ impl<'a> Draft<'a> {
         self.doc
     }
 
-    /// Reads at a path.
+    /// Reads at a path. A packed drawing on the way (or at the end) is read from its unpacked copy.
     pub fn get(&self, path: &[Seg]) -> Option<&Value> {
-        get(self.doc, path)
+        let mut at: &Value = self.doc;
+        for seg in path {
+            at = match at {
+                Value::Object(o) => o.get(&seg.as_key())?,
+                Value::Array(a) => a.get(seg.index()?)?,
+                _ => return None,
+            };
+            if fl_format::packed::is_stub(at) {
+                if let fl_format::packed::Drawing::Shared(a) = fl_format::packed::resolve(at) {
+                    let p: *const Value = std::sync::Arc::as_ptr(&a);
+                    let mut held = self.opened.borrow_mut();
+                    if !held.iter().any(|h| std::sync::Arc::as_ptr(h) == p) {
+                        held.push(a);
+                    }
+                    // The Arc is held in `opened` until the draft is dropped, and what is inside it never changes.
+                    at = unsafe { &*p };
+                }
+            }
+        }
+        Some(at)
+    }
+
+    /// Opens the packed drawings along `path` where they stand, the last place too: what is about to change there is a plain tree.
+    fn open(&mut self, path: &[Seg]) {
+        fl_format::packed::open_path(self.doc, path);
     }
 
     /// The value at `path`, to change. None when the path doesn't lead anywhere (nothing is put aside then).
     pub fn at(&mut self, path: &[Seg]) -> Option<&mut Value> {
+        self.open(path);
         // Inside a key the recipe put in or took out with `put_key`: that key's final value is what the patches say, so what is
         // changed inside it afterwards is already covered (putting it aside as well would add the change twice).
         let in_keyed = self.keyed.iter().any(|(p, _)| starts_with(path, p));
@@ -173,6 +201,7 @@ impl<'a> Draft<'a> {
     /// object aside: the way to add or drop one entry of a big table (the drawings) for the price of the entry. False
     /// when there is no object at `parent`.
     pub fn put_key(&mut self, parent: &[Seg], key: &str, value: Option<Value>) -> bool {
+        self.open(parent);
         let mut path = parent.to_vec();
         path.push(Seg::Key(key.to_string()));
         let inside_saved = self.inside_saved(&path);
@@ -196,6 +225,7 @@ impl<'a> Draft<'a> {
     /// drawing of thousands for the price of the one. The patches are the same as `at` and a push would make. False when there is
     /// no array there.
     pub fn append(&mut self, parent: &[Seg], value: Value) -> bool {
+        self.open(parent);
         // Inside a place the recipe already asked for, the final comparison sees it.
         let covered = self.inside_saved(parent) || self.keyed.iter().any(|(p, _)| starts_with(parent, p));
         let Some(Value::Array(a)) = get_mut(self.doc, parent) else { return false };
@@ -287,6 +317,16 @@ fn replace(p: &mut Vec<Patch>, path: &[Seg], v: &Value) {
 
 fn diff(path: &mut Vec<Seg>, old: &Value, new: &Value, patches: &mut Vec<Patch>, inverse: &mut Vec<Patch>) {
     if old == new {
+        return;
+    }
+    // A packed drawing is one value: it is put in place whole, never compared a field at a time (and one opened with nothing
+    // changed in it is no change).
+    if fl_format::packed::is_stub(old) || fl_format::packed::is_stub(new) {
+        if *fl_format::packed::resolve(old) == *fl_format::packed::resolve(new) {
+            return;
+        }
+        replace(patches, path, new);
+        replace(inverse, path, old);
         return;
     }
     match (old, new) {

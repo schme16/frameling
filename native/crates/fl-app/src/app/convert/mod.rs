@@ -274,7 +274,8 @@ fn art_box(doc: &Value, src: &Source) -> (f64, f64, f64, f64) {
     }
     let ps = f_or(&src.layer, "pixelSize", 1.0);
     let cel = fl_doc::doc::cel_at(&src.layer, src.frame).and_then(|i| list(&src.layer, "cels").get(i));
-    let Some(d) = cel.and_then(|c| doc.get("drawings")?.get(s_or_empty(c, "drawingId"))) else { return whole };
+    let Some(d) = cel.and_then(|c| fl_format::packed::drawing(doc, s_or_empty(c, "drawingId"))) else { return whole };
+    let d = &*d;
     let (x0, y0, x1, y1) = (f(d, "x") * ps, f(d, "y") * ps, (f(d, "x") + f(d, "width")) * ps, (f(d, "y") + f(d, "height")) * ps);
     if !(x1 > x0 && y1 > y0) {
         return whole;

@@ -20,10 +20,10 @@ fn list<'a>(v: &'a Value, k: &str) -> &'a [Value] {
 }
 
 /// The drawing showing on a layer at `frame`, if any.
-pub fn drawing_at<'a>(doc: &'a Value, layer: &Value, frame: f64) -> Option<&'a Value> {
+pub fn drawing_at<'a>(doc: &'a Value, layer: &Value, frame: f64) -> Option<fl_format::packed::Drawing<'a>> {
     let i = cel_at(layer, frame)?;
     let id = layer.get("cels")?.get(i)?.get("drawingId")?.as_str()?;
-    doc.get("drawings")?.get(id)
+    fl_format::packed::drawing(doc, id)
 }
 
 /// The bytes of a pixel drawing, as far as the document knows them.
@@ -56,7 +56,7 @@ pub fn painted_pixels(d: Option<&Value>, blobs: &Blobs) -> usize {
 
 /// Is there anything drawn on any layer at this frame?
 pub fn has_ink_at(doc: Doc, frame: f64) -> bool {
-    layers(doc.v).iter().any(|l| drawing_has_ink(drawing_at(doc.v, l, frame), doc.blobs))
+    layers(doc.v).iter().any(|l| drawing_has_ink(drawing_at(doc.v, l, frame).as_deref(), doc.blobs))
 }
 
 /// Does some layer have its own drawing on `frame`, different from the one on the frame before? (Not just a hold.)
@@ -149,6 +149,7 @@ pub fn changed_from_previous(doc: Doc, frame: f64) -> bool {
     }
     layers(doc.v).iter().any(|l| {
         let (a, b) = (drawing_at(doc.v, l, frame - 1.0), drawing_at(doc.v, l, frame));
+        let (a, b) = (a.as_deref(), b.as_deref());
         let (Some(da), Some(db)) = (a, b) else { return false };
         // Not the same object: two cels holding one drawing are a hold, not a change.
         da.get("id") != db.get("id") && drawing_has_ink(a, doc.blobs) && drawing_has_ink(b, doc.blobs) && drawings_differ(a, b, doc.blobs)
@@ -160,6 +161,7 @@ pub fn changed_from_previous(doc: Doc, frame: f64) -> bool {
 pub fn has_closed_shape_at(doc: &Value, frame: f64) -> bool {
     layers(doc).iter().any(|l| {
         let Some(d) = drawing_at(doc, l, frame).filter(|d| str_of(d, "kind") == "vector") else { return false };
+        let d = &*d;
         list(d, "shapes").iter().any(|s| match str_of(s, "type") {
             "path" => list(s, "paths").iter().any(|p| p.get("closed").is_some_and(truthy) && list(p, "points").len() >= 3),
             "stroke" => {
@@ -220,5 +222,5 @@ pub fn has_pixel_layer(doc: &Value) -> bool {
 
 /// Painted pixels across every pixel drawing at this frame.
 pub fn painted_at(doc: Doc, frame: f64) -> usize {
-    layers(doc.v).iter().map(|l| painted_pixels(drawing_at(doc.v, l, frame), doc.blobs)).sum()
+    layers(doc.v).iter().map(|l| painted_pixels(drawing_at(doc.v, l, frame).as_deref(), doc.blobs)).sum()
 }

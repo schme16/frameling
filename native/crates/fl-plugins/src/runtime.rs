@@ -1081,7 +1081,7 @@ impl PluginRuntime {
             "document.selected" => {
                 let st = self.hooks.get_state();
                 let doc = self.hooks.get_doc();
-                let drawing = st.drawing_id.as_ref().and_then(|d| doc.value.get("drawings").and_then(|ds| ds.get(d)));
+                let drawing = st.drawing_id.as_ref().and_then(|d| fl_format::packed::drawing(&doc.value, d));
                 let picked: HashSet<&String> = st.selection.iter().collect();
                 let shapes: Vec<Value> = match drawing {
                     Some(d) if d.get("kind") == Some(&json!("vector")) => d.get("shapes").and_then(Value::as_array).map(|a| a.iter().filter(|s| s.get("id").and_then(Value::as_str).is_some_and(|i| picked.contains(&i.to_string()))).cloned().collect()).unwrap_or_default(),

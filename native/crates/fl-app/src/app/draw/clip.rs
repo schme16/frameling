@@ -123,12 +123,13 @@ fn partition(items: &[Value], ids: &HashSet<String>) -> (Vec<Value>, Vec<Value>)
 pub fn selected_shapes(store: &Store) -> Vec<Value> {
     let ui = store.ui();
     let Some(d) = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")) else { return Vec::new() };
+    let d = &*d;
     list(d, "shapes").iter().filter(|v| ui.selection.iter().any(|id| Some(id.as_str()) == s(v, "id"))).cloned().collect()
 }
 
 fn drawing_id(store: &Store) -> Option<String> {
     let ui = store.ui();
-    active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")).and_then(|d| s(d, "id")).map(String::from)
+    active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).as_deref().filter(|d| s(d, "kind") == Some("vector")).and_then(|d| s(d, "id")).map(String::from)
 }
 
 /// `cloneShape`: a deep copy under a new id. A copy under a new id is a shape of its own, so it does not keep the `origin`.
@@ -225,7 +226,7 @@ impl Draw {
         match c {
             ToolCmd::SelectAll => {
                 let ui = cx.store.ui();
-                let ids = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter_map(|v| s(v, "id").map(String::from)).collect()).unwrap_or_default();
+                let ids = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).as_deref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter_map(|v| s(v, "id").map(String::from)).collect()).unwrap_or_default();
                 self.set_selection(cx, ids);
             }
             // Escape lets go of a lasso left open first, then of the selection.

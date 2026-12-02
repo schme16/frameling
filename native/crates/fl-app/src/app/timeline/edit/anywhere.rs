@@ -122,8 +122,8 @@ pub fn plain_key_here(store: &Store, layer_id: Option<&str>, frame: Option<f64>)
     let doc = store.doc();
     let Some(l) = find_layer(doc, layer_id.or(store.ui().active_layer_id.as_deref())).filter(|l| s(l, "kind") == Some("vector")) else { return false };
     let Some(ci) = cel_at(l, frame.unwrap_or(store.ui().frame)) else { return false };
-    let d = doc["drawings"].get(s_or_empty(&list(l, "cels")[ci], "drawingId"));
-    d.is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty() && !list(d, "shapes").iter().any(fl_doc::symbols::is_instance))
+    let d = fl_format::packed::drawing(doc, s_or_empty(&list(l, "cels")[ci], "drawingId"));
+    d.as_deref().is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty() && !list(d, "shapes").iter().any(fl_doc::symbols::is_instance))
 }
 
 /// `makeTweenAsking`: make in-betweens the way the person likes for plain drawings: asks the first time whether to move it as one piece (it
@@ -151,8 +151,8 @@ pub fn can_make_tween(store: &Store) -> bool {
     let doc = store.doc();
     let Some(l) = find_layer(doc, store.ui().active_layer_id.as_deref()).or_else(|| fl_doc::doc::layers(doc).last()) else { return false };
     let Some(ci) = cel_at(l, store.ui().frame) else { return false };
-    let d = doc["drawings"].get(s_or_empty(&list(l, "cels")[ci], "drawingId"));
-    let key = (s(l, "kind") == Some("vector") && d.is_some_and(|d| s(d, "kind") == Some("vector"))) || s(l, "kind") == Some("camera") || pixel_key_at(doc, s_or_empty(l, "id"), store.ui().frame);
+    let d = fl_format::packed::drawing(doc, s_or_empty(&list(l, "cels")[ci], "drawingId"));
+    let key = (s(l, "kind") == Some("vector") && d.as_deref().is_some_and(|d| s(d, "kind") == Some("vector"))) || s(l, "kind") == Some("camera") || pixel_key_at(doc, s_or_empty(l, "id"), store.ui().frame);
     key && !tween_here(store)
 }
 
@@ -162,8 +162,8 @@ pub fn can_morph(store: &Store) -> bool {
     let Some(l) = find_layer(doc, store.ui().active_layer_id.as_deref()).or_else(|| fl_doc::doc::layers(doc).last()) else { return false };
     let Some(ci) = cel_at(l, store.ui().frame) else { return false };
     let cel = &list(l, "cels")[ci];
-    let d = doc["drawings"].get(s_or_empty(cel, "drawingId"));
-    s(l, "kind") == Some("vector") && d.is_some_and(|d| s(d, "kind") == Some("vector")) && cel.get("tween").and_then(|t| t.get("kind")).and_then(serde_json::Value::as_str) != Some("shape")
+    let d = fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId"));
+    s(l, "kind") == Some("vector") && d.as_deref().is_some_and(|d| s(d, "kind") == Some("vector")) && cel.get("tween").and_then(|t| t.get("kind")).and_then(serde_json::Value::as_str) != Some("shape")
 }
 
 /// `tween.morph` where in-betweens already are: they turn into a morph (`setTweenKind`).

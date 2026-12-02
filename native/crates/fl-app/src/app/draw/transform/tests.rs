@@ -460,7 +460,7 @@ mod scenes {
                 }
                 let want = &sc["after"][i];
                 if !want["doc"].is_null() {
-                    close(run.store.doc(), &want["doc"], &format!("{at}: doc"));
+                    close(&fl_format::packed::expanded_owned(run.store.doc()), &want["doc"], &format!("{at}: doc"));
                 }
                 if !want["pixels"].is_null() {
                     let (got, w) = (run.pixels(), &want["pixels"]);

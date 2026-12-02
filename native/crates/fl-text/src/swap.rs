@@ -81,9 +81,9 @@ pub fn collect_font_uses(doc: &Value, here: &dyn Fn(&str) -> bool) -> Vec<FontUs
     }
     let mut order: Vec<String> = Vec::new();
     let mut uses: HashMap<String, Acc> = HashMap::new();
-    let drawings = doc.get("drawings");
     for (place, did) in reachable(doc) {
-        let Some(d) = drawings.and_then(|m| m.get(&did)) else { continue };
+        let Some(d) = fl_format::packed::drawing(doc, &did) else { continue };
+        let d = &*d;
         if s(d, "kind") != Some("vector") {
             continue;
         }

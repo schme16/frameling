@@ -228,7 +228,7 @@ fn counting_ids() {
     })));
 }
 
-fn cow_value(c: Option<std::borrow::Cow<Value>>) -> Value {
+fn cow_value(c: Option<fl_format::packed::Drawing>) -> Value {
     c.map_or(Value::Null, |c| c.into_owned())
 }
 
@@ -601,10 +601,10 @@ fn check_doc(name: &str, kinds: &Kinds) -> (usize, Vec<String>) {
         let stored = stored_of(doc, layer, frame);
         let pose = pose_at(kinds, doc, layer, frame, 0);
         let plain = pose_at_plain(kinds, doc, layer, frame, 0);
-        let same_as = |got: &Option<std::borrow::Cow<Value>>, stored: Option<&Value>| -> Value {
+        let same_as = |got: &Option<fl_format::packed::Drawing>, stored: Option<&Value>| -> Value {
             match (got, stored) {
-                (Some(std::borrow::Cow::Borrowed(b)), Some(st)) if std::ptr::eq(*b, st) => json!("same"),
-                (Some(c), _) => c.as_ref().clone(),
+                (Some(fl_format::packed::Drawing::Plain(b)), Some(st)) if std::ptr::eq(*b, st) => json!("same"),
+                (Some(c), _) => (**c).clone(),
                 (None, None) => json!("same"),
                 (None, _) => Value::Null,
             }

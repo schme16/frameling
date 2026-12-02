@@ -230,3 +230,17 @@ pub fn load_file(bytes: &[u8]) -> Result<Loaded, FileProblem> {
     let history = note.and_then(|note| crate::history::read_history(&doc, &note, steps, data, crate::history::DEFAULT_HISTORY_STEPS, &mut blobs));
     Ok(Loaded { doc, manifest, warnings: ctx.warnings, blobs, history })
 }
+
+/// [`load_file`] for the app: the document comes back with its big vector drawings already packed (see [`crate::packed`]), squeezed by
+/// the thread that made them, so the memory the open used goes back to the system when this returns, not when somebody else frees it.
+/// `FRAMELING_NO_PACK=1` leaves everything open.
+pub fn load_file_packed(bytes: &[u8]) -> Result<Loaded, FileProblem> {
+    let mut l = load_file(bytes)?;
+    if std::env::var_os("FRAMELING_NO_PACK").is_none() {
+        let n = crate::packed::pack_all(&mut l.doc, crate::packed::MIN_PACK_BYTES);
+        if n >= 64 {
+            crate::packed::release_memory();
+        }
+    }
+    Ok(l)
+}

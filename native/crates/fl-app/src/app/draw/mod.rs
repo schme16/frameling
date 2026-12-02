@@ -1116,7 +1116,7 @@ impl Draw {
         let (li, _) = active_layer(cx.store.doc(), ui.active_layer_id.as_deref());
         let lid = li.and_then(|i| s(&list(cx.store.doc(), "layers")[i], "id")).unwrap_or("").to_string();
         let drawing = active_drawing(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector"));
-        let shapes: Option<Vec<Value>> = drawing.map(|d| list(d, "shapes").to_vec()).filter(|s| !s.is_empty());
+        let shapes: Option<Vec<Value>> = drawing.as_deref().map(|d| list(d, "shapes").to_vec()).filter(|s| !s.is_empty());
         let way = if cx.choices.current_choice("eraser.vectorWay").as_deref() == Some("whole") { EraserWay::Whole } else { EraserWay::Bit };
         let Some(shapes) = shapes else {
             // Nothing on this frame to erase. A gesture with no drawing just does nothing.
@@ -1211,6 +1211,7 @@ impl Draw {
         let shapes = g.live_shapes()?;
         let ui = store.ui();
         let d = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame)?;
+        let d = &*d;
         Some(Live::Erased { drawing_id: s(d, "id")?.to_string(), shapes })
     }
 
@@ -1243,7 +1244,7 @@ pub(super) fn is_merge(store: &Store) -> bool {
 
 pub(super) fn active_shapes(store: &Store) -> Vec<Value> {
     let ui = store.ui();
-    active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").to_vec()).unwrap_or_default()
+    active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).as_deref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").to_vec()).unwrap_or_default()
 }
 
 /// The merged list as values: shapes that came through as they were keep their values, new ones are written out.

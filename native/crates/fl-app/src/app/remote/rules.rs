@@ -233,7 +233,7 @@ pub fn summarize(doc: &Value) -> Value {
         .iter()
         .map(|l| {
             let cels = list(l, "cels");
-            let shapes: usize = cels.iter().map(|c| drawings.and_then(|d| d.get(s(c, "drawingId").unwrap_or(""))).map_or(0, |d| list(d, "shapes").len())).sum();
+            let shapes: usize = cels.iter().map(|c| drawings.and_then(|d| d.get(s(c, "drawingId").unwrap_or(""))).map_or(0, |d| fl_format::packed::shape_count(d).unwrap_or(0))).sum();
             json!({"id": l.get("id").cloned().unwrap_or(Value::Null), "name": clean_label(l.get("name").unwrap_or(&Value::Null), 80), "kind": l.get("kind").cloned().unwrap_or(Value::Null), "visible": has(l, "visible"), "cels": cels.len(), "shapes": shapes})
         })
         .collect();

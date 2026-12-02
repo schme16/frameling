@@ -600,8 +600,8 @@ impl<'a> Ops<'a> {
             return Err("Pick a frame with in-betweens first.".into());
         }
         if !shape {
-            let d = self.store.doc()["drawings"].get(&drawing_id);
-            if d.is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").iter().any(crate::symbols::is_instance)) {
+            let d = fl_format::packed::drawing(self.store.doc(), &drawing_id);
+            if d.as_deref().is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").iter().any(crate::symbols::is_instance)) {
                 return Err("Moving as one piece needs a symbol. Select the drawing and press F8 to make it one, or keep morphing.".into());
             }
         }
@@ -1421,7 +1421,8 @@ impl<'a> Ops<'a> {
         let origin = (s(&layer, "kind") == Some("vector")).then(|| {
             let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
             for c in &keys {
-                let Some(dr) = doc["drawings"].get(s_or_empty(c, "drawingId")).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+                let Some(dr) = fl_format::packed::drawing(doc, s_or_empty(c, "drawingId")).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+                let dr = &*dr;
                 if let Some(b) = crate::shape_geom::shapes_bounds(doc, kinds, list(dr, "shapes")) {
                     x0 = x0.min(b.x);
                     y0 = y0.min(b.y);
