@@ -300,7 +300,7 @@ fn run_script(name: &str, file: &Value) {
             other => panic!("{at}: unknown step {other}"),
         }
         now.set(now.get() + 10.0);
-        let got_doc = plain(store.doc(), &store.blobs);
+        let got_doc = plain(&fl_format::packed::expanded_owned(store.doc()), &store.blobs);
         if let Some(d) = first_diff(&got_doc, &want["doc"], "") {
             panic!("{at}: the document differs: {d}");
         }

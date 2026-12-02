@@ -51,7 +51,7 @@ pub fn edit_backdrop(f: &CanvasFrame, m: &Affine, view: &SceneView) -> Option<Sc
     for layer in root.get("layers").and_then(Value::as_array).into_iter().flatten() {
         let Some(ci) = fl_doc::doc::cel_at(layer, frame) else { continue };
         let did = layer.get("cels")?.get(ci)?.get("drawingId")?.as_str()?;
-        let d = root.get("drawings")?.get(did)?;
+        let d = fl_format::packed::drawing(&root, did)?;
         if d.get("kind").and_then(Value::as_str) == Some("vector") && d.get("shapes").and_then(Value::as_array).is_some_and(|s| s.iter().any(|x| x.get("id").and_then(Value::as_str) == Some(&instance))) {
             drawing = Some(did.to_string());
             break;

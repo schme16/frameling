@@ -555,12 +555,13 @@ fn plain_key(ctx: &Ctx, layer: &Value, cel: &Value) -> bool {
     if truthy(layer.get("bind")) || truthy(cel.get("tween")) || (s(layer, "kind").is_some() && s(layer, "kind") != Some("vector")) {
         return false;
     }
-    let Some(d) = ctx.doc["drawings"].get(s(cel, "drawingId").unwrap_or("")) else { return false };
+    let Some(d) = fl_format::packed::drawing(ctx.doc, s(cel, "drawingId").unwrap_or("")) else { return false };
+    let d = &*d;
     if s(d, "kind") != Some("vector") || !list(d, "shapes").iter().all(|x| matches!(s(x, "type"), Some("path" | "fill" | "stroke"))) {
         return false;
     }
     match pose_at(&ctx.kinds, ctx.doc, layer, f(cel, "start"), 0) {
-        Some(p) => matches!(p, std::borrow::Cow::Borrowed(b) if std::ptr::eq(b, d)),
+        Some(p) => !matches!(p, fl_format::packed::Drawing::Owned(_)),
         None => false,
     }
 }
@@ -587,7 +588,8 @@ fn shared_drawing(ctx: &mut Ctx, layer: &Value, cel: &Value, uses: usize) -> Opt
     if let Some(k) = ctx.shared.get(&map_key) {
         return Some(k.clone());
     }
-    let d = ctx.doc["drawings"].get(did)?;
+    let d = fl_format::packed::drawing(ctx.doc, did)?;
+    let d = &*d;
     if s(d, "kind") != Some("vector") {
         return None;
     }
@@ -740,7 +742,8 @@ fn layer_pieces(ctx: &mut Ctx, layer: &Value, from: f64, to: f64, offset: f64, w
         }
         let kind = s(layer, "kind");
         if kind == Some("pixel") || kind == Some("tilemap") {
-            let Some(d) = doc["drawings"].get(s(cel, "drawingId").unwrap_or("")) else { continue };
+            let Some(d) = fl_format::packed::drawing(doc, s(cel, "drawingId").unwrap_or("")) else { continue };
+            let d = &*d;
             let want = if kind == Some("pixel") { "pixel" } else { "tilemap" };
             if s(d, "kind") != Some(want) {
                 continue;
@@ -768,17 +771,17 @@ fn layer_pieces(ctx: &mut Ctx, layer: &Value, from: f64, to: f64, offset: f64, w
             continue;
         }
         let frames = range_frames(a, b);
-        let raw: Vec<Option<std::borrow::Cow<Value>>> = frames.iter().map(|fr| pose_at(&ctx.kinds, doc, layer, *fr, 0)).collect();
+        let raw: Vec<Option<fl_format::packed::Drawing>> = frames.iter().map(|fr| pose_at(&ctx.kinds, doc, layer, *fr, 0)).collect();
         // A layer on a bone, or one moved by its key's offset, comes back as one posed group: its shapes are moved into place.
-        let posed: Vec<Option<std::borrow::Cow<Value>>> = raw.iter().zip(&frames).map(|(d, fr)| match d {
-            Some(d) if (truthy(layer.get("bind")) || cel_offset_at(layer, *fr).is_some()) && s(d, "kind") == Some("vector") => Some(std::borrow::Cow::Owned(with(d, "shapes", Value::Array(flatten_bound(list(d, "shapes")))))),
+        let posed: Vec<Option<fl_format::packed::Drawing>> = raw.iter().zip(&frames).map(|(d, fr)| match d {
+            Some(d) if (truthy(layer.get("bind")) || cel_offset_at(layer, *fr).is_some()) && s(d, "kind") == Some("vector") => Some(fl_format::packed::Drawing::Owned(with(d, "shapes", Value::Array(flatten_bound(list(d, "shapes")))))),
             other => other.clone(),
         }).collect();
         let Some(Some(first)) = posed.first() else { continue };
         if s(first, "kind") != Some("vector") {
             continue;
         }
-        let shapes_of = |d: &Option<std::borrow::Cow<Value>>| -> Option<Vec<Value>> { d.as_ref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").to_vec()) };
+        let shapes_of = |d: &Option<fl_format::packed::Drawing>| -> Option<Vec<Value>> { d.as_ref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").to_vec()) };
         let sig = |sh: &[Value]| sh.iter().map(|x| if s(x, "type") == Some("instance") { format!("i:{}", s(x, "symbolId").unwrap_or("")) } else { "p".to_string() }).collect::<Vec<_>>().join(",");
         let s0 = sig(list(first, "shapes"));
         let uniform = posed.iter().all(|d| shapes_of(d).is_some_and(|sh| sig(&sh) == s0));
@@ -948,11 +951,11 @@ fn vector_runs(ctx: &mut Ctx, layer: &Value, cel: &Value, frames: &[f64], raw_sh
     let tw = cel.get("tween").filter(|t| truthy(Some(t)));
     let classic = tw.is_some_and(|t| !truthy(t.get("kind")) || s(t, "kind") == Some("classic"));
     let next_cel = if classic { list(layer, "cels").iter().find(|c| f(c, "start") == f(cel, "start") + f(cel, "length")) } else { None };
-    let from_d = doc["drawings"].get(s(cel, "drawingId").unwrap_or(""));
-    let to_d = next_cel.and_then(|c| doc["drawings"].get(s(c, "drawingId").unwrap_or("")));
-    let from_inst: Vec<&Value> = from_d.filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter(|x| is_instance(x)).collect()).unwrap_or_default();
-    let to_inst: Vec<&Value> = to_d.filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter(|x| is_instance(x)).collect()).unwrap_or_default();
-    let pairs: Vec<Option<usize>> = if to_d.is_some_and(|d| s(d, "kind") == Some("vector")) { pair_instances(&from_inst, &to_inst) } else { vec![] };
+    let from_d = fl_format::packed::drawing(doc, s(cel, "drawingId").unwrap_or(""));
+    let to_d = next_cel.and_then(|c| fl_format::packed::drawing(doc, s(c, "drawingId").unwrap_or("")));
+    let from_inst: Vec<&Value> = from_d.as_deref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter(|x| is_instance(x)).collect()).unwrap_or_default();
+    let to_inst: Vec<&Value> = to_d.as_deref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").iter().filter(|x| is_instance(x)).collect()).unwrap_or_default();
+    let pairs: Vec<Option<usize>> = if to_d.as_deref().is_some_and(|d| s(d, "kind") == Some("vector")) { pair_instances(&from_inst, &to_inst) } else { vec![] };
     let mut inst_index = 0;
     for k in 0..n {
         if let Item::Sym(s0) = &items[0][k] {
@@ -1401,7 +1404,8 @@ pub(crate) fn layer_shape_fx_kinds_of(doc: &Value, layer: &Value, frames: &[f64]
                     continue;
                 }
             }
-            let Some(d) = doc["drawings"].get(s(c, "drawingId").unwrap_or("")) else { continue };
+            let Some(d) = fl_format::packed::drawing(doc, s(c, "drawingId").unwrap_or("")) else { continue };
+            let d = &*d;
             let id = s(d, "id").unwrap_or("").to_string();
             if seen.contains(&id) {
                 continue;

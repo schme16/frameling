@@ -2,7 +2,7 @@
 //! asked once, the pixels painted in it), the palette lock, and reducing a frame to the palette. Each is one undo step.
 
 use crate::app::draw::dab::session::trim_pixels;
-use crate::app::draw::edit::active_drawing;
+use crate::app::draw::edit::active_drawing_plain;
 use crate::app::draw::pixel::{block_placed, fill::place_on_grid};
 use fl_doc::colour::parse_hex;
 use fl_doc::doc::uid;
@@ -95,7 +95,7 @@ pub fn reduce_frame(store: &mut Store) -> Result<(), &'static str> {
         return Err("The palette is empty. Add some colours to it first.");
     }
     let ui = store.ui().clone();
-    let Some(d) = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else { return Err("Pick a pixel layer with a drawing on this frame first.") };
+    let Some(d) = active_drawing_plain(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")).cloned() else { return Err("Pick a pixel layer with a drawing on this frame first.") };
     let block = block_placed(&d, &store.blobs);
     let (rgb, alpha) = (palette_rgb(&p.colors), palette_alpha(&p.colors));
     let (px, changed) = reduce_to_palette(&block.pixels, &rgb, Some(&alpha));
@@ -133,7 +133,7 @@ pub fn reduce_frame(store: &mut Store) -> Result<(), &'static str> {
 /// A palette from the colours on the active frame, at most 64: a drawing with more has its best 64 picked (`paletteFromDrawing`).
 pub fn palette_from_drawing(store: &Store) -> Result<Palette, String> {
     let ui = store.ui();
-    let Some(d) = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) else { return Err("Pick a pixel layer with a drawing on this frame first.".into()) };
+    let Some(d) = active_drawing_plain(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("pixel")) else { return Err("Pick a pixel layer with a drawing on this frame first.".into()) };
     let block = block_placed(d, &store.blobs);
     let name = format!("{} colours", s(store.doc(), "name").unwrap_or("Document"));
     fl_pixel::palette_io::palette_from_pixels(&block.pixels, &name, 64)

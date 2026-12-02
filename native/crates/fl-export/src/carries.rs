@@ -195,6 +195,8 @@ pub fn doc_features(doc: &Value) -> DocFeatures {
     }
     if let Some(ds) = doc.get("drawings").and_then(Value::as_object) {
         for d in ds.values() {
+            let d = fl_format::packed::resolve(d);
+            let d = &*d;
             if s(d, "kind") != Some("vector") {
                 continue;
             }

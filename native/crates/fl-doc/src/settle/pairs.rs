@@ -192,10 +192,10 @@ pub fn mirror_cels(doc: &Value, lead: &Value, follow: &Value, was_lead: &Value, 
                 if let Some(pc) = pc {
                     // The leader's key got a drawing of its own. Keep the follower's art; if others still show it, copy it.
                     let pd = text(pc, "drawingId").unwrap_or("");
-                    let src = doc.get("drawings").and_then(|d| d.get(pd)).filter(|s| !s.is_null());
+                    let src = fl_format::packed::drawing(doc, pd).filter(|s| !s.is_null());
                     drawing_id = match src {
                         Some(src) if uses.get(pd).copied().unwrap_or(0) > 1 => {
-                            let copy = clone_drawing(src, copies);
+                            let copy = clone_drawing(&src, copies);
                             let id = text(&copy, "id").unwrap_or("").to_string();
                             add.push(copy);
                             id

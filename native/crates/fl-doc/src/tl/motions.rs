@@ -219,8 +219,9 @@ pub fn motion_problem_with(doc: &Value, w: &Where, allow_tween: bool) -> Option<
         return Some("This is the Bones layer. Pick the layer with your drawing on it.");
     }
     let cel = cel_at(layer, w.frame).map(|i| &list(layer, "cels")[i]);
-    let d = cel.and_then(|c| doc["drawings"].get(s_or_empty(c, "drawingId")));
+    let d = cel.and_then(|c| fl_format::packed::drawing(doc, s_or_empty(c, "drawingId")));
     let (Some(cel), Some(d)) = (cel, d) else { return Some(NOTHING_DRAWN) };
+    let d = &*d;
     if s(d, "kind") != Some("vector") || list(d, "shapes").is_empty() {
         return Some(NOTHING_DRAWN);
     }
@@ -292,9 +293,9 @@ pub(crate) fn prepare(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &B
     if start > f(&cel, "start") {
         // Start at the playhead: split a hold there. The held part keeps its look.
         let old_id = s_or_empty(&cel, "drawingId").to_string();
-        let copy = clone_drawing(&d.doc()["drawings"][old_id.as_str()], &mut cx.copies);
+        let copy = clone_drawing(&fl_format::packed::drawing_cloned(d.doc(), old_id.as_str()).unwrap_or(Value::Null), &mut cx.copies);
         let copy_id = id_of(&copy).to_string();
-        let before = d.doc()["drawings"][old_id.as_str()].clone();
+        let before = fl_format::packed::drawing_cloned(d.doc(), old_id.as_str()).unwrap_or(Value::Null);
         let sel: Vec<&String> = w.selection.iter().collect();
         w.selection = list(&before, "shapes").iter().enumerate().flat_map(|(i, sh)| if sel.iter().any(|x| x.as_str() == s_or_empty(sh, "id")) { list(&copy, "shapes").get(i).map(|c| id_of(c).to_string()) } else { None }).collect();
         add_drawing(d, copy);
@@ -317,7 +318,7 @@ pub(crate) fn prepare(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &B
         let others = layers(d.doc()).iter().any(|l| list(l, "cels").iter().any(|c| id_of(c) != id_of(&cel) && s_or_empty(c, "drawingId") == did)) || shared_in_symbols(d.doc(), id_of(&cel), &did);
         if others {
             // Another frame shows this same drawing: give this key its own copy, keeping the picked shapes' places.
-            let old = d.doc()["drawings"][did.as_str()].clone();
+            let old = fl_format::packed::drawing_cloned(d.doc(), did.as_str()).unwrap_or(Value::Null);
             let copy = clone_drawing(&old, &mut cx.copies);
             let copy_id = id_of(&copy).to_string();
             let sel: Vec<&String> = w.selection.iter().collect();
@@ -334,7 +335,7 @@ pub(crate) fn prepare(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &B
 
     // What moves: picked symbols as they are, picked plain shapes (or the whole drawing) made into one symbol.
     let base_id = s_or_empty(&cel, "drawingId").to_string();
-    let base = d.doc()["drawings"][base_id.as_str()].clone();
+    let base = fl_format::packed::drawing_cloned(d.doc(), base_id.as_str()).unwrap_or(Value::Null);
     let shapes = list(&base, "shapes");
     let sel: Vec<&String> = w.selection.iter().filter(|sid| shapes.iter().any(|x| s_or_empty(x, "id") == sid.as_str())).collect();
     let picked: Vec<&Value> = if sel.is_empty() { shapes.iter().collect() } else { shapes.iter().filter(|x| sel.iter().any(|i| i.as_str() == s_or_empty(x, "id"))).collect() };
@@ -385,7 +386,7 @@ pub fn apply_motion(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &Blo
     let rest_end = cel_end(&cel).max(start + frames + 1.0);
 
     // The keys. Every target shares the frames (they depend only on the motion); each has its own rest pose.
-    let pristine = d.doc()["drawings"][prep.base_id.as_str()].clone();
+    let pristine = fl_format::packed::drawing_cloned(d.doc(), prep.base_id.as_str()).unwrap_or(Value::Null);
     let idx: Vec<usize> = prep.targets.iter().map(|t| list(&pristine, "shapes").iter().position(|x| id_of(x) == t).unwrap_or(0)).collect();
     let plans: Vec<Vec<Key>> = idx
         .iter()

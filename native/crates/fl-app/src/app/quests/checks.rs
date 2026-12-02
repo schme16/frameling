@@ -79,8 +79,8 @@ fn layer_named<'a>(doc: &'a Value, name: &str) -> Option<&'a Value> {
 
 /// The first key with in-betweens on any layer, and the key after it.
 pub struct FirstTween<'a> {
-    pub from: Option<&'a Value>,
-    pub to: Option<&'a Value>,
+    pub from: Option<Value>,
+    pub to: Option<Value>,
     pub ease: Option<&'a str>,
 }
 
@@ -88,9 +88,9 @@ pub fn first_tween(doc: &Value) -> Option<FirstTween<'_>> {
     for l in layers(doc) {
         let cels = list(l, "cels");
         let Some(i) = cels.iter().position(|c| truthy(c.get("tween"))) else { continue };
-        let first = |c: Option<&Value>| -> Option<&Value> {
+        let first = |c: Option<&Value>| -> Option<Value> {
             let id = c?.get("drawingId")?.as_str()?;
-            doc.get("drawings")?.get(id)?.get("shapes")?.as_array()?.iter().find(|x| s(x, "type") == "instance")
+            fl_format::packed::drawing(doc, id)?.get("shapes")?.as_array()?.iter().find(|x| s(x, "type") == "instance").cloned()
         };
         return Some(FirstTween { from: first(cels.get(i)), to: first(cels.get(i + 1)), ease: cels[i].get("tween").and_then(|t| t.get("ease")).and_then(Value::as_str) });
     }
@@ -100,7 +100,7 @@ pub fn first_tween(doc: &Value) -> Option<FirstTween<'_>> {
 /// Has the end key been moved, turned or resized away from the start?
 pub fn tween_moves(doc: &Value) -> bool {
     let Some(t) = first_tween(doc) else { return false };
-    let (Some(a), Some(b)) = (t.from.and_then(|x| x.get("transform")), t.to.and_then(|x| x.get("transform"))) else { return false };
+    let (Some(a), Some(b)) = (t.from.as_ref().and_then(|x| x.get("transform")), t.to.as_ref().and_then(|x| x.get("transform"))) else { return false };
     (num(a, "x") - num(b, "x")).hypot(num(a, "y") - num(b, "y")) > 4.0
         || (num(a, "rotation") - num(b, "rotation")).abs() > 3.0
         || (num(a, "scaleX") - num(b, "scaleX")).abs() > 0.05
@@ -144,6 +144,7 @@ fn open_tile_paints_across_edge(c: &Ctx) -> bool {
     let doc = c.now.doc.v;
     let Some(layer) = layers(doc).iter().find(|l| s(l, "kind") == "pixel") else { return false };
     let Some(d) = drawing_at(doc, layer, c.now.ui.frame).filter(|d| s(d, "kind") == "pixel") else { return false };
+    let d = &*d;
     let size = num(layer, "pixelSize").max(1.0);
     let (gw, gh) = ((num(doc, "width") / size).ceil() as usize, (num(doc, "height") / size).ceil() as usize);
     let px = place_on_grid(&block_of(d, c.now.doc.blobs), gw, gh);
@@ -157,6 +158,7 @@ fn stamped_tiles(c: &Ctx) -> usize {
     let layer = layers(doc).iter().find(|l| Some(s(l, "id")) == active && s(l, "kind") == "tilemap").or_else(|| layers(doc).iter().find(|l| s(l, "kind") == "tilemap"));
     let Some(layer) = layer else { return 0 };
     let Some(d) = drawing_at(doc, layer, c.now.ui.frame).filter(|d| s(d, "kind") == "tilemap") else { return 0 };
+    let d = &*d;
     list(d, "cells").iter().filter(|v| (v.as_u64().unwrap_or(0) as u32) & 0x0fff_ffff != 0).count()
 }
 
@@ -177,8 +179,8 @@ pub fn posed_later(doc: &Value) -> bool {
         if num(c, "start") == 0.0 {
             return false;
         }
-        let pose = c.get("drawingId").and_then(Value::as_str).and_then(|id| doc.get("drawings")?.get(id)).and_then(|d| d.get("pose")).and_then(Value::as_object);
-        pose.is_some_and(|p| p.values().any(|b| b.get("r").and_then(Value::as_f64).is_some_and(|r| r.abs() > 4.0) || num(b, "x").hypot(num(b, "y")) > 4.0))
+        let pose = c.get("drawingId").and_then(Value::as_str).and_then(|id| fl_format::packed::drawing(doc, id)).and_then(|d| d.get("pose").cloned()).and_then(|p| if let Value::Object(o) = p { Some(o) } else { None });
+        pose.as_ref().is_some_and(|p| p.values().any(|b| b.get("r").and_then(Value::as_f64).is_some_and(|r| r.abs() > 4.0) || num(b, "x").hypot(num(b, "y")) > 4.0))
     })
 }
 
@@ -211,8 +213,14 @@ pub fn flickers(doc: &Value) -> bool {
 
 // ---------------------------------------------------------------- particles
 
-fn emitters(doc: &Value) -> Vec<&Value> {
-    doc.get("drawings").and_then(Value::as_object).map(|m| m.values().filter(|d| s(d, "kind") == "vector").flat_map(|d| list(d, "shapes")).filter(|x| s(x, "type") == "particles").collect()).unwrap_or_default()
+fn emitters(doc: &Value) -> Vec<Value> {
+    let mut out = Vec::new();
+    for (_, d) in fl_format::packed::drawings(doc) {
+        if s(&d, "kind") == "vector" {
+            out.extend(list(&d, "shapes").iter().filter(|x| s(x, "type") == "particles").cloned());
+        }
+    }
+    out
 }
 
 const MOTION: [&str; 12] = ["speed", "gravity", "wind", "spread", "direction", "rate", "burst", "life", "drag", "sizeStart", "sizeEnd", "spin"];
@@ -254,13 +262,13 @@ fn js_text(v: &Value) -> String {
 // ---------------------------------------------------------------- text
 
 /// Every text shape with something typed in it.
-fn texts(doc: &Value) -> Vec<&Value> {
+fn texts(doc: &Value) -> Vec<Value> {
     let mut out = Vec::new();
     for l in layers(doc) {
         for c in list(l, "cels") {
-            let d = c.get("drawingId").and_then(Value::as_str).and_then(|id| doc.get("drawings")?.get(id));
+            let d = c.get("drawingId").and_then(Value::as_str).and_then(|id| fl_format::packed::drawing(doc, id));
             if let Some(d) = d.filter(|d| s(d, "kind") == "vector") {
-                out.extend(list(d, "shapes").iter().filter(|x| s(x, "type") == "text" && !s(x, "text").trim().is_empty()));
+                out.extend(list(&d, "shapes").iter().filter(|x| s(x, "type") == "text" && !s(x, "text").trim().is_empty()).cloned());
             }
         }
     }
@@ -280,7 +288,7 @@ fn camera_of(doc: &Value) -> Option<&Value> {
 /// Two camera keys or more that look at different places.
 pub fn camera_moves(doc: &Value) -> bool {
     let Some(cam) = camera_of(doc) else { return false };
-    let views: HashSet<Option<String>> = list(cam, "cels").iter().map(|c| c.get("drawingId").and_then(Value::as_str).and_then(|id| doc.get("drawings")?.get(id)).and_then(|d| d.get("view")).map(Value::to_string)).collect();
+    let views: HashSet<Option<String>> = list(cam, "cels").iter().map(|c| c.get("drawingId").and_then(Value::as_str).and_then(|id| fl_format::packed::drawing(doc, id)).and_then(|d| d.get("view").map(Value::to_string))).collect();
     views.len() >= 2
 }
 
@@ -305,9 +313,9 @@ pub fn colours_at(doc: Doc, frame: f64) -> usize {
             continue;
         }
         let Some(i) = cel_at(l, frame) else { continue };
-        let d = list(l, "cels")[i].get("drawingId").and_then(Value::as_str).and_then(|id| doc.v.get("drawings")?.get(id));
+        let d = list(l, "cels")[i].get("drawingId").and_then(Value::as_str).and_then(|id| fl_format::packed::drawing(doc.v, id));
         let Some(d) = d.filter(|d| s(d, "kind") == "pixel") else { continue };
-        for p in pixels_of(d, doc.blobs).chunks_exact(4) {
+        for p in pixels_of(&d, doc.blobs).chunks_exact(4) {
             if p[3] > 0 {
                 seen.insert([p[0], p[1], p[2]]);
             }

@@ -193,7 +193,7 @@ pub fn frames_to_boards(d: &mut Value, copies: &mut Vec<BlobCopy>) -> Change {
         let mut cels = Map::new();
         for l in &layers {
             let Some(c) = cel_at(l, fr as f64) else { continue };
-            let Some(src) = d["drawings"].get(s_or_empty(c, "drawingId")).cloned() else { continue };
+            let Some(src) = fl_format::packed::drawing_cloned(d, s_or_empty(c, "drawingId")) else { continue };
             let nid = uid(&s_or_empty(&src, "id").chars().next().map(String::from).unwrap_or_else(|| "p".into()));
             let copy = super::copy_drawing_as(&src, &nid, copies);
             d["drawings"][&nid] = copy;

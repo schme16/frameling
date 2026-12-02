@@ -53,7 +53,7 @@ fn json_clone(v: &Value) -> Value {
 /// `makeSymbol`: turns shapes of a vector drawing into a new symbol and puts an instance in their place. `origin` is the registration
 /// point (usually the middle of the shapes).
 pub fn make_symbol(d: &mut Draft, drawing_id: &str, shape_ids: &[String], origin: (f64, f64), name: Option<&str>) -> Option<MadeSymbol> {
-    let drawing = d.doc()["drawings"].get(drawing_id)?.clone();
+    let drawing = fl_format::packed::drawing_cloned(d.doc(), drawing_id)?;
     if s(&drawing, "kind") != Some("vector") {
         return None;
     }
@@ -101,8 +101,8 @@ fn num(x: f64) -> Value {
 pub fn pixel_key_at(doc: &Value, layer_id: &str, frame: f64) -> bool {
     let Some(l) = crate::doc::find_layer(doc, Some(layer_id)).filter(|l| s(l, "kind") == Some("pixel")) else { return false };
     let Some(ci) = cel_at(l, frame) else { return false };
-    let drawing = doc["drawings"].get(s_or_empty(&list(l, "cels")[ci], "drawingId"));
-    drawing.is_some_and(|d| s(d, "kind") == Some("pixel") && f(d, "width") > 0.0 && f(d, "height") > 0.0)
+    let drawing = fl_format::packed::drawing(doc, s_or_empty(&list(l, "cels")[ci], "drawingId"));
+    drawing.as_deref().is_some_and(|d| s(d, "kind") == Some("pixel") && f(d, "width") > 0.0 && f(d, "height") > 0.0)
 }
 
 /// The drawings a pixel symbol made at `frame` of `layer_id` will need blocks of (the drawing showing there).
@@ -125,7 +125,7 @@ pub fn make_pixel_symbol(d: &mut Draft, cx: &mut Cx, blocks: &Blocks, layer_id: 
     let ci = cel_at(&layer, frame)?;
     let cel = list(&layer, "cels")[ci].clone();
     let drawing_id = s_or_empty(&cel, "drawingId").to_string();
-    let dr = d.doc()["drawings"].get(&drawing_id)?.clone();
+    let dr = fl_format::packed::drawing(d.doc(), &drawing_id)?.clone();
     if s(&dr, "kind") != Some("pixel") || f(&dr, "width") <= 0.0 || f(&dr, "height") <= 0.0 {
         return None;
     }
@@ -223,7 +223,8 @@ pub fn frames_pixel_drawings(doc: &Value, layer_id: &str, picked: Option<&[Strin
 
 /// `drawingHasArt`: something in it (a pixel drawing needs its block).
 fn has_art(doc: &Value, drawing_id: &str, blocks: &Blocks) -> bool {
-    let Some(d) = doc["drawings"].get(drawing_id) else { return false };
+    let Some(d) = fl_format::packed::drawing(doc, drawing_id) else { return false };
+    let d = &*d;
     match s(d, "kind") {
         Some("pixel") => {
             if f(d, "width") <= 0.0 || f(d, "height") <= 0.0 {
@@ -283,7 +284,7 @@ pub fn make_frames_symbol(d: &mut Draft, cx: &mut Cx, blocks: &Blocks, layer_id:
         if inner.contains_key(&did) {
             continue;
         }
-        let dr = d.doc()["drawings"].get(&did).cloned();
+        let dr = fl_format::packed::drawing_cloned(d.doc(), &did);
         if pixel {
             if !dr.as_ref().is_some_and(|dr| s(dr, "kind") == Some("pixel") && f(dr, "width") > 0.0 && f(dr, "height") > 0.0) {
                 inner.insert(did, None);
@@ -415,7 +416,7 @@ fn set_cels(d: &mut Draft, layer_index: usize, cels: Value) {
 
 /// `wrapIfPlain`: a plain drawing of shapes gets wrapped into a symbol so it can move as one.
 fn wrap_if_plain(d: &mut Draft, kinds: &ShapeKinds, drawing_id: &str, label: &str) {
-    let Some(dr) = d.doc()["drawings"].get(drawing_id).cloned() else { return };
+    let Some(dr) = fl_format::packed::drawing_cloned(d.doc(), drawing_id) else { return };
     let shapes = list(&dr, "shapes");
     if s(&dr, "kind") != Some("vector") || shapes.is_empty() || shapes.iter().any(is_instance) {
         return;
@@ -489,9 +490,9 @@ pub fn plan_tween(doc: &Value, active_layer: Option<&str>, ui_frame: f64, layer_
     let kind = if camera { TweenKind::Classic } else { kind };
     let Some(ci) = cel_at(layer, f0) else { return Err("Pick a frame with a drawing on it, then make in-betweens from there.".into()) };
     let cel = &list(layer, "cels")[ci];
-    let d0 = doc["drawings"].get(s_or_empty(cel, "drawingId"));
+    let d0 = fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId"));
     let lid = id_of(layer).to_string();
-    let vector_art = d0.is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty());
+    let vector_art = d0.as_deref().is_some_and(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty());
     if !camera && !vector_art && !(pixel && pixel_key_at(doc, &lid, f0)) {
         return Err("Draw something first: in-betweens move a drawing from one key to the next.".into());
     }
@@ -569,7 +570,7 @@ pub fn make_tween_edit(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &
         } else {
             let at = if p.frame > a_start { p.frame } else { a_start + a_len - 1.0 };
             let end = a_start + a_len;
-            let copy = clone_drawing(&d.doc()["drawings"][s_or_empty(&a, "drawingId")], &mut cx.copies);
+            let copy = clone_drawing(&fl_format::packed::drawing_cloned(d.doc(), s_or_empty(&a, "drawingId")).unwrap_or(Value::Null), &mut cx.copies);
             let copy_id = id_of(&copy).to_string();
             super::add_drawing(d, copy);
             set_num(&mut a, "length", at - a_start);
@@ -583,7 +584,7 @@ pub fn make_tween_edit(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &
     let mut b = b?;
     if s_or_empty(&b, "drawingId") == s_or_empty(&a, "drawingId") {
         // The same drawing on both keys can't be in two places: give the end key its own copy.
-        let copy = clone_drawing(&d.doc()["drawings"][s_or_empty(&b, "drawingId")], &mut cx.copies);
+        let copy = clone_drawing(&fl_format::packed::drawing_cloned(d.doc(), s_or_empty(&b, "drawingId")).unwrap_or(Value::Null), &mut cx.copies);
         set_val(&mut b, "drawingId", Value::String(id_of(&copy).to_string()));
         super::add_drawing(d, copy);
     }
@@ -651,7 +652,8 @@ pub fn set_tween_kind_edit(d: &mut Draft, layer_id: &str, cel_id: &str, shape: b
 pub fn first_instance_at(doc: &Value, layer_id: &str, frame: f64) -> Option<String> {
     let l = crate::doc::find_layer(doc, Some(layer_id))?;
     let ci = cel_at(l, frame)?;
-    let dr = doc["drawings"].get(s_or_empty(&list(l, "cels")[ci], "drawingId"))?;
+    let dr = fl_format::packed::drawing(doc, s_or_empty(&list(l, "cels")[ci], "drawingId"))?;
+    let dr = &*dr;
     if s(dr, "kind") != Some("vector") {
         return None;
     }

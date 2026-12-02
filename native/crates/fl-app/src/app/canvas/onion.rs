@@ -4,7 +4,6 @@
 
 use fl_doc::pose::pose_at;
 use serde_json::Value;
-use std::borrow::Cow;
 use std::collections::HashSet;
 
 /// A run of frames, first and last inclusive.
@@ -195,8 +194,8 @@ pub struct GhostItem {
 }
 
 /// The same drawing object, as `===` says in the TypeScript: both borrowed from the document, and the very same one.
-fn same_drawing(a: &Option<Cow<'_, Value>>, b: &Option<Cow<'_, Value>>) -> bool {
-    matches!((a, b), (Some(Cow::Borrowed(x)), Some(Cow::Borrowed(y))) if std::ptr::eq(*x, *y))
+fn same_drawing(a: &Option<fl_format::packed::Drawing<'_>>, b: &Option<fl_format::packed::Drawing<'_>>) -> bool {
+    matches!((a, b), (Some(x), Some(y)) if x.same_as(y))
 }
 
 /// The layers the onion skin ghosts at `frame`, for the ghost of `ghost_frame`: each visible layer that takes part, whose drawing

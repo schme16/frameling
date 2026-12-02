@@ -23,7 +23,7 @@ fn fingerprint(doc: &Value, symbol: &str) -> u64 {
         c.def.to_string().hash(&mut h);
         for l in c.layers {
             for cel in l["cels"].as_array().into_iter().flatten() {
-                if let Some(d) = cel["drawingId"].as_str().and_then(|id| doc["drawings"].get(id)) {
+                if let Some(d) = cel["drawingId"].as_str().and_then(|id| fl_format::packed::drawing(doc, id)) {
                     d.to_string().hash(&mut h);
                 }
             }

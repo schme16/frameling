@@ -91,7 +91,7 @@ fn read(store: &Store) -> Seen {
     let layer = find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| layers(doc).last());
     let cel_i = layer.and_then(|l| cel_at(l, ui.frame));
     let cel = layer.zip(cel_i).map(|(l, i)| &list(l, "cels")[i]);
-    let drawing = cel.and_then(|c| doc["drawings"].get(s_or_empty(c, "drawingId"))).filter(|d| s(d, "kind") == Some("vector"));
+    let drawing = cel.and_then(|c| fl_format::packed::drawing(doc, s_or_empty(c, "drawingId"))).filter(|d| s(d, "kind") == Some("vector"));
     let picked = selected_instances(store);
     let mut symbols: Vec<(String, String, bool)> = doc["symbols"].as_object().map(|m| m.iter().map(|(id, d)| (id.clone(), s_or_empty(d, "name").to_string(), false)).collect()).unwrap_or_default();
     symbols.sort_by(|a, b| crate::app::shell::localecmp::locale_compare(&a.1, &b.1));
@@ -104,7 +104,8 @@ fn read(store: &Store) -> Seen {
         });
     }
     let inst = (picked.len() == 1).then(|| picked[0].clone()).and_then(|id| {
-        let sh = list(drawing?, "shapes").iter().find(|x| s(x, "id") == Some(id.as_str()))?;
+        let drawn = drawing.as_deref()?;
+        let sh = list(drawn, "shapes").iter().find(|x| s(x, "id") == Some(id.as_str()))?;
         let c = symbol_content(doc, s_or_empty(sh, "symbolId"));
         let first = f(sh, "firstFrame");
         let between = (|| {
@@ -139,9 +140,9 @@ fn read(store: &Store) -> Seen {
         let mut notes = Vec::new();
         if let (Some(t), Some(nx)) = (&tw, next) {
             if s(t, "kind") == Some("shape") {
-                if let (Some(a), Some(b)) = (doc["drawings"].get(s_or_empty(cel, "drawingId")), doc["drawings"].get(s_or_empty(nx, "drawingId"))) {
-                    if s(a, "kind") == Some("vector") && s(b, "kind") == Some("vector") {
-                        notes = fl_doc::shape_tween::morph_notes(a, b);
+                if let (Some(a), Some(b)) = (fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")), fl_format::packed::drawing(doc, s_or_empty(nx, "drawingId"))) {
+                    if s(&a, "kind") == Some("vector") && s(&b, "kind") == Some("vector") {
+                        notes = fl_doc::shape_tween::morph_notes(&a, &b);
                     }
                 }
             }

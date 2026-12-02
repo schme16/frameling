@@ -109,6 +109,7 @@ impl RepeatTool {
         // Anywhere else: pick the shape under the pointer, to see its repeat.
         let ui = st.ui();
         let Some(d) = active_drawing(st.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")) else { return };
+        let d = &*d;
         let shapes = list(d, "shapes").to_vec();
         let idx = HitIndex::new(st.doc(), kinds, &shapes);
         let top = idx.top_at(&shapes, st.doc(), kinds, x, y, GRAB_PX / zoom).and_then(|i| s(&shapes[i], "id").map(String::from));

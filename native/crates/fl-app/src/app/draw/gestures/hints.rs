@@ -47,7 +47,8 @@ pub fn hint_markers(store: &Store) -> Option<(HintEnd, Vec<Marker>)> {
         return None;
     }
     let did = if t.end == HintEnd::From { &t.cel_drawing } else { &t.next_drawing };
-    let d = store.doc()["drawings"].get(did.as_str()).filter(|d| s(d, "kind") == Some("vector"))?;
+    let d = fl_format::packed::drawing(store.doc(), did.as_str()).filter(|d| s(d, "kind") == Some("vector"))?;
+    let d = &*d;
     let markers = t
         .hints
         .iter()

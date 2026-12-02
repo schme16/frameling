@@ -141,6 +141,8 @@ fn apply_one(doc: &mut Value, p: &Patch) -> Result<(), Unfit> {
             return Err(Unfit);
         }
         base = child(base, seg).ok_or(Unfit)?;
+        // A packed drawing is opened where it stands when a patch reaches inside it.
+        crate::packed::unpack_in_place(base);
         if !matches!(base, Value::Object(_) | Value::Array(_)) {
             return Err(Unfit);
         }

@@ -106,7 +106,7 @@ impl InkView {
     /// What the drawing under the stroke looks like meanwhile: the drawing's shapes as they are with the stroke's part lifted out.
     fn swap(&mut self, doc: &mut Value, swap: &Value) {
         let Some(id) = swap.get("d").and_then(Value::as_str) else { return };
-        let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(id)) else { return };
+        let Some(d) = fl_format::packed::drawing_mut(doc, id) else { return };
         let shapes = if let Some(s) = swap.get("shapes").and_then(Value::as_array) {
             Value::Array(s.clone())
         } else if let Some(hide) = swap.get("hide").and_then(Value::as_array) {
@@ -143,7 +143,7 @@ impl InkView {
             let mut pix = Pix { g: head.g, ps: head.ps, w, h, across: w.div_ceil(TILE), tiles: HashMap::new() };
             if let Some(id) = &head.hide {
                 base_tiles(&mut pix, doc, blobs, id);
-                if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(id.as_str())) {
+                if let Some(d) = fl_format::packed::drawing_mut(doc, id.as_str()) {
                     self.saved.push(Saved::Size { drawing: id.clone(), width: d.get("width").cloned().unwrap_or(Value::Null), height: d.get("height").cloned().unwrap_or(Value::Null) });
                     d["width"] = 0.into();
                     d["height"] = 0.into();
@@ -166,12 +166,12 @@ impl InkView {
         for s in self.saved.drain(..).rev() {
             match s {
                 Saved::Shapes { drawing, shapes } => {
-                    if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(drawing.as_str())) {
+                    if let Some(d) = fl_format::packed::drawing_mut(doc, drawing.as_str()) {
                         d["shapes"] = shapes;
                     }
                 }
                 Saved::Size { drawing, width, height } => {
-                    if let Some(d) = doc.get_mut("drawings").and_then(|d| d.get_mut(drawing.as_str())) {
+                    if let Some(d) = fl_format::packed::drawing_mut(doc, drawing.as_str()) {
                         d["width"] = width;
                         d["height"] = height;
                     }
@@ -208,7 +208,7 @@ impl InkView {
 
 /// The tiles a replacing stroke starts from: the old drawing's pixels, premultiplied the way the sharer's are.
 fn base_tiles(pix: &mut Pix, doc: &Value, blobs: &fl_format::blobs::Blobs, id: &str) {
-    let Some(d) = doc.get("drawings").and_then(|d| d.get(id)) else { return };
+    let Some(d) = fl_format::packed::drawing(doc, id) else { return };
     let n = |k: &str| d.get(k).and_then(Value::as_f64).unwrap_or(0.0);
     let (bx, by, bw, bh) = (n("x") as i64, n("y") as i64, n("width") as usize, n("height") as usize);
     let Some(src) = d.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str).and_then(|k| blobs.get_shared(k)) else { return };

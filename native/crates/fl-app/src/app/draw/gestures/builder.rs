@@ -78,7 +78,7 @@ impl Draw {
     fn builder_arrangement(&mut self, store: &Store, x: f64, y: f64) -> Option<Rc<Arrangement>> {
         let ui = store.ui();
         let d = crate::app::draw::edit::active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector"))?;
-        let values = list(d, "shapes");
+        let values = list(&d, "shapes");
         let hist = format!("{:?}", store.history_ids());
         let read = Shapes::read(values, &self.items.borrow())?;
         let picked: Vec<_> = read.items.iter().filter(|it| ui.selection.iter().any(|i| i == shape_id(&it.shape)) && combinable(&it.shape)).cloned().collect();

@@ -50,7 +50,8 @@ fn picked(store: &Store) -> Result<Picked, &'static str> {
     let (doc, ui) = (store.doc(), store.ui());
     let layer = find_layer(doc, ui.active_layer_id.as_deref()).filter(|l| s(l, "kind") == Some("vector")).ok_or("Pick a drawing layer, then pick the line you want to draw itself.")?;
     let cel = cel_at(layer, ui.frame).map(|i| &list(layer, "cels")[i]);
-    let d = cel.and_then(|c| doc["drawings"].get(s_or_empty(c, "drawingId"))).filter(|d| s(d, "kind") == Some("vector")).ok_or("There is no drawing on this frame. Go to a frame with the line on it.")?;
+    let d = cel.and_then(|c| fl_format::packed::drawing(doc, s_or_empty(c, "drawingId"))).filter(|d| s(d, "kind") == Some("vector")).ok_or("There is no drawing on this frame. Go to a frame with the line on it.")?;
+    let d = &*d;
     let lines = trim_lines(list(d, "shapes"), &ui.selection);
     if lines.is_empty() {
         return Err("Pick a line first: a brush line, or a shape with an outline. Then try again.");
@@ -91,7 +92,8 @@ pub fn draw_picked(store: &mut Store, hub: &Rc<Hub>, sto: &Sto, shared: &Rc<Trim
                 Ok(d) => {
                     let ids: Vec<String> = find_layer(store.doc(), Some(&p_layer))
                         .and_then(|l| list(l, "cels").iter().find(|c| fl_doc::jv::f(c, "start") == d.start_frame))
-                        .and_then(|c| store.doc()["drawings"].get(s_or_empty(c, "drawingId")))
+                        .and_then(|c| fl_format::packed::drawing(store.doc(), s_or_empty(c, "drawingId")))
+                        .as_deref()
                         .filter(|dr| s(dr, "kind") == Some("vector"))
                         .map(|dr| list(dr, "shapes").iter().filter(|sh| p_lines.iter().any(|l| l == fl_doc::trim_tween::shape_line(sh))).map(|sh| s_or_empty(sh, "id").to_string()).collect())
                         .unwrap_or_default();

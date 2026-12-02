@@ -89,10 +89,10 @@ pub fn start_shapes(src: &Source, doc: &Value, blobs: &Blobs, choices: &Choices)
     let split = if choice(choices, "convert.split", "colour") == "blob" { Split::Blob } else { Split::Colour };
     let base = TraceOptions { layering, split, ..DEFAULT_TRACE };
     let cel = fl_doc::doc::cel_at(&src.layer, src.frame).or(if list(&src.layer, "cels").is_empty() { None } else { Some(0) });
-    let d = cel.and_then(|i| list(&src.layer, "cels").get(i)).and_then(|c| doc.get("drawings")?.get(s_or_empty(c, "drawingId")));
+    let d = cel.and_then(|i| list(&src.layer, "cels").get(i)).and_then(|c| fl_format::packed::drawing(doc, s_or_empty(c, "drawingId")));
     let where_ = Lands::of(&choice(choices, "convert.where", "beside"));
     let frames = start_frames(src, choices);
-    if let Some(d) = d.filter(|d| s(d, "kind") == Some("pixel")) {
+    if let Some(d) = d.as_deref().filter(|d| s(d, "kind") == Some("pixel")) {
         let (px, w, h) = grid_of_drawing(doc, blobs, &src.layer, d);
         let sep = separate_colours(&px, w, h, 64, src.mask.as_ref().map(|m| m.bits.as_slice()));
         let sg = suggest_trace(f_or(&src.layer, "pixelSize", 1.0), w as f64, h as f64, sep.distinct, &choice(choices, "convert.edges.shapes", "follow"));
@@ -123,7 +123,7 @@ pub fn rasterize_frame(doc: &Value, blobs: &Blobs, layer: &Value, frame: f64, pi
         let cel = fl_doc::doc::cel_at(layer, frame).and_then(|i| list(layer, "cels").get(i));
         if let Some(c) = cel {
             let id = s_or_empty(c, "drawingId");
-            if let Some(d) = temp["drawings"].get_mut(id).filter(|d| s(d, "kind") == Some("vector")) {
+            if let Some(d) = fl_format::packed::drawing_mut(&mut temp, id).filter(|d| s(d, "kind") == Some("vector")) {
                 let keep: Vec<Value> = list(d, "shapes").iter().filter(|x| s(x, "id").is_some_and(|i| shape_ids.iter().any(|k| k == i))).cloned().collect();
                 d["shapes"] = Value::Array(keep);
             }

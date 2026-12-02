@@ -167,6 +167,7 @@ pub fn picked_shapes(st: &fl_doc::store::Store, none_selected: &'static str) -> 
     let ids: std::collections::HashSet<&str> = st.ui().selection.iter().map(String::as_str).collect();
     let drawing = crate::app::draw::edit::active_drawing(doc, active, st.ui().frame);
     let picked: Vec<fl_geom::merge::Item> = drawing
+        .as_deref()
         .filter(|d| s(d, "kind") == Some("vector"))
         .map(|d| list(d, "shapes").iter().filter(|x| s(x, "id").is_some_and(|id| ids.contains(id))).filter_map(|x| serde_json::from_value(x.clone()).ok()).map(item).collect())
         .unwrap_or_default();

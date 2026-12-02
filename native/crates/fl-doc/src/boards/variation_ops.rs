@@ -79,7 +79,7 @@ fn clone_overrides(d: &mut Value, from: &Value, to: &str, copies: &mut Vec<BlobC
     let fid = s_or_empty(from, "id").to_string();
     if let Some(Value::Object(ds)) = ov.get("drawings").cloned() {
         for (orig, o) in ds {
-            let src = d.get("drawings").and_then(|x| x.get(alias_id(&orig, &fid))).cloned();
+            let src = fl_format::packed::drawing_cloned(d, &alias_id(&orig, &fid));
             if has(&o, "replaced") {
                 if let Some(src) = src {
                     let na = alias_id(&orig, to);
@@ -103,7 +103,7 @@ fn clone_overrides(d: &mut Value, from: &Value, to: &str, copies: &mut Vec<BlobC
     }
     let mut remap: HashMap<String, String> = HashMap::new();
     let mut own = |id: &str, d: &mut Value, copies: &mut Vec<BlobCopy>| -> String {
-        let Some(src) = d.get("drawings").and_then(|x| x.get(id)).cloned() else { return id.to_string() };
+        let Some(src) = fl_format::packed::drawing_cloned(d, id) else { return id.to_string() };
         if base_use.contains(id) {
             return id.to_string();
         }
@@ -160,6 +160,8 @@ fn clone_overrides(d: &mut Value, from: &Value, to: &str, copies: &mut Vec<BlobC
 /// `makeVariation`: adds a variation of an artboard (of the original, when given a variation: the new one starts with the same
 /// changes). It is placed beside the one it came from and not opened. Returns its id.
 pub fn make_variation(d: &mut Value, from: &str, name: Option<&str>, copies: &mut Vec<BlobCopy>) -> Option<String> {
+    // A variation works from its original's drawings as they are: every one is opened first.
+    fl_format::packed::unpack_all(d);
     // Variations lean on each board having layers of its own, so they are off while the boards share one stack.
     if !list(d, "editing").is_empty() || has(d, "sharedLayers") {
         return None;
@@ -205,6 +207,8 @@ pub fn make_variation(d: &mut Value, from: &str, name: Option<&str>, copies: &mu
 
 /// `detachVariation`: makes a variation a plain artboard: it keeps what it shows now and stops following its original.
 pub fn detach_variation(d: &mut Value, vid: &str) -> bool {
+    // A variation works from its original's drawings as they are: every one is opened first.
+    fl_format::packed::unpack_all(d);
     let Some(i) = idx_of(d, vid).filter(|i| has(&list(d, "artboards")[*i], "variationOf")) else { return false };
     let a = &mut boards_mut(d)[i];
     del_key(a, "variationOf");
@@ -215,6 +219,8 @@ pub fn detach_variation(d: &mut Value, vid: &str) -> bool {
 /// `resetVariation`: back to the original: every change this variation made is dropped. Done on a closed variation (the panel opens
 /// the original first when the variation is the open one, and comes back).
 pub fn reset_variation(d: &mut Value, vid: &str) -> bool {
+    // A variation works from its original's drawings as they are: every one is opened first.
+    fl_format::packed::unpack_all(d);
     let Some(a) = find_artboard(d, vid).filter(|a| has(a, "variationOf")) else { return false };
     if !has(&a, "content") {
         return false;
@@ -254,6 +260,8 @@ pub fn reset_variation(d: &mut Value, vid: &str) -> bool {
 /// `changeVariation`: changes a variation's content (open or not) by returning the content it should have: the overrides are worked
 /// out from the result. For things that edit a set-aside variation directly, such as its background.
 pub fn change_variation(d: &mut Value, vid: &str, change: &dyn Fn(&Value) -> Value) -> bool {
+    // A variation works from its original's drawings as they are: every one is opened first.
+    fl_format::packed::unpack_all(d);
     let Some(a) = find_artboard(d, vid).filter(|a| has(a, "variationOf")) else { return false };
     let Some(src) = source_of(d, &a) else { return false };
     let Some(base) = base_of(d, &src) else { return false };
@@ -293,6 +301,8 @@ pub fn framing_layer_id(vid: &str) -> String {
 /// back off. Ok(false) when it isn't a variation. The error is a plain sentence: a variation of an original that has a camera of its own
 /// frames by zooming each of the camera's keys, which the native app does not do yet.
 pub fn set_variation_size(d: &mut Value, vid: &str, w: f64, h: f64, mode: super::fit::FitMode) -> Result<bool, String> {
+    // A variation works from its original's drawings as they are: every one is opened first.
+    fl_format::packed::unpack_all(d);
     let Some(a) = find_artboard(d, vid).filter(|a| has(a, "variationOf")) else { return Ok(false) };
     let Some(src) = source_of(d, &a) else { return Ok(false) };
     let Some(base) = base_of(d, &src) else { return Ok(false) };
@@ -309,7 +319,7 @@ pub fn set_variation_size(d: &mut Value, vid: &str, w: f64, h: f64, mode: super:
     // A closed variation is worked on with a drawing of its own for every key, so the framing's key is the variation's own copy of it.
     let closed = has(&a, "content");
     let drawing_id = match old_drawing {
-        Some(o) if closed && d["drawings"].get(&o).is_some() && fl_format::variations::split_alias(&o).map(|x| x.1) != Some(vid) => alias_id(&o, vid),
+        Some(o) if closed && fl_format::packed::drawing(d, &o).is_some() && fl_format::variations::split_alias(&o).map(|x| x.1) != Some(vid) => alias_id(&o, vid),
         Some(o) => o,
         None => crate::doc::uid("v"),
     };

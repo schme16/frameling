@@ -3,6 +3,9 @@
 
 mod app;
 
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 use app::canvas::args;
 use app::host::App;
 

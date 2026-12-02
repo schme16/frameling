@@ -62,6 +62,7 @@ impl Points {
     fn target_shape(&self, store: &Store) -> Option<Value> {
         let ui = store.ui();
         let d = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector"))?;
+        let d = &*d;
         let shapes = list(d, "shapes");
         if let Some(by_id) = self.target.as_deref().and_then(|id| shapes.iter().find(|x| s(x, "id") == Some(id))).filter(|x| editable(x)) {
             return Some(by_id.clone());
@@ -191,7 +192,7 @@ impl Draw {
         }
         // Not on the shape being edited: pick up whichever shape is under the pointer.
         let (doc, ui) = (cx.store.doc(), cx.store.ui());
-        let shapes: Vec<Value> = active_drawing(doc, ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").to_vec()).unwrap_or_default();
+        let shapes: Vec<Value> = active_drawing(doc, ui.active_layer_id.as_deref(), ui.frame).as_deref().filter(|d| s(d, "kind") == Some("vector")).map(|d| list(d, "shapes").to_vec()).unwrap_or_default();
         let under = HitIndex::new(doc, &self.kinds, &shapes).top_at(&shapes, doc, &self.kinds, e.x, e.y, 4.0 / cx.zoom).map(|i| shapes[i].clone());
         match under {
             Some(u) if editable(&u) => {

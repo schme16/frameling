@@ -435,7 +435,7 @@ fn the_tools_make_the_same_steps_as_todays() {
             if std::env::var("DRAW_DEBUG").is_ok_and(|v| name.starts_with(&v)) {
                 eprintln!("{at}: {}", serde_json::to_string(&run.store.doc()["drawings"]).unwrap());
             }
-            close(run.store.doc(), &want["doc"], 1e-9, &format!("{at}: doc"));
+            close(&fl_format::packed::expanded_owned(run.store.doc()), &want["doc"], 1e-9, &format!("{at}: doc"));
             let (done, undone) = run.store.history_list();
             assert_eq!(json!(labels(&done)), want["done"], "{at}: the steps done");
             assert_eq!(json!(labels(&undone)), want["undone"], "{at}: the steps undone");

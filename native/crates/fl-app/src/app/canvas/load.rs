@@ -1,7 +1,7 @@
 //! Opening a file: the reading and unzipping happen on a worker thread, so the window keeps turning while a big file comes in
 //! (Barro's lesson 1). The command line gives a path; the Open dialog gives one too.
 
-use fl_format::load::{load_file, Loaded};
+use fl_format::load::Loaded;
 use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 
@@ -73,7 +73,7 @@ fn read(path: PathBuf) -> Opened {
         Ok(b) => b,
         Err(e) => return Opened::Failed { message: format!("Frameling could not read that file ({e})."), path },
     };
-    match load_file(&bytes) {
+    match fl_format::load::load_file_packed(&bytes) {
         Ok(loaded) => Opened::File { path, loaded: Box::new(loaded), ms: t0.elapsed().as_secs_f64() * 1000.0 },
         Err(problem) => Opened::Failed { message: problem.to_string(), path },
     }

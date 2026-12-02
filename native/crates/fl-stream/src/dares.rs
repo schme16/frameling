@@ -474,7 +474,7 @@ pub fn wobble_target(doc: &Value, layer_id: Option<&str>, frame: f64) -> Option<
     }
     let cel = &layer["cels"].as_array()?[fl_doc::doc::cel_at(layer, frame)?];
     let drawing_id = cel.get("drawingId")?.as_str()?;
-    let d = doc.get("drawings")?.get(drawing_id)?;
+    let d = fl_format::packed::drawing(doc, drawing_id)?;
     if d.get("kind").and_then(Value::as_str) != Some("vector") {
         return None;
     }

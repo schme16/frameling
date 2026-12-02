@@ -206,7 +206,7 @@ pub fn new_blank_key(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64, mut
         }
         Some(ci) if start_of(&cels_of(&layer)[ci]) == frame => {
             let src_id = s_or_empty(&cels_of(&layer)[ci], "drawingId").to_string();
-            let src = d.doc()["drawings"].get(&src_id).cloned();
+            let src = fl_format::packed::drawing_cloned(d.doc(), &src_id);
             let did = make(d, &layer, src.as_ref(), cx);
             let cel = &mut cels_mut(&mut layer)[ci];
             set_val(cel, "drawingId", Value::String(did));
@@ -221,7 +221,7 @@ pub fn new_blank_key(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64, mut
                 let c = &cels_of(&layer)[ci];
                 (end_of(c), s_or_empty(c, "drawingId").to_string(), flag(c, "autoHold"), c.get("offset").cloned())
             };
-            let src = d.doc()["drawings"].get(&src_id).cloned();
+            let src = fl_format::packed::drawing_cloned(d.doc(), &src_id);
             let did = make(d, &layer, src.as_ref(), cx);
             let first_start = start_of(&cels_of(&layer)[ci]);
             set_num(&mut cels_mut(&mut layer)[ci], "length", frame - first_start);
@@ -256,7 +256,7 @@ pub fn duplicate_key(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64) -> 
     let ci = cel_at(&layer, frame)?;
     let target = frame + 1.0;
     let src_id = s_or_empty(&cels_of(&layer)[ci], "drawingId").to_string();
-    let src = d.doc()["drawings"].get(&src_id).cloned()?;
+    let src = fl_format::packed::drawing_cloned(d.doc(), &src_id)?;
     let copy = clone_drawing(&src, &mut cx.copies);
     let copy_id = id_of(&copy).to_string();
     let (cel_end, auto, offset) = {
@@ -302,7 +302,7 @@ pub fn copy_earlier_key(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64) 
         return None;
     }
     let before = cels_of(&layer).iter().rev().find(|c| end_of(c) <= frame)?.clone();
-    let src = d.doc()["drawings"].get(s_or_empty(&before, "drawingId")).cloned()?;
+    let src = fl_format::packed::drawing_cloned(d.doc(), s_or_empty(&before, "drawingId"))?;
     let copy = clone_drawing(&src, &mut cx.copies);
     let copy_id = id_of(&copy).to_string();
     let mut c = json!({"id": uid("c"), "start": crate::jv::num(frame), "drawingId": copy_id});
@@ -340,7 +340,7 @@ pub fn make_own_drawing(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64) 
     let li = layer_index(d.doc(), layer_id)?;
     let mut layer = take_layer(d, li);
     let ci = cel_at(&layer, frame)?;
-    let src = d.doc()["drawings"].get(s_or_empty(&cels_of(&layer)[ci], "drawingId")).cloned()?;
+    let src = fl_format::packed::drawing_cloned(d.doc(), s_or_empty(&cels_of(&layer)[ci], "drawingId"))?;
     let copy = clone_drawing(&src, &mut cx.copies);
     let id = id_of(&copy).to_string();
     set_val(&mut cels_mut(&mut layer)[ci], "drawingId", Value::String(id.clone()));
@@ -626,7 +626,7 @@ fn copy_layer(d: &mut Draft, cx: &mut Cx, layer_id: &str) -> Option<String> {
         let to = match made_ids.iter().find(|(a, _)| *a == from) {
             Some((_, b)) => b.clone(),
             None => {
-                let Some(src_d) = d.doc()["drawings"].get(&from).cloned() else { continue };
+                let Some(src_d) = fl_format::packed::drawing_cloned(d.doc(), &from) else { continue };
                 let nd = clone_drawing(&src_d, &mut cx.copies);
                 let id = id_of(&nd).to_string();
                 made.push(nd);
@@ -654,7 +654,7 @@ fn copy_layer(d: &mut Draft, cx: &mut Cx, layer_id: &str) -> Option<String> {
                 let from = s_or_empty(&c, "drawingId").to_string();
                 let mut to = mine.iter().find(|(a, _)| *a == from).map(|(_, b)| b.clone());
                 if to.is_none() {
-                    if let Some(src_d) = d.doc()["drawings"].get(&from).cloned() {
+                    if let Some(src_d) = fl_format::packed::drawing_cloned(d.doc(), &from) {
                         let nd = clone_drawing(&src_d, &mut cx.copies);
                         let id = id_of(&nd).to_string();
                         add_drawing(d, nd);
@@ -865,7 +865,7 @@ pub fn duplicate_clip(d: &mut Draft, cx: &mut Cx, id: &str) -> Option<String> {
             let did = match clones.iter().find(|(x, _)| *x == from_id) {
                 Some((_, y)) => y.clone(),
                 None => {
-                    let Some(from) = d.doc()["drawings"].get(&from_id).cloned() else { continue };
+                    let Some(from) = fl_format::packed::drawing_cloned(d.doc(), &from_id) else { continue };
                     let nd = clone_drawing(&from, &mut cx.copies);
                     let nid = id_of(&nd).to_string();
                     new_drawings.push(nd);

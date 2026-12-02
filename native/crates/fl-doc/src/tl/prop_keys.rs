@@ -6,6 +6,7 @@
 //!
 //! `plan_prop_edits` only looks (so a refusal leaves the document alone); `apply_prop_edits` does it.
 
+use fl_format::packed::Drawing;
 use serde_json::{json, Value};
 use std::collections::HashSet;
 
@@ -69,8 +70,8 @@ pub fn row_of(layer: &Value, row_id: &str) -> Option<Row> {
     }
 }
 
-fn drawing_of<'a>(doc: &'a Value, cel: &Value) -> Option<&'a Value> {
-    doc.get("drawings").and_then(|d| d.get(s_or_empty(cel, "drawingId"))).filter(|d| !d.is_null())
+fn drawing_of<'a>(doc: &'a Value, cel: &Value) -> Option<fl_format::packed::Drawing<'a>> {
+    fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| !d.is_null())
 }
 
 fn tf(sh: &Value, k: &str) -> f64 {
@@ -122,9 +123,11 @@ impl Row {
             Row::CamPosition | Row::CamZoom | Row::CamRotation => cels.iter().map(|c| drawing_of(doc, c).filter(|d| is_kind(d, "camera")).map(|_| vec![0])).collect(),
             Row::Bone(_) => cels.iter().map(|c| drawing_of(doc, c).filter(|d| is_kind(d, "vector")).map(|_| vec![0])).collect(),
             Row::Trim => {
-                let drawn: Vec<Vec<(usize, &Value)>> = cels
+                // Each key's drawing is held for as long as the lines pointing into it are.
+                let drawings: Vec<Option<Drawing>> = cels.iter().map(|c| drawing_of(doc, c).filter(|d| is_kind(d, "vector"))).collect();
+                let drawn: Vec<Vec<(usize, &Value)>> = drawings
                     .iter()
-                    .map(|c| drawing_of(doc, c).filter(|d| is_kind(d, "vector")).map(|d| list(d, "shapes").iter().enumerate().filter(|(_, x)| can_trim(x)).collect()).unwrap_or_default())
+                    .map(|d| d.as_deref().map(|d| list(d, "shapes").iter().enumerate().filter(|(_, x)| can_trim(x)).collect()).unwrap_or_default())
                     .collect();
                 let lines: HashSet<&str> = drawn.iter().flatten().filter(|(_, sh)| trim_of(sh).is_some()).map(|(_, sh)| shape_line(sh)).collect();
                 if lines.is_empty() {
@@ -141,9 +144,11 @@ impl Row {
             _ => {
                 // Instances on each key, paired with the key before so the same thing is compared with itself.
                 let mut prev: Option<Vec<&Value>> = None;
-                cels.iter()
+                let drawings: Vec<Option<Drawing>> = cels.iter().map(|c| drawing_of(doc, c).filter(|d| is_kind(d, "vector"))).collect();
+                drawings
+                    .iter()
                     .map(|c| {
-                        let items: Vec<(usize, &Value)> = drawing_of(doc, c).filter(|d| is_kind(d, "vector")).map(|d| list(d, "shapes").iter().enumerate().filter(|(_, x)| is_instance(x)).collect()).unwrap_or_default();
+                        let items: Vec<(usize, &Value)> = c.as_deref().map(|d| list(d, "shapes").iter().enumerate().filter(|(_, x)| is_instance(x)).collect()).unwrap_or_default();
                         if items.is_empty() {
                             prev = None;
                             return None;
@@ -355,7 +360,7 @@ pub fn plan_prop_edits(doc: &Value, picks: &PropPicks, map: Option<&dyn Fn(f64) 
                 .enumerate()
                 .map(|(i, l)| {
                     let d = drawing_of(doc, &cels[i]);
-                    l.as_ref().map(|l| l.iter().map(|&h| d.map_or_else(Vec::new, |d| row.read(d, h))).collect())
+                    l.as_ref().map(|l| l.iter().map(|&h| d.as_deref().map_or_else(Vec::new, |d| row.read(d, h))).collect())
                 })
                 .collect();
             // The row's keys, worked out the way the row draws them.
@@ -458,7 +463,7 @@ fn simulate(layer: &Value, lists: &Lists, keys: &[Snap], splits: &[f64]) -> Hash
 pub fn own_drawing(d: &mut Draft, li: usize, ci: usize) {
     let Some(drawing_id) = cels_of(&crate::doc::layers(d.doc())[li]).get(ci).map(|c| s_or_empty(c, "drawingId").to_string()) else { return };
     let uses: usize = all_layer_lists(d.doc()).iter().flat_map(|l| l.iter()).map(|l| cels_of(l).iter().filter(|c| s_or_empty(c, "drawingId") == drawing_id).count()).sum();
-    let Some(src) = d.doc().get("drawings").and_then(|t| t.get(&drawing_id)).filter(|x| !x.is_null()).cloned() else { return };
+    let Some(src) = fl_format::packed::drawing(d.doc(), &drawing_id).filter(|x| !x.is_null()).map(fl_format::packed::Drawing::into_owned) else { return };
     if uses < 2 {
         return;
     }
@@ -507,7 +512,7 @@ pub fn apply_prop_edits(d: &mut Draft, plan: &PropEditPlan) -> Vec<KeyRef> {
                     let layer = &d.doc()["layers"][li];
                     let lists = pp.row.holders(d.doc(), layer);
                     let drawing = drawing_of(d.doc(), &cels_of(layer)[i]);
-                    match (&lists[i], drawing) {
+                    match (&lists[i], drawing.as_deref()) {
                         (Some(l), Some(dr)) => l.iter().enumerate().any(|(j, &h)| want.get(j).is_some_and(|w| !same(&pp.row.read(dr, h), w))),
                         _ => false,
                     }
@@ -521,7 +526,7 @@ pub fn apply_prop_edits(d: &mut Draft, plan: &PropEditPlan) -> Vec<KeyRef> {
                     let lists = pp.row.holders(d.doc(), layer);
                     let c = &cels_of(layer)[i];
                     let did = s_or_empty(c, "drawingId").to_string();
-                    (lists[i].clone().unwrap_or_default(), drawing_of(d.doc(), c).cloned(), did)
+                    (lists[i].clone().unwrap_or_default(), drawing_of(d.doc(), c).map(Drawing::into_owned), did)
                 };
                 let Some(dr) = drawing.as_mut() else { continue };
                 for (j, &h) in list.iter().enumerate() {

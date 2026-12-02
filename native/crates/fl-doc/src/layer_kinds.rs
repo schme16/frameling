@@ -65,13 +65,14 @@ impl LayerKinds {
 
 impl LayerKinds {
     /// `bindLayer`, handing the drawing back untouched when the layer's attachment changes nothing (no copy of the drawing is made).
-    pub fn bind_layer_lean<'a>(&self, doc: &Value, layer: &Value, frame: f64, d: std::borrow::Cow<'a, Value>) -> std::borrow::Cow<'a, Value> {
+    pub fn bind_layer_lean<'a>(&self, doc: &Value, layer: &Value, frame: f64, d: fl_format::packed::Drawing<'a>) -> fl_format::packed::Drawing<'a> {
+        use fl_format::packed::Drawing;
         match &self.lean {
             Some(f) => match f(doc, layer, frame, &d) {
-                Some(v) => std::borrow::Cow::Owned(v),
+                Some(v) => Drawing::Owned(v),
                 None => d,
             },
-            None => std::borrow::Cow::Owned(self.bind_layer(doc, layer, frame, &d)),
+            None => Drawing::Owned(self.bind_layer(doc, layer, frame, &d)),
         }
     }
 }

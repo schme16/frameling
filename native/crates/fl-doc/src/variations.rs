@@ -630,6 +630,15 @@ pub fn diff_closed(base: &Obj, drawings: &Obj, cur: &Obj, vid: &str) -> Obj {
 /// the change's patches it looks only at what the change touched (a variation whose original did not change is left
 /// alone, and so are drawings nobody wrote to); without them it checks everything.
 pub fn settle_variations(doc: &Value, patches: Option<&[Patch]>, before: Option<&Before>) -> Option<Fix> {
+    // A variation is compared with its original drawing by drawing, field by field: every drawing is read in the open.
+    if fl_format::packed::has_stubs(doc) && doc.get("artboards").and_then(Value::as_array).is_some_and(|b| b.iter().any(|a| variation_of(a).is_some())) {
+        let open = fl_format::packed::expanded_owned(doc);
+        return settle_variations_open(&open, patches, before);
+    }
+    settle_variations_open(doc, patches, before)
+}
+
+fn settle_variations_open(doc: &Value, patches: Option<&[Patch]>, before: Option<&Before>) -> Option<Fix> {
     let d = doc.as_object()?;
     let boards = arr(d.get("artboards"))?;
     if !boards.iter().any(|a| variation_of(a).is_some()) || arr(d.get("editing")).is_some_and(|e| !e.is_empty()) {

@@ -46,11 +46,11 @@ pub fn is_fresh_vector_page(doc: &Value) -> bool {
     if !list(doc, "layers").iter().all(|l| s(l, "kind") == Some("vector")) {
         return false;
     }
-    doc.get("drawings").and_then(Value::as_object).is_none_or(|m| m.values().all(|d| s(d, "kind") == Some("vector") && list(d, "shapes").is_empty()))
+    doc.get("drawings").and_then(Value::as_object).is_none_or(|m| m.values().all(|d| { let d = fl_format::packed::resolve(d); s(&d, "kind") == Some("vector") && list(&d, "shapes").is_empty() }))
 }
 
 fn has_shapes(doc: &Value) -> bool {
-    doc.get("drawings").and_then(Value::as_object).is_some_and(|m| m.values().any(|d| s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty()))
+    doc.get("drawings").and_then(Value::as_object).is_some_and(|m| m.values().any(|d| { let d = fl_format::packed::resolve(d); s(&d, "kind") == Some("vector") && !list(&d, "shapes").is_empty() }))
 }
 
 /// The faint line on the empty page (`pageLineShows`).

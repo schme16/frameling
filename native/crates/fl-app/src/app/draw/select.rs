@@ -246,11 +246,11 @@ impl SelectState {
 }
 
 /// The drawing as it shows: on an in-between of a tween its symbols are where they are on this frame, so the box, clicks and drags match.
-pub(super) fn vector_drawing(store: &fl_doc::store::Store) -> Option<std::borrow::Cow<'_, Value>> {
+pub(super) fn vector_drawing(store: &fl_doc::store::Store) -> Option<fl_format::packed::Drawing<'_>> {
     let ui = store.ui();
     let (li, _) = active_layer(store.doc(), ui.active_layer_id.as_deref());
     let layer = &list(store.doc(), "layers")[li?];
-    let d = shown_drawing(store.doc(), layer, ui.frame).or_else(|| active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).map(std::borrow::Cow::Borrowed))?;
+    let d = shown_drawing(store.doc(), layer, ui.frame).or_else(|| active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame))?;
     (s(&d, "kind") == Some("vector")).then_some(d)
 }
 

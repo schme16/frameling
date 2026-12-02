@@ -281,7 +281,8 @@ pub fn fix_lost(store: &mut Store, kinds: &Kinds, c: &LostCause, frame: f64) -> 
                     let Some(layer) = jv::list(d.doc(), "layers").iter().find(|l| jv::s(l, "id") == Some(c.layer_id.as_str())) else { return };
                     let Some(i) = cel_at(layer, frame) else { return };
                     let did = jv::s_or_empty(&jv::list(layer, "cels")[i], "drawingId").to_string();
-                    let Some(dr) = d.doc().get("drawings").and_then(|x| x.get(&did)) else { return };
+                    let Some(dr) = fl_format::packed::drawing(d.doc(), &did) else { return };
+                    let dr = &*dr;
                     if jv::s(dr, "kind") != Some("vector") {
                         return;
                     }

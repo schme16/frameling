@@ -186,7 +186,7 @@ pub fn apply_to_pixels(doc: &mut Value, o: &ToPixels) -> Option<Applied> {
     let mut emptied = false;
     if o.where_ == Lands::Replace {
         for id in unique_in_order(o.bakes.iter().map(|b| b.drawing_id.as_str())) {
-            let Some(d) = doc["drawings"].get_mut(id) else { continue };
+            let Some(d) = fl_format::packed::drawing_mut(doc, id) else { continue };
             if s(d, "kind") != Some("vector") {
                 continue;
             }
@@ -197,9 +197,9 @@ pub fn apply_to_pixels(doc: &mut Value, o: &ToPixels) -> Option<Applied> {
             d["shapes"] = Value::Array(shapes);
         }
         emptied = list(&src, "cels").iter().all(|c| {
-            let d = doc["drawings"].get(s_or_empty(c, "drawingId"));
+            let d = fl_format::packed::drawing(doc, s_or_empty(c, "drawingId"));
             // The cels are read from the original layer as it was, but the drawings as they are now.
-            d.is_none_or(|d| s(d, "kind") != Some("vector") || (list(d, "shapes").is_empty() && list(d, "kept").is_empty()))
+            d.as_deref().is_none_or(|d| s(d, "kind") != Some("vector") || (list(d, "shapes").is_empty() && list(d, "kept").is_empty()))
         });
     }
     let whole = picked.is_none() && o.whole.unwrap_or_else(|| covers_layer(&src, o.bakes));
@@ -256,7 +256,7 @@ pub fn apply_to_shapes(doc: &mut Value, o: &ToShapes) -> Option<Applied> {
     let mut emptied = false;
     if o.where_ == Lands::Replace {
         for id in unique_in_order(o.bakes.iter().map(|b| b.drawing_id.as_str())) {
-            let Some(d) = doc["drawings"].get_mut(id) else { continue };
+            let Some(d) = doc["drawings"].get_mut(id) else { continue }; // a pixel drawing: never packed
             if s(d, "kind") != Some("pixel") {
                 continue;
             }
@@ -264,8 +264,8 @@ pub fn apply_to_shapes(doc: &mut Value, o: &ToShapes) -> Option<Applied> {
             set_placed(d, pic);
         }
         emptied = list(&src, "cels").iter().all(|c| {
-            let d = doc["drawings"].get(s_or_empty(c, "drawingId"));
-            d.is_none_or(|d| s(d, "kind") != Some("pixel") || f(d, "width") == 0.0 || f(d, "height") == 0.0)
+            let d = fl_format::packed::drawing(doc, s_or_empty(c, "drawingId"));
+            d.as_deref().is_none_or(|d| s(d, "kind") != Some("pixel") || f(d, "width") == 0.0 || f(d, "height") == 0.0)
         });
     }
     let whole = !o.masked && o.whole.unwrap_or_else(|| covers_layer(&src, o.bakes));

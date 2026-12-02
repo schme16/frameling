@@ -125,30 +125,56 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
     let generation = crate::reuse::begin_save();
     let cache = SaveCache::global();
     let mut prepared: HashMap<&str, Prepared> = {
-        let jobs: Vec<(&String, &Obj)> = obj(doc.get("drawings")).map(|ds| ds.iter().filter(|(id, _)| !skipped(id)).filter_map(|(id, d)| Some((id, d.as_object()?))).collect()).unwrap_or_default();
+        // A packed drawing is opened inside the job and let go of when it is done, so a big save never holds them all at once.
+        let jobs: Vec<(&String, &Value)> = obj(doc.get("drawings")).map(|ds| ds.iter().filter(|(id, _)| !skipped(id)).collect()).unwrap_or_default();
         let tileset = doc.get("tileset");
         crate::reuse::in_pool(|| {
             jobs.par_iter()
-                .filter_map(|&(id, d)| match string(d.get("kind")) {
-                    Some("pixel") => Some((id.as_str(), Prepared::Pixel(pack_pixel_drawing(d, blobs, tile_frames.contains(id), tileset, cache, generation)))),
-                    Some("vector") => Some((id.as_str(), Prepared::Vector(pack_vector_drawing(d)))),
-                    _ => None,
+                .filter_map(|&(id, slot)| {
+                    let d = crate::packed::resolve(slot);
+                    let d = d.as_object()?;
+                    match string(d.get("kind")) {
+                        Some("pixel") => Some((id.as_str(), Prepared::Pixel(pack_pixel_drawing(d, blobs, tile_frames.contains(id), tileset, cache, generation)))),
+                        Some("vector") => Some((id.as_str(), Prepared::Vector(pack_vector_drawing(d)))),
+                        _ => None,
+                    }
                 })
                 .collect()
         })
     };
     if let Some(ds) = obj(doc.get("drawings")) {
-        for (id, d) in ds {
+        for (id, slot) in ds {
             // A variation's drawings that are worked out from its original are not stored.
             if skipped(id) {
                 continue;
             }
-            let Some(d) = d.as_object() else {
-                drawings.insert(id.clone(), d.clone());
-                continue;
+            // Only a drawing no job covered (or that was not an object) is looked at again.
+            let kind = prepared.get(id.as_str()).map(|p| match p {
+                Prepared::Pixel(_) => "pixel",
+                Prepared::Vector(_) => "vector",
+            });
+            let opened;
+            let d = match kind {
+                Some("vector") => None,
+                _ => {
+                    opened = crate::packed::resolve(slot);
+                    match opened.as_object() {
+                        Some(d) => Some(d),
+                        None => {
+                            drawings.insert(id.clone(), slot.clone());
+                            continue;
+                        }
+                    }
+                }
             };
-            match string(d.get("kind")) {
+            let kind = match (kind, d) {
+                (Some(k), _) => Some(k),
+                (None, Some(d)) => string(d.get("kind")),
+                (None, None) => None,
+            };
+            match kind {
                 Some("pixel") => {
+                    let d = d.or_else(|| slot.as_object()).expect("a pixel drawing is an object");
                     let picture = match prepared.remove(id.as_str()) {
                         Some(Prepared::Pixel(done)) => done?,
                         _ => pack_pixel_drawing(d, blobs, tile_frames.contains(id), doc.get("tileset"), cache, generation)?,
@@ -174,12 +200,15 @@ pub fn files_to_save_report(open: &Value, blobs: &Blobs, app: &str, created: &st
                 Some("vector") => {
                     let rest = match prepared.remove(id.as_str()) {
                         Some(Prepared::Vector(done)) => done,
-                        _ => pack_vector_drawing(d),
+                        _ => {
+                            let d = crate::packed::resolve(slot);
+                            pack_vector_drawing(d.as_object().expect("a vector drawing is an object"))
+                        }
                     };
                     drawings.insert(id.clone(), Value::Object(rest));
                 }
                 _ => {
-                    drawings.insert(id.clone(), Value::Object(d.clone()));
+                    drawings.insert(id.clone(), Value::Object(d.cloned().unwrap_or_default()));
                 }
             }
         }
@@ -671,7 +700,10 @@ fn pack_shape(v: &Value) -> Value {
 /// `usesPackedPoints`: any vector drawing's shape has points to pack (kept shapes don't count).
 fn uses_packed_points(doc: &Obj) -> bool {
     let Some(ds) = obj(doc.get("drawings")) else { return false };
-    ds.values().filter_map(|d| d.as_object()).filter(|d| string(d.get("kind")) == Some("vector")).any(|d| list(d.get("shapes")).iter().any(|s| obj(Some(s)).is_some_and(shape_has_points)))
+    ds.values().any(|d| {
+        let d = crate::packed::resolve(d);
+        d.as_object().is_some_and(|d| string(d.get("kind")) == Some("vector") && list(d.get("shapes")).iter().any(|s| obj(Some(s)).is_some_and(shape_has_points)))
+    })
 }
 
 // ---------------------------------------------------------------- versions

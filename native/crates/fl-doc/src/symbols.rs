@@ -341,7 +341,8 @@ pub fn symbol_usage(doc: &Value) -> Vec<(String, f64)> {
                 if !seen.insert(did.to_string()) {
                     continue;
                 }
-                let Some(d) = doc.get("drawings").and_then(|d| d.get(did)).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+                let Some(d) = fl_format::packed::drawing(doc, did).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+                let d = &*d;
                 for sh in list(d, "shapes") {
                     if is_instance(sh) {
                         let sid = s_or_empty(sh, "symbolId").to_string();
@@ -362,7 +363,8 @@ pub fn symbols_inside(doc: &Value, id: &str, out: &mut Vec<String>) {
     let Some(c) = symbol_content(doc, id) else { return };
     for l in c.layers {
         for cel in list(l, "cels") {
-            let Some(d) = doc.get("drawings").and_then(|d| d.get(s_or_empty(cel, "drawingId"))).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+            let Some(d) = fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector")) else { continue };
+            let d = &*d;
             for sh in list(d, "shapes") {
                 let sid = s_or_empty(sh, "symbolId");
                 if is_instance(sh) && !out.iter().any(|o| o == sid) {

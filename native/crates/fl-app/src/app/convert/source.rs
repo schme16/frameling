@@ -57,8 +57,8 @@ pub fn source_now(way: Way, store: &Store, mask: Option<Mask>, clicked_clip: Opt
         return Err(if way == Way::Pixels { "There are no shapes on this layer yet." } else { "There are no pixels on this layer yet." }.to_string());
     }
     let mask = if way == Way::Shapes { mask } else { None };
-    let drawing = cel_at(layer, ui.frame).and_then(|i| list(layer, "cels").get(i)).and_then(|c| doc.get("drawings")?.get(s_or_empty(c, "drawingId")));
-    let ids: Vec<String> = match drawing.filter(|d| way == Way::Pixels && s(d, "kind") == Some("vector")) {
+    let drawing = cel_at(layer, ui.frame).and_then(|i| list(layer, "cels").get(i)).and_then(|c| fl_format::packed::drawing(doc, s_or_empty(c, "drawingId")));
+    let ids: Vec<String> = match drawing.as_deref().filter(|d| way == Way::Pixels && s(d, "kind") == Some("vector")) {
         Some(d) => ui.selection.iter().filter(|id| list(d, "shapes").iter().any(|x| s(x, "id") == Some(id.as_str()))).cloned().collect(),
         None => Vec::new(),
     };

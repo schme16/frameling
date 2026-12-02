@@ -112,7 +112,7 @@ impl StrokeLineCard {
         let Ok(st) = self.store.try_borrow() else { return };
         let all = crate::app::draw::active_shapes(&st);
         let ui = st.ui();
-        let drawing = crate::app::draw::edit::active_drawing(st.doc(), ui.active_layer_id.as_deref(), ui.frame).and_then(|d| fl_doc::jv::s(d, "id").map(String::from));
+        let drawing = crate::app::draw::edit::active_drawing(st.doc(), ui.active_layer_id.as_deref(), ui.frame).as_deref().and_then(|d| fl_doc::jv::s(d, "id").map(String::from));
         let Some(id) = drawing else { return };
         if let Some((shapes, before, after, _)) = crate::app::draw::edit_cmds::turned_strokes(&all, &fm.ids, fm.smooth) {
             fm.before = before;

@@ -288,6 +288,39 @@ pub struct Store {
     pub doc_version: u64,
     /// This store's own number (see `stamp`).
     uid: u64,
+    /// Vector drawings of this size (bytes of JSON) or more are kept packed while nobody is working on them (`None`: never).
+    pack_min: Option<usize>,
+    /// Drawings opened or made since they were last packed: the only ones that may need packing.
+    hot: std::collections::HashSet<String>,
+    /// Every drawing may need packing (a document just put in, or a patch that replaced the whole table).
+    hot_all: bool,
+}
+
+/// The drawings a list of patches reaches into (`None` for a patch that replaces the whole table).
+fn drawings_touched(patches: &[Patch], hot: &mut std::collections::HashSet<String>, all: &mut bool) {
+    for p in patches {
+        if p.path.first().is_some_and(|k| k.is_key("drawings")) {
+            match p.path.get(1) {
+                Some(id) => {
+                    hot.insert(id.as_key());
+                }
+                None => *all = true,
+            }
+        }
+    }
+}
+
+/// The drawings on show at `frame`: what each layer's key under the playhead holds.
+fn drawings_showing(doc: &Value, frame: f64) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for l in crate::doc::layers(doc) {
+        if let Some(i) = crate::doc::cel_at(l, frame) {
+            if let Some(id) = l["cels"][i].get("drawingId").and_then(Value::as_str) {
+                out.insert(id.to_string());
+            }
+        }
+    }
+    out
 }
 
 fn system_ms() -> f64 {
@@ -308,7 +341,10 @@ fn run_step(doc: &mut Value, e: &HistoryEntry, undo: bool) -> Vec<Patch> {
 impl Store {
     pub fn new(doc: Value) -> Self {
         let ui = initial_ui(&doc);
-        Store {
+        // FRAMELING_PACK_ALL=1 packs every vector drawing there is, the way a huge document would be: how the tests look for a place
+        // that reads a drawing without asking for it.
+        let pack_min = std::env::var_os("FRAMELING_PACK_ALL").map(|_| 0);
+        let mut store = Store {
             doc,
             blobs: Blobs::new(),
             ui,
@@ -332,7 +368,12 @@ impl Store {
             version: 0,
             doc_version: 0,
             uid: NEXT_STORE_ID.fetch_add(1, Ordering::Relaxed),
-        }
+            pack_min,
+            hot: Default::default(),
+            hot_all: pack_min.is_some(),
+        };
+        store.compact();
+        store
     }
 
     /// A number that names the document as it stands right now: it is new after every edit, Undo, Redo and open, and no other store
@@ -465,6 +506,10 @@ impl Store {
         }
         self.redo_stack.clear();
         self.last_patches = patches;
+        if self.pack_min.is_some() {
+            drawings_touched(&self.last_patches, &mut self.hot, &mut self.hot_all);
+            self.compact();
+        }
         self.view_change = opts.view;
         // Looking around leaves the file as clean as it was.
         if !opts.view {
@@ -611,6 +656,10 @@ impl Store {
                     self.ui.selection = sel;
                     self.follow = Some(mem);
                 }
+            }
+            // The playhead moved on: what was open behind it can be packed again.
+            if frame != was_frame {
+                self.compact_with(false);
             }
         }
         self.version += 1;
@@ -782,6 +831,10 @@ impl Store {
         if let Some(p) = patches {
             self.last_patches = p;
         }
+        if self.pack_min.is_some() {
+            drawings_touched(&self.last_patches, &mut self.hot, &mut self.hot_all);
+            self.compact();
+        }
         let keep = existing_selection(&self.doc, self.ui.active_layer_id.as_deref(), self.ui.frame, &self.ui.selection);
         if keep.len() != self.ui.selection.len() {
             self.ui.selection = keep;
@@ -856,6 +909,67 @@ impl Store {
         Some((self.undo_stack.iter().filter(|e| e.rerun.is_none()).map(step).collect(), self.redo_stack.iter().filter(|e| e.rerun.is_none()).map(step).collect()))
     }
 
+    /// Keeps the vector drawings nobody is working on packed (see `fl_format::packed`): the memory a big document takes drops to a
+    /// fraction, and reading a drawing is the same as ever. Drawings of `min_bytes` of JSON or more; call this once the document is in.
+    pub fn enable_packing(&mut self, min_bytes: usize) {
+        self.pack_min = Some(min_bytes);
+        self.hot_all = true;
+        self.compact();
+    }
+
+    /// Is packing on?
+    pub fn packing(&self) -> bool {
+        self.pack_min.is_some()
+    }
+
+    /// Packs the drawings that were opened or made and are not on show at the playhead or in the change just made. Cheap when
+    /// there are none (nearly always). Returns how many were packed.
+    pub fn compact(&mut self) -> usize {
+        self.compact_with(true)
+    }
+
+    /// `compact`; `after_change` says the change just made is still being looked at, so what it touched stays open.
+    fn compact_with(&mut self, after_change: bool) -> usize {
+        let Some(min) = self.pack_min else { return 0 };
+        if self.nested.is_some() || (!self.hot_all && self.hot.is_empty()) {
+            return 0;
+        }
+        let has_variations = self.doc.get("artboards").and_then(Value::as_array).is_some_and(|b| b.iter().any(|a| a.get("variationOf").is_some_and(|v| v.as_str().is_some_and(|s| !s.is_empty()))));
+        if has_variations {
+            // Variations compare drawing with drawing, so a document with one keeps them all open.
+            fl_format::packed::unpack_all(&mut self.doc);
+            self.hot.clear();
+            self.hot_all = false;
+            return 0;
+        }
+        let mut touched = std::collections::HashSet::new();
+        let (mut ignore_hot, mut ignore_all) = (std::collections::HashSet::new(), false);
+        if after_change {
+            drawings_touched(&self.last_patches, &mut ignore_hot, &mut ignore_all);
+        }
+        touched.extend(ignore_hot);
+        let showing = drawings_showing(&self.doc, self.ui.frame);
+        let keep = |id: &str| touched.contains(id) || showing.contains(id);
+        let n = if self.hot_all {
+            fl_format::packed::pack_except(&mut self.doc, &keep, min)
+        } else {
+            let ids: Vec<String> = self.hot.iter().filter(|id| !keep(id)).cloned().collect();
+            fl_format::packed::pack_ids(&mut self.doc, &ids, min)
+        };
+        // What stayed open (on show, or just changed) is looked at again next time.
+        let stay: std::collections::HashSet<String> = match (&self.doc.get("drawings"), self.hot_all) {
+            (Some(Value::Object(ds)), true) => ds.iter().filter(|(id, d)| keep(id) && !fl_format::packed::is_stub(d)).map(|(id, _)| id.clone()).collect(),
+            _ => self.hot.iter().filter(|id| keep(id)).cloned().collect(),
+        };
+        self.hot = stay;
+        self.hot_all = false;
+        if n >= 64 {
+            // A document was just squeezed: its old tree is garbage, and the system should have the memory back.
+            fl_format::packed::release_memory();
+        }
+        n
+    }
+
     /// Replaces the whole document (new or opened file). Clears history, unless the file carried its own.
     pub fn load(&mut self, doc: Value, blobs: Blobs, file_path: Option<String>, history: Option<RestoredHistory>) {
         self.nested = None;
@@ -881,6 +995,10 @@ impl Store {
         (ui.color, ui.fill_color, ui.stroke_on, ui.active_well, ui.brush, ui.tool, ui.loop_playback, ui.ping_pong, ui.onion) = (u.color, u.fill_color, u.stroke_on, u.active_well, u.brush, u.tool, u.loop_playback, u.ping_pong, u.onion);
         self.doc = doc;
         self.join_to = None;
+        self.hot.clear();
+        self.hot_all = true;
+        self.last_patches.clear();
+        self.compact();
         self.version += 1;
         self.doc_version += 1;
     }

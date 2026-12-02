@@ -379,7 +379,7 @@ impl Builder<'_> {
         let start = self.scene.ops.len();
         self.strokes.clear();
         match (&bent, &posed) {
-            (Some(b), _) => self.mesh_drawing(b.drawing, &m, b.pixel_size, self.frame, &b.mesh),
+            (Some(b), _) => self.mesh_drawing(&b.drawing, &m, b.pixel_size, self.frame, &b.mesh),
             (None, Some(d)) => self.drawing(d, &m, ps, self.frame),
             (None, None) => {}
         }

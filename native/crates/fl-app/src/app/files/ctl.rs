@@ -894,7 +894,7 @@ impl Files {
     /// Opens a kept copy: it comes back as unsaved work with no file, so Save asks where to put it.
     pub fn open_kept(&mut self, row: &KeptRow) -> Result<Box<Loaded>, String> {
         let (bytes, _) = self.read_kept(row).ok_or("Frameling could not find that copy any more.")?;
-        load_file(&bytes).map(Box::new).map_err(|e| e.message)
+        fl_format::load::load_file_packed(&bytes).map(Box::new).map_err(|e| e.message)
     }
 
     // ---------------------------------------------------------------- the title

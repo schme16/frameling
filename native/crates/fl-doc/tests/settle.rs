@@ -195,7 +195,7 @@ fn run_script(name: &str, file: &Value) {
     let clock = now.clone();
     s.clock = Box::new(move || clock.get());
     let mut ids = HashMap::new();
-    let mut want_doc = plain(s.doc(), &s.blobs);
+    let mut want_doc = plain(&fl_format::packed::expanded_owned(s.doc()), &s.blobs);
     for (i, (a, want)) in file["actions"].as_array().unwrap().iter().zip(file["after"].as_array().unwrap()).enumerate() {
         match a["do"].as_str().unwrap() {
             "update" => {
@@ -224,7 +224,7 @@ fn run_script(name: &str, file: &Value) {
         }
         now.set(now.get() + 10.0);
         let at = format!("{name}, action {i} ({a})");
-        let got_doc = plain(s.doc(), &s.blobs);
+        let got_doc = plain(&fl_format::packed::expanded_owned(s.doc()), &s.blobs);
         if !want["doc"].is_null() {
             want_doc = want["doc"].clone();
         }

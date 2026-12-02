@@ -38,14 +38,14 @@ pub fn current_vector_key(store: &crate::store::Store) -> Option<(String, bool)>
     let l = find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| crate::doc::layers(doc).last())?;
     let ci = cel_at(l, ui.frame)?;
     let id = s_or_empty(&list(l, "cels")[ci], "drawingId");
-    doc["drawings"].get(id).filter(|d| s(d, "kind") == Some("vector")).map(|_| (id.to_string(), has(l, "locked")))
+    fl_format::packed::drawing(doc, id).filter(|d| s(d, "kind") == Some("vector")).map(|_| (id.to_string(), has(l, "locked")))
 }
 
 /// `selectedInstances`: the picked symbols on the active drawing, by id.
 pub fn selected_instances(store: &crate::store::Store) -> Vec<String> {
     let Some((did, _)) = current_vector_key(store) else { return Vec::new() };
     let sel = &store.ui().selection;
-    list(&store.doc()["drawings"][did.as_str()], "shapes").iter().filter(|x| is_instance(x) && sel.iter().any(|i| Some(i.as_str()) == s(x, "id"))).map(|x| s_or_empty(x, "id").to_string()).collect()
+    list(fl_format::packed::drawing(store.doc(), did.as_str()).as_deref().unwrap_or(&Value::Null), "shapes").iter().filter(|x| is_instance(x) && sel.iter().any(|i| Some(i.as_str()) == s(x, "id"))).map(|x| s_or_empty(x, "id").to_string()).collect()
 }
 
 impl<'a> Ops<'a> {
@@ -63,7 +63,8 @@ impl<'a> Ops<'a> {
         let (doc, ui) = (self.store.doc(), self.store.ui());
         let Some(l) = find_layer(doc, ui.active_layer_id.as_deref()).filter(|l| s(l, "kind") == Some("vector")) else { return false };
         let Some(ci) = cel_at(l, ui.frame) else { return false };
-        let Some(d) = doc["drawings"].get(s_or_empty(&list(l, "cels")[ci], "drawingId")) else { return false };
+        let Some(d) = fl_format::packed::drawing(doc, s_or_empty(&list(l, "cels")[ci], "drawingId")) else { return false };
+        let d = &*d;
         s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty() && !list(d, "shapes").iter().any(is_instance)
     }
 
@@ -135,7 +136,7 @@ impl<'a> Ops<'a> {
         if locked {
             return Err(HINT_LOCKED.into());
         }
-        let at: Vec<usize> = list(&self.store.doc()["drawings"][did.as_str()], "shapes").iter().enumerate().filter(|(_, x)| is_instance(x) && ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))).map(|(i, _)| i).collect();
+        let at: Vec<usize> = list(fl_format::packed::drawing(self.store.doc(), did.as_str()).as_deref().unwrap_or(&Value::Null), "shapes").iter().enumerate().filter(|(_, x)| is_instance(x) && ids.iter().any(|i| Some(i.as_str()) == s(x, "id"))).map(|(i, _)| i).collect();
         self.plain(label, coalesce, |d, _| {
             for i in at {
                 if let Some(sh) = d.at(&crate::path!["drawings", did.as_str(), "shapes", i]) {
@@ -219,7 +220,7 @@ impl<'a> Ops<'a> {
     pub fn path_from_selection(&mut self, kinds: &ShapeKinds, morph_if_plain: bool) -> Result<(), String> {
         let found = current_vector_key(self.store).and_then(|(did, _)| {
             let sel = &self.store.ui().selection;
-            let line = list(&self.store.doc()["drawings"][did.as_str()], "shapes").iter().find(|x| sel.iter().any(|i| Some(i.as_str()) == s(x, "id")) && matches!(s(x, "type"), Some("stroke" | "path")))?.clone();
+            let line = list(fl_format::packed::drawing(self.store.doc(), did.as_str()).as_deref().unwrap_or(&Value::Null), "shapes").iter().find(|x| sel.iter().any(|i| Some(i.as_str()) == s(x, "id")) && matches!(s(x, "type"), Some("stroke" | "path")))?.clone();
             Some((did, line))
         });
         let Some((did, line)) = found else { return Err(SELECT_A_LINE.into()) };
@@ -282,7 +283,8 @@ impl<'a> Ops<'a> {
             let layer = find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| crate::doc::layers(doc).last()).ok_or(SELECT_A_SYMBOL)?;
             let ci = cel_at(layer, ui.frame).ok_or(SELECT_A_SYMBOL)?;
             let cel = &list(layer, "cels")[ci];
-            let dr = doc["drawings"].get(s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector")).ok_or(SELECT_A_SYMBOL)?;
+            let dr = fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector")).ok_or(SELECT_A_SYMBOL)?;
+            let dr = &*dr;
             let instances: Vec<&Value> = list(dr, "shapes").iter().filter(|x| is_instance(x) && ui.selection.iter().any(|i| Some(i.as_str()) == s(x, "id"))).collect();
             let inst = match id {
                 Some(i) => list(dr, "shapes").iter().find(|x| s(x, "id") == Some(i)).filter(|x| is_instance(x)),

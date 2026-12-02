@@ -119,8 +119,9 @@ pub fn covers_layer(layer: &Value, bakes: &[Bake]) -> bool {
 pub fn has_art(doc: &Value, layer: &Value) -> bool {
     let kind = s(layer, "kind");
     for c in list(layer, "cels") {
-        let d = doc.get("drawings").and_then(|d| d.get(s_or_empty(c, "drawingId")));
+        let d = fl_format::packed::drawing(doc, s_or_empty(c, "drawingId"));
         let Some(d) = d else { continue };
+        let d = &*d;
         if kind == Some("vector") && s(d, "kind") == Some("vector") && !list(d, "shapes").is_empty() {
             return true;
         }

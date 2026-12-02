@@ -380,7 +380,7 @@ fn build(doc: &Value, cx: &mut Cx, plugin_id: &str, kind: &str, props: &Map<Stri
 
 fn vector_check(doc: &Value, id: Option<&str>) -> Result<String, String> {
     let id = id.ok_or("Pick a layer with vector drawing on it first.")?;
-    match doc.get("drawings").and_then(|d| d.get(id)) {
+    match fl_format::packed::drawing(doc, id) {
         Some(d) if d.get("kind").and_then(Value::as_str) == Some("vector") => Ok(id.to_string()),
         _ => Err("Pick a layer with vector drawing on it first.".into()),
     }
@@ -426,11 +426,11 @@ pub fn find_inst(doc: &Value, plugin_id: &str, inst: &str, prefer: Option<&str>)
     };
     let drawings = doc.get("drawings")?.as_object()?;
     if let Some(first) = prefer.and_then(|p| drawings.get(p).map(|d| (p, d))) {
-        if let Some(hit) = look(first.0, first.1) {
+        if let Some(hit) = look(first.0, &fl_format::packed::resolve(first.1)) {
             return Some(hit);
         }
     }
-    drawings.iter().find_map(|(k, d)| look(k, d))
+    drawings.iter().find_map(|(k, d)| look(k, &fl_format::packed::resolve(d)))
 }
 
 pub struct Redraw<'a> {
@@ -489,7 +489,7 @@ pub fn redraw_plugin_shape(d: &mut Draft, cx: &mut Cx, a: &Redraw) -> Result<Mad
 /// Which plugins have shapes in this document, and which kinds, so opening it can say what is missing. In the order first met.
 pub fn plugins_used_by(doc: &Value) -> Vec<(String, Vec<String>)> {
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
-    for d in doc.get("drawings").and_then(Value::as_object).into_iter().flat_map(|o| o.values()) {
+    for d in fl_format::packed::drawings(doc).map(|(_, d)| d) {
         if d.get("kind").and_then(Value::as_str) != Some("vector") {
             continue;
         }
@@ -534,7 +534,7 @@ pub fn picked_plugin_shape(doc: &Value, selection: &[String], active_layer_id: O
     let layer = fl_doc::doc::find_layer(doc, active_layer_id)?;
     let cel = fl_doc::doc::cel_at(layer, frame)?;
     let did = layer.get("cels")?.get(cel)?.get("drawingId")?.as_str()?;
-    let d = doc.get("drawings")?.get(did)?;
+    let d = fl_format::packed::drawing(doc, did)?;
     if d.get("kind").and_then(Value::as_str) != Some("vector") {
         return None;
     }

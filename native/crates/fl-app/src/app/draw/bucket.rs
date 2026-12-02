@@ -105,7 +105,8 @@ fn barrier_shapes(doc: &Value, frame: f64, own: &[Value], all_layers: bool, acti
             continue;
         }
         let Some(ci) = cel_at(l, frame) else { continue };
-        let Some(d) = doc.get("drawings").and_then(|d| d.get(s(&list(l, "cels")[ci], "drawingId").unwrap_or(""))) else { continue };
+        let Some(d) = fl_format::packed::drawing(doc, s(&list(l, "cels")[ci], "drawingId").unwrap_or("")) else { continue };
+        let d = &*d;
         if s(d, "kind") != Some("vector") {
             continue;
         }
@@ -146,11 +147,11 @@ impl Draw {
         let drawing = active_drawing(doc, active.as_deref(), frame);
         let opts = self.fill;
         // With lines from all layers, the colour layer can start empty: the first fill makes its drawing.
-        if (drawing.is_none() && !opts.all_layers) || drawing.is_some_and(|d| s(d, "kind") != Some("vector")) {
+        if (drawing.is_none() && !opts.all_layers) || drawing.as_deref().is_some_and(|d| s(d, "kind") != Some("vector")) {
             self.hints.push(NO_DRAWING.into());
             return;
         }
-        let own: Vec<Value> = drawing.map(|d| list(d, "shapes").to_vec()).unwrap_or_default();
+        let own: Vec<Value> = drawing.as_deref().map(|d| list(d, "shapes").to_vec()).unwrap_or_default();
         let (w, h) = (fl_doc::jv::f(doc, "width"), fl_doc::jv::f(doc, "height"));
         let bounds = Rect { x: 0.0, y: 0.0, width: w, height: h };
         // On a merge layer the lines are painted areas themselves, so their edges are the walls.

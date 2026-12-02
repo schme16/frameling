@@ -17,6 +17,7 @@ const LOCKED: &str = "This layer is locked. Unlock it in the timeline first.";
 fn here(store: &Store) -> Option<(String, Vec<Value>)> {
     let ui = store.ui();
     let d = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector"))?;
+    let d = &*d;
     Some((s(d, "id")?.to_string(), list(d, "shapes").to_vec()))
 }
 

@@ -142,7 +142,7 @@ fn cel_at(layer: &Value, frame: i64) -> Option<&Value> {
 }
 
 fn recolourable(doc: &Value, id: &str) -> bool {
-    matches!(doc.get("drawings").and_then(|d| d.get(id)).and_then(|d| s(d, "kind")), Some("vector" | "pixel"))
+    matches!(fl_format::packed::drawing(doc, id).as_deref().and_then(|d| s(d, "kind")), Some("vector" | "pixel"))
 }
 
 /// The part of the animation for `which`, or None for all of it. This layer: every drawing the layer has, and its effects. This
@@ -178,7 +178,8 @@ pub fn scope_of(doc: &Value, which: Where, place: &Place) -> Option<Scope> {
             let ids: HashSet<&str> = place.selection.iter().map(String::as_str).collect();
             if !ids.is_empty() {
                 for l in layers {
-                    let Some(d) = cel_at(l, place.frame).and_then(|c| s(c, "drawingId")).and_then(|id| doc.get("drawings").and_then(|d| d.get(id))) else { continue };
+                    let Some(d) = cel_at(l, place.frame).and_then(|c| s(c, "drawingId")).and_then(|id| fl_format::packed::drawing(doc, id)) else { continue };
+                    let d = &*d;
                     if s(d, "kind") != Some("vector") {
                         continue;
                     }
@@ -365,6 +366,9 @@ pub fn recolour_doc(doc: &Value, blobs: &Blobs, from: &str, to: &str, opts: &Opt
             if only.is_some_and(|o| !o.drawings.contains_key(id)) {
                 continue;
             }
+            // A packed drawing is read in the open, one at a time.
+            let d = fl_format::packed::resolve(d);
+            let d = &*d;
             let part = only.and_then(|o| o.drawings.get(id)).and_then(|p| p.as_ref());
             match s(d, "kind") {
                 Some("vector") => {
@@ -475,6 +479,9 @@ pub fn used_colours(doc: &Value, blobs: &Blobs, limit: usize, only: Option<&Scop
             if only.is_some_and(|o| !o.drawings.contains_key(id)) {
                 continue;
             }
+            // A packed drawing is read in the open, one at a time.
+            let d = fl_format::packed::resolve(d);
+            let d = &*d;
             let part = only.and_then(|o| o.drawings.get(id)).and_then(|p| p.as_ref());
             match s(d, "kind") {
                 Some("vector") => {
@@ -587,7 +594,7 @@ pub fn shape_colours(sh: &Value) -> Vec<String> {
 pub fn apply_to(d: &mut Draft, r: &Recoloured, keys: &HashMap<String, String>) {
     let doc = r.doc.clone();
     for id in &r.drawings {
-        let Some(mut nd) = doc.get("drawings").and_then(|a| a.get(id)).cloned() else { continue };
+        let Some(mut nd) = fl_format::packed::drawing_cloned(&doc, id) else { continue };
         if let Some(key) = nd.get("pixels").and_then(|p| p.get("$blob")).and_then(Value::as_str).and_then(|k| keys.get(k)) {
             nd["pixels"] = json!({"$blob": key});
         }

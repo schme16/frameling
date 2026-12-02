@@ -34,7 +34,7 @@ pub fn settle_path_text(doc: &Value, ctx: &SettleContext) -> Option<Box<dyn FnOn
     let ids = touched(ctx.patches);
     let mut jobs: Vec<Job> = Vec::new();
     for id in ids {
-        let Some(d) = doc.get("drawings").and_then(|d| d.get(id)) else { continue };
+        let Some(d) = fl_format::packed::drawing(doc, id) else { continue };
         if d.get("kind").and_then(Value::as_str) != Some("vector") {
             continue;
         }

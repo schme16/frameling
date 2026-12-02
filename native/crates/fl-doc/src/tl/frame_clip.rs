@@ -138,7 +138,7 @@ pub fn clip_from_cels(doc: &Value, picks: &[(String, String)], cx: &mut Cx) -> O
     let mut found: Vec<(usize, Value)> = Vec::new();
     for l in layers.iter().rev() {
         let Some((_, ids)) = by_layer.iter().find(|(k, _)| k == id_of(l)) else { continue };
-        let cels: Vec<&Value> = cels_of(l).iter().filter(|c| ids.iter().any(|i| i == id_of(c)) && doc["drawings"].get(s_or_empty(c, "drawingId")).is_some_and(|d| !d.is_null())).collect();
+        let cels: Vec<&Value> = cels_of(l).iter().filter(|c| ids.iter().any(|i| i == id_of(c)) && fl_format::packed::drawing(doc, s_or_empty(c, "drawingId")).is_some_and(|d| !d.is_null())).collect();
         if cels.is_empty() {
             continue;
         }
@@ -165,7 +165,7 @@ pub fn clip_from_cels(doc: &Value, picks: &[(String, String)], cx: &mut Cx) -> O
         let di = match index.iter().find(|(k, _)| k == did) {
             Some((_, i)) => *i,
             None => {
-                drawings.push(clone_drawing(&doc["drawings"][did], &mut cx.copies));
+                drawings.push(clone_drawing(&fl_format::packed::drawing_cloned(doc, did).unwrap_or(Value::Null), &mut cx.copies));
                 index.push((did.to_string(), drawings.len() - 1));
                 drawings.len() - 1
             }

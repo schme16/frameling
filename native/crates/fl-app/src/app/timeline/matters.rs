@@ -38,7 +38,7 @@ pub fn new_key_matters(doc: &Value, layer_id: &str, frame: f64, blobs: &Blobs) -
     }
     let Some(i) = cel_at(layer, frame) else { return false };
     let drawing_id = s(&list(layer, "cels")[i], "drawingId").unwrap_or("");
-    !drawing_is_blank(doc.get("drawings").and_then(|d| d.get(drawing_id)), blobs)
+    !drawing_is_blank(fl_format::packed::drawing(doc, drawing_id).as_deref(), blobs)
 }
 
 /// "Every layer or just this one" only differs when there is another layer to leave out.

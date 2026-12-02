@@ -137,7 +137,7 @@ fn check_doc(name: &str) -> (usize, Vec<String>) {
         let at = format!("{name} {} layer {} frame {frame}", q["path"], q["li"]);
         let stored = stored_of(doc, layer, frame);
         let got = match pose_at(&kinds, doc, layer, frame, 0) {
-            Some(c) if stored == Some(c.as_ref()) => json!("same"),
+            Some(c) if stored == Some(&*c) => json!("same"),
             Some(c) => c.into_owned(),
             None if stored.is_none() => json!("same"),
             None => Value::Null,
@@ -354,12 +354,12 @@ fn a_part_on_a_bone_at_rest_is_not_copied() {
     let doc = small_doc();
     let kinds = Kinds::new();
     let at_rest = pose_at(&kinds, &doc, &doc["layers"][0], 1.0, 0).unwrap();
-    assert!(matches!(at_rest, std::borrow::Cow::Borrowed(_)), "a layer on a bone at rest should show its own drawing, not a copy");
+    assert!(matches!(at_rest, fl_format::packed::Drawing::Plain(_)), "a layer on a bone at rest should show its own drawing, not a copy");
     // Turned, it is a posed copy.
     let mut turned = doc.clone();
     turned["drawings"]["pose"]["pose"] = json!({"b1": {"r": 30}});
     let moved = pose_at(&kinds, &turned, &turned["layers"][0], 1.0, 0).unwrap();
-    assert!(matches!(moved, std::borrow::Cow::Owned(_)));
+    assert!(matches!(moved, fl_format::packed::Drawing::Owned(_)));
     assert!(jv::list(&moved, "shapes").len() == 1);
 }
 
@@ -422,7 +422,7 @@ fn rest_path_timing() {
     let t0 = std::time::Instant::now();
     for f in 0..300 {
         let d = pose_at(&kinds, &doc, layer, (f % 4) as f64, 0).unwrap();
-        assert!(matches!(d, std::borrow::Cow::Borrowed(_)));
+        assert!(matches!(d, fl_format::packed::Drawing::Plain(_)));
     }
     let lean = t0.elapsed();
     let t1 = std::time::Instant::now();

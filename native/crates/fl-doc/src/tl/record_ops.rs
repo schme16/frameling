@@ -84,7 +84,7 @@ pub fn apply_recording(d: &mut Draft, cx: &mut Cx, kinds: &ShapeKinds, blocks: &
         }
     }
 
-    let pristine = d.doc()["drawings"][prep.base_id.as_str()].clone();
+    let pristine = fl_format::packed::drawing_cloned(d.doc(), prep.base_id.as_str()).unwrap_or(Value::Null);
     let idx: Vec<usize> = prep.targets.iter().map(|t| list(&pristine, "shapes").iter().position(|x| id_of(x) == t).unwrap_or(0)).collect();
     let rests: Vec<Value> = idx.iter().map(|&i| list(&pristine, "shapes")[i]["transform"].clone()).collect();
     let keys = &plan.keys;
@@ -237,7 +237,8 @@ impl<'a> Ops<'a> {
                     super::motions::next_start(&layer, &cel)
                 };
                 put_layer(d, li, layer);
-                let drawing = &d.doc()["drawings"][p.base_id.as_str()];
+                let drawing = fl_format::packed::drawing_cloned(d.doc(), p.base_id.as_str()).unwrap_or(Value::Null);
+                let drawing = &drawing;
                 let rests = p
                     .targets
                     .iter()
@@ -256,7 +257,7 @@ impl<'a> Ops<'a> {
             let Some(li) = layer_index(d.doc(), &live.layer_id) else { return };
             let Some(cel) = list(&d.doc()["layers"][li], "cels").iter().find(|c| id_of(c) == live.cel_id).cloned() else { return };
             let did = s_or_empty(&cel, "drawingId").to_string();
-            let Some(mut drawing) = d.doc()["drawings"].get(&did).cloned().filter(|x| crate::jv::s(x, "kind") == Some("vector")) else { return };
+            let Some(mut drawing) = fl_format::packed::drawing_cloned(d.doc(), &did).filter(|x| crate::jv::s(x, "kind") == Some("vector")) else { return };
             for (i, t) in live.targets.iter().enumerate() {
                 if let Some(s) = drawing.get_mut("shapes").and_then(Value::as_array_mut).and_then(|a| a.iter_mut().find(|x| id_of(x) == t)) {
                     s["transform"]["x"] = num(live.rests[i].0 + dx);

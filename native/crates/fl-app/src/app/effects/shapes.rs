@@ -16,6 +16,7 @@ use crate::app::draw::edit::{active_drawing, edit_active_drawing, EditCx, EditOp
 pub fn picked(store: &Store) -> Vec<Value> {
     let ui = store.ui();
     let Some(d) = active_drawing(store.doc(), ui.active_layer_id.as_deref(), ui.frame).filter(|d| s(d, "kind") == Some("vector")) else { return Vec::new() };
+    let d = &*d;
     list(d, "shapes").iter().filter(|sh| s(sh, "id").is_some_and(|id| ui.selection.iter().any(|i| i == id))).cloned().collect()
 }
 

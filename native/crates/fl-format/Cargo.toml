@@ -14,3 +14,5 @@ ryu-js.workspace = true
 flate2 = "1"
 rayon = "1.10"
 indexmap = { version = "2", features = ["serde"] }
+# Drawings kept packed (`packed.rs`): quick to squeeze and to open again, which is what that needs.
+lz4_flex = "0.11"

@@ -96,8 +96,8 @@ fn vector_layer(doc: &Value, id: &str) -> Option<usize> {
     (s(&crate::doc::layers(doc)[li], "kind") == Some("vector")).then_some(li)
 }
 
-fn key_drawing<'a>(doc: &'a Value, cel: &Value) -> Option<&'a Value> {
-    doc.get("drawings")?.get(s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector"))
+fn key_drawing<'a>(doc: &'a Value, cel: &Value) -> Option<fl_format::packed::Drawing<'a>> {
+    fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| s(d, "kind") == Some("vector"))
 }
 
 /// Writes a layer copy back, with the drawing a cut made.
@@ -111,7 +111,7 @@ fn put_layer(d: &mut Draft, li: usize, layer: Value) {
 fn edit_shapes(d: &mut Draft, li: usize, ci: usize, mut each: impl FnMut(&mut Value) -> bool) -> Vec<String> {
     let cel = cels_of(&crate::doc::layers(d.doc())[li])[ci].clone();
     let did = s_or_empty(&cel, "drawingId").to_string();
-    let Some(mut dr) = key_drawing(d.doc(), &cel).cloned() else { return Vec::new() };
+    let Some(mut dr) = key_drawing(d.doc(), &cel).map(fl_format::packed::Drawing::into_owned) else { return Vec::new() };
     let mut ids = Vec::new();
     if let Some(Value::Array(shapes)) = dr.get_mut("shapes") {
         for sh in shapes.iter_mut() {
@@ -222,6 +222,7 @@ pub fn draw_line_on(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64, line
     let mut ai = cel_at(&layer, frame).ok_or(NO_DRAWING_HERE_PICK)?;
     let a0 = cels_of(&layer)[ai].clone();
     let d0 = key_drawing(d.doc(), &a0).ok_or(NO_DRAWING_HERE)?;
+    let d0 = &*d0;
     if !list(d0, "shapes").iter().any(|sh| can_trim(sh) && lines.iter().any(|l| l == shape_line(sh))) {
         return Err(NO_LINE_PICKED.into());
     }
@@ -257,7 +258,7 @@ pub fn draw_line_on(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64, line
             }
             let at = a_start + n;
             let src_id = s_or_empty(&cels_of(&layer)[ai], "drawingId").to_string();
-            let src = d.doc()["drawings"][&src_id].clone();
+            let src = fl_format::packed::drawing_cloned(d.doc(), &src_id).unwrap_or(Value::Null);
             let copy = clone_drawing(&src, &mut cx.copies);
             let copy_id = s_or_empty(&copy, "id").to_string();
             add_drawing(d, copy);
@@ -276,7 +277,7 @@ pub fn draw_line_on(d: &mut Draft, cx: &mut Cx, layer_id: &str, frame: f64, line
     let bi = bi.ok_or(NO_KEY_HERE)?;
     if s_or_empty(&cels_of(&layer)[bi], "drawingId") == s_or_empty(&cels_of(&layer)[ai], "drawingId") {
         // The same drawing on both keys can't be drawn two ways: the end key gets its own copy.
-        let src = d.doc()["drawings"][s_or_empty(&cels_of(&layer)[bi], "drawingId")].clone();
+        let src = fl_format::packed::drawing_cloned(d.doc(), s_or_empty(&cels_of(&layer)[bi], "drawingId")).unwrap_or(Value::Null);
         let copy = clone_drawing(&src, &mut cx.copies);
         let copy_id = s_or_empty(&copy, "id").to_string();
         add_drawing(d, copy);
@@ -345,6 +346,7 @@ pub fn trim_view(kinds: &crate::pose::Kinds, doc: &Value, layer_id: Option<&str>
     let ci = cel_at(layer, frame)?;
     let cel = &cels_of(layer)[ci];
     let dr = key_drawing(doc, cel)?;
+    let dr = &*dr;
     let lines = trim_lines(list(dr, "shapes"), ids);
     if lines.is_empty() {
         return None;
