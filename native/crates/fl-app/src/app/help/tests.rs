@@ -176,8 +176,9 @@ fn native_pictures_come_first_and_todays_fill_in() {
 
 #[test]
 fn how_many_topics_have_native_pictures() {
-    // Not a gate: says how far the re-shoot is. Every file in `native/help` must belong to a topic (no strays).
+    // Not a gate: says how far the re-shoot is. Every file in `native/help` must belong to a topic (no strays), the native-only topics too.
     let reg = registry();
+    crate::app::extras::add(&reg);
     let Some(dir) = media::media_dirs().into_iter().find(|d| d.ends_with("native/help")) else { return };
     let mut wanted = std::collections::HashSet::new();
     for t in reg.all_help() {

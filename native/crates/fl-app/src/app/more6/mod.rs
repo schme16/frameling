@@ -45,7 +45,7 @@ impl Pass6 {
         place.register(&mut shell.commands);
         let popout = popout::Popout::new(store.clone(), shell.prefs_win.choices.clone());
         popout.register(&mut shell.commands);
-        let pen_check = pen_check::PenCheck::new();
+        let pen_check = pen_check::PenCheck::new().with_memory();
         pen_check.register(&mut shell.commands);
         let pet = pet::Shared::new();
         // He settles in before he notes you've arrived, so he can see that the day is new.

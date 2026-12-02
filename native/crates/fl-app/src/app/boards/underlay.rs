@@ -25,6 +25,12 @@ pub fn set_frames(frames: HashMap<String, f64>) {
     FRAMES.with(|m| *m.borrow_mut() = frames);
 }
 
+/// The frame a board was left on, held to its length (`rememberedFrame`): what a still of every board takes.
+pub fn remembered_frame(id: &str, length: usize) -> usize {
+    let at = FRAMES.with(|m| m.borrow().get(id).copied().unwrap_or(0.0));
+    at.min((length.max(1) - 1) as f64).max(0.0) as usize
+}
+
 /// The other boards, as ops laid under the page. `m` takes the open board's pixels to the window's device pixels; `page` and `to_view`
 /// are the page's box and the turn, as `build_canvas_scene` has them.
 pub fn ops(f_: &CanvasFrame, scene_view: &SceneView, m: &Affine, page: kurbo::Rect, to_view: &Affine, size: (u32, u32), out: &mut Scene) {

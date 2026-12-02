@@ -405,6 +405,11 @@ pub fn show(ctx: &Context, shell: &mut Shell, st: &mut QState, canvas: Option<Re
             if !named.is_empty() {
                 st.hooks.dock.borrow_mut().reveal(&named);
             }
+            // A tool the step points at is kept in view on the left rail, however short the window.
+            match &step.target {
+                Target::Sel(s) => targets::want_tool_in_view(ctx, s),
+                _ => targets::want_tool_in_view(ctx, &[]),
+            }
         }
         let sels: &[String] = match &step.target {
             Target::Sel(s) => s,

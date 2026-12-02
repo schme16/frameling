@@ -106,10 +106,14 @@ pub fn register(table: &mut CommandTable, b: &Rc<Boards>, choices: &fl_doc::choi
             b.go(s_or_empty(&src, "id"));
         }
     }).enabled(gate(b, Rc::new(on_variation))));
-    add("artboards.exportVariations", run(b, |b| b.ask(Ask::Panel("export-artboards"))).enabled(gate(b, Rc::new(has_family))));
+    add("artboards.exportVariations", run(b, |b| {
+        let doc = b.store.borrow().doc().clone();
+        let ids = family_of(&doc, &active_id(&doc)).iter().map(|a| s_or_empty(a, "id").to_string()).collect();
+        b.ask(Ask::ExportBoards(ids));
+    }).enabled(gate(b, Rc::new(has_family))));
 
     // Export.
-    add("artboards.export", run(b, |b| b.ask(Ask::Panel("export-artboards"))).enabled(gate(b, Rc::new(many))));
+    add("artboards.export", run(b, |b| b.ask(Ask::ExportBoards(Vec::new()))).enabled(gate(b, Rc::new(many))));
     let _ = artboards_of;
 }
 

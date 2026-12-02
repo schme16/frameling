@@ -860,6 +860,9 @@ impl Dock {
         for t in &unit.tools {
             crate::app::quests::targets::note(ui.ctx(), &format!("cmd:tools.{t}"), r);
         }
+        if crate::app::quests::targets::take_tool_in_view(ui.ctx(), &unit.tools) {
+            ui.scroll_to_rect(r.expand(8.0), None);
+        }
         let lifted = self.rail.drag.as_ref().is_some_and(|d| d.id == front);
         // Where it is for the carried tool to land on.
         if !multi || unit.tools.len() == 1 {

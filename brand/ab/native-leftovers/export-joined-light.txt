@@ -1,0 +1,1 @@
+Export window, Which artboards: All in order, as one (picture size, shots fitted, frames in all). Electron | native before | native after (light).

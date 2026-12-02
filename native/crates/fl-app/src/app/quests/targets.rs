@@ -43,6 +43,36 @@ pub fn find(ctx: &Context, key: &str) -> Option<Rect> {
     })
 }
 
+/// A step points at a tool in the left rail: the rail scrolls to show it, the next time it draws that tool (once, so the person can still
+/// scroll away). The tool is named by its id ("brush").
+pub fn want_tool_in_view(ctx: &Context, sels: &[String]) {
+    let tool = sels.iter().filter_map(|s| key_for_selector(s)).find_map(|k| k.strip_prefix("cmd:tools.").map(str::to_string));
+    ctx.data_mut(|d| {
+        match tool {
+            Some(t) => {
+                d.insert_temp(Id::unique("rail-scroll-to-tool"), t);
+            }
+            None => {
+                d.remove_temp::<String>(Id::unique("rail-scroll-to-tool"));
+            }
+        }
+    });
+}
+
+/// The rail draws this tool: true once when a step asked for it to be in view.
+pub fn take_tool_in_view(ctx: &Context, tools: &[String]) -> bool {
+    ctx.data_mut(|d| {
+        let want = d.get_temp::<String>(Id::unique("rail-scroll-to-tool"));
+        match want {
+            Some(w) if tools.contains(&w) => {
+                d.remove_temp::<String>(Id::unique("rail-scroll-to-tool"));
+                true
+            }
+            _ => false,
+        }
+    })
+}
+
 /// The name a part of the window notes itself under for an Electron selector, when the native window has such a place.
 pub fn key_for_selector(sel: &str) -> Option<String> {
     let panel = |id: &str| Some(format!("panel:{id}"));

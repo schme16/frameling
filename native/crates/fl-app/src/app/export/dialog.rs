@@ -10,7 +10,7 @@ use egui::epaint::text::{LayoutJob, TextFormat, TextWrapping};
 use egui::{Color32, Context, Id, Key, Modifiers, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use fl_doc::jv::{f_or, list, s};
 use fl_export::gif::GIF_MAX_FPS;
-use fl_export::plan::{art_scale, clip_loop_words, drawn_frames, has_pixel_layers, in_out_range, plan_export, scale_choices, sheet_real_size, with_real_size, Plan};
+use fl_export::plan::{art_scale, clip_loop_words, drawn_frames, has_pixel_layers, in_out_range, scale_choices, sheet_real_size, with_real_size, Plan};
 use fl_export::settings::{format_info, split_formats, Content, ExportSettings, FormatInfo, JsonStyle, Layout, RangeKind, ENGINES};
 use serde_json::Value;
 use std::rc::Rc;
@@ -40,6 +40,8 @@ pub struct Dialog {
     pub way_cmd: Option<WayCmd>,
     /// "Which artboards": packed onto one sheet or not, and which ones (`artboards.rs`).
     pub atlas: super::artboards::Atlas,
+    /// What the artboard plan and the joined film were last worked out for.
+    pub ab_cache: super::artboards::Cache,
 }
 
 /// A change to the drawing's saved ways.
@@ -55,7 +57,7 @@ impl Dialog {
         let more = !format_info(&st.format).popular.is_some();
         let doc = Rc::new(std::mem::take(&mut snap.doc));
         let ways = fl_export::ways::ways_of(doc.get("exports"));
-        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None, atlas: Default::default() }
+        Dialog { doc, columns: st.sheet.columns.to_string(), padding: st.sheet.padding.to_string(), extrude: st.sheet.extrude.to_string(), ways, snap, st, more, error, features: Default::default(), naming: false, way_name: String::new(), way_cmd: None, atlas: Default::default(), ab_cache: Default::default() }
     }
 
     /// What this drawing uses that some formats can't carry (worked out once).
@@ -81,13 +83,18 @@ impl Dialog {
 
     pub fn plan(&self) -> Plan {
         let st = self.settings();
-        let mut p = plan_export(&self.doc, &st, self.frame());
+        // "All in order, as one" is planned on the joined film itself, so its size and frames are what comes out.
+        let mut p = super::artboards::base_plan(self);
         // A video needs FFmpeg, and says so here, before anyone waits for a drawing.
         if p.problem.is_none() && matches!(st.format.as_str(), "mp4" | "webm") {
             p.problem = fl_export::video::support(&st.format, st.webm_codec.as_deref().unwrap_or("av1"), false).err();
         }
         if p.problem.is_none() && st.format == "prores" {
             p.problem = fl_export::video::prores_support().err();
+        }
+        // Several artboards: what is wrong with any of them is what the window says.
+        if let Some(why) = super::artboards::plan_of(self).and_then(|a| a.problem.clone()) {
+            p.problem = Some(why);
         }
         p
     }
@@ -169,14 +176,16 @@ pub(super) fn note_link(ui: &mut Ui, cx: &Cx, id: Id, text: &str, link: &str, wi
 pub struct Pill {
     pub label: String,
     pub enabled: bool,
+    /// Said on hover when it can't be pressed.
+    pub why: String,
 }
 
 impl Pill {
     pub fn on(label: &str) -> Pill {
-        Pill { label: label.into(), enabled: true }
+        Pill { label: label.into(), enabled: true, why: String::new() }
     }
     pub fn when(label: &str, enabled: bool) -> Pill {
-        Pill { label: label.into(), enabled }
+        Pill { label: label.into(), enabled, why: String::new() }
     }
 }
 
@@ -218,6 +227,9 @@ pub fn pills(ui: &mut Ui, cx: &Cx, id: &str, width: f32, items: &[Pill], on: Opt
         }
         if p.enabled && resp.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if !p.enabled && !p.why.is_empty() {
+            resp.clone().on_hover_text(&p.why);
         }
         if resp.clicked() {
             pressed = Some(i);
@@ -367,7 +379,7 @@ fn what_to_export(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
     let still = !fl_export::plan::doc_length(&doc).gt(&1) && !doc.get("animated").and_then(|v| v.as_bool()).unwrap_or(false);
     if !info.animated || (id_is_ai_one(&d.st)) {
         let f = d.plan().range.start;
-        note(ui, cx, &format!("Exports frame {}, the one you are looking at.", f + 1), w);
+        note(ui, cx, &super::artboards::single_frame_note(d, f), w);
         return;
     }
     if still {
@@ -389,7 +401,7 @@ fn what_to_export(ui: &mut Ui, cx: &mut Cx, d: &mut Dialog, w: f32) {
         RangeKind::Frame => "frame",
     };
     let on = items.iter().position(|i| i.0 == value);
-    let pills_only: Vec<Pill> = items.iter().map(|i| Pill { label: i.1.label.clone(), enabled: i.1.enabled }).collect();
+    let pills_only: Vec<Pill> = items.iter().map(|i| Pill { label: i.1.label.clone(), enabled: i.1.enabled, why: String::new() }).collect();
     if let Some(i) = pills(ui, cx, "range", w, &pills_only, on) {
         match items[i].0 {
             "all" => d.st.range = RangeKind::All,
@@ -851,14 +863,7 @@ pub fn show(ctx: &Context, cx: &mut Cx, d: &mut Dialog, can_export: bool) -> Out
 }
 
 fn backdrop(ctx: &Context, cx: &Cx) -> bool {
-    let screen = ctx.content_rect();
-    let mut hit = false;
-    egui::Area::new(Id::unique(("files-backdrop", "export"))).order(egui::Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
-        let r = ui.allocate_rect(screen, Sense::click());
-        ui.painter().rect_filled(screen, 0.0, ui::dim(cx.pal.bg, 0.7));
-        hit = r.clicked();
-    });
-    hit
+    ui::backdrop_with(ctx, ui::dim(cx.pal.bg, 0.7), "export")
 }
 
 // ---------------------------------------------------------------- while it runs
@@ -867,7 +872,7 @@ fn backdrop(ctx: &Context, cx: &Cx) -> bool {
 pub fn progress(ctx: &Context, cx: &mut Cx, title: &str, done: usize, total: usize, label: &str, summary: &str, quill: Option<&crate::app::files::quill::Quill>) -> bool {
     let mut cancel = false;
     ui::raise(ctx, "export-run");
-    ui::backdrop(ctx, cx.pal, "export-run");
+    let _ = ui::backdrop_press(ctx, cx.pal, "export-run");
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         cancel = true;
     }

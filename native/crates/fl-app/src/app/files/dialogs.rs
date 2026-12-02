@@ -33,7 +33,7 @@ impl Unsaved {
 pub fn unsaved(ctx: &Context, cx: &mut Cx, q: &Unsaved, qx: Qx) -> Option<SaveChoice> {
     let mut answer = None;
     ui::raise(ctx, "unsaved");
-    ui::backdrop(ctx, cx.pal, "unsaved");
+    let _ = ui::backdrop_press(ctx, cx.pal, "unsaved");
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         answer = Some(SaveChoice::Cancel);
     }
@@ -83,7 +83,7 @@ pub struct RemoveTemplate {
 pub fn remove_template(ctx: &Context, cx: &mut Cx, q: &RemoveTemplate) -> Option<bool> {
     let mut answer = None;
     ui::raise(ctx, "remove-template");
-    ui::backdrop(ctx, cx.pal, "remove-template");
+    let _ = ui::backdrop_press(ctx, cx.pal, "remove-template");
     if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         answer = Some(false);
     }

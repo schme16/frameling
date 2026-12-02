@@ -1,0 +1,1 @@
+Pen check, Eraser end step gone quiet on X11: Quill's words and My pen's eraser end doesn't show up here. Native before | after (dark).

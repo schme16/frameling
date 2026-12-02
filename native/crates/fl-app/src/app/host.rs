@@ -476,6 +476,8 @@ impl App {
             let doc = crate::app::canvas::perf_doc::perf_doc(600, 40);
             app.store.borrow_mut().load(doc, Default::default(), Some("perf-600x40.frameling".into()), None);
         }
+        // Every dialog follows "Pressing beside a dialog" (`ui.backdropClick`).
+        crate::app::files::ui::set_backdrop_choices(app.shell.prefs_win.choices.clone());
         // A scripted pen for pictures and timing of the pixel brush (`FRAMELING_DAB_DEMO`, see `draw/dab/demo.rs`).
         app.draw.dab.demo = crate::app::draw::dab::demo::Demo::from_env(&mut app.store.borrow_mut(), &mut app.draw);
         if args.shot.is_some() || args.scrub_dir.is_some() || args.perf || app.draw.dab.demo.is_some() || app.pen_script.is_some() {
@@ -490,6 +492,8 @@ impl App {
             } else if let Some(step) = name.strip_prefix("onboarding") {
                 // `--show onboarding` or `onboarding:themes`, for pictures of the hello.
                 app.onboarding.open_at(step.trim_start_matches(':'));
+            } else if let Some(which) = name.strip_prefix("pencheck:") {
+                app.pass6.pen_check.show_named(which);
             } else if name == "page" {
                 app.edit_state.ask(crate::app::edit::state::Ask::PageSettings(None));
             } else {
@@ -1752,27 +1756,7 @@ impl App {
                 }
                 Ask::ZoomToOpen => self.canvas.run(crate::app::canvas::commands::Act::Fit),
                 Ask::Export(doc) => self.export.open_doc(doc),
-                Ask::Panel("export-artboards") => {
-                    let st = self.store.borrow();
-                    let ids: Vec<String> = fl_doc::boards::artboards_of(st.doc()).iter().map(|a| fl_doc::jv::s_or_empty(a, "id").to_string()).collect();
-                    let opts = fl_doc::boards::join::JoinOptions {
-                        fit: fl_doc::boards::fit::FitMode::from_word(&self.shell.prefs_win.choices.current_choice("artboards.fit").unwrap_or_default()),
-                        picture: (fl_doc::boards::fit::PictureSize::from_word(&self.shell.prefs_win.choices.current_choice("artboards.pictureSize").unwrap_or_default()), None),
-                        bar_choice: self.shell.prefs_win.choices.current_choice("artboards.barColor").unwrap_or_else(|| "background".into()),
-                        ..Default::default()
-                    };
-                    match fl_doc::boards::join::join_shots(st.doc(), &ids, &opts) {
-                        Ok(j) => {
-                            drop(st);
-                            self.shell.asks.toast("Every artboard, one after another, as one film. Each artboard's own Export is in its menu in the Artboards panel.", Default::default());
-                            self.export.open_doc(j.doc);
-                        }
-                        Err(why) => {
-                            drop(st);
-                            self.shell.asks.toast(&why, Default::default());
-                        }
-                    }
-                }
+                Ask::ExportBoards(ids) => self.export.open_boards(ids),
                 Ask::Panel(id) => self.dock.model.borrow_mut().show_panel(id),
                 Ask::Say(m) => {
                     self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());

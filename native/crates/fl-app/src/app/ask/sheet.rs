@@ -30,6 +30,28 @@ pub fn backdrop_closes(press: Option<egui::Pos2>, dialog: Rect, mode: Option<&st
     !dialog.expand(NEAR_MISS).contains(p) && mode == Some("close")
 }
 
+/// What a press on the dim wash asks for (`pressedBackdrop`): nothing, closing the dialog, or first asking what a press there should do.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Press {
+    Nothing,
+    Close,
+    /// Nobody has said yet: ask once, remember the answer, and do what it says.
+    Ask,
+}
+
+/// The rule for a press: a near miss of the box does nothing; further away follows the remembered answer, and asks when there is none.
+pub fn backdrop_press_rule(press: Option<egui::Pos2>, dialog: Rect, remembered: Option<&str>) -> Press {
+    let Some(p) = press else { return Press::Nothing };
+    if dialog.expand(NEAR_MISS).contains(p) {
+        return Press::Nothing;
+    }
+    match remembered {
+        Some("close") => Press::Close,
+        Some(_) => Press::Nothing,
+        None => Press::Ask,
+    }
+}
+
 /// Blends `a` over `b`: `color-mix(in srgb, a t%, b)`.
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 * t + y as f32 * (1.0 - t)).round() as u8;
@@ -315,5 +337,18 @@ mod tests {
         assert!(!backdrop_closes(far, d, None), "no answer is the default, which stays");
         assert!(!backdrop_closes(near, d, Some("close")), "a near miss does nothing");
         assert!(!backdrop_closes(None, d, Some("close")));
+    }
+
+    #[test]
+    fn a_press_far_from_the_box_asks_once_when_nobody_has_said() {
+        let d = Rect::from_min_size(pos2(100.0, 100.0), vec2(400.0, 300.0));
+        let far = Some(pos2(20.0, 20.0));
+        let near = Some(pos2(100.0 - 24.0, 250.0));
+        assert_eq!(backdrop_press_rule(far, d, None), Press::Ask);
+        assert_eq!(backdrop_press_rule(far, d, Some("close")), Press::Close);
+        assert_eq!(backdrop_press_rule(far, d, Some("stay")), Press::Nothing);
+        assert_eq!(backdrop_press_rule(near, d, None), Press::Nothing, "within 24 px of the box nothing happens, and nothing is asked");
+        assert_eq!(backdrop_press_rule(near, d, Some("close")), Press::Nothing);
+        assert_eq!(backdrop_press_rule(None, d, None), Press::Nothing);
     }
 }
