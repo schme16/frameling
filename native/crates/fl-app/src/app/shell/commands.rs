@@ -155,6 +155,9 @@ pub struct Env {
     pub tool_takes_enter: bool,
     /// A tool has something open that Enter finishes (a lasso, a pen path), so a bare Enter is the tool's and does not play the animation.
     pub tool_holds_enter: bool,
+    /// One of the file side's questions or sheets is up (a question about a brush, Save changes, the New sheet). It takes the keys:
+    /// Escape closes it, and no shortcut runs behind it (Escape must not also let go of the selection).
+    pub modal_up: bool,
     /// What the greyed rows' sentences look at (inside a symbol, how many shapes are picked...), filled in each frame.
     pub reasons: super::reasons::ReasonCx,
 }
@@ -162,7 +165,7 @@ pub struct Env {
 impl Default for Env {
     fn default() -> Env {
         // A new drawing is a still picture, which is what Frameling opens to.
-        Env { animated: false, layer_kind: None, audience_on: false, pointer_over_canvas: false, focus_moving: false, tool_takes_enter: false, tool_holds_enter: false, reasons: Default::default() }
+        Env { animated: false, layer_kind: None, audience_on: false, pointer_over_canvas: false, focus_moving: false, tool_takes_enter: false, tool_holds_enter: false, modal_up: false, reasons: Default::default() }
     }
 }
 

@@ -289,6 +289,11 @@ impl Files {
         self.ctx.clone()
     }
 
+    /// A question, a sheet or a list is up and waiting for an answer.
+    pub fn dialog_up(&self) -> bool {
+        self.ask.is_some() || self.shared.ask.borrow().is_some() || self.unsaved.is_some() || self.remove_template.is_some() || !matches!(self.modal, Modal::None)
+    }
+
     /// Opens a window by name, for pictures (`--show`).
     pub fn show_named(&mut self, name: &str) {
         match name {

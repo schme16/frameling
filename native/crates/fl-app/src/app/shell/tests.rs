@@ -643,6 +643,24 @@ mod driven {
     }
 
     #[test]
+    fn a_question_from_the_file_side_takes_the_keys_so_escape_does_not_also_let_go_of_the_selection() {
+        let (ctx, mut shell) = setup();
+        let (n, h) = counter();
+        shell.commands.register("select.none", h);
+        frame(&ctx, &mut shell, vec![]);
+        // Nothing is up: Escape is Deselect.
+        frame(&ctx, &mut shell, vec![press(Key::Escape, Modifiers::NONE)]);
+        assert_eq!(n.get(), 1, "Escape is Deselect when nothing is in the way");
+        // A question or sheet is up (the file side draws it, and the shell is told): no shortcut runs behind it.
+        shell.env.modal_up = true;
+        frame(&ctx, &mut shell, vec![press(Key::Escape, Modifiers::NONE)]);
+        assert_eq!(n.get(), 1, "Escape belongs to the question, which closes on it");
+        shell.env.modal_up = false;
+        frame(&ctx, &mut shell, vec![press(Key::Escape, Modifiers::NONE)]);
+        assert_eq!(n.get(), 2, "and once it is gone Escape is Deselect again");
+    }
+
+    #[test]
     fn a_key_runs_its_command_once_and_only_when_the_native_app_does_it() {
         let (ctx, mut shell) = setup();
         let (n, h) = counter();

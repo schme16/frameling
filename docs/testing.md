@@ -1508,6 +1508,11 @@ file is a JSON array run in order with real input events:
 | `{"key": "g", "mods": ["control"]}` | A key press (Electron keyCode names). |
 | `{"wait": 300}` | Milliseconds. |
 | `{"shot": "name"}` | An extra screenshot part way. |
+| `{"dump": "name", "expr": "js"}` | Run JavaScript and write what it returns to `<outDir>/name.json` (exact pixels or state, for a check that is not by eye). |
+| `{"dragAt": "js", "steps": 6}` | Like `drag`, with the points as a JavaScript expression that gives `[[x, y], ...]`, for spots that depend on the layout. |
+
+`scripts/native/stamp-deselect-ab.py` uses both to put today's app and the native one through the same pixel stamp (a brush made
+from a selection, Escape, a click and a drag) and print the two 16 x 16 grids side by side.
 
 Environment: `SHOT_SHOW=1` puts the window on the screen (use it under xvfb); `SHOT_SCALE=2` shoots at twice the
 pixel density; `SHOT_LOG=1` prints console errors as they happen; `SHOT_W`, `SHOT_H` set the window size (default 1400
