@@ -1202,6 +1202,8 @@ impl eframe::App for App {
                 self.shell.workspace_name = m.list_workspaces().into_iter().find(|w| w.id == id).map(|w| w.name).unwrap_or_else(|| "this workspace".into());
             }
         }
+        // A question or sheet from the file side takes the keys, so Escape closes it and nothing else.
+        self.shell.env.modal_up = self.files.dialog_up();
         self.shell.begin(&ctx);
         // Quill: any input wakes him, and less motion keeps him still.
         crate::app::mascot::stage::note_input(&ctx);

@@ -67,10 +67,9 @@ export class PixelStroke {
       this.spansBySize.set(opts.size, this.spans);
     }
     this.ink = this.session.lock(opts.ink ?? solidInk(opts.color));
-    if (opts.stamp?.keep && cells) {
-      this.picture = cells.map((c) => ({ o: { x: c.x, y: c.y }, ink: this.session.lock(solidInk(c.rgba)) }));
-      this.spacing = stampSpacing(opts.stamp);
-    }
+    // A picture brush lays copies as far apart as it is wide, in its own colours or in the one picked.
+    if (opts.stamp && cells) this.spacing = stampSpacing(opts.stamp);
+    if (opts.stamp?.keep && cells) this.picture = cells.map((c) => ({ o: { x: c.x, y: c.y }, ink: this.session.lock(solidInk(c.rgba)) }));
     // The corner clean-up only means something for a one pixel line.
     this.perfect = !cells && opts.perfect && opts.size === 1 && (opts.color[3] > 0 || !!opts.ink) ? new PixelPerfect() : null;
   }
@@ -130,11 +129,9 @@ export class PixelStroke {
     return p.y * this.session.width + p.x;
   }
 
-  /** One dab of the brush at a pixel. A picture brush lays copies side by side as you drag, a shape smears like any brush. */
+  /** One dab of the brush at a pixel. A picture brush lays copies side by side as you drag (in its own colours, or the one picked), a square or round brush smears. */
   private dab(p: PxPt): void {
-    const pic = this.picture;
-    if (!pic) {
-      if (this.opts.stamp) return this.session.stampInk(p, this.offsets, this.ink);
+    if (!this.opts.stamp) {
       this.session.stampSpans(p, this.spans, this.ink, this.dabbed);
       this.dabbed = { x: p.x, y: p.y, spans: this.spans };
       return;
@@ -142,7 +139,9 @@ export class PixelStroke {
     const l = this.lastDab;
     if (l && Math.max(Math.abs(p.x - l.x), Math.abs(p.y - l.y)) < this.spacing) return;
     this.lastDab = p;
-    for (const c of pic) this.session.paint(p.x + c.o.x, p.y + c.o.y, c.ink);
+    const pic = this.picture;
+    if (pic) for (const c of pic) this.session.paint(p.x + c.o.x, p.y + c.o.y, c.ink);
+    else this.session.stampInk(p, this.offsets, this.ink);
   }
 
   private paintPixel(p: PxPt): void {

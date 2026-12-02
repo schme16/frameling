@@ -1,6 +1,8 @@
 // The plain Brush on a pixel layer now takes its size, shape and picture from the shared pixel brush instead of its own
 // settings. These hashes were taken from the Brush BEFORE that change (the same paths, the same layer, the same colour),
 // so a pass means every pixel of every stroke is where it was. The second hash adds a click and a Shift+click line.
+// One thing changed on purpose since: a picture that paints in your colour ("picture shape only") lays copies as far apart as it is
+// wide, like one in its own colours, instead of smearing, so those two rows were taken again (see test/pixel/stamp-spacing.test.ts).
 import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PixelDrawing } from '../../src/core/format';
@@ -39,13 +41,13 @@ const CASES: [string, Footprint, boolean, 'off' | 'h', string, string][] = [
   ['size 4 round, perfect on', rd(4), true, 'off', '0f1c6fa76b59', '049c66d16ee3'],
   ['size 7 round, perfect on', rd(7), true, 'off', '0fb6bf427e8a', '868d275bdc36'],
   ['picture in its own colours, perfect on', pic(TWO), true, 'off', '3474c561156c', '63f53430ac9a'],
-  ['picture shape only, perfect on', pic(SHAPE), true, 'off', '5c222ae6595a', '406a68a93251'],
+  ['picture shape only, perfect on', pic(SHAPE), true, 'off', 'db909fce3643', '751a5a3849c0'],
   ['size 1 square, perfect off', sq(1), false, 'off', '77cf59dd80a4', '54c7a26e9249'],
   ['size 3 square, perfect off', sq(3), false, 'off', '4fc515b5edc9', '4674a845b974'],
   ['size 4 round, perfect off', rd(4), false, 'off', '0f1c6fa76b59', '049c66d16ee3'],
   ['size 7 round, perfect off', rd(7), false, 'off', '0fb6bf427e8a', '868d275bdc36'],
   ['picture in its own colours, perfect off', pic(TWO), false, 'off', '3474c561156c', '63f53430ac9a'],
-  ['picture shape only, perfect off', pic(SHAPE), false, 'off', '5c222ae6595a', '406a68a93251'],
+  ['picture shape only, perfect off', pic(SHAPE), false, 'off', 'db909fce3643', '751a5a3849c0'],
   ['size 3 square, mirrored across', sq(3), true, 'h', '91ebaa190170', 'c1f6d7531d32'],
 ];
 

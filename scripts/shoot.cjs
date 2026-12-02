@@ -10,6 +10,8 @@
 //   {"drag": [[x, y], [x, y], ...], "steps": 6}   press at the first point, move through the rest, release
 //   {"key": "g", "mods": ["control"]}   press a key (Electron keyCode names)
 //   {"wait": 300}                       wait in ms
+//   {"dump": "name", "expr": "js"}      run JavaScript and write what it returns to <outDir>/<name>.json (exact pixels, state)
+//   {"dragAt": "js", "steps": 6}        like drag, with the points as a JavaScript expression giving [[x, y], ...]
 //   {"shot": "name"}                    save an extra screenshot mid-way
 //   {"down": [x, y]} / {"move": [x, y]} / {"up": [x, y]}   press, move (held if pressed) and release, for shots mid-drag
 // SHOT_DISPLAY='{"width":1536,...}' tells the app which screen it is on (what the desktop side reports; scripts/screen-shoot.cjs sets it).
@@ -32,7 +34,8 @@ async function runSteps(win, steps) {
   const wc = win.webContents;
   const send = (e) => wc.sendInputEvent(e);
   for (const s of steps) {
-    if (s.eval) await wc.executeJavaScript(s.eval);
+    if (s.dump) fs.writeFileSync(path.join(outDir, `${s.dump}.json`), JSON.stringify(await wc.executeJavaScript(s.expr)));
+    else if (s.eval) await wc.executeJavaScript(s.eval);
     else if (s.wait) await sleep(s.wait);
     else if (s.click || s.clickAt) {
       // `clickAt` is a JS expression that gives [x, y], for a spot that depends on the layout.
@@ -43,8 +46,8 @@ async function runSteps(win, steps) {
       await sleep(30);
       send({ type: 'mouseUp', x, y, button: 'left', clickCount: 1, modifiers });
       await sleep(80);
-    } else if (s.drag) {
-      const pts = s.drag;
+    } else if (s.drag || s.dragAt) {
+      const pts = s.drag ?? (await wc.executeJavaScript(s.dragAt)).map(([x, y]) => [Math.round(x), Math.round(y)]);
       const n = s.steps ?? 6;
       send({ type: 'mouseMove', x: pts[0][0], y: pts[0][1] });
       send({ type: 'mouseDown', x: pts[0][0], y: pts[0][1], button: 'left', clickCount: 1 });
