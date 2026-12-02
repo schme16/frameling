@@ -34,7 +34,7 @@ impl Files {
         }
         if let Some(mut a) = self.ask.take() {
             let mut cx = Cx { pal: &pal, look, icons: shell.icons_mut() };
-            match dialogs::ask_choice(ctx, &mut cx, &mut a, Qx { on, here: on && !sheet_open && !unsaved_open, q: &self.quill }) {
+            match dialogs::ask_choice(ctx, &mut cx, &mut a, Qx { on, here: on && !sheet_open && !unsaved_open, q: &self.quill }, self.choices.current_choice(crate::app::ask::sheet::BACKDROP_CHOICE).as_deref()) {
                 dialogs::AskOut::Open => self.ask = Some(a),
                 dialogs::AskOut::Closed => a.reply(None),
                 dialogs::AskOut::Answered(ans) => a.reply(Some(ans)),

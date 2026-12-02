@@ -1,0 +1,1 @@
+A pen press that starts with a reading of 0, before (left) and after (right), stepped one frame at a time: before, the second sample reads as a medium press and the dot flashes darker for two frames; after, it stays light all the way. Pressure to size and opacity on, stabilizer off.

@@ -240,6 +240,7 @@ pub fn bare_tip(kind: TipKind) -> BrushTip {
         kind,
         amount: None,
         grain: None,
+        grain_at: None,
         paper: None,
         dry: None,
         streak: None,
@@ -424,6 +425,9 @@ pub fn read_tip(raw: &Value) -> Option<BrushTip> {
         if let Some(s) = num(r.get("streak"), 0.0, 1.0) {
             tip.streak = Some(s);
         }
+        if let Some(a) = num(r.get("grainAt"), 1.0, 500.0) {
+            tip.grain_at = Some(a);
+        }
     }
     if kind == "stamp" {
         if let Some(s) = text(r.get("shape")).filter(|s| SHAPES.contains(s)) {
@@ -558,6 +562,14 @@ pub fn brush_for_line(b: &BrushSettings, seed: f64) -> BrushSettings {
     match &b.tip {
         Some(t) if uses_seed(&t.kind) && t.seed.is_none() => BrushSettings { tip: Some(with_seed(t, seed)), ..b.clone() },
         _ => b.clone(),
+    }
+}
+
+/// How much a dry tip's grain is scaled for this brush size: 1 at the size it was set at, so what a brush looks like at its own size never changes.
+pub fn grain_follow(size: f64, at: Option<f64>) -> f64 {
+    match at {
+        Some(a) if a > 0.0 && size > 0.0 => (size / a).clamp(0.25, 4.0),
+        _ => 1.0,
     }
 }
 

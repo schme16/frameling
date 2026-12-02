@@ -120,7 +120,7 @@ fn vector_line(mut used: Value, points: &[(f64, f64, f64)], page: (f64, f64), sc
         if let Some(t) = b.tip.as_ref() {
             let medium = fl_media::dry::medium_of(t.dry.as_ref().map(|d| d.as_str()).unwrap_or("")).unwrap_or(fl_media::dry::MEDIA[0]);
             let paper = t.paper.as_ref().and_then(|p| fl_dab::paper::PaperKind::parse(Some(&json!(p.as_str())))).unwrap_or(sheet);
-            let values = fl_media::tooth::tooth_values(&medium, t.grain.unwrap_or(1.0), PREVIEW_SEED, t.streak, paper);
+            let values = fl_media::tooth::tooth_values(&medium, (t.grain.unwrap_or(1.0) * fl_geom::tip::grain_follow(b.size, t.grain_at)).clamp(0.25, 8.0), PREVIEW_SEED, t.streak, paper);
             shape["effects"] = json!([{"id": "fx_sample", "kind": "tooth", "values": values}]);
         }
     }

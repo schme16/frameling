@@ -41,7 +41,7 @@ import { WheelStream, ZOOM_SPEED_SCALE, type ZoomSpeed } from './wheelStream';
 import { overlayMatrix, STAGE_TOOLS, toLayerSpace } from '../rig/pose';
 import { meaningOfPress } from '../tablet/buttons';
 import { penFields } from '../tablet/input';
-import { liftPointer, releaseWentMissing } from '../tablet/stream';
+import { liftPointer, releaseWentMissing, settlingZero, zeroPressSince } from '../tablet/stream';
 import { penTools } from '../tablet/tool';
 import { getPen, markPenSeen, PEN_TOOLS, type PenTool } from '../tablet/settings';
 import { PenFilter } from '../penmods/filter';
@@ -130,6 +130,8 @@ export class CanvasEngine {
   private penTime = 0;
   /** The open gesture's pen has reported real pressure: from then on a pressure of 0 means the tip has lifted. */
   private penPressed = false;
+  /** When a pen press that said 0 went down, while its real pressure is awaited (`settlingZero`). */
+  private zeroSince: number | null = null;
   /** Where a handle drag last was, for ending it when its release never came. */
   private grabPt: Pt | null = null;
   /** The pen's eraser end is the one hovering, so the eraser's ring shows. */
@@ -653,12 +655,12 @@ export class CanvasEngine {
     return toLayerSpace(doc, ui.activeLayerId, ui.frame, this.gesture?.kind === 'tool' ? this.gesture.tool.id : ui.tool, p);
   }
 
-  private toPointer(e: PointerEvent): ToolPointer {
+  private toPointer(e: PointerEvent, asPress = false): ToolPointer {
     const p = this.toLayerPoint(this.toDocPoint(e, true));
     return {
       x: p.x,
       y: p.y,
-      ...penFields(e, getPen().pen),
+      ...penFields(asPress ? { type: 'pointerdown', pointerType: e.pointerType, pressure: e.pressure, buttons: e.buttons, tiltX: e.tiltX, tiltY: e.tiltY, twist: e.twist } : e, getPen().pen),
       shift: e.shiftKey,
       alt: e.altKey,
       mod: e.ctrlKey || e.metaKey,
@@ -736,6 +738,7 @@ export class CanvasEngine {
     // Pressing on the canvas is the latest thing you picked, so Properties stops leading with the Clip settings.
     if (tl().clipLead !== null) setTl({ clipLead: null });
     this.penPressed = e.pointerType === 'pen' && e.pressure > 0;
+    this.zeroSince = zeroPressSince({ pointerType: e.pointerType, pressure: e.pressure, buttons: e.buttons, time: e.timeStamp });
     this.spaceTap.spoil();
     this.refreshBounds();
     const active = document.activeElement as HTMLElement | null;
@@ -913,7 +916,9 @@ export class CanvasEngine {
     const events = list.length ? list : [e];
     let ptr = this.lastPtr!;
     for (const ce of events) {
-      ptr = this.steady(this.toPointer(ce));
+      const z = settlingZero({ pointerType: ce.pointerType, pressure: ce.pressure, buttons: ce.buttons, time: ce.timeStamp }, this.zeroSince);
+      this.zeroSince = z.zeroSince;
+      ptr = this.steady(this.toPointer(ce, z.settling));
       g.tool.move?.(ptr, this.ctx);
     }
     this.lastPtr = ptr;

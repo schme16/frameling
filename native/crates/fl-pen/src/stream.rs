@@ -14,6 +14,9 @@ use crate::settings::PenSettings;
 use crate::stabilizer::Sample;
 use crate::tool::{ToolGuess, ToolLike};
 
+/// How long after a press that said 0 a move that still says 0 counts as the lightest touch (ms), before it is a pen without pressure.
+pub const SETTLE_MS: f64 = 80.0;
+
 /// What a tool is told about a point (`ToolPointer`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ToolPointer {
@@ -188,6 +191,9 @@ pub struct PenStream {
     filter: Option<PenFilter>,
     last: Option<ToolPointer>,
     pen_pressed: bool,
+    /// When a pen press that said 0 went down (ms), until a real pressure arrives or the settling time is up: under X11 the press
+    /// carries no pressure and the reading comes a few ms later, and a move in between that still says 0 is not "no pressure".
+    zero_since: Option<f64>,
     /// An Alt press is being made again as a plain one.
     replaying: bool,
 }
@@ -195,7 +201,7 @@ pub struct PenStream {
 impl PenStream {
     /// `guess_eraser`: work out the eraser end from the device when no eraser bit comes (X11).
     pub fn new(guess_eraser: bool) -> PenStream {
-        PenStream { guess: ToolGuess::new(guess_eraser), gesture: None, filter: None, last: None, pen_pressed: false, replaying: false }
+        PenStream { guess: ToolGuess::new(guess_eraser), gesture: None, filter: None, last: None, pen_pressed: false, zero_since: None, replaying: false }
     }
 
     pub fn set_guess(&mut self, on: bool) {
@@ -252,6 +258,7 @@ impl PenStream {
             return;
         }
         self.pen_pressed = pen && e.pressure > 0.0;
+        self.zero_since = (pen && e.pressure == 0.0 && e.buttons != 0).then_some(e.time);
         // A pen's presses are read through its settings: the eraser end, and what each barrel button does.
         let meaning = pen.then(|| meaning_of_press(&e.press_like(), &cx.pen.pen.buttons(), self.guess.is_eraser(&e.tool_like()), &PenHost { user_swap: cx.pen.pen.swap_buttons, ..cx.host }));
         let button = meaning.map_or(e.button, |m| m.button as i32);
@@ -338,7 +345,12 @@ impl PenStream {
         let list: Vec<&PointerEvent> = if e.coalesced.is_empty() { vec![e] } else { e.coalesced.iter().collect() };
         let mut ptr = self.last.unwrap_or_else(|| e.to_pointer(cx.pen, false));
         for ce in list {
-            ptr = self.steady(ce.to_pointer(cx.pen, false));
+            // A move that still says 0 just after a press that said 0 is the same lightest touch, not a pen with no pressure.
+            let settling = ce.pointer_type == PointerType::Pen && ce.buttons != 0 && ce.pressure == 0.0 && self.zero_since.is_some_and(|t| ce.time - t < SETTLE_MS);
+            if ce.pressure > 0.0 {
+                self.zero_since = None;
+            }
+            ptr = self.steady(ce.to_pointer(cx.pen, settling));
             out.push(Out::Move { ptr, catch_up: false });
         }
         self.last = Some(ptr);

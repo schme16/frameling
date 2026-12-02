@@ -25,7 +25,8 @@ describe('paint brush pictures', () => {
         thumbFor(b, kind, 120, 40, 1, '#222');
         expect(drawShapeFx).toHaveBeenCalledTimes(1);
         const shape = vi.mocked(drawShapeFx).mock.calls[0][1] as { brush: { tip: unknown }; effects?: { kind: string; values: unknown }[] };
-        expect(shape.brush.tip).toEqual(b.tip);
+        // The picture's brush is smaller than the real one, so what its grain follows is scaled to match (see thumbBrush).
+        expect({ ...(shape.brush.tip as object), grainAt: undefined }).toEqual({ ...(b.tip as object), grainAt: undefined });
         const real = toothEffects(b, PREVIEW_SEED);
         if (real) expect(shape.effects?.[0].values).toEqual(real[0].values);
         else expect(shape.effects).toBeUndefined();

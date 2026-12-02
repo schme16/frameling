@@ -32,7 +32,7 @@ import { flowFactor, opacityFactor, pressureSize, sizeFactor, tiltSize, vectorDy
 import { penFields } from '../../src/tablet/input';
 import { DEFAULT_PEN, PEN_TOOLS, cleanPen, penStore, stabilizerFor, type PenTool } from '../../src/tablet/settings';
 import { Stabilizer, type Sample } from '../../src/tablet/stabilizer';
-import { liftPointer, releaseWentMissing } from '../../src/tablet/stream';
+import { liftPointer, releaseWentMissing, settlingZero, zeroPressSince } from '../../src/tablet/stream';
 import { altitudeOf, azimuthOf, leanOf } from '../../src/tablet/tilt';
 import { ToolGuess } from '../../src/tablet/tool';
 import { PenTracker } from '../../src/tablet/touch';
@@ -473,6 +473,7 @@ function runStream(cfg: StreamCfg, events: Ev[]) {
   let filter: PenFilter | null = null;
   let last: ToolPointer | null = null;
   let penPressed = false;
+  let zeroSince: number | null = null;
   const toPtr = (e: Omit<Ev, 'type' | 'coalesced'> & { type?: string }, type: string): ToolPointer => ({
     x: e.x,
     y: e.y,
@@ -516,6 +517,7 @@ function runStream(cfg: StreamCfg, events: Ev[]) {
         continue;
       }
       penPressed = e.pointerType === 'pen' && e.pressure > 0;
+      zeroSince = zeroPressSince(e);
       const meaning = e.pointerType === 'pen' ? meaningOfPress(e, pen.pen, { eraser: guess.isEraser(e) }) : null;
       const button = meaning ? meaning.button : e.button;
       const penEraser = !!meaning?.eraser;
@@ -573,7 +575,9 @@ function runStream(cfg: StreamCfg, events: Ev[]) {
       const list = e.coalesced && e.coalesced.length ? e.coalesced : [e];
       let ptr: ToolPointer = last!;
       for (const ce of list) {
-        ptr = steady(toPtr(ce, 'pointermove'));
+        const z = settlingZero(ce, zeroSince);
+        zeroSince = z.zeroSince;
+        ptr = steady(toPtr(ce, z.settling ? 'pointerdown' : 'pointermove'));
         out.push({ call: 'move', ptr });
       }
       last = ptr;

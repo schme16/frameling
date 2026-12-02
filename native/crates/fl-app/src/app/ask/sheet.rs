@@ -17,6 +17,19 @@ pub const WIDTH: f32 = 420.0;
 const SIDE: f32 = 20.0;
 const HEAD_H: f32 = 55.0;
 
+/// The remembered answer to what a press beside a dialog does (`ui.backdropClick`), shared with today's.
+pub const BACKDROP_CHOICE: &str = "ui.backdropClick";
+
+/// How far outside a dialog a press still counts as a near miss, in points (`NEAR_MISS`).
+pub const NEAR_MISS: f32 = 24.0;
+
+/// Whether a press on the dim wash closes the dialog: not when it just missed the box (the ring of dead space round it), and
+/// otherwise only when the answer is "close". No answer yet counts as the default, which leaves it open.
+pub fn backdrop_closes(press: Option<egui::Pos2>, dialog: Rect, mode: Option<&str>) -> bool {
+    let Some(p) = press else { return false };
+    !dialog.expand(NEAR_MISS).contains(p) && mode == Some("close")
+}
+
 /// Blends `a` over `b`: `color-mix(in srgb, a t%, b)`.
 pub fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 * t + y as f32 * (1.0 - t)).round() as u8;
@@ -128,12 +141,14 @@ pub fn show(ctx: &Context, q: &Queue, choices: &Choices, pal: &Palette, look: Lo
         picked = Some((to, false));
     }
 
-    // The dim wash behind: a press on it closes the sheet without an answer.
+    // The dim wash behind: a press near the box does nothing, and one well clear of it closes the sheet without an answer only if
+    // "Pressing beside a dialog" is on Close (today's `pressedBackdrop`). It never asks from here: a question inside a question.
+    let mode = choices.current_choice(BACKDROP_CHOICE);
     Area::new(id.with("wash")).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let r = ui.allocate_rect(screen, Sense::click());
         crate::app::shell::frost::paint(ctx, ui.painter(), screen);
         ui.painter().rect_filled(screen, 0.0, pal.backdrop());
-        if r.clicked() {
+        if r.clicked() && backdrop_closes(r.interact_pointer_pos(), rect, mode.as_deref()) {
             close = true;
         }
     });
@@ -284,4 +299,21 @@ pub fn show(ctx: &Context, q: &Queue, choices: &Choices, pal: &Palette, look: Lo
         q.finish(None);
     }
     ctx.request_repaint();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_press_beside_a_dialog_closes_it_only_when_that_is_the_answer_and_it_is_not_a_near_miss() {
+        let d = Rect::from_min_size(pos2(100.0, 100.0), vec2(400.0, 300.0));
+        let far = Some(pos2(20.0, 20.0));
+        let near = Some(pos2(100.0 - 10.0, 250.0));
+        assert!(backdrop_closes(far, d, Some("close")));
+        assert!(!backdrop_closes(far, d, Some("stay")));
+        assert!(!backdrop_closes(far, d, None), "no answer is the default, which stays");
+        assert!(!backdrop_closes(near, d, Some("close")), "a near miss does nothing");
+        assert!(!backdrop_closes(None, d, Some("close")));
+    }
 }

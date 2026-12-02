@@ -850,6 +850,11 @@ impl Library {
             Some(k) => {
                 let tk = <fl_format::types::TipKind as std::str::FromStr>::from_str(k).unwrap_or_else(|e| match e {});
                 b["tip"] = serde_json::to_value(fl_geom::tip::default_tip(&tk)).unwrap_or(Value::Null);
+                // A stick on paper keeps its grain in proportion to the brush: it is as written at the size it was picked at.
+                if b["tip"].get("dry").is_some() {
+                    let size = b["size"].as_f64();
+                    b["tip"]["grainAt"] = size.map_or(Value::Null, |s| json!(s));
+                }
             }
         }
         self.set_ui_brush(&b);

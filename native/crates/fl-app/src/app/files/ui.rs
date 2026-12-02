@@ -9,14 +9,26 @@ use std::sync::Arc;
 
 /// The dim wash behind a window. True when it was pressed.
 pub fn backdrop(ctx: &Context, pal: &Palette, id: &str) -> bool {
+    backdrop_press(ctx, pal, id).is_some()
+}
+
+/// The dim wash behind a window, and where it was pressed (None when it was not).
+pub fn backdrop_press(ctx: &Context, pal: &Palette, id: &str) -> Option<egui::Pos2> {
     let screen = ctx.content_rect();
-    let mut hit = false;
+    let mut hit = None;
     Area::new(Id::unique(("files-backdrop", id))).order(Order::Foreground).fixed_pos(screen.min).show(ctx, |ui| {
         let r = ui.allocate_rect(screen, Sense::click());
         ui.painter().rect_filled(screen, 0.0, pal.backdrop());
-        hit = r.clicked();
+        if r.clicked() {
+            hit = r.interact_pointer_pos().or(Some(pos2(-1.0e6, -1.0e6)));
+        }
     });
     hit
+}
+
+/// Where the window called `id` sat last frame, for telling a press beside it from one well away from it.
+pub fn last_window_rect(ctx: &Context, id: &str) -> Option<Rect> {
+    ctx.data(|d| d.get_temp(Id::unique(("files-window-rect", id))))
 }
 
 /// A window in the middle of the screen: the panel colour, a line round it, a shadow. `width` is the room inside, `max_h` how tall
@@ -46,6 +58,7 @@ pub fn window<R>(ctx: &Context, cx: &mut Cx, id: &str, width: f32, pop: bool, ad
         });
         ui.allocate_rect(child.min_rect(), Sense::hover());
     });
+    ctx.data_mut(|d| d.insert_temp(Id::unique(("files-window-rect", id)), resp.response.rect));
     let h = resp.response.rect.height();
     if (h - last).abs() > 0.5 {
         ctx.data_mut(|d| d.insert_temp(key, h));

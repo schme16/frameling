@@ -2,7 +2,7 @@
 //! words for them and for the Recolour window's palette and the tablet's buttons. Each is a command with a help topic (the palette, the
 //! menus and F1 find them like any other), and the ones that have two reasonable answers have a remembered choice.
 
-use fl_doc::choices::ChoiceDef;
+use fl_doc::choices::{ChoiceDef, ChoiceOption};
 use fl_doc::registry::{Command, HelpTopic, PanelDef, Registry, Tool};
 use serde_json::json;
 
@@ -26,7 +26,19 @@ pub fn icons() -> Vec<(&'static str, String)> {
 
 /// The remembered answers only the native app asks.
 pub fn choices() -> Vec<ChoiceDef> {
-    vec![crate::app::timers::next_choice()]
+    vec![crate::app::timers::next_choice(), backdrop_choice()]
+}
+
+/// What a press on the dim area beside a dialog does (`ui.backdropClick`, `src/ui/backdropClick.ts`). Closing the question leaves things open.
+fn backdrop_choice() -> ChoiceDef {
+    let mut close = ChoiceOption::new("close", "Yes, close it");
+    close.detail = Some("A press beside a dialog puts it away, the way it works in a lot of apps.".into());
+    let mut stay = ChoiceOption::new("stay", "No, leave it open");
+    stay.detail = Some("Only Escape and the close button close a dialog, so a stray press never costs you anything.".into());
+    let mut d = ChoiceDef::new(crate::app::ask::sheet::BACKDROP_CHOICE, "Pressing beside a dialog", "Should pressing the dim area beside a dialog close it?", vec![close, stay], "stay", "Dialogs");
+    d.dismiss = Some("stay".into());
+    d.help = Some("behaviour#dialogs".into());
+    d
 }
 
 fn command(id: &str, label: &str, category: &str, description: &str, help: &str, keywords: &[&str], keys: &[&str]) -> Command {

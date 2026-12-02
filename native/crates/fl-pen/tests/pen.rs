@@ -490,3 +490,27 @@ fn a_tool_that_keeps_alt_for_itself_draws_at_once() {
     let outs = alt_run("rectangle", AltUse::Tool, 1.0, &[alt_event(Kind::Down, 10.0, 10.0, true), alt_event(Kind::Move, 30.0, 30.0, true), alt_event(Kind::Up, 30.0, 30.0, true)]);
     assert_eq!(calls(&outs), ["down rectangle alt=true", "move", "up rectangle"]);
 }
+
+fn pen_event(kind: Kind, pressure: f64, time: f64) -> PointerEvent {
+    PointerEvent { kind, pointer_type: PointerType::Pen, button: 0, buttons: if kind == Kind::Up { 0 } else { 1 }, pressure, x: 10.0, y: 10.0, time, tilt_x: None, tilt_y: None, twist: None, device_id: None, shift: false, alt: false, modifier: false, coalesced: Vec::new() }
+}
+
+fn told(outs: &[Out]) -> Vec<f64> {
+    outs.iter().filter_map(|o| match o { Out::Down { ptr, .. } | Out::Move { ptr, .. } => Some(ptr.pressure), _ => None }).collect()
+}
+
+#[test]
+fn a_press_that_says_zero_and_a_move_right_after_that_still_says_zero_are_both_the_lightest_touch() {
+    let pen = PenSettings::default();
+    let cx = Context { pen: &pen, host: PenHost::default(), tool: "brush", zoom: 1.0, effect: None, hover_drag: false, paint_wells: false, hand: false, phases: [0.1, 0.2, 0.3, 0.4], alt_press: AltUse::Tool };
+    // Within the settling time: the 0 is "not arrived yet".
+    let mut s = PenStream::new(false);
+    let outs: Vec<Out> = [pen_event(Kind::Down, 0.0, 1000.0), pen_event(Kind::Move, 0.0, 1010.0), pen_event(Kind::Move, 0.3, 1020.0)].iter().flat_map(|e| s.event(e, &cx)).collect();
+    let p = told(&outs);
+    assert_eq!(p.len(), 3);
+    assert!((p[0] - TOUCH_DOWN_PRESSURE).abs() < 1e-9 && (p[1] - TOUCH_DOWN_PRESSURE).abs() < 1e-9, "{p:?}");
+    // Long after the press a 0 is a pen with no pressure at all: a medium touch.
+    let mut s = PenStream::new(false);
+    let outs: Vec<Out> = [pen_event(Kind::Down, 0.0, 1000.0), pen_event(Kind::Move, 0.0, 1000.0 + SETTLE_MS + 5.0)].iter().flat_map(|e| s.event(e, &cx)).collect();
+    assert!((told(&outs)[1] - 0.5).abs() < 1e-9);
+}
