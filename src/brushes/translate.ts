@@ -43,7 +43,7 @@ export function toPixel(b: BrushSettings): PixelSpec {
   // A stick on paper is the pixel side's own dry medium.
   if (t && (t.kind === 'chalk' || t.kind === 'charcoal') && t.dry) {
     const m = mediumInfo(t.dry);
-    return { kind: 'dry', medium: t.dry, ...(t.paper && isPaper(t.paper) ? { paper: t.paper } : {}), size: Math.round(clamp(b.size, 1, 300)), hardness: m.hardness, press: clamp(b.thinning > 0 ? Math.max(m.press, 0.4 + b.thinning * 0.6) : m.press, 0.05, 1) };
+    return { kind: 'dry', medium: t.dry, ...(t.paper && isPaper(t.paper) ? { paper: t.paper } : {}), size: Math.round(clamp(b.size, 1, 300)), hardness: m.hardness, press: clamp(b.thinning > 0 ? Math.max(m.press, 0.4 + b.thinning * 0.6) : m.press, 0.05, 1), grainAt: t.grainAt ?? Math.round(clamp(b.size, 1, 300)) };
   }
   const taper = b.taperStart > 0 || b.taperEnd > 0 ? { start: b.taperStart, end: b.taperEnd } : undefined;
   const lighter = b.thinning < 0;
@@ -165,7 +165,7 @@ export function pictureOutlines(p: PixelStamp, maxRuns = 160): number[][] | null
 export function toVector(s: PixelSpec): BrushSettings {
   if (s.kind === 'dry') {
     const kind = CHARCOAL.includes(s.medium) ? 'charcoal' : 'chalk';
-    const tip: BrushTip = { kind, amount: kind === 'charcoal' ? 0.4 : 0.35, grain: 1, dry: s.medium, ...(s.paper ? { paper: s.paper } : {}) };
+    const tip: BrushTip = { kind, amount: kind === 'charcoal' ? 0.4 : 0.35, grain: 1, dry: s.medium, ...(s.paper ? { paper: s.paper } : {}), ...(s.grainAt ? { grainAt: s.grainAt } : {}) };
     return { ...DEFAULT_BRUSH, size: s.size, thinning: r2(clamp(s.press * 0.5, 0, 1)), smoothing: 0.4, streamline: 0.4, tip };
   }
   if (s.kind === 'soft') return { ...DEFAULT_BRUSH, size: s.size, thinning: 0, smoothing: 0.5, streamline: 0.5 };

@@ -1136,6 +1136,7 @@ impl App {
         crate::app::prefs::settings_file::frame(&mut self.shell, ctx);
         // The workspaces the Workspaces page lists, and what it asked to do with them.
         crate::app::prefs::workspaces_page::sync(&mut self.shell.ws_link, &self.dock.model.borrow());
+        self.shell.ws_link.chrome = self.shell.prefs.float_chrome.id().to_string();
         let mut link = std::mem::take(&mut self.shell.ws_link);
         crate::app::prefs::workspaces_page::frame(&mut self.shell, &self.dock.model, &mut link, ctx);
         self.shell.ws_link = link;

@@ -94,6 +94,15 @@ pub fn add(reg: &Registry) {
         &["quill", "trick", "tricks", "hedgehog", "show", "perform", "bow", "hop", "pet", "fetch", "play dead"],
         &[],
     ));
+    reg.register_command(command(
+        "view.makeTheme",
+        "Make my own theme",
+        "View",
+        "Copy the theme you are using and open the theme editor, so you can change its colours. The built-in themes stay as they were.",
+        "make-your-own-theme",
+        &["theme", "colours", "colors", "customise", "customize", "palette", "design", "create", "new theme", "edit theme"],
+        &[],
+    ));
     reg.register_command(command("view.panel.timers", "Timers", "View", "Show or hide the Timers panel.", "timers", &["panel", "window", "show", "hide", "timer", "pomodoro", "stopwatch"], &[]));
     reg.register_panel(PanelDef::from_json(&json!({"id": "timers", "title": "Timers", "icon": "timer", "zone": "right", "order": 92, "startsAway": true, "help": "timers"})).expect("a panel"));
     reg.register_command(command("tools.jumble", "Jumble", "Tools", "Switch to the jumble tool.", "tool-jumble", &["tool", "shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise"], &["Alt+Shift+J"]));
@@ -253,7 +262,7 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1, "eight timer commands, the panel, the tool, the tablet page, the trick and the tool bar");
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1, "eight timer commands, the panel, the tool, the tablet page, the trick, the tool bar and making a theme");
         assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 6, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
@@ -271,6 +280,15 @@ mod tests {
             let t = reg.get_help(&topic).unwrap_or_else(|| panic!("{id}: no topic {topic}"));
             assert!(!reg.help_body(&t).is_empty());
         }
+    }
+
+    #[test]
+    fn making_a_theme_points_at_the_help_that_is_today_s() {
+        // The topic is one of today's, so it is in the whole catalogue (this registry only holds what is added).
+        let (base, _) = crate::app::shell::data::load_catalogue();
+        let reg = registry();
+        let topic = reg.get_command("view.makeTheme").and_then(|c| c.help.clone()).expect("a help topic");
+        assert!(base.get_help(&topic).is_some(), "{topic}");
     }
 
     #[test]

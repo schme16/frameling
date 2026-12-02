@@ -1,7 +1,7 @@
 // How much pigment a pixel takes: light pressure catches only the high points, hard pressure fills the pits, a second pass
 // takes hold where the first only touched the peaks, and each medium behaves like itself.
 import { describe, expect, it } from 'vitest';
-import { deposit, isMedium, MEDIA, mediumInfo, pigmentAt, pitDepth, streakAt, type Medium } from '../../src/dry/maths';
+import { deposit, grainScale, isMedium, MEDIA, mediumInfo, pigmentAt, pitDepth, streakAt, type Medium } from '../../src/dry/maths';
 import { paperTile, TILE, type PaperKind } from '../../src/dry/paper';
 
 const PEAK = 0.95;
@@ -155,3 +155,21 @@ describe('the stick streaks', () => {
 });
 
 void TILE;
+
+describe('how much a stick\'s grain is scaled', () => {
+  it('is one at the width it was set at, so a brush looks the same at its own size', () => {
+    for (const m of MEDIA) expect(grainScale(m.size, m.size)).toBe(1);
+  });
+
+  it('grows and shrinks with the width from there, within limits', () => {
+    expect(grainScale(26, 13)).toBe(2);
+    expect(grainScale(6.5, 13)).toBe(0.5);
+    expect(grainScale(80, 5)).toBe(4);
+    expect(grainScale(1, 80)).toBe(0.25);
+  });
+
+  it('stays one when it was never set, or there is no width', () => {
+    expect(grainScale(20, undefined)).toBe(1);
+    expect(grainScale(0, 10)).toBe(1);
+  });
+});

@@ -698,7 +698,7 @@ impl TilesetPanel {
                     let inner = row.shrink(4.0);
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::left_to_right(egui::Align::Center)));
                     child.spacing_mut().item_spacing.x = 4.0;
-                    let field = controls::ColourField { id: Id::unique(("tz-tcol", id)), label: &format!("{} colour", s(t, "name").unwrap_or("")), value: &colour, alpha: false, why: "A terrain colour only marks the terrain in the editor, so it is always solid. It never reaches your drawing.", size: 24.0, ring: false };
+                    let field = controls::ColourField { id: Id::unique(("tz-tcol", id)), label: &format!("{} colour", s(t, "name").unwrap_or("")), value: &colour, alpha: false, why: "A terrain colour only marks the terrain in the editor, so it is always solid. It never reaches your drawing.", size: 24.0, ring: false, square: false, edge: 1.0 };
                     let out = controls::colour_field(&mut child, sk, &field);
                     // Every step of a drag shows at once (one Undo step for the drag); letting go settles on the last colour.
                     if let Some(c) = out.changed {

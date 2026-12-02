@@ -11,6 +11,11 @@ export interface DryOptions {
   hardness: number;
   /** 0.05 to 1. How hard you press, for a mouse; with a pen, the pen's pressure scales it. */
   press: number;
+  /**
+   * The width the paper's grain is as it comes (a stick's grain grows and shrinks with its width from here, as chalk's does on a
+   * vector line). Left out, it is the medium's own width.
+   */
+  grainAt?: number;
 }
 
 export interface DrySettings {
@@ -37,7 +42,8 @@ export function cleanDry(raw: unknown): DrySettings {
   for (const id of MEDIUM_IDS) {
     const d = base[id];
     const s = r.tools?.[id] ?? {};
-    tools[id] = { size: Math.round(num(s.size, SIZE_RANGE.min, SIZE_RANGE.max, d.size)), hardness: num(s.hardness, 0, 1, d.hardness), press: num(s.press, PRESS_RANGE.min, PRESS_RANGE.max, d.press) };
+    const at = typeof s.grainAt === 'number' && Number.isFinite(s.grainAt) ? Math.min(500, Math.max(1, s.grainAt)) : undefined;
+    tools[id] = { size: Math.round(num(s.size, SIZE_RANGE.min, SIZE_RANGE.max, d.size)), hardness: num(s.hardness, 0, 1, d.hardness), press: num(s.press, PRESS_RANGE.min, PRESS_RANGE.max, d.press), ...(at !== undefined ? { grainAt: at } : {}) };
   }
   return { medium: isMedium(r.medium) ? r.medium : DEFAULT_DRY.medium, paper: isPaper(r.paper) ? r.paper : DEFAULT_DRY.paper, tools };
 }

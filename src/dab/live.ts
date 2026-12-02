@@ -7,6 +7,7 @@ import { store } from '../core/store';
 import { PAPER_SAVED_CHOICE } from '../dry/choices';
 import type { PaperKind } from '../dry/paper';
 import { savedPaperDiffers, sheetAfterUsing } from '../dry/sheet';
+import { mediumInfo } from '../dry/maths';
 import { setDryTool, setMedium, setPaper, getDry, subscribeDry } from '../dry/settings';
 import { getSoft, setSoftTool, subscribeSoft } from '../soft/settings';
 import { pickTool } from '../tools/pick';
@@ -39,7 +40,7 @@ export function currentSpec(tool: string = liveBrushTool()): PixelSpec | null {
   if (tool === DRY_TOOL_ID) {
     const d = getDry();
     const o = d.tools[d.medium];
-    return { kind: 'dry', medium: d.medium, paper: d.paper, size: o.size, hardness: o.hardness, press: o.press };
+    return { kind: 'dry', medium: d.medium, paper: d.paper, size: o.size, hardness: o.hardness, press: o.press, grainAt: o.grainAt ?? mediumInfo(d.medium).size };
   }
   if ((SOFT_KINDS as string[]).includes(tool)) {
     const k = tool as (typeof SOFT_KINDS)[number];
@@ -88,6 +89,7 @@ export function putSpec(spec: PixelSpec): void {
   else if (spec.kind === 'soft') setSoftTool(spec.tool, { size: spec.size, hardness: spec.hardness, flow: spec.flow });
   else {
     setMedium(spec.medium);
-    setDryTool(spec.medium, { size: spec.size, hardness: spec.hardness, press: spec.press });
+    // A brush saved before the grain followed the width keeps the grain it had at the width it has.
+    setDryTool(spec.medium, { size: spec.size, hardness: spec.hardness, press: spec.press, grainAt: spec.grainAt ?? spec.size });
   }
 }

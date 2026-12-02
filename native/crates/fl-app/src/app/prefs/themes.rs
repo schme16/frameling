@@ -1,6 +1,6 @@
 //! Preferences > Themes (`ThemesPage.tsx`): a big picture of the two themes you use, the mode, and every theme in one grid, each drawn as
-//! a small picture of the app in its colours. Press one for a menu: use it by day, at night or for both. Making, importing and editing
-//! themes arrive with the theme editor; until then those buttons are greyed.
+//! a small picture of the app in its colours. Press one for a menu: use it by day, at night or for both, change it (yours) or make a
+//! copy to change. At the foot, make your own, import a theme file, and how to. Changing one opens the editor (`theme_editor.rs`).
 
 use egui::{Color32, Id, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
@@ -12,6 +12,7 @@ use crate::app::shell::widgets::{layout, layout_fit};
 
 use super::page::PageCx;
 use super::theme_art::{self, SPLOTCH};
+use super::theme_editor::{self, Editor};
 use super::widgets::{Btn, Change, Control, Opt, RowShape, btn_size, button, cr};
 
 /// The grid fits as many columns as it can of at least this wide, with this gap (`repeat(auto-fill, minmax(140px, 1fr))`).
@@ -23,6 +24,38 @@ const CARD_PAD: f32 = 6.0;
 const NAME_GAP: f32 = 6.0;
 const LINE_H: f32 = 18.0;
 const TICK: f32 = 18.0;
+
+/// What the page remembers: the theme open in the editor, if one is.
+#[derive(Default)]
+pub struct State {
+    ed: Option<Editor>,
+    /// Hold to peek is down: the window steps out of the way so the whole app shows.
+    pub peek: bool,
+}
+
+impl State {
+    /// The theme being made, which the whole app shows while the window is open on it.
+    pub fn editing(&self) -> Option<&str> {
+        self.ed.as_ref().map(|e| e.id.as_str())
+    }
+
+    pub fn stop(&mut self) {
+        self.ed = None;
+        self.peek = false;
+    }
+
+    /// Opens a theme just made in the editor (the Make my own theme command).
+    pub fn open_editor(&mut self, made: &crate::app::shell::theme_model::model::Made) {
+        self.ed = Some(Editor::new(&made.id, made));
+    }
+
+    /// Opens a theme in the editor (for a command or a harness).
+    pub fn edit(&mut self, themes: &Themes, p: &Prefs, id: &str) {
+        if let Some((m, _)) = theme_editor::made_of(themes, p, id) {
+            self.ed = Some(Editor::new(id, &m));
+        }
+    }
+}
 
 /// What picking a theme for a slot does to the preferences.
 pub fn pick(p: &mut Prefs, mode: Mode, id: &str) {
@@ -154,7 +187,7 @@ struct OpenMenu {
     focus: Option<usize>,
 }
 
-fn gallery(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, out: &mut super::general::PageOut) {
+fn gallery(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, st: &mut State, out: &mut super::general::PageOut) {
     let pal = pc.cx.pal.clone();
     let look = pc.cx.look;
     let m = look.metrics();
@@ -174,7 +207,7 @@ fn gallery(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, out: &mut super::gen
 
     let (n, col_w) = columns(width);
     let inner_w = col_w - 2.0 * (CARD_BORDER + CARD_PAD);
-    let list = &themes.list;
+    let list: Vec<&Theme> = themes.list.iter().chain(themes.custom.iter()).collect();
     // Each row of cards is as tall as its tallest, which is the one whose name wraps most.
     let lines_of = |t: &Theme, chosen: bool| {
         let room = inner_w - 4.0 - if chosen { TICK + 6.0 } else { 0.0 };
@@ -190,7 +223,7 @@ fn gallery(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, out: &mut super::gen
     let mut y = area.top();
     for (r, h) in heights.iter().enumerate() {
         for c in 0..n {
-            let Some(t) = list.get(r * n + c) else { break };
+            let Some(t) = list.get(r * n + c).copied() else { break };
             // The browser snaps a box's edges to whole pixels when it paints it.
             let (x0, x1) = (area.left() + c as f32 * (col_w + GAP), area.left() + c as f32 * (col_w + GAP) + col_w);
             let rect = Rect::from_min_max(pos2(x0.round(), y.round()), pos2(x1.round(), (y + h).round()));
@@ -203,16 +236,20 @@ fn gallery(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, out: &mut super::gen
     let _ = m;
     if let Some(open) = menu.take() {
         let Some(t) = themes.get(&open.theme) else { return };
-        let rows = vec![
+        let yours = !themes.is_built_in(&open.theme);
+        let mut rows = vec![
             Node::Heading(t.name.clone()),
             Node::Command { id: "day".into(), label: "Use it by day".into(), caps: vec![], enabled: true, checked: false, why: None },
             Node::Command { id: "night".into(), label: "Use it at night".into(), caps: vec![], enabled: true, checked: false, why: None },
             Node::Command { id: "both".into(), label: "Use it for both".into(), caps: vec![], enabled: true, checked: false, why: None },
             Node::Separator,
-            Node::Command { id: "copy".into(), label: "Make a copy to change (duplicate)".into(), caps: vec![], enabled: false, checked: false, why: Some("Arrives with the theme editor.".into()) },
         ];
-        let mut st = menu_ui::State { open: Some(0), focus: open.focus, ..Default::default() };
-        let res = menu_ui::dropdown(pc.ui.ctx(), &mut st, open.anchor, &rows, pc.cx.pal, look, pc.cx.icons, &[open.anchor]);
+        if yours {
+            rows.push(Node::Command { id: "edit".into(), label: "Edit this theme".into(), caps: vec![], enabled: true, checked: false, why: None });
+        }
+        rows.push(Node::Command { id: "copy".into(), label: "Make a copy to change (duplicate)".into(), caps: vec![], enabled: true, checked: false, why: None });
+        let mut ms = menu_ui::State { open: Some(0), focus: open.focus, ..Default::default() };
+        let res = menu_ui::dropdown(pc.ui.ctx(), &mut ms, open.anchor, &rows, pc.cx.pal, look, pc.cx.icons, &[open.anchor]);
         match res.run.as_deref() {
             Some("day") => pick(p, Mode::Light, &open.theme),
             Some("night") => pick(p, Mode::Dark, &open.theme),
@@ -220,11 +257,13 @@ fn gallery(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, out: &mut super::gen
                 pick(p, Mode::Light, &open.theme);
                 pick(p, Mode::Dark, &open.theme);
             }
+            Some("edit") => st.edit(themes, p, &open.theme),
+            Some("copy") => copy_and_edit(themes, p, st, &open.theme, out),
             _ => {}
         }
         out.changed |= res.run.is_some();
-        if res.run.is_none() && st.open.is_some() {
-            menu = Some(OpenMenu { focus: st.focus, ..open });
+        if res.run.is_none() && ms.open.is_some() {
+            menu = Some(OpenMenu { focus: ms.focus, ..open });
         }
     }
     pc.ui.ctx().data_mut(|d| match &menu {
@@ -235,8 +274,19 @@ fn gallery(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, out: &mut super::gen
     });
 }
 
-/// The three buttons at the foot of the page, greyed until the theme editor arrives.
-fn footer(pc: &mut PageCx) {
+/// Makes a copy of a theme, switches it on and opens it in the editor.
+fn copy_and_edit(themes: &Themes, p: &mut Prefs, st: &mut State, source: &str, out: &mut super::general::PageOut) {
+    match theme_editor::make_copy(themes, p, source) {
+        Ok(copy) => {
+            st.ed = Some(Editor::new(&copy.id, &copy));
+            out.changed = true;
+        }
+        Err(e) => out.say = Some(e),
+    }
+}
+
+/// The three buttons at the foot of the page: make your own, import a theme file, and how to.
+fn footer(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, st: &mut State, mode: Mode, out: &mut super::general::PageOut) {
     let pal = pc.cx.pal;
     let m = pc.cx.look.metrics();
     let width = pc.ui.available_width();
@@ -253,28 +303,54 @@ fn footer(pc: &mut PageCx) {
         if i < 2 {
             pc.mark(said, r);
         }
-        button(pc.ui, pc.cx, pc.salt.with(("theme-foot", i)), r, b, false);
+        if button(pc.ui, pc.cx, pc.salt.with(("theme-foot", i)), r, b, true) {
+            match i {
+                0 => {
+                    // A copy of the theme you are using now.
+                    let id = if mode == Mode::Dark { p.dark_theme.clone() } else { p.light_theme.clone() };
+                    copy_and_edit(themes, p, st, &id, out);
+                }
+                1 => {
+                    if let Some((say, ok)) = theme_editor::import_file(themes, p) {
+                        out.say = Some(say);
+                        out.changed |= ok;
+                    }
+                }
+                _ => out.help = Some("make-your-own-theme".into()),
+            }
+        }
         x += sz.x + 8.0;
     }
 }
 
-pub fn show(pc: &mut PageCx, themes: &Themes, p: &mut Prefs) -> super::general::PageOut {
+pub fn show(pc: &mut PageCx, themes: &Themes, p: &mut Prefs, st: &mut State, mode: Mode) -> super::general::PageOut {
     let mut out = super::general::PageOut::default();
+    // The editor, when a theme is open in it.
+    if let Some(mut ed) = st.ed.take() {
+        let e = ed.show(pc, themes, p);
+        out.changed |= e.changed;
+        out.say = e.say;
+        st.peek = e.peek;
+        if let Some(id) = e.open {
+            if let Some((m, _)) = theme_editor::made_of(themes, p, &id) {
+                st.ed = Some(Editor::new(&id, &m));
+            }
+        } else if !e.done {
+            st.ed = Some(ed);
+        }
+        return out;
+    }
     pc.title("Themes");
     hero(pc, themes, p);
     pc.ui.add_space(16.0);
-    let mode = Control::Seg { options: vec![Opt::new("system", "System").icon("settings"), Opt::new("dark", "Dark").icon("moon"), Opt::new("light", "Light").icon("sun")], value: match p.theme { ModePref::System => "system", ModePref::Dark => "dark", ModePref::Light => "light" }.into() };
+    let mode_ctl = Control::Seg { options: vec![Opt::new("system", "System").icon("settings"), Opt::new("dark", "Dark").icon("moon"), Opt::new("light", "Light").icon("sun")], value: match p.theme { ModePref::System => "system", ModePref::Dark => "dark", ModePref::Light => "light" }.into() };
     let shape = RowShape { pad_top: 10.0, pad_bottom: 14.0, words_max: 340.0, name_h: 18.0, words_line: Some(16.2) };
-    if let Some(Change::Seg(v)) = pc.row_shaped("mode", "Mode", Some("System uses your dark pick at night and your light pick by day, following your computer."), Some(mode), shape) {
+    if let Some(Change::Seg(v)) = pc.row_shaped("mode", "Mode", Some("System uses your dark pick at night and your light pick by day, following your computer."), Some(mode_ctl), shape) {
         p.theme = match v.as_str() { "dark" => ModePref::Dark, "light" => ModePref::Light, _ => ModePref::System };
         out.changed = true;
     }
-    gallery(pc, themes, p, &mut out);
-    footer(pc);
-    if !p.custom_themes.is_empty() {
-        let n = p.custom_themes.len();
-        pc.intro(&format!("{} of your own {} kept safe in your settings. They show here once the theme editor arrives.", n, if n == 1 { "theme is" } else { "themes are" }));
-    }
+    gallery(pc, themes, p, st, &mut out);
+    footer(pc, themes, p, st, mode, &mut out);
     let _ = layout_fit;
     out
 }

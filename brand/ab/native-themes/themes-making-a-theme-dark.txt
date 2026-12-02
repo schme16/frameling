@@ -1,0 +1,1 @@
+Making a theme in the editor with real pointer and keyboard input: pick a colour, make a palette, type a colour code, hold to peek, rename it, back to the gallery. Native app, dark theme.

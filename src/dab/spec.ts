@@ -14,7 +14,17 @@ const isSoft = (v: unknown): v is SoftKind => typeof v === 'string' && (SOFT_KIN
 export type PixelSpec =
   | { kind: 'dab'; dab: DabBrush }
   | { kind: 'soft'; tool: SoftKind; size: number; hardness: number; flow: number }
-  | { kind: 'dry'; medium: DryId; /** The paper it was saved on. Left out, it uses whatever the sheet is on. */ paper?: PaperKind; size: number; hardness: number; press: number };
+  | {
+      kind: 'dry';
+      medium: DryId;
+      /** The paper it was saved on. Left out, it uses whatever the sheet is on. */
+      paper?: PaperKind;
+      size: number;
+      hardness: number;
+      press: number;
+      /** The width the paper's grain is as it comes: it grows and shrinks with the width from there. Left out, the grain stays one size (as a brush saved before this was). */
+      grainAt?: number;
+    };
 
 const num = (v: unknown, lo: number, hi: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
 const r3 = (v: number): number => Math.round(v * 1000) / 1000;
@@ -30,7 +40,8 @@ export function cleanSpec(raw: unknown): PixelSpec | null {
   }
   if (r.kind === 'dry') {
     if (!isMedium(r.medium)) return null;
-    return { kind: 'dry', medium: r.medium, ...(isPaper(r.paper) ? { paper: r.paper } : {}), size: Math.round(num(r.size, DRY_SIZE.min, DRY_SIZE.max) ?? 20), hardness: r3(num(r.hardness, 0, 1) ?? 0.3), press: r3(num(r.press, PRESS_RANGE.min, PRESS_RANGE.max) ?? 0.7) };
+    const at = num(r.grainAt, 1, 500);
+    return { kind: 'dry', medium: r.medium, ...(isPaper(r.paper) ? { paper: r.paper } : {}), size: Math.round(num(r.size, DRY_SIZE.min, DRY_SIZE.max) ?? 20), hardness: r3(num(r.hardness, 0, 1) ?? 0.3), press: r3(num(r.press, PRESS_RANGE.min, PRESS_RANGE.max) ?? 0.7), ...(at !== null ? { grainAt: r3(at) } : {}) };
   }
   return null;
 }

@@ -1,8 +1,9 @@
 //! Your settings, backed up and restored (`src/ui/settingsFile.ts`). A backup is one small JSON file in the same envelope the Electron
 //! app writes (`{ app, kind, version, savedAt, items }`), so a file made by either app opens in the other. `items` maps the Electron app's
 //! storage names to their text: the preferences (`frameling.prefs.v1`), the dock layout (`frameling.dock.v1`), the remembered answers
-//! (`frameling.choices.v1`), the quests (`frameling.quests.v1`) and how many question sheets have been seen. Anything else in a file
-//! from the Electron app (pen settings, plugin decisions) is left where it is; the native app keeps those in files of their own.
+//! (`frameling.choices.v1`), the quests (`frameling.quests.v1`), how many question sheets have been seen, the pen settings
+//! (`frameling.pen.v1`, `pen.json` here) and what each plugin was allowed (`frameling.plugins.v1`, `plugins/plugins.json` here). Anything
+//! else in a file from the Electron app is left where it is.
 //!
 //! The choosing of a file, the questions and the restart are the app's (`frame`); the rest is plain functions over text.
 
@@ -12,13 +13,15 @@ use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
-use crate::app::shell::electron_import::{carry_over, CHOICES_KEY, DOCK_KEY, PREFS_KEY, QUESTS_KEY, SHEETS_MET_KEY};
+use crate::app::shell::electron_import::{carry_over, CHOICES_KEY, CHROME_KEY, DOCK_KEY, PLUGINS_KEY, PREFS_KEY, QUESTS_KEY, SHEETS_MET_KEY};
 use crate::app::shell::prefs::{write_atomic, Prefs};
 
 pub const APP: &str = "frameling";
 pub const KIND: &str = "settings";
 pub const VERSION: u64 = 1;
 const PREFIX: &str = "frameling.";
+/// What the Electron app keeps the pen settings under.
+pub const PEN_KEY: &str = "frameling.pen.v1";
 
 /// What a person asked for on the General page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +55,7 @@ pub fn collect(config: Option<&Path>, prefs: &Prefs) -> BTreeMap<String, String>
             items.insert(DOCK_KEY.to_string(), dock.to_string());
         }
     }
+    items.insert(CHROME_KEY.to_string(), json!(prefs.float_chrome.id()).to_string());
     items.insert(PREFS_KEY.to_string(), p.to_string());
     if let Some(dir) = config {
         let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok().filter(|s| !s.trim().is_empty());
@@ -63,6 +67,12 @@ pub fn collect(config: Option<&Path>, prefs: &Prefs) -> BTreeMap<String, String>
         }
         if let Some(n) = read("sheets-met.txt") {
             items.insert(SHEETS_MET_KEY.to_string(), n.trim().to_string());
+        }
+        if let Some(pen) = read("pen.json") {
+            items.insert(PEN_KEY.to_string(), pen);
+        }
+        if let Some(plugins) = read("plugins/plugins.json") {
+            items.insert(PLUGINS_KEY.to_string(), plugins);
         }
     }
     items
@@ -136,6 +146,12 @@ pub fn restore(p: &Picked, config: &Path) -> Prefs {
     put("choices.json", c.choices.clone().map(String::into_bytes));
     put("quests.json", c.quests.clone().map(String::into_bytes));
     put("sheets-met.txt", c.sheets_met.map(|n| n.to_string().into_bytes()));
+    // The pen settings go back as the pen page keeps them (read as forgivingly as it reads its own file), and what each plugin was allowed
+    // goes back for the plugins that are installed here: a decision about a plugin that is not here is left out.
+    let pen = p.items.get(PEN_KEY).and_then(|t| serde_json::from_str::<Value>(t).ok()).map(|v| serde_json::to_vec_pretty(&fl_pen::settings::PenSettings::clean(&v).to_json()).unwrap_or_default());
+    put("pen.json", pen);
+    let installed: Vec<String> = std::fs::read_dir(config.join("plugins")).into_iter().flatten().flatten().filter_map(|e| e.path().file_stem().filter(|_| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("zip"))).map(|n| n.to_string_lossy().into_owned())).collect();
+    put("plugins/plugins.json", p.items.get(PLUGINS_KEY).and_then(|raw| fl_plugins::manager::carry_saved(raw, &installed)).map(String::into_bytes));
     prefs
 }
 
@@ -253,6 +269,33 @@ mod tests {
         assert_eq!(prefs.dock, Some(json!({ "workspaceId": "draw" })));
         assert_eq!(std::fs::read_to_string(dir.join("choices.json")).unwrap(), r#"{"canvas.wheel":"scroll"}"#);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_pen_settings_and_plugin_decisions_are_backed_up_and_come_back() {
+        let dir = temp("pen");
+        let from = temp("pen-from");
+        std::fs::create_dir_all(from.join("plugins")).unwrap();
+        std::fs::write(from.join("plugins/hello.zip"), b"zip").unwrap();
+        std::fs::write(from.join("pen.json"), r#"{"tilt":0.5,"curve":[0.2,0.8]}"#).unwrap();
+        std::fs::write(from.join("plugins/plugins.json"), r#"{"hello":{"enabled":true,"permissions":["document.read"],"network":[],"version":"1.0.0"},"gone":{"enabled":true,"permissions":[],"network":[],"version":"1"}}"#).unwrap();
+        let items = collect(Some(&from), &Prefs::default());
+        assert!(items.contains_key(PEN_KEY) && items.contains_key(PLUGINS_KEY));
+        // Restored where the plugin is installed: the pen file is there, the decision for the plugin that is here, and not the one that is not.
+        std::fs::create_dir_all(dir.join("plugins")).unwrap();
+        std::fs::write(dir.join("plugins/hello.zip"), b"zip").unwrap();
+        restore(&Picked { items: items.clone(), saved_at: None }, &dir);
+        assert!(dir.join("pen.json").exists());
+        let saved: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("plugins/plugins.json")).unwrap()).unwrap();
+        assert!(saved.get("hello").is_some() && saved.get("gone").is_none());
+        // A backup without them takes them away.
+        let mut bare = items;
+        bare.remove(PEN_KEY);
+        bare.remove(PLUGINS_KEY);
+        restore(&Picked { items: bare, saved_at: None }, &dir);
+        assert!(!dir.join("pen.json").exists() && !dir.join("plugins/plugins.json").exists());
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(from);
     }
 
     #[test]

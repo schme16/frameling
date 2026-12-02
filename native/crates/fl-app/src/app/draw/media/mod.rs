@@ -256,7 +256,9 @@ impl Draw {
             }
             MediaTool::Dry => {
                 let o = self.media.dry.tool(dry);
-                let p = DryParams { medium: medium_info(dry), paper: self.media.dry.paper, color: colour, hardness: o.hardness, edge, seed: None };
+                let info = medium_info(dry);
+                // The paper's grain grows and shrinks with the stick's width, from the width it was set at (the medium's own, unless a brush said).
+                let p = DryParams { medium: info, paper: self.media.dry.paper, color: colour, hardness: o.hardness, edge, seed: None, grain: fl_media::dry::grain_scale(o.size, Some(o.grain_at.unwrap_or(info.size))) };
                 (Stroke::Dry(DryStroke::new(surface, p, setup)), false)
             }
         };

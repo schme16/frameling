@@ -33,6 +33,7 @@ interface Opts {
   edge?: EdgeMode;
   press?: number;
   size?: number;
+  grain?: number;
   hardness?: number;
   from?: [number, number];
   to?: [number, number];
@@ -42,7 +43,7 @@ interface Opts {
 function paint(o: Opts = {}) {
   const s = session();
   const medium = { ...mediumInfo(o.id ?? 'compressed-charcoal'), streak: 0, ...o.medium };
-  const p: DryParams = { medium, paper: o.paper ?? 'medium', color: o.color ?? INK, hardness: o.hardness ?? 1, edge: o.edge ?? 'smooth' };
+  const p: DryParams = { medium, paper: o.paper ?? 'medium', color: o.color ?? INK, hardness: o.hardness ?? 1, edge: o.edge ?? 'smooth', ...(o.grain !== undefined ? { grain: o.grain } : {}) };
   const stroke = new DryStroke(s, store().get().doc, layer(), p);
   const [x0, y0] = o.from ?? [12, 32];
   const [x1, y1] = o.to ?? [84, 32];
@@ -257,5 +258,46 @@ describe('every medium', () => {
       }
       expect(bare / total, id).toBeGreaterThan(0.1);
     }
+  });
+});
+
+describe('the paper grain follows the width', () => {
+  const row = (g: Uint8ClampedArray, y: number, x0: number, x1: number) => Array.from({ length: x1 - x0 }, (_, i) => alphaAt(g, x0 + i, y));
+
+  it('is the usual grain when it is left out or one', () => {
+    paint({ press: 0.6, size: 20 });
+    const a = grid().slice();
+    start();
+    paint({ press: 0.6, size: 20, grain: 1 });
+    expect(Array.from(grid())).toEqual(Array.from(a));
+  });
+
+  it('is made of bigger bumps when it grows: each bump of the paper covers that many pixels across', () => {
+    paint({ press: 0.6, size: 24, grain: 3, paper: 'rough' });
+    const g = grid();
+    // Inside the stroke every pixel under one bump takes the same pigment, so the row steps in threes.
+    let same = 0;
+    let checked = 0;
+    for (let x = 24; x < 70; x++) {
+      if (Math.floor(x / 3) !== Math.floor((x + 1) / 3)) continue;
+      checked++;
+      if (alphaAt(g, x, 32) === alphaAt(g, x + 1, 32)) same++;
+    }
+    expect(same).toBe(checked);
+    // And with the usual grain the same row is not in steps.
+    start();
+    paint({ press: 0.6, size: 24, paper: 'rough' });
+    const plain = row(grid(), 32, 24, 70);
+    expect(new Set(plain).size).toBeGreaterThan(new Set(row(g, 32, 24, 70)).size);
+  });
+
+  it('is finer when it shrinks: the paper is sampled more densely, so the marks are a different pattern', () => {
+    paint({ press: 0.6, size: 24, grain: 0.5, paper: 'rough' });
+    const fine = row(grid(), 32, 24, 70);
+    start();
+    paint({ press: 0.6, size: 24, paper: 'rough' });
+    const usual = row(grid(), 32, 24, 70);
+    expect(fine).not.toEqual(usual);
+    expect(fine.slice(1).filter((v, i) => v !== fine[i]).length).toBeGreaterThan(10);
   });
 });

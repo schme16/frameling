@@ -39,6 +39,8 @@ fn as_golden(p: &Prefs) -> Value {
     m.remove("recentCommands");
     // The tool bar is the native app's own; today's has nothing like it.
     m.remove("toolBar");
+    // How floating windows look is kept apart from the preferences in today's app (`frameling.dock.chrome`).
+    m.remove("floatChrome");
     let themes: Vec<Value> = p.custom_themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "mode": t.mode.name(), "basedOn": t.based_on })).collect();
     m.insert("customThemes".into(), Value::Array(themes));
     j
@@ -425,4 +427,16 @@ fn the_index_builds_and_searches_fast_enough_to_do_while_typing() {
     let per = t.elapsed() / 5;
     eprintln!("index built in {built:?}, a search takes {per:?}");
     assert!(built.as_millis() < 1500 && per.as_millis() < 100, "built in {built:?}, a search {per:?}");
+}
+
+#[test]
+fn how_floating_windows_look_is_remembered_and_repaired() {
+    use crate::app::prefs::fields::FloatChrome;
+    assert_eq!(Prefs::default().float_chrome, FloatChrome::Compact);
+    let titled = Prefs::from_json(&json!({ "floatChrome": "titled" }));
+    assert_eq!(titled.float_chrome, FloatChrome::Titled);
+    assert_eq!(titled.to_json()["floatChrome"], json!("titled"));
+    for bad in [json!("fancy"), json!(3), Value::Null] {
+        assert_eq!(Prefs::from_json(&json!({ "floatChrome": bad })).float_chrome, FloatChrome::Compact);
+    }
 }

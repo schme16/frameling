@@ -38,6 +38,8 @@ pub enum WsAct {
     AddText(String),
     ResetLayout,
     DockBack,
+    /// How floating windows look: "titled" or "compact".
+    Chrome(String),
 }
 
 #[derive(Default)]
@@ -45,6 +47,8 @@ pub struct WsLink {
     pub list: Vec<WsRow>,
     pub current: String,
     pub floats: usize,
+    /// How floating windows look now ("titled" or "compact").
+    pub chrome: String,
     /// The words typed to name the layout, the one being renamed with its draft, the one asked "Really delete?", and the pasted text.
     pub name: String,
     pub renaming: Option<(String, String)>,
@@ -181,9 +185,10 @@ pub fn show(pc: &mut PageCx, link: &mut WsLink) {
     }
 
     pc.group("Floating windows");
-    // The windows are drawn one way for now: the tabs in the bar. Titled windows come later.
-    let seg = Control::Seg { options: vec![Opt::new("titled", "Titled"), Opt::new("compact", "Compact")], value: "compact".into() };
-    pc.row("ws.window-style", "Window style", Some("Titled shows a name on a bar with the tabs under it. Compact puts the tabs in the bar."), Some(seg), Some("Windows have the compact style for now."));
+    let seg = Control::Seg { options: vec![Opt::new("titled", "Titled"), Opt::new("compact", "Compact")], value: if link.chrome == "titled" { "titled" } else { "compact" }.into() };
+    if let Some(Change::Seg(v)) = pc.row("ws.window-style", "Window style", Some("Titled shows a name on a bar with the tabs under it. Compact puts the tabs in the bar."), Some(seg), None) {
+        link.acts.push(WsAct::Chrome(v));
+    }
 
     let foot = Control::Buttons(vec![Btn::new("Reset layout"), Btn { enabled: link.floats > 0, ..Btn::new("Dock every window back") }]);
     if let Some(Change::Button(i)) = pc.row("ws.reset", "Reset layout", Some("Reset puts the panels back to how the workspace in use began."), Some(foot), None) {
@@ -213,6 +218,12 @@ pub fn frame(shell: &mut crate::app::shell::Shell, model: &Rc<RefCell<DockModel>
         match act {
             WsAct::Use(id) => {
                 model.borrow_mut().apply_workspace(&id);
+            }
+            WsAct::Chrome(c) => {
+                if let Some(c) = crate::app::prefs::fields::FloatChrome::from_id(&c) {
+                    shell.prefs.float_chrome = c;
+                    shell.prefs_changed();
+                }
             }
             WsAct::Move(id, to) => model.borrow_mut().move_workspace(&id, to),
             WsAct::Rename(id, name) => model.borrow_mut().rename_workspace(&id, &name),

@@ -38,6 +38,10 @@ word_enum!(
     RightSide { Inspector = "inspector", Rail = "rail", Tabs = "tabs" }
 );
 word_enum!(
+    /// How a floating window looks: a title bar with its name and the tabs in a row under it (only when it holds more than one panel), or one bar with the tabs in it.
+    FloatChrome { Compact = "compact", Titled = "titled" }
+);
+word_enum!(
     /// The tool rail: every tool two wide in groups, or one button per group.
     ToolRail { Two = "two", Stacked = "stacked" }
 );

@@ -157,7 +157,9 @@ const soft = (tool: 'soft-brush' | 'airbrush' | 'highlighter', name: string): Br
 
 const dry = (medium: DryId, name: string, group: PixelGroup = 'Dry media', o: { id?: string; size?: number } = {}): BrushPreset => {
   const m = MEDIA.find((x) => x.id === medium)!;
-  return spec(o.id ?? medium, name, group, { kind: 'dry', medium, size: o.size ?? m.size, hardness: m.hardness, press: m.press });
+  const size = o.size ?? m.size;
+  // The grain is as it always was at the width the starter comes in, and grows from there.
+  return spec(o.id ?? medium, name, group, { kind: 'dry', medium, size, hardness: m.hardness, press: m.press, grainAt: size });
 };
 
 export const PIXEL_STARTERS: readonly BrushPreset[] = [

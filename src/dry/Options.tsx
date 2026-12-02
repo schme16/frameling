@@ -44,7 +44,7 @@ export function DryOptionsPanel() {
   return (
     <BrushPanel
       side="pixel"
-      preview={<PixelPreview spec={{ kind: 'dry', medium, size: o.size, hardness: o.hardness, press: o.press }} />}
+      preview={<PixelPreview spec={{ kind: 'dry', medium, size: o.size, hardness: o.hardness, press: o.press, grainAt: o.grainAt ?? info.size }} />}
       parts={<PixelPartsBox tip={false} stick />}
       paper={<PaperGroup tip="The paper stays put on the page, so strokes over each other meet the same bumps." />}
       controls={<Tip>{info.hint}</Tip>}

@@ -198,9 +198,16 @@ impl Dock {
         ui.painter().rect_stroke(full, cr(0.0), Stroke::new(1.0, border), StrokeKind::Inside);
         let locked = self.locked();
         let bar = Rect::from_min_size(full.min, vec2(full.width(), BAR_H));
-        ui.painter().rect_filled(bar, cr(0.0), pal.panel_2);
-        ui.painter().line_segment([pos2(bar.left(), bar.bottom() - 0.5), pos2(bar.right(), bar.bottom() - 0.5)], Stroke::new(1.0, pal.line_soft));
-        let body = Rect::from_min_max(pos2(full.left(), bar.bottom()), full.max);
+        // Titled: the bar holds the name, and the tabs go in a row under it, only when there is more than one panel. Compact: the tabs are in the bar.
+        let titled = env.shell.prefs.float_chrome == crate::app::prefs::fields::FloatChrome::Titled;
+        let row = (titled && f.tabs.len() > 1).then(|| Rect::from_min_size(pos2(full.left(), bar.bottom()), vec2(full.width(), BAR_H)));
+        let head_bottom = row.map_or(bar.bottom(), |r| r.bottom());
+        ui.painter().rect_filled(Rect::from_min_max(bar.min, pos2(bar.right(), head_bottom)), cr(0.0), pal.panel_2);
+        if let Some(r) = row {
+            ui.painter().line_segment([pos2(r.left(), r.top() + 0.5), pos2(r.right(), r.top() + 0.5)], Stroke::new(1.0, pal.line_soft));
+        }
+        ui.painter().line_segment([pos2(bar.left(), head_bottom - 0.5), pos2(bar.right(), head_bottom - 0.5)], Stroke::new(1.0, pal.line_soft));
+        let body = Rect::from_min_max(pos2(full.left(), head_bottom), full.max);
         let active = f.active.clone().or_else(|| f.tabs.first().cloned()).unwrap_or_default();
         let at = PlaceAt::Float(fid.to_string());
 
@@ -211,8 +218,10 @@ impl Dock {
         let close_r = btn(bar.right() - 4.0 - 13.0);
         let dock_r = btn(close_r.left() - 13.0);
         let grip_r = Rect::from_center_size(pos2(bar.left() + 2.0 + 12.0, bar.center().y), vec2(24.0, 26.0));
-        let tabs_left = grip_r.right() + 4.0;
-        let tabs_right = dock_r.left() - 4.0;
+        let (tabs_left, tabs_right) = match row {
+            Some(r) => (r.left() + 4.0, r.right() - 4.0),
+            None => (grip_r.right() + 4.0, dock_r.left() - 4.0),
+        };
         let font_t = font(skin.look, 700, m.fs_small);
         let several = f.tabs.len() > 1;
         let titles: Vec<String> = f.tabs.iter().map(|id| self.title_of(&layout, id)).collect();
@@ -222,14 +231,20 @@ impl Dock {
         let dragged = self.st.drag.as_ref().filter(|d| d.state.kind == DragKind::Panel).and_then(|d| d.state.panels.first().cloned());
         let drop_at = self.st.drag.as_ref().and_then(|d| drop_index_for(d.state.target.as_ref(), &at, f.tabs.len()));
         let mut x = tabs_left;
-        let top = bar.top() + 3.0;
-        let tab_h = BAR_H - 3.0 - 1.0;
+        let (top, tab_h) = match row {
+            Some(r) => (r.top() + 1.0 + 3.0, BAR_H - 3.0 - 1.0 - 1.0),
+            None => (bar.top() + 3.0, BAR_H - 3.0 - 1.0),
+        };
         let mut drawn: Vec<(String, Rect)> = Vec::new();
         let mut on_tab = false;
         let mut hide = None;
         let mut pick = None;
         let mut menu = None;
         for (i, id) in f.tabs.iter().enumerate() {
+            // A titled window with one panel shows its name where the tabs would be, and no tab.
+            if titled && row.is_none() {
+                break;
+            }
             let on = *id == active;
             let named = !squeeze || on;
             let w = if named { fulls[i] } else { 35.0 };
@@ -346,7 +361,14 @@ impl Dock {
                 self.tip(ui, &grip, "Move window", Some("Drag the title bar to move it. From the keyboard, arrow keys move it and Alt with the arrows resizes it (Shift for bigger steps, Alt with Enter for the usual size)."), &[]);
             }
         }
-        let _ = &title;
+        if titled {
+            // The window's name, in the bar: bold, cut with dots when it does not fit.
+            let room = (dock_r.left() - 4.0) - (grip_r.right() + 4.0);
+            if room > 8.0 {
+                let g = crate::app::shell::widgets::layout_fit(ui.painter(), &title, font(skin.look, 800, m.fs_small), pal.text, room, false);
+                ui.painter().galley(pos2(grip_r.right() + 4.0, bar.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            }
+        }
 
         // The bar moves the window; double-click docks it; right-click is the window's menu.
         if !on_tab {
@@ -420,7 +442,8 @@ impl Dock {
         let o = origin;
         let strip = StripInfo { at: at.clone(), tabs: f.tabs.clone(), vertical: false, drawn: drawn.into_iter().map(|(id, r)| (id, to_r(r))).collect() };
         let area = AreaInfo { at: at.clone(), group: None, groups: None, across: false, rect: to_r(full.translate(o)), strip_rect: None };
-        let reg = Region { rect: full.translate(o), edge: None, strip: Some((bar.translate(o), strip)), area: Some(area), in_float: Some(fid.to_string()) };
+        let head = Rect::from_min_max(bar.min, pos2(bar.max.x, head_bottom));
+        let reg = Region { rect: full.translate(o), edge: None, strip: Some((head.translate(o), strip)), area: Some(area), in_float: Some(fid.to_string()) };
         self.st.regions.retain(|r| r.in_float.as_deref() != Some(fid));
         self.st.regions.push(reg);
         if self.st.drag.as_ref().is_some_and(|d| d.state.kind != DragKind::Tools) {
