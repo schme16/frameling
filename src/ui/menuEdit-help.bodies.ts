@@ -21,7 +21,7 @@ Open **Preferences > Menus**, or use **View > Change the menus and features > Ch
 
 ## Put it back
 
-**Put this menu back** undoes the changes to one menu. **Put all the menus back** (or **Put the menus back** in the command search) undoes everything in the workspace you are in, and your own menus go. A message with **Undo** follows, so a slip is never final.
+**Reset to defaults** undoes the changes to one menu. **Reset all menus to defaults** (or **Reset menus to defaults** in the command search) undoes everything in the workspace you are in, and your own menus go. A message with **Undo** follows, so a slip is never final.
 
 ## Each workspace has its own menus
 

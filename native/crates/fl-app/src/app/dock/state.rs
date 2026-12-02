@@ -279,11 +279,13 @@ pub struct DockModel {
     pub save_due: bool,
     /// Counts every change, saved or not, so a screen can tell when to look again.
     pub revision: u64,
+    /// Properties sections something wants in view (a tutorial step): the dock opens and scrolls to them the next time it draws.
+    pub reveal: Vec<String>,
 }
 
 impl DockModel {
     pub fn new(panels: Vec<PanelMeta>, ids: IdGen) -> DockModel {
-        DockModel { state: DockState { layout: empty_layout(), fresh: Some(true), workspace_id: "draw".into(), user: vec![], rails: None, rail_widths: None, locks: None, menus: None }, panels, ids, win: None, save_due: false, revision: 0 }
+        DockModel { state: DockState { layout: empty_layout(), fresh: Some(true), workspace_id: "draw".into(), user: vec![], rails: None, rail_widths: None, locks: None, menus: None }, panels, ids, win: None, save_due: false, revision: 0, reveal: Vec::new() }
     }
 
     /// The dock as it was saved (`initial()`): a layout tidied, the workspaces, what is locked. Nothing saved is a fresh start.
@@ -566,6 +568,17 @@ impl DockModel {
             self.apply(|l, _| front_panel(l, id), true);
         } else {
             self.move_panel(id, zone, None);
+        }
+    }
+
+    /// Puts these panels where they can be seen: brought into the layout when they were put away, brought forward, and (as the dock draws)
+    /// opened and scrolled to. A tutorial step uses it for the panels its words name.
+    pub fn reveal(&mut self, ids: &[&str]) {
+        for id in ids {
+            if self.panel(id).is_some() {
+                self.show_panel(id);
+                self.reveal.push((*id).to_string());
+            }
         }
     }
 

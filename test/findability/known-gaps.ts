@@ -93,12 +93,12 @@ export const BIG_MENUS: Record<string, number> = {
   // OBS and the capture view help anybody who shares a screen, so they came back to View > Sharing your screen rather
   // than leaving with the rest. That is 16 more commands under View, and it is the price of that choice, not drift.
   // Two more for the pen, pencil and brush snapping: Snap to line ends and points, and Snap the pen, pencil and brush.
-  // One more for Put the panels back, which sits beside Dock every window back under View > Panel windows and tools.
+  // One more for Reset panels to defaults, which sits beside Dock every window back under View > Panel windows and tools.
   // It is the panels' half of a pair the tool strip already had, so it is the price of matching them, not drift.
   // One more for the Scripts panel's show-and-hide, which sits in View > Panels with every other panel's. The scripts themselves are in Edit > Scripts, not here.
   // Two more for the show-and-hide of Position and size and of Align and space out, now sections of Properties of their own (see LONG_LISTS).
   // Ten more for the pixel view things that were in the Pixel menu, which is gone: the Zoom to a pixel size submenu (6), the Slices submenu (2, its panel is already in View > Panels) and the Preview's play and size controls (2, in More view tools). They are about looking at the canvas, so View is where they belong, and it is the price of removing a whole menu.
-  // 16 November 2026, view-ledger: 201 down to 157. Entries a control on screen already does (the snapping ticks, the tool builder's rows, the grid and perspective settings, the Notes panel and Marks options, a panel's right-click menu) left the menu and stayed in the palette (src/ui/paletteFirst.ts), and Reset layout joined Put the panels back. See ledger-history.ts for each step.
+  // 16 November 2026, view-ledger: 201 down to 157. Entries a control on screen already does (the snapping ticks, the tool builder's rows, the grid and perspective settings, the Notes panel and Marks options, a panel's right-click menu) left the menu and stayed in the palette (src/ui/paletteFirst.ts), and Reset layout joined Reset panels to defaults. See ledger-history.ts for each step.
   // Then one back for the show-and-hide of the Repeat section of Properties; Repeat's own commands are in the Edit menu, which had room.
   View: 158,
   // The bar was split into Tools (id Draw), Layers (Layers and artboards), Animation, Rigging (id Extras) and Effects. Counts before -> after: Draw 146 -> 175, Layers (new) 65, Animate 120 -> 121, Extras 101 -> 51, Effects (new) 22, Pixel 88 -> gone. In all, 335 under the old Draw, Pixel and Extras became 313 under Tools, Layers, Rigging and Effects (a command that was in two of them is now counted once).
@@ -165,11 +165,11 @@ export const STILL_LOAD = {
   // Later the same day, five changes that do not touch each other. +1 palette and +1 menu on both sides, the Scripts in
   // their own window command. -5 palette and -6 menu on a still only, from the clean timeline, ghost on empty frames,
   // light table, look through the camera while playing, import sound and make a symbol from the whole animation now
-  // needing animation first. -1 palette (Reset layout joined Put the panels back) with -44 menu on both sides, the
+  // needing animation first. -1 palette (Reset layout joined Reset panels to defaults) with -44 menu on both sides, the
   // View entries that moved to the palette because a control on screen already does their job. +2 palette and +7 menu
   // on both sides for Repeat. +1 palette and +1 menu on both sides for the Shape builder. +2 menu on both sides for
   // text on a curve, which does not touch the palette numbers because both its commands need words and a line picked
-  // needing animation first. -1 palette (Reset layout joined Put the panels back) with -44 menu on both sides, the
+  // needing animation first. -1 palette (Reset layout joined Reset panels to defaults) with -44 menu on both sides, the
   // View entries that moved to the palette because a control on screen already does their job. +2 palette and +7 menu
   // on both sides for Repeat. +1 palette and +1 menu on both sides for the Shape builder. +2 menu on both sides for
   // text on a curve. The remote door: +2 palette and +3 menu in Edit > Scripts. selection-gradients: +3 palette and

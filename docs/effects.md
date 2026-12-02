@@ -106,7 +106,7 @@ modes mix with it the same way exports do.
 ## Where it shows
 
 - **Effects panel** (dockable, right side by default): opacity, blend picker with plain words and the industry term,
-  clip and mask, the stack with on/off, animate, reorder, reset and remove, and Reset all. A/B of how effects are
+  clip and mask, the stack with on/off, animate, reorder, reset and remove, and Reset to defaults. A/B of how effects are
   added: `brand/ab/effects-panel/`.
 - **Effects** and **Masks and folders**, and the command palette: add each effect, clip (Ctrl+Alt+G), use as mask, put in a folder, take
   out of a folder, reset. Every blend mode is a palette command too (`effects.blend.*`).

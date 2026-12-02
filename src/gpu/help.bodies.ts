@@ -22,7 +22,7 @@ These are what the system reports, not a speed test.
 - **Scrubbing the timeline.** **Quick** leaves the onion skins, ghosts and light table out while you drag along the timeline and puts them back when you let go.
 - **Playback frame rate limit.** The most frames a second playback shows. On a computer that can't keep up, a lower limit gives each frame more time, so playback drops frames and stays in time instead of running slow. Your animation's own frame rate isn't touched.
 - **Undo steps** are in [General](help:look-and-feel). Each step keeps a copy of what changed, so a long history is memory too.
-- **Put these back to how they were** undoes all of the above.
+- **Reset to defaults** undoes all of the above.
 
 ## If Frameling won't open
 

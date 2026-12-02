@@ -48,8 +48,9 @@ impl Dock {
         let text = layout_fit(&p, &t.text, font(skin.look, 600, m.fs), pal.text, (screen.width() - 200.0).min(480.0), false);
         let label = p.layout_no_wrap(t.label.clone(), font(skin.look, 800, m.fs), pal.chosen_fg);
         let btn_w = label.size().x + 24.0;
-        let w = 14.0 + 16.0 + 10.0 + text.size().x + 10.0 + btn_w + 8.0 + 24.0 + 8.0;
-        let h = 9.0 + 26.0f32.max(text.size().y) + 9.0;
+        // Room round the words: 18 on the left, 14 on the right, 13 above and below.
+        let w = 18.0 + 16.0 + 12.0 + text.size().x + 12.0 + btn_w + 8.0 + 24.0 + 14.0;
+        let h = 13.0 + 26.0f32.max(text.size().y) + 13.0;
         let at = pos2(screen.center().x, screen.bottom() - 44.0);
         let mut pressed = false;
         let mut closed = false;
@@ -62,11 +63,11 @@ impl Dock {
             // The strip down the left, in the colour of what happened.
             let strip = Rect::from_min_max(r.min + vec2(0.0, m.radius * 0.6), pos2(r.left() + 4.0, r.bottom() - m.radius * 0.6));
             p.rect_filled(strip, cr(2.0), pal.ok);
-            let mut x = r.left() + 14.0;
+            let mut x = r.left() + 18.0;
             shell.icons_mut().paint_at(ui, "check", pos2(x + 8.0, r.center().y), 16.0, pal.ok);
-            x += 16.0 + 10.0;
+            x += 16.0 + 12.0;
             p.galley(pos2(x, r.center().y - text.size().y / 2.0), text.clone(), Color32::PLACEHOLDER);
-            x += text.size().x + 10.0;
+            x += text.size().x + 12.0;
             let br = Rect::from_min_size(pos2(x, r.center().y - 13.0), vec2(btn_w, 26.0));
             let resp = ui.interact(br, Id::new("dock-toast-action"), Sense::click()).hand();
             p.rect_filled(br, cr(13.0), if resp.hovered() { pal.sunny_deep } else { pal.chosen_bg });

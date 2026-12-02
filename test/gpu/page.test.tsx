@@ -86,7 +86,7 @@ describe('the Performance page', () => {
     act(() => radio('Scrubbing the timeline', 'Quick').click());
     act(() => radio('Playback frame rate limit', '12').click());
     expect(getPerf()).toEqual({ cacheMb: 320, scrub: 'quick', fpsCap: 12 });
-    const back = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Put these back to how they were') as HTMLButtonElement;
+    const back = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Reset to defaults') as HTMLButtonElement;
     await act(async () => void back.click());
     expect(getPerf()).toEqual(DEFAULT_PERF);
   });

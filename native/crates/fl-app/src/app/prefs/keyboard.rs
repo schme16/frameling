@@ -264,7 +264,7 @@ pub fn show(pc: &mut PageCx, st: &mut State, env: &Env, p: &mut Prefs, focus: Op
     if top.reset {
         p.keymap = keys::reset_bindings(&p.keymap, None);
         out.changed = true;
-        out.say = Some(if p.keymap_set == "frameling" { "All shortcuts are back to how they came.".into() } else { format!("All shortcuts are back to the {} set.", keymap_set(Some(&p.keymap_set)).label) });
+        out.say = Some(if p.keymap_set == "frameling" { "All shortcuts are reset to defaults.".into() } else { format!("All shortcuts are back to the {} set.", keymap_set(Some(&p.keymap_set)).label) });
     }
     out
 }
@@ -290,7 +290,7 @@ fn search_row(pc: &mut PageCx, st: &mut State, can_reset: bool, slot: Rect) -> T
         p.rect_filled(fill, 0.0, pal.panel);
         p.line_segment([pos2(fill.left(), fill.bottom()), pos2(fill.right(), fill.bottom())], Stroke::new(1.0, pal.line));
     }
-    let reset_w = 90.0;
+    let reset_w = super::widgets::btn_size(pc.ui, pc.cx, &Btn::new("Reset to defaults")).x.max(90.0);
     let box_r = Rect::from_min_size(r.min + vec2(0.0, 4.0), vec2(w - reset_w - 10.0, m.control_h));
     let p = pc.ui.painter().clone();
     p.rect_filled(box_r, cr(m.radius_small), pal.bg);
@@ -305,9 +305,9 @@ fn search_row(pc: &mut PageCx, st: &mut State, can_reset: bool, slot: Rect) -> T
     p.rect_stroke(box_r, cr(m.radius_small), Stroke::new(if resp.has_focus() { 2.0 } else { 1.0 }, border), StrokeKind::Inside);
     pc.cx.icons.paint_at(pc.ui, "search", pos2(box_r.left() + 15.0, box_r.center().y), 15.0, pal.muted);
     let br = Rect::from_min_size(pos2(r.right() - reset_w, r.top() + 4.0), vec2(reset_w, m.control_h));
-    let reset = button(pc.ui, pc.cx, id.with("reset"), br, &Btn::new("Reset all"), can_reset);
+    let reset = button(pc.ui, pc.cx, id.with("reset"), br, &Btn::new("Reset to defaults"), can_reset);
     pc.mark("Search shortcuts", box_r);
-    pc.mark("Reset all", br);
+    pc.mark("Reset to defaults", br);
     Top { reset }
 }
 

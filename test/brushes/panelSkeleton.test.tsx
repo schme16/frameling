@@ -2,7 +2,7 @@
 // One skeleton for both sides (card pixel-brush-parity, piece 4): the vector Brush and every pixel brush tool read the same
 // top to bottom (the big preview, the titled Brush picker, the parts, the paper, Size, then Save and Share, then the folds),
 // and what the parts say and do is true on a pixel brush too: Tip and Stick pickers that list what the engine has, a status
-// beside each that says "changed", a reset, and Back to how it came.
+// beside each that says "changed", a reset, and Reset to defaults.
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -127,7 +127,7 @@ describe('the Tip and Stick on a pixel brush', () => {
 });
 
 describe('what the parts say on a pixel brush', () => {
-  it('says changed for the tip, offers a reset and puts it back, then Back to how it came', () => {
+  it('says changed for the tip, offers a reset and puts it back, then Reset to defaults', () => {
     store().setUi({ tool: 'pixel-brush' });
     P.applyPreset('starter:px-round6');
     show('pixel-brush', <DabOptionsPanel />);

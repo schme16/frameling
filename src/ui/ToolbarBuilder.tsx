@@ -112,8 +112,8 @@ export function ToolbarBuilder({ anchor, place, away, visible }: { anchor: DOMRe
       {style === 'stacked' && <Explainer className="ui-tb-note">Every group is one button. Choose Every tool to fold only some.</Explainer>}
 
       <div className="ui-tb-foot">
-        <button type="button" className="ui-tb-back" disabled={!changed} onClick={putToolsBack} data-tip="Put the tools back" data-tip-desc="Groups, names, hidden and folded tools, size and style all go back to how they come. Undo is on the message.">
-          Put the tools back
+        <button type="button" className="ui-tb-back" disabled={!changed} onClick={putToolsBack} data-tip="Reset tools to defaults" data-tip-desc="Groups, names, hidden and folded tools, size and style all go back to how they come. Undo is on the message.">
+          Reset tools to defaults
         </button>
         <button type="button" className="ui-tb-done" onClick={() => setToolbarEditing(false)}>
           Done

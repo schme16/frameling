@@ -91,6 +91,9 @@ pub struct PalettePanel {
     recent: Rc<RefCell<Recent>>,
     name: String,
     name_for: String,
+    /// The name's box is open (opened from the pencil beside the title) and wants the keyboard.
+    renaming: bool,
+    focus_name: bool,
     /// The right-click menu on a colour: which colour, where, and how it is open.
     menu: Option<(usize, egui::Rect, menu_ui::State)>,
     /// The starter palettes' and the Save as menus.
@@ -114,7 +117,7 @@ impl PalettePanel {
     }
 
     pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>) -> PalettePanel {
-        PalettePanel { reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), menu: None, pick: None, edit: None, picker: None, picture: None, drag: None }
+        PalettePanel { reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None }
     }
 }
 
@@ -188,17 +191,44 @@ impl PalettePanel {
             self.wells(ui, s, &stroke, fill.as_deref(), &active_well, acts);
             ui.add_space(GAP);
         }
-        // The name and how many colours.
+        // The name, set as a title with a small pencil beside it (the box only opens from the pencil), and how many colours.
         ui.horizontal(|ui| {
             let w = ui.available_width() - 40.0;
-            let r = controls::text_box(ui, s, Id::new("palette-name"), &mut self.name, w, false, false, true);
-            if r.lost_focus() {
-                let n = self.name.trim().to_string();
-                if !n.is_empty() && n != palette.name {
-                    acts.push(Act::Rename(n));
-                } else {
-                    self.name = palette.name.clone();
+            if self.renaming {
+                let r = controls::text_box(ui, s, Id::new("palette-name"), &mut self.name, w, false, false, true);
+                if self.focus_name {
+                    r.request_focus();
+                    self.focus_name = false;
                 }
+                let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                if cancel {
+                    self.name = palette.name.clone();
+                    self.renaming = false;
+                } else if r.lost_focus() {
+                    let n = self.name.trim().to_string();
+                    if !n.is_empty() && n != palette.name {
+                        acts.push(Act::Rename(n));
+                    } else {
+                        self.name = palette.name.clone();
+                    }
+                    self.renaming = false;
+                }
+            } else {
+                let g = crate::app::shell::widgets::layout_fit(ui.painter(), &palette.name, font(s.look, 800, s.look.metrics().fs + 2.0), s.pal.text, (w - 32.0).max(40.0), false);
+                let (rt, _) = ui.allocate_exact_size(vec2(g.size().x, 30.0), Sense::hover());
+                ui.painter().galley(pos2(rt.left(), rt.center().y - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
+                let (re, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+                let resp = resp.hand();
+                if resp.hovered() {
+                    ui.painter().rect_filled(re, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.hover_bg);
+                }
+                cx.shell.icons_mut().paint_at(ui, "pencil", re.center(), 14.0, s.pal.muted);
+                if resp.tip("Rename this palette").clicked() {
+                    self.renaming = true;
+                    self.focus_name = true;
+                }
+                // The count sits at the right edge, whatever the title took.
+                ui.add_space((w - g.size().x - 26.0 - ui.spacing().item_spacing.x * 2.0).max(0.0));
             }
             let g = layout(ui.painter(), &palette.colors.len().to_string(), font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
             let (rc, resp) = ui.allocate_exact_size(vec2(36.0, 24.0), Sense::hover());

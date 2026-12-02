@@ -156,6 +156,9 @@ pub struct UiState {
     pub last_section: Option<String>,
     /// A section that was just asked for: Properties scrolls it into view once.
     pub scroll_to: Option<String>,
+    /// Sections a tutorial step wants in view: opened, then scrolled to together once their places are known.
+    pub reveal: Vec<String>,
+    pub reveal_seen: Vec<Rect>,
 }
 
 pub struct Dock {

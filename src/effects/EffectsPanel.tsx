@@ -117,7 +117,7 @@ export function EffectsPanel() {
           disabled={onShapes ? !picked.some((x) => (x as { effects?: unknown[] }).effects?.length) : !look!.effects?.length && (look!.blend ?? 'normal') === 'normal'}
           onClick={() => ops.resetLook(target)}
         >
-          {onShapes ? 'Take effects off' : 'Reset all'}
+          {onShapes ? 'Take effects off' : 'Reset to defaults'}
         </ActionButton>
       </div>
     </div>
@@ -338,7 +338,7 @@ function EffectCard({ target, effect, first, last }: { target: AnyTarget; effect
             { label: 'Move up (earlier)', disabled: first, onClick: () => void ops.moveEffect(target, effect.id, -1) },
             { label: 'Move down (later)', disabled: last, onClick: () => void ops.moveEffect(target, effect.id, 1) },
             { separator: true },
-            { label: 'Reset to how it started', onClick: () => void ops.resetEffect(target, effect.id) },
+            { label: 'Reset to defaults', onClick: () => void ops.resetEffect(target, effect.id) },
             { label: 'Remove effect', danger: true, onClick: () => void ops.removeEffect(target, effect.id) },
           ]}
         />

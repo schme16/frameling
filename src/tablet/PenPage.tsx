@@ -297,7 +297,7 @@ export function PenPage() {
       </table>
       <div className="ui-pref-foot">
         <button type="button" className="tb-clear" onClick={resetPen}>
-          Put the pen settings back
+          Reset to defaults
         </button>
       </div>
     </div>

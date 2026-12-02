@@ -229,7 +229,7 @@ impl EffectsPanel {
             if controls::button(ui, s, "fx-reset-all", "Take effects off", true, !none).tip("Take every effect off the picked shapes").clicked() {
                 acts.push(Act::ResetAll(target));
             }
-        } else if controls::button(ui, s, "fx-reset-all", "Reset all", true, !plain).tip("Normal blend and no effects").clicked() {
+        } else if controls::button(ui, s, "fx-reset-all", "Reset to defaults", true, !plain).tip("Normal blend and no effects").clicked() {
             acts.push(Act::ResetAll(target));
         }
     }
@@ -398,7 +398,7 @@ impl EffectsPanel {
                 let items: [(&str, bool, Option<Act>); 4] = [
                     ("Move up (earlier)", !first, Some(Act::Move(target.clone(), id.to_string(), -1))),
                     ("Move down (later)", !last, Some(Act::Move(target.clone(), id.to_string(), 1))),
-                    ("Reset to how it started", true, Some(Act::Reset(target.clone(), id.to_string()))),
+                    ("Reset to defaults", true, Some(Act::Reset(target.clone(), id.to_string()))),
                     ("Remove effect", true, Some(Act::Remove(target.clone(), id.to_string()))),
                 ];
                 for (i, (text, enabled, act)) in items.into_iter().enumerate() {

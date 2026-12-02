@@ -222,7 +222,7 @@ describe('renaming in the page', () => {
     fire(host.querySelector('[data-tool-gap="1"]')!, 'contextmenu');
     const items = dockMenu.get()!.items.flatMap((i) => ('label' in i ? [i.label] : []));
     expect(items[0]).toBe('Rename group...');
-    expect(items).toContain('Put the tools back');
+    expect(items).toContain('Reset tools to defaults');
   });
 
   it('right-clicking a tool offers renaming its group', () => {

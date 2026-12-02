@@ -146,7 +146,7 @@ fn body(ui: &mut Ui, cx: &mut Cx, o: &mut ViewOpts, here: SnapContext, done: &mu
                 *done = true;
             }
             ui.add_space(8.0);
-            if ui::io_btn(ui, cx, Id::unique("snap-reset"), "Back to the usual choices", false, false) {
+            if ui::io_btn(ui, cx, Id::unique("snap-reset"), "Reset to defaults", false, false) {
                 reset(o);
             }
         });

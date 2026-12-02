@@ -1,0 +1,1 @@
+Palette: the name is a bold title with a small pencil beside it, no longer a text box that looks like an input. dark theme.

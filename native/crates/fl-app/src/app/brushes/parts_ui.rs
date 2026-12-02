@@ -51,7 +51,7 @@ pub fn show(lib: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush
         }
         if was.is_some() && parts.tip {
             ui.add_space(4.0);
-            if controls::button(ui, s, "px-part-tip-reset", "Put the tip back", false, true).clicked() {
+            if controls::button(ui, s, "px-part-tip-reset", "Reset the tip to defaults", false, true).clicked() {
                 act = Some(Act::Reset("tip"));
             }
         }
@@ -64,7 +64,7 @@ pub fn show(lib: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush
         controls::tip(ui, s, "The stick is the chalk or charcoal you draw with. Pick another in the list above, or put this one back as the brush comes.");
         if was.is_some() && parts.stick {
             ui.add_space(4.0);
-            if controls::button(ui, s, "px-part-stick-reset", "Put the stick back", false, true).clicked() {
+            if controls::button(ui, s, "px-part-stick-reset", "Reset the stick to defaults", false, true).clicked() {
                 act = Some(Act::Reset("stick"));
             }
         }
@@ -72,7 +72,7 @@ pub fn show(lib: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush
     }
     if was.is_some() && parts.changed {
         let name = was.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-        if controls::button(ui, s, "px-part-back", "Back to how it came", true, true).clicked() {
+        if controls::button(ui, s, "px-part-back", "Reset to defaults", true, true).clicked() {
             act = Some(Act::Back);
         }
         ui.add_space(4.0);

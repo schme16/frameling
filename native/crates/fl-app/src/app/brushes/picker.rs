@@ -551,7 +551,7 @@ pub fn actions(lib_: &Rc<Library>, ui: &mut Ui, s: Skin) {
         if own.is_some() && changed && controls::button(ui, s, "brush-update", "Update", false, true).clicked() {
             lib_.update_active();
         }
-        if changed && controls::button(ui, s, "brush-revert", "Back to how it came", false, true).clicked() {
+        if changed && controls::button(ui, s, "brush-revert", "Reset to defaults", false, true).clicked() {
             lib_.revert_active();
         }
         if let Some(o) = &own {

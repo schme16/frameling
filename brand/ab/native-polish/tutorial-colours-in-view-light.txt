@@ -1,0 +1,1 @@
+The Fill it in step that says use the Colours panel: before, Colours was not in view at all (Properties had scrolled past it); after, it is brought in and shown at the top. light theme, 1400x900 window.

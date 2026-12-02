@@ -133,7 +133,7 @@ export function GpuPage({ onGeneral }: { onGeneral: () => void }) {
       </p>
       <div className="gp-reset">
         <button type="button" className="ui-btn" disabled={isDefaultPerf(perf) && hardwareOn} onClick={() => void putBack()}>
-          Put these back to how they were
+          Reset to defaults
         </button>
         {report && <span className="gp-note">Kept drawings, scrubbing, the limit and hardware drawing.</span>}
       </div>

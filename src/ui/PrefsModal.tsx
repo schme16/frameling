@@ -550,8 +550,8 @@ function KeyboardPage({ focusId }: { focusId?: string }) {
             <Icon name="search" size={15} />
             <input type="search" aria-label="Search shortcuts" placeholder="Search commands or keys" value={query} onChange={(e) => setQuery(e.target.value)} data-autofocus />
           </div>
-          <button type="button" className="ui-btn" disabled={!anyOverride} onClick={() => (resetBindings(), toast(setId === 'frameling' ? 'All shortcuts are back to how they came.' : `All shortcuts are back to the ${keymapSet(setId).label} set.`, { kind: 'success' }))}>
-            Reset all
+          <button type="button" className="ui-btn" disabled={!anyOverride} onClick={() => (resetBindings(), toast(setId === 'frameling' ? 'All shortcuts are reset to defaults.' : `All shortcuts are back to the ${keymapSet(setId).label} set.`, { kind: 'success' }))}>
+            Reset to defaults
           </button>
         </div>
       </StickyPageTop>

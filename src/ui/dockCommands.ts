@@ -244,7 +244,7 @@ registerCommand({
 
 registerCommand({
   id: 'view.toolsReset',
-  label: 'Put the tools back',
+  label: 'Reset tools to defaults',
   category: 'View',
   description: 'Put this workspace\'s tools back the way they come: groups, names, hidden and folded tools, button size, group names and rail style. Undo is on the message.',
   help: 'tool-builder',
@@ -266,7 +266,7 @@ registerCommand({
 
 registerCommand({
   id: 'view.panelsReset',
-  label: 'Put the panels back',
+  label: 'Reset panels to defaults',
   category: 'View',
   description: 'Put this workspace\'s panels back the way it comes: which are open, which group each is in, the order of the tabs, the size of each side and group, and any names you gave. Panels in a window of their own are docked too, or left, as you choose the first time. Undo is on the message.',
   help: 'panels-back',

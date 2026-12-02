@@ -302,7 +302,7 @@ describe('a saved workspace and its file carry the width', () => {
   });
 });
 
-describe('Put the tools back puts the width back too', () => {
+describe('Reset tools to defaults puts the width back too', () => {
   it('goes back to the workspace default, and Undo brings the width again', async () => {
     const d = await loadDock();
     const rail = await import('../../src/ui/toolRail');

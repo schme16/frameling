@@ -35,11 +35,11 @@ export const HISTORY: History = {
   'BIG_MENUS.View': [
     { on: D, n: 185, why: 'Start of 16 November: the count before that day\'s changes (see the view-menu-ledger card for each step).' },
     { on: D, n: 187, why: 'Drawing-tool snapping added two entries to View > Snapping: Snap to line ends and points, and Snap the pen, pencil and brush.' },
-    { on: D, n: 188, why: 'Put the panels back, beside Dock every window back, the panels\' half of a pair the tool strip already had (this rise had no reason written at the time).' },
+    { on: D, n: 188, why: 'Reset panels to defaults, beside Dock every window back, the panels\' half of a pair the tool strip already had (this rise had no reason written at the time).' },
     { on: D, n: 189, why: 'The Scripts panel\'s show-and-hide, which sits in View > Panels with every other panel\'s.' },
     { on: D, n: 191, why: 'Position and size and Align and space out became Properties sections of their own, each with a show-and-hide in View > Panels.' },
     { on: D, n: 201, why: 'The Pixel menu went, so its ten view things (zoom to a pixel size 6, slices 2, the Preview\'s play and size 2) came to View, where looking at the canvas belongs.' },
-    { on: D, n: 157, why: 'view-ledger: entries a control on screen already does left the menu and stayed in the palette (snapping ticks, tool builder rows, grid and perspective settings, Notes and Marks buttons, a panel\'s right-click menu), and Reset layout joined Put the panels back.' },
+    { on: D, n: 157, why: 'view-ledger: entries a control on screen already does left the menu and stayed in the palette (snapping ticks, tool builder rows, grid and perspective settings, Notes and Marks buttons, a panel\'s right-click menu), and Reset layout joined Reset panels to defaults.' },
     { on: D, n: 158, why: 'Repeat: the show-and-hide for the Repeat section of Properties. Repeat own commands went to the Edit menu, which had room, rather than here.' },
   ],
   'BIG_MENUS.Draw': [
@@ -62,7 +62,7 @@ export const HISTORY: History = {
   'STREAM_LOAD_TUCKED.help': [{ on: D, n: 2, why: BASE }],
   'STILL_LOAD.still.palette': [
     { on: D, n: 558, why: 'Baseline when the ratchet was built, taken from the number as it stood; the earlier steps are in the comments in known-gaps.ts.' },
-    { on: D, n: 557, why: 'view-ledger: Reset layout joined Put the panels back, one command fewer in the palette on both sides, so the gap to a drawing with animation is unchanged.' },
+    { on: D, n: 557, why: 'view-ledger: Reset layout joined Reset panels to defaults, one command fewer in the palette on both sides, so the gap to a drawing with animation is unchanged.' },
     { on: D, n: 553, why: 'Merging scripts-bottom and inbox-fixes: one more for Scripts in their own window, and five fewer because the clean timeline, ghost on empty frames, the light table, looking through the camera while playing, importing sound and making a symbol from the whole animation now ask for animation first.' },
     { on: D, n: 555, why: 'Repeat: the Repeat tool and the panel show-and-hide work with nothing picked, so both count here. The rest of Repeat needs a shape first.' },
     { on: D, n: 556, why: 'Shape builder: one command, Shift+N. It works on shapes whether a drawing is animated or not, so the gap between the two sides does not move.' },
@@ -101,7 +101,7 @@ export const HISTORY: History = {
   'STILL_LOAD.still.animateMenu': [{ on: D, n: 8, why: BASE }],
   'STILL_LOAD.animated.palette': [
     { on: D, n: 602, why: 'Baseline when the ratchet was built, taken from the number as it stood; the earlier steps are in the comments in known-gaps.ts.' },
-    { on: D, n: 601, why: 'view-ledger: Reset layout joined Put the panels back, one command fewer in the palette on both sides, so the gap to a still is unchanged.' },
+    { on: D, n: 601, why: 'view-ledger: Reset layout joined Reset panels to defaults, one command fewer in the palette on both sides, so the gap to a still is unchanged.' },
     { on: D, n: 602, why: 'Merging scripts-bottom: Scripts in their own window is a new command, and a drawing with animation loses none of the ones a still just lost, so this side goes up by the one.' },
     { on: D, n: 604, why: 'Repeat: the same two as a still gains, because repeating a shape has nothing to do with animation, so the gap between the two sides does not move.' },
     { on: D, n: 605, why: 'Shape builder: the same one as a still gains, because building a shape has nothing to do with animation.' },

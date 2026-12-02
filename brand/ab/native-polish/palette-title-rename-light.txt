@@ -1,0 +1,1 @@
+Palette title, left to right: pencil on hover, the pencil pressed (a box opens with the keyboard in it), then renamed (Enter). light theme.

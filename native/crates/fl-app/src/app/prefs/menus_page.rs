@@ -180,7 +180,7 @@ pub fn show(pc: &mut PageCx, st: &mut State, link: &mut Link, reg: &Registry, ma
             let g = layout(pc.ui.painter(), &label_of_sub(sub), font(pc.cx.look, 700, m.fs_small), pc.cx.pal.text);
             pc.ui.painter().galley(pos2(x, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
         }
-        let label = if st.here.menu.is_none() { "Put the bar back" } else { "Put this menu back" };
+        let label = if st.here.menu.is_none() { "Reset to defaults" } else { "Reset to defaults" };
         let bw = layout(pc.ui.painter(), label, font(pc.cx.look, 600, m.fs_small), Color32::WHITE).size().x + 22.0;
         let br = Rect::from_min_size(pos2(r.right() - bw, r.top() + 2.0), vec2(bw, m.control_h - 4.0));
         let can = marks.contains(&key) || (st.here.menu.is_none() && !link.edits.custom.is_empty());
@@ -199,10 +199,10 @@ pub fn show(pc: &mut PageCx, st: &mut State, link: &mut Link, reg: &Registry, ma
     {
         let w = pc.ui.available_width();
         let (r, _) = pc.ui.allocate_exact_size(vec2(w, m.control_h), Sense::hover());
-        let label = "Put all the menus back";
+        let label = "Reset all menus to defaults";
         let bw = layout(pc.ui.painter(), label, font(pc.cx.look, 600, m.fs), Color32::WHITE).size().x + 30.0;
         let br = Rect::from_min_size(r.min, vec2(bw, m.control_h));
-        pc.mark("Put the menus back", br);
+        pc.mark("Reset menus to defaults", br);
         if button(pc.ui, pc.cx, pc.salt.with("put-all-back"), br, &Btn::new(label), anything) {
             link.save_with_undo(MenuEdits::default(), "The menus are back the way they came.");
             go = Some(Here::default());
