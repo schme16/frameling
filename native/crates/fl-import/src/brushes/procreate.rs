@@ -136,7 +136,7 @@ fn stand_ins() -> &'static Vec<StandIn> {
     S.get_or_init(|| {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
-            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: None, hold: Some(0.05), grit: true, share: 0.9, what: "a gritty paper drawn to look like charcoal paper" },
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.6), hold: Some(0.05), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper" },
             StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper" },
             StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper" },
             StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave" },
@@ -1155,15 +1155,18 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         let made = (|| -> R<()> {
             let (gw, gh, mut px) = decode_tip_png(grain)?;
             budget.spend(gw * gh)?;
-            // Procreate's brightness and contrast for the grain are baked into the picture.
+            // Procreate flips the grain first, then lifts it by brightness and contrast: both are baked into the picture, in that order.
             let bright = clamp(s.num("textureBrightness", 0.0), -1.0, 1.0);
             let contrast = clamp(s.num("textureContrast", 0.0), -1.0, 1.0);
-            if bright.abs() > 0.01 || contrast.abs() > 0.01 {
+            let flip = s.bool("textureInverted");
+            let lift = bright.abs() > 0.01 || contrast.abs() > 0.01;
+            if flip || lift {
                 let k = 1.0 + contrast;
                 let mut i = 0;
                 while i < px.len() {
                     for c in 0..3 {
-                        px[i + c] = clamped_byte(clamp((px[i + c] as f64 - 127.5) * k + 127.5 + bright * 255.0, 0.0, 255.0));
+                        let v = if flip { 255.0 - px[i + c] as f64 } else { px[i + c] as f64 };
+                        px[i + c] = if lift { clamped_byte(clamp((v - 127.5) * k + 127.5 + bright * 255.0, 0.0, 255.0)) } else { clamped_byte(v) };
                     }
                     i += 4;
                 }
@@ -1184,9 +1187,6 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 let side = pic["side"].as_u64().unwrap_or(256) as usize;
                 let mut g = Map::new();
                 g.insert("picture".into(), pic);
-                if s.bool("textureInverted") {
-                    g.insert("invert".into(), json!(true));
-                }
                 g.insert("depth".into(), json!(grain_depth));
                 // Procreate's scale is a fraction of its own preview canvas, so it is carried smoothly.
                 g.insert("scale".into(), json!(paper_scale(s.num("textureScale", 1.0), Some(PREVIEW_WIDTH as usize), gw.max(gh), side)));
@@ -1194,6 +1194,26 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 // A grain picture stays put under the stroke.
                 g.insert("moving".into(), json!(false));
                 g.insert("thin".into(), json!(true));
+                // A moving grain (Procreate's default) is laid through each dab by its own rules (fl-dab `place_tile_px`); a texturized one is a paper under the page.
+                if s.num("textureApplication", 0.0) == 0.0 {
+                    g.insert(
+                        "place".into(),
+                        json!({
+                            "scale": clamp(s.num("textureScale", 1.0), 0.03125, 16.0),
+                            "zoom": clamp(s.num("textureZoom", 0.0), 0.0, 1.0),
+                            "drift": clamp(s.num("textureMovement", 1.0), 0.0, 1.0),
+                            "crisp": !s.bool("textureFilter"),
+                            "jitter": s.bool("textureOffsetJitter"),
+                            "turn": clamp(s.num("textureRotation", 0.0), -1.0, 1.0),
+                        }),
+                    );
+                }
+                let blend = s.num("grainBlendMode", 1.0);
+                if blend == 27.0 {
+                    g.insert("rise".into(), json!("height"));
+                } else if blend == 28.0 {
+                    g.insert("rise".into(), json!("linear"));
+                }
                 raw.insert("grain".into(), Value::Object(g));
                 let zoom = if s.has("textureZoom") { clamp(s.num("textureZoom", 0.0), 0.0, 1.0) } else { 0.0 };
                 changed.push(format!(

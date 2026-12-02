@@ -11,7 +11,7 @@ use crate::path::{Dab, DabPath, Pt, Sampler, mirror_dabs, sampler_for};
 use crate::rng::{Rng, to_i32};
 use crate::soft::{EdgeMode, Mirror, mix_towards, paint_over, threshold};
 use crate::spec::{DabBrush, TipShape, picture_of, snap_axis, taper_at};
-use crate::texture::{LAID_MAX_PIXELS, LaidShape, grain_cut, grain_is_smooth, grain_tile, dual_tile, tile_side};
+use crate::texture::{LAID_MAX_PIXELS, LaidShape, grain_cut, grain_is_smooth, grain_tile, dual_tile, place_tile_px, rise_cut, tile_mips, tile_side, GrainPlace, Rise};
 use crate::js_round;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -148,6 +148,17 @@ pub struct DabStroke<S: Surface> {
     grain_moving: bool,
     grain_thin: bool,
     grain_hold: f64,
+    grain_rise: Option<Rise>,
+    place: Option<GrainPlace>,
+    place_mips: Arc<Vec<Vec<u8>>>,
+    place_side: usize,
+    pk: f64,
+    p_level: usize,
+    p_ox: f64,
+    p_oy: f64,
+    p_prev: Option<(f64, f64)>,
+    p_cos: f64,
+    p_sin: f64,
     dual: Option<Arc<Vec<u8>>>,
     dual_ox: i64,
     dual_oy: i64,
@@ -194,6 +205,11 @@ impl<S: Surface> DabStroke<S> {
         let g = brush.grain.as_ref();
         let grain_tile_ = g.filter(|g| g.depth > 0.0).map(|g| grain_tile(g, p.sheet, brush.aliased));
         let smooth = g.is_some_and(|g| grain_is_smooth(g, brush.aliased));
+        let place = g.and_then(|g| g.place).filter(|_| g.is_some_and(|g| g.picture.is_some()) && grain_tile_.is_some());
+        let place_mips = match (&place, &grain_tile_) {
+            (Some(_), Some(t)) => Arc::new(tile_mips(t)),
+            _ => Arc::new(Vec::new()),
+        };
         let grain_side = if smooth { grain_tile_.as_ref().map(|t| tile_side(t)).unwrap_or(0) } else { 0 };
         let d = brush.dual.as_ref();
         let dual = d.filter(|d| d.laid.is_none()).map(dual_tile);
@@ -234,9 +250,20 @@ impl<S: Surface> DabStroke<S> {
         DabStroke {
             grain_depth: g.map_or(0.0, |g| g.depth),
             grain_scale: if smooth { 1.0 } else { g.map_or(1.0, |g| g.scale) },
-            grain_moving: g.is_some_and(|g| g.moving),
+            grain_moving: match place { Some(pl) => pl.drift < 0.5, None => g.is_some_and(|g| g.moving) },
             grain_thin: g.is_some_and(|g| g.thin),
             grain_hold: g.map_or(0.0, |g| g.depth * g.hold.unwrap_or(1.0)),
+            grain_rise: g.and_then(|g| g.rise),
+            place,
+            place_mips,
+            place_side: g.and_then(|g| g.picture.as_ref()).map_or(256, |p| p.side),
+            pk: 1.0,
+            p_level: 0,
+            p_ox: 0.0,
+            p_oy: 0.0,
+            p_prev: None,
+            p_cos: 1.0,
+            p_sin: 0.0,
             grain_tile: grain_tile_,
             grain_side,
             dual,
@@ -413,12 +440,26 @@ impl<S: Surface> DabStroke<S> {
         let depth = self.grain_depth;
         let thin = self.grain_thin;
         let hold = self.grain_hold;
+        let rise = self.grain_rise;
         let dab_cap = d.cap.unwrap_or(1.0);
         let (gox, goy) = (self.g_ox, self.g_oy);
         let (dox, doy) = (self.dual_ox, self.dual_oy);
         let tmask = TILE as i64 - 1;
         let dual = self.dual.clone();
         let grain = self.grain_tile.clone();
+        // Procreate's grain placing: the level of the picture to read, and where this dab starts in it.
+        let pcrisp = self.place.is_none_or(|p| p.crisp);
+        let pl_on = self.place.is_some();
+        let plevel = self.p_level;
+        let pside = (self.place_side >> plevel) as i64;
+        let pmask = pside - 1;
+        let pstride = (TILE >> plevel) as i64;
+        let pk = self.pk;
+        let pox = self.p_ox / (1u64 << plevel) as f64;
+        let poy = self.p_oy / (1u64 << plevel) as f64;
+        let (pc, ps) = (self.p_cos, self.p_sin);
+        let mips = self.place_mips.clone();
+        let pmip: &[u8] = if pl_on { &mips[plevel] } else { &[] };
         let has_mask = self.mask_tiles.is_some();
         let hard_edge = sm.hard_edge && dual.is_none() && self.each_now.is_none();
         let mut each = self.each_now.take();
@@ -462,7 +503,22 @@ impl<S: Surface> DabStroke<S> {
                 }
                 let mut ceiling = dab_cap;
                 if let Some(gr) = &grain {
-                    let height = if gside == 0 {
+                    let height = if pl_on {
+                        let ax = x as f64 + 0.5 - d.x;
+                        let fx = (ax * pc + dy * ps) * pk + pox;
+                        let fy = (dy * pc - ax * ps) * pk + poy;
+                        if pcrisp {
+                            pmip[((fy.floor() as i64 & pmask) * pstride + (fx.floor() as i64 & pmask)) as usize] as f64 / 255.0
+                        } else {
+                            let (gx, gy) = (fx - 0.5, fy - 0.5);
+                            let (ix, iy) = (gx.floor() as i64, gy.floor() as i64);
+                            let (tx, ty) = (gx - ix as f64, gy - iy as f64);
+                            let (x0, x1) = (ix & pmask, (ix + 1) & pmask);
+                            let (r0, r1) = ((iy & pmask) * pstride, ((iy + 1) & pmask) * pstride);
+                            let at = |r: i64, c: i64| pmip[(r + c) as usize] as f64;
+                            ((at(r0, x0) * (1.0 - tx) + at(r0, x1) * tx) * (1.0 - ty) + (at(r1, x0) * (1.0 - tx) + at(r1, x1) * tx) * ty) / 255.0
+                        }
+                    } else if gside == 0 {
                         let sx = if gs > 1.0 { (x as f64 / gs).floor() as i64 } else { x };
                         let sy = if gs > 1.0 { (y as f64 / gs).floor() as i64 } else { y };
                         gr[(((sy + goy) & tmask) as usize * TILE) + ((sx + gox) & tmask) as usize] as f64 / 255.0
@@ -478,7 +534,12 @@ impl<S: Surface> DabStroke<S> {
                         }
                         gr[(sy * gside + sx) as usize] as f64 / 255.0
                     };
-                    if thin {
+                    if let Some(rs) = rise {
+                        add = rise_cut(add, height, depth, rs);
+                        if add <= 0.0 {
+                            continue;
+                        }
+                    } else if thin {
                         add *= 1.0 - depth * (1.0 - height);
                         if add <= 0.0 {
                             continue;
@@ -743,6 +804,37 @@ impl<S: Surface> DabStroke<S> {
         self.runs.clear();
     }
 
+    /// Works out how the grain picture lies under this dab (Procreate's moving grain): its size, and where it starts.
+    fn place_for(&mut self, d: &Dab) {
+        let pl = self.place.unwrap();
+        let tile_px = place_tile_px(&pl, d.size / 2.0);
+        let unit = self.place_side as f64 / tile_px; // picture pixels per page pixel
+        let max_level = (self.place_mips.len() - 1).min(js_round((self.place_side as f64).log2()) as usize);
+        let level = if pl.crisp { 0 } else { (js_round(unit.max(1e-9).log2()).max(0.0) as usize).min(max_level) };
+        match self.p_prev {
+            None => {
+                if pl.jitter {
+                    self.p_ox = self.look.next() * self.place_side as f64;
+                    self.p_oy = self.look.next() * self.place_side as f64;
+                } else {
+                    self.p_ox = d.x * unit * pl.drift;
+                    self.p_oy = d.y * unit * pl.drift;
+                }
+            }
+            Some((px, py)) => {
+                self.p_ox += (d.x - px) * unit * pl.drift;
+                self.p_oy += (d.y - py) * unit * pl.drift;
+            }
+        }
+        self.p_prev = Some((d.x, d.y));
+        // Procreate turns the picture by its Rotation times the dab's angle (a quarter turn of its own on top of the tip's turn).
+        let turn = -pl.turn * (std::f64::consts::FRAC_PI_4 + d.angle);
+        self.p_cos = libm::cos(turn);
+        self.p_sin = libm::sin(turn);
+        self.pk = unit / (1u64 << level) as f64;
+        self.p_level = level;
+    }
+
     fn lay(&mut self, dabs: &[Dab]) {
         for d in dabs {
             if self.tail_on {
@@ -751,7 +843,9 @@ impl<S: Surface> DabStroke<S> {
             if self.colour_fx {
                 self.colour_for(d);
             }
-            if self.grain_moving {
+            if self.place.is_some() {
+                self.place_for(d);
+            } else if self.grain_moving {
                 let span = if self.grain_side != 0 { self.grain_side } else { TILE } as f64;
                 self.g_ox = to_i32(self.look.next() * span) as i64;
                 self.g_oy = to_i32(self.look.next() * span) as i64;

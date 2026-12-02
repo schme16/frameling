@@ -40,6 +40,34 @@ export interface Grain {
    * pit in the end) to 1 (a pit never takes more than the paper lets it). Left out: 1.
    */
   hold?: number;
+  /**
+   * Procreate's own way of laying a grain picture (a brush read from one of its files with a moving grain): the picture is
+   * read through the dab, not as a paper under the page. See `placeTile`.
+   */
+  place?: GrainPlace;
+  /**
+   * Procreate's Height blends (blend numbers 27 and 28), for a brush read from one of its files: the picture does not thin the
+   * paint, it is a level the paint has to rise above. `height` leaves what is left of twelve times the dab's paint (times the
+   * depth) once the picture's grey is taken off, so a solid middle stays solid and only the soft edge shows the grain, with the
+   * dark parts of the picture letting paint through first. `linear` is the softer of the two. Left out: the paper thins the paint.
+   */
+  rise?: 'height' | 'linear';
+}
+
+/** How a Procreate grain picture sits under each dab. The numbers are Procreate's own (`textureScale`, `textureZoom`, `textureMovement`). */
+export interface GrainPlace {
+  /** Procreate's `textureScale`: the picture's size, 1 is a tile 362 pixels across when fixed to the page. */
+  scale: number;
+  /** 0 (the picture grows and shrinks with the dab) to 1 (the picture keeps one size on the page). */
+  zoom: number;
+  /** 0 (the picture is stamped the same way in every dab) to 1 (it stays put on the page as the dab moves). */
+  drift: number;
+  /** True: read the picture a pixel at a time, no smoothing (Procreate's filter off). */
+  crisp: boolean;
+  /** True: each stroke starts the picture somewhere new. */
+  jitter: boolean;
+  /** Procreate's `textureRotation`, -1 to 1: how far the picture turns with the direction the stroke is going (0 keeps it upright). Left out: 0. */
+  turn?: number;
 }
 
 /** A second tip: dots that the first tip is let through (or cut by). */
@@ -89,8 +117,16 @@ export function cleanGrain(raw: unknown): Grain | null {
     moving: r.moving === true,
     ...(r.smooth === true ? { smooth: true } : {}),
     ...(r.thin === true ? { thin: true } : {}),
+    ...(picture && (r.rise === 'height' || r.rise === 'linear') ? { rise: r.rise } : {}),
+    ...(picture && cleanPlace(r.place) ? { place: cleanPlace(r.place)! } : {}),
     ...(typeof r.hold === 'number' && Number.isFinite(r.hold) && r.hold < 1 ? { hold: r3(Math.max(0, r.hold)) } : {}),
   };
+}
+
+function cleanPlace(raw: unknown): GrainPlace | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  return { scale: r3(num(r.scale, 0.03125, 16, 1)), zoom: r3(num(r.zoom, 0, 1, 1)), drift: r3(num(r.drift, 0, 1, 1)), crisp: r.crisp === true, jitter: r.jitter === true, ...(typeof r.turn === 'number' && Number.isFinite(r.turn) && Math.abs(r.turn) > 1e-6 ? { turn: r3(Math.max(-1, Math.min(1, r.turn))) } : {}) };
 }
 
 /** A dual brush read from saved data, same rules. */
@@ -109,7 +145,7 @@ export function cleanDual(raw: unknown): Dual | null {
   };
 }
 
-export const sameGrain = (a: Grain | null, b: Grain | null): boolean => (a === null || b === null ? a === b : a.paper === b.paper && samePicture(a.picture, b.picture) && !!a.invert === !!b.invert && Math.abs(a.depth - b.depth) < 1e-6 && a.scale === b.scale && !!a.smooth === !!b.smooth && a.moving === b.moving && !!a.thin === !!b.thin && Math.abs((a.hold ?? 1) - (b.hold ?? 1)) < 1e-6);
+export const sameGrain = (a: Grain | null, b: Grain | null): boolean => (a === null || b === null ? a === b : a.paper === b.paper && samePicture(a.picture, b.picture) && !!a.invert === !!b.invert && Math.abs(a.depth - b.depth) < 1e-6 && a.scale === b.scale && !!a.smooth === !!b.smooth && a.moving === b.moving && !!a.thin === !!b.thin && a.rise === b.rise && JSON.stringify(a.place ?? null) === JSON.stringify(b.place ?? null) && Math.abs((a.hold ?? 1) - (b.hold ?? 1)) < 1e-6);
 export const sameDual = (a: Dual | null, b: Dual | null): boolean => (a === null || b === null ? a === b : a.tip === b.tip && a.size === b.size && samePicture(a.picture, b.picture) && !!a.invert === !!b.invert && (a.scale ?? 1) === (b.scale ?? 1) && Math.abs(a.density - b.density) < 1e-6 && a.cut === b.cut && sameLaid(a.laid, b.laid));
 
 /**
@@ -140,7 +176,7 @@ export const grainIsSmooth = (g: Grain, aliased = false): boolean => !!g.smooth 
  */
 export function grainTile(g: Grain, sheet?: PaperKind, aliased = false): Uint8Array {
   const base = g.picture ? grainTileFromPicture(g.picture, !!g.invert, !!g.thin) : paperTile(g.paper ?? sheet ?? 'medium');
-  if (!grainIsSmooth(g, aliased)) return base;
+  if (g.place || !grainIsSmooth(g, aliased)) return base;
   // A paper and a picture left as they are are not spread evenly; the rest are, and stay so after they are smoothed.
   const key = g.picture ? `${g.picture.side}|${g.invert ? 1 : 0}|${g.thin ? 1 : 0}|${g.picture.data}` : `p|${g.paper ?? sheet ?? 'medium'}`;
   return scaleTile(key, base, g.scale, !(g.picture && g.thin));
@@ -219,3 +255,40 @@ export function dualTile(d: Dual): Uint8Array {
 
 /** Whether the dual lets paint through at page pixel (x, y), with the stroke's own offset so each stroke gets its own scatter of dots. */
 export const dualAt = (tile: Uint8Array, x: number, y: number, ox: number, oy: number): boolean => tile[(((y + oy) & (TILE - 1)) * TILE) + ((x + ox) & (TILE - 1))] !== 0;
+
+/**
+ * Where a Procreate grain picture lies under one dab: the width of one picture repeat in page pixels (`tilePx`). Fixed to the
+ * page (`zoom` 1) it is 362 pixels at scale 1; following the dab (`zoom` 0) it is 2.83 times the scale of the dab's width.
+ * `radius` is the dab's radius. Between the two the sizes are mixed the way Procreate mixes the picture's span.
+ */
+export function placeTilePx(p: GrainPlace, radius: number): number {
+  const r = Math.max(radius, 1e-6);
+  const span = (r / Math.max(p.scale * 128, 0.03125)) * p.zoom + (1 - p.zoom) * (1 / Math.max(p.scale, 0.03125));
+  return Math.max(0.05, (2 * r) / (span * Math.SQRT1_2));
+}
+
+const mips = new WeakMap<Uint8Array, Uint8Array[]>();
+/** A 256 pixel tile and its halves down to 1 pixel (each pixel the average of four), for reading a picture smaller than its own pixels. */
+export function tileMips(tile: Uint8Array): Uint8Array[] {
+  const have = mips.get(tile);
+  if (have) return have;
+  const out = [tile];
+  let side = Math.round(Math.sqrt(tile.length));
+  while (side > 1) {
+    const src = out[out.length - 1];
+    const n = side >> 1;
+    const next = new Uint8Array(n * n);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) next[y * n + x] = (src[2 * y * side + 2 * x] + src[2 * y * side + 2 * x + 1] + src[(2 * y + 1) * side + 2 * x] + src[(2 * y + 1) * side + 2 * x + 1] + 2) >> 2;
+    out.push(next);
+    side = n;
+  }
+  mips.set(tile, out);
+  return out;
+}
+
+/** What a dab's paint (0 to 1) becomes under a Height blend (`rise`) on a picture grey `g` (0 to 1), at the grain's depth. */
+export function riseCut(add: number, g: number, depth: number, rise: 'height' | 'linear'): number {
+  const s = add * 12 * depth;
+  const v = rise === 'height' ? s - g : Math.max(s * (1 - g), Math.min(1, Math.max(0, s - g)));
+  return Math.min(1, Math.max(0, v));
+}

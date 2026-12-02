@@ -641,3 +641,47 @@ Halo, C04 and the Meadow stitches are different from Procreate's pictures for ot
 
 Goldens moved on purpose: `native/goldens/dab/cases.json.gz` and `native/goldens/pixelrest2/*.json.gz` (the edge and the step rule), written by
 `NATIVE_GOLDENS=1 npx vitest run test/native/dab.gen.test.ts test/native/pixelrest2.gen.test.ts`; native holds the new pixels.
+
+### Grain: where the picture lies, the Height blends, flip before lift (2 Dec 2026)
+
+Judged on the exact thumbnail stroke (`procreate-lab/web/sheets/procreate-grain/`, Procreate, before, final).
+
+**Moving grain is laid through each dab, in Procreate's own numbers** (`Grain.place`, `placeTilePx`, `DabStroke.placeFor`; the same in `native/crates/fl-dab`).
+A file's grain picture with `textureApplication` 0 is no longer a paper under the page. One repeat of the picture is `362 x textureScale` pixels across when
+`textureZoom` is 1 (fixed to the page), and `2.83 x textureScale x the dab's width` when it is 0 (it grows and shrinks with the dab), mixed between as the
+spec's span is. Read off Pixel Perfect's 64 pixel patterns: Texture B's X marks sit 7.0 pixels apart in a 327 wide picture, which is 362 x 0.3085 / 16, and
+the formula gives 7.0. The picture rolls with the stroke by `textureMovement` (0 stamped in every dab, 1 stays put on the page), starts somewhere new each
+stroke with `textureOffsetJitter`, is read with no smoothing when `textureFilter` is off and with a mip level and bilinear when it is on. `textureRotation`
+turns it by `-rotation x (45 degrees + the dab's angle)` (Procreate's dab angle counts a quarter turn of its own), while the roll still moves it by the plain
+distance, so a turned picture that rolls smears into slanted streaks: that is Texture Colour's hatching. Texturized grain (application 1) is as it was, a paper
+under the page.
+- Texture Colour: a pale grey streak before, slanted dark hatching now (leaning the same way, denser than Procreate's). Texture A: stripes, the same
+  width as Procreate's. Texture B: Procreate's X marks come out, a little merged, because the phase of a 1.7 pixel pattern in a 327 wide picture cannot be
+  matched (the grain's origin on Procreate's canvas is unknown). Texture Wild Colour Scatter: the right lattice and size but far too dense: Procreate's dabs
+  do not pile up the way ours do at that spacing. **Still wrong.**
+- The sign of the turn is from Texture Colour's streaks (the other way round leans the wrong way); the `+45 degrees` is read from the same streaks (about 22 degrees off
+  upright). Other brushes with a turn have not been checked.
+
+**The paper of a 327 wide file is on the 1060 canvas** (TypeScript only: native already did this), the way the brush size is. Lace brush's rosettes were 3.2 times
+too small and now match Procreate's.
+
+**Height blends (`grainBlendMode` 27 and 28) are `Grain.rise`** (`riseCut`): `saturate(12 x depth x paint - grey)`, and the linear one. A solid middle stays solid
+and only a thin edge shows the picture. A01 Drafter was a grey wash and is now Procreate's solid black with a grainy edge; Color Spray gets its dense black core
+(its edge fade is still grey where Procreate's is speckled); Mono Liner and E1 Eraser were already solid.
+
+**Flip first, then brightness and contrast** (both importers): the flip is baked into the picture before the lift, so `Grain.invert` is no longer set by a file.
+
+**Tried and not kept:** reading tips with no gamma (the spec says there is none): Graphite ink became a solid blob and Velvet int fatter, so the 2.2 stays. Making
+the charcoal stand-in paper thin the paint like a multiply: 6B Pencil went grey and open.
+
+**Charcoal named papers** (Charcoal-Corse and anything named `corse` or `coarse`: 6B Pencil, 6B Pencil - Sketch, Gouache - Dry Round, Pastel Stick, Texture Brush): the
+stand-in takes 0.7 of the depth (was 0.9) and is drawn at 0.6 of its size. 6B Pencil's middle was 80% covered and is 99%, as Procreate's is (98%), with a grainy
+edge. Pastel Stick and Texture Brush are still speckled where Procreate is soft or pale grey (Texture Brush is now darker, further from Procreate's pale grey).
+6B Pencil is still too thin-tailed: Procreate starts blunt (taper, not grain).
+
+**Not done:** Dappled Metal Brush and C05 Pattern Stippler (blend modes 8 and 7, and a speckled second brush), Barely There and Basic 01 (texturized with
+contrast 1), the other blend numbers. Frameling's own grainy brushes: the 120 brush-hash check is unchanged.
+
+Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`): `pro-grain-file`, `pro-grain-file-big` (place, no invert flag),
+`pro-paper-0`, `pro-paper-with-dynamics`, `pro-shape-unknown` (the charcoal stand-in) in `cases.json.gz`; in `lab.json.gz` the Pixel Perfect textures,
+YumyumHime and the TOMB stipplers (place, rise) and every charcoal brush.

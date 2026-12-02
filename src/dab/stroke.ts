@@ -16,7 +16,7 @@ import { shiftColour, mixRgb, pickUp, type Rgb } from './colour';
 import { touchesColour } from './dynamics';
 import { cleanDab, DabPath, gritty, makeRng, mirrorDabs, samplerFor, snapAxis, taperAt, type Dab, type DabBrush, type Sampler, type Sense } from './maths';
 import { LAID_MAX_PIXELS } from './dualLaid';
-import { dualAt, dualTile, grainCut, grainIsSmooth, grainTile, tileSide } from './texture';
+import { dualAt, dualTile, grainCut, grainIsSmooth, grainTile, placeTilePx, riseCut, tileMips, tileSide, type GrainPlace } from './texture';
 import { TILE, type PaperKind } from '../dry/paper';
 
 /** Somewhere a stroke reads the old picture from and writes new pixels to: a pixel session, or any buffer. */
@@ -136,6 +136,7 @@ export class DabStroke {
   private readonly grainSide: number;
   private readonly grainMoving: boolean;
   private readonly grainThin: boolean;
+  private readonly grainRise: 'height' | 'linear' | null;
   private readonly grainHold: number;
   private readonly dual: Uint8Array | null;
   private readonly dualOx: number;
@@ -147,6 +148,17 @@ export class DabStroke {
   private readonly maskTiles: (Float32Array | undefined)[] | null;
   private gOx = 0;
   private gOy = 0;
+  // Procreate's way of laying a grain picture (`Grain.place`): per dab, how many picture pixels one page pixel covers, and where the picture starts.
+  private readonly place: GrainPlace | null;
+  private readonly placeMips: Uint8Array[] | null;
+  private readonly placeSide: number;
+  private pk = 1;
+  private pLevel = 0;
+  private pOx = 0;
+  private pOy = 0;
+  private pPrev: { x: number; y: number } | null = null;
+  private pCos = 1;
+  private pSin = 0;
   private readonly look: () => number;
   // Colour: the one a dab paints with, which dynamics and wet mode can move away from the colour picked.
   private readonly colourFx: boolean;
@@ -189,8 +201,13 @@ export class DabStroke {
     this.grainSide = smooth && this.grainTile ? tileSide(this.grainTile) : 0;
     this.grainDepth = g?.depth ?? 0;
     this.grainScale = smooth ? 1 : g?.scale ?? 1;
-    this.grainMoving = !!g?.moving;
+    this.place = g?.place && g.picture && this.grainTile ? g.place : null;
+    this.placeMips = this.place && this.grainTile ? tileMips(this.grainTile) : null;
+    this.placeSide = g?.picture?.side ?? 256;
+    // A picture that stays put on the page holds the stroke back like a paper that does not move; one that is stamped does not.
+    this.grainMoving = this.place ? this.place.drift < 0.5 : !!g?.moving;
     this.grainThin = !!g?.thin;
+    this.grainRise = g?.rise ?? null;
     this.grainHold = (g?.depth ?? 0) * (g?.hold ?? 1);
     const d = p.brush.dual;
     this.dual = d && !d.laid ? dualTile(d) : null;
@@ -328,11 +345,24 @@ export class DabStroke {
     const gside = this.grainSide;
     const depth = this.grainDepth;
     const thin = this.grainThin;
+    const rise = this.grainRise;
     const hold = this.grainHold;
     // A pen control on opacity: this dab can only take a pixel so far, however many like it overlap. A heavier dab later lifts it.
     const dabCap = d.cap ?? 1;
     const hardEdge = sm.hardEdge === true && dual === null;
     const gox = this.gOx;
+    // Procreate's grain placing: the level of the picture to read and where this dab starts in it.
+    const pl = this.place;
+    const pmip = pl ? this.placeMips![this.pLevel] : null;
+    const pside = pl ? this.placeSide >> this.pLevel : 0;
+    const pmask = pside - 1;
+    const pstride = pl ? TILE >> this.pLevel : 0;
+    const pk = this.pk;
+    const pox = this.pOx / 2 ** this.pLevel;
+    const poy = this.pOy / 2 ** this.pLevel;
+    const pcrisp = pl?.crisp ?? true;
+    const pc = this.pCos;
+    const ps = this.pSin;
     const goy = this.gOy;
     const dox = this.dualOx;
     const doy = this.dualOy;
@@ -362,7 +392,26 @@ export class DabStroke {
         let ceiling = dabCap;
         if (grain !== null) {
           let height: number;
-          if (gside === 0) {
+          if (pmip !== null) {
+            const ax = x + 0.5 - d.x;
+            const fx = (ax * pc + dy * ps) * pk + pox;
+            const fy = (dy * pc - ax * ps) * pk + poy;
+            if (pcrisp) {
+              height = pmip[(Math.floor(fy) & pmask) * pstride + (Math.floor(fx) & pmask)] / 255;
+            } else {
+              const gx = fx - 0.5;
+              const gy = fy - 0.5;
+              const ix = Math.floor(gx);
+              const iy = Math.floor(gy);
+              const tx = gx - ix;
+              const ty = gy - iy;
+              const x0 = ix & pmask;
+              const x1 = (ix + 1) & pmask;
+              const r0 = (iy & pmask) * pstride;
+              const r1 = ((iy + 1) & pmask) * pstride;
+              height = ((pmip[r0 + x0] * (1 - tx) + pmip[r0 + x1] * tx) * (1 - ty) + (pmip[r1 + x0] * (1 - tx) + pmip[r1 + x1] * tx) * ty) / 255;
+            }
+          } else if (gside === 0) {
             const sx = gs > 1 ? Math.floor(x / gs) : x;
             const sy = gs > 1 ? Math.floor(y / gs) : y;
             height = grain[(((sy + goy) & (TILE - 1)) * TILE) + ((sx + gox) & (TILE - 1))] / 255;
@@ -374,7 +423,10 @@ export class DabStroke {
             if (sy < 0) sy += gside;
             height = grain[sy * gside + sx] / 255;
           }
-          if (thin) {
+          if (rise !== null) {
+            add = riseCut(add, height, depth, rise);
+            if (add <= 0) continue;
+          } else if (thin) {
             // A paper that thins: every dab leaves a share of its paint wherever it lands, so a light touch is an
             // even grey with the paper showing through, not specks on the peaks. One that stays put still says how
             // dark each pixel may get in the stroke.
@@ -566,12 +618,46 @@ export class DabStroke {
     this.runs = [];
   }
 
+  /** Works out how the grain picture lies under this dab (Procreate's moving grain): its size, and where it starts. */
+  private placeFor(d: Dab): void {
+    const pl = this.place!;
+    const mips = this.placeMips!;
+    const tilePx = placeTilePx(pl, d.size / 2);
+    // Picture pixels (the picture repeats every `placeSide` of them) in a page pixel.
+    const k = this.placeSide / tilePx;
+    const maxLevel = Math.min(mips.length - 1, Math.round(Math.log2(this.placeSide)));
+    const level = pl.crisp ? 0 : Math.min(maxLevel, Math.max(0, Math.round(Math.log2(Math.max(k, 1e-9)))));
+    const unit = this.placeSide / tilePx; // picture pixels per page pixel
+    const prev = this.pPrev;
+    if (!prev) {
+      if (pl.jitter) {
+        this.pOx = this.look() * this.placeSide;
+        this.pOy = this.look() * this.placeSide;
+      } else {
+        this.pOx = d.x * unit * pl.drift;
+        this.pOy = d.y * unit * pl.drift;
+      }
+    } else {
+      this.pOx += (d.x - prev.x) * unit * pl.drift;
+      this.pOy += (d.y - prev.y) * unit * pl.drift;
+    }
+    this.pPrev = { x: d.x, y: d.y };
+    // Procreate turns the picture by its Rotation times the dab's angle, which counts a quarter turn of its own on top of the tip's turn. The picture
+    // moves with the dab by the plain distance it travelled (not turned with it), so a turned picture that rolls smears into streaks.
+    const turn = -(pl.turn ?? 0) * (Math.PI / 4 + d.angle);
+    this.pCos = Math.cos(turn);
+    this.pSin = Math.sin(turn);
+    this.pk = unit / 2 ** level;
+    this.pLevel = level;
+  }
+
   private lay(dabs: Dab[]): void {
     const { brush, mirror: m } = this.p;
     for (const d of dabs) {
       if (this.tailOn) this.note(d);
       if (this.colourFx) this.colourFor(d);
-      if (this.grainMoving) {
+      if (this.place) this.placeFor(d);
+      else if (this.grainMoving) {
         const span = this.grainSide || TILE;
         this.gOx = (this.look() * span) | 0;
         this.gOy = (this.look() * span) | 0;
