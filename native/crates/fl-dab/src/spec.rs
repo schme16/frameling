@@ -26,6 +26,12 @@ pub struct Taper {
     pub size: f64,
     pub opacity: f64,
     pub start_opacity: Option<f64>,
+    /// How the taper climbs from its tip: the share of the way along, raised to this (1 is a straight ramp).
+    pub shape: f64,
+    /// How the fade climbs: the opacity lost is `opacity` times (how far from full) to this power (1 is a straight ramp).
+    pub fade: f64,
+    /// How much the pen's pressure is let down along the taper as well: the width is multiplied by `1 - pressure + pressure * (how far along) ^ shape`.
+    pub pressure: f64,
 }
 
 pub const TAPER_MAX: f64 = 60.0;
@@ -37,7 +43,14 @@ pub fn clean_taper(raw: Option<&Value>) -> Option<Taper> {
         Some(v) if v.is_finite() => js_round(v.min(hi).max(0.0) * 1000.0) / 1000.0,
         _ => d,
     };
-    let mut t = Taper { start: n("start", TAPER_MAX, 0.0), end: n("end", TAPER_MAX, 0.0), size: n("size", 1.0, 1.0), opacity: n("opacity", 1.0, 0.0), start_opacity: None };
+    let mut t = Taper { start: n("start", TAPER_MAX, 0.0), end: n("end", TAPER_MAX, 0.0), size: n("size", 1.0, 1.0), opacity: n("opacity", 1.0, 0.0), start_opacity: None, shape: 1.0, fade: 1.0, pressure: 0.0 };
+    t.pressure = n("pressure", 1.0, 0.0);
+    if let Some(v) = r.get("shape").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+        t.shape = js_round(v.min(4.0).max(0.05) * 1000.0) / 1000.0;
+    }
+    if let Some(v) = r.get("fade").and_then(Value::as_f64).filter(|v| v.is_finite()) {
+        t.fade = js_round(v.min(4.0).max(1.0) * 1000.0) / 1000.0;
+    }
     let so = match r.get("startOpacity").and_then(Value::as_f64) {
         Some(v) if v.is_finite() => n("startOpacity", 1.0, t.opacity),
         _ => t.opacity,
@@ -51,7 +64,9 @@ pub fn clean_taper(raw: Option<&Value>) -> Option<Taper> {
 /// How much of a dab's width and opacity is left `along` pixels into a taper `length` pixels long (the tip is at 0).
 pub fn taper_at(t: &Taper, along: f64, length: f64, opacity: f64) -> (f64, f64) {
     let k = if length <= 0.0 { 1.0 } else { (along / length).clamp(0.0, 1.0) };
-    (1.0 - t.size * (1.0 - k), 1.0 - opacity * (1.0 - k))
+    let a = if t.shape == 1.0 { k } else { libm::pow(k, t.shape) };
+    let press = if t.pressure == 0.0 { 1.0 } else { 1.0 - t.pressure + t.pressure * a };
+    ((1.0 - t.size * (1.0 - a)) * press, 1.0 - opacity * if t.fade == 1.0 { 1.0 - a } else { libm::pow(1.0 - a, t.fade) })
 }
 
 /// One resolution of a picture tip: which cells have paint, and the colour and see-through of each.
@@ -279,4 +294,41 @@ pub fn step_for(size: f64, spacing: f64) -> f64 {
 /// Where the middle of a dab goes on an axis when whole pixels are wanted: an odd width centres on a pixel, an even one on a pixel corner.
 pub fn snap_axis(v: f64, across: f64) -> f64 {
     if js_round(across) as i64 % 2 == 1 { v.floor() + 0.5 } else { js_round(v) }
+}
+
+#[cfg(test)]
+mod taper_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn plain() -> Taper {
+        clean_taper(Some(&json!({ "start": 4, "end": 4, "size": 1, "opacity": 0 }))).unwrap()
+    }
+
+    #[test]
+    fn shape_fade_and_pressure_are_left_out_of_a_plain_taper_and_held_in_range() {
+        let t = plain();
+        assert_eq!((t.shape, t.fade, t.pressure), (1.0, 1.0, 0.0));
+        let r = clean_taper(Some(&json!({ "start": 4, "end": 4, "size": 1, "opacity": 0, "shape": 0, "fade": 0.2, "pressure": 9 }))).unwrap();
+        assert_eq!((r.shape, r.fade, r.pressure), (0.05, 1.0, 1.0));
+    }
+
+    #[test]
+    fn a_sharp_shape_fills_out_sooner_a_blunt_one_later() {
+        let sharp = Taper { shape: 0.5, ..plain() };
+        let blunt = Taper { shape: 2.0, ..plain() };
+        assert_eq!(taper_at(&sharp, 0.0, 80.0, 0.0).0, 0.0);
+        assert!((taper_at(&sharp, 20.0, 80.0, 0.0).0 - 0.5).abs() < 1e-9);
+        assert!((taper_at(&blunt, 40.0, 80.0, 0.0).0 - 0.25).abs() < 1e-9);
+        assert_eq!(taper_at(&blunt, 80.0, 80.0, 0.0).0, 1.0);
+    }
+
+    #[test]
+    fn the_fade_power_keeps_a_moderate_fade_light_and_pressure_thins_the_width() {
+        let f = Taper { size: 0.5, opacity: 1.0, fade: 2.5, ..plain() };
+        assert!((taper_at(&f, 40.0, 80.0, 1.0).1 - (1.0 - 0.5f64.powf(2.5))).abs() < 1e-9);
+        let p = Taper { size: 0.5, pressure: 0.6, ..plain() };
+        assert!((taper_at(&p, 0.0, 80.0, 0.0).0 - 0.2).abs() < 1e-9);
+        assert_eq!(taper_at(&p, 80.0, 80.0, 0.0).0, 1.0);
+    }
 }

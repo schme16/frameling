@@ -143,6 +143,15 @@ impl DabBrush {
             if let Some(s) = t.start_opacity {
                 q.insert("startOpacity".into(), n(s));
             }
+            if t.shape != 1.0 {
+                q.insert("shape".into(), n(t.shape));
+            }
+            if t.fade != 1.0 {
+                q.insert("fade".into(), n(t.fade));
+            }
+            if t.pressure != 0.0 {
+                q.insert("pressure".into(), n(t.pressure));
+            }
             o.insert("taper".into(), Value::Object(q));
         }
         if self.sharp {

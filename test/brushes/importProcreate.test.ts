@@ -625,15 +625,33 @@ describe('settings, built to the layout', () => {
     const bg = one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 0, pencilTaperOpacity: 1 }));
     expect(bg.dab.taper).toBeUndefined();
     expect(bg.dropped.join(' ')).toMatch(/taper's fade/);
-    // One that thins and leaves a tip fades that tip, as strongly as it thins (Inking Pen, Dry Ink v2: size 0.829, a grey end).
+    // One that thins and leaves a tip fades that tip (Inking Pen, Dry Ink v2: size 0.829, a grey end), by Procreate's power of 2.5.
     const pen = one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 0.8, pencilTaperOpacity: 1 })).dab.taper!;
-    expect(pen.opacity).toBeCloseTo(0.8, 2);
+    expect(pen.opacity).toBeCloseTo(1, 2);
+    expect(pen.fade).toBe(2.5);
+    const half = one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 0.8, pencilTaperOpacity: 0.5 })).dab.taper!;
+    expect(half.opacity).toBeCloseTo(0.177, 2);
+    // The fade can only go as far as the opacity range allows (Coloring brush keeps 79% at the least).
+    const ranged = one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 0.8, pencilTaperOpacity: 1, minOpacity: 0.79 })).dab.taper!;
+    expect(ranged.opacity).toBeCloseTo(0.21, 2);
     expect(pen.startOpacity).toBeUndefined();
     // A start the file does not give (borrowed from the end, as Dry Ink v2's is) stays solid: only the end fades.
     const dv2 = one(brush({ pencilTaperStartLength: 0, pencilTaperEndLength: 0.4, pencilTaperSize: 0.8, pencilTaperOpacity: 1 })).dab.taper!;
     expect(dv2.start).toBe(dv2.end);
-    expect(dv2.opacity).toBeCloseTo(0.8, 2);
+    expect(dv2.opacity).toBeCloseTo(1, 2);
     expect(dv2.startOpacity).toBe(0);
+    // A tip shape is the power the taper climbs by (Procreate's `taperShapePower`): sharp (positive) under 1, blunt (negative) over 1.
+    const taperOf = (extra: Record<string, number>) => one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 1, ...extra })).dab.taper!;
+    expect(taperOf({}).shape).toBeUndefined();
+    expect(taperOf({ pencilTaperShape: 0.533 }).shape).toBeCloseTo(0.475, 2);
+    expect(taperOf({ pencilTaperShape: 1 }).shape).toBe(0.05); // the engine keeps a power no lower than 0.05
+    expect(taperOf({ pencilTaperShape: -1 }).shape).toBeCloseTo(3, 2);
+    // Its pressure comes along only where the line's width follows the pressure (pressure on size).
+    expect(taperOf({ taperPressure: 0.6 }).pressure).toBeUndefined();
+    const onSize = one(brush({ taperVersion: 0, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 1, taperPressure: 0.6, dynamicsPressureSize: 1 })).dab.taper!;
+    expect(onSize.pressure).toBeCloseTo(0.6, 2);
+    // A newer (version 1) file leaves it out: its full 1 pinched the ends of Smudge brush and Dry Ink 1.
+    expect(one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 1, taperPressure: 1, dynamicsPressureSize: 1 })).dab.taper!.pressure).toBeUndefined();
     // No taper, or one that thins nothing, is no taper.
     expect(one(brush({})).dab.taper).toBeUndefined();
     expect(one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 0 })).dab.taper).toBeUndefined();
@@ -1275,7 +1293,9 @@ describe("size from Procreate's own picture of the stroke", () => {
   });
 
   it('never comes in smaller than the smallest or wider than the widest', () => {
-    expect(one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(400, 120, 2) })).dab.size).toBe(6);
+    // A hairline comes in as thin as it measures (the floor is one pixel, not six).
+    expect(one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(400, 120, 2) })).dab.size).toBe(5);
+    expect(one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(1060, 324, 1) })).dab.size).toBeLessThan(2);
     expect(one(brush({ paintSize: 0.3 }, { 'QuickLook/Thumbnail.png': strokePng(900, 800, 700) })).dab.size).toBe(300);
   });
 });

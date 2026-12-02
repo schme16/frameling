@@ -279,7 +279,7 @@ Checked on the 16: Barely There's ink in the picture was a third of Procreate's 
 
 The start and end of nearly every picture is taper, not pressure. Ink Bleed 1 has no pressure on size at all, and its picture is a line that thins to a point at both ends. So:
 
-- **Taper is `DabBrush.taper`** (`start`, `end` in brush widths, `size`, `opacity`). The start is drawn live; the end is drawn when the pen lifts (`DabStroke.taperEnd`), as Procreate does it.
+- **Taper is `DabBrush.taper`** (`start`, `end` in brush widths, `size`, `opacity`, and the optional `shape`, `fade`, `pressure` added in Dec 2026, below). The start is drawn live; the end is drawn when the pen lifts (`DabStroke.taperEnd`), as Procreate does it.
 - **The pen's set is the one read** (`pencilTaper...`; `taper...` is the finger's and is the fallback). Ink Bleed 1 and its copy differ only in `pencilTaperStartLength` (0.26 and 0.59) and their pictures differ: the copy takes twice as long to reach full width.
 - **A length of 1 is 530 pixels of the picture** (half its width), whatever the brush's size: Ink Bleed 1 (17 px, start 0.26) is full width a fifth of the way along an 817 pixel stroke, Dry Ink v2 (14 px, end 1) starts thinning a third of the way along, Graphite ink (80 px, start 0.86, end 1) peaks just before the middle. It is kept in brush widths (530 x length / the size it came in at), so it grows with the brush.
 - **`taperVersion` 0 keeps one length for both ends.** Velvet int, Basic 01, the 6B Pencil and Dry Ink v2 have a start of 0.016 or 0 and an end of 0.5 or 1, and all four pictures grow from a point over the length the end gives.
@@ -587,3 +587,31 @@ Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test
 Procreate files cats-basics (a dual brush note), Burgerpantzzz Fluff (flow and transfer), Essential Illustration Pack (Airbrush and Smudge flow),
 Halftone Halo (the pattern size), Lofi and Pixel Perfect (a hairline measured by its ink, 4 and 6 pixels to 2) and The Triumvirate (Dappled
 Metal's dual brush). Nothing but Procreate's reader moved.
+
+### Taper, redone at Procreate's own stroke (Dec 2026)
+
+Drawn along Procreate's exact thumbnail stroke (the lab's `go-ref.sh`), judged by eye on the full final import against Procreate's picture.
+Sheets are in the lab (`web/sheets/procreate-taper2/`), not the repo, since they carry the user's brushes.
+
+**Kept up with native (the Electron importer had fallen behind):**
+
+- **Smallest size 1, not 6, and a hairline measured by its ink.** 1px, Line and Sketch brush are one or two pixel lines in Procreate; they came as 6.
+- **A soft round tip (Soft, Ultra-Soft presets, no paper) is soft and builds up dab by dab** (`softRound`, `SOFT_BUILD`), as native does: Airbrush was a hard dark bar, now a soft bell. Smudge brush came closer too.
+- **A taper's fade is limited by the opacity range** (`maxOpacity - minOpacity`): Coloring brush keeps 79% at the least and was grey where Procreate is black.
+- **Opacity controls have no room when the range is nothing.** Detailing brush has `minOpacity` = `maxOpacity` = 1 with speed on opacity at 1, and came out nearly invisible; Procreate draws it black. So when the range is under 0.05 the pen's opacity controls are left out (Flatfill Square and Round, Maru's, were greyed by the same thing and are now solid, as Procreate's). A range with some room is left as it was: scaling Background's pressure fade by its 87% range made its ends worse.
+
+**New in the taper (TS and native, `taper` gains three optional fields; a taper without them draws as before, and Frameling's own 120 brush-hash check is unchanged):**
+
+- **`shape`** is Procreate's tip shape: how far along the taper (0 at the tip, 1 at full) is raised to a power, `1 - 0.984375 x shape` for a sharp tip and `1 / (1 + 0.6666666 x shape)` for a blunt one. Teardrop Ink (shape 0.533, power 0.475) fills out much sooner than a straight ramp, and its start now matches Procreate's width to about 2 pixels.
+- **`fade`** is the power the opacity loss climbs by (2.5), so a moderate fade stays light until near the tip. `opacity` is now the loss at the tip: `pencilTaperOpacity ^ 2.5 x opacity range` (it was `opacity x size`).
+- **`pressure`** (`taperPressure`) lets the pen's pressure down along the taper as well, so the line is thinner than the taper alone makes it: width x `(1 - pressure + pressure x along)`. Only for a version 0 file, and only when the brush's width follows the pressure (a pressure on size route). Teardrop Ink and Basic 01 (0.6) then come out as thin as Procreate's pictures. Version 1 files that carry a full 1 (Smudge brush, Dry Ink 1) came out pinched at the ends with it, where Procreate's are cones, so they leave it out.
+
+**Read and not copied:**
+
+- **The pictures that stop early** (Teardrop Ink at 22% of the stroke, Barely There 29%, Basic 01 45%, Fuzzy ink 75%) end in a blunt round cap at full width. Cut at the same place, our start and width match (see the same-cut sheet); the rest of Procreate's stroke is simply not in the picture. The spec's formulas do not explain the cut (no end taper reaches that far, and Velvet int, with the same taper settings as Basic 01, runs the whole stroke), so it reads as how the picture was made, and a real stroke does not stop. Nothing was changed to copy it.
+- **Version 0 end tapers do not show in the pictures** (the 6B Pencil, Inking Pen and Dry Ink v2 end blunt where the end taper says to a point). Dropping the end thinning for version 0 matched all three better, but the end taper is drawn after the pen lifts and the picture is the live stroke, so it is kept: a real stroke does taper.
+- **The borrowed start length for version 0 stays.** Reading the start as the file says (0.016 is 8 pixels) made Basic 01 and Barely There begin closer and the 6B Pencil, Velvet int, Dry Ink v2 and the Inking Pens wider along the whole line than Procreate draws them.
+- **Classic is `length x 512 px`, Pressure is `length x 0.08334 s` in the spec; kept at 530 pixels for both.** 530 was fitted to the pictures (mean error .099, against .108 at 1.2 times); 512 is 3% less, and a time window needs the stroke's timing, which the dab engine does not take. The size floor of 0.1 px is below the engine's smallest dab (0.5 px), so it is not reachable.
+- **Not matched:** the soft fade-in at the start of the Inking Pen, Inking Pen 1 and Dry Ink (Procreate's first visible mark is 40 to 60 pixels in, over a long soft ramp), and Velvet int's sharp point. Under a gritty paper the fade is specks, where Procreate's is smooth.
+
+Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`): `pro-thumb-taper` and `pro-taper-fade-grey` in `cases.json.gz` (the fade now `opacity ^ 2.5`, with the `fade` power), and in `lab.json.gz` the taper fields (`shape`, `fade`, `pressure`, `opacity`) and notes of the Procreate files, plus the dynamics of Detailing brush (Essential Illustration Pack) and two Maru brushes (opacity control left out, no room).
