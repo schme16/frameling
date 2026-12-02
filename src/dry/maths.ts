@@ -76,6 +76,15 @@ export function pigmentAt(m: Medium, paper: PaperKind, height: number, reach: nu
   return deposit(reach, pitDepth(height, paperInfo(paper).tooth, m.tooth), have, m);
 }
 
+/**
+ * How much a stick's grain is scaled at this width: 1 at `at`, the width it was set at, so a brush looks the same at its own size, and
+ * growing and shrinking with the width from there (the same as chalk on a vector line, `grainFollow`).
+ */
+export function grainScale(size: number, at: number | undefined): number {
+  if (!at || !(size > 0)) return 1;
+  return Math.min(4, Math.max(0.25, size / at));
+}
+
 /** A smooth bump pattern across the stick: 0 to 1, the same at the same distance from the stroke's middle line. */
 export function streakAt(across: number, seed: number): number {
   const a = across / 1.6;

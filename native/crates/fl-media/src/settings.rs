@@ -89,6 +89,9 @@ pub struct DryOptions {
     pub hardness: f64,
     /// 0.05 to 1. How hard you press, for a mouse; with a pen, the pen's pressure scales it.
     pub press: f64,
+    /// The width the paper's grain is as it comes: a stick's grain grows and shrinks with its width from there, as chalk's does on a
+    /// vector line. Left out, it is the medium's own width.
+    pub grain_at: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,7 +105,7 @@ pub const DRY_SIZE: (f64, f64) = (1.0, 80.0);
 pub const PRESS_RANGE: (f64, f64) = (0.05, 1.0);
 
 fn dry_default(m: &crate::dry::Medium) -> DryOptions {
-    DryOptions { size: m.size, hardness: m.hardness, press: m.press }
+    DryOptions { size: m.size, hardness: m.hardness, press: m.press, grain_at: None }
 }
 
 fn clean_dry_options(m: &crate::dry::Medium, s: &Value) -> DryOptions {
@@ -111,7 +114,16 @@ fn clean_dry_options(m: &crate::dry::Medium, s: &Value) -> DryOptions {
         size: crate::js_round(num(s.get("size"), DRY_SIZE.0, DRY_SIZE.1, d.size)),
         hardness: num(s.get("hardness"), 0.0, 1.0, d.hardness),
         press: num(s.get("press"), PRESS_RANGE.0, PRESS_RANGE.1, d.press),
+        grain_at: s.get("grainAt").and_then(Value::as_f64).filter(|v| v.is_finite()).map(|v| v.clamp(1.0, 500.0)),
     }
+}
+
+fn dry_options_json(o: &DryOptions) -> Value {
+    let mut v = json!({"size": o.size, "hardness": o.hardness, "press": o.press});
+    if let Some(a) = o.grain_at {
+        v["grainAt"] = json!(a);
+    }
+    v
 }
 
 impl Default for DrySettings {
@@ -129,10 +141,10 @@ impl DrySettings {
         let m = crate::dry::medium_info(id);
         let mut o = self.tool(id);
         f(&mut o);
-        self.tools.insert(m.name, clean_dry_options(&m, &json!({"size": o.size, "hardness": o.hardness, "press": o.press})));
+        self.tools.insert(m.name, clean_dry_options(&m, &dry_options_json(&o)));
     }
     pub fn to_json(&self) -> Value {
-        let tools: serde_json::Map<String, Value> = MEDIA.iter().map(|m| (m.name.to_string(), json!({"size": self.tool(m.id).size, "hardness": self.tool(m.id).hardness, "press": self.tool(m.id).press}))).collect();
+        let tools: serde_json::Map<String, Value> = MEDIA.iter().map(|m| (m.name.to_string(), dry_options_json(&self.tool(m.id)))).collect();
         json!({"medium": crate::dry::medium_info(self.medium).name, "paper": self.paper.name(), "tools": tools})
     }
 }

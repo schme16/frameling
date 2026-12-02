@@ -14,7 +14,7 @@ import { activeDrawing, activeGrid, setActivePixels } from '../../src/tools/edit
 import { setPixelSettings } from '../../src/pixel/settings';
 import { setSoftTool } from '../../src/soft/settings';
 import { setDryTool, setMedium, setPaper } from '../../src/dry/settings';
-import { MEDIA } from '../../src/dry/maths';
+import { grainScale, MEDIA } from '../../src/dry/maths';
 import { PIXEL_STARTERS } from '../../src/brushes/pixelStarters';
 import { renderPixelPreview, previewInk, previewSize, underlay, wavePoints, LIVELY_INK, PIXEL_PREVIEW_SEED, needsBase, wetBackdrop, wetBandCount, WET_BANDS } from '../../src/brushes/pixelPreview';
 import type { PixelSpec } from '../../src/dab/spec';
@@ -49,7 +49,8 @@ function ready(spec: PixelSpec, kind: 'stroke' | 'dab'): string {
   if (spec.kind === 'dry') {
     setMedium(spec.medium);
     setPaper(spec.paper ?? 'medium');
-    setDryTool(spec.medium, { size, hardness: spec.hardness, press: spec.press });
+    // The picture is drawn at a width of its own, so the real tool is told the grain's own width to match how big the picture's grain is.
+    setDryTool(spec.medium, { size, hardness: spec.hardness, press: spec.press, grainAt: size / grainScale(spec.size, spec.grainAt) });
     return 'charcoal';
   }
   setSoftTool(spec.tool, { size, hardness: spec.hardness, flow: spec.flow });
@@ -72,7 +73,12 @@ function real(spec: PixelSpec, kind: 'stroke' | 'dab'): Uint8ClampedArray {
 }
 
 const SOFT: PixelSpec[] = (['soft-brush', 'airbrush', 'highlighter', 'soft-eraser', 'smudge'] as const).map((tool) => ({ kind: 'soft', tool, size: 16, hardness: 0.5, flow: 0.7 }));
-const DRY: PixelSpec[] = MEDIA.map((m) => ({ kind: 'dry', medium: m.id, paper: 'medium', size: m.size, hardness: m.hardness, press: m.press }));
+const DRY: PixelSpec[] = [
+  ...MEDIA.map<PixelSpec>((m) => ({ kind: 'dry', medium: m.id, paper: 'medium', size: m.size, hardness: m.hardness, press: m.press })),
+  // A brush whose grain has grown (twice as wide as it was set at) and one whose grain has shrunk.
+  { kind: 'dry', medium: 'soft-pastel', paper: 'rough', size: 26, hardness: 0.55, press: 0.85, grainAt: 13 },
+  { kind: 'dry', medium: 'chalk', paper: 'rough', size: 9, hardness: 0.45, press: 0.7, grainAt: 18 },
+];
 
 describe('the soft paint and dry media pictures are the real tool', () => {
   it('has a picture of the real tool for every soft and dry brush that ships', () => {

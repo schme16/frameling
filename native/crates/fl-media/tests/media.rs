@@ -449,7 +449,7 @@ fn run_case(c: &Value) -> Vec<u8> {
             s.into_surface().pixels
         }
     } else {
-        let p = DryParams { medium: medium_info(medium_of(c["kind"].as_str().unwrap()).unwrap().id), paper: paper(&c["paper"]), color: colour, hardness, edge, seed: Some(c["seed"].as_f64().unwrap_or(7.0) as i32) };
+        let p = DryParams { medium: medium_info(medium_of(c["kind"].as_str().unwrap()).unwrap().id), paper: paper(&c["paper"]), color: colour, hardness, edge, grain: 1.0, seed: Some(c["seed"].as_f64().unwrap_or(7.0) as i32) };
         let mut s = DryStroke::new(surface, p, setup);
         for m in moves.iter().filter(|m| m.get("hold").is_none()) {
             s.move_to(Pt { x: f(&m["x"]), y: f(&m["y"]) }, f(&m["size"]), f(&m["strength"]));

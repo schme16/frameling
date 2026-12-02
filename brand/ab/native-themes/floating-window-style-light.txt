@@ -1,0 +1,1 @@
+Preferences, Workspaces, Window style: Compact (left) and Titled (right). A window with two panels (top) and one panel (bottom). Titled shows the name in the bar, with the tabs in a row under it when there are two or more. Native app, light theme.

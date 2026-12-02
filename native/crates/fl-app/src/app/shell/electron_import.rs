@@ -17,6 +17,8 @@ use super::prefs::{Prefs, write_atomic};
 
 pub const PREFS_KEY: &str = "frameling.prefs.v1";
 pub const DOCK_KEY: &str = "frameling.dock.v1";
+/// How floating windows look ("titled" or "compact"), which the Electron app keeps apart from its preferences.
+pub const CHROME_KEY: &str = "frameling.dock.chrome";
 pub const CHOICES_KEY: &str = "frameling.choices.v1";
 pub const SHEETS_MET_KEY: &str = "frameling.choices.sheetsMet.v1";
 pub use crate::app::quests::saved::QUESTS_KEY;
@@ -114,12 +116,16 @@ pub fn carry_over(ls: &BTreeMap<String, String>) -> Carried {
     let json = |k: &str| ls.get(k).and_then(|s| serde_json::from_str::<Value>(s).ok());
     let mut prefs = json(PREFS_KEY).filter(Value::is_object);
     let dock = json(DOCK_KEY).filter(Value::is_object);
-    if prefs.is_none() && dock.is_some() {
+    let chrome = json(CHROME_KEY).filter(Value::is_string);
+    if prefs.is_none() && (dock.is_some() || chrome.is_some()) {
         prefs = Some(Value::Object(Map::new()));
     }
     let prefs = prefs.map(|mut p| {
         if let (Some(d), Some(o)) = (dock, p.as_object_mut()) {
             o.entry("dock").or_insert(d);
+        }
+        if let (Some(c), Some(o)) = (chrome, p.as_object_mut()) {
+            o.entry("floatChrome").or_insert(c);
         }
         Prefs::from_json(&p).to_json()
     });

@@ -20,6 +20,8 @@ export interface DryParams {
   edge: EdgeMode;
   /** Which stick the streaks come from. Left out, each stroke picks its own; a picture of a brush fixes it so it never changes. */
   seed?: number;
+  /** How many art pixels one pixel of the paper covers: 1 is the usual grain, more is bigger bumps (see `grainScale`). Left out, 1. */
+  grain?: number;
 }
 
 export class DryStroke {
@@ -68,7 +70,10 @@ export class DryStroke {
     b[1] = was[1];
     b[2] = was[2];
     b[3] = was[3];
-    const height = this.tile[(((y % TILE) + TILE) % TILE) * TILE + (((x % TILE) + TILE) % TILE)] / 255;
+    const g = this.p.grain ?? 1;
+    const tx = g === 1 ? x : Math.floor(x / g);
+    const ty = g === 1 ? y : Math.floor(y / g);
+    const height = this.tile[(((ty % TILE) + TILE) % TILE) * TILE + (((tx % TILE) + TILE) % TILE)] / 255;
     let a = deposit(next, pitDepth(height, this.tooth, this.p.medium.tooth), b[3] / 255, this.p.medium);
     if (this.p.edge === 'crisp') a = a >= 0.5 * this.p.medium.ceiling ? 1 : 0;
     if (a <= 0) return;

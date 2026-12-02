@@ -24,8 +24,8 @@ pub enum ModePref {
     Light,
 }
 
-/// A theme someone made, as it was saved. Its colours stay as they were written: working out the ones it left out is the Themes
-/// page's job (a later one), and the Electron app does it again when it reads the file.
+/// A theme someone made, as it was saved. Its colours stay as they were written, and are worked out in full when the theme is used
+/// (`theme_model::model::complete_tokens`, as the Electron app does when it reads the file).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CustomTheme {
     pub id: String,
@@ -83,6 +83,8 @@ pub struct Prefs {
     pub tool_rail: ToolRail,
     pub tool_size: ToolSize,
     pub tool_names: bool,
+    /// How floating windows look (`frameling.dock.chrome` in the Electron app, which keeps it apart from its preferences).
+    pub float_chrome: FloatChrome,
     pub tools_off_layer: OffLayer,
     pub fade_tile_copies: bool,
     /// How sizes are shown: the word `core/units.ts` saves (`px`, `mm`, `cm`, `in`, `pt`).
@@ -156,6 +158,7 @@ impl Default for Prefs {
             tool_rail: ToolRail::Two,
             tool_size: ToolSize::Medium,
             tool_names: true,
+            float_chrome: FloatChrome::Compact,
             tools_off_layer: OffLayer::Hide,
             fade_tile_copies: false,
             units: DEFAULT_UNIT.into(),
@@ -180,7 +183,7 @@ impl Default for Prefs {
 }
 
 /// `cleanName`: control characters become spaces, runs of white space one space, trimmed and cut to 40.
-fn clean_name(n: &Value, fallback: &str) -> String {
+pub fn clean_name(n: &Value, fallback: &str) -> String {
     let s = n.as_str().map(|s| {
         let spaced: String = s.chars().map(|c| if c < ' ' { ' ' } else { c }).collect();
         let joined = spaced.split(js_space).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
@@ -286,6 +289,7 @@ impl Prefs {
             tool_rail: text("toolRail").and_then(ToolRail::from_id).unwrap_or(d.tool_rail),
             tool_size: text("toolSize").and_then(ToolSize::from_id).unwrap_or(d.tool_size),
             tool_names: flag("toolNames", d.tool_names),
+            float_chrome: text("floatChrome").and_then(FloatChrome::from_id).unwrap_or(d.float_chrome),
             tools_off_layer: text("toolsOffLayer").and_then(OffLayer::from_id).unwrap_or(d.tools_off_layer),
             fade_tile_copies: flag("fadeTileCopies", d.fade_tile_copies),
             units: text("units").filter(|u| is_unit(u)).map(str::to_string).unwrap_or(d.units),
@@ -341,6 +345,7 @@ impl Prefs {
         m.insert("toolRail".into(), json!(self.tool_rail.id()));
         m.insert("toolSize".into(), json!(self.tool_size.id()));
         m.insert("toolNames".into(), json!(self.tool_names));
+        m.insert("floatChrome".into(), json!(self.float_chrome.id()));
         m.insert("toolsOffLayer".into(), json!(self.tools_off_layer.id()));
         m.insert("fadeTileCopies".into(), json!(self.fade_tile_copies));
         m.insert("units".into(), json!(self.units));

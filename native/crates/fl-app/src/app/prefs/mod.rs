@@ -37,6 +37,7 @@ pub mod settings_file;
 pub mod snap_page;
 pub mod search_box;
 pub mod theme_art;
+pub mod theme_editor;
 pub mod themes;
 pub mod widgets;
 pub mod wheel_check;

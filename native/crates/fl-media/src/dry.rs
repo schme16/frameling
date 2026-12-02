@@ -174,6 +174,17 @@ pub struct DryParams {
     pub edge: EdgeMode,
     /// Which stick the streaks come from. Left out, each stroke picks its own; a picture of a brush fixes it so it never changes.
     pub seed: Option<i32>,
+    /// How many art pixels one pixel of the paper covers: 1 is the usual grain, more is bigger bumps (`grain_scale`).
+    pub grain: f64,
+}
+
+/// How much a stick's grain is scaled at this width (`grainScale`): 1 at `at`, the width it was set at, so a brush looks the same at its
+/// own size, and growing and shrinking with the width from there, within a quarter and four times.
+pub fn grain_scale(size: f64, at: Option<f64>) -> f64 {
+    match at {
+        Some(a) if a > 0.0 && size > 0.0 => (size / a).clamp(0.25, 4.0),
+        _ => 1.0,
+    }
 }
 
 /// A dry media stroke on a pixel layer. The stroke keeps the deepest reach per pixel, and each pixel then takes pigment from that
@@ -245,7 +256,9 @@ impl<S: Surface> DryStroke<S> {
         self.reach.set(ux, uy, next);
         let mut b = [0u8; 4];
         self.surface.read(ux, uy, &mut b);
-        let height = self.tile[(y.rem_euclid(TILE as i64) as usize) * TILE + x.rem_euclid(TILE as i64) as usize] as f64 / 255.0;
+        let g = self.p.grain;
+        let (tx, ty) = if g == 1.0 { (x, y) } else { ((x as f64 / g).floor() as i64, (y as f64 / g).floor() as i64) };
+        let height = self.tile[(ty.rem_euclid(TILE as i64) as usize) * TILE + tx.rem_euclid(TILE as i64) as usize] as f64 / 255.0;
         let m = &self.p.medium;
         let mut a = deposit(next, pit_depth(height, self.tooth, m.tooth), b[3] as f64 / 255.0, &Soft::from(m));
         if self.p.edge == EdgeMode::Crisp {

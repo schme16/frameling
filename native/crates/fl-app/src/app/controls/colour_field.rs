@@ -27,6 +27,10 @@ pub struct ColourField<'a> {
     pub size: f32,
     /// A ring round the swatch (the one the panel is working on).
     pub ring: bool,
+    /// A square with soft corners, as the theme editor has it, instead of round.
+    pub square: bool,
+    /// How thick the line round the swatch is (1 for the round ones; the theme editor's are 2).
+    pub edge: f32,
 }
 
 /// What the person did.
@@ -71,13 +75,13 @@ pub fn colour_field(ui: &mut Ui, s: Skin, f: &ColourField) -> FieldOut {
     let resp = ui.interact(r, f.id, Sense::click()).hand();
     let p = ui.painter();
     // Round, with the chequerboard behind a see-through colour.
-    let rad = CornerRadius::same((f.size / 2.0).round() as u8);
+    let rad = if f.square { CornerRadius::same(s.look.metrics().radius_small.round() as u8) } else { CornerRadius::same((f.size / 2.0).round() as u8) };
     if f.alpha && c::has_alpha(&shown) && c::alpha_byte(&shown) < 255 {
         paint_checker(p, r, rad, s.pal);
     }
     let a = if f.alpha { c::alpha_byte(&shown) } else { 255 };
     p.rect_filled(r, rad, Color32::from_rgba_unmultiplied(rgb(&shown).r(), rgb(&shown).g(), rgb(&shown).b(), a));
-    p.rect_stroke(r, rad, Stroke::new(if f.ring { 2.0 } else { 1.0 }, if f.ring { s.pal.chosen_bg } else { s.pal.line }), StrokeKind::Inside);
+    p.rect_stroke(r, rad, Stroke::new(if f.ring { 2.0 } else { f.edge }, if f.ring { s.pal.chosen_bg } else { s.pal.line }), StrokeKind::Inside);
     if resp.has_focus() {
         p.rect_stroke(r.expand(2.0), rad, Stroke::new(2.0, s.pal.focus), StrokeKind::Outside);
     }

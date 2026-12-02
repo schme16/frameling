@@ -9,6 +9,8 @@ use std::collections::HashMap;
 use egui::{Color32, CornerRadius, FontFamily, FontId, Margin, Shadow, Stroke, TextStyle, Vec2};
 use serde_json::Value;
 
+use super::prefs::CustomTheme;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Dark,
@@ -227,11 +229,17 @@ impl Palette {
     }
 }
 
-/// Every built-in theme, read from `themes.json`.
+/// Every theme there is: the built-in ones, read from `themes.json`, and the ones the person made (`sync_custom` keeps those in step
+/// with the preferences, with every colour worked out).
 pub struct Themes {
     pub list: Vec<Theme>,
     pub default_dark: String,
     pub default_light: String,
+    /// The person's own themes, in the order they made them.
+    pub custom: Vec<Theme>,
+    /// Counts up each time `custom` is rebuilt, so what is drawn from it knows to draw again.
+    pub custom_gen: u64,
+    custom_src: Vec<CustomTheme>,
 }
 
 impl Themes {
@@ -249,11 +257,38 @@ impl Themes {
                     .collect()
             })
             .unwrap_or_default();
-        Themes { list, default_dark: v["defaultDark"].as_str().unwrap_or("").into(), default_light: v["defaultLight"].as_str().unwrap_or("").into() }
+        Themes { list, default_dark: v["defaultDark"].as_str().unwrap_or("").into(), default_light: v["defaultLight"].as_str().unwrap_or("").into(), custom: Vec::new(), custom_gen: 0, custom_src: Vec::new() }
+    }
+
+    pub fn is_built_in(&self, id: &str) -> bool {
+        self.list.iter().any(|t| t.id == id)
+    }
+
+    /// The colours a theme falls back on for the ones it leaves out: the default theme of its mode.
+    pub fn base_tokens(&self, mode: Mode) -> &HashMap<String, String> {
+        let id = if mode == Mode::Dark { &self.default_dark } else { &self.default_light };
+        &self.list.iter().find(|t| &t.id == id).unwrap_or(&self.list[0]).tokens
+    }
+
+    /// A custom theme as the app draws with it: every colour worked out.
+    pub fn resolve_custom(&self, c: &CustomTheme) -> Theme {
+        let made = super::theme_model::model::made_from(c, self.base_tokens(c.mode));
+        Theme { id: made.id, name: made.name, mode: made.mode, tokens: made.tokens }
+    }
+
+    /// Makes `custom` match what the preferences hold. True when it changed.
+    pub fn sync_custom(&mut self, src: &[CustomTheme]) -> bool {
+        if self.custom_src == src {
+            return false;
+        }
+        self.custom = src.iter().map(|c| self.resolve_custom(c)).collect();
+        self.custom_src = src.to_vec();
+        self.custom_gen += 1;
+        true
     }
 
     pub fn get(&self, id: &str) -> Option<&Theme> {
-        self.list.iter().find(|t| t.id == id)
+        self.list.iter().find(|t| t.id == id).or_else(|| self.custom.iter().find(|t| t.id == id))
     }
 
     /// The theme for a slot: the one picked, whatever mode it says it is for, so a light theme put in the dark slot shows
@@ -263,9 +298,9 @@ impl Themes {
         self.get(wanted).or_else(|| self.get(default)).unwrap_or(&self.list[0])
     }
 
-    /// The next theme for a mode after `current`, round the list (the Next theme command).
+    /// The next theme for a mode after `current`, round the list (the Next theme command): the built-in ones, then yours.
     pub fn next(&self, mode: Mode, current: &str) -> Option<&Theme> {
-        let list: Vec<&Theme> = self.list.iter().filter(|t| t.mode == mode).collect();
+        let list: Vec<&Theme> = self.list.iter().chain(self.custom.iter()).filter(|t| t.mode == mode).collect();
         if list.is_empty() {
             return None;
         }

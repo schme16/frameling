@@ -1,4 +1,4 @@
-//! Layouts for pictures, asked for by the screenshot harness (`FRAMELING_DOCK_DEMO=split|float|drag|band|folded`, and
+//! Layouts for pictures, asked for by the screenshot harness (`FRAMELING_DOCK_DEMO=split|float|float-tabs|drag|band|folded`, and
 //! `FRAMELING_FLOAT_AT=x,y` for where a window goes on the desktop). Nothing here runs unless that is set.
 
 use egui::ViewportId;
@@ -16,6 +16,13 @@ pub fn apply(dock: &mut Dock) {
             match n {
                 "split" => m.stack_panels_in("layers", "colors", Zone::Right, 0.4),
                 "float" => m.float_placement("layers", at.0, at.1, 360.0, 300.0),
+                // A window with two panels in it, so its tabs show (the Titled window style puts them in a row under its name).
+                "float-tabs" => {
+                    m.float_placement("layers", at.0, at.1, 360.0, 300.0);
+                    if let Some(id) = m.layout().floats.last().map(|f| f.id.clone()) {
+                        m.place_panel("colors", &DropTarget::Float { id, index: None });
+                    }
+                }
                 "float2" => m.float_placement("preview", at.0 + 40.0, at.1 + 40.0, 320.0, 260.0),
                 // A panel brought to the front of its group (the tabs side), for pictures.
                 "front-layers" => m.show_panel("layers"),

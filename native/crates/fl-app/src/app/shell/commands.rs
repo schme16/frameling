@@ -65,6 +65,8 @@ pub enum Builtin {
     TogglePalette,
     ToggleTheme,
     NextTheme,
+    /// Copies the theme in use and opens it in the theme editor.
+    MakeTheme,
     ToggleLook,
     /// Opens Preferences (the Preferences command), or Preferences with the search box ready (Search settings).
     OpenPrefs,
@@ -94,7 +96,7 @@ impl CommandTable {
     /// The table with what the shell itself can do.
     pub fn with_builtins() -> CommandTable {
         let mut t = CommandTable::default();
-        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.toggleLook", Builtin::ToggleLook), ("view.preferences", Builtin::OpenPrefs), ("view.searchSettings", Builtin::SearchSettings), ("view.penTablet", Builtin::OpenPrefsAt("pen")), ("tablet.learn", Builtin::OpenPrefsAt("pen")), ("help.shortcuts", Builtin::OpenPrefsAt("keyboard")), ("view.themes", Builtin::OpenPrefsAt("themes")), ("view.changeMenus", Builtin::OpenPrefsAt("menus")), ("view.manageWorkspaces", Builtin::OpenPrefsAt("workspaces")), ("view.features", Builtin::OpenPrefsAt("features")), ("view.performance", Builtin::OpenPrefsAt("performance")), ("help.contents", Builtin::Help)] {
+        for (id, b) in [("view.commandPalette", Builtin::TogglePalette), ("view.toggleTheme", Builtin::ToggleTheme), ("view.nextTheme", Builtin::NextTheme), ("view.makeTheme", Builtin::MakeTheme), ("view.toggleLook", Builtin::ToggleLook), ("view.preferences", Builtin::OpenPrefs), ("view.searchSettings", Builtin::SearchSettings), ("view.penTablet", Builtin::OpenPrefsAt("pen")), ("tablet.learn", Builtin::OpenPrefsAt("pen")), ("help.shortcuts", Builtin::OpenPrefsAt("keyboard")), ("view.themes", Builtin::OpenPrefsAt("themes")), ("view.changeMenus", Builtin::OpenPrefsAt("menus")), ("view.manageWorkspaces", Builtin::OpenPrefsAt("workspaces")), ("view.features", Builtin::OpenPrefsAt("features")), ("view.performance", Builtin::OpenPrefsAt("performance")), ("help.contents", Builtin::Help)] {
             t.map.insert(id.into(), Action::Builtin(b));
         }
         for (id, p) in super::pref_cmds::all() {

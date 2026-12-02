@@ -280,9 +280,14 @@ impl ToolState {
             starters::Kind::Dry => {
                 let m = s.spec["medium"].as_str().and_then(fl_media::dry::medium_of)?;
                 let (size, hardness, press) = (s.spec["size"].as_f64()?, s.spec["hardness"].as_f64()?, s.spec["press"].as_f64()?);
+                // The grain is as it always was at the width the brush comes in, and grows and shrinks with the width from there.
+                let grain_at = s.spec["grainAt"].as_f64().unwrap_or(size);
                 self.set_dry(|d| {
                     d.medium = m.id;
-                    d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
+                    d.set_tool(m.id, |o| {
+                        (o.size, o.hardness, o.press) = (size, hardness, press);
+                        o.grain_at = Some(grain_at);
+                    });
                 });
                 Some("charcoal")
             }
@@ -302,9 +307,14 @@ impl ToolState {
             Some("dry") => {
                 let m = spec["medium"].as_str().and_then(fl_media::dry::medium_of)?;
                 let (size, hardness, press) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["press"].as_f64()?);
+                // The grain is as it always was at the width the brush comes in, and grows and shrinks with the width from there.
+                let grain_at = spec["grainAt"].as_f64().unwrap_or(size);
                 self.set_dry(|d| {
                     d.medium = m.id;
-                    d.set_tool(m.id, |o| (o.size, o.hardness, o.press) = (size, hardness, press));
+                    d.set_tool(m.id, |o| {
+                        (o.size, o.hardness, o.press) = (size, hardness, press);
+                        o.grain_at = Some(grain_at);
+                    });
                 });
                 Some("charcoal")
             }

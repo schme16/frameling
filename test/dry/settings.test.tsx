@@ -27,6 +27,15 @@ describe('chalk and charcoal settings', () => {
     expect(s.tools.chalk.press).toBe(DEFAULT_DRY.tools.chalk.press);
   });
 
+  it('keep the width the grain was set at, inside its limits, and leave it out when it was never set', () => {
+    const s = cleanDry({ tools: { chalk: { grainAt: 12 }, crayon: { grainAt: 9999 }, 'soft-pastel': { grainAt: 'big' }, 'oil-pastel': { grainAt: -4 } } });
+    expect(s.tools.chalk.grainAt).toBe(12);
+    expect(s.tools.crayon.grainAt).toBe(500);
+    expect(s.tools['oil-pastel'].grainAt).toBe(1);
+    expect('grainAt' in s.tools['soft-pastel']).toBe(false);
+    expect('grainAt' in s.tools['vine-charcoal']).toBe(false);
+  });
+
   it('ignore a medium, a paper or a number of the wrong kind', () => {
     const s = cleanDry({ medium: 'paint', paper: 'glossy', tools: { crayon: { size: 'big', press: null } } });
     expect(s.medium).toBe(DEFAULT_DRY.medium);

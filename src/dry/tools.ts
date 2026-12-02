@@ -17,7 +17,7 @@ import { PixelSession } from '../tools/pixelSession';
 import { noteColorUsed } from '../tools/recent';
 import { reportEdit } from '../tools/util';
 import { viewSizeFactor } from '../tools/view-size';
-import { mediumInfo } from './maths';
+import { grainScale, mediumInfo } from './maths';
 import { DryOptionsPanel } from './Options';
 import { getDry } from './settings';
 import { DryStroke } from './stroke';
@@ -72,7 +72,7 @@ function dryTool(): Tool {
       const d = getDry();
       const o = d.tools[d.medium];
       session = new PixelSession(doc, layer, ui.frame, { adds: true });
-      stroke = new DryStroke(session, doc, layer, { medium: mediumInfo(d.medium), paper: d.paper, color: rgba, hardness: o.hardness, edge: edgeOn(layer).mode });
+      stroke = new DryStroke(session, doc, layer, { medium: mediumInfo(d.medium), paper: d.paper, color: rgba, hardness: o.hardness, edge: edgeOn(layer).mode, grain: grainScale(o.size, o.grainAt ?? mediumInfo(d.medium).size) });
       go(e, layer.pixelSize);
     },
     move(e) {

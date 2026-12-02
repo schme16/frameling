@@ -367,7 +367,8 @@ impl Library {
             let id = t.dry.medium;
             let o = t.dry.tool(id);
             let name = fl_media::dry::MEDIA.iter().find(|m| m.id == id).map_or("chalk", |m| m.name);
-            return json!({"kind": "dry", "medium": name, "size": o.size, "hardness": o.hardness, "press": o.press});
+            let grain_at = o.grain_at.unwrap_or_else(|| fl_media::dry::medium_info(id).size);
+            return json!({"kind": "dry", "medium": name, "size": o.size, "hardness": o.hardness, "press": o.press, "grainAt": grain_at});
         }
         json!({"kind": "dab", "dab": t.brush})
     }

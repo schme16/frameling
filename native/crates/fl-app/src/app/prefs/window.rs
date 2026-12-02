@@ -29,6 +29,8 @@ pub struct Model<'a> {
     pub prefs: &'a mut Prefs,
     pub registry: &'a Registry,
     pub themes: &'a Themes,
+    /// The mode the app is in now (dark or light), which "Make my own theme" copies from.
+    pub mode: crate::app::shell::theme::Mode,
     pub pal: &'a Palette,
     pub look: Look,
     pub icons: &'a mut Icons,
@@ -56,6 +58,8 @@ pub struct Outcome {
     pub say: Option<String>,
     /// The person asked the search to look in the help instead.
     pub help_for: Option<String>,
+    /// A help topic a page asked for.
+    pub help_topic: Option<String>,
 }
 
 pub struct Window {
@@ -83,6 +87,10 @@ pub struct Window {
     /// The keymap the index's command rows were made with.
     index_for: Option<(String, keys::Overrides)>,
     page_changed: bool,
+    /// The Themes page: the theme open in the editor, and Hold to peek.
+    pub themes_state: themes::State,
+    /// Frames drawn since the window opened (the first few are for measuring).
+    opened_frames: u32,
 }
 
 impl Window {
@@ -110,12 +118,15 @@ impl Window {
             asks: None,
             index_for: None,
             page_changed: false,
+            themes_state: themes::State::default(),
+            opened_frames: 0,
         }
     }
 
     /// Opens at a page, optionally scrolled to a command (Keyboard) or lighting a row by its words.
     pub fn open_at(&mut self, page: Page, command: Option<&str>, light: Option<&str>) {
         self.open = true;
+        self.opened_frames = 0;
         self.page = page;
         self.query.clear();
         self.at = 0;
@@ -141,7 +152,13 @@ impl Window {
         self.at = 0;
     }
 
+    /// The theme being made, while the window is open on the Themes page with the editor up: the whole app shows it as it changes.
+    pub fn editing_theme(&self) -> Option<&str> {
+        if self.open && self.page == Page::Themes { self.themes_state.editing() } else { None }
+    }
+
     pub fn close(&mut self) {
+        self.themes_state.stop();
         self.open = false;
         self.key.rec = None;
         self.key.clash = None;
@@ -207,11 +224,31 @@ impl Window {
         if !self.open {
             return out;
         }
+        // Hold to peek: the window steps aside while the button is down, so the whole app shows in the theme being made.
+        if self.themes_state.peek {
+            if ctx.input(|i| i.pointer.any_down()) {
+                ctx.request_repaint();
+                return out;
+            }
+            self.themes_state.peek = false;
+        }
+        if self.page != Page::Themes {
+            self.themes_state.stop();
+        }
+        // The search box asks for the keyboard until it has it; a press somewhere else is the person choosing a box of their own.
+        if self.focus_search && ctx.input(|i| i.pointer.any_pressed()) && self.opened_frames > 2 {
+            self.focus_search = false;
+        }
+        self.opened_frames = self.opened_frames.saturating_add(1);
         self.ensure_index(m.registry, m.prefs);
         let screen = ctx.content_rect();
         let look = m.look;
         let metrics = look.metrics();
-        let pal = m.pal.clone();
+        let mut pal = m.pal.clone();
+        // A theme being made can be any colours at all: the words round it are moved only as far as they need to be to read.
+        if self.editing_theme().is_some() {
+            pal = super::theme_editor::readable(&pal);
+        }
 
         // A key being recorded takes everything, so Escape cancels that first.
         let all = m.registry.all_commands();
@@ -337,7 +374,8 @@ impl Window {
             let page = self.page;
             // F1 over a page reads the page's own help topic.
             crate::app::help::point_at_rect(ctx, page_area, page.info().help);
-            let scroll_id = ("prefs-page", page.id());
+            // The editor scrolls on its own, from the top, and the gallery keeps its place for when you come back.
+            let scroll_id = ("prefs-page", page.id(), self.themes_state.editing().is_some());
             let reset_top = std::mem::take(&mut self.page_changed);
             let lit = self.lit;
             let scroll_now = self.want_scroll && (lit.is_some() || self.focus_cmd.is_some());
@@ -358,6 +396,8 @@ impl Window {
                 let mac = m.mac;
                 let prefs = &mut *m.prefs;
                 let theme_list = m.themes;
+                let app_mode = m.mode;
+                let themes_state = &mut self.themes_state;
                 let mut result = None;
                 // The wheel over Diagnostics' wheel box is the box's, not the page's.
                 if page == Page::Diagnostics {
@@ -373,7 +413,7 @@ impl Window {
                         let mut pc = PageCx::new(ui, &mut cx, show_words, lit, scroll_now, salt);
                         let po = match page {
                             Page::General => general::show(&mut pc, prefs),
-                            Page::Themes => themes::show(&mut pc, theme_list, prefs),
+                            Page::Themes => themes::show(&mut pc, theme_list, prefs, themes_state, app_mode),
                             Page::Behaviour => {
                                 let say = behaviour::show(&mut pc, defs, choices, asks.as_ref());
                                 general::PageOut { say, ..Default::default() }
@@ -430,6 +470,9 @@ impl Window {
             }
             if let Some(say) = page_out.say {
                 out.say = Some(say);
+            }
+            if page_out.help.is_some() {
+                out.help_topic = page_out.help;
             }
             if let Some(go) = page_out.go {
                 self.page = go;

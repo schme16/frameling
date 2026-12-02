@@ -279,6 +279,8 @@ pub struct PageOut {
     pub changed: bool,
     pub go: Option<super::pages::Page>,
     pub say: Option<String>,
+    /// A help topic to open (a page's "How do I...?" button).
+    pub help: Option<String>,
 }
 
 /// Draws the page.

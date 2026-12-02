@@ -176,6 +176,8 @@ pub fn to_pixel(b: &Value) -> Value {
                     o.insert("size".into(), num(jr(clamp(size, 1.0, 300.0))));
                     o.insert("hardness".into(), json!(m.hardness));
                     o.insert("press".into(), json!(clamp(if thinning > 0.0 { m.press.max(0.4 + thinning * 0.6) } else { m.press }, 0.05, 1.0)));
+                    // The grain is as it was set at its width on the vector line, or at the width it comes in.
+                    o.insert("grainAt".into(), num(t.get("grainAt").and_then(Value::as_f64).unwrap_or_else(|| jr(clamp(size, 1.0, 300.0)))));
                     return Value::Object(o);
                 }
             }
@@ -394,6 +396,9 @@ pub fn to_vector(s: &Value) -> Value {
             let mut tip = json!({"kind": kind, "amount": if kind == "charcoal" { 0.4 } else { 0.35 }, "grain": 1, "dry": medium});
             if let Some(p) = st(s, "paper") {
                 tip["paper"] = json!(p);
+            }
+            if let Some(a) = s.get("grainAt").and_then(Value::as_f64).filter(|a| *a != 0.0) {
+                tip["grainAt"] = num(a);
             }
             set(&mut b, "size", num(fd(s, "size", 12.0)));
             set(&mut b, "thinning", num(r2(clamp(fd(s, "press", 0.5) * 0.5, 0.0, 1.0))));

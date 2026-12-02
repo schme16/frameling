@@ -21,7 +21,7 @@ pub fn contrast(a: Color32, b: Color32) -> f64 {
     (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
 }
 
-fn to_hsl(c: Color32) -> (f64, f64, f64) {
+pub fn to_hsl(c: Color32) -> (f64, f64, f64) {
     let (r, g, b) = (c.r() as f64 / 255.0, c.g() as f64 / 255.0, c.b() as f64 / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let l = (max + min) / 2.0;
@@ -34,7 +34,7 @@ fn to_hsl(c: Color32) -> (f64, f64, f64) {
     ((h * 60.0 + 360.0) % 360.0, s.clamp(0.0, 1.0), l)
 }
 
-fn from_hsl(h: f64, s: f64, l: f64) -> Color32 {
+pub fn from_hsl(h: f64, s: f64, l: f64) -> Color32 {
     let (s, l) = (s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
     let hh = (((h % 360.0) + 360.0) % 360.0) / 60.0;

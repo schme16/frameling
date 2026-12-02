@@ -3,7 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { newDoc } from '../../src/core/doc';
 import { resetStore, store } from '../../src/core/store';
-import { getDry, resetDry, setPaper } from '../../src/dry/settings';
+import { getDry, resetDry, setMedium, setPaper } from '../../src/dry/settings';
 import { getSoft, resetSoft } from '../../src/soft/settings';
 import { applySpec, currentSpec, isApplying, isPixelBrushTool, putSpec, subscribeSpecs } from '../../src/dab/live';
 import { DEFAULT_DAB } from '../../src/dab/maths';
@@ -66,7 +66,8 @@ describe('putting a saved brush back', () => {
     const before = getDry().tools.chalk;
     applySpec({ kind: 'dry', medium: 'crayon', paper: 'laid', size: 40, hardness: 0.1, press: 0.4 });
     expect(getDry()).toMatchObject({ medium: 'crayon', paper: 'laid' });
-    expect(getDry().tools.crayon).toEqual({ size: 40, hardness: 0.1, press: 0.4 });
+    // A brush saved before the grain followed the width keeps the grain it had at its width.
+    expect(getDry().tools.crayon).toEqual({ size: 40, hardness: 0.1, press: 0.4, grainAt: 40 });
     expect(getDry().tools.chalk).toEqual(before);
     expect(store().get().ui.tool).toBe('charcoal');
   });
@@ -130,5 +131,18 @@ describe('the pixel brush settings', () => {
     setDab({ size: 9 });
     expect(getToolSettings().pixelBrushSize).toBe(DEFAULT_TOOL_SETTINGS.pixelBrushSize);
     expect(DEFAULT_TOOL_SETTINGS.pixelStamp).toBeNull();
+  });
+});
+
+describe('the grain of a stick follows its width', () => {
+  it('is carried by the brush: the live brush says the width its grain was set at, and putting a saved one back keeps it', () => {
+    applySpec({ kind: 'dry', medium: 'soft-pastel', paper: 'medium', size: 26, hardness: 0.55, press: 0.85, grainAt: 13 });
+    expect(getDry().tools['soft-pastel'].grainAt).toBe(13);
+    expect(currentSpec('charcoal')).toMatchObject({ kind: 'dry', size: 26, grainAt: 13 });
+  });
+
+  it('is the stick\'s own width until anything says otherwise', () => {
+    setMedium('chalk');
+    expect(currentSpec('charcoal')).toMatchObject({ kind: 'dry', medium: 'chalk', grainAt: 18 });
   });
 });

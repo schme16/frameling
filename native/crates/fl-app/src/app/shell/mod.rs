@@ -43,6 +43,7 @@ pub mod popup;
 pub mod switcher;
 pub mod pointer;
 pub mod theme;
+pub mod theme_model;
 pub mod tip;
 pub mod widgets;
 
@@ -88,7 +89,7 @@ pub struct Shell {
     icons: Icons,
     logo: Option<TextureHandle>,
     pal: Palette,
-    applied: Option<(String, Look)>,
+    applied: Option<(String, Look, u64)>,
     system_mode: Option<Mode>,
     keymap: Keymap,
     overrides: Overrides,
@@ -162,10 +163,12 @@ impl Shell {
     /// A shell with the preferences it is given, and whether it writes them to the settings file when they change (tests don't).
     pub fn with_prefs(ctx: &Context, prefs: Prefs, persist: bool) -> Shell {
         let (registry, choice_defs) = data::load_catalogue();
-        let themes = Themes::from_json(&serde_json::from_str(data::THEMES).expect("themes.json"));
+        let mut themes = Themes::from_json(&serde_json::from_str(data::THEMES).expect("themes.json"));
+        themes.sync_custom(&prefs.custom_themes);
         let menu_json: serde_json::Value = serde_json::from_str(data::MENUS).expect("menus.json");
         let mut menu_data = MenuData::from_json(&menu_json);
         menu_data.add_after("View", "view.rulers", "view.toolBar");
+        menu_data.add_after("View", "view.themes", "view.makeTheme");
         let base_menus = (menu_data.menus.clone(), menu_data.subs.clone());
         let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
         let icons = Icons::from_json(&serde_json::from_str(data::ICONS).expect("icons.json"));
@@ -408,6 +411,19 @@ impl Shell {
                     self.save_prefs = true;
                 }
             }
+            Builtin::MakeTheme => {
+                self.close_overlays();
+                let mode = self.mode();
+                let id = if mode == Mode::Dark { self.prefs.dark_theme.clone() } else { self.prefs.light_theme.clone() };
+                match crate::app::prefs::theme_editor::make_copy(&self.themes, &mut self.prefs, &id) {
+                    Ok(copy) => {
+                        self.save_prefs = true;
+                        self.prefs_win.open_at(PrefsPage::Themes, None, None);
+                        self.prefs_win.themes_state.open_editor(&copy);
+                    }
+                    Err(e) => self.say(e),
+                }
+            }
             Builtin::ToggleLook => {
                 self.prefs.look = self.prefs.look.other();
                 self.save_prefs = true;
@@ -455,10 +471,9 @@ impl Shell {
         if !self.prefs.show_textures {
             return None;
         }
-        let mode = self.mode();
-        let id = &self.themes.pick(mode, if mode == Mode::Dark { &self.prefs.dark_theme } else { &self.prefs.light_theme }).id;
-        let based_on = self.prefs.custom_themes.iter().find(|t| &t.id == id).and_then(|t| t.based_on.as_deref());
-        crate::app::canvas::surround::kind_for(id, based_on)
+        let id = self.theme_in_use();
+        let based_on = self.prefs.custom_themes.iter().find(|t| t.id == id).and_then(|t| t.based_on.as_deref());
+        crate::app::canvas::surround::kind_for(&id, based_on)
     }
 
     /// The icons, for a panel that draws its own.
@@ -487,13 +502,22 @@ impl Shell {
         &self.themes
     }
 
-    fn apply_theme(&mut self, ctx: &Context) {
+    /// The theme in use: the one being made while the Themes page is on it (so the whole app shows it as it changes), else the pick for the mode.
+    fn theme_in_use(&self) -> String {
+        if let Some(id) = self.prefs_win.editing_theme() {
+            if self.themes.get(id).is_some() {
+                return id.to_string();
+            }
+        }
         let mode = self.mode();
-        let id = {
-            let wanted = if mode == Mode::Dark { &self.prefs.dark_theme } else { &self.prefs.light_theme };
-            self.themes.pick(mode, wanted).id.clone()
-        };
-        let key = (id.clone(), self.prefs.look);
+        let wanted = if mode == Mode::Dark { &self.prefs.dark_theme } else { &self.prefs.light_theme };
+        self.themes.pick(mode, wanted).id.clone()
+    }
+
+    fn apply_theme(&mut self, ctx: &Context) {
+        self.themes.sync_custom(&self.prefs.custom_themes);
+        let id = self.theme_in_use();
+        let key = (id.clone(), self.prefs.look, self.themes.custom_gen);
         if self.applied.as_ref() == Some(&key) {
             return;
         }
@@ -972,8 +996,9 @@ impl Shell {
             built_in.extend(self.base_menus.1.iter().map(|(k, s)| (menu_edits::sub_key(k), s.label.clone())));
             let mut link = crate::app::prefs::menus_page::Link::new(shape, self.menu_edits.clone(), self.workspace_name.clone(), built_in);
             let plugins_rc = self.plugins_link.clone();
+            let mode = self.mode();
             let mut plugins_ref = plugins_rc.borrow_mut();
-            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link, plugins: &mut plugins_ref, perf: &mut self.perf_link, snap: &mut self.snap_link, ws: &mut self.ws_link };
+            let mut model = PrefsModel { prefs: &mut self.prefs, registry: &self.registry, themes: &self.themes, mode, pal: &pal, look, icons: &mut self.icons, mac: self.mac, menus: &mut link, pen: &mut self.pen_link, plugins: &mut plugins_ref, perf: &mut self.perf_link, snap: &mut self.snap_link, ws: &mut self.ws_link };
             let out = self.prefs_win.show(ctx, &mut model);
             if let Some((next, undo)) = link.change.take() {
                 self.set_menu_edits(next);
@@ -990,6 +1015,9 @@ impl Shell {
             }
             if let Some(q) = out.help_for {
                 self.open_help(None, None, Some(&q));
+            }
+            if let Some(t) = out.help_topic {
+                self.open_help(Some(&t), None, None);
             }
         }
         // The question sheet comes over everything else, unless the help is open: then it waits (the help says so) and comes back.

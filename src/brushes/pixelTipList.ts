@@ -49,7 +49,7 @@ export const pixelTipRows = (live: PixelLive): BrushPreset[] => (['round', 'squa
 /** Every stick as a row: a dry stroke at the stick's own width on the smoothest paper, so what shows is the stick. */
 export function pixelStickRows(): BrushPreset[] {
   const rows = MEDIA.map<BrushPreset>((m) => {
-    const spec: PixelSpec = { kind: 'dry', medium: m.id, paper: 'smooth', size: Math.max(5, Math.round(m.size * 0.9)), hardness: m.hardness, press: m.press };
+    const spec: PixelSpec = { kind: 'dry', medium: m.id, paper: 'smooth', size: Math.max(5, Math.round(m.size * 0.9)), hardness: m.hardness, press: m.press, grainAt: Math.max(5, Math.round(m.size * 0.9)) };
     return { id: pixelStickId(m.id), name: m.label, tool: 'pixel', builtin: true, group: stickGroupOf(m.id), brush: DEFAULT_BRUSH, pixel: spec };
   });
   return rows.sort((a, b) => STICK_GROUPS.indexOf(a.group as (typeof STICK_GROUPS)[number]) - STICK_GROUPS.indexOf(b.group as (typeof STICK_GROUPS)[number]));
