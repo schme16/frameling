@@ -479,6 +479,54 @@ fn pct(v: f64) -> String {
     format!("{}%", js_round(v * 100.0) as i64)
 }
 
+/// Procreate's brush blend mode numbers, and what Frameling's brushes have for each (`BLEND_NAMES` in `procreate.ts`). Two published
+/// readings of Procreate's files agree on the table; Procreate's pictures of a stroke are drawn on nothing, so a blend mode cannot be
+/// seen in them. `None` where Frameling's brushes have no blend like it.
+const BLEND_NAMES: &[(i64, &str, Option<&str>)] = &[
+    (1, "Multiply", Some("multiply")),
+    (2, "Screen", Some("screen")),
+    (3, "Add", Some("linear-dodge")),
+    (4, "Lighten", Some("lighten")),
+    (5, "Exclusion", Some("exclusion")),
+    (6, "Difference", Some("difference")),
+    (7, "Subtract", Some("subtract")),
+    (8, "Linear burn", None),
+    (9, "Colour dodge", Some("color-dodge")),
+    (10, "Colour burn", Some("color-burn")),
+    (11, "Overlay", Some("overlay")),
+    (12, "Hard light", Some("hard-light")),
+    (13, "Colour", Some("color")),
+    (14, "Luminosity", Some("luminosity")),
+    (15, "Hue", Some("hue")),
+    (16, "Saturation", Some("saturation")),
+    (17, "Soft light", Some("soft-light")),
+    (18, "Behind", None),
+    (19, "Darken", Some("darken")),
+    (20, "Hard mix", None),
+    (21, "Vivid light", None),
+    (22, "Linear light", None),
+    (23, "Pin light", None),
+    (24, "Lighter colour", None),
+    (25, "Darker colour", None),
+    (26, "Divide", Some("divide")),
+    (34, "Darken", Some("darken")),
+];
+
+fn blend_name(n: i64) -> Option<(&'static str, Option<&'static str>)> {
+    BLEND_NAMES.iter().find(|(k, _, _)| *k == n).map(|(_, t, m)| (*t, *m))
+}
+
+/// The blend mode number a file asks for: the newer keys hold the modes the old one has no room for.
+pub fn blend_number(blend_mode: f64, extended: f64, extended2: f64) -> i64 {
+    let ext = if extended2 != 0.0 { extended2 } else { extended };
+    js_round(if ext != 0.0 { ext } else { blend_mode }) as i64
+}
+
+/// How many times Procreate stamps the tip at each step: the count slider runs 1 to 16 and the file keeps the count over 16.
+pub fn stamp_count(raw: f64) -> i64 {
+    (js_round(clamp(raw, 0.0, 1.0) * 16.0) as i64).clamp(1, 16)
+}
+
 const SOURCES: [(&str, &str, &str); 4] = [("Pressure", "pressure", "pressure"), ("Tilt", "tilt", "tilt"), ("Speed", "speed", "speed"), ("Roll", "twist", "pen twist")];
 const TARGETS: [(&[&str], &str, &str); 5] = [
     (&["Size"], "size", "size"),
@@ -762,7 +810,8 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     }
     // Procreate counts spacing and scatter in the whole tip picture; ours count in the part you can see, which is `share` of it.
     // Procreate can stamp the tip several times at each step (count, 1 to 16), each turned its own way.
-    let count = 1 + js_round(clamp(s.num("shapeCount", 0.0), 0.0, 1.0) * 15.0) as i64;
+    let count = stamp_count(s.num("shapeCount", 0.0));
+    let newer = s.num("plotSpacingVersion", 0.0) >= 1.0;
     let spacing = s.num("plotSpacing", 0.1) / count as f64 / crop_f;
     if count > 1 {
         changed.push(format!("It stamps its tip {count} times at each step. Frameling lays one dab a step, so its steps came {count} times closer instead."));
@@ -772,8 +821,8 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     if raw_spacing > 4.0 {
         changed.push(format!("Its spacing of {} was wider than Frameling goes, so it came at the widest, 400%.", pct(spacing)));
     }
-    if s.num("plotSpacingVersion", 0.0) >= 1.0 && raw_spacing > 0.06 {
-        changed.push("This file keeps its spacing the way newer Procreate does. That has not been checked, so the dabs may sit closer or further apart than in Procreate.".into());
+    if newer && raw_spacing > 0.06 {
+        changed.push("This file keeps its spacing the way newer Procreate does. Procreate's own pictures put wide gaps between stamps about 1.4 to 1.75 times further apart than this reads them, but close brushes such as the 3D stitches fill in more solid, so the plain number was kept and the dabs may sit closer than in Procreate.".into());
     }
     let raw_scatter = clamp(scatter, 0.0, 2.0);
     raw.insert("scatter".into(), json!(raw_scatter));
@@ -829,7 +878,13 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     }
     let fixed = s.num("shapeAngle", 0.0);
     if fixed.abs() > 0.001 {
-        dropped.push("Its fixed tip angle. Frameling has not seen how Procreate stores it, so the tip came at its own angle.".into());
+        // Procreate keeps the angle in radians (its values land on the quarter turns) and turns the tip anticlockwise on the screen;
+        // Frameling's angles run clockwise. None of Procreate's own pictures shows which way, so that is not checked.
+        raw.insert("angle".into(), json!((-fixed * 180.0 / std::f64::consts::PI).rem_euclid(360.0)));
+        changed.push(format!(
+            "Its fixed tip angle came across ({} degrees, turning the tip anticlockwise). Procreate keeps it in radians, which its values show. Which way it turns has not been checked against Procreate, so a lopsided tip at an odd angle could lean the wrong way.",
+            js_round((fixed * 180.0 / std::f64::consts::PI).rem_euclid(360.0)) as i64
+        ));
     }
 
     // ---- opacity and what the pen does
@@ -872,13 +927,6 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             used.push(format!("{swhat} on {twhat}"));
         }
     }
-    if !used.is_empty() {
-        changed.push(format!(
-            "Its pen controls ({}{}) are read by their names only: they have not been checked against Procreate, so they may feel different.",
-            used.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
-            if used.len() > 6 { ", and more" } else { "" }
-        ));
-    }
     // Procreate's "transfer" is how much paint a dab lays, and the pen's pressure sets it (the airbrush's picture is paler where the pen was lighter).
     let transfer = s.num("dynamicsPressureOpacityTransfer", 0.0);
     // A soft round tip, or a picture tip (a fluff) whose only pen control is transfer, lays each dab thin, so the stroke builds up to a bell
@@ -889,7 +937,23 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     raw.insert("flow".into(), json!(if builds { clamp(1.0 - libm::pow(1.0 - SOFT_BUILD, raw_spacing), 0.05, 1.0) } else { 1.0 }));
     if builds && transfer >= 0.02 && routes.len() < MAX_ROUTES {
         routes.push(Route { from: "pressure", to: "flow", amount: transfer.min(1.0), invert: false, curve: None });
-        used.push("pressure on transfer".into());
+    } else if !builds && transfer.abs() >= 0.02 {
+        // The file keeps a second pressure-to-opacity setting beside the first, and published readers disagree on which is opacity and
+        // which is flow. Procreate's own pictures settle it (`docs/brush-import.md`): the first stays opacity, and the second is flow, as
+        // ProCraft and ToonCraft read it: as opacity it greys solid strokes that Procreate draws solid.
+        if routes.len() >= MAX_ROUTES {
+            dropped.push(format!("Its second pressure control (flow): Frameling holds at most {MAX_ROUTES} pen controls."));
+        } else {
+            routes.push(Route { from: "pressure", to: "flow", amount: transfer.abs().min(1.0), invert: transfer < 0.0, curve: None });
+            used.push("pressure on flow".into());
+        }
+    }
+    if !used.is_empty() {
+        changed.push(format!(
+            "Its pen controls ({}{}) are read by their names only: they have not been checked against Procreate, so they may feel different.",
+            used.iter().take(6).cloned().collect::<Vec<_>>().join(", "),
+            if used.len() > 6 { ", and more" } else { "" }
+        ));
     }
     let j_size = s.num("dynamicsJitterSize", 0.0).abs();
     if j_size >= 0.02 {
@@ -1016,10 +1080,16 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         changed.extend(dual.changed);
         dropped.extend(dual.dropped);
     }
-    let blend = s.num("blendMode", 0.0);
-    let ext = s.num("extendedBlend", 0.0);
-    if blend != 0.0 || ext != 0.0 {
-        dropped.push(format!("Its blend mode (number {}). Frameling has not checked how Procreate numbers its blend modes.", js_round(if blend != 0.0 { blend } else { ext }) as i64));
+    let blend_no = blend_number(s.num("blendMode", 0.0), s.num("extendedBlend", 0.0), s.num("extendedBlend2", 0.0));
+    if blend_no != 0 {
+        match blend_name(blend_no) {
+            Some((term, Some(mode))) => {
+                raw.insert("blend".into(), json!(mode));
+                changed.push(format!("Its blend mode ({term}) came across: the paint joins what is already on the layer that way. Procreate's own pictures of a stroke are drawn on nothing, so they cannot show a blend mode; the number was read from what others have published about Procreate's files."));
+            }
+            Some((term, None)) => dropped.push(format!("Its blend mode ({term}). Frameling's brushes have no blend like it, so the paint goes on as normal.")),
+            None => dropped.push(format!("Its blend mode (number {blend_no}). Frameling does not know that number, so the paint goes on as normal.")),
+        }
     }
 
     // ---- what Frameling has nothing for
@@ -1084,7 +1154,12 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut 
         return Ok(Sub { laid: None, changed, dropped });
     };
     let mode = js_round(main.num("dualBlendMode", 0.0)) as i64;
-    let mode_note = if mode != 0 { format!(" It asks for blend mode number {mode}, which has not been checked.") } else { String::new() };
+    let mode_note = if mode != 0 {
+        let what = blend_name(mode).map_or_else(|| format!("blend mode number {mode}"), |(t, _)| format!("{t} mode"));
+        format!(" It asks to be combined in {what}, which Frameling's dual brush does not do (it lays the second brush as a mask).")
+    } else {
+        String::new()
+    };
     let left_out = |why: &str| format!("Its dual brush (a second brush the first is painted through) was left out: {why}.{mode_note}");
     let Ok(d) = settings_dict(arch) else {
         dropped.push("Its dual brush (a second brush the first is painted through): Frameling could not read its settings.".into());
@@ -1130,7 +1205,7 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, budget: &mut 
     };
     let sub_size = wide * preview_scale(picture_w) / (1.0 + if thrown { 1.5 * throw } else { 0.0 });
     let share_of_first = clamp(LAID_EACH_BIGGER * sub_size / main_size.max(1.0), LAID_SHARE.0, LAID_SHARE.1);
-    let count = 1 + js_round(clamp(sub.num("shapeCount", 0.0), 0.0, 1.0) * 15.0) as i64;
+    let count = stamp_count(sub.num("shapeCount", 0.0));
     let spacing = clamp(sub.num("plotSpacing", 0.1) / count as f64 / share, 0.02, 4.0);
     let turn = if sub.bool("shapeRandomise") { 1.0 } else { clamp(sub.num("shapeScatter", 0.0), 0.0, 1.0) };
     let laid = json!({
@@ -1531,5 +1606,41 @@ mod tests {
                 assert!((run - SOFT_BUILD).abs() < 0.01, "{spacing}: {run}");
             }
         }
+    }
+    #[test]
+    fn the_blend_numbers_are_procreates_and_the_newer_keys_win() {
+        assert_eq!(blend_number(0.0, 20.0, 0.0), 20);
+        assert_eq!(blend_number(0.0, 0.0, 24.0), 24);
+        assert_eq!(blend_number(19.0, 34.0, 0.0), 34);
+        assert_eq!(blend_number(1.0, 1.0, 1.0), 1);
+        assert_eq!(blend_number(0.0, 0.0, 0.0), 0);
+        // 13 is Colour and 14 is Luminosity; Add comes as the plain glow, Darken as Darken whichever key holds it.
+        assert_eq!(blend_name(13), Some(("Colour", Some("color"))));
+        assert_eq!(blend_name(14), Some(("Luminosity", Some("luminosity"))));
+        assert_eq!(blend_name(3), Some(("Add", Some("linear-dodge"))));
+        assert_eq!(blend_name(34), Some(("Darken", Some("darken"))));
+        // What Frameling's brushes have no blend for is named, not mapped.
+        for n in [8, 18, 20, 21, 22, 23, 24, 25] {
+            assert!(matches!(blend_name(n), Some((_, None))), "{n}");
+        }
+        assert_eq!(blend_name(99), None);
+        for (_, _, mode) in BLEND_NAMES {
+            if let Some(m) = mode {
+                assert!(fl_dab::blend::BRUSH_BLENDS.iter().any(|(n, _)| n == m), "{m}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_tip_count_is_the_file_value_over_sixteen_and_at_least_one() {
+        assert_eq!(stamp_count(0.0), 1);
+        assert_eq!(stamp_count(1.0 / 16.0), 1);
+        assert_eq!(stamp_count(2.0 / 16.0), 2);
+        assert_eq!(stamp_count(3.0 / 16.0), 3);
+        assert_eq!(stamp_count(0.0784), 1);
+        assert_eq!(stamp_count(0.5), 8);
+        assert_eq!(stamp_count(0.9984), 16);
+        assert_eq!(stamp_count(7.0), 16);
+        assert_eq!(stamp_count(-1.0), 1);
     }
 }

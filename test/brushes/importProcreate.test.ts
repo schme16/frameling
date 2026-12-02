@@ -6,7 +6,7 @@ import { unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { parseBplist, parsePlist, parsePlistXml, PLIST_LIMITS, PlistDate, Uid, unarchive, type PlistValue } from '../../src/brushes/import/bplist';
 import { readBrushFile, sniff } from '../../src/brushes/import';
-import { Budget, brushFromArchive, PIXELS_PER_SIZE } from '../../src/brushes/import/procreate';
+import { blendNumber, Budget, brushFromArchive, PIXELS_PER_SIZE, stampCount } from '../../src/brushes/import/procreate';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
 import { encodePng } from '../../src/io/png';
 
@@ -556,6 +556,7 @@ describe('settings, built to the layout', () => {
     const one1 = one(brush({ shapeCount: 0, plotSpacing: 0.8 })).dab;
     const many = one(brush({ shapeCount: 1, plotSpacing: 0.8 })).dab;
     expect(many.spacing).toBeCloseTo(one1.spacing / 16, 2);
+    expect(one(brush({ shapeCount: 7 / 16, plotSpacing: 0.8 })).dab.spacing).toBeCloseTo(one1.spacing / 7, 2);
   });
 
   it('a scatter or spacing past what Frameling goes is held, and says so', () => {
@@ -566,7 +567,7 @@ describe('settings, built to the layout', () => {
     expect(b.changed.join(' ')).toMatch(/widest, 400%/);
   });
 
-  it('a newer file with a wide spacing says its spacing was not checked; a close one does not', () => {
+  it('a newer file with a wide spacing says how it was read; a close one does not', () => {
     expect(one(brush({ plotSpacing: 0.5, plotSpacingVersion: 1 })).changed.join(' ')).toMatch(/newer Procreate/);
     expect(one(brush({ plotSpacing: 0.01, plotSpacingVersion: 1 })).changed.join(' ')).not.toMatch(/newer Procreate/);
   });
@@ -640,23 +641,129 @@ describe('settings, built to the layout', () => {
   it('what has no equivalent is named, only when the brush really uses it', () => {
     const plain = one(brush({}));
     expect(plain.dropped).toEqual([]);
-    const b = one(brush({ plotSmoothing: 0.4, metallicAmount: 0.7, burntEdgesAmount: 0.2, wetEdgesAmount: 0.3, dynamicsGlaze: true, dynamicsBlur: 0.5, shapeAzimuth: true, shapeAngle: 1.2 }));
+    const b = one(brush({ plotSmoothing: 0.4, metallicAmount: 0.7, burntEdgesAmount: 0.2, wetEdgesAmount: 0.3, dynamicsGlaze: true, dynamicsBlur: 0.5, shapeAzimuth: true }));
     const said = b.dropped.join(' | ');
-    for (const w of [/smoothing/, /metallic/, /burnt edges/, /wet edges/, /glazing/, /bleed and blur/, /direction or roll/, /fixed tip angle/]) expect(said).toMatch(w);
+    for (const w of [/smoothing/, /metallic/, /burnt edges/, /wet edges/, /glazing/, /bleed and blur/, /direction or roll/]) expect(said).toMatch(w);
   });
 
-  it('a blend mode is left out with its number, the wet mix is kept, and a dual brush is a laid second tip', () => {
+  it('the wet mix is kept, and a dual brush is a laid second tip', () => {
     const files = { 'Sub01/Brush.archive': archive({ name: 'Second' }), 'Sub01/Shape.png': discPng(32, 255, 0) };
     const b = one(brush({ blendMode: 11, dynamicsMix: 0.6 }, files));
-    expect(b.dropped.join(' ')).toMatch(/blend mode \(number 11\)/);
     expect(b.dropped.join(' ')).not.toMatch(/dual brush/);
     expect(b.changed.join(' ')).toMatch(/dual brush/);
     expect(b.dab.dual?.laid).toBeDefined();
     expect(b.dab.wet).toBe(0.6);
-    expect(b.dab.blend).toBe('normal');
     // Procreate's inner brush is not a brush of its own in a set.
     const r = readBrushFile(brush({}, files), 'x.brush');
     expect(r.ok && r.brushes).toHaveLength(1);
+  });
+
+  describe('blend modes', () => {
+    it('the numbers Frameling has a blend for come across as that blend', () => {
+      const want: Record<number, string> = { 1: 'multiply', 2: 'screen', 3: 'linear-dodge', 4: 'lighten', 5: 'exclusion', 6: 'difference', 7: 'subtract', 9: 'color-dodge', 10: 'color-burn', 11: 'overlay', 12: 'hard-light', 13: 'color', 14: 'luminosity', 15: 'hue', 16: 'saturation', 17: 'soft-light', 19: 'darken', 26: 'divide' };
+      for (const [n, mode] of Object.entries(want)) {
+        const b = one(brush({ blendMode: Number(n) }));
+        expect(b.dab.blend, `number ${n}`).toBe(mode);
+        expect(b.dropped.join(' ')).not.toMatch(/blend mode/);
+        expect(b.changed.join(' ')).toMatch(/blend mode \(/);
+      }
+    });
+
+    it('13 is Colour and 14 is Luminosity (one reader swaps them; two others and the decoder agree on this)', () => {
+      expect(one(brush({ blendMode: 13 })).dab.blend).toBe('color');
+      expect(one(brush({ blendMode: 14 })).dab.blend).toBe('luminosity');
+    });
+
+    it('the newer keys hold the modes the older one has no room for, and win over it', () => {
+      expect(blendNumber(0, 20, 0)).toBe(20);
+      expect(blendNumber(0, 0, 24)).toBe(24);
+      expect(blendNumber(19, 34, 0)).toBe(34);
+      expect(blendNumber(1, 1, 1)).toBe(1);
+      expect(blendNumber(0, 0, 0)).toBe(0);
+      expect(one(brush({ blendMode: 19, extendedBlend: 34 })).dab.blend).toBe('darken');
+      expect(one(brush({ blendMode: 0, extendedBlend2: 1 })).dab.blend).toBe('multiply');
+    });
+
+    it('a mode Frameling has no blend for is named and left out; the normal one says nothing', () => {
+      for (const [n, term] of [[8, 'Linear burn'], [18, 'Behind'], [20, 'Hard mix'], [21, 'Vivid light'], [22, 'Linear light'], [23, 'Pin light'], [24, 'Lighter colour'], [25, 'Darker colour']] as const) {
+        const b = one(brush({ extendedBlend: n }));
+        expect(b.dab.blend).toBe('normal');
+        expect(b.dropped.join(' ')).toContain(`blend mode (${term})`);
+      }
+      expect(one(brush({ blendMode: 99 })).dropped.join(' ')).toMatch(/blend mode \(number 99\)/);
+      const plain = one(brush({ blendMode: 0, extendedBlend: 0 }));
+      expect(plain.dab.blend).toBe('normal');
+      expect(plain.dropped.concat(plain.changed).join(' ')).not.toMatch(/blend mode/);
+    });
+  });
+
+  describe('fixed tip angle', () => {
+    it('is in radians, and turns the tip anticlockwise (Frameling turns clockwise)', () => {
+      expect(one(brush({ shapeAngle: Math.PI / 2 })).dab.angle).toBe(270);
+      expect(one(brush({ shapeAngle: -Math.PI / 2 })).dab.angle).toBe(90);
+      expect(one(brush({ shapeAngle: Math.PI })).dab.angle).toBe(180);
+      expect(one(brush({ shapeAngle: -2 * Math.PI })).dab.angle).toBe(0);
+      expect(one(brush({ shapeAngle: -4.719 })).dab.angle).toBe(Math.round(((4.719 * 180) / Math.PI) % 360));
+    });
+
+    it('says so, and says the direction was not checked; no angle says nothing', () => {
+      const b = one(brush({ shapeAngle: 0.788 }));
+      expect(b.changed.join(' ')).toMatch(/fixed tip angle came across \(45 degrees/);
+      expect(b.changed.join(' ')).toMatch(/has not been checked/);
+      expect(b.dropped.join(' ')).not.toMatch(/angle/);
+      expect(one(brush({ shapeAngle: 0.0004 })).dab.angle).toBe(0);
+      expect(one(brush({})).changed.join(' ')).not.toMatch(/fixed tip angle/);
+    });
+  });
+
+  describe('tip count', () => {
+    it('is the file value over sixteen, at least one', () => {
+      expect(stampCount(0)).toBe(1);
+      expect(stampCount(1 / 16)).toBe(1);
+      expect(stampCount(2 / 16)).toBe(2);
+      expect(stampCount(3 / 16)).toBe(3);
+      expect(stampCount(0.0784)).toBe(1);
+      expect(stampCount(0.5)).toBe(8);
+      expect(stampCount(0.9984)).toBe(16);
+      expect(stampCount(1)).toBe(16);
+      expect(stampCount(7)).toBe(16);
+      expect(stampCount(-1)).toBe(1);
+    });
+
+    it('a count of 1 saved the way Procreate saves it (one sixteenth) does not halve the steps', () => {
+      const none = one(brush({ shapeCount: 0, plotSpacing: 0.8 })).dab;
+      const sixteenth = one(brush({ shapeCount: 1 / 16, plotSpacing: 0.8 })).dab;
+      expect(sixteenth.spacing).toBe(none.spacing);
+      expect(one(brush({ shapeCount: 3 / 16, plotSpacing: 0.8 })).changed.join(' ')).toMatch(/stamps its tip 3 times/);
+    });
+  });
+
+  describe('newer spacing', () => {
+    it('a file with spacing version 1 keeps the plain number, as an older one does, and says how it was looked at', () => {
+      const old = one(brush({ plotSpacing: 0.5, plotSpacingVersion: 0 })).dab;
+      const newer = one(brush({ plotSpacing: 0.5, plotSpacingVersion: 1 }));
+      expect(newer.dab.spacing).toBe(old.spacing);
+      expect(newer.changed.join(' ')).toMatch(/1\.4 to 1\.75 times/);
+    });
+  });
+
+  describe('pressure on opacity and flow', () => {
+    const routes = (settings: Record<string, Plain>) => one(brush(settings)).dab.dynamics;
+    it('the first setting is opacity, as before', () => {
+      expect(routes({ dynamicsPressureOpacity: 0.6 })).toEqual([expect.objectContaining({ from: 'pressure', to: 'opacity', amount: 0.6, invert: false })]);
+    });
+
+    it('the second setting is flow, and says so', () => {
+      const b = one(brush({ dynamicsPressureOpacityTransfer: 1 }));
+      expect(b.dab.dynamics).toEqual([expect.objectContaining({ from: 'pressure', to: 'flow', amount: 1, invert: false })]);
+      expect(b.changed.join(' ')).toMatch(/pressure on flow/);
+      expect(routes({ dynamicsPressureOpacityTransfer: 0 })).toEqual([]);
+      expect(routes({ dynamicsPressureOpacityTransfer: -0.5 })).toEqual([expect.objectContaining({ to: 'flow', amount: 0.5, invert: true })]);
+    });
+
+    it('both together are two routes', () => {
+      expect(routes({ dynamicsPressureOpacity: 0.5, dynamicsPressureOpacityTransfer: 1 })).toEqual([expect.objectContaining({ to: 'opacity' }), expect.objectContaining({ to: 'flow' })]);
+    });
   });
 
   describe('a dual brush (Sub01)', () => {
@@ -715,7 +822,7 @@ describe('settings, built to the layout', () => {
 
     it('count and spacing go together, as they do for the first brush', () => {
       const one1 = one(brush(main, sub({ paintSize: 0.2, plotSpacing: 0.8 }))).dab.dual!.laid!;
-      const five = one(brush(main, sub({ paintSize: 0.2, plotSpacing: 0.8, shapeCount: 4 / 15 }))).dab.dual!.laid!;
+      const five = one(brush(main, sub({ paintSize: 0.2, plotSpacing: 0.8, shapeCount: 5 / 16 }))).dab.dual!.laid!;
       expect(five.spacing).toBeCloseTo(one1.spacing / 5, 1);
     });
 
@@ -734,10 +841,10 @@ describe('settings, built to the layout', () => {
     it('a blend mode other than the plain one is named, and the mask is laid all the same', () => {
       const ten = one(brush({ ...main, dualBlendMode: 10 }, sub({ paintSize: 0.2 })));
       expect(ten.dab.dual?.laid).toBeDefined();
-      expect(ten.changed.join(' ')).toMatch(/blend mode number 10/);
+      expect(ten.changed.join(' ')).toMatch(/combined in Colour burn mode/);
       expect(ten.changed.join(' ')).toMatch(/only as a mask/);
       const zero = one(brush({ ...main, dualBlendMode: 0 }, sub({ paintSize: 0.2 })));
-      expect(zero.changed.join(' ')).not.toMatch(/blend mode number/);
+      expect(zero.changed.join(' ')).not.toMatch(/combined in/);
     });
 
     it('a second brush that is not readable costs only the dual brush', () => {
