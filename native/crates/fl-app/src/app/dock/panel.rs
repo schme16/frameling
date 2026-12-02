@@ -35,6 +35,10 @@ pub trait Panel {
     fn is_stand_in(&self) -> bool {
         false
     }
+    /// What the panel puts in the strip along the top of the canvas, if it has one (the Tool options panel's tool bar). True when it drew.
+    fn bar(&mut self, _ui: &mut Ui, _cx: &mut PanelCx<'_>) -> bool {
+        false
+    }
     /// How tall a section of Properties makes this panel: what it drew last frame, so a section is as tall as its panel needs.
     /// None gives the standard height.
     fn section_height(&self) -> Option<f32> {

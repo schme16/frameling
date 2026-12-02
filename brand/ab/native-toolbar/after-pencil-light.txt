@@ -1,0 +1,1 @@
+Pencil tool, light theme: the bar along the top of the canvas holds Line and Thickness.

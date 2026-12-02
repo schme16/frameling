@@ -79,6 +79,11 @@ pub fn add(reg: &Registry) {
             "hasOptions": true, "hasDown": true, "hasMove": true, "hasUp": true, "hasHover": false, "hasCancel": true, "hasOverlay": true, "hasOnKey": false, "hasLeave": false}))
         .expect("a tool"),
     );
+    // A tick in the menu says whether it is showing; the shell answers that from the preference.
+    let mut bar = json!({"id": "view.toolBar", "label": "Tool bar", "category": "View", "description": "Show or hide the row along the top of the canvas that holds the settings you change most for the tool you are using.", "help": "tool-bar",
+        "keywords": ["tool bar", "toolbar", "options bar", "context bar", "tool options", "brush size", "settings", "top of the canvas", "show", "hide"], "hasEnabled": false, "hasReason": false, "hasChecked": true});
+    bar["keys"] = json!([]);
+    reg.register_command(Command::from_json(&bar).expect("a command"));
     reg.register_command(command("tablet.learn", "Learn my tablet's buttons and dials...", "View", "Opens the Pen and tablet page, where you press a button or turn a dial and say what it does.", "tablet-buttons", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver"], &[]));
     for t in help_topics() {
         reg.register_help(t);
@@ -95,6 +100,15 @@ pub fn help_topics() -> Vec<HelpTopic> {
             &["timer", "pomodoro", "stopwatch", "splits", "speedrun", "countdown", "break", "focus", "alarm", "chime", "tomato", "stream"],
             Some("timers.png"),
             TIMERS_HELP,
+        ),
+        topic(
+            "tool-bar",
+            "The tool bar",
+            "A row along the top of the canvas with the settings you change most for the tool in your hand.",
+            "Getting around",
+            &["tool bar", "toolbar", "options bar", "context bar", "tool options", "brush size", "settings", "top of the canvas", "bucket", "gaps", "hide"],
+            Some("tool-bar.png"),
+            TOOL_BAR_HELP,
         ),
         topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture"], Some("pixel-jumble.png"), JUMBLE_HELP),
         topic("recolour-palette", "Pick the new colour from your palette", "The Recolour window shows your swatches and palette beside the picker, so the new colour is one click.", "Drawing", &["recolour", "palette swap", "swatches", "palette", "new colour", "picker"], Some("recolour-palette.png"), RECOLOUR_PALETTE_HELP),
@@ -127,6 +141,25 @@ Good to know:
 - Timers keep going while you draw, and while the panel is hidden.
 
 See also: [Stream overlay](help:stream-overlay).";
+
+pub const TOOL_BAR_HELP: &str = "**The tool bar is the few settings you change most, right where you draw.** It sits along the top of the canvas and changes with the tool in your hand, so you don't have to go and find the Tool options panel for the everyday ones.
+
+- **Brush:** the brush and its size, and how steady your hand is held. Click the stroke to pick another brush.
+- **Eraser:** whether it rubs out just the bit or whole lines, and how big it is.
+- **Paint bucket:** how far it closes gaps in your lines, whether the colour goes on top, and whether it reads every layer.
+- **Shapes:** the line's thickness, rounded corners for a rectangle, the sides of a polygon and the points of a star.
+- **Select:** whether a drag picks just the bit or whole shapes.
+- **Text:** the font, the size, the weight and which side the lines line up to.
+
+A tool with nothing worth putting there just shows its name and a line about how to use it. On a pixel layer the bar points you to the Tool options panel.
+
+**Hide it or bring it back:** choose **View > Tool bar**, or press **Ctrl+K** and type \"tool bar\". It's also in **Preferences > General**. Hiding it doesn't lose anything: the Tool options panel keeps every setting.
+
+Good to know:
+- The bar and the panel are the same settings, so a change in one shows in the other straight away.
+- In a narrow window the bar leaves out the last settings rather than squeezing them. The panel still has them.
+
+See also: [Tool options](help:tool-options), [Paint bucket](help:fill).";
 
 pub const QUILL_HOUSE_HELP: &str = "**Quill's house is a window of its own.** Drag it to a second screen, make it as big or as small as you like, and leave it there while you draw. It's put back where you left it, at the size you left it.
 
@@ -197,8 +230,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1, "eight timer commands, the panel, the tool, the tablet page and the trick");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 5, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1, "eight timer commands, the panel, the tool, the tablet page, the trick and the tool bar");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 6, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {

@@ -1,0 +1,1 @@
+Rectangle tool, dark theme: the bar along the top of the canvas holds outline, rounded corners and Merge shapes.

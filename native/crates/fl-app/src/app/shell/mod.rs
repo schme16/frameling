@@ -164,7 +164,8 @@ impl Shell {
         let (registry, choice_defs) = data::load_catalogue();
         let themes = Themes::from_json(&serde_json::from_str(data::THEMES).expect("themes.json"));
         let menu_json: serde_json::Value = serde_json::from_str(data::MENUS).expect("menus.json");
-        let menu_data = MenuData::from_json(&menu_json);
+        let mut menu_data = MenuData::from_json(&menu_json);
+        menu_data.add_after("View", "view.rulers", "view.toolBar");
         let base_menus = (menu_data.menus.clone(), menu_data.subs.clone());
         let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
         let icons = Icons::from_json(&serde_json::from_str(data::ICONS).expect("icons.json"));

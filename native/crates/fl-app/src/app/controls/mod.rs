@@ -3,6 +3,7 @@
 //! and held to the slider maths of today's (`fl_doc::tool_options`). Plain words, big targets, theme colours only.
 
 pub mod colour_field;
+pub mod inline;
 pub use colour_field::{colour_field, ColourField};
 
 use crate::app::shell::tip::TipExt;
@@ -107,53 +108,70 @@ const THUMB: f32 = 7.0;
 pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, value: f64, spec: &SliderSpec, shown: &str, enabled: bool) -> SliderOut {
     let id = Id::unique(id);
     let mut out = SliderOut::default();
-    let typing_id = id.with("typing");
-    let mut typing: Option<String> = ui.ctx().data(|d| d.get_temp(typing_id));
+    let typing: Option<String> = ui.ctx().data(|d| d.get_temp(id.with("typing")));
     let vr = head(ui, s, label, if typing.is_some() || !enabled { if enabled { None } else { Some(shown) } } else { Some(shown) });
     if enabled {
-        if let Some(text) = typing.as_mut() {
-            let box_r = Rect::from_min_size(pos2(vr.right() - 74.0, vr.top() - 3.0), vec2(74.0, 22.0));
-            let mut done = false;
-            let mut cancel = false;
-            {
-                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
-                let te = egui::TextEdit::singleline(text).font(font(s.look, 400, s.small())).desired_width(box_r.width()).margin(egui::Margin::symmetric(6, 2)).align(egui::Align2::RIGHT_CENTER);
-                let r = child.add(te);
-                if !r.has_focus() && !r.gained_focus() {
-                    r.request_focus();
-                }
-                if r.lost_focus() {
-                    done = true;
-                }
-                if child.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    cancel = true;
-                }
-            }
-            if cancel {
-                ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
-            } else if done {
-                if let Some(v) = slider_typed(text, spec.min, spec.max, spec.type_max) {
-                    out.value = Some(v);
-                    out.done = true;
-                }
-                ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
-            } else {
-                ui.ctx().data_mut(|d| d.insert_temp(typing_id, text.clone()));
-            }
-        } else {
-            let resp = ui.interact(vr.expand2(vec2(4.0, 2.0)), id.with("value"), Sense::click()).pointer(Pointer::Text);
-            if resp.hovered() {
-                ui.painter().rect_filled(vr.expand2(vec2(4.0, 1.0)), s.radius(), s.pal.hover_bg);
-                resp.clone().tip("Click to type a number");
-            }
-            if resp.clicked() {
-                ui.ctx().data_mut(|d| d.insert_temp(typing_id, fmt_typed(value)));
-            }
-        }
+        value_box(ui, s, id, vr, value, spec, &mut out);
     }
     // The track.
     let w = ui.available_width();
     let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
+    track(ui, s, id, r, value, spec, enabled, &mut out);
+    out
+}
+
+/// The number of a slider as a button (click to type one in), or the box it turns into. `vr` is where the number is drawn.
+pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec: &SliderSpec, out: &mut SliderOut) {
+    let typing_id = id.with("typing");
+    let mut typing: Option<String> = ui.ctx().data(|d| d.get_temp(typing_id));
+    if let Some(text) = typing.as_mut() {
+        let box_r = Rect::from_min_size(pos2(vr.right() - 74.0, vr.top() - 3.0), vec2(74.0, 22.0));
+        let mut done = false;
+        let mut cancel = false;
+        {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
+            let te = egui::TextEdit::singleline(text).font(font(s.look, 400, s.small())).desired_width(box_r.width()).margin(egui::Margin::symmetric(6, 2)).align(egui::Align2::RIGHT_CENTER);
+            let r = child.add(te);
+            if !r.has_focus() && !r.gained_focus() {
+                r.request_focus();
+            }
+            if r.lost_focus() {
+                done = true;
+            }
+            if child.input(|i| i.key_pressed(egui::Key::Escape)) {
+                cancel = true;
+            }
+        }
+        if cancel {
+            ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
+        } else if done {
+            if let Some(v) = slider_typed(text, spec.min, spec.max, spec.type_max) {
+                out.value = Some(v);
+                out.done = true;
+            }
+            ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(typing_id, text.clone()));
+        }
+    } else {
+        let resp = ui.interact(vr.expand2(vec2(4.0, 2.0)), id.with("value"), Sense::click()).pointer(Pointer::Text);
+        if resp.hovered() {
+            ui.painter().rect_filled(vr.expand2(vec2(4.0, 1.0)), s.radius(), s.pal.hover_bg);
+            resp.clone().tip("Click to type a number");
+        }
+        if resp.clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(typing_id, fmt_typed(value)));
+        }
+    }
+}
+
+/// Is the number of this slider being typed in?
+pub(crate) fn is_typing(ui: &Ui, id: Id) -> bool {
+    ui.ctx().data(|d| d.get_temp::<String>(id.with("typing"))).is_some()
+}
+
+/// The track of a slider in `r`: the bar, the thumb, the drag, the keys.
+pub(crate) fn track(ui: &mut Ui, s: Skin, id: Id, r: Rect, value: f64, spec: &SliderSpec, enabled: bool, out: &mut SliderOut) {
     let resp = ui.interact(r, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
     if enabled {
         crate::app::shell::pointer::hand(&resp);
@@ -223,7 +241,6 @@ pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     if enabled && resp.has_focus() {
         p.circle_stroke(pos2(x, r.center().y), THUMB + 2.0, Stroke::new(2.0, s.pal.focus));
     }
-    out
 }
 
 fn fmt_typed(v: f64) -> String {

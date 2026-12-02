@@ -1,0 +1,1 @@
+Real clicks, dark theme: pick Brush and drag Size from the bar, then Paint bucket and set Close gaps and Fill on top, then Eraser, Select, Text and Rectangle; the bar changes with each tool.

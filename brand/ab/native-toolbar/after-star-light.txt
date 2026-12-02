@@ -1,0 +1,1 @@
+Star tool, light theme: the bar along the top of the canvas holds points, dip and outline.

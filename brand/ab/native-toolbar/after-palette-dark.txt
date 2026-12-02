@@ -1,0 +1,1 @@
+Command palette, dark theme: typing tool bar finds the command and its help topic.

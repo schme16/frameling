@@ -12,6 +12,7 @@ pub enum PrefCmd {
     Explanations,
     Sounds,
     Textures,
+    ToolBar,
     StreamSafe,
     Switcher(&'static str),
     KeySet(&'static str),
@@ -23,6 +24,7 @@ pub fn all() -> Vec<(String, PrefCmd)> {
         ("view.explanations".to_string(), PrefCmd::Explanations),
         ("view.toggleSounds".to_string(), PrefCmd::Sounds),
         ("view.toggleTextures".to_string(), PrefCmd::Textures),
+        ("view.toolBar".to_string(), PrefCmd::ToolBar),
         ("view.streamSafe".to_string(), PrefCmd::StreamSafe),
     ];
     for look in ["tabs", "chip", "off"] {
@@ -41,6 +43,7 @@ impl PrefCmd {
             PrefCmd::Explanations => p.show_explanations,
             PrefCmd::Sounds => p.sounds,
             PrefCmd::Textures => p.show_textures,
+            PrefCmd::ToolBar => p.tool_bar,
             PrefCmd::StreamSafe => p.stream_safe,
             PrefCmd::Switcher(look) => p.workspace_switcher.id() == look,
             PrefCmd::KeySet(id) => keymap_set(Some(&p.keymap_set)).id == id,
@@ -61,6 +64,10 @@ impl PrefCmd {
             PrefCmd::Textures => {
                 p.show_textures = !p.show_textures;
                 if p.show_textures { "Textures are on." } else { "Textures are off." }.into()
+            }
+            PrefCmd::ToolBar => {
+                p.tool_bar = !p.tool_bar;
+                if p.tool_bar { "The tool bar is on, above the canvas." } else { "The tool bar is hidden. The Tool options panel still has every setting." }.into()
             }
             PrefCmd::StreamSafe => {
                 p.stream_safe = !p.stream_safe;

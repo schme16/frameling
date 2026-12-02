@@ -73,6 +73,14 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
+            key: "toolBar",
+            label: "Tool bar",
+            hint: "A row along the top of the canvas with the few settings you change most for the tool you are using: the brush and its size, how far the bucket closes gaps, and so on. The Tool options panel keeps every setting either way.",
+            ctl: Switch(|p| p.tool_bar, |p, v| p.tool_bar = v),
+            later: None,
+            when: None,
+        },
+        GRow {
             key: "cleanTimeline",
             label: "Clean timeline",
             hint: "Off shows the detailed timeline: keys as diamonds, tweens with their easing, and rows for what changes on each layer. On shows one plain block per drawing.",
