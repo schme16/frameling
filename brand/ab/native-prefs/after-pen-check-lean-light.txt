@@ -1,0 +1,1 @@
+Pen check, after: light. Live readout under the pad: the pen's state, a pressure bar, lean both ways, twist, and which buttons are down. Hover, press and lean are done here, waiting for the next press.

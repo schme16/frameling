@@ -1,0 +1,1 @@
+Top bar, right end, after: light. The workspace switcher: tabs for Draw, Animate, Pixel and your own, and an arrow for the list. A window under 1400 wide shows one chip instead.

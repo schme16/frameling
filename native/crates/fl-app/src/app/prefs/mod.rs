@@ -33,11 +33,15 @@ pub mod plugins_link;
 pub mod plugins_page;
 pub mod palette_link;
 pub mod search;
+pub mod settings_file;
+pub mod snap_page;
 pub mod search_box;
 pub mod theme_art;
 pub mod themes;
 pub mod widgets;
+pub mod wheel_check;
 pub mod window;
+pub mod workspaces_page;
 
 #[cfg(test)]
 mod tests;

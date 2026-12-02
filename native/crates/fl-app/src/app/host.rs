@@ -871,6 +871,41 @@ impl App {
         if let Some(n) = step.get("wait").and_then(serde_json::Value::as_u64) {
             ps.wait = n as u32;
         }
+        // A made-up pen reading, a key, a dial turn or a tablet button for Check my pen (`{"rawpen": {"x": 400, "y": 500, "pressure": 0.6,
+        // "tilt": [10, -5], "twist": 30, "buttons": 2, "touching": true}}`, `{"key": "Ctrl+Z"}`, `{"scroll": "up"}`, `{"pad": 3}`).
+        if let Some(r) = step.get("rawpen").and_then(serde_json::Value::as_object) {
+            let f = |k: &str| r.get(k).and_then(serde_json::Value::as_f64);
+            let pair = |k: &str| r.get(k).and_then(serde_json::Value::as_array).filter(|a| a.len() == 2).map(|a| [a[0].as_f64().unwrap_or(0.0) as f32, a[1].as_f64().unwrap_or(0.0) as f32]);
+            let now = ctx.input(|i| i.time);
+            let pen = crate::app::pen::sample::RawPen {
+                t: now,
+                pos: f("x").zip(f("y")).map(|(x, y)| [x as f32, y as f32]),
+                pressure: f("pressure").unwrap_or(0.0) as f32,
+                tilt: pair("tilt"),
+                twist: f("twist").map(|v| v as f32),
+                buttons: f("buttons").unwrap_or(0.0) as u32,
+                touching: r.get("touching").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                eraser: r.get("eraser").and_then(serde_json::Value::as_bool).unwrap_or(false),
+                ..Default::default()
+            };
+            self.pass6.pen_check.feed(&[pen], now);
+        }
+        {
+            use crate::app::tablet::trigger::{Dir, Trigger};
+            let mut got = Vec::new();
+            if let Some(k) = step.get("key").and_then(serde_json::Value::as_str) {
+                got.push(Trigger::Key(k.to_string()));
+            }
+            if let Some(d) = step.get("scroll").and_then(serde_json::Value::as_str) {
+                got.push(Trigger::Scroll(match d { "down" => Dir::Down, "left" => Dir::Left, "right" => Dir::Right, _ => Dir::Up }));
+            }
+            if let Some(n) = step.get("pad").and_then(serde_json::Value::as_u64) {
+                got.push(Trigger::Pad(n as u8));
+            }
+            if !got.is_empty() {
+                self.pass6.pen_check.note_triggers(&got);
+            }
+        }
         for kind in ["down", "move", "up", "hover"] {
             let Some(xy) = step.get(kind).and_then(serde_json::Value::as_array).filter(|a| a.len() == 2) else { continue };
             let p = self.canvas.window_to_art(egui::pos2(xy[0].as_f64().unwrap_or(0.0) as f32, xy[1].as_f64().unwrap_or(0.0) as f32), rect);
@@ -1094,6 +1129,22 @@ impl App {
             l.kept = fl_render::cache::stats().bytes;
             l.fps = fps;
         }
+        crate::app::prefs::settings_file::frame(&mut self.shell, ctx);
+        // The workspaces the Workspaces page lists, and what it asked to do with them.
+        crate::app::prefs::workspaces_page::sync(&mut self.shell.ws_link, &self.dock.model.borrow());
+        let mut link = std::mem::take(&mut self.shell.ws_link);
+        crate::app::prefs::workspaces_page::frame(&mut self.shell, &self.dock.model, &mut link, ctx);
+        self.shell.ws_link = link;
+        // The snapping choices the Snapping page shows and changes (the canvas's own view options, kept as the options window keeps them).
+        if self.shell.prefs_win.open {
+            self.shell.snap_link.opts = self.overlays.opts.get();
+            if let Ok(s) = self.store.try_borrow() {
+                self.shell.snap_link.here = crate::app::snap::commands::current_context(&s);
+            }
+        }
+        if let Some(o) = self.shell.snap_link.changed.take() {
+            crate::app::canvas::overlays::Overlays::set(&self.overlays.opts, |v| *v = o);
+        }
         if let Some(c) = self.shell.perf_link.changed.take() {
             self.perf_set.set(c);
             crate::app::perf::settings::save(&c);
@@ -1124,7 +1175,13 @@ impl eframe::App for App {
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
         // A tablet's learned buttons, keys and dials first: what they send never reaches the pen path, the shortcuts or the canvas.
         let pad: Vec<u8> = self.pen.take_buttons().0.into_iter().filter_map(|b| if let crate::app::pen::sample::PenButton::Express(n) = b { Some(n) } else { None }).collect();
-        let ran = self.tablet.borrow_mut().intercept(&mut raw.events, &pad);
+        // While Check my pen is open it sees everything a tablet sends and nothing runs: a dial turned to find it must not also zoom the page.
+        let ran = if self.pass6.pen_check.is_open() {
+            self.pass6.pen_check.note_events(&raw.events, &pad);
+            Vec::new()
+        } else {
+            self.tablet.borrow_mut().intercept(&mut raw.events, &pad)
+        };
         for id in ran {
             self.shell.request(&id);
         }
@@ -1221,7 +1278,7 @@ impl eframe::App for App {
             }
         }
         // A question or sheet from the file side takes the keys, so Escape closes it and nothing else.
-        self.shell.env.modal_up = self.files.dialog_up();
+        self.shell.env.modal_up = self.files.dialog_up() || self.pass6.pen_check.is_open();
         self.shell.begin(&ctx);
         // Quill: any input wakes him, and less motion keeps him still.
         crate::app::mascot::stage::note_input(&ctx);

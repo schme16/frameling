@@ -1,0 +1,1 @@
+General page, after: dark. Clean timeline, Units, Sounds, Volume, Reduce motion, Welcome sheet, Workspace switcher, the dock rows, Show Quill, Fade tile copies, pixel rows and Your settings (Backup and Restore) all work. Only Tips waits, for a status bar. Try the sounds is new.

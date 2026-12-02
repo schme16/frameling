@@ -184,6 +184,14 @@ impl Plugins {
     }
 
     fn page_rows(&self) -> Vec<PluginRow> {
+        // How each running plugin is doing, when Preferences > Diagnostics > Plugin measuring is on.
+        let measuring = self.shared.diagnostics.get();
+        let mut lines: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        if measuring {
+            for (id, rt) in self.mgr.borrow_mut().runtimes.iter_mut() {
+                lines.insert(id.clone(), fl_plugins::diagnostics::diag_line(&rt.diag()));
+            }
+        }
         let mgr = self.mgr.borrow();
         mgr.list
             .iter()
@@ -202,7 +210,7 @@ impl Plugins {
                     powers,
                     sites: m.network.clone(),
                     granted_for: p.granted_for.clone(),
-                    diag: None,
+                    diag: lines.get(&m.id).cloned(),
                 }
             })
             .collect()
@@ -211,6 +219,7 @@ impl Plugins {
     /// Once a frame, between frames: reads what the plugins sent, answers it, and does what they asked of the registries.
     pub fn frame(self: &Rc<Self>, shell: &mut Shell, ctx: &egui::Context) {
         self.load_once();
+        self.shared.diagnostics.set(shell.prefs.plugin_diagnostics);
         let busy = !self.mgr.borrow().runtimes.is_empty() || self.scripts.running();
         if busy {
             // What a plugin with the app power may press, as it stands now.

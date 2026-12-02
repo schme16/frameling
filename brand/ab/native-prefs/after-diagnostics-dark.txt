@@ -1,0 +1,1 @@
+Diagnostics page, after: dark. Plugin measuring is a real switch, the Mouse wheel check is there, and Check my pen with Quill opens the pen check.

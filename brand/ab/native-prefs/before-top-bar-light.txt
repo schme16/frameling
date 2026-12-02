@@ -1,0 +1,1 @@
+Top bar, right end, before: light. No workspace switcher, so the General row had nothing to set.

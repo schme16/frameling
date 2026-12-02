@@ -3,6 +3,7 @@
 
 pub mod lost;
 pub mod pen_check;
+pub mod pen_live;
 pub mod pet;
 pub mod place;
 pub mod popout;

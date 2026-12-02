@@ -3,7 +3,9 @@
 //! tools take what it does, so every step is what a person's pen would have done. After the last step the window closes.
 //!
 //! Steps: `{"tool": "pen"}`, `{"down": [x, y]}`, `{"move": [x, y]}`, `{"up": [x, y]}`, `{"hover": [x, y]}` (each with `"mods": ["shift", "alt"]`
-//! if wanted), `{"cmd": "tween.drawPath"}` (a command by id), `{"enter": true}`, `{"realtime": true}`, `{"wait": frames}` and `{"shot": "name"}`.
+//! if wanted), `{"cmd": "tween.drawPath"}` (a command by id), `{"enter": true}`, `{"realtime": true}`, `{"wait": frames}` and `{"shot": "name"}`. For Check my pen: `{"rawpen": {"x": 400, "y": 500, "pressure": 0.6,
+//! "tilt": [10, -5], "twist": 30, "buttons": 2, "touching": true, "eraser": false}}` is a made-up pen reading, and `{"key": "Ctrl+Z"}`, `{"scroll": "up"}` and
+//! `{"pad": 3}` are a key, a dial turn and a tablet button.
 
 use fl_pen::buttons::PointerType;
 use fl_pen::stream::{Out, ToolPointer};
