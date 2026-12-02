@@ -19,6 +19,8 @@ pub struct Surface {
     live: Option<Target>,
     /// A second picture of the page, drawn ahead (the page without the shapes about to be moved) and swapped in when it is wanted.
     spare: Option<Target>,
+    /// How the live picture (straight alpha) is laid over the page.
+    blend: super::live_blend::LiveBlend,
     /// How long the last draw took to build on the card's side (encoding and submit, not the card's own time), in ms.
     pub last_ms: f64,
     /// The same for the live picture.
@@ -37,7 +39,8 @@ impl Surface {
         let info = state.adapter.get_info();
         let (name, software) = (info.name, info.device_type == wgpu::DeviceType::Cpu);
         let renderer = GpuRenderer::from_device(state.device.clone(), state.queue.clone(), name).map_err(|e| anyhow!("start the picture's renderer: {e}"))?;
-        Ok(Surface { renderer, software, state: state.clone(), target: None, live: None, spare: None, last_ms: 0.0, live_ms: 0.0 })
+        let blend = super::live_blend::LiveBlend::new(&state.device, state.target_format);
+        Ok(Surface { renderer, software, state: state.clone(), target: None, live: None, spare: None, blend, last_ms: 0.0, live_ms: 0.0 })
     }
 
     pub fn adapter(&self) -> &str {
@@ -105,6 +108,12 @@ impl Surface {
         self.renderer.render_to_view(scene, &view)?;
         self.live_ms = t0.elapsed().as_secs_f64() * 1000.0;
         Ok(id)
+    }
+
+    /// The live picture, ready for egui to lay over the page with the blend its straight alpha asks for. None before one was drawn.
+    pub fn live_draw(&self) -> Option<super::live_blend::LiveDraw> {
+        let t = self.live.as_ref()?;
+        Some(self.blend.of(&self.state.device, &t.texture.create_view(&wgpu::TextureViewDescriptor::default())))
     }
 
     /// Draws the scene into the spare picture, to be swapped in later (`promote_spare`). The page on show is not touched.

@@ -1,0 +1,1 @@
+After (dark): the same spot now says it joins that group (the heading is the group's title bar, only the edges below it make a new group).

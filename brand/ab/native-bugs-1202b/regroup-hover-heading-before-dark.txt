@@ -1,0 +1,1 @@
+Before (dark): a panel carried over the heading of the lower group says "new group above", so letting go would make yet another sub-group.

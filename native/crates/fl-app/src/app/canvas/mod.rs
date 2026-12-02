@@ -18,6 +18,7 @@ pub mod dab_overlay;
 pub mod extras;
 pub mod grid_settings;
 pub mod keys;
+pub mod live_blend;
 pub mod load;
 pub mod perf_doc;
 pub mod onion;
@@ -1169,7 +1170,15 @@ impl CanvasView {
                 let to_win = |x: f64, y: f64| rect.min + egui::vec2(x as f32 * sx, y as f32 * sy);
                 painter.set_clip_rect(egui::Rect::from_min_max(to_win(page.x0, page.y0), to_win(page.x1, page.y1)).intersect(rect));
             }
-            painter.image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+            // Laid with the blend straight alpha needs: egui's own image draw would brighten anything see-through (`live_blend`).
+            match self.surface.as_ref().and_then(Surface::live_draw) {
+                Some(draw) => {
+                    painter.add(live_blend::shape(at, draw));
+                }
+                None => {
+                    painter.image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+                }
+            }
         }
     }
 
