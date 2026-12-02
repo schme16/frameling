@@ -33,5 +33,11 @@ describe('the size Procreate draws a brush at', () => {
     expect(pickSize({ ...base, stamp: true, measured: 6, formula: 218 }).size).toBe(218);
     expect(pickSize({ ...base, plotSpacing: 0.95, measured: 52, formula: 150 }).size).toBe(150);
     expect(pickSize({ ...base, measured: 7, formula: null })).toEqual({ size: 7, fromFile: false });
+    // a soft round tip fades out, so the picture reads narrower than the tip is
+    expect(pickSize({ ...base, soft: true, measured: 97, formula: 127 })).toEqual({ size: 127, fromFile: true });
+    expect(pickSize({ ...base, measured: 97, formula: 127 })).toEqual({ size: 97, fromFile: false });
+    // a picture that reads a touch wide (Velvet int, 95 against 90) sits on the numbers; one far wider stays
+    expect(pickSize({ ...base, tapered: true, measured: 95, formula: 90 })).toEqual({ size: 90, fromFile: true });
+    expect(pickSize({ ...base, tapered: true, measured: 120, formula: 90 })).toEqual({ size: 120, fromFile: false });
   });
 });

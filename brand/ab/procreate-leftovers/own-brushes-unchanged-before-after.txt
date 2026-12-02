@@ -1,0 +1,1 @@
+Frameling's own dab brushes drawn with the development engine (left) and this branch (right): the same pixels, and the hash list from h/own-check.cjs matches line for line (own-check-before.txt, own-check-after.txt).

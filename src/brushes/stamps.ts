@@ -80,7 +80,7 @@ export const MAX_STAMP = 32;
  * is plenty; a tip from a painting app is a photograph of bristles or scratches, and at 32 across the scratches are gone.
  * A saved soft tip is packed small (see `SoftCells`), so this can be generous.
  */
-export const MAX_SOFT_STAMP = 512;
+export const MAX_SOFT_STAMP = 1024;
 
 // ---------------------------------------------------------------- packed cells
 

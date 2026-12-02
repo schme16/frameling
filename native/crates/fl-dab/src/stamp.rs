@@ -4,7 +4,7 @@ use crate::packed::unpack_bytes;
 use serde_json::Value;
 
 pub const MAX_STAMP: usize = 32;
-pub const MAX_SOFT_STAMP: usize = 512;
+pub const MAX_SOFT_STAMP: usize = 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PixelStamp {

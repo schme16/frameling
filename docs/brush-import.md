@@ -837,3 +837,26 @@ regenerate `goldens/brushes` from TypeScript: the native reader is ahead of it o
 is a tenth too wide. Ink Bleed 1 draws round beads inside the line (its picture is a ragged bleed): not from the edge, they are there with the edge rule off. The pictures
 that Procreate cuts short (Barely There, Basic 01, Teardrop Ink, Fuzzy ink) and the soft fade-in of the Inking Pens are as written above. Lineart is solid black in Procreate's picture
 and fades grey at both ends here (not looked into further).
+
+
+### What is still off after pass 2: leftovers (3 Dec 2026)
+
+Judged on the exact thumbnail stroke (`procreate-lab/web/sheets/procreate-leftovers/`, sheets 1 to 7; the measured numbers and the ranked causes are in `brand/ab/procreate-leftovers/difference-analysis.md`).
+
+**The lab drew every brush at the wrong flow and the wrong speed.** `h/sheet-ref.cjs` passed a flow of 1 to every dab, so the importer's own `flow` (the build-up that makes Airbrush a soft bell) never showed in any sheet, and it
+drew the stroke at the true speed of the preview, 0.98 on the speed scale, where Procreate's preview pen runs at about 0.3 (the spec raises the preview size by 0.3 x `dynamicsSpeedSize` to make up for it). Both are fixed in the
+lab. Airbrush's "hard middle" was the first; the Dry Brush family, The HB Pencil, Dappled Metal and Sketch Pencil coming out as thin or faint lines was the second. The sheets in the earlier sections above were made with the old pen.
+
+**Lineart goes solid to its ends.** A tip stamped 8 or more times at each step (Lineart: 16) builds a light touch up to solid in a few steps, so the pressure on opacity is dropped there (`MANY_STAMPS`; Sketch brush, 5 stamps, keeps it).
+**Airbrush is wider.** A soft round tip fades out, so the picture reads narrower than the tip: it takes the file's own size (127 where the picture said 97). **Velvet int** is a tenth narrower: a picture that reads at most 15% wider
+than the file's numbers is taken for haze and sits on the numbers (`WIDE_READ` in `procreateSize.ts`). **Ink Bleed 1, Ink Bleed 1 1 and Rough Sketch** draw an even line: a random strength for each dab comes as flow, so
+closely spaced dabs build up evenly instead of showing as round beads. **Inking Pens** start tapered in: an older file (taper version 0) whose pen has no start taper still shows the finger's start in Procreate's picture. Procreate's start is
+a soft fade rather than the point ours makes. **The charcoal paper** (6B Pencil, Texture Brush) is drawn finer (0.4, was 0.6), so the speckle is as fine as Procreate's. **Soft tips** (a tip picture from a file, and the pictures that crop a stamp drawn far
+bigger than the page) are kept at up to 1024 pixels across, was 512 (`MAX_SOFT_STAMP`, both engines): Halftone Halo's edge was a blur 43% wider than Procreate's and is now level with it.
+
+Same in both engines (`native/crates/fl-import`, `fl-dab`); `goldens/brushes` rewritten with `UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes`. Frameling's own brushes are untouched (`h/own-check.cjs`, byte for byte).
+
+**Tried and left.** Graphite ink (a bigger size widens the cloud but not its chunky flecks or its fatter middle: the importer keeps the picture's size, 106; Procreate's cloud reads about 135); the four pictures Procreate cuts short (Barely There, Basic 01,
+Teardrop Ink, Fuzzy ink: all four have a small max size with 9 to 12 stamps a step and jitter, and stop 22 to 76% along; a stamp budget does not fit, the cut points need Procreate's own render); the Inking Pens' soft ends; Texture Brush (Procreate's light cloud needs its own
+paper); the 6B Pencil's dense core (ours is solid where Procreate shows pin holes) and its shoulders (Procreate's width follows the pressure more steeply than a straight line). Hatching's last two groups differ in angle because each dab turns by a random
+amount in Procreate and in ours (`shapeRandomise`, `shapeFlipXJitter` and `shapeFlipYJitter` are on): the random sequence is not reproducible.
