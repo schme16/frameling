@@ -473,12 +473,12 @@ describe('settings, built to the layout', () => {
     expect(alpha).toBeLessThan(0.3);
   });
 
-  it('a big tip keeps up to 512 pixels across, so scratches and bristles survive', () => {
-    const d = one(brush({}, { 'Shape.png': discPng(1024, 255, 0) })).dab;
+  it('a big tip keeps up to 1024 pixels across, so scratches and bristles survive', () => {
+    const d = one(brush({}, { 'Shape.png': discPng(2048, 255, 0) })).dab;
     expect(d.picture!.soft).toBe(true);
     expect(Math.max(d.picture!.w, d.picture!.h)).toBeGreaterThan(64);
-    expect(Math.max(d.picture!.w, d.picture!.h)).toBeLessThanOrEqual(512);
-    expect(Math.max(d.picture!.w, d.picture!.h)).toBeGreaterThan(256);
+    expect(Math.max(d.picture!.w, d.picture!.h)).toBeLessThanOrEqual(1024);
+    expect(Math.max(d.picture!.w, d.picture!.h)).toBeGreaterThan(512);
   });
 
   it('a shape that is all see-through has nothing to paint with, so it is refused', () => {
@@ -587,12 +587,21 @@ describe('settings, built to the layout', () => {
     expect(b.changed.join(' ')).toMatch(/pressure on size, tilt on opacity, speed on hue/);
   });
 
+  it('a tip stamped sixteen times a step ignores the pressure on opacity: Lineart stays solid to its ends', () => {
+    const lineart = one(brush({ shapeCount: 0.9984, dynamicsPressureOpacity: 0.95, dynamicsPressureOpacityTransfer: 0.76 })).dab;
+    expect(lineart.dynamics!.some((r) => r.from === 'pressure' && r.to === 'opacity')).toBe(false);
+    expect(lineart.dynamics!.some((r) => r.from === 'pressure' && r.to === 'flow')).toBe(true);
+    // A few stamps a step still fade with the pen.
+    const few = one(brush({ shapeCount: 0.27, dynamicsPressureOpacity: 0.95 })).dab;
+    expect(few.dynamics!.some((r) => r.from === 'pressure' && r.to === 'opacity')).toBe(true);
+  });
+
   it('jitters: size is size jitter, the others are random routes', () => {
     const d = one(brush({ dynamicsJitterSize: 0.4, dynamicsJitterOpacity: 0.5, dynamicsJitterHue: 0.2 })).dab;
     expect(d.sizeJitter).toBe(0.4);
     expect(d.dynamics).toEqual(
       expect.arrayContaining([
-        { from: 'random', to: 'opacity', amount: 0.5, invert: false },
+        { from: 'random', to: 'flow', amount: 0.5, invert: false },
         { from: 'random', to: 'hue', amount: 0.2, invert: false },
       ]),
     );
@@ -622,6 +631,11 @@ describe('settings, built to the layout', () => {
     const old = one(brush({ pencilTaperStartLength: 0.01, pencilTaperEndLength: 0.4, pencilTaperSize: 1 })).dab.taper!;
     expect(old.start).toBe(0);
     expect(old.end).toBeGreaterThan(0);
+    // An older file whose pen has no start taper still shows the finger's in Procreate's picture (Inking Pen starts faint and thin); a newer file keeps the pen's none.
+    const finger = one(brush({ pencilTaperStartLength: 0, pencilTaperEndLength: 0.4, pencilTaperSize: 1, taperStartLength: 0.1 })).dab.taper!;
+    expect(finger.start).toBeGreaterThan(0);
+    const newer = one(brush({ taperVersion: 1, pencilTaperStartLength: 0, pencilTaperEndLength: 0.4, pencilTaperSize: 1, taperStartLength: 0.1 })).dab.taper!;
+    expect(newer.start).toBe(0);
     // A taper that only fades fades nothing: Shenbot's Background has the pressure and no taper at all in its picture.
     const bg = one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 0, pencilTaperOpacity: 1 }));
     expect(bg.dab.taper).toBeUndefined();
@@ -1016,7 +1030,7 @@ describe('settings, built to the layout', () => {
     // Charcoal paper is drawn here (standInGrit.ts). It keeps Frameling's own way with paper (specks on the peaks
     // first) and holds the whole stroke back only a little, so a firm stroke fills in nearly solid with pin holes.
     // Under it, opacity controls come as flow.
-    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.7, hold: 0.05, scale: 0.6, smooth: true });
+    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.7, hold: 0.05, scale: 0.4, smooth: true });
     expect(named.dab.grain!.picture!.side).toBe(256);
     expect(named.dab.grain!.paper).toBeUndefined();
     expect(named.dab.grain!.thin).toBeUndefined();
@@ -1248,8 +1262,8 @@ describe('a damaged or hostile Procreate file is refused in plain words, and not
 describe('a faint haze round a tip (the soft cloud of Velvet int)', () => {
   const settings = { paintSize: 0.3, shapeScatter: 1, shapeCount: 0, plotSpacing: 0.05 };
   it('is kept on a wide brush, and the size comes down by how much further out the tip now reaches', () => {
-    const wide = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
-    const core = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 30) })).dab;
+    const wide = one(brush(settings, { 'Shape.png': hazyPng(2048), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
+    const core = one(brush(settings, { 'Shape.png': hazyPng(2048), 'QuickLook/Thumbnail.png': strokePng(600, 200, 30) })).dab;
     // The haze is in the tip: it is a lot bigger than the core alone (a thin brush keeps the core only, below).
     expect(wide.picture!.w).toBeGreaterThan(core.picture!.w * 2);
     // A tip that turns at random sweeps its reach, so the same cloud in the picture needs a smaller brush.
@@ -1258,15 +1272,15 @@ describe('a faint haze round a tip (the soft cloud of Velvet int)', () => {
   });
 
   it('is left out on a thin brush (under a pixel wide there) and on a tip with no haze', () => {
-    const thin = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 20) })).dab;
-    const wide = one(brush(settings, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
+    const thin = one(brush(settings, { 'Shape.png': hazyPng(2048), 'QuickLook/Thumbnail.png': strokePng(600, 200, 20) })).dab;
+    const wide = one(brush(settings, { 'Shape.png': hazyPng(2048), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
     expect(thin.picture!.w).toBeLessThan(wide.picture!.w);
     const disc = one(brush(settings, { 'Shape.png': discPng(128, 255, 0), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
     expect(disc.size).toBe(80);
   });
 
   it('does not shrink a tip that does not turn', () => {
-    const still = one(brush({ ...settings, shapeScatter: 0 }, { 'Shape.png': hazyPng(1024), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
+    const still = one(brush({ ...settings, shapeScatter: 0 }, { 'Shape.png': hazyPng(2048), 'QuickLook/Thumbnail.png': strokePng(600, 200, 80) })).dab;
     expect(still.size).toBe(80);
   });
 });

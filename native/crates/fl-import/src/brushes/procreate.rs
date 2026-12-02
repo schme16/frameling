@@ -58,6 +58,8 @@ const TAPER_FADE_MAX: f64 = 0.95;
 const TAPER_FADE_POWER: f64 = 2.5;
 /// The power Procreate raises the pen's opacity controls (pressure, speed, tilt) to: a light touch is lighter than a straight line says (`pow(scaled, 2.5)`).
 const OPACITY_POWER: f64 = 2.0;
+/// A tip stamped this many times at each step or more fills in so fast that a light pen touch leaves it solid.
+const MANY_STAMPS: i64 = 8;
 const JITTER_THROW: f64 = 0.19;
 /// The smallest a brush comes in at: a hairline, one pixel across (1px, Line and Sketch brush are one or two pixel lines in Procreate).
 const MIN_SIZE: f64 = 1.0;
@@ -138,7 +140,7 @@ fn stand_ins() -> &'static Vec<StandIn> {
     S.get_or_init(|| {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
-            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.6), hold: Some(0.05), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper" },
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.4), hold: Some(0.05), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper" },
             StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper" },
             StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper" },
             StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave" },
@@ -634,15 +636,21 @@ pub fn tip_diameter(min_size: f64, max_size: f64, plot_spacing: f64, s: f64) -> 
     (lo + (hi - lo) * clamp(s, 0.0, 1.0)).max(0.0) * PIXELS_PER_MAX_SIZE
 }
 
+/// How much wider than the file's numbers a picture may read before it is taken for something other than haze.
+const WIDE_READ: f64 = 1.15;
+
 /// The size measured off Procreate's picture of the stroke, or the one the file's own numbers give. The picture cannot say
 /// how wide the tip is when it is made of separate marks, or has no width to measure (a stamp, a stroke that fills the
 /// picture); a brush with a taper is left on the picture, whose short start the numbers cannot see. Returns the size and
 /// whether it came from the numbers.
-pub fn pick_size(measured: Option<f64>, formula: Option<f64>, stamp: bool, plot_spacing: f64, tapered: bool) -> (Option<f64>, bool) {
+pub fn pick_size(measured: Option<f64>, formula: Option<f64>, stamp: bool, plot_spacing: f64, tapered: bool, soft: bool) -> (Option<f64>, bool) {
     let Some(formula) = formula else { return (measured, false) };
     let numbers = match measured {
         None => true,
-        Some(m) => stamp || plot_spacing >= WIDE_SPACING || (!tapered && m < 0.75 * formula),
+        // A picture that reads a little wider than the file's numbers say is a haze or a ragged edge counted as tip (Velvet int reads 5% wide).
+        Some(m) if m > formula && m <= WIDE_READ * formula => true,
+        // A soft round tip fades out gradually, so the picture's visible width is narrower than the tip itself: the file's numbers are the truer width.
+        Some(m) => stamp || plot_spacing >= WIDE_SPACING || (!tapered && m < 0.75 * formula) || (soft && m < formula),
     };
     if numbers { (Some(formula), true) } else { (measured, false) }
 }
@@ -934,7 +942,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         let slider = preview_slider(s.num("maxSize", 1.0), s.num("previewSize", 0.3), s.num("dynamicsSpeedSize", 0.0), s.bool("stamp"));
         let diameter = tip_diameter(s.num("minSize", 0.0), s.num("maxSize", 1.0), s.num("plotSpacing", 0.1), slider);
         let formula = (s.has("maxSize") && s.has("plotSpacingVersion")).then(|| js_round(clamp(diameter * share, MIN_SIZE, MAX_SIZE)));
-        let (size, numbers) = pick_size(measured, formula, s.bool("stamp"), s.num("plotSpacing", 0.1), tapered);
+        let (size, numbers) = pick_size(measured, formula, s.bool("stamp"), s.num("plotSpacing", 0.1), tapered, soft_round);
         measured = size;
         from_numbers = numbers;
         if numbers {
@@ -1012,7 +1020,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     let t_end = clamp(s.num(&format!("{pen}EndLength"), 0.0), 0.0, 1.0);
     // Classic taper (version 0): the start is its own length, and a start of 0 means no start taper at all, so the line begins blunt as Procreate's does.
     // (Frameling used to lend the end length to the start: that gave long thin tails Procreate's pictures do not have, and a bigger size to make up for them.)
-    let t_start = clamp(s.num(&format!("{pen}StartLength"), 0.0), 0.0, 1.0);
+    // An older (version 0) file whose pen leaves the start taper at 0 still has the finger's start in Procreate's picture (Inking Pen: the line begins faint and thin).
+    let pen_start = s.num(&format!("{pen}StartLength"), 0.0);
+    let t_start = clamp(if pen_start != 0.0 || s.num("taperVersion", 0.0) >= 1.0 { pen_start } else { s.num("taperStartLength", 0.0) }, 0.0, 1.0);
     let t_size = clamp(s.num(&format!("{pen}Size"), 0.0), 0.0, 1.0);
     let t_opacity = clamp(s.num(&format!("{pen}Opacity"), 0.0), 0.0, 1.0);
     // The fade a taper asks for: as strong as the thinning, and only when there is a tip left to fade.
@@ -1086,7 +1096,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             let v = s.num(&key, 0.0);
             // The opacity can only move between `minOpacity` and `maxOpacity`: Detailing brush has both at 1, so its speed on opacity has no
             // room and does nothing (Procreate's picture of it is solid black). A range with some room is left alone (Background's looks right at full).
-            let amount = if to == "opacity" && opacity_range < 0.05 { 0.0 } else { v.abs() };
+            // A tip stamped many times at each step (Lineart: 16) builds a light touch up to solid in a few steps, so Procreate's picture shows no
+            // pressure fade at the ends of the line: the pressure on opacity does nothing there.
+            let built_up = to == "opacity" && sfrom == "pressure" && count >= MANY_STAMPS;
+            let amount = if (to == "opacity" && opacity_range < 0.05) || built_up { 0.0 } else { v.abs() };
             if amount < 0.02 {
                 continue;
             }
@@ -1141,8 +1154,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         raw.insert("sizeJitter".into(), json!(j_size.min(1.0)));
     }
     let j_opacity = if opacity_range < 0.05 { 0.0 } else { s.num("dynamicsJitterOpacity", 0.0).abs() };
+    // A random strength for each dab comes as flow, not as a ceiling: the dabs overlap closely, so they build up to an even line, as Procreate's
+    // picture of Ink Bleed 1 and Rough Sketch is, instead of a string of round beads each at its own strength.
     if j_opacity >= 0.02 && routes.len() < MAX_ROUTES {
-        routes.push(Route { from: "random", to: fade, amount: j_opacity.min(1.0), invert: false, curve: None, power: 1.0 });
+        routes.push(Route { from: "random", to: "flow", amount: j_opacity.min(1.0), invert: false, curve: None, power: 1.0 });
     }
     for (word, to) in [("Hue", "hue"), ("Saturation", "saturation"), ("Lightness", "lightness"), ("Brightness", "lightness")] {
         let j = s.num(&format!("dynamicsJitter{word}"), 0.0).abs();
@@ -1716,13 +1731,19 @@ mod tests {
 
     #[test]
     fn size_picks_the_picture_or_the_numbers() {
-        assert_eq!(pick_size(Some(40.0), Some(42.0), false, 0.01, false), (Some(40.0), false));
-        assert_eq!(pick_size(None, Some(42.0), false, 0.01, false), (Some(42.0), true));
-        assert_eq!(pick_size(Some(100.0), Some(232.0), false, 0.01, false), (Some(232.0), true));
-        assert_eq!(pick_size(Some(100.0), Some(232.0), false, 0.01, true), (Some(100.0), false));
-        assert_eq!(pick_size(Some(6.0), Some(218.0), true, 0.05, false).0, Some(218.0));
-        assert_eq!(pick_size(Some(52.0), Some(150.0), false, 0.95, false).0, Some(150.0));
-        assert_eq!(pick_size(Some(7.0), None, false, 0.01, false), (Some(7.0), false));
+        assert_eq!(pick_size(Some(40.0), Some(42.0), false, 0.01, false, false), (Some(40.0), false));
+        assert_eq!(pick_size(None, Some(42.0), false, 0.01, false, false), (Some(42.0), true));
+        assert_eq!(pick_size(Some(100.0), Some(232.0), false, 0.01, false, false), (Some(232.0), true));
+        assert_eq!(pick_size(Some(100.0), Some(232.0), false, 0.01, true, false), (Some(100.0), false));
+        assert_eq!(pick_size(Some(6.0), Some(218.0), true, 0.05, false, false).0, Some(218.0));
+        assert_eq!(pick_size(Some(52.0), Some(150.0), false, 0.95, false, false).0, Some(150.0));
+        assert_eq!(pick_size(Some(7.0), None, false, 0.01, false, false), (Some(7.0), false));
+        // a soft round tip fades out, so the picture reads narrower than the tip is
+        assert_eq!(pick_size(Some(97.0), Some(127.0), false, 0.067, false, true), (Some(127.0), true));
+        assert_eq!(pick_size(Some(97.0), Some(127.0), false, 0.067, false, false), (Some(97.0), false));
+        // a picture that reads a touch wide (Velvet int, 95 against 90) sits on the numbers; one far wider stays
+        assert_eq!(pick_size(Some(95.0), Some(90.0), false, 0.01, true, false), (Some(90.0), true));
+        assert_eq!(pick_size(Some(120.0), Some(90.0), false, 0.01, true, false), (Some(120.0), false));
     }
     use super::*;
 

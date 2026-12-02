@@ -92,7 +92,7 @@ describe('a soft tip saved packed', () => {
   });
 
   it('holds a tip up to the new limit', () => {
-    expect(MAX_SOFT_STAMP).toBe(512);
+    expect(MAX_SOFT_STAMP).toBe(1024);
     const big = speckled(MAX_SOFT_STAMP);
     const saved = JSON.parse(JSON.stringify(readPixelStamp(big)));
     expect(readPixelStamp(saved)?.w).toBe(MAX_SOFT_STAMP);

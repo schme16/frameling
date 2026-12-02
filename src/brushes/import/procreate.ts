@@ -130,6 +130,8 @@ const TAPER_FADE_MAX = 0.95;
 const TAPER_FADE_POWER = 2.5;
 /** The power the pen's opacity controls (pressure, speed, tilt) are raised to: a light touch is lighter than a straight line says (Procreate's `pow(scaled, 2.5)`; 2 reads closer here, where dabs add up instead of the strongest one holding). */
 const OPACITY_POWER = 2;
+/** A tip stamped this many times at each step or more fills in so fast that a light pen touch leaves it solid. */
+const MANY_STAMPS = 8;
 
 /**
  * How far Procreate's jitter throws a dab off the line, as a share of the brush width for a jitter of 1. Settled by
@@ -182,7 +184,7 @@ const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre
   // Papers drawn here (standInGrit.ts), each matched by eye to Procreate's picture of a stroke made with it, so they
   // come before the general words below. Charcoal is the 6B Pencil's paper, Splatters the Dry Inks', Pastel Paper the
   // Background brush's.
-  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.05, scale: 0.6, grit: true, share: 0.7, what: 'a gritty paper drawn to look like charcoal paper' },
+  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.05, scale: 0.4, grit: true, share: 0.7, what: 'a gritty paper drawn to look like charcoal paper' },
   { words: /splatter/i, paper: 'fine', crisp: true, make: splatterPaper, hold: 0.05, grit: true, share: 0.98, what: 'a speckled paper' },
   { words: /pastel/i, paper: 'laid', make: pastelPaper, fibre: true, grit: false, share: 1, what: 'a fine toothed paper drawn to look like pastel paper' },
   // Canvas, drawn with threads 8 pixels apart and blown up a quarter: in Procreate's picture of Simple Oil Blender (the one
@@ -638,7 +640,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // A file from before Procreate 5 (no `plotSpacingVersion`, and its `maxSize` was not seen to mean this) has nothing to work it out from: there `paintSize` is read the plain way.
   const wanted = Math.round(s.num('paintSize', 0.2) * PIXELS_PER_SIZE * share);
   const formula = s.has('maxSize') && s.has('plotSpacingVersion') ? Math.round(clamp(diameter * share, MIN_SIZE, MAX_SIZE)) : null;
-  const picked = cropped ? { size: measured, fromFile: false } : pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered });
+  const picked = cropped ? { size: measured, fromFile: false } : pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered, soft: softRound });
   measured = picked.size;
   raw.size = measured ?? clamp(wanted, MIN_SIZE, MAX_SIZE);
   if (picked.fromFile)
@@ -688,7 +690,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // Classic taper (version 0): the start is its own length, and a start of 0 means no start taper at all, so the line begins blunt as
   // Procreate's does. (Frameling used to lend the end length to the start: that gave long thin tails Procreate's pictures do not have,
   // and a bigger size to make up for them.)
-  const tStart = clamp(s.num(`${pen}StartLength`, 0), 0, 1);
+  const tStart = clamp(s.num(`${pen}StartLength`, 0) || (s.num('taperVersion', 0) < 1 ? s.num('taperStartLength', 0) : 0), 0, 1);
   const tSize = clamp(s.num(`${pen}Size`, 0), 0, 1);
   const tOpacity = clamp(s.num(`${pen}Opacity`, 0), 0, 1);
   // How far the opacity can move: from `minOpacity` up to `maxOpacity`. Detailing brush has both at 1, so its speed on opacity (full)
@@ -753,7 +755,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       const key = tg.words.map((w) => `dynamics${src.word}${w}`).find((k) => s.has(k));
       if (!key) continue;
       const v = s.num(key, 0);
-      const amount = tg.to === 'opacity' && !opacityRoom ? 0 : Math.abs(v);
+      // A tip stamped many times at each step (Lineart: 16) builds a light touch up to solid in a few steps, so Procreate's
+      // picture shows no pressure fade at the ends of the line: the pressure on opacity does nothing there.
+      const builtUp = tg.to === 'opacity' && src.from === 'pressure' && count >= MANY_STAMPS;
+      const amount = (tg.to === 'opacity' && !opacityRoom) || builtUp ? 0 : Math.abs(v);
       if (amount < 0.02) continue;
       // Procreate's speed runs the other way from its pressure: a positive number thins or fades the line as the hand
       // goes faster, so a slow hand draws at full strength.
@@ -806,8 +811,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   const jSize = Math.abs(s.num('dynamicsJitterSize', 0));
   if (jSize >= 0.02) raw.sizeJitter = Math.min(1, jSize);
   const jOpacity = opacityRoom ? Math.abs(s.num('dynamicsJitterOpacity', 0)) : 0;
+  // A random strength for each dab comes as flow, not as a ceiling: the dabs overlap closely, so they build up to an even line, as Procreate's
+  // picture of Ink Bleed 1 and Rough Sketch is, instead of a string of round beads each at its own strength.
   if (jOpacity >= 0.02 && routes.length < MAX_ROUTES) {
-    routes.push({ from: 'random', to: fade, amount: Math.min(1, jOpacity), invert: false });
+    routes.push({ from: 'random', to: 'flow', amount: Math.min(1, jOpacity), invert: false });
   }
   for (const [word, to] of [['Hue', 'hue'], ['Saturation', 'saturation'], ['Lightness', 'lightness'], ['Brightness', 'lightness']] as const) {
     const j = Math.abs(s.num(`dynamicsJitter${word}`, 0));

@@ -26,6 +26,9 @@ export function tipDiameter(o: { minSize: number; maxSize: number; plotSpacing: 
   return Math.max(0, lerp(lo, hi, clamp(s, 0, 1))) * PIXELS_PER_MAX_SIZE;
 }
 
+/** How much wider than the file's numbers a picture may read before it is taken for something other than haze. */
+const WIDE_READ = 1.15;
+
 /**
  * Which size to take: the one measured off Procreate's picture of the stroke, or the one the file's own numbers give.
  * The picture cannot say how wide the tip is when it is made of separate marks (stamps far apart, a pattern with gaps in it)
@@ -33,9 +36,13 @@ export function tipDiameter(o: { minSize: number; maxSize: number; plotSpacing: 
  * Seen on Procreate's pictures: stamps, stipplers, cloth and lace patterns and sprays are all right with the numbers. A brush
  * with a taper is left on the picture, whose short start is what the file's numbers cannot see (Messy, Flat Oil).
  */
-export function pickSize(o: { measured: number | null; formula: number | null; stamp: boolean; plotSpacing: number; tapered: boolean }): { size: number | null; fromFile: boolean } {
+export function pickSize(o: { measured: number | null; formula: number | null; stamp: boolean; plotSpacing: number; tapered: boolean; soft?: boolean }): { size: number | null; fromFile: boolean } {
   const { measured, formula } = o;
   if (formula === null) return { size: measured, fromFile: false };
-  const numbers = measured === null || o.stamp || o.plotSpacing >= 0.5 || (!o.tapered && measured < 0.75 * formula);
+  // A soft round tip fades out gradually, so the picture's visible width is narrower than the tip itself: the file's numbers are the truer width.
+  // A picture that reads a little wider than the file's numbers say is a haze or a ragged edge counted as tip: Velvet int reads 5% wide, and
+  // Procreate's picture sits on the numbers. (Far wider, or a taper's short start, is a different matter: the picture is kept.)
+  if (measured !== null && measured > formula && measured <= WIDE_READ * formula) return { size: formula, fromFile: true };
+  const numbers = measured === null || o.stamp || o.plotSpacing >= 0.5 || (!o.tapered && measured < 0.75 * formula) || (!!o.soft && measured < formula);
   return numbers ? { size: formula, fromFile: true } : { size: measured, fromFile: false };
 }
