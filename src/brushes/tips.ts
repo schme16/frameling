@@ -8,7 +8,7 @@ import { activeLayer, activeDrawing } from '../tools/edit';
 import { pickTool } from '../tools/pick';
 import { showPanel } from '../ui/dock';
 import { toast } from '../ui/toast';
-import { activePixelDrawing, activePixelGrid, pixelSelection } from '../select/pixel-state';
+import { activePixelDrawing, activePixelGrid, pixelSelection, setPixelSelection } from '../select/pixel-state';
 import { gridPixels } from '../core/pixelBounds';
 import { defaultTip, STAMPS, TIPS } from '../geometry/tip';
 import { MAX_STAMP, hasColours, pixelStampFrom, readPixelStamp, vectorStampFrom, type PixelStamp } from './stamps';
@@ -55,6 +55,7 @@ export function setTipKind(kind: TipKind | null): void {
     }
     if (b.tip?.kind === kind) return b;
     const tip = defaultTip(kind);
+    if (tip.dry) tip.grainAt = b.size;
     if (kind === 'stamp' && lastCustom) return { ...b, tip: { ...tip, shape: 'custom', custom: lastCustom, angle: 'upright' } };
     return { ...b, tip };
   });
@@ -62,7 +63,8 @@ export function setTipKind(kind: TipKind | null): void {
 
 /** Changes some settings of the tip in use. Nothing happens on a plain line. */
 export function patchTip(patch: Partial<BrushTip>): void {
-  setBrush((b) => (b.tip ? { ...b, tip: { ...b.tip, ...patch } } : b));
+  // Setting the grain size sets it at the size the brush is now, so it keeps its proportion when the brush is made bigger or smaller.
+  setBrush((b) => (b.tip ? { ...b, tip: { ...b.tip, ...patch, ...(patch.grain !== undefined && b.tip.dry && patch.grainAt === undefined ? { grainAt: b.size } : {}) } } : b));
 }
 
 /** The paper the brush keeps for itself, or none (undefined): then its line catches on the sheet's paper. Nothing happens on a tip with no stick. */
@@ -121,7 +123,10 @@ export function pickStick(id: string): boolean {
 
 /** Draws with this stick: on a chalk or charcoal tip it swaps the stick, on any other tip it becomes Chalk on paper first. */
 export function setStick(dry: DryId): void {
-  setBrush((b) => ({ ...b, tip: { ...(b.tip && (b.tip.kind === 'chalk' || b.tip.kind === 'charcoal') ? b.tip : defaultTip('chalk')), dry } }));
+  setBrush((b) => {
+    const had = b.tip && (b.tip.kind === 'chalk' || b.tip.kind === 'charcoal');
+    return { ...b, tip: { ...(had ? b.tip! : defaultTip('chalk')), dry, ...(had && b.tip!.grainAt ? {} : { grainAt: b.size }) } };
+  });
 }
 
 /** The next (or previous) tip: Plain, then each kind. */
@@ -196,6 +201,9 @@ export function makePixelBrush(into?: (stamp: PixelStamp) => void): boolean {
       return;
     }
     setWholeDab(dabFromPencil({ size: 1, shape: 'square', stamp: r.stamp }));
+    // Ready to stamp: the Brush is picked, and the selection (only where the brush came from) is let go, since it would hold every stamp inside it.
+    pickTool('brush');
+    setPixelSelection(null);
     showOptions();
     toast(r.stamp.keep ? 'Made a brush from your selection. Click to stamp it; drag to lay copies side by side.' : 'Made a brush from your selection, painting in your colour.', {
       kind: 'success',

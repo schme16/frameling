@@ -72,8 +72,10 @@ export type ThumbKind = 'dab' | 'stroke';
 
 /** The brush as the picture draws it: sized to fit, the taper kept short so the whole tip shows. */
 export function thumbBrush(brush: BrushSettings, kind: ThumbKind, h: number): BrushSettings {
-  if (kind === 'dab') return { ...brush, size: dabSize(brush.size, h), taperStart: 0, taperEnd: 0, capStart: true, capEnd: true };
-  return { ...brush, size: sampleSize(brush.size, h), taperStart: brush.taperStart * 0.5, taperEnd: brush.taperEnd * 0.5 };
+  const drawn = kind === 'dab' ? { ...brush, size: dabSize(brush.size, h), taperStart: 0, taperEnd: 0, capStart: true, capEnd: true } : { ...brush, size: sampleSize(brush.size, h), taperStart: brush.taperStart * 0.5, taperEnd: brush.taperEnd * 0.5 };
+  // The picture is drawn smaller than the brush, but a stick keeps the grain it has at its real size, so the picture shows the grain the line carries.
+  if (drawn.tip?.grainAt) drawn.tip = { ...drawn.tip, grainAt: drawn.tip.grainAt * (drawn.size / brush.size) };
+  return drawn;
 }
 
 /** What makes two pictures the same: the brush's looks (not its name), the box, the screen's sharpness, the ink colour and, for a line that catches on paper, the paper. */

@@ -148,3 +148,13 @@ fn tips_core_matches() {
         assert_close(&got.map_or_else(|| j!(drawing), |v| j!(v)), &c["withTips"], TOL, &format!("withTips case {i}"));
     }
 }
+
+#[test]
+fn the_grain_of_a_paper_brush_follows_its_size_and_a_brush_with_no_size_to_follow_does_not() {
+    use fl_geom::tip::grain_follow;
+    assert_eq!(grain_follow(30.0, Some(30.0)), 1.0);
+    assert_eq!(grain_follow(60.0, Some(30.0)), 2.0);
+    assert_eq!(grain_follow(3.0, Some(30.0)), 0.25);
+    assert_eq!(grain_follow(900.0, Some(30.0)), 4.0);
+    assert_eq!(grain_follow(30.0, None), 1.0);
+}

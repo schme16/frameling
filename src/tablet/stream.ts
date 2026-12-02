@@ -26,3 +26,29 @@ export function releaseWentMissing(e: ReleaseLike, penPressed: boolean, hoverDra
 export function liftPointer(raw: ToolPointer, last: ToolPointer, fromPen: boolean): ToolPointer {
   return fromPen ? { ...raw, pressure: last.pressure, hasPressure: last.hasPressure, tiltX: last.tiltX, tiltY: last.tiltY, twist: last.twist } : raw;
 }
+
+/** How long after a press that said 0 a move that still says 0 counts as the lightest touch (ms), before it is a pen without pressure. */
+export const SETTLE_MS = 80;
+
+export interface SettleLike {
+  pointerType: string;
+  pressure: number;
+  buttons: number;
+  /** Milliseconds, on the same clock as `zeroSince`. */
+  time: number;
+}
+
+/** When a pen press that said 0 went down, or null: the start of the wait for its real pressure (X11 sends the press with none). */
+export function zeroPressSince(e: SettleLike): number | null {
+  return e.pointerType === 'pen' && e.pressure === 0 && e.buttons !== 0 ? e.time : null;
+}
+
+/**
+ * A move right after a press that said 0, still saying 0, is the same lightest touch, not a pen with no pressure: `settling`
+ * is true for it (read it as the press). A real pressure ends the wait. Gives the new `zeroSince` along with the answer.
+ */
+export function settlingZero(e: SettleLike, zeroSince: number | null): { settling: boolean; zeroSince: number | null } {
+  if (e.pressure > 0) return { settling: false, zeroSince: null };
+  const settling = e.pointerType === 'pen' && e.buttons !== 0 && zeroSince !== null && e.time - zeroSince < SETTLE_MS;
+  return { settling, zeroSince };
+}

@@ -121,7 +121,7 @@ pub const ENGINES: &[(&str, &str, &str, bool, bool)] = &[
     ("css", "Web page (CSS)", "CSS classes and keyframes", false, true),
     ("json", "Any engine (JSON)", "A common JSON atlas", false, true),
     ("none", "Just the picture", "Only the PNG", false, true),
-    ("godot", "Godot", "A SpriteFrames resource and a ready scene", true, true),
+    ("godot", "Godot", "Sprite frames and a ready scene", true, true),
 ];
 
 /// `SheetSettings` in types.ts.

@@ -70,7 +70,7 @@ function PaperControls({ tip }: { tip: BrushTip }) {
   useBrushPresets(brushesVersion);
   const was = savedBrush();
   const changed = was ? partsOf(vectorHalf(was), { ...DEFAULT_BRUSH, tip }).paper : false;
-  const grainSize = <Slider control="paper-grain-size" label="Grain size" value={Math.round(t.grain * 10)} min={tip.dry ? 3 : 5} max={30} format={(v) => (v === 10 ? 'Usual' : `${(v / 10).toFixed(1)}x`)} onChange={(v) => patchTip({ grain: v / 10 })} hint="Finer for soft dust, coarser for rough paper." />;
+  const grainSize = <Slider control="paper-grain-size" label="Grain size" value={Math.round(t.grain * 10)} min={tip.dry ? 3 : 5} max={30} format={(v) => (v === 10 ? 'Usual' : `${(v / 10).toFixed(1)}x`)} onChange={(v) => patchTip({ grain: v / 10 })} hint="Finer for soft dust, coarser for rough paper. It follows the brush size." />;
   return (
     <div className="tp-row" data-testid="brush-paper">
       <PaperGroup

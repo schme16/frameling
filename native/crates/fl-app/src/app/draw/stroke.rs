@@ -227,7 +227,7 @@ impl VectorStroke {
         }
         if let Some(t) = self.brush.tip.as_ref().filter(|_| fl_geom::tip::is_dry(&self.brush)) {
             let medium = fl_media::dry::medium_of(t.dry.as_ref().map(|d| d.as_str()).unwrap_or("")).unwrap_or(fl_media::dry::MEDIA[0]);
-            let values = fl_media::tooth::tooth_values(&medium, t.grain.unwrap_or(1.0), self.tooth_seed as f64, t.streak, t.paper.as_ref().and_then(|p| fl_dab::paper::PaperKind::parse(Some(&json!(p.as_str())))).unwrap_or(self.sheet_paper));
+            let values = fl_media::tooth::tooth_values(&medium, (t.grain.unwrap_or(1.0) * fl_geom::tip::grain_follow(self.brush.size, t.grain_at)).clamp(0.25, 8.0), self.tooth_seed as f64, t.streak, t.paper.as_ref().and_then(|p| fl_dab::paper::PaperKind::parse(Some(&json!(p.as_str())))).unwrap_or(self.sheet_paper));
             o.push(("effects", json!([{"id": format!("fx_t{}", self.tooth_seed), "kind": "tooth", "values": norm(values)}])));
         }
         o.push(("color", Value::String(self.color.clone())));

@@ -1,0 +1,1 @@
+Magnetic lasso, before: the trace was closed over only part of the box, so the move carried a sliver and looked like it did nothing.

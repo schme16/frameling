@@ -829,6 +829,8 @@ export interface BrushTip {
   amount?: number;
   /** Chalk and charcoal: how coarse the grain is, 0.5 to 3 (1 = usual). */
   grain?: number;
+  /** Chalk and charcoal on a dry medium: the brush size `grain` is as written at. The grain then grows and shrinks with the brush, so a big stick has a coarse grain and a small one a fine grain. Missing = the grain stays the same at every size (how brushes made before this behave). */
+  grainAt?: number;
   /** Chalk and charcoal: the dry medium (see src/dry/maths.ts) whose paper tooth the line catches on. The line then carries a Paper tooth effect, so it is drawn as a picture of pigment on paper, not as tiny shapes. Missing = the grain made of tiny shapes. */
   /** Chalk and charcoal on a dry medium: a paper this brush keeps for itself, whatever the sheet is on. Missing = the sheet's paper, as it is when the line is drawn. */
   paper?: 'smooth' | 'fine' | 'medium' | 'laid' | 'rough';

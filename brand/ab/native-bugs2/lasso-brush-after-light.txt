@@ -1,0 +1,1 @@
+Brush from selection, after: making the brush also lets go of the selection and picks the Brush, so a click stamps and a drag lays copies side by side, in both apps.

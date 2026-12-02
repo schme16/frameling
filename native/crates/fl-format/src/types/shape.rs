@@ -212,6 +212,9 @@ pub struct BrushTip {
     /// How coarse the grain is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grain: Option<f64>,
+    /// On a dry medium: the brush size `grain` is as written at, so the grain follows the brush's size. Missing: the grain is the same at every size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grain_at: Option<f64>,
     /// A paper this brush keeps for itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paper: Option<PaperKind>,

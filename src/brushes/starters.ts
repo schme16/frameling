@@ -13,7 +13,12 @@ import type { BrushPreset } from './model';
 export const STARTER_GROUPS = ['Pencils', 'Pens', 'Pen and speed', 'Markers', 'Paint', 'Chalk and charcoal', 'Watercolour', 'Stamps and texture', 'Scatter and spray', 'Calligraphy', 'Shapes', 'Bristles', 'Along the line', 'Edged'] as const;
 export type StarterGroup = (typeof STARTER_GROUPS)[number];
 
-const make = (id: string, name: string, group: StarterGroup, brush: Partial<BrushSettings>): BrushPreset => ({ id: `starter:${id}`, name, tool: 'brush', builtin: true, group, brush: { ...DEFAULT_BRUSH, ...brush } });
+const make = (id: string, name: string, group: StarterGroup, brush: Partial<BrushSettings>): BrushPreset => {
+  const b = { ...DEFAULT_BRUSH, ...brush };
+  // A stick on paper keeps its grain in proportion to its size: it is as written at the size the starter comes in.
+  if (b.tip?.dry) b.tip = { ...b.tip, grainAt: b.size };
+  return { id: `starter:${id}`, name, tool: 'brush', builtin: true, group, brush: b };
+};
 
 // Chalk and charcoal on paper: the line catches on the paper's tooth, as the dry media do on a pixel layer.
 const dry = (kind: 'chalk' | 'charcoal', medium: DryId, amount: number) => ({ kind, amount, grain: 1, dry: medium });

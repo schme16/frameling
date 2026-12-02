@@ -679,6 +679,8 @@ impl Draw {
         let Some((st, _)) = self.pixel_stamp_now(cx, keep) else { return };
         self.brush_made = Some((fl_pixel::stamp_from::stamp_json(&st), st.w.max(st.h)));
         cx.store.set_ui(fl_doc::store::UiPatch { tool: Some("brush".into()), ..Default::default() });
+        // The selection was only where the brush came from: left on, it would hold every stamp inside it and the brush would seem to do nothing.
+        self.set_pixel_selection(None, cx);
         self.requests.push("tool-options".into());
         self.says.push(if st.keep { "Made a brush from your selection. Click to stamp it; drag to lay copies side by side." } else { "Made a brush from your selection, painting in your colour." }.into());
     }

@@ -148,10 +148,14 @@ pub enum AskOut {
     Answered(Answer),
 }
 
-pub fn ask_choice(ctx: &Context, cx: &mut Cx, a: &mut ChoiceAsk, qx: Qx) -> AskOut {
+/// `backdrop`: what "Pressing beside a dialog" is set to (`ui.backdropClick`): a press near the sheet does nothing, and one well clear of it
+/// closes it only when this says "close" (today's `pressedBackdrop`).
+pub fn ask_choice(ctx: &Context, cx: &mut Cx, a: &mut ChoiceAsk, qx: Qx, backdrop: Option<&str>) -> AskOut {
     let mut out = AskOut::Open;
     ui::raise(ctx, "choice");
-    if ui::backdrop(ctx, cx.pal, "choice") || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+    let press = ui::backdrop_press(ctx, cx.pal, "choice");
+    let closes = crate::app::ask::sheet::backdrop_closes(press, ui::last_window_rect(ctx, "choice").unwrap_or(egui::Rect::NOTHING), backdrop);
+    if closes || ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
         out = AskOut::Closed;
     }
     let (pal, look) = (cx.pal.clone(), cx.look);

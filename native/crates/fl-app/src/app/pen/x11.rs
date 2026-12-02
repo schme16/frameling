@@ -72,6 +72,18 @@ pub(super) struct PenDev {
     pub barrels: u32,
     /// A stand-in for a pen (see `TEST_DEVICE`): a pressure to report while the first button is down.
     pub stand_in_pressure: Option<f32>,
+    /// A stand-in's first reports after a press, one pressure each (`TEST_RAMP`); every report after them is half strength.
+    pub stand_in_ramp: Vec<f32>,
+    /// How many reports this press has made so far.
+    pub ramp_at: usize,
+}
+
+/// `FRAMELING_PEN_TEST_RAMP=0,0,0.116,0.231,0.32` gives the stand-in a press like a real tablet's under X11: the pressures it
+/// reports for the press itself and the reports right after it, before it settles at half strength. For checking the first moments of a press.
+pub const TEST_RAMP: &str = "FRAMELING_PEN_TEST_RAMP";
+
+fn test_ramp() -> Vec<f32> {
+    std::env::var(TEST_RAMP).ok().map(|v| v.split(',').filter_map(|x| x.trim().parse().ok()).collect()).unwrap_or_default()
 }
 
 /// `FRAMELING_PEN_TEST_DEVICE=XTEST` makes the listener treat any pointer whose name has these words in it as a pen, pressing at half
@@ -192,7 +204,16 @@ impl PenDev {
         let eraser = self.is_eraser();
         RawPen {
             pressure: match self.stand_in_pressure {
-                Some(p) => if touching { p } else { 0.0 },
+                Some(p) => {
+                    if !touching {
+                        self.ramp_at = 0;
+                        0.0
+                    } else {
+                        let at = self.ramp_at;
+                        self.ramp_at += 1;
+                        self.stand_in_ramp.get(at).copied().unwrap_or(p)
+                    }
+                }
                 None => pressure,
             },
             tilt,
@@ -395,10 +416,10 @@ fn scan(conn: &impl Connection, atoms: &Atoms) -> anyhow::Result<Devices> {
         if pressure.is_none() && stand_in {
             log::info!("pen: {name} (id {}) stands in for a pen", info.deviceid);
             let axis = Axis { number: 60000, min: 0.0, max: 1.0 };
-            out.pens.insert(info.deviceid, PenDev { id: info.deviceid, name, master: info.attachment, pressure: axis, tilt: [None, None], twist: None, values: HashMap::new(), tip: false, barrels: 0, stand_in_pressure: Some(0.5) });
+            out.pens.insert(info.deviceid, PenDev { id: info.deviceid, name, master: info.attachment, pressure: axis, tilt: [None, None], twist: None, values: HashMap::new(), tip: false, barrels: 0, stand_in_pressure: Some(0.5), stand_in_ramp: test_ramp(), ramp_at: 0 });
         } else if let Some(pressure) = pressure {
             log::info!("pen: {name} (id {}), {} pressure levels, tilt {}, twist {}", info.deviceid, (pressure.max - pressure.min) as u32 + 1, if tilt[0].is_some() { "yes" } else { "no" }, if twist.is_some() { "yes" } else { "no" });
-            out.pens.insert(info.deviceid, PenDev { id: info.deviceid, name, master: info.attachment, pressure, tilt, twist, values: HashMap::new(), tip: false, barrels: 0, stand_in_pressure: None });
+            out.pens.insert(info.deviceid, PenDev { id: info.deviceid, name, master: info.attachment, pressure, tilt, twist, values: HashMap::new(), tip: false, barrels: 0, stand_in_pressure: None, stand_in_ramp: Vec::new(), ramp_at: 0 });
         } else if relative {
             out.mice.push(info.deviceid);
         } else if name.to_lowercase().contains("pad") {
@@ -518,6 +539,8 @@ mod tests {
             tip: false,
             barrels: 0,
             stand_in_pressure: None,
+            stand_in_ramp: Vec::new(),
+            ramp_at: 0,
         }
     }
 

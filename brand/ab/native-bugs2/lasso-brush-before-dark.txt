@@ -1,0 +1,1 @@
+Brush from selection, before: after making the brush the selection stays on and holds every stamp inside it, so clicking and dragging on the page lays nothing (today's app on the left, native on the right; today's also stayed on the Select tool).

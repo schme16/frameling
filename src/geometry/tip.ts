@@ -251,6 +251,8 @@ export function readTip(raw: unknown): BrushTip | undefined {
     if (isPaper(r.paper)) tip.paper = r.paper;
     const streak = num(r.streak, 0, 1);
     if (streak !== undefined) tip.streak = streak;
+    const at = num(r.grainAt, 1, 500);
+    if (at !== undefined) tip.grainAt = at;
   }
   if (tip.kind === 'stamp') {
     if (typeof r.shape === 'string' && SHAPES.has(r.shape)) tip.shape = r.shape as StampShape;
@@ -334,6 +336,12 @@ export const withSeed = (tip: BrushTip, seed: number): BrushTip => (usesSeed(tip
 /** The brush as drawn on a line: the seed set when it is a stamp that wants one, and nothing else changed. */
 export function brushForLine(b: BrushSettings, seed: number): BrushSettings {
   return b.tip && usesSeed(b.tip.kind) && b.tip.seed === undefined ? { ...b, tip: withSeed(b.tip, seed) } : b;
+}
+
+/** How much a dry tip's grain is scaled for this brush size: 1 at the size it was set at, so what a brush looks like at its own size never changes. */
+export function grainFollow(size: number, at: number | undefined): number {
+  if (!at || !(size > 0)) return 1;
+  return Math.min(4, Math.max(0.25, size / at));
 }
 
 /** True when the line is drawn as pigment on paper (paper tooth), not as tiny shapes. */
