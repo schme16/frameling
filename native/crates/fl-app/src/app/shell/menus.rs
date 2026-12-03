@@ -12,6 +12,28 @@ use serde_json::Value;
 use super::localecmp::locale_compare;
 use super::palette::one_of_each;
 
+/// What View > Quill's house gets in the native app beyond today's entries, grouped under headings.
+pub const QUILL_NATIVE: &[&str] = &[
+    "heading:Play with him",
+    "quillPet.trick",
+    "quillPet.toss",
+    "quillPet.throw",
+    "quillPet.plane",
+    "heading:Draw together",
+    "quillPet.doodleTogether",
+    "quillPet.hangDoodles",
+    "quillPet.focus15",
+    "quillPet.focus25",
+    "quillPet.focusStop",
+    "quillPet.roomItems",
+    "heading:How his room is",
+    "quillPet.coWork",
+    "quillPet.sounds",
+    "quillPet.weather",
+    "quillPet.lamp",
+    "quillPet.personality",
+];
+
 #[derive(Clone, Debug, Default)]
 pub struct MenuDef {
     /// The menu's id: features add items by this name, so it stays put even when the words on screen change.
@@ -127,6 +149,17 @@ impl MenuData {
             if let Some(at) = m.items.iter().position(|i| i == after) {
                 if !m.items.iter().any(|i| i == id) {
                     m.items.insert(at + 1, id.to_string());
+                }
+            }
+        }
+    }
+
+    /// Adds commands that only the native app has to the end of a submenu, once each (the submenus in `menus.json` are today's).
+    pub fn extend_sub(&mut self, sub: &str, ids: &[&str]) {
+        if let Some(s) = self.subs.get_mut(sub) {
+            for id in ids {
+                if *id == "-" || id.starts_with("heading:") || !s.items.iter().any(|i| i == id) {
+                    s.items.push((*id).to_string());
                 }
             }
         }

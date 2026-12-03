@@ -62,3 +62,31 @@ pub fn load_catalogue() -> (Registry, Vec<ChoiceDef>) {
 pub fn help_bodies() -> std::collections::HashMap<String, String> {
     gunzip_json(HELP_BODIES).as_object().into_iter().flatten().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()
 }
+
+/// The help words the native app shows: today's, with `QUILL_MORE` added to the end of the Quill topics that have more to point to.
+pub fn help_bodies_native() -> std::collections::HashMap<String, String> {
+    let mut words = help_bodies();
+    for (topic, more) in QUILL_MORE {
+        if let Some(body) = words.get_mut(*topic) {
+            // The line of related topics a body ends with stays last.
+            match body.rfind("\n\n").filter(|at| body[at + 2..].split_whitespace().all(|w| w.starts_with("help:"))) {
+                Some(at) => body.insert_str(at, more),
+                None => body.push_str(more),
+            }
+        }
+    }
+    words
+}
+
+/// What only the native Quill has, added to the end of today's Quill topics so each one points to the topics about it. Those topics
+/// aren't in today's app, so the words are added here and not in `src/quillpet/help.bodies.ts`.
+pub const QUILL_MORE: &[(&str, &str)] = &[
+    (
+        "quill-pet",
+        "\n\n**More about Quill:** [he keeps you company](help:quill-company), [play with him](help:quill-play), [his window and lamp](help:quill-window), [doodling and new presents](help:quill-doodle), [his room items](help:quill-room-items), [a focus sprint](help:quill-focus), [who he grows into](help:quill-personality) and [his own window](help:quill-house-window).",
+    ),
+    (
+        "quill-presents",
+        "\n\n**New kinds:** as you two get closer he learns rainbow, ink stamp, sticker and postcard presents. See [Doodle together, and new presents](help:quill-doodle).",
+    ),
+];

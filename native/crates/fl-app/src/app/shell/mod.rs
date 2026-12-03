@@ -170,6 +170,8 @@ impl Shell {
         menu_data.add_after("View", "view.rulers", "view.toolBar");
         menu_data.add_after("View", "view.toolBar", "view.statusBar");
         menu_data.add_after("View", "view.themes", "view.makeTheme");
+        // Quill's house: what the pet learned in the native app, in groups, after the Electron app's entries.
+        menu_data.extend_sub("quill", menus::QUILL_NATIVE);
         let base_menus = (menu_data.menus.clone(), menu_data.subs.clone());
         let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
         let icons = Icons::from_json(&serde_json::from_str(data::ICONS).expect("icons.json"));
@@ -536,7 +538,8 @@ impl Shell {
     pub fn add_native_features(&mut self) {
         crate::app::extras::add(&self.registry);
         for d in crate::app::extras::choices() {
-            self.prefs_win.choices.register_choice(d);
+            self.prefs_win.choices.register_choice(d.clone());
+            self.prefs_win.add_def(d);
         }
         self.icons.add_native();
         self.keymap = Keymap::build(&self.registry, &self.prefs.keymap_set, &self.prefs.keymap);

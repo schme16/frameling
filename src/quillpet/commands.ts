@@ -29,7 +29,7 @@ export const quillPetCommands: Command[] = [
     label: 'Quill',
     category: 'View',
     description: "Opens Quill's house on the room: how he is, how well you know each other, and the way to his lessons. His things and his presents are tabs beside it.",
-    keywords: ['quill', 'pet', 'hedgehog', 'mascot', 'friend', 'corner', 'companion'],
+    keywords: ['quill', 'pet', 'hedgehog', 'mascot', 'friend', 'corner', 'companion', 'house', 'home', 'room', 'open'],
     help: 'quill-pet',
     run: () => openHouse('room'),
   },

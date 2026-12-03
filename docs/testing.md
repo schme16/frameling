@@ -2285,3 +2285,25 @@ present, text and other shapes left alone, a kind he doesn't know opening as cra
 ten pixels out, the postcard's stamp the colour of the sky); `doodle_recipes.rs` for all thirty recipes (in the card at any seed, the same seed the
 same doodle, drawn a line at a time); `doodle_together.rs` and `focus.rs` for the clocks and what goes on the wall; `play.rs` for the plane, and
 `brain.rs` for the props each getting a turn and a focus sprint holding him at his desk.
+
+## Native Quill's polish: where his commands and choices live, and what he costs a frame
+
+`native/scripts/quill-ai-6-shots.sh <dark|light> <outDir> <menu|prefs>` takes a picture of View > Quill's house (the submenu opened, cropped) and of
+Preferences > Behaviour at the Quill group, in the native app on a hidden display, with a throwaway `FRAMELING_CONFIG_DIR`. The submenu is the
+Electron app's entries plus `QUILL_NATIVE` in `shell/menus.rs`, grouped under headings; `every_quill_command_is_in_quills_house_menu_and_none_has_a_key`
+(`extras.rs`) fails if a `quillPet.*` command is left out or is given a key, `every_quill_topic_is_under_four_hundred_words_plain_and_has_both_pictures`
+holds every Quill help topic (today's and the native ones, with `QUILL_MORE` in `shell/data.rs` added to today's) to under 400 words, no dashes, working
+links and both pictures, and `every_quill_remembered_answer_is_listed_on_the_behaviour_page_with_plain_words` (`shell/tests.rs`) checks the seven Quill
+choices are on the Behaviour page (and so in the search) with a plain sentence for each answer. The picture in `quill-doodle-<theme>.png` is made by hand
+from the doodle shot and the five-presents strip (stacked, doodle shot at 75%), so `/help-media` will not regenerate it.
+
+`native/crates/fl-app/src/app/more6/pet/perf_gate.rs` is the frame-time gate. Real egui frames with no window (the shell, his house, tessellation),
+timed with a frame's gap between them, for four states: an empty frame, his house hidden, a drawing playing with his house open, and his house open. It
+prints `GATE` lines with the mean and slowest 0.1% in microseconds and how many frames asked for another one. The tests are ignored (they write his
+file): run them in release with a throwaway folder.
+
+```bash
+FRAMELING_CONFIG_DIR=$(mktemp -d) cargo test --release -p fl-app pet_gate -- --ignored --nocapture --test-threads=1
+```
+Targets: hidden 0.00 ms and no frames asked for, playing 0.00 ms of his own work and no frames asked for, open under 0.4 ms. The test asserts the two
+"no frames asked for" ones.
