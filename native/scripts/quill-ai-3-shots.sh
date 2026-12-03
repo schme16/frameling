@@ -16,7 +16,7 @@
 # Needs xdotool, ffmpeg, ImageMagick and Python with Pillow. Every run uses a throwaway FRAMELING_CONFIG_DIR. The app's own trace
 # (FRAMELING_PET_TRACE=2) says where he, his ball and the visitors are. FRAMELING_PET_HOUR and FRAMELING_PET_WEATHER hold the sky still,
 # FRAMELING_PET_VISITOR(_S) bring a visitor on cue, and FRAMELING_CUE_DIR makes his sounds land in a folder (named for the moment they
-# played) instead of coming out of the speakers; the clip's audio is those, put back at the moment each one happened.
+# played) instead of coming out of the speakers; RUN=<command id> is what the app runs at the start (default quillPet.open); the clip's audio is those, put back at the moment each one happened.
 set -u
 theme=${1:-dark}; out=${2:-brand/ab/quill-ai-3}; scene=${3:-pic}; seed=${4:-1}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -73,7 +73,7 @@ PY
 [ -n "${NOMADE:-}" ] && echo '[]' > "$FRAMELING_CONFIG_DIR/quill-made.json"
 # PET_FILE=<json> starts him as that Quill (his personality, memories, colours), so two of them can be put side by side.
 [ -n "${PET_FILE:-}" ] && cp "$PET_FILE" "$FRAMELING_CONFIG_DIR/quill-pet.json"
-"$BIN" "$work/docs/blank-vector.frameling" ${themearg[@]} --size 1000x1000 --workspace draw --colours "${COLOUR:-#d64034}" --run quillPet.open >"$work/app.log" 2>&1 & app=$!; pids+=($app)
+"$BIN" "$work/docs/blank-vector.frameling" ${themearg[@]} --size 1000x1000 --workspace draw --colours "${COLOUR:-#d64034}" --run "${RUN:-quillPet.open}" >"$work/app.log" 2>&1 & app=$!; pids+=($app)
 for _ in $(seq 1 160); do WIN=$(xdotool search --name 'Frameling$' 2>/dev/null | head -1 || true); [ -n "${WIN:-}" ] && break; sleep 0.25; done
 [ -n "${WIN:-}" ] || { echo "no window; see $work/app.log" >&2; tail -5 "$work/app.log" >&2; exit 1; }
 xdotool windowmove "$WIN" 0 0; sleep 6
@@ -90,7 +90,8 @@ shot() {
 }
 
 if [ "$scene" = panel ]; then
-  # The whole of his window, as it is after a few seconds (EXTRA is not used here).
+  # The whole of his window, as it is after a few seconds (EXTRA is not used here). DRIVE=<scene> plays along first.
+  if [ -n "${DRIVE:-}" ]; then python3 "$root/native/scripts/quill-ai-2-drive.py" "$work/app.log" 1030 10 "$DRIVE"; fi
   sleep "${SECS:-6}"
   import -window root "$work/full.png"
   convert "$work/full.png" -crop 420x760+1030+10 +repage "$out/$name-$theme.png"
@@ -112,6 +113,9 @@ if [ "$scene" = pic ] || [ "$scene" = still ]; then
     sleep "${AFTER:-5}"
   fi
   shot "$name"
+  # ROOMFILE=<path> gets where his room was (left, bottom, width on the screen), FULLFILE=<path> the whole screen, for crops.
+  [ -n "${ROOMFILE:-}" ] && echo "$RL $RB $RW" > "$ROOMFILE"
+  [ -n "${FULLFILE:-}" ] && cp "$work/full.png" "$FULLFILE"
   # SAYFILE=<path> gets the last thing he said (the app's own trace), for a caption.
   [ -n "${SAYFILE:-}" ] && grep -a 'quill-trace [0-9.]* say ' "$work/app.log" | tail -1 | sed -E 's/^quill-trace [0-9.]+ say //' > "$SAYFILE"
   grep -a "quill-trace" "$work/app.log" | grep -av ' pos ' | sed -E 's/^quill-trace [0-9.]+ //' > "$work/what.txt"
@@ -124,7 +128,10 @@ for _ in $(seq 1 60); do [ -s "$work/raw.mp4" ] && break; sleep 0.05; done
 recstart=$(date +%s.%N); t0=$(date +%s)
 case "$scene" in
   visitor) sleep "${SECS:-48}";;
-  clip)    sleep "$(( ${LEN:-8} + 3 ))";;
+  clip)
+    # DRIVE=<scene> plays along with the pointer or the keys while it records (quill-ai-2-drive.py), for the things that need a hand.
+    if [ -n "${DRIVE:-}" ]; then python3 "$root/native/scripts/quill-ai-2-drive.py" "$work/app.log" 1030 10 "$DRIVE" & pids+=($!); fi
+    sleep "$(( ${LEN:-8} + 3 ))";;
   sounds)
     python3 "$root/native/scripts/quill-ai-2-drive.py" "$work/app.log" 1030 10 sounds
     # Then a still stretch for a visitor, so the chirp is in it.
@@ -140,6 +147,8 @@ RW=${RW%.*}; RL=${RL%.*}; RB=${RB%.*}
 grep -a "quill-trace" "$work/app.log" | grep -av ' pos ' | awk -v s="$recstart" '{t=$2 - s; $1=""; $2=""; printf "%6.1fs%s\n", t, $0}' > "$out/$name-$theme.trace" || true
 crop="crop=$((RW - RW % 2)):184:$((1030 + RL)):$((10 + RB - 184)),scale=$(( (RW - RW % 2) * 2 )):368:flags=neighbor"
 [ "$scene" = sounds ] && crop="crop=420:560:1030:10"
+# CLIPCROP="crop=W:H:X:Y,scale=..." films some other part of the screen (the canvas beside his house, say).
+[ -n "${CLIPCROP:-}" ] && crop="$CLIPCROP"
 if [ "$scene" = clip ]; then
   ffmpeg -y -loglevel error -ss 1.5 -i "$work/raw.mp4" -t "${LEN:-8}" -c:v libx264 -preset slow -crf 22 -pix_fmt yuv420p -vf "$crop" -movflags +faststart -an "$out/$name-$theme.mp4"
 elif [ "$scene" = visitor ]; then

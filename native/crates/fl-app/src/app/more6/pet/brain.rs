@@ -573,6 +573,10 @@ fn timings(id: &ActionId) -> (f32, f32) {
         ActionId::Celebrate | ActionId::Greet | ActionId::Fussed(_) => (0.0, 400.0),
         ActionId::ChaseToy(_) | ActionId::CatchTreat => (0.0, 0.0),
         ActionId::CheckIn => (300.0, 500.0),
+        ActionId::LaunchPaperPlane => (900.0, 300.0),
+        ActionId::WaterSprout | ActionId::FlipSketchbook | ActionId::AdmireMiniEasel => (600.0, 500.0),
+        ActionId::WarmPawsAtMug => (700.0, 600.0),
+        ActionId::FocusAtDesk => (500.0, 700.0),
     }
 }
 
@@ -591,6 +595,8 @@ pub fn beats_of(p: &ActivePlan, drawing_now: bool) -> Vec<Beat> {
             ActionId::PlayToy(_) => vec![Beat::new("hop")],
             ActionId::LookOut | ActionId::WatchVisitor(_) | ActionId::WatchCursor => vec![Beat::new("point")],
             ActionId::Hop => vec![Beat::new("hop")],
+            ActionId::LaunchPaperPlane => vec![Beat::new("holding")],
+            ActionId::WarmPawsAtMug => vec![Beat::new("nuzzle")],
             _ => vec![Beat::new("think")],
         },
         PlanStage::Resolve => match id {
@@ -627,6 +633,12 @@ pub fn beats_of(p: &ActivePlan, drawing_now: bool) -> Vec<Beat> {
             // The room has him hopping after it; between hops he watches it.
             ActionId::ChaseToy(_) | ActionId::CatchTreat => vec![Beat::new("think")],
             ActionId::Celebrate => vec![Beat::new("cheer")],
+            ActionId::LaunchPaperPlane => vec![Beat::new("cheer")],
+            ActionId::WaterSprout => vec![Beat::new("holding"), Beat::new("idle")],
+            ActionId::WarmPawsAtMug => vec![Beat::held("nuzzle", 4000.0), Beat::new("idle")],
+            ActionId::FlipSketchbook => vec![Beat::new("holding"), Beat::new("think")],
+            ActionId::AdmireMiniEasel => vec![Beat::new(if v < 5 { "think" } else { "point" })],
+            ActionId::FocusAtDesk => vec![Beat::new(if drawing_now || v < 6 { "draw" } else { "think" })],
             ActionId::Greet | ActionId::CheckIn => vec![Beat::new("wave"), Beat::new("idle")],
             ActionId::Fussed(f) => vec![Beat::new(match f {
                 Fuss::Stroked => "nuzzle",
@@ -677,6 +689,12 @@ pub fn words_of(p: &ActivePlan) -> &'static str {
         ActionId::Fussed(_) => "Happy",
         ActionId::ChaseToy(_) => pick(&["Fetching it back", "After your toy"]),
         ActionId::CatchTreat => "Going for the treat",
+        ActionId::LaunchPaperPlane => pick(&["Launching his paper plane", "Off goes the paper plane"]),
+        ActionId::WaterSprout => pick(&["Watering his sprout", "Looking after his sprout"]),
+        ActionId::WarmPawsAtMug => pick(&["Warming his paws on a mug", "Having something warm"]),
+        ActionId::FlipSketchbook => pick(&["Flicking through his sketchbooks", "Looking back at old sketches"]),
+        ActionId::AdmireMiniEasel => pick(&["Admiring his little easel", "Looking at his easel"]),
+        ActionId::FocusAtDesk => "Working quietly beside you",
     }
 }
 
@@ -1385,5 +1403,69 @@ mod tests {
             }
             assert!(found, "he never said anything about the {want}: {said:?}");
         }
+    }
+
+    #[test]
+    fn the_props_out_in_his_room_each_get_a_turn_and_none_that_are_put_away_do() {
+        use super::super::props::PROPS;
+        for seed in [2, 5, 9] {
+            let mut rng = seeded(seed);
+            let mut b = BrainState::new(11.0);
+            let mut did = std::collections::BTreeSet::new();
+            run(&mut b, 1500.0, &mut rng, |_, w| {
+                w.props = PROPS.to_vec();
+                w.since_input_ms = 8000.0;
+            }, |_, ev, _| {
+                for e in ev {
+                    if let BrainEvent::PlanStarted(id) = e {
+                        did.insert(id.clone());
+                    }
+                }
+            });
+            for want in [ActionId::LaunchPaperPlane, ActionId::WaterSprout, ActionId::WarmPawsAtMug, ActionId::FlipSketchbook, ActionId::AdmireMiniEasel] {
+                assert!(did.contains(&want), "seed {seed}: he never got round to {want:?}");
+            }
+        }
+        // With them put away he never reaches for one.
+        let mut rng = seeded(3);
+        let mut b = BrainState::new(11.0);
+        run(&mut b, 600.0, &mut rng, |_, w| w.since_input_ms = 8000.0, |_, ev, _| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id) = e {
+                    assert!(!matches!(id, ActionId::LaunchPaperPlane | ActionId::WaterSprout | ActionId::WarmPawsAtMug | ActionId::FlipSketchbook | ActionId::AdmireMiniEasel | ActionId::FocusAtDesk), "{id:?}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn a_focus_sprint_keeps_him_at_his_desk_the_whole_time_and_lets_him_go_when_it_is_over() {
+        let mut rng = seeded(4);
+        let mut b = BrainState::new(14.0);
+        run(&mut b, 40.0, &mut rng, |_, _| {}, |_, _, _| {});
+        let mut at_desk_since = None;
+        let mut left = false;
+        run(&mut b, 300.0, &mut rng, |_, w| {
+            w.focus = true;
+            w.since_input_ms = 30_000.0;
+        }, |b, _, now| {
+            let here = b.current_id() == Some(&ActionId::FocusAtDesk);
+            if here && at_desk_since.is_none() {
+                at_desk_since = Some(now);
+            }
+            if at_desk_since.is_some() && !here {
+                left = true;
+            }
+        });
+        assert!(at_desk_since.is_some_and(|t| t < 15_000.0), "he gets to his desk quickly: {at_desk_since:?}");
+        assert!(!left, "and stays there");
+        // Over, he goes back to his own day.
+        let mut other = false;
+        run(&mut b, 120.0, &mut rng, |_, w| w.since_input_ms = 10_000.0, |b, _, _| {
+            if b.current_id().is_some_and(|id| *id != ActionId::FocusAtDesk) {
+                other = true;
+            }
+        });
+        assert!(other);
     }
 }

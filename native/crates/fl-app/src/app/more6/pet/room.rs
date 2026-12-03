@@ -30,6 +30,8 @@ pub struct Look<'a> {
     pub lamp_on: bool,
     /// The pointer is over the lamp.
     pub lamp_hot: bool,
+    /// The lamp is out on his desk (it is one of the props he earns).
+    pub lamp_out: bool,
 }
 
 /// The floor, the window, the cushion, the desk and the bowl.
@@ -67,7 +69,9 @@ pub fn paint_room(p: &egui::Painter, pal: &Palette, room: Rect, look: &Look) {
     clip.line_segment([d.left_top() + vec2(0.0, 1.5), d.right_top() + vec2(0.0, 1.5)], st);
     clip.line_segment([d.left_top() + vec2(1.5, 0.0), d.left_bottom() + vec2(1.5, 0.0)], st);
     clip.line_segment([d.right_top() - vec2(1.5, 0.0), d.right_bottom() - vec2(1.5, 0.0)], st);
-    window::paint_lamp(&clip, pal, room, look.lamp_on, look.lamp_hot);
+    if look.lamp_out {
+        window::paint_lamp(&clip, pal, room, look.lamp_on, look.lamp_hot);
+    }
     // The bowl.
     let bwx = x_of(room, Spot::Bowl.x());
     let bowl = Rect::from_min_size(pos2(bwx - 13.0, room.bottom() - 14.0 - 11.0), vec2(26.0, 11.0));

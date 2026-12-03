@@ -6,7 +6,10 @@
 pub mod away;
 pub mod brain;
 pub mod crayon;
+pub mod doodle_recipes;
+pub mod doodle_together;
 pub mod drives;
+pub mod focus;
 #[cfg(test)]
 mod goldens;
 pub mod gifts;
@@ -22,6 +25,9 @@ pub mod made;
 pub mod memory;
 pub mod potter;
 pub mod presence;
+pub mod presents;
+pub mod props;
+pub mod props_paint;
 pub mod room;
 pub mod signals;
 pub mod sky;
@@ -48,6 +54,7 @@ use self::gifts::{COWORK_CHOICE, LATELY_CHOICE, PERSONALITY_CHOICE, PRESENTS_CHO
 use self::memory::{MemoryEntry, MemoryKind};
 use self::personality::{Habit, Personality};
 use self::made::{Made, MadePic};
+use self::props::PropId;
 use self::model::*;
 use self::potter::Spot;
 use self::signals::{CanvasPulse, PulseKind, Step, UndoBurst};
@@ -141,6 +148,24 @@ pub struct Shared {
     recent: RefCell<voice::Recent>,
     cool: RefCell<voice::Cooldowns>,
     started: Instant,
+    /// The doodle he is drawing with you, and how the last one came out (`doodle_together.rs`).
+    pub doodle: RefCell<Option<doodle_together::Session>>,
+    pub doodle_out: RefCell<Option<doodle_together::Outcome>>,
+    /// A command wants a doodle begun, or the one under way finished.
+    pub doodle_req: Cell<bool>,
+    doodle_last: Cell<Option<usize>>,
+    /// He finished a doodle and the room sets off a few sparkles.
+    pub doodle_burst: Cell<bool>,
+    /// The focus sprint under way, a command asking for one (Some(Some(minutes)) starts, Some(None) stops) and that one running out.
+    pub focus: Cell<Option<focus::Sprint>>,
+    pub focus_req: Cell<Option<Option<u32>>>,
+    pub focus_done: Cell<bool>,
+    /// A command wants the list of room items shown, or his paper plane launched.
+    pub items_req: Cell<bool>,
+    pub plane_req: Cell<bool>,
+    /// A command wants the doodles hung on his wall.
+    pub hang_req: Cell<bool>,
+    props_check: Cell<Instant>,
     undo_said: Cell<bool>,
     /// He got a colour he loves: the room sets off a little burst of sparkles.
     pub fav_burst: Cell<bool>,
@@ -202,6 +227,18 @@ impl Shared {
             recent: RefCell::default(),
             cool: RefCell::default(),
             started: Instant::now(),
+            doodle: RefCell::new(None),
+            doodle_out: RefCell::new(None),
+            doodle_req: Cell::new(false),
+            doodle_last: Cell::new(None),
+            doodle_burst: Cell::new(false),
+            focus: Cell::new(None),
+            focus_req: Cell::new(None),
+            focus_done: Cell::new(false),
+            items_req: Cell::new(false),
+            plane_req: Cell::new(false),
+            hang_req: Cell::new(false),
+            props_check: Cell::new(Instant::now() - std::time::Duration::from_secs(10)),
             undo_said: Cell::new(false),
             fav_burst: Cell::new(false),
             rng: RefCell::new(Box::new(potter::seeded(seed))),
@@ -296,6 +333,9 @@ impl Shared {
             if !had {
                 self.remember(MemoryKind::LateNight, "");
             }
+        }
+        if props::is_evening(hour) {
+            self.milestone(|m| !std::mem::replace(&mut m.evening, true));
         }
         let habit = match layer_kind {
             "vector" => Habit::Vector,
@@ -547,6 +587,7 @@ impl Shared {
         if self.edited_by_you.get() {
             self.tell(PetEvent::Finished);
             self.remember(MemoryKind::BigExport, "");
+            self.milestone(|m| !std::mem::replace(&mut m.exported, true));
         }
     }
 
@@ -746,6 +787,141 @@ impl Shared {
     }
 }
 
+// ---------------------------------------------------------------- what is in his room, and what you do together
+
+impl Shared {
+    /// Something you did together that earns a prop. `f` turns it on and says whether it was news.
+    fn milestone(&self, f: impl FnOnce(&mut props::Milestones) -> bool) {
+        let mut m = self.pet.borrow().milestones.clone();
+        if f(&mut m) {
+            self.pet.borrow_mut().milestones = m;
+            self.save();
+        }
+    }
+
+    /// Brings what he has earned up to date, at most every couple of seconds, and gives back what is new. The first time, a Quill who
+    /// has been here before keeps the desk lamp he already had.
+    pub fn sync_props(&self, force: bool) -> Vec<PropId> {
+        if !force && self.props_check.get().elapsed().as_secs_f32() < 2.0 {
+            return Vec::new();
+        }
+        self.props_check.set(Instant::now());
+        {
+            let pet = self.pet.borrow();
+            if pet.earned_props.is_empty() && !pet.milestones.had_lamp && pet.met_at > 0.0 && day_key(pet.met_at, &self.tz) != day_key(now_ms(), &self.tz) {
+                drop(pet);
+                self.milestone(|m| !std::mem::replace(&mut m.had_lamp, true));
+            }
+        }
+        let stats = props::MadeStats { drawings: self.made.borrow().iter().filter(|m| m.kind == made::MadeKind::Drawing).count() };
+        let s = props::sync(&self.pet.borrow(), &stats);
+        if s.pet != *self.pet.borrow() {
+            *self.pet.borrow_mut() = s.pet;
+            self.save();
+        }
+        s.fresh
+    }
+
+    /// The props out in his room right now.
+    pub fn placed_props(&self) -> Vec<PropId> {
+        let pet = self.pet.borrow();
+        let mut out = vec![PropId::EraserBall];
+        out.extend(pet.placed_props.iter().copied().filter(|p| *p != PropId::EraserBall));
+        out
+    }
+
+    /// Puts one of his props out, or away.
+    pub fn toggle_prop(&self, p: PropId) {
+        let next = props::toggle(&self.pet.borrow(), p);
+        if next != *self.pet.borrow() {
+            *self.pet.borrow_mut() = next;
+            self.save();
+        }
+    }
+
+    /// He is working beside you (a doodle or a focus sprint), so he stays at his desk.
+    pub fn working(&self) -> bool {
+        self.doodle.borrow().is_some() || self.focus.get().is_some()
+    }
+
+    // ---- doodle together
+
+    /// Starts a doodle: two words, and he sits down to draw them.
+    pub fn start_doodle(&self) {
+        if self.doodle.borrow().is_some() {
+            return;
+        }
+        *self.doodle_out.borrow_mut() = None;
+        let (r, a) = doodle_recipes::pick_prompt(self.random(), self.random(), self.doodle_last.get());
+        self.doodle_last.set(Some(r));
+        let seed = (self.random() * 4_294_967_295.0) as u32;
+        let len = doodle_together::pick_length(self.random());
+        let session = doodle_together::Session::new(r, a, seed, len, &self.pet.borrow().colours);
+        let prompt = session.prompt();
+        *self.doodle.borrow_mut() = Some(session);
+        self.wake_nap();
+        *self.said.borrow_mut() = self.pick_line("pet.doodle.start", &[("prompt", &prompt)]);
+    }
+
+    /// Ends the doodle, at the time or when you press Done. `store` is where your canvas is, for the other half of the card.
+    pub fn finish_doodle(&self, store: Option<&Store>) -> bool {
+        let Some(s) = self.doodle.borrow_mut().take() else { return false };
+        let prompt = s.prompt();
+        let at = now_ms();
+        let drew = self.edited_by_you() && self.last_edit.get().is_some_and(|t| t > s.started);
+        let mine = store.filter(|_| drew).and_then(|st| {
+            let doc = st.root_doc().into_owned();
+            let png = crate::app::files::saver::preview_png(&doc, &st.blobs, st.ui().frame, &[96.0], 30_000)?;
+            Some(format!("data:image/png;base64,{}", crate::app::files::b64::encode(&png)))
+        });
+        let Some(his) = doodle_together::picture(&s.lines, &s.pencils, &prompt, 120.0) else { return false };
+        let out = doodle_together::Outcome { prompt: prompt.clone(), at, his, mine };
+        let (kind, label) = doodle_together::memory_of(&out);
+        *self.doodle_out.borrow_mut() = Some(out);
+        self.remember(kind, &label);
+        self.tell(PetEvent::Doodled);
+        self.doodle_burst.set(true);
+        *self.said.borrow_mut() = self.pick_line("pet.doodle.done", &[("prompt", &prompt)]);
+        true
+    }
+
+    /// Hangs his doodle, and yours when there is one, on his wall.
+    pub fn hang_doodle(&self) -> bool {
+        let Some(out) = self.doodle_out.borrow_mut().take() else { return false };
+        for m in doodle_together::for_the_wall(&out) {
+            self.keep_made(m);
+        }
+        *self.said.borrow_mut() = self.pick_line("pet.doodle.hang", &[]);
+        true
+    }
+
+    // ---- a focus sprint
+
+    pub fn start_focus(&self, mins: u32) {
+        self.focus.set(Some(focus::Sprint::start(mins)));
+        self.focus_done.set(false);
+        self.wake_nap();
+        *self.said.borrow_mut() = self.pick_line("pet.focus.start", &[]);
+    }
+
+    pub fn stop_focus(&self) {
+        if self.focus.take().is_some() {
+            *self.said.borrow_mut() = self.pick_line("pet.focus.stop", &[]);
+        }
+    }
+
+    /// The sprint has run out: he is pleased, and the room does the stretch and the trick.
+    pub fn focus_finished(&self) -> bool {
+        if self.focus.get().is_some_and(|s| s.over()) {
+            self.focus.set(None);
+            self.focus_done.set(true);
+            *self.said.borrow_mut() = self.pick_line("pet.focus.done", &[]);
+            return true;
+        }
+        false
+    }
+}
+
 /// The shapes on the frame you're on, from the vector layers you can see. Pixel, tile and bones layers aren't something he can hold a
 /// crayon to, so they're left out, and if nothing is left he keeps the picture alone.
 pub fn source_of(doc: &Value, frame: f64, budget: usize) -> Option<Value> {
@@ -805,6 +981,7 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
     let (s, on) = (shared.clone(), show_quill.clone());
     table.register("quillPet.pat", Handler::new(move || s.pat.set(true)).enabled(move || on()));
     let show_quill2 = show_quill.clone();
+    let show_quill3 = show_quill.clone();
     let (s, on) = (shared.clone(), show_quill);
     table.register("quillPet.give", Handler::new(move || s.give.set(true)).enabled(move || on()));
     let (s, on) = (shared.clone(), show_quill2);
@@ -882,6 +1059,57 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
     );
     let s = shared.clone();
     table.register(
+        "quillPet.doodleTogether",
+        Handler::new(move || {
+            s.doodle_req.set(true);
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
+        }),
+    );
+    for (id, mins) in [("quillPet.focus15", 15u32), ("quillPet.focus25", 25u32)] {
+        let s = shared.clone();
+        table.register(
+            id,
+            Handler::new(move || {
+                s.focus_req.set(Some(Some(mins)));
+                s.tab.set(Tab::Room);
+                s.open_house.set(true);
+            }),
+        );
+    }
+    let s = shared.clone();
+    table.register("quillPet.focusStop", Handler::new(move || s.focus_req.set(Some(None))));
+    let s = shared.clone();
+    table.register(
+        "quillPet.roomItems",
+        Handler::new(move || {
+            s.items_req.set(true);
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
+        }),
+    );
+    let (s, s2) = (shared.clone(), shared.clone());
+    table.register(
+        "quillPet.hangDoodles",
+        Handler::new(move || {
+            s.hang_req.set(true);
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
+        })
+        .enabled(move || s2.doodle_out.borrow().is_some()),
+    );
+    let (s, on) = (shared.clone(), show_quill3);
+    table.register(
+        "quillPet.plane",
+        Handler::new(move || {
+            s.plane_req.set(true);
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
+        })
+        .enabled(move || on()),
+    );
+    let s = shared.clone();
+    table.register(
         "quillPet.lamp",
         Handler::new(move || {
             s.lamp_flip.set(true);
@@ -906,7 +1134,15 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
 
 /// He's made you one. The news is a quiet toast you can ignore: the present waits on his shelf either way, and he never asks about it again.
 fn say_made(shared: &Rc<Shared>, asks: &Queue, present: &Present, reason: PresentReason) {
-    let line = shared.pick_line(if reason == PresentReason::Stage { "pet.present.stage" } else { "pet.present.made" }, &[("name", &present.name)]);
+    let style = presents::Style::from_kind(&present.kind);
+    let id = match style {
+        presents::Style::Crayon => if reason == PresentReason::Stage { "pet.present.stage" } else { "pet.present.made" },
+        presents::Style::Rainbow => "pet.present.rainbow",
+        presents::Style::Stamp => "pet.present.stamp",
+        presents::Style::Sticker => "pet.present.sticker",
+        presents::Style::Postcard => "pet.present.postcard",
+    };
+    let line = shared.pick_line(id, &[("name", &present.name)]);
     let s = shared.clone();
     asks.toast(
         &line,
@@ -940,7 +1176,13 @@ pub fn try_present(shared: &Rc<Shared>, asks: &Queue, playing: bool, at: f64) ->
     let Some(reason) = present_due(&pet, at, shared.tz()) else { return false };
     let n = shared.made_n.get();
     shared.made_n.set(n + 1);
-    let Some(present) = gifts::make_present(&pet, at, n) else { return false };
+    // A step of knowing each other brings a new kind, and he makes that one first; otherwise he picks among the ones he knows.
+    let known = presents::unlocked_styles(pet.closeness);
+    let style = match reason {
+        PresentReason::Stage => known.last().copied().unwrap_or(presents::Style::Crayon),
+        PresentReason::Thanks => presents::pick_style(&pet, shared.random()),
+    };
+    let Some(present) = gifts::make_present(&pet, at, n, style, &presents::sky_hex(shared.hour())) else { return false };
     // Marked before the news, so a stage only ever earns one present even if something goes wrong after.
     if reason == PresentReason::Stage {
         let marked = mark_seen(&shared.pet.borrow(), &present_mark(&stage_of(pet.closeness)));
@@ -994,6 +1236,54 @@ pub fn frame(shared: &Rc<Shared>, store: &Rc<RefCell<Store>>, asks: &Queue, show
             shared.tab.set(Tab::Room);
             shared.open_house.set(true);
         }
+    }
+    // Doodle together: begun, ended by Done, or run out of time. Focus sprints the same.
+    if shared.doodle_req.take() {
+        if shared.doodle.borrow().is_some() {
+            let st = store.try_borrow().ok();
+            shared.finish_doodle(st.as_deref());
+        } else {
+            shared.start_doodle();
+        }
+        shared.tab.set(Tab::Room);
+        shared.open_house.set(true);
+    }
+    if shared.hang_req.take() {
+        if shared.hang_doodle() {
+            shared.tab.set(Tab::Room);
+        }
+    }
+    if shared.doodle.borrow().as_ref().is_some_and(|d| d.over()) {
+        let st = store.try_borrow().ok();
+        shared.finish_doodle(st.as_deref());
+    }
+    match shared.focus_req.take() {
+        Some(Some(mins)) => {
+            shared.start_focus(mins);
+            shared.open_house.set(true);
+        }
+        Some(None) => shared.stop_focus(),
+        None => {}
+    }
+    shared.focus_finished();
+    // What he has earned for his room, and a quiet word when something new turns up.
+    let fresh = shared.sync_props(false);
+    if show_quill && !fresh.is_empty() {
+        let line = shared.pick_line("pet.prop.new", &[("things", &props::fresh_words(&fresh))]);
+        let s = shared.clone();
+        asks.toast(
+            &line,
+            ToastOpts {
+                action: Some(Action::new("Have a look", move || {
+                    s.items_req.set(true);
+                    s.tab.set(Tab::Room);
+                    s.open_house.set(true);
+                })),
+                duration_ms: Some(7000),
+                quill: Some(Some(vec![Beat::new("cheer")])),
+                ..Default::default()
+            },
+        );
     }
     if show_quill && Instant::now() >= shared.next_look.get() {
         shared.next_look.set(Instant::now() + std::time::Duration::from_millis(gifts::look_up_ms() as u64));

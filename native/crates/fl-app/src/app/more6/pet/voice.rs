@@ -121,7 +121,7 @@ mod tests {
     }
 
     /// The lines this part of his mind says, and the gaps each one fills.
-    const NEW_LINES: [(&str, &[&str]); 12] = [
+    const NEW_LINES: [(&str, &[&str]); 24] = [
         ("pet.fav.colour", &["colour"]),
         ("pet.undo.comfort", &[]),
         ("pet.sky.rain", &[]),
@@ -134,6 +134,18 @@ mod tests {
         ("pet.personality.quiet", &[]),
         ("pet.personality.showoff", &[]),
         ("pet.memory.recall", &["what", "when"]),
+        ("pet.doodle.start", &["prompt"]),
+        ("pet.doodle.done", &["prompt"]),
+        ("pet.doodle.hang", &[]),
+        ("pet.focus.start", &[]),
+        ("pet.focus.stop", &[]),
+        ("pet.focus.done", &[]),
+        ("pet.prop.new", &["things"]),
+        ("pet.plane.none", &[]),
+        ("pet.present.rainbow", &["name"]),
+        ("pet.present.stamp", &["name"]),
+        ("pet.present.sticker", &["name"]),
+        ("pet.present.postcard", &["name"]),
     ];
 
     #[test]
@@ -150,6 +162,7 @@ mod tests {
             let vars: Vec<(&str, &str)> = gaps.iter().map(|g| (*g, "a thing")).collect();
             for l in lines(id, &vars) {
                 assert!(!l.contains('{') && !l.contains('}') && !l.contains('\u{2014}') && !l.contains('\u{2013}') && !l.trim().is_empty(), "{id}: {l}");
+                assert!(l.matches('!').count() <= 1, "{id}: one exclamation mark at most: {l}");
             }
             assert!(text_of(id).is_some());
         }

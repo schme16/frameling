@@ -7,7 +7,7 @@
 
 use serde_json::Value;
 
-use super::crayon::crayon_doc;
+use super::presents::{doc_for, Style};
 use super::model::{source_thing, PetState, Present};
 use super::THING_SIZE;
 
@@ -58,21 +58,26 @@ pub fn seed_for(at: f64, thing_id: &str) -> u32 {
     (at as u64 as u32) ^ ((thing_id.len() as u64 * 2_654_435_761) as u32)
 }
 
-/// Builds the present itself: the crayon copy's little picture, and the note of what it came from. None when there is nothing to work
-/// from or the picture can't be drawn.
-pub fn make_present(pet: &PetState, at: f64, n: u32) -> Option<Present> {
+/// Builds the present itself: the little picture, and the note of what it came from. `style` is which kind he makes and `sky` the colour
+/// of the sky outside his window (for the postcard). None when there is nothing to work from or the picture can't be drawn.
+pub fn make_present(pet: &PetState, at: f64, n: u32, style: Style, sky: &str) -> Option<Present> {
     let from = source_thing(pet)?;
     let source = from.source.clone()?;
     let seed = seed_for(at, &from.id);
-    let doc = crayon_doc(&source, &from.name, seed);
+    // The pencils he had are kept with it, so the rainbow and the stamp can be made again the same.
+    let colours: Vec<String> = pet.colours.iter().rev().take(6).rev().cloned().collect();
+    let sky = (style == Style::Postcard).then(|| sky.to_string());
+    let doc = doc_for(style.id(), &source, &from.name, seed, &colours, sky.as_deref());
     let png = crate::app::files::saver::preview_png(&doc, &fl_format::load::Blobs::default(), 0.0, &[THING_SIZE], 30_000)?;
     let picture = format!("data:image/png;base64,{}", crate::app::files::b64::encode(&png));
-    Some(Present { id: format!("g{}{}", base36(at as u64), base36(n as u64)), kind: "crayon".into(), name: from.name.clone(), picture, source, seed: seed as f64, made_at: at, opened: false })
+    let colours = if matches!(style, Style::Rainbow | Style::Stamp) { colours } else { Vec::new() };
+    Some(Present { id: format!("g{}{}", base36(at as u64), base36(n as u64)), kind: style.id().into(), name: from.name.clone(), picture, source, seed: seed as f64, made_at: at, opened: false, colours, sky })
 }
 
-/// The document a present opens as. Rebuilt from the recipe, so it is always the same present.
+/// The document a present opens as. Rebuilt from the recipe, so it is always the same present. A kind he doesn't know is a crayon one.
 pub fn doc_of_present(p: &Present) -> Value {
-    crayon_doc(&p.source, &format!("{} in crayon", p.name), p.seed as u32)
+    let style = Style::from_kind(&p.kind);
+    doc_for(style.id(), &p.source, &style.title(&p.name), p.seed as u32, &p.colours, p.sky.as_deref())
 }
 
 #[cfg(test)]
@@ -101,7 +106,7 @@ mod tests {
     #[test]
     fn a_present_is_a_little_picture_and_the_note_of_what_it_came_from() {
         let at = 1_700_000_000_000.0;
-        let p = make_present(&pet(), at, 0).expect("a present");
+        let p = make_present(&pet(), at, 0, Style::Crayon, "#78a8e6").expect("a present");
         assert_eq!((p.kind.as_str(), p.name.as_str(), p.opened), ("crayon", "Sunset", false));
         assert!(p.picture.starts_with("data:image/png;base64,") && p.picture.len() > 100);
         assert_eq!(p.source, pet().things[0].source.clone().unwrap());
@@ -115,11 +120,42 @@ mod tests {
     }
 
     #[test]
+    fn every_kind_is_a_present_that_opens_the_same_way_every_time() {
+        let mut p = pet();
+        p.colours = vec!["#e5484d".into(), "#3b82f6".into(), "#22a559".into()];
+        for style in super::super::presents::STYLES {
+            let made = make_present(&p, 1_700_000_000_000.0, 0, style, "#78a8e6").expect("a present");
+            assert_eq!(made.kind, style.id());
+            let (a, b) = (doc_of_present(&made), doc_of_present(&made));
+            let shapes = |d: &Value| d["drawings"].as_object().unwrap().values().next().unwrap()["shapes"].clone();
+            assert_eq!(shapes(&a), shapes(&b), "{}", style.id());
+            assert!(a["name"].as_str().unwrap().starts_with("Sunset"));
+            // It survives being written down and read back.
+            let back: Present = serde_json::from_str(&serde_json::to_string(&made).unwrap()).unwrap();
+            assert_eq!(shapes(&doc_of_present(&back)), shapes(&a), "{}", style.id());
+        }
+        // Only the styles that use them keep the pencils and the sky.
+        let post = make_present(&p, 5.0, 0, Style::Postcard, "#78a8e6").unwrap();
+        assert_eq!((post.sky.as_deref(), post.colours.len()), (Some("#78a8e6"), 0));
+        let rain = make_present(&p, 5.0, 0, Style::Rainbow, "#78a8e6").unwrap();
+        assert_eq!((rain.sky.as_deref(), rain.colours.len()), (None, 3));
+    }
+
+    #[test]
+    fn an_old_present_with_a_kind_he_does_not_know_still_opens_as_crayon() {
+        let mut made = make_present(&pet(), 1.0, 0, Style::Crayon, "").unwrap();
+        made.kind = "from-the-future".into();
+        assert_eq!(doc_of_present(&made)["name"], "Sunset in crayon");
+        let old: Present = serde_json::from_str(r#"{"id":"g1","kind":"crayon","name":"Sunset","picture":"x","source":{"width":10,"height":10,"shapes":[]},"seed":3,"madeAt":1}"#).unwrap();
+        assert!(old.colours.is_empty() && old.sky.is_none());
+    }
+
+    #[test]
     fn with_no_drawing_to_work_from_there_is_no_present() {
         let mut p = pet();
         p.things[0].source = None;
-        assert!(make_present(&p, 1.0, 0).is_none());
-        assert!(make_present(&PetState::default(), 1.0, 0).is_none());
+        assert!(make_present(&p, 1.0, 0, Style::Crayon, "").is_none());
+        assert!(make_present(&PetState::default(), 1.0, 0, Style::Crayon, "").is_none());
     }
 
     #[test]
@@ -127,8 +163,8 @@ mod tests {
         assert_eq!(base36(0), "0");
         assert_eq!(base36(35), "z");
         assert_eq!(base36(36), "10");
-        let a = make_present(&pet(), 5.0, 0).unwrap();
-        let b = make_present(&pet(), 5.0, 1).unwrap();
+        let a = make_present(&pet(), 5.0, 0, Style::Crayon, "").unwrap();
+        let b = make_present(&pet(), 5.0, 1, Style::Crayon, "").unwrap();
         assert_ne!(a.id, b.id);
     }
 }

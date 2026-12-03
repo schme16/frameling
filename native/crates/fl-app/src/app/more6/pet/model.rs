@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::memory::MemoryEntry;
 use super::personality::{self, Habit, Personality};
+use super::props::{Milestones, PropId};
 
 /// A thing you gave him: a drawing of yours, kept as a small picture.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -40,6 +41,12 @@ pub struct Present {
     /// True once you've opened it. He never once asks why you haven't.
     #[serde(default)]
     pub opened: bool,
+    /// The pencil colours he had when he made it, for the styles that use them. Native only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colours: Vec<String>,
+    /// The colour of the sky outside his window that day, for the postcard. Native only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<String>,
 }
 
 /// Everything Quill remembers between runs (the same file the Electron app keeps in its local storage, as JSON).
@@ -74,6 +81,15 @@ pub struct PetState {
     /// Moments he remembers, newest last, 24 at most. Native only; a file without them gives an empty list.
     #[serde(default, deserialize_with = "super::memory::lenient", skip_serializing_if = "Vec::is_empty")]
     pub memories: Vec<MemoryEntry>,
+    /// Every prop he has earned for his room. Only ever grows. Native only.
+    #[serde(rename = "earnedProps", default, deserialize_with = "super::props::lenient", skip_serializing_if = "Vec::is_empty")]
+    pub earned_props: Vec<PropId>,
+    /// The ones out in the room, which you can put away or bring back. Native only.
+    #[serde(rename = "placedProps", default, deserialize_with = "super::props::lenient", skip_serializing_if = "Vec::is_empty")]
+    pub placed_props: Vec<PropId>,
+    /// Things you have done together that earn props. Native only.
+    #[serde(default, skip_serializing_if = "Milestones::is_blank")]
+    pub milestones: Milestones,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -82,7 +98,7 @@ fn is_zero(n: &u32) -> bool {
 
 impl Default for PetState {
     fn default() -> PetState {
-        PetState { met_at: 0.0, closeness: 0.0, days: 0.0, last_day: String::new(), things: vec![], colours: vec![], seen: vec![], presents: vec![], last_present_at: 0.0, lately: None, best_rally: 0, personality: Personality::default(), memories: vec![] }
+        PetState { met_at: 0.0, closeness: 0.0, days: 0.0, last_day: String::new(), things: vec![], colours: vec![], seen: vec![], presents: vec![], last_present_at: 0.0, lately: None, best_rally: 0, personality: Personality::default(), memories: vec![], earned_props: vec![], placed_props: vec![], milestones: Milestones::default() }
     }
 }
 
@@ -107,6 +123,8 @@ pub enum PetEvent {
     Fed(String),
     Noticed(String),
     Visited,
+    /// You two finished a doodle together.
+    Doodled,
 }
 
 impl PetEvent {
@@ -121,6 +139,7 @@ impl PetEvent {
             PetEvent::Fed(_) => "fed",
             PetEvent::Noticed(_) => "noticed",
             PetEvent::Visited => "visited",
+            PetEvent::Doodled => "doodled",
         }
     }
 
@@ -138,6 +157,7 @@ impl PetEvent {
             // A colour he picks up just by watching you draw. Worth nothing, so drawing can't be used to farm closeness.
             PetEvent::Noticed(_) => (0.0, 0),
             PetEvent::Visited => (3.0, 1),
+            PetEvent::Doodled => (3.0, 3),
         }
     }
 }
@@ -584,7 +604,7 @@ mod tests {
 
     #[test]
     fn presents_are_opened_and_let_go_on_request() {
-        let p = Present { id: "p1".into(), kind: "crayon".into(), name: "Crayon".into(), picture: "x".into(), source: serde_json::json!({}), seed: 1.0, made_at: T0, opened: false };
+        let p = Present { id: "p1".into(), kind: "crayon".into(), name: "Crayon".into(), picture: "x".into(), source: serde_json::json!({}), seed: 1.0, made_at: T0, opened: false, colours: vec![], sky: None };
         let pet = PetState { presents: vec![p], ..Default::default() };
         assert_eq!(unopened_count(&pet), 1);
         assert_eq!(unopened_count(&open_present(&pet, "p1")), 0);
@@ -665,7 +685,7 @@ mod tests {
 
     #[test]
     fn his_shelf_keeps_the_newest_few_and_remembers_when_the_last_was() {
-        let mk = |i: usize| Present { id: format!("g{i}"), kind: "crayon".into(), name: "n".into(), picture: "x".into(), source: serde_json::json!({}), seed: 1.0, made_at: AT + i as f64, opened: false };
+        let mk = |i: usize| Present { id: format!("g{i}"), kind: "crayon".into(), name: "n".into(), picture: "x".into(), source: serde_json::json!({}), seed: 1.0, made_at: AT + i as f64, opened: false, colours: vec![], sky: None };
         let mut p = grown(|_| {});
         for i in 0..MAX_PRESENTS + 3 {
             p = add_present(&p, mk(i));

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plays with Quill in the native app, the way a person would, with the pointer. Used by quill-ai-2-shots.sh on a hidden display.
 
-   quill-ai-2-drive.py <app log> <window x> <window y> <rub|fetch|treat|sounds|throw|undo>
+   quill-ai-2-drive.py <app log> <window x> <window y> <rub|fetch|treat|sounds|throw|undo|sketch|doodle|doodlefull|plane|focus>
 
 It reads where he, his ball and the colour button are from the app's own trace (FRAMELING_PET_TRACE=2, a line a few times a second), so
 it keeps working when he hops about. Every move is a real pointer move with real pauses.
@@ -230,4 +230,79 @@ def undo():
         time.sleep(0.5)
 
 
-{"rub": rub, "fetch": fetch, "treat": treat, "sounds": sounds, "throw": throw, "undo": undo}.get(SCENE, lambda: None)()
+def sketch():
+    """Draws a few loose strokes on the canvas, the way someone sketches while they doodle with him: a sun, a hill, a wobbly house."""
+    time.sleep(3.0)
+    shapes = [
+        [(270 + int(34 * math.cos(a / 10 * 6.2832)), 350 + int(34 * math.sin(a / 10 * 6.2832))) for a in range(11)],
+        [(215, 470), (300, 440), (400, 462), (500, 432), (548, 466)],
+        [(380, 470), (380, 420), (450, 420), (450, 470), (380, 470)],
+        [(368, 424), (415, 385), (462, 424)],
+        [(450, 330), (470, 314), (490, 330), (510, 314), (530, 330)],
+    ]
+    for pts in shapes:
+        move(*pts[0])
+        time.sleep(0.15)
+        xd("mousedown", 1)
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            for k in range(1, 7):
+                move(int(x0 + (x1 - x0) * k / 6), int(y0 + (y1 - y0) * k / 6 + (3 if k % 2 else -3)))
+                time.sleep(0.02)
+        xd("mouseup", 1)
+        time.sleep(0.9)
+    move(120, 700)
+
+
+def palette(text, wait=1.0):
+    """Asks for a command the way a person does: Ctrl+K, the words, Enter."""
+    xd("key", "ctrl+k")
+    time.sleep(0.8)
+    xd("type", "--delay", "40", text)
+    time.sleep(0.8)
+    xd("key", "Return")
+    time.sleep(wait)
+
+
+START = time.time()
+
+
+def until(seconds):
+    """Waits until this many seconds after the script began."""
+    time.sleep(max(0.0, START + seconds - time.time()))
+
+
+def env(name, default):
+    import os
+    return float(os.environ.get(name, default))
+
+
+def doodle():
+    """Asks for a doodle together, the way a person does, and sketches on the canvas while he draws his."""
+    time.sleep(1.2)
+    palette("doodle together")
+    sketch()
+
+
+def doodlefull():
+    """The whole thing: a doodle, a sketch beside it, and then hanging both on his wall (HANG_AT seconds after the start)."""
+    doodle()
+    until(env("HANG_AT", 22))
+    palette("hang the doodles")
+    time.sleep(2.0)
+
+
+def plane():
+    """Asks him to launch his paper plane, and again a few seconds later."""
+    time.sleep(1.5)
+    palette("launch his paper plane")
+    time.sleep(env("PLANE_AGAIN", 9))
+    palette("launch his paper plane")
+
+
+def focus():
+    """Starts a quiet focus sprint."""
+    time.sleep(1.5)
+    palette("quiet focus for 15")
+
+
+{"rub": rub, "fetch": fetch, "treat": treat, "sounds": sounds, "throw": throw, "undo": undo, "sketch": sketch, "doodle": doodle, "doodlefull": doodlefull, "plane": plane, "focus": focus}.get(SCENE, lambda: None)()
