@@ -221,7 +221,7 @@ describe('the real menus', async () => {
   it('Quill is one entry in View, a submenu with his house inside, and every one of his commands is still in it', () => {
     const quill = menu('View').filter((i) => i.kind === 'submenu' && i.label === "Quill's house");
     expect(quill).toHaveLength(1);
-    expect(flat(quill[0].kind === 'submenu' ? quill[0].items : [])).toEqual(['quillPet.open', 'quillPet.things', 'quillPet.presents', 'quillPet.lately', 'quillPet.give', 'quillPet.pat', 'quillPet.yours']);
+    expect(flat(quill[0].kind === 'submenu' ? quill[0].items : [])).toEqual(['quillPet.open', 'quillPet.things', 'quillPet.presents', 'quillPet.lately', 'quillPet.give', 'quillPet.feed', 'quillPet.pat', 'quillPet.yours']);
     expect(flat(menu('View').filter((i) => i.kind === 'command'))).not.toContain('quillPet.open');
   });
   it('Snapping, panels and windows are their own submenus', () => {

@@ -7,7 +7,9 @@ import { getPrefs } from '../ui/prefs';
 import { toast } from '../ui/toast';
 import { noteFuss } from './watch';
 import { giveToQuill } from './give';
-import { tellQuill } from './store';
+import { petStore, tellQuill } from './store';
+import { store } from '../core/store';
+import { wakeNap } from './welcome';
 import { openHouse } from './house';
 import { YOURS_CHOICE } from './made';
 
@@ -84,6 +86,27 @@ export const quillPetCommands: Command[] = [
       void giveToQuill().then((got) => {
         if (got) openHouse('things');
       }),
+  },
+  {
+    id: 'quillPet.feed',
+    label: 'Give Quill this colour',
+    category: 'View',
+    description: 'Hands Quill the colour you are drawing with. It goes in his pencils, and he munches it.',
+    keywords: ['quill', 'pet', 'colour', 'color', 'feed', 'snack', 'pencil', 'give', 'hedgehog'],
+    help: 'quill-pet',
+    enabled: () => getPrefs().showQuill,
+    run: () => {
+      const colour = store().get().ui.color;
+      if (!colour) return;
+      if (petStore.get().colours.some((c) => c.toLowerCase() === colour.toLowerCase())) {
+        toast('He already has this colour.', { duration: 3000 });
+        return;
+      }
+      wakeNap();
+      tellQuill({ kind: 'fed', colour });
+      noteFuss('fed');
+      openHouse('room');
+    },
   },
   {
     id: 'quillPet.yours',

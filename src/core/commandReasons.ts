@@ -327,6 +327,7 @@ export const COMMAND_REASONS: Record<string, Reason> = {
   'view.lightTableDrawing': needLayer,
   'quillPet.pat': say('Turn on Show Quill in Preferences first.'),
   'quillPet.give': say('Turn on Show Quill in Preferences first.'),
+  'quillPet.feed': say('Turn on Show Quill in Preferences first.'),
 
   // ----- layer effects, masks and folders
   ...Object.fromEntries(['blur', 'glow', 'shadow', 'adjust', 'outline', 'pixelate', 'grain', 'wave', 'fringe', 'vignette', 'motionblur', 'tooth'].map((e) => [`effects.add.${e}`, needLayer])),

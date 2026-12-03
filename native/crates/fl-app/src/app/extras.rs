@@ -26,7 +26,7 @@ pub fn icons() -> Vec<(&'static str, String)> {
 
 /// The remembered answers only the native app asks.
 pub fn choices() -> Vec<ChoiceDef> {
-    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice()]
+    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice(), cowork_choice()]
 }
 
 /// What a press on the dim area beside a dialog does (`ui.backdropClick`, `src/ui/backdropClick.ts`). Closing the question leaves things open.
@@ -38,6 +38,18 @@ fn backdrop_choice() -> ChoiceDef {
     let mut d = ChoiceDef::new(crate::app::ask::sheet::BACKDROP_CHOICE, "Pressing beside a dialog", "Should pressing the dim area beside a dialog close it?", vec![close, stay], "stay", "Dialogs");
     d.dismiss = Some("stay".into());
     d.help = Some("behaviour#dialogs".into());
+    d
+}
+
+/// Whether Quill hops to his desk and draws along while you draw. A setting, not a question: it is on, and this is how to turn it off.
+fn cowork_choice() -> ChoiceDef {
+    let mut join = ChoiceOption::new("join", "Draw along with me");
+    join.detail = Some("While you draw he hops over to his desk and draws too, and goes back to his own day when you stop.".into());
+    let mut quiet = ChoiceOption::new("quiet", "Leave me to it");
+    quiet.detail = Some("He goes about his own day and doesn't come to his desk when you draw. He still answers a scratch.".into());
+    let mut d = ChoiceDef::new(crate::app::more6::pet::gifts::COWORK_CHOICE, "Quill at his desk while you draw", "Should Quill draw along with you at his desk while you draw?", vec![join, quiet], "join", "Quill");
+    d.silent = Some(true);
+    d.help = Some("quill-company".into());
     d
 }
 
@@ -92,6 +104,15 @@ pub fn add(reg: &Registry) {
         "Asks Quill for a trick in his house window. He learns them as you two get to know each other.",
         "quill-house-window",
         &["quill", "trick", "tricks", "hedgehog", "show", "perform", "bow", "hop", "pet", "fetch", "play dead"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.coWork",
+        "Quill: draw along with me, or leave me to it",
+        "View",
+        "Turns on or off Quill hopping over to his desk to draw along while you draw. He still has his own day either way.",
+        "quill-company",
+        &["quill", "desk", "draw along", "company", "keep me company", "leave me", "quiet", "hedgehog", "pet", "distracting", "mascot"],
         &[],
     ));
     reg.register_command(command(
@@ -214,6 +235,15 @@ pub fn help_topics() -> Vec<HelpTopic> {
             Some("quill-house-window.png"),
             QUILL_HOUSE_HELP,
         ),
+        topic(
+            "quill-company",
+            "Quill keeps you company",
+            "While you draw he hops to his desk and draws along. The rest of the time he has a day of his own, and a little cloud shows what he has in mind.",
+            "Getting around",
+            &["quill", "company", "desk", "draw along", "thought", "bubble", "cloud", "nap", "sleep", "window", "snack", "toy", "pet", "hedgehog", "mascot", "distracting", "leave me"],
+            Some("quill-company.png"),
+            QUILL_COMPANY_HELP,
+        ),
         topic("tablet-buttons", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each one does.", "Settings", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver", "shortcut"], Some("tablet-buttons.png"), TABLET_HELP),
     ]
 }
@@ -269,6 +299,20 @@ pub const QUILL_HOUSE_HELP: &str = "**Quill's house is a window of its own.** Dr
 
 See also: [Quill](help:quill-pet), [Things you give Quill](help:quill-things), [Presents from Quill](help:quill-presents), [What Quill got up to](help:quill-lately).";
 
+pub const QUILL_COMPANY_HELP: &str = "**Quill has a day of his own, and he keeps you company while you draw.** When you start drawing he hops over to his desk and draws along with you, a little pencil going when your pen is. Stop for a bit and he has a stretch and wanders off. Start again and he's back.
+
+**What he gets up to.** Left to himself he does what he fancies: a nap on his cushion, a look out of the window, a snack from his bowl, a go with your sprite on his floor, a good look at the drawings on his wall. When he sets off for something a small cloud pops up over his head with a picture of what he has in mind, like a pencil, a moon, a heart or a question mark. He never does the same thing twice running, he's livelier in the mornings and cosier at night, and something new in his room catches his eye first.
+
+**He answers you.** A scratch is always answered at once. When you save or export he cheers. If you press Undo a few times in a row, he comes over and keeps you company, quietly. Leave him alone for a few minutes and he curls up and sleeps. Move the mouse and he wakes up.
+
+**Leave me to it.** If you'd rather he stayed out of your way, press **Ctrl+K**, type \"quill\" and pick **Quill: draw along with me, or leave me to it**. He then keeps to his own day while you draw. It's also in **Preferences > Behaviour**. With **Reduce motion** on he sits still in the middle of his room.
+
+Good to know:
+- Nothing he wants ever builds up while you're away. He's never hungry, never tired of waiting and never sad, and you can come back after a year.
+- He stops completely while the animation is playing or Frameling isn't the window in front, so he never slows your drawing down.
+
+See also: [Quill's house](help:quill-pet).";
+
 pub const JUMBLE_HELP: &str = "**Jumble** stirs pixels around. Pick it from the tool strip (or press **Alt+Shift+J**), then drag over pixels: the ones under the brush swap places with each other. Nothing is added and nothing is lost, the same colours just end up somewhere else. It's good for roughing up a flat area, making grit and breaking up a hard edge.
 
 - **Size** is how many pixels across the brush is. **[** and **]** change it.
@@ -323,8 +367,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch and the bucket's two");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 9, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 10, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {
@@ -335,7 +379,7 @@ mod tests {
     #[test]
     fn every_command_points_at_a_help_topic_that_exists_and_has_words_for_it() {
         let reg = registry();
-        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick"] {
+        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick", "quillPet.coWork"] {
             let c = reg.get_command(id).unwrap_or_else(|| panic!("{id}"));
             let topic = c.help.clone().unwrap_or_else(|| panic!("{id} has no help"));
             let t = reg.get_help(&topic).unwrap_or_else(|| panic!("{id}: no topic {topic}"));
@@ -362,7 +406,7 @@ mod tests {
                 assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{}", t.id);
             }
         }
-        for c in registry().all_commands().iter().filter(|c| c.id.starts_with("timers.") || c.id == "tools.jumble" || c.id == "tablet.learn" || c.id == "view.panel.timers" || c.id == "quillPet.trick") {
+        for c in registry().all_commands().iter().filter(|c| c.id.starts_with("timers.") || c.id == "tools.jumble" || c.id == "tablet.learn" || c.id == "view.panel.timers" || c.id == "quillPet.trick" || c.id == "quillPet.coWork") {
             for text in [Some(c.label.as_str()), c.description.as_deref()].into_iter().flatten() {
                 assert!(!text.contains('\u{2014}'), "{}", c.id);
             }

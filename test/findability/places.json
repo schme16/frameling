@@ -489,6 +489,7 @@
 "quests.stop": {"name":"Put this quest down for now","place":"no menu (palette and keys only)","keys":"no shortcut","switch":"always on","palette":"in the palette","words":[]},
 "quests.tuckCard": {"name":"Tuck the quest card away, or bring it back","place":"Help","keys":"Alt+Q","switch":"always on","palette":"in the palette","words":["card","out of the way","minimise"]},
 "quill.nudges": {"name":"Gentle nudges on or off","place":"Help","keys":"no shortcut","switch":"always on","palette":"in the palette","words":["empty page","blank page","quiet"]},
+"quillPet.feed": {"name":"Give Quill this colour","place":"View > Quill's house","keys":"no shortcut","switch":"quill-pet","palette":"in the palette","words":["colour","feed","snack"]},
 "quillPet.give": {"name":"Give this drawing to Quill","place":"View > Quill's house","keys":"no shortcut","switch":"quill-pet","palette":"in the palette","words":["give","present","gift"]},
 "quillPet.lately": {"name":"Quill: what he got up to","place":"View > Quill's house","keys":"no shortcut","switch":"quill-pet","palette":"in the palette","words":["lately","got up to","drew"]},
 "quillPet.open": {"name":"Quill","place":"View > Quill's house","keys":"no shortcut","switch":"quill-pet","palette":"in the palette","words":["quill","pet","hedgehog"]},

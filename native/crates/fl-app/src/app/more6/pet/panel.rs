@@ -9,7 +9,11 @@ use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, TextureHandle, TextureO
 use super::away::{self, Happening, Lately};
 use super::made::{self, shown, Made};
 use super::model::*;
-use super::potter::{clock_runs, Doing, potters, start_potter, step_potter, Gate, Potter, PotterCtx, Spot, TRAVEL_MS};
+use super::brain::{tick_brain, BrainEvent, BrainState, MAX_DT_MS};
+use super::objects::{RoomItem, WorldSnapshot, FINISHED_MS};
+use super::personality::Personality;
+use super::potter::{clock_runs, Gate, Spot, TRAVEL_MS};
+use super::thought;
 use super::presence::{self, Phase, Presence, Where, DOOR_MS};
 use super::room::{self, ROOM_H};
 use super::tricks::{self, Run, Trick};
@@ -27,9 +31,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use fl_doc::store::Store;
-
-/// How long he's proud of a save for, in milliseconds.
-const FINISHED_MS: f64 = 6000.0;
 
 /// How long he walks between two spots, as long as the hop.
 fn ease(t: f32) -> f32 {
@@ -50,6 +51,11 @@ impl Walk {
         Walk { from: spot.x(), to: spot.x(), spot, since: Instant::now(), left: false }
     }
 
+    /// The place in his room nearest to `x`.
+    fn nearest(x: f32) -> Spot {
+        super::potter::SPOTS.into_iter().min_by(|a, b| (a.x() - x).abs().total_cmp(&(b.x() - x).abs())).unwrap_or(Spot::Middle)
+    }
+
     fn at(&self, still: bool) -> (f32, bool) {
         if still {
             return (self.to, self.left);
@@ -62,16 +68,16 @@ impl Walk {
         self.since.elapsed().as_secs_f64() * 1000.0 < TRAVEL_MS
     }
 
-    /// Heads for a spot. Does nothing when he is already going there.
-    fn go(&mut self, spot: Spot, still: bool) {
-        if spot == self.spot {
+    /// Heads for anywhere along his room. Does nothing when he is already going there.
+    fn go_x(&mut self, x: f32, still: bool) {
+        if (x - self.to).abs() < 0.002 {
             return;
         }
         let (now, _) = self.at(still);
-        self.from = if still { spot.x() } else { now };
-        self.to = spot.x();
-        self.left = spot.x() < self.spot.x();
-        self.spot = spot;
+        self.from = if still { x } else { now };
+        self.left = x < self.to;
+        self.to = x;
+        self.spot = Walk::nearest(x);
         self.since = Instant::now();
     }
 }
@@ -82,8 +88,13 @@ pub struct QuillPetPanel {
     quill: Quill,
     thumbs: HashMap<String, Option<TextureHandle>>,
     active: Instant,
-    potter: Potter,
+    brain: BrainState,
+    /// Time since the brain was last looked in on, in milliseconds.
     acc: f64,
+    /// Where his room was drawn last frame, so where your pointer is in it can be read before it is drawn again.
+    room_rect: Option<Rect>,
+    /// The hour of the day, looked up every so often.
+    hour: (Instant, f32),
     last_ui: Option<Instant>,
     walk: Walk,
     /// What he got up to, as it was when the Room tab opened, so marking it looked at doesn't make it vanish from under you.
@@ -102,7 +113,8 @@ pub struct QuillPetPanel {
 
 impl QuillPetPanel {
     pub fn new(shared: Rc<Shared>, store: Rc<RefCell<Store>>) -> QuillPetPanel {
-        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), potter: start_potter(), acc: 0.0, last_ui: None, walk: Walk::new(Spot::Middle), lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, poked: None }
+        let hour = hour_now(&shared);
+        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, walk: Walk::new(Spot::Middle), lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, poked: None }
     }
 
     /// The copy that lives in his house window.
@@ -113,6 +125,7 @@ impl QuillPetPanel {
 
     /// He starts a trick from wherever he stands.
     fn start_trick(&mut self, t: Trick) {
+        trace(&format!("trick {}", t.id()));
         self.shared.wake_nap();
         self.trick = Some(Run::start(t, self.walk.spot));
         self.last_trick = Some(t);
@@ -128,12 +141,60 @@ impl QuillPetPanel {
 }
 
 impl QuillPetPanel {
+    /// Everything his mind is told about the world: what you are doing, what is in his room and what he has been given.
+    #[allow(clippy::too_many_arguments)]
+    fn world(&self, ctx: &egui::Context, pet: &PetState, wall: &[Made], toy: Option<&Made>, greeting: bool, hour: f32) -> WorldSnapshot {
+        let since_input = self.active.elapsed().as_secs_f64() * 1000.0;
+        // Opening a drawing isn't you drawing, so it doesn't bring him to his desk.
+        let since_edit = if self.shared.edited_by_you() { self.shared.since_edit() } else { f64::INFINITY };
+        let cursor_x = self.room_rect.and_then(|r| {
+            let p = ctx.input(|i| i.pointer.hover_pos())?;
+            let span = (r.width() - 2.0 * room::HALF).max(1.0);
+            r.contains(p).then(|| ((p.x - r.left() - room::HALF) / span).clamp(0.0, 1.0))
+        });
+        WorldSnapshot {
+            hour,
+            x: self.brain.x,
+            since_edit_ms: since_edit,
+            since_input_ms: since_input,
+            stroke_tempo: self.shared.stroke_tempo(),
+            undo_struggling: self.shared.undo_struggling(),
+            finished: self.shared.finished_seen(),
+            fuss: self.shared.fuss_seen(),
+            greeting,
+            has_colours: !pet.colours.is_empty(),
+            wall: wall.iter().take(made::WALL_X.len()).enumerate().map(|(i, m)| RoomItem { id: m.id.clone(), x: made::WALL_X[i] }).collect(),
+            toys: toy.map(|t| RoomItem { id: t.id.clone(), x: made::TOY_X }).into_iter().collect(),
+            cursor_x,
+            tricks_known: !tricks::known(pet.closeness).is_empty(),
+            coworks: self.shared.coworks(),
+            pixel_art: self.shared.pulse().is_some_and(|p| p.layer_kind == "pixel"),
+            ..Default::default()
+        }
+    }
+
     /// A picture of yours, kept sharp so pixel art stays blocky when it's this small. Looked up by the thing and when it was saved, so a
     /// drawing saved again shows its new picture.
     fn made_thumb(&mut self, ctx: &egui::Context, m: &Made) -> Option<TextureHandle> {
         let key = format!("made-{}-{}", m.id, m.made_at);
         self.thumbs.entry(key.clone()).or_insert_with(|| crate::app::files::b64::data_url_bytes(&m.picture).and_then(|b| crate::app::files::pictures::decode_png(&b)).map(|img| ctx.load_texture(format!("quill-{key}"), img, TextureOptions::NEAREST))).clone()
     }
+}
+
+/// With `FRAMELING_PET_TRACE=1` he says on stderr what he sets off to do, and when (seconds since 1970), so a clip can be cut to the
+/// stretch that shows it.
+fn trace(what: &str) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var("FRAMELING_PET_TRACE").is_ok_and(|v| v == "1")) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
+        eprintln!("quill-trace {now:.2} {what}");
+    }
+}
+
+/// The hour of the day where you are, from 0 to 24.
+fn hour_now(shared: &Shared) -> f32 {
+    let z = jiff::Timestamp::now().to_zoned(shared.tz().clone());
+    z.hour() as f32 + z.minute() as f32 / 60.0
 }
 
 fn anim_for(m: Mood, fussed: Option<Fuss>) -> &'static str {
@@ -218,7 +279,6 @@ impl Panel for QuillPetPanel {
         let since_edit = self.shared.since_edit();
         let just_finished = self.shared.since_finished() < FINISHED_MS;
         let (wall, toy) = self.shared.yours();
-        let has_toy = toy.is_some();
         let stream_safe = cx.shell.prefs.stream_safe;
         let fussed = self.shared.fuss.get().filter(|_| self.shared.since_fuss() < 4000.0).map(|(_, f)| f);
         // Left alone, he dozes: how long since anything moved in this window.
@@ -233,7 +293,8 @@ impl Panel for QuillPetPanel {
             self.shared.claim_hello();
         }
         let napping = if show_quill { self.shared.nap.get() } else { None };
-        let mood = mood_now(NowCtx { since_input, since_edit, playing, just_finished, just_fussed: fussed.is_some(), days_away: if tab == Tab::Room && self.shared.greeting() { 1.0 } else { 0.0 } });
+        let greeting = tab == Tab::Room && self.shared.greeting();
+        let mood = mood_now(NowCtx { since_input, since_edit, playing, just_finished, just_fussed: fussed.is_some(), days_away: if greeting { 1.0 } else { 0.0 } });
         if just_finished {
             // Proud for a few seconds, then back to himself: wake up to see it end.
             ui.ctx().request_repaint_after(std::time::Duration::from_millis((FINISHED_MS - self.shared.since_finished()).max(50.0) as u64 + 50));
@@ -242,9 +303,6 @@ impl Panel for QuillPetPanel {
         if napping.is_some() && matches!(mood, Mood::Happy | Mood::Proud) {
             self.shared.wake_nap();
         }
-        // Only while he's just being cosy does he potter. Anything louder (you drawing, a fuss, sleepiness) is his mood's.
-        let pottering = mood == Mood::Cosy && napping.is_none();
-
         let now = Instant::now();
         let dt = self.last_ui.map(|t| now.duration_since(t).as_secs_f64() * 1000.0).unwrap_or(0.0);
         self.last_ui = Some(now);
@@ -262,7 +320,7 @@ impl Panel for QuillPetPanel {
                 self.presence.step(dt.min(100.0), here, reduced);
                 if was_out && self.presence.draws_him() {
                     // Walking back in: he starts in the middle of an empty room, says he's back, and the walk takes it from there.
-                    self.potter = start_potter();
+                    self.brain.settle_at(Spot::Middle.x(), 5000.0);
                     self.walk = Walk::new(Spot::Middle);
                     self.trick = None;
                     *self.shared.said.borrow_mut() = self.shared.pick_line("pet.house.back", &[]);
@@ -303,42 +361,51 @@ impl Panel for QuillPetPanel {
                 }
             }
         }
-        let pottering = pottering && self.trick.is_none() && (!self.windowed || self.presence.phase == Phase::In);
+        // His own mind runs whenever he is in his room, free and standing about: drawing, a quiet spell, a scratch, a bird at the window are
+        // all things it takes in, so he is never just held still by what you are doing.
+        let brain_on = here_now && napping.is_none() && self.trick.is_none() && (!self.windowed || self.presence.phase == Phase::In) && !reduced;
 
-        // The one clock in his house: it ticks once a second, and only while someone could see the result. Otherwise there is no timer at
-        // all. Coming back to it never catches up on the time you were away.
+        // The one clock in his house: it only runs while someone could see the result. Otherwise there is no timer at all. Coming back to it
+        // never catches up on the time you were away.
         let gate = Gate { shown: here_now, on_screen: !minimized && ui.is_rect_visible(ui.max_rect()), focused, playing, reduced };
         if reduced {
             // Reduced motion settles him: back to sitting in the middle, ready for when it's turned off. A trick he was asked for still
             // plays, standing where he is.
-            if self.trick.is_none() {
-                self.potter = start_potter();
+            if self.trick.is_none() && !self.brain.is_settled_at(Spot::Middle.x()) {
+                self.brain.settle_at(Spot::Middle.x(), 5000.0);
             }
             self.acc = 0.0;
-        } else if clock_runs(gate) {
-            self.acc += if dt > 2500.0 { 0.0 } else { dt };
-            let ctx = PotterCtx { has_colours: !pet.colours.is_empty(), since_input, has_toy };
-            while self.acc >= 1000.0 {
-                self.acc -= 1000.0;
-                if potters(gate) && pottering {
-                    let shared = self.shared.clone();
-                    let before = self.potter.mv.doing;
-                    self.potter = step_potter(&self.potter, 1000.0, &ctx, &mut || shared.random());
-                    // Now and then, when a moment is over, he does one of his tricks by himself.
-                    if self.potter.mv.doing != before && self.potter.left == self.potter.mv.ms {
+        } else if clock_runs(gate) && brain_on {
+            // Looked in on thirty times a second while he is setting off or a thought is coming or going, and twice a second when he is just
+            // sitting about.
+            let period = if self.brain.needs_fast() { 33.0 } else { 500.0 };
+            self.acc += if dt > MAX_DT_MS as f64 { 0.0 } else { dt };
+            if self.acc >= period {
+                let step = self.acc;
+                self.acc = 0.0;
+                if self.hour.0.elapsed().as_secs() >= 30 {
+                    self.hour = (Instant::now(), hour_now(&self.shared));
+                }
+                let world = self.world(ui.ctx(), &pet, &wall, toy.as_ref(), greeting, self.hour.1);
+                let shared = self.shared.clone();
+                let events = tick_brain(&mut self.brain, step as f32, &world, &Personality::default(), &mut || shared.random());
+                for ev in events {
+                    match &ev {
+                        BrainEvent::PlanStarted(id) => trace(&format!("{id:?}")),
+                        BrainEvent::PlanEnded(e) => trace(&format!("  ended {:?} after {:.1}s, cut by {:?}", e.id, e.elapsed_ms / 1000.0, e.by)),
+                        _ => {}
+                    }
+                    // Now and then he is in the mood to show you a trick.
+                    if ev == BrainEvent::StartTrick {
                         let have = tricks::known(pet.closeness);
-                        if !have.is_empty() && self.shared.random() < tricks::OF_HIS_OWN {
-                            if let Some(t) = tricks::pick(&have, self.last_trick, &mut || shared.random()) {
-                                self.start_trick(t);
-                                break;
-                            }
+                        if let Some(t) = tricks::pick(&have, self.last_trick, &mut || shared.random()) {
+                            self.start_trick(t);
+                            break;
                         }
                     }
                 }
             }
-            if !reduced {
-                ui.ctx().request_repaint_after(std::time::Duration::from_millis((1000.0 - self.acc).max(50.0) as u64));
-            }
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis((period - self.acc).max(16.0) as u64));
         }
         // A trick under way moves on with the same rule: only while he can be seen.
         if let Some(run) = self.trick.take() {
@@ -351,8 +418,7 @@ impl Panel for QuillPetPanel {
                     }
                     None => {
                         // Done: he settles where he ended up, and says a word about it.
-                        self.potter = start_potter();
-                        self.potter.mv.spot = end;
+                        self.brain.settle_at(end.x(), 3000.0);
                         *self.shared.said.borrow_mut() = self.shared.pick_line(t.line_id(), &[]);
                     }
                 }
@@ -409,6 +475,7 @@ impl Panel for QuillPetPanel {
                         let lately = self.lately.clone().flatten();
                         if show_quill {
                             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROOM_H), Sense::hover());
+                            self.room_rect = Some(r);
                             room::paint_room(ui.painter(), &pal, r);
                             let clip = ui.painter().with_clip_rect(r);
                             if let Some((thing, spot, name)) = moved_toy(lately.as_ref(), &pet.things) {
@@ -444,8 +511,23 @@ impl Panel for QuillPetPanel {
                                 words = "Out helping".into();
                             } else {
                                 let performing = self.trick.as_ref().filter(|_| napping.is_none());
-                                let spot = if let Some(run) = performing { run.part().spot } else { napping.unwrap_or(if matches!(mood, Mood::Asleep | Mood::Sleepy) { Spot::Bed } else { self.potter.mv.spot }) };
-                                self.walk.go(spot, reduced);
+                                // His own mind has him unless something else does: a trick, a nap he was found in, a spot he sits in when motion is
+                                // reduced, or the animation playing (then he cheers it on where he stands).
+                                let brain_shown = brain_on && !playing;
+                                let target_x = if let Some(run) = performing {
+                                    run.part().spot.x()
+                                } else if let Some(s) = napping {
+                                    s.x()
+                                } else if brain_shown {
+                                    self.brain.target_x()
+                                } else if matches!(mood, Mood::Asleep | Mood::Sleepy) {
+                                    Spot::Bed.x()
+                                } else if reduced {
+                                    Spot::Middle.x()
+                                } else {
+                                    self.walk.to
+                                };
+                                self.walk.go_x(target_x, reduced);
                                 let (x, mut left) = self.walk.at(reduced);
                                 let mut px = room::x_of(r, x);
                                 let off = r.right() + side / 2.0 + 6.0;
@@ -467,18 +549,26 @@ impl Panel for QuillPetPanel {
                                     run.part().beats.clone()
                                 } else if napping.is_some() {
                                     vec![Beat::new("deep-sleep")]
-                                } else if pottering {
-                                    self.potter.mv.beats.clone()
+                                } else if brain_shown {
+                                    self.brain.beats()
                                 } else {
                                     vec![Beat::new(anim_for(mood, fussed))]
                                 };
                                 let qr = self.quill.paint_facing(&clip, at, &beats, size, left);
+                                // What he's thinking of, in a little cloud beside his head.
+                                if let Some((icon, a)) = self.brain.thought_shown().filter(|_| brain_shown) {
+                                    let tint = pet.colours.last().map(|c| hex_colour(c)).unwrap_or(pal.accent);
+                                    // Out in front of his face, clear of the pencils on his back, and kept inside the room.
+                                    let x = (qr.center().x + if left { -44.0 } else { 44.0 }).clamp(r.left() + 18.0, r.right() - 18.0);
+                                    let at = pos2(x, (qr.top() + 20.0 - 3.0 * a).max(r.top() + 16.0));
+                                    thought::paint(&clip, &pal, at, icon, a, tint);
+                                }
                                 let resp = ui.interact(qr.shrink(side * 0.15), Id::unique("quill-pat"), Sense::click());
                                 if resp.clicked() && door.is_none() {
                                     acts.push(Act::Pat);
                                 }
                                 resp.on_hover_text("Give him a scratch");
-                                words = if let Some(run) = performing { run.trick.words().to_string() } else if let Some(s) = napping { away::slept_words(s) } else if pottering { self.potter.mv.words.to_string() } else { mood_words(mood).to_string() };
+                                words = if let Some(run) = performing { run.trick.words().to_string() } else if let Some(s) = napping { away::slept_words(s) } else if brain_shown { self.brain.words().to_string() } else { mood_words(mood).to_string() };
                             }
                             // Your newest sprite, a toy on his floor in front of him: it bounces while he plays with it, and when you push it.
                             if let Some(t) = &toy {
@@ -486,7 +576,7 @@ impl Panel for QuillPetPanel {
                                 let tr = room::toy_rect(r, made::TOY_X);
                                 let resp = ui.interact(tr, Id::unique("quill-yours-toy"), Sense::click());
                                 crate::app::shell::pointer::hand(&resp);
-                                let playing_toy = pottering && self.potter.mv.doing == Doing::Play && self.potter.mv.spot == Spot::Middle;
+                                let playing_toy = brain_on && !playing && self.brain.is_playing_toy();
                                 let poke = self.poked.map(|t| t.elapsed().as_secs_f64() * 1000.0).filter(|ms| *ms < 520.0);
                                 let (lift, turn) = if reduced {
                                     (0.0, 0.0)

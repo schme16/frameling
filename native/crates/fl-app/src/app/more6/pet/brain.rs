@@ -1,0 +1,1068 @@
+//! How Quill decides what to do. Each moment he asks the room what is on offer (`objects.rs`), weighs it by how much he feels like it
+//! (`drives.rs`) and by how long it's been since he did the same, and picks from the best few, so he is easy to read and still not a loop.
+//! What he picks he sees through as a little plan: set off, take a moment to look, do it, wind down.
+//!
+//! It never makes him worse off. Nothing here is saved, nothing grows while you are away, and nothing is a debt: it is how he feels like
+//! spending a quiet minute. Whatever you do cuts across it: drawing brings him to his desk to draw along, a scratch is always answered, and
+//! when you come back to a room with him asleep in it he wakes up first.
+//!
+//! Pure on purpose: `(state, dt, what the world is like, personality, a random number)` in, a list of things that happened out. A whole
+//! afternoon of him is a unit test, with no window and no clock.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use super::drives::{step_drives, Drive, Drives, WorldSignals};
+use super::objects::*;
+use super::personality::Personality;
+use super::potter::{Spot, TRAVEL_MS};
+use super::Fuss;
+use crate::app::mascot::timing::Beat;
+
+/// How many of his last doings count against doing the same again.
+pub const HISTORY: usize = 12;
+/// A step longer than this is a gap (the window was hidden, you went away), and isn't lived through.
+pub const MAX_DT_MS: f32 = 2500.0;
+/// How long a thought stays in the air, in milliseconds.
+pub const THOUGHT_MS: f32 = 2600.0;
+const FADE_IN_MS: f32 = 250.0;
+const FADE_OUT_MS: f32 = 500.0;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PlanStage {
+    /// Hopping over to wherever it happens.
+    Approach,
+    /// A moment to take it in before doing it.
+    Anticipate,
+    Perform,
+    /// Winding down.
+    Resolve,
+}
+
+/// What he is in the middle of.
+#[derive(Clone, Debug)]
+pub struct ActivePlan {
+    pub offer: ActionOffer,
+    pub stage: PlanStage,
+    /// Since the plan began, hop included.
+    pub elapsed_ms: f32,
+    /// How long all of it takes, hop included.
+    pub target_ms: f32,
+    approach_ms: f32,
+    anticipate_ms: f32,
+    perform_ms: f32,
+    /// Which of its ways of looking he picked, so one doing doesn't always look the same.
+    pub variant: u8,
+    performed: bool,
+}
+
+impl ActivePlan {
+    fn stage_at(&self, t: f32) -> PlanStage {
+        if t < self.approach_ms {
+            PlanStage::Approach
+        } else if t < self.approach_ms + self.anticipate_ms {
+            PlanStage::Anticipate
+        } else if t < self.approach_ms + self.anticipate_ms + self.perform_ms {
+            PlanStage::Perform
+        } else {
+            PlanStage::Resolve
+        }
+    }
+}
+
+/// Why a plan stopped.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PlanEnd {
+    pub id: ActionId,
+    pub priority: Priority,
+    pub elapsed_ms: f32,
+    pub min_ms: f32,
+    /// What cut across it, when it didn't finish.
+    pub by: Option<Priority>,
+}
+
+/// What happened in a tick that the room should know about.
+#[derive(Clone, PartialEq, Debug)]
+pub enum BrainEvent {
+    PlanStarted(ActionId),
+    PlanEnded(PlanEnd),
+    /// A little picture goes up in a bubble.
+    ShowThought(ThoughtIcon),
+    /// It's time for one of his tricks. Which one is the room's to pick, from what he knows.
+    StartTrick,
+}
+
+#[derive(Clone, Debug)]
+pub struct BrainState {
+    pub drives: Drives,
+    pub current: Option<ActivePlan>,
+    pub history: VecDeque<ActionId>,
+    pub cooldowns: BTreeMap<ActionId, f32>,
+    /// The picture in the air, and how long it has left.
+    pub thought: Option<(ThoughtIcon, f32)>,
+    /// New things in his room he hasn't got round to yet.
+    pub novel_ids: Vec<String>,
+    /// Where he is along his room, or is on his way to.
+    pub x: f32,
+    clock_ms: f64,
+    known_ids: BTreeSet<String>,
+    seen_items: bool,
+    seen_fuss: Option<u64>,
+    seen_finish: Option<u64>,
+    handled_fuss: Option<u64>,
+    handled_finish: Option<u64>,
+    greeted: bool,
+    undo_handled: bool,
+    undo_was: bool,
+    cursor_was_in: bool,
+    last_tempo: u32,
+    recent_stroke: bool,
+}
+
+impl BrainState {
+    /// Starts a run: his drives from the time of day, sitting in the middle of the room for a few seconds so opening the panel doesn't set
+    /// him off at once.
+    pub fn new(hour: f32) -> BrainState {
+        let mut b = BrainState {
+            drives: Drives::for_hour(hour),
+            current: None,
+            history: VecDeque::new(),
+            cooldowns: BTreeMap::new(),
+            thought: None,
+            novel_ids: Vec::new(),
+            x: Spot::Middle.x(),
+            clock_ms: 0.0,
+            known_ids: BTreeSet::new(),
+            seen_items: false,
+            seen_fuss: None,
+            seen_finish: None,
+            handled_fuss: None,
+            handled_finish: None,
+            greeted: false,
+            undo_handled: false,
+            undo_was: false,
+            cursor_was_in: false,
+            last_tempo: 0,
+            recent_stroke: false,
+        };
+        b.settle_at(Spot::Middle.x(), 5000.0);
+        b
+    }
+
+    /// Sits him down where he is for a moment: after a trick, a door, anything that took him over. What he fancies next is decided after.
+    /// Whatever he was in the middle of counts as done, so a trick he was asked for in the middle of it doesn't bring it straight back.
+    pub fn settle_at(&mut self, x: f32, ms: f32) {
+        if let Some(p) = self.current.take() {
+            self.finish(&p.offer.id, None, 8000.0);
+        }
+        self.x = x.clamp(0.0, 1.0);
+        self.thought = None;
+        let offer = ActionOffer { id: ActionId::Rest, object: RoomObject::Floor, target_x: self.x, target_y: 0.0, utility: 0.45, priority: Priority::Ambient, min_ms: ms, max_ms: ms, thought: None };
+        self.current = Some(ActivePlan { offer, stage: PlanStage::Perform, elapsed_ms: 0.0, target_ms: ms, approach_ms: 0.0, anticipate_ms: 0.0, perform_ms: ms, variant: 0, performed: true });
+    }
+
+    /// Already sitting down at `x`, with nothing started since (so settling him again would change nothing).
+    pub fn is_settled_at(&self, x: f32) -> bool {
+        (self.x - x).abs() < 1e-6 && self.current.as_ref().is_some_and(|p| p.offer.id == ActionId::Rest && p.elapsed_ms == 0.0 && p.performed)
+    }
+
+    /// Where he should be along his room.
+    pub fn target_x(&self) -> f32 {
+        self.x
+    }
+
+    #[cfg(test)]
+    pub fn current_id(&self) -> Option<&ActionId> {
+        self.current.as_ref().map(|p| &p.offer.id)
+    }
+
+    /// He is batting your sprite about.
+    pub fn is_playing_toy(&self) -> bool {
+        self.current.as_ref().is_some_and(|p| matches!(p.offer.id, ActionId::PlayToy(_)) && p.stage == PlanStage::Perform)
+    }
+
+    /// Whether he wants to be looked at often (he is setting off or taking something in, or a thought is coming or going). Resting calmly
+    /// he is happy to be looked at twice a second.
+    pub fn needs_fast(&self) -> bool {
+        let moving = self.current.as_ref().is_some_and(|p| matches!(p.stage, PlanStage::Approach | PlanStage::Anticipate));
+        let thinking = self.thought.is_some_and(|(_, left)| left > THOUGHT_MS - FADE_IN_MS - 50.0 || left < FADE_OUT_MS + 50.0);
+        moving || thinking
+    }
+
+    /// The thought in the air and how solid it is, 0 to 1.
+    pub fn thought_shown(&self) -> Option<(ThoughtIcon, f32)> {
+        self.thought.map(|(i, left)| (i, thought_alpha(left)))
+    }
+
+    /// What he plays now.
+    pub fn beats(&self) -> Vec<Beat> {
+        match &self.current {
+            Some(p) => beats_of(p, self.recent_stroke),
+            None => vec![Beat::new("idle")],
+        }
+    }
+
+    /// What it says under him, in plain words.
+    pub fn words(&self) -> &'static str {
+        self.current.as_ref().map_or("Pottering about", words_of)
+    }
+
+    fn count_of(&self, id: &ActionId) -> usize {
+        self.history.iter().filter(|h| *h == id).count()
+    }
+
+    fn is_new(&self, id: &ActionId) -> bool {
+        match id {
+            ActionId::LookAtFrame(i) | ActionId::PlayToy(i) => self.novel_ids.contains(i),
+            _ => false,
+        }
+    }
+
+    /// How much he fancies one offer, with everything weighed.
+    pub fn score(&self, o: &ActionOffer, w: &WorldSnapshot, p: &Personality) -> f32 {
+        let novelty = if o.priority == Priority::Ambient {
+            let last = self.history.back() == Some(&o.id);
+            if last {
+                0.0
+            } else {
+                0.35f32.powi(self.count_of(&o.id) as i32) + if self.is_new(&o.id) { 0.55 } else { 0.0 }
+            }
+        } else {
+            1.0
+        };
+        let distance = 1.0 - 0.18 * (self.x - o.target_x).abs();
+        o.utility * p.mul(o.id.kind()) * novelty * distance * time_of_day(&o.id, w.hour)
+    }
+
+    fn on_cooldown(&self, id: &ActionId) -> bool {
+        self.cooldowns.get(id).is_some_and(|c| *c > 0.0)
+    }
+
+    /// What he could do, scored, best first, leaving out what is resting.
+    fn candidates(&self, w: &WorldSnapshot, p: &Personality) -> Vec<(f32, ActionOffer)> {
+        let mut v: Vec<(f32, ActionOffer)> = collect_offers(w, &self.drives, p).into_iter().filter(|o| !self.on_cooldown(&o.id)).map(|o| (self.score(&o, w, p), o)).filter(|(s, _)| *s > 0.01).collect();
+        v.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+        v
+    }
+
+    /// Picks the next thing: the highest kind of thing that's asking, and among whatever he just fancies, one of the best three.
+    fn decide(&self, w: &WorldSnapshot, p: &Personality, rng: &mut dyn FnMut() -> f64) -> Option<ActionOffer> {
+        let all = self.candidates(w, p);
+        let top = all.iter().map(|(_, o)| o.priority).max()?;
+        let pool: Vec<&(f32, ActionOffer)> = all.iter().filter(|(_, o)| o.priority == top).collect();
+        if top != Priority::Ambient {
+            return pool.first().map(|(_, o)| o.clone());
+        }
+        let three = &pool[..pool.len().min(3)];
+        // A little warmer when he's playful, so a lively Quill is more of a surprise than a sleepy one.
+        let t = 0.22 + 0.15 * self.drives.playfulness;
+        let best = three[0].0;
+        let weights: Vec<f64> = three.iter().map(|(s, _)| (((*s - best) / t) as f64).exp()).collect();
+        let mut r = rng() * weights.iter().sum::<f64>();
+        for (wt, (_, o)) in weights.iter().zip(three.iter().map(|x| *x)) {
+            r -= wt;
+            if r < 0.0 {
+                return Some(o.clone());
+            }
+        }
+        Some(three[0].1.clone())
+    }
+
+    /// Whether `cand` may cut across what he's doing now.
+    fn may_cut(&self, cur: &ActivePlan, cand: &ActionOffer, cand_score: f32, w: &WorldSnapshot, p: &Personality) -> bool {
+        if cand.id == cur.offer.id {
+            return false;
+        }
+        if cand.priority > cur.offer.priority {
+            // Being touched is answered at once. Waking up is too, once he has stirred. The rest wait a little so he isn't yanked about.
+            return match cand.priority {
+                Priority::Tactile | Priority::Door => true,
+                _ => cand.id == ActionId::Wake || cur.elapsed_ms >= 0.4 * cur.offer.min_ms,
+            };
+        }
+        if cand.priority == cur.offer.priority && cand.priority >= Priority::Reactive {
+            // Two things asking at the same level: the clearly louder one wins, once he's had a moment.
+            let hysteresis = 0.25 * (1.0 - cur.elapsed_ms / cur.offer.min_ms.max(1.0)).clamp(0.0, 1.0);
+            return cur.elapsed_ms >= 800.0 && cand_score > self.score(&cur.offer, w, p) + hysteresis + 0.35;
+        }
+        false
+    }
+
+    fn start(&mut self, offer: ActionOffer, w: &WorldSnapshot, rng: &mut dyn FnMut() -> f64, ev: &mut Vec<BrainEvent>) {
+        let far = (offer.target_x - self.x).abs() > 0.02;
+        let approach_ms = if far { TRAVEL_MS as f32 } else { 0.0 };
+        let span = offer.max_ms - offer.min_ms;
+        let l = (offer.min_ms + (rng() as f32) * span).round().max(offer.min_ms);
+        let (ant, res) = timings(&offer.id);
+        let perform_ms = (l - ant - res).max(200.0);
+        let variant = (rng() * 10.0) as u8;
+        match &offer.id {
+            ActionId::Fussed(_) => self.handled_fuss = w.fuss.map(|f| f.serial),
+            ActionId::Celebrate => self.handled_finish = w.finished.map(|f| f.0),
+            ActionId::Greet => self.greeted = true,
+            ActionId::UndoSympathy => self.undo_handled = true,
+            _ => {}
+        }
+        self.x = offer.target_x.clamp(0.0, 1.0);
+        if let Some(icon) = offer.thought {
+            self.thought = Some((icon, THOUGHT_MS));
+            ev.push(BrainEvent::ShowThought(icon));
+        }
+        ev.push(BrainEvent::PlanStarted(offer.id.clone()));
+        let target_ms = approach_ms + ant + perform_ms + res;
+        let stage = if far { PlanStage::Approach } else if ant > 0.0 { PlanStage::Anticipate } else { PlanStage::Perform };
+        self.current = Some(ActivePlan { offer, stage, elapsed_ms: 0.0, target_ms, approach_ms, anticipate_ms: ant, perform_ms, variant, performed: false });
+    }
+
+    fn end(&mut self, by: Option<Priority>, rng: &mut dyn FnMut() -> f64, ev: &mut Vec<BrainEvent>) {
+        let Some(p) = self.current.take() else { return };
+        let id = p.offer.id.clone();
+        ev.push(BrainEvent::PlanEnded(PlanEnd { id: id.clone(), priority: p.offer.priority, elapsed_ms: p.elapsed_ms, min_ms: p.offer.min_ms, by }));
+        let co_work_rest = 8000.0 + 6000.0 * rng() as f32;
+        self.finish(&id, by, co_work_rest);
+    }
+
+    /// What having done something leaves behind: it goes in his recent doings, and a few of them rest a while, so a run of one kind of news
+    /// never loops.
+    fn finish(&mut self, id: &ActionId, by: Option<Priority>, co_work_rest: f32) {
+        self.history.push_back(id.clone());
+        while self.history.len() > HISTORY {
+            self.history.pop_front();
+        }
+        if let ActionId::LookAtFrame(i) | ActionId::PlayToy(i) = id {
+            self.novel_ids.retain(|n| n != i);
+        }
+        let rest = match id {
+            ActionId::Celebrate => 8000.0,
+            ActionId::Greet => 60_000.0,
+            ActionId::UndoSympathy => 45_000.0,
+            ActionId::ShowOff => 25_000.0,
+            // He draws along, then has a stretch and a look about before he settles back down to it.
+            ActionId::DeskCoWork if by.is_none() => co_work_rest,
+            _ => 0.0,
+        };
+        if rest > 0.0 {
+            self.cooldowns.insert(id.clone(), rest);
+        }
+    }
+
+    /// What has happened since the last look that the drives should feel, and what is news. Fills the parts of the snapshot only he knows.
+    fn read(&mut self, w: &WorldSnapshot) -> (WorldSnapshot, WorldSignals) {
+        let mut w = w.clone();
+        // New things in the room are interesting. The first look just takes note of what is already there.
+        let items: Vec<(&String, bool)> = w.wall.iter().map(|i| (&i.id, true)).chain(w.toys.iter().map(|i| (&i.id, false))).collect();
+        let mut fresh: Vec<(String, bool)> = Vec::new();
+        for (id, wall) in &items {
+            if !self.known_ids.contains(*id) {
+                fresh.push(((*id).clone(), *wall));
+            }
+        }
+        for (id, wall) in fresh {
+            self.known_ids.insert(id.clone());
+            if self.seen_items {
+                self.drives.bump(Drive::Curiosity, if wall { 0.5 } else { 0.6 });
+                if !wall {
+                    self.drives.bump(Drive::Playfulness, 0.2);
+                }
+                self.novel_ids.push(id);
+            }
+        }
+        self.seen_items = true;
+        // The pointer coming into his room.
+        let inside = w.cursor_x.is_some();
+        if inside && !self.cursor_was_in {
+            self.drives.bump(Drive::Curiosity, 0.25);
+        }
+        self.cursor_was_in = inside;
+        // Things you did to him or for him.
+        if let Some(f) = w.fuss.filter(|f| f.age_ms < FUSS_MS) {
+            if self.seen_fuss != Some(f.serial) {
+                self.seen_fuss = Some(f.serial);
+                self.drives.bump(Drive::Sociability, 0.25);
+                match f.kind {
+                    Fuss::Stroked => self.drives.bump(Drive::Playfulness, 0.25),
+                    Fuss::Fed => self.drives.bump(Drive::Creativity, 0.3),
+                    Fuss::Given => self.drives.bump(Drive::Creativity, 0.4),
+                }
+            }
+        }
+        if let Some((serial, age)) = w.finished.filter(|f| f.1 < FINISHED_MS) {
+            if self.seen_finish != Some(serial) {
+                self.seen_finish = Some(serial);
+                self.drives.bump(Drive::Sociability, 0.4);
+                let _ = age;
+            }
+        }
+        if w.undo_struggling && !self.undo_was {
+            self.drives.bump(Drive::Sociability, 0.3);
+        }
+        if !w.undo_struggling {
+            self.undo_handled = false;
+        }
+        self.undo_was = w.undo_struggling;
+        // What is news and not yet dealt with.
+        w.asleep = self.current.as_ref().is_some_and(|p| p.offer.id == ActionId::DeepSleep);
+        w.news = News {
+            fuss: w.fuss.filter(|f| f.age_ms < FUSS_MS && Some(f.serial) != self.handled_fuss).map(|f| f.kind),
+            finished: w.finished.is_some_and(|f| f.1 < FINISHED_MS && Some(f.0) != self.handled_finish),
+            greet: w.greeting && !self.greeted,
+            undo: w.undo_struggling && !self.undo_handled,
+        };
+        w.x = self.x;
+        let new_strokes = w.stroke_tempo.saturating_sub(self.last_tempo);
+        self.last_tempo = w.stroke_tempo;
+        self.recent_stroke = w.drawing() && (new_strokes > 0 || w.since_edit_ms < 2200.0);
+        let sig = WorldSignals { user_present: w.since_input_ms < 60_000.0, in_flow: w.drawing(), new_strokes };
+        (w, sig)
+    }
+}
+
+/// Moves him `dt_ms` on: his drives, what he's in the middle of, and what he does next. Whatever happened is in what comes back.
+pub fn tick_brain(b: &mut BrainState, dt_ms: f32, world: &WorldSnapshot, p: &Personality, rng: &mut dyn FnMut() -> f64) -> Vec<BrainEvent> {
+    let mut ev = Vec::new();
+    // A gap is not lived through: coming back to him never catches up on the time you were away.
+    let dt = if dt_ms.is_finite() && dt_ms <= MAX_DT_MS { dt_ms.max(0.0) } else { 0.0 };
+    b.clock_ms += dt as f64;
+    let (w, sig) = b.read(world);
+    let active = b.current.as_ref().filter(|p| p.stage != PlanStage::Approach).map(|p| p.offer.id.kind());
+    step_drives(&mut b.drives, dt / 1000.0, active, &sig);
+    for c in b.cooldowns.values_mut() {
+        *c -= dt;
+    }
+    b.cooldowns.retain(|_, c| *c > 0.0);
+    if let Some((i, left)) = b.thought {
+        b.thought = if left - dt > 0.0 { Some((i, left - dt)) } else { None };
+    }
+    // Where he is in what he's doing.
+    let mut finished = false;
+    if let Some(plan) = b.current.as_mut() {
+        plan.elapsed_ms += dt;
+        plan.stage = plan.stage_at(plan.elapsed_ms);
+        if plan.stage == PlanStage::Perform && !plan.performed {
+            plan.performed = true;
+            if plan.offer.id == ActionId::ShowOff {
+                ev.push(BrainEvent::StartTrick);
+            }
+        }
+        finished = plan.elapsed_ms >= plan.target_ms;
+    }
+    if finished {
+        b.end(None, rng, &mut ev);
+    }
+    // Something louder cuts across it.
+    if let Some(cur) = b.current.clone() {
+        let cut = b.candidates(&w, p).into_iter().find(|(s, o)| b.may_cut(&cur, o, *s, &w, p));
+        if let Some((_, o)) = cut {
+            let by = Some(o.priority);
+            b.end(by, rng, &mut ev);
+            // Out of a deep sleep he wakes first, whatever it is, and then goes on to it.
+            let o = if cur.offer.id == ActionId::DeepSleep && o.id != ActionId::Wake { wake_offer(&w) } else { o };
+            b.start(o, &w, rng, &mut ev);
+        }
+    }
+    if b.current.is_none() {
+        let o = b.decide(&w, p, rng).unwrap_or_else(|| ActionOffer { id: ActionId::Rest, object: RoomObject::Floor, target_x: w.x, target_y: 0.0, utility: 0.45, priority: Priority::Ambient, min_ms: 3000.0, max_ms: 3000.0, thought: None });
+        b.start(o, &w, rng, &mut ev);
+    }
+    ev
+}
+
+fn wake_offer(w: &WorldSnapshot) -> ActionOffer {
+    ActionOffer { id: ActionId::Wake, object: RoomObject::Cushion, target_x: w.x, target_y: 0.0, utility: 3.0, priority: Priority::Reactive, min_ms: 1400.0, max_ms: 1400.0, thought: None }
+}
+
+/// How the hour of the day tilts what he fancies: cosier and sleepier at night, a look out of the window at dawn and dusk, lively mornings.
+pub fn time_of_day(id: &ActionId, hour: f32) -> f32 {
+    let h = if hour.is_finite() { hour.rem_euclid(24.0) } else { 12.0 };
+    let night = h >= 21.0 || h < 5.0;
+    let edge = (5.0..8.0).contains(&h) || (17.0..20.5).contains(&h);
+    match id {
+        ActionId::Nap | ActionId::DeepSleep | ActionId::Rest if night => 1.2,
+        ActionId::LookOut if edge => 1.25,
+        ActionId::PlayToy(_) | ActionId::Hop if (7.0..12.0).contains(&h) => 1.1,
+        _ => 1.0,
+    }
+}
+
+/// How the thought's bubble fades in and out, 0 to 1, with `left` ms to go.
+pub fn thought_alpha(left: f32) -> f32 {
+    let into = THOUGHT_MS - left;
+    let a = (into / FADE_IN_MS).clamp(0.0, 1.0).min((left / FADE_OUT_MS).clamp(0.0, 1.0));
+    a * a * (3.0 - 2.0 * a)
+}
+
+/// How long he takes it in before, and winds down after, in milliseconds.
+fn timings(id: &ActionId) -> (f32, f32) {
+    match id {
+        ActionId::Nap => (2400.0, 1000.0),
+        ActionId::DeepSleep => (2400.0, 1400.0),
+        ActionId::Wake => (0.0, 0.0),
+        ActionId::Rest => (300.0, 300.0),
+        ActionId::Stroll(_) => (300.0, 400.0),
+        ActionId::LookOut | ActionId::LookAtFrame(_) | ActionId::DeskDoodle | ActionId::DeskCoWork | ActionId::Admire => (600.0, 500.0),
+        ActionId::Snack | ActionId::PlayToy(_) => (500.0, 500.0),
+        ActionId::Hop => (200.0, 300.0),
+        ActionId::WatchCursor => (300.0, 300.0),
+        ActionId::ShowOff => (0.0, 0.0),
+        ActionId::UndoSympathy => (400.0, 500.0),
+        ActionId::Celebrate | ActionId::Greet | ActionId::Fussed(_) => (0.0, 400.0),
+        ActionId::CheckIn => (300.0, 500.0),
+    }
+}
+
+/// What to play for a plan, where it is now.
+pub fn beats_of(p: &ActivePlan, drawing_now: bool) -> Vec<Beat> {
+    let id = &p.offer.id;
+    let v = p.variant;
+    // Never a list of nothing but idle: the mascot turns a resting idle into a doze when nobody has touched anything for a while, and he
+    // would look asleep while saying he is having a wander. A look to the side after the first moment keeps him awake.
+    let settle = || vec![Beat::held("idle", 1800.0), Beat::new("think")];
+    match p.stage {
+        PlanStage::Approach => vec![Beat::held("hop", TRAVEL_MS)],
+        PlanStage::Anticipate => match id {
+            ActionId::Nap | ActionId::DeepSleep => vec![Beat::held("nuzzle", 2400.0)],
+            ActionId::Snack => settle(),
+            ActionId::PlayToy(_) => vec![Beat::new("hop")],
+            ActionId::LookOut | ActionId::WatchCursor => vec![Beat::new("point")],
+            ActionId::Hop => vec![Beat::new("hop")],
+            _ => vec![Beat::new("think")],
+        },
+        PlanStage::Resolve => match id {
+            ActionId::Nap | ActionId::DeepSleep => vec![Beat::new("wake"), Beat::new("idle")],
+            _ => settle(),
+        },
+        PlanStage::Perform => match id {
+            ActionId::Nap => vec![Beat::new("sleep")],
+            ActionId::DeepSleep => vec![Beat::new("deep-sleep")],
+            ActionId::Wake => vec![Beat::new("wake"), Beat::new("idle")],
+            ActionId::Rest => settle(),
+            ActionId::Stroll(_) => if v < 7 { settle() } else { vec![Beat::new("think")] },
+            ActionId::LookOut => {
+                // Now and then something goes by outside and he points at it.
+                if v < 2 {
+                    vec![Beat::new("point")]
+                } else {
+                    if v < 7 { vec![Beat::new("think")] } else { settle() }
+                }
+            }
+            ActionId::LookAtFrame(_) => vec![Beat::new("think")],
+            ActionId::Snack => vec![Beat::new("eat")],
+            ActionId::Admire => vec![Beat::new("holding")],
+            ActionId::DeskDoodle => vec![Beat::new("draw")],
+            // He draws while you do, and looks up at your work in between.
+            ActionId::DeskCoWork => vec![Beat::new(if drawing_now { "draw" } else { "think" })],
+            ActionId::PlayToy(_) => vec![Beat::new("hop"), Beat::new(if v < 5 { "point" } else { "idle" })],
+            ActionId::Hop => vec![Beat::new("hop"), Beat::new("idle")],
+            ActionId::WatchCursor => vec![Beat::new(if v < 5 { "think" } else { "point" })],
+            ActionId::ShowOff => settle(),
+            ActionId::UndoSympathy => vec![Beat::new("think")],
+            ActionId::Celebrate => vec![Beat::new("cheer")],
+            ActionId::Greet | ActionId::CheckIn => vec![Beat::new("wave"), Beat::new("idle")],
+            ActionId::Fussed(f) => vec![Beat::new(match f {
+                Fuss::Stroked => "nuzzle",
+                Fuss::Given => "holding",
+                Fuss::Fed => "eat",
+            })],
+        },
+    }
+}
+
+/// What it says under him while he does it, in plain words.
+pub fn words_of(p: &ActivePlan) -> &'static str {
+    let pick = |xs: &[&'static str]| xs[p.variant as usize % xs.len()];
+    match &p.offer.id {
+        ActionId::Nap => "Having a nap",
+        ActionId::DeepSleep => "Curled up for a snooze",
+        ActionId::Wake => "Waking up",
+        ActionId::Rest => pick(&["Having a sit", "Thinking about nothing"]),
+        ActionId::Stroll(_) => pick(&["Having a wander", "Pottering about", "Taking a stroll"]),
+        ActionId::LookOut => {
+            if p.variant < 2 {
+                "Spotted something outside"
+            } else {
+                pick(&["Looking out of the window", "Watching the clouds"])
+            }
+        }
+        ActionId::LookAtFrame(_) => pick(&["Looking at your drawing", "Admiring your work on his wall"]),
+        ActionId::Snack => pick(&["Having a snack", "Munching a pencil colour"]),
+        ActionId::Admire => "Admiring a pencil",
+        ActionId::DeskDoodle => pick(&["Drawing something", "Doodling at his desk"]),
+        ActionId::DeskCoWork => pick(&["Drawing along with you", "Keeping you company at his desk"]),
+        ActionId::PlayToy(_) => pick(&["Playing with your sprite", "Having a go with your toy", "Batting your sprite about"]),
+        ActionId::Hop => "Hopping for no reason",
+        ActionId::WatchCursor => pick(&["Watching your pointer", "Following your pointer"]),
+        ActionId::ShowOff => "Showing off",
+        ActionId::UndoSympathy => "Keeping you company",
+        ActionId::Celebrate => "Proud of you",
+        ActionId::Greet => "Pleased you're back",
+        ActionId::CheckIn => pick(&["Saying hello", "Waving at you"]),
+        ActionId::Fussed(_) => "Happy",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::more6::pet::potter::seeded;
+
+    const DT: f32 = 100.0;
+
+    fn p() -> Personality {
+        Personality::default()
+    }
+
+    /// A drawing room: your sprite, two drawings, a few colours tasted, a trick or two learned.
+    fn furnished() -> WorldSnapshot {
+        WorldSnapshot {
+            has_colours: true,
+            wall: vec![RoomItem { id: "w1".into(), x: 0.62 }, RoomItem { id: "w2".into(), x: 0.9 }],
+            toys: vec![RoomItem { id: "t1".into(), x: 0.34 }],
+            tricks_known: true,
+            ..Default::default()
+        }
+    }
+
+    /// Runs `secs` of him, calling `shape` each tick to say what the world is like (ms since the run began is given).
+    fn run(b: &mut BrainState, secs: f32, rng: &mut dyn FnMut() -> f64, mut shape: impl FnMut(f64, &mut WorldSnapshot), mut seen: impl FnMut(&BrainState, &[BrainEvent], f64)) {
+        let mut w = furnished();
+        let ticks = (secs * 1000.0 / DT) as usize;
+        for i in 0..ticks {
+            let now = i as f64 * DT as f64;
+            shape(now, &mut w);
+            let ev = tick_brain(b, DT, &w, &p(), rng);
+            seen(b, &ev, now);
+        }
+    }
+
+    /// Leaves him alone until he is in a deep sleep, and returns how long that took, in seconds.
+    fn sleep_deeply(b: &mut BrainState, rng: &mut dyn FnMut() -> f64) -> f64 {
+        let mut now = 0.0;
+        loop {
+            let w = WorldSnapshot { since_input_ms: 20_000.0 + now, ..furnished() };
+            tick_brain(b, DT, &w, &p(), rng);
+            now += DT as f64;
+            assert!(now < 1_200_000.0, "he never went to sleep");
+            if b.current.as_ref().is_some_and(|c| c.offer.id == ActionId::DeepSleep && c.elapsed_ms > 3000.0) {
+                return now / 1000.0;
+            }
+        }
+    }
+
+    /// A user who is about: moving things now and then, sometimes drawing a burst.
+    fn busy_user(now: f64, w: &mut WorldSnapshot) {
+        let s = now / 1000.0;
+        w.since_input_ms = (s * 7.0 % 25.0) * 1000.0;
+        let burst = (s % 140.0) < 40.0;
+        w.since_edit_ms = if burst { (s * 3.0 % 2.0) * 1000.0 } else { 40_000.0 + (s % 140.0) * 1000.0 };
+        w.stroke_tempo = if burst { 3 } else { 0 };
+        w.hour = 10.0;
+    }
+
+    #[test]
+    fn ten_thousand_ticks_of_him_stay_sane_varied_unhurried_and_never_repeat_themselves() {
+        for seed in [7, 11, 23, 42, 99] {
+            let mut rng = seeded(seed);
+            let mut b = BrainState::new(10.0);
+            let mut kinds = std::collections::HashSet::new();
+            let mut started: Vec<(ActionId, Priority)> = Vec::new();
+            let mut cut_early = 0;
+            run(&mut b, 1000.0, &mut rng, busy_user, |b, ev, _| {
+                // 1. Every drive is a real number from 0 to 1, every tick.
+                assert!(b.drives.is_sane(), "{:?}", b.drives);
+                assert!(b.thought.is_none_or(|(_, l)| l.is_finite() && l >= 0.0));
+                for e in ev {
+                    match e {
+                        BrainEvent::PlanStarted(id) => {
+                            kinds.insert(std::mem::discriminant(id));
+                            started.push((id.clone(), Priority::Ambient));
+                        }
+                        BrainEvent::PlanEnded(end) => {
+                            // 4. A plan only stops early when something higher cuts across it.
+                            match end.by {
+                                None => assert!(end.elapsed_ms + 0.5 >= end.min_ms, "{:?} ended at {} of {}", end.id, end.elapsed_ms, end.min_ms),
+                                Some(by) => {
+                                    assert!(by > end.priority || (by == end.priority && by >= Priority::Reactive), "{:?} was cut by {by:?}", end.id);
+                                    if end.elapsed_ms < end.min_ms {
+                                        cut_early += 1;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            });
+            // 2. At least six different things in a thousand seconds.
+            assert!(kinds.len() >= 6, "only {} kinds", kinds.len());
+            assert!(started.len() > 40, "{} plans", started.len());
+            // 3. Never the same thing twice running, unless it is news (those carry their own rest).
+            for pair in started.windows(2) {
+                let news = matches!(pair[1].0, ActionId::DeskCoWork | ActionId::Celebrate | ActionId::Fussed(_) | ActionId::Greet | ActionId::UndoSympathy | ActionId::Wake);
+                assert!(pair[0].0 != pair[1].0 || news, "twice running: {:?}", pair[0].0);
+            }
+            let _ = cut_early;
+        }
+    }
+
+    #[test]
+    fn left_alone_he_is_never_still_for_long_and_never_repeats() {
+        let mut rng = seeded(3);
+        let mut b = BrainState::new(14.0);
+        let mut seq: Vec<ActionId> = Vec::new();
+        run(&mut b, 600.0, &mut rng, |_, w| w.since_input_ms = 5000.0, |_, ev, _| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id) = e {
+                    seq.push(id.clone());
+                }
+            }
+        });
+        assert!(seq.len() > 25);
+        for pair in seq.windows(2) {
+            assert_ne!(pair[0], pair[1]);
+        }
+        let distinct: std::collections::HashSet<_> = seq.iter().map(std::mem::discriminant).collect();
+        assert!(distinct.len() >= 6, "{} kinds", distinct.len());
+    }
+
+    #[test]
+    fn while_you_draw_he_is_at_his_desk_within_ten_seconds_and_does_not_stay_there_for_good() {
+        for seed in [1, 2, 3, 4, 5, 6] {
+            let mut rng = seeded(seed);
+            let mut b = BrainState::new(11.0);
+            // Let him get on with his own day for a while, so he starts from anywhere (asleep, at the window, wherever).
+            run(&mut b, 15.0 + seed as f32 * 23.0, &mut rng, |_, w| w.since_input_ms = 5000.0 + seed as f64 * 70_000.0, |_, _, _| {});
+            let mut at_desk_by = None;
+            let mut away_from_desk = false;
+            let mut desk_x = None;
+            run(
+                &mut b,
+                120.0,
+                &mut rng,
+                |now, w| {
+                    // A stroke every couple of seconds, without a break.
+                    w.since_input_ms = 0.0;
+                    w.since_edit_ms = now % 2000.0;
+                    w.stroke_tempo = 4;
+                },
+                |b, _, now| {
+                    let here = b.current_id() == Some(&ActionId::DeskCoWork);
+                    if here && at_desk_by.is_none() {
+                        at_desk_by = Some(now);
+                        desk_x = Some(b.target_x());
+                    }
+                    if at_desk_by.is_some() && !here {
+                        away_from_desk = true;
+                    }
+                },
+            );
+            let t = at_desk_by.unwrap_or(f64::INFINITY);
+            assert!(t <= 10_000.0, "seed {seed}: reached the desk at {t} ms");
+            assert_eq!(desk_x, Some(Spot::Desk.x()));
+            assert!(away_from_desk, "seed {seed}: he never looked up from the desk in two minutes of drawing");
+            // And once you stop he carries on with his day.
+            let mut ids = BTreeSet::new();
+            run(&mut b, 120.0, &mut rng, |_, w| w.since_input_ms = 5000.0, |b, _, _| {
+                if let Some(id) = b.current_id() {
+                    ids.insert(id.clone());
+                }
+            });
+            assert!(ids.len() >= 3, "seed {seed}: {ids:?}");
+        }
+    }
+
+    #[test]
+    fn the_desk_is_left_alone_when_you_ask_him_to() {
+        let mut rng = seeded(9);
+        let mut b = BrainState::new(11.0);
+        let mut desk = 0;
+        run(&mut b, 120.0, &mut rng, |now, w| {
+            w.since_input_ms = 0.0;
+            w.since_edit_ms = now % 2000.0;
+            w.stroke_tempo = 4;
+            w.coworks = false;
+        }, |b, _, _| {
+            if b.current_id() == Some(&ActionId::DeskCoWork) {
+                desk += 1;
+            }
+        });
+        assert_eq!(desk, 0);
+    }
+
+    #[test]
+    fn a_long_quiet_puts_him_into_a_deep_sleep_and_you_coming_back_wakes_him_first() {
+        let mut rng = seeded(5);
+        let mut b = BrainState::new(15.0);
+        let took = sleep_deeply(&mut b, &mut rng);
+        assert!(took > 100.0, "not before a good while: {took}");
+        // He's in it now; you move the mouse.
+        let mut order: Vec<ActionId> = Vec::new();
+        run(&mut b, 8.0, &mut rng, |_, w| w.since_input_ms = 100.0, |_, ev, _| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id) = e {
+                    order.push(id.clone());
+                }
+            }
+        });
+        assert_eq!(order.first(), Some(&ActionId::Wake), "{order:?}");
+    }
+
+    #[test]
+    fn drawing_wakes_him_and_then_takes_him_to_his_desk() {
+        let mut rng = seeded(2);
+        let mut b = BrainState::new(15.0);
+        sleep_deeply(&mut b, &mut rng);
+        let mut order: Vec<ActionId> = Vec::new();
+        run(&mut b, 8.0, &mut rng, |now, w| {
+            w.since_input_ms = 0.0;
+            w.since_edit_ms = now % 1500.0;
+            w.stroke_tempo = 2;
+        }, |_, ev, _| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id) = e {
+                    order.push(id.clone());
+                }
+            }
+        });
+        assert_eq!(&order[..2], &[ActionId::Wake, ActionId::DeskCoWork], "{order:?}");
+    }
+
+    #[test]
+    fn a_scratch_is_answered_at_once_whatever_he_is_doing_and_only_once() {
+        let mut rng = seeded(8);
+        let mut b = BrainState::new(12.0);
+        run(&mut b, 30.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |_, _, _| {});
+        let mut answered = Vec::new();
+        run(&mut b, 12.0, &mut rng, |now, w| {
+            w.since_input_ms = 0.0;
+            // The scratch is news for four seconds, as it is in the house.
+            w.fuss = Some(FussSeen { kind: Fuss::Stroked, serial: 1, age_ms: now });
+        }, |_, ev, now| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id @ ActionId::Fussed(_)) = e {
+                    answered.push((id.clone(), now));
+                }
+            }
+        });
+        assert_eq!(answered.len(), 1, "{answered:?}");
+        assert!(answered[0].1 <= 200.0, "answered at {}", answered[0].1);
+        // A second one, a new serial, is answered again.
+        run(&mut b, 8.0, &mut rng, |now, w| w.fuss = Some(FussSeen { kind: Fuss::Fed, serial: 2, age_ms: now }), |_, ev, _| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id @ ActionId::Fussed(_)) = e {
+                    answered.push((id.clone(), 0.0));
+                }
+            }
+        });
+        assert_eq!(answered.len(), 2);
+        assert_eq!(answered[1].0, ActionId::Fussed(Fuss::Fed));
+    }
+
+    #[test]
+    fn a_save_is_cheered_once_even_in_the_middle_of_drawing() {
+        let mut rng = seeded(4);
+        let mut b = BrainState::new(12.0);
+        let mut cheers = 0;
+        run(&mut b, 40.0, &mut rng, |now, w| {
+            w.since_input_ms = 0.0;
+            w.since_edit_ms = now % 2000.0;
+            w.stroke_tempo = 3;
+            if now > 20_000.0 {
+                w.finished = Some((1, now - 20_000.0));
+            }
+        }, |_, ev, _| cheers += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::Celebrate))).count());
+        assert_eq!(cheers, 1);
+    }
+
+    #[test]
+    fn a_run_of_undos_gets_a_quiet_peek_and_then_he_leaves_it() {
+        let mut rng = seeded(6);
+        let mut b = BrainState::new(12.0);
+        let mut peeks = 0;
+        run(&mut b, 90.0, &mut rng, |_, w| {
+            w.since_input_ms = 0.0;
+            w.undo_struggling = true;
+        }, |_, ev, _| peeks += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::UndoSympathy))).count());
+        assert_eq!(peeks, 1, "once for the run, never nagging");
+    }
+
+    #[test]
+    fn something_new_in_his_room_is_looked_at_soon() {
+        let mut rng = seeded(12);
+        let mut b = BrainState::new(12.0);
+        run(&mut b, 20.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |_, _, _| {});
+        assert!(b.novel_ids.is_empty(), "what was already there is not new");
+        let mut looked = None;
+        run(&mut b, 60.0, &mut rng, |_, w| {
+            w.since_input_ms = 3000.0;
+            w.wall.push(RoomItem { id: "w3".into(), x: 0.14 });
+            w.wall.dedup_by(|a, b| a.id == b.id);
+        }, |_, ev, now| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(ActionId::LookAtFrame(id)) = e {
+                    if id == "w3" && looked.is_none() {
+                        looked = Some(now);
+                    }
+                }
+            }
+        });
+        assert!(looked.is_some_and(|t| t < 40_000.0), "{looked:?}");
+    }
+
+    #[test]
+    fn he_shows_a_thought_when_he_sets_off_and_it_fades_in_and_out() {
+        let mut rng = seeded(21);
+        let mut b = BrainState::new(12.0);
+        let mut shown = 0;
+        run(&mut b, 200.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |b, ev, _| {
+            shown += ev.iter().filter(|e| matches!(e, BrainEvent::ShowThought(_))).count();
+            if let Some((_, a)) = b.thought_shown() {
+                assert!((0.0..=1.0).contains(&a));
+            }
+        });
+        assert!(shown >= 8, "{shown}");
+        assert_eq!(thought_alpha(THOUGHT_MS), 0.0);
+        assert!(thought_alpha(THOUGHT_MS / 2.0) > 0.99);
+        assert!(thought_alpha(40.0) < 0.1);
+        assert!(thought_alpha(THOUGHT_MS - 125.0) > 0.4 && thought_alpha(THOUGHT_MS - 125.0) < 0.6);
+    }
+
+    #[test]
+    fn a_trick_is_asked_for_when_he_feels_like_showing_off_and_never_without_one_learned() {
+        let mut rng = seeded(31);
+        let mut b = BrainState::new(12.0);
+        let mut tricks = 0;
+        run(&mut b, 1000.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |_, ev, _| tricks += ev.iter().filter(|e| matches!(e, BrainEvent::StartTrick)).count());
+        assert!(tricks >= 2, "{tricks}");
+        let mut b = BrainState::new(12.0);
+        let mut none = 0;
+        run(&mut b, 600.0, &mut rng, |_, w| {
+            w.since_input_ms = 3000.0;
+            w.tricks_known = false;
+        }, |_, ev, _| none += ev.iter().filter(|e| matches!(e, BrainEvent::StartTrick)).count());
+        assert_eq!(none, 0);
+    }
+
+    #[test]
+    fn a_trick_he_has_just_done_is_not_done_again_at_once_and_what_he_was_in_the_middle_of_counts_as_done() {
+        let mut rng = seeded(31);
+        let mut b = BrainState::new(12.0);
+        let w = WorldSnapshot { since_input_ms: 3000.0, ..furnished() };
+        // Until he wants to show off.
+        let mut now = 0.0;
+        loop {
+            let ev = tick_brain(&mut b, DT, &w, &p(), &mut rng);
+            now += DT as f64;
+            assert!(now < 900_000.0, "he never showed off");
+            if ev.contains(&BrainEvent::StartTrick) {
+                break;
+            }
+        }
+        // The room runs the trick, then sits him down.
+        b.settle_at(Spot::Middle.x(), 3000.0);
+        assert!(b.history.back() == Some(&ActionId::ShowOff));
+        let mut again = 0;
+        for _ in 0..200 {
+            again += tick_brain(&mut b, DT, &w, &p(), &mut rng).iter().filter(|e| matches!(e, BrainEvent::StartTrick)).count();
+        }
+        assert_eq!(again, 0, "twenty seconds on he has not started another");
+    }
+
+    #[test]
+    fn nothing_is_owed_after_a_month_away() {
+        use crate::app::more6::pet::model::{apply, mood_now, DayCount, Mood, NowCtx, PetEvent, PetState};
+        // He is only ever ticked while someone can see him, and a gap is no more than a moment, so a month changes nothing at all.
+        let mut rng = seeded(1);
+        let mut b = BrainState::new(9.0);
+        run(&mut b, 120.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |_, _, _| {});
+        let before = b.drives;
+        let month_ms = 30.0 * 86_400.0 * 1000.0;
+        tick_brain(&mut b, month_ms as f32, &furnished(), &p(), &mut rng);
+        assert!(b.drives.is_sane());
+        let d = b.drives;
+        for dr in super::super::drives::DRIVES {
+            assert!((d.get(dr) - before.get(dr)).abs() < 0.2, "{dr:?} did not build up while you were away");
+        }
+        // Each day he starts afresh from the hour, and thirty of them leave him as sane as the first.
+        for day in 0..30 {
+            let mut b = BrainState::new((day * 7 % 24) as f32);
+            let mut rng = seeded(100 + day as u32);
+            run(&mut b, 300.0, &mut rng, busy_user, |b, _, _| assert!(b.drives.is_sane()));
+        }
+        // How close you are never goes down and nothing he feels is sad after thirty days.
+        let pet = PetState { closeness: 123.0, ..Default::default() };
+        let out = apply(&pet, &DayCount::default(), &PetEvent::Visited, 30.0 * 86_400_000.0, &jiff::tz::TimeZone::UTC);
+        assert!(out.pet.closeness >= 123.0);
+        let mood = mood_now(NowCtx { since_input: 0.0, since_edit: f64::INFINITY, playing: false, just_finished: false, just_fussed: false, days_away: 30.0 });
+        assert_eq!(mood, Mood::Excited);
+    }
+
+    #[test]
+    fn every_drive_looks_after_itself_and_none_sits_at_the_top() {
+        let mut rng = seeded(77);
+        let mut b = BrainState::new(10.0);
+        let mut pinned = [0usize; 6];
+        let mut n = 0usize;
+        run(&mut b, 1000.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |b, _, _| {
+            n += 1;
+            for (i, d) in super::super::drives::DRIVES.iter().enumerate() {
+                if b.drives.get(*d) >= 0.98 {
+                    pinned[i] += 1;
+                }
+            }
+        });
+        for (i, k) in pinned.iter().enumerate() {
+            assert!((*k as f32) < n as f32 * 0.1, "drive {i} was at the top {k} of {n} ticks");
+        }
+    }
+
+    #[test]
+    fn a_sleepy_hour_and_a_lively_one_choose_differently() {
+        let count = |hour: f32, id_is: fn(&ActionId) -> bool| {
+            let mut rng = seeded(5);
+            let mut b = BrainState::new(hour);
+            let mut n = 0;
+            run(&mut b, 1000.0, &mut rng, |_, w| {
+                w.since_input_ms = 20_000.0;
+                w.hour = hour;
+            }, |_, ev, _| {
+                n += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(id) if id_is(id))).count();
+            });
+            n
+        };
+        let sleeps = |id: &ActionId| id.is_sleep();
+        assert!(count(23.0, sleeps) >= count(9.0, sleeps));
+    }
+
+    #[test]
+    fn the_cheapest_places_to_look_are_cheap_to_ask_about() {
+        // He is asked at two looks a second when resting calmly, and a lot more only while he is setting off or a thought is coming or going.
+        let mut rng = seeded(40);
+        let mut b = BrainState::new(12.0);
+        let (mut fast, mut calm) = (0, 0);
+        run(&mut b, 300.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |b, _, _| if b.needs_fast() { fast += 1 } else { calm += 1 });
+        assert!(calm > fast, "{calm} calm against {fast} fast");
+    }
+
+    #[test]
+    fn what_he_plays_follows_where_he_is_in_it() {
+        let mut rng = seeded(50);
+        let mut b = BrainState::new(12.0);
+        b.settle_at(0.9, 100.0);
+        let w = WorldSnapshot { since_input_ms: 3000.0, ..furnished() };
+        let mut saw_hop = false;
+        let mut saw_perform = false;
+        for _ in 0..400 {
+            tick_brain(&mut b, DT, &w, &p(), &mut rng);
+            let beats = b.beats();
+            assert!(!beats.is_empty() && b.words().len() > 3);
+            match b.current.as_ref().map(|c| c.stage) {
+                Some(PlanStage::Approach) => {
+                    saw_hop = true;
+                    assert_eq!(beats[0], Beat::held("hop", TRAVEL_MS));
+                }
+                Some(PlanStage::Perform) => saw_perform = true,
+                _ => {}
+            }
+        }
+        assert!(saw_hop && saw_perform);
+    }
+}

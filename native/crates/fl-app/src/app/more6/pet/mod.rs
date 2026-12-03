@@ -4,18 +4,23 @@
 //! you, in crayon). Nothing here nags, and nothing here goes down. What he remembers is `model.rs`, kept in this computer's own file.
 
 pub mod away;
+pub mod brain;
 pub mod crayon;
+pub mod drives;
 #[cfg(test)]
 mod goldens;
 pub mod gifts;
 pub mod model;
+pub mod objects;
 pub mod panel;
+pub mod personality;
 pub mod house;
 pub mod made;
 pub mod potter;
 pub mod presence;
 pub mod room;
 pub mod signals;
+pub mod thought;
 pub mod tricks;
 
 use std::cell::{Cell, RefCell};
@@ -30,7 +35,7 @@ use serde_json::{json, Value};
 
 pub use self::panel::QuillPetPanel;
 
-use self::gifts::{LATELY_CHOICE, PRESENTS_CHOICE, YOURS_CHOICE};
+use self::gifts::{COWORK_CHOICE, LATELY_CHOICE, PRESENTS_CHOICE, YOURS_CHOICE};
 use self::made::{Made, MadePic};
 use self::model::*;
 use self::potter::Spot;
@@ -58,7 +63,7 @@ pub enum Tab {
 pub const TABS: [(Tab, &str); 3] = [(Tab::Room, "Room"), (Tab::Things, "His things"), (Tab::Presents, "Presents")];
 
 /// What a fuss was, so he answers in kind.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Fuss {
     Stroked,
     Given,
@@ -82,6 +87,8 @@ pub struct Shared {
     /// A command wants this frame given to him.
     pub give: Cell<bool>,
     pub pat: Cell<bool>,
+    /// A command wants him given the colour you are drawing with.
+    pub feed_now: Cell<bool>,
     /// What he's saying under him, in his voice.
     pub said: RefCell<String>,
     /// The last time anything changed in the drawing. None until something has.
@@ -92,6 +99,11 @@ pub struct Shared {
     pulse: RefCell<Option<CanvasPulse>>,
     /// Undos in the last few seconds: a run of them says it isn't going well.
     undo_burst: RefCell<UndoBurst>,
+    /// Strokes in the last few seconds, for how fast you are drawing.
+    strokes: RefCell<UndoBurst>,
+    /// Counted up each time you fuss him or save, so the brain answers each one once.
+    fuss_n: Cell<u64>,
+    finished_n: Cell<u64>,
     /// True once you have drawn in the document that is open. Opening a file or a template starts it at false, so only work you made counts.
     edited_by_you: Cell<bool>,
     /// What of yours is in his room: your drawings on his wall and your newest sprite on his floor (`made.rs`).
@@ -125,6 +137,8 @@ fn now_ms() -> f64 {
 impl Shared {
     pub fn new() -> Rc<Shared> {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() ^ (d.as_secs() as u32)).unwrap_or(7);
+        // `FRAMELING_PET_SEED` fixes his dice, so a clip can be taken again and show the same day.
+        let seed = std::env::var("FRAMELING_PET_SEED").ok().and_then(|v| v.parse::<u32>().ok()).unwrap_or(seed);
         Rc::new(Shared {
             pet: RefCell::new(read()),
             count: RefCell::default(),
@@ -136,11 +150,15 @@ impl Shared {
             trick_req: Cell::new(None),
             give: Cell::new(false),
             pat: Cell::new(false),
+            feed_now: Cell::new(false),
             said: RefCell::new(lines("pet.hello", &[]).into_iter().next().unwrap_or_default()),
             last_edit: Cell::new(None),
             finished_at: Cell::new(None),
             pulse: RefCell::new(None),
             undo_burst: RefCell::new(UndoBurst::default()),
+            strokes: RefCell::new(UndoBurst::default()),
+            fuss_n: Cell::new(0),
+            finished_n: Cell::new(0),
             edited_by_you: Cell::new(false),
             made: RefCell::new(made::load()),
             playing: Cell::new(false),
@@ -194,6 +212,7 @@ impl Shared {
 
     pub fn note_fuss(&self, f: Fuss) {
         self.fuss.set(Some((Instant::now(), f)));
+        self.fuss_n.set(self.fuss_n.get() + 1);
     }
 
     fn since_fuss(&self) -> f64 {
@@ -215,22 +234,39 @@ impl Shared {
         self.finished_at.get().map_or(f64::INFINITY, |t| t.elapsed().as_secs_f64() * 1000.0)
     }
 
-    /// The last thing that happened on the canvas, if anything has. Read by the brain in the next phase.
-    #[allow(dead_code)]
+    /// The last thing that happened on the canvas, if anything has.
     pub fn pulse(&self) -> Option<CanvasPulse> {
         self.pulse.borrow().clone()
     }
 
     /// Four or more Undos in the last eight seconds.
-    #[allow(dead_code)]
     pub fn undo_struggling(&self) -> bool {
         self.undo_burst.borrow_mut().struggling(now_ms())
     }
 
     /// True once you have drawn in the document that is open.
-    #[allow(dead_code)]
     pub fn edited_by_you(&self) -> bool {
         self.edited_by_you.get()
+    }
+
+    /// Strokes in the last eight seconds: how brisk your drawing is.
+    pub fn stroke_tempo(&self) -> u32 {
+        self.strokes.borrow_mut().count(now_ms()) as u32
+    }
+
+    /// The last scratch, colour or drawing you gave him, for the brain: what it was, which one it was, and how long ago.
+    pub fn fuss_seen(&self) -> Option<objects::FussSeen> {
+        self.fuss.get().map(|(t, kind)| objects::FussSeen { kind, serial: self.fuss_n.get(), age_ms: t.elapsed().as_secs_f64() * 1000.0 })
+    }
+
+    /// The last save or export, for the brain: which one it was, and how long ago.
+    pub fn finished_seen(&self) -> Option<(u64, f64)> {
+        self.finished_at.get().map(|t| (self.finished_n.get(), t.elapsed().as_secs_f64() * 1000.0))
+    }
+
+    /// Whether he keeps you company at his desk while you draw. On unless you've asked him to leave you to it.
+    pub fn coworks(&self) -> bool {
+        !self.choices.borrow().as_ref().is_some_and(|c| c.current_choice(gifts::COWORK_CHOICE).as_deref() == Some("quiet"))
     }
 
     /// What the canvas did this frame (`signals.rs`): he notices it, and tastes the colour you drew with. `layer_kind` is the kind of the
@@ -247,6 +283,8 @@ impl Shared {
             *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind, layer_kind: layer_kind.to_string() });
             if step.undid {
                 self.undo_burst.borrow_mut().note(now_ms());
+            } else {
+                self.strokes.borrow_mut().note(now_ms());
             }
             if step.drew {
                 self.tell(PetEvent::Drew);
@@ -266,6 +304,7 @@ impl Shared {
     /// A save worked: he's proud of you for a few seconds, and the picture goes in his room when it is yours. Returns true when it did.
     pub fn saved(&self, pic: Option<MadePic>, layer_kind: &str) -> bool {
         self.finished_at.set(Some(Instant::now()));
+        self.finished_n.set(self.finished_n.get() + 1);
         *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind: PulseKind::Save, layer_kind: layer_kind.to_string() });
         if self.edited_by_you.get() {
             self.tell(PetEvent::Finished);
@@ -282,6 +321,7 @@ impl Shared {
     /// An export worked: he's proud of you for a few seconds, the same as for a save.
     pub fn exported(&self, layer_kind: &str) {
         self.finished_at.set(Some(Instant::now()));
+        self.finished_n.set(self.finished_n.get() + 1);
         *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind: PulseKind::Export, layer_kind: layer_kind.to_string() });
         if self.edited_by_you.get() {
             self.tell(PetEvent::Finished);
@@ -507,8 +547,24 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
     );
     let (s, on) = (shared.clone(), show_quill.clone());
     table.register("quillPet.pat", Handler::new(move || s.pat.set(true)).enabled(move || on()));
+    let show_quill2 = show_quill.clone();
     let (s, on) = (shared.clone(), show_quill);
     table.register("quillPet.give", Handler::new(move || s.give.set(true)).enabled(move || on()));
+    let (s, on) = (shared.clone(), show_quill2);
+    table.register("quillPet.feed", Handler::new(move || s.feed_now.set(true)).enabled(move || on()));
+    let (s, ch, asks2) = (shared.clone(), choices.clone(), asks.clone());
+    table.register(
+        "quillPet.coWork",
+        Handler::new(move || {
+            let leaving = ch.current_choice(COWORK_CHOICE).as_deref() != Some("quiet");
+            ch.set_choice(COWORK_CHOICE, Some(if leaving { "quiet" } else { "join" }));
+            asks2.toast(if leaving { "Quill will leave you to it while you draw. He still has his own day." } else { "Quill will draw along with you at his desk." }, ToastOpts { duration_ms: Some(3000), ..Default::default() });
+            if !leaving {
+                s.tab.set(Tab::Room);
+                s.open_house.set(true);
+            }
+        }),
+    );
     let (s, ch, asks) = (shared.clone(), choices.clone(), asks.clone());
     table.register(
         "quillPet.yours",
@@ -600,6 +656,19 @@ pub fn frame(shared: &Rc<Shared>, store: &Rc<RefCell<Store>>, asks: &Queue, show
             None => {
                 asks.toast("Quill couldn't take that one just now. Please try again.", ToastOpts::default());
             }
+        }
+    }
+    if shared.feed_now.take() {
+        // The colour you are drawing with, handed over. He has most of them already, and says so rather than munching the same one twice.
+        let colour = store.try_borrow().map(|s| s.ui().color.clone()).unwrap_or_default();
+        let has = shared.pet.borrow().colours.iter().any(|c| c.eq_ignore_ascii_case(&colour));
+        if colour.is_empty() {
+        } else if has {
+            asks.toast("He already has this colour.", ToastOpts { duration_ms: Some(3000), ..Default::default() });
+        } else {
+            shared.feed(&colour);
+            shared.tab.set(Tab::Room);
+            shared.open_house.set(true);
         }
     }
     if show_quill && Instant::now() >= shared.next_look.get() {

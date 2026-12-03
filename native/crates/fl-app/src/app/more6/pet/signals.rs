@@ -8,7 +8,6 @@ use std::time::Instant;
 /// How long a run of Undos counts together, in milliseconds.
 pub const BURST_MS: f64 = 8000.0;
 /// This many Undos inside that time reads as a struggle: he keeps quiet and is gentle.
-#[allow(dead_code)]
 pub const BURST_AT: usize = 4;
 /// A change only earns closeness this often, so a stroke is worth the same as a sketch.
 pub const DREW_EVERY_MS: f64 = 2000.0;
@@ -47,15 +46,13 @@ impl UndoBurst {
         }
     }
 
-    /// How many Undos in the last [`BURST_MS`].
-    #[allow(dead_code)]
+    /// How many stamps in the last [`BURST_MS`].
     pub fn count(&mut self, now_ms: f64) -> usize {
         self.trim(now_ms);
         self.stamps.len()
     }
 
     /// Four or more in the window: it isn't going well, and he'd best be gentle.
-    #[allow(dead_code)]
     pub fn struggling(&mut self, now_ms: f64) -> bool {
         self.count(now_ms) >= BURST_AT
     }

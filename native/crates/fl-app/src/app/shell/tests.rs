@@ -568,7 +568,7 @@ fn prefs_round_trip_in_the_same_fields_as_the_electron_app() {
 #[test]
 fn the_registry_loads_what_the_electron_app_registers() {
     let reg = data::load_registry();
-    assert_eq!(reg.all_commands().len(), 1020);
+    assert_eq!(reg.all_commands().len(), 1021);
     assert_eq!(reg.all_help().len(), 321);
     assert_eq!(reg.all_panels().len(), 31);
     assert_eq!(reg.all_tools().len(), 58);

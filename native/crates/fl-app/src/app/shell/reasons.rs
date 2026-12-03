@@ -149,6 +149,7 @@ const CONSTANT: &[(&str, &str)] = &[
     ("quests.resume", "Pause a quest first."),
     ("quests.stop", "Start a quest first."),
     ("quests.tuckCard", "Start a quest first."),
+    ("quillPet.feed", "Turn on Show Quill in Preferences first."),
     ("quillPet.give", "Turn on Show Quill in Preferences first."),
     ("quillPet.pat", "Turn on Show Quill in Preferences first."),
     ("reference.fill", "Add a reference picture first."),
