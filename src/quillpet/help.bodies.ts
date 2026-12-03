@@ -6,7 +6,7 @@ export const bodies: Record<string, string> = {
 
 **Room** is where he lives:
 - **Him.** Click him for a scratch. He likes it, and the two of you get a touch closer. The line under him says what he's up to: he draws along while you draw, [dozes off](help:quill-naps) when it's quiet, and is proud when you finish something. In between he potters round his room. He only does it while you can see him, and with **Reduce motion** on he sits still.
-- **His pencils.** The quills on his back take the colours you draw with, newest last. Press **Give him this colour** to hand him the one you're on. He keeps the last five.
+- **His pencils.** The quills on his back take the colours you draw with, newest last. Press **Give him this colour** (or **View > Quill's house > Give Quill this colour**, or find it in the palette) to hand him the one you're on. He keeps the last five.
 - **Your work.** The room fills up with what you have made: your newest drawings hang on his wall and your newest sprite is a [toy on his floor](help:quill-yours) that he plays with. Press either for a word from him.
 - **How well you know each other.** The bar fills as you two spend time making things, and it only ever goes up. **Just met**, then **Friends**, **Good friends**, **Best friends**, and **Inseparable** if you stick at it.
 - **Lessons with Quill.** **Open Quests** takes you to the [Quests](help:quests) panel, which keeps its own tab because the list is long.

@@ -177,9 +177,6 @@ pub fn pick(have: &[Trick], last: Option<Trick>, rng: &mut dyn FnMut() -> f64) -
     Some(pool[((rng() * pool.len() as f64) as usize).min(pool.len() - 1)])
 }
 
-/// How likely he is to do one by himself when a moment of pottering is over.
-pub const OF_HIS_OWN: f64 = 0.16;
-
 /// A trick under way.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Run {

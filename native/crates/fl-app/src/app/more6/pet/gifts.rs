@@ -17,6 +17,8 @@ pub const PRESENTS_CHOICE: &str = "quill.presents";
 pub const LATELY_CHOICE: &str = "quill.lately";
 /// Whether his room shows what you have made.
 pub const YOURS_CHOICE: &str = "quill.yours";
+/// Whether he keeps you company at his desk while you draw.
+pub const COWORK_CHOICE: &str = "quill.cowork";
 
 /// How long after your last mark counts as a quiet moment. He will not interrupt a drawing.
 pub const QUIET: f64 = 12_000.0;

@@ -208,7 +208,7 @@ export const SUBMENUS: Record<string, SubmenuDef> = {
   },
   quill: {
     label: "Quill's house",
-    items: ['quillPet.open', '-', 'quillPet.things', 'quillPet.presents', 'quillPet.lately', '-', 'quillPet.give', 'quillPet.pat', 'quillPet.yours'],
+    items: ['quillPet.open', '-', 'quillPet.things', 'quillPet.presents', 'quillPet.lately', '-', 'quillPet.give', 'quillPet.feed', 'quillPet.pat', 'quillPet.yours'],
   },
   notes: {
     label: 'Notes',

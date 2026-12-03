@@ -355,7 +355,7 @@ export const FEATURE_STATES: FeatureState[] = [
     about: 'Quill is switched off in Preferences, so there is no hedgehog to fuss over.',
     desktop: false,
     set: () => setPrefs({ showQuill: false }),
-    proves: { on: [], grey: ['quillPet.pat', 'quillPet.give'] },
+    proves: { on: [], grey: ['quillPet.pat', 'quillPet.give', 'quillPet.feed'] },
   },
   {
     id: 'tile-picked',

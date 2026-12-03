@@ -100,7 +100,7 @@ export const BIG_MENUS: Record<string, number> = {
   // Ten more for the pixel view things that were in the Pixel menu, which is gone: the Zoom to a pixel size submenu (6), the Slices submenu (2, its panel is already in View > Panels) and the Preview's play and size controls (2, in More view tools). They are about looking at the canvas, so View is where they belong, and it is the price of removing a whole menu.
   // 16 November 2026, view-ledger: 201 down to 157. Entries a control on screen already does (the snapping ticks, the tool builder's rows, the grid and perspective settings, the Notes panel and Marks options, a panel's right-click menu) left the menu and stayed in the palette (src/ui/paletteFirst.ts), and Reset layout joined Reset panels to defaults. See ledger-history.ts for each step.
   // Then one back for the show-and-hide of the Repeat section of Properties; Repeat's own commands are in the Edit menu, which had room.
-  View: 158,
+  View: 159,
   // The bar was split into Tools (id Draw), Layers (Layers and artboards), Animation, Rigging (id Extras) and Effects. Counts before -> after: Draw 146 -> 175, Layers (new) 65, Animate 120 -> 121, Extras 101 -> 51, Effects (new) 22, Pixel 88 -> gone. In all, 335 under the old Draw, Pixel and Extras became 313 under Tools, Layers, Rigging and Effects (a command that was in two of them is now counted once).
   // Draw is over the cap because it took in the Pixel menu's drawing things: the soft paint, chalk and charcoal submenu (30 commands), the palette submenu (12), and the pixel brush, gradient and text settings. The layer commands left it for Layers, which is why it is not higher. The soft paint family is the next thing to move out if Tools needs to shrink.
   // 175 down to 146 when the soft paint family (30) got a Soft paint menu of its own. Draw is under its cap again.
@@ -196,6 +196,6 @@ export const STILL_LOAD = {
   // pair (Chalk on paper and Chalk, Pixel stars and Stars, and so on) are one brush now, so their commands are gone, and
   // Show what this layer cannot draw of the brush is one new menu entry (greyed until a brush is picked, so no palette
   // change). Nothing to do with animation, so the gap is unchanged.
-  still: { palette: 581, menu: 713, animateMenu: 8 },
-  animated: { palette: 622, menu: 839, animateMenu: 123 },
+  still: { palette: 582, menu: 714, animateMenu: 8 },
+  animated: { palette: 623, menu: 840, animateMenu: 123 },
 };

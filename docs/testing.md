@@ -2199,3 +2199,16 @@ A bare Xvfb has no window manager, so the window is never given the X input focu
 arrive as nothing at all. A window manager does this for a person; the script does it with `xdotool windowfocus --sync` (and checks first that
 Ctrl+K does nothing without it). Any harness that sends keys to the native app has to do the same. `FRAMELING_AUDIT_EDIT=1` prints which Edit menu
 and global commands have a handler yet (`app/edit/audit.rs`).
+
+## Native Quill's own mind: native/scripts/quill-ai-1-shots.sh
+
+Records Quill's house in the native app on a hidden display, the same timeline for any build, so before and after can sit side by side.
+`own` leaves him alone for a couple of minutes (he picks a look out of the window, his desk, a snack, a nap, a go with the sprite on his floor);
+`draw` is a quiet stretch, then strokes without a break, then a long pause. `FRAMELING_PET_SEED=<n>` fixes his dice so the same day can be taken
+again, and `FRAMELING_PET_TRACE=1` prints what he sets off to do, and when, so a clip can be cut to the stretch that shows it. The first-mark hint
+is switched off (it calls him out of the house while it is up). His brain itself (drives, offers, plans, the ten-thousand-tick run) is in
+`native/crates/fl-app/src/app/more6/pet/brain.rs` and needs no window.
+
+```bash
+BIN=<built frameling> native/scripts/quill-ai-1-shots.sh <dark|light> <outDir> <own|draw> [seed]   # NAME=<file name> CUT=<seconds> SECS=<seconds>
+```

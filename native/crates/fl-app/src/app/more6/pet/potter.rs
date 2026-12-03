@@ -5,6 +5,9 @@
 //! you're away, because the clock that moves him on only runs while the panel is on screen. And it must not read as a loop: no repeats back
 //! to back, whatever he did lately is less likely, where he goes and for how long both vary, and a few doings have more than one way.
 
+// The brain (`brain.rs`) decides what he does now. This is today's dice roll, kept as it was because the goldens hold it to the original.
+#![allow(dead_code)]
+
 use crate::app::mascot::timing::Beat;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
