@@ -331,7 +331,7 @@ pub fn button(ui: &mut Ui, cx: &mut Cx, id: Id, r: Rect, b: &Btn, enabled: bool)
 pub struct RowText<'a> {
     pub label: &'a str,
     pub hint: Option<&'a str>,
-    /// A short friendly note for a row whose feature is not in the native app yet.
+    /// A short friendly note under a row that needs one.
     pub note: Option<&'a str>,
     /// For the odd row that is shaped differently (the Themes page's mode bar).
     pub shape: RowShape,

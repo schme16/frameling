@@ -1,0 +1,1 @@
+Right-click a drawing in the timeline: in-betweens, symbol from the animation and the six one-click motions were greyed, and now work. (dark theme)

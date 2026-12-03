@@ -56,11 +56,13 @@ pub struct Hub {
     pub wants: RefCell<Wants>,
     /// Commands a menu item asked for.
     commands: RefCell<Vec<String>>,
+    /// Panels a menu item wants brought forward.
+    shows: RefCell<Vec<String>>,
 }
 
 impl Hub {
     pub fn new(choices: Choices, asks: Queue) -> Rc<Hub> {
-        Rc::new(Hub { choices, asks, pending: RefCell::new(Vec::new()), clip: RefCell::new(None), solo: RefCell::new(SoloMemory::default()), wants: RefCell::new(Wants::default()), commands: RefCell::new(Vec::new()) })
+        Rc::new(Hub { choices, asks, pending: RefCell::new(Vec::new()), clip: RefCell::new(None), solo: RefCell::new(SoloMemory::default()), wants: RefCell::new(Wants::default()), commands: RefCell::new(Vec::new()), shows: RefCell::new(Vec::new()) })
     }
 
     /// The behaviours the edit code reads, from the remembered answers as they are now.
@@ -100,6 +102,16 @@ impl Hub {
     /// Runs a command by its id, the way a key or the palette would (it runs between frames).
     pub fn run_command(&self, id: &str) {
         self.commands.borrow_mut().push(id.to_string());
+    }
+
+    /// Asks for a panel to be brought forward (the host does it between frames).
+    pub fn show_panel(&self, id: &str) {
+        self.shows.borrow_mut().push(id.to_string());
+    }
+
+    /// The panels asked for since last time.
+    pub fn take_shows(&self) -> Vec<String> {
+        std::mem::take(&mut *self.shows.borrow_mut())
     }
 
     /// The command ids asked for since last time (the host hands them to the shell).

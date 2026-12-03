@@ -4,7 +4,7 @@
 //!
 //! Effects are SVG filters (`fx.rs`): Soften, Glow, Shadow, Colour adjust and Outline; the rest have no SVG equivalent and are left out, said
 //! in the notes. A symbol whose layers have blend modes, effects, clipping or masks is composed inside its own group (`compose_symbol`), as today's
-//! is. Left for a later version, and said in the notes that come back: bent (skinned) drawings.
+//! is. A drawing bent by bones is written as one small group for each triangle of its mesh (`mesh_svg`).
 
 mod fx;
 mod particles;

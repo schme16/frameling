@@ -100,6 +100,7 @@ cd native
 cargo test                      # everything, including the goldens
 cargo run -p fl-app             # the app (the shell for now: menus, palette, keys, themes)
 scripts/keys-test.sh            # types keys with xdotool on a hidden display and checks the commands that ran (Undo, Redo, Delete, copy and paste, nudge, the menu and the palette)
+scripts/command-coverage.sh     # after a release build: fails if a command has no handler or a panel is only a stand-in (bar camera and library, which have tasks). The words side is crates/fl-app/tests/not_yet.rs: no "not in the native app yet" text, bar an allow-list that can only shrink
 scripts/capture.sh steps.sh     # screenshots of the app on a hidden X display (see the script's header); FRAMELING_SHELL_DEMO=all makes every command run, for pictures
 cargo run -p fl-app -- drawing.frameling   # the app: the canvas, with a drawing open (Ctrl+O opens one)
 # for a picture of the window, inside xvfb and never on the desktop:

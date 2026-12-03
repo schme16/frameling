@@ -1,5 +1,4 @@
-//! Preferences > General (`GeneralPage` in `PrefsModal.tsx`): every row it has, in its order, with the words it has. A row whose
-//! feature is not in the native app yet is greyed with a short note. Each row says how to read its control from the preferences
+//! Preferences > General (`GeneralPage` in `PrefsModal.tsx`): every row it has, in its order, with the words it has. Each row says how to read its control from the preferences
 //! and how to write a change back, so a page is a table and the same table serves the tests.
 
 use crate::app::shell::prefs::{ModePref, Prefs};

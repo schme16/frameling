@@ -8,7 +8,7 @@
 //! - `choices.rs`: the remembered answers (ask once, then remember), kept in their own file beside the preferences.
 //! - `window.rs`: the window itself (`PrefsModal.tsx`), with `widgets.rs` (rows, switches, segmented buttons, sliders: `Row`,
 //!   `Switch`, `Segmented`, `PrefTitle`), `search_box.rs` (`PrefsSearchBox.tsx`), and a file a page: `general.rs`, `themes.rs`,
-//!   `behaviour.rs`, `keyboard.rs`, `later.rs` (the pages whose features are not in the native app yet, shown greyed).
+//!   `behaviour.rs`, `keyboard.rs`, `later.rs` (the Streaming page when the streaming parts did not start, shown greyed).
 //! - `canvas_link.rs`: the canvas's own settings (wheel, Ctrl, zoom speed, Space tap), read from the remembered answers.
 //!
 //! Each page is checked against what today's TypeScript says (`goldens/prefs`, written by `test/native/prefs.gen.test.ts`).

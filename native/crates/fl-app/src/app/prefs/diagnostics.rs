@@ -1,5 +1,4 @@
-//! Preferences > Diagnostics: the rows that work now (looking for new versions, and telling the makers), beside the rows whose parts are
-//! not in the native app yet (the plugin meter and the pen check), which stay greyed with their words.
+//! Preferences > Diagnostics: looking for new versions, telling the makers, the plugin meter and the pen check.
 
 use super::general::PageOut;
 use super::index::{Kind, tables};
@@ -69,9 +68,7 @@ pub fn show(pc: &mut PageCx, p: &mut Prefs, choices: &fl_doc::choices::Choices) 
                     crate::app::more6::pen_check::CHECK_REQUESTED.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
             }
-            _ => {
-                pc.row(&r.id, &r.label, r.hint.as_deref(), Some(Control::Switch { on: false }), Some("Not in the native app yet."));
-            }
+            _ => {}
         }
     }
     out

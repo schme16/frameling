@@ -1,6 +1,6 @@
 //! The New drawing screen (`Welcome.tsx`): the start screen with its cards (Doodle, Square, Pixel art, Custom), the form for your
 //! own size, Pick up where you left off, the recovery card and the examples. The same sheet is the Welcome screen on a start and
-//! after Close drawing. Without Quill (he is not in the native app yet) it reads as today's does with him turned off.
+//! after Close drawing. With Quill turned off it reads as today's does.
 
 use super::ctl::Found;
 use super::new_doc::{self, CustomSpec, PRESETS, Preset, clean_dpi};

@@ -1,6 +1,5 @@
 //! The menus the frames area pops up on a right-click (`celMenu`, `keyMenu`, `clipMenu` and the marker and ruler menus in
-//! `Grid.tsx`), with today's items and words. What the native app cannot do yet (making in-betweens, symbols and one-click motions
-//! need the symbols part) is shown greyed with the reason, not left out.
+//! `Grid.tsx`), with today's items and words. An item that cannot work here is greyed with the reason, not left out.
 
 use std::rc::Rc;
 
@@ -10,6 +9,7 @@ use fl_doc::jv::{f, has, list, s, s_or_empty};
 use fl_doc::shared_drawings::places_of;
 use fl_doc::store::{LightTable, Store};
 use fl_doc::tl::edit::{Clash, Repeat};
+use fl_doc::tl::motions::MOTION_IDS;
 use fl_doc::tl::ops::{cut_refs, KeysOutcome};
 use fl_doc::tl::{clip_direction_word, clean_repeat_count, id_of};
 use serde_json::Value;
@@ -21,8 +21,7 @@ use super::edit::Hub;
 use super::geometry::hold_words;
 use super::state::{EditKind, Editing};
 
-/// Why the things that need the symbols part are greyed.
-pub const NOT_YET: &str = "Not in the native app yet";
+const NOT_DRAWN: &str = "This layer holds no drawings to move";
 const NO_DRAWING: &str = "There is no drawing on this frame";
 
 /// The shortcut shown beside an item, as today's menus show it (the keys the command has by default).
@@ -139,15 +138,42 @@ pub fn cel_entries(store: &Store, hub: &Hub, layer_id: &str, frame: f64) -> Vec<
         None => greyed(label, Some("F2"), NO_DRAWING),
     });
     out.push(Entry::Sep);
-    if cel.is_some_and(|c| fl_doc::jv::truthy(c.get("tween"))) {
-        out.push(greyed("Remove in-betweens", None, NOT_YET));
+    let tweened = cel.is_some_and(|c| fl_doc::jv::truthy(c.get("tween")));
+    let (l, fr) = (lid.clone(), frame);
+    if tweened {
+        out.push(item("Remove in-betweens", move |st, h| {
+            if let Err(why) = h.run(st, |o| o.remove_tween(Some(&l), Some(fr))) {
+                h.warn(&why);
+            }
+        }));
+    } else if none {
+        out.push(greyed("Make in-betweens (tween)", Some("Mod+Shift+T"), NO_DRAWING));
+    } else if !drawable {
+        out.push(greyed("Make in-betweens (tween)", Some("Mod+Shift+T"), NOT_DRAWN));
     } else {
-        out.push(greyed("Make in-betweens (tween)", Some("Mod+Shift+T"), NOT_YET));
+        out.push(hinted("Make in-betweens (tween)", "Mod+Shift+T", move |st, h| super::edit::anywhere::make_tween_asking(st, h, Some(&l), Some(fr))));
     }
-    out.push(greyed("Make a symbol from the whole animation", Some("Shift+F8"), NOT_YET));
+    let l = lid.clone();
+    out.push(if !drawable || list(layer, "cels").is_empty() {
+        greyed("Make a symbol from the whole animation", Some("Shift+F8"), NOT_DRAWN)
+    } else {
+        hinted("Make a symbol from the whole animation", "Shift+F8", move |st, h| {
+            super::edit::symbols::make_frames(st, h, Some(&l), &[]);
+        })
+    });
     out.push(Entry::Heading("One-click motions".into()));
-    for m in ["Bounce", "Wobble", "Float", "Pop in", "Shake", "Fade in"] {
-        out.push(greyed(&format!("Make it {}", m.to_lowercase()), None, NOT_YET));
+    for m in MOTION_IDS {
+        let label = format!("Make it {}", m.label().to_lowercase());
+        let id = format!("motion.{}", m.id());
+        out.push(if none {
+            greyed(&label, None, NO_DRAWING)
+        } else if !drawable {
+            greyed(&label, None, NOT_DRAWN)
+        } else if tweened {
+            greyed(&label, None, "This drawing already has in-betweens. Take them off first.")
+        } else {
+            Entry::Item(Item::command(label, &id, None))
+        });
     }
     out.push(Entry::Sep);
     for n in 1..=4u32 {
@@ -476,5 +502,41 @@ mod tests {
         assert_eq!(clip_plays(&json!({})), 1.0);
         assert_eq!(clip_plays(&json!({ "repeat": 4 })), 4.0);
         assert_eq!(clip_plays(&json!({ "repeat": 0 })), 1.0);
+    }
+
+    #[test]
+    fn a_drawings_menu_has_in_betweens_symbols_and_motions_that_work() {
+        use crate::app::ask::Queue;
+        use fl_doc::choices::Choices;
+        use fl_doc::owners::Owners;
+        let doc = super::super::testutil::doc("tweens");
+        let layer = list(&doc, "layers").iter().find(|l| s(l, "kind") == Some("vector") && !list(l, "cels").is_empty()).expect("a drawn layer").clone();
+        let (lid, cel) = (s_or_empty(&layer, "id").to_string(), &list(&layer, "cels")[0]);
+        let frame = f(cel, "start");
+        let tweened = fl_doc::jv::truthy(cel.get("tween"));
+        let store = Store::new(doc.clone());
+        let hub = Hub::new(Choices::new(Owners::new(), None), Queue::new(false));
+        let menu = cel_entries(&store, &hub, &lid, frame);
+        let find = |label: &str| menu.iter().find_map(|e| match e { Entry::Item(i) if i.label == label => Some(i.clone()), _ => None });
+        // Nothing waits on a part that is not here: a greyed row says what to do, never that the app lacks it.
+        for e in &menu {
+            if let Entry::Item(i) = e {
+                assert!(!i.why.as_deref().unwrap_or("").contains("native"), "{}: {:?}", i.label, i.why);
+            }
+        }
+        if tweened {
+            assert!(find("Remove in-betweens").is_some_and(|i| i.enabled));
+        } else {
+            assert!(find("Make in-betweens (tween)").is_some_and(|i| i.enabled));
+        }
+        assert!(find("Make a symbol from the whole animation").is_some_and(|i| i.enabled));
+        for m in ["bounce", "wobble", "float", "pop in", "shake", "fade in"] {
+            let i = find(&format!("Make it {m}")).unwrap_or_else(|| panic!("no Make it {m}"));
+            assert_eq!(i.enabled, !tweened, "{m}");
+        }
+        // Making a symbol of the animation is one undo step.
+        let mut store = Store::new(doc);
+        (find("Make a symbol from the whole animation").unwrap().run.unwrap())(&mut store, &hub);
+        assert!(store.undo_label().is_some());
     }
 }
