@@ -135,6 +135,8 @@ export class DabStroke {
   private readonly grainScale: number;
   /** A smooth paper arrives already scaled, this many pixels across (0 when the loop scales a plain tile itself). */
   private readonly grainSide: number;
+  /** A fine paper: the page pixel averages the cut over a 2 by 2 patch of a tile built at twice the scale. */
+  private readonly grainFine: boolean;
   private readonly placeStride: number;
   private readonly grainMoving: boolean;
   private readonly grainThin: boolean;
@@ -209,6 +211,7 @@ export class DabStroke {
     this.grainTile = g && g.depth > 0 ? grainTile(g, p.sheet, p.brush.aliased) : null;
     const smooth = !!g && grainIsSmooth(g, p.brush.aliased);
     this.grainSide = smooth && this.grainTile ? tileSide(this.grainTile) : 0;
+    this.grainFine = smooth && !!g?.fine && !g.place && !g.rise;
     this.grainDepth = g?.depth ?? 0;
     this.grainScale = smooth ? 1 : g?.scale ?? 1;
     this.place = g?.place && g.picture && this.grainTile ? g.place : null;
@@ -365,6 +368,7 @@ export class DabStroke {
     const grain = this.grainTile;
     const gs = this.grainScale;
     const gside = this.grainSide;
+    const fine = this.grainFine;
     const depth = this.grainDepth;
     const thin = this.grainThin;
     const rise = this.grainRise;
@@ -414,6 +418,7 @@ export class DabStroke {
         let ceiling = dabCap;
         if (grain !== null) {
           let height: number;
+          let fineAdd = -1;
           if (pmip !== null) {
             const ax = x + 0.5 - d.x;
             const fx = (ax * pc + dy * ps) * pk + pox;
@@ -439,11 +444,21 @@ export class DabStroke {
             height = grain[(((sy + goy) & (TILE - 1)) * TILE) + ((sx + gox) & (TILE - 1))] / 255;
           } else {
             // A smooth paper, already scaled: a square `gside` across, any size, so it wraps with a remainder.
-            let sx = (x + gox) % gside;
+            let sx = ((fine ? 2 * x : x) + gox) % gside;
             if (sx < 0) sx += gside;
-            let sy = (y + goy) % gside;
+            let sy = ((fine ? 2 * y : y) + goy) % gside;
             if (sy < 0) sy += gside;
             height = grain[sy * gside + sx] / 255;
+            if (fine) {
+              // The other three of the 2 by 2 patch, each cut on its own, then averaged.
+              const sx1 = sx + 1 === gside ? 0 : sx + 1;
+              const sy1 = sy + 1 === gside ? 0 : sy + 1;
+              const h1 = grain[sy * gside + sx1] / 255;
+              const h2 = grain[sy1 * gside + sx] / 255;
+              const h3 = grain[sy1 * gside + sx1] / 255;
+              fineAdd = (grainCut(add, height, depth) + grainCut(add, h1, depth) + grainCut(add, h2, depth) + grainCut(add, h3, depth)) / 4;
+              height = (height + h1 + h2 + h3) / 4;
+            }
           }
           if (rise !== null) {
             // A blend by number works on the tip's own shape (`c`) before the dab's flow takes its share.
@@ -457,7 +472,7 @@ export class DabStroke {
             if (add <= 0) continue;
             if (!this.grainMoving) ceiling = dabCap * (1 - hold * (1 - height));
           } else {
-            add = grainCut(add, height, depth);
+            add = fineAdd >= 0 ? fineAdd : grainCut(add, height, depth);
             if (add <= 0) continue;
             if (!this.grainMoving) ceiling = dabCap * (1 - hold * (1 - height));
           }

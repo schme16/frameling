@@ -188,13 +188,15 @@ const BLANK_GRAIN = /blank/i;
  * names it and draws a smooth line, but that is its grain being stamped (movement 0.04), where every dab finds new
  * paper and they fill each other in. Dry Ink 1 names the same paper, rolling, and its stroke is rough all through.
  */
-const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string }[] = [
-  // Charcoal is held to the 6B Pencil on the exact stroke: its middle is 97% covered with a few pin holes, so it takes 0.75 of the depth
+const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string; fine?: boolean }[] = [
+  // Charcoal is held to the 6B Pencil on the exact stroke: its middle is 97% covered with a few pin holes, so it takes 0.7 of the depth
   // (1 left it 20% open), drawn at the finest size a smooth paper goes (0.25), as the grain in Procreate's picture is finer than a pixel or two.
+  // `fine` makes each pixel read a 2 by 2 patch of that paper and average it: Procreate's picture is a canvas shrunk by a third, so its
+  // dust is soft grey where one reading per pixel gave black and white dither (6B Pencil's detail was 2.1 times Procreate's, now 1.0).
   // Papers drawn here (standInGrit.ts), each matched by eye to Procreate's picture of a stroke made with it, so they
   // come before the general words below. Charcoal is the 6B Pencil's paper, Splatters the Dry Inks', Pastel Paper the
   // Background brush's.
-  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.05, scale: 0.25, grit: true, share: 0.75, what: 'a gritty paper drawn to look like charcoal paper' },
+  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.15, scale: 0.25, grit: true, share: 0.7, what: 'a gritty paper drawn to look like charcoal paper', fine: true },
   { words: /splatter/i, paper: 'fine', crisp: true, make: splatterPaper, hold: 0.05, grit: true, share: 0.98, what: 'a speckled paper' },
   { words: /pastel/i, paper: 'laid', make: pastelPaper, fibre: true, grit: false, share: 1, what: 'a fine toothed paper drawn to look like pastel paper' },
   // Canvas, drawn with threads 8 pixels apart and blown up a quarter: in Procreate's picture of Simple Oil Blender (the one
@@ -411,6 +413,21 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 const pct = (v: number): string => `${Math.round(v * 100)}%`;
 
+/** The wet mix settings besides Dilution that a brush sets, named as the Handbook names them, with their amounts. */
+function wetMixOthers(s: Settings): string[] {
+  const out: string[] = [];
+  const add = (label: string, v: number | null, minAbs = 0.01): void => {
+    if (v !== null && Math.abs(v) > minAbs) out.push(`${label} ${pct(v)}`);
+  };
+  add('Charge', s.num('dynamicsLoad', 0));
+  add('Attack', s.num('dynamicsPressureMix', 0));
+  // Older files keep the Pull under the smudge's name.
+  add('Pull', s.has('dynamicsWetAccumulation') ? s.num('dynamicsWetAccumulation', 0) : s.num('dynamicsSmudgeAccumulation', 0));
+  add('Grade', s.num('dynamicsMixSoftening', 0));
+  add('Wetness Jitter', s.num('dynamicsWetnessJitter', 0));
+  return out;
+}
+
 /**
  * Procreate's brush blend mode numbers. Two published readings of Procreate's own files agree on this table (the decoder
  * that matched each setting to the app's screen, and notes made by taking the app apart), checked by us only for what it
@@ -509,6 +526,8 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // A soft round tip with no paper (Procreate's Soft and Ultra-Soft presets): it builds up by its own falloff, a dab at a time.
   let softRound = false;
   let pictureStamp = false;
+  // A tip of bristle streaks keeps them lying along the line: no random turn of the tip.
+  let tipStreaks = false;
   if (pics.shape) {
     const t = shapeTip(pics.shape, inverted, budget);
     if (t.solid) {
@@ -546,6 +565,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     raw.picture = tip.stamp;
     if (made.sharp) raw.sharp = true;
     tipGrow = made.grow ?? 1;
+    tipStreaks = !!made.streaks;
     pictureStamp = true;
     share = clamp(tip.size / Math.max(made.w, made.h), 0.02, 1);
     changed.push(`Its tip is one of Procreate's own built in shapes ("${named}"), which is not in the file, so ${made.what} of Frameling's own stood in for it.`);
@@ -696,7 +716,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // so: Cat Thorne's sequins lie at a different angle in every stamp, and Graphite ink, whose tip is a page of little
   // scratches, draws a cloud of specks rather than rows of combed scratches. A brush that leaves scatter alone (Plain
   // Stitch) keeps its stitches lined up along the line.
-  const turn = s.bool('shapeRandomise') ? 1 : clamp(s.num('shapeScatter', 0), 0, 1);
+  const turn = tipStreaks ? 0 : s.bool('shapeRandomise') ? 1 : clamp(s.num('shapeScatter', 0), 0, 1);
   if (turn > 0.01) raw.angleJitter = turn;
   // ---- taper: the line thinning to a point at each end. Procreate keeps one for a pen and one for a finger; its own
   // pictures are drawn with the pen's (Ink Bleed 1 and its copy differ only there, and their pictures differ).
@@ -914,6 +934,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
         // may say what size it should be drawn at, a fraction of a pixel included.
         scale: stand.scale ?? 1,
         ...(stand.scale ? { smooth: true } : {}),
+        ...(stand.fine ? { fine: true } : {}),
         moving: s.num('textureMovement', 1) < 0.5,
         ...(stand.thin ?? !stand.grit ? { thin: true } : { hold: stand.hold ?? GRIT_HOLD }),
       };
@@ -928,6 +949,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   if (mix > 0.01) {
     raw.wet = clamp(mix, 0, 1);
     changed.push("Its wet mix came as Frameling's wet setting at the same amount. How the two compare has not been checked.");
+    // The other wet mix settings do nothing without Dilution (the Handbook, and the other importers that read these files), so they are only
+    // spoken of for a brush that has some. Procreate's pictures are drawn on a blank page, so none of them shows what these settings do.
+    const others = wetMixOthers(s);
+    if (others.length) dropped.push(`Its other wet mix settings (${others.join(', ')}) are not used: Procreate's own pictures are drawn on a blank page, so they never show what these do to paint that is already down.`);
   }
   if (pics.sub) {
     const dual = laidFromSub(s, pics, share, raw.scatter as number, budget);

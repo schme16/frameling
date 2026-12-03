@@ -509,7 +509,15 @@ describe('settings, built to the layout', () => {
     const brick = one(brush({ bundledShapePath: 'Brush-Pocket-Brick.png', bundledGrainPath: 'Brush-Artery-Charcoal-Corse.jpg' }, {}, false));
     expect(brick.dab.tip).toBe('picture');
     expect(brick.changed.join(' ')).toMatch(/Brush-Pocket-Brick\.png.*rough edge/);
-    expect(one(brush({ bundledShapePath: 'Brush-Preset-Mess.jpg' }, {}, false)).dab.tip).toBe('round');
+    expect(one(brush({ bundledShapePath: 'Brush-Preset-Ultra-Soft.jpg' }, {}, false)).dab.tip).toBe('round');
+    // Mess is bristles lying along the line, so its tip is a picture and it is not turned at random however the file asks.
+    const mess = one(brush({ bundledShapePath: 'Brush-Preset-Mess.jpg', shapeRandomise: true }, {}, false));
+    expect(mess.dab.tip).toBe('picture');
+    expect(mess.dab.angleJitter).toBe(0);
+    expect(mess.changed.join(' ')).toMatch(/Brush-Preset-Mess\.jpg.*bristles/);
+    // Oval is only a torn edge under a soft paper.
+    expect(one(brush({ bundledShapePath: 'Brush-Preset-Oval.png' }, {}, false)).dab.tip).toBe('round');
+    expect(one(brush({ bundledShapePath: 'Brush-Preset-Oval.png', bundledGrainPath: 'Pastel-Board-Fine.jpg' }, {}, false)).dab.tip).toBe('picture');
   });
 
   it('Procreate\'s Ink2 shape is a round with a fringe of specks, sampled as it is and drawn a little bigger', () => {
@@ -701,6 +709,20 @@ describe('settings, built to the layout', () => {
     const b = one(brush({ plotSmoothing: 0.4, metallicAmount: 0.7, burntEdgesAmount: 0.2, wetEdgesAmount: 0.3, dynamicsGlaze: true, dynamicsBlur: 0.5, shapeAzimuth: true }));
     const said = b.dropped.join(' | ');
     for (const w of [/smoothing/, /metallic/, /burnt edges/, /wet edges/, /glazing/, /bleed and blur/, /direction or roll/]) expect(said).toMatch(w);
+  });
+
+  it('the other wet mix settings are named as unused, but only for a brush that has Dilution', () => {
+    const wet = one(brush({ dynamicsMix: 0.4, dynamicsLoad: 0.5, dynamicsPressureMix: 0.3, dynamicsWetAccumulation: 0.75, dynamicsMixSoftening: -0.24, dynamicsWetnessJitter: 0.2 }));
+    expect(wet.dab.wet).toBe(0.4);
+    expect(wet.dropped.join(' ')).toMatch(/other wet mix settings \(Charge 50%, Attack 30%, Pull 75%, Grade -24%, Wetness Jitter 20%\) are not used/);
+    // An older file keeps the Pull under the smudge's name.
+    expect(one(brush({ dynamicsMix: 0.4, dynamicsSmudgeAccumulation: 0.5 })).dropped.join(' ')).toMatch(/\(Pull 50%\)/);
+    // Without Dilution the others do nothing, so a brush that only sets them (most of Procreate's own) is not told about them.
+    const dry = one(brush({ dynamicsLoad: 0.5, dynamicsWetAccumulation: 0.75 }));
+    expect(dry.dab.wet).toBe(0);
+    expect(dry.dropped.join(' ')).not.toMatch(/wet mix/);
+    // Only the ones the brush sets are named.
+    expect(one(brush({ dynamicsMix: 0.4 })).dropped.join(' ')).not.toMatch(/Charge|Attack|Grade|Jitter/);
   });
 
   it('the wet mix is kept, and a dual brush is a laid second tip', () => {
@@ -1046,7 +1068,7 @@ describe('settings, built to the layout', () => {
     // Charcoal paper is drawn here (standInGrit.ts). It keeps Frameling's own way with paper (specks on the peaks
     // first) and holds the whole stroke back only a little, so a firm stroke fills in nearly solid with pin holes.
     // Under it, opacity controls come as flow.
-    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.75, hold: 0.05, scale: 0.25, smooth: true });
+    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.7, hold: 0.15, scale: 0.25, smooth: true, fine: true });
     expect(named.dab.grain!.picture!.side).toBe(256);
     expect(named.dab.grain!.paper).toBeUndefined();
     expect(named.dab.grain!.thin).toBeUndefined();

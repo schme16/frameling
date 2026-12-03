@@ -46,6 +46,8 @@ pub struct Grain {
     pub smooth: bool,
     pub moving: bool,
     pub thin: bool,
+    /// A very fine smooth paper: each page pixel reads a 2 by 2 patch of the paper at twice the detail and averages what each catches, so the grit is soft grey, not dither.
+    pub fine: bool,
     pub hold: Option<f64>,
     /// Procreate's own way of laying a grain picture (a moving grain): the picture is read through each dab.
     pub place: Option<GrainPlace>,
@@ -189,6 +191,7 @@ pub fn clean_grain(raw: Option<&Value>) -> Option<Grain> {
         moving: flag("moving"),
         smooth,
         thin: flag("thin"),
+        fine: flag("fine") && smooth,
         hold: match r.get("hold").and_then(Value::as_f64) {
             Some(h) if h.is_finite() && h < 1.0 => Some(r3(h.max(0.0))),
             _ => None,
@@ -413,6 +416,10 @@ fn js_num(x: f64) -> String {
 
 /// The tile a grain catches on: its own picture when it has one, else its paper, else the sheet's.
 pub fn grain_tile(g: &Grain, sheet: Option<PaperKind>, aliased: bool) -> Arc<Vec<u8>> {
+    if g.fine && grain_is_smooth(g, aliased) {
+        // Built at twice the scale: the stroke reads it as 2 by 2 patches.
+        return grain_tile(&Grain { scale: g.scale * 2.0, fine: false, ..g.clone() }, sheet, aliased);
+    }
     let base = match &g.picture {
         Some(p) => grain_tile_from_picture(p, g.invert, g.thin),
         None => paper_tile(g.paper.or(sheet).unwrap_or(PaperKind::Medium)),

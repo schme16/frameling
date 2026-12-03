@@ -187,7 +187,7 @@ describe('the stand in tips', () => {
     expect(brick).toBeTruthy();
     expect(standInTip('Brush-Preset-Soft.png')).toBeNull();
     expect(standInTip('Brush-Preset-Ink2.jpg')).toBeTruthy();
-    expect(standInTip('Brush-Preset-Mess.jpg')).toBeNull();
+    expect(standInTip('Brush-Preset-Ultra-Soft.jpg')).toBeNull();
     expect(standInTip('')).toBeNull();
   });
   it('are the same every time', () => {

@@ -148,6 +148,8 @@ pub struct DabStroke<S: Surface> {
     grain_side: usize,
     grain_moving: bool,
     grain_thin: bool,
+    /// A fine paper: the page pixel averages the cut over a 2 by 2 patch of a tile built at twice the scale.
+    grain_fine: bool,
     grain_hold: f64,
     grain_rise: Option<Rise>,
     place: Option<GrainPlace>,
@@ -258,6 +260,7 @@ impl<S: Surface> DabStroke<S> {
             grain_scale: if smooth { 1.0 } else { g.map_or(1.0, |g| g.scale) },
             grain_moving: match place { Some(pl) => pl.drift < 0.5, None => g.is_some_and(|g| g.moving) },
             grain_thin: g.is_some_and(|g| g.thin),
+            grain_fine: smooth && g.is_some_and(|g| g.fine && g.place.is_none() && g.rise.is_none()),
             grain_hold: g.map_or(0.0, |g| g.depth * g.hold.unwrap_or(1.0)),
             grain_rise: g.and_then(|g| g.rise),
             place,
@@ -465,6 +468,7 @@ impl<S: Surface> DabStroke<S> {
         let gside = self.grain_side as i64;
         let depth = self.grain_depth;
         let thin = self.grain_thin;
+        let fine = self.grain_fine;
         let hold = self.grain_hold;
         let rise = self.grain_rise;
         let dab_cap = d.cap.unwrap_or(1.0);
@@ -536,6 +540,7 @@ impl<S: Surface> DabStroke<S> {
                 }
                 let mut ceiling = dab_cap;
                 if let Some(gr) = &grain {
+                    let mut fine_add = -1.0;
                     let height = if pl_on {
                         let ax = x as f64 + 0.5 - d.x;
                         let fx = (ax * pc + dy * ps) * pk + pox;
@@ -557,15 +562,27 @@ impl<S: Surface> DabStroke<S> {
                         gr[(((sy + goy) & tmask) as usize * TILE) + ((sx + gox) & tmask) as usize] as f64 / 255.0
                     } else {
                         // A smooth paper, already scaled: a square `gside` across, any size, so it wraps with a remainder.
-                        let mut sx = (x + gox) % gside;
+                        let mut sx = (if fine { 2 * x } else { x } + gox) % gside;
                         if sx < 0 {
                             sx += gside;
                         }
-                        let mut sy = (y + goy) % gside;
+                        let mut sy = (if fine { 2 * y } else { y } + goy) % gside;
                         if sy < 0 {
                             sy += gside;
                         }
-                        gr[(sy * gside + sx) as usize] as f64 / 255.0
+                        let h0 = gr[(sy * gside + sx) as usize] as f64 / 255.0;
+                        if fine {
+                            // The other three of the 2 by 2 patch, each cut on its own, then averaged.
+                            let sx1 = if sx + 1 == gside { 0 } else { sx + 1 };
+                            let sy1 = if sy + 1 == gside { 0 } else { sy + 1 };
+                            let h1 = gr[(sy * gside + sx1) as usize] as f64 / 255.0;
+                            let h2 = gr[(sy1 * gside + sx) as usize] as f64 / 255.0;
+                            let h3 = gr[(sy1 * gside + sx1) as usize] as f64 / 255.0;
+                            fine_add = (grain_cut(add, h0, depth) + grain_cut(add, h1, depth) + grain_cut(add, h2, depth) + grain_cut(add, h3, depth)) / 4.0;
+                            (h0 + h1 + h2 + h3) / 4.0
+                        } else {
+                            h0
+                        }
                     };
                     if let Some(rs) = rise {
                         // A blend with the picture works on the tip's own shape (`c`) before the dab's flow takes its share.
@@ -585,7 +602,7 @@ impl<S: Surface> DabStroke<S> {
                             ceiling = dab_cap * (1.0 - hold * (1.0 - height));
                         }
                     } else {
-                        add = grain_cut(add, height, depth);
+                        add = if fine_add >= 0.0 { fine_add } else { grain_cut(add, height, depth) };
                         if add <= 0.0 {
                             continue;
                         }

@@ -11,6 +11,8 @@ export interface StandInTip {
   what: string;
   /** Sample the tip as it is, without smoothing it down: a tip of fine specks keeps them as crisp pixels, the way Procreate lays it. */
   sharp?: boolean;
+  /** True: the tip has bristle streaks that lie along the stroke, so the random turn Procreate's file asks for is left off (turned at random each dab they would fill in as mush). */
+  streaks?: boolean;
   /** How much bigger than measured the brush is drawn, for a tip whose sparse fringe shows less than its outline (1 when left out). */
   grow?: number;
 }
@@ -146,6 +148,101 @@ function ink2(): StandInTip {
   };
 }
 
+
+/**
+ * Chinese ink: a round brush tip whose edge is all hair. Procreate's picture of Dry Brush Pen shows a body with a fuzzy, ragged edge
+ * a little deeper than a pen's, the fringe made of short strokes rather than specks, so the rim wanders with slow noise and
+ * is eaten into by a finer one.
+ */
+function chineseInk(): StandInTip {
+  const half = SIDE / 2;
+  return {
+    w: SIDE,
+    h: SIDE,
+    what: 'a round with a fuzzy hairy edge',
+    paint: (x, y) => {
+      const dx = (x + 0.5 - half) / half;
+      const dy = (y + 0.5 - half) / half;
+      const d = Math.hypot(dx, dy);
+      const t = Math.atan2(dy, dx);
+      const rim = 0.9 + 0.05 * Math.sin(7 * t + 1.1) + 0.03 * Math.sin(13 * t + 0.4) + 0.02 * Math.sin(29 * t + 2.2);
+      return Math.round(255 * edge(d / rim, 0.22, dust(x, y, 111), 1.9));
+    },
+  };
+}
+
+/** A rough blob: a solid paint dab whose edge is torn, nearly hard (Procreate's Paint Dab 2 leaves a ragged solid with few holes). */
+function paintDab(): StandInTip {
+  const half = SIDE / 2;
+  return {
+    w: SIDE,
+    h: SIDE,
+    what: 'a solid dab with a torn edge',
+    paint: (x, y) => {
+      const d = Math.hypot((x + 0.5 - half) / half, (y + 0.5 - half) / half);
+      return Math.round(255 * edge(d, 0.2, ragged(x, y, 121), 3));
+    },
+  };
+}
+
+/**
+ * A sponge: a big blot with holes in it, its edge broken up in lumps. Dirty Old Sponge (Acrylic Dab 6) lays chunky dark blotches
+ * with gaps, not a smooth line, so the tip is a round whose paint is kept only where slow and medium noise run high.
+ */
+function sponge(): StandInTip {
+  const side = 192;
+  const half = side / 2;
+  return {
+    w: side,
+    h: side,
+    what: 'a sponge dab, a blot with holes',
+    sharp: true,
+    paint: (x, y) => {
+      const d = Math.hypot((x + 0.5 - half) / half, (y + 0.5 - half) / half);
+      if (d >= 1) return 0;
+      const n = noise(x, y, 7, 131) * 0.5 + noise(x, y, 3, 132) * 0.3 + noise(x, y, 14, 133) * 0.2;
+      // The holes grow toward the rim: the middle is nearly solid.
+      const keep = n + 0.55 * (1 - d) - 0.3;
+      return keep > 0.45 ? Math.round(255 * clamp01(0.7 + 0.3 * (keep - 0.45) * 4)) : 0;
+    },
+  };
+}
+
+/**
+ * Bristles: a brush whose hairs leave streaks along the line. The tip is rows of hairs, each row its own strength (a few left
+ * out altogether, so the paint shows gaps), and each hair its own length, so the ends of the line fray into streaks of
+ * different lengths. Procreate's pictures of Gouache Dry Brush Flat and Messy Flat Oil show exactly that: dark streaks
+ * with thin bare lines between, a ragged left and right end. `bare` is the share of rows left out, `width` how many rows a
+ * hair is wide, `fray` how much the hairs' lengths differ (0 to 1).
+ */
+function bristles(seed: number, what: string, width: number, bare: number, fray: number, rim: number, length = 64, dry = 0.45): StandInTip {
+  const side = 192;
+  const half = side / 2;
+  const lhalf = length / 2;
+  return {
+    w: length,
+    h: side,
+    what,
+    streaks: true,
+    paint: (x, y) => {
+      const dy = (y + 0.5 - half) / half;
+      const dx = (x + 0.5 - lhalf) / lhalf;
+      // The hair this row belongs to: its strength, and whether it is one of the bare ones.
+      const hair = Math.floor((y + 0.5) / width);
+      const strength = 1 - dry * hash(hair, 0, seed);
+      if (hash(hair, 1, seed + 5) < bare) return 0;
+      // Hairs thin out toward the top and bottom of the brush, and the shortest ones fall away first.
+      const reach = 1 - fray * hash(hair, 2, seed + 9) - rim * Math.abs(dy) ** 2;
+      const t = Math.abs(dx) / Math.max(0.05, reach);
+      if (t >= 1) return 0;
+      const along = smooth(clamp01((1 - t) / 0.18));
+      // A hair is not even: it thins and thickens a little along its length.
+      const wob = 0.85 + 0.15 * noise(x, y, 9, seed + 13);
+      return Math.round(255 * clamp01(strength * along * wob * (1 - 0.6 * Math.abs(dy) ** 6)));
+    },
+  };
+}
+
 const MADE: Record<string, StandInTip> = {};
 const make = (key: string, f: () => StandInTip): StandInTip => (MADE[key] ??= f());
 
@@ -155,5 +252,14 @@ export function standInTip(name: string, onSoftPaper = false): StandInTip | null
   if (/blotch/i.test(name)) return onSoftPaper ? make('blotch', blotch) : make('rough', roughRound);
   if (/brick/i.test(name)) return make('brick', brick);
   if (/ink-?2/i.test(name)) return make('ink2', ink2);
+  // Mess: finer hairs in a rounder fan, a good many left out, so Circle Paint Brush and Gouache Wet read as a dragged tuft.
+  if (/^brush-preset-mess/i.test(name)) return make('mess', () => bristles(411, 'a tuft of fine bristles', 2, 0, 0.6, 0.55, 112, 0.35));
+  if (/chinese-?ink/i.test(name)) return make('chinese', chineseInk);
+  if (/paint-?dab-?2/i.test(name)) return make('dab2', paintDab);
+  if (/acrylic-?dab-?6/i.test(name)) return make('sponge', sponge);
+  if (/flat-?marker/i.test(name)) return make('marker', () => bristles(421, 'a marker with fine streaks', 3, 0, 0.5, 0.02, 64, 0.3));
+  // Oval: a hard edge, a little torn under a soft paper (Gouache Flat); the line art pens that name it are clean, so they keep the plain round.
+  if (/^brush-preset-oval/i.test(name)) return onSoftPaper ? make('oval', () => roughRound()) : null;
+  if (/flat-?brush-?2/i.test(name)) return make('flat2', () => bristles(401, 'a flat brush of bristles with a few bare lines', 4, 0.07, 0.55, 0.1));
   return null;
 }

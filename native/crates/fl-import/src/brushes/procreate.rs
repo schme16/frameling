@@ -142,6 +142,8 @@ struct StandIn {
     grit: bool,
     share: f64,
     what: &'static str,
+    /// See `Grain.fine` in fl-dab: each pixel averages a 2 by 2 patch of a paper twice as fine.
+    fine: bool,
 }
 
 fn stand_ins() -> &'static Vec<StandIn> {
@@ -149,13 +151,13 @@ fn stand_ins() -> &'static Vec<StandIn> {
     S.get_or_init(|| {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
-            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.05), grit: true, share: 0.75, what: "a gritty paper drawn to look like charcoal paper" },
-            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper" },
-            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper" },
-            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave" },
-            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper" },
-            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper" },
-            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave" },
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true },
+            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false },
+            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false },
+            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false },
+            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false },
+            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false },
+            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false },
         ]
     })
 }
@@ -564,6 +566,23 @@ fn pct(v: f64) -> String {
     format!("{}%", js_round(v * 100.0) as i64)
 }
 
+/// The wet mix settings besides Dilution that a brush sets, named as the Handbook names them, with their amounts (`wetMixOthers` in `procreate.ts`).
+fn wet_mix_others(s: &Settings<'_>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut add = |label: &str, v: f64| {
+        if v.abs() > 0.01 {
+            out.push(format!("{label} {}", pct(v)));
+        }
+    };
+    add("Charge", s.num("dynamicsLoad", 0.0));
+    add("Attack", s.num("dynamicsPressureMix", 0.0));
+    // Older files keep the Pull under the smudge's name.
+    add("Pull", if s.has("dynamicsWetAccumulation") { s.num("dynamicsWetAccumulation", 0.0) } else { s.num("dynamicsSmudgeAccumulation", 0.0) });
+    add("Grade", s.num("dynamicsMixSoftening", 0.0));
+    add("Wetness Jitter", s.num("dynamicsWetnessJitter", 0.0));
+    out
+}
+
 /// Procreate's brush blend mode numbers, and what Frameling's brushes have for each (`BLEND_NAMES` in `procreate.ts`). Two published
 /// readings of Procreate's files agree on the table; Procreate's pictures of a stroke are drawn on nothing, so a blend mode cannot be
 /// seen in them. `None` where Frameling's brushes have no blend like it.
@@ -806,6 +825,8 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     let inverted = s.bool("shapeInverted");
     let mut share = 1f64;
     let mut tip_grow = 1f64;
+    // A tip of bristle streaks keeps them lying along the line: no random turn of the tip.
+    let mut tip_streaks = false;
     // How much further out a hazy tip reaches than its strong part does (1 when it adds nothing).
     let mut hazy: Option<Tip> = None;
     let mut halo = 1f64;
@@ -852,6 +873,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             raw.insert("sharp".into(), json!(true));
         }
         tip_grow = made.grow;
+        tip_streaks = made.streaks;
         share = clamp(tip.size / made.w.max(made.h) as f64, 0.02, 1.0);
         changed.push(format!("Its tip is one of Procreate's own built in shapes (\"{named}\"), which is not in the file, so {} of Frameling's own stood in for it.", made.what));
         picture_stamp = Some(tip.stamp);
@@ -1045,7 +1067,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         changed.push(format!("Its tip follows the line {} of the way; Frameling's tip either follows it or does not, so it came as {}.", pct(rot), if rot >= 0.5 { "following" } else { "not following" }));
     }
     // Procreate's scatter turns the tip at random for each dab, up to the whole way round at 1.
-    let turn = if s.bool("shapeRandomise") { 1.0 } else { clamp(s.num("shapeScatter", 0.0), 0.0, 1.0) };
+    let turn = if tip_streaks { 0.0 } else if s.bool("shapeRandomise") { 1.0 } else { clamp(s.num("shapeScatter", 0.0), 0.0, 1.0) };
     if turn > 0.01 {
         raw.insert("angleJitter".into(), json!(turn));
     }
@@ -1308,6 +1330,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             g.insert("scale".into(), json!(stand.scale.unwrap_or(1.0)));
             if stand.scale.is_some_and(|v| v != 0.0) {
                 g.insert("smooth".into(), json!(true));
+                if stand.fine {
+                    g.insert("fine".into(), json!(true));
+                }
             }
             g.insert("moving".into(), json!(s.num("textureMovement", 1.0) < 0.5));
             if !stand.grit {
@@ -1327,6 +1352,11 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     if mix > 0.01 {
         raw.insert("wet".into(), json!(clamp(mix, 0.0, 1.0)));
         changed.push("Its wet mix came as Frameling's wet setting at the same amount. How the two compare has not been checked.".into());
+        // The other wet mix settings do nothing without Dilution, so they are only spoken of for a brush that has some.
+        let others = wet_mix_others(&s);
+        if !others.is_empty() {
+            dropped.push(format!("Its other wet mix settings ({}) are not used: Procreate's own pictures are drawn on a blank page, so they never show what these do to paint that is already down.", others.join(", ")));
+        }
     }
     if pics.sub {
         let dual = laid_from_sub(&s, pics, size, share, budget)?;
