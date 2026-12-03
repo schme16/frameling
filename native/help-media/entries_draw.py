@@ -41,7 +41,7 @@ ENTRIES = [
     P("pen-check", run=["pen.check"]),
     P("performance", run=["view.performance"], size=(1280, 1300)),
     P("reference-video", run=["file.importVideo"]),
-    P("symbols", doc="bouncing-logo", run=["view.panel.library"], ws="animate", crop="right"),
+    P("symbols", doc="bouncing-logo", run=["view.panel.library"], ws="animate", crop=[930, 48, 272, 306]),
     P("symbols-pixel", doc="hero-sprites", run=["view.panel.library"], crop="right"),
     C("symbols-frames", [("wait", 3.0)], doc="bouncing-logo", run=["view.panel.library"], ws="animate"),
     P("symbols-editing", doc="bouncing-logo", ws="animate"),

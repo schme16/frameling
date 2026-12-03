@@ -167,3 +167,39 @@ fn reading_drawings_one_at_a_time_gives_the_same_document() {
         assert_eq!(streamed.doc["drawings"].as_object().unwrap().keys().collect::<Vec<_>>(), plain.doc["drawings"].as_object().unwrap().keys().collect::<Vec<_>>(), "{name}: the same order");
     }
 }
+
+/// Big drawings read as the text streams past: the last big one is left open (it packs once the text is let go), an earlier big one
+/// is packed, and the document is the one the plain read gives, with a drawing over a megabyte of text squeezed in several pieces.
+#[test]
+fn a_huge_drawing_is_left_open_until_the_text_is_gone_and_reads_the_same() {
+    let _turn = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    use serde_json::json;
+    let stroke = |d: usize, j: usize| json!({"id": format!("s{d}_{j}"), "type": "stroke", "color": "#336699", "opacity": 1, "brush": {"size": 6, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5}, "points": (0..24).map(|k| json!({"x": k as f64 * 3.5 + j as f64, "y": 10.25 + (k % 5) as f64, "p": 0.5})).collect::<Vec<_>>()});
+    let mut drawings = serde_json::Map::new();
+    let mut cels = Vec::new();
+    for (i, n) in [("a", 1500usize), ("small", 3), ("b", 2200), ("c", 1200)] {
+        drawings.insert(i.into(), json!({"id": i, "kind": "vector", "shapes": (0..n).map(|j| stroke(i.len() + n, j)).collect::<Vec<_>>()}));
+        cels.push(json!({"id": format!("c{i}"), "start": cels.len(), "length": 1, "drawingId": i}));
+    }
+    let raw = json!({"format": "frameling", "version": 3, "lineage": true, "id": "doc", "name": "big", "width": 400, "height": 300, "fps": 12, "length": 4, "animated": true, "background": "#ffffff",
+        "layers": [{"id": "l1", "name": "Layer 1", "visible": true, "locked": false, "opacity": 1, "cels": cels, "kind": "vector"}], "drawings": drawings, "clips": [], "markers": [], "swatches": []});
+    let text = raw.to_string();
+    assert!(text.len() > 3 << 20, "a text of several pieces");
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let o = zip::write::SimpleFileOptions::default();
+    w.start_file("manifest.json", o).unwrap();
+    w.write_all(json!({"format": "frameling", "version": 3}).to_string().as_bytes()).unwrap();
+    w.start_file("doc.json", o).unwrap();
+    w.write_all(text.as_bytes()).unwrap();
+    let bytes = w.finish().unwrap().into_inner();
+    let plain = load_file(&bytes).unwrap();
+    let streamed = fl_format::load::load_file_streaming(&bytes).unwrap();
+    let ds = streamed.doc["drawings"].as_object().unwrap();
+    assert!(packed::is_stub(&ds["a"]) && packed::is_stub(&ds["b"]), "the earlier big ones are packed");
+    assert!(!packed::is_stub(&ds["c"]), "the last big one is left open for after the text");
+    assert_eq!(packed::expanded_owned(&streamed.doc), plain.doc, "the same document");
+    let packed_open = fl_format::load::load_file_packed(&bytes).unwrap();
+    assert!(packed::is_stub(&packed_open.doc["drawings"]["c"]), "and the app's open packs it too");
+    assert_eq!(packed::expanded_owned(&packed_open.doc), plain.doc);
+}

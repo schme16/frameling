@@ -1,6 +1,7 @@
 //! The Library tab (`src/symbols/LibraryPanel.tsx`): every symbol in the drawing with a small picture, what it is used for and what can
 //! be done with it. The rows and their sums are in `rows`, the pictures in `thumb`, the panel in `panel`.
 
+pub mod drag;
 pub mod panel;
 pub mod rows;
 pub mod thumb;

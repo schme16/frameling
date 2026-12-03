@@ -1,0 +1,1 @@
+Mid-drag (dark): the symbol's picture and name by the pointer and the dashed outline round the canvas.

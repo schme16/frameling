@@ -227,12 +227,78 @@ fn hash_of(bytes: &[u8]) -> u64 {
     h.finish()
 }
 
+/// The squeezed text is made in pieces of this many bytes, so no piece asks for an output block the size of the whole drawing
+/// (the squeezer fills one with zeros before it writes, and for one huge drawing that is tens of megabytes at the open's peak).
+const PIECE: usize = 1 << 20;
+
+/// Each piece is its length, its squeezed length, then its squeezed bytes (both lengths four bytes, little end first).
 fn squeeze(json: &[u8]) -> Vec<u8> {
-    lz4_flex::block::compress_prepend_size(json)
+    // Most drawings are one piece, and get a block of exactly their size; a many-piece one gets room for half its text.
+    let mut out = Vec::with_capacity(if json.len() > PIECE { json.len() / 2 + 16 } else { 0 });
+    for piece in json.chunks(PIECE) {
+        let z = lz4_flex::block::compress(piece);
+        out.reserve_exact(8 + z.len());
+        out.extend_from_slice(&(piece.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(z.len() as u32).to_le_bytes());
+        out.extend_from_slice(&z);
+    }
+    out
 }
 
 fn unsqueeze(zipped: &[u8]) -> Option<Vec<u8>> {
-    lz4_flex::block::decompress_size_prepended(zipped).ok()
+    // The pieces' headers first, so the text is made in one block of the right size.
+    let mut pieces: Vec<(usize, &[u8])> = Vec::new();
+    let (mut at, mut total) = (0usize, 0usize);
+    while at < zipped.len() {
+        let head = zipped.get(at..at + 8)?;
+        let (len, zlen) = (u32::from_le_bytes(head[0..4].try_into().ok()?) as usize, u32::from_le_bytes(head[4..8].try_into().ok()?) as usize);
+        if len > PIECE {
+            return None;
+        }
+        pieces.push((len, zipped.get(at + 8..at + 8 + zlen)?));
+        total += len;
+        at += 8 + zlen;
+    }
+    let mut out = vec![0u8; total];
+    let mut put = 0usize;
+    for (len, body) in pieces {
+        let n = lz4_flex::block::decompress_into(body, &mut out[put..put + len]).ok()?;
+        if n != len {
+            return None;
+        }
+        put += len;
+    }
+    Some(out)
+}
+
+/// Counts the bytes written and keeps none.
+struct Counter(usize);
+
+impl std::io::Write for Counter {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0 += b.len();
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// A drawing with at least this many shapes is measured before it is written, so its text is made in one block of the right size.
+const MEASURE_SHAPES: usize = 512;
+
+/// `serde_json::to_vec`, except that a big drawing is measured first. A vector that grows by doubling holds the old block and the
+/// new one at once and leaves a block of a size nothing freed before can fill: for one huge drawing that is 20 or 30 MB on the
+/// open's peak.
+fn to_vec_exact(d: &Value) -> Option<Vec<u8>> {
+    if d.get("shapes").and_then(Value::as_array).map_or(0, Vec::len) < MEASURE_SHAPES {
+        return serde_json::to_vec(d).ok();
+    }
+    let mut c = Counter(0);
+    serde_json::to_writer(&mut c, d).ok()?;
+    let mut out = Vec::with_capacity(c.0);
+    serde_json::to_writer(&mut out, d).ok()?;
+    Some(out)
 }
 
 /// A drawing as a stub, or `None` when it is not worth it (not a vector drawing, or smaller than [`MIN_PACK_BYTES`]).
@@ -247,11 +313,12 @@ pub fn pack_if(d: &Value, min_bytes: usize) -> Option<Value> {
     if !matches!(d, Value::Object(_)) || is_stub(d) || d.get("kind").and_then(Value::as_str) != Some("vector") || !matches!(d.get("shapes"), Some(Value::Array(_))) {
         return None;
     }
-    let json = serde_json::to_vec(d).ok()?;
+    let json = to_vec_exact(d)?;
     if json.len() < min_bytes {
         return None;
     }
     let zipped = squeeze(&json);
+    drop(json);
     let mut o = serde_json::Map::new();
     o.insert(KEY.into(), Value::String(b64_encode(&zipped)));
     o.insert(HASH.into(), Value::from(hash_of(&zipped)));
