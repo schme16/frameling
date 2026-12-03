@@ -72,6 +72,8 @@ pub struct Prefs {
     pub show_textures: bool,
     /// The tool bar along the top of the canvas (native only). On unless turned off.
     pub tool_bar: bool,
+    /// The thin bar along the bottom: zoom, size, speed, frame, snap, and a tip (the native app's own switch; today's always has it).
+    pub status_bar: bool,
     pub show_quill: bool,
     pub mascot: String,
     pub beta_reports: bool,
@@ -147,6 +149,7 @@ impl Default for Prefs {
             workspace_switcher: SwitcherLook::Tabs,
             show_textures: true,
             tool_bar: true,
+            status_bar: true,
             show_quill: true,
             mascot: "quill".into(),
             beta_reports: BETA_REPORTS_DEFAULT,
@@ -278,6 +281,7 @@ impl Prefs {
             workspace_switcher: text("workspaceSwitcher").and_then(SwitcherLook::from_id).unwrap_or(d.workspace_switcher),
             show_textures: flag("showTextures", d.show_textures),
             tool_bar: flag("toolBar", d.tool_bar),
+            status_bar: flag("statusBar", d.status_bar),
             show_quill: flag("showQuill", d.show_quill),
             mascot: text("mascot").filter(|s| !s.is_empty()).map(|s| slice_utf16(s, 40)).unwrap_or(d.mascot),
             beta_reports: flag("betaReports", d.beta_reports),
@@ -334,6 +338,7 @@ impl Prefs {
         m.insert("workspaceSwitcher".into(), json!(self.workspace_switcher.id()));
         m.insert("showTextures".into(), json!(self.show_textures));
         m.insert("toolBar".into(), json!(self.tool_bar));
+        m.insert("statusBar".into(), json!(self.status_bar));
         m.insert("showQuill".into(), json!(self.show_quill));
         m.insert("mascot".into(), json!(self.mascot));
         m.insert("betaReports".into(), json!(self.beta_reports));

@@ -21,6 +21,37 @@ pub fn tolerance_bytes(percent: f64) -> f64 {
     percent.clamp(0.0, 100.0) / 100.0 * 255.0
 }
 
+/// The patch a fill made, with the pixels round its rim (the ones with a neighbour left as it was) only half painted over what was
+/// there: a softer edge, as the paint bucket's smooth edge (anti-alias) gives.
+pub fn soften_edge(base: &[u8], filled: &[u8], gw: usize, gh: usize) -> Vec<u8> {
+    let changed = |x: usize, y: usize| base[(y * gw + x) * 4..(y * gw + x) * 4 + 4] != filled[(y * gw + x) * 4..(y * gw + x) * 4 + 4];
+    let mut out = filled.to_vec();
+    for y in 0..gh {
+        for x in 0..gw {
+            if !changed(x, y) {
+                continue;
+            }
+            let rim = (x > 0 && !changed(x - 1, y)) || (x + 1 < gw && !changed(x + 1, y)) || (y > 0 && !changed(x, y - 1)) || (y + 1 < gh && !changed(x, y + 1));
+            if !rim {
+                continue;
+            }
+            let i = (y * gw + x) * 4;
+            let (a0, a1) = (base[i + 3] as f32, filled[i + 3] as f32);
+            let a = (a0 + (a1 - a0) * 0.5).round();
+            if a <= 0.0 {
+                continue;
+            }
+            // Mixed by how much each has to say (see-through colour counts for nothing).
+            let (w0, w1) = (a0 * 0.5, a1 * 0.5);
+            for c in 0..3 {
+                out[i + c] = ((base[i + c] as f32 * w0 + filled[i + c] as f32 * w1) / (w0 + w1).max(1.0)).round() as u8;
+            }
+            out[i + 3] = a as u8;
+        }
+    }
+    out
+}
+
 /// A block placed on the whole grid, see-through where it has nothing.
 pub fn place_on_grid(block: &Placed, gw: usize, gh: usize) -> Vec<u8> {
     let mut out = vec![0u8; gw * gh * 4];
@@ -140,9 +171,11 @@ impl Draw {
         if existing.is_some() && r.changed == 0 {
             return self.hints.push(SAME.into());
         }
+        // A smooth edge: the pixels round the rim of the patch are only half painted. A layer held to its palette stays crisp.
+        let pixels = if fo.smooth && !fl_doc::jv::has(&layer, "paletteLock") { soften_edge(&base, &r.pixels, gw, gh) } else { r.pixels };
         let filled = match &mask {
-            Some(m) => clip_to_mask(&base, &r.pixels, m),
-            None => r.pixels,
+            Some(m) => clip_to_mask(&base, &pixels, m),
+            None => pixels,
         };
         let placed = fl_doc_trim(filled, gw, gh);
         self.commit_block(cx, "Fill", placed, false, None);
@@ -291,4 +324,42 @@ pub fn walls_for(doc: &Value, blobs: &fl_format::load::Blobs, layer: &Value, fra
     }
     let refs: Vec<&[u8]> = drawn.iter().map(Vec::as_slice).collect();
     fl_geom::pixel_fill::walls_from_layers(&refs, gw, gh)
+}
+
+#[cfg(test)]
+mod soften_tests {
+    use super::soften_edge;
+
+    #[test]
+    fn only_the_rim_of_a_patch_is_half_painted_and_the_middle_stays_whole() {
+        // A 5 wide row of 3: the middle 3 by 1 filled in red over white.
+        let (gw, gh) = (5, 3);
+        let white = [255u8, 255, 255, 255];
+        let red = [255u8, 0, 0, 255];
+        let base: Vec<u8> = (0..gw * gh).flat_map(|_| white).collect();
+        let mut filled = base.clone();
+        for x in 1..4 {
+            for y in 0..gh {
+                filled[(y * gw + x) * 4..(y * gw + x) * 4 + 4].copy_from_slice(&red);
+            }
+        }
+        let soft = soften_edge(&base, &filled, gw, gh);
+        let px = |x: usize, y: usize| soft[(y * gw + x) * 4..(y * gw + x) * 4 + 4].to_vec();
+        assert_eq!(px(2, 1), red.to_vec(), "inside stays whole");
+        assert_eq!(px(0, 1), white.to_vec(), "outside untouched");
+        // The rim pixel is between white and red.
+        let rim = px(1, 1);
+        assert_eq!(rim[0], 255);
+        assert!(rim[1] > 100 && rim[1] < 160, "half way: {rim:?}");
+    }
+
+    #[test]
+    fn a_rim_over_nothing_is_half_see_through() {
+        let (gw, gh) = (3, 1);
+        let base = vec![0u8; gw * gh * 4];
+        let mut filled = base.clone();
+        filled[4..8].copy_from_slice(&[0, 0, 255, 255]);
+        let soft = soften_edge(&base, &filled, gw, gh);
+        assert_eq!(&soft[4..8], &[0, 0, 255, 128]);
+    }
 }

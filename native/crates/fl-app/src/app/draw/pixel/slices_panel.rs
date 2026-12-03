@@ -128,7 +128,7 @@ impl SlicesPanel {
         ui.add_space(8.0);
         if let Some((name, 0)) = &here {
             if all.is_empty() {
-                controls::tip(ui, sk, &format!("No slices on {name} yet. Pick the Slice tool (Shift+S) and drag on the layer to cut one out. Slices carry a name, a 9-patch and a pivot into your game engine."));
+                controls::tip(ui, sk, &format!("No slices on {name} yet. Pick the Slice tool (Shift+S) and drag to cut one."));
                 return;
             }
         }
@@ -161,7 +161,6 @@ impl SlicesPanel {
             ui.add_space(8.0);
         }
         if any_closed {
-            controls::tip(ui, sk, "Slices on other boards show where they sit on their first frame. Open the board to key them at a frame.");
         }
         if let Some(id) = open_board {
             self.boards.go(&id);
@@ -303,7 +302,7 @@ impl SlicesPanel {
         let here = sl.keys.as_ref().is_some_and(|k| k.iter().any(|k| k.frame == frame));
         controls::head(ui, sk, "Between frames", None);
         ui.add_space(2.0);
-        controls::tip(ui, sk, if sl.keys.is_some() { "This slice changes between frames. Go to a frame, move it, and that frame gets its own place." } else { "A slice stays put on every frame until you key it. Key it here, go to another frame and move it, and it moves with the animation." });
+        controls::tip(ui, sk, if sl.keys.is_some() { "This slice changes between frames." } else { "This slice stays put on every frame until you key it." });
         ui.add_space(4.0);
         if controls::button(ui, sk, ("slice-key", &id), "Key it at this frame", true, !here).clicked() {
             *action = Some(Act::Key(id.clone(), KeyWhat::Add));

@@ -50,16 +50,26 @@ pub enum Item {
     TextSize,
     TextWeight,
     TextAlign,
+    /// Chalk and charcoal: whether the paper's grain grows and shrinks with the width of the stick.
+    GrainGrows,
+    /// The paint bucket on a pixel layer: how alike a colour has to be (tolerance), only touching pixels (contiguous), a smooth edge (anti-alias).
+    FillAlike,
+    FillTouching,
+    FillSmooth,
 }
 
 /// What the bar holds for a tool on this kind of layer. Empty: the bar says what the tool is for instead.
 pub fn plan(tool: &str, pixel: bool) -> &'static [Item] {
     use Item::*;
     if pixel {
-        return &[];
+        return match tool {
+            "charcoal" => &[GrainGrows],
+            "fill" => &[FillAlike, FillTouching, FillSmooth],
+            _ => &[],
+        };
     }
     match tool {
-        "brush" => &[BrushPicker, BrushSize, Stabilizer("brush")],
+        "brush" => &[BrushPicker, BrushSize, GrainGrows, Stabilizer("brush")],
         "pencil" => &[PencilLine, PencilSize, Stabilizer("pencil")],
         "eraser" => &[EraserWay, EraserSize, Stabilizer("eraser")],
         "rect" => &[ShapeStroke, Corners, Merge],
@@ -105,6 +115,9 @@ fn need(item: Item) -> f32 {
         Item::FillTop | Item::FillAll | Item::PickLayer | Item::Merge => 190.0,
         Item::TextFont => 190.0,
         Item::TextWeight => 170.0,
+        Item::GrainGrows => 150.0,
+        Item::FillAlike => 250.0,
+        Item::FillTouching | Item::FillSmooth => 150.0,
         _ => 235.0,
     }
 }
@@ -244,6 +257,57 @@ impl ToolOptionsPanel {
                 let dip = 100.0 - settings.star_inner;
                 if let Some(v) = slider(ui, "bar-dip", "Dip", dip, &SliderSpec::new(5.0, 90.0).step(1.0), format!("{}%", fmt(dip)), "How far in the dips between the points go.") {
                     self.state.borrow_mut().set_settings(|t| t.star_inner = 100.0 - v.round());
+                }
+            }
+            Item::FillAlike => {
+                let o = self.state.borrow().fill;
+                let shown = if o.tolerance == 0.0 { "Exact".to_string() } else { format!("{}%", fmt(o.tolerance)) };
+                if let Some(v) = slider(ui, "bar-fill-alike", "How alike", o.tolerance, &SliderSpec::new(0.0, 100.0), shown, "How alike a colour has to be to get filled too (tolerance). Exact fills only the very same colour.") {
+                    self.state.borrow_mut().set_fill(|f| f.tolerance = v.round());
+                }
+            }
+            Item::FillTouching => {
+                let o = self.state.borrow().fill;
+                let touching = !o.all_of_colour;
+                if inline::toggle(ui, s, "bar-fill-touching", "Only touching", touching, if touching { "On: only pixels joined to the one you click are filled (contiguous)." } else { "Off: every pixel of that colour is filled, even where it is not joined up." }) {
+                    self.state.borrow_mut().set_fill(|f| f.all_of_colour = touching);
+                }
+            }
+            Item::FillSmooth => {
+                let o = self.state.borrow().fill;
+                if inline::toggle(ui, s, "bar-fill-smooth", "Smooth edge", o.smooth, if o.smooth { "On: the pixels round the edge of the fill are half painted, so the edge is softer (anti-alias)." } else { "Off: the edge of the fill is crisp, the pixel art way." }) {
+                    self.state.borrow_mut().set_fill(|f| f.smooth = !o.smooth);
+                }
+            }
+            Item::GrainGrows => {
+                let tip_on = "Grain grows with the brush: a wider stick has a bigger grain. Off keeps the grain one size.";
+                if tool == "charcoal" {
+                    let (medium, o) = {
+                        let st = self.state.borrow();
+                        (st.dry.medium, st.dry.tool(st.dry.medium))
+                    };
+                    let on = o.grain_follow;
+                    if inline::toggle(ui, s, "bar-grain-grows", "Grain grows", on, tip_on) {
+                        self.state.borrow_mut().set_dry(|d| {
+                            d.set_tool(medium, |o| {
+                                o.grain_follow = !on;
+                                // Turned on, the grain is as it is now at the width in hand, and grows from there.
+                                if !on {
+                                    o.grain_at = Some(o.size);
+                                }
+                            })
+                        });
+                    }
+                    return true;
+                }
+                let Some(on) = brush.tip.as_ref().filter(|t| t.dry.is_some()).map(|t| t.grain_at.is_some()) else { return false };
+                if inline::toggle(ui, s, "bar-grain-grows", "Grain grows", on, tip_on) {
+                    let size = brush.size;
+                    *edit = Some(Box::new(move |b| {
+                        if let Some(t) = b.tip.as_mut() {
+                            t.grain_at = if on { None } else { Some(size) };
+                        }
+                    }));
                 }
             }
             Item::Merge => {

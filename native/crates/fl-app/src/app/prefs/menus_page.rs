@@ -115,7 +115,7 @@ fn field(pc: &mut PageCx, id: &str, text: &mut String, hint: &str, width: f32) -
     let p = pc.ui.painter().clone();
     p.rect_filled(r, cr(m.radius_small), pal.bg);
     let te = egui::TextEdit::singleline(text).id(pc.salt.with(id)).frame(egui::Frame::NONE).margin(0.0).font(font(pc.cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new(hint).color(pal.faint)).desired_width(width - 20.0).align(egui::Align2::LEFT_CENTER);
-    let resp = pc.ui.put(Rect::from_min_max(r.min + vec2(10.0, 3.0), r.max - vec2(8.0, 3.0)), te);
+    let resp = pc.ui.put(Rect::from_min_max(r.min + vec2(10.0, 3.0), r.max - vec2(8.0, 3.0)).translate(vec2(0.0, -crate::app::shell::widgets::text_lift(m.fs))), te);
     p.rect_stroke(r, cr(m.radius_small), Stroke::new(if resp.has_focus() { 2.0 } else { 1.0 }, if resp.has_focus() { pal.focus } else { pal.line }), StrokeKind::Inside);
     resp
 }

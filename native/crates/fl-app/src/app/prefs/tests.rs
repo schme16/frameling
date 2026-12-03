@@ -39,6 +39,7 @@ fn as_golden(p: &Prefs) -> Value {
     m.remove("recentCommands");
     // The tool bar is the native app's own; today's has nothing like it.
     m.remove("toolBar");
+    m.remove("statusBar");
     // How floating windows look is kept apart from the preferences in today's app (`frameling.dock.chrome`).
     m.remove("floatChrome");
     let themes: Vec<Value> = p.custom_themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "mode": t.mode.name(), "basedOn": t.based_on })).collect();

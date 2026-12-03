@@ -312,33 +312,34 @@ impl PalettePanel {
         }
         // Add colours.
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             let has = palette.colors.iter().any(|c| same(c, &front));
-            if controls::button(ui, s, "palette-add", "+ Add colour", false, !has && palette.colors.len() < MAX_PALETTE).on_hover_text(if has { "The current colour is already in the palette" } else { "Add the current colour to the end of the palette" }).clicked() {
+            if controls::button_padded(ui, s, "palette-add", "+ Add colour", false, !has && palette.colors.len() < MAX_PALETTE, 30.0).on_hover_text(if has { "The current colour is already in the palette" } else { "Add the current colour to the end of the palette" }).clicked() {
                 acts.push(Act::AddColour(front.clone()));
             }
-            if controls::button(ui, s, "palette-ramp", "+ Add ramp", false, palette.colors.len() <= 251).on_hover_text("Add five shades of the current colour, dark to light, as a new ramp").clicked() {
+            if controls::button_padded(ui, s, "palette-ramp", "+ Add ramp", false, palette.colors.len() <= 251, 30.0).on_hover_text("Add five shades of the current colour, dark to light, as a new ramp").clicked() {
                 acts.push(Act::AddRamp(front.clone()));
             }
         });
         ui.add_space(GAP);
         // Starter palettes, files and where to take colours from.
         ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
             let r = menu_button(ui, s, "palette-starters", "Starter palettes...", "Ready-made palettes to start from");
             if r.clicked() {
                 self.pick = Some(("starters", r.rect, menu_ui::State { open: Some(0), ..Default::default() }));
             }
-            if controls::button(ui, s, "palette-load", "Load...", false, true).on_hover_text("Load a palette: .gpl, .hex, .pal, Adobe swatches (.ase) or a picture").clicked() {
+            if controls::button_padded(ui, s, "palette-load", "Load...", false, true, 30.0).on_hover_text("Load a palette: .gpl, .hex, .pal, Adobe swatches (.ase) or a picture").clicked() {
                 acts.push(Act::Load);
             }
             let r = menu_button(ui, s, "palette-save", "Save as...", "Save this palette as a file");
             if r.clicked() {
                 self.pick = Some(("save", r.rect, menu_ui::State { open: Some(0), ..Default::default() }));
             }
-            if controls::button(ui, s, "palette-from-drawing", "From drawing", false, has_drawing).on_hover_text("Make a palette from the colours in the drawing on this frame").clicked() {
+            if controls::button_padded(ui, s, "palette-from-drawing", "From drawing", false, has_drawing, 30.0).on_hover_text("Make a palette from the colours in the drawing on this frame").clicked() {
                 acts.push(Act::FromDrawing);
             }
-            if controls::button(ui, s, "palette-from-picture", "From a picture...", false, true).on_hover_text("Take the colours of a picture and make a palette from them").clicked() {
+            if controls::button_padded(ui, s, "palette-from-picture", "From a picture...", false, true, 30.0).on_hover_text("Take the colours of a picture and make a palette from them").clicked() {
                 acts.push(Act::FromPicture);
             }
         });
@@ -349,18 +350,12 @@ impl PalettePanel {
                 acts.push(Act::ToggleLock);
             }
             ui.add_space(4.0);
-            controls::tip(ui, s, "Everything you paint on this layer snaps to the nearest palette colour.");
             ui.add_space(GAP);
             if controls::button(ui, s, "palette-reduce", "Reduce this frame to the palette", true, has_drawing).on_hover_text("Change every pixel on this frame to its nearest palette colour").clicked() {
                 acts.push(Act::Reduce);
             }
         } else {
-            controls::tip(ui, s, "The palette lock and shading work on pixel layers. Pick or add a pixel layer to use them.");
-        }
-        let own = cx.store.borrow().doc().get("palette").is_some();
-        if !own {
-            ui.add_space(GAP);
-            controls::tip(ui, s, "This is the starter palette. Change anything and it's saved with your document.");
+            controls::tip(ui, s, "Pick a pixel layer to use the lock and shading.");
         }
         self.menus(ui, cx, &palette, acts);
         self.hex_box(ui, cx, s, &palette, acts);
@@ -395,7 +390,6 @@ impl PalettePanel {
                 if controls::button(ui, s, "palette-swap", "Swap (X)", false, back.is_some_and(|b| !b.is_empty())).on_hover_text("Swap Paint and Back (X)").clicked() {
                     acts.push(Act::Swap);
                 }
-                controls::tip(ui, s, "Click paints Paint, right-click paints Back. Hold Alt and click to pick a colour.");
             });
         });
     }

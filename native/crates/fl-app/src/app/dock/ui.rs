@@ -156,6 +156,14 @@ pub struct UiState {
     pub last_section: Option<String>,
     /// A section that was just asked for: Properties scrolls it into view once.
     pub scroll_to: Option<String>,
+    /// How tall each Properties section was last frame (header and body), for working out where a dragged one lands.
+    pub sect_h: HashMap<String, f32>,
+    /// How far down its header the pointer took hold of the section being dragged.
+    pub sect_grab: f32,
+    /// A section was drawn following the pointer this frame, so the little chip that follows it is left out.
+    pub reorder_live: bool,
+    /// The section that was being reordered last frame: when it lands, it is not asked for (opened, scrolled to) as a new one.
+    pub sect_was: Option<String>,
     /// Sections a tutorial step wants in view: opened, then scrolled to together once their places are known.
     pub reveal: Vec<String>,
     pub reveal_seen: Vec<Rect>,

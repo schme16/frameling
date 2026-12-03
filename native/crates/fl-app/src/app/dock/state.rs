@@ -132,6 +132,18 @@ fn layout_from(panels: &[PanelMeta], place: &dyn Fn(&PanelMeta) -> Zone, order: 
     l
 }
 
+/// Colours first and Palette directly under it, on the right, so the colours you draw with are always in the same place. The front
+/// panel stays as it was (`leadWithColours` in `dock.ts`).
+fn lead_with_colours(l: &mut Layout) {
+    let right = &mut l[Zone::Right].tabs;
+    for id in ["palette", "colors"] {
+        if let Some(at) = right.iter().position(|t| t == id).filter(|a| *a > 0) {
+            let t = right.remove(at);
+            right.insert(0, t);
+        }
+    }
+}
+
 /// What the three built-in workspaces say about the tool rail (`rails.json`, written by TypeScript).
 pub static RAILS: &str = include_str!("../../../../../goldens/dock/rails.json");
 
@@ -140,12 +152,14 @@ pub fn builtin_workspaces(panels: &[PanelMeta]) -> Vec<Workspace> {
     let rails: Value = serde_json::from_str(RAILS).expect("rails.json");
     let none = |_: &PanelMeta, _: &PanelMeta| std::cmp::Ordering::Equal;
     let mut draw = layout_from(panels, &|p| p.zone, &none);
+    lead_with_colours(&mut draw);
     // Wide enough for Tool options, a named Colours tab and the +N button; tall enough for the timeline buttons and two layer rows.
     draw[Zone::Right].size = 316.0;
     draw[Zone::Bottom].size = 260.0;
 
     // Animate: the timeline gets room. Its own layer column already lists the layers, so the Layers panel is a tab away.
     let mut animate = layout_from(panels, &|p| p.zone, &none);
+    lead_with_colours(&mut animate);
     animate[Zone::Bottom].size = 330.0;
     animate[Zone::Right].size = 316.0;
 

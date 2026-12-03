@@ -291,13 +291,11 @@ fn tween_section(ui: &mut Ui, sk: Skin, t: &TweenSeen, has_selection: bool, acts
     let Some(tw) = &t.tween else {
         if t.camera {
             controls::head(ui, sk, "Camera in-betweens", None);
-            note(ui, sk, "Glide the camera from this key to the next: pan, zoom and turn smoothly, with easing.");
             if chip(ui, sk, Id::unique("sy-make"), "Make in-betweens", false, true).on_hover_text("Make in-betweens (Ctrl+Shift+T)").clicked() {
                 acts.push(Act::Make);
             }
         } else {
             controls::head(ui, sk, "In-betweens (tween)", None);
-            note(ui, sk, "Make the drawing glide, grow, turn or fade from this key to the next one. Frameling draws every frame in between.");
             ui.horizontal_wrapped(|ui| {
                 if chip(ui, sk, Id::unique("sy-make"), "Make in-betweens", false, true).on_hover_text("Make in-betweens (Ctrl+Shift+T)").clicked() {
                     acts.push(Act::Make);

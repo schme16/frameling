@@ -358,10 +358,15 @@ pub(crate) fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::f
 
 /// A button: the raised colour with a line round it (`.cv-action`). Fills the width when `full`.
 pub fn button(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, text: &str, full: bool, enabled: bool) -> egui::Response {
+    button_padded(ui, s, id, text, full, enabled, 22.0)
+}
+
+/// A button with `pad` across the words in all (half each side): the usual 22, or roomier for a row of small ones.
+pub fn button_padded(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, text: &str, full: bool, enabled: bool, pad: f32) -> egui::Response {
     let id = Id::unique(id);
     let f = font(s.look, 600, s.look.metrics().fs);
     let g = layout(ui.painter(), text, f, s.pal.text);
-    let w = if full { ui.available_width() } else { g.size().x + 22.0 };
+    let w = if full { ui.available_width() } else { g.size().x + pad };
     let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
     let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
     if enabled {

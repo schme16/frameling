@@ -39,6 +39,20 @@ impl Draw {
         Some((x, y, gw as f64 * ps, gh as f64 * ps))
     }
 
+    /// Where the pencil's tip goes: the middle of the art pixel under the pointer, so the tip sits on the pixel that is about to be painted
+    /// (in document pixels). None when the picked layer is not a pixel layer.
+    pub fn pencil_tip(&self, store: &Store) -> Option<(f64, f64)> {
+        let (hx, hy) = self.hover?;
+        let (li, _) = super::super::edit::active_layer(store.doc(), store.ui().active_layer_id.as_deref());
+        let layer = fl_doc::jv::list(store.doc(), "layers").get(li?)?;
+        if s(layer, "kind") != Some("pixel") {
+            return None;
+        }
+        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let at = doc_to_pixel(hx, hy, ps);
+        Some(((at.x as f64 + 0.5) * ps, (at.y as f64 + 0.5) * ps))
+    }
+
     /// The footprint of the pixel tool in hand at the pointer, or none (not on a pixel layer, or not a pixel tool).
     pub fn pixel_cursor(&self, store: &Store, tool: &str) -> Option<Footprint> {
         let (hx, hy) = self.hover?;

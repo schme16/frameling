@@ -460,7 +460,8 @@ fn the_marks_of_a_carried_panel_are_drawn_over_everything_in_the_panels() {
         r.frame(vec![]);
     }
     let area = right_rect(&r);
-    r.pointer = area.left_top() + vec2(60.0, 200.0);
+    // Taken hold of on the heading, which is not a section's header (a press on one of those carries that section).
+    r.pointer = area.left_top() + vec2(60.0, 20.0);
     r.frame(vec![]);
     r.dock.begin_panel_drag(&r.ctx, "layers", "Layers".into());
     r.press();
@@ -504,4 +505,87 @@ fn a_right_click_anywhere_on_a_panel_gives_its_menu() {
         r.right_click();
         assert!(menu_heading(&r).is_some(), "right-clicking {name} gives the panel's menu");
     }
+}
+
+/// The titles of the sections of Properties that are drawn, top to bottom, with where each header's words are.
+fn drawn_sections(r: &Rig) -> Vec<(String, Pos2)> {
+    let lay = r.layout();
+    let mut out: Vec<(String, Pos2)> = Vec::new();
+    for id in &lay[Zone::Right].tabs {
+        if !r.dock.info.is_section(id) {
+            continue;
+        }
+        let title = r.dock.title_of(&lay, id);
+        if let Some(c) = r.shapes.iter().rev().find_map(|c| match &c.shape {
+            egui::Shape::Text(t) if t.galley.text() == title => Some(t.pos),
+            _ => None,
+        }) {
+            out.push((id.clone(), c + vec2(4.0, 6.0)));
+        }
+    }
+    out.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+    out
+}
+
+fn properties_rig() -> Rig {
+    let mut r = Rig::new();
+    r.shell.prefs.right_side = crate::app::prefs::fields::RightSide::Inspector;
+    for _ in 0..4 {
+        r.frame(vec![]);
+    }
+    r
+}
+
+#[test]
+fn dragging_a_section_header_down_properties_moves_it_below_the_next_one() {
+    let mut r = properties_rig();
+    // Fold the sections in view so each is just its header, then there is room to move one past another.
+    let area = right_rect(&r);
+    let in_view = |r: &Rig| drawn_sections(r).into_iter().filter(|(_, at)| at.y > area.top() + 50.0 && at.y < area.bottom() - 60.0).collect::<Vec<_>>();
+    for _ in 0..16 {
+        let Some((id, at)) = in_view(&r).into_iter().find(|(id, _)| !r.dock.st.folded.contains(id)) else { break };
+        let _ = id;
+        r.pointer = at;
+        r.frame(vec![]);
+        r.press();
+        r.release();
+        r.frame(vec![]);
+    }
+    let seen = in_view(&r);
+    assert!(seen.len() >= 3, "sections are drawn: {seen:?}");
+    let before: Vec<String> = r.layout()[Zone::Right].tabs.iter().filter(|t| r.dock.info.is_section(t)).cloned().collect();
+    let (first, from) = (seen[0].0.clone(), seen[0].1);
+    let (second, below) = (seen[1].0.clone(), seen[1].1);
+    r.pointer = from;
+    r.frame(vec![]);
+    r.press();
+    // Held a little below the next section's header middle, the first one lands after it.
+    r.drag_to(below + vec2(0.0, 30.0));
+    r.frame(vec![]);
+    assert!(r.dock.st.reorder_live || r.dock.st.sect_was.is_some(), "the section is carried");
+    // While it is carried the gap is drawn where it would land and the others have closed up.
+    assert!(matches!(r.dock.st.drag.as_ref().and_then(|d| d.state.target.as_ref()), Some(DropTarget::Zone { zone: Zone::Right, index: Some(_), .. })), "a place in the one stack");
+    r.release();
+    r.frame(vec![]);
+    let after: Vec<String> = r.layout()[Zone::Right].tabs.iter().filter(|t| r.dock.info.is_section(t)).cloned().collect();
+    let pos = |v: &Vec<String>, id: &str| v.iter().position(|t| t == id).unwrap();
+    assert!(pos(&before, &first) < pos(&before, &second), "it was above to begin with");
+    assert!(pos(&after, &first) > pos(&after, &second), "it is below now: {before:?} then {after:?}");
+    assert_eq!(after.len(), before.len(), "nothing was lost");
+}
+
+#[test]
+fn a_section_dropped_off_the_list_becomes_a_window_and_back_in_the_list_it_keeps_its_place() {
+    let mut r = properties_rig();
+    let seen = drawn_sections(&r);
+    let (id, at) = seen[0].clone();
+    r.pointer = at;
+    r.frame(vec![]);
+    r.press();
+    // Out over the canvas.
+    r.drag_to(pos2(500.0, 400.0));
+    r.release();
+    let l = r.layout();
+    assert!(l.floats.iter().any(|f| f.tabs.contains(&id)), "it has a window of its own");
+    assert!(!l[Zone::Right].tabs.contains(&id));
 }

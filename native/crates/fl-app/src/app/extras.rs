@@ -112,10 +112,25 @@ pub fn add(reg: &Registry) {
         .expect("a tool"),
     );
     // A tick in the menu says whether it is showing; the shell answers that from the preference.
+    let status = json!({"id": "view.statusBar", "label": "Status bar", "category": "View", "description": "Show or hide the thin bar along the bottom with the zoom, the page size, the speed, the frame, snapping and a friendly tip.", "help": "status-bar",
+        "keywords": ["status bar", "statusbar", "bottom bar", "zoom", "frame", "fps", "tips", "tip", "show", "hide", "footer"], "hasEnabled": false, "hasReason": false, "hasChecked": true, "keys": []});
+    reg.register_command(Command::from_json(&status).expect("a command"));
     let mut bar = json!({"id": "view.toolBar", "label": "Tool bar", "category": "View", "description": "Show or hide the row along the top of the canvas that holds the settings you change most for the tool you are using.", "help": "tool-bar",
         "keywords": ["tool bar", "toolbar", "options bar", "context bar", "tool options", "brush size", "settings", "top of the canvas", "show", "hide"], "hasEnabled": false, "hasReason": false, "hasChecked": true});
     bar["keys"] = json!([]);
     reg.register_command(Command::from_json(&bar).expect("a command"));
+    // Chalk and charcoal: whether the paper's grain grows with the stick (the tool bar's switch).
+    let grain = json!({"id": "brush.grainFollow", "label": "Grain grows with the brush", "category": "Tools", "description": "Chalk and charcoal: switch whether the paper's grain gets bigger as the stick gets wider. Off keeps the grain one size.", "help": "grain-grows",
+        "keywords": ["grain", "chalk", "charcoal", "paper", "texture", "tooth", "size", "grows", "follow", "scale", "stick"], "hasEnabled": true, "hasReason": false, "hasChecked": true});
+    reg.register_command(Command::from_json(&grain).expect("a command"));
+    for (id, label, desc, kw) in [
+        ("fill.onlyTouching", "Paint bucket: only touching pixels", "Switch whether the paint bucket fills only the pixels joined to the one you click, or every pixel of that colour (contiguous).", &["fill", "bucket", "contiguous", "touching", "joined", "every", "all of this colour"][..]),
+        ("fill.smoothEdge", "Paint bucket: smooth edge", "Switch whether the paint bucket softens the edge of what it fills with half painted pixels (anti-alias). Off keeps it crisp.", &["fill", "bucket", "anti-alias", "antialias", "smooth", "soft", "edge", "crisp"][..]),
+    ] {
+        let mut v = json!({"id": id, "label": label, "category": "Tools", "description": desc, "help": "fill-options", "keywords": kw, "hasEnabled": false, "hasReason": false, "hasChecked": true});
+        v["keys"] = json!([]);
+        reg.register_command(Command::from_json(&v).expect("a command"));
+    }
     reg.register_command(command("tablet.learn", "Learn my tablet's buttons and dials...", "View", "Opens the Pen and tablet page, where you press a button or turn a dial and say what it does.", "tablet-buttons", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver"], &[]));
     for t in help_topics() {
         reg.register_help(t);
@@ -141,6 +156,24 @@ pub fn help_topics() -> Vec<HelpTopic> {
             &["tool bar", "toolbar", "options bar", "context bar", "tool options", "brush size", "settings", "top of the canvas", "bucket", "gaps", "hide"],
             Some("tool-bar.png"),
             TOOL_BAR_HELP,
+        ),
+        topic(
+            "grain-grows",
+            "Grain grows with the brush",
+            "Chalk and charcoal catch on paper. Choose whether the paper's grain gets bigger as the stick gets wider.",
+            "Drawing",
+            &["grain", "chalk", "charcoal", "paper", "texture", "tooth", "size", "grows", "follow", "scale", "stick", "specks"],
+            Some("grain-grows.png"),
+            GRAIN_HELP,
+        ),
+        topic(
+            "fill-options",
+            "Paint bucket: how alike, only touching, smooth edge",
+            "On a pixel layer, set how alike a colour has to be to get filled, whether only touching pixels fill, and whether the edge is soft.",
+            "Pixel art",
+            &["fill", "bucket", "tolerance", "how alike", "contiguous", "only touching", "anti-alias", "antialias", "smooth edge", "paint bucket", "colour match"],
+            Some("fill-options.png"),
+            FILL_HELP,
         ),
         topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture"], Some("pixel-jumble.png"), JUMBLE_HELP),
         topic("recolour-palette", "Pick the new colour from your palette", "The Recolour window shows your swatches and palette beside the picker, so the new colour is one click.", "Drawing", &["recolour", "palette swap", "swatches", "palette", "new colour", "picker"], Some("recolour-palette.png"), RECOLOUR_PALETTE_HELP),
@@ -262,8 +295,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1, "eight timer commands, the panel, the tool, the tablet page, the trick, the tool bar and making a theme");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 6, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4, "eight timer commands, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch and the bucket's two");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 8, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {
@@ -352,3 +385,22 @@ mod tests {
         assert_eq!(clash, 0, "{key} is taken by a command");
     }
 }
+
+const GRAIN_HELP: &str = "Chalk and charcoal leave a grain, the little specks where the stick catches on the paper.
+
+**Grain grows with the brush** is a switch in the tool bar along the top of the canvas, with chalk or charcoal in your hand. You can also find it in the command palette (Ctrl+K).
+
+- **On:** a wider stick has a bigger grain, the way a fat piece of chalk catches on bigger bumps. The grain looks the same at the width you turn it on at, and grows or shrinks from there.
+- **Off:** the grain stays one size, however wide the stick is. A very wide stroke looks fine and dusty, like the paper under it.
+
+It works for chalk and charcoal on lines, and for the chalk and charcoal tool on pixel layers. A brush you save keeps the choice.
+";
+
+const FILL_HELP: &str = "With the paint bucket in your hand on a pixel layer, the tool bar along the top of the canvas has three settings. The command palette (Ctrl+K) has the two switches too.
+
+- **How alike** (tolerance): how close a colour has to be to the one you click to get filled as well. **Exact** fills only the very same colour. Slide it up to fill shades that are nearly the same, like a gradient or a soft edge.
+- **Only touching** (contiguous): on, the fill spreads only through pixels joined to the one you clicked. Off, every pixel of that colour on the layer is filled, even the ones that are not joined up.
+- **Smooth edge** (anti-alias): off, the edge of the fill is crisp, the pixel art way. On, the pixels round the rim are half painted, so the edge is softer. A layer locked to its palette always stays crisp.
+
+On a vector layer the bucket has its own settings in the bar: how big a gap in the lines still counts as closed, whether the colour goes on top, and whether lines on every layer count.
+";

@@ -282,11 +282,13 @@ impl ToolState {
                 let (size, hardness, press) = (s.spec["size"].as_f64()?, s.spec["hardness"].as_f64()?, s.spec["press"].as_f64()?);
                 // The grain is as it always was at the width the brush comes in, and grows and shrinks with the width from there.
                 let grain_at = s.spec["grainAt"].as_f64().unwrap_or(size);
+                let follow = s.spec["grainFollow"] != Value::Bool(false);
                 self.set_dry(|d| {
                     d.medium = m.id;
                     d.set_tool(m.id, |o| {
                         (o.size, o.hardness, o.press) = (size, hardness, press);
                         o.grain_at = Some(grain_at);
+                        o.grain_follow = follow;
                     });
                 });
                 Some("charcoal")
@@ -309,11 +311,13 @@ impl ToolState {
                 let (size, hardness, press) = (spec["size"].as_f64()?, spec["hardness"].as_f64()?, spec["press"].as_f64()?);
                 // The grain is as it always was at the width the brush comes in, and grows and shrinks with the width from there.
                 let grain_at = spec["grainAt"].as_f64().unwrap_or(size);
+                let follow = spec["grainFollow"] != Value::Bool(false);
                 self.set_dry(|d| {
                     d.medium = m.id;
                     d.set_tool(m.id, |o| {
                         (o.size, o.hardness, o.press) = (size, hardness, press);
                         o.grain_at = Some(grain_at);
+                        o.grain_follow = follow;
                     });
                 });
                 Some("charcoal")

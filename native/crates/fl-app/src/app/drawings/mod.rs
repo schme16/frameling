@@ -175,7 +175,7 @@ impl Panel for DrawingsPanel {
         ui.painter().rect_filled(box_r, radius, pal.bg);
         ui.painter().rect_stroke(box_r, radius, Stroke::new(1.0, pal.line_soft), StrokeKind::Inside);
         {
-            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r.translate(vec2(0.0, -crate::app::shell::widgets::text_lift(small)))).layout(egui::Layout::left_to_right(egui::Align::Center)));
             let te = egui::TextEdit::singleline(&mut self.query).id(box_id).hint_text("Find a drawing by name").font(font(cx.look, 400, small)).text_color(pal.text).frame(egui::Frame::NONE).margin(egui::Margin::symmetric(8, 0)).desired_width(box_r.width());
             let out = child.add(te);
             if self.find.replace(false) {
@@ -190,7 +190,7 @@ impl Panel for DrawingsPanel {
         ui.add_space(8.0);
 
         if list_all.is_empty() {
-            controls::tip(ui, sk, "Nothing drawn here yet. Each new drawing you make will show up here once, however long you hold it.");
+            controls::tip(ui, sk, "Nothing drawn here yet.");
         } else if shown.is_empty() {
             let more = if scoped.is_some() { "Press Everything to look in the whole animation." } else { "Name one by double-clicking the words under its picture." };
             let inn = scoped.map_or(String::new(), |c| format!(" in {}", s_or_empty(c, "name")));
@@ -315,12 +315,7 @@ impl Panel for DrawingsPanel {
             });
             let after = Rect::from_min_max(pos2(room.left(), room.bottom() + 4.0), pos2(room.right(), full.bottom()));
             let mut tail_ui = ui.new_child(egui::UiBuilder::new().max_rect(after).layout(egui::Layout::top_down(egui::Align::Min)));
-            if list_all.iter().all(|k| k.named.is_empty()) {
-                controls::tip(&mut tail_ui, sk, "Double-click the words under a picture to name it, like \"eyes sad\", then find it again here by name.");
-            }
-            if boards && scoped.is_none() {
-                controls::tip(&mut tail_ui, sk, "Each artboard has its own drawings. This is the one that is open.");
-            }
+            let _ = &mut tail_ui;
         }
         drop(st);
         for a in acts {

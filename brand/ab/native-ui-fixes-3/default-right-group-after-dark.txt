@@ -1,0 +1,1 @@
+The default right side: Colours first and Palette directly under it (before, Tool options led and Palette came after it).

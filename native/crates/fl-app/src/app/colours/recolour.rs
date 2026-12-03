@@ -378,7 +378,7 @@ fn body(ui: &mut Ui, cx: &mut Cx, f: &mut Form, current: &str, recent: &[String]
             ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
             // Where.
             if f.variation {
-                controls::tip(ui, sk, "Changes the colours on every frame of this variation, and only here. The original and the other variations keep theirs. Each colour you change is one line in this variation's Differences, with a Reset.");
+                controls::tip(ui, sk, "Changes the colours on every frame of this variation, and only here.");
                 ui.add_space(12.0);
             } else {
             controls::head(ui, sk, "Where", None);

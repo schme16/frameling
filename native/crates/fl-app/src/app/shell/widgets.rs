@@ -502,3 +502,9 @@ mod divider_tests {
         }
     }
 }
+
+/// How far a field's text has to be lifted from where egui centres it for the letters to look centred in the box: egui centres the
+/// line, whose ink (capitals and x-height) sits lower than the middle of it. About 2.5 px at the usual 14 px text.
+pub fn text_lift(font_size: f32) -> f32 {
+    (font_size * 0.18 * 2.0).round() / 2.0
+}

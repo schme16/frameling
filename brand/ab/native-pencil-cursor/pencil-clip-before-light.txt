@@ -1,0 +1,1 @@
+Drawing three strokes with the pixel pencil: before, the pencil stays behind at the start of each stroke; after, it follows the pointer all the way.

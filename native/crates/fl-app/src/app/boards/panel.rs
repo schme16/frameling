@@ -180,7 +180,7 @@ impl Panel for ArtboardsPanel {
                 }
             });
         } else {
-            controls::tip(ui, sk, "Every artboard shares your palette, swatches and symbols. Add one, or drag on the empty space round the page with the Artboard tool (Shift+W).");
+            controls::tip(ui, sk, "Add an artboard, or drag on the empty space with the Artboard tool (Shift+W).");
         }
         if show_search {
             let mut q = self.query.clone();
@@ -440,7 +440,6 @@ impl ArtboardsPanel {
         let sk = Skin::new(&pal, cx.look);
         let doc = cx.store.borrow().doc().clone();
         let mut acts: Vec<Act> = Vec::new();
-        controls::tip(ui, sk, "Drag on the empty space to make an artboard. Drag one to move it, its edges to resize it. Alt+drag copies it.");
         ui.add_space(8.0);
         let open = active_id(&doc);
         self.below(ui, cx, sk, &doc, &open, &mut acts, false);

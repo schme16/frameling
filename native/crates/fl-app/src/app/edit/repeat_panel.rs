@@ -92,7 +92,7 @@ fn body(ui: &mut Ui, sk: Skin, seen: &Seen, cmds: &Queue) {
     let send = |c: EditCmd| cmds.borrow_mut().push(ToolCmd::Edit(c));
     let none = seen.pickable == 0;
     let Some(r) = &seen.repeat else {
-        note(ui, sk, if none { "Pick a shape on a vector layer, then choose how to repeat it." } else { "Choose how to repeat what you picked. It shows on the page straight away, and you can change it afterwards." });
+        note(ui, sk, if none { "Pick a shape on a vector layer, then choose how to repeat it." } else { "Choose how to repeat what you picked." });
         ui.add_space(8.0);
         for (label, c) in [("Rows and columns", EditCmd::RepeatGrid), ("A ring", EditCmd::RepeatRing { upright: None }), ("Mirror image", EditCmd::RepeatMirror)] {
             if controls::button(ui, sk, ("repeat-new", label), label, true, !none).clicked() {

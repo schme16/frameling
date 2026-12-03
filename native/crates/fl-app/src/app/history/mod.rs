@@ -48,7 +48,6 @@ impl Panel for HistoryPanel {
         let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(full.shrink(8.0)).layout(egui::Layout::top_down(egui::Align::Min)));
         let ui = &mut inner;
         ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
-        controls::tip(ui, sk, "The steps after the one you pick turn grey. Redo brings them back, until you draw something new.");
         if inside {
             ui.add_space(4.0);
             controls::tip(ui, sk, "These are the steps of what you are editing inside the drawing.");
@@ -107,7 +106,7 @@ impl Panel for HistoryPanel {
             // Under the one row, inside the list, so it is never pushed past the bottom of the panel.
             if rows.len() == 1 && done.is_empty() && undone.is_empty() {
                 ui.add_space(8.0);
-                controls::tip(ui, sk, "Nothing to show yet. Draw something and each step will appear here.");
+                controls::tip(ui, sk, "Nothing to show yet.");
             }
         });
         if let Some(id) = jump {

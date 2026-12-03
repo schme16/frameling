@@ -206,7 +206,7 @@ pub fn input(ui: &mut Ui, cx: &Cx, id: Id, text: &mut String, width: f32, hint: 
     let pal = cx.pal;
     ui.painter().rect_filled(r, cr(m.radius_small), pal.bg);
     let te = egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(font(cx.look, 400, m.fs)).text_color(pal.text).hint_text(egui::RichText::new(hint).color(pal.faint)).desired_width(width - 20.0).align(egui::Align2::LEFT_CENTER);
-    let resp = ui.put(Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 1.0), pos2(r.right() - 10.0, r.bottom() - 1.0)), te);
+    let resp = ui.put(Rect::from_min_max(pos2(r.left() + 10.0, r.top() + 1.0), pos2(r.right() - 10.0, r.bottom() - 1.0)).translate(vec2(0.0, -crate::app::shell::widgets::text_lift(m.fs))), te);
     ui.painter().rect_stroke(r, cr(m.radius_small), Stroke::new(1.0, pal.line), StrokeKind::Inside);
     if resp.has_focus() {
         ui.painter().rect_stroke(r, cr(m.radius_small), Stroke::new(2.0, pal.focus), StrokeKind::Outside);

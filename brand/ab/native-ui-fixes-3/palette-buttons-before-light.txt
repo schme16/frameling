@@ -1,0 +1,1 @@
+The Palette panel buttons (+ Add colour, + Add ramp, Starter palettes, Load, Save as, From drawing, From a picture) now have a gap between them and roomier padding.

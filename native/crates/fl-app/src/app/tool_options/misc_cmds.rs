@@ -46,6 +46,35 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
             ts2.try_borrow().map(|t| t.pen.tool(&tool).is_some_and(|p| p.stabilizer > 0.0)).unwrap_or(false)
         }),
     );
+    // The grain of chalk and charcoal grows with the stick, or stays one size.
+    let (st, ts, st2, ts2, st3, ts3) = (store.clone(), tools.clone(), store.clone(), tools.clone(), store.clone(), tools.clone());
+    table.register(
+        "brush.grainFollow",
+        Handler::new(move || super::toggle_grain_follow(&st, &ts))
+            .enabled(move || matches!((st2.try_borrow(), ts2.try_borrow()), (Ok(s), Ok(t)) if super::grain_follow_now(&s, &t).is_some()))
+            .checked(move || matches!((st3.try_borrow(), ts3.try_borrow()), (Ok(s), Ok(t)) if super::grain_follow_now(&s, &t) == Some(true))),
+    );
+    // The paint bucket on a pixel layer: only the touching pixels, and a smooth edge.
+    let (ts, ts2) = (tools.clone(), tools.clone());
+    table.register(
+        "fill.onlyTouching",
+        Handler::new(move || {
+            if let Ok(mut t) = ts.try_borrow_mut() {
+                t.set_fill(|f| f.all_of_colour = !f.all_of_colour);
+            }
+        })
+        .checked(move || ts2.try_borrow().map(|t| !t.fill.all_of_colour).unwrap_or(false)),
+    );
+    let (ts, ts2) = (tools.clone(), tools.clone());
+    table.register(
+        "fill.smoothEdge",
+        Handler::new(move || {
+            if let Ok(mut t) = ts.try_borrow_mut() {
+                t.set_fill(|f| f.smooth = !f.smooth);
+            }
+        })
+        .checked(move || ts2.try_borrow().map(|t| t.fill.smooth).unwrap_or(false)),
+    );
     // The paint bucket sees lines on all layers.
     let (ts, ts2) = (tools.clone(), tools.clone());
     table.register(

@@ -65,11 +65,14 @@ pub struct FillOptions {
     pub all_of_colour: bool,
     /// On a pixel layer: how different a colour can be and still count as the clicked one, 0 to 100 percent (`tolerance`).
     pub tolerance: f64,
+    /// On a pixel layer: soften the edge of the filled patch with half see-through pixels (anti-aliasing). Off keeps it crisp, the pixel art way.
+    /// Only this app has it.
+    pub smooth: bool,
 }
 
 impl Default for FillOptions {
     fn default() -> Self {
-        FillOptions { gap: Gap::Small, on_top: false, all_layers: false, all_of_colour: false, tolerance: 0.0 }
+        FillOptions { gap: Gap::Small, on_top: false, all_layers: false, all_of_colour: false, tolerance: 0.0, smooth: false }
     }
 }
 

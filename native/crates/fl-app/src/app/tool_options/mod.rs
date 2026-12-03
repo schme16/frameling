@@ -158,6 +158,55 @@ impl Panel for ToolOptionsPanel {
 /// What a control wants to change in the document's brush.
 type BrushEdit = Box<dyn FnOnce(&mut fl_format::types::BrushSettings)>;
 
+/// Whether the grain of the stick in hand grows and shrinks with its width: chalk and charcoal on a pixel layer, or a brush whose tip is a dry
+/// stick on a vector one. None when the tool in hand has no grain.
+pub fn grain_follow_now(store: &Store, tools: &state::ToolState) -> Option<bool> {
+    if store.ui().tool == "charcoal" {
+        return Some(tools.dry.tool(tools.dry.medium).grain_follow);
+    }
+    if store.ui().tool != "brush" {
+        return None;
+    }
+    store.ui().brush.tip.as_ref().filter(|t| t.dry.is_some()).map(|t| t.grain_at.is_some())
+}
+
+/// Turns that on or off (the tool bar's switch, and the palette's command). Turned on, the grain is as it is now at the width in hand and
+/// grows from there; off keeps it one size.
+pub fn toggle_grain_follow(store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<state::ToolState>>) {
+    let Some(on) = ({
+        let (s, t) = (store.try_borrow(), tools.try_borrow());
+        match (s, t) {
+            (Ok(s), Ok(t)) => grain_follow_now(&s, &t),
+            _ => None,
+        }
+    }) else {
+        return;
+    };
+    if store.borrow().ui().tool == "charcoal" {
+        if let Ok(mut t) = tools.try_borrow_mut() {
+            let medium = t.dry.medium;
+            t.set_dry(|d| {
+                d.set_tool(medium, |o| {
+                    o.grain_follow = !on;
+                    if !on {
+                        o.grain_at = Some(o.size);
+                    }
+                })
+            });
+        }
+        return;
+    }
+    let size = store.borrow().ui().brush.size;
+    apply_brush(
+        store,
+        Box::new(move |b| {
+            if let Some(t) = b.tip.as_mut() {
+                t.grain_at = if on { None } else { Some(size) };
+            }
+        }),
+    );
+}
+
 impl ToolOptionsPanel {
     fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         let (tool, w, h, pixel, color, brush, pixel_size) = {
@@ -209,7 +258,7 @@ impl ToolOptionsPanel {
                 t.show(ui, cx, s, id);
                 self.tiles = Some(t);
             }
-            "repeat" => controls::tip(ui, s, "Drag a ring\u{2019}s centre, a mirror line or a grid\u{2019}s step on the page, and every copy follows. Click a shape to see its repeat. Hold Ctrl to let go of snapping, and Shift to turn a mirror line in steps of 15 degrees. The Repeat section changes the same numbers with boxes."),
+            "repeat" => controls::tip(ui, s, "Drag a ring\u{2019}s centre, a mirror line or a grid\u{2019}s step on the page, and every copy follows."),
             "points" if !pixel => self.points_options(ui, cx, s),
             "width" if !pixel => self.width_options(ui, s),
             "shape-builder" if !pixel => self.builder_options(ui, s),

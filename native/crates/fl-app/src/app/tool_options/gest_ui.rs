@@ -31,7 +31,7 @@ impl super::ToolOptionsPanel {
             self.state.borrow_mut().gest_acts.push(a);
         }
         ui.add_space(GAP);
-        controls::tip(ui, s, "Click a shape to see its points. Drag a point to move it, or a handle to bend the curve (Alt bends one side). Click the line to add a point. Alt+click a point to switch corner and smooth.");
+        controls::tip(ui, s, "Click a shape to see its points. Drag a point or a handle to bend it.");
     }
 
     pub(super) fn width_options(&mut self, ui: &mut Ui, s: Skin) {
@@ -49,7 +49,7 @@ impl super::ToolOptionsPanel {
             self.state.borrow_mut().gest_acts.push(a);
         }
         ui.add_space(GAP);
-        controls::tip(ui, s, "Click a line, then drag its edge to make it fat or thin there. Shift+drag a point slides it along the line. Alt+click a point takes it away. For a quick start, pick a shape under Dashes, arrows and width.");
+        controls::tip(ui, s, "Click a line, then drag its edge to make it fat or thin there.");
     }
 
     pub(super) fn zoom_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
@@ -67,13 +67,13 @@ impl super::ToolOptionsPanel {
     /// The Gradient tool's options (`GradientToolOptions.tsx`). Today's repeat the fill and outline boxes, the kinds of paint and the
     /// gradient bar here; they are in the Colours section of Properties, so this says so under the tip.
     pub(super) fn gradient_options(&mut self, ui: &mut Ui, s: Skin) {
-        controls::tip(ui, s, "Drag across a shape to set where its gradient starts and ends. Drag the square ends to adjust. Shift keeps 45 degree steps.");
+        controls::tip(ui, s, "Drag across a shape to set where its gradient starts and ends.");
         ui.add_space(GAP);
         controls::tip(ui, s, "The fill and outline boxes, what they are made of and the gradient's colours are in the Colours section.");
     }
 
     pub(super) fn camera_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
-        controls::tip(ui, s, "Drag the camera's frame to pan, its corners to zoom and its knob to turn. Change it on another frame and it glides there.");
+        controls::tip(ui, s, "Drag the frame to pan, its corners to zoom and its knob to turn.");
         ui.add_space(GAP);
         if controls::button(ui, s, "camera-reset", "Whole stage again", true, true).clicked() {
             cx.shell.request("camera.reset");
@@ -95,7 +95,7 @@ impl super::ToolOptionsPanel {
             self.choices.set_choice("shapes.buildLook", Some(if i == 1 { "bottom" } else { "dragged" }));
         }
         ui.add_space(GAP);
-        controls::tip(ui, s, "Where shapes overlap, they make little bits. Drag across the ones you want as one shape. Alt-drag (or Shift-drag) does the other thing. Pick two or more shapes first to work on just those.");
+        controls::tip(ui, s, "Drag across the bits you want as one shape.");
     }
 
     /// Record a move: how closely the keys follow the hand, and whether the move is kept as keys or as one path (`RecordOptions.tsx`).
@@ -105,7 +105,7 @@ impl super::ToolOptionsPanel {
             let st = self.state.borrow();
             (st.settings.record_detail, st.settings.record_keep == "path", st.settings.record_face)
         };
-        controls::tip(ui, s, "Press on the canvas and drag what is picked while the timeline plays. Let go, and your drag becomes keys.");
+        controls::tip(ui, s, "Drag what is picked while the timeline plays. Let go and it becomes keys.");
         ui.add_space(GAP);
         let out = slider(ui, s, "record-detail", "Detail", detail, &SliderSpec::new(0.0, 1.0).step(0.01), &format!("{}%", (detail * 100.0).round()), true);
         if let Some(v) = out.value {
@@ -131,7 +131,7 @@ impl super::ToolOptionsPanel {
             self.choices.set_choice("notes.pin", Some(list[i]));
         }
         ui.add_space(GAP);
-        controls::tip(ui, s, "Click the picture to leave a note, then type. A note on a frame only shows while you are on that frame; a note on the page shows all the time. You can move any note later from its card.");
+        controls::tip(ui, s, "Click the picture to leave a note, then type.");
     }
 }
 

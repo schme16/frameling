@@ -148,7 +148,7 @@ pub fn pixel_paint(lib_: &Rc<Library>, ui: &Ui, ink: [u8; 3], rect: Rect) {
     let (pw, ph) = ((rect.width() * ppp).round().max(1.0) as u32, (rect.height() * ppp).round().max(1.0) as u32);
     let sheet = lib_.sheet_paper();
     let key = samples::key_of("pv", &spec, pw, ph, ink, &format!("{sheet:?}"));
-    let id = lib_.samples.borrow_mut().texture(ui.ctx(), key, || samples::pixel_stroke(&spec, pw, ph, ink, sheet), true);
+    let id = lib_.samples.borrow_mut().texture(ui.ctx(), key, || samples::pixel_stroke_at(&spec, pw, ph, ppp as f64, ink, sheet), false);
     ui.painter().with_clip_rect(rect).image(id, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
 }
 
@@ -279,19 +279,21 @@ fn row(ui: &mut Ui, e: &RowEnv, p: &Listed, w: f32, fav: bool, section: &str) ->
         let half = e.lib.pick_half(p, e.side, on, e.live_spec, e.live_brush);
         let area = Rect::from_min_size(r.min + vec2(8.0, 5.0), vec2(w - 16.0, stroke_h));
         let (pw, ph) = ((area.width() * e.ppp).round().max(1.0) as u32, (area.height() * e.ppp).round().max(1.0) as u32);
+        // Laid on whole screen pixels, so the picture is shown one pixel to one and not stretched a little (which blurs it).
+        let area = Rect::from_min_size(pos2((area.min.x * e.ppp).round() / e.ppp, (area.min.y * e.ppp).round() / e.ppp), vec2(pw as f32 / e.ppp, ph as f32 / e.ppp));
         // The picture is drawn in the row's own colour, so the chosen row's stroke reads against its background.
         let ink = if on { [fore.r(), fore.g(), fore.b()] } else { e.ink };
         match half {
             super::Half2::Vector(b) => {
                 size_txt = format!("{}", b["size"].as_f64().unwrap_or(8.0));
                 let key = if on { samples::key_of("v", &b, pw, ph, ink, &format!("{:?}", e.sheet)) } else { samples::key_for_id("v", &p.id, e.lib.list_version(), pw, ph, ink, &format!("{:?}", e.sheet)) };
-                let id = e.lib.samples.borrow_mut().texture(ui.ctx(), key, || samples::vector_stroke(&b, pw, ph, ink, e.sheet), false);
+                let id = e.lib.samples.borrow_mut().texture(ui.ctx(), key, || samples::vector_stroke_at(&b, pw, ph, e.ppp as f64, ink, e.sheet), false);
                 painter.with_clip_rect(r.shrink(1.0)).image(id, area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
             super::Half2::Pixel(spec) => {
                 size_txt = format!("{}", if spec["kind"] == "dab" { spec["dab"]["size"].as_f64().unwrap_or(6.0) } else { spec["size"].as_f64().unwrap_or(12.0) });
                 let key = if on { samples::key_of("p", &spec, pw, ph, ink, &format!("{:?}", e.sheet)) } else { samples::key_for_id("p", &p.id, e.lib.list_version(), pw, ph, ink, &format!("{:?}", e.sheet)) };
-                let id = e.lib.samples.borrow_mut().texture(ui.ctx(), key, || samples::pixel_stroke(&spec, pw, ph, ink, e.sheet), true);
+                let id = e.lib.samples.borrow_mut().texture(ui.ctx(), key, || samples::pixel_stroke_at(&spec, pw, ph, e.ppp as f64, ink, e.sheet), false);
                 painter.with_clip_rect(r.shrink(1.0)).image(id, area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             }
         }

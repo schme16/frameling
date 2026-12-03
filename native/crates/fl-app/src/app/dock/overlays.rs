@@ -33,8 +33,9 @@ impl Dock {
         let pal = &skin.pal;
         let c = self.st.canvas.unwrap_or(Rect::NOTHING);
         let o = self.st.origin;
+        // (A section being moved about in Properties is not headed for the band, whatever the first frame of the drag says.)
         let over = match &d.state.target {
-            Some(DropTarget::Zone { zone, split: None, index: None, group: None }) => Some(*zone),
+            Some(DropTarget::Zone { zone, split: None, index: None, group: None }) if self.st.sect_was.is_none() => Some(*zone),
             _ => None,
         };
         let bands = [
@@ -72,7 +73,11 @@ impl Dock {
             let pts = [ghost.left_top(), ghost.right_top(), ghost.right_bottom(), ghost.left_bottom(), ghost.left_top()];
             p.add(egui::Shape::dashed_line(&pts, Stroke::new(2.0, sunny), 6.0, 4.0));
         }
-        // The label that follows the pointer.
+        // The label that follows the pointer (a section carried up and down Properties is drawn there instead).
+        if std::mem::take(&mut self.st.reorder_live) {
+            ctx.request_repaint();
+            return;
+        }
         let lay = self.model.borrow().layout().clone();
         let note = drop_note(&d.state, &lay, &|id| self.title_of(&lay, id));
         let at = pos2(d.state.x as f32, d.state.y as f32) - o + vec2(14.0, 14.0);

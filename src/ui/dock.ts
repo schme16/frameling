@@ -84,9 +84,19 @@ function layoutFrom(panels: PanelDef[], place: (p: PanelDef) => DockZone, order:
   return l;
 }
 
+/** Colours first and Palette directly under it, on the right, so the colours you draw with are always in the same place. The front panel stays as it was. */
+function leadWithColours(l: Layout): void {
+  const right = l.zones.right.tabs;
+  for (const id of ['palette', 'colors']) {
+    const at = right.indexOf(id);
+    if (at > 0) right.splice(0, 0, ...right.splice(at, 1));
+  }
+}
+
 /** The three layouts that come with the app. They're built from whatever panels are registered. */
 export function builtinWorkspaces(panels: PanelDef[] = allPanels()): Workspace[] {
   const draw = layoutFrom(panels, (p) => p.zone);
+  leadWithColours(draw);
   // Wide enough for Tool options, a named Colours tab and the +N button.
   draw.zones.right.size = 316;
   // Tall enough for the timeline buttons and two layer rows at the default window size.
@@ -96,6 +106,7 @@ export function builtinWorkspaces(panels: PanelDef[] = allPanels()): Workspace[]
   // right side here (it would show the same list twice, side by side): the right side starts as in Draw, and Layers is a
   // tab away for a drawing with a great many layers.
   const animate = layoutFrom(panels, (p) => p.zone);
+  leadWithColours(animate);
   animate.zones.bottom.size = 330;
   animate.zones.right.size = 316;
 

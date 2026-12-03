@@ -379,7 +379,7 @@ impl Panel for NotesPanel {
                 }
                 let notes = step_list(&doc, false);
                 if notes.is_empty() {
-                    controls::tip(ui, sk, "No notes yet. Add a note, and leave a word for yourself or whoever reviews this next.");
+                    controls::tip(ui, sk, "No notes yet.");
                 }
                 for n in notes {
                     let id = s_or_empty(&n, "id").to_string();

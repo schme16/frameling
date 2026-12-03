@@ -244,7 +244,7 @@ pub fn paint(painter: &egui::Painter, rect: egui::Rect, to_win: &dyn Fn((f64, f6
     }
     // The drawing tools on a pixel layer hold a pencil, its tip on the pixel they would paint, in place of the system's crosshair (also mid-stroke).
     if draw.px.opts.pencil_cursor && matches!(tool, "pencil" | "shade" | "dither" | "line" | "rect" | "ellipse") && draw.pixel_cursor(store, tool).is_some() {
-        if let Some(at) = draw.hover {
+        if let Some(at) = draw.pencil_tip(store).or(draw.hover) {
             paint_pencil(painter, to_win(at));
             draw.hide_pointer = true;
         }

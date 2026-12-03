@@ -42,9 +42,9 @@ export function stepSpacing(now: number, by: 1 | -1): number {
 const tipCommands: Command[] = TIP_SHAPES.map((t) => ({
   ...base,
   id: `pixelbrush.tip.${t}`,
-  label: `Pixel brush tip: ${TIP_WORDS[t].label}`,
+  label: `Pixel brush stamp shape: ${TIP_WORDS[t].label}`,
   description: TIP_WORDS[t].hint,
-  keywords: ['pixel brush', 'tip', 'dab', ...TIP_WORDS[t].keywords],
+  keywords: ['pixel brush', 'stamp shape', 'tip', 'dab', ...TIP_WORDS[t].keywords],
   checked: (s) => s.ui.tool === PIXEL_BRUSH_TOOL && getDab().tip === t,
   run: () => {
     open();

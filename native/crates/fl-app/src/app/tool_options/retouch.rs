@@ -74,7 +74,7 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_clone(|c| c.flow = v / 100.0);
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "Painting copies the picture from the source onto this layer. Pen pressure and the rest are under Pen, speed and fade. A mouse paints at full strength.");
+        controls::tip(ui, s, "Painting copies the picture from the source onto this layer.");
     }
 
     /// The blur and sharpen brushes' options (`src/retouch/Options.tsx`): their own size, hardness and spacing, and how strong each is.
