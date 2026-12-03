@@ -56,6 +56,9 @@ fn grain_value(g: &Grain) -> Value {
     if g.thin {
         o.insert("thin".into(), json!(true));
     }
+    if g.fine {
+        o.insert("fine".into(), json!(true));
+    }
     if let Some(r) = g.rise {
         o.insert("rise".into(), match r { crate::texture::Rise::Height => json!("height"), crate::texture::Rise::Linear => json!("linear"), crate::texture::Rise::Mode(m) => json!(m) });
     }

@@ -27,6 +27,12 @@ export interface Grain {
    * brush always uses blocks.
    */
   smooth?: boolean;
+  /**
+   * A very fine smooth paper (a scale under 1): each pixel of the page reads a 2 by 2 patch of the paper at twice the detail and
+   * takes the average of what each patch catches, so the grit comes out as soft grey rather than black and white dither.
+   * That is what Procreate's picture of a charcoal pencil shows, shrunk from a canvas finer than the picture. Left out: one reading per pixel.
+   */
+  fine?: boolean;
   /** False: the paper is fixed to the page, so strokes over each other catch on the same bumps. True: every dab finds the paper in a new place. */
   moving: boolean;
   /**
@@ -120,6 +126,7 @@ export function cleanGrain(raw: unknown): Grain | null {
     moving: r.moving === true,
     ...(r.smooth === true ? { smooth: true } : {}),
     ...(r.thin === true ? { thin: true } : {}),
+    ...(r.fine === true && r.smooth === true ? { fine: true } : {}),
     ...(picture && (r.rise === 'height' || r.rise === 'linear' || (typeof r.rise === 'number' && Number.isInteger(r.rise) && r.rise >= 2 && r.rise <= 26)) ? { rise: r.rise } : {}),
     ...(picture && cleanPlace(r.place) ? { place: cleanPlace(r.place)! } : {}),
     ...(typeof r.hold === 'number' && Number.isFinite(r.hold) && r.hold < 1 ? { hold: r3(Math.max(0, r.hold)) } : {}),
@@ -148,7 +155,7 @@ export function cleanDual(raw: unknown): Dual | null {
   };
 }
 
-export const sameGrain = (a: Grain | null, b: Grain | null): boolean => (a === null || b === null ? a === b : a.paper === b.paper && samePicture(a.picture, b.picture) && !!a.invert === !!b.invert && Math.abs(a.depth - b.depth) < 1e-6 && a.scale === b.scale && !!a.smooth === !!b.smooth && a.moving === b.moving && !!a.thin === !!b.thin && a.rise === b.rise && JSON.stringify(a.place ?? null) === JSON.stringify(b.place ?? null) && Math.abs((a.hold ?? 1) - (b.hold ?? 1)) < 1e-6);
+export const sameGrain = (a: Grain | null, b: Grain | null): boolean => (a === null || b === null ? a === b : a.paper === b.paper && samePicture(a.picture, b.picture) && !!a.invert === !!b.invert && Math.abs(a.depth - b.depth) < 1e-6 && a.scale === b.scale && !!a.smooth === !!b.smooth && a.moving === b.moving && !!a.thin === !!b.thin && !!a.fine === !!b.fine && a.rise === b.rise && JSON.stringify(a.place ?? null) === JSON.stringify(b.place ?? null) && Math.abs((a.hold ?? 1) - (b.hold ?? 1)) < 1e-6);
 export const sameDual = (a: Dual | null, b: Dual | null): boolean => (a === null || b === null ? a === b : a.tip === b.tip && a.size === b.size && samePicture(a.picture, b.picture) && !!a.invert === !!b.invert && (a.scale ?? 1) === (b.scale ?? 1) && Math.abs(a.density - b.density) < 1e-6 && a.cut === b.cut && sameLaid(a.laid, b.laid));
 
 /**
@@ -178,6 +185,7 @@ export const grainIsSmooth = (g: Grain, aliased = false): boolean => !!g.smooth 
  * and the loop reads it a pixel at a time with no scale of its own. Otherwise it is the 256 pixel tile, and the loop does the scale.
  */
 export function grainTile(g: Grain, sheet?: PaperKind, aliased = false): Uint8Array {
+  if (g.fine && grainIsSmooth(g, aliased)) return grainTile({ ...g, scale: g.scale * 2, fine: false }, sheet, aliased);
   const base = g.picture ? grainTileFromPicture(g.picture, !!g.invert, !!g.thin) : paperTile(g.paper ?? sheet ?? 'medium');
   if (g.place) return base;
   const bigSide = tileSide(base);

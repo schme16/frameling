@@ -36,6 +36,8 @@ pub struct StandInTip {
     pub what: &'static str,
     /// Sample the tip as it is, without smoothing it down: a tip of fine specks keeps them as crisp pixels, the way Procreate lays it.
     pub sharp: bool,
+    /// Bristle streaks that lie along the stroke: the random turn the file asks for is left off (turned at random each dab they would fill in as mush).
+    pub streaks: bool,
     /// How much bigger than measured the brush is drawn, for a tip whose sparse fringe shows less than its outline (1 when plain).
     pub grow: f64,
 }
@@ -76,6 +78,7 @@ fn blotch() -> StandInTip {
         h: SIDE,
         what: "a blotch with a ragged soft edge",
         sharp: false,
+        streaks: false,
         grow: 1.0,
         paint: Box::new(move |x, y| {
             let dx = (x as f64 + 0.5 - half) / half;
@@ -95,6 +98,7 @@ fn brick() -> StandInTip {
         h: SIDE,
         what: "a blunt block with a rough edge",
         sharp: false,
+        streaks: false,
         grow: 1.0,
         paint: Box::new(move |x, y| {
             let nx = (x as f64 + 0.5 - w / 2.0) / (w / 2.0);
@@ -114,6 +118,7 @@ fn rough_round() -> StandInTip {
         h: SIDE,
         what: "a round with a rough edge",
         sharp: false,
+        streaks: false,
         grow: 1.0,
         paint: Box::new(move |x, y| {
             let d = fl_dab::hypot((x as f64 + 0.5 - half) / half, (y as f64 + 0.5 - half) / half);
@@ -133,6 +138,7 @@ fn splatter() -> StandInTip {
         h: S,
         what: "a round of small blots, thick in the middle and thinning toward the rim",
         sharp: false,
+        streaks: false,
         grow: 1.0,
         paint: Box::new(move |x, y| {
             let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
@@ -173,6 +179,7 @@ fn ink2() -> StandInTip {
         h: S,
         what: "a round with a ragged fringe of specks",
         sharp: true,
+        streaks: false,
         grow: 1.12,
         paint: Box::new(move |x, y| {
             let (xf, yf) = (x as f64, y as f64);
@@ -193,6 +200,103 @@ fn ink2() -> StandInTip {
     }
 }
 
+/// Chinese ink: a round tip whose edge is all hair (see `chineseInk` in standInTip.ts, which this matches).
+fn chinese_ink() -> StandInTip {
+    let half = SIDE as f64 / 2.0;
+    StandInTip {
+        w: SIDE,
+        h: SIDE,
+        what: "a round with a fuzzy hairy edge",
+        sharp: false,
+        streaks: false,
+        grow: 1.0,
+        paint: Box::new(move |x, y| {
+            let dx = (x as f64 + 0.5 - half) / half;
+            let dy = (y as f64 + 0.5 - half) / half;
+            let d = fl_dab::hypot(dx, dy);
+            let t = libm::atan2(dy, dx);
+            let rim = 0.9 + 0.05 * libm::sin(7.0 * t + 1.1) + 0.03 * libm::sin(13.0 * t + 0.4) + 0.02 * libm::sin(29.0 * t + 2.2);
+            js_round(255.0 * edge(d / rim, 0.22, dust(x as f64, y as f64, 111), 1.9))
+        }),
+    }
+}
+
+/// A rough blob: a solid paint dab with a torn edge (`paintDab` in standInTip.ts).
+fn paint_dab() -> StandInTip {
+    let half = SIDE as f64 / 2.0;
+    StandInTip {
+        w: SIDE,
+        h: SIDE,
+        what: "a solid dab with a torn edge",
+        sharp: false,
+        streaks: false,
+        grow: 1.0,
+        paint: Box::new(move |x, y| {
+            let d = fl_dab::hypot((x as f64 + 0.5 - half) / half, (y as f64 + 0.5 - half) / half);
+            js_round(255.0 * edge(d, 0.2, ragged(x as f64, y as f64, 121), 3.0))
+        }),
+    }
+}
+
+/// A sponge: a big blot with holes in it, its edge broken up in lumps (`sponge` in standInTip.ts).
+fn sponge() -> StandInTip {
+    const S: usize = 192;
+    let half = S as f64 / 2.0;
+    StandInTip {
+        w: S,
+        h: S,
+        what: "a sponge dab, a blot with holes",
+        sharp: true,
+        streaks: false,
+        grow: 1.0,
+        paint: Box::new(move |x, y| {
+            let (xf, yf) = (x as f64, y as f64);
+            let d = fl_dab::hypot((xf + 0.5 - half) / half, (yf + 0.5 - half) / half);
+            if d >= 1.0 {
+                return 0.0;
+            }
+            let n = tip_noise(xf, yf, 7.0, 131) * 0.5 + tip_noise(xf, yf, 3.0, 132) * 0.3 + tip_noise(xf, yf, 14.0, 133) * 0.2;
+            // The holes grow toward the rim: the middle is nearly solid.
+            let keep = n + 0.55 * (1.0 - d) - 0.3;
+            if keep > 0.45 { js_round(255.0 * clamp01(0.7 + 0.3 * (keep - 0.45) * 4.0)) } else { 0.0 }
+        }),
+    }
+}
+
+/// Bristles: rows of hairs, each its own strength and length, leaving streaks along the line (`bristles` in standInTip.ts, which this matches).
+/// `bare` is the share of rows left out, `width` how many rows a hair is wide, `fray` how much the hairs' lengths differ, `dry` how much weaker some rows are.
+fn bristles(seed: i32, what: &'static str, width: f64, bare: f64, fray: f64, rim: f64, length: usize, dry: f64) -> StandInTip {
+    const SIDE_B: usize = 192;
+    let half = SIDE_B as f64 / 2.0;
+    let lhalf = length as f64 / 2.0;
+    StandInTip {
+        w: length,
+        h: SIDE_B,
+        what,
+        sharp: false,
+        streaks: true,
+        grow: 1.0,
+        paint: Box::new(move |x, y| {
+            let (xf, yf) = (x as f64, y as f64);
+            let dy = (yf + 0.5 - half) / half;
+            let dx = (xf + 0.5 - lhalf) / lhalf;
+            let hair = ((yf + 0.5) / width).floor() as i32;
+            let strength = 1.0 - dry * hash(hair, 0, seed);
+            if hash(hair, 1, seed + 5) < bare {
+                return 0.0;
+            }
+            let reach = 1.0 - fray * hash(hair, 2, seed + 9) - rim * dy.abs().powi(2);
+            let t = dx.abs() / reach.max(0.05);
+            if t >= 1.0 {
+                return 0.0;
+            }
+            let along = ease(clamp01((1.0 - t) / 0.18));
+            let wob = 0.85 + 0.15 * tip_noise(xf, yf, 9.0, seed + 13);
+            js_round(255.0 * clamp01(strength * along * wob * (1.0 - 0.6 * dy.abs().powi(6))))
+        }),
+    }
+}
+
 /// The tip drawn for a named Procreate shape (`on_soft_paper`: the brush's paper is a soft one), or None when none is drawn for it.
 pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
     let n = name.to_lowercase();
@@ -208,6 +312,29 @@ pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
     }
     if n.contains("ink2") || n.contains("ink-2") {
         return Some(ink2());
+    }
+    // Mess: finer hairs in a rounder fan, so Circle Paint Brush and Gouache Wet read as a dragged tuft.
+    if n.starts_with("brush-preset-mess") {
+        return Some(bristles(411, "a tuft of fine bristles", 2.0, 0.0, 0.6, 0.55, 112, 0.35));
+    }
+    if n.contains("chinese-ink") || n.contains("chineseink") {
+        return Some(chinese_ink());
+    }
+    if n.contains("paint-dab-2") || n.contains("paintdab2") {
+        return Some(paint_dab());
+    }
+    if n.contains("acrylic-dab-6") || n.contains("acrylicdab6") {
+        return Some(sponge());
+    }
+    if n.contains("flat-marker") || n.contains("flatmarker") {
+        return Some(bristles(421, "a marker with fine streaks", 3.0, 0.0, 0.5, 0.02, 64, 0.3));
+    }
+    // Oval: a hard edge, a little torn under a soft paper (Gouache Flat); the line art pens that name it are clean, so they keep the plain round.
+    if n.starts_with("brush-preset-oval") {
+        return if on_soft_paper { Some(rough_round()) } else { None };
+    }
+    if n.contains("flat-brush-2") || n.contains("flat-brush2") || n.contains("flatbrush2") {
+        return Some(bristles(401, "a flat brush of bristles with a few bare lines", 4.0, 0.07, 0.55, 0.1, 64, 0.45));
     }
     None
 }
