@@ -135,6 +135,7 @@ export class DabStroke {
   private readonly grainScale: number;
   /** A smooth paper arrives already scaled, this many pixels across (0 when the loop scales a plain tile itself). */
   private readonly grainSide: number;
+  private readonly placeStride: number;
   private readonly grainMoving: boolean;
   private readonly grainThin: boolean;
   private readonly grainRise: 'height' | 'linear' | number | null;
@@ -213,6 +214,7 @@ export class DabStroke {
     this.place = g?.place && g.picture && this.grainTile ? g.place : null;
     this.placeMips = this.place && this.grainTile ? tileMips(this.grainTile) : null;
     this.placeSide = g?.picture?.side ?? 256;
+    this.placeStride = this.grainTile ? tileSide(this.grainTile) : TILE;
     // A picture that stays put on the page holds the stroke back like a paper that does not move; one that is stamped does not.
     this.grainMoving = this.place ? this.place.drift < 0.5 : !!g?.moving;
     this.grainThin = !!g?.thin;
@@ -376,7 +378,7 @@ export class DabStroke {
     const pmip = pl ? this.placeMips![this.pLevel] : null;
     const pside = pl ? this.placeSide >> this.pLevel : 0;
     const pmask = pside - 1;
-    const pstride = pl ? TILE >> this.pLevel : 0;
+    const pstride = pl ? this.placeStride >> this.pLevel : 0;
     const pk = this.pk;
     const pox = this.pOx / 2 ** this.pLevel;
     const poy = this.pOy / 2 ** this.pLevel;

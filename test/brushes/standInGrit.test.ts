@@ -128,12 +128,18 @@ describe('the pastel paper', () => {
 describe('the charcoal paper', () => {
   const p = charcoalPaper();
   it('has grit in clumps: pixels near each other are alike, further than a single grain', () => {
-    expect(link(p, 1, 0)).toBeGreaterThan(0.4);
-    expect(link(p, 6, 0)).toBeGreaterThan(0.02);
+    // Fine: it is a dust, held to the 6B Pencil's, where a first try (0.4 at one pixel) drew chunky blots.
+    expect(link(p, 1, 0)).toBeGreaterThan(0.12);
+    expect(link(p, 6, 0)).toBeGreaterThan(-0.05);
     expect(link(p, 1, 0)).toBeGreaterThan(link(p, 6, 0));
   });
   it('has no lean to one direction', () => {
     expect(Math.abs(link(p, 3, 0) - link(p, 0, 3))).toBeLessThan(0.1);
+  });
+  it('is mostly high ground with a thin tail of pits, so a pencil is solid with a few pin holes', () => {
+    const s = sortedOf(p);
+    expect(s[Math.floor(s.length * 0.5)]).toBeGreaterThan(235);
+    expect(s[Math.floor(s.length * 0.02)]).toBeLessThan(200);
   });
 });
 
@@ -180,7 +186,8 @@ describe('the stand in tips', () => {
     expect(pen).toBeTruthy();
     expect(brick).toBeTruthy();
     expect(standInTip('Brush-Preset-Soft.png')).toBeNull();
-    expect(standInTip('Brush-Preset-Ink2.jpg')).toBeNull();
+    expect(standInTip('Brush-Preset-Ink2.jpg')).toBeTruthy();
+    expect(standInTip('Brush-Preset-Mess.jpg')).toBeNull();
     expect(standInTip('')).toBeNull();
   });
   it('are the same every time', () => {

@@ -34,6 +34,10 @@ pub struct StandInTip {
     /// How much paint the tip lays at pixel (x, y), 0 to 255.
     pub paint: Box<dyn Fn(usize, usize) -> f64>,
     pub what: &'static str,
+    /// Sample the tip as it is, without smoothing it down: a tip of fine specks keeps them as crisp pixels, the way Procreate lays it.
+    pub sharp: bool,
+    /// How much bigger than measured the brush is drawn, for a tip whose sparse fringe shows less than its outline (1 when plain).
+    pub grow: f64,
 }
 
 /// Smooth noise with a grid `s` pixels apart (no wrapping: a tip is drawn once, not repeated).
@@ -71,6 +75,8 @@ fn blotch() -> StandInTip {
         w: SIDE,
         h: SIDE,
         what: "a blotch with a ragged soft edge",
+        sharp: false,
+        grow: 1.0,
         paint: Box::new(move |x, y| {
             let dx = (x as f64 + 0.5 - half) / half;
             let dy = (y as f64 + 0.5 - half) / half;
@@ -88,12 +94,14 @@ fn brick() -> StandInTip {
         w: SIDE,
         h: SIDE,
         what: "a blunt block with a rough edge",
+        sharp: false,
+        grow: 1.0,
         paint: Box::new(move |x, y| {
             let nx = (x as f64 + 0.5 - w / 2.0) / (w / 2.0);
             let ny = (y as f64 + 0.5 - h / 2.0) / (h / 2.0);
             // A rounded box: its corners are cut so that a tip that turns as it goes does not show them.
             let d = libm::pow(libm::pow(nx.abs(), 2.5) + libm::pow(ny.abs(), 2.5), 1.0 / 2.5);
-            js_round(255.0 * edge(d, 0.35, dust(x as f64, y as f64, 81), 0.9))
+            js_round(255.0 * edge(d, 0.4, dust(x as f64, y as f64, 81), 1.5))
         }),
     }
 }
@@ -105,6 +113,8 @@ fn rough_round() -> StandInTip {
         w: SIDE,
         h: SIDE,
         what: "a round with a rough edge",
+        sharp: false,
+        grow: 1.0,
         paint: Box::new(move |x, y| {
             let d = fl_dab::hypot((x as f64 + 0.5 - half) / half, (y as f64 + 0.5 - half) / half);
             js_round(255.0 * edge(d, 0.16, grist(x as f64, y as f64, 91), 1.1))
@@ -122,6 +132,8 @@ fn splatter() -> StandInTip {
         w: S,
         h: S,
         what: "a round of small blots, thick in the middle and thinning toward the rim",
+        sharp: false,
+        grow: 1.0,
         paint: Box::new(move |x, y| {
             let (px, py) = (x as f64 + 0.5, y as f64 + 0.5);
             let (cx, cy) = ((px / CELL).floor() as i32, (py / CELL).floor() as i32);
@@ -150,6 +162,37 @@ fn splatter() -> StandInTip {
     }
 }
 
+/// Ink2: a round pen with no clean edge, a solid core with a fringe of pixel sized specks thinning outwards, black and grey together
+/// (see `ink2` in standInTip.ts, which this matches). Sampled as it is, and drawn a little bigger than measured.
+fn ink2() -> StandInTip {
+    const S: usize = 384;
+    let half = S as f64 / 2.0;
+    let core = 0.2;
+    StandInTip {
+        w: S,
+        h: S,
+        what: "a round with a ragged fringe of specks",
+        sharp: true,
+        grow: 1.12,
+        paint: Box::new(move |x, y| {
+            let (xf, yf) = (x as f64, y as f64);
+            let d = fl_dab::hypot((xf + 0.5 - half) / half, (yf + 0.5 - half) / half);
+            let wander = (tip_noise(xf, yf, 14.0, 301) - 0.5) * 0.14 + (tip_noise(xf, yf, 5.0, 302) - 0.5) * 0.08;
+            let t = (d - (core + wander)) / (1.0 - core);
+            if t <= 0.0 {
+                return 255.0;
+            }
+            if t >= 1.0 {
+                return 0.0;
+            }
+            if hash(x as i32, y as i32, 303) >= 1.0 - ease(t) {
+                return 0.0;
+            }
+            js_round(255.0 * (0.35 + 0.65 * hash(x as i32, y as i32, 304)))
+        }),
+    }
+}
+
 /// The tip drawn for a named Procreate shape (`on_soft_paper`: the brush's paper is a soft one), or None when none is drawn for it.
 pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
     let n = name.to_lowercase();
@@ -162,6 +205,9 @@ pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
     }
     if n.contains("brick") {
         return Some(brick());
+    }
+    if n.contains("ink2") || n.contains("ink-2") {
+        return Some(ink2());
     }
     None
 }
@@ -264,8 +310,8 @@ fn pastel_bytes() -> Vec<u8> {
 }
 
 fn charcoal_bytes() -> Vec<u8> {
-    let field = draw(|x, y| cell_noise(x, y, 128, 128, 41) * 0.3 + cell_noise(x, y, 64, 64, 42) * 0.26 + cell_noise(x, y, 32, 32, 43) * 0.18 + cell_noise(x, y, 12, 12, 44) * 0.08 + hash(x as i32, y as i32, 45) * 0.18);
-    spread(&field, &[(0.0, 0.0), (1.0, 1.0)])
+    let field = draw(|x, y| cell_noise(x, y, 128, 128, 41) * 0.3 + cell_noise(x, y, 64, 64, 42) * 0.26 + cell_noise(x, y, 32, 32, 43) * 0.05 + hash(x as i32, y as i32, 45) * 0.39);
+    spread(&field, &[(0.0, 0.0), (0.01, 0.6), (0.04, 0.85), (0.1, 0.95), (1.0, 1.0)])
 }
 
 fn splatter_bytes() -> Vec<u8> {

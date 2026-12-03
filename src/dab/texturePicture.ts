@@ -7,11 +7,15 @@
 import { deflateSync, inflateSync } from 'fflate';
 import { TILE } from '../dry/paper';
 
-export const TEXTURE_SIDES = [8, 16, 32, 64, 128, 256] as const;
+export const TEXTURE_SIDES = [8, 16, 32, 64, 128, 256, 512, 1024] as const;
 /** The most a picture you pick is boiled down to. */
 export const MAX_TEXTURE_SIDE = 64;
-/** The most a grain read from a brush file keeps: the whole tile, so the fine tooth of a photographed paper survives. */
-export const MAX_FILE_TEXTURE_SIDE = 256;
+/**
+ * The most a grain read from a brush file keeps. A photographed paper is 1800 pixels across in Procreate and is shown at about
+ * 1000 on the page, so a 256 square copy had to be blown up three to five times and came out blurry where Procreate's hairs
+ * and threads are crisp. At 1024 it is shown at about its own size.
+ */
+export const MAX_FILE_TEXTURE_SIDE = 1024;
 const SIDE_MIN = TEXTURE_SIDES[0];
 
 /** A texture picture as it is saved: `data` is how light each pixel is (0 black, 255 white), one byte a pixel, row by row, in base 64. When that is shorter squeezed it is saved packed, as `"z1:..."` (the same packing a soft tip's cells get). A picture is held in the form it is saved in, so nothing is packed or unpacked until a tile is made. */
@@ -183,11 +187,13 @@ export function evenOut(v: Uint8Array): Uint8Array {
 
 /** Repeats a `side` square of values across a whole tile, each value `scale` by `scale` pixels. `side * scale` must divide the tile. */
 export function repeatInto(src: Uint8Array, side: number, scale = 1): Uint8Array {
-  const t = new Uint8Array(TILE * TILE);
+  // A picture bigger than the tile is the tile (it repeats from its own edges).
+  const T = Math.max(TILE, side * scale);
+  const t = new Uint8Array(T * T);
   const span = side * scale;
-  for (let y = 0; y < TILE; y++) {
+  for (let y = 0; y < T; y++) {
     const sy = Math.floor((y % span) / scale);
-    for (let x = 0; x < TILE; x++) t[y * TILE + x] = src[sy * side + Math.floor((x % span) / scale)];
+    for (let x = 0; x < T; x++) t[y * T + x] = src[sy * side + Math.floor((x % span) / scale)];
   }
   return t;
 }
@@ -200,8 +206,9 @@ export function repeatInto(src: Uint8Array, side: number, scale = 1): Uint8Array
  * is the tile itself. Made once and kept, under `key`.
  */
 export function scaleTile(key: string, src: Uint8Array, scale: number, even = true): Uint8Array {
-  const n = Math.max(8, Math.min(TILE * 8, Math.round(TILE * scale)));
-  if (n === TILE) return src;
+  const from = Math.round(Math.sqrt(src.length));
+  const n = Math.max(8, Math.min(TILE * 8, Math.round(from * scale)));
+  if (n === from) return src;
   return keep(`s|${n}|${even ? 1 : 0}|${key}`, () => {
     const out = scaled(src, n);
     return even ? evenOut(out) : out;
@@ -211,7 +218,8 @@ export function scaleTile(key: string, src: Uint8Array, scale: number, even = tr
 /** `src` (TILE square, wrapping) resampled to `n` square, wrapping. */
 export function scaled(src: Uint8Array, n: number): Uint8Array {
   const out = new Uint8Array(n * n);
-  const ratio = TILE / n;
+  const from = Math.round(Math.sqrt(src.length));
+  const ratio = from / n;
   // Taps along each axis: one bilinear read when blowing up, enough to cover the footprint when shrinking.
   const taps = Math.max(1, Math.ceil(ratio));
   const i0 = new Int32Array(n * taps);
@@ -222,8 +230,8 @@ export function scaled(src: Uint8Array, n: number): Uint8Array {
       // The middle of this output pixel (or this slice of it) in source pixels, the centre of a source pixel being at .5.
       const u = (i + (k + 0.5) / taps) * ratio - 0.5;
       const fl = Math.floor(u);
-      i0[i * taps + k] = ((fl % TILE) + TILE) % TILE;
-      i1[i * taps + k] = (((fl + 1) % TILE) + TILE) % TILE;
+      i0[i * taps + k] = ((fl % from) + from) % from;
+      i1[i * taps + k] = (((fl + 1) % from) + from) % from;
       f[i * taps + k] = u - fl;
     }
   const share = 1 / (taps * taps);
@@ -232,8 +240,8 @@ export function scaled(src: Uint8Array, n: number): Uint8Array {
       let sum = 0;
       for (let ky = 0; ky < taps; ky++) {
         const a = y * taps + ky;
-        const r0 = i0[a] * TILE;
-        const r1 = i1[a] * TILE;
+        const r0 = i0[a] * from;
+        const r1 = i1[a] * from;
         const fy = f[a];
         for (let kx = 0; kx < taps; kx++) {
           const b = x * taps + kx;

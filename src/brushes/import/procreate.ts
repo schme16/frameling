@@ -130,6 +130,16 @@ const TAPER_FADE_MAX = 0.95;
 const TAPER_FADE_POWER = 2.5;
 /** The power the pen's opacity controls (pressure, speed, tilt) are raised to: a light touch is lighter than a straight line says (Procreate's `pow(scaled, 2.5)`; 2 reads closer here, where dabs add up instead of the strongest one holding). */
 const OPACITY_POWER = 2;
+/**
+ * Procreate's pressure on size is steeper than a straight line: a plain diagonal in the file draws about a quarter too wide
+ * at the shoulders of the preview stroke (the 6B Pencil, Velvet int). A power curve of this stands in for it.
+ */
+const PRESSURE_SIZE_POWER = 1.5;
+
+/** The curve y = x^p as a few points, for a pen route. */
+export function powerCurve(p: number): [number, number][] {
+  return [0, 0.25, 0.5, 0.75, 1].map((x) => [x, Math.round(Math.pow(x, p) * 1000) / 1000]);
+}
 /** A tip stamped this many times at each step or more fills in so fast that a light pen touch leaves it solid. */
 const MANY_STAMPS = 8;
 
@@ -179,12 +189,12 @@ const BLANK_GRAIN = /blank/i;
  * paper and they fill each other in. Dry Ink 1 names the same paper, rolling, and its stroke is rough all through.
  */
 const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string }[] = [
-  // Charcoal is held to the 6B Pencil on the exact stroke: its middle is 98% covered with a few pin holes, so it takes 0.7 of the depth
-  // (0.9 left it 20% open), drawn a little finer (0.6) than the picture it was first made at.
+  // Charcoal is held to the 6B Pencil on the exact stroke: its middle is 97% covered with a few pin holes, so it takes 0.75 of the depth
+  // (1 left it 20% open), drawn at the finest size a smooth paper goes (0.25), as the grain in Procreate's picture is finer than a pixel or two.
   // Papers drawn here (standInGrit.ts), each matched by eye to Procreate's picture of a stroke made with it, so they
   // come before the general words below. Charcoal is the 6B Pencil's paper, Splatters the Dry Inks', Pastel Paper the
   // Background brush's.
-  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.05, scale: 0.4, grit: true, share: 0.7, what: 'a gritty paper drawn to look like charcoal paper' },
+  { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.05, scale: 0.25, grit: true, share: 0.75, what: 'a gritty paper drawn to look like charcoal paper' },
   { words: /splatter/i, paper: 'fine', crisp: true, make: splatterPaper, hold: 0.05, grit: true, share: 0.98, what: 'a speckled paper' },
   { words: /pastel/i, paper: 'laid', make: pastelPaper, fibre: true, grit: false, share: 1, what: 'a fine toothed paper drawn to look like pastel paper' },
   // Canvas, drawn with threads 8 pixels apart and blown up a quarter: in Procreate's picture of Simple Oil Blender (the one
@@ -491,6 +501,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // ---- the tip
   const inverted = s.bool('shapeInverted');
   let share = 1;
+  let tipGrow = 1;
   // How much further out a hazy tip reaches than its strong part does (1 when it adds nothing).
   let hazy: ReturnType<typeof tipFrom> | null = null;
   let halo = 1;
@@ -533,6 +544,8 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     }, false, MAX_SOFT_STAMP);
     raw.tip = 'picture';
     raw.picture = tip.stamp;
+    if (made.sharp) raw.sharp = true;
+    tipGrow = made.grow ?? 1;
     pictureStamp = true;
     share = clamp(tip.size / Math.max(made.w, made.h), 0.02, 1);
     changed.push(`Its tip is one of Procreate's own built in shapes ("${named}"), which is not in the file, so ${made.what} of Frameling's own stood in for it.`);
@@ -643,6 +656,8 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   const picked = cropped ? { size: measured, fromFile: false } : pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered, soft: softRound });
   measured = picked.size;
   raw.size = measured ?? clamp(wanted, MIN_SIZE, MAX_SIZE);
+  // A drawn tip whose fringe is sparse shows less of its width than its outline says: it asks to be drawn a little bigger.
+  if (tipGrow !== 1) raw.size = clamp(Math.round((raw.size as number) * tipGrow), MIN_SIZE, MAX_SIZE);
   if (picked.fromFile)
     changed.push(
       `It came ${picked.size} pixel${picked.size === 1 ? '' : 's'} across, worked out from the size settings in the file: they give how wide Procreate drew the tip in its own picture of the stroke, and that picture could not be measured here (separate marks, or a stroke that fills the picture). Set the size you want after it lands.`,
@@ -765,6 +780,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       const route: DynRoute = { from: src.from, to: tg.to === 'opacity' ? fade : tg.to, amount: Math.min(1, amount), invert: src.from === 'speed' ? v > 0 : v < 0 };
       const curve = cleanCurve(s.curve(`${key}Curve`));
       if (curve) route.curve = curve;
+      else if (src.from === 'pressure' && tg.to === 'size') route.curve = powerCurve(PRESSURE_SIZE_POWER);
       if (tg.to === 'opacity') route.power = OPACITY_POWER;
       if (routes.length >= MAX_ROUTES) {
         dropped.push(`Its ${src.what} control of ${tg.what}: Frameling holds at most ${MAX_ROUTES} pen controls.`);

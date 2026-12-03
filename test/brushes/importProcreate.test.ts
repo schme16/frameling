@@ -509,7 +509,22 @@ describe('settings, built to the layout', () => {
     const brick = one(brush({ bundledShapePath: 'Brush-Pocket-Brick.png', bundledGrainPath: 'Brush-Artery-Charcoal-Corse.jpg' }, {}, false));
     expect(brick.dab.tip).toBe('picture');
     expect(brick.changed.join(' ')).toMatch(/Brush-Pocket-Brick\.png.*rough edge/);
-    expect(one(brush({ bundledShapePath: 'Brush-Preset-Ink2.jpg' }, {}, false)).dab.tip).toBe('round');
+    expect(one(brush({ bundledShapePath: 'Brush-Preset-Mess.jpg' }, {}, false)).dab.tip).toBe('round');
+  });
+
+  it('Procreate\'s Ink2 shape is a round with a fringe of specks, sampled as it is and drawn a little bigger', () => {
+    const plain = one(brush({ bundledShapePath: 'Brush-Preset-Hard.png' }, {}, false));
+    const ink = one(brush({ bundledShapePath: 'Brush-Preset-Ink2.jpg' }, {}, false));
+    expect(ink.dab.tip).toBe('picture');
+    expect(ink.dab.sharp).toBe(true);
+    expect(ink.changed.join(' ')).toMatch(/Brush-Preset-Ink2\.jpg.*ragged fringe of specks/);
+    expect(ink.dab.size).toBeGreaterThan(plain.dab.size);
+    // A solid middle, and a rim that is mostly empty with specks in it.
+    const st = ink.dab.picture!;
+    const mid = st.cells[Math.floor(st.h / 2) * st.w + Math.floor(st.w / 2)];
+    expect(mid).toBeGreaterThan(0);
+    const rim = st.cells.slice(0, st.w * 3).filter((c) => c > 0).length;
+    expect(rim).toBeLessThan(st.w * 3 * 0.2);
   });
 
   it('jitter throws the dabs, scatter turns the tip, rotation follows the line', () => {
@@ -987,13 +1002,13 @@ describe('settings, built to the layout', () => {
     // A moving grain (Procreate's default) is laid by its own rules, in Procreate's own numbers.
     expect(withPicture.grain?.place).toMatchObject({ scale: 2, zoom: 0, drift: 1, crisp: true, jitter: false });
     // The picture's width does not matter: sizes are on the 1060 wide canvas whatever the file's picture is (the Triumvirate and Pixel Perfect sets are 327 wide), and a 512 pixel
-    // grain kept at 256 has two of its pixels in each kept one. The note says what Zoom may mean when it is not 0.
+    // grain is now kept whole (up to 1024 across), so its pixels are the kept ones. The note says what Zoom may mean when it is not 0.
     const small = new Uint8ClampedArray(327 * 100 * 4);
     small.fill(255);
     const wideGrain = new Uint8ClampedArray(512 * 512 * 4);
     for (let i = 0; i < 512 * 512; i++) wideGrain.set([(i * 97) % 256, (i * 97) % 256, (i * 97) % 256, 255], i * 4);
     const lace = one(brush({ textureScale: 1, textureZoom: 1 }, { 'Grain.png': encodePng({ width: 512, height: 512, pixels: wideGrain }), 'QuickLook/Thumbnail.png': encodePng({ width: 327, height: 100, pixels: small }) }));
-    expect(lace.dab.grain?.scale).toBeCloseTo((1060 / 1500) * 2, 3);
+    expect(lace.dab.grain?.scale).toBeCloseTo(1060 / 1500, 3);
     expect(lace.changed.join(' ')).toMatch(/Zoom for the paper is 100%.*keeps its size/);
     expect(one(brush({ textureScale: 2, textureZoom: 0 }, { 'Grain.png': grainPng })).changed.join(' ')).not.toMatch(/Zoom/);
     // A grain picture stays put whatever its movement says: Barely There is nearly stamped (0.16) and its picture is
@@ -1015,7 +1030,8 @@ describe('settings, built to the layout', () => {
     // It keeps up to the whole tile, 256 across, so its fine tooth survives.
     const fine = new Uint8ClampedArray(512 * 512 * 4);
     for (let i = 0; i < 512 * 512; i++) fine.set([(i * 97) % 256, (i * 97) % 256, (i * 97) % 256, 255], i * 4);
-    expect(one(brush({}, { 'Grain.png': encodePng({ width: 512, height: 512, pixels: fine }) })).dab.grain?.picture?.side).toBe(256);
+    // A grain of 512 across is kept whole now (the most is 1024).
+    expect(one(brush({}, { 'Grain.png': encodePng({ width: 512, height: 512, pixels: fine }) })).dab.grain?.picture?.side).toBe(512);
     expect(withPicture.grain?.picture?.side).toBeGreaterThanOrEqual(8);
     // Texturized grain (application 1) is a paper under the page: no placing. Height blends (27, 28) come as a rise.
     expect(one(brush({ textureApplication: 1 }, { 'Grain.png': grainPng })).dab.grain?.place).toBeUndefined();
@@ -1030,7 +1046,7 @@ describe('settings, built to the layout', () => {
     // Charcoal paper is drawn here (standInGrit.ts). It keeps Frameling's own way with paper (specks on the peaks
     // first) and holds the whole stroke back only a little, so a firm stroke fills in nearly solid with pin holes.
     // Under it, opacity controls come as flow.
-    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.7, hold: 0.05, scale: 0.4, smooth: true });
+    expect(named.dab.grain).toMatchObject({ moving: false, depth: 0.75, hold: 0.05, scale: 0.25, smooth: true });
     expect(named.dab.grain!.picture!.side).toBe(256);
     expect(named.dab.grain!.paper).toBeUndefined();
     expect(named.dab.grain!.thin).toBeUndefined();

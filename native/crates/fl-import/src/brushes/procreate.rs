@@ -58,6 +58,14 @@ const TAPER_FADE_MAX: f64 = 0.95;
 const TAPER_FADE_POWER: f64 = 2.5;
 /// The power Procreate raises the pen's opacity controls (pressure, speed, tilt) to: a light touch is lighter than a straight line says (`pow(scaled, 2.5)`).
 const OPACITY_POWER: f64 = 2.0;
+/// Procreate's pressure on size is steeper than a straight line: a plain diagonal in the file draws about a quarter too wide at the
+/// shoulders of the preview stroke (the 6B Pencil), so a power curve of this stands in for it (`PRESSURE_SIZE_POWER` in procreate.ts).
+const PRESSURE_SIZE_POWER: f64 = 1.5;
+
+/// The curve y = x^p as a few points, for a pen route.
+fn power_curve(p: f64) -> Vec<[f64; 2]> {
+    [0.0, 0.25, 0.5, 0.75, 1.0].iter().map(|x: &f64| [*x, js_round(libm::pow(*x, p) * 1000.0) / 1000.0]).collect()
+}
 /// A tip stamped this many times at each step or more fills in so fast that a light pen touch leaves it solid.
 const MANY_STAMPS: i64 = 8;
 const JITTER_THROW: f64 = 0.19;
@@ -140,7 +148,7 @@ fn stand_ins() -> &'static Vec<StandIn> {
     S.get_or_init(|| {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
-            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.4), hold: Some(0.05), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper" },
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.05), grit: true, share: 0.75, what: "a gritty paper drawn to look like charcoal paper" },
             StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper" },
             StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper" },
             StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave" },
@@ -780,6 +788,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // ---- the tip
     let inverted = s.bool("shapeInverted");
     let mut share = 1f64;
+    let mut tip_grow = 1f64;
     // How much further out a hazy tip reaches than its strong part does (1 when it adds nothing).
     let mut hazy: Option<Tip> = None;
     let mut halo = 1f64;
@@ -822,6 +831,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         let mut read = |x: usize, y: usize, out: &mut [f64; 4]| *out = [0.0, 0.0, 0.0, (made.paint)(x, y)];
         let tip = tip_from(made.w, made.h, &mut read, false, MAX_SOFT_STAMP)?;
         raw.insert("tip".into(), json!("picture"));
+        if made.sharp {
+            raw.insert("sharp".into(), json!(true));
+        }
+        tip_grow = made.grow;
         share = clamp(tip.size / made.w.max(made.h) as f64, 0.02, 1.0);
         changed.push(format!("Its tip is one of Procreate's own built in shapes (\"{named}\"), which is not in the file, so {} of Frameling's own stood in for it.", made.what));
         picture_stamp = Some(tip.stamp);
@@ -949,7 +962,11 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             filled = false;
         }
     }
-    let size = measured.unwrap_or(MIN_SIZE.max(wanted));
+    let mut size = measured.unwrap_or(MIN_SIZE.max(wanted));
+    // A drawn tip whose fringe is sparse shows less of its width than its outline says: it asks to be drawn a little bigger.
+    if tip_grow != 1.0 {
+        size = clamp(js_round(size * tip_grow), MIN_SIZE, MAX_SIZE);
+    }
     raw.insert("size".into(), json!(size));
     if from_numbers {
         changed.push(format!(
@@ -1110,7 +1127,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 continue;
             }
             // Procreate's speed runs the other way from its pressure: a positive number thins or fades the line as the hand goes faster.
-            let curve = clean_curve(s.curve(&format!("{key}Curve")).map(|p| json!(p)).as_ref()).map(|c| c.points);
+            let mut curve = clean_curve(s.curve(&format!("{key}Curve")).map(|p| json!(p)).as_ref()).map(|c| c.points);
+            if curve.is_none() && sfrom == "pressure" && to == "size" {
+                curve = Some(power_curve(PRESSURE_SIZE_POWER));
+            }
             let route = Route { from: sfrom, to: if to == "opacity" { fade } else { to }, amount: amount.min(1.0), invert: if sfrom == "speed" { v > 0.0 } else { v < 0.0 }, curve, power: if to == "opacity" { OPACITY_POWER } else { 1.0 } };
             if routes.len() >= MAX_ROUTES {
                 dropped.push(format!("Its {swhat} control of {twhat}: Frameling holds at most {MAX_ROUTES} pen controls."));
@@ -1211,8 +1231,8 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                     return Ok(());
                 }
             }
-            // The whole tile's worth of the picture is kept (256 across), not the 64 a picture you pick is boiled down to.
-            if let Some(pic) = picture_from_pixels(gw, gh, &px, 256) {
+            // The whole tile's worth of the picture is kept (up to 1024 across), not the 64 a picture you pick is boiled down to.
+            if let Some(pic) = picture_from_pixels(gw, gh, &px, 1024) {
                 let side = pic["side"].as_u64().unwrap_or(256) as usize;
                 let mut g = Map::new();
                 g.insert("picture".into(), pic);

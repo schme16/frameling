@@ -179,7 +179,10 @@ export const grainIsSmooth = (g: Grain, aliased = false): boolean => !!g.smooth 
  */
 export function grainTile(g: Grain, sheet?: PaperKind, aliased = false): Uint8Array {
   const base = g.picture ? grainTileFromPicture(g.picture, !!g.invert, !!g.thin) : paperTile(g.paper ?? sheet ?? 'medium');
-  if (g.place || !grainIsSmooth(g, aliased)) return base;
+  if (g.place) return base;
+  const bigSide = tileSide(base);
+  // A picture finer than the tile is only for a smooth paper; one read a pixel at a time is brought back to the tile.
+  if (!grainIsSmooth(g, aliased)) return bigSide > TILE ? scaleTile(`b|${g.picture!.side}|${g.invert ? 1 : 0}|${g.thin ? 1 : 0}|${g.picture!.data}`, base, TILE / bigSide, !g.thin) : base;
   // A paper and a picture left as they are are not spread evenly; the rest are, and stay so after they are smoothed.
   const key = g.picture ? `${g.picture.side}|${g.invert ? 1 : 0}|${g.thin ? 1 : 0}|${g.picture.data}` : `p|${g.paper ?? sheet ?? 'medium'}`;
   return scaleTile(key, base, g.scale, !(g.picture && g.thin));
