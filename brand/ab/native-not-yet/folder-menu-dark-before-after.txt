@@ -1,0 +1,1 @@
+A folder's menu: See-through, blend and effects... was greyed, and now works. (dark theme)

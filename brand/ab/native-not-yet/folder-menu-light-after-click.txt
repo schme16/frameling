@@ -1,0 +1,1 @@
+See-through, blend and effects... picked the folder's first layer and brought the Effects panel forward. (light theme)

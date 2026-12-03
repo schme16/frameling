@@ -465,11 +465,8 @@ impl TimelinePanel {
                     hub.run(store, |ops| ops.set_folder_visible(&id, !vis));
                 }
                 Part::More => {
-                    let n = match self.cache.as_ref().and_then(|c| c.layout.rows.iter().find_map(|r| match &r.kind { RowKind::Folder { folder: f, layer_ids, .. } if s_or_empty(f, "id") == id => Some(layer_ids.len()), _ => None })) {
-                        Some(n) => n,
-                        None => 0,
-                    };
-                    let entries = layer_menu::folder_menu(&folder, n, collapsed, &self.side.acts);
+                    let (n, first) = self.cache.as_ref().and_then(|c| c.layout.rows.iter().find_map(|r| match &r.kind { RowKind::Folder { folder: f, layer_ids, .. } if s_or_empty(f, "id") == id => Some((layer_ids.len(), layer_ids.first().cloned())), _ => None })).unwrap_or((0, None));
+                    let entries = layer_menu::folder_menu(&folder, n, collapsed, first.as_deref(), &self.side.acts);
                     self.side.open_menu(pos2(rect.right() - 30.0, rect.bottom() + 2.0), entries);
                 }
                 _ => {}
@@ -533,7 +530,7 @@ impl TimelinePanel {
     fn right_click(&mut self, store: &mut Store, geo: Geo, pt: Pos2) {
         let detailed = !self.clean;
         enum Pick {
-            Folder(Value, usize, bool),
+            Folder(Value, usize, bool, Option<String>),
             Layer { id: String, other: Option<String>, part: Part },
         }
         let pick = {
@@ -545,7 +542,7 @@ impl TimelinePanel {
             let layers = list(doc, "layers");
             match &r.kind {
                 RowKind::Prop { .. } => return,
-                RowKind::Folder { folder, layer_ids, collapsed, .. } => Pick::Folder(folder.clone(), layer_ids.len(), *collapsed),
+                RowKind::Folder { folder, layer_ids, collapsed, .. } => Pick::Folder(folder.clone(), layer_ids.len(), *collapsed, layer_ids.first().cloned()),
                 RowKind::Layer { layer, half, in_folder, depth, tracks, .. } => {
                     let l = &layers[*layer];
                     let shape = shape_of(detailed, l, &mask_links(doc), *in_folder, *depth, tracks.len(), half.is_some());
@@ -554,8 +551,8 @@ impl TimelinePanel {
             }
         };
         match pick {
-            Pick::Folder(folder, n, collapsed) => {
-                let entries = layer_menu::folder_menu(&folder, n, collapsed, &self.side.acts);
+            Pick::Folder(folder, n, collapsed, first) => {
+                let entries = layer_menu::folder_menu(&folder, n, collapsed, first.as_deref(), &self.side.acts);
                 self.side.open_menu(pt, entries);
             }
             Pick::Layer { id, other, part } => {

@@ -1,7 +1,6 @@
 //! The remembered answers (ask once, then remember: `src/core/choices.ts`), kept in `choices.json` in the settings folder, in the
 //! same shape the Electron app keeps them (`{ "choice.id": "answer" }`). Every definition comes from the registry's catalogue.
-//! Nothing asks yet (the question sheet is not in the native app): a choice with no answer uses its usual one, and the
-//! Behaviour page shows it as "(default)" until you pick.
+//! A choice with no answer uses its usual one (until something asks), and the Behaviour page shows it as "(default)" until you pick.
 
 use std::path::PathBuf;
 use std::rc::Rc;

@@ -26,12 +26,11 @@ pub use bar::BAR_H;
 
 pub use state::{PenPatch, ToolState};
 
-use crate::app::shell::tip::TipExt;
 use crate::app::controls::{self, slider, SliderSpec, Skin};
 use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::theme::font;
 use crate::app::shell::widgets::{layout, self_sized_scroll};
-use egui::{pos2, vec2, Color32, Sense, Ui};
+use egui::{vec2, Color32, Sense, Ui};
 use fl_doc::choices::Choices;
 use fl_doc::doc::find_layer;
 use fl_doc::store::Store;
@@ -239,10 +238,6 @@ impl ToolOptionsPanel {
             "brush" if !pixel => self.brush(ui, cx, s, w, h, &brush, &color, &mut edit),
             "pencil" if !pixel => self.pencil(ui, cx, s, w, h, &color),
             "eraser" if !pixel => self.eraser(ui, cx, s, w, h),
-            "brush" | "pencil" | "eraser" => {
-                let _ = pixel_size;
-                controls::tip(ui, s, "This layer is a pixel layer. The brush, the pencil and the eraser for pixels, with their sizes and shapes, come to the native app with the pixel work.");
-            }
             "rect" | "ellipse" | "line" | "polygon" | "star" | "pen" if !pixel => self.shapes(ui, cx, s, w, h, &tool),
             "select" | "select-lasso" | "select-polygon" | "select-magnetic" if !pixel => self.select(ui, cx, s, &tool),
             id if media::handles(id) => self.media(ui, cx, s, id, pixel),
@@ -277,9 +272,9 @@ impl ToolOptionsPanel {
             }
             "camera" => self.camera_options(ui, cx, s),
             "motion-path" => controls::tip(ui, s, "Draw the line the in-betweens travel along. Lift the pen and they follow it. Pick \"Follow the selected line\" instead to use a line you already drew."),
-            "fill" => self.bucket(ui, cx, s, pixel),
+            "fill" => self.bucket(ui, cx, s),
             "eyedropper" => self.eyedropper(ui, s),
-            _ => controls::tip(ui, s, "This tool's options are not in the native app yet. The brush, the pencil, the eraser, the shapes, the paint bucket and the eyedropper are the ones here so far."),
+            _ => controls::tip(ui, s, "This tool has no options."),
         }
         if let Some(e) = edit {
             apply_brush(cx.store, e);
@@ -298,8 +293,6 @@ impl ToolOptionsPanel {
             crate::app::brushes::picker::kept_note(&lib, ui, s);
         } else {
             preview::show(ui, s, brush, color, &mut self.previews, sheet);
-            ui.add_space(4.0);
-            greyed_select(ui, s, "Plain brush", "Brush libraries come to the native app with the brush work.");
         }
         ui.add_space(GAP);
         let spec = SliderSpec::new(range.min, range.max).curved(range.typed_max);
@@ -360,7 +353,6 @@ impl ToolOptionsPanel {
             self.pen_options(ui, cx, s, "brush", false, true, false);
             ui.add_space(GAP);
             self.mirror_options(ui, s, w, h);
-            controls::tip(ui, s, "Tips come to the native app with the brush work.");
         });
         if e2.is_some() {
             *edit = e2;
@@ -494,20 +486,6 @@ impl ToolOptionsPanel {
         }
         sw(ui, "pen-tilt", "Leaning changes size", tp.tilt, "Lean the pen over for a bigger mark, like shading with the side of a pencil.", &|v| PenPatch { tilt: Some(v), ..Default::default() });
     }
-}
-
-/// A box that looks like a drop-down but is greyed, with a reason on hover.
-fn greyed_select(ui: &mut Ui, s: Skin, words: &str, why: &str) {
-    let w = ui.available_width();
-    let (r, _) = ui.allocate_exact_size(vec2(w, crate::app::shell::widgets::select_height(s.look)), Sense::hover());
-    let resp = ui.interact(r, egui::Id::unique("greyed-select"), Sense::hover());
-    let p = ui.painter();
-    let rad = egui::CornerRadius::same(s.look.metrics().radius_small.round() as u8);
-    p.rect_filled(r, rad, crate::app::shell::widgets::with_alpha(s.pal.panel_2, 0.5));
-    p.rect_stroke(r, rad, egui::Stroke::new(1.0, crate::app::shell::widgets::with_alpha(s.pal.line, 0.5)), egui::StrokeKind::Inside);
-    let g = layout(p, words, font(s.look, 400, s.look.metrics().fs), crate::app::shell::widgets::with_alpha(s.pal.text, 0.5));
-    p.galley(pos2(r.left() + 14.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-    resp.tip(why);
 }
 
 fn fmt(v: f64) -> String {

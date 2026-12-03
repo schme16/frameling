@@ -238,7 +238,7 @@ fn the_more_button_and_a_right_click_open_the_menu() {
 }
 
 #[test]
-fn the_layer_menu_has_todays_words_and_greys_what_is_not_here_yet() {
+fn the_layer_menu_has_todays_words_and_nothing_is_left_waiting() {
     let rig = Rig::new("kitchen-sink");
     let acts = Default::default();
     let d = rig.store.doc();
@@ -249,8 +249,12 @@ fn the_layer_menu_has_todays_words_and_greys_what_is_not_here_yet() {
     for w in ["Rename", "Duplicate layer", "Delete layer", "Bring forward (move up)", "Send backward (move down)", "Hide layer", "Lock layer (protect it from changes)", "Reference layer (leave out of exports)", "Show only this layer (solo)", "Add a vector layer above", "Add a pixel layer above", "Clip to the layer below", "Turn this mask off (keeps it)", "Take the mask off for good", "Put in the folder next to it", "Take out of its folder"] {
         assert!(words.iter().any(|x| x == w), "{w} is in {words:?}");
     }
-    assert!(!item(&m, "Effects and blend...").enabled);
-    assert_eq!(item(&m, "Effects and blend...").why.as_deref(), Some("Not in the native app yet"));
+    // Effects and blend opens the Effects panel.
+    assert!(item(&m, "Effects and blend...").enabled);
+    let hub = Hub::new(Choices::new(Owners::new(), None), Queue::new(false));
+    let mut store = Store::new(d.clone());
+    (item(&m, "Effects and blend...").run.clone().unwrap())(&mut store, &hub);
+    assert_eq!(hub.take_shows(), vec!["effects".to_string()]);
     let plain = l.iter().find(|x| s_or_empty(x, "name") == "Bouncing ball").unwrap();
     let m = layer_menu(d, s_or_empty(plain, "id"), &acts);
     assert!(labels(&m).iter().any(|x| x == "Add a mask to this layer"));
@@ -262,6 +266,22 @@ fn the_layer_menu_has_todays_words_and_greys_what_is_not_here_yet() {
     let mut store = Store::new(d.clone());
     (item(&m, "Rename").run.clone().unwrap())(&mut store, &hub);
     assert_eq!(acts.borrow().first(), Some(&SideAct::RenameLayer(s_or_empty(plain, "id").to_string())));
+}
+
+#[test]
+fn a_folders_effects_row_picks_its_first_layer_and_opens_the_effects_panel() {
+    let rig = Rig::new("tweens");
+    let acts: super::layer_menu::Acts = Default::default();
+    let first = s_or_empty(&list(rig.store.doc(), "layers")[0], "id").to_string();
+    let m = super::layer_menu::folder_menu(&serde_json::json!({"id": "f1", "name": "Group"}), 2, false, Some(&first), &acts);
+    let row = item(&m, "See-through, blend and effects...");
+    assert!(row.enabled, "it works now");
+    let hub = Hub::new(Choices::new(Owners::new(), None), Queue::new(false));
+    let mut store = Store::new(rig.store.doc().clone());
+    store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(None), ..Default::default() });
+    (row.run.clone().unwrap())(&mut store, &hub);
+    assert_eq!(store.ui().active_layer_id.as_deref(), Some(first.as_str()));
+    assert_eq!(hub.take_shows(), vec!["effects".to_string()]);
 }
 
 #[test]

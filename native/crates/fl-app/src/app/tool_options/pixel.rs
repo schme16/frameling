@@ -2,7 +2,7 @@
 //! the spray, shapes and the bucket on a pixel layer, mirror drawing, and the pixel brush with its picker of starter brushes. The words are
 //! today's. The values are `ToolState::pixel` (and `brush`, the brush in hand), which the window copies into the tools once a frame.
 
-use super::{fmt, greyed_select, ToolOptionsPanel, GAP};
+use super::{fmt, ToolOptionsPanel, GAP};
 use crate::app::controls::{self, slider, Skin, SliderSpec};
 use crate::app::dock::panel::PanelCx;
 use crate::app::draw::dab::starters;
@@ -602,8 +602,6 @@ impl ToolOptionsPanel {
         self.pixel_mirror(ui, s, grid);
         ui.add_space(GAP);
         controls::tip(ui, s, "Tight spacing makes a solid line; wide spacing makes dots.");
-        ui.add_space(GAP);
-        greyed_select(ui, s, "Pen feel, grain and parts", "The pen's own curves, the paper grain, wet colour, blend modes and tapers come to the native app with the rest of the brush feel work.");
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, if plain { "brush" } else { "pixel-brush" }, true, false, true);
     }

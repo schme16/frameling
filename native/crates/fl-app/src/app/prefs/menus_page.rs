@@ -314,7 +314,7 @@ fn entry_list(pc: &mut PageCx, st: &mut State, link: &mut Link, key: &str, items
                     let keyed = keys::effective_keys(&c, &Default::default()).first().map(|k| format!("   {}", keys::combo_parts(k, mac).join("+"))).unwrap_or_default();
                     (format!("{}{}", c.label, keyed), false, None)
                 }
-                None => (format!("{e}  (not here yet)"), true, None),
+                None => (format!("{e}  (not a command any more)"), true, None),
             },
         };
         let mut buttons: Vec<(&str, bool)> = Vec::new();

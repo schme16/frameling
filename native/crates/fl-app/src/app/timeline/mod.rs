@@ -11,6 +11,7 @@
 
 pub mod a11y;
 pub mod clip_layout;
+pub mod clip_panel;
 pub mod edit;
 pub mod fit_height;
 pub mod geometry;
