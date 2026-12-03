@@ -23,6 +23,8 @@ struct Rig {
     time: f64,
     panel: TimelinePanel,
     store: Store,
+    /// The dock was told, in the frame just run, that a panel menu has the right-click.
+    claimed: bool,
 }
 
 const HEAD: f32 = 39.0 + 68.0;
@@ -36,7 +38,7 @@ impl Rig {
         let icons = Icons::from_json(&serde_json::from_str(data::ICONS).unwrap());
         let mut panel = TimelinePanel::new();
         panel.set_hub(Hub::new(Choices::new(Owners::new(), None), Queue::new(false)));
-        let mut rig = Rig { ctx, pal, icons, time: 0.0, panel, store: Store::new(doc(name)) };
+        let mut rig = Rig { ctx, pal, icons, time: 0.0, panel, store: Store::new(doc(name)), claimed: false };
         rig.frame(vec![]);
         rig
     }
@@ -48,10 +50,13 @@ impl Rig {
         let mut requests = Vec::new();
         let (pal, icons) = (&self.pal, &mut self.icons);
         let (panel, store) = (&mut self.panel, &mut self.store);
+        let mut claimed = false;
         let mut out = self.ctx.run_ui(input, |ui| {
             let mut env = Env { pal, look: Look::Cosy, icons, requests: &mut requests };
             panel.ui(ui, store, &mut env);
+            claimed = crate::app::dock::ui::right_click_claimed(ui.ctx());
         });
+        self.claimed = claimed;
         out.textures_delta.clear();
         self.panel.apply_wants();
     }
@@ -235,6 +240,23 @@ fn the_more_button_and_a_right_click_open_the_menu() {
     rig.frame(vec![egui::Event::PointerMoved(p)]);
     rig.frame(vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() }]);
     assert!(rig.panel.side.menu_open());
+}
+
+#[test]
+fn a_right_click_on_a_row_keeps_the_docks_panel_menu_shut() {
+    let mut rig = Rig::new("tweens");
+    // The first right-click and a later one: neither may leave the dock's menu free to open on top of the row's.
+    for i in [1, 2, 1] {
+        rig.panel.side.close_menu();
+        let p = egui::pos2(60.0, rig.row_y(i));
+        rig.frame(vec![egui::Event::PointerMoved(p)]);
+        rig.frame(vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() }]);
+        rig.frame(vec![egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() }]);
+        assert!(rig.panel.side.menu_open(), "row {i} has its own menu");
+        assert!(rig.claimed, "row {i}: the dock is told the click is taken");
+        rig.frame(vec![]);
+        assert!(!rig.claimed, "and only for the frame of the click");
+    }
 }
 
 #[test]

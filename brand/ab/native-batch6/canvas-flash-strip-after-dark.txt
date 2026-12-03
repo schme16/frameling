@@ -1,0 +1,1 @@
+Canvas flash, after (dark): the same twelve frames from a re-shot clip with the same steps. Every frame has all three strokes, none blank; Enter in the brush list no longer plays the animation.

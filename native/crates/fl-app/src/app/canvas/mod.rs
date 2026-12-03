@@ -120,6 +120,9 @@ pub struct CanvasView {
     pub space_tap_plays: bool,
     /// A tool has something open that Enter finishes (a lasso, a pen path), so Enter is not Play this frame.
     pub enter_held: bool,
+    /// A text box had the keyboard when the frame began: a key it finishes with (Enter in a search box) is still the box's, even though
+    /// the box has let go by the time the canvas looks. Set by the host at the start of each frame.
+    pub typing_at_start: bool,
     /// The person's own shortcuts, over the defaults.
     pub overrides: fl_doc::keys::Overrides,
     pub stats: Stats,
@@ -220,6 +223,7 @@ impl CanvasView {
             zoom_speed: ZoomSpeed::Normal,
             space_tap_plays: true,
             enter_held: false,
+            typing_at_start: false,
             overrides: Default::default(),
             stats: Stats::default(),
             wants_open: false,
@@ -704,7 +708,7 @@ impl CanvasView {
 
     fn input(&mut self, ui: &egui::Ui, store: &mut Store, rect: egui::Rect, hovered: bool) {
         let events = ui.input(|i| i.events.clone());
-        let typing = ui.ctx().egui_wants_keyboard_input();
+        let typing = ui.ctx().egui_wants_keyboard_input() || self.typing_at_start;
         let mac = cfg!(target_os = "macos");
         for ev in events {
             match ev {

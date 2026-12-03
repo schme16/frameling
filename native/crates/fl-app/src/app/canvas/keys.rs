@@ -114,3 +114,31 @@ mod tests {
         assert_eq!(act_for_event(&press(egui::Key::Period, |_| {}), false, &own), None);
     }
 }
+
+#[cfg(test)]
+mod typing_tests {
+    use super::super::commands::Act;
+    use super::super::CanvasView;
+    use fl_doc::new_doc::{new_doc, NewDoc};
+    use fl_doc::store::Store;
+
+    fn enter_reaches_the_canvas(typing_at_start: bool) -> bool {
+        let ctx = egui::Context::default();
+        let mut canvas = CanvasView::new();
+        canvas.typing_at_start = typing_at_start;
+        let mut store = Store::new(new_doc(&NewDoc::default()));
+        let key = egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() };
+        let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0))), events: vec![key], ..Default::default() };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        let mut out = ctx.run_ui(input, |ui| canvas.input(ui, &mut store, rect, true));
+        out.textures_delta.clear();
+        canvas.queue.borrow().contains(&Act::Play)
+    }
+
+    #[test]
+    fn enter_that_finishes_a_text_box_does_not_also_play_the_animation() {
+        // The brush picker's search box lets go of the keyboard on Enter before the canvas looks: the canvas must still leave the key alone.
+        assert!(enter_reaches_the_canvas(false), "with no text box, Enter plays");
+        assert!(!enter_reaches_the_canvas(true), "with a text box having just had the keyboard, it does not");
+    }
+}

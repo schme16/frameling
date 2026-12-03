@@ -200,6 +200,18 @@ pub struct Skin {
     pub locked: bool,
 }
 
+/// A panel that answers a right-click with a menu of its own (the timeline's rows) says so for this frame, so the dock doesn't open its
+/// panel menu on top of it. The panel calls this while it draws; the dock looks after the panel is drawn.
+pub fn claim_right_click(ctx: &Context) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("right-click-claimed"), frame));
+}
+
+pub fn right_click_claimed(ctx: &Context) -> bool {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data(|d| d.get_temp::<u64>(egui::Id::new("right-click-claimed"))) == Some(frame)
+}
+
 impl Dock {
     /// The dock for the panels the registry knows, with the layout that was saved (or the one that comes with the app).
     pub fn new(registry: &Registry, saved: Option<&serde_json::Value>) -> Dock {
@@ -449,7 +461,7 @@ impl Dock {
     /// The panel's right-click menu, when the ground under it was right-clicked: a click on a button or field of the panel itself
     /// went to that, so only the empty parts, the headings and the words get here.
     pub(super) fn open_menu_on(&mut self, ui: &Ui, ground: &egui::Response, id: &str) {
-        if !ground.secondary_clicked() {
+        if !ground.secondary_clicked() || right_click_claimed(ui.ctx()) {
             return;
         }
         let at = ui.input(|i| i.pointer.interact_pos()).unwrap_or(ground.rect.left_bottom());

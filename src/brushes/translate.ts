@@ -10,7 +10,7 @@ import type { DynRoute } from '../dab/dynamics';
 import type { PixelSpec } from '../dab/spec';
 import { mediumInfo, type DryId } from '../dry/maths';
 import { isPaper } from '../dry/paper';
-import { COMB, likeVector, stampPicture } from './pixelStarters';
+import { COMB, likeVector, STAMP_SIDE, stampPicture } from './pixelStarters';
 import type { PixelStamp } from './stamps';
 
 /** One thing a side cannot draw of a brush that came from the other. `id` is the `data-control` id of the control that is greyed for it. */
@@ -66,7 +66,7 @@ function tipDab(t: BrushTip | undefined, size: number): Partial<DabBrush> {
     const custom = shape === 'custom' ? (t.custom ?? []) : [];
     return {
       tip: 'picture',
-      picture: stampPicture(shape, 32, custom),
+      picture: stampPicture(shape, STAMP_SIDE, custom),
       size,
       spacing: clamp(t.spacing ?? 1, 0.01, 4),
       sizeJitter: clamp((t.jitter ?? 0) * 0.7, 0, 1),

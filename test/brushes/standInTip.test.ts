@@ -80,4 +80,20 @@ describe('the built in tips drawn from recipes', () => {
     const row = grid(ink)[ink.h / 2];
     expect(row.filter((v) => v > 0.05 && v < 0.95).length).toBeGreaterThan(4);
   });
+  it('a splatter is a sparse round of blots, with nothing outside the round', () => {
+    const made = standInTip('Gouache-Splatter.jpg')!;
+    expect(made).not.toBeNull();
+    let paint = 0;
+    let outside = 0;
+    for (let y = 0; y < made.h; y++)
+      for (let x = 0; x < made.w; x++) {
+        const v = made.paint(x, y) / 255;
+        paint += v;
+        if (Math.hypot((x - made.w / 2) / (made.w / 2), (y - made.h / 2) / (made.h / 2)) > 1.05) outside += v;
+      }
+    const cover = paint / (made.w * made.h);
+    expect(cover).toBeGreaterThan(0.02);
+    expect(cover).toBeLessThan(0.12);
+    expect(outside).toBe(0);
+  });
 });

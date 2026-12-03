@@ -1,0 +1,1 @@
+Timeline right-click, after (dark), a layer row (Sparkle), the very first right-click: only the layer's menu opens.

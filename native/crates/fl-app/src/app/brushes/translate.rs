@@ -104,6 +104,9 @@ pub fn soft_picture(w: usize, h: usize, paint: impl Fn(usize, usize) -> f64) -> 
     json!({"w": w, "h": h, "colours": colours, "cells": cells, "keep": false, "soft": true})
 }
 
+/// How many cells across Frameling's own stamp pictures are: enough to stay crisp when a brush is drawn big (they were 32).
+pub const STAMP_SIDE: usize = 128;
+
 /// A vector stamp (a leaf, a paw, a dash) as a soft picture tip: the same outlines the vector brush draws, laid on a square of `side` cells and sampled four by four a cell.
 pub fn stamp_picture(shape: &str, side: usize, custom: &[Vec<f64>]) -> Value {
     let rings = fl_geom::tip_shapes::stamp_rings(shape, custom);
@@ -245,7 +248,7 @@ fn tip_dab(t: Option<&Value>, size: f64) -> Vec<(String, Value)> {
             let angle = st(t, "angle");
             vec![
                 kv("tip", json!("picture")),
-                kv("picture", stamp_picture(shape, 32, &custom)),
+                kv("picture", stamp_picture(shape, STAMP_SIDE, &custom)),
                 kv("size", num(size)),
                 kv("spacing", json!(clamp(fd(t, "spacing", 1.0), 0.01, 4.0))),
                 kv("sizeJitter", json!(clamp(fd(t, "jitter", 0.0) * 0.7, 0.0, 1.0))),

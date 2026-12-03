@@ -29,6 +29,11 @@ export interface LaidTip {
    * then blends it with this stroke (`blendChannel`): solid paint shows through a thin second stroke, faint paint does not.
    */
   blend?: number;
+  /**
+   * Lay the second brush afresh through each dab of the first (Procreate's way: every dab is speckled its own way, so where dabs pile up the
+   * line fills in and only its fringe stays speckled), not once as a mask over the whole line.
+   */
+  each?: boolean;
 }
 
 export const LAID_SIZE = { min: 0.05, max: 4 };
@@ -59,6 +64,7 @@ export function cleanLaid(raw: unknown): LaidTip | null {
     scatter: r3(num(r.scatter, LAID_SCATTER.min, LAID_SCATTER.max, DEFAULT_LAID.scatter)),
     angleJitter: r3(num(r.angleJitter, 0, 1, DEFAULT_LAID.angleJitter)),
     follow: r.follow === true,
+    ...(r.each === true ? { each: true } : {}),
     ...(typeof r.blend === 'number' && Number.isInteger(r.blend) && r.blend >= 2 && r.blend <= 26 && r.blend !== 3 ? { blend: r.blend } : {}),
   };
 }
@@ -67,5 +73,5 @@ export function sameLaid(a: LaidTip | undefined, b: LaidTip | undefined): boolea
   if (!a || !b) return !a === !b;
   const close = (x: number, y: number): boolean => Math.abs(x - y) < 1e-6;
   const pic = a.tip !== 'picture' || (!!a.picture && !!b.picture && (a.picture === b.picture || (a.picture.w === b.picture.w && a.picture.h === b.picture.h && a.picture.cells.length === b.picture.cells.length && a.picture.cells.every((c, i) => c === b.picture!.cells[i]))));
-  return a.tip === b.tip && pic && close(a.size, b.size) && close(a.hardness, b.hardness) && close(a.roundness, b.roundness) && close(a.spacing, b.spacing) && close(a.scatter, b.scatter) && close(a.angleJitter, b.angleJitter) && (a.blend ?? 1) === (b.blend ?? 1) && a.follow === b.follow;
+  return a.tip === b.tip && pic && close(a.size, b.size) && close(a.hardness, b.hardness) && close(a.roundness, b.roundness) && close(a.spacing, b.spacing) && close(a.scatter, b.scatter) && close(a.angleJitter, b.angleJitter) && (a.blend ?? 1) === (b.blend ?? 1) && !!a.each === !!b.each && a.follow === b.follow;
 }
