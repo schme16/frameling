@@ -62,11 +62,18 @@ pub struct PetState {
     pub last_present_at: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lately: Option<Value>,
+    /// The longest game of fetch you two have kept going. Native only.
+    #[serde(rename = "bestRally", default, skip_serializing_if = "is_zero")]
+    pub best_rally: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl Default for PetState {
     fn default() -> PetState {
-        PetState { met_at: 0.0, closeness: 0.0, days: 0.0, last_day: String::new(), things: vec![], colours: vec![], seen: vec![], presents: vec![], last_present_at: 0.0, lately: None }
+        PetState { met_at: 0.0, closeness: 0.0, days: 0.0, last_day: String::new(), things: vec![], colours: vec![], seen: vec![], presents: vec![], last_present_at: 0.0, lately: None, best_rally: 0 }
     }
 }
 

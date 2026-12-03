@@ -2212,3 +2212,19 @@ is switched off (it calls him out of the house while it is up). His brain itself
 ```bash
 BIN=<built frameling> native/scripts/quill-ai-1-shots.sh <dark|light> <outDir> <own|draw> [seed]   # NAME=<file name> CUT=<seconds> SECS=<seconds>
 ```
+
+## Native Quill at play: native/scripts/quill-ai-2-shots.sh
+
+Records playing with Quill in the native app on a hidden display, with a real pointer (`xdotool`) driven by `native/scripts/quill-ai-2-drive.py`.
+The driver finds him, his ball and the colour button from the app's own trace, so it keeps working while he hops about: `FRAMELING_PET_TRACE=2`
+prints a `pos` line about eight times a second (the room's place in the window, where he is and which way he faces, where the ball is, the
+rally count, whether a treat is flying, and where the colour button is), on top of what `=1` prints. Scenes: `rub` (head and belly, then the
+pencils on his back), `fetch` (pick the ball up, fling it, he bats it back, the count builds), `treat` (click the colour button, then drag it in
+and let go), `hops` (a minute of his own day, cut to the stretch with the most hopping, close up) and `still` (fetch with Reduce motion on, a
+check and not a clip).
+
+```bash
+BIN=<built frameling> native/scripts/quill-ai-2-shots.sh <dark|light> <outDir> <rub|fetch|treat|hops|still> [seed]   # NAME=<file name> CUT=<seconds> SECS=<seconds>
+```
+The physics (`physics.rs`), the games (`play.rs`) and the particles (`particles.rs`) need no window: their tests throw toys at every wall, play a whole
+game of fetch, and check that every toy is at rest inside twelve seconds.

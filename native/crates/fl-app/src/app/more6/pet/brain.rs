@@ -14,7 +14,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use super::drives::{step_drives, Drive, Drives, WorldSignals};
 use super::objects::*;
 use super::personality::Personality;
-use super::potter::{Spot, TRAVEL_MS};
+use super::physics::{travel_ms, Gait, DESK_Y};
+use super::potter::Spot;
 use super::Fuss;
 use crate::app::mascot::timing::Beat;
 
@@ -53,6 +54,8 @@ pub struct ActivePlan {
     /// Which of its ways of looking he picked, so one doing doesn't always look the same.
     pub variant: u8,
     performed: bool,
+    /// How long until he next gives the toy a push, while he plays with it.
+    bat_in_ms: f32,
 }
 
 impl ActivePlan {
@@ -89,6 +92,8 @@ pub enum BrainEvent {
     ShowThought(ThoughtIcon),
     /// It's time for one of his tricks. Which one is the room's to pick, from what he knows.
     StartTrick,
+    /// He is playing with a toy and it's time to give it a push. Where it is and how hard is the room's to work out.
+    BatToy(String),
 }
 
 #[derive(Clone, Debug)]
@@ -110,6 +115,10 @@ pub struct BrainState {
     seen_finish: Option<u64>,
     handled_fuss: Option<u64>,
     handled_finish: Option<u64>,
+    handled_toss: Option<u64>,
+    handled_treat: Option<u64>,
+    /// How far across his room he can go, in pixels, as the room last said.
+    span_px: f32,
     greeted: bool,
     undo_handled: bool,
     undo_was: bool,
@@ -137,6 +146,9 @@ impl BrainState {
             seen_finish: None,
             handled_fuss: None,
             handled_finish: None,
+            handled_toss: None,
+            handled_treat: None,
+            span_px: 240.0,
             greeted: false,
             undo_handled: false,
             undo_was: false,
@@ -157,7 +169,7 @@ impl BrainState {
         self.x = x.clamp(0.0, 1.0);
         self.thought = None;
         let offer = ActionOffer { id: ActionId::Rest, object: RoomObject::Floor, target_x: self.x, target_y: 0.0, utility: 0.45, priority: Priority::Ambient, min_ms: ms, max_ms: ms, thought: None };
-        self.current = Some(ActivePlan { offer, stage: PlanStage::Perform, elapsed_ms: 0.0, target_ms: ms, approach_ms: 0.0, anticipate_ms: 0.0, perform_ms: ms, variant: 0, performed: true });
+        self.current = Some(ActivePlan { offer, stage: PlanStage::Perform, elapsed_ms: 0.0, target_ms: ms, approach_ms: 0.0, anticipate_ms: 0.0, perform_ms: ms, variant: 0, performed: true, bat_in_ms: 0.0 });
     }
 
     /// Already sitting down at `x`, with nothing started since (so settling him again would change nothing).
@@ -170,14 +182,36 @@ impl BrainState {
         self.x
     }
 
+    /// How high up he is headed, in pixels: the desk top for what he does at his desk, the floor for the rest.
+    pub fn target_y(&self) -> f32 {
+        match &self.current {
+            Some(p) if (0.15..0.3).contains(&p.offer.target_y) => DESK_Y,
+            _ => 0.0,
+        }
+    }
+
+    /// He is fast asleep or dozing off: for the z that drifts up.
+    pub fn is_sleeping(&self) -> bool {
+        self.current.as_ref().is_some_and(|p| p.offer.id.kind() == Kind::Sleep && p.stage == PlanStage::Perform)
+    }
+
+    /// He is going after a toy you flung or a treat you tossed.
+    pub fn is_chasing(&self) -> bool {
+        self.current.as_ref().is_some_and(|p| matches!(p.offer.id, ActionId::ChaseToy(_) | ActionId::CatchTreat))
+    }
+
+    /// The toy or treat is dealt with, so he can get on with his day. Nothing happens if he wasn't after one.
+    pub fn release_chase(&mut self, rng: &mut dyn FnMut() -> f64) -> Vec<BrainEvent> {
+        let mut ev = Vec::new();
+        if self.is_chasing() {
+            self.end(None, rng, &mut ev);
+        }
+        ev
+    }
+
     #[cfg(test)]
     pub fn current_id(&self) -> Option<&ActionId> {
         self.current.as_ref().map(|p| &p.offer.id)
-    }
-
-    /// He is batting your sprite about.
-    pub fn is_playing_toy(&self) -> bool {
-        self.current.as_ref().is_some_and(|p| matches!(p.offer.id, ActionId::PlayToy(_)) && p.stage == PlanStage::Perform)
     }
 
     /// Whether he wants to be looked at often (he is setting off or taking something in, or a thought is coming or going). Resting calmly
@@ -288,8 +322,12 @@ impl BrainState {
     }
 
     fn start(&mut self, offer: ActionOffer, w: &WorldSnapshot, rng: &mut dyn FnMut() -> f64, ev: &mut Vec<BrainEvent>) {
-        let far = (offer.target_x - self.x).abs() > 0.02;
-        let approach_ms = if far { TRAVEL_MS as f32 } else { 0.0 };
+        // The room drives him after a toy or a treat, so there is no hop of his own to wait for.
+        let chasing = matches!(offer.id, ActionId::ChaseToy(_) | ActionId::CatchTreat);
+        let far = (offer.target_x - self.x).abs() > 0.02 && !chasing;
+        // As long as the hop takes: a short way is a waddle, across the room is a chain of hops, and the desk is a jump.
+        let up = if (0.15..0.3).contains(&offer.target_y) { DESK_Y } else { 0.0 };
+        let approach_ms = if far { travel_ms((offer.target_x - self.x).abs() * self.span_px, up, Gait::Easy).max(250.0) } else { 0.0 };
         let span = offer.max_ms - offer.min_ms;
         let l = (offer.min_ms + (rng() as f32) * span).round().max(offer.min_ms);
         let (ant, res) = timings(&offer.id);
@@ -300,6 +338,8 @@ impl BrainState {
             ActionId::Celebrate => self.handled_finish = w.finished.map(|f| f.0),
             ActionId::Greet => self.greeted = true,
             ActionId::UndoSympathy => self.undo_handled = true,
+            ActionId::ChaseToy(_) => self.handled_toss = w.toss.as_ref().map(|t| t.0),
+            ActionId::CatchTreat => self.handled_treat = w.treat,
             _ => {}
         }
         self.x = offer.target_x.clamp(0.0, 1.0);
@@ -310,7 +350,7 @@ impl BrainState {
         ev.push(BrainEvent::PlanStarted(offer.id.clone()));
         let target_ms = approach_ms + ant + perform_ms + res;
         let stage = if far { PlanStage::Approach } else if ant > 0.0 { PlanStage::Anticipate } else { PlanStage::Perform };
-        self.current = Some(ActivePlan { offer, stage, elapsed_ms: 0.0, target_ms, approach_ms, anticipate_ms: ant, perform_ms, variant, performed: false });
+        self.current = Some(ActivePlan { offer, stage, elapsed_ms: 0.0, target_ms, approach_ms, anticipate_ms: ant, perform_ms, variant, performed: false, bat_in_ms: 700.0 });
     }
 
     fn end(&mut self, by: Option<Priority>, rng: &mut dyn FnMut() -> f64, ev: &mut Vec<BrainEvent>) {
@@ -406,8 +446,13 @@ impl BrainState {
             finished: w.finished.is_some_and(|f| f.1 < FINISHED_MS && Some(f.0) != self.handled_finish),
             greet: w.greeting && !self.greeted,
             undo: w.undo_struggling && !self.undo_handled,
+            toss: false,
+            treat: false,
         };
+        w.news.toss = w.toss.as_ref().is_some_and(|t| Some(t.0) != self.handled_toss);
+        w.news.treat = w.treat.is_some_and(|t| Some(t) != self.handled_treat);
         w.x = self.x;
+        self.span_px = w.span_px.max(60.0);
         let new_strokes = w.stroke_tempo.saturating_sub(self.last_tempo);
         self.last_tempo = w.stroke_tempo;
         self.recent_stroke = w.drawing() && (new_strokes > 0 || w.since_edit_ms < 2200.0);
@@ -441,6 +486,16 @@ pub fn tick_brain(b: &mut BrainState, dt_ms: f32, world: &WorldSnapshot, p: &Per
             plan.performed = true;
             if plan.offer.id == ActionId::ShowOff {
                 ev.push(BrainEvent::StartTrick);
+            }
+        }
+        // Playing with a toy, he gives it a push every so often.
+        if plan.stage == PlanStage::Perform {
+            if let ActionId::PlayToy(id) = &plan.offer.id {
+                plan.bat_in_ms -= dt;
+                if plan.bat_in_ms <= 0.0 {
+                    plan.bat_in_ms = 1500.0;
+                    ev.push(BrainEvent::BatToy(id.clone()));
+                }
             }
         }
         finished = plan.elapsed_ms >= plan.target_ms;
@@ -505,6 +560,7 @@ fn timings(id: &ActionId) -> (f32, f32) {
         ActionId::ShowOff => (0.0, 0.0),
         ActionId::UndoSympathy => (400.0, 500.0),
         ActionId::Celebrate | ActionId::Greet | ActionId::Fussed(_) => (0.0, 400.0),
+        ActionId::ChaseToy(_) | ActionId::CatchTreat => (0.0, 0.0),
         ActionId::CheckIn => (300.0, 500.0),
     }
 }
@@ -517,7 +573,7 @@ pub fn beats_of(p: &ActivePlan, drawing_now: bool) -> Vec<Beat> {
     // would look asleep while saying he is having a wander. A look to the side after the first moment keeps him awake.
     let settle = || vec![Beat::held("idle", 1800.0), Beat::new("think")];
     match p.stage {
-        PlanStage::Approach => vec![Beat::held("hop", TRAVEL_MS)],
+        PlanStage::Approach => vec![Beat::held("hop", p.approach_ms as f64)],
         PlanStage::Anticipate => match id {
             ActionId::Nap | ActionId::DeepSleep => vec![Beat::held("nuzzle", 2400.0)],
             ActionId::Snack => settle(),
@@ -555,6 +611,8 @@ pub fn beats_of(p: &ActivePlan, drawing_now: bool) -> Vec<Beat> {
             ActionId::WatchCursor => vec![Beat::new(if v < 5 { "think" } else { "point" })],
             ActionId::ShowOff => settle(),
             ActionId::UndoSympathy => vec![Beat::new("think")],
+            // The room has him hopping after it; between hops he watches it.
+            ActionId::ChaseToy(_) | ActionId::CatchTreat => vec![Beat::new("think")],
             ActionId::Celebrate => vec![Beat::new("cheer")],
             ActionId::Greet | ActionId::CheckIn => vec![Beat::new("wave"), Beat::new("idle")],
             ActionId::Fussed(f) => vec![Beat::new(match f {
@@ -596,6 +654,8 @@ pub fn words_of(p: &ActivePlan) -> &'static str {
         ActionId::Greet => "Pleased you're back",
         ActionId::CheckIn => pick(&["Saying hello", "Waving at you"]),
         ActionId::Fussed(_) => "Happy",
+        ActionId::ChaseToy(_) => pick(&["Fetching it back", "After your toy"]),
+        ActionId::CatchTreat => "Going for the treat",
     }
 }
 
@@ -1043,6 +1103,120 @@ mod tests {
     }
 
     #[test]
+    fn a_flung_toy_is_chased_at_once_and_once_and_he_lets_it_go_when_the_room_says() {
+        let mut rng = seeded(14);
+        let mut b = BrainState::new(12.0);
+        run(&mut b, 20.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |_, _, _| {});
+        let mut started = Vec::new();
+        run(&mut b, 6.0, &mut rng, |_, w| {
+            w.since_input_ms = 0.0;
+            w.toss = Some((1, "eraser".to_string()));
+        }, |_, ev, now| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id @ ActionId::ChaseToy(_)) = e {
+                    started.push((id.clone(), now));
+                }
+            }
+        });
+        assert_eq!(started.len(), 1, "{started:?}");
+        assert!(started[0].1 <= 200.0, "chased at {} ms", started[0].1);
+        assert!(b.is_chasing());
+        // Nothing else cuts across it while the room says it is still on, however long that takes.
+        run(&mut b, 40.0, &mut rng, |_, w| {
+            w.since_input_ms = 0.0;
+            w.toss = Some((1, "eraser".to_string()));
+        }, |b, _, _| assert!(b.is_chasing()));
+        // The room says it is over: he goes back to his own day, and the same fling is not chased again.
+        let ev = b.release_chase(&mut rng);
+        assert!(ev.iter().any(|e| matches!(e, BrainEvent::PlanEnded(end) if matches!(end.id, ActionId::ChaseToy(_)))));
+        assert!(!b.is_chasing());
+        let mut again = 0;
+        run(&mut b, 10.0, &mut rng, |_, w| w.toss = Some((1, "eraser".to_string())), |_, ev, _| again += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::ChaseToy(_)))).count());
+        assert_eq!(again, 0);
+        // A new fling is a new chase.
+        run(&mut b, 2.0, &mut rng, |_, w| w.toss = Some((2, "eraser".to_string())), |_, ev, _| again += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::ChaseToy(_)))).count());
+        assert_eq!(again, 1);
+        assert!(b.release_chase(&mut rng).len() == 1 && b.release_chase(&mut rng).is_empty(), "letting go when he isn't chasing does nothing");
+    }
+
+    #[test]
+    fn a_tossed_treat_comes_before_a_chase_and_ends_when_the_room_says() {
+        let mut rng = seeded(15);
+        let mut b = BrainState::new(12.0);
+        run(&mut b, 10.0, &mut rng, |_, w| {
+            w.since_input_ms = 0.0;
+            w.toss = Some((1, "eraser".to_string()));
+        }, |_, _, _| {});
+        assert!(b.is_chasing());
+        let mut order = Vec::new();
+        run(&mut b, 3.0, &mut rng, |_, w| {
+            w.since_input_ms = 0.0;
+            w.toss = Some((1, "eraser".to_string()));
+            w.treat = Some(1);
+        }, |_, ev, _| {
+            for e in ev {
+                if let BrainEvent::PlanStarted(id) = e {
+                    order.push(id.clone());
+                }
+            }
+        });
+        assert_eq!(order.first(), Some(&ActionId::CatchTreat), "{order:?}");
+        assert_eq!(b.current_id(), Some(&ActionId::CatchTreat));
+        b.release_chase(&mut rng);
+        assert!(!b.is_chasing());
+    }
+
+    #[test]
+    fn playing_with_a_toy_gives_it_a_push_every_so_often_and_only_while_he_is_at_it() {
+        let mut rng = seeded(16);
+        let mut b = BrainState::new(9.0);
+        let mut pushes: Vec<(f64, String)> = Vec::new();
+        let mut playing_ms = 0.0;
+        run(&mut b, 600.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |b, ev, now| {
+            if matches!(b.current_id(), Some(ActionId::PlayToy(_))) && b.current.as_ref().is_some_and(|c| c.stage == PlanStage::Perform) {
+                playing_ms += DT as f64;
+            }
+            for e in ev {
+                if let BrainEvent::BatToy(id) = e {
+                    assert!(matches!(b.current_id(), Some(ActionId::PlayToy(t)) if t == id), "a push outside of playing: {:?}", b.current_id());
+                    pushes.push((now, id.clone()));
+                }
+            }
+        });
+        assert!(playing_ms > 5000.0, "he never played: {playing_ms}");
+        assert!(pushes.len() >= 3, "{pushes:?}");
+        assert!(pushes.iter().all(|(_, id)| id == "t1"));
+        // Never in a rush: a second and a bit between pushes in the same game.
+        for w in pushes.windows(2) {
+            let gap = w[1].0 - w[0].0;
+            assert!(gap >= 1400.0 || gap > 20_000.0, "{gap}");
+        }
+    }
+
+    #[test]
+    fn how_long_the_hop_over_takes_follows_how_far_it_is() {
+        let approach = |from: f32, to: f32| {
+            let mut b = BrainState::new(12.0);
+            b.settle_at(from, 100.0);
+            let mut o = ActionOffer { id: ActionId::Stroll(0), object: RoomObject::Floor, target_x: to, target_y: 0.0, utility: 1.0, priority: Priority::Ambient, min_ms: 3000.0, max_ms: 3000.0, thought: None };
+            let w = WorldSnapshot { span_px: 300.0, ..Default::default() };
+            let mut ev = Vec::new();
+            b.start(o.clone(), &w, &mut seeded(1), &mut ev);
+            let near = b.current.as_ref().unwrap().approach_ms;
+            o.target_y = 0.22;
+            b.settle_at(from, 100.0);
+            b.start(o, &w, &mut seeded(1), &mut ev);
+            (near, b.current.as_ref().unwrap().approach_ms)
+        };
+        let (short, short_desk) = approach(0.5, 0.6);
+        let (long, _) = approach(0.1, 0.9);
+        assert!(long > short * 2.0, "{short} vs {long}");
+        assert!(short_desk > short, "the jump up onto the desk takes longer: {short} vs {short_desk}");
+        // Already there, no hop at all.
+        assert_eq!(approach(0.5, 0.51).0, 0.0);
+    }
+
+    #[test]
     fn what_he_plays_follows_where_he_is_in_it() {
         let mut rng = seeded(50);
         let mut b = BrainState::new(12.0);
@@ -1057,7 +1231,8 @@ mod tests {
             match b.current.as_ref().map(|c| c.stage) {
                 Some(PlanStage::Approach) => {
                     saw_hop = true;
-                    assert_eq!(beats[0], Beat::held("hop", TRAVEL_MS));
+                    let ms = b.current.as_ref().map_or(0.0, |c| c.approach_ms as f64);
+                    assert_eq!(beats[0], Beat::held("hop", ms));
                 }
                 Some(PlanStage::Perform) => saw_perform = true,
                 _ => {}

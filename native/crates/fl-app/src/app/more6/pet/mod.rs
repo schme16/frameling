@@ -14,6 +14,9 @@ pub mod model;
 pub mod objects;
 pub mod panel;
 pub mod personality;
+pub mod particles;
+pub mod physics;
+pub mod play;
 pub mod house;
 pub mod made;
 pub mod potter;
@@ -89,6 +92,9 @@ pub struct Shared {
     pub pat: Cell<bool>,
     /// A command wants him given the colour you are drawing with.
     pub feed_now: Cell<bool>,
+    /// A command wants the colour you are drawing with tossed into his room, or his ball thrown to him.
+    pub toss_now: Cell<bool>,
+    pub throw_now: Cell<bool>,
     /// What he's saying under him, in his voice.
     pub said: RefCell<String>,
     /// The last time anything changed in the drawing. None until something has.
@@ -151,6 +157,8 @@ impl Shared {
             give: Cell::new(false),
             pat: Cell::new(false),
             feed_now: Cell::new(false),
+            toss_now: Cell::new(false),
+            throw_now: Cell::new(false),
             said: RefCell::new(lines("pet.hello", &[]).into_iter().next().unwrap_or_default()),
             last_edit: Cell::new(None),
             finished_at: Cell::new(None),
@@ -358,6 +366,32 @@ impl Shared {
         *self.said.borrow_mut() = self.pick_line("pet.fed", &[]);
     }
 
+    /// He caught the colour you tossed. A new one goes in his pencils like any other he's given; one he already has is just a treat.
+    pub fn treat_eaten(&self, colour: &str) {
+        let has = self.pet.borrow().colours.iter().any(|c| c.eq_ignore_ascii_case(colour));
+        if has {
+            self.note_fuss(Fuss::Fed);
+            self.wake_nap();
+            *self.said.borrow_mut() = self.pick_line("pet.treat.again", &[]);
+        } else {
+            self.feed(colour);
+        }
+    }
+
+    /// A game of fetch kept going this many times. Remembers the best, and says whether this beat it (and was worth a mention).
+    pub fn note_rally(&self, n: u32) -> bool {
+        let best = self.pet.borrow().best_rally;
+        if n <= best {
+            return false;
+        }
+        self.pet.borrow_mut().best_rally = n;
+        self.save();
+        if n >= 3 {
+            *self.said.borrow_mut() = self.pick_line("pet.rally.best", &[]);
+        }
+        n >= 3
+    }
+
     pub fn let_go(&self, id: &str) {
         let next = let_go(&self.pet.borrow(), id);
         *self.pet.borrow_mut() = next;
@@ -552,6 +586,25 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
     table.register("quillPet.give", Handler::new(move || s.give.set(true)).enabled(move || on()));
     let (s, on) = (shared.clone(), show_quill2);
     table.register("quillPet.feed", Handler::new(move || s.feed_now.set(true)).enabled(move || on()));
+    // Tossing him a colour and throwing his ball are for when you'd rather not use the pointer. Both open his house so you can see it.
+    let s = shared.clone();
+    table.register(
+        "quillPet.toss",
+        Handler::new(move || {
+            s.toss_now.set(true);
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
+        }),
+    );
+    let s = shared.clone();
+    table.register(
+        "quillPet.throw",
+        Handler::new(move || {
+            s.throw_now.set(true);
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
+        }),
+    );
     let (s, ch, asks2) = (shared.clone(), choices.clone(), asks.clone());
     table.register(
         "quillPet.coWork",

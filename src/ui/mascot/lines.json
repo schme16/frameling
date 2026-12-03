@@ -1099,6 +1099,39 @@
     ],
     "where": "Quill's panel, Room tab: you pressed your sprite on his floor."
   },
+  "pet.rub.pencils": {
+    "text": [
+      "Careful of the pencils!",
+      "Hee! Not the pencils, they tickle!"
+    ],
+    "where": "Quill's panel, Room tab: you rubbed the pencils on his back and he hopped (the app picks one)."
+  },
+  "pet.treat.again": {
+    "text": [
+      "Mmm, I know that one. Still delicious.",
+      "A colour I've had before. I never say no."
+    ],
+    "where": "Quill's panel: he caught a colour you tossed him that he already had (the app picks one)."
+  },
+  "pet.treat.none": {
+    "text": [
+      "Pick a colour first, and I'll catch it."
+    ],
+    "where": "Quill's panel: you asked to toss him a colour from the palette and there is no colour picked."
+  },
+  "pet.rally.best": {
+    "text": [
+      "That's our longest one yet!",
+      "Look at us go! A new record."
+    ],
+    "where": "Quill's panel, Room tab: you and he kept a toy going back and forth three times or more, longer than ever before (the app picks one)."
+  },
+  "pet.fetch.still": {
+    "text": [
+      "I'm keeping still while motion's turned down. You can still pick my ball up, though."
+    ],
+    "where": "Quill's panel: you asked him to chase his ball while Reduce motion is on."
+  },
   "pet.thing": {
     "text": "{name}! You gave me this {when}. One of my favourites.",
     "where": "Quill's panel: you pressed one of the things you gave him. {name} is what it was called and {when} is the day you gave it, like \"today\", \"yesterday\" or \"on 3 March\".",
