@@ -110,13 +110,15 @@ export function pastelPaper(): TexturePicture {
 
 let charcoal: TexturePicture | null = null;
 /**
- * Charcoal paper: grit in clumps at several sizes (a grain, a clump of grains, a patch of clumps), so the pits come in
- * knots of different widths instead of an even peppering. The spread is left for the brush to even out.
+ * Charcoal paper: fine grit in clumps of a few sizes, so the pits come in knots of different widths instead of an even
+ * peppering. Most of it is high ground (the paint reaches nearly all of it) with a thin tail of deep pits, which is what
+ * leaves a pencil's middle solid with a few pin holes and its edge a soft band of specks, as Procreate's 6B Pencil is. The
+ * coarser clumps are kept light: they drew chunky black blots at the edge where Procreate's grain is a fine dust.
  */
 export function charcoalPaper(): TexturePicture {
   if (charcoal) return charcoal;
-  const field = draw((x, y) => noise(x, y, 128, 128, 41) * 0.3 + noise(x, y, 64, 64, 42) * 0.26 + noise(x, y, 32, 32, 43) * 0.18 + noise(x, y, 12, 12, 44) * 0.08 + hash(x, y, 45) * 0.18);
-  charcoal = picture(spread(field, [[0, 0], [1, 1]]));
+  const field = draw((x, y) => noise(x, y, 128, 128, 41) * 0.3 + noise(x, y, 64, 64, 42) * 0.26 + noise(x, y, 32, 32, 43) * 0.05 + hash(x, y, 45) * 0.39);
+  charcoal = picture(spread(field, [[0, 0], [0.01, 0.6], [0.04, 0.85], [0.1, 0.95], [1, 1]]));
   return charcoal;
 }
 

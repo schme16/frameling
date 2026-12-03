@@ -9,6 +9,10 @@ export interface StandInTip {
   /** How much paint the tip lays at pixel (x, y), 0 to 255. */
   paint: (x: number, y: number) => number;
   what: string;
+  /** Sample the tip as it is, without smoothing it down: a tip of fine specks keeps them as crisp pixels, the way Procreate lays it. */
+  sharp?: boolean;
+  /** How much bigger than measured the brush is drawn, for a tip whose sparse fringe shows less than its outline (1 when left out). */
+  grow?: number;
 }
 
 /** A number from two whole numbers and a seed, the same every time, 0 to 1. */
@@ -94,7 +98,7 @@ function brick(): StandInTip {
       const ny = (y + 0.5 - h / 2) / (h / 2);
       // A rounded box: its corners are cut so that a tip that turns as it goes does not show them.
       const d = (Math.abs(nx) ** 2.5 + Math.abs(ny) ** 2.5) ** (1 / 2.5);
-      return Math.round(255 * edge(d, 0.35, dust(x, y, 81), 0.9));
+      return Math.round(255 * edge(d, 0.4, dust(x, y, 81), 1.5));
     },
   };
 }
@@ -113,6 +117,35 @@ function roughRound(): StandInTip {
   };
 }
 
+/**
+ * Ink2: a round pen with no clean edge. Procreate's picture of Ink Bleed 1 and Rough Sketch shows a solid core with a
+ * fringe of pixel sized specks thinning outwards, black and grey together, and the fringe is uneven along the line. So the
+ * tip is specks whose chance of being there falls from certain near the middle to none at the rim, each with its own
+ * strength, and the point where they start thinning wanders with slow noise. It is sampled as it is (`sharp`), so the
+ * specks stay pixels. The fringe shows less than a clean outline would, so the pen is drawn a little bigger (`grow`).
+ */
+function ink2(): StandInTip {
+  const side = 384;
+  const half = side / 2;
+  const core = 0.2;
+  return {
+    w: side,
+    h: side,
+    what: 'a round with a ragged fringe of specks',
+    sharp: true,
+    grow: 1.12,
+    paint: (x, y) => {
+      const d = Math.hypot((x + 0.5 - half) / half, (y + 0.5 - half) / half);
+      const wander = (noise(x, y, 14, 301) - 0.5) * 0.14 + (noise(x, y, 5, 302) - 0.5) * 0.08;
+      const t = (d - (core + wander)) / (1 - core);
+      if (t <= 0) return 255;
+      if (t >= 1) return 0;
+      if (hash(x, y, 303) >= 1 - ease(t)) return 0;
+      return Math.round(255 * (0.35 + 0.65 * hash(x, y, 304)));
+    },
+  };
+}
+
 const MADE: Record<string, StandInTip> = {};
 const make = (key: string, f: () => StandInTip): StandInTip => (MADE[key] ??= f());
 
@@ -121,5 +154,6 @@ export function standInTip(name: string, onSoftPaper = false): StandInTip | null
   // The same Blotch is under a soft paper's brush and under the inking pens: soft and frayed in one, a rough clean line in the other.
   if (/blotch/i.test(name)) return onSoftPaper ? make('blotch', blotch) : make('rough', roughRound);
   if (/brick/i.test(name)) return make('brick', brick);
+  if (/ink-?2/i.test(name)) return make('ink2', ink2);
   return null;
 }

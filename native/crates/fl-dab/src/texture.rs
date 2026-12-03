@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-pub const TEXTURE_SIDES: [usize; 6] = [8, 16, 32, 64, 128, 256];
+pub const TEXTURE_SIDES: [usize; 8] = [8, 16, 32, 64, 128, 256, 512, 1024];
 pub const GRAIN_SCALE: (f64, f64) = (1.0, 8.0);
 pub const SMOOTH_GRAIN_SCALE: (f64, f64) = (0.25, 8.0);
 pub const DUAL_SIZE: (f64, f64) = (1.0, 64.0);
@@ -310,12 +310,14 @@ pub fn even_out(v: &[u8]) -> Vec<u8> {
 
 /// Repeats a `side` square of values across a whole tile, each value `scale` by `scale` pixels.
 pub fn repeat_into(src: &[u8], side: usize, scale: usize) -> Vec<u8> {
-    let mut t = vec![0u8; TILE * TILE];
+    // A picture bigger than the tile is the tile (it repeats from its own edges).
+    let big = TILE.max(side * scale);
+    let mut t = vec![0u8; big * big];
     let span = side * scale;
-    for y in 0..TILE {
+    for y in 0..big {
         let sy = (y % span) / scale;
-        for x in 0..TILE {
-            t[y * TILE + x] = src[sy * side + (x % span) / scale];
+        for x in 0..big {
+            t[y * big + x] = src[sy * side + (x % span) / scale];
         }
     }
     t
@@ -324,9 +326,10 @@ pub fn repeat_into(src: &[u8], side: usize, scale: usize) -> Vec<u8> {
 /// `src` (TILE square, wrapping) resampled to `n` square, wrapping (`scaled`).
 pub fn scaled(src: &[u8], n: usize) -> Vec<u8> {
     let mut out = vec![0u8; n * n];
-    let ratio = TILE as f64 / n as f64;
+    let from = js_round((src.len() as f64).sqrt()) as usize;
+    let ratio = from as f64 / n as f64;
     let taps = 1usize.max(ratio.ceil() as usize);
-    let t = TILE as i64;
+    let t = from as i64;
     let mut i0 = vec![0usize; n * taps];
     let mut i1 = vec![0usize; n * taps];
     let mut f = vec![0f32; n * taps];
@@ -345,7 +348,7 @@ pub fn scaled(src: &[u8], n: usize) -> Vec<u8> {
             let mut sum = 0.0;
             for ky in 0..taps {
                 let a = y * taps + ky;
-                let (r0, r1) = (i0[a] * TILE, i1[a] * TILE);
+                let (r0, r1) = (i0[a] * from, i1[a] * from);
                 let fy = f[a] as f64;
                 for kx in 0..taps {
                     let b = x * taps + kx;
@@ -363,8 +366,9 @@ pub fn scaled(src: &[u8], n: usize) -> Vec<u8> {
 
 /// A tile scaled by `scale` into one `round(TILE * scale)` across that still repeats without a seam. At scale 1 it is the tile itself.
 pub fn scale_tile(key: &str, src: &Arc<Vec<u8>>, scale: f64, even: bool) -> Arc<Vec<u8>> {
-    let n = 8usize.max((TILE * 8).min(js_round(TILE as f64 * scale) as usize));
-    if n == TILE {
+    let from = tile_side(src);
+    let n = 8usize.max((TILE * 8).min(js_round(from as f64 * scale) as usize));
+    if n == from {
         return src.clone();
     }
     keep(format!("s|{n}|{}|{key}", even as u8), || {
@@ -413,8 +417,16 @@ pub fn grain_tile(g: &Grain, sheet: Option<PaperKind>, aliased: bool) -> Arc<Vec
         Some(p) => grain_tile_from_picture(p, g.invert, g.thin),
         None => paper_tile(g.paper.or(sheet).unwrap_or(PaperKind::Medium)),
     };
-    if g.place.is_some() || !grain_is_smooth(g, aliased) {
+    if g.place.is_some() {
         return base;
+    }
+    let big = tile_side(&base);
+    // A picture finer than the tile is only for a smooth paper; one read a pixel at a time is brought back to the tile.
+    if !grain_is_smooth(g, aliased) {
+        return match &g.picture {
+            Some(p) if big > TILE => scale_tile(&format!("b|{}|{}|{}|{}", p.side, g.invert as u8, g.thin as u8, p.data), &base, TILE as f64 / big as f64, !g.thin),
+            _ => base,
+        };
     }
     let key = match &g.picture {
         Some(p) => format!("{}|{}|{}|{}", p.side, g.invert as u8, g.thin as u8, p.data),

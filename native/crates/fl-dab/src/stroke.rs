@@ -153,6 +153,7 @@ pub struct DabStroke<S: Surface> {
     place: Option<GrainPlace>,
     place_mips: Arc<Vec<Vec<u8>>>,
     place_side: usize,
+    place_stride: usize,
     pk: f64,
     p_level: usize,
     p_ox: f64,
@@ -262,6 +263,7 @@ impl<S: Surface> DabStroke<S> {
             place,
             place_mips,
             place_side: g.and_then(|g| g.picture.as_ref()).map_or(256, |p| p.side),
+            place_stride: grain_tile_.as_ref().map_or(TILE, |t| tile_side(t)),
             pk: 1.0,
             p_level: 0,
             p_ox: 0.0,
@@ -477,7 +479,7 @@ impl<S: Surface> DabStroke<S> {
         let plevel = self.p_level;
         let pside = (self.place_side >> plevel) as i64;
         let pmask = pside - 1;
-        let pstride = (TILE >> plevel) as i64;
+        let pstride = (self.place_stride >> plevel) as i64;
         let pk = self.pk;
         let pox = self.p_ox / (1u64 << plevel) as f64;
         let poy = self.p_oy / (1u64 << plevel) as f64;
