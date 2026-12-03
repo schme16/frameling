@@ -171,17 +171,27 @@ fn cr(r: f32) -> CornerRadius {
     CornerRadius::same(r.round().clamp(0.0, 255.0) as u8)
 }
 
+/// The row was picked up: it now carries the symbol (see `drag`).
+fn row_drag(ctx: &egui::Context, resp: &egui::Response, r: &Row, tex: Option<&TextureHandle>) {
+    if resp.drag_started() {
+        super::drag::start(ctx, super::drag::SymbolDrag { id: r.id.clone(), name: r.name.clone(), tex: tex.map(|t| t.id()) });
+    }
+}
+
 /// One symbol's row.
 fn row(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, r: &Row, tex: Option<&TextureHandle>, renaming: &mut Option<(String, String)>, acts: &mut Vec<Act>) {
     let m = sk.look.metrics();
     let w = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), if r.self_nest { Sense::hover() } else { Sense::drag() });
     let p = ui.painter().clone();
     let fade = if r.self_nest { 0.5 } else { 1.0 };
     let mix = |c: Color32| c.gamma_multiply(fade);
     p.rect_filled(rect, cr(m.radius_small), if resp.hovered() { sk.pal.raised } else { sk.pal.panel_2 });
     if r.self_nest {
         resp.tip("You're inside this symbol, so it can't be placed here.");
+    } else {
+        // Pick the row up anywhere that is not a button, and let go over the canvas.
+        row_drag(ui.ctx(), &resp, r, tex);
     }
     // The picture, on a backdrop that shows its edges in both themes.
     let tr = Rect::from_min_size(pos2(rect.left() + 6.0, rect.center().y - thumb::SIDE as f32 / 2.0), vec2(thumb::SIDE as f32, thumb::SIDE as f32));
@@ -208,7 +218,7 @@ fn row(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, r: &Row, tex: Option<&Textur
     let del = button(ui, cx, "trash", if r.uses > 0 { "Still in use. Delete its copies on the canvas first." } else { "Delete" }, r.uses == 0, "del");
     let dup = button(ui, cx, "duplicate", "Make a copy to change separately", true, "dup");
     let edit = button(ui, cx, "pencil", "Draw inside it", true, "edit");
-    let place = button(ui, cx, "plus", "Place on the canvas", !r.self_nest, "place");
+    let place = button(ui, cx, "plus", "Place on the canvas (or drag the row there)", !r.self_nest, "place");
     if place {
         acts.push(Act::Place(r.id.clone()));
     }
@@ -242,11 +252,14 @@ fn row(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, r: &Row, tex: Option<&Textur
         _ => {
             let g = layout_fit(&p, &r.name, font(sk.look, 600, m.fs), mix(sk.pal.text), text_w, false);
             p.galley(pos2(name_r.left(), name_r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            let nr = ui.interact(name_r, Id::unique(("lib-name-hit", &r.id)), Sense::click());
+            let nr = ui.interact(name_r, Id::unique(("lib-name-hit", &r.id)), if r.self_nest { Sense::click() } else { Sense::click_and_drag() });
             if nr.double_clicked() {
                 *renaming = Some((r.id.clone(), r.name.clone()));
             }
-            nr.tip("Double-click to rename");
+            if !r.self_nest {
+                row_drag(ui.ctx(), &nr, r, tex);
+            }
+            nr.tip("Double-click to rename. Drag the row onto the canvas to place it.");
         }
     }
     // The line under the name wraps to a second line rather than being cut, as it does in the Electron app.

@@ -10,8 +10,8 @@ move = "--move" in sys.argv
 # A toast, a greyed tip or a damaged file always means the feature is not shown. The "Not in the native app yet" heading of a panel is
 # only the subject when it is one of these panels' own topics (the Tileset one sits in the dock of every picture of the right side).
 BAD = re.compile(r"(is|are)\s+not\s+in\s+the\s+native\s+app|looks\s+damaged|could\s+not\s+open", re.I)
-STAND_IN_TOPICS = {"tileset", "draw-on", "clip-play", "convert-to-pixels", "camera", "canvas-notes", "pixel-preview", "pixel-preview-boards",
-                   "pixel-slices", "quill-pet", "quill-wake", "symbols", "symbols-pixel", "symbols-frames", "tilemaps", "tile-mode", "tile-grid",
+STAND_IN_TOPICS = {"tileset", "draw-on", "clip-play", "convert-to-pixels", "canvas-notes", "pixel-preview", "pixel-preview-boards",
+                   "pixel-slices", "quill-pet", "quill-wake", "symbols-pixel", "symbols-frames", "tilemaps", "tile-mode", "tile-grid",
                    "tile-collision", "tile-values", "tile-terrains", "export-tileset"}
 
 

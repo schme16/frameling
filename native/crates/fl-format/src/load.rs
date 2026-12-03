@@ -232,6 +232,9 @@ fn check_manifest(manifest: &Value, raw_is_object: bool) -> Result<f64, FileProb
 /// How many drawings are read before their stubs are made, and how many shapes at the most they hold together.
 const PACK_EVERY: usize = 64;
 const PACK_SHAPES: usize = 256;
+/// A drawing with this many shapes is left open while the text is read (the last one only) and packed once the text is let go:
+/// packed while the text is held, the text sits beside it at the height of the open.
+const BIG_DRAWING_SHAPES: usize = 1024;
 
 /// The top level of `doc.json`, read as it is parsed: everything goes into a map as usual except `drawings`, whose drawings are
 /// each repaired and (the vector ones) packed the moment they are read, so the file's whole tree never exists at once.
@@ -301,6 +304,8 @@ impl<'de> serde::de::Visitor<'de> for Drawings<'_, '_> {
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut waiting: Vec<(String, Value)> = Vec::new();
         let (mut shapes, mut pool) = (0usize, None);
+        // The big drawing left open for after the text (its id).
+        let mut big: Option<String> = None;
         while let Some(id) = m.next_key::<String>()? {
             let mut v: Value = m.next_value()?;
             // A repeated id is read the plain way, which keeps the last.
@@ -315,9 +320,21 @@ impl<'de> serde::de::Visitor<'de> for Drawings<'_, '_> {
                 out.insert(id, r);
                 continue;
             }
-            shapes += r.get("shapes").and_then(Value::as_array).map_or(0, Vec::len);
-            out.insert(id.clone(), Value::Null);
-            waiting.push((id, r));
+            let count = r.get("shapes").and_then(Value::as_array).map_or(0, Vec::len);
+            if count >= BIG_DRAWING_SHAPES {
+                // Held open, so that it packs after the text is let go. A second big one makes the first pack now.
+                if let Some(prev) = big.replace(id.clone()) {
+                    if let Some(d) = out.get_mut(&prev).map(std::mem::take) {
+                        waiting.push((prev, d));
+                        shapes = PACK_SHAPES;
+                    }
+                }
+                out.insert(id, r);
+            } else {
+                shapes += count;
+                out.insert(id.clone(), Value::Null);
+                waiting.push((id, r));
+            }
             if waiting.len() >= PACK_EVERY || shapes >= PACK_SHAPES {
                 let pool = pool.get_or_insert_with(crate::packed::pack_pool);
                 pack_waiting(&mut out, &mut waiting, pool);
@@ -368,7 +385,12 @@ fn open_file(bytes: &[u8], stream: bool) -> Result<Loaded, FileProblem> {
             Err(()) => return Err(FileProblem::damaged()),
         },
     };
+    let text_len = doc_text.len();
     drop(doc_text);
+    // A big text leaves a big hole: handed back now, the packing of the one huge drawing does not grow the open's peak beside it.
+    if read.as_ref().is_some_and(|r| r.values().any(|d| !crate::packed::is_stub(d) && d.get("kind").and_then(Value::as_str) == Some("vector"))) && text_len >> 20 >= 8 {
+        crate::packed::release_memory();
+    }
     let version = check_manifest(&manifest, true)?;
     let mut raw = raw;
     migrate(&mut raw, version);

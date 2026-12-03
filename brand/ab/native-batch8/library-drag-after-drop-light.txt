@@ -1,0 +1,1 @@
+After the drop (light): the Star sits on the canvas where the pointer was, selected, and the Library says used 6 times (was 5).

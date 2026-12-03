@@ -1446,6 +1446,8 @@ impl eframe::App for App {
                 ctx.request_repaint();
             }
         }
+        // A symbol carried over from the Library: its picture, the outline on the canvas, and the drop.
+        crate::app::library::drag::frame(&ctx, self.dock.st.canvas, &self.canvas, self.shell.palette(), &self.draw.cmds);
         let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
         self.shell.env.pointer_over_canvas = over;
         self.shell.env.tool_takes_enter = self.draw.takes_enter(&self.store.borrow());
