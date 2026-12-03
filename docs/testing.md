@@ -2228,3 +2228,21 @@ BIN=<built frameling> native/scripts/quill-ai-2-shots.sh <dark|light> <outDir> <
 ```
 The physics (`physics.rs`), the games (`play.rs`) and the particles (`particles.rs`) need no window: their tests throw toys at every wall, play a whole
 game of fetch, and check that every toy is at rest inside twelve seconds.
+
+## Native Quill's window, weather, visitors and sounds: native/scripts/quill-ai-3-shots.sh
+
+Pictures and clips of his window in the native app on a hidden display. The sky is held with `FRAMELING_PET_HOUR` (a number, 6.8 is dawn) and
+`FRAMELING_PET_WEATHER` (clear, cloudy, breezy, rain, snow); `FRAMELING_PET_VISITOR` (bird, butterfly or leaf) and `FRAMELING_PET_VISITOR_S`
+bring a visitor on cue every that many seconds of his room being watched. His sounds never come out of the speakers on these runs:
+`FRAMELING_CUE_DIR` writes each one to a folder as `<ms since 1970>-<cue>.wav`, and the sounds scene mixes them back in at the moment each
+played, as AAC in the mp4 (the app's own sounds are quiet on purpose, so the clip's track is brought up to a peak of 0.7, and the script says
+by how much). The trace (`FRAMELING_PET_TRACE=2`) also says when a visitor arrives, is startled or leaves, and when a sound plays. Scenes:
+`pic` (a picture of his room at an hour and in a weather, `HOUR=6.6 WEATHER=clear NAME=dawn`), `visitor` (a clip cut round a visit),
+`sounds` (stroke him, toss a colour, fetch, then wait for a visitor) and `still` (a picture with Reduce motion on: nothing falls, nobody comes).
+
+```bash
+BIN=<built frameling> native/scripts/quill-ai-3-shots.sh <dark|light> <outDir> <pic|visitor|sounds|still> [seed]   # HOUR= WEATHER= NAME= KIND= EVERY= SECS=
+```
+The sky (`sky.rs`), the visitors (`visitor.rs`), the painting (`window.rs`) and the sounds (`edit/cue.rs`, `sounds.rs`) need no window: their tests
+run every hour of the day in every weather in both themes, a year of weather, an hour of visits, and every sample of every sound for range.
+

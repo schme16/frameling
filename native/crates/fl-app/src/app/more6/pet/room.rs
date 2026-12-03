@@ -7,6 +7,7 @@ use egui::{epaint::Mesh, pos2, vec2, Color32, Pos2, Rect, Stroke, StrokeKind, Te
 
 use super::physics::{ToyBody, ToyKind};
 use super::potter::Spot;
+use super::window;
 use crate::app::dock::view::cr;
 use crate::app::shell::theme::Palette;
 use crate::app::shell::widgets::with_alpha;
@@ -21,21 +22,29 @@ pub fn x_of(room: Rect, x: f32) -> f32 {
     room.left() + HALF + (room.width() - 2.0 * HALF) * x
 }
 
+/// What the room is told about the world outside it and the lamp.
+pub struct Look<'a> {
+    pub window: &'a window::WindowView<'a>,
+    /// Where the pool of sun lands, when there is sun.
+    pub beam_x: Option<f32>,
+    pub lamp_on: bool,
+    /// The pointer is over the lamp.
+    pub lamp_hot: bool,
+}
+
 /// The floor, the window, the cushion, the desk and the bowl.
-pub fn paint_room(p: &egui::Painter, pal: &Palette, room: Rect) {
+pub fn paint_room(p: &egui::Painter, pal: &Palette, room: Rect, look: &Look) {
     p.rect_filled(room, cr(12.0), pal.panel_2);
     let clip = p.with_clip_rect(room);
     // The floor.
     let floor = Rect::from_min_max(pos2(room.left(), room.bottom() - 16.0), room.max);
     clip.rect_filled(floor, 0.0, pal.raised);
     clip.line_segment([floor.left_top(), floor.right_top()], Stroke::new(1.0, pal.line));
-    // The window.
-    let wx = x_of(room, Spot::Window.x());
-    let w = Rect::from_min_size(pos2(wx - 20.0, room.top() + 12.0), vec2(40.0, 34.0));
-    clip.rect_filled(w, cr(5.0), pal.panel);
-    clip.line_segment([pos2(w.center().x, w.top()), pos2(w.center().x, w.bottom())], Stroke::new(3.0, pal.line_soft));
-    clip.line_segment([pos2(w.left(), w.center().y), pos2(w.right(), w.center().y)], Stroke::new(3.0, pal.line_soft));
-    clip.rect_stroke(w.shrink(1.5), cr(5.0), Stroke::new(3.0, pal.line), StrokeKind::Inside);
+    // The window: the sky, the weather and whoever has dropped by, then the sun that comes in through it.
+    window::paint_window(&clip, pal, room, look.window);
+    if let Some(bx) = look.beam_x {
+        window::paint_beam(&clip, room, look.window.sky, bx, look.window.t, look.window.reduced);
+    }
     // The cushion.
     let bx = x_of(room, Spot::Bed.x());
     // Rounder on top than underneath (`border-radius: 8px 8px 4px 4px`), with a button in the middle and a stitched seam, so it reads as
@@ -58,6 +67,7 @@ pub fn paint_room(p: &egui::Painter, pal: &Palette, room: Rect) {
     clip.line_segment([d.left_top() + vec2(0.0, 1.5), d.right_top() + vec2(0.0, 1.5)], st);
     clip.line_segment([d.left_top() + vec2(1.5, 0.0), d.left_bottom() + vec2(1.5, 0.0)], st);
     clip.line_segment([d.right_top() - vec2(1.5, 0.0), d.right_bottom() - vec2(1.5, 0.0)], st);
+    window::paint_lamp(&clip, pal, room, look.lamp_on, look.lamp_hot);
     // The bowl.
     let bwx = x_of(room, Spot::Bowl.x());
     let bowl = Rect::from_min_size(pos2(bwx - 13.0, room.bottom() - 14.0 - 11.0), vec2(26.0, 11.0));

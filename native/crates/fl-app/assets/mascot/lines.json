@@ -1132,6 +1132,55 @@
     ],
     "where": "Quill's panel: you asked him to chase his ball while Reduce motion is on."
   },
+  "pet.visitor.bird": {
+    "text": [
+      "A bird! Shh, don't scare it.",
+      "Look, a little bird on the sill!"
+    ],
+    "where": "Quill's panel, Room tab: a bird has landed on his window sill and he has gone to look (the app picks one)."
+  },
+  "pet.visitor.butterfly": {
+    "text": [
+      "Ooh, a butterfly! Hello, you.",
+      "A butterfly! I'll be very quiet."
+    ],
+    "where": "Quill's panel, Room tab: a butterfly is fluttering past his window and he has gone to look (the app picks one)."
+  },
+  "pet.visitor.leaf": {
+    "text": [
+      "Just a leaf, off on its travels.",
+      "Bye, leaf! Safe trip."
+    ],
+    "where": "Quill's panel, Room tab: a leaf is blowing past his window and he has gone to look (the app picks one)."
+  },
+  "pet.window.startled": {
+    "text": [
+      "Oh! It flew off. Maybe it'll come back.",
+      "Whoops, off it goes. Never mind."
+    ],
+    "where": "Quill's panel, Room tab: you tapped his window glass and whatever was at it went away (the app picks one)."
+  },
+  "pet.window.tap": {
+    "text": [
+      "Tap tap! Nobody there just now.",
+      "Knock knock. Only the weather out there."
+    ],
+    "where": "Quill's panel, Room tab: you tapped his window glass and there was nobody at it (the app picks one)."
+  },
+  "pet.lamp.on": {
+    "text": [
+      "Ooh, lamp on. Cosy.",
+      "Lovely. Now I can see my pencils."
+    ],
+    "where": "Quill's panel, Room tab: you pressed the lamp on his desk and switched it on (the app picks one)."
+  },
+  "pet.lamp.off": {
+    "text": [
+      "Lights out. Nice and dim.",
+      "Back to the dark. I like it too."
+    ],
+    "where": "Quill's panel, Room tab: you pressed the lamp on his desk and switched it off (the app picks one)."
+  },
   "pet.thing": {
     "text": "{name}! You gave me this {when}. One of my favourites.",
     "where": "Quill's panel: you pressed one of the things you gave him. {name} is what it was called and {when} is the day you gave it, like \"today\", \"yesterday\" or \"on 3 March\".",

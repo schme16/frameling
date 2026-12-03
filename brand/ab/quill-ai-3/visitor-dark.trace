@@ -1,0 +1,28 @@
+   4.1s  ended Rest after 5.0s, cut by None
+   4.1s  PlayToy("eraser")
+   4.1s  cue petHop
+   5.8s  cue petHop
+   6.6s  cue petToyBounce
+   7.7s  cue petHop
+   9.3s  cue petToyBounce
+   9.7s  cue petToyBounce
+  11.4s  cue petToyBounce
+  11.8s  cue petToyBounce
+  11.9s  ended PlayToy("eraser") after 7.8s, cut by None
+  11.9s  Stroll(1)
+  13.6s  cue petToyBounce
+  14.1s  cue petToyBounce
+  17.6s  ended Stroll(1) after 5.7s, cut by None
+  17.6s  Stroll(2)
+  17.6s  cue petHop
+  21.1s  visitor bird arrived
+  22.0s  ended Stroll(2) after 4.3s, cut by Some(Reactive)
+  22.0s  WatchVisitor(Bird)
+  22.0s  cue petChirp
+  37.4s  ended WatchVisitor(Bird) after 15.4s, cut by None
+  37.4s  Snack
+  37.4s  cue petHop
+  38.8s  cue petCrunch
+  40.1s  visitor bird left
+  45.0s  ended Snack after 7.7s, cut by None
+  45.0s  Hop

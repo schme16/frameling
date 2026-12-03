@@ -23,8 +23,12 @@ pub mod potter;
 pub mod presence;
 pub mod room;
 pub mod signals;
+pub mod sky;
+pub mod sounds;
 pub mod thought;
 pub mod tricks;
+pub mod visitor;
+pub mod window;
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -38,7 +42,7 @@ use serde_json::{json, Value};
 
 pub use self::panel::QuillPetPanel;
 
-use self::gifts::{COWORK_CHOICE, LATELY_CHOICE, PRESENTS_CHOICE, YOURS_CHOICE};
+use self::gifts::{COWORK_CHOICE, LATELY_CHOICE, PRESENTS_CHOICE, SOUNDS_CHOICE, WEATHER_CHOICE, YOURS_CHOICE};
 use self::made::{Made, MadePic};
 use self::model::*;
 use self::potter::Spot;
@@ -125,6 +129,10 @@ pub struct Shared {
     hello: Cell<bool>,
     /// Where he's been found asleep, when it's somewhere new. Only for this run: it wakes when you give him a scratch.
     pub nap: Cell<Option<Spot>>,
+    /// The desk lamp as you have left it, for this run: None is left to the time of day (on once it is dark).
+    pub lamp: Cell<Option<bool>>,
+    /// A command wants the lamp flipped. The room knows whether it is on, so it does the flipping.
+    pub lamp_flip: Cell<bool>,
     rng: RefCell<Box<dyn FnMut() -> f64>>,
 }
 
@@ -178,6 +186,8 @@ impl Shared {
             greet_until: Cell::new(None),
             hello: Cell::new(false),
             nap: Cell::new(None),
+            lamp: Cell::new(None),
+            lamp_flip: Cell::new(false),
             rng: RefCell::new(Box::new(potter::seeded(seed))),
         })
     }
@@ -275,6 +285,16 @@ impl Shared {
     /// Whether he keeps you company at his desk while you draw. On unless you've asked him to leave you to it.
     pub fn coworks(&self) -> bool {
         !self.choices.borrow().as_ref().is_some_and(|c| c.current_choice(gifts::COWORK_CHOICE).as_deref() == Some("quiet"))
+    }
+
+    /// Whether the sky outside his window is the real one (its weather and who drops by). On unless you have asked for a plain clear one.
+    pub fn sky_live(&self) -> bool {
+        !self.choices.borrow().as_ref().is_some_and(|c| c.current_choice(WEATHER_CHOICE).as_deref() == Some("clear"))
+    }
+
+    /// Whether his room makes its soft sounds (as well as Sounds being on in Preferences). On unless you have asked him to be quiet.
+    pub fn makes_sounds(&self) -> bool {
+        !self.choices.borrow().as_ref().is_some_and(|c| c.current_choice(SOUNDS_CHOICE).as_deref() == Some("no"))
     }
 
     /// What the canvas did this frame (`signals.rs`): he notices it, and tastes the colour you drew with. `layer_kind` is the kind of the
@@ -616,6 +636,41 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
                 s.tab.set(Tab::Room);
                 s.open_house.set(true);
             }
+        }),
+    );
+    let (s, ch, asks2) = (shared.clone(), choices.clone(), asks.clone());
+    table.register(
+        "quillPet.sounds",
+        Handler::new(move || {
+            let quiet = ch.current_choice(SOUNDS_CHOICE).as_deref() != Some("no");
+            ch.set_choice(SOUNDS_CHOICE, Some(if quiet { "no" } else { "yes" }));
+            asks2.toast(if quiet { "Quill's room is quiet now. No purrs, hops or chirps." } else { "Quill's room has its soft sounds back. They follow the Sounds switch in Preferences." }, ToastOpts { duration_ms: Some(3200), ..Default::default() });
+            if !quiet {
+                s.tab.set(Tab::Room);
+                s.open_house.set(true);
+            }
+        }),
+    );
+    let (s, ch, asks2) = (shared.clone(), choices.clone(), asks.clone());
+    table.register(
+        "quillPet.weather",
+        Handler::new(move || {
+            let live = ch.current_choice(WEATHER_CHOICE).as_deref() != Some("clear");
+            ch.set_choice(WEATHER_CHOICE, Some(if live { "clear" } else { "live" }));
+            asks2.toast(if live { "Quill's window is a plain clear sky now, with nobody dropping by." } else { "Quill's window shows the real sky again, with its weather and visitors." }, ToastOpts { duration_ms: Some(3200), ..Default::default() });
+            if !live {
+                s.tab.set(Tab::Room);
+                s.open_house.set(true);
+            }
+        }),
+    );
+    let s = shared.clone();
+    table.register(
+        "quillPet.lamp",
+        Handler::new(move || {
+            s.lamp_flip.set(true);
+            s.tab.set(Tab::Room);
+            s.open_house.set(true);
         }),
     );
     let (s, ch, asks) = (shared.clone(), choices.clone(), asks.clone());

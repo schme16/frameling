@@ -511,6 +511,8 @@ pub struct ToyBody {
     /// How long it has been lying still, in seconds.
     rest_s: f32,
     glide: f32,
+    /// The hardest it hit the floor since this was last read, in pixels a second: what the room listens for to make a bounce's sound.
+    pub impact: f32,
 }
 
 /// Lying still this long counts as at rest.
@@ -518,7 +520,7 @@ const REST_AFTER_S: f32 = 0.35;
 
 impl ToyBody {
     pub fn new(id: &str, kind: ToyKind, x: f32, y: f32) -> ToyBody {
-        ToyBody { id: id.to_string(), kind, x, y: y.max(kind.radius()), vx: 0.0, vy: 0.0, rot: 0.0, vrot: 0.0, grabbed: false, bounce: kind.bounce(), radius: kind.radius(), colour: None, rest_s: 0.0, glide: 0.0 }
+        ToyBody { id: id.to_string(), kind, x, y: y.max(kind.radius()), vx: 0.0, vy: 0.0, rot: 0.0, vrot: 0.0, grabbed: false, bounce: kind.bounce(), radius: kind.radius(), colour: None, rest_s: 0.0, glide: 0.0, impact: 0.0 }
     }
 
     pub fn moving(&self) -> bool {
@@ -624,6 +626,7 @@ impl ToyBody {
             self.y = floor + r;
             let hit = -self.vy;
             if hit > 60.0 {
+                self.impact = self.impact.max(hit);
                 self.vy = hit * self.bounce;
                 if self.kind == ToyKind::PaperPlane {
                     self.vy *= 0.3;

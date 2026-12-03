@@ -7,6 +7,8 @@
 use super::drives::Drives;
 use super::personality::Personality;
 use super::potter::Spot;
+use super::sky::Weather;
+use super::visitor::VisitorKind;
 use super::Fuss;
 
 /// How long after you last changed the drawing he still counts you as drawing, in milliseconds.
@@ -48,6 +50,8 @@ pub enum Priority {
 pub enum RoomObject {
     Cushion,
     Window,
+    /// The pool of sun on his floor.
+    Sunbeam,
     Desk,
     Bowl,
     /// One of your drawings on his wall, by its place there.
@@ -67,12 +71,16 @@ pub enum RoomObject {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum ActionId {
     Nap,
+    /// A nap in the pool of sun from his window.
+    SunNap,
     DeepSleep,
     Wake,
     Rest,
     /// A wander to one of the waypoints along the room.
     Stroll(u8),
     LookOut,
+    /// Something has come to his window: a bird, a butterfly, a leaf.
+    WatchVisitor(VisitorKind),
     LookAtFrame(String),
     Snack,
     Admire,
@@ -97,10 +105,10 @@ pub enum ActionId {
 impl ActionId {
     pub fn kind(&self) -> Kind {
         match self {
-            ActionId::Nap | ActionId::DeepSleep => Kind::Sleep,
+            ActionId::Nap | ActionId::SunNap | ActionId::DeepSleep => Kind::Sleep,
             ActionId::Wake | ActionId::Rest => Kind::Rest,
             ActionId::Stroll(_) => Kind::Stroll,
-            ActionId::LookOut | ActionId::LookAtFrame(_) | ActionId::WatchCursor => Kind::Look,
+            ActionId::LookOut | ActionId::WatchVisitor(_) | ActionId::LookAtFrame(_) | ActionId::WatchCursor => Kind::Look,
             ActionId::Snack => Kind::Snack,
             ActionId::Admire | ActionId::DeskDoodle | ActionId::DeskCoWork => Kind::Create,
             ActionId::PlayToy(_) | ActionId::Hop | ActionId::ChaseToy(_) => Kind::Play,
@@ -128,8 +136,21 @@ pub enum ThoughtIcon {
     Exclaim,
     #[allow(dead_code)]
     Gift,
-    #[allow(dead_code)]
     Bird,
+    Butterfly,
+    Leaf,
+    Sun,
+}
+
+impl ThoughtIcon {
+    /// What he thinks of when he sees a visitor.
+    pub fn of_visitor(k: VisitorKind) -> ThoughtIcon {
+        match k {
+            VisitorKind::Bird => ThoughtIcon::Bird,
+            VisitorKind::Butterfly => ThoughtIcon::Butterfly,
+            VisitorKind::Leaf => ThoughtIcon::Leaf,
+        }
+    }
 }
 
 /// One thing he could do, as the object that offers it describes it.
@@ -177,6 +198,8 @@ pub struct News {
     pub toss: bool,
     /// A treat was tossed and he hasn't gone after it yet.
     pub treat: bool,
+    /// Something is at his window and he hasn't looked yet.
+    pub visitor: Option<VisitorKind>,
 }
 
 /// Everything he's told about the world for one decision.
@@ -218,6 +241,14 @@ pub struct WorldSnapshot {
     pub treat: Option<u64>,
     /// How far across his room he can go, in pixels, so he knows how long a hop over there takes.
     pub span_px: f32,
+    /// What the weather is outside his window.
+    pub weather: Weather,
+    /// The pool of sun on his floor: where along his room it is and how strong, when there is one.
+    pub sunbeam: Option<(f32, f32)>,
+    /// Whoever is at his window: a number for it, what it is and how many seconds it has left.
+    pub visitor: Option<(u64, VisitorKind, f32)>,
+    /// The lamp on his desk is on.
+    pub lamp_on: bool,
     /// Filled in by the brain: he's in a deep sleep.
     pub asleep: bool,
     /// Filled in by the brain: what is news and not yet dealt with.
@@ -246,6 +277,10 @@ impl Default for WorldSnapshot {
             toss: None,
             treat: None,
             span_px: 240.0,
+            weather: Weather::Clear,
+            sunbeam: None,
+            visitor: None,
+            lamp_on: false,
             asleep: false,
             news: News::default(),
         }
@@ -302,11 +337,26 @@ pub fn collect_offers(w: &WorldSnapshot, d: &Drives, p: &Personality) -> Vec<Act
         out.push(offer(A::Wake, R::Cushion, here, 0.0, 3.0, Reactive, (1400.0, 1400.0), None));
     }
 
-    // The window.
-    out.push(offer(A::LookOut, R::Window, Spot::Window.x(), 0.45, want(d.curiosity) * 0.9, Ambient, (8000.0, 16_000.0), Some(ThoughtIcon::Question)));
+    // The pool of sun on his floor, when the sun comes in: a good place for a nap.
+    if let Some((bx, strength)) = w.sunbeam {
+        let drowsy = 0.35 + 1.0 * (1.0 - d.energy).powf(1.1);
+        let settled = 0.35 + 0.65 * smoothstep(3000.0, 30_000.0, idle);
+        out.push(offer(A::SunNap, R::Sunbeam, bx.clamp(0.0, 1.0), 0.0, drowsy * (0.55 + 0.45 * strength.clamp(0.0, 1.0)) * settled, Ambient, (10_000.0, 22_000.0), Some(ThoughtIcon::Sun)));
+    }
+
+    // The window, and whatever is at it.
+    let weather_pull = if matches!(w.weather, Weather::Rain | Weather::Snow) { 1.35 } else { 1.0 };
+    out.push(offer(A::LookOut, R::Window, Spot::Window.x(), 0.45, want(d.curiosity) * 0.9 * weather_pull, Ambient, (8000.0, 16_000.0), Some(ThoughtIcon::Question)));
+    if let (Some(kind), Some((_, _, left))) = (w.news.visitor, w.visitor) {
+        // He watches for a good part of its stay, and not past it.
+        let ms = (left * 1000.0 * 0.85).clamp(2500.0, 16_000.0);
+        out.push(offer(A::WatchVisitor(kind), R::Window, Spot::Window.x(), 0.45, 2.1, Reactive, (ms, ms), Some(ThoughtIcon::of_visitor(kind))));
+    }
 
     // The desk: his own drawing, and drawing along with you.
-    out.push(offer(A::DeskDoodle, R::Desk, Spot::Desk.x(), 0.22, want(d.creativity) * 0.8, Ambient, (8000.0, 16_000.0), Some(ThoughtIcon::Pencil)));
+    // The lamp being on makes it cosier to draw.
+    let lamp = if w.lamp_on { 1.18 } else { 1.0 };
+    out.push(offer(A::DeskDoodle, R::Desk, Spot::Desk.x(), 0.22, want(d.creativity) * 0.8 * lamp, Ambient, (8000.0, 16_000.0), Some(ThoughtIcon::Pencil)));
     if w.coworks && w.drawing() {
         // Strongest just after a stroke and fading as you stop, so he settles down at the desk and drifts off again when you do.
         let fresh = (1.0 - w.since_edit_ms / DRAWING_MS).clamp(0.0, 1.0).sqrt() as f32;
