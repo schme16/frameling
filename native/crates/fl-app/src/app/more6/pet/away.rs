@@ -152,6 +152,23 @@ fn way(kind: &str, rng: &mut dyn FnMut() -> f64) -> usize {
     (rng() * ways(kind) as f64).floor() as usize
 }
 
+/// How far a leaning has to go before it tilts what he gets up to.
+const LEAN: f32 = 0.25;
+
+/// The colours he drew with: the last few you gave him, and his favourite among them when he has one.
+fn drawing_colours(pet: &PetState) -> Vec<String> {
+    let mut out: Vec<String> = pet.colours.iter().rev().take(4).rev().cloned().collect();
+    if let Some(fav) = pet.colours.iter().rev().find(|c| pet.personality.likes(c)) {
+        if !out.contains(fav) {
+            if out.len() >= 4 {
+                out.remove(0);
+            }
+            out.push(fav.clone());
+        }
+    }
+    out
+}
+
 /// What he got up to, given that you were out for `gap_days`. Every one of them is something nice: there is no sad one in the list, so
 /// there is nothing a longer break could pick. Falls back on what is always possible (he naps, he watches the window, he draws) so a brand
 /// new Quill has as much to show as one with a full shelf. Never repeats a kind.
@@ -179,11 +196,22 @@ pub fn what_he_did(pet: &PetState, gap_days: f64, rng: &mut dyn FnMut() -> f64) 
     }
     // The rare find comes first when a long break earns it, so it's never the thing that gets cut.
     let rare = if gap_days >= RARE_AFTER { vec![Happening::Found { v: way("found", rng) }] } else { vec![] };
-    let order = shuffled(pool, rng);
+    // What he is like leans what he gets up to, never what he doesn't: a cosy one naps and watches the window, a zippy one plays with
+    // what you gave him, a crafty one draws. A stable sort, so a plain Quill keeps the order the dice gave him.
+    let mut order = shuffled(pool, rng);
+    let me = &pet.personality;
+    order.sort_by_key(|k| {
+        !match k {
+            K::Slept | K::Watched => me.energy_style <= -LEAN,
+            K::Moved => me.energy_style >= LEAN || me.social_style >= LEAN,
+            K::Drew => me.craft_style.abs() >= LEAN,
+            K::Remembered | K::Sorted => me.social_style <= -LEAN,
+        }
+    });
     let mut out = rare.clone();
     for k in order.into_iter().take(count.saturating_sub(rare.len())) {
         out.push(match k {
-            K::Drew => Happening::Drew { v: way("drew", rng), seed: (rng() * 0x7fff_ffff as f64).floor() as u32, colours: pet.colours.iter().rev().take(4).rev().cloned().collect() },
+            K::Drew => Happening::Drew { v: way("drew", rng), seed: (rng() * 0x7fff_ffff as f64).floor() as u32, colours: drawing_colours(pet) },
             K::Slept => Happening::Slept { v: way("slept", rng), spot: pick(&NAP_SPOTS, rng) },
             K::Watched => Happening::Watched { v: way("watched", rng) },
             K::Moved => {
@@ -515,5 +543,48 @@ mod tests {
         // A sun, a house, a flower and a fish don't all take the same number of lines.
         let sizes: std::collections::BTreeSet<usize> = (0..40).map(|s| doodle(s, &[]).len()).collect();
         assert_eq!(sizes.into_iter().collect::<Vec<_>>(), vec![3, 8]);
+    }
+
+    #[test]
+    fn what_he_is_like_leans_what_he_got_up_to_and_a_plain_quill_is_unchanged() {
+        let kinds = |p: &PetState, seed: u32| -> Vec<&'static str> { what_he_did(p, 4.0, &mut seeded(seed)).iter().map(Happening::kind).collect() };
+        let plain = pet_with(3, 3);
+        let mut cosy = plain.clone();
+        cosy.personality.energy_style = -0.8;
+        let mut zippy = plain.clone();
+        zippy.personality.energy_style = 0.8;
+        let mut crafty = plain.clone();
+        crafty.personality.craft_style = 0.7;
+        for seed in 1..40 {
+            let k = kinds(&cosy, seed);
+            assert!(k.iter().take(2).all(|x| matches!(*x, "slept" | "watched")), "cosy, seed {seed}: {k:?}");
+            let k = kinds(&zippy, seed);
+            assert_eq!(k[0], "moved", "zippy, seed {seed}: {k:?}");
+            assert_eq!(kinds(&crafty, seed)[0], "drew", "crafty, seed {seed}");
+        }
+        // He is still told only nice things, the same number of them, and a plain Quill's day is what the dice said before.
+        for seed in 1..10 {
+            assert_eq!(kinds(&cosy, seed).len(), kinds(&plain, seed).len());
+        }
+        let mut not_plain = plain.clone();
+        not_plain.personality.energy_style = 0.1;
+        for seed in 1..10 {
+            assert_eq!(kinds(&not_plain, seed), kinds(&plain, seed));
+        }
+    }
+
+    #[test]
+    fn he_draws_with_his_favourite_colour_among_the_ones_he_has() {
+        let mut p = pet_with(0, 0);
+        p.colours = ["#e5484d", "#3b82f6", "#22a559", "#f5a524", "#8b5cf6", "#ec4899"].iter().map(|s| s.to_string()).collect();
+        for hex in ["#e5484d", "#e5484d", "#e5484d", "#22a559", "#f5a524", "#8b5cf6"] {
+            p.personality = super::super::personality::taste(&p.personality, hex, 1);
+        }
+        assert_eq!(p.personality.favourite_word(), Some("red"));
+        let drew = what_he_did(&p, 4.0, &mut seeded(3)).into_iter().find_map(|h| if let Happening::Drew { colours, .. } = h { Some(colours) } else { None });
+        if let Some(colours) = drew {
+            assert!(colours.contains(&"#e5484d".to_string()) && colours.len() <= 4, "{colours:?}");
+        }
+        assert!(drawing_colours(&p).contains(&"#e5484d".to_string()));
     }
 }

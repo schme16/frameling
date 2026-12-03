@@ -13,7 +13,7 @@ use super::brain::{tick_brain, BrainEvent, BrainState, MAX_DT_MS};
 use super::objects::{ActionId, RoomItem, ThoughtIcon, WorldSnapshot, FINISHED_MS};
 use super::particles::Kind as Spark;
 use super::physics;
-use super::personality::Personality;
+use super::personality::Habit;
 use super::play::{self, RoomSim, SimEvent, StepIn, TREAT_ID};
 use super::potter::{clock_runs, Gate, Spot};
 use super::thought;
@@ -72,6 +72,8 @@ pub struct QuillPetPanel {
     treat_drag: bool,
     /// When the position was last put in the trace, if that is on.
     traced: Option<Instant>,
+    /// What he last said, so a check can tell when he says something new.
+    last_said: String,
     /// Where the button for tossing a colour was drawn last, for the trace.
     treat_rect: Option<Rect>,
     /// What he got up to, as it was when the Room tab opened, so marking it looked at doesn't make it vanish from under you.
@@ -108,7 +110,7 @@ impl QuillPetPanel {
     pub fn new(shared: Rc<Shared>, store: Rc<RefCell<Store>>) -> QuillPetPanel {
         let hour = hour_now(&shared);
         let (calendar, visitors) = (calendar_now(&shared), new_visitors(&shared));
-        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, sim: RoomSim::new(320.0), zzz_in: 1.0, treat_drag: false, traced: None, treat_rect: None, lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, calendar, sky_t: 0.0, visitors, tap: None, room_since: None, hop_was: false, hop_quiet_s: 9.0, chirp_in_s: -1.0, toy_live_s: 0.0 }
+        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, sim: RoomSim::new(320.0), zzz_in: 1.0, treat_drag: false, traced: None, last_said: String::new(), treat_rect: None, lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, calendar, sky_t: 0.0, visitors, tap: None, room_since: None, hop_was: false, hop_quiet_s: 9.0, chirp_in_s: -1.0, toy_live_s: 0.0 }
     }
 
     /// The copy that lives in his house window.
@@ -196,6 +198,15 @@ impl QuillPetPanel {
     }
 }
 
+/// What he is like, in a few warm words for under his friendship stage: "Cosy daydreamer, likes teal".
+pub(super) fn about_him(p: &super::personality::Personality) -> String {
+    let title = super::personality::trait_title(p);
+    match p.favourite_word() {
+        Some(c) => format!("{title}, likes {c}"),
+        None => title.to_string(),
+    }
+}
+
 /// With `FRAMELING_PET_TRACE=1` he says on stderr what he sets off to do, and when (seconds since 1970), so a clip can be cut to the
 /// stretch that shows it.
 pub(super) fn trace(what: &str) {
@@ -214,7 +225,7 @@ fn trace_positions() -> bool {
 }
 
 /// The hour of the day where you are, from 0 to 24. `FRAMELING_PET_HOUR` holds it still (a number such as 6.8), for pictures and clips.
-fn hour_now(shared: &Shared) -> f32 {
+pub(super) fn hour_now(shared: &Shared) -> f32 {
     if let Some(h) = std::env::var("FRAMELING_PET_HOUR").ok().and_then(|v| v.parse::<f32>().ok()).filter(|h| h.is_finite()) {
         return h.rem_euclid(24.0);
     }
@@ -496,12 +507,16 @@ impl Panel for QuillPetPanel {
                 let shared = self.shared.clone();
                 let pick = req.filter(|t| have.contains(t)).or_else(|| tricks::pick(&have, self.last_trick, &mut || shared.random()));
                 if let Some(t) = pick {
+                    self.shared.learn(Habit::Trick);
                     self.start_trick(t);
                 }
             }
         }
         // His own mind runs whenever he is in his room, free and standing about: drawing, a quiet spell, a scratch, a bird at the window are
         // all things it takes in, so he is never just held still by what you are doing.
+        if here_now && napping.is_none() {
+            self.shared.undo_comfort();
+        }
         let brain_on = here_now && napping.is_none() && self.trick.is_none() && (!self.windowed || self.presence.phase == Phase::In) && !reduced;
 
         // The one clock in his house: it only runs while someone could see the result. Otherwise there is no timer at all. Coming back to it
@@ -567,7 +582,7 @@ impl Panel for QuillPetPanel {
                 self.acc = 0.0;
                 let world = self.world(ui.ctx(), &pet, &wall, greeting, self.hour.1, &sky, lamp_on);
                 let shared = self.shared.clone();
-                let events = tick_brain(&mut self.brain, step as f32, &world, &Personality::default(), &mut || shared.random());
+                let events = tick_brain(&mut self.brain, step as f32, &world, &pet.personality, &mut || shared.random());
                 for ev in events {
                     match &ev {
                         BrainEvent::PlanStarted(id) => {
@@ -576,10 +591,30 @@ impl Panel for QuillPetPanel {
                             if let ActionId::WatchVisitor(k) = id {
                                 self.chirp_in_s = 0.18;
                                 *self.shared.said.borrow_mut() = self.shared.pick_line(match k {
+                                    // A bird out in the snow is worth a word of its own.
+                                    VisitorKind::Bird if sky.weather == Weather::Snow => "pet.sky.bird",
                                     VisitorKind::Bird => "pet.visitor.bird",
                                     VisitorKind::Butterfly => "pet.visitor.butterfly",
                                     VisitorKind::Leaf => "pet.visitor.leaf",
                                 }, &[]);
+                            }
+                            // What the weather and the hour are doing outside, and now and then a thought of his own, in the calm moments.
+                            match id {
+                                ActionId::LookOut => {
+                                    if !self.shared.sky_remark(sky.weather == Weather::Rain, sky.daylight < 0.2) {
+                                        self.shared.calm_remark();
+                                    }
+                                }
+                                ActionId::Rest | ActionId::Stroll(_) => {
+                                    self.shared.calm_remark();
+                                }
+                                // He is keeping you company over a hard stretch: a gentle word.
+                                ActionId::UndoSympathy => {
+                                    self.shared.comfort();
+                                }
+                                // He plays with one thing more than another, and so comes to have a favourite.
+                                ActionId::PlayToy(t) | ActionId::ChaseToy(t) => self.shared.toy_played(t),
+                                _ => {}
                             }
                         }
                         BrainEvent::Performing(ActionId::Snack | ActionId::Fussed(Fuss::Fed)) => snd.play(Cue::PetCrunch, 1.0),
@@ -800,6 +835,14 @@ impl Panel for QuillPetPanel {
                             let live = here_now && clock_runs(gate) && dt <= 2500.0;
                             let sim_dt = if live { (dt / 1000.0) as f32 } else { 0.0 };
                             let shared = self.shared.clone();
+                            // What he is like shows in how he hops, and a colour he loves sets off a burst of sparkles.
+                            let (rise, pace) = pet.personality.hop_style();
+                            self.sim.body.set_style(rise, pace);
+                            if self.shared.fav_burst.take() && !reduced {
+                                let (bx, by) = (self.sim.body.x, self.sim.body.y + 44.0);
+                                self.sim.parts.spawn(Spark::Sparkle(Color32::from_rgb(0xf5, 0xc5, 0x42)), bx, by, 9, &mut || shared.random(), reduced);
+                                self.sim.parts.spawn(Spark::Heart, bx, by + 6.0, 3, &mut || shared.random(), reduced);
+                            }
                             let evs = self.sim.step(StepIn { dt: sim_dt, goal: (self.sim.b.x_of(target), goal_y), still: reduced, pointer: hover, free }, &mut || shared.random());
                             for e in evs {
                                 match e {
@@ -1049,6 +1092,10 @@ impl Panel for QuillPetPanel {
                             controls::tip(ui, sk, &words);
                             ui.add_space(6.0);
                             let said = self.shared.said.borrow().clone();
+                            if said != self.last_said {
+                                trace(&format!("say {said}"));
+                                self.last_said = said.clone();
+                            }
                             let g = ui.painter().layout(said, font(look, 400, look.metrics().fs_small + 1.0), pal.text, ui.available_width() - 20.0);
                             let (br, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 16.0), Sense::hover());
                             ui.painter().rect_filled(br, crate::app::shell::theme::card_radius(), pal.panel_2);
@@ -1099,6 +1146,8 @@ impl Panel for QuillPetPanel {
                             Some((n, to_go)) => controls::tip(ui, sk, &format!("{} to go until {}", to_go.ceil(), n.name.to_lowercase())),
                             None => controls::tip(ui, sk, "As close as it gets"),
                         }
+                        // What he has grown into, in words: never a number.
+                        controls::tip(ui, sk, &about_him(&pet.personality));
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {
                             if chip(ui, sk, Id::unique("quill-pat-chip"), "Give him a scratch", false, show_quill && !away).clicked() {

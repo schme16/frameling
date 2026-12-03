@@ -23,6 +23,8 @@ pub const COWORK_CHOICE: &str = "quill.cowork";
 pub const SOUNDS_CHOICE: &str = "quill.sounds";
 /// Whether the sky outside his window is the real one.
 pub const WEATHER_CHOICE: &str = "quill.weather";
+/// Whether he keeps growing into his own kind of Quill from how you draw and play.
+pub const PERSONALITY_CHOICE: &str = "quill.personality";
 
 /// How long after your last mark counts as a quiet moment. He will not interrupt a drawing.
 pub const QUIET: f64 = 12_000.0;

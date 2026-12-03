@@ -8,6 +8,7 @@
 #            (NOMADE=1) so he has no new toys to be busy with
 #   clip     a few seconds of the window as it moves (rain falling, clouds drifting, stars twinkling):  HOUR=14 WEATHER=rain NAME=rain LEN=8
 #   sounds   stroke him, toss him a colour, play fetch and wait for a visitor, with the sounds put back in (AAC audio in the mp4)
+#   panel    the whole of his window (his words, his friendship bar and what he is like)
 #   still    a picture with Reduce motion on (a check, not a clip): the sky stands still and nobody drops by
 #
 #   BIN=<built frameling> native/scripts/quill-ai-3-shots.sh <dark|light> <outDir> <pic|clip|visitor|sounds|still> [seed]
@@ -70,7 +71,9 @@ json.dump([{"id": "d-a", "name": "A zig-zag", "kind": "drawing", "picture": url(
 PY
 
 [ -n "${NOMADE:-}" ] && echo '[]' > "$FRAMELING_CONFIG_DIR/quill-made.json"
-"$BIN" "$work/docs/blank-vector.frameling" ${themearg[@]} --size 1000x1000 --workspace draw --colours "#d64034" --run quillPet.open >"$work/app.log" 2>&1 & app=$!; pids+=($app)
+# PET_FILE=<json> starts him as that Quill (his personality, memories, colours), so two of them can be put side by side.
+[ -n "${PET_FILE:-}" ] && cp "$PET_FILE" "$FRAMELING_CONFIG_DIR/quill-pet.json"
+"$BIN" "$work/docs/blank-vector.frameling" ${themearg[@]} --size 1000x1000 --workspace draw --colours "${COLOUR:-#d64034}" --run quillPet.open >"$work/app.log" 2>&1 & app=$!; pids+=($app)
 for _ in $(seq 1 160); do WIN=$(xdotool search --name 'Frameling$' 2>/dev/null | head -1 || true); [ -n "${WIN:-}" ] && break; sleep 0.25; done
 [ -n "${WIN:-}" ] || { echo "no window; see $work/app.log" >&2; tail -5 "$work/app.log" >&2; exit 1; }
 xdotool windowmove "$WIN" 0 0; sleep 6
@@ -83,10 +86,25 @@ room_box() { grep -a 'quill-trace .* pos room=' "$work/app.log" | tail -1 | sed 
 shot() {
   read RL RB RW < <(room_box)
   import -window root "$work/full.png"
-  convert "$work/full.png" -crop "$(printf '%dx%d+%d+%d' "${RW%.*}" 184 $((1030 + ${RL%.*})) $((10 + ${RB%.*} - 184)))" +repage -filter point -resize 200% +repage "$out/$1-$theme.png"
+  convert "$work/full.png" -crop "$(printf '%dx%d+%d+%d' "${RW%.*}" $((184 + ${EXTRA:-0})) $((1030 + ${RL%.*})) $((10 + ${RB%.*} - 184)))" +repage -filter point -resize 200% +repage "$out/$1-$theme.png"
 }
 
+if [ "$scene" = panel ]; then
+  # The whole of his window, as it is after a few seconds (EXTRA is not used here).
+  sleep "${SECS:-6}"
+  import -window root "$work/full.png"
+  convert "$work/full.png" -crop 420x760+1030+10 +repage "$out/$name-$theme.png"
+  echo "done: $out/$name-$theme.png"
+  exit 0
+fi
 if [ "$scene" = pic ] || [ "$scene" = still ]; then
+  # DRIVE=treat|rub|fetch|... plays with him with the pointer first (quill-ai-2-drive.py), then the picture is taken.
+  # With WAITFOR the pointer play carries on in the background while the log is watched for the line, so the picture is taken the moment he
+  # says it and not after something else has been said.
+  if [ -n "${DRIVE:-}" ]; then
+    if [ -n "${WAITFOR:-}" ]; then python3 "$root/native/scripts/quill-ai-2-drive.py" "$work/app.log" 1030 10 "$DRIVE" & pids+=($!)
+    else python3 "$root/native/scripts/quill-ai-2-drive.py" "$work/app.log" 1030 10 "$DRIVE"; fi
+  fi
   sleep "${SECS:-6}"
   # WAITFOR=SunNap waits (up to MAXWAIT seconds) for what he sets off to do to be that, then AFTER more seconds, so the picture has him doing it.
   if [ -n "${WAITFOR:-}" ]; then
@@ -94,6 +112,8 @@ if [ "$scene" = pic ] || [ "$scene" = still ]; then
     sleep "${AFTER:-5}"
   fi
   shot "$name"
+  # SAYFILE=<path> gets the last thing he said (the app's own trace), for a caption.
+  [ -n "${SAYFILE:-}" ] && grep -a 'quill-trace [0-9.]* say ' "$work/app.log" | tail -1 | sed -E 's/^quill-trace [0-9.]+ say //' > "$SAYFILE"
   grep -a "quill-trace" "$work/app.log" | grep -av ' pos ' | sed -E 's/^quill-trace [0-9.]+ //' > "$work/what.txt"
   echo "done: $out/$name-$theme.png ($(grep -a -v '^ ' "$work/what.txt" | tail -1))"
   exit 0

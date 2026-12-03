@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plays with Quill in the native app, the way a person would, with the pointer. Used by quill-ai-2-shots.sh on a hidden display.
 
-   quill-ai-2-drive.py <app log> <window x> <window y> <rub|fetch|treat|sounds|throw>
+   quill-ai-2-drive.py <app log> <window x> <window y> <rub|fetch|treat|sounds|throw|undo>
 
 It reads where he, his ball and the colour button are from the app's own trace (FRAMELING_PET_TRACE=2, a line a few times a second), so
 it keeps working when he hops about. Every move is a real pointer move with real pauses.
@@ -212,4 +212,22 @@ def sounds():
     fetch(4)
 
 
-{"rub": rub, "fetch": fetch, "treat": treat, "sounds": sounds, "throw": throw}.get(SCENE, lambda: None)()
+def undo():
+    """Draws a few strokes on the canvas and then presses Undo again and again, the way someone does when a drawing isn't going well."""
+    time.sleep(2.0)
+    for i in range(5):
+        y = 300 + 60 * i
+        move(220, y)
+        xd("mousedown", 1)
+        for k in range(1, 12):
+            move(220 + 30 * k, y + (18 if k % 2 else -18))
+            time.sleep(0.02)
+        xd("mouseup", 1)
+        time.sleep(0.3)
+    time.sleep(1.0)
+    for _ in range(5):
+        xd("key", "ctrl+z")
+        time.sleep(0.5)
+
+
+{"rub": rub, "fetch": fetch, "treat": treat, "sounds": sounds, "throw": throw, "undo": undo}.get(SCENE, lambda: None)()

@@ -376,7 +376,7 @@ pub fn collect_offers(w: &WorldSnapshot, d: &Drives, p: &Personality) -> Vec<Act
     }
     // Your sprite on his floor.
     for t in &w.toys {
-        out.push(offer(A::PlayToy(t.id.clone()), R::Toy(t.id.clone()), stand_beside(t.x), 0.0, want(d.playfulness) * (0.5 + 0.5 * d.energy) * 1.05, Ambient, (6000.0, 12_000.0), Some(ThoughtIcon::Sprite)));
+        out.push(offer(A::PlayToy(t.id.clone()), R::Toy(t.id.clone()), stand_beside(t.x), 0.0, want(d.playfulness) * (0.5 + 0.5 * d.energy) * 1.05 * if p.favourite_toy() == Some(t.id.as_str()) { 1.25 } else { 1.0 }, Ambient, (6000.0, 12_000.0), Some(ThoughtIcon::Sprite)));
     }
     // Your pointer in his room.
     if let Some(cx) = w.cursor_x {
