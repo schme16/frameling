@@ -11,9 +11,11 @@ pub mod gifts;
 pub mod model;
 pub mod panel;
 pub mod house;
+pub mod made;
 pub mod potter;
 pub mod presence;
 pub mod room;
+pub mod signals;
 pub mod tricks;
 
 use std::cell::{Cell, RefCell};
@@ -29,8 +31,10 @@ use serde_json::{json, Value};
 pub use self::panel::QuillPetPanel;
 
 use self::gifts::{LATELY_CHOICE, PRESENTS_CHOICE, YOURS_CHOICE};
+use self::made::{Made, MadePic};
 use self::model::*;
 use self::potter::Spot;
+use self::signals::{CanvasPulse, PulseKind, Step, UndoBurst};
 use self::tricks::Trick;
 use crate::app::ask::{Action, Queue, ToastOpts};
 use crate::app::mascot::lines::lines;
@@ -58,6 +62,8 @@ pub const TABS: [(Tab, &str); 3] = [(Tab::Room, "Room"), (Tab::Things, "His thin
 pub enum Fuss {
     Stroked,
     Given,
+    /// You gave him a colour: he munches it.
+    Fed,
 }
 
 /// What the panel, the commands and the window share.
@@ -80,6 +86,16 @@ pub struct Shared {
     pub said: RefCell<String>,
     /// The last time anything changed in the drawing. None until something has.
     last_edit: Cell<Option<Instant>>,
+    /// When you last saved: he's proud of you for a few seconds.
+    finished_at: Cell<Option<Instant>>,
+    /// The last thing that happened on the canvas, for what he does next.
+    pulse: RefCell<Option<CanvasPulse>>,
+    /// Undos in the last few seconds: a run of them says it isn't going well.
+    undo_burst: RefCell<UndoBurst>,
+    /// True once you have drawn in the document that is open. Opening a file or a template starts it at false, so only work you made counts.
+    edited_by_you: Cell<bool>,
+    /// What of yours is in his room: your drawings on his wall and your newest sprite on his floor (`made.rs`).
+    made: RefCell<Vec<Made>>,
     playing: Cell<bool>,
     choices: RefCell<Option<Choices>>,
     next_look: Cell<Instant>,
@@ -122,6 +138,11 @@ impl Shared {
             pat: Cell::new(false),
             said: RefCell::new(lines("pet.hello", &[]).into_iter().next().unwrap_or_default()),
             last_edit: Cell::new(None),
+            finished_at: Cell::new(None),
+            pulse: RefCell::new(None),
+            undo_burst: RefCell::new(UndoBurst::default()),
+            edited_by_you: Cell::new(false),
+            made: RefCell::new(made::load()),
             playing: Cell::new(false),
             choices: RefCell::new(None),
             next_look: Cell::new(Instant::now() + std::time::Duration::from_millis(gifts::look_up_ms() as u64)),
@@ -187,6 +208,114 @@ impl Shared {
     /// Milliseconds since the drawing last changed. Infinite when it hasn't, this run.
     pub fn since_edit(&self) -> f64 {
         self.last_edit.get().map_or(f64::INFINITY, |t| t.elapsed().as_secs_f64() * 1000.0)
+    }
+
+    /// Milliseconds since you last saved. Infinite when you haven't, this run.
+    pub fn since_finished(&self) -> f64 {
+        self.finished_at.get().map_or(f64::INFINITY, |t| t.elapsed().as_secs_f64() * 1000.0)
+    }
+
+    /// The last thing that happened on the canvas, if anything has. Read by the brain in the next phase.
+    #[allow(dead_code)]
+    pub fn pulse(&self) -> Option<CanvasPulse> {
+        self.pulse.borrow().clone()
+    }
+
+    /// Four or more Undos in the last eight seconds.
+    #[allow(dead_code)]
+    pub fn undo_struggling(&self) -> bool {
+        self.undo_burst.borrow_mut().struggling(now_ms())
+    }
+
+    /// True once you have drawn in the document that is open.
+    #[allow(dead_code)]
+    pub fn edited_by_you(&self) -> bool {
+        self.edited_by_you.get()
+    }
+
+    /// What the canvas did this frame (`signals.rs`): he notices it, and tastes the colour you drew with. `layer_kind` is the kind of the
+    /// layer you're on.
+    pub fn canvas(&self, step: &Step, colour: &str, layer_kind: &str) {
+        if step.opened {
+            // Opening a document (or a template) is not you drawing, so he doesn't count it or take its colour.
+            self.edited_by_you.set(false);
+        }
+        if step.edited {
+            self.edited();
+            self.edited_by_you.set(true);
+            let kind = if step.undid { PulseKind::Undo } else { PulseKind::Stroke };
+            *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind, layer_kind: layer_kind.to_string() });
+            if step.undid {
+                self.undo_burst.borrow_mut().note(now_ms());
+            }
+            if step.drew {
+                self.tell(PetEvent::Drew);
+            }
+            // The colour goes in his quills. Worth no closeness: that would be paying you to change colour. Only a colour he hasn't
+            // just tasted is told, so a long stroke isn't a long list of nothing.
+            let new = !colour.is_empty() && !self.pet.borrow().colours.last().is_some_and(|c| c.eq_ignore_ascii_case(colour));
+            if new {
+                self.tell(PetEvent::Noticed(colour.to_string()));
+            }
+        }
+        if step.played {
+            self.tell(PetEvent::Played);
+        }
+    }
+
+    /// A save worked: he's proud of you for a few seconds, and the picture goes in his room when it is yours. Returns true when it did.
+    pub fn saved(&self, pic: Option<MadePic>, layer_kind: &str) -> bool {
+        self.finished_at.set(Some(Instant::now()));
+        *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind: PulseKind::Save, layer_kind: layer_kind.to_string() });
+        if self.edited_by_you.get() {
+            self.tell(PetEvent::Finished);
+        }
+        let Some(pic) = pic else { return false };
+        // Kept even with Quill hidden, so he has it when he comes back. Not kept when you've switched this off, or didn't draw in it.
+        if self.yours_off() || !self.edited_by_you.get() {
+            return false;
+        }
+        self.keep_made(Made { id: if pic.id.is_empty() { format!("m{:x}", now_ms() as u64) } else { pic.id }, name: pic.name, kind: pic.kind, picture: format!("data:image/png;base64,{}", crate::app::files::b64::encode(&pic.png)), made_at: now_ms() });
+        true
+    }
+
+    /// An export worked: he's proud of you for a few seconds, the same as for a save.
+    pub fn exported(&self, layer_kind: &str) {
+        self.finished_at.set(Some(Instant::now()));
+        *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind: PulseKind::Export, layer_kind: layer_kind.to_string() });
+        if self.edited_by_you.get() {
+            self.tell(PetEvent::Finished);
+        }
+    }
+
+    /// Puts one of yours in his room, and keeps it.
+    pub fn keep_made(&self, item: Made) {
+        let next = made::add(&self.made.borrow(), item);
+        made::save(&next);
+        *self.made.borrow_mut() = next;
+    }
+
+    /// You switched showing your work off.
+    pub fn yours_off(&self) -> bool {
+        self.choices.borrow().as_ref().is_some_and(|c| c.current_choice(YOURS_CHOICE).as_deref() == Some("hide"))
+    }
+
+    /// What is in his room right now: your newest drawings for the wall, and your newest sprite for the floor. Nothing at all until you
+    /// have made something, and nothing again if you switch it off.
+    pub fn yours(&self) -> (Vec<Made>, Option<Made>) {
+        if self.yours_off() {
+            return (Vec::new(), None);
+        }
+        let all = self.made.borrow();
+        (made::wall_of(&all).into_iter().cloned().collect(), made::toy_of(&all).cloned())
+    }
+
+    /// You give him a colour: it goes in his quills, and he munches it.
+    pub fn feed(&self, colour: &str) {
+        self.tell(PetEvent::Fed(colour.to_string()));
+        self.note_fuss(Fuss::Fed);
+        self.wake_nap();
+        *self.said.borrow_mut() = self.pick_line("pet.fed", &[]);
     }
 
     pub fn let_go(&self, id: &str) {

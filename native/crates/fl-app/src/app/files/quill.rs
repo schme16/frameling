@@ -3,18 +3,20 @@
 //! `lines.json` the Electron app reads (`mascot/lines.rs`).
 
 use crate::app::mascot::lines;
+use crate::app::mascot::pencils;
 use crate::app::mascot::stage;
 use crate::app::mascot::timing::{Beat, Sheet, parse_sheet, scale_for as scale_for_f64};
 use egui::{Color32, Context, Pos2, Rect, TextureHandle, TextureOptions, pos2, vec2};
 use serde_json::Value;
 
-static SHEET_PNG: &[u8] = include_bytes!("../../../assets/mascot/mascot.png");
 static SHEET_JSON: &str = include_str!("../../../assets/mascot/mascot.json");
 
 pub struct Quill {
     tex: Option<TextureHandle>,
     size: [f32; 2],
     sheet: Sheet,
+    /// Which recolouring of the sheet the texture holds (`mascot/pencils.rs`).
+    painted: u64,
 }
 
 /// Whole-number scale for a wanted width (`scaleFor`).
@@ -26,17 +28,23 @@ impl Quill {
     pub fn new() -> Quill {
         let raw: Value = serde_json::from_str(SHEET_JSON).unwrap_or(Value::Null);
         let sheet = parse_sheet(&raw).expect("Quill's sheet reads");
-        Quill { tex: None, size: [0.0; 2], sheet }
+        Quill { tex: None, size: [0.0; 2], sheet, painted: 0 }
     }
 
-    /// Loads the sheet on first use.
+    /// Loads the sheet on first use, and again when his pencils change colour. Between the two it only compares a number.
     pub fn ensure(&mut self, ctx: &Context) {
-        if self.tex.is_none() {
-            if let Some(img) = super::pictures::decode_png(SHEET_PNG) {
-                self.size = [img.size[0] as f32, img.size[1] as f32];
+        let version = pencils::generation();
+        if self.tex.is_some() && self.painted == version {
+            return;
+        }
+        if let Some((version, img)) = pencils::sheet() {
+            self.size = [img.size[0] as f32, img.size[1] as f32];
+            match &mut self.tex {
+                Some(t) => t.set(img, TextureOptions::NEAREST),
                 // Crisp pixels: nearest, never smoothed.
-                self.tex = Some(ctx.load_texture("quill-sheet", img, TextureOptions::NEAREST));
+                None => self.tex = Some(ctx.load_texture("quill-sheet", img, TextureOptions::NEAREST)),
             }
+            self.painted = version;
         }
     }
 
@@ -72,6 +80,22 @@ impl Quill {
         r
     }
 
+    #[allow(dead_code)]
+    /// The same, squashed or stretched about his feet: `foot` is where the middle of his bottom edge is, and `scale` is across, then up.
+    /// A scale of 1, 1 is the plain picture. The squash and stretch of a landing or a jump.
+    pub fn paint_transformed(&self, p: &egui::Painter, foot: Pos2, beats: &[Beat], size: f32, left: bool, scale: (f32, f32)) -> Rect {
+        let side = self.drawn(size);
+        let r = transformed_rect(foot, side, scale);
+        if let Some(tex) = &self.tex {
+            let pose = stage::pose(p.ctx(), &self.sheet, beats);
+            let (x, y, f) = (pose.frame.x as f32, pose.frame.y as f32, self.frame());
+            let (u0, u1) = (x / self.size[0], (x + f) / self.size[0]);
+            let uv = Rect::from_min_max(pos2(if left { u1 } else { u0 }, y / self.size[1]), pos2(if left { u0 } else { u1 }, (y + f) / self.size[1]));
+            p.image(tex.id(), r, uv, Color32::WHITE);
+        }
+        r
+    }
+
     /// One of his lines, with `{name}` gaps filled. A list gives its first item. Empty for a line there is not.
     pub fn line(&self, id: &str, vars: &[(&str, &str)]) -> String {
         lines::line(id, vars)
@@ -82,6 +106,13 @@ impl Default for Quill {
     fn default() -> Self {
         Quill::new()
     }
+}
+
+#[allow(dead_code)]
+/// Where his picture lands when it is squashed or stretched about the middle of his bottom edge.
+pub fn transformed_rect(foot: Pos2, side: f32, (sx, sy): (f32, f32)) -> Rect {
+    let (w, h) = (side * sx, side * sy);
+    Rect::from_min_size(pos2(foot.x - w / 2.0, foot.y - h), vec2(w, h))
 }
 
 /// What a screen is told about Quill: whether he is turned on (his words show), and whether he is the one drawn here. There is only
@@ -204,6 +235,20 @@ mod tests {
         assert_eq!(scale_for(48.0, 56.0), 1.0);
         assert_eq!(scale_for(48.0, 24.0), 0.5);
         assert_eq!(scale_for(48.0, 4.0), 0.25);
+    }
+
+    #[test]
+    fn a_squash_keeps_his_feet_where_they_were() {
+        let foot = pos2(100.0, 200.0);
+        let plain = transformed_rect(foot, 96.0, (1.0, 1.0));
+        assert_eq!((plain.min, plain.max), (pos2(52.0, 104.0), pos2(148.0, 200.0)));
+        let squash = transformed_rect(foot, 96.0, (1.25, 0.75));
+        assert_eq!(squash.bottom(), 200.0);
+        assert_eq!(squash.center().x, 100.0);
+        assert_eq!((squash.width(), squash.height()), (120.0, 72.0));
+        let stretch = transformed_rect(foot, 96.0, (0.8, 1.2));
+        assert_eq!(stretch.bottom(), 200.0);
+        assert!(stretch.height() > plain.height() && stretch.width() < plain.width());
     }
 
     #[test]

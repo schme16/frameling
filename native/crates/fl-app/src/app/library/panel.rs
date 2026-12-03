@@ -231,7 +231,7 @@ fn row(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, r: &Row, tex: Option<&Textur
     if del {
         acts.push(Act::Delete(r.id.clone(), r.name.clone()));
     }
-    // The name (double-click to change it) and how it is used.
+    // The name (click to change it) and how it is used.
     let text_l = tr.right() + 10.0;
     let text_w = (x - text_l - 6.0).max(30.0);
     let name_r = Rect::from_min_size(pos2(text_l, rect.top() + 6.0), vec2(text_w, 20.0));
@@ -253,13 +253,13 @@ fn row(ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, r: &Row, tex: Option<&Textur
             let g = layout_fit(&p, &r.name, font(sk.look, 600, m.fs), mix(sk.pal.text), text_w, false);
             p.galley(pos2(name_r.left(), name_r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
             let nr = ui.interact(name_r, Id::unique(("lib-name-hit", &r.id)), if r.self_nest { Sense::click() } else { Sense::click_and_drag() });
-            if nr.double_clicked() {
+            if nr.clicked() {
                 *renaming = Some((r.id.clone(), r.name.clone()));
             }
             if !r.self_nest {
                 row_drag(ui.ctx(), &nr, r, tex);
             }
-            nr.tip("Double-click to rename. Drag the row onto the canvas to place it.");
+            nr.tip("Click to rename. Drag the row onto the canvas to place it.");
         }
     }
     // The line under the name wraps to a second line rather than being cut, as it does in the Electron app.

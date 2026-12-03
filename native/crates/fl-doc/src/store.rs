@@ -281,6 +281,8 @@ pub struct Store {
     pub clock: Box<dyn Fn() -> f64>,
     /// How many times a whole document has been put in.
     pub loads: u64,
+    /// How many times Undo has run, so a watcher can tell a step taken back from a step made.
+    pub undos: u64,
     /// Bumped on every change, so a view can tell it needs drawing again.
     pub version: u64,
     /// Counts only the changes to the document itself (an edit, Undo, Redo, opening one), not to the look of things (frame, zoom),
@@ -365,6 +367,7 @@ impl Store {
             history_steps: DEFAULT_HISTORY_STEPS,
             clock: Box::new(system_ms),
             loads: 0,
+            undos: 0,
             version: 0,
             doc_version: 0,
             uid: NEXT_STORE_ID.fetch_add(1, Ordering::Relaxed),
@@ -781,6 +784,7 @@ impl Store {
         let mut patches = Vec::new();
         let mut undo_ui = None;
         self.join_to = None;
+        self.undos += 1;
         loop {
             let e = self.undo_stack.pop().expect("can_undo");
             patches.extend(run_step(&mut self.doc, &e, true));

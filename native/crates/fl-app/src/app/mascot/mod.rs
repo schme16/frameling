@@ -4,6 +4,7 @@
 pub mod choices;
 pub mod claims;
 pub mod lines;
+pub mod pencils;
 pub mod scripts;
 pub mod stage;
 pub mod timing;

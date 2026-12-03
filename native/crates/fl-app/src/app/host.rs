@@ -1477,6 +1477,7 @@ impl eframe::App for App {
         self.page_settings.show(&ctx, &mut self.shell, &self.edit_state);
         self.snap_options.show(&ctx, &mut self.shell);
         self.more.frame(&ctx, &mut self.shell, &self.dock.info);
+        self.pass6.note_exports(self.export.done);
         let acts6 = self.pass6.frame(&ctx, &mut self.shell, &mut self.files, self.canvas.settings.through_camera);
         self.do_acts(acts6);
         self.more.nudge.frame(&ctx, &self.store, self.shell.prefs.show_quill, &self.shell.prefs_win.choices, &self.shell.asks);
