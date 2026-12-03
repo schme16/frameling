@@ -1,0 +1,10 @@
+  -6.5s  say Hullo! Don't mind me, I'll just be here.
+   0.9s  say Back home. That was a good outing.
+   3.6s  cue petHop
+   3.6s  ended Rest after 2.1s, cut by Some(Tactile)
+   3.6s  ChaseToy("plane")
+   4.9s  cue petHop
+  10.3s  cue petHop
+  16.0s  cue petHop
+  16.0s  ended ChaseToy("plane") after 12.4s
+  16.6s  LookOut

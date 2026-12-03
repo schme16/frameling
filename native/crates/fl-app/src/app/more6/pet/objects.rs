@@ -58,8 +58,7 @@ pub enum RoomObject {
     WallFrame(usize),
     /// Your sprite on his floor, by its id.
     Toy(String),
-    /// A prop of his room. None exist yet; the rest of the brain doesn't change when they do.
-    #[allow(dead_code)]
+    /// A prop of his room, by its id (`props.rs`).
     Prop(String),
     /// Where your pointer is, in his room.
     Cursor,
@@ -100,6 +99,18 @@ pub enum ActionId {
     ChaseToy(String),
     /// You tossed him a colour: he hops over to catch it.
     CatchTreat,
+    /// He launches his paper plane across the room and goes after it.
+    LaunchPaperPlane,
+    /// A little water for the sprout.
+    WaterSprout,
+    /// Warm paws round the mug on his desk.
+    WarmPawsAtMug,
+    /// A flick through the sketchbooks.
+    FlipSketchbook,
+    /// A good look at his little easel.
+    AdmireMiniEasel,
+    /// He sits beside the hourglass and works quietly for as long as you do (a focus sprint).
+    FocusAtDesk,
 }
 
 impl ActionId {
@@ -113,6 +124,10 @@ impl ActionId {
             ActionId::Admire | ActionId::DeskDoodle | ActionId::DeskCoWork => Kind::Create,
             ActionId::PlayToy(_) | ActionId::Hop | ActionId::ChaseToy(_) => Kind::Play,
             ActionId::CatchTreat => Kind::Snack,
+            ActionId::LaunchPaperPlane => Kind::Play,
+            ActionId::WaterSprout => Kind::Look,
+            ActionId::WarmPawsAtMug => Kind::Rest,
+            ActionId::FlipSketchbook | ActionId::AdmireMiniEasel | ActionId::FocusAtDesk => Kind::Create,
             ActionId::ShowOff | ActionId::UndoSympathy | ActionId::Celebrate | ActionId::Fussed(_) | ActionId::Greet | ActionId::CheckIn => Kind::Social,
         }
     }
@@ -249,6 +264,10 @@ pub struct WorldSnapshot {
     pub visitor: Option<(u64, VisitorKind, f32)>,
     /// The lamp on his desk is on.
     pub lamp_on: bool,
+    /// The props out in his room, which give him things to do (`props.rs`).
+    pub props: Vec<super::props::PropId>,
+    /// A focus sprint is on: he sits at his desk beside the hourglass until it is over (`focus.rs`).
+    pub focus: bool,
     /// Filled in by the brain: he's in a deep sleep.
     pub asleep: bool,
     /// Filled in by the brain: what is news and not yet dealt with.
@@ -281,6 +300,8 @@ impl Default for WorldSnapshot {
             sunbeam: None,
             visitor: None,
             lamp_on: false,
+            props: Vec::new(),
+            focus: false,
             asleep: false,
             news: News::default(),
         }
@@ -381,6 +402,14 @@ pub fn collect_offers(w: &WorldSnapshot, d: &Drives, p: &Personality) -> Vec<Act
     // Your pointer in his room.
     if let Some(cx) = w.cursor_x {
         out.push(offer(A::WatchCursor, R::Cursor, cx.clamp(0.0, 1.0), 0.0, 0.45 + 0.7 * d.curiosity, Ambient, (2500.0, 6000.0), Some(ThoughtIcon::Exclaim)));
+    }
+
+    // What is out in his room: a sprout to water, a plane to launch, a mug, sketchbooks, an easel.
+    out.extend(super::props::offers(&w.props, w.hour));
+    // A focus sprint: he settles at his desk beside the hourglass and stays, drawing quietly, the whole time. Nothing cuts across it but
+    // a touch, so he is easy to see keeping you company, and it never asks anything of you.
+    if w.focus {
+        out.push(offer(A::FocusAtDesk, R::Desk, Spot::Desk.x(), 0.22, 3.2, Reactive, (60_000.0, 60_000.0), Some(ThoughtIcon::Pencil)));
     }
 
     // Nothing in particular: a hop, a wander, a sit. These are why the list is never empty.

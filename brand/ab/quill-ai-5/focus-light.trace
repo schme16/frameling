@@ -1,0 +1,13 @@
+  -6.5s  say Hullo! Don't mind me, I'll just be here.
+   3.6s  ended Rest after 4.1s, cut by Some(Reactive)
+   3.6s  FocusAtDesk
+   3.6s  cue petHop
+   3.6s  say I'll sit right here and work. No talking.
+  13.6s  say All the sand's through. Well done, you.
+  13.7s  cue petChirp
+  15.8s  trick fetch
+  17.7s  cue petHop
+  21.9s  say Fetched! Hedgehogs are basically dogs with better posture.
+  24.9s  ended Rest after 3.0s, cut by None
+  24.9s  LookAtFrame("d-a")
+  24.9s  cue petHop

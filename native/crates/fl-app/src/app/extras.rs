@@ -206,6 +206,69 @@ pub fn add(reg: &Registry) {
         &[],
     ));
     reg.register_command(command(
+        "quillPet.doodleTogether",
+        "Quill: doodle together",
+        "View",
+        "Quill is given two words, like sleepy frog, and draws his own wobbly version at his desk for about a minute while you draw whatever you like. Press it again, or Done, to finish early.",
+        "quill-doodle",
+        &["quill", "doodle", "together", "warm up", "warm-up", "prompt", "draw along", "sketch", "challenge", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.hangDoodles",
+        "Quill: hang the doodles on his wall",
+        "View",
+        "After a doodle together, hangs Quill's doodle and yours on his wall. It is there once a doodle has finished.",
+        "quill-doodle",
+        &["quill", "doodle", "hang", "wall", "frame", "keep", "both", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.focus15",
+        "Quill: quiet focus for 15 minutes",
+        "View",
+        "Quill sits at his desk beside a little hourglass and works quietly for 15 minutes. When the sand is through he stretches and shows a trick. It never nags.",
+        "quill-focus",
+        &["quill", "focus", "sprint", "timer", "hourglass", "pomodoro", "work", "quiet", "15", "fifteen", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.focus25",
+        "Quill: quiet focus for 25 minutes",
+        "View",
+        "Quill sits at his desk beside a little hourglass and works quietly for 25 minutes. When the sand is through he stretches and shows a trick. It never nags.",
+        "quill-focus",
+        &["quill", "focus", "sprint", "timer", "hourglass", "pomodoro", "work", "quiet", "25", "twenty five", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.focusStop",
+        "Quill: put his hourglass away",
+        "View",
+        "Ends a focus sprint early. There is nothing to lose by stopping.",
+        "quill-focus",
+        &["quill", "focus", "stop", "end", "hourglass", "cancel", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.roomItems",
+        "Quill: his room items",
+        "View",
+        "Shows what Quill has earned for his room, like a sprout, a rug and fairy lights, and lets you put each one out or away. Nothing he earns is ever taken back.",
+        "quill-room-items",
+        &["quill", "room", "items", "props", "furniture", "decorate", "sprout", "rug", "lights", "mug", "easel", "sketchbook", "lamp", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.plane",
+        "Quill: launch his paper plane",
+        "View",
+        "Quill launches his paper plane across his room and goes after it. He gets the plane after your first export.",
+        "quill-room-items",
+        &["quill", "paper plane", "plane", "launch", "fly", "chase", "play", "toy", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
         "view.makeTheme",
         "Make my own theme",
         "View",
@@ -361,6 +424,42 @@ pub fn help_topics() -> Vec<HelpTopic> {
             Some("quill-window.png"),
             QUILL_WINDOW_HELP,
         ),
+        topic(
+            "quill-room-items",
+            "Things for Quill's room",
+            "Drawing and getting to know each other earns him a sprout, a lamp, a paper plane, sketchbooks, a rug, a mug, fairy lights and an easel.",
+            "Getting around",
+            &["quill", "room", "items", "props", "sprout", "plant", "lamp", "paper plane", "plane", "sketchbook", "rug", "mug", "tea", "fairy lights", "easel", "earn", "unlock", "decorate", "hedgehog", "pet", "mascot"],
+            Some("quill-room-items.png"),
+            QUILL_ROOM_ITEMS_HELP,
+        ),
+        topic(
+            "quill-doodle",
+            "Doodle together with Quill",
+            "He gets two words, like sleepy frog, and draws his own wobbly version while you draw whatever you like. Then hang both on his wall.",
+            "Getting around",
+            &["quill", "doodle", "together", "warm up", "prompt", "words", "draw along", "sketch", "frog", "wall", "hang", "hedgehog", "pet", "mascot"],
+            Some("quill-doodle.png"),
+            QUILL_DOODLE_HELP,
+        ),
+        topic(
+            "quill-focus",
+            "A quiet focus sprint with Quill",
+            "Fifteen or twenty-five minutes with Quill working beside a little hourglass. It never nags, and stopping early is fine.",
+            "Getting around",
+            &["quill", "focus", "sprint", "timer", "hourglass", "sand", "pomodoro", "work", "quiet", "15", "25", "minutes", "stretch", "hedgehog", "pet", "mascot"],
+            Some("quill-focus.png"),
+            QUILL_FOCUS_HELP,
+        ),
+        topic(
+            "quill-present-styles",
+            "Quill's presents: rainbow, stamp, sticker and postcard",
+            "As you two get closer he learns new ways to make you something out of a drawing you gave him.",
+            "Getting around",
+            &["quill", "present", "presents", "gift", "crayon", "rainbow", "stamp", "sticker", "postcard", "style", "styles", "hedgehog", "pet", "mascot"],
+            Some("quill-present-styles.png"),
+            QUILL_PRESENT_STYLES_HELP,
+        ),
         topic("tablet-buttons", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each one does.", "Settings", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver", "shortcut"], Some("tablet-buttons.png"), TABLET_HELP),
     ]
 }
@@ -463,6 +562,72 @@ Good to know:
 
 See also: [Quill keeps you company](help:quill-company), [Playing with Quill](help:quill-play), [Quill](help:quill-pet).";
 
+pub const QUILL_ROOM_ITEMS_HELP: &str = "**Quill's room fills up as you two draw together.** Nine little things can turn up in it, each one earned by something you did, and none of them is ever taken back.
+
+- **Potted sprout:** three days together. It grows a few leaves, and a flower, the longer you know each other.
+- **Desk lamp:** a drawing made in the evening.
+- **Paper plane:** your first export. He launches it across the room and chases it.
+- **Sketchbooks:** five drawings saved.
+- **Cosy rug, tea mug, fairy lights and a little easel:** Friends, Good friends, Best friends and Inseparable.
+- **His eraser ball** has been his from the start.
+
+He uses what is out: he waters the sprout, warms his paws on the mug, flicks through the sketchbooks and admires his easel. **Quill: launch his paper plane** sends the plane off whenever you like.
+
+**Put things out or away.** Press **Room items** under his room, or use **Quill: his room items** from **Ctrl+K**. New things are put out for you with a small note; anything you put away stays away.
+
+Good to know:
+- With **Reduce motion** on, the lights don't twinkle, the steam doesn't rise and he doesn't launch the plane.
+- Nothing here is a score or a streak. Missing a day takes nothing away.
+
+See also: [Playing with Quill](help:quill-play), [Quill's window and lamp](help:quill-window), [Quill](help:quill-pet).";
+
+pub const QUILL_DOODLE_HELP: &str = "**Doodle together is a short, friendly warm-up.** Quill is given two words, like **sleepy frog** or **brave rocket**, and draws his own wobbly version at his desk, one line at a time, on a little card on his wall. You draw whatever you like on your canvas. It takes about a minute.
+
+**Start it:** press **Doodle together** under his room, or press **Ctrl+K** and type \"doodle\".
+
+**Finish it:** it ends by itself when the minute is up, or press **Done!** whenever you like. There is nothing to win and no way to get it wrong. A blank canvas is fine too.
+
+**The two-up card.** Afterwards you see his doodle beside a small picture of your canvas. Press **Hang both on his wall** to put them up (or **Ctrl+K** and \"hang the doodles\"), or **Give him a scratch** to say thanks. He remembers doodling with you.
+
+Good to know:
+- He can draw thirty different things, and never the same one twice running.
+- His pencils are the colours you have given him.
+- Your canvas is only looked at for the little picture, and only when you drew something while he did. Nothing leaves your computer.
+- With **Stream-safe** on, his wall shows plain stand-ins instead of the pictures.
+
+See also: [Quill keeps you company](help:quill-company), [Things for Quill's room](help:quill-room-items), [Quill](help:quill-pet).";
+
+pub const QUILL_FOCUS_HELP: &str = "**A focus sprint is quiet company.** Press **Focus 15 min** or **Focus 25 min** under his room and Quill sits at his desk beside a little hourglass, drawing quietly, while the sand runs down. The tip beside the buttons says how long is left in plain words, like **14 min left**.
+
+**When it is up** he stretches, gives a happy chirp and shows you a trick, if he knows one. That is all. There is no score, no streak and no telling off.
+
+**Stopping early is fine.** Press **Stop focus** and the hourglass goes away. You can also use **Ctrl+K** and type \"focus\".
+
+Good to know:
+- It only starts when you press it, and he never suggests it.
+- The sand runs on the clock, so it keeps going while you draw in another window.
+- With **Reduce motion** on there is no stretch or hopping about, but the sand and the cheerful word at the end are still there.
+
+See also: [Timers](help:timers), [Quill keeps you company](help:quill-company), [Quill](help:quill-pet).";
+
+pub const QUILL_PRESENT_STYLES_HELP: &str = "**Quill learns new ways to make you a present.** He always starts from a drawing you gave him, and each new way comes with a new step of getting to know each other:
+
+- **Crayon:** your drawing redrawn with a wobbly hand. He knows this one from the start.
+- **Rainbow (Friends):** every shape in a different one of his pencil colours.
+- **Ink stamp (Good friends):** one ink, a tiny tilt, pressed on cream paper.
+- **Sticker (Best friends):** a thick white edge and a soft shadow, cut out like a real sticker.
+- **Postcard (Inseparable):** your drawing in a postcard border, with a stamp the colour of the sky outside his window that day.
+
+A present is never a comment on your drawing. When he reaches a new step, his next present is in the newest style.
+
+**Open one:** go to the **Presents** tab in his house and press **Open it as a drawing**. Each is rebuilt the same way every time, and you can carry on drawing in it.
+
+Good to know:
+- Shapes he can't hold a pen to, like text, come through untouched.
+- Switch presents off any time in **Preferences > Behaviour**.
+
+See also: [Quill](help:quill-pet), [Presents from Quill](help:quill-presents), [Quill grows into his own kind of Quill](help:quill-personality).";
+
 pub const QUILL_COMPANY_HELP: &str = "**Quill has a day of his own, and he keeps you company while you draw.** When you start drawing he hops over to his desk and draws along with you, a little pencil going when your pen is. Stop for a bit and he has a stretch and wanders off. Start again and he's back.
 
 **What he gets up to.** Left to himself he does what he fancies: a nap on his cushion, a look out of the window, a snack from his bowl, a go with your sprite on his floor, a good look at the drawings on his wall. When he sets off for something a small cloud pops up over his head with a picture of what he has in mind, like a pencil, a moon, a heart or a question mark. He never does the same thing twice running, he's livelier in the mornings and cosier at night, and something new in his room catches his eye first.
@@ -531,8 +696,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1 + 5 + 1, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk, his play, and his sounds, sky and lamp, and how he grows");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 13, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1 + 5 + 1 + 7, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk, his play, and his sounds, sky and lamp, and how he grows, and his doodle, his focus sprint, his room items and his paper plane");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 17, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {
@@ -543,7 +708,7 @@ mod tests {
     #[test]
     fn every_command_points_at_a_help_topic_that_exists_and_has_words_for_it() {
         let reg = registry();
-        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick", "quillPet.coWork", "quillPet.sounds", "quillPet.weather", "quillPet.lamp", "quillPet.personality"] {
+        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick", "quillPet.coWork", "quillPet.sounds", "quillPet.weather", "quillPet.lamp", "quillPet.personality", "quillPet.doodleTogether", "quillPet.hangDoodles", "quillPet.focus15", "quillPet.focus25", "quillPet.focusStop", "quillPet.roomItems", "quillPet.plane"] {
             let c = reg.get_command(id).unwrap_or_else(|| panic!("{id}"));
             let topic = c.help.clone().unwrap_or_else(|| panic!("{id} has no help"));
             let t = reg.get_help(&topic).unwrap_or_else(|| panic!("{id}: no topic {topic}"));

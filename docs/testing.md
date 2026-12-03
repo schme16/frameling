@@ -2264,3 +2264,24 @@ for the file reading back (an old file without any of it, and a damaged one), fi
 tags, a favourite needing a clear winner, nothing from today being brought up, never one of his last five lines again, and every new line existing,
 filling its gaps cleanly and having no em dash.
 
+## Native Quill's room items, presents, doodles and focus sprints: native/scripts/quill-ai-5-shots.sh
+
+The things he can have in his room, the new kinds of present, Doodle Together, the paper plane and the focus sprint, in the native app on a hidden display.
+It is built on `quill-ai-3-shots.sh`, which now also takes `RUN=<command id>` (what the app runs at the start), `CLIPCROP=` (film some other part of the
+screen, such as the canvas beside his house) and `DRIVE=` for clips and for the `panel` scene. `quill-ai-2-drive.py` has new scenes: `doodle` (Ctrl+K,
+"doodle together", then sketches on the canvas), `doodlefull` (the same, then asks to hang both on his wall `HANG_AT` seconds in), `plane` and `focus`
+(each asked for through the palette, the way a person would). `FRAMELING_PET_BARE=1` draws his room without him, his toys and your drawings, so a
+picture can show just the props. `FRAMELING_PET_DOODLE_S` and `FRAMELING_PET_FOCUS_S` make a doodle or a sprint that many seconds, for clips.
+Scenes: `room` (the room with everything earned, and a close picture of each prop), `items` (his window with the room items list open), `presents`
+(a picture of each kind made from one drawing by the app's own code, a sheet of all five, and his Presents tab), `doodle`, `plane` and `focus`.
+
+```bash
+BIN=<built frameling> native/scripts/quill-ai-5-shots.sh <dark|light> <outDir> <room|items|presents|doodle|plane|focus>
+FRAMELING_PRESENT_PICS=<folder> cargo test -p fl-app pictures_of_each_kind -- --ignored   # the five kinds as pictures; FRAMELING_PRESENT_SRC=<json> is the drawing
+```
+None of the rules need a window: `props.rs` has tests for each prop's unlock, nothing ever being taken back, what is put out once and what stays put
+away, and the five things the props give him to do; `presents.rs` for all five kinds (a document that opens and draws, the same seed the same
+present, text and other shapes left alone, a kind he doesn't know opening as crayon, the stamp's tilt never past three degrees, the sticker's edge
+ten pixels out, the postcard's stamp the colour of the sky); `doodle_recipes.rs` for all thirty recipes (in the card at any seed, the same seed the
+same doodle, drawn a line at a time); `doodle_together.rs` and `focus.rs` for the clocks and what goes on the wall; `play.rs` for the plane, and
+`brain.rs` for the props each getting a turn and a focus sprint holding him at his desk.

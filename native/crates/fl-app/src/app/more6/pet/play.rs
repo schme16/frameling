@@ -18,6 +18,8 @@ use egui::Color32;
 pub const BALL_ID: &str = "eraser";
 /// The colour you tossed him, while it is in the air.
 pub const TREAT_ID: &str = "treat";
+/// The paper plane he launches himself.
+pub const PLANE_ID: &str = "plane";
 /// How close to his head or belly the pointer has to be for a rub to count.
 pub const HEART_EVERY_PX: f32 = 36.0;
 pub const PET_EVERY_PX: f32 = 140.0;
@@ -203,6 +205,8 @@ struct Chase {
     turn: Turn,
     /// How long the toy has lain still on your turn, in seconds.
     linger: f32,
+    /// A game he plays on his own with nobody throwing: how many more times he fetches it and bats it back. 0 for a game of yours.
+    solo: u8,
 }
 
 /// What happened in a step that the panel should know about.
@@ -409,7 +413,7 @@ impl RoomSim {
         }
         let count = self.rally.touch(&id);
         self.fling_n += 1;
-        self.chase = Some(Chase { id, turn: Turn::Quill, linger: 0.0 });
+        self.chase = Some(Chase { id, turn: Turn::Quill, linger: 0.0, solo: 0 });
         ev.push(SimEvent::Fling { rally: count });
         ev
     }
@@ -479,8 +483,29 @@ impl RoomSim {
         }
         let count = self.rally.touch(BALL_ID);
         self.fling_n += 1;
-        self.chase = Some(Chase { id: BALL_ID.to_string(), turn: Turn::Quill, linger: 0.0 });
+        self.chase = Some(Chase { id: BALL_ID.to_string(), turn: Turn::Quill, linger: 0.0, solo: 0 });
         vec![SimEvent::Fling { rally: count }]
+    }
+
+    /// He launches his paper plane from his paws, across the room, and goes after it: he bats it back once and it settles. It is a
+    /// game on his own, so it never counts towards a rally. False when the plane is already out or something else has him chasing.
+    pub fn launch_plane(&mut self, rng: &mut dyn FnMut() -> f64) -> bool {
+        if self.chase.is_some() || self.toys.iter().any(|t| t.id == PLANE_ID || t.kind == ToyKind::Treat) {
+            return false;
+        }
+        let dir = if self.body.x < self.b.w / 2.0 { 1.0 } else { -1.0 };
+        let from = (self.body.x + dir * 26.0).clamp(10.0, self.b.w - 10.0);
+        let mut t = ToyBody::new(PLANE_ID, ToyKind::PaperPlane, from, self.body.y + 52.0);
+        t.wake();
+        t.release(dir * (230.0 + 70.0 * rng() as f32), 90.0 + 50.0 * rng() as f32);
+        self.toys.push(t);
+        self.fling_n += 1;
+        // He throws it and watches it fly before he goes to bat it, so the flight is seen.
+        self.bat_cd = 2.4;
+        self.swat_s = 0.4;
+        self.body.hop_in_place(10.0);
+        self.chase = Some(Chase { id: PLANE_ID.to_string(), turn: Turn::Quill, linger: 0.0, solo: 1 });
+        true
     }
 
     /// His mind has him nudging a toy: he makes his way over and gives it a push.
@@ -502,7 +527,7 @@ impl RoomSim {
 
     /// The toys that are lying about, for him to want to play with: their places along the room, 0 to 1.
     pub fn resting_toys(&self) -> Vec<(String, f32)> {
-        self.toys.iter().filter(|t| t.kind != ToyKind::Treat && t.at_rest()).map(|t| (t.id.clone(), self.b.frac_of(t.x))).collect()
+        self.toys.iter().filter(|t| t.kind != ToyKind::Treat && t.id != PLANE_ID && t.at_rest()).map(|t| (t.id.clone(), self.b.frac_of(t.x))).collect()
     }
 
     /// You carried a treat in and then took it back out of the room: it is gone.
@@ -669,8 +694,18 @@ impl RoomSim {
                 Turn::You => {
                     if t.at_rest() {
                         let l = c.linger + dt;
+                        if l > 1.2 && c.solo > 0 {
+                            // Nobody to throw it back, so he fetches it again himself.
+                            self.chase = Some(Chase { turn: Turn::Quill, linger: 0.0, solo: c.solo - 1, ..c });
+                            return Some(((self.body.x, self.body.y, Gait::Easy), Some(t.x)));
+                        }
                         if l > 1.2 {
                             self.chase = None;
+                            if c.id == PLANE_ID {
+                                // The plane has had its flight: it folds away with a little sparkle.
+                                self.parts.spawn(Spark::Sparkle(Color32::from_rgb(0xff, 0xfd, 0xf6)), t.x, t.y, 5, rng, false);
+                                self.toys.retain(|k| k.id != PLANE_ID);
+                            }
                             ev.push(SimEvent::ChaseOver);
                             return None;
                         }
@@ -698,7 +733,8 @@ impl RoomSim {
                         self.body.hop_in_place(14.0);
                         let (mx, my) = self.mouth();
                         self.parts.spawn(Spark::Sparkle(Color32::from_rgb(0xf5, 0xc5, 0x42)), mx, my, 4, rng, false);
-                        let n = self.rally.touch(&c.id);
+                        // His own game with the plane is no rally.
+                        let n = if c.id == PLANE_ID { 0 } else { self.rally.touch(&c.id) };
                         self.chase = Some(Chase { turn: Turn::You, linger: 0.0, ..c });
                         ev.push(SimEvent::Bat { rally: n });
                         return Some(((self.body.x, self.body.y, Gait::Easy), Some(t.x)));
@@ -1180,5 +1216,33 @@ mod tests {
         assert_eq!(parse_colour("#f00"), Color32::from_rgb(0xff, 0, 0));
         assert_eq!(parse_colour("#12345678"), Color32::from_rgb(0x12, 0x34, 0x56));
         assert_eq!(parse_colour("nonsense"), Color32::from_rgb(0xf5, 0xa5, 0x24));
+    }
+
+    // ---- the paper plane
+
+    #[test]
+    fn he_launches_his_paper_plane_goes_after_it_bats_it_and_it_folds_away_with_no_rally() {
+        let mut s = sim();
+        let mut rng = seeded(3);
+        let seen_before = s.fling_n;
+        assert!(s.launch_plane(&mut rng));
+        assert_eq!(s.fling_n, seen_before + 1, "the brain is told, as it is for a throw");
+        assert!(s.toss_seen().is_some_and(|(_, id)| id == PLANE_ID));
+        assert!(!s.launch_plane(&mut rng), "one plane at a time");
+        let mut ev = Vec::new();
+        for _ in 0..(40.0 * 60.0) as usize {
+            ev.extend(tick(&mut s, &mut rng, None));
+            if !s.chasing() {
+                break;
+            }
+        }
+        assert!(ev.iter().any(|e| matches!(e, SimEvent::Bat { rally: 0 })), "he batted it back at least once, and it is no rally: {ev:?}");
+        assert!(ev.contains(&SimEvent::ChaseOver));
+        assert!(!s.chasing());
+        assert!(s.toy(PLANE_ID).is_none(), "it folds away when it has had its flight");
+        assert!(s.rally.shown().is_none());
+        assert!(s.resting_toys().iter().all(|(id, _)| id != PLANE_ID));
+        // The ball is still his, and the plane can go again.
+        assert!(s.toy(BALL_ID).is_some() && s.launch_plane(&mut rng));
     }
 }

@@ -14,7 +14,10 @@ use super::objects::{ActionId, RoomItem, ThoughtIcon, WorldSnapshot, FINISHED_MS
 use super::particles::Kind as Spark;
 use super::physics;
 use super::personality::Habit;
-use super::play::{self, RoomSim, SimEvent, StepIn, TREAT_ID};
+use super::play::{self, RoomSim, SimEvent, StepIn, PLANE_ID, TREAT_ID};
+use super::props::{self, PropId, PROPS};
+use super::props_paint;
+use super::{doodle_recipes, focus as focus_mod};
 use super::potter::{clock_runs, Gate, Spot};
 use super::thought;
 use super::presence::{self, Phase, Presence, Where, DOOR_MS};
@@ -104,13 +107,19 @@ pub struct QuillPetPanel {
     chirp_in_s: f32,
     /// Seconds left in which a toy being played with can be heard to bounce: someone has just picked it up, thrown it, poked it or batted it.
     toy_live_s: f32,
+    /// The list of his room items is open.
+    items_open: bool,
+    /// He was working beside you last frame, so the brain is looked in on the moment that changes.
+    was_working: bool,
+    /// Seconds of his stretch left after a focus sprint, before he shows a trick.
+    stretch_s: f32,
 }
 
 impl QuillPetPanel {
     pub fn new(shared: Rc<Shared>, store: Rc<RefCell<Store>>) -> QuillPetPanel {
         let hour = hour_now(&shared);
         let (calendar, visitors) = (calendar_now(&shared), new_visitors(&shared));
-        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, sim: RoomSim::new(320.0), zzz_in: 1.0, treat_drag: false, traced: None, last_said: String::new(), treat_rect: None, lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, calendar, sky_t: 0.0, visitors, tap: None, room_since: None, hop_was: false, hop_quiet_s: 9.0, chirp_in_s: -1.0, toy_live_s: 0.0 }
+        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, sim: RoomSim::new(320.0), zzz_in: 1.0, treat_drag: false, traced: None, last_said: String::new(), treat_rect: None, lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, calendar, sky_t: 0.0, visitors, tap: None, room_since: None, hop_was: false, hop_quiet_s: 9.0, chirp_in_s: -1.0, toy_live_s: 0.0, items_open: false, was_working: false, stretch_s: 0.0 }
     }
 
     /// The copy that lives in his house window.
@@ -186,6 +195,8 @@ impl QuillPetPanel {
             sunbeam: sky.sunbeam_at(Spot::Window.x()).map(|x| (x, sky.sunbeam)),
             visitor: self.visitors.watchable(),
             lamp_on,
+            props: self.shared.placed_props(),
+            focus: self.shared.working(),
             ..Default::default()
         }
     }
@@ -222,6 +233,12 @@ pub(super) fn trace(what: &str) {
 fn trace_positions() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("FRAMELING_PET_TRACE").is_ok_and(|v| v == "2"))
+}
+
+/// With `FRAMELING_PET_BARE=1` the room is drawn without him, his toys and your drawings, so a picture can show just what is in it.
+fn bare_stage() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("FRAMELING_PET_BARE").is_ok_and(|v| v == "1"))
 }
 
 /// The hour of the day where you are, from 0 to 24. `FRAMELING_PET_HOUR` holds it still (a number such as 6.8), for pictures and clips.
@@ -517,7 +534,32 @@ impl Panel for QuillPetPanel {
         if here_now && napping.is_none() {
             self.shared.undo_comfort();
         }
-        let brain_on = here_now && napping.is_none() && self.trick.is_none() && (!self.windowed || self.presence.phase == Phase::In) && !reduced;
+        // The end of a focus sprint: he stretches, gives a chirp, and then shows a trick if he knows one.
+        if here_now && self.shared.focus_done.take() {
+            self.stretch_s = 2.2;
+            self.shared.wake_nap();
+            self.chirp_in_s = 0.1;
+            self.trick = None;
+        }
+        if self.stretch_s > 0.0 {
+            if dt <= 2500.0 {
+                self.stretch_s -= (dt / 1000.0) as f32;
+            }
+            if self.stretch_s <= 0.0 {
+                let have = tricks::known(pet.closeness);
+                let shared = self.shared.clone();
+                match tricks::pick(&have, self.last_trick, &mut || shared.random()) {
+                    Some(t) => self.start_trick(t),
+                    None => {
+                        let x = Spot::Desk.x();
+                        self.brain.settle_at(x, 3000.0);
+                    }
+                }
+            } else {
+                ui.ctx().request_repaint_after(std::time::Duration::from_millis(60));
+            }
+        }
+        let brain_on = here_now && napping.is_none() && self.trick.is_none() && self.stretch_s <= 0.0 && (!self.windowed || self.presence.phase == Phase::In) && !reduced;
 
         // The one clock in his house: it only runs while someone could see the result. Otherwise there is no timer at all. Coming back to it
         // never catches up on the time you were away.
@@ -553,7 +595,22 @@ impl Panel for QuillPetPanel {
         if self.shared.lamp_flip.take() {
             self.shared.lamp.set(Some(!self.shared.lamp.get().unwrap_or(sky.lamp_wanted())));
         }
-        let lamp_on = self.shared.lamp.get().unwrap_or(sky.lamp_wanted());
+        let lamp_out = props::is_out(&pet, PropId::DeskLamp);
+        let lamp_on = lamp_out && self.shared.lamp.get().unwrap_or(sky.lamp_wanted());
+        // Working beside you (a doodle or a focus sprint): he looks in on his mind the moment that starts or stops, and a sprint's end is
+        // a stretch, a chirp and then a trick.
+        let working = self.shared.working();
+        if working != self.was_working {
+            self.was_working = working;
+            self.acc = 1e6;
+            if !working && self.stretch_s <= 0.0 {
+                let x = self.brain.x;
+                self.brain.settle_at(x, 2500.0);
+            }
+        }
+        if self.shared.items_req.take() {
+            self.items_open = true;
+        }
         // What is only just being set up in the room (a sprite dropping in) makes no sound.
         self.room_since = if here_now { Some(self.room_since.unwrap_or(now)) } else { None };
         let settled = self.room_since.is_some_and(|t| now.duration_since(t).as_secs_f32() > 2.0);
@@ -618,6 +675,24 @@ impl Panel for QuillPetPanel {
                             }
                         }
                         BrainEvent::Performing(ActionId::Snack | ActionId::Fussed(Fuss::Fed)) => snd.play(Cue::PetCrunch, 1.0),
+                        // What the props let him do: a plane across the room, a drink for the sprout, steam from the mug, a look at his easel.
+                        BrainEvent::Performing(ActionId::LaunchPaperPlane) => {
+                            if self.sim.launch_plane(&mut || shared.random()) {
+                                self.toy_live_s = 10.0;
+                            }
+                        }
+                        BrainEvent::Performing(ActionId::WaterSprout) => {
+                            let x = self.sim.b.x_of(PropId::PottedSprout.x());
+                            self.sim.parts.spawn(Spark::Sparkle(Color32::from_rgb(0x8f, 0xc9, 0xff)), x, 34.0, 7, &mut || shared.random(), reduced);
+                        }
+                        BrainEvent::Performing(ActionId::WarmPawsAtMug) => {
+                            let x = self.sim.b.x_of(Spot::Desk.x()) - 22.0;
+                            self.sim.parts.spawn(Spark::Steam, x, super::physics::DESK_Y + 16.0, 3, &mut || shared.random(), reduced);
+                        }
+                        BrainEvent::Performing(ActionId::AdmireMiniEasel) => {
+                            let x = self.sim.b.x_of(PropId::MiniEasel.x());
+                            self.sim.parts.spawn(Spark::Heart, x, 40.0, 2, &mut || shared.random(), reduced);
+                        }
                         BrainEvent::PlanEnded(e) => trace(&format!("  ended {:?} after {:.1}s, cut by {:?}", e.id, e.elapsed_ms / 1000.0, e.by)),
                         BrainEvent::BatToy(id) => {
                             self.toy_live_s = 10.0;
@@ -670,6 +745,14 @@ impl Panel for QuillPetPanel {
             /// You pressed a drawing on his wall.
             Wall,
             Feed(String),
+            /// Begin the doodle, or press Done on the one under way.
+            Doodle,
+            HangDoodle,
+            CloseDoodle,
+            /// Start a focus sprint of this many minutes, or stop the one under way.
+            Focus(Option<u32>),
+            /// Put one of his props out or away.
+            Prop(PropId),
         }
         // Out helping, he can't be scratched or asked for a trick: there's nobody home.
         let away = self.windowed && self.presence.out_at().is_some();
@@ -724,6 +807,20 @@ impl Panel for QuillPetPanel {
                                     self.acc = 1e6;
                                 }
                             }
+                            if self.shared.plane_req.take() && !away {
+                                if reduced {
+                                    *self.shared.said.borrow_mut() = self.shared.pick_line("pet.fetch.still", &[]);
+                                } else if !props::is_out(&pet, PropId::PaperPlane) {
+                                    *self.shared.said.borrow_mut() = self.shared.pick_line("pet.plane.none", &[]);
+                                } else {
+                                    let sh = self.shared.clone();
+                                    self.shared.wake_nap();
+                                    if self.sim.launch_plane(&mut || sh.random()) {
+                                        self.toy_live_s = 10.0;
+                                        self.acc = 1e6;
+                                    }
+                                }
+                            }
                             if self.shared.toss_now.take() && !away {
                                 if drawing_colour.is_empty() {
                                     *self.shared.said.borrow_mut() = self.shared.pick_line("pet.treat.none", &[]);
@@ -739,8 +836,10 @@ impl Panel for QuillPetPanel {
                             }
                             // The glass takes a tap, and the lamp a press. His own body, drawn later, is on top of both.
                             let glass = ui.interact(window::window_rect(r).expand(2.0), Id::NULL.with("quill-window"), Sense::click());
-                            let lamp_resp = ui.interact(window::lamp_rect(r), Id::NULL.with("quill-lamp"), Sense::click());
-                            crate::app::shell::pointer::hand(&lamp_resp);
+                            let lamp_resp = ui.interact(window::lamp_rect(r), Id::NULL.with("quill-lamp"), if lamp_out { Sense::click() } else { Sense::hover() });
+                            if lamp_out {
+                                crate::app::shell::pointer::hand(&lamp_resp);
+                            }
                             if glass.clicked() {
                                 let g = window::glass_rect(r);
                                 let at = ui.ctx().input(|i| i.pointer.interact_pos()).map_or((0.5, 0.5), |p| (((p.x - g.left()) / g.width()).clamp(0.0, 1.0), ((p.y - g.top()) / g.height()).clamp(0.0, 1.0)));
@@ -769,21 +868,46 @@ impl Panel for QuillPetPanel {
                                 None => String::new(),
                             });
                             glass.on_hover_text(format!("{tip} Tap the glass."));
-                            lamp_resp.clone().on_hover_text(if lamp_on { "His desk lamp. Press to switch it off." } else { "His desk lamp. Press to switch it on." });
+                            if lamp_out {
+                                lamp_resp.clone().on_hover_text(if lamp_on { "His desk lamp. Press to switch it off." } else { "His desk lamp. Press to switch it on." });
+                            }
                             {
                                 let view = WindowView { sky: &sky, visitor: self.visitors.current.as_ref(), tap: self.tap, t: self.sky_t, reduced };
-                                let look = room::Look { window: &view, beam_x: sky.sunbeam_at(Spot::Window.x()), lamp_on, lamp_hot: lamp_resp.hovered() };
+                                let look = room::Look { window: &view, beam_x: sky.sunbeam_at(Spot::Window.x()), lamp_on, lamp_hot: lamp_resp.hovered() && lamp_out, lamp_out };
                                 room::paint_room(ui.painter(), &pal, r, &look);
                             }
+                            // What he has earned for it: the rug and the lights behind, then the things that stand on his floor and desk.
+                            let t_anim = ui.input(|i| i.time) as f32;
+                            let placed = self.shared.placed_props();
+                            let plane_out = self.sim.toy(PLANE_ID).is_some();
+                            props_paint::paint_back(ui.painter(), &pal, r, &placed, t_anim, reduced);
+                            props_paint::paint_front(ui.painter(), &pal, r, &placed, pet.days, plane_out, t_anim, reduced);
+                            if !reduced && (placed.contains(&PropId::FairyLights) || placed.contains(&PropId::TeaMug)) && here_now {
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(66));
+                            }
+                            let sprint = self.shared.focus.get();
+                            if let Some(sp) = sprint {
+                                props_paint::paint_hourglass(ui.painter(), &pal, r, sp.fraction());
+                                ui.interact(props_paint::hourglass_rect(r), Id::NULL.with("quill-hourglass"), Sense::hover()).on_hover_text(format!("His hourglass. {}.", focus_mod::left_words(sp.left_s())));
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(1000));
+                            }
+                            for pid in &placed {
+                                if let Some(pr) = props_paint::rect_of(*pid, r) {
+                                    ui.interact(pr, Id::NULL.with(("quill-prop", pid.id())), Sense::hover()).on_hover_text(pid.tip());
+                                }
+                            }
+                            let doodling = self.shared.doodle.borrow().clone();
                             if live_sky {
                                 // Rain and twinkling want a smooth picture; a still blue sky hardly any.
                                 let fps = if self.visitors.current.is_some() || self.tap.is_some() { 24.0 } else { sky.needs_fps() };
                                 ui.ctx().request_repaint_after(std::time::Duration::from_secs_f32(1.0 / fps));
                             }
                             let clip = ui.painter().with_clip_rect(r);
+                            // `FRAMELING_PET_BARE=1` leaves him, his toys and what hangs on the wall out of the picture, for pictures of the room.
+                            let vis = if bare_stage() { clip.with_clip_rect(Rect::NOTHING) } else { clip.clone() };
                             if let Some((thing, spot, name)) = moved_toy(lately.as_ref(), &pet.things) {
                                 let tex = self.thumb(ui.ctx(), &thing.id, &thing.picture);
-                                let tr = room::paint_toy(&clip, &pal, r, spot, tex.as_ref());
+                                let tr = room::paint_toy(&vis, &pal, r, spot, tex.as_ref());
                                 let resp = ui.interact(tr, Id::unique("quill-toy"), Sense::hover());
                                 resp.on_hover_text(format!("{name}, {}", away::toy_place(spot)));
                             }
@@ -794,10 +918,18 @@ impl Panel for QuillPetPanel {
                                 let resp = ui.interact(fr, Id::unique(("quill-wall", w.made.id.as_str())), Sense::click());
                                 crate::app::shell::pointer::hand(&resp);
                                 let tex = if w.picture.is_some() { self.made_thumb(ui.ctx(), w.made) } else { None };
-                                room::paint_frame(&clip, &pal, fr, resp.hovered(), tex.as_ref());
+                                room::paint_frame(&vis, &pal, fr, resp.hovered(), tex.as_ref());
                                 if resp.on_hover_text(format!("{}, made by you", w.name)).clicked() {
                                     acts.push(Act::Wall);
                                 }
+                            }
+                            // The card he draws on while you doodle together.
+                            if let Some(d) = &doodling {
+                                let (drawn, tip) = doodle_recipes::partial(&d.lines, d.progress());
+                                let card = props_paint::card_rect(r);
+                                props_paint::paint_card(ui.painter(), &pal, card, &drawn, &d.pencils, tip, reduced, t_anim);
+                                ui.interact(card, Id::NULL.with("quill-doodle-card"), Sense::hover()).on_hover_text(format!("Quill is drawing: {}", d.prompt()));
+                                ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
                             }
                             let door = self.presence.at_door().filter(|_| self.windowed);
                             let out = self.presence.out_at().filter(|_| self.windowed);
@@ -838,6 +970,11 @@ impl Panel for QuillPetPanel {
                             // What he is like shows in how he hops, and a colour he loves sets off a burst of sparkles.
                             let (rise, pace) = pet.personality.hop_style();
                             self.sim.body.set_style(rise, pace);
+                            if self.shared.doodle_burst.take() && !reduced {
+                                let x = self.sim.b.x_of(Spot::Desk.x());
+                                self.sim.parts.spawn(Spark::Sparkle(Color32::from_rgb(0xf5, 0xc5, 0x42)), x, 70.0, 10, &mut || shared.random(), reduced);
+                                self.sim.parts.spawn(Spark::Heart, x, 80.0, 3, &mut || shared.random(), reduced);
+                            }
                             if self.shared.fav_burst.take() && !reduced {
                                 let (bx, by) = (self.sim.body.x, self.sim.body.y + 44.0);
                                 self.sim.parts.spawn(Spark::Sparkle(Color32::from_rgb(0xf5, 0xc5, 0x42)), bx, by, 9, &mut || shared.random(), reduced);
@@ -855,8 +992,11 @@ impl Panel for QuillPetPanel {
                                     }
                                     SimEvent::Bat { rally } => {
                                         self.toy_live_s = 10.0;
-                                        self.shared.note_rally(rally);
-                                        snd.rally(rally);
+                                        // His own game with his paper plane isn't a rally.
+                                        if rally > 0 {
+                                            self.shared.note_rally(rally);
+                                            snd.rally(rally);
+                                        }
                                     }
                                     SimEvent::Eaten { colour } => {
                                         snd.play(Cue::PetCrunch, 1.0);
@@ -940,7 +1080,7 @@ impl Panel for QuillPetPanel {
                                     }
                                 }
                                 let tex = if t.kind == physics::ToyKind::Sprite { toy_tex.as_ref() } else { None };
-                                room::paint_toy_body(&clip, &pal, r, t, physics::support(t.x, &bounds), tex, resp.hovered() || t.grabbed);
+                                room::paint_toy_body(&vis, &pal, r, t, physics::support(t.x, &bounds), tex, resp.hovered() || t.grabbed);
                                 if can && !resp.is_pointer_button_down_on() {
                                     let tip = if t.kind == physics::ToyKind::Sprite { format!("{}, a toy for him. Pick it up and throw it.", toy.as_ref().map_or("Your sprite", |m| m.name.as_str())) } else { "His ball. Pick it up and throw it for him.".to_string() };
                                     resp.on_hover_text(tip);
@@ -995,6 +1135,9 @@ impl Panel for QuillPetPanel {
                                     vec![Beat::held("hop", DOOR_MS)]
                                 } else if let Some(run) = &performing {
                                     run.part().beats.clone()
+                                } else if self.stretch_s > 0.0 {
+                                    // The end of a focus sprint: a stretch and a cheer.
+                                    vec![Beat::new("wake"), Beat::new("cheer")]
                                 } else if napping.is_some() {
                                     vec![Beat::new("deep-sleep")]
                                 } else if rubbing {
@@ -1012,7 +1155,7 @@ impl Panel for QuillPetPanel {
                                     vec![Beat::new(anim_for(mood, fussed))]
                                 };
                                 let foot = pos2(px, r.bottom() - 12.0 - up);
-                                let qr = self.quill.paint_transformed(&clip, foot, &beats, size, left, scale);
+                                let qr = self.quill.paint_transformed(&vis, foot, &beats, size, left, scale);
                                 // What he's thinking of, in a little cloud beside his head. It is drawn after the room's light, so it stays clear.
                                 if let Some((icon, a)) = self.brain.thought_shown().filter(|_| brain_shown) {
                                     let tint = pet.colours.last().map(|c| hex_colour(c)).unwrap_or(pal.accent);
@@ -1068,6 +1211,10 @@ impl Panel for QuillPetPanel {
                                     away::slept_words(s)
                                 } else if rubbing {
                                     "Enjoying that".to_string()
+                                } else if let Some(d) = doodling.as_ref().filter(|_| brain_shown && !self.sim.treat_active() && !self.brain.is_chasing()) {
+                                    format!("Drawing a {}", d.prompt())
+                                } else if self.stretch_s > 0.0 {
+                                    "Stretching after a good long work".to_string()
                                 } else if self.sim.treat_active() || self.brain.is_chasing() {
                                     self.brain.words().to_string()
                                 } else if brain_shown {
@@ -1079,7 +1226,7 @@ impl Panel for QuillPetPanel {
                             // The light of the hour over the room and everything in it, then the lamp's glow, then what he is thinking.
                             window::paint_light(&clip, r, &sky, lamp_on);
                             if let Some((at, icon, a, tint)) = bubble {
-                                thought::paint(&clip, &pal, at, icon, a, tint);
+                                thought::paint(&vis, &pal, at, icon, a, tint);
                             }
                             // The little things that drift off him, and the count of a game of fetch.
                             self.sim.parts.paint(&clip, room::screen_of(r, 0.0, 0.0), pal.muted);
@@ -1100,6 +1247,99 @@ impl Panel for QuillPetPanel {
                             let (br, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 16.0), Sense::hover());
                             ui.painter().rect_filled(br, crate::app::shell::theme::card_radius(), pal.panel_2);
                             ui.painter().galley(pos2(br.left() + 10.0, br.top() + 8.0), g, Color32::PLACEHOLDER);
+                            ui.add_space(8.0);
+                            // The things to do together, in one slim row under his room, so the room never moves when one starts: a doodle, a quiet focus sprint, and what is in his room.
+                            let doodle_now = self.shared.doodle.borrow().as_ref().map(|d| (d.prompt(), d.progress()));
+                            let sprint = self.shared.focus.get();
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if doodle_now.is_some() {
+                                    if chip(ui, sk, Id::unique("quill-doodle"), "Done!", true, !away).on_hover_text("Finish the doodle now").clicked() {
+                                        acts.push(Act::Doodle);
+                                    }
+                                } else if chip(ui, sk, Id::unique("quill-doodle"), "Doodle together", false, !away && sprint.is_none()).on_hover_text("He draws something from two words while you draw whatever you like. About a minute, and you can stop any time.").clicked() {
+                                    acts.push(Act::Doodle);
+                                }
+                                if let Some(sp) = sprint {
+                                    if chip(ui, sk, Id::unique("quill-focus-stop"), "Stop focus", true, true).on_hover_text(format!("Put the {} minute hourglass away", sp.mins)).clicked() {
+                                        acts.push(Act::Focus(None));
+                                    }
+                                    controls::tip(ui, sk, &focus_mod::left_words(sp.left_s()));
+                                } else {
+                                    for mins in focus_mod::LENGTHS {
+                                        if chip(ui, sk, Id::unique(("quill-focus", mins)), &format!("Focus {mins} min"), false, !away && doodle_now.is_none()).on_hover_text("A quiet sprint: he works beside a little hourglass and stretches when it is up. It never nags.").clicked() {
+                                            acts.push(Act::Focus(Some(mins)));
+                                        }
+                                    }
+                                }
+                                if chip(ui, sk, Id::unique("quill-items"), "Room items", self.items_open, true).on_hover_text("What he has earned for his room, and which are out").clicked() {
+                                    self.items_open = !self.items_open;
+                                }
+                            });
+                            if let Some((prompt, _)) = &doodle_now {
+                                controls::tip(ui, sk, &format!("Doodling together: {prompt}. Draw whatever you like."));
+                            }
+                            if self.items_open {
+                                ui.add_space(4.0);
+                                egui::Frame::NONE.fill(pal.panel_2).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                                    controls::head(ui, sk, "His room items", None);
+                                    controls::tip(ui, sk, "Earned by drawing and by getting to know each other, and never taken back. Press one to put it out or away.");
+                                    ui.add_space(4.0);
+                                    for p in PROPS {
+                                        let earned = pet.earned_props.contains(&p) || p.always_out();
+                                        let out = props::is_out(&pet, p);
+                                        ui.horizontal(|ui| {
+                                            let label = if earned { p.name().to_string() } else { format!("{} (not yet)", p.name()) };
+                                            let r = chip(ui, sk, Id::unique(("quill-prop-chip", p.id())), &label, out, earned && !p.always_out());
+                                            if r.on_hover_text(if earned { p.tip() } else { "He hasn't earned this one yet" }).clicked() {
+                                                acts.push(Act::Prop(p));
+                                            }
+                                            controls::tip(ui, sk, p.earned_by());
+                                        });
+                                    }
+                                });
+                            }
+                            // How the last doodle came out: his beside yours, and a way to keep them.
+                            let outcome = self.shared.doodle_out.borrow().clone();
+                            if let Some(o) = &outcome {
+                                ui.add_space(4.0);
+                                egui::Frame::NONE.fill(pal.panel_2).corner_radius(crate::app::shell::theme::card_radius()).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+                                    controls::head(ui, sk, &format!("You two doodled: {}", o.prompt), None);
+                                    ui.horizontal(|ui| {
+                                        for (who, url, key) in [("Quill's", Some(&o.his), format!("dq-{}", o.at)), ("Yours", o.mine.as_ref(), format!("dm-{}", o.at))] {
+                                            ui.vertical(|ui| {
+                                                ui.set_width(84.0);
+                                                let (r, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
+                                                ui.painter().rect_filled(r, cr(6.0), Color32::from_rgb(0xff, 0xfd, 0xf6));
+                                                match url.and_then(|u| self.thumb(ui.ctx(), &key, u)) {
+                                                    Some(tx) => {
+                                                        ui.painter().image(tx.id(), room::contain(r.shrink(3.0), tx.size_vec2().x, tx.size_vec2().y), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                                                    }
+                                                    None => {
+                                                        let g = ui.painter().layout(if who == "Yours" { "Nothing on your canvas".to_string() } else { String::new() }, font(look, 400, look.metrics().fs_small), Color32::from_gray(120), 72.0);
+                                                        ui.painter().galley(pos2(r.left() + 6.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+                                                    }
+                                                }
+                                                ui.painter().rect_stroke(r, cr(6.0), Stroke::new(1.0, pal.line), egui::StrokeKind::Inside);
+                                                controls::tip(ui, sk, who);
+                                            });
+                                        }
+                                    });
+                                    ui.horizontal_wrapped(|ui| {
+                                        if chip(ui, sk, Id::unique("quill-hang"), "Hang both on his wall", false, true).clicked() {
+                                            acts.push(Act::HangDoodle);
+                                        }
+                                        if chip(ui, sk, Id::unique("quill-doodle-pat"), "Give him a scratch", false, !away).clicked() {
+                                            acts.push(Act::Pat);
+                                            acts.push(Act::CloseDoodle);
+                                        }
+                                        if chip(ui, sk, Id::unique("quill-doodle-close"), "Not now", false, true).clicked() {
+                                            acts.push(Act::CloseDoodle);
+                                        }
+                                    });
+                                });
+                            }
+                            ui.add_space(6.0);
                         } else {
                             controls::tip(ui, sk, "Quill is switched off in Preferences, so he isn't here. Turn Show Quill back on and he'll come straight back.");
                         }
@@ -1258,7 +1498,7 @@ impl Panel for QuillPetPanel {
                                     ui.painter().rect_stroke(r.expand(1.0), 7.0, Stroke::new(2.0, pal.accent), egui::StrokeKind::Outside);
                                 }
                                 ui.vertical(|ui| {
-                                    controls::tip(ui, sk, &p.name);
+                                    controls::tip(ui, sk, &super::presents::Style::from_kind(&p.kind).title(&p.name));
                                     ui.horizontal_wrapped(|ui| {
                                         if chip(ui, sk, Id::unique(("quill-open", p.id.as_str())), "Open it as a drawing", false, true).clicked() {
                                             acts.push(Act::OpenPresent(p.id.clone()));
@@ -1298,6 +1538,15 @@ impl Panel for QuillPetPanel {
                 }
                 Act::Wall => *self.shared.said.borrow_mut() = self.shared.pick_line("pet.wall", &[]),
                 Act::Feed(c) => self.shared.feed(&c),
+                Act::Doodle => self.shared.doodle_req.set(true),
+                Act::HangDoodle => {
+                    self.shared.hang_doodle();
+                }
+                Act::CloseDoodle => {
+                    *self.shared.doodle_out.borrow_mut() = None;
+                }
+                Act::Focus(m) => self.shared.focus_req.set(Some(m)),
+                Act::Prop(p) => self.shared.toggle_prop(p),
             }
         }
     }

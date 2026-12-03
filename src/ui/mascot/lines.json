@@ -1318,6 +1318,109 @@
     "where": "Quill's panel, Room tab: he brings up a moment the two of you had. {what} says what it was, like \"the first drawing you saved\", and {when} is the day it was, like \"yesterday\" or \"on 3 March\". Never how long ago (the app picks one).",
     "vars": ["what", "when"]
   },
+  "pet.doodle.start": {
+    "text": [
+      "Right, two words: {prompt}. I'll draw mine, you draw yours.",
+      "Today's words are {prompt}. Mine will be wobbly. Yours can be anything!",
+      "{prompt}. Ooh. Give me a minute and my pencil."
+    ],
+    "where": "Quill's panel, Room tab: you pressed Doodle together and he has been given two words to draw. {prompt} is the two words, like \"sleepy frog\" (the app picks one).",
+    "vars": ["prompt"]
+  },
+  "pet.doodle.done": {
+    "text": [
+      "There! A {prompt}. It looks a bit like one, if you squint.",
+      "All done. That is definitely a {prompt}. Mostly.",
+      "Pencil down. Shall we have a look at them side by side?"
+    ],
+    "where": "Quill's panel, Room tab: the doodle is finished, by the time or because you pressed Done. {prompt} is the two words he drew, like \"sleepy frog\" (the app picks one).",
+    "vars": ["prompt"]
+  },
+  "pet.doodle.hang": {
+    "text": [
+      "Both on the wall! Mine is the wonky one.",
+      "Oh, they look good up there together.",
+      "Hung. I keep looking at them."
+    ],
+    "where": "Quill's panel, Room tab: you hung his doodle, and yours, on his wall (the app picks one)."
+  },
+  "pet.focus.start": {
+    "text": [
+      "I'll sit right here and work. No talking.",
+      "Hourglass is turned. I'll be quiet as a pencil.",
+      "Off we go. I'll keep the desk warm."
+    ],
+    "where": "Quill's panel, Room tab: you started a quiet focus sprint and he settles at his desk beside a little hourglass (the app picks one)."
+  },
+  "pet.focus.stop": {
+    "text": [
+      "Hourglass away. That's fine, any bit counts.",
+      "Done for now? Good stretch of work.",
+      "Okay! The sand will wait."
+    ],
+    "where": "Quill's panel, Room tab: you stopped a focus sprint early. It is never anything but fine (the app picks one)."
+  },
+  "pet.focus.done": {
+    "text": [
+      "That's the sand! Lovely work. Stretch time.",
+      "Time! Ooh, my paws have gone all tingly. Stretch o'clock.",
+      "All the sand's through. Well done, you."
+    ],
+    "where": "Quill's panel, Room tab: a focus sprint ran its whole time and he stretches and shows a trick (the app picks one)."
+  },
+  "pet.prop.new": {
+    "text": [
+      "Look what turned up in my room: {things}!",
+      "I found something for my room. {things}. Do you like it?",
+      "Something new in here! {things}."
+    ],
+    "where": "A toast: something new has turned up in his room because of how long you two have drawn together. {things} is what it is, like \"Potted sprout and cosy rug\" (the app picks one).",
+    "vars": ["things"]
+  },
+  "pet.plane.none": {
+    "text": [
+      "I haven't got a paper plane yet. I'm hoping for one.",
+      "No plane yet! Maybe after you finish something and export it.",
+      "I'd love to, but I don't have a plane. Not yet."
+    ],
+    "where": "Quill's panel: you asked him to launch his paper plane before he has earned it (the app picks one)."
+  },
+  "pet.present.rainbow": {
+    "text": [
+      "I made you something out of {name}, and I used all my pencils. Come and look.",
+      "{name}, but in every colour I've got. It's on my shelf.",
+      "Don't tell the other pencils, but I used them all on {name}."
+    ],
+    "where": "A toast: Quill has made you a rainbow copy of one of your drawings, in the pencil colours he has. {name} is what the drawing was called.",
+    "vars": ["name"]
+  },
+  "pet.present.stamp": {
+    "text": [
+      "I stamped {name} for you. One ink, very official.",
+      "There's a stamp of {name} on my shelf. It came out a tiny bit crooked.",
+      "I made {name} into a stamp! It's on cream paper, like a proper one."
+    ],
+    "where": "A toast: Quill has made you an ink-stamp copy of one of your drawings. {name} is what the drawing was called.",
+    "vars": ["name"]
+  },
+  "pet.present.sticker": {
+    "text": [
+      "{name} is a sticker now! White edge and everything.",
+      "I turned {name} into a sticker. It's on my shelf, peel carefully.",
+      "I made a sticker of {name}. It has a little shadow, so it feels real."
+    ],
+    "where": "A toast: Quill has made you a sticker of one of your drawings. {name} is what the drawing was called.",
+    "vars": ["name"]
+  },
+  "pet.present.postcard": {
+    "text": [
+      "I posted you {name}! Well. I put it on my shelf. It has a stamp.",
+      "A postcard of {name}, with today's sky on the stamp.",
+      "{name}, as a postcard. The little stamp is the sky outside my window."
+    ],
+    "where": "A toast: Quill has made you a postcard of one of your drawings, with a stamp the colour of the sky that day. {name} is what the drawing was called.",
+    "vars": ["name"]
+  },
   "crash.offer": {
     "text": [
       "Ow... oh! Hello. Frameling fell over last time, and I'm still a bit dizzy.",
