@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Plays with Quill in the native app, the way a person would, with the pointer. Used by quill-ai-2-shots.sh on a hidden display.
 
-   quill-ai-2-drive.py <app log> <window x> <window y> <rub|fetch|treat|all>
+   quill-ai-2-drive.py <app log> <window x> <window y> <rub|fetch|treat|sounds|throw>
 
 It reads where he, his ball and the colour button are from the app's own trace (FRAMELING_PET_TRACE=2, a line a few times a second), so
 it keeps working when he hops about. Every move is a real pointer move with real pauses.
@@ -196,4 +196,20 @@ def treat():
     time.sleep(5.0)
 
 
-{"rub": rub, "fetch": fetch, "treat": treat}.get(SCENE, lambda: None)()
+def throw():
+    """Swings his ball to the far right of his room, so he runs after it and is a good way from his window when something lands there."""
+    time.sleep(0.5)
+    p = latest()
+    fling(p, True)
+    move(*scr(p, 20, 150))
+    time.sleep(1.0)
+
+
+def sounds():
+    """Everything in his room that makes a sound, one after another: a stroke (purr), a toss (hop, crunch), a fetch (bounces, rally)."""
+    rub()
+    treat()
+    fetch(4)
+
+
+{"rub": rub, "fetch": fetch, "treat": treat, "sounds": sounds, "throw": throw}.get(SCENE, lambda: None)()

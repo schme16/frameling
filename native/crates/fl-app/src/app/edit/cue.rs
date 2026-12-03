@@ -18,6 +18,13 @@ pub enum Cue {
     Goodbye,
     NothingToUndo,
     Tick,
+    // Quill's room (`more6/pet`): small soft sounds made the same way. Only native has them.
+    PetPurr,
+    PetHop,
+    PetCrunch,
+    PetToyBounce,
+    PetChirp,
+    PetRally,
 }
 
 struct Note {
@@ -27,10 +34,12 @@ struct Note {
     gain: f64,
     noise: bool,
     bend: Option<f64>,
+    /// A wobble in how loud it is, in times a second (a purr). 0 for none.
+    trem: f64,
 }
 
 const fn n(at: f64, hz: f64, dur: f64, gain: f64) -> Note {
-    Note { at, hz, dur, gain, noise: false, bend: None }
+    Note { at, hz, dur, gain, noise: false, bend: None, trem: 0.0 }
 }
 
 const C5: f64 = 523.25;
@@ -47,7 +56,10 @@ const G4: f64 = 392.0;
 const A4: f64 = 440.0;
 
 impl Cue {
+    /// The sounds today's app has, held to its goldens.
     pub const ALL: [Cue; 7] = [Cue::Step, Cue::Celebrate, Cue::Exported, Cue::Refused, Cue::Goodbye, Cue::NothingToUndo, Cue::Tick];
+    /// The sounds of Quill's room.
+    pub const PET: [Cue; 6] = [Cue::PetPurr, Cue::PetHop, Cue::PetCrunch, Cue::PetToyBounce, Cue::PetChirp, Cue::PetRally];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -58,6 +70,12 @@ impl Cue {
             Cue::Goodbye => "goodbye",
             Cue::NothingToUndo => "nothingToUndo",
             Cue::Tick => "tick",
+            Cue::PetPurr => "petPurr",
+            Cue::PetHop => "petHop",
+            Cue::PetCrunch => "petCrunch",
+            Cue::PetToyBounce => "petToyBounce",
+            Cue::PetChirp => "petChirp",
+            Cue::PetRally => "petRally",
         }
     }
 
@@ -71,12 +89,23 @@ impl Cue {
             Cue::Goodbye => 2000.0,
             Cue::NothingToUndo => 300.0,
             Cue::Tick => 70.0,
+            Cue::PetPurr => 600.0,
+            Cue::PetHop => 300.0,
+            Cue::PetCrunch => 500.0,
+            Cue::PetToyBounce => 120.0,
+            Cue::PetChirp => 800.0,
+            Cue::PetRally => 150.0,
         }
     }
 
     /// Just for fun (not telling you anything): left out when the computer asks for less going on.
     pub fn decorative(self) -> bool {
-        self == Cue::Tick
+        self == Cue::Tick || self.is_pet()
+    }
+
+    /// One of Quill's room's sounds.
+    pub fn is_pet(self) -> bool {
+        Cue::PET.contains(&self)
     }
 
     fn notes(self) -> Vec<Note> {
@@ -88,6 +117,23 @@ impl Cue {
             Cue::Goodbye => vec![n(0.0, E5, 0.45, 0.35), n(0.32, C5, 0.45, 0.35), Note { bend: Some(0.97), ..n(0.64, A4, 1.2, 0.38) }],
             Cue::NothingToUndo => vec![Note { bend: Some(0.7), ..n(0.0, 330.0, 0.12, 0.5) }],
             Cue::Tick => vec![Note { noise: true, ..n(0.0, 0.0, 0.03, 0.2) }, n(0.0, 2400.0, 0.025, 0.04)],
+            // A soft warm hum in two low tones, wobbling the way a purr does.
+            Cue::PetPurr => vec![Note { trem: 26.0, ..n(0.0, 164.81, 0.5, 0.36) }, Note { trem: 24.0, ..n(0.2, 196.0, 0.55, 0.32) }],
+            // A tiny pop going up.
+            Cue::PetHop => vec![Note { bend: Some(1.5), ..n(0.0, 330.0, 0.11, 0.5) }, Note { bend: Some(1.5), ..n(0.0, 660.0, 0.07, 0.14) }],
+            // Three small dry nibbles, each a flick of paper with a little body under it.
+            Cue::PetCrunch => (0..3)
+                .flat_map(|i| {
+                    let at = [0.0, 0.1, 0.21][i];
+                    [Note { noise: true, ..n(at, 0.0, 0.045, 0.5) }, n(at, 150.0, 0.035, 0.16)]
+                })
+                .collect(),
+            // A soft woody pop.
+            Cue::PetToyBounce => vec![Note { bend: Some(0.7), ..n(0.0, 420.0, 0.08, 0.55) }, n(0.0, 900.0, 0.04, 0.12)],
+            // Two bright notes, the second a step up.
+            Cue::PetChirp => vec![Note { bend: Some(1.18), ..n(0.0, 1760.0, 0.07, 0.34) }, Note { bend: Some(1.1), ..n(0.1, 2093.0, 0.1, 0.3) }],
+            // A bell note. Which one is up to how long the rally is: the pitch is set when it plays (`rally_pitch`).
+            Cue::PetRally => vec![n(0.0, C5, 0.55, 0.5), n(0.0, C6, 0.45, 0.11)],
         }
     }
 
@@ -97,15 +143,33 @@ impl Cue {
     }
 }
 
+/// The pitch for a rally of this many hits, as a multiple of the cue's own note: a step up the pentatonic scale for each, from C to the
+/// C two octaves up, then round again from the bottom, so a long rally climbs and starts over and never squeaks.
+pub fn rally_pitch(rally: u32) -> f64 {
+    // Semitones above C of a major pentatonic: C D E G A, across two octaves.
+    const STEPS: [f64; 10] = [0.0, 2.0, 4.0, 7.0, 9.0, 12.0, 14.0, 16.0, 19.0, 21.0];
+    let i = (rally.max(1) as usize - 1) % STEPS.len();
+    2f64.powf(STEPS[i] / 12.0)
+}
+
 /// The cue as mono samples between -1 and 1. The same numbers every time (the noise is seeded), and the same as today's.
 pub fn synth(cue: Cue, rate: f64) -> Vec<f32> {
+    synth_pitched(cue, rate, 1.0)
+}
+
+/// The same with every note's pitch scaled (the noise has none), for a toy that bounces higher the softer it lands. 1 is as written.
+pub fn synth_pitched(cue: Cue, rate: f64, pitch: f64) -> Vec<f32> {
+    let pitch = if pitch.is_finite() { pitch.clamp(0.4, 4.0) } else { 1.0 };
     let mut out = vec![0f32; ((cue.seconds() + 0.02) * rate).ceil() as usize];
     let mut seed: u32 = 0x2f6b1a3d;
     let mut rand = move || {
         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
         seed as f64 / 4294967296.0 - 0.5
     };
-    for note in cue.notes() {
+    for mut note in cue.notes() {
+        if !note.noise {
+            note.hz *= pitch;
+        }
         let start = (note.at * rate).round() as usize;
         let len = (note.dur * rate).round() as usize;
         let attack = ((if note.noise { 0.001 } else { 0.006 }) * rate).round().max(1.0);
@@ -116,7 +180,10 @@ pub fn synth(cue: Cue, rate: f64) -> Vec<f32> {
             if start + i >= out.len() {
                 break;
             }
-            let env = (if (i as f64) < attack { i as f64 / attack } else { 1.0 }) * (-k * i as f64).exp();
+            let mut env = (if (i as f64) < attack { i as f64 / attack } else { 1.0 }) * (-k * i as f64).exp();
+            if note.trem > 0.0 {
+                env *= 0.62 + 0.38 * (2.0 * std::f64::consts::PI * note.trem * i as f64 / rate).cos();
+            }
             let v = if note.noise {
                 // White noise through a crude high-pass: a dry paper click.
                 let r = rand();
@@ -197,15 +264,38 @@ static PLAYER: Mutex<Option<Player>> = Mutex::new(None);
 
 /// Plays a cue now, on a thread of its own, unless it is too soon after the last one. `volume` is the Sounds volume (0 to 1).
 pub fn play(cue: Cue, volume: f64) {
+    play_pitched(cue, volume, 1.0);
+}
+
+
+/// Where a sound goes when `FRAMELING_CUE_DIR` is set: a file in that folder named for the moment it played and which it was, and no sound
+/// out of the computer. For clips and checks, so a recording on a hidden screen can have its sounds put back in, and so nothing is heard.
+fn cue_dir() -> Option<std::path::PathBuf> {
+    std::env::var_os("FRAMELING_CUE_DIR").filter(|v| !v.is_empty()).map(std::path::PathBuf::from)
+}
+
+/// Writes a sound into a folder instead of playing it, named for the moment (milliseconds since 1970) and which sound.
+fn keep(dir: &std::path::Path, cue: Cue, volume: f64, pitch: f64) {
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let _ = std::fs::create_dir_all(dir);
+    let _ = std::fs::write(dir.join(format!("{at}-{}.wav", cue.id())), wav(&synth_pitched(cue, 48000.0, pitch), 48000, volume));
+}
+
+/// The same at another pitch (1 is as written). Says whether it was let out: false when it came too soon after the last of its kind.
+pub fn play_pitched(cue: Cue, volume: f64, pitch: f64) -> bool {
     let mut g = PLAYER.lock().unwrap_or_else(|e| e.into_inner());
     let p = g.get_or_insert_with(|| Player { started: Instant::now(), limiter: Limiter::default() });
     let now = p.started.elapsed().as_secs_f64() * 1000.0;
     if !p.limiter.allow(cue, now) {
-        return;
+        return false;
     }
     drop(g);
+    if let Some(dir) = cue_dir() {
+        keep(&dir, cue, volume, pitch);
+        return true;
+    }
     std::thread::spawn(move || {
-        let bytes = wav(&synth(cue, 48000.0), 48000, volume);
+        let bytes = wav(&synth_pitched(cue, 48000.0, pitch), 48000, volume);
         let path = std::env::temp_dir().join(format!("frameling-{}-{}.wav", cue.id(), std::process::id()));
         if std::fs::write(&path, bytes).is_err() {
             return;
@@ -226,6 +316,13 @@ pub fn play(cue: Cue, volume: f64) {
         std::thread::sleep(Duration::from_millis(50));
         let _ = std::fs::remove_file(&path);
     });
+    true
+}
+
+/// Whether one of Quill's sounds is allowed now: Sounds is on in Preferences, he is allowed to make them (the `quill.sounds` setting), and
+/// Reduce motion is off, since they are only for fun. Everything else about when is the room's to say.
+pub fn pet_allowed(app_sounds: bool, quill_sounds: bool, reduced: bool) -> bool {
+    app_sounds && quill_sounds && !reduced
 }
 
 #[cfg(test)]
@@ -269,5 +366,79 @@ mod tests {
         assert_eq!(&w[0..4], b"RIFF");
         assert_eq!(w.len(), 44 + 6);
         assert_eq!(i16::from_le_bytes([w[46], w[47]]), 16384);
+    }
+
+    #[test]
+    fn quills_sounds_stay_in_range_have_no_nan_and_are_short_and_soft() {
+        for cue in Cue::PET {
+            for pitch in [0.4, 0.8, 1.0, 1.7, 4.0, 99.0, f64::NAN, f64::INFINITY, -3.0] {
+                let s = synth_pitched(cue, 48000.0, pitch);
+                assert!(!s.is_empty());
+                assert!(s.iter().all(|v| v.is_finite() && (-1.0..=1.0).contains(v)), "{} at {pitch}", cue.id());
+                // Soft: nowhere near the top, and they end in silence so nothing clicks.
+                let peak = s.iter().fold(0f32, |m, v| m.max(v.abs()));
+                assert!(peak > 0.02 && peak < 0.7, "{} peak {peak}", cue.id());
+                assert!(s.last().is_some_and(|v| v.abs() < 1e-3));
+            }
+            assert!(cue.seconds() < 1.0, "{} is short", cue.id());
+            assert!(cue.decorative() && cue.is_pet());
+        }
+    }
+
+    #[test]
+    fn the_old_sounds_are_not_his_and_do_not_move() {
+        for cue in Cue::ALL {
+            assert!(!cue.is_pet());
+            assert_eq!(synth(cue, 48000.0), synth_pitched(cue, 48000.0, 1.0));
+        }
+        assert!(Cue::Tick.decorative() && !Cue::Step.decorative());
+        // Every id is its own.
+        let ids: std::collections::BTreeSet<&str> = Cue::ALL.iter().chain(Cue::PET.iter()).map(|c| c.id()).collect();
+        assert_eq!(ids.len(), 13);
+    }
+
+    #[test]
+    fn his_gaps_are_the_ones_asked_for_and_a_burst_of_bounces_does_not_buzz() {
+        let gaps: Vec<f64> = Cue::PET.iter().map(|c| c.gap_ms()).collect();
+        assert_eq!(gaps, vec![600.0, 300.0, 500.0, 120.0, 800.0, 150.0]);
+        let mut l = Limiter::default();
+        let mut played = 0;
+        for i in 0..40 {
+            if l.allow(Cue::PetToyBounce, i as f64 * 30.0) {
+                played += 1;
+            }
+        }
+        assert!((9..=11).contains(&played), "{played}");
+    }
+
+    #[test]
+    fn a_rally_climbs_the_pentatonic_scale_and_starts_over() {
+        let hz: Vec<f64> = (1..=11).map(|n| 523.25 * rally_pitch(n)).collect();
+        assert!((hz[0] - 523.25).abs() < 1e-9);
+        assert!(hz[..10].windows(2).all(|w| w[1] > w[0]), "climbs: {hz:?}");
+        // The fifth step is the A above middle C's octave: 9 semitones.
+        assert!((rally_pitch(5) - 2f64.powf(9.0 / 12.0)).abs() < 1e-9);
+        assert_eq!(hz[10], hz[0]);
+        assert_eq!(rally_pitch(0), 1.0);
+        assert!(rally_pitch(u32::MAX).is_finite());
+        // The top of it is still a pleasant note, not a squeak.
+        assert!(hz[9] < 1900.0);
+    }
+
+    #[test]
+    fn his_sounds_obey_the_switches() {
+        assert!(pet_allowed(true, true, false));
+        assert!(!pet_allowed(false, true, false), "Sounds off in Preferences");
+        assert!(!pet_allowed(true, false, false), "he is set to be quiet");
+        assert!(!pet_allowed(true, true, true), "Reduce motion is on");
+    }
+
+    #[test]
+    fn they_can_be_written_to_a_folder_for_a_clip_and_make_no_sound() {
+        let dir = std::env::temp_dir().join(format!("frameling-cue-test-{}", std::process::id()));
+        keep(&dir, Cue::PetChirp, 1.0, 1.0);
+        let files: Vec<_> = std::fs::read_dir(&dir).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(files.iter().any(|f| f.ends_with("-petChirp.wav")), "{files:?}");
     }
 }

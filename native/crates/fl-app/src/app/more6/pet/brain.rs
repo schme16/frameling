@@ -16,6 +16,8 @@ use super::objects::*;
 use super::personality::Personality;
 use super::physics::{travel_ms, Gait, DESK_Y};
 use super::potter::Spot;
+use super::sky::Weather;
+use super::visitor::VisitorKind;
 use super::Fuss;
 use crate::app::mascot::timing::Beat;
 
@@ -54,6 +56,8 @@ pub struct ActivePlan {
     /// Which of its ways of looking he picked, so one doing doesn't always look the same.
     pub variant: u8,
     performed: bool,
+    /// What it was like outside when he set off, for the words that go with looking out.
+    weather: Weather,
     /// How long until he next gives the toy a push, while he plays with it.
     bat_in_ms: f32,
 }
@@ -92,6 +96,8 @@ pub enum BrainEvent {
     ShowThought(ThoughtIcon),
     /// It's time for one of his tricks. Which one is the room's to pick, from what he knows.
     StartTrick,
+    /// He has got to the doing itself, past the hop over and the moment of taking it in.
+    Performing(ActionId),
     /// He is playing with a toy and it's time to give it a push. Where it is and how hard is the room's to work out.
     BatToy(String),
 }
@@ -117,6 +123,7 @@ pub struct BrainState {
     handled_finish: Option<u64>,
     handled_toss: Option<u64>,
     handled_treat: Option<u64>,
+    handled_visitor: Option<u64>,
     /// How far across his room he can go, in pixels, as the room last said.
     span_px: f32,
     greeted: bool,
@@ -148,6 +155,7 @@ impl BrainState {
             handled_finish: None,
             handled_toss: None,
             handled_treat: None,
+            handled_visitor: None,
             span_px: 240.0,
             greeted: false,
             undo_handled: false,
@@ -169,7 +177,7 @@ impl BrainState {
         self.x = x.clamp(0.0, 1.0);
         self.thought = None;
         let offer = ActionOffer { id: ActionId::Rest, object: RoomObject::Floor, target_x: self.x, target_y: 0.0, utility: 0.45, priority: Priority::Ambient, min_ms: ms, max_ms: ms, thought: None };
-        self.current = Some(ActivePlan { offer, stage: PlanStage::Perform, elapsed_ms: 0.0, target_ms: ms, approach_ms: 0.0, anticipate_ms: 0.0, perform_ms: ms, variant: 0, performed: true, bat_in_ms: 0.0 });
+        self.current = Some(ActivePlan { offer, stage: PlanStage::Perform, elapsed_ms: 0.0, target_ms: ms, approach_ms: 0.0, anticipate_ms: 0.0, perform_ms: ms, variant: 0, performed: true, weather: Weather::Clear, bat_in_ms: 0.0 });
     }
 
     /// Already sitting down at `x`, with nothing started since (so settling him again would change nothing).
@@ -340,6 +348,7 @@ impl BrainState {
             ActionId::UndoSympathy => self.undo_handled = true,
             ActionId::ChaseToy(_) => self.handled_toss = w.toss.as_ref().map(|t| t.0),
             ActionId::CatchTreat => self.handled_treat = w.treat,
+            ActionId::WatchVisitor(_) => self.handled_visitor = w.visitor.map(|v| v.0),
             _ => {}
         }
         self.x = offer.target_x.clamp(0.0, 1.0);
@@ -350,7 +359,7 @@ impl BrainState {
         ev.push(BrainEvent::PlanStarted(offer.id.clone()));
         let target_ms = approach_ms + ant + perform_ms + res;
         let stage = if far { PlanStage::Approach } else if ant > 0.0 { PlanStage::Anticipate } else { PlanStage::Perform };
-        self.current = Some(ActivePlan { offer, stage, elapsed_ms: 0.0, target_ms, approach_ms, anticipate_ms: ant, perform_ms, variant, performed: false, bat_in_ms: 700.0 });
+        self.current = Some(ActivePlan { offer, stage, elapsed_ms: 0.0, target_ms, approach_ms, anticipate_ms: ant, perform_ms, variant, performed: false, weather: w.weather, bat_in_ms: 700.0 });
     }
 
     fn end(&mut self, by: Option<Priority>, rng: &mut dyn FnMut() -> f64, ev: &mut Vec<BrainEvent>) {
@@ -448,6 +457,7 @@ impl BrainState {
             undo: w.undo_struggling && !self.undo_handled,
             toss: false,
             treat: false,
+            visitor: w.visitor.filter(|v| Some(v.0) != self.handled_visitor).map(|v| v.1),
         };
         w.news.toss = w.toss.as_ref().is_some_and(|t| Some(t.0) != self.handled_toss);
         w.news.treat = w.treat.is_some_and(|t| Some(t) != self.handled_treat);
@@ -484,6 +494,7 @@ pub fn tick_brain(b: &mut BrainState, dt_ms: f32, world: &WorldSnapshot, p: &Per
         plan.stage = plan.stage_at(plan.elapsed_ms);
         if plan.stage == PlanStage::Perform && !plan.performed {
             plan.performed = true;
+            ev.push(BrainEvent::Performing(plan.offer.id.clone()));
             if plan.offer.id == ActionId::ShowOff {
                 ev.push(BrainEvent::StartTrick);
             }
@@ -531,7 +542,7 @@ pub fn time_of_day(id: &ActionId, hour: f32) -> f32 {
     let night = h >= 21.0 || h < 5.0;
     let edge = (5.0..8.0).contains(&h) || (17.0..20.5).contains(&h);
     match id {
-        ActionId::Nap | ActionId::DeepSleep | ActionId::Rest if night => 1.2,
+        ActionId::Nap | ActionId::SunNap | ActionId::DeepSleep | ActionId::Rest if night => 1.2,
         ActionId::LookOut if edge => 1.25,
         ActionId::PlayToy(_) | ActionId::Hop if (7.0..12.0).contains(&h) => 1.1,
         _ => 1.0,
@@ -548,12 +559,12 @@ pub fn thought_alpha(left: f32) -> f32 {
 /// How long he takes it in before, and winds down after, in milliseconds.
 fn timings(id: &ActionId) -> (f32, f32) {
     match id {
-        ActionId::Nap => (2400.0, 1000.0),
+        ActionId::Nap | ActionId::SunNap => (2400.0, 1000.0),
         ActionId::DeepSleep => (2400.0, 1400.0),
         ActionId::Wake => (0.0, 0.0),
         ActionId::Rest => (300.0, 300.0),
         ActionId::Stroll(_) => (300.0, 400.0),
-        ActionId::LookOut | ActionId::LookAtFrame(_) | ActionId::DeskDoodle | ActionId::DeskCoWork | ActionId::Admire => (600.0, 500.0),
+        ActionId::LookOut | ActionId::WatchVisitor(_) | ActionId::LookAtFrame(_) | ActionId::DeskDoodle | ActionId::DeskCoWork | ActionId::Admire => (600.0, 500.0),
         ActionId::Snack | ActionId::PlayToy(_) => (500.0, 500.0),
         ActionId::Hop => (200.0, 300.0),
         ActionId::WatchCursor => (300.0, 300.0),
@@ -575,19 +586,21 @@ pub fn beats_of(p: &ActivePlan, drawing_now: bool) -> Vec<Beat> {
     match p.stage {
         PlanStage::Approach => vec![Beat::held("hop", p.approach_ms as f64)],
         PlanStage::Anticipate => match id {
-            ActionId::Nap | ActionId::DeepSleep => vec![Beat::held("nuzzle", 2400.0)],
+            ActionId::Nap | ActionId::SunNap | ActionId::DeepSleep => vec![Beat::held("nuzzle", 2400.0)],
             ActionId::Snack => settle(),
             ActionId::PlayToy(_) => vec![Beat::new("hop")],
-            ActionId::LookOut | ActionId::WatchCursor => vec![Beat::new("point")],
+            ActionId::LookOut | ActionId::WatchVisitor(_) | ActionId::WatchCursor => vec![Beat::new("point")],
             ActionId::Hop => vec![Beat::new("hop")],
             _ => vec![Beat::new("think")],
         },
         PlanStage::Resolve => match id {
-            ActionId::Nap | ActionId::DeepSleep => vec![Beat::new("wake"), Beat::new("idle")],
+            ActionId::Nap | ActionId::SunNap | ActionId::DeepSleep => vec![Beat::new("wake"), Beat::new("idle")],
             _ => settle(),
         },
         PlanStage::Perform => match id {
-            ActionId::Nap => vec![Beat::new("sleep")],
+            ActionId::Nap | ActionId::SunNap => vec![Beat::new("sleep")],
+            // He looks, and points at it now and then.
+            ActionId::WatchVisitor(_) => if v < 5 { vec![Beat::new("point"), Beat::new("think")] } else { vec![Beat::new("think"), Beat::new("point")] },
             ActionId::DeepSleep => vec![Beat::new("deep-sleep")],
             ActionId::Wake => vec![Beat::new("wake"), Beat::new("idle")],
             ActionId::Rest => settle(),
@@ -629,12 +642,20 @@ pub fn words_of(p: &ActivePlan) -> &'static str {
     let pick = |xs: &[&'static str]| xs[p.variant as usize % xs.len()];
     match &p.offer.id {
         ActionId::Nap => "Having a nap",
+        ActionId::SunNap => pick(&["Curled up in the sunshine", "Having a nap in the sun"]),
+        ActionId::WatchVisitor(VisitorKind::Bird) => pick(&["Spotted a bird", "A bird has come to the window"]),
+        ActionId::WatchVisitor(VisitorKind::Butterfly) => pick(&["Watching a butterfly", "A butterfly at the window"]),
+        ActionId::WatchVisitor(VisitorKind::Leaf) => pick(&["Watching a leaf blow by", "A leaf is going past"]),
         ActionId::DeepSleep => "Curled up for a snooze",
         ActionId::Wake => "Waking up",
         ActionId::Rest => pick(&["Having a sit", "Thinking about nothing"]),
         ActionId::Stroll(_) => pick(&["Having a wander", "Pottering about", "Taking a stroll"]),
         ActionId::LookOut => {
-            if p.variant < 2 {
+            if p.weather == Weather::Rain && p.variant >= 2 {
+                pick(&["Watching the rain", "Listening to the rain"])
+            } else if p.weather == Weather::Snow && p.variant >= 2 {
+                pick(&["Watching the snow fall", "Watching the snow"])
+            } else if p.variant < 2 {
                 "Spotted something outside"
             } else {
                 pick(&["Looking out of the window", "Watching the clouds"])
@@ -1239,5 +1260,130 @@ mod tests {
             }
         }
         assert!(saw_hop && saw_perform);
+    }
+
+    #[test]
+    fn a_visitor_at_the_window_brings_him_over_at_once_and_the_same_one_is_looked_at_only_once() {
+        let mut rng = seeded(21);
+        let mut b = BrainState::new(11.0);
+        run(&mut b, 12.0, &mut rng, |_, w| w.since_input_ms = 3000.0, |_, _, _| {});
+        let mut started = Vec::new();
+        let mut shown = Vec::new();
+        run(&mut b, 8.0, &mut rng, |_, w| {
+            w.since_input_ms = 3000.0;
+            w.visitor = Some((1, VisitorKind::Bird, 14.0));
+        }, |_, ev, now| {
+            for e in ev {
+                match e {
+                    BrainEvent::PlanStarted(id @ ActionId::WatchVisitor(_)) => started.push((id.clone(), now)),
+                    BrainEvent::ShowThought(i) => shown.push(*i),
+                    _ => {}
+                }
+            }
+        });
+        assert_eq!(started.len(), 1, "{started:?}");
+        assert!(started[0].1 <= 1500.0, "went to look at {} ms", started[0].1);
+        assert!(shown.contains(&ThoughtIcon::Bird), "a bird in his thought: {shown:?}");
+        assert_eq!(b.target_x(), Spot::Window.x());
+        // However long it stays, it isn't taken twice; a new one is.
+        let mut again = 0;
+        run(&mut b, 40.0, &mut rng, |_, w| {
+            w.since_input_ms = 3000.0;
+            w.visitor = Some((1, VisitorKind::Bird, 14.0));
+        }, |_, ev, _| again += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::WatchVisitor(_)))).count());
+        assert_eq!(again, 0);
+        run(&mut b, 3.0, &mut rng, |_, w| {
+            w.since_input_ms = 3000.0;
+            w.visitor = Some((2, VisitorKind::Butterfly, 14.0));
+        }, |_, ev, _| again += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::WatchVisitor(VisitorKind::Butterfly)))).count());
+        assert_eq!(again, 1);
+        assert_eq!(b.words().is_empty(), false);
+    }
+
+    #[test]
+    fn he_does_not_leave_his_desk_for_a_visitor_while_you_are_drawing_hard() {
+        let mut rng = seeded(22);
+        let mut b = BrainState::new(11.0);
+        let drawing = |w: &mut WorldSnapshot| {
+            w.since_input_ms = 0.0;
+            w.since_edit_ms = 300.0;
+            w.stroke_tempo = 4;
+        };
+        // He settles in at his desk first.
+        run(&mut b, 3.0, &mut rng, |_, w| drawing(w), |_, _, _| {});
+        assert_eq!(b.current_id(), Some(&ActionId::DeskCoWork));
+        // Then something lands on the sill, in the middle of a stroke: he stays where he is.
+        let mut watched = 0;
+        run(&mut b, 6.0, &mut rng, |_, w| {
+            drawing(w);
+            w.visitor = Some((1, VisitorKind::Bird, 14.0));
+        }, |_, ev, _| watched += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::WatchVisitor(_)))).count());
+        assert_eq!(watched, 0);
+        assert_eq!(b.current_id(), Some(&ActionId::DeskCoWork));
+    }
+
+    #[test]
+    fn the_sun_on_his_floor_is_a_place_to_nap_and_it_is_where_the_sun_lands() {
+        let d = Drives::for_hour(13.0);
+        let w = WorldSnapshot { sunbeam: Some((0.41, 1.0)), since_input_ms: 30_000.0, ..furnished() };
+        let offers = collect_offers(&w, &d, &p());
+        let sun = offers.iter().find(|o| o.id == ActionId::SunNap).expect("a nap in the sun");
+        assert_eq!((sun.target_x, sun.target_y), (0.41, 0.0));
+        assert_eq!(sun.object, RoomObject::Sunbeam);
+        assert_eq!(sun.id.kind(), Kind::Sleep);
+        // No sun, no offer.
+        assert!(!collect_offers(&furnished(), &d, &p()).iter().any(|o| o.id == ActionId::SunNap));
+        // Sleepier, he fancies it more.
+        let tired = Drives { energy: 0.1, ..d };
+        let fresh = Drives { energy: 0.95, ..d };
+        let u = |dr: &Drives| collect_offers(&w, dr, &p()).iter().find(|o| o.id == ActionId::SunNap).unwrap().utility;
+        assert!(u(&tired) > u(&fresh));
+    }
+
+    #[test]
+    fn left_in_a_sunny_room_he_naps_in_the_sun_now_and_then_and_it_looks_like_a_nap() {
+        let mut rng = seeded(23);
+        let mut b = BrainState::new(13.0);
+        let mut naps = 0;
+        let mut asleep_in_it = false;
+        run(&mut b, 1200.0, &mut rng, |_, w| {
+            w.since_input_ms = 20_000.0;
+            w.hour = 13.0;
+            w.sunbeam = Some((0.41, 1.0));
+        }, |b, ev, _| {
+            naps += ev.iter().filter(|e| matches!(e, BrainEvent::PlanStarted(ActionId::SunNap))).count();
+            if b.current_id() == Some(&ActionId::SunNap) && b.is_sleeping() {
+                asleep_in_it = true;
+                assert_eq!(b.target_x(), 0.41);
+            }
+        });
+        assert!(naps >= 1, "never napped in the sun in twenty minutes");
+        assert!(asleep_in_it);
+    }
+
+    #[test]
+    fn what_he_says_about_the_window_follows_what_is_outside() {
+        let mut rng = seeded(24);
+        let mut b = BrainState::new(11.0);
+        let mut said: BTreeSet<&'static str> = BTreeSet::new();
+        for (wx, want) in [(Weather::Rain, "rain"), (Weather::Snow, "snow")] {
+            let mut found = false;
+            for _ in 0..40 {
+                run(&mut b, 60.0, &mut rng, |_, w| {
+                    w.since_input_ms = 3000.0;
+                    w.weather = wx;
+                }, |b, _, _| {
+                    if b.current_id() == Some(&ActionId::LookOut) {
+                        let t = b.words();
+                        said.insert(t);
+                        found |= t.to_lowercase().contains(want);
+                    }
+                });
+                if found {
+                    break;
+                }
+            }
+            assert!(found, "he never said anything about the {want}: {said:?}");
+        }
     }
 }

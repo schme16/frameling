@@ -112,6 +112,26 @@ pub fn paint(p: &Painter, pal: &Palette, at: Pos2, icon: ThoughtIcon, alpha: f32
             p.circle_filled(c + vec2(1.5, -0.6), 0.9, ink);
             p.add(Shape::line(vec![c + vec2(-5.0, 4.0), c + vec2(-2.0, 2.4), c + vec2(0.0, 3.0)], Stroke::new(1.4, fade(pal.grape))));
         }
+        ThoughtIcon::Butterfly => {
+            for sx in [-1.0, 1.0] {
+                p.circle_filled(c + vec2(sx * 3.4, -2.0), 3.0, fade(Color32::from_rgb(0xf2, 0x8a, 0x2e)));
+                p.circle_filled(c + vec2(sx * 2.6, 2.4), 2.2, fade(Color32::from_rgb(0xd8, 0x5a, 0xa8)));
+            }
+            p.line_segment([c + vec2(0.0, -4.0), c + vec2(0.0, 4.5)], Stroke::new(1.5, ink));
+        }
+        ThoughtIcon::Leaf => {
+            let pts = vec![c + vec2(-5.5, 4.5), c + vec2(-3.0, -2.0), c + vec2(2.0, -5.0), c + vec2(5.5, -4.5), c + vec2(4.0, 0.5), c + vec2(-1.0, 4.0)];
+            poly(p, pts, fade(Color32::from_rgb(0x6f, 0xb0, 0x4e)));
+            p.line_segment([c + vec2(-6.0, 5.2), c + vec2(3.5, -3.5)], Stroke::new(1.0, fade(Color32::from_rgb(0x3f, 0x7a, 0x2e))));
+        }
+        ThoughtIcon::Sun => {
+            let gold = fade(pal.sunny);
+            p.circle_filled(c, 3.8, gold);
+            for i in 0..8 {
+                let a = i as f32 * std::f32::consts::TAU / 8.0;
+                p.line_segment([c + vec2(a.cos(), a.sin()) * 5.6, c + vec2(a.cos(), a.sin()) * 7.0], Stroke::new(1.3, gold));
+            }
+        }
     }
 }
 
@@ -133,7 +153,7 @@ mod tests {
         use crate::app::shell::theme::{Mode, Palette, Themes};
         let themes = Themes::from_json(&serde_json::from_str(crate::app::shell::data::THEMES).unwrap());
         let ctx = egui::Context::default();
-        let all = [ThoughtIcon::Sprite, ThoughtIcon::Colour, ThoughtIcon::Pencil, ThoughtIcon::Moon, ThoughtIcon::Heart, ThoughtIcon::Question, ThoughtIcon::Exclaim, ThoughtIcon::Gift, ThoughtIcon::Bird];
+        let all = [ThoughtIcon::Sprite, ThoughtIcon::Colour, ThoughtIcon::Pencil, ThoughtIcon::Moon, ThoughtIcon::Heart, ThoughtIcon::Question, ThoughtIcon::Exclaim, ThoughtIcon::Gift, ThoughtIcon::Bird, ThoughtIcon::Butterfly, ThoughtIcon::Leaf, ThoughtIcon::Sun];
         for mode in [Mode::Dark, Mode::Light] {
             let pal = Palette::from_theme(themes.pick(mode, ""));
             for icon in all {

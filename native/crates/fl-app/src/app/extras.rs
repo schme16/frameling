@@ -26,7 +26,7 @@ pub fn icons() -> Vec<(&'static str, String)> {
 
 /// The remembered answers only the native app asks.
 pub fn choices() -> Vec<ChoiceDef> {
-    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice(), cowork_choice()]
+    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice(), cowork_choice(), sounds_choice(), weather_choice()]
 }
 
 /// What a press on the dim area beside a dialog does (`ui.backdropClick`, `src/ui/backdropClick.ts`). Closing the question leaves things open.
@@ -50,6 +50,30 @@ fn cowork_choice() -> ChoiceDef {
     let mut d = ChoiceDef::new(crate::app::more6::pet::gifts::COWORK_CHOICE, "Quill at his desk while you draw", "Should Quill draw along with you at his desk while you draw?", vec![join, quiet], "join", "Quill");
     d.silent = Some(true);
     d.help = Some("quill-company".into());
+    d
+}
+
+/// Whether Quill's room makes its soft sounds (a purr, a hop, a nibble, a bounce, a chirp, a rally's chime). A setting, not a question.
+fn sounds_choice() -> ChoiceDef {
+    let mut yes = ChoiceOption::new("yes", "Soft sounds, please");
+    yes.detail = Some("A purr when you stroke him, a pop as he hops, a nibble, a bounce, a chirp. They follow the Sounds switch in Preferences, and stay quiet with Reduce motion on.".into());
+    let mut no = ChoiceOption::new("no", "Keep his room quiet");
+    no.detail = Some("No sounds from his room at all. Everything else in Frameling keeps its sounds.".into());
+    let mut d = ChoiceDef::new(crate::app::more6::pet::gifts::SOUNDS_CHOICE, "Soft sounds from Quill's room", "Should Quill's room make its soft little sounds?", vec![yes, no], "yes", "Quill");
+    d.silent = Some(true);
+    d.help = Some("quill-window".into());
+    d
+}
+
+/// Whether the sky outside Quill's window is the real one. A setting, not a question.
+fn weather_choice() -> ChoiceDef {
+    let mut live = ChoiceOption::new("live", "The real sky");
+    live.detail = Some("The sky follows the time where you are, with its own weather, and now and then a bird, a butterfly or a leaf drops by.".into());
+    let mut clear = ChoiceOption::new("clear", "Always clear");
+    clear.detail = Some("The sky still follows the time of day, but it is always clear and nobody drops by.".into());
+    let mut d = ChoiceDef::new(crate::app::more6::pet::gifts::WEATHER_CHOICE, "The sky outside Quill's window", "Should Quill's window show the real sky and its weather?", vec![live, clear], "live", "Quill");
+    d.silent = Some(true);
+    d.help = Some("quill-window".into());
     d
 }
 
@@ -113,6 +137,33 @@ pub fn add(reg: &Registry) {
         "Turns on or off Quill hopping over to his desk to draw along while you draw. He still has his own day either way.",
         "quill-company",
         &["quill", "desk", "draw along", "company", "keep me company", "leave me", "quiet", "hedgehog", "pet", "distracting", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.lamp",
+        "Quill: switch his desk lamp on or off",
+        "View",
+        "Flips the lamp on Quill's desk. Left alone it comes on by itself once it is dark outside his window.",
+        "quill-window",
+        &["quill", "lamp", "light", "desk", "dark", "night", "cosy", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.weather",
+        "Quill: the real sky or a clear one outside his window",
+        "View",
+        "Switches the weather and visitors outside Quill's window on or off. The sky still follows the time of day either way.",
+        "quill-window",
+        &["quill", "window", "weather", "sky", "rain", "snow", "clouds", "bird", "visitor", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.sounds",
+        "Quill: soft sounds from his room, or a quiet room",
+        "View",
+        "Turns the soft sounds of Quill's room on or off: a purr, a hop, a nibble, a bounce, a chirp and a rally's chime. They also follow the Sounds switch in Preferences.",
+        "quill-window",
+        &["quill", "sound", "sounds", "quiet", "mute", "purr", "chirp", "audio", "noise", "hedgehog", "pet", "mascot"],
         &[],
     ));
     reg.register_command(command(
@@ -271,6 +322,15 @@ pub fn help_topics() -> Vec<HelpTopic> {
             Some("quill-play.png"),
             QUILL_PLAY_HELP,
         ),
+        topic(
+            "quill-window",
+            "Quill's window, the weather and his lamp",
+            "The sky outside his window follows the time where you are, with real weather and now and then a visitor. His desk lamp comes on when it gets dark, and his room has soft sounds.",
+            "Getting around",
+            &["quill", "window", "sky", "weather", "rain", "snow", "clouds", "sun", "sunbeam", "dawn", "sunset", "night", "stars", "moon", "bird", "butterfly", "leaf", "visitor", "lamp", "light", "sound", "sounds", "purr", "chirp", "quiet", "hedgehog", "pet", "mascot"],
+            Some("quill-window.png"),
+            QUILL_WINDOW_HELP,
+        ),
         topic("tablet-buttons", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each one does.", "Settings", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver", "shortcut"], Some("tablet-buttons.png"), TABLET_HELP),
     ]
 }
@@ -341,6 +401,23 @@ Good to know:
 
 See also: [Quill keeps you company](help:quill-company), [Quill](help:quill-pet), [Quill's house window](help:quill-house-window).";
 
+pub const QUILL_WINDOW_HELP: &str = "**Quill's window looks out on the real day.** The sky behind the glass follows the time where you are: a peach dawn, a blue day with clouds drifting by, a golden evening, then a night of stars and a thin moon. The weather comes in three hour stretches, so a rainy morning stays rainy until lunch. It can be clear, cloudy, breezy or rainy, and in winter it can snow. Hover the glass to read what it's doing out there.
+
+**Sunshine.** On a clear day a shaft of sun comes in and lands on his floor. He loves to curl up in it for a nap, and the pool slides along as the sun crosses the sky.
+
+**Visitors.** Every few minutes a bird lands on the sill, a butterfly flutters past, or a leaf blows by. Quill spots it, hops over, points, and a little picture pops up in his cloud. Tap the glass and you startle whatever is there, which makes a pretty ripple, and he says never mind. Nobody comes at night or in the rain.
+
+**The lamp.** The lamp on his desk comes on by itself once it's dark outside, and warms the room. Press it to switch it off or on yourself, or use **Quill: switch his desk lamp on or off**.
+
+**Soft sounds.** His room makes small sounds: a purr when you stroke him, a pop as he hops, a nibble when he eats, a tok when a toy bounces, a chirp when he spots a visitor, and a chime that climbs a note for each hit while the two of you keep a ball going. They follow **Sounds** and **Volume** in **Preferences > General**, and stay quiet with **Reduce motion** on.
+
+Good to know:
+- **Quill: soft sounds from his room, or a quiet room** switches only his sounds off. **Quill: the real sky or a clear one outside his window** keeps the time of day but turns off the weather and visitors. Both are also in **Preferences > Behaviour**.
+- With **Reduce motion** on the sky stands still: no rain falling, no twinkling stars, nobody dropping by, and no sounds.
+- It only moves while his room is on screen and Frameling is in front, and never while the animation plays.
+
+See also: [Quill keeps you company](help:quill-company), [Playing with Quill](help:quill-play), [Quill](help:quill-pet).";
+
 pub const QUILL_COMPANY_HELP: &str = "**Quill has a day of his own, and he keeps you company while you draw.** When you start drawing he hops over to his desk and draws along with you, a little pencil going when your pen is. Stop for a bit and he has a stretch and wanders off. Start again and he's back.
 
 **What he gets up to.** Left to himself he does what he fancies: a nap on his cushion, a look out of the window, a snack from his bowl, a go with your sprite on his floor, a good look at the drawings on his wall. When he sets off for something a small cloud pops up over his head with a picture of what he has in mind, like a pencil, a moon, a heart or a question mark. He never does the same thing twice running, he's livelier in the mornings and cosier at night, and something new in his room catches his eye first.
@@ -409,8 +486,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1 + 2, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 11, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1 + 5, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk, his play, and his sounds, sky and lamp");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 12, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {
@@ -421,7 +498,7 @@ mod tests {
     #[test]
     fn every_command_points_at_a_help_topic_that_exists_and_has_words_for_it() {
         let reg = registry();
-        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick", "quillPet.coWork"] {
+        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick", "quillPet.coWork", "quillPet.sounds", "quillPet.weather", "quillPet.lamp"] {
             let c = reg.get_command(id).unwrap_or_else(|| panic!("{id}"));
             let topic = c.help.clone().unwrap_or_else(|| panic!("{id} has no help"));
             let t = reg.get_help(&topic).unwrap_or_else(|| panic!("{id}: no topic {topic}"));
@@ -448,7 +525,7 @@ mod tests {
                 assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{}", t.id);
             }
         }
-        for c in registry().all_commands().iter().filter(|c| c.id.starts_with("timers.") || c.id == "tools.jumble" || c.id == "tablet.learn" || c.id == "view.panel.timers" || c.id == "quillPet.trick" || c.id == "quillPet.coWork") {
+        for c in registry().all_commands().iter().filter(|c| c.id.starts_with("timers.") || c.id == "tools.jumble" || c.id == "tablet.learn" || c.id == "view.panel.timers" || c.id.starts_with("quillPet.")) {
             for text in [Some(c.label.as_str()), c.description.as_deref()].into_iter().flatten() {
                 assert!(!text.contains('\u{2014}'), "{}", c.id);
             }

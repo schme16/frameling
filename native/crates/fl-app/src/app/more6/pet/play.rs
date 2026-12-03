@@ -25,6 +25,8 @@ pub const PET_EVERY_PX: f32 = 140.0;
 pub const TICKLE_PX: f32 = 40.0;
 /// How long after the last rub he still counts as being rubbed, in seconds.
 const RUBBING_S: f32 = 0.45;
+/// A toy has to hit the floor at least this hard (pixels a second) to be heard.
+pub const BOUNCE_HEARD: f32 = 150.0;
 
 // ---------------------------------------------------------------- rubbing
 
@@ -218,6 +220,8 @@ pub enum SimEvent {
     RallyEnded { count: u32 },
     /// He is done going after the toy.
     ChaseOver,
+    /// A toy hit the floor, this hard (pixels a second): for the sound of it.
+    ToyBounce { speed: f32 },
 }
 
 /// What a step is told.
@@ -539,8 +543,17 @@ impl RoomSim {
         if self.play.as_ref().is_some_and(|(_, ttl)| *ttl <= 0.0) {
             self.play = None;
         }
+        let mut hardest = 0.0f32;
         for t in &mut self.toys {
             t.step(dt, &b);
+            // A treat is eaten, not bounced; its sound is the crunch.
+            if t.kind != ToyKind::Treat {
+                hardest = hardest.max(t.impact);
+            }
+            t.impact = 0.0;
+        }
+        if hardest > BOUNCE_HEARD {
+            ev.push(SimEvent::ToyBounce { speed: hardest });
         }
         self.rally_rests(dt, &mut ev);
         // Where he goes: after the treat, after the toy, or where his mind has him.
