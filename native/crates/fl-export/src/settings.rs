@@ -25,7 +25,7 @@ pub struct FormatInfo {
     /// Has a loop setting of its own.
     pub loops: bool,
     pub video: bool,
-    /// Made by this build. The others are greyed with `later`.
+    /// Made by this build. Any other says `later` when it is picked.
     pub live: bool,
     /// What it says on a card that is greyed.
     pub later: &'static str,
@@ -36,7 +36,7 @@ pub struct FormatInfo {
 }
 
 const fn f(id: &'static str, title: &'static str, tag: &'static str, good_for: &'static str, icon: &'static str, ext: &'static str, animated: bool, alpha: bool) -> FormatInfo {
-    FormatInfo { id, title, tag, good_for, icon, ext, animated, alpha, popular: None, baked: false, stills: false, loops: false, video: false, live: false, later: "Comes in a later version of the new Frameling.", name_suffix: None, no_alpha_why: "" }
+    FormatInfo { id, title, tag, good_for, icon, ext, animated, alpha, popular: None, baked: false, stills: false, loops: false, video: false, live: false, later: "Frameling can't make this one.", name_suffix: None, no_alpha_why: "" }
 }
 
 /// Every format today's dialog lists, in its order. The ones with `live` set are made by this build.

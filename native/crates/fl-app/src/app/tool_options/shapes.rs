@@ -182,11 +182,7 @@ impl super::ToolOptionsPanel {
     }
 
     /// The paint bucket: how big a gap in the lines still counts as closed, and where the paint goes.
-    pub(super) fn bucket(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, pixel: bool) {
-        if pixel {
-            controls::tip(ui, s, "This layer is a pixel layer. The bucket for pixels, with its colour match, comes to the native app with the pixel work.");
-            return;
-        }
+    pub(super) fn bucket(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         let o = self.state.borrow().fill;
         self.merge_switch(ui, cx, s);
         let names: Vec<&str> = GAPS.iter().map(|g| g.1).collect();

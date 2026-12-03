@@ -59,7 +59,7 @@ use fl_doc::keys::{self, KeyEvent, Overrides};
 use fl_doc::registry::{Command, Registry};
 
 #[allow(unused_imports)]
-pub use commands::{Action, Builtin, CommandTable, Env, Handler, NOT_YET};
+pub use commands::{Action, Builtin, CommandTable, Env, Handler, NO_HANDLER};
 use icons::Icons;
 use keyboard::{KeyCx, Keymap};
 use menus::{MenuData, MenuItem, ResolveCtx};
@@ -270,7 +270,7 @@ impl Shell {
     /// What would turn a greyed command on, or that the native app doesn't do it yet.
     pub fn why_not(&self, c: &Command) -> Option<String> {
         match self.commands.get(&c.id) {
-            None => Some(NOT_YET.to_string()),
+            None => Some(NO_HANDLER.to_string()),
             Some(Action::Handler(h)) => {
                 if !self.env.animated && self.menu_data.animation_kind(c) == menus::AnimationKind::Needs {
                     return Some(ADD_ANIMATION_FIRST.to_string());
@@ -356,7 +356,7 @@ impl Shell {
 
     fn explain(&mut self, c: &Command) {
         let why = self.why_not(c).unwrap_or_default();
-        let msg = if why == NOT_YET { format!("\"{}\" is not in the native app yet.", c.label) } else if why.is_empty() { format!("\"{}\" can't be used right now.", c.label) } else { format!("\"{}\" is greyed out. {}", c.label, why) };
+        let msg = if why == NO_HANDLER || why.is_empty() { format!("\"{}\" can't be used right now.", c.label) } else { format!("\"{}\" is greyed out. {}", c.label, why) };
         self.say(msg);
     }
 

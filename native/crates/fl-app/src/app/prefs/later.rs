@@ -1,6 +1,6 @@
-//! The pages whose parts are not in the native app yet. Each still lists every row it has in Electron, with its words, greyed, and says
-//! plainly what it waits for, so nobody wonders whether a setting went missing. Today that is only the Streaming page, and only before
-//! the streaming parts are running; every other page is real.
+//! The Streaming page when the streaming parts did not start (a picture of the window, a test). It still lists every row it has in
+//! Electron, with its words, greyed, so nobody wonders whether a setting went missing. In the running app the page is real
+//! (`app/stream/prefs.rs`) and every other page is real too.
 
 use fl_doc::choices::{ChoiceDef, Choices};
 
@@ -10,23 +10,10 @@ use super::page::PageCx;
 use super::pages::Page;
 use super::widgets::{Btn, Control};
 
-/// What a page waits for, in a few friendly words.
-pub fn waits_for(p: Page) -> &'static str {
-    match p {
-        Page::Pen => "pen input",
-        Page::Menus => "menu editing",
-        Page::Plugins => "the plugin engine",
-        Page::Features => "the features themselves",
-        Page::Streaming => "the streaming tools",
-        Page::Performance => "the performance tools",
-        Page::Diagnostics => "reports and the pen check",
-        _ => "its feature",
-    }
-}
-
-/// The short note on every greyed row.
-fn note(p: Page) -> String {
-    format!("Arrives with {}.", waits_for(p))
+/// The short note on every greyed row: the page is only shown this way when the streaming parts did not start (a picture of the
+/// window, a test), never in the running app.
+fn note() -> &'static str {
+    "Off while the streaming tools are not running."
 }
 
 /// A page's heading words (`h3`).
@@ -46,18 +33,18 @@ pub fn show(pc: &mut PageCx, page: Page, defs: &[std::rc::Rc<ChoiceDef>], choice
     let was = pc.show_words;
     pc.show_words = true;
     pc.title(heading(page));
-    pc.intro(&format!("This page comes with {}. Everything it will hold is here, greyed, so you can see what is on the way.", waits_for(page)));
-    let n = note(page);
+    pc.intro("The streaming tools are not running, so this page is greyed. Everything it holds is here.");
+    let n = note();
     // Features first (the Features and Streaming pages list them), then the fixed rows.
     for f in tables().features.iter().filter(|f| (f.streaming && page == Page::Streaming) || (!f.streaming && page == Page::Features)) {
-        pc.row(&format!("feature.{}", f.id), &f.name, Some(&f.about), Some(Control::Switch { on: !f.streaming }), Some(&n));
+        pc.row(&format!("feature.{}", f.id), &f.name, Some(&f.about), Some(Control::Switch { on: !f.streaming }), Some(n));
     }
     for r in tables().setting_rows.iter().filter(|r| r.page == page && r.kind == Kind::Setting) {
         let ctl = match r.label.as_str() {
             l if l.starts_with("Put ") || l.starts_with("Back to") || l.starts_with("Install") || l.starts_with("Make a") || l.starts_with("Save my") || l.starts_with("Share") || l.starts_with("Try your") || l.starts_with("Check my") || l.starts_with("Telling") || l.starts_with("What the remote") => Some(Control::Buttons(vec![Btn::new("Open").small()])),
             _ => Some(Control::Switch { on: false }),
         };
-        pc.row(&r.id, &r.label, r.hint.as_deref(), ctl, Some(&n));
+        pc.row(&r.id, &r.label, r.hint.as_deref(), ctl, Some(n));
     }
     if page == Page::Streaming {
         let list: Vec<&ChoiceDef> = defs.iter().map(|d| d.as_ref()).filter(|c| behaviour::on_streaming(c)).collect();

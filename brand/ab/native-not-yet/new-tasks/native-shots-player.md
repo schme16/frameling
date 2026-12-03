@@ -1,0 +1,6 @@
+Play all artboards in order, as a film, in the native app
+In the Artboards panel, "Play all" says "Play all in order isn't in the native app yet. Export the artboards in order as one film instead." (`app/boards/panel.rs`, `Act::PlayAll`), and the palette command `artboards.playAll` does the same. Electron opens a shots player (`src/artboards/player.ts`): every artboard plays one after another, like the shots of a film, each at its own speed and size.
+
+Build a player window (a floating egui window, like the Preview window's pop-out): play, pause, step between shots, a scrubber across all shots, the artboard's name as it plays, Escape to close. Frames come from the same render the Preview uses, so effects and the camera look right. Each artboard keeps its own frames per second (the "Give every artboard this speed" command already handles mixed rates); a shot with a different size is fitted into the window.
+Tests for the schedule (which artboard and frame is showing at time t, from the list order) as a pure function. Help topic `artboards-shots` gets a clip. Take its row off `ALLOWED` in `native/crates/fl-app/tests/not_yet.rs` and make `Act::PlayAll` open the window.
+Cost: half a day.

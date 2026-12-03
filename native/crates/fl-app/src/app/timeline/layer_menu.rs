@@ -1,14 +1,13 @@
 //! The menus on the layer column: a layer's (the "..." button and a right-click), a pair's and one half of a pair's, and a folder's
 //! (`layerMenu`, `pairMenu`, `halfMenu` in `Layers.tsx`, `FolderBody` and `lookMenu` in `effects/TimelineBits.tsx`). Built from the document
-//! as it is when the menu opens; each item says what it does when picked. Things the native app has not got yet (the effects panel,
-//! moving a picture) show greyed with the reason.
+//! as it is when the menu opens; each item says what it does when picked.
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use fl_doc::jv::{f, has, list, s, s_or_empty};
 use fl_doc::settle::pairs::pair_of;
-use fl_doc::store::Store;
+use fl_doc::store::{Store, UiPatch};
 use fl_doc::tl::effects_edit::Node;
 use serde_json::Value;
 
@@ -26,9 +25,6 @@ pub enum SideAct {
 
 /// Where menu items leave a [`SideAct`] for the panel.
 pub type Acts = Rc<RefCell<Vec<SideAct>>>;
-
-/// The reason an item has nothing to do yet.
-pub const NOT_YET: &str = "Not in the native app yet";
 
 fn say_kind(l: &Value) -> String {
     match s(l, "kind") {
@@ -127,11 +123,11 @@ fn opacity_slider(l: &Value) -> Entry {
     })
 }
 
-/// The look entries for a layer's menu (`lookMenu`): clipping, masks and folders. Effects and blend are another part.
+/// The look entries for a layer's menu (`lookMenu`): effects and blend, clipping, masks and folders.
 fn look_items(doc: &Value, l: &Value) -> Vec<Entry> {
     let id = s_or_empty(l, "id").to_string();
     let is_mask = has(l, "mask");
-    let mut out = vec![Entry::Sep, Entry::Item(Item::new("Effects and blend...", |_, _| {}).disabled(NOT_YET))];
+    let mut out = vec![Entry::Sep, Entry::Item(Item::new("Effects and blend...", |_, hub| hub.show_panel("effects")))];
     out.push(Entry::Item(Item::command("Clip to the layer below", "layers.clipToBelow", None).checked(has(l, "clipToBelow"))));
     if is_mask {
         let on = has(l, "visible");
@@ -167,7 +163,7 @@ pub fn layer_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
     let locked = has(l, "locked");
     out.push(Entry::Item(run_say(if locked { "Unlock layer" } else { "Lock layer (protect it from changes)" }, move |o| o.set_layer_locked(&b, !locked))));
     if l.get("picture").is_some_and(|p| !p.is_null()) {
-        out.push(Entry::Item(Item::new("Move, size and turn the picture", |_, _| {}).disabled(NOT_YET)));
+        out.push(Entry::Item(Item::command("Move, size and turn the picture", "reference.place", None)));
     }
     let reference = has(l, "reference");
     out.push(Entry::Item(run_say(if reference { "Export this layer again" } else { "Reference layer (leave out of exports)" }, move |o| o.set_layer_reference(&c, !reference))));
@@ -309,11 +305,12 @@ pub fn pair_menu(doc: &Value, layer_id: &str, acts: &Acts) -> Vec<Entry> {
 }
 
 /// A folder's menu.
-pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, acts: &Acts) -> Vec<Entry> {
+pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, first_layer: Option<&str>, acts: &Acts) -> Vec<Entry> {
     let id = s_or_empty(folder, "id").to_string();
     let (a, b) = (id.clone(), id.clone());
     let (acts1, acts2) = (acts.clone(), acts.clone());
     let has_parent = !s_or_empty(folder, "parent").is_empty();
+    let first = first_layer.map(str::to_string);
     let (c, d, e) = (id.clone(), id.clone(), id.clone());
     let nest = Item::new("Put in the folder next to it", move |store: &mut Store, hub: &Rc<Hub>| {
         if !hub.run(store, |ops| ops.nest_node(&Node::Folder(c.clone()))) {
@@ -329,7 +326,12 @@ pub fn folder_menu(folder: &Value, n: usize, collapsed: bool, acts: &Acts) -> Ve
     vec![
         Entry::Heading(format!("{} (folder, {n} layer{})", s_or_empty(folder, "name"), if n == 1 { "" } else { "s" })),
         Entry::Item(Item::new("Rename", move |_, _| acts1.borrow_mut().push(SideAct::RenameFolder(a.clone()))).hint("F2")),
-        Entry::Item(Item::new("See-through, blend and effects...", |_, _| {}).disabled(NOT_YET)),
+        Entry::Item(Item::new("See-through, blend and effects...", move |store: &mut Store, hub: &Rc<Hub>| {
+            if let Some(id) = &first {
+                store.set_ui(UiPatch { active_layer_id: Some(Some(id.clone())), ..Default::default() });
+            }
+            hub.show_panel("effects");
+        })),
         Entry::Item(Item::new(if collapsed { "Unfold" } else { "Fold (hide its layers here)" }, move |_, _| acts2.borrow_mut().push(SideAct::ToggleFolder(b.clone())))),
         Entry::Sep,
         Entry::Item(nest),

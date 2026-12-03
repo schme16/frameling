@@ -26,6 +26,8 @@ pub enum RailAct {
     PutBack,
     DockBack(Zone),
     Style,
+    /// Opens or closes the Change the tools panel.
+    Builder,
     Lock(bool),
     /// A line that is there to say something.
     Nothing,
@@ -110,7 +112,7 @@ impl Dock {
         let home = crate::app::dock::model::tools_home(l);
         let mut rest = vec![if l.tools.place == ToolsPlace::Float { item(format!("Dock them back on {}", WHERE.iter().find(|w| w.0 == home).map_or("the left", |w| w.1)), RailAct::DockBack(home)) } else { note("To move them, drag the grip", "") }];
         rest.push(Entry::Sep);
-        rest.push(note("Change the tools...", "The panel that changes the tools is not in the native app yet."));
+        rest.push(item("Change the tools...", RailAct::Builder));
         rest.push(off("Reset tools to defaults", RailAct::PutBack, !env_changed));
         let mut items = vec![Entry::Heading("Tools".into()), item(format!("{} the tools", if locked { "Unlock" } else { "Lock" }), RailAct::Lock(!locked)), Entry::Sep];
         items.extend(if locked { when_locked(true, rest) } else { rest });
@@ -198,6 +200,7 @@ impl Dock {
                 shell.prefs.tool_rail = if shell.prefs.tool_rail == ToolRail::Two { ToolRail::Stacked } else { ToolRail::Two };
                 shell.prefs_changed();
             }
+            RailAct::Builder => self.toggle_builder(),
             RailAct::Lock(on) => self.model.borrow_mut().set_lock(LockKind::Tools, on),
             RailAct::Nothing => {}
         }

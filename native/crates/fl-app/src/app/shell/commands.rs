@@ -1,6 +1,6 @@
 //! The command handler table. The registry says what commands exist (all of today's, as data); this table says which of them
 //! the native app can do yet, and how. Later waves register theirs here (`shell.commands.register("edit.undo", ...)`), and
-//! until one does, its command still shows in the palette and the menus, greyed, with a note saying so.
+//! a command with none shows greyed, with a note saying so.
 //!
 //! A handler is plain closures with no arguments, as a registry command's `run` is: whoever registers one keeps hold of what it
 //! needs (`Rc<RefCell<..>>` for the canvas, say). They run between frames, never while the screen is being drawn, so a handler
@@ -9,8 +9,9 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// What a greyed-out command with no handler says where its description would be.
-pub const NOT_YET: &str = "Not in the native app yet";
+/// What a greyed-out command with no handler says. Every command of the registry has one, so this is only for a command that is
+/// taken away while the app runs (a plugin's, once the plugin is stopped).
+pub const NO_HANDLER: &str = "This can't be used right now";
 
 #[derive(Clone)]
 pub struct Handler {

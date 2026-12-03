@@ -170,9 +170,7 @@ impl Drawer<'_> {
 /// What the renderer could not draw yet, in plain words for the person who exported.
 pub fn plain_note(unsupported: &str) -> String {
     match unsupported {
-        "rig" => "Bones aren't in the new Frameling yet, so a layer that follows a bone is drawn where it rests.".to_string(),
         "blend modes, effects, clipping or masks inside a symbol" => "Blend modes, masks and effects inside a symbol are left out for now.".to_string(),
-        "bent (mesh) drawings" => "Drawings bent by bones are left out for now.".to_string(),
         other => format!("{} {} left out for now.", capitalise(other), if other.ends_with('s') { "are" } else { "is" }),
     }
 }
@@ -304,7 +302,7 @@ pub fn run_export(ctx: &RunCtx) -> Result<Made, Stop> {
             return Ok(Made { output: Output::File { name: format!("{}.svg", plan.name), bytes: out.svg.into_bytes() }, notes: out.notes });
         }
         "png" | "pngseq" | "gif" | "apng" | "sheet" | "jpeg" | "webp" | "contact" | "icons" | "favicon" | "stickers" | "mp4" | "webm" | "prores" => {}
-        other => return Err(Stop::Problem(format!("{} is not made by this version yet.", format_info(other).title))),
+        other => return Err(Stop::Problem(format!("Frameling can't make {} here.", format_info(other).title))),
     }
     let drawer = Drawer {
         doc: export_doc(ctx.doc, back),
@@ -687,7 +685,7 @@ fn make(ctx: &RunCtx, plan: &Plan, frames: &[usize], drawer: &Drawer, back: Back
             }
             Ok(Output::File { name: format!("{}.zip", plan.name), bytes })
         }
-        _ => Err(Stop::Problem("That kind of export is not made by this version yet.".into())),
+        _ => Err(Stop::Problem("Frameling can't make that kind of export.".into())),
     }
 }
 
@@ -733,7 +731,6 @@ mod tests {
 
     #[test]
     fn what_could_not_be_drawn_is_said_plainly() {
-        assert!(plain_note("rig").starts_with("Bones aren't in the new Frameling yet"));
         assert_eq!(plain_note("text shapes"), "Text shapes are left out for now.");
         assert_eq!(plain_note("particle"), "Particle is left out for now.");
     }

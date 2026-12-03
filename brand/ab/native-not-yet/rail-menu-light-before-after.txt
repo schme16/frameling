@@ -1,0 +1,1 @@
+Right-click the tool strip: Change the tools... was greyed, and now opens the panel. (light theme)
