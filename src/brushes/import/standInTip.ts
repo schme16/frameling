@@ -295,13 +295,13 @@ export function standInTip(name: string, onSoftPaper = false): StandInTip | null
   if (/brick/i.test(name)) return make('brick', brick);
   if (/ink-?2/i.test(name)) return make('ink2', ink2);
   // Mess: finer hairs in a rounder fan, a good many left out, so Circle Paint Brush and Gouache Wet read as a dragged tuft.
-  if (/^brush-preset-mess/i.test(name)) return make('mess', () => bristles(411, 'a tuft of fine bristles', 2, 0, 0.6, 0.55, 112, 0.35));
+  if (/^brush-preset-mess/i.test(name)) return make('mess', () => bristles(411, 'a tuft of fine bristles', 2, 0, 0.9, 0.55, 160, 0.35));
   if (/chinese-?ink/i.test(name)) return make('chinese', chineseInk);
   if (/paint-?dab-?2/i.test(name)) return make('dab2', paintDab);
   if (/acrylic-?dab-?6/i.test(name)) return make('sponge', sponge);
   if (/flat-?marker/i.test(name)) return make('marker', () => bristles(421, 'a marker with fine streaks', 3, 0, 0.5, 0.02, 64, 0.3));
   // Oval: a hard edge, a little torn under a soft paper (Gouache Flat); the line art pens that name it are clean, so they keep the plain round.
   if (/^brush-preset-oval/i.test(name)) return onSoftPaper ? make('oval', () => roughRound()) : null;
-  if (/flat-?brush-?2/i.test(name)) return make('flat2', () => bristles(401, 'a flat brush of bristles with a few bare lines', 4, 0.07, 0.55, 0.1));
+  if (/flat-?brush-?2/i.test(name)) return make('flat2', () => bristles(401, 'a flat brush of bristles with a few bare lines', 4, 0.07, 0.9, 0.1, 140));
   return null;
 }

@@ -315,7 +315,7 @@ pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
     }
     // Mess: finer hairs in a rounder fan, so Circle Paint Brush and Gouache Wet read as a dragged tuft.
     if n.starts_with("brush-preset-mess") {
-        return Some(bristles(411, "a tuft of fine bristles", 2.0, 0.0, 0.6, 0.55, 112, 0.35));
+        return Some(bristles(411, "a tuft of fine bristles", 2.0, 0.0, 0.9, 0.55, 160, 0.35));
     }
     if n.contains("chinese-ink") || n.contains("chineseink") {
         return Some(chinese_ink());
@@ -334,7 +334,7 @@ pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
         return if on_soft_paper { Some(rough_round()) } else { None };
     }
     if n.contains("flat-brush-2") || n.contains("flat-brush2") || n.contains("flatbrush2") {
-        return Some(bristles(401, "a flat brush of bristles with a few bare lines", 4.0, 0.07, 0.55, 0.1, 64, 0.45));
+        return Some(bristles(401, "a flat brush of bristles with a few bare lines", 4.0, 0.07, 0.9, 0.1, 140, 0.45));
     }
     None
 }

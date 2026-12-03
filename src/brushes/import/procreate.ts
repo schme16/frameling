@@ -135,6 +135,15 @@ const TAPER_FADE_POWER = 2.5;
 /** The power the pen's opacity controls (pressure, speed, tilt) are raised to: a light touch is lighter than a straight line says (Procreate's `pow(scaled, 2.5)`; 2 reads closer here, where dabs add up instead of the strongest one holding). */
 const OPACITY_POWER = 2;
 /**
+ * The same for a pen control that lifts the opacity ceiling instead of the flow. Procreate's own pictures of 26 pens with the pressure fully
+ * on opacity (flowers, patterns, paint brushes) are about half strength at the ends of the stroke, which a straight line gives and a square
+ * (0.16 at the same place) does not.
+ */
+const CEILING_POWER = 1;
+/** Between these spacings (a share of the tip) a tip is stamped so densely that the pen's transfer control is a ceiling, not a flow (see its use). A spacing of 0 means none was set. */
+const DENSE_SPACING_MIN = 0.0012;
+const DENSE_SPACING_MAX = 0.01;
+/**
  * Procreate's pressure on size is steeper than a straight line: a plain diagonal in the file draws about a quarter too wide
  * at the shoulders of the preview stroke (the 6B Pencil, Velvet int). A power curve of this stands in for it.
  */
@@ -201,6 +210,8 @@ const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre
   // come before the general words below. Charcoal is the 6B Pencil's paper, Splatters the Dry Inks', Pastel Paper the
   // Background brush's.
   { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.15, scale: 0.25, grit: true, share: 0.7, what: 'a gritty paper drawn to look like charcoal paper', fine: true },
+  // Grunge is the paper under Dry Brush Flat Paint Messy, whose edge is ragged all round in Procreate's picture while its middle is solid: the charcoal recipe does that.
+  { words: /grunge/i, paper: 'fine', make: charcoalPaper, hold: 0.15, scale: 0.25, grit: true, share: 0.7, what: 'a rough gritty paper', fine: true },
   { words: /splatter/i, paper: 'fine', crisp: true, make: splatterPaper, hold: 0.05, grit: true, share: 0.98, what: 'a speckled paper' },
   { words: /pastel/i, paper: 'laid', make: pastelPaper, fibre: true, grit: false, share: 1, what: 'a fine toothed paper drawn to look like pastel paper' },
   // Canvas, drawn with threads 8 pixels apart and blown up a quarter: in Procreate's picture of Simple Oil Blender (the one
@@ -211,6 +222,9 @@ const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre
   // the 6B Pencil: 97% covered in the middle with pin holes through it, ragged and speckled at the edge and the ends.
   // So it keeps Frameling's own way with paper (see `grainCut`), and holds the whole stroke back only a little.
   { words: /charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter/i, paper: 'fine', grit: true, share: 0.75, what: 'a gritty paper' },
+  // Dry Acrylic Wash is the paper under Messy Flat Oil, whose line is solid black with a few bare streaks in Procreate's picture (ragged ends, no mottle),
+  // so the soft paper that the word 'wash' would give it holds back only a quarter of its paint.
+  { words: /dry-?acrylic/i, paper: 'laid', fibre: true, grit: false, share: 0.25, what: 'a dry paper that barely holds the paint back' },
   // A soft paper (pastel, watercolour, cotton) is drawn here, with fibres and a tooth (see standInPaper.ts), because
   // none of Frameling's tidy papers looks like one: the laid paper that stood in at first is a ruled grid, and
   // Procreate's own picture of Shenbot's Background brush (Pastel Paper) is wavy fibres lying across the stroke.
@@ -901,7 +915,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       // A tip stamped many times at each step (Lineart: 16) builds a light touch up to solid in a few steps, so Procreate's
       // picture shows no pressure fade at the ends of the line: the pressure on opacity does nothing there.
       const builtUp = tg.to === 'opacity' && src.from === 'pressure' && count >= MANY_STAMPS;
-      const amount = (tg.to === 'opacity' && !opacityRoom) || builtUp ? 0 : Math.abs(v);
+      // Speed on opacity (the Dry Brush family, 0.44) greys the middle of the line here, where Procreate's picture of every one of them is solid to
+      // the middle: the speed its preview is drawn at is slow for the setting. Under a gritty paper (flow) it stays: the 6B Pencil's holds.
+      const slowPreview = tg.to === 'opacity' && src.from === 'speed' && fade === 'opacity';
+      const amount = (tg.to === 'opacity' && !opacityRoom) || builtUp || slowPreview ? 0 : Math.abs(v);
       if (amount < 0.02) continue;
       // Under a speckled second brush the speckles are what lets the line through, and a pen that presses lightly lays fewer of them, not
       // paler ones: Procreate's picture of Dappled Metal is black speckles to its ends, where this had them fade to grey.
@@ -915,7 +932,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       const curve = cleanCurve(s.curve(`${key}Curve`));
       if (curve) route.curve = curve;
       else if (src.from === 'pressure' && tg.to === 'size') route.curve = powerCurve(PRESSURE_SIZE_POWER);
-      if (tg.to === 'opacity') route.power = OPACITY_POWER;
+      if (tg.to === 'opacity') {
+        const power = route.to === 'flow' ? OPACITY_POWER : CEILING_POWER;
+        if (power > 1) route.power = power;
+      }
       if (routes.length >= MAX_ROUTES) {
         dropped.push(`Its ${src.what} control of ${tg.what}: Frameling holds at most ${MAX_ROUTES} pen controls.`);
         continue;
@@ -944,7 +964,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   } else if (Math.abs(pressure2) >= 0.02) {
     if (routes.length >= MAX_ROUTES) dropped.push(`Its second pressure control (flow): Frameling holds at most ${MAX_ROUTES} pen controls.`);
     else {
-      routes.push({ from: 'pressure', to: 'flow', amount: Math.min(1, Math.abs(pressure2)), invert: pressure2 < 0 });
+      // A tip stamped hundreds of times along its own width builds any flow up to solid, so Procreate's pictures of Streaky Marker, Pattern
+      // Stippler and Gouache Dry Brush Flat (all between 0.12% and 1% spacing) show the pressure as strength along the line: a ceiling there.
+      const dense = pressure2 > 0 && s.num('plotSpacing', 0) > DENSE_SPACING_MIN && s.num('plotSpacing', 0) < DENSE_SPACING_MAX;
+      routes.push({ from: 'pressure', to: dense ? 'opacity' : 'flow', amount: Math.min(1, Math.abs(pressure2)), invert: pressure2 < 0, ...(dense ? { power: OPACITY_POWER } : {}) });
       used.push('pressure on flow');
     }
   }
@@ -1060,6 +1083,8 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
         scale: stand.scale ?? 1,
         ...(stand.scale ? { smooth: true } : {}),
         ...(stand.fine ? { fine: true } : {}),
+        // A blend of the paint with the paper (Color burn, Hard mix) is what keeps Procreate's dry brushes solid between their streaks.
+        ...((stand.make || stand.fibre) && s.num('grainBlendMode', 1) > 1 && s.num('grainBlendMode', 1) < 27 ? { rise: Math.round(s.num('grainBlendMode', 1)) } : {}),
         moving: s.num('textureMovement', 1) < 0.5,
         ...(stand.thin ?? !stand.grit ? { thin: true } : { hold: stand.hold ?? GRIT_HOLD }),
       };
