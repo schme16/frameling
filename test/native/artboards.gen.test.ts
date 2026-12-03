@@ -158,6 +158,24 @@ function scenes(): Scene[] {
     { do: 'go', id: '#0' }, { do: 'size', id: '#1', w: 64, h: 64, label: 'Make it small' }, { do: 'reset', id: '#1' }, { do: 'size', id: '#0', w: 50, h: 50, label: 'Not a variation' }, { do: 'size', id: 'nope', w: 50, h: 50, label: 'No such board' },
   ]);
 
+  // The original has a camera of its own with keys that pan, zoom and turn: a variation at another size zooms each key.
+  const withCamera = (id: string) => {
+    const doc = three(id) as unknown as { layers: unknown[]; drawings: Record<string, unknown> };
+    doc.layers.push({ id: 'L-cam', name: 'Camera', kind: 'camera', visible: true, locked: false, opacity: 1, cels: [
+      { id: 'cc1', start: 0, length: 2, drawingId: 'cam-a' }, { id: 'cc2', start: 2, length: 2, drawingId: 'cam-b' }, { id: 'cc3', start: 4, length: 1, drawingId: 'cam-a' },
+    ] });
+    doc.drawings['cam-a'] = { id: 'cam-a', kind: 'camera', view: { x: 200, y: 150, zoom: 1, rotation: 0 } };
+    doc.drawings['cam-b'] = { id: 'cam-b', kind: 'camera', view: { x: 150.5, y: 100, zoom: 2.25, rotation: 15 } };
+    return doc as unknown as Doc;
+  };
+  add('variation-sizes-camera', withCamera('d-vcam'), [
+    { do: 'variation', id: '#0' }, { do: 'size', id: '#1', w: 120, h: 120, label: 'Make it square' }, { do: 'size', id: '#1', w: 120, h: 120, frame: 'bars', label: 'Frame the original' },
+    { do: 'size', id: '#1', w: 200, h: 90, frame: 'bars', label: 'Make it wide' }, { do: 'undo' }, { do: 'redo' }, { do: 'size', id: '#1', w: 400, h: 300, label: 'Back to the original size' },
+    { do: 'size', id: '#1', w: 90, h: 160, label: 'Make it tall' }, { do: 'go', id: '#1' }, { do: 'size', id: '#1', w: 64, h: 64, label: 'Make it small (open)' },
+    { do: 'size', id: '#1', w: 300, h: 300, frame: 'bars', label: 'Square (open)' }, { do: 'go', id: '#0' }, { do: 'size', id: '#1', w: 400, h: 300, label: 'Back to the original size' }, { do: 'reset', id: '#1' },
+    { do: 'size', id: '#1', w: 90, h: 160, label: 'Make it tall again' }, { do: 'undo' }, { do: 'undo' },
+  ]);
+
   // The clip flow, on a document with three clips.
   const clipsDoc = (id: string) => {
     const d = content('f', { layers: ['Lines'], length: 30 });

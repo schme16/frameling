@@ -642,7 +642,7 @@ impl ArtboardsPanel {
                 }
                 Act::FitAll => b.ask(Ask::FitAll),
                 Act::LineUp => b.with(|o| o.arrange_all(0)),
-                Act::PlayAll => b.say("Play all in order isn't in the native app yet. Export the artboards in order as one film instead."),
+                Act::PlayAll => b.ask(Ask::Run("artboards.playAll")),
                 Act::Export => b.ask(Ask::ExportBoards(Vec::new())),
                 Act::ExportThis(id) => {
                     let doc = artboard_doc(b.store.borrow().doc(), &id);

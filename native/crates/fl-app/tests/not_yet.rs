@@ -28,12 +28,8 @@ const WAITING: &[&str] = &[
 
 /// What still waits on a big job: the file, a few of the words on the line, and the board task that will remove it.
 const ALLOWED: &[(&str, &str, &str)] = &[
-    // The Camera and Library panels are only a stand-in with a heading until their own tasks build them.
-    ("fl-app/src/app/dock/panel.rs", "\"Not in the native app yet\"", "native-camera-panel, native-library-panel"),
-    // Playing every artboard one after another needs the shots player.
-    ("fl-app/src/app/boards/panel.rs", "Play all in order isn't in the native app yet", "native-shots-player"),
-    // Cutting a variation to another size when the animation has a camera of its own needs each camera key zoomed.
-    ("fl-doc/src/boards/variation_ops.rs", "That comes later in the native app", "native-variation-camera"),
+    // The stand-in a panel has until its own body is built: no panel uses it now, but the mechanism stays for the next one.
+    ("fl-app/src/app/dock/panel.rs", "\"Not in the native app yet\"", "the stand-in mechanism"),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {

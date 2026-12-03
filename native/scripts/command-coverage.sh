@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 BIN=${BIN:-${CARGO_TARGET_DIR:-target}/release/frameling}
-ALLOWED_PANELS=${ALLOWED_PANELS:-"camera library"}
+ALLOWED_PANELS=${ALLOWED_PANELS:-""}
 if [ -z "${FRAMELING_IN_XVFB:-}" ]; then
     export FRAMELING_IN_XVFB=1
     exec xvfb-run -a -s "-screen 0 1400x900x24" "$0" "$@"

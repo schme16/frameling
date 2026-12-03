@@ -1,0 +1,1 @@
+Camera section of Properties, dark theme: Electron on the left, the native app on the right, same drawing (a camera with two keys, in-betweens, and two layers' distances). The native app shows the camera's in-betweens once, in the Camera section, where Electron also repeats them under Symbol and motion.

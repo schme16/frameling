@@ -32,6 +32,8 @@ pub enum Ask {
     Panel(&'static str),
     /// Say something in a toast.
     Say(String),
+    /// Run a command, as a key or the palette would.
+    Run(&'static str),
 }
 
 /// What the panel, the tool and the commands share.

@@ -564,6 +564,30 @@ pub fn pack_all(doc: &mut Value, min_bytes: usize) -> usize {
     n
 }
 
+/// A pool of threads for packing drawings as they are read (see [`pack_batch`]). Drop it when the job is done: the pages each
+/// thread keeps for itself go back to the system when it ends.
+pub fn pack_pool() -> Option<rayon::ThreadPool> {
+    let threads = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, PACK_THREADS);
+    rayon::ThreadPoolBuilder::new().num_threads(threads).build().ok()
+}
+
+/// The stubs for a few drawings at once, on the pool's threads (`None` where a drawing is not worth packing). The caller lets go of
+/// the drawings, on its own thread.
+pub fn pack_batch(pool: Option<&rayon::ThreadPool>, drawings: &[&Value], min_bytes: usize) -> Vec<Option<Value>> {
+    use rayon::prelude::*;
+    match pool {
+        Some(pool) if drawings.len() > 1 => pool.install(|| drawings.par_iter().map(|d| pack_if(d, min_bytes)).collect()),
+        _ => drawings.iter().map(|d| pack_if(d, min_bytes)).collect(),
+    }
+}
+
+/// Opens every drawing of the document that is a stub (a file that needs to be looked into whole while it is read).
+pub fn expand_drawings(doc: &mut serde_json::Map<String, Value>) {
+    if let Some(Value::Object(ds)) = doc.get_mut("drawings") {
+        ds.values_mut().for_each(unpack_in_place);
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------- whole documents
 
 /// Opens every stub found anywhere in the tree (a drawing copied into a look, a patch's value, a step's old value).

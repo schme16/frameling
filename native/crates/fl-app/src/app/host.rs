@@ -283,10 +283,11 @@ impl App {
         timeline.borrow().register(&mut shell.commands);
         let overlays = crate::app::canvas::overlays::Overlays::new();
         crate::app::canvas::overlays::register(&mut shell.commands, &overlays, &store);
-        {
+        let camera_shared = {
             let (acts, shared) = canvas.handles();
             crate::app::draw::gestures::camera::register(&mut shell.commands, &store, &shell.asks, &acts, &shared);
-        }
+            shared
+        };
         // Editing in the timeline: the remembered answers and toasts it needs, and every edit command.
         let hub = crate::app::timeline::edit::Hub::new(shell.prefs_win.choices.clone(), shell.asks.clone());
         timeline.borrow_mut().set_hub(hub.clone());
@@ -361,6 +362,8 @@ impl App {
             dock.plug(Box::new(crate::app::timeline::clip_panel::ClipPanel::new(timeline.clone(), hub.clone(), Rc::new(move || open.borrow_mut().show_panel("clip-flow")), Rc::new(move || has.borrow().panel("clip-flow").is_some()))));
         }
         dock.plug(Box::new(crate::app::edit::symbol_panel::SymbolPanel::new(store.clone(), hub.clone())));
+        dock.plug(Box::new(crate::app::camera::panel::CameraPanel::new(store.clone(), hub.clone(), camera_shared)));
+        dock.plug(Box::new(crate::app::library::panel::LibraryPanel::new(store.clone(), hub.clone(), draw.cmds.clone())));
         {
             let trim = Rc::new(crate::app::edit::trim_panel::TrimShared::default());
             crate::app::edit::trim_panel::register(&mut shell.commands, &store, &hub, &trim);
@@ -1819,6 +1822,7 @@ impl App {
                 Ask::Say(m) => {
                     self.shell.asks.toast(&m, crate::app::ask::ToastOpts::default());
                 }
+                Ask::Run(id) => self.shell.request(id),
             }
         }
     }

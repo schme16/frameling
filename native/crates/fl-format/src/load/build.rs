@@ -292,166 +292,177 @@ impl<'a> Ctx<'a> {
 
     // ------------------------------------------------------------ drawings
 
+    /// Every drawing, repaired, in the file's order.
     fn read_drawings(&mut self, raw_drawings: &mut Obj, width: f64, height: f64) -> R<Obj> {
         let mut drawings = Obj::new();
         for (id, d) in raw_drawings.iter_mut() {
-            let kind = match d {
-                Value::Object(o) => string(o.get("kind")).map(|s| s.to_string()),
-                _ => {
-                    self.warn("One drawing could not be read and was left out.");
-                    continue;
-                }
-            };
-            let Value::Object(d) = d else { unreachable!() };
-            let did = str_or(d.get("id"), id);
-            match kind.as_deref() {
-                Some("vector") => {
-                    let mut shapes: Vec<Value> = Vec::new();
-                    let mut kept: Vec<Value> = Vec::new();
-                    let is_list = matches!(d.get("shapes"), Some(Value::Array(_)));
-                    let mut lost = !is_list;
-                    if let Some(Value::Array(list)) = d.get_mut("shapes") {
-                        for s in list.iter_mut() {
-                            let known = obj(Some(&*s)).map(|o| matches!(string(o.get("type")), Some("stroke" | "fill" | "path" | "instance" | "text" | "particles"))).unwrap_or(false);
-                            if known {
-                                let Value::Object(so) = s else { unreachable!() };
-                                unpack_raw_shape(so);
-                                let ty = string(so.get("type")).unwrap().to_string();
-                                let read: Option<Obj> = match ty.as_str() {
-                                    "instance" => read_instance(so),
-                                    "text" => read_text_shape(so),
-                                    "particles" => read_particles_shape(so),
-                                    _ => {
-                                        // Moved out, not copied: only the fields the later readers look at stay behind.
-                                        let mut side = Obj::new();
-                                        for k in ["ext", "effects", "repeat"] {
-                                            if let Some(v) = so.get(k) {
-                                                side.insert(k.to_string(), v.clone());
-                                            }
-                                        }
-                                        let mut c = std::mem::take(so);
-                                        *so = side;
-                                        clean_gradients(&mut c);
-                                        clean_origin(&mut c);
-                                        clean_line_style(&mut c);
-                                        Some(c)
-                                    }
-                                };
-                                match read {
-                                    Some(mut r) => {
-                                        with_ext(&mut r, so, &mut self.warnings);
-                                        with_shape_effects(&mut r, so);
-                                        with_repeat(&mut r, so);
-                                        shapes.push(Value::Object(r));
-                                    }
-                                    None => lost = true,
-                                }
-                            } else {
-                                match keep_unknown_shape(s, shapes.len(), &mut self.warnings) {
-                                    Some(k) => kept.push(k),
-                                    None => lost = true,
-                                }
-                            }
-                        }
-                    }
-                    if lost {
-                        self.warn("Some shapes could not be read and were left out.");
-                    }
-                    let mut out = make(vec![("id", Value::String(did)), ("kind", "vector".into()), ("shapes", Value::Array(shapes))]);
-                    if !kept.is_empty() {
-                        out.insert("kept".into(), Value::Array(kept));
-                    }
-                    if let Some(p) = read_pose(d.get("pose")) {
-                        out.insert("pose".into(), p);
-                    }
-                    if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
-                        out.insert("ext".into(), e);
-                    }
-                    drawings.insert(id.clone(), Value::Object(out));
-                    self.drawing_kinds.insert(id.clone(), "vector".into());
-                }
-                Some("pixel") => {
-                    let key = format!("drawing:{id}");
-                    let blank = matches!(d.get("pixels"), Some(Value::String(s)) if s.is_empty()) && num_is(d.get("width"), 0.0) && num_is(d.get("height"), 0.0);
-                    if blank {
-                        // A drawing with nothing painted has no picture.
-                        self.blobs.insert(key.clone(), Vec::new());
-                        let mut out = make(vec![("id", Value::String(did)), ("kind", "pixel".into()), ("width", n(0.0)), ("height", n(0.0)), ("pixels", blob(&key))]);
-                        if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
-                            out.insert("ext".into(), e);
-                        }
-                        drawings.insert(id.clone(), Value::Object(out));
-                        self.drawing_kinds.insert(id.clone(), "pixel".into());
-                        continue;
-                    }
-                    let name = match string(d.get("pixels")) {
-                        Some(nm) if ids_ok(nm, "pixels/", |e| e == "png") && self.entries.contains_key(nm) => nm,
-                        _ => return Err(damaged()),
-                    };
-                    let img = decode_png(&self.entries[name]).map_err(|_| damaged())?;
-                    if !num_is(d.get("width"), img.width as f64) || !num_is(d.get("height"), img.height as f64) {
-                        return Err(damaged());
-                    }
-                    let gx = 0.0f64.max(1048576.0f64.min(round(num(d.get("x"), 0.0))));
-                    let gy = 0.0f64.max(1048576.0f64.min(round(num(d.get("y"), 0.0))));
-                    let mut out = make(vec![("id", Value::String(did)), ("kind", "pixel".into())]);
-                    if gx != 0.0 {
-                        out.insert("x".into(), n(gx));
-                    }
-                    if gy != 0.0 {
-                        out.insert("y".into(), n(gy));
-                    }
-                    out.insert("width".into(), n(img.width as f64));
-                    out.insert("height".into(), n(img.height as f64));
-                    out.insert("pixels".into(), blob(&key));
-                    self.blobs.insert(key, img.pixels);
-                    if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
-                        out.insert("ext".into(), e);
-                    }
-                    drawings.insert(id.clone(), Value::Object(out));
-                    self.drawing_kinds.insert(id.clone(), "pixel".into());
-                }
-                Some("tilemap") => {
-                    let columns = round(num(d.get("columns"), 0.0));
-                    let rows = round(num(d.get("rows"), 0.0));
-                    let list = arr(d.get("cells"));
-                    if columns < 1.0 || rows < 1.0 || columns * rows > 4_000_000.0 || list.map(|l| l.len() as f64 != columns * rows).unwrap_or(true) {
-                        return Err(damaged());
-                    }
-                    let cells: Vec<Value> = list.unwrap().iter().map(|c| n(to_u32(num(Some(c), 0.0)) as f64)).collect();
-                    let mut out = make(vec![("id", Value::String(did)), ("kind", "tilemap".into()), ("columns", n(columns)), ("rows", n(rows)), ("cells", Value::Array(cells))]);
-                    if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
-                        out.insert("ext".into(), e);
-                    }
-                    drawings.insert(id.clone(), Value::Object(out));
-                    self.drawing_kinds.insert(id.clone(), "tilemap".into());
-                }
-                Some("camera") => {
-                    let empty = Obj::new();
-                    let v = obj(d.get("view")).unwrap_or(&empty);
-                    let zoom = num(v.get("zoom"), 1.0);
-                    let mut view = make(vec![
-                        ("x", n(num(v.get("x"), width / 2.0))),
-                        ("y", n(num(v.get("y"), height / 2.0))),
-                        ("zoom", n(if zoom > 0.0 { zoom } else { 1.0 })),
-                        ("rotation", n(num(v.get("rotation"), 0.0))),
-                    ]);
-                    if let Some(f) = obj(v.get("fit")) {
-                        if num(f.get("k"), 0.0) > 0.0 && num(f.get("w"), 0.0) > 0.0 && num(f.get("h"), 0.0) > 0.0 {
-                            view.insert("fit".into(), Value::Object(make(vec![("k", n(num(f.get("k"), 1.0))), ("w", n(num(f.get("w"), 1.0))), ("h", n(num(f.get("h"), 1.0)))])));
-                        }
-                    }
-                    let mut out = make(vec![("id", Value::String(did)), ("kind", "camera".into()), ("view", Value::Object(view))]);
-                    if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
-                        out.insert("ext".into(), e);
-                    }
-                    drawings.insert(id.clone(), Value::Object(out));
-                    self.drawing_kinds.insert(id.clone(), "camera".into());
-                }
-                _ => self.warn("One drawing could not be read and was left out."),
+            if let Some(out) = self.read_drawing(id, d, width, height)? {
+                drawings.insert(id.clone(), out);
             }
         }
         Ok(drawings)
+    }
+
+    /// One drawing repaired (`None` when it is left out). Nothing about it is kept but what the later readers look up: its
+    /// kind, and the pictures a pixel drawing decodes to.
+    pub fn read_drawing(&mut self, id: &str, d: &mut Value, width: f64, height: f64) -> R<Option<Value>> {
+        let kind = match &*d {
+            Value::Object(o) => string(o.get("kind")).map(|s| s.to_string()),
+            _ => {
+                self.warn("One drawing could not be read and was left out.");
+                return Ok(None);
+            }
+        };
+        let Value::Object(d) = d else { unreachable!() };
+        let did = str_or(d.get("id"), id);
+        match kind.as_deref() {
+            Some("vector") => {
+                let mut shapes: Vec<Value> = Vec::new();
+                let mut kept: Vec<Value> = Vec::new();
+                let is_list = matches!(d.get("shapes"), Some(Value::Array(_)));
+                let mut lost = !is_list;
+                if let Some(Value::Array(list)) = d.get_mut("shapes") {
+                    for s in list.iter_mut() {
+                        let known = obj(Some(&*s)).map(|o| matches!(string(o.get("type")), Some("stroke" | "fill" | "path" | "instance" | "text" | "particles"))).unwrap_or(false);
+                        if known {
+                            let Value::Object(so) = s else { unreachable!() };
+                            unpack_raw_shape(so);
+                            let ty = string(so.get("type")).unwrap().to_string();
+                            let read: Option<Obj> = match ty.as_str() {
+                                "instance" => read_instance(so),
+                                "text" => read_text_shape(so),
+                                "particles" => read_particles_shape(so),
+                                _ => {
+                                    // Moved out, not copied: only the fields the later readers look at stay behind.
+                                    let mut side = Obj::new();
+                                    for k in ["ext", "effects", "repeat"] {
+                                        if let Some(v) = so.get(k) {
+                                            side.insert(k.to_string(), v.clone());
+                                        }
+                                    }
+                                    let mut c = std::mem::take(so);
+                                    *so = side;
+                                    clean_gradients(&mut c);
+                                    clean_origin(&mut c);
+                                    clean_line_style(&mut c);
+                                    Some(c)
+                                }
+                            };
+                            match read {
+                                Some(mut r) => {
+                                    with_ext(&mut r, so, &mut self.warnings);
+                                    with_shape_effects(&mut r, so);
+                                    with_repeat(&mut r, so);
+                                    shapes.push(Value::Object(r));
+                                }
+                                None => lost = true,
+                            }
+                        } else {
+                            match keep_unknown_shape(s, shapes.len(), &mut self.warnings) {
+                                Some(k) => kept.push(k),
+                                None => lost = true,
+                            }
+                        }
+                    }
+                }
+                if lost {
+                    self.warn("Some shapes could not be read and were left out.");
+                }
+                let mut out = make(vec![("id", Value::String(did)), ("kind", "vector".into()), ("shapes", Value::Array(shapes))]);
+                if !kept.is_empty() {
+                    out.insert("kept".into(), Value::Array(kept));
+                }
+                if let Some(p) = read_pose(d.get("pose")) {
+                    out.insert("pose".into(), p);
+                }
+                if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
+                    out.insert("ext".into(), e);
+                }
+                self.drawing_kinds.insert(id.to_string(), "vector".into());
+                return Ok(Some(Value::Object(out)));
+            }
+            Some("pixel") => {
+                let key = format!("drawing:{id}");
+                let blank = matches!(d.get("pixels"), Some(Value::String(s)) if s.is_empty()) && num_is(d.get("width"), 0.0) && num_is(d.get("height"), 0.0);
+                if blank {
+                    // A drawing with nothing painted has no picture.
+                    self.blobs.insert(key.clone(), Vec::new());
+                    let mut out = make(vec![("id", Value::String(did)), ("kind", "pixel".into()), ("width", n(0.0)), ("height", n(0.0)), ("pixels", blob(&key))]);
+                    if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
+                        out.insert("ext".into(), e);
+                    }
+                    self.drawing_kinds.insert(id.to_string(), "pixel".into());
+                    return Ok(Some(Value::Object(out)));
+                }
+                let name = match string(d.get("pixels")) {
+                    Some(nm) if ids_ok(nm, "pixels/", |e| e == "png") && self.entries.contains_key(nm) => nm,
+                    _ => return Err(damaged()),
+                };
+                let img = decode_png(&self.entries[name]).map_err(|_| damaged())?;
+                if !num_is(d.get("width"), img.width as f64) || !num_is(d.get("height"), img.height as f64) {
+                    return Err(damaged());
+                }
+                let gx = 0.0f64.max(1048576.0f64.min(round(num(d.get("x"), 0.0))));
+                let gy = 0.0f64.max(1048576.0f64.min(round(num(d.get("y"), 0.0))));
+                let mut out = make(vec![("id", Value::String(did)), ("kind", "pixel".into())]);
+                if gx != 0.0 {
+                    out.insert("x".into(), n(gx));
+                }
+                if gy != 0.0 {
+                    out.insert("y".into(), n(gy));
+                }
+                out.insert("width".into(), n(img.width as f64));
+                out.insert("height".into(), n(img.height as f64));
+                out.insert("pixels".into(), blob(&key));
+                self.blobs.insert(key, img.pixels);
+                if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
+                    out.insert("ext".into(), e);
+                }
+                self.drawing_kinds.insert(id.to_string(), "pixel".into());
+                return Ok(Some(Value::Object(out)));
+            }
+            Some("tilemap") => {
+                let columns = round(num(d.get("columns"), 0.0));
+                let rows = round(num(d.get("rows"), 0.0));
+                let list = arr(d.get("cells"));
+                if columns < 1.0 || rows < 1.0 || columns * rows > 4_000_000.0 || list.map(|l| l.len() as f64 != columns * rows).unwrap_or(true) {
+                    return Err(damaged());
+                }
+                let cells: Vec<Value> = list.unwrap().iter().map(|c| n(to_u32(num(Some(c), 0.0)) as f64)).collect();
+                let mut out = make(vec![("id", Value::String(did)), ("kind", "tilemap".into()), ("columns", n(columns)), ("rows", n(rows)), ("cells", Value::Array(cells))]);
+                if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
+                    out.insert("ext".into(), e);
+                }
+                self.drawing_kinds.insert(id.to_string(), "tilemap".into());
+                return Ok(Some(Value::Object(out)));
+            }
+            Some("camera") => {
+                let empty = Obj::new();
+                let v = obj(d.get("view")).unwrap_or(&empty);
+                let zoom = num(v.get("zoom"), 1.0);
+                let mut view = make(vec![
+                    ("x", n(num(v.get("x"), width / 2.0))),
+                    ("y", n(num(v.get("y"), height / 2.0))),
+                    ("zoom", n(if zoom > 0.0 { zoom } else { 1.0 })),
+                    ("rotation", n(num(v.get("rotation"), 0.0))),
+                ]);
+                if let Some(f) = obj(v.get("fit")) {
+                    if num(f.get("k"), 0.0) > 0.0 && num(f.get("w"), 0.0) > 0.0 && num(f.get("h"), 0.0) > 0.0 {
+                        view.insert("fit".into(), Value::Object(make(vec![("k", n(num(f.get("k"), 1.0))), ("w", n(num(f.get("w"), 1.0))), ("h", n(num(f.get("h"), 1.0)))])));
+                    }
+                }
+                let mut out = make(vec![("id", Value::String(did)), ("kind", "camera".into()), ("view", Value::Object(view))]);
+                if let Some(e) = read_ext(d.get("ext"), &mut self.warnings) {
+                    out.insert("ext".into(), e);
+                }
+                self.drawing_kinds.insert(id.to_string(), "camera".into());
+                return Ok(Some(Value::Object(out)));
+            }
+            _ => {
+                self.warn("One drawing could not be read and was left out.");
+                Ok(None)
+            }
+        }
     }
 
     // ------------------------------------------------------------ symbols
@@ -651,24 +662,36 @@ impl<'a> Ctx<'a> {
 
     // ------------------------------------------------------------ the document
 
-    pub fn build_doc(&mut self, mut raw: Obj) -> R<Obj> {
+    pub fn build_doc(&mut self, raw: Obj) -> R<Obj> {
+        self.build_doc_with(raw, None)
+    }
+
+    /// [`build_doc`](Self::build_doc), with the drawings already read (and some of them packed) while the file's text was parsed:
+    /// `raw` then holds no `drawings`.
+    pub fn build_doc_with(&mut self, mut raw: Obj, read: Option<Obj>) -> R<Obj> {
         if string(raw.get("format")) != Some("frameling") {
             return Err(damaged());
         }
         let width = num(raw.get("width"), 0.0);
         let height = num(raw.get("height"), 0.0);
         let fps = num(raw.get("fps"), 0.0);
-        if width < 1.0 || height < 1.0 || fps <= 0.0 || !matches!(raw.get("layers"), Some(Value::Array(_))) || !matches!(raw.get("drawings"), Some(Value::Object(_))) {
+        if width < 1.0 || height < 1.0 || fps <= 0.0 || !matches!(raw.get("layers"), Some(Value::Array(_))) || (read.is_none() && !matches!(raw.get("drawings"), Some(Value::Object(_)))) {
             return Err(damaged());
         }
         let length = 1.0f64.max(round(num(raw.get("length"), 1.0)));
 
         // Drawings first, so cels can be checked against them.
-        let mut raw_drawings = match raw.shift_remove("drawings") {
-            Some(Value::Object(o)) => o,
-            _ => unreachable!(),
+        let streamed = read.is_some();
+        let mut drawings = match read {
+            Some(done) => done,
+            None => {
+                let mut raw_drawings = match raw.shift_remove("drawings") {
+                    Some(Value::Object(o)) => o,
+                    _ => unreachable!(),
+                };
+                self.read_drawings(&mut raw_drawings, width, height)?
+            }
         };
-        let mut drawings = self.read_drawings(&mut raw_drawings, width, height)?;
 
         // Reference pictures first, so a layer's shots can be checked against them.
         let pictures = self.unpack_pictures(raw.get("pictures"));
@@ -800,6 +823,10 @@ impl<'a> Ctx<'a> {
         doc.insert("layers".into(), Value::Array(layer_values));
         doc.insert("drawings".into(), Value::Object(drawings));
         let mut diffs = std::mem::take(&mut self.diffs);
+        if streamed && (raw.get("variationOpen").is_some() || doc.get("artboards").is_some_and(|b| arr(Some(b)).is_some_and(|l| l.iter().any(|a| string(a.get("variationOf")).is_some_and(|v| !v.is_empty()))))) {
+            // Redrawn drawings are made from the originals: those must be open.
+            crate::packed::expand_drawings(&mut doc);
+        }
         resolve_after_load(&mut doc, &mut self.warnings, &mut self.blobs, &mut diffs);
         upgrade_lineage(&mut doc);
         if let Some(open) = string(raw.get("variationOpen")) {
