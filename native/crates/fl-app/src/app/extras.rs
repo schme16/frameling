@@ -116,6 +116,24 @@ pub fn add(reg: &Registry) {
         &[],
     ));
     reg.register_command(command(
+        "quillPet.throw",
+        "Quill: throw him his ball",
+        "View",
+        "Throws Quill's eraser ball across his room, and he chases it and bats it back. For when you'd rather not use the pointer.",
+        "quill-play",
+        &["quill", "ball", "fetch", "play", "throw", "toy", "hedgehog", "pet", "game", "rally", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.toss",
+        "Quill: toss him this colour",
+        "View",
+        "Tosses the colour you are drawing with into Quill's room. He hops over, catches it and eats it, and it goes in his pencils.",
+        "quill-play",
+        &["quill", "colour", "color", "treat", "toss", "throw", "catch", "feed", "snack", "hedgehog", "pet", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
         "view.makeTheme",
         "Make my own theme",
         "View",
@@ -244,6 +262,15 @@ pub fn help_topics() -> Vec<HelpTopic> {
             Some("quill-company.png"),
             QUILL_COMPANY_HELP,
         ),
+        topic(
+            "quill-play",
+            "Playing with Quill",
+            "Stroke him for hearts, throw his ball and he fetches it back, or toss him a colour to catch.",
+            "Getting around",
+            &["quill", "play", "fetch", "ball", "toy", "throw", "stroke", "rub", "pet", "hearts", "treat", "toss", "catch", "colour", "rally", "hedgehog", "mascot", "game"],
+            Some("quill-play.png"),
+            QUILL_PLAY_HELP,
+        ),
         topic("tablet-buttons", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each one does.", "Settings", &["tablet", "pen", "kamvas", "huion", "wacom", "express keys", "dial", "wheel", "pad", "buttons", "driver", "shortcut"], Some("tablet-buttons.png"), TABLET_HELP),
     ]
 }
@@ -298,6 +325,21 @@ pub const QUILL_HOUSE_HELP: &str = "**Quill's house is a window of its own.** Dr
 - Prefer him docked? **View > Panels > Quill** still puts him in the right rail. Only one of the two shows him at a time.
 
 See also: [Quill](help:quill-pet), [Things you give Quill](help:quill-things), [Presents from Quill](help:quill-presents), [What Quill got up to](help:quill-lately).";
+
+pub const QUILL_PLAY_HELP: &str = "**Quill likes to play, and you can join in.** All of it happens in his room, in his house window or in the Quill panel.
+
+**Stroke him.** Drag the pointer slowly over his head or his tummy. Little hearts float up, and after a few strokes he's properly pleased. A click still gives him a scratch, and so does **Give Quill a scratch** if you'd rather use the keyboard. Rub the pencils on his back and he gets ticklish and hops.
+
+**Fetch.** His eraser ball is always there, and your newest sprite is on his floor too. Pick either one up, swing it and let go: he chases it and bats it back to you. Catch it and throw it again. A small gold count (x2, x3) shows how long you two keep it going. It stops quietly when the toy comes to rest, nothing is lost, and Frameling remembers your longest game. No pointer to hand? **Quill: throw him his ball** does it from the keyboard.
+
+**A treat.** Press **Toss him this colour** under his pencils to throw him the colour you're drawing with, or drag it into his room and let go. He hops over, catches it and eats it, and a new colour goes in his pencils like any other he's given. **Quill: toss him this colour** does it from the keyboard.
+
+Good to know:
+- He only moves while his room is on screen and Frameling is in front, and never while the animation plays.
+- With **Reduce motion** on (**Preferences > General**) nothing flies, bounces or floats: a toy you pick up is put down where you let go, a colour is simply handed over and there are no hearts.
+- Nothing here is a test. A toy that stops is just a toy that stopped.
+
+See also: [Quill keeps you company](help:quill-company), [Quill](help:quill-pet), [Quill's house window](help:quill-house-window).";
 
 pub const QUILL_COMPANY_HELP: &str = "**Quill has a day of his own, and he keeps you company while you draw.** When you start drawing he hops over to his desk and draws along with you, a little pencil going when your pen is. Stop for a bit and he has a stretch and wanders off. Start again and he's back.
 
@@ -367,8 +409,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 10, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1 + 2, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 11, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {

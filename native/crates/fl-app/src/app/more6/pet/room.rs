@@ -5,13 +5,14 @@
 use egui::emath::Rot2;
 use egui::{epaint::Mesh, pos2, vec2, Color32, Pos2, Rect, Stroke, StrokeKind, TextureHandle};
 
+use super::physics::{ToyBody, ToyKind};
 use super::potter::Spot;
 use crate::app::dock::view::cr;
 use crate::app::shell::theme::Palette;
 use crate::app::shell::widgets::with_alpha;
 
 /// The height of the room.
-pub const ROOM_H: f32 = 148.0;
+pub const ROOM_H: f32 = 184.0;
 /// How far from a wall the middle of a spot stays: half his width.
 pub const HALF: f32 = 52.0;
 
@@ -124,58 +125,101 @@ pub fn paint_frame(p: &egui::Painter, pal: &Palette, r: Rect, hot: bool, tex: Op
     p.rect_stroke(r.shrink(1.5), cr(3.0), Stroke::new(3.0, if hot { pal.accent } else { pal.line }), StrokeKind::Middle);
 }
 
-/// Where your sprite lies on his floor: 30 by 30, 14 up from the bottom, centred `x` of the way along.
-pub fn toy_rect(room: Rect, x: f32) -> Rect {
-    Rect::from_min_size(pos2(x_of(room, x) - 15.0, room.bottom() - 14.0 - 30.0), vec2(30.0, 30.0))
+/// Where a spot in the room's own measure (pixels from its left wall, up from the floor line his feet stand on) is on the screen.
+pub fn screen_of(room: Rect, x: f32, y: f32) -> Pos2 {
+    pos2(room.left() + x, room.bottom() - 16.0 - y)
 }
 
-/// How far up (in pixels) and how far turned (in radians) the toy is, `ms` into a bounce. Playing loops every 900 ms; a push lasts 520 ms
-/// and is over after that.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Bounce {
-    Playing,
-    Poked,
+/// The other way: where a point on the screen is, in the room's own measure.
+pub fn local_of(room: Rect, p: Pos2) -> (f32, f32) {
+    (p.x - room.left(), room.bottom() - 16.0 - p.y)
 }
 
-fn keys(k: &[(f32, f32, f32)], t: f32) -> (f32, f32) {
-    for w in k.windows(2) {
-        let ((t0, y0, a0), (t1, y1, a1)) = (w[0], w[1]);
-        if t <= t1 {
-            let u = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
-            let e = u * u * (3.0 - 2.0 * u);
-            return (y0 + (y1 - y0) * e, (a0 + (a1 - a0) * e).to_radians());
+fn turned(c: Pos2, rot: f32, d: egui::Vec2) -> Pos2 {
+    c + Rot2::from_angle(rot) * d
+}
+
+/// A toy in his room: the eraser ball, your sprite, a ball of yarn, a paper plane, or a colour in the air. `floor` is how high the thing
+/// under it is, for the little shadow that says how far off the ground it is. `hot` is the pointer over it or you holding it.
+pub fn paint_toy_body(p: &egui::Painter, pal: &Palette, room: Rect, t: &ToyBody, floor: f32, tex: Option<&TextureHandle>, hot: bool) {
+    let c = screen_of(room, t.x, t.y);
+    let r = t.radius;
+    // A soft shadow that shrinks and fades as it goes up.
+    let up = ((t.y - r - floor) / 120.0).clamp(0.0, 1.0);
+    if t.kind != ToyKind::Treat {
+        let w = r * (1.5 - 0.7 * up);
+        p.add(egui::Shape::ellipse_filled(screen_of(room, t.x, floor + 1.0), vec2(w, w * 0.28), with_alpha(Color32::BLACK, 0.2 * (1.0 - 0.6 * up))));
+    }
+    match t.kind {
+        ToyKind::EraserBall => {
+            // A pink rubber ball with a curved seam that turns when it rolls, so you can see it rolling.
+            let rubber = Color32::from_rgb(0xf2, 0x8b, 0xa6);
+            let dark = Color32::from_rgb(0x9a, 0x45, 0x62);
+            p.circle_filled(c, r, rubber);
+            let seam: Vec<Pos2> = (0..=10).map(|i| {
+                let a = -1.2 + 2.4 * i as f32 / 10.0;
+                turned(c, t.rot, vec2(a.sin() * r * 0.62, a.cos() * r * 0.9 - r * 0.2))
+            }).collect();
+            p.add(egui::Shape::line(seam, Stroke::new(1.3, with_alpha(dark, 0.75))));
+            p.circle_filled(c + vec2(-r * 0.34, -r * 0.36), r * 0.2, with_alpha(Color32::WHITE, 0.6));
+            p.circle_stroke(c, r, Stroke::new(1.2, dark));
+        }
+        ToyKind::YarnBall => {
+            let yarn = Color32::from_rgb(0x5b, 0x8d, 0xef);
+            p.circle_filled(c, r, yarn);
+            for k in 0..3 {
+                let a = t.rot + k as f32 * 1.05;
+                p.line_segment([turned(c, a, vec2(-r * 0.9, 0.0)), turned(c, a, vec2(r * 0.9, 0.0))], Stroke::new(1.0, with_alpha(Color32::WHITE, 0.45)));
+            }
+            p.circle_stroke(c, r, Stroke::new(1.2, Color32::from_rgb(0x2f, 0x55, 0xa8)));
+        }
+        ToyKind::PaperPlane => {
+            let pts = vec![turned(c, t.rot, vec2(r * 1.3, 0.0)), turned(c, t.rot, vec2(-r, -r * 0.7)), turned(c, t.rot, vec2(-r * 0.5, 0.0)), turned(c, t.rot, vec2(-r, r * 0.5))];
+            p.add(egui::Shape::convex_polygon(pts, Color32::from_rgb(0xff, 0xfd, 0xf6), Stroke::new(1.0, Color32::from_rgb(0x4a, 0x42, 0x68))));
+        }
+        ToyKind::Sprite => {
+            let side = r * 2.0;
+            let to = match tex {
+                Some(tx) => contain(Rect::from_center_size(c, vec2(side, side)), tx.size_vec2().x, tx.size_vec2().y),
+                None => Rect::from_center_size(c, vec2(side, side)),
+            };
+            match tex {
+                Some(tx) => {
+                    let mut m = Mesh::with_texture(tx.id());
+                    m.add_rect_with_uv(to, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
+                    m.rotate(Rot2::from_angle(t.rot), c);
+                    p.add(egui::Shape::mesh(m));
+                }
+                None => {
+                    p.rect_filled(to, cr(4.0), with_alpha(pal.accent, 0.22));
+                }
+            }
+        }
+        ToyKind::Treat => {
+            let col = t.colour.as_deref().map(super::play::parse_colour).unwrap_or(pal.accent);
+            // A glow, then the colour, then a bright spot.
+            p.circle_filled(c, r * 2.6, with_alpha(col, 0.14));
+            p.circle_filled(c, r * 1.7, with_alpha(col, 0.28));
+            p.circle_filled(c, r, col);
+            p.circle_stroke(c, r, Stroke::new(1.2, with_alpha(Color32::WHITE, 0.8)));
+            p.circle_filled(c + vec2(-r * 0.3, -r * 0.3), r * 0.28, with_alpha(Color32::WHITE, 0.85));
         }
     }
-    (0.0, 0.0)
-}
-
-pub fn toy_motion(kind: Bounce, ms: f64) -> (f32, f32) {
-    match kind {
-        Bounce::Playing => keys(&[(0.0, 0.0, 0.0), (0.35, -9.0, -12.0), (0.65, -3.0, 8.0), (1.0, 0.0, 0.0)], ((ms % 900.0) / 900.0) as f32),
-        Bounce::Poked if ms >= 520.0 => (0.0, 0.0),
-        Bounce::Poked => keys(&[(0.0, 0.0, 0.0), (0.4, -12.0, -10.0), (1.0, 0.0, 0.0)], (ms / 520.0) as f32),
+    if hot && t.kind != ToyKind::Treat {
+        p.circle_stroke(c, r + 2.5, Stroke::new(1.5, pal.accent));
     }
 }
 
-/// Your sprite as a toy on his floor, turned about its bottom edge by the bounce. Returns the box it takes when still.
-pub fn paint_yours_toy(p: &egui::Painter, pal: &Palette, r: Rect, hot: bool, tex: Option<&TextureHandle>, lift: f32, turn: f32) {
-    match tex {
-        Some(t) => {
-            let sz = t.size_vec2();
-            let to = contain(r, sz.x, sz.y).translate(vec2(0.0, lift));
-            let mut m = Mesh::with_texture(t.id());
-            m.add_rect_with_uv(to, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
-            let origin: Pos2 = pos2(to.center().x, to.bottom());
-            m.rotate(Rot2::from_angle(turn), origin);
-            p.add(egui::Shape::mesh(m));
-        }
-        None => {
-            p.rect_filled(r.translate(vec2(0.0, lift)), cr(4.0), with_alpha(pal.accent, 0.22));
-        }
-    }
-    if hot {
-        p.rect_stroke(r.expand(1.0), cr(4.0), Stroke::new(1.5, pal.accent), StrokeKind::Outside);
-    }
+/// The count of a game of fetch, in a small gold pill above the toy: `x3`. `at` is the middle of its bottom edge.
+pub fn paint_rally(p: &egui::Painter, room: Rect, at: Pos2, n: u32) {
+    let g = p.layout_no_wrap(format!("x{n}"), egui::FontId::proportional(12.0), Color32::from_rgb(0x4a, 0x35, 0x00));
+    let size = vec2(g.size().x + 12.0, g.size().y + 4.0);
+    let x = at.x.clamp(room.left() + size.x / 2.0 + 2.0, room.right() - size.x / 2.0 - 2.0);
+    let r = Rect::from_min_size(pos2(x - size.x / 2.0, (at.y - size.y).max(room.top() + 2.0)), size);
+    p.rect_filled(r.translate(vec2(0.0, 1.0)), cr(size.y / 2.0), with_alpha(Color32::BLACK, 0.2));
+    p.rect_filled(r, cr(size.y / 2.0), Color32::from_rgb(0xf5, 0xc5, 0x42));
+    p.rect_stroke(r, cr(size.y / 2.0), Stroke::new(1.0, Color32::from_rgb(0xc9, 0x93, 0x10)), StrokeKind::Inside);
+    p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
 }
 
 #[cfg(test)]
@@ -207,26 +251,21 @@ mod tests {
     }
 
     #[test]
-    fn the_toy_lies_on_the_floor_beside_his_bed() {
-        let room = Rect::from_min_size(pos2(0.0, 0.0), vec2(300.0, ROOM_H));
-        let t = toy_rect(room, super::super::made::TOY_X);
-        assert_eq!(t.bottom(), room.bottom() - 14.0);
-        assert!(room.contains_rect(t));
+    fn a_spot_in_the_room_and_a_spot_on_the_screen_are_the_same_place_either_way() {
+        let room = Rect::from_min_size(pos2(40.0, 100.0), vec2(300.0, ROOM_H));
+        for (x, y) in [(0.0, 0.0), (120.0, 30.0), (300.0, 168.0)] {
+            let (lx, ly) = local_of(room, screen_of(room, x, y));
+            assert!((lx - x).abs() < 1e-4 && (ly - y).abs() < 1e-4);
+        }
+        // The floor line his feet stand on is the top of the floor.
+        assert_eq!(screen_of(room, 0.0, 0.0).y, room.bottom() - 16.0);
     }
 
     #[test]
-    fn the_toy_bounces_while_he_plays_and_settles_after_a_push() {
-        assert_eq!(toy_motion(Bounce::Playing, 0.0), (0.0, 0.0));
-        let (up, turn) = toy_motion(Bounce::Playing, 315.0);
-        assert!((up + 9.0).abs() < 1e-3 && (turn.to_degrees() + 12.0).abs() < 1e-2, "{up} {turn}");
-        // It loops.
-        let a = toy_motion(Bounce::Playing, 315.0);
-        let b = toy_motion(Bounce::Playing, 315.0 + 900.0);
-        assert!((a.0 - b.0).abs() < 1e-3);
-        let (up, _) = toy_motion(Bounce::Poked, 208.0);
-        assert!((up + 12.0).abs() < 1e-3);
-        assert_eq!(toy_motion(Bounce::Poked, 520.0), (0.0, 0.0));
-        assert_eq!(toy_motion(Bounce::Poked, 9000.0), (0.0, 0.0));
+    fn the_room_is_tall_enough_for_him_to_stand_on_his_desk() {
+        assert_eq!(ROOM_H, 184.0);
+        // 96 pixels of him on a desk 22 high, under the ceiling.
+        assert!(96.0 + super::super::physics::DESK_Y < ROOM_H - 16.0);
     }
 
     #[test]

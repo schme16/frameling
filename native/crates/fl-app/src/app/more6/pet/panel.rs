@@ -11,8 +11,11 @@ use super::made::{self, shown, Made};
 use super::model::*;
 use super::brain::{tick_brain, BrainEvent, BrainState, MAX_DT_MS};
 use super::objects::{RoomItem, WorldSnapshot, FINISHED_MS};
+use super::particles::Kind as Spark;
+use super::physics;
 use super::personality::Personality;
-use super::potter::{clock_runs, Gate, Spot, TRAVEL_MS};
+use super::play::{self, RoomSim, SimEvent, StepIn, TREAT_ID};
+use super::potter::{clock_runs, Gate, Spot};
 use super::thought;
 use super::presence::{self, Phase, Presence, Where, DOOR_MS};
 use super::room::{self, ROOM_H};
@@ -37,49 +40,9 @@ fn ease(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Where along his room he is drawn, and which way he faces: he walks to wherever he's headed and keeps facing that way until he's off again.
-struct Walk {
-    from: f32,
-    to: f32,
-    spot: Spot,
-    since: Instant,
-    left: bool,
-}
-
-impl Walk {
-    fn new(spot: Spot) -> Walk {
-        Walk { from: spot.x(), to: spot.x(), spot, since: Instant::now(), left: false }
-    }
-
-    /// The place in his room nearest to `x`.
-    fn nearest(x: f32) -> Spot {
-        super::potter::SPOTS.into_iter().min_by(|a, b| (a.x() - x).abs().total_cmp(&(b.x() - x).abs())).unwrap_or(Spot::Middle)
-    }
-
-    fn at(&self, still: bool) -> (f32, bool) {
-        if still {
-            return (self.to, self.left);
-        }
-        let t = (self.since.elapsed().as_secs_f64() * 1000.0 / TRAVEL_MS).min(1.0) as f32;
-        (self.from + (self.to - self.from) * ease(t), self.left)
-    }
-
-    fn moving(&self) -> bool {
-        self.since.elapsed().as_secs_f64() * 1000.0 < TRAVEL_MS
-    }
-
-    /// Heads for anywhere along his room. Does nothing when he is already going there.
-    fn go_x(&mut self, x: f32, still: bool) {
-        if (x - self.to).abs() < 0.002 {
-            return;
-        }
-        let (now, _) = self.at(still);
-        self.from = if still { x } else { now };
-        self.left = x < self.to;
-        self.to = x;
-        self.spot = Walk::nearest(x);
-        self.since = Instant::now();
-    }
+/// The place in his room nearest to how far along it he is (0 to 1).
+fn nearest_spot(x: f32) -> Spot {
+    super::potter::SPOTS.into_iter().min_by(|a, b| (a.x() - x).abs().total_cmp(&(b.x() - x).abs())).unwrap_or(Spot::Middle)
 }
 
 pub struct QuillPetPanel {
@@ -96,7 +59,16 @@ pub struct QuillPetPanel {
     /// The hour of the day, looked up every so often.
     hour: (Instant, f32),
     last_ui: Option<Instant>,
-    walk: Walk,
+    /// His body and his toys in the room, and the games you play with them (`play.rs`).
+    sim: RoomSim,
+    /// Until the next z drifts up while he sleeps, in seconds.
+    zzz_in: f32,
+    /// A colour is being dragged from its button towards his room.
+    treat_drag: bool,
+    /// When the position was last put in the trace, if that is on.
+    traced: Option<Instant>,
+    /// Where the button for tossing a colour was drawn last, for the trace.
+    treat_rect: Option<Rect>,
     /// What he got up to, as it was when the Room tab opened, so marking it looked at doesn't make it vanish from under you.
     lately: Option<Option<Lately>>,
     /// This is the house window's own copy, not the one docked in the rail: it is the one that can be called away and that has a door.
@@ -107,14 +79,12 @@ pub struct QuillPetPanel {
     last_trick: Option<Trick>,
     /// Where he stood, in pixels along the room, when he started walking out of the door.
     door_from: Option<f32>,
-    /// When you last pushed his toy.
-    poked: Option<Instant>,
 }
 
 impl QuillPetPanel {
     pub fn new(shared: Rc<Shared>, store: Rc<RefCell<Store>>) -> QuillPetPanel {
         let hour = hour_now(&shared);
-        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, walk: Walk::new(Spot::Middle), lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, poked: None }
+        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), brain: BrainState::new(hour), acc: 0.0, room_rect: None, hour: (Instant::now(), hour), last_ui: None, sim: RoomSim::new(320.0), zzz_in: 1.0, treat_drag: false, traced: None, treat_rect: None, lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None }
     }
 
     /// The copy that lives in his house window.
@@ -127,7 +97,7 @@ impl QuillPetPanel {
     fn start_trick(&mut self, t: Trick) {
         trace(&format!("trick {}", t.id()));
         self.shared.wake_nap();
-        self.trick = Some(Run::start(t, self.walk.spot));
+        self.trick = Some(Run::start(t, nearest_spot(self.sim.b.frac_of(self.sim.body.x))));
         self.last_trick = Some(t);
         self.acc = 0.0;
     }
@@ -143,7 +113,7 @@ impl QuillPetPanel {
 impl QuillPetPanel {
     /// Everything his mind is told about the world: what you are doing, what is in his room and what he has been given.
     #[allow(clippy::too_many_arguments)]
-    fn world(&self, ctx: &egui::Context, pet: &PetState, wall: &[Made], toy: Option<&Made>, greeting: bool, hour: f32) -> WorldSnapshot {
+    fn world(&self, ctx: &egui::Context, pet: &PetState, wall: &[Made], greeting: bool, hour: f32) -> WorldSnapshot {
         let since_input = self.active.elapsed().as_secs_f64() * 1000.0;
         // Opening a drawing isn't you drawing, so it doesn't bring him to his desk.
         let since_edit = if self.shared.edited_by_you() { self.shared.since_edit() } else { f64::INFINITY };
@@ -164,7 +134,11 @@ impl QuillPetPanel {
             greeting,
             has_colours: !pet.colours.is_empty(),
             wall: wall.iter().take(made::WALL_X.len()).enumerate().map(|(i, m)| RoomItem { id: m.id.clone(), x: made::WALL_X[i] }).collect(),
-            toys: toy.map(|t| RoomItem { id: t.id.clone(), x: made::TOY_X }).into_iter().collect(),
+            // What he can play with is whatever is lying about: your sprite and his own ball, wherever they ended up.
+            toys: self.sim.resting_toys().into_iter().map(|(id, x)| RoomItem { id, x }).collect(),
+            toss: self.sim.toss_seen(),
+            treat: self.sim.treat_seen(),
+            span_px: (self.sim.b.w - 2.0 * room::HALF).max(60.0),
             cursor_x,
             tricks_known: !tricks::known(pet.closeness).is_empty(),
             coworks: self.shared.coworks(),
@@ -185,10 +159,17 @@ impl QuillPetPanel {
 /// stretch that shows it.
 fn trace(what: &str) {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    if *ON.get_or_init(|| std::env::var("FRAMELING_PET_TRACE").is_ok_and(|v| v == "1")) {
+    if *ON.get_or_init(|| std::env::var("FRAMELING_PET_TRACE").is_ok_and(|v| v == "1" || v == "2")) {
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         eprintln!("quill-trace {now:.2} {what}");
     }
+}
+
+/// With `FRAMELING_PET_TRACE=2` he also says where he and his toys are, a few times a second, in the room's own measure, so a script can
+/// find him on the screen.
+fn trace_positions() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("FRAMELING_PET_TRACE").is_ok_and(|v| v == "2"))
 }
 
 /// The hour of the day where you are, from 0 to 24.
@@ -244,6 +225,92 @@ fn moved_toy<'a>(lately: Option<&'a Lately>, things: &'a [PetThing]) -> Option<(
     })
 }
 
+/// The button for tossing a colour: a chip with the colour as a round treat on its left, which can be clicked or dragged.
+fn treat_chip(ui: &mut Ui, s: Skin, text: &str, enabled: bool, colour: Color32) -> egui::Response {
+    let m = s.look.metrics();
+    let g = ui.painter().layout_no_wrap(text.to_string(), font(s.look, 600, m.fs_small), s.pal.text);
+    let (r, _) = ui.allocate_exact_size(vec2(g.size().x + 20.0 + 22.0, 24.0), Sense::hover());
+    let resp = ui.interact(r, Id::NULL.with("quill-treat-chip"), if enabled { Sense::click_and_drag() } else { Sense::hover() });
+    if enabled {
+        crate::app::shell::pointer::hand(&resp);
+    }
+    let p = ui.painter();
+    let rad = if s.look == crate::app::shell::theme::Look::Cosy { 12.0 } else { m.radius_small };
+    if resp.hovered() && enabled {
+        p.rect_filled(r, cr(rad), s.pal.hover_bg);
+    }
+    p.rect_stroke(r, cr(rad), Stroke::new(1.0, s.pal.line), egui::StrokeKind::Inside);
+    let orb = pos2(r.left() + 15.0, r.center().y);
+    p.circle_filled(orb, 9.0, crate::app::shell::widgets::with_alpha(colour, if enabled { 0.25 } else { 0.1 }));
+    p.circle_filled(orb, 5.5, if enabled { colour } else { s.pal.line });
+    p.circle_filled(orb + vec2(-1.8, -1.8), 1.6, Color32::from_white_alpha(if enabled { 200 } else { 60 }));
+    p.galley(pos2(r.left() + 28.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    resp
+}
+
+impl QuillPetPanel {
+    /// What the colour button does: a click tosses the colour into his room, a drag carries it in, and letting go inside the room throws it.
+    /// Taken back out of the room, it is gone.
+    fn treat_chip_logic(&mut self, ui: &mut Ui, treat: &egui::Response, colour: &str, reduced: bool) {
+        let now_s = ui.input(|i| i.time);
+        let pointer = ui.ctx().input(|i| i.pointer.latest_pos());
+        let room_rect = self.room_rect;
+        let inside = |p: Option<egui::Pos2>| p.zip(room_rect).is_some_and(|(p, r)| r.contains(p));
+        if treat.drag_started() {
+            self.treat_drag = true;
+        }
+        if self.treat_drag && treat.dragged() {
+            if let (Some(p), Some(r)) = (pointer, room_rect) {
+                let (lx, ly) = room::local_of(r, p);
+                if !reduced {
+                    if r.contains(p) && !self.sim.treat_active() {
+                        self.sim.hold_treat(colour, lx, ly, now_s);
+                    }
+                    if self.sim.holding() == Some(TREAT_ID) {
+                        let dt = ui.input(|i| i.stable_dt);
+                        self.sim.drag(lx, ly, now_s, dt);
+                    }
+                }
+                if self.sim.holding() != Some(TREAT_ID) {
+                    // Still on its way to his room: the colour follows the pointer.
+                    let c = play::parse_colour(colour);
+                    let lp = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::NULL.with("quill-treat-ghost")));
+                    lp.circle_filled(p, 11.0, crate::app::shell::widgets::with_alpha(c, 0.25));
+                    lp.circle_filled(p, 6.5, c);
+                    lp.circle_filled(p + vec2(-2.0, -2.0), 1.8, Color32::from_white_alpha(210));
+                }
+            }
+            ui.ctx().request_repaint();
+        }
+        if treat.drag_stopped() && self.treat_drag {
+            self.treat_drag = false;
+            if self.sim.holding() == Some(TREAT_ID) {
+                if inside(pointer) {
+                    self.sim.release(false);
+                    self.shared.wake_nap();
+                    self.acc = 1e6;
+                } else {
+                    self.sim.cancel_treat();
+                }
+            } else if reduced && inside(pointer) {
+                self.shared.treat_eaten(colour);
+            }
+        }
+        if treat.clicked() {
+            if reduced {
+                self.shared.treat_eaten(colour);
+            } else if let Some(r) = room_rect {
+                let sh = self.shared.clone();
+                // Up from the floor under the button, as if it were thrown from there.
+                self.sim.toss_treat(colour, treat.rect.center().x - r.left(), &mut || sh.random());
+                self.shared.wake_nap();
+                self.acc = 1e6;
+            }
+            ui.ctx().request_repaint();
+        }
+    }
+}
+
 impl Panel for QuillPetPanel {
     fn id(&self) -> &str {
         "quill-pet"
@@ -273,6 +340,11 @@ impl Panel for QuillPetPanel {
         let pet = self.shared.pet.borrow().clone();
         let tab = self.shared.tab.get();
         let show_quill = cx.shell.prefs.show_quill;
+        if !show_quill {
+            // He's switched off: a throw or a toss asked for now isn't kept for when he's back.
+            self.shared.throw_now.set(false);
+            self.shared.toss_now.set(false);
+        }
         let reduced = cx.shell.prefs.reduce_motion;
         let playing = self.store.try_borrow().map(|s| s.ui().playing).unwrap_or(false);
         // The real canvas signals (`signals.rs`): when you last changed the drawing, and whether you just saved.
@@ -321,7 +393,8 @@ impl Panel for QuillPetPanel {
                 if was_out && self.presence.draws_him() {
                     // Walking back in: he starts in the middle of an empty room, says he's back, and the walk takes it from there.
                     self.brain.settle_at(Spot::Middle.x(), 5000.0);
-                    self.walk = Walk::new(Spot::Middle);
+                    self.sim.body.snap_to(self.sim.b.x_of(Spot::Middle.x()), 0.0);
+                    self.sim.end_chase();
                     self.trick = None;
                     *self.shared.said.borrow_mut() = self.shared.pick_line("pet.house.back", &[]);
                 }
@@ -386,13 +459,14 @@ impl Panel for QuillPetPanel {
                 if self.hour.0.elapsed().as_secs() >= 30 {
                     self.hour = (Instant::now(), hour_now(&self.shared));
                 }
-                let world = self.world(ui.ctx(), &pet, &wall, toy.as_ref(), greeting, self.hour.1);
+                let world = self.world(ui.ctx(), &pet, &wall, greeting, self.hour.1);
                 let shared = self.shared.clone();
                 let events = tick_brain(&mut self.brain, step as f32, &world, &Personality::default(), &mut || shared.random());
                 for ev in events {
                     match &ev {
                         BrainEvent::PlanStarted(id) => trace(&format!("{id:?}")),
                         BrainEvent::PlanEnded(e) => trace(&format!("  ended {:?} after {:.1}s, cut by {:?}", e.id, e.elapsed_ms / 1000.0, e.by)),
+                        BrainEvent::BatToy(id) => self.sim.play_with(id),
                         _ => {}
                     }
                     // Now and then he is in the mood to show you a trick.
@@ -437,9 +511,8 @@ impl Panel for QuillPetPanel {
             OpenPresent(String),
             Quests,
             Trick(Option<Trick>),
-            /// You pressed a drawing on his wall or his toy.
+            /// You pressed a drawing on his wall.
             Wall,
-            Toy,
             Feed(String),
         }
         // Out helping, he can't be scratched or asked for a trick: there's nobody home.
@@ -476,6 +549,37 @@ impl Panel for QuillPetPanel {
                         if show_quill {
                             let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), ROOM_H), Sense::hover());
                             self.room_rect = Some(r);
+                            // The room can be any width (the window is resized): everything keeps its place along it.
+                            self.sim.resize(r.width());
+                            // Your newest sprite is a toy on his floor, and his own eraser ball is always there.
+                            self.sim.sync_sprite(toy.as_ref().map(|t| t.id.as_str()));
+                            // The commands for throwing his ball and tossing him a colour, for when you'd rather not use the pointer.
+                            if self.shared.throw_now.take() && !away {
+                                if reduced {
+                                    *self.shared.said.borrow_mut() = self.shared.pick_line("pet.fetch.still", &[]);
+                                } else {
+                                    for e in self.sim.throw_ball() {
+                                        if let SimEvent::Fling { rally } = e {
+                                            self.shared.note_rally(rally);
+                                        }
+                                    }
+                                    self.shared.wake_nap();
+                                    self.acc = 1e6;
+                                }
+                            }
+                            if self.shared.toss_now.take() && !away {
+                                if drawing_colour.is_empty() {
+                                    *self.shared.said.borrow_mut() = self.shared.pick_line("pet.treat.none", &[]);
+                                } else if reduced {
+                                    self.shared.treat_eaten(&drawing_colour);
+                                } else {
+                                    let sh = self.shared.clone();
+                                    let from = self.sim.b.w - 26.0;
+                                    self.sim.toss_treat(&drawing_colour, from, &mut || sh.random());
+                                    self.shared.wake_nap();
+                                    self.acc = 1e6;
+                                }
+                            }
                             room::paint_room(ui.painter(), &pal, r);
                             let clip = ui.painter().with_clip_rect(r);
                             if let Some((thing, spot, name)) = moved_toy(lately.as_ref(), &pet.things) {
@@ -502,6 +606,133 @@ impl Panel for QuillPetPanel {
                             let size = 112.0;
                             let side = self.quill.drawn(size);
                             let words: String;
+                            let now_s = ui.input(|i| i.time);
+                            let pointer_dt = ui.input(|i| i.stable_dt);
+                            // Where your pointer is in his room, in the room's own measure.
+                            let hover = ui.ctx().input(|i| i.pointer.hover_pos()).filter(|p| r.contains(*p)).map(|p| room::local_of(r, p));
+
+                            // What has him: a trick, a nap he was found in, the animation playing (then he cheers it on where he stands), or
+                            // his own mind. Out helping he isn't in the room at all.
+                            let performing = self.trick.clone().filter(|_| napping.is_none());
+                            let brain_shown = brain_on && !playing;
+                            let target = if let Some(run) = &performing {
+                                run.part().spot.x()
+                            } else if let Some(s) = napping {
+                                s.x()
+                            } else if brain_shown {
+                                self.brain.target_x()
+                            } else if matches!(mood, Mood::Asleep | Mood::Sleepy) {
+                                Spot::Bed.x()
+                            } else if reduced {
+                                Spot::Middle.x()
+                            } else {
+                                self.sim.b.frac_of(self.sim.body.x)
+                            };
+                            // Up on the desk for what he does at it, on the floor for the rest.
+                            let goal_y = if brain_shown && performing.is_none() { self.brain.target_y() } else { self.sim.b.perch_at(target) };
+                            let free = out.is_none() && door.is_none() && performing.is_none() && napping.is_none();
+                            // The room moves only while someone could see it, and a long gap isn't lived through.
+                            let live = here_now && clock_runs(gate) && dt <= 2500.0;
+                            let sim_dt = if live { (dt / 1000.0) as f32 } else { 0.0 };
+                            let shared = self.shared.clone();
+                            let evs = self.sim.step(StepIn { dt: sim_dt, goal: (self.sim.b.x_of(target), goal_y), still: reduced, pointer: hover, free }, &mut || shared.random());
+                            for e in evs {
+                                match e {
+                                    SimEvent::Fling { rally } => {
+                                        self.shared.wake_nap();
+                                        self.shared.note_rally(rally);
+                                        // He answers a throw at once, not at the next look in.
+                                        self.acc = 1e6;
+                                    }
+                                    SimEvent::Bat { rally } => {
+                                        self.shared.note_rally(rally);
+                                    }
+                                    SimEvent::Eaten { colour } => self.shared.treat_eaten(&colour),
+                                    SimEvent::RallyEnded { .. } | SimEvent::SoloBat | SimEvent::ChaseOver => {}
+                                }
+                            }
+                            if self.sim.treat_seen().is_some() {
+                                self.shared.wake_nap();
+                                self.acc = self.acc.max(1e6);
+                            }
+                            // The toy or the treat is dealt with: he goes back to his own day.
+                            if self.brain.is_chasing() && !self.sim.chasing() && !self.sim.treat_active() {
+                                let sh = self.shared.clone();
+                                for ev in self.brain.release_chase(&mut || sh.random()) {
+                                    if let BrainEvent::PlanEnded(e) = &ev {
+                                        trace(&format!("  ended {:?} after {:.1}s", e.id, e.elapsed_ms / 1000.0));
+                                    }
+                                }
+                            }
+                            let sleeping = napping.is_some() || (brain_shown && self.brain.is_sleeping());
+                            self.zzz_in -= sim_dt;
+                            if sleeping && free && self.zzz_in <= 0.0 && !reduced {
+                                self.zzz_in = 1.7;
+                                let (bx, by) = (self.sim.body.x + if self.sim.body.facing_left { -16.0 } else { 16.0 }, self.sim.body.y + 60.0);
+                                self.sim.parts.spawn(Spark::Zzz, bx, by, 1, &mut || shared.random(), reduced);
+                            }
+                            if trace_positions() && self.traced.is_none_or(|t| t.elapsed().as_millis() >= 120) {
+                                self.traced = Some(Instant::now());
+                                let ball = self.sim.toy(play::BALL_ID).map_or((0.0, 0.0), |b| (b.x, b.y));
+                                let chip = self.treat_rect.map_or((0.0, 0.0, 0.0, 0.0), |c| (c.left(), c.top(), c.width(), c.height()));
+                                trace(&format!("pos room={:.0},{:.0},{:.0} q={:.1},{:.1} left={} ball={:.1},{:.1} rally={} best={} hop={} treat={} chip={:.0},{:.0},{:.0},{:.0} reduced={}", r.left(), r.bottom(), r.width(), self.sim.body.x, self.sim.body.y, self.sim.body.facing_left, ball.0, ball.1, self.sim.rally.count, pet.best_rally, self.sim.body.hopping(), self.sim.treat_active(), chip.0, chip.1, chip.2, chip.3, reduced));
+                            }
+                            if live && self.sim.animating() {
+                                ui.ctx().request_repaint();
+                            }
+
+                            // His toys, on the floor and in the air.
+                            let toy_tex = toy.as_ref().and_then(|m| if shown(&[m], stream_safe)[0].picture.is_some() { self.made_thumb(ui.ctx(), m) } else { None });
+                            let toys = self.sim.toys.clone();
+                            let bounds = self.sim.b;
+                            let mut released: Vec<SimEvent> = Vec::new();
+                            let mut poked: Option<String> = None;
+                            for t in &toys {
+                                let c = room::screen_of(r, t.x, t.y);
+                                let hit = Rect::from_center_size(c, vec2(t.radius * 2.0 + 10.0, t.radius * 2.0 + 10.0));
+                                let can = t.kind != physics::ToyKind::Treat && !away && door.is_none();
+                                let resp = ui.interact(hit, Id::NULL.with(("quill-toy-body", t.id.as_str())), if can { Sense::click_and_drag() } else { Sense::hover() });
+                                if can {
+                                    crate::app::shell::pointer::hand(&resp);
+                                    if resp.drag_started() {
+                                        self.sim.grab(&t.id, now_s);
+                                        self.shared.wake_nap();
+                                    }
+                                    if resp.dragged() {
+                                        if let Some(p) = ui.ctx().input(|i| i.pointer.latest_pos()) {
+                                            let (lx, ly) = room::local_of(r, p);
+                                            self.sim.drag(lx, ly, now_s, pointer_dt);
+                                        }
+                                        ui.ctx().request_repaint();
+                                    }
+                                    if resp.drag_stopped() {
+                                        released.extend(self.sim.release(reduced));
+                                    }
+                                    if resp.clicked() {
+                                        poked = Some(t.id.clone());
+                                    }
+                                }
+                                let tex = if t.kind == physics::ToyKind::Sprite { toy_tex.as_ref() } else { None };
+                                room::paint_toy_body(&clip, &pal, r, t, physics::support(t.x, &bounds), tex, resp.hovered() || t.grabbed);
+                                if can && !resp.is_pointer_button_down_on() {
+                                    let tip = if t.kind == physics::ToyKind::Sprite { format!("{}, a toy for him. Pick it up and throw it.", toy.as_ref().map_or("Your sprite", |m| m.name.as_str())) } else { "His ball. Pick it up and throw it for him.".to_string() };
+                                    resp.on_hover_text(tip);
+                                }
+                            }
+                            for e in released {
+                                if let SimEvent::Fling { rally } = e {
+                                    self.shared.note_rally(rally);
+                                    self.acc = 1e6;
+                                }
+                            }
+                            if let Some(id) = poked {
+                                self.sim.poke(&id, reduced, &mut || shared.random());
+                                if id != play::BALL_ID {
+                                    *self.shared.said.borrow_mut() = self.shared.pick_line("pet.toy", &[]);
+                                }
+                                ui.ctx().request_repaint();
+                            }
+
                             if let Some(w) = out {
                                 // Out helping: the room is empty, with a note on the door about where he is.
                                 self.door_from = None;
@@ -510,51 +741,49 @@ impl Panel for QuillPetPanel {
                                 ui.painter().galley(pos2(r.center().x - g.size().x / 2.0 - 8.0, r.center().y - g.size().y / 2.0 - 6.0), g, Color32::PLACEHOLDER);
                                 words = "Out helping".into();
                             } else {
-                                let performing = self.trick.as_ref().filter(|_| napping.is_none());
-                                // His own mind has him unless something else does: a trick, a nap he was found in, a spot he sits in when motion is
-                                // reduced, or the animation playing (then he cheers it on where he stands).
-                                let brain_shown = brain_on && !playing;
-                                let target_x = if let Some(run) = performing {
-                                    run.part().spot.x()
-                                } else if let Some(s) = napping {
-                                    s.x()
-                                } else if brain_shown {
-                                    self.brain.target_x()
-                                } else if matches!(mood, Mood::Asleep | Mood::Sleepy) {
-                                    Spot::Bed.x()
-                                } else if reduced {
-                                    Spot::Middle.x()
-                                } else {
-                                    self.walk.to
-                                };
-                                self.walk.go_x(target_x, reduced);
-                                let (x, mut left) = self.walk.at(reduced);
-                                let mut px = room::x_of(r, x);
+                                let body = self.sim.body.clone();
+                                let mut left = body.facing_left;
+                                let mut px = r.left() + body.x;
+                                let mut scale = (body.sx, body.sy);
+                                let mut up = body.y;
                                 let off = r.right() + side / 2.0 + 6.0;
                                 if let Some((p, leaving)) = door {
                                     // Through the door: out to the right when he's called away, back in from there when he's let go.
                                     let from = if leaving { *self.door_from.get_or_insert(px) } else { room::x_of(r, Spot::Middle.x()) };
                                     px = from + (off - from) * ease(p);
                                     left = !leaving;
+                                    scale = (1.0, 1.0);
+                                    up = 0.0;
+                                    self.sim.body.snap_to((px - r.left()).clamp(0.0, r.width()), 0.0);
                                 } else {
                                     self.door_from = None;
                                 }
-                                if (self.walk.moving() && !reduced) || door.is_some() {
+                                if door.is_some() {
                                     ui.ctx().request_repaint();
                                 }
-                                let at = pos2(px - side / 2.0, r.bottom() - 12.0 - side);
+                                let rubbing = self.sim.rub.active() && door.is_none();
                                 let beats: Vec<Beat> = if door.is_some() {
                                     vec![Beat::held("hop", DOOR_MS)]
-                                } else if let Some(run) = performing {
+                                } else if let Some(run) = &performing {
                                     run.part().beats.clone()
                                 } else if napping.is_some() {
                                     vec![Beat::new("deep-sleep")]
+                                } else if rubbing {
+                                    vec![Beat::new("nuzzle")]
+                                } else if self.sim.eating_s > 0.0 {
+                                    vec![Beat::new("eat")]
+                                } else if self.sim.swat_s > 0.0 {
+                                    vec![Beat::new("cheer")]
+                                } else if body.hopping() && !reduced {
+                                    // A fresh hop clip for each hop, so it starts from the crouch every time.
+                                    vec![Beat::held("hop", 5000.0 + (body.hops % 64) as f64)]
                                 } else if brain_shown {
                                     self.brain.beats()
                                 } else {
                                     vec![Beat::new(anim_for(mood, fussed))]
                                 };
-                                let qr = self.quill.paint_facing(&clip, at, &beats, size, left);
+                                let foot = pos2(px, r.bottom() - 12.0 - up);
+                                let qr = self.quill.paint_transformed(&clip, foot, &beats, size, left, scale);
                                 // What he's thinking of, in a little cloud beside his head.
                                 if let Some((icon, a)) = self.brain.thought_shown().filter(|_| brain_shown) {
                                     let tint = pet.colours.last().map(|c| hex_colour(c)).unwrap_or(pal.accent);
@@ -563,37 +792,63 @@ impl Panel for QuillPetPanel {
                                     let at = pos2(x, (qr.top() + 20.0 - 3.0 * a).max(r.top() + 16.0));
                                     thought::paint(&clip, &pal, at, icon, a, tint);
                                 }
-                                let resp = ui.interact(qr.shrink(side * 0.15), Id::unique("quill-pat"), Sense::click());
-                                if resp.clicked() && door.is_none() {
-                                    acts.push(Act::Pat);
+                                // You can scratch him with a click, or rub him: drag over his head and belly for hearts, over the pencils on his
+                                // back and he gets ticklish.
+                                let resp = ui.interact(qr.shrink(side * 0.15), Id::NULL.with("quill-rub"), Sense::click_and_drag());
+                                if door.is_none() {
+                                    if resp.drag_started() {
+                                        self.sim.rub.begin();
+                                    }
+                                    if resp.dragged() {
+                                        if let Some(p) = ui.ctx().input(|i| i.pointer.latest_pos()) {
+                                            let (u, v) = ((p.x - qr.left()) / qr.width().max(1.0), (p.y - qr.top()) / qr.height().max(1.0));
+                                            let zone = play::rub_zone(if left { 1.0 - u } else { u }, v);
+                                            let got = self.sim.rub.drag(zone, resp.drag_delta().length());
+                                            let (lx, ly) = room::local_of(r, p);
+                                            for _ in 0..got.hearts {
+                                                self.sim.parts.spawn(Spark::Heart, lx, ly + 10.0, 1, &mut || shared.random(), reduced);
+                                                self.sim.body.kick(0.0, -0.03);
+                                            }
+                                            for _ in 0..got.pets {
+                                                acts.push(Act::Pat);
+                                            }
+                                            if got.tickle {
+                                                self.sim.body.hop_in_place(16.0);
+                                                self.sim.parts.spawn(Spark::Sparkle(pal.accent), qr.left() + side * 0.2 - r.left(), room::local_of(r, pos2(0.0, qr.top() + side * 0.4)).1, 3, &mut || shared.random(), reduced);
+                                                *self.shared.said.borrow_mut() = self.shared.pick_line("pet.rub.pencils", &[]);
+                                            }
+                                        }
+                                        ui.ctx().request_repaint();
+                                    }
+                                    if resp.drag_stopped() {
+                                        self.sim.rub.end();
+                                    }
+                                    if resp.clicked() {
+                                        acts.push(Act::Pat);
+                                    }
                                 }
-                                resp.on_hover_text("Give him a scratch");
-                                words = if let Some(run) = performing { run.trick.words().to_string() } else if let Some(s) = napping { away::slept_words(s) } else if brain_shown { self.brain.words().to_string() } else { mood_words(mood).to_string() };
-                            }
-                            // Your newest sprite, a toy on his floor in front of him: it bounces while he plays with it, and when you push it.
-                            if let Some(t) = &toy {
-                                let on_floor = shown(&[t], stream_safe);
-                                let tr = room::toy_rect(r, made::TOY_X);
-                                let resp = ui.interact(tr, Id::unique("quill-yours-toy"), Sense::click());
-                                crate::app::shell::pointer::hand(&resp);
-                                let playing_toy = brain_on && !playing && self.brain.is_playing_toy();
-                                let poke = self.poked.map(|t| t.elapsed().as_secs_f64() * 1000.0).filter(|ms| *ms < 520.0);
-                                let (lift, turn) = if reduced {
-                                    (0.0, 0.0)
-                                } else if let Some(ms) = poke {
-                                    room::toy_motion(room::Bounce::Poked, ms)
-                                } else if playing_toy {
-                                    room::toy_motion(room::Bounce::Playing, ui.input(|i| i.time) * 1000.0)
+                                if !resp.is_pointer_button_down_on() {
+                                    resp.on_hover_text("Give him a scratch. Rub his head or belly for hearts.");
+                                }
+                                words = if let Some(run) = &performing {
+                                    run.trick.words().to_string()
+                                } else if let Some(s) = napping {
+                                    away::slept_words(s)
+                                } else if rubbing {
+                                    "Enjoying that".to_string()
+                                } else if self.sim.treat_active() || self.brain.is_chasing() {
+                                    self.brain.words().to_string()
+                                } else if brain_shown {
+                                    self.brain.words().to_string()
                                 } else {
-                                    (0.0, 0.0)
+                                    mood_words(mood).to_string()
                                 };
-                                if poke.is_some() || (playing_toy && !reduced) {
-                                    ui.ctx().request_repaint();
-                                }
-                                let tex = if on_floor[0].picture.is_some() { self.made_thumb(ui.ctx(), t) } else { None };
-                                room::paint_yours_toy(&clip, &pal, tr, resp.hovered(), tex.as_ref(), lift, turn);
-                                if resp.on_hover_text(format!("{}, a toy for him. Press it to give it a push.", on_floor[0].name)).clicked() {
-                                    acts.push(Act::Toy);
+                            }
+                            // The little things that drift off him, and the count of a game of fetch.
+                            self.sim.parts.paint(&clip, room::screen_of(r, 0.0, 0.0), pal.muted);
+                            if let Some(n) = self.sim.rally.shown() {
+                                if let Some(t) = self.sim.rally.owner().and_then(|o| self.sim.toy(o)) {
+                                    room::paint_rally(&clip, r, room::screen_of(r, t.x, t.y + t.radius + 8.0), n);
                                 }
                             }
                             ui.add_space(4.0);
@@ -629,6 +884,14 @@ impl Panel for QuillPetPanel {
                             let give = chip(ui, sk, Id::unique("quill-feed"), "Give him this colour", false, has_colour && !away);
                             if give.on_hover_text(if has_colour { format!("Give him {drawing_colour}") } else { "He already has this one".to_string() }).clicked() {
                                 acts.push(Act::Feed(drawing_colour.clone()));
+                            }
+                            // Toss it to him instead: click to throw it into his room, or drag it in and let go. He hops over to catch it.
+                            let can_toss = !drawing_colour.is_empty() && !away;
+                            let treat = treat_chip(ui, sk, "Toss him this colour", can_toss, play::parse_colour(&drawing_colour));
+                            self.treat_rect = Some(treat.rect);
+                            let treat = treat.on_hover_text(if can_toss { "Click to toss it into his room, or drag it in and let go. He'll catch it." } else { "Pick a colour first" });
+                            if can_toss {
+                                self.treat_chip_logic(ui, &treat, &drawing_colour, reduced);
                             }
                         }
                         ui.add_space(10.0);
@@ -788,11 +1051,6 @@ impl Panel for QuillPetPanel {
                     ui.ctx().request_repaint();
                 }
                 Act::Wall => *self.shared.said.borrow_mut() = self.shared.pick_line("pet.wall", &[]),
-                Act::Toy => {
-                    self.poked = Some(Instant::now());
-                    *self.shared.said.borrow_mut() = self.shared.pick_line("pet.toy", &[]);
-                    ui.ctx().request_repaint();
-                }
                 Act::Feed(c) => self.shared.feed(&c),
             }
         }

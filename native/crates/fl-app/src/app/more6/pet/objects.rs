@@ -88,6 +88,10 @@ pub enum ActionId {
     Greet,
     /// A wave across the room, to say hello.
     CheckIn,
+    /// You flung a toy: he goes after it and bats it back. The room drives where he goes; this is what his mind is doing meanwhile.
+    ChaseToy(String),
+    /// You tossed him a colour: he hops over to catch it.
+    CatchTreat,
 }
 
 impl ActionId {
@@ -99,7 +103,8 @@ impl ActionId {
             ActionId::LookOut | ActionId::LookAtFrame(_) | ActionId::WatchCursor => Kind::Look,
             ActionId::Snack => Kind::Snack,
             ActionId::Admire | ActionId::DeskDoodle | ActionId::DeskCoWork => Kind::Create,
-            ActionId::PlayToy(_) | ActionId::Hop => Kind::Play,
+            ActionId::PlayToy(_) | ActionId::Hop | ActionId::ChaseToy(_) => Kind::Play,
+            ActionId::CatchTreat => Kind::Snack,
             ActionId::ShowOff | ActionId::UndoSympathy | ActionId::Celebrate | ActionId::Fussed(_) | ActionId::Greet | ActionId::CheckIn => Kind::Social,
         }
     }
@@ -168,6 +173,10 @@ pub struct News {
     pub finished: bool,
     pub greet: bool,
     pub undo: bool,
+    /// A toy was flung and he hasn't gone after it yet.
+    pub toss: bool,
+    /// A treat was tossed and he hasn't gone after it yet.
+    pub treat: bool,
 }
 
 /// Everything he's told about the world for one decision.
@@ -203,6 +212,12 @@ pub struct WorldSnapshot {
     pub coworks: bool,
     /// You're drawing in pixels, so he thinks of sprites rather than pencils.
     pub pixel_art: bool,
+    /// The toy you flung last, by a number that is different for each fling, and which one it was.
+    pub toss: Option<(u64, String)>,
+    /// The treat you tossed last, by a number that is different for each one.
+    pub treat: Option<u64>,
+    /// How far across his room he can go, in pixels, so he knows how long a hop over there takes.
+    pub span_px: f32,
     /// Filled in by the brain: he's in a deep sleep.
     pub asleep: bool,
     /// Filled in by the brain: what is news and not yet dealt with.
@@ -228,6 +243,9 @@ impl Default for WorldSnapshot {
             tricks_known: false,
             coworks: true,
             pixel_art: false,
+            toss: None,
+            treat: None,
+            span_px: 240.0,
             asleep: false,
             news: News::default(),
         }
@@ -343,6 +361,14 @@ pub fn collect_offers(w: &WorldSnapshot, d: &Drives, p: &Personality) -> Vec<Act
     if let Some(f) = w.news.fuss {
         out.push(offer(A::Fussed(f), R::Floor, here, 0.0, 2.6, Tactile, (3000.0, 4000.0), Some(ThoughtIcon::Heart)));
     }
+    // You threw him something. Where he goes is the room's to say, since it flies; this just makes him up for it, and it ends when the toy
+    // lies still. The long time is only a safety net.
+    if let (true, Some((_, id))) = (w.news.toss, &w.toss) {
+        out.push(offer(A::ChaseToy(id.clone()), R::Toy(id.clone()), here, 0.0, 2.8, Tactile, (90_000.0, 90_000.0), None));
+    }
+    if w.news.treat {
+        out.push(offer(A::CatchTreat, R::Floor, here, 0.0, 3.6, Tactile, (30_000.0, 30_000.0), None));
+    }
     out
 }
 
@@ -429,12 +455,17 @@ mod tests {
         let d = Drives::for_hour(12.0);
         let p = Personality::default();
         let with = |n: News| collect_offers(&WorldSnapshot { news: n, ..Default::default() }, &d, &p);
-        let o = with(News { fuss: Some(Fuss::Stroked), finished: true, greet: true, undo: true });
+        let o = with(News { fuss: Some(Fuss::Stroked), finished: true, greet: true, undo: true, ..Default::default() });
         let pri = |id: ActionId| o.iter().find(|x| x.id == id).map(|x| x.priority);
         assert_eq!(pri(ActionId::Fussed(Fuss::Stroked)), Some(Priority::Tactile));
         assert_eq!(pri(ActionId::Celebrate), Some(Priority::Reactive));
         assert_eq!(pri(ActionId::UndoSympathy), Some(Priority::Reactive));
         assert_eq!(pri(ActionId::Greet), Some(Priority::Reactive));
+        // A thrown toy and a tossed treat are answered like a touch.
+        let toss = collect_offers(&WorldSnapshot { toss: Some((1, "eraser".into())), news: News { toss: true, treat: true, ..Default::default() }, ..Default::default() }, &d, &p);
+        assert_eq!(toss.iter().find(|x| x.id == ActionId::ChaseToy("eraser".into())).map(|x| x.priority), Some(Priority::Tactile));
+        assert_eq!(toss.iter().find(|x| x.id == ActionId::CatchTreat).map(|x| x.priority), Some(Priority::Tactile));
+        assert!(!collect_offers(&WorldSnapshot { toss: Some((1, "eraser".into())), ..Default::default() }, &d, &p).iter().any(|x| matches!(x.id, ActionId::ChaseToy(_))), "only news is chased");
         assert!(with(News::default()).iter().all(|x| x.priority == Priority::Ambient));
         let wake = collect_offers(&WorldSnapshot { asleep: true, since_input_ms: 300.0, ..Default::default() }, &d, &p);
         assert!(wake.iter().any(|x| x.id == ActionId::Wake));
