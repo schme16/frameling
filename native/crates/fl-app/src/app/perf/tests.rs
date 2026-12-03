@@ -62,7 +62,7 @@ fn bytes_read_the_same() {
 
 #[test]
 fn the_saved_form_is_the_electron_one() {
-    let p = PerfSettings { cache_mb: 320, quick_scrub: true, fps_cap: 24 };
+    let p = PerfSettings { cache_mb: 320, quick_scrub: true, fps_cap: 24, ..Default::default() };
     assert_eq!(p.to_json(), serde_json::json!({"cacheMb": 320, "scrub": "quick", "fpsCap": 24}));
     assert_eq!(clean(&p.to_json()), p);
     assert!(PerfSettings::default().is_default());
@@ -73,4 +73,19 @@ fn the_cache_scales_with_the_setting() {
     let usual = PerfSettings::default().cache_bytes();
     assert_eq!(usual, fl_render::cache::DEFAULT_BUDGET);
     assert_eq!(PerfSettings { cache_mb: 320, ..Default::default() }.cache_bytes(), usual * 2);
+}
+
+#[test]
+fn the_paper_picture_size_is_one_of_two_and_only_written_when_it_is_not_the_usual() {
+    assert_eq!(PerfSettings::default().grain_side, 1024);
+    assert_eq!(clean(&serde_json::json!({"grainSide": 512})).grain_side, 512);
+    // Anything else is the usual: a size that is not on offer, text, nothing.
+    for odd in [serde_json::json!({"grainSide": 2048}), serde_json::json!({"grainSide": "big"}), serde_json::json!({})] {
+        assert_eq!(clean(&odd).grain_side, 1024, "{odd}");
+    }
+    let small = PerfSettings { grain_side: 512, ..Default::default() };
+    assert_eq!(small.to_json()["grainSide"], 512);
+    assert_eq!(clean(&small.to_json()), small);
+    assert!(PerfSettings::default().to_json().get("grainSide").is_none());
+    assert!(!small.is_default());
 }

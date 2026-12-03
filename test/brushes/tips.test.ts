@@ -73,6 +73,21 @@ describe('picking and changing a tip', () => {
     setStampShape('custom');
     expect(currentTip()?.angle).toBe('upright');
   });
+  it('gives a dry tip back with its stick and tweaks after a plain line, and keeps the stick between chalk and charcoal', () => {
+    setTipKind('chalk');
+    patchTip({ dry: 'sketch-pencil', grain: 2 });
+    setTipKind(null);
+    expect(currentTip()).toBeUndefined();
+    setTipKind('chalk');
+    expect(currentTip()).toMatchObject({ kind: 'chalk', dry: 'sketch-pencil', grain: 2 });
+    setTipKind('charcoal');
+    expect(currentTip()).toMatchObject({ kind: 'charcoal', dry: 'sketch-pencil', grain: 2 });
+    // The commands that say Chalk or Charcoal give that stick.
+    setTipKind('charcoal', true);
+    expect(currentTip()).toMatchObject({ kind: 'charcoal', dry: 'compressed-charcoal' });
+    setTipKind('chalk', true);
+    expect(currentTip()).toMatchObject({ kind: 'chalk', dry: 'chalk' });
+  });
   it('steps round through Plain and the tips, both ways', () => {
     const seen: string[] = [];
     for (let i = 0; i < 10; i++) {

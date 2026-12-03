@@ -22,6 +22,7 @@ use fl_dab::stamp::{MAX_SOFT_STAMP, PixelStamp};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The most one brush's settings may unpack to (the biggest real ones are about 10 KB).
 const MAX_ARCHIVE_BYTES: usize = 2 * 1024 * 1024;
@@ -709,6 +710,22 @@ fn clamped_byte(v: f64) -> u8 {
     }) as u8
 }
 
+/// The sizes the setting offers for the most a brush file's paper picture is kept at across (`FILE_TEXTURE_SIDES`): 1024 is the usual,
+/// 512 keeps a little less of the grain and a quarter of the memory.
+pub const FILE_TEXTURE_SIDES: [usize; 2] = [512, 1024];
+pub const MAX_FILE_TEXTURE_SIDE: usize = 1024;
+static FILE_SIDE: AtomicUsize = AtomicUsize::new(MAX_FILE_TEXTURE_SIDE);
+
+/// Sets the most a brush file's paper picture is kept at across; anything that is not one of the sizes on offer is the usual 1024.
+pub fn set_file_texture_side(n: usize) {
+    FILE_SIDE.store(if FILE_TEXTURE_SIDES.contains(&n) { n } else { MAX_FILE_TEXTURE_SIDE }, Ordering::Relaxed);
+}
+
+/// The most a brush file's paper picture is kept at across, as set.
+pub fn file_texture_side() -> usize {
+    FILE_SIDE.load(Ordering::Relaxed)
+}
+
 /// A texture picture from pixels (RGBA, `w` by `h`): each cell is the average lightness of the patch of picture under it, with see-through counting as white paper. None when flat.
 pub fn picture_from_pixels(w: usize, h: usize, rgba: &[u8], most: usize) -> Option<Value> {
     if w < 1 || h < 1 || rgba.len() < w * h * 4 {
@@ -1232,7 +1249,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 }
             }
             // The whole tile's worth of the picture is kept (up to 1024 across), not the 64 a picture you pick is boiled down to.
-            if let Some(pic) = picture_from_pixels(gw, gh, &px, 1024) {
+            if let Some(pic) = picture_from_pixels(gw, gh, &px, file_texture_side()) {
                 let side = pic["side"].as_u64().unwrap_or(256) as usize;
                 let mut g = Map::new();
                 g.insert("picture".into(), pic);

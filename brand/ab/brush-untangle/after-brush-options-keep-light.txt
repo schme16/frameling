@@ -1,0 +1,1 @@
+After: Keep this brush on Medium. The Paper box now says Medium, this brush's own, and offers Use the sheet's paper and Put the paper back as the brush comes.

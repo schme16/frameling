@@ -23,6 +23,7 @@ use crate::app::ask::{Action, Queue, ToastOpts};
 use crate::app::draw::dab::starters as pixel_starters;
 use crate::app::tool_options::ToolState;
 use fl_doc::brush_library as lib;
+use fl_doc::brush_tips as tips;
 use fl_doc::choices::{AskOpts, Choices};
 use fl_doc::jv::{list, s};
 use fl_doc::store::{Store, UiPatch};
@@ -68,6 +69,8 @@ struct Memory {
     recent: Vec<String>,
     /// How tall the picker's rows are, 0.6 to 1.5 (`rowScale`).
     row_scale: f64,
+    /// The tips you left behind (one for each family), so picking that tip again gives it back with its stick and tweaks (`tipMemory`).
+    tips: tips::Memory,
 }
 
 /// How tall the picker's rows can be made.
@@ -131,27 +134,59 @@ fn starters_list() -> (Vec<Listed>, Vec<String>) {
     for (id, name, brush) in basic_tips() {
         out.push(Listed { id, name, group: BASIC_TIPS_GROUP.into(), builtin: true, vector: Some(brush), pixel: None });
     }
+    // The sticks chalk, charcoal and pencil catch paper with, each its own row: pick one and the brush is a dry line with that stick.
+    for (id, name, brush) in stick_rows() {
+        out.push(Listed { id, name, group: STICKS_GROUP.into(), builtin: true, vector: Some(brush), pixel: None });
+    }
     // The names every starter has, merged away or not: yours can't take them.
     let mut names: Vec<String> = v["starters"].as_array().into_iter().flatten().filter_map(|s| s["name"].as_str().map(String::from)).collect();
     names.extend(px.list.iter().map(|p| p.name.clone()));
-    names.extend(out.iter().filter(|p| p.group == BASIC_TIPS_GROUP).map(|p| p.name.clone()));
+    names.extend(out.iter().filter(|p| p.group == BASIC_TIPS_GROUP || p.group == STICKS_GROUP).map(|p| p.name.clone()));
     (out, names)
 }
 
 /// The group the plain tips sit in, last in the picker.
 pub const BASIC_TIPS_GROUP: &str = "Basic tips";
 
-/// A plain line, and one brush for each tip with the tip's usual settings: (id, name, brush).
+/// The group the sticks sit in, after the tips.
+pub const STICKS_GROUP: &str = "Sticks";
+
+/// The name of the one dry tip: chalk and charcoal are one tip with the stick as its choice.
+pub const DRY_TIP_NAME: &str = "Dry tip";
+
+/// The tip kinds the picker lists as a row of their own. Charcoal is the Dry tip too (its row is the chalk one), so it has no row.
+fn listed_tip_kinds() -> impl Iterator<Item = &'static fl_geom::tip::TipInfo> {
+    fl_geom::tip::TIPS.iter().filter(|t| t.id != "charcoal")
+}
+
+/// A plain line, and one brush for each tip with the tip's usual settings: (id, name, brush). The Dry tip is one row (`tip:chalk`, the id
+/// it always had) and the sticks are rows of their own (`stick_rows`).
 pub fn basic_tips() -> Vec<(String, String, Value)> {
     let plain = serde_json::to_value(fl_doc::store::default_brush()).unwrap_or(Value::Null);
     let mut out = vec![("tip:plain".to_string(), "Plain line".to_string(), plain.clone())];
-    for t in fl_geom::tip::TIPS.iter() {
+    for t in listed_tip_kinds() {
         let kind = <fl_format::types::TipKind as std::str::FromStr>::from_str(t.id).unwrap_or_else(|e| match e {});
         let mut b = plain.clone();
         b["tip"] = serde_json::to_value(fl_geom::tip::default_tip(&kind)).unwrap_or(Value::Null);
-        out.push((format!("tip:{}", t.id), format!("{} tip", t.label), b));
+        let name = if t.id == "chalk" { DRY_TIP_NAME.to_string() } else { format!("{} tip", t.label) };
+        out.push((format!("tip:{}", t.id), name, b));
     }
     out
+}
+
+/// One brush for each stick, a dry line with that stick: (id, name, brush). Named "Chalk stick" and so on, because the stick's own name is
+/// also the name of a brush.
+pub fn stick_rows() -> Vec<(String, String, Value)> {
+    let plain = serde_json::to_value(fl_doc::store::default_brush()).unwrap_or(Value::Null);
+    let usual = serde_json::to_value(fl_geom::tip::default_tip(&<fl_format::types::TipKind as std::str::FromStr>::from_str("chalk").unwrap_or_else(|e| match e {}))).unwrap_or(Value::Null);
+    fl_media::dry::MEDIA
+        .iter()
+        .map(|m| {
+            let mut b = plain.clone();
+            b["tip"] = tips::with_stick(&usual, m.name);
+            (tips::stick_row_id(m.name), tips::stick_row_name(m.label), b)
+        })
+        .collect()
 }
 
 /// The groups the vector starters sit in, in their own order.
@@ -167,7 +202,7 @@ impl Library {
         let raw = file.as_ref().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
         let strs = |k: &str| -> Vec<String> { raw[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect() };
         let row_scale = raw["rowScale"].as_f64().filter(|v| v.is_finite()).map_or(1.0, |v| v.clamp(ROW_SCALE.0, ROW_SCALE.1));
-        let mem = Memory { mine: lib::sanitize_list(&raw["presets"], &starter_names), picked: raw["picked"].as_str().map(String::from), favourites: strs("favourites"), recent: strs("recent"), row_scale };
+        let mem = Memory { mine: lib::sanitize_list(&raw["presets"], &starter_names), picked: raw["picked"].as_str().map(String::from), favourites: strs("favourites"), recent: strs("recent"), row_scale, tips: raw["tipMemory"].as_object().cloned().unwrap_or_default() };
         let applied = [mem.picked.clone(), mem.picked.clone()];
         Rc::new(Library { store, tools, asks, file, mem: RefCell::new(mem), starters, starter_names, card: Default::default(), paste: Default::default(), picker: Default::default(), ctx, choices, applied: RefCell::new(applied), seen_side: Cell::new(None), swap_tool: RefCell::new(None), samples: Default::default(), version: Cell::new(0), halves: Default::default(), tip_wants: Default::default(), pick_synced: Cell::new(None), pick_registered: Default::default() })
     }
@@ -177,7 +212,7 @@ impl Library {
         self.halves.borrow_mut().clear();
         let Some(f) = &self.file else { return };
         let m = self.mem.borrow();
-        let v = json!({"presets": m.mine, "picked": m.picked, "favourites": m.favourites, "recent": m.recent, "rowScale": m.row_scale});
+        let v = json!({"presets": m.mine, "picked": m.picked, "favourites": m.favourites, "recent": m.recent, "rowScale": m.row_scale, "tipMemory": m.tips});
         crate::app::shell::prefs::write_atomic(f, serde_json::to_string(&v).unwrap_or_default().as_bytes());
     }
 
@@ -480,11 +515,68 @@ impl Library {
     pub fn pick(&self, id: &str) -> bool {
         let id = canonical(id, &self.starters);
         let Some(p) = self.find(&id) else { return false };
+        let side = self.side();
+        // Leaving a tip: keep it as it is, so picking that tip again gives it back with its stick and tweaks.
+        let before = if side == Side::Vector { tips::tip_of(&self.ui_brush()).cloned() } else { None };
+        if side == Side::Vector {
+            self.remember_live_tip();
+        }
         self.set_picked(Some(p.id.clone()));
         *self.swap_tool.borrow_mut() = None;
-        self.put_half(&p, self.side(), true, false);
+        self.put_half(&p, side, true, false);
+        if side == Side::Vector {
+            self.recall_row_tip(&p.id, before.as_ref());
+        }
         self.note_recent(&p.id);
         true
+    }
+
+    /// Keeps the tip the brush in use has now (a plain line has none).
+    fn remember_live_tip(&self) {
+        let live = self.ui_brush();
+        let mut m = self.mem.borrow_mut();
+        tips::remember(&mut m.tips, tips::tip_of(&live));
+        drop(m);
+        self.save_tips();
+    }
+
+    /// Writes the remembered tips without touching which brush is picked.
+    fn save_tips(&self) {
+        let Some(f) = &self.file else { return };
+        let m = self.mem.borrow();
+        let v = json!({"presets": m.mine, "picked": m.picked, "favourites": m.favourites, "recent": m.recent, "rowScale": m.row_scale, "tipMemory": m.tips});
+        crate::app::shell::prefs::write_atomic(f, serde_json::to_string(&v).unwrap_or_default().as_bytes());
+    }
+
+    /// A tip row or a stick row was just picked. Its tip is the one you already had when it is the same kind of tip (you are on a dry tip and
+    /// pick the Dry tip, or a stick), else the one you last had of that kind, else the kind's usual tip. A stick row then sets its stick.
+    fn recall_row_tip(&self, id: &str, before: Option<&Value>) {
+        let kind = if let Some(k) = id.strip_prefix("tip:") {
+            if k == "plain" {
+                return;
+            }
+            k.to_string()
+        } else if tips::stick_of_row(id).is_some() {
+            "chalk".to_string()
+        } else {
+            return;
+        };
+        let live = self.ui_brush();
+        let Some(usual) = tips::tip_of(&live).cloned() else { return };
+        let mut tip = match before.filter(|b| b["kind"].as_str().is_some_and(|k| tips::family(k) == tips::family(&kind))) {
+            Some(b) => {
+                let mut b = b.clone();
+                b["kind"] = Value::String(kind.clone());
+                b
+            }
+            None => tips::recall(&self.mem.borrow().tips, &kind, &usual),
+        };
+        if let Some(stick) = tips::stick_of_row(id) {
+            tip = tips::with_stick(&tip, stick);
+        }
+        if tip != usual {
+            self.set_ui_brush(&tips::with_tip(&live, Some(tip)));
+        }
     }
 
     /// The brush stays picked and its half for the new kind of layer is put in: the layer decides the side (`followLayer`).
@@ -840,39 +932,101 @@ impl Library {
         self.revert_active()
     }
 
-    /// Picks the tip a brush draws with: none for a plain line. A chalk or charcoal stays chalk or charcoal if it already is.
+    /// Picks the tip a brush draws with: none for a plain line. The tip comes back as you last had it (a Dry tip keeps its stick, grain and
+    /// paper through a plain line and back). `chalk` and `charcoal` are the two commands that name a stick: they give that stick.
     pub fn set_tip_kind(&self, kind: Option<&str>) {
+        self.switch_tip(kind, true);
+    }
+
+    fn switch_tip(&self, kind: Option<&str>, name_the_stick: bool) {
         let mut b = self.ui_brush();
         let now = b["tip"]["kind"].as_str().map(String::from);
-        if now.as_deref() == kind {
+        let named_stick = match kind {
+            Some("chalk") if name_the_stick => Some("chalk"),
+            Some("charcoal") if name_the_stick => Some("compressed-charcoal"),
+            _ => None,
+        };
+        let same_stick = named_stick.is_none_or(|s| b["tip"]["dry"].as_str() == Some(s));
+        if now.as_deref() == kind && same_stick {
             return;
         }
-        match kind {
-            None => {
-                if let Some(o) = b.as_object_mut() {
-                    o.shift_remove("tip");
-                }
+        // Dry tip to dry tip with no stick named (stepping through the tips): the same tip.
+        if let (Some(n), Some(k), None) = (now.as_deref(), kind, named_stick) {
+            if tips::family(n) == tips::family(k) {
+                return;
             }
+        }
+        self.remember_live_tip();
+        match kind {
+            None => b = tips::with_tip(&b, None),
             Some(k) => {
                 let tk = <fl_format::types::TipKind as std::str::FromStr>::from_str(k).unwrap_or_else(|e| match e {});
-                b["tip"] = serde_json::to_value(fl_geom::tip::default_tip(&tk)).unwrap_or(Value::Null);
-                // A stick on paper keeps its grain in proportion to the brush: it is as written at the size it was picked at.
-                if b["tip"].get("dry").is_some() {
-                    let size = b["size"].as_f64();
-                    b["tip"]["grainAt"] = size.map_or(Value::Null, |s| json!(s));
+                let usual = serde_json::to_value(fl_geom::tip::default_tip(&tk)).unwrap_or(Value::Null);
+                let mut tip = tips::recall(&self.mem.borrow().tips, k, &usual);
+                if let Some(s) = named_stick {
+                    tip = tips::with_stick(&tip, s);
                 }
+                // A stick on paper keeps its grain in proportion to the brush: it is as written at the size it was picked at.
+                tip = tips::with_grain_at(&tip, b["size"].as_f64());
+                b = tips::with_tip(&b, Some(tip));
             }
         }
         self.set_ui_brush(&b);
     }
 
+    /// A chalk, charcoal or pencil brush on a drawing layer can keep a paper of its own.
+    pub fn can_keep_paper(&self) -> bool {
+        self.side() == Side::Vector && fl_geom::tip::is_dry(&typed(&self.ui_brush()))
+    }
+
+    /// Whether the brush in use keeps a paper of its own, whatever the sheet is on.
+    pub fn keeps_paper(&self) -> bool {
+        self.ui_brush()["tip"]["paper"].is_string()
+    }
+
+    /// Keeps the brush on the paper the sheet is on now, or lets it follow the sheet again.
+    pub fn toggle_paper_keep(&self) {
+        if !self.can_keep_paper() {
+            self.asks.toast("Pick a chalk, charcoal or pencil brush on a drawing layer first.", ToastOpts { duration_ms: Some(1800), ..Default::default() });
+            return;
+        }
+        let mut b = self.ui_brush();
+        if self.keeps_paper() {
+            if let Some(t) = b["tip"].as_object_mut() {
+                t.shift_remove("paper");
+            }
+            self.asks.toast("This brush follows the sheet's paper again.", ToastOpts { duration_ms: Some(1800), ..Default::default() });
+        } else {
+            b["tip"]["paper"] = json!(self.sheet_paper().name());
+            self.asks.toast("This brush keeps its paper, even if you change the sheet's.", ToastOpts { duration_ms: Some(1800), ..Default::default() });
+        }
+        self.set_ui_brush(&b);
+    }
+
+    /// Picks a stick for the brush in use: a Dry tip if it has none, with the stick set; the size and the rest stay.
+    pub fn set_stick(&self, stick: &str) {
+        let b = self.ui_brush();
+        let now = tips::tip_of(&b).cloned();
+        let base = match now.filter(|t| t["kind"].as_str().is_some_and(tips::is_dry_kind)) {
+            Some(t) => t,
+            None => {
+                self.remember_live_tip();
+                let usual = serde_json::to_value(fl_geom::tip::default_tip(&<fl_format::types::TipKind as std::str::FromStr>::from_str("chalk").unwrap_or_else(|e| match e {}))).unwrap_or(Value::Null);
+                tips::recall(&self.mem.borrow().tips, "chalk", &usual)
+            }
+        };
+        let tip = tips::with_grain_at(&tips::with_stick(&base, stick), b["size"].as_f64());
+        self.set_ui_brush(&tips::with_tip(&b, Some(tip)));
+    }
+
     pub fn step_tip(&self, by: i64) {
-        let order: Vec<Option<&str>> = std::iter::once(None).chain(fl_geom::tip::TIPS.iter().map(|t| Some(t.id))).collect();
-        let now = self.ui_brush()["tip"]["kind"].as_str().map(String::from);
+        let order: Vec<Option<&str>> = std::iter::once(None).chain(listed_tip_kinds().map(|t| Some(t.id))).collect();
+        // Charcoal is the Dry tip, so it counts as the chalk step.
+        let now = self.ui_brush()["tip"]["kind"].as_str().map(|k| if k == "charcoal" { "chalk" } else { k }.to_string());
         let i = order.iter().position(|k| k.map(String::from) == now).unwrap_or(0) as i64;
         let next = order[((i + by).rem_euclid(order.len() as i64)) as usize];
-        self.set_tip_kind(next);
-        self.asks.toast(next.and_then(|n| fl_geom::tip::TIPS.iter().find(|t| t.id == n)).map_or("Plain tip", |t| t.label), ToastOpts { duration_ms: Some(1400), ..Default::default() });
+        self.switch_tip(next, false);
+        self.asks.toast(next.and_then(|n| fl_geom::tip::TIPS.iter().find(|t| t.id == n)).map_or("Plain tip", |t| if t.id == "chalk" { DRY_TIP_NAME } else { t.label }), ToastOpts { duration_ms: Some(1400), ..Default::default() });
     }
 }
 
@@ -890,6 +1044,10 @@ fn typed_opt(v: &Value) -> Option<fl_format::types::BrushSettings> {
 
 /// The id a brush has in the one list now: an old pixel starter id of a pair is the vector starter's.
 fn canonical(id: &str, starters: &[Listed]) -> String {
+    // Charcoal tip was a row of its own once; the Dry tip is the one row for both.
+    if id == "tip:charcoal" {
+        return "tip:chalk".to_string();
+    }
     starters.iter().find(|p| matches!(&p.pixel, Some(Half::Starter(x)) if x == id) && p.vector.is_some()).map_or_else(|| id.to_string(), |p| p.id.clone())
 }
 
@@ -951,13 +1109,16 @@ mod basic_tip_tests {
     #[test]
     fn every_tip_has_its_own_brush_in_the_one_list_and_a_plain_line_leads() {
         let tips = basic_tips();
-        assert_eq!(tips.len(), fl_geom::tip::TIPS.len() + 1);
+        // Charcoal is the Dry tip too, so it has no row of its own.
+        assert_eq!(tips.len(), fl_geom::tip::TIPS.len());
         assert_eq!(tips[0].0, "tip:plain");
         assert!(tips[0].2.get("tip").is_none_or(Value::is_null));
-        for (t, (id, name, brush)) in fl_geom::tip::TIPS.iter().zip(tips.iter().skip(1)) {
+        assert!(!tips.iter().any(|t| t.0 == "tip:charcoal"));
+        for (t, (id, name, brush)) in listed_tip_kinds().zip(tips.iter().skip(1)) {
             assert_eq!(id, &format!("tip:{}", t.id));
             assert_eq!(brush["tip"]["kind"].as_str(), Some(t.id), "{name} draws with its own tip");
         }
+        assert_eq!(tips[1].1, DRY_TIP_NAME);
         let mut ids: Vec<&String> = tips.iter().map(|t| &t.0).collect();
         ids.sort();
         ids.dedup();
@@ -965,15 +1126,136 @@ mod basic_tip_tests {
     }
 
     #[test]
+    fn every_stick_is_a_row_named_so_it_never_matches_a_brush() {
+        let rows = stick_rows();
+        assert_eq!(rows.len(), fl_media::dry::MEDIA.len());
+        for (m, (id, name, brush)) in fl_media::dry::MEDIA.iter().zip(&rows) {
+            assert_eq!(id, &format!("stick:{}", m.name));
+            assert_eq!(name, &format!("{} stick", m.label));
+            assert_eq!(brush["tip"]["dry"].as_str(), Some(m.name));
+            assert!(tips::is_dry_kind(brush["tip"]["kind"].as_str().unwrap()));
+        }
+        let (list, names) = starters_list();
+        let sticks: Vec<&Listed> = list.iter().filter(|p| p.group == STICKS_GROUP).collect();
+        assert_eq!(sticks.len(), rows.len());
+        for p in &sticks {
+            assert_eq!(list.iter().filter(|q| q.name.eq_ignore_ascii_case(&p.name)).count(), 1, "{} is named once", p.name);
+            assert!(names.iter().any(|n| n == &p.name), "{} is taken", p.name);
+        }
+        // The names the sticks share with a starter brush are exactly why they say "stick".
+        for m in fl_media::dry::MEDIA.iter() {
+            if list.iter().any(|q| q.group != STICKS_GROUP && q.name == m.label) {
+                assert!(sticks.iter().all(|p| p.name != m.label));
+            }
+        }
+    }
+
+    #[test]
     fn the_tips_are_listed_in_the_basic_tips_group_and_their_names_are_taken() {
         let (list, names) = starters_list();
         let basic: Vec<&Listed> = list.iter().filter(|p| p.group == BASIC_TIPS_GROUP).collect();
-        assert_eq!(basic.len(), fl_geom::tip::TIPS.len() + 1);
+        assert_eq!(basic.len(), fl_geom::tip::TIPS.len());
         assert!(basic.iter().all(|p| p.builtin && p.vector.is_some() && p.pixel.is_none()));
-        assert!(names.iter().any(|n| n == "Chalk tip"));
+        assert!(names.iter().any(|n| n == DRY_TIP_NAME));
         // No starter shares a name with one of them, so a search finds each one once.
         for p in &basic {
             assert_eq!(list.iter().filter(|q| q.name == p.name).count(), 1, "{} is named once", p.name);
         }
+    }
+
+    #[test]
+    fn the_old_charcoal_tip_id_is_the_dry_tip() {
+        let (list, _) = starters_list();
+        assert_eq!(canonical("tip:charcoal", &list), "tip:chalk");
+        assert_eq!(canonical("tip:nib", &list), "tip:nib");
+    }
+}
+
+#[cfg(test)]
+mod tip_memory_tests {
+    use super::*;
+    use crate::app::tool_options::ToolState;
+
+    /// The tests set the settings folder in the environment, one folder at a time.
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A library on a throwaway settings folder, with no layers (so it draws the vector side).
+    fn library(tag: &str) -> (Rc<Library>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("fl-brush-memory-{}-{tag}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: the tests in this module are the only ones that set this variable, and they set it to a folder of their own before each build.
+        unsafe { std::env::set_var("FRAMELING_CONFIG_DIR", &dir) };
+        let store = Rc::new(RefCell::new(Store::new(crate::app::host::blank_doc())));
+        let tools = Rc::new(RefCell::new(ToolState::load()));
+        let lib = Library::new(store, tools, Queue::new(false), egui::Context::default(), Choices::new(fl_doc::owners::Owners::new(), None));
+        (lib, dir)
+    }
+
+    fn tip(l: &Library) -> Value {
+        l.ui_brush()["tip"].clone()
+    }
+
+    #[test]
+    fn a_stick_kept_through_a_plain_line_and_back() {
+        let _one_at_a_time = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (l, dir) = library("back");
+        assert!(l.pick("stick:sketch-pencil"));
+        assert_eq!(tip(&l)["dry"], "sketch-pencil");
+        assert!(l.pick("tip:plain"));
+        assert!(tip(&l).is_null(), "a plain line has no tip");
+        assert!(l.pick("tip:chalk"));
+        assert_eq!(tip(&l)["dry"], "sketch-pencil", "the Dry tip comes back with the stick it had");
+        // It is not the brush as it came, and the lit brush says so.
+        assert!(l.state(Side::Vector).1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_first_dry_tip_is_chalk_on_chalk_and_a_stick_row_changes_only_the_stick() {
+        let _one_at_a_time = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (l, dir) = library("first");
+        assert!(l.pick("tip:chalk"));
+        assert_eq!(tip(&l)["dry"], "chalk");
+        assert!(!l.state(Side::Vector).1, "as it comes");
+        l.set_stick("colour-pencil");
+        assert_eq!(tip(&l)["dry"], "colour-pencil");
+        assert_eq!(tip(&l)["kind"], "chalk");
+        assert!(l.parts().stick, "only the stick differs");
+        // Another stick again: still one tip, no pair like Charcoal with a pencil.
+        assert!(l.pick("stick:crayon"));
+        assert_eq!(tip(&l)["dry"], "crayon");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_tip_commands_keep_the_stick_and_the_old_ones_still_name_one() {
+        let _one_at_a_time = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (l, dir) = library("cmds");
+        l.set_stick("oil-pastel");
+        l.set_tip_kind(None);
+        assert!(tip(&l).is_null());
+        // Stepping back to the dry tip gives the oil pastel back.
+        l.step_tip(1);
+        assert_eq!(tip(&l)["dry"], "oil-pastel");
+        // "Brush tip: Charcoal" names the stick it always gave.
+        l.set_tip_kind(Some("charcoal"));
+        assert_eq!(tip(&l)["dry"], "compressed-charcoal");
+        l.set_tip_kind(Some("chalk"));
+        assert_eq!(tip(&l)["dry"], "chalk");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_remembered_tips_survive_a_restart() {
+        let _one_at_a_time = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let (l, dir) = library("restart");
+        l.set_stick("vine-charcoal");
+        l.set_tip_kind(None);
+        drop(l);
+        let (l2, dir2) = library("restart");
+        assert_eq!(dir, dir2);
+        l2.pick("tip:chalk");
+        assert_eq!(tip(&l2)["dry"], "vine-charcoal");
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

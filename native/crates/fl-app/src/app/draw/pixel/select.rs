@@ -641,7 +641,8 @@ impl Draw {
         match kind.as_deref() {
             None => return self.says.push("Pick a layer with something selected on it first.".into()),
             Some("pixel") => {}
-            Some("vector") => return self.says.push("A stamp made from shapes comes to the new Frameling later. On a pixel layer, select some pixels and make the brush from them.".into()),
+            // On a drawing layer the shapes become a stamp: that is `brush.fromSelection` in `brushes/commands.rs`, which never comes here.
+            Some("vector") => return self.says.push("On a drawing layer, Brush from selection turns the shapes you picked into a stamp. Here, select some pixels and make the brush from them.".into()),
             Some(_) => return self.says.push("Brushes can be made from a drawing layer or a pixel layer.".into()),
         }
         let Some(first) = self.pixel_stamp_now(cx, false) else { return };

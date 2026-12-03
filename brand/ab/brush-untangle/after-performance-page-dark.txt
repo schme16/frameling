@@ -1,0 +1,1 @@
+After: Paper picture size, 512 or 1024 across with 1024 the usual, under the Playback frame rate limit.

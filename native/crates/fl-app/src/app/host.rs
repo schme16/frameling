@@ -1202,6 +1202,7 @@ impl App {
             self.perf_set.set(c);
             crate::app::perf::settings::save(&c);
             fl_render::cache::set_budget(c.cache_bytes());
+            c.apply_grain_side();
         }
         if let Some(on) = self.shell.perf_link.hardware.take() {
             if let Err(e) = report::set_hardware(on) {

@@ -34,8 +34,6 @@ const ALLOWED: &[(&str, &str, &str)] = &[
     ("fl-app/src/app/boards/panel.rs", "Play all in order isn't in the native app yet", "native-shots-player"),
     // Cutting a variation to another size when the animation has a camera of its own needs each camera key zoomed.
     ("fl-doc/src/boards/variation_ops.rs", "That comes later in the native app", "native-variation-camera"),
-    // A brush made from vector shapes is part of the brush, tip and stick work, which another task covers.
-    ("fl-app/src/app/draw/pixel/select.rs", "comes to the new Frameling later", "the brush, tip and stick task"),
 ];
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {

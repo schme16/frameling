@@ -15,6 +15,7 @@ import { MAX_STAMP, hasColours, pixelStampFrom, readPixelStamp, vectorStampFrom,
 import { choiceWord } from '../words/choices';
 import { parseTipId } from './tipList';
 import { parseStickId } from './stickList';
+import { recall, remember, stickNamedBy, tipFamily, withStick, type TipMemory } from './dryTip';
 import { parsePixelStickId, parsePixelTipId } from './pixelTipList';
 import { DEFAULT_DAB } from '../dab/maths';
 import { dabFromPencil } from '../dab/pencil';
@@ -46,16 +47,29 @@ export const currentTip = (): BrushTip | undefined => store().get().ui.brush.tip
 /** The custom stamp last made, so picking Stamp again brings it back rather than losing it. */
 let lastCustom: number[][] | null = null;
 
-/** Gives the brush a tip of this kind with its usual settings (null = a plain line). */
-export function setTipKind(kind: TipKind | null): void {
+/** The tips left behind, so picking a kind again gives it back with its stick and tweaks (see dryTip.ts). */
+let kept: TipMemory = {};
+
+/**
+ * Gives the brush a tip of this kind (null = a plain line). A kind you had before comes back as you had it, not as it first comes: go to
+ * a plain line and back and the stick is still there. Chalk and charcoal are one family: switching between them keeps the stick, unless
+ * `nameStick` is set (the commands that say "Chalk" or "Charcoal" give that stick).
+ */
+export function setTipKind(kind: TipKind | null, nameStick = false): void {
   setBrush((b) => {
     if (!kind) {
+      kept = remember(kept, b.tip);
       const { tip: _t, ...rest } = b;
       return rest;
     }
-    if (b.tip?.kind === kind) return b;
-    const tip = defaultTip(kind);
-    if (tip.dry) tip.grainAt = b.size;
+    const named = nameStick ? stickNamedBy(kind) : undefined;
+    if (b.tip?.kind === kind && (!named || b.tip.dry === named)) return b;
+    // Chalk to charcoal or back: the same dry line, the stick stays.
+    if (b.tip && !named && tipFamily(b.tip.kind) === tipFamily(kind)) return { ...b, tip: { ...b.tip, kind } };
+    kept = remember(kept, b.tip);
+    let tip = recall(kept, kind, defaultTip(kind));
+    if (named) tip = withStick(tip, named);
+    if (tip.dry && tip.grainAt === undefined) tip = { ...tip, grainAt: b.size };
     if (kind === 'stamp' && lastCustom) return { ...b, tip: { ...tip, shape: 'custom', custom: lastCustom, angle: 'upright' } };
     return { ...b, tip };
   });

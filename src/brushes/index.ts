@@ -236,7 +236,7 @@ registerCommands([
     keywords: ['brush', 'tip', 'texture', t.label.toLowerCase(), ...(KEYWORDS[t.id] ?? [])],
     run: () => {
       showBrushOptions();
-      setTipKind(t.id);
+      setTipKind(t.id, true);
     },
   })),
   {
