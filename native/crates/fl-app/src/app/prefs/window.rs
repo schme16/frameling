@@ -123,6 +123,23 @@ impl Window {
         }
     }
 
+    /// The ids of the remembered answers the Behaviour and Streaming pages list.
+    pub fn def_ids(&self) -> Vec<String> {
+        self.defs.iter().map(|d| d.id.clone()).collect()
+    }
+
+    /// Lists a remembered answer only the native app has on Behaviour (or Streaming), and in the search, next to today's.
+    pub fn add_def(&mut self, def: ChoiceDef) {
+        let def = Rc::new(def);
+        match self.defs.iter().position(|d| d.id == def.id) {
+            Some(at) => self.defs[at] = def,
+            None => self.defs.push(def),
+        }
+        self.index = None;
+        self.palette_index = None;
+        self.index_for = None;
+    }
+
     /// Opens at a page, optionally scrolled to a command (Keyboard) or lighting a row by its words.
     pub fn open_at(&mut self, page: Page, command: Option<&str>, light: Option<&str>) {
         self.open = true;

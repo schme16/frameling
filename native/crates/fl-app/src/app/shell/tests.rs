@@ -853,3 +853,21 @@ mod driven {
         assert!(shell.menu_edits.is_unchanged());
     }
 }
+
+#[test]
+fn every_quill_remembered_answer_is_listed_on_the_behaviour_page_with_plain_words() {
+    let ctx = egui::Context::default();
+    let mut shell = super::Shell::with_prefs(&ctx, crate::app::shell::prefs::Prefs::default(), false);
+    shell.add_native_features();
+    let listed = shell.prefs_win.def_ids();
+    for id in ["quill.presents", "quill.yours", "quill.lately", "quill.cowork", "quill.sounds", "quill.weather", "quill.personality"] {
+        assert!(listed.iter().any(|l| l == id), "{id} is not on Preferences > Behaviour");
+        let d = shell.prefs_win.choices.get_choice_def(id).unwrap_or_else(|| panic!("{id} has no definition"));
+        assert_eq!(d.category, "Quill", "{id}");
+        assert!(d.options.len() >= 2 && d.options.iter().all(|o| o.detail.is_some()), "{id} needs a plain sentence for each answer");
+        for text in std::iter::once(&d.title).chain(std::iter::once(&d.question)).chain(d.options.iter().map(|o| &o.label)).chain(d.options.iter().filter_map(|o| o.detail.as_ref())) {
+            assert!(!text.contains('\u{2014}') && !text.contains('\u{2013}'), "{id}: {text}");
+        }
+        assert!(shell.registry.get_help(d.help.as_deref().unwrap_or("")).is_some(), "{id} has no help topic");
+    }
+}

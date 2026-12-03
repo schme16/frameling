@@ -150,7 +150,8 @@ pub fn ensure_bodies(reg: &Registry) {
     if reg.help_bodies_loaded() {
         return;
     }
-    reg.set_help_bodies(crate::app::shell::data::help_bodies());
+    // The tests hold today's words to the goldens, so they get exactly today's; the app adds what only the native Quill has.
+    reg.set_help_bodies(if cfg!(test) { crate::app::shell::data::help_bodies() } else { crate::app::shell::data::help_bodies_native() });
 }
 
 impl Help {

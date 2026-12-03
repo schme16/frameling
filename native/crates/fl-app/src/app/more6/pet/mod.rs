@@ -18,6 +18,8 @@ pub mod objects;
 pub mod panel;
 pub mod personality;
 pub mod particles;
+#[cfg(test)]
+mod perf_gate;
 pub mod physics;
 pub mod play;
 pub mod house;
