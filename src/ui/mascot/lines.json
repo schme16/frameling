@@ -1220,6 +1220,104 @@
     ],
     "where": "Quill's panel: you gave him the frame you were on (the app picks one)."
   },
+  "pet.fav.colour": {
+    "text": [
+      "Ooh, my absolute favourite!",
+      "That's the one! Nobody knows my favourite like you do.",
+      "A {colour} one! I would know that colour anywhere."
+    ],
+    "where": "Quill's panel, Room tab: you gave him, or tossed him, a colour from the part of the colour wheel he likes best. {colour} is that colour in plain words, like \"teal\" (the app picks one).",
+    "vars": ["colour"]
+  },
+  "pet.undo.comfort": {
+    "text": [
+      "I'm right here. No rush.",
+      "Every drawing has a few of those. Still going strong.",
+      "Undo's a good friend. I'll sit with you."
+    ],
+    "where": "Quill's panel, Room tab: you pressed Undo several times in a row and he came over to keep you company (the app picks one)."
+  },
+  "pet.sky.rain": {
+    "text": [
+      "Rain on the glass. Best excuse for staying in.",
+      "Pitter patter. I love it when it does that.",
+      "Listen, it is raining. Perfect cushion weather."
+    ],
+    "where": "Quill's panel, Room tab: he looks out of his window while it is raining there (the app picks one)."
+  },
+  "pet.sky.night": {
+    "text": [
+      "The stars are out. Quiet and lovely.",
+      "It's properly dark out there. Lamp weather.",
+      "Look at all those stars. Hedgehogs are meant to be up now."
+    ],
+    "where": "Quill's panel, Room tab: he looks out of his window at night (the app picks one)."
+  },
+  "pet.sky.bird": {
+    "text": [
+      "A bird out in the snow! Brave little thing.",
+      "Look, a bird in the snow. Hello, you.",
+      "Cold feet, that bird. Brave all the same."
+    ],
+    "where": "Quill's panel, Room tab: a bird has landed on his window sill while it is snowing (the app picks one)."
+  },
+  "pet.personality.cosy": {
+    "text": [
+      "I could stay right here all afternoon.",
+      "Everything's better slow, don't you think?",
+      "Is it nap o'clock? It feels a bit like nap o'clock."
+    ],
+    "where": "Quill's panel, Room tab: a quiet remark when he has grown into a cosy, dreamy Quill (the app picks one)."
+  },
+  "pet.personality.zippy": {
+    "text": [
+      "Right! What's next? I've got so much bounce today.",
+      "Ooh, can we do something? Anything? I am ready.",
+      "I've been hopping all day. Zero regrets."
+    ],
+    "where": "Quill's panel, Room tab: a quiet remark when he has grown into a zippy, bouncy Quill (the app picks one)."
+  },
+  "pet.personality.pixel": {
+    "text": [
+      "Everything is looking square today. I love it.",
+      "Pixels are just tiny pencils, really.",
+      "Do you see how neat the little squares line up? Beautiful."
+    ],
+    "where": "Quill's panel, Room tab: a quiet remark when he has grown into a pixel and sprite loving Quill (the app picks one)."
+  },
+  "pet.personality.painterly": {
+    "text": [
+      "Curvy lines are my favourite lines.",
+      "I have been looking at how paint swirls. Mesmerising.",
+      "Smooth strokes, soft edges. That is the stuff."
+    ],
+    "where": "Quill's panel, Room tab: a quiet remark when he has grown into a painterly, vector loving Quill (the app picks one)."
+  },
+  "pet.personality.quiet": {
+    "text": [
+      "No need to say anything. I'm just glad you're here.",
+      "I like it when it is calm like this.",
+      "Shh, nice and quiet. I like it."
+    ],
+    "where": "Quill's panel, Room tab: a quiet remark when he has grown into a quiet, shy Quill (the app picks one)."
+  },
+  "pet.personality.showoff": {
+    "text": [
+      "Want to see a trick? You'd better say yes.",
+      "Watch me hop. Go on, watch. I will wait.",
+      "Everyone's looking, aren't they? Oh, it's only you. Perfect."
+    ],
+    "where": "Quill's panel, Room tab: a quiet remark when he has grown into a show-off Quill who likes company (the app picks one)."
+  },
+  "pet.memory.recall": {
+    "text": [
+      "Remember {what}, {when}? I still think about it.",
+      "I was thinking about {what}, {when}. Good times.",
+      "Funny, I was just remembering {what}, {when}."
+    ],
+    "where": "Quill's panel, Room tab: he brings up a moment the two of you had. {what} says what it was, like \"the first drawing you saved\", and {when} is the day it was, like \"yesterday\" or \"on 3 March\". Never how long ago (the app picks one).",
+    "vars": ["what", "when"]
+  },
   "crash.offer": {
     "text": [
       "Ow... oh! Hello. Frameling fell over last time, and I'm still a bit dizzy.",

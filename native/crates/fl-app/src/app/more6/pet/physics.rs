@@ -222,11 +222,21 @@ pub struct QuillBody {
     chain: bool,
     /// Counts up with every hop, so the picture can start its hop clip afresh each time.
     pub hops: u32,
+    /// How high his hops go and how briskly he gets on with them, as multiples of the usual. His personality sets them; 1 is the usual.
+    rise_mul: f32,
+    pace: f32,
 }
 
 impl QuillBody {
     pub fn new(x: f32) -> QuillBody {
-        QuillBody { x, y: 0.0, vx: 0.0, vy: 0.0, facing_left: false, sx: 1.0, sy: 1.0, gaze_x: x, grounded: true, sxv: 0.0, syv: 0.0, goal: None, gait: Gait::Easy, phase: Phase::Ground, chain: false, hops: 0 }
+        QuillBody { x, y: 0.0, vx: 0.0, vy: 0.0, facing_left: false, sx: 1.0, sy: 1.0, gaze_x: x, grounded: true, sxv: 0.0, syv: 0.0, goal: None, gait: Gait::Easy, phase: Phase::Ground, chain: false, hops: 0, rise_mul: 1.0, pace: 1.0 }
+    }
+
+    /// How he hops: higher or lower, brisker or slower, as multiples of the usual (see `Personality::hop_style`). Kept near the usual so he
+    /// is still plainly himself, whatever it is given.
+    pub fn set_style(&mut self, rise: f32, pace: f32) {
+        self.rise_mul = if rise.is_finite() { rise.clamp(0.7, 1.4) } else { 1.0 };
+        self.pace = if pace.is_finite() { pace.clamp(0.8, 1.25) } else { 1.0 };
     }
 
     /// Sets him off for somewhere. Does nothing if he is already going there.
@@ -344,6 +354,7 @@ impl QuillBody {
     fn sub(&mut self, h: f32, b: &Bounds, ev: &mut Vec<BodyEvent>) {
         match self.phase {
             Phase::Windup(rem) => {
+                let h = h * self.pace;
                 // A crouch, held, and no springing back until he's gone.
                 self.sy = 0.86;
                 self.sx = 1.08;
@@ -359,7 +370,7 @@ impl QuillBody {
             }
             Phase::Landing(rem) => {
                 self.spring(h);
-                let rem = rem - h;
+                let rem = rem - h * self.pace;
                 if rem > 0.0 {
                     self.phase = Phase::Landing(rem);
                 } else {
@@ -369,7 +380,7 @@ impl QuillBody {
             }
             Phase::Air { f, t, from, to } => {
                 self.spring(h);
-                let t = t + h;
+                let t = t + h * self.pace;
                 if t >= f.t {
                     self.x = to.0;
                     self.y = to.1;
@@ -421,7 +432,7 @@ impl QuillBody {
             return;
         }
         let hop = next_hop(self.x, self.y, gx, gy, self.gait);
-        let f = flight(self.x, self.y, hop.to_x, hop.to_y, hop.rise);
+        let f = flight(self.x, self.y, hop.to_x, hop.to_y, hop.rise * self.rise_mul);
         self.launch(f, (self.x, self.y), (hop.to_x, hop.to_y));
         ev.push(BodyEvent::Launched);
     }
@@ -820,6 +831,30 @@ mod tests {
         run_body(&mut q, 1.5);
         assert!((q.sx - 1.0).abs() < 0.01 && (q.sy - 1.0).abs() < 0.01);
         assert!(q.at_rest());
+    }
+
+    #[test]
+    fn a_zippy_quill_hops_higher_and_gets_there_sooner_than_a_cosy_one() {
+        let go = |rise: f32, pace: f32| {
+            let mut q = QuillBody::new(80.0);
+            q.set_style(rise, pace);
+            q.go_to(250.0, 0.0, Gait::Easy, &b());
+            let (mut t, mut high) = (0.0f32, 0.0f32);
+            while !q.step(1.0 / 120.0, &b(), false).contains(&BodyEvent::Arrived) {
+                high = high.max(q.y);
+                t += 1.0 / 120.0;
+                assert!(t < 10.0, "never got there");
+            }
+            (t, high)
+        };
+        let (t0, h0) = go(1.0, 1.0);
+        let (tz, hz) = go(1.18, 1.12);
+        let (tc, hc) = go(0.82, 0.88);
+        assert!(hz > h0 * 1.1 && hc < h0 * 0.9, "heights {hc} {h0} {hz}");
+        assert!(tz < t0 && t0 < tc, "times {tz} {t0} {tc}");
+        // A silly number is still a hop.
+        let (t, h) = go(f32::NAN, 1000.0);
+        assert!(t > 0.0 && h > 0.0);
     }
 
     #[test]

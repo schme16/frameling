@@ -7,6 +7,9 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::memory::MemoryEntry;
+use super::personality::{self, Habit, Personality};
+
 /// A thing you gave him: a drawing of yours, kept as a small picture.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct PetThing {
@@ -65,6 +68,12 @@ pub struct PetState {
     /// The longest game of fetch you two have kept going. Native only.
     #[serde(rename = "bestRally", default, skip_serializing_if = "is_zero")]
     pub best_rally: u32,
+    /// What kind of Quill he has grown into, from how you draw and play. Native only; a file without it gives a plain Quill.
+    #[serde(default, deserialize_with = "super::personality::lenient", skip_serializing_if = "Personality::is_blank")]
+    pub personality: Personality,
+    /// Moments he remembers, newest last, 24 at most. Native only; a file without them gives an empty list.
+    #[serde(default, deserialize_with = "super::memory::lenient", skip_serializing_if = "Vec::is_empty")]
+    pub memories: Vec<MemoryEntry>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -73,7 +82,7 @@ fn is_zero(n: &u32) -> bool {
 
 impl Default for PetState {
     fn default() -> PetState {
-        PetState { met_at: 0.0, closeness: 0.0, days: 0.0, last_day: String::new(), things: vec![], colours: vec![], seen: vec![], presents: vec![], last_present_at: 0.0, lately: None, best_rally: 0 }
+        PetState { met_at: 0.0, closeness: 0.0, days: 0.0, last_day: String::new(), things: vec![], colours: vec![], seen: vec![], presents: vec![], last_present_at: 0.0, lately: None, best_rally: 0, personality: Personality::default(), memories: vec![] }
     }
 }
 
@@ -197,9 +206,49 @@ pub fn apply(pet: &PetState, count: &DayCount, ev: &PetEvent, at: f64, tz: &jiff
         }
         _ => {}
     }
+    // What he learns about you from it: a colour tasted, a way of playing. Slow, and never a score.
+    match ev {
+        PetEvent::Fed(colour) => {
+            learn_colour(&mut next, colour, 2, at);
+            learn(&mut next, &mut c, Habit::Share);
+        }
+        PetEvent::Noticed(colour) => learn_colour(&mut next, colour, 1, at),
+        PetEvent::Gave(_) => {
+            learn(&mut next, &mut c, Habit::Share);
+        }
+        PetEvent::Petted => {
+            learn(&mut next, &mut c, Habit::Scratch);
+        }
+        PetEvent::Played => {
+            learn(&mut next, &mut c, Habit::Playback);
+        }
+        _ => {}
+    }
     // The only line that touches closeness, and it only ever adds.
     next.closeness += gained;
     Applied { pet: next, count: c, gained }
+}
+
+/// One more of a habit of yours, nudging him a little if it counts today (see `personality::note`).
+pub fn learn(pet: &mut PetState, count: &mut DayCount, h: Habit) -> bool {
+    match personality::note(&pet.personality, count, h) {
+        Some(p) => {
+            pet.personality = p;
+            true
+        }
+        None => false,
+    }
+}
+
+/// He tastes a colour. When that makes one part of the wheel his favourite, or a new one, it is a moment worth keeping.
+fn learn_colour(pet: &mut PetState, colour: &str, weight: u32, at: f64) {
+    let before = pet.personality.favourite_hue();
+    pet.personality = personality::taste(&pet.personality, colour, weight);
+    let after = pet.personality.favourite_hue();
+    if after.is_some() && after != before {
+        let word = personality::hue_word(after.unwrap_or(0));
+        pet.memories = super::memory::remember(&pet.memories, MemoryEntry { kind: super::memory::MemoryKind::FavouriteColour, label: word.into(), date_ms: at });
+    }
 }
 
 /// Only the newest few things keep their shapes. The older ones keep their picture and lose the drawing, so his collection can grow
@@ -634,5 +683,62 @@ mod tests {
         assert_eq!(serde_json::to_value(&pet).unwrap()["things"][0]["givenAt"], 1.0);
         // Anything missing is the usual.
         assert_eq!(serde_json::from_str::<PetState>("{}").unwrap(), PetState::default());
+    }
+    #[test]
+    fn an_old_file_without_a_personality_or_memories_opens_with_a_plain_quill() {
+        let text = r##"{"metAt":5,"closeness":120,"days":9,"lastDay":"2026-01-01","things":[],"colours":["#fff"],"seen":[],"presents":[],"lastPresentAt":0,"bestRally":6}"##;
+        let pet: PetState = serde_json::from_str(text).unwrap();
+        assert!(pet.personality.is_blank() && pet.memories.is_empty());
+        assert_eq!((pet.closeness, pet.best_rally), (120.0, 6));
+        // And a plain Quill writes nothing extra, so a file that never learned anything is the file it was.
+        let back = serde_json::to_value(&pet).unwrap();
+        assert!(back.get("personality").is_none() && back.get("memories").is_none());
+        // What he has learned is kept, and read back the same.
+        let mut grown = pet.clone();
+        grown.personality.energy_style = -0.4;
+        grown.personality.hue_counts[7] = 3;
+        grown.personality.toy_plays.insert("ball".into(), 4);
+        grown.memories.push(MemoryEntry { kind: super::super::memory::MemoryKind::BestRally, label: "6".into(), date_ms: 5.0 });
+        let again: PetState = serde_json::from_str(&serde_json::to_string(&grown).unwrap()).unwrap();
+        assert_eq!(again, grown);
+    }
+
+    #[test]
+    fn a_damaged_personality_or_memory_list_never_costs_him_the_rest() {
+        let text = r##"{"closeness":77,"personality":{"energyStyle":"lots","hueCounts":"red"},"memories":[{"kind":"lateNight","dateMs":1},{"kind":42},"x"]}"##;
+        let pet: PetState = serde_json::from_str(text).unwrap();
+        assert_eq!(pet.closeness, 77.0);
+        assert!(pet.personality.is_blank());
+        assert_eq!(pet.memories.len(), 1);
+        let wild: PetState = serde_json::from_str(r##"{"personality":{"energyStyle":9,"socialStyle":-4}}"##).unwrap();
+        assert_eq!((wild.personality.energy_style, wild.personality.social_style), (1.0, -1.0));
+    }
+
+    #[test]
+    fn what_he_is_given_and_what_you_do_teaches_him_slowly_and_never_costs_closeness() {
+        let tz = TimeZone::UTC;
+        let (mut pet, mut count) = (PetState::default(), DayCount::new());
+        let before = pet.closeness;
+        for i in 0..8 {
+            let a = apply(&pet, &count, &PetEvent::Fed("#3b82f6".into()), T0 + i as f64, &tz);
+            (pet, count) = (a.pet, a.count);
+        }
+        assert!(pet.closeness >= before);
+        // Blue, eight times, doubled for being given: a favourite, and the moment is kept.
+        assert_eq!(pet.personality.favourite_word(), Some("sky blue"));
+        assert_eq!(pet.memories.iter().filter(|m| m.kind == super::super::memory::MemoryKind::FavouriteColour).count(), 1);
+        assert!(pet.personality.social_style > 0.0 && pet.personality.social_style < 0.2, "sharing is a nudge, not a lurch");
+        // A grey colour he notices says nothing.
+        let a = apply(&pet, &count, &PetEvent::Noticed("#777777".into()), T0 + 99.0, &tz);
+        assert_eq!(a.pet.personality.hue_counts, pet.personality.hue_counts);
+        // Scratches and watching the animation nudge too, a day's worth at most.
+        let (mut p2, mut c2) = (PetState::default(), DayCount::new());
+        for i in 0..100 {
+            let a = apply(&p2, &c2, &PetEvent::Petted, T0 + i as f64, &tz);
+            (p2, c2) = (a.pet, a.count);
+        }
+        assert!(p2.personality.social_style > 0.2 && p2.personality.social_style < 0.3, "{}", p2.personality.social_style);
+        let a = apply(&p2, &c2, &PetEvent::Played, T0 + 200.0, &tz);
+        assert!(a.pet.personality.energy_style > 0.0);
     }
 }

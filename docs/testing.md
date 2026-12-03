@@ -2246,3 +2246,21 @@ BIN=<built frameling> native/scripts/quill-ai-3-shots.sh <dark|light> <outDir> <
 The sky (`sky.rs`), the visitors (`visitor.rs`), the painting (`window.rs`) and the sounds (`edit/cue.rs`, `sounds.rs`) need no window: their tests
 run every hour of the day in every weather in both themes, a year of weather, an hour of visits, and every sample of every sound for range.
 
+## Native Quill's personality and what he says: native/scripts/quill-ai-4-shots.sh
+
+Two Quills side by side, pictures of the lines he says because of where he is, and his window with the few words about who he is. It is built
+on `quill-ai-3-shots.sh` (one app on one hidden display), which now also takes `PET_FILE=<json>` (start him as that Quill: his personality,
+memories and colours), `COLOUR=` (the colour you are drawing with), `EXTRA=` (pixels of his words to keep under the room), `DRIVE=` (play with
+him with the pointer first: `treat`, `rub`, `fetch`, or `undo`, which draws five strokes and presses Undo five times) and a `panel` scene (the
+whole window). The trace (`FRAMELING_PET_TRACE`) now also says what he says (`say ...`), so a script can wait for a line and a caption can quote
+it. Scenes: `pair` (two displays, the same dice and the same hour, one H.264 clip with their tags written over them), `lines` (one picture per
+situation, each with a caption saying what caused it) and `panel`.
+
+```bash
+BIN=<built frameling> native/scripts/quill-ai-4-shots.sh <dark|light> <outDir> <pair|lines|panel>   # SEED= LEN=
+```
+His personality, favourite colour, memories and voice need no window: `personality.rs`, `memory.rs`, `voice.rs`, `model.rs` and `away.rs` have tests
+for the file reading back (an old file without any of it, and a damaged one), five hundred of any habit staying inside -1 to 1, a day's cap, the
+tags, a favourite needing a clear winner, nothing from today being brought up, never one of his last five lines again, and every new line existing,
+filling its gaps cleanly and having no em dash.
+

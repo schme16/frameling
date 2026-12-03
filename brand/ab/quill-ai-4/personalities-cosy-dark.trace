@@ -1,0 +1,17 @@
+  -6.5s  say Hullo! Don't mind me, I'll just be here.
+   4.1s  ended Rest after 5.0s, cut by None
+   4.1s  LookOut
+   4.1s  cue petHop
+  12.8s  ended LookOut after 8.7s, cut by None
+  12.8s  LookAtFrame("d-a")
+  12.8s  cue petHop
+  21.9s  ended LookAtFrame("d-a") after 9.1s, cut by None
+  21.9s  PlayToy("eraser")
+  21.9s  cue petHop
+  23.5s  cue petHop
+  24.3s  cue petToyBounce
+  25.1s  cue petHop
+  26.5s  cue petHop
+  26.6s  cue petToyBounce
+  28.4s  cue petHop
+  28.6s  cue petToyBounce

@@ -19,6 +19,7 @@ pub mod physics;
 pub mod play;
 pub mod house;
 pub mod made;
+pub mod memory;
 pub mod potter;
 pub mod presence;
 pub mod room;
@@ -28,6 +29,7 @@ pub mod sounds;
 pub mod thought;
 pub mod tricks;
 pub mod visitor;
+pub mod voice;
 pub mod window;
 
 use std::cell::{Cell, RefCell};
@@ -42,7 +44,9 @@ use serde_json::{json, Value};
 
 pub use self::panel::QuillPetPanel;
 
-use self::gifts::{COWORK_CHOICE, LATELY_CHOICE, PRESENTS_CHOICE, SOUNDS_CHOICE, WEATHER_CHOICE, YOURS_CHOICE};
+use self::gifts::{COWORK_CHOICE, LATELY_CHOICE, PERSONALITY_CHOICE, PRESENTS_CHOICE, SOUNDS_CHOICE, WEATHER_CHOICE, YOURS_CHOICE};
+use self::memory::{MemoryEntry, MemoryKind};
+use self::personality::{Habit, Personality};
 use self::made::{Made, MadePic};
 use self::model::*;
 use self::potter::Spot;
@@ -133,6 +137,13 @@ pub struct Shared {
     pub lamp: Cell<Option<bool>>,
     /// A command wants the lamp flipped. The room knows whether it is on, so it does the flipping.
     pub lamp_flip: Cell<bool>,
+    /// What he said lately, so he doesn't say the same thing twice running, and when each kind of remark was last made.
+    recent: RefCell<voice::Recent>,
+    cool: RefCell<voice::Cooldowns>,
+    started: Instant,
+    undo_said: Cell<bool>,
+    /// He got a colour he loves: the room sets off a little burst of sparkles.
+    pub fav_burst: Cell<bool>,
     rng: RefCell<Box<dyn FnMut() -> f64>>,
 }
 
@@ -188,6 +199,11 @@ impl Shared {
             nap: Cell::new(None),
             lamp: Cell::new(None),
             lamp_flip: Cell::new(false),
+            recent: RefCell::default(),
+            cool: RefCell::default(),
+            started: Instant::now(),
+            undo_said: Cell::new(false),
+            fav_burst: Cell::new(false),
             rng: RefCell::new(Box::new(potter::seeded(seed))),
         })
     }
@@ -203,7 +219,176 @@ impl Shared {
         if all.is_empty() {
             return String::new();
         }
-        all[((self.random() * all.len() as f64) as usize).min(all.len() - 1)].clone()
+        let roll = self.random();
+        self.recent.borrow_mut().pick(&all, roll)
+    }
+
+    // ---------------------------------------------------------------- what kind of Quill he is
+
+    /// What he has grown into so far.
+    pub fn personality(&self) -> Personality {
+        self.pet.borrow().personality.clone()
+    }
+
+    /// Whether he keeps growing from how you draw and play. On unless you have asked him to stay just as he is.
+    pub fn learns(&self) -> bool {
+        !self.choices.borrow().as_ref().is_some_and(|c| c.current_choice(PERSONALITY_CHOICE).as_deref() == Some("still"))
+    }
+
+    /// One more of a habit of yours. Gives back whether it counted: only some do (see `personality::note`).
+    pub fn learn(&self, h: Habit) -> bool {
+        if !self.learns() {
+            return false;
+        }
+        let mut next = self.pet.borrow().clone();
+        let counted = model::learn(&mut next, &mut self.count.borrow_mut(), h);
+        if counted && next != *self.pet.borrow() {
+            *self.pet.borrow_mut() = next;
+            self.save();
+        }
+        counted
+    }
+
+    /// A moment he'll remember. A second of the same kind takes the place of the first (the first drawing stays the first).
+    pub fn remember(&self, kind: MemoryKind, label: &str) {
+        if !self.learns() {
+            return;
+        }
+        let now = now_ms();
+        let next = memory::remember(&self.pet.borrow().memories, MemoryEntry { kind, label: label.to_string(), date_ms: now });
+        if next != self.pet.borrow().memories {
+            self.pet.borrow_mut().memories = next;
+            self.save();
+        }
+    }
+
+    /// He played with a toy, so he comes to have a favourite.
+    pub fn toy_played(&self, id: &str) {
+        if !self.learns() || id.is_empty() {
+            return;
+        }
+        let mut pet = self.pet.borrow_mut();
+        let n = pet.personality.toy_plays.entry(id.to_string()).or_insert(0);
+        *n = n.saturating_add(1);
+        // He keeps his top few, so the list stays small however many sprites you've had.
+        if pet.personality.toy_plays.len() > 12 {
+            let weakest = pet.personality.toy_plays.iter().min_by_key(|(_, n)| **n).map(|(k, _)| k.clone());
+            if let Some(k) = weakest {
+                pet.personality.toy_plays.remove(&k);
+            }
+        }
+        drop(pet);
+        self.save();
+    }
+
+    /// The hour where you are, 0 up to 24.
+    fn hour(&self) -> f32 {
+        panel::hour_now(self)
+    }
+
+    /// You drew a stroke: what kind of drawing it is, how you are going about it, and the late hour, all nudge him a little.
+    fn drew_like_you(&self, layer_kind: &str) {
+        let hour = self.hour();
+        let late = !(5.0..23.0).contains(&hour);
+        if (hour >= 23.0 || hour < 4.0) && self.learns() {
+            let today = day_key(now_ms(), &self.tz);
+            let had = self.pet.borrow().memories.iter().any(|m| m.kind == MemoryKind::LateNight && day_key(m.date_ms, &self.tz) == today);
+            if !had {
+                self.remember(MemoryKind::LateNight, "");
+            }
+        }
+        let habit = match layer_kind {
+            "vector" => Habit::Vector,
+            "pixel" | "tile" => Habit::Pixel,
+            _ => return,
+        };
+        // Only some strokes count; for one that does, how was it drawn?
+        if !self.learn(habit) {
+            return;
+        }
+        let tempo = self.stroke_tempo();
+        if late {
+            self.learn(Habit::Night);
+        } else if tempo >= 5 {
+            self.learn(Habit::Brisk);
+        } else if tempo <= 2 {
+            self.learn(Habit::Calm);
+        }
+        if self.since_fuss() > 600_000.0 {
+            self.learn(Habit::Alone);
+        }
+    }
+
+    fn secs(&self) -> f64 {
+        self.started.elapsed().as_secs_f64()
+    }
+
+    /// A word about the weather or the dark outside, now and then, when he looks out of his window.
+    pub fn sky_remark(&self, raining: bool, night: bool) -> bool {
+        let (key, id, gap) = if raining {
+            ("rain", "pet.sky.rain", 420.0)
+        } else if night {
+            ("night", "pet.sky.night", 600.0)
+        } else {
+            return false;
+        };
+        if !self.cool.borrow_mut().ready(key, self.secs(), gap) {
+            return false;
+        }
+        *self.said.borrow_mut() = self.pick_line(id, &[]);
+        true
+    }
+
+    /// In a calm moment, now and then, he says something of his own: a moment he remembers, or what he is like. Never twice close together.
+    pub fn calm_remark(&self) -> bool {
+        let roll = self.random();
+        if roll < 0.3 {
+            let (pet, now) = (self.pet.borrow().clone(), now_ms());
+            let Some(m) = memory::recallable(&pet.memories, now, &self.tz, self.random()) else { return false };
+            if !self.cool.borrow_mut().ready("recall", self.secs(), 900.0) {
+                return false;
+            }
+            *self.said.borrow_mut() = self.pick_line("pet.memory.recall", &[("what", &memory::phrase(m)), ("when", &memory::when(m, now, &self.tz))]);
+            true
+        } else if roll < 0.6 {
+            let Some(f) = self.personality().flavour() else { return false };
+            if !self.cool.borrow_mut().ready("flavour", self.secs(), 420.0) {
+                return false;
+            }
+            *self.said.borrow_mut() = self.pick_line(f.line_id(), &[]);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A colour he loves: sparkles, and he says so.
+    fn adores(&self, colour: &str) -> bool {
+        let p = self.personality();
+        if !p.likes(colour) {
+            return false;
+        }
+        let word = p.favourite_word().unwrap_or("favourite");
+        *self.said.borrow_mut() = self.pick_line("pet.fav.colour", &[("colour", word)]);
+        self.fav_burst.set(true);
+        true
+    }
+
+    /// A gentle word when a drawing isn't going well, never advice, and never twice close together. Gives back whether he said it.
+    pub fn comfort(&self) -> bool {
+        if !self.cool.borrow_mut().ready("comfort", self.secs(), 240.0) {
+            return false;
+        }
+        *self.said.borrow_mut() = self.pick_line("pet.undo.comfort", &[]);
+        true
+    }
+
+    /// Called as the room is looked after: the moment a run of Undos begins, he says something kind. Works even while he is at his desk
+    /// drawing along, which is when you'd most want it.
+    pub fn undo_comfort(&self) -> bool {
+        let now = self.undo_struggling();
+        let was = self.undo_said.replace(now);
+        now && !was && self.comfort()
     }
 
     fn save(&self) {
@@ -217,7 +402,13 @@ impl Shared {
 
     /// Something happened that he'd care about. Returns the points it was worth.
     pub fn tell(&self, ev: PetEvent) -> f64 {
-        let a = apply(&self.pet.borrow(), &self.count.borrow(), &ev, now_ms(), &self.tz);
+        let mut a = apply(&self.pet.borrow(), &self.count.borrow(), &ev, now_ms(), &self.tz);
+        if !self.learns() {
+            // Asked to stay just as he is: what he'd have learned from this is let go.
+            let old = self.pet.borrow();
+            a.pet.personality = old.personality.clone();
+            a.pet.memories = old.memories.clone();
+        }
         let gained = a.gained;
         let changed = a.pet != *self.pet.borrow();
         *self.pet.borrow_mut() = a.pet;
@@ -316,6 +507,7 @@ impl Shared {
             }
             if step.drew {
                 self.tell(PetEvent::Drew);
+                self.drew_like_you(layer_kind);
             }
             // The colour goes in his quills. Worth no closeness: that would be paying you to change colour. Only a colour he hasn't
             // just tasted is told, so a long stroke isn't a long list of nothing.
@@ -336,6 +528,7 @@ impl Shared {
         *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind: PulseKind::Save, layer_kind: layer_kind.to_string() });
         if self.edited_by_you.get() {
             self.tell(PetEvent::Finished);
+            self.remember(MemoryKind::FirstDrawing, "");
         }
         let Some(pic) = pic else { return false };
         // Kept even with Quill hidden, so he has it when he comes back. Not kept when you've switched this off, or didn't draw in it.
@@ -353,6 +546,7 @@ impl Shared {
         *self.pulse.borrow_mut() = Some(CanvasPulse { at: Instant::now(), kind: PulseKind::Export, layer_kind: layer_kind.to_string() });
         if self.edited_by_you.get() {
             self.tell(PetEvent::Finished);
+            self.remember(MemoryKind::BigExport, "");
         }
     }
 
@@ -383,7 +577,9 @@ impl Shared {
         self.tell(PetEvent::Fed(colour.to_string()));
         self.note_fuss(Fuss::Fed);
         self.wake_nap();
-        *self.said.borrow_mut() = self.pick_line("pet.fed", &[]);
+        if !self.adores(colour) {
+            *self.said.borrow_mut() = self.pick_line("pet.fed", &[]);
+        }
     }
 
     /// He caught the colour you tossed. A new one goes in his pencils like any other he's given; one he already has is just a treat.
@@ -392,7 +588,9 @@ impl Shared {
         if has {
             self.note_fuss(Fuss::Fed);
             self.wake_nap();
-            *self.said.borrow_mut() = self.pick_line("pet.treat.again", &[]);
+            if !self.adores(colour) {
+                *self.said.borrow_mut() = self.pick_line("pet.treat.again", &[]);
+            }
         } else {
             self.feed(colour);
         }
@@ -400,6 +598,10 @@ impl Shared {
 
     /// A game of fetch kept going this many times. Remembers the best, and says whether this beat it (and was worth a mention).
     pub fn note_rally(&self, n: u32) -> bool {
+        // A game starting is a game of fetch, and that is what he learns from.
+        if n == 1 {
+            self.learn(Habit::Fetch);
+        }
         let best = self.pet.borrow().best_rally;
         if n <= best {
             return false;
@@ -407,6 +609,7 @@ impl Shared {
         self.pet.borrow_mut().best_rally = n;
         self.save();
         if n >= 3 {
+            self.remember(MemoryKind::BestRally, &n.to_string());
             *self.said.borrow_mut() = self.pick_line("pet.rally.best", &[]);
         }
         n >= 3
@@ -659,6 +862,19 @@ pub fn register(table: &mut CommandTable, shared: &Rc<Shared>, show_quill: Rc<dy
             ch.set_choice(WEATHER_CHOICE, Some(if live { "clear" } else { "live" }));
             asks2.toast(if live { "Quill's window is a plain clear sky now, with nobody dropping by." } else { "Quill's window shows the real sky again, with its weather and visitors." }, ToastOpts { duration_ms: Some(3200), ..Default::default() });
             if !live {
+                s.tab.set(Tab::Room);
+                s.open_house.set(true);
+            }
+        }),
+    );
+    let (s, ch, asks2) = (shared.clone(), choices.clone(), asks.clone());
+    table.register(
+        "quillPet.personality",
+        Handler::new(move || {
+            let growing = ch.current_choice(PERSONALITY_CHOICE).as_deref() != Some("still");
+            ch.set_choice(PERSONALITY_CHOICE, Some(if growing { "still" } else { "grow" }));
+            asks2.toast(if growing { "Quill will stay just as he is now." } else { "Quill will keep growing into his own kind of Quill." }, ToastOpts { duration_ms: Some(3000), ..Default::default() });
+            if !growing {
                 s.tab.set(Tab::Room);
                 s.open_house.set(true);
             }

@@ -26,7 +26,7 @@ pub fn icons() -> Vec<(&'static str, String)> {
 
 /// The remembered answers only the native app asks.
 pub fn choices() -> Vec<ChoiceDef> {
-    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice(), cowork_choice(), sounds_choice(), weather_choice()]
+    vec![crate::app::timers::next_choice(), backdrop_choice(), artboards_export_as_choice(), cowork_choice(), sounds_choice(), weather_choice(), personality_choice()]
 }
 
 /// What a press on the dim area beside a dialog does (`ui.backdropClick`, `src/ui/backdropClick.ts`). Closing the question leaves things open.
@@ -74,6 +74,18 @@ fn weather_choice() -> ChoiceDef {
     let mut d = ChoiceDef::new(crate::app::more6::pet::gifts::WEATHER_CHOICE, "The sky outside Quill's window", "Should Quill's window show the real sky and its weather?", vec![live, clear], "live", "Quill");
     d.silent = Some(true);
     d.help = Some("quill-window".into());
+    d
+}
+
+/// Whether Quill keeps growing into his own kind of Quill from how you draw and play. A setting, not a question.
+fn personality_choice() -> ChoiceDef {
+    let mut grow = ChoiceOption::new("grow", "Let him grow");
+    grow.detail = Some("He slowly becomes his own kind of Quill from how you draw and play, picks a favourite colour and keeps a few moments to bring up.".into());
+    let mut still = ChoiceOption::new("still", "Keep him as he is");
+    still.detail = Some("He stays just the Quill he is now. He keeps what he has already, and nothing new changes him.".into());
+    let mut d = ChoiceDef::new(crate::app::more6::pet::gifts::PERSONALITY_CHOICE, "Quill growing into his own kind of Quill", "Should Quill keep growing from how you draw and play?", vec![grow, still], "grow", "Quill");
+    d.silent = Some(true);
+    d.help = Some("quill-personality".into());
     d
 }
 
@@ -137,6 +149,15 @@ pub fn add(reg: &Registry) {
         "Turns on or off Quill hopping over to his desk to draw along while you draw. He still has his own day either way.",
         "quill-company",
         &["quill", "desk", "draw along", "company", "keep me company", "leave me", "quiet", "hedgehog", "pet", "distracting", "mascot"],
+        &[],
+    ));
+    reg.register_command(command(
+        "quillPet.personality",
+        "Quill: keep growing, or stay just as he is",
+        "View",
+        "Turns on or off Quill slowly becoming his own kind of Quill from how you draw and play. Switched off, he keeps what he has and nothing new changes him.",
+        "quill-personality",
+        &["quill", "personality", "grow", "learn", "favourite colour", "trait", "character", "memories", "hedgehog", "pet", "mascot"],
         &[],
     ));
     reg.register_command(command(
@@ -305,6 +326,15 @@ pub fn help_topics() -> Vec<HelpTopic> {
             QUILL_HOUSE_HELP,
         ),
         topic(
+            "quill-personality",
+            "Quill grows into his own kind of Quill",
+            "He slowly becomes cosy or zippy, painterly or pixel-minded, shy or a show-off, from how you draw and play. He picks a favourite colour and keeps a few moments to bring up.",
+            "Getting around",
+            &["quill", "personality", "character", "trait", "favourite colour", "cosy", "zippy", "pixel", "painterly", "shy", "show-off", "memory", "memories", "grow", "learn", "hedgehog", "pet", "mascot"],
+            Some("quill-personality.png"),
+            QUILL_PERSONALITY_HELP,
+        ),
+        topic(
             "quill-company",
             "Quill keeps you company",
             "While you draw he hops to his desk and draws along. The rest of the time he has a day of his own, and a little cloud shows what he has in mind.",
@@ -418,6 +448,21 @@ Good to know:
 
 See also: [Quill keeps you company](help:quill-company), [Playing with Quill](help:quill-play), [Quill](help:quill-pet).";
 
+pub const QUILL_PERSONALITY_HELP: &str = "**Quill turns into his own kind of Quill.** He watches how you draw and play, a little at a time, and slowly becomes someone: cosy or zippy, painterly or pixel-minded, shy or a show-off. Under his friendship bar there are a few warm words for who he is right now, like **Cosy daydreamer**, and his favourite colour once he has one. There are never any numbers.
+
+**What he notices.** Vector and soft strokes make him painterly, pixel strokes make him pixel-minded. Calm stretches and late nights make him cosy; a brisk pace, watching the animation and games of fetch make him zippy. Scratches, tricks and drawings or colours you give him make him more of a show-off, and long afternoons on your own make him shyer. Every colour you give him counts, and the one he has had most of becomes his favourite.
+
+**What it changes.** A zippy Quill hops higher and gets on with it; a cosy one takes it low and slow. He fancies different things, says different things, and a colour he loves gets sparkles and a happy word. He keeps a few moments too, like your first saved drawing or your best game of fetch, and brings one up now and then by its date.
+
+**Slow on purpose.** It takes days to change him, no single day counts for much, and none of it is a score. Nothing about him ever gets worse, and being different is never better or worse than being the same.
+
+Good to know:
+- To keep him just as he is, press **Ctrl+K**, type \"quill\" and pick **Quill: keep growing, or stay just as he is**. It's also in **Preferences > Behaviour**.
+- It all stays on this computer, in his own file.
+- With **Reduce motion** on he sits still, so you won't see the hops.
+
+See also: [Quill keeps you company](help:quill-company), [Playing with Quill](help:quill-play), [Quill](help:quill-pet).";
+
 pub const QUILL_COMPANY_HELP: &str = "**Quill has a day of his own, and he keeps you company while you draw.** When you start drawing he hops over to his desk and draws along with you, a little pencil going when your pen is. Stop for a bit and he has a stretch and wanders off. Start again and he's back.
 
 **What he gets up to.** Left to himself he does what he fancies: a nap on his cushion, a look out of the window, a snack from his bowl, a go with your sprite on his floor, a good look at the drawings on his wall. When he sets off for something a small cloud pops up over his head with a picture of what he has in mind, like a pencil, a moon, a heart or a question mark. He never does the same thing twice running, he's livelier in the mornings and cosier at night, and something new in his room catches his eye first.
@@ -486,8 +531,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1 + 5, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk, his play, and his sounds, sky and lamp");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 12, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1 + 1 + 5 + 1, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch, the bucket's two and Quill's desk, his play, and his sounds, sky and lamp, and how he grows");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 13, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {
@@ -498,7 +543,7 @@ mod tests {
     #[test]
     fn every_command_points_at_a_help_topic_that_exists_and_has_words_for_it() {
         let reg = registry();
-        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick", "quillPet.coWork", "quillPet.sounds", "quillPet.weather", "quillPet.lamp"] {
+        for id in ["timers.startPause", "timers.reset", "timers.skip", "timers.split", "timers.pomodoro", "timers.stopwatch", "timers.countdown", "timers.onOverlay", "view.panel.timers", "tools.jumble", "tablet.learn", "quillPet.trick", "quillPet.coWork", "quillPet.sounds", "quillPet.weather", "quillPet.lamp", "quillPet.personality"] {
             let c = reg.get_command(id).unwrap_or_else(|| panic!("{id}"));
             let topic = c.help.clone().unwrap_or_else(|| panic!("{id} has no help"));
             let t = reg.get_help(&topic).unwrap_or_else(|| panic!("{id}: no topic {topic}"));
