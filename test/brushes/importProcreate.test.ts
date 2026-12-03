@@ -415,7 +415,8 @@ describe('the real Procreate brushes', () => {
     expect(b.changed.join(' ')).toMatch(/measured off Procreate's own picture/);
     // plotSpacing 0.0026 is closer than Frameling's closest, which is 1%.
     expect(d.spacing).toBe(0.01);
-    expect(d.dynamics).toEqual([{ from: 'pressure', to: 'opacity', amount: 1, invert: false, power: 2 }]);
+    // The pressure on opacity is a straight line (Procreate's pictures show half strength at the ends of the stroke, not a sixth).
+    expect(d.dynamics).toEqual([{ from: 'pressure', to: 'opacity', amount: 1, invert: false }]);
     // grainDepth is 1, but the grain is Procreate's blank one, which catches nothing: so there is no grain.
     expect(d.grain).toBe(null);
     expect(d.dual).toBe(null);
@@ -1554,5 +1555,53 @@ describe('the load rules (what initWithCoder does to the settings)', () => {
     const s = readBrushFile(single, 'one.brush');
     if (!s.ok) throw new Error(s.error);
     expect(s.brushes.map((b) => b.name)).toEqual(['Real']);
+  });
+});
+
+// ---------------------------------------------------------------- tips 3: pen controls and stand in papers read against Procreate's pictures
+
+describe('pen controls and papers, third round', () => {
+  const routes = (settings: Record<string, Plain>) => one(brush(settings)).dab.dynamics;
+
+  it('pressure on opacity is a straight line, and a gritty paper keeps its squared flow', () => {
+    expect(routes({ dynamicsPressureOpacity: 1 })).toEqual([{ from: 'pressure', to: 'opacity', amount: 1, invert: false }]);
+    const grit = one(brush({ bundledGrainPath: 'Brush-Artery-Charcoal-Corse.jpg', dynamicsPressureOpacity: 1 }));
+    expect(grit.dab.dynamics).toEqual([{ from: 'pressure', to: 'flow', amount: 1, invert: false, power: 2 }]);
+  });
+
+  it('speed on opacity is left out unless a gritty paper holds it, since the dry brushes are solid to the middle', () => {
+    expect(routes({ dynamicsSpeedOpacity: 0.44 })).toEqual([]);
+    const grit = one(brush({ bundledGrainPath: 'Brush-Artery-Charcoal-Corse.jpg', dynamicsSpeedOpacity: 0.44 }));
+    expect(grit.dab.dynamics.some((r) => r.from === 'speed')).toBe(true);
+  });
+
+  it('a transfer control on a densely stamped tip is a ceiling, and elsewhere a flow', () => {
+    // With a pressure on size as well, as Streaky Marker has (a lone transfer on a picture tip builds up instead).
+    const only = (spacing: number) => routes({ dynamicsPressureOpacityTransfer: 1, dynamicsPressureSize: 0.8, plotSpacing: spacing }).filter((r) => r.to !== 'size');
+    expect(only(0.004)).toEqual([{ from: 'pressure', to: 'opacity', amount: 1, invert: false, power: 2 }]);
+    expect(only(0.05).map((r) => r.to)).toEqual(['flow']);
+    // Spacing 0 means none was set: those pens stay solid as flow.
+    expect(only(0).map((r) => r.to)).toEqual(['flow']);
+    expect(only(0.0005).map((r) => r.to)).toEqual(['flow']);
+  });
+
+  it('a named paper made here follows the brush\'s blend of paint and paper', () => {
+    const rise = (paper: string, blend: number) => one(brush({ bundledGrainPath: paper, grainDepth: 1, grainBlendMode: blend })).dab.grain?.rise;
+    // Color burn (10) and Hard mix (20) keep Procreate's dry brushes solid between their streaks.
+    expect(rise('Pastel-Board-Fine.jpg', 10)).toBe(10);
+    expect(rise('Brush-Artery-Charcoal-Corse.jpg', 20)).toBe(20);
+    // Multiply, the plain default, and the height blends are left as they were.
+    expect(rise('Pastel-Board-Fine.jpg', 1)).toBeUndefined();
+    expect(rise('Pastel-Board-Fine.jpg', 27)).toBeUndefined();
+  });
+
+  it('Dry Acrylic Wash barely holds paint back, and Grunge is the gritty charcoal recipe', () => {
+    const wash = one(brush({ bundledGrainPath: 'Dry-Acrylic-Wash', grainDepth: 1 }));
+    expect(wash.dab.grain?.depth).toBe(0.25);
+    expect(wash.changed.join(' ')).toMatch(/barely holds the paint back/);
+    const grunge = one(brush({ bundledGrainPath: 'Brush-Preset-Grunge.jpg', grainDepth: 1 }));
+    expect(grunge.dab.grain).toMatchObject({ depth: 0.7, hold: 0.15, scale: 0.25, fine: true });
+    // Clay stays as it was (no paper drawn for it yet).
+    expect(one(brush({ bundledGrainPath: 'Brush-Artery-Clay.jpg', grainDepth: 1 })).dab.grain).toBe(null);
   });
 });

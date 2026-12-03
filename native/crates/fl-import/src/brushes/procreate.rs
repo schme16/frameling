@@ -59,6 +59,12 @@ const TAPER_FADE_MAX: f64 = 0.95;
 const TAPER_FADE_POWER: f64 = 2.5;
 /// The power Procreate raises the pen's opacity controls (pressure, speed, tilt) to: a light touch is lighter than a straight line says (`pow(scaled, 2.5)`).
 const OPACITY_POWER: f64 = 2.0;
+/// The same for a pen control that lifts the opacity ceiling instead of the flow: Procreate's pictures of 26 pens with the pressure fully on
+/// opacity are about half strength at the ends of the stroke, which a straight line gives and a square does not.
+const CEILING_POWER: f64 = 1.0;
+/// Between these spacings (a share of the tip) a tip is stamped so densely that the pen's transfer control is a ceiling, not a flow. A spacing of 0 means none was set.
+const DENSE_SPACING_MIN: f64 = 0.0012;
+const DENSE_SPACING_MAX: f64 = 0.01;
 /// Procreate's pressure on size is steeper than a straight line: a plain diagonal in the file draws about a quarter too wide at the
 /// shoulders of the preview stroke (the 6B Pencil), so a power curve of this stands in for it (`PRESSURE_SIZE_POWER` in procreate.ts).
 const PRESSURE_SIZE_POWER: f64 = 1.5;
@@ -152,10 +158,14 @@ fn stand_ins() -> &'static Vec<StandIn> {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
             StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true },
+            // Grunge is the paper under Dry Brush Flat Paint Messy: ragged all round at the edge, solid in the middle (the charcoal recipe does that).
+            StandIn { words: re("grunge"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a rough gritty paper", fine: true },
             StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false },
             StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false },
             StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false },
             StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false },
+            // Dry Acrylic Wash is the paper under Messy Flat Oil, solid black with a few bare streaks in Procreate's picture: it holds back only a quarter of the paint.
+            StandIn { words: re("dry-?acrylic"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 0.25, what: "a dry paper that barely holds the paint back", fine: false },
             StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false },
             StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false },
         ]
@@ -1157,7 +1167,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             // A tip stamped many times at each step (Lineart: 16) builds a light touch up to solid in a few steps, so Procreate's picture shows no
             // pressure fade at the ends of the line: the pressure on opacity does nothing there.
             let built_up = to == "opacity" && sfrom == "pressure" && count >= MANY_STAMPS;
-            let amount = if (to == "opacity" && opacity_range < 0.05) || built_up { 0.0 } else { v.abs() };
+            // Speed on opacity (the Dry Brush family, 0.44) greys the middle of the line here, where Procreate's picture of every one of them is solid to
+            // the middle: the speed its preview is drawn at is slow for the setting. Under a gritty paper (flow) it stays: the 6B Pencil's holds.
+            let slow_preview = to == "opacity" && sfrom == "speed" && fade == "opacity";
+            let amount = if (to == "opacity" && opacity_range < 0.05) || built_up || slow_preview { 0.0 } else { v.abs() };
             if amount < 0.02 {
                 continue;
             }
@@ -1172,7 +1185,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             if curve.is_none() && sfrom == "pressure" && to == "size" {
                 curve = Some(power_curve(PRESSURE_SIZE_POWER));
             }
-            let route = Route { from: sfrom, to: if to == "opacity" { fade } else { to }, amount: amount.min(1.0), invert: if sfrom == "speed" { v > 0.0 } else { v < 0.0 }, curve, power: if to == "opacity" { OPACITY_POWER } else { 1.0 } };
+            let route = Route { from: sfrom, to: if to == "opacity" { fade } else { to }, amount: amount.min(1.0), invert: if sfrom == "speed" { v > 0.0 } else { v < 0.0 }, curve, power: if to == "opacity" { if fade == "flow" { OPACITY_POWER } else { CEILING_POWER } } else { 1.0 } };
             if routes.len() >= MAX_ROUTES {
                 dropped.push(format!("Its {swhat} control of {twhat}: Frameling holds at most {MAX_ROUTES} pen controls."));
                 continue;
@@ -1199,7 +1212,11 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         if routes.len() >= MAX_ROUTES {
             dropped.push(format!("Its second pressure control (flow): Frameling holds at most {MAX_ROUTES} pen controls."));
         } else {
-            routes.push(Route { from: "pressure", to: "flow", amount: transfer.abs().min(1.0), invert: transfer < 0.0, curve: None, power: 1.0 });
+            // A tip stamped hundreds of times along its own width builds any flow up to solid, so Procreate's pictures of Streaky Marker, Pattern
+            // Stippler and Gouache Dry Brush Flat (all between 0.12% and 1% spacing) show the pressure as strength along the line: a ceiling there.
+            let spacing = s.num("plotSpacing", 0.0);
+            let dense = transfer > 0.0 && spacing > DENSE_SPACING_MIN && spacing < DENSE_SPACING_MAX;
+            routes.push(Route { from: "pressure", to: if dense { "opacity" } else { "flow" }, amount: transfer.abs().min(1.0), invert: transfer < 0.0, curve: None, power: if dense { OPACITY_POWER } else { 1.0 } });
             used.push("pressure on flow".into());
         }
     }
@@ -1335,6 +1352,11 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 if stand.fine {
                     g.insert("fine".into(), json!(true));
                 }
+            }
+            // A blend of the paint with the paper (Color burn, Hard mix) is what keeps Procreate's dry brushes solid between their streaks.
+            let blend = s.num("grainBlendMode", 1.0);
+            if (stand.make.is_some() || stand.fibre) && blend > 1.0 && blend < 27.0 {
+                g.insert("rise".into(), json!(blend.round() as i64));
             }
             g.insert("moving".into(), json!(s.num("textureMovement", 1.0) < 0.5));
             if !stand.grit {
