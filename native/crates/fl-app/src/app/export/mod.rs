@@ -105,6 +105,8 @@ enum Stage {
 }
 
 pub struct Export {
+    /// How many exports have worked, so Quill can be proud of the next one.
+    pub done: u64,
     shared: Rc<Shared>,
     store: Rc<RefCell<Store>>,
     stage: Stage,
@@ -151,7 +153,7 @@ impl Export {
 
     pub fn with_saved(ctx: &egui::Context, store: Rc<RefCell<Store>>, saved: Saved) -> Export {
         let tileset = tileset::TilesetExport::new(ctx, store.clone());
-        Export { shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, boards_next: None, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
+        Export { done: 0, shared: Rc::new(Shared::default()), store: store.clone(), stage: Stage::Idle, saved, ctx: ctx.clone(), demo: None, demo_wait: 0, worst_ms: 0.0, frames: 0, slow: 0, quill: Default::default(), tileset, queue: Default::default(), all_total: 0, all_pending: false, boards_next: None, player: None, timelapse: crate::app::timelapse::Timelapse::new(ctx, store.clone()) }
     }
 
     /// File > Export and Export again, with the keys the catalogue gives them. The formats this version does not make have no command,
@@ -578,6 +580,7 @@ impl Export {
             Outcome::Written { w, notes, ms } => {
                 log::info!("exported {} ({} frames, {} bytes) in {ms:.0} ms; the window drew {} frames meanwhile, the slowest {:.1} ms, {} over 20 ms", w.shown.display(), run.plan.count, w.bytes, self.frames, self.worst_ms, self.slow);
                 (self.worst_ms, self.frames, self.slow) = (0.0, 0, 0);
+                self.done += 1;
                 self.saved.last = Some(run.settings.clone());
                 self.saved.last_dir = w.shown.parent().map(|p| p.to_string_lossy().into_owned());
                 self.saved.save();

@@ -55,7 +55,7 @@ impl std::fmt::Debug for SnapBox {
 #[derive(Debug)]
 pub enum Outcome {
     #[allow(dead_code)]
-    Saved { path: PathBuf, bytes: usize, ms: f64, copy_id: Option<String>, version: u64, note: Option<String> },
+    Saved { path: PathBuf, bytes: usize, ms: f64, copy_id: Option<String>, version: u64, note: Option<String>, made: Option<crate::app::more6::pet::made::MadePic> },
     Copied { path: PathBuf, bytes: usize, full: Option<usize> },
     /// Both sizes of a copy, with what the worker was given handed back.
     Measured { plain: Vec<u8>, full: Vec<u8>, snap: SnapBox, suggested: String, start_dir: PathBuf, avoid: Option<String> },
@@ -221,7 +221,11 @@ fn run(job: Job) -> Outcome {
                 Err(_) => return Outcome::Failed("Something went wrong while packing up your drawing, so it wasn't saved. Please try again.".into()),
             };
             match write_atomic(&target, &bytes) {
-                Ok(()) => Outcome::Saved { path: target, bytes: bytes.len(), ms: t0.elapsed().as_secs_f64() * 1000.0, copy_id, version: snap.version, note: super::words::history_note(&report) },
+                Ok(()) => {
+                    // The little picture for Quill's room, made here so the window never waits on it.
+                    let made = crate::app::more6::pet::made::picture_of(&snap.doc, &snap.blobs, snap.frame);
+                    Outcome::Saved { path: target, bytes: bytes.len(), ms: t0.elapsed().as_secs_f64() * 1000.0, copy_id, version: snap.version, note: super::words::history_note(&report), made }
+                }
                 Err(e) => Outcome::Failed(friendly(&e, "save")),
             }
         }

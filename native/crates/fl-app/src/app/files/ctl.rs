@@ -160,6 +160,13 @@ pub struct Files {
     pub app_version: String,
     /// Quill's picture and words, for the screens he is on.
     pub quill: super::quill::Quill,
+    /// A save has just worked, and Quill hasn't been told yet. The window takes it each frame.
+    pub saved_now: Option<SavedNow>,
+}
+
+/// What a save that worked tells Quill: the little picture for his room, when the drawing isn't empty.
+pub struct SavedNow {
+    pub made: Option<crate::app::more6::pet::made::MadePic>,
 }
 
 /// What a save cost, for `--save-timing` and the report.
@@ -234,6 +241,7 @@ impl Files {
             last_save: None,
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             quill: super::quill::Quill::new(),
+            saved_now: None,
         };
         f.look_for_lost_work();
         f
@@ -590,7 +598,7 @@ impl Files {
 
     fn finished(&mut self, out: Outcome, what: What, after: Option<After>, doc_id: String, shell: &mut Shell, acts: &mut Vec<HostAction>) {
         match out {
-            Outcome::Saved { path, bytes, ms, copy_id, version, note } => {
+            Outcome::Saved { path, bytes, ms, copy_id, version, note, made } => {
                 let p = path.to_string_lossy().into_owned();
                 {
                     let mut s = self.store.borrow_mut();
@@ -616,6 +624,8 @@ impl Files {
                     t.worker_ms = ms;
                 }
                 shell.say(note.unwrap_or_else(|| "Saved.".to_string()));
+                // Quill hears about it (`more6/pet`): the window hands it on.
+                self.saved_now = Some(SavedNow { made });
                 if let Some(a) = after {
                     self.run_after(a, acts);
                 }

@@ -29,8 +29,12 @@ pub struct Pass6 {
     house: pet::house::HouseWindow,
     pub pen_check: pen_check::PenCheck,
     store: Rc<RefCell<Store>>,
-    last_version: u64,
-    last_drew: std::time::Instant,
+    /// What he notices on the canvas, frame to frame (`pet/signals.rs`).
+    watch: pet::signals::Watch,
+    /// The colours his pencils were last painted with, so the sheet is only redone when they change.
+    painted: Vec<String>,
+    /// How many exports had worked when he last looked.
+    exports: u64,
 }
 
 impl Pass6 {
@@ -53,7 +57,16 @@ impl Pass6 {
         pet.visit();
         pet::register(&mut shell.commands, &pet, Rc::new(|| true), &shell.prefs_win.choices, &shell.asks);
         let house = pet::house::HouseWindow::new(pet.clone(), store.clone());
-        Pass6 { lost, lost_watch: lost::Watch::new(), screen, versions, place, popout, pet, house, pen_check, store: store.clone(), last_version: 0, last_drew: std::time::Instant::now() }
+        Pass6 { lost, lost_watch: lost::Watch::new(), screen, versions, place, popout, pet, house, pen_check, store: store.clone(), watch: pet::signals::Watch::new(), painted: Vec::new(), exports: 0 }
+    }
+
+    /// An export worked since last frame: he's proud of it, the same as a save.
+    pub fn note_exports(&mut self, done: u64) {
+        if done > self.exports {
+            self.exports = done;
+            let layer = self.store.try_borrow().map(|st| active_layer_kind(&st)).unwrap_or_default();
+            self.pet.exported(&layer);
+        }
     }
 
     /// The Marks pen, so the second window can show the marks.
@@ -71,18 +84,29 @@ impl Pass6 {
         self.popout.frame(ctx, main_through);
         self.house.frame(ctx, shell);
         self.pen_check.show(ctx, shell);
-        // He notices what you do: a stroke every so often counts, and so does playing.
+        // He notices what you do: a stroke every so often counts, and so does playing, an Undo and a save.
         if let Ok(st) = self.store.try_borrow() {
-            if st.doc_version != self.last_version {
-                self.last_version = st.doc_version;
-                // Opening a file isn't you drawing: only a change you made holds off a present.
-                if st.ui().dirty {
-                    self.pet.edited();
-                }
-                if st.ui().dirty && self.last_drew.elapsed().as_secs() >= 2 {
-                    self.last_drew = std::time::Instant::now();
-                    self.pet.tell(pet::model::PetEvent::Drew);
-                }
+            let seen = pet::signals::Seen { doc_version: st.doc_version, loads: st.loads, undos: st.undos, playing: st.ui().playing, dirty: st.ui().dirty };
+            let step = self.watch.step(&seen, crate::app::files::disk::now_ms());
+            if step != pet::signals::Step::default() {
+                // Only a change you made has a colour and a kind of layer worth reading.
+                let (colour, layer) = if step.edited { (st.ui().color.clone(), active_layer_kind(&st)) } else { (String::new(), String::new()) };
+                self.pet.canvas(&step, &colour, &layer);
+            }
+        }
+        // A save that worked: he's proud, and what you made goes in his room.
+        if let Some(saved) = files.saved_now.take() {
+            let layer = self.store.try_borrow().map(|st| active_layer_kind(&st)).unwrap_or_default();
+            self.pet.saved(saved.made, &layer);
+        }
+        // His pencils wear the colours he's tasted: the sheet is redone only when they change.
+        {
+            let pet = self.pet.pet.borrow();
+            if pet.colours != self.painted {
+                self.painted = pet.colours.clone();
+                crate::app::mascot::pencils::set_colours(&pet.colours);
+                // Every window he's in draws him again in the new colours.
+                ctx.request_repaint();
             }
         }
         // A present he made you, opened as a drawing of your own.
@@ -117,4 +141,10 @@ impl Pass6 {
         self.place.handles(ctx, shell, canvas, to_win, to_doc, zoom);
         self.place.bar(ctx, shell, canvas);
     }
+}
+
+/// The kind of the layer you're drawing on ("vector", "pixel" and so on), or nothing when there isn't one.
+fn active_layer_kind(st: &Store) -> String {
+    let Some(id) = st.ui().active_layer_id.as_deref() else { return String::new() };
+    fl_doc::jv::list(&st.doc(), "layers").iter().find(|l| fl_doc::jv::s_or_empty(l, "id") == id).map(|l| fl_doc::jv::s_or_empty(l, "kind").to_string()).unwrap_or_default()
 }

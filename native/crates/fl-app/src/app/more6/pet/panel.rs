@@ -7,8 +7,9 @@ use std::time::Instant;
 use egui::{pos2, vec2, Color32, Id, Rect, Sense, Stroke, TextureHandle, TextureOptions, Ui};
 
 use super::away::{self, Happening, Lately};
+use super::made::{self, shown, Made};
 use super::model::*;
-use super::potter::{clock_runs, potters, start_potter, step_potter, Gate, Potter, PotterCtx, Spot, TRAVEL_MS};
+use super::potter::{clock_runs, Doing, potters, start_potter, step_potter, Gate, Potter, PotterCtx, Spot, TRAVEL_MS};
 use super::presence::{self, Phase, Presence, Where, DOOR_MS};
 use super::room::{self, ROOM_H};
 use super::tricks::{self, Run, Trick};
@@ -26,6 +27,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use fl_doc::store::Store;
+
+/// How long he's proud of a save for, in milliseconds.
+const FINISHED_MS: f64 = 6000.0;
 
 /// How long he walks between two spots, as long as the hop.
 fn ease(t: f32) -> f32 {
@@ -92,11 +96,13 @@ pub struct QuillPetPanel {
     last_trick: Option<Trick>,
     /// Where he stood, in pixels along the room, when he started walking out of the door.
     door_from: Option<f32>,
+    /// When you last pushed his toy.
+    poked: Option<Instant>,
 }
 
 impl QuillPetPanel {
     pub fn new(shared: Rc<Shared>, store: Rc<RefCell<Store>>) -> QuillPetPanel {
-        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), potter: start_potter(), acc: 0.0, last_ui: None, walk: Walk::new(Spot::Middle), lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None }
+        QuillPetPanel { shared, store, quill: Quill::new(), thumbs: HashMap::new(), active: Instant::now(), potter: start_potter(), acc: 0.0, last_ui: None, walk: Walk::new(Spot::Middle), lately: None, windowed: false, presence: Presence::default(), trick: None, last_trick: None, door_from: None, poked: None }
     }
 
     /// The copy that lives in his house window.
@@ -121,11 +127,21 @@ impl QuillPetPanel {
     }
 }
 
+impl QuillPetPanel {
+    /// A picture of yours, kept sharp so pixel art stays blocky when it's this small. Looked up by the thing and when it was saved, so a
+    /// drawing saved again shows its new picture.
+    fn made_thumb(&mut self, ctx: &egui::Context, m: &Made) -> Option<TextureHandle> {
+        let key = format!("made-{}-{}", m.id, m.made_at);
+        self.thumbs.entry(key.clone()).or_insert_with(|| crate::app::files::b64::data_url_bytes(&m.picture).and_then(|b| crate::app::files::pictures::decode_png(&b)).map(|img| ctx.load_texture(format!("quill-{key}"), img, TextureOptions::NEAREST))).clone()
+    }
+}
+
 fn anim_for(m: Mood, fussed: Option<Fuss>) -> &'static str {
     match (m, fussed) {
         (Mood::Proud, _) => "cheer",
         (Mood::Happy, Some(Fuss::Given)) => "holding",
         (Mood::Happy, Some(Fuss::Stroked)) => "nuzzle",
+        (Mood::Happy, Some(Fuss::Fed)) => "eat",
         (Mood::Happy, None) => "draw",
         (Mood::Excited, _) => "hop",
         (Mood::Asleep, _) => "sleep",
@@ -197,7 +213,13 @@ impl Panel for QuillPetPanel {
         let tab = self.shared.tab.get();
         let show_quill = cx.shell.prefs.show_quill;
         let reduced = cx.shell.prefs.reduce_motion;
-        let (playing, since_edit) = self.store.try_borrow().map(|s| (s.ui().playing, if s.ui().dirty { 30_000.0 } else { f64::INFINITY })).unwrap_or((false, f64::INFINITY));
+        let playing = self.store.try_borrow().map(|s| s.ui().playing).unwrap_or(false);
+        // The real canvas signals (`signals.rs`): when you last changed the drawing, and whether you just saved.
+        let since_edit = self.shared.since_edit();
+        let just_finished = self.shared.since_finished() < FINISHED_MS;
+        let (wall, toy) = self.shared.yours();
+        let has_toy = toy.is_some();
+        let stream_safe = cx.shell.prefs.stream_safe;
         let fussed = self.shared.fuss.get().filter(|_| self.shared.since_fuss() < 4000.0).map(|(_, f)| f);
         // Left alone, he dozes: how long since anything moved in this window.
         // His house can be a window of its own, so what you do in the drawing window counts too.
@@ -211,7 +233,11 @@ impl Panel for QuillPetPanel {
             self.shared.claim_hello();
         }
         let napping = if show_quill { self.shared.nap.get() } else { None };
-        let mood = mood_now(NowCtx { since_input, since_edit, playing, just_finished: false, just_fussed: fussed.is_some(), days_away: if tab == Tab::Room && self.shared.greeting() { 1.0 } else { 0.0 } });
+        let mood = mood_now(NowCtx { since_input, since_edit, playing, just_finished, just_fussed: fussed.is_some(), days_away: if tab == Tab::Room && self.shared.greeting() { 1.0 } else { 0.0 } });
+        if just_finished {
+            // Proud for a few seconds, then back to himself: wake up to see it end.
+            ui.ctx().request_repaint_after(std::time::Duration::from_millis((FINISHED_MS - self.shared.since_finished()).max(50.0) as u64 + 50));
+        }
         // Once you draw something he's up and joining in.
         if napping.is_some() && matches!(mood, Mood::Happy | Mood::Proud) {
             self.shared.wake_nap();
@@ -291,7 +317,7 @@ impl Panel for QuillPetPanel {
             self.acc = 0.0;
         } else if clock_runs(gate) {
             self.acc += if dt > 2500.0 { 0.0 } else { dt };
-            let ctx = PotterCtx { has_colours: !pet.colours.is_empty(), since_input, has_toy: false };
+            let ctx = PotterCtx { has_colours: !pet.colours.is_empty(), since_input, has_toy };
             while self.acc >= 1000.0 {
                 self.acc -= 1000.0;
                 if potters(gate) && pottering {
@@ -345,9 +371,14 @@ impl Panel for QuillPetPanel {
             OpenPresent(String),
             Quests,
             Trick(Option<Trick>),
+            /// You pressed a drawing on his wall or his toy.
+            Wall,
+            Toy,
+            Feed(String),
         }
         // Out helping, he can't be scratched or asked for a trick: there's nobody home.
         let away = self.windowed && self.presence.out_at().is_some();
+        let drawing_colour = self.store.try_borrow().map(|s| s.ui().color.clone()).unwrap_or_default();
         let today = self.shared.today();
         let tz = self.shared.tz().clone();
         let now_ms = crate::app::files::disk::now_ms();
@@ -385,6 +416,18 @@ impl Panel for QuillPetPanel {
                                 let tr = room::paint_toy(&clip, &pal, r, spot, tex.as_ref());
                                 let resp = ui.interact(tr, Id::unique("quill-toy"), Sense::hover());
                                 resp.on_hover_text(format!("{name}, {}", away::toy_place(spot)));
+                            }
+                            // Your newest drawings, hung on his wall. Small pictures kept when you saved, so this is a few images and no render.
+                            let on_wall = shown(&wall.iter().collect::<Vec<_>>(), stream_safe);
+                            for (i, w) in on_wall.iter().enumerate() {
+                                let fr = room::frame_rect(r, made::WALL_X[i % made::WALL_X.len()]);
+                                let resp = ui.interact(fr, Id::unique(("quill-wall", w.made.id.as_str())), Sense::click());
+                                crate::app::shell::pointer::hand(&resp);
+                                let tex = if w.picture.is_some() { self.made_thumb(ui.ctx(), w.made) } else { None };
+                                room::paint_frame(&clip, &pal, fr, resp.hovered(), tex.as_ref());
+                                if resp.on_hover_text(format!("{}, made by you", w.name)).clicked() {
+                                    acts.push(Act::Wall);
+                                }
                             }
                             let door = self.presence.at_door().filter(|_| self.windowed);
                             let out = self.presence.out_at().filter(|_| self.windowed);
@@ -437,6 +480,32 @@ impl Panel for QuillPetPanel {
                                 resp.on_hover_text("Give him a scratch");
                                 words = if let Some(run) = performing { run.trick.words().to_string() } else if let Some(s) = napping { away::slept_words(s) } else if pottering { self.potter.mv.words.to_string() } else { mood_words(mood).to_string() };
                             }
+                            // Your newest sprite, a toy on his floor in front of him: it bounces while he plays with it, and when you push it.
+                            if let Some(t) = &toy {
+                                let on_floor = shown(&[t], stream_safe);
+                                let tr = room::toy_rect(r, made::TOY_X);
+                                let resp = ui.interact(tr, Id::unique("quill-yours-toy"), Sense::click());
+                                crate::app::shell::pointer::hand(&resp);
+                                let playing_toy = pottering && self.potter.mv.doing == Doing::Play && self.potter.mv.spot == Spot::Middle;
+                                let poke = self.poked.map(|t| t.elapsed().as_secs_f64() * 1000.0).filter(|ms| *ms < 520.0);
+                                let (lift, turn) = if reduced {
+                                    (0.0, 0.0)
+                                } else if let Some(ms) = poke {
+                                    room::toy_motion(room::Bounce::Poked, ms)
+                                } else if playing_toy {
+                                    room::toy_motion(room::Bounce::Playing, ui.input(|i| i.time) * 1000.0)
+                                } else {
+                                    (0.0, 0.0)
+                                };
+                                if poke.is_some() || (playing_toy && !reduced) {
+                                    ui.ctx().request_repaint();
+                                }
+                                let tex = if on_floor[0].picture.is_some() { self.made_thumb(ui.ctx(), t) } else { None };
+                                room::paint_yours_toy(&clip, &pal, tr, resp.hovered(), tex.as_ref(), lift, turn);
+                                if resp.on_hover_text(format!("{}, a toy for him. Press it to give it a push.", on_floor[0].name)).clicked() {
+                                    acts.push(Act::Toy);
+                                }
+                            }
                             ui.add_space(4.0);
                             controls::tip(ui, sk, &words);
                             ui.add_space(6.0);
@@ -447,6 +516,30 @@ impl Panel for QuillPetPanel {
                             ui.painter().galley(pos2(br.left() + 10.0, br.top() + 8.0), g, Color32::PLACEHOLDER);
                         } else {
                             controls::tip(ui, sk, "Quill is switched off in Preferences, so he isn't here. Turn Show Quill back on and he'll come straight back.");
+                        }
+                        if show_quill {
+                            ui.add_space(10.0);
+                            controls::head(ui, sk, "His pencils", None);
+                            let recent = &pet.colours[pet.colours.len().saturating_sub(5)..];
+                            if recent.is_empty() {
+                                controls::tip(ui, sk, "Draw with a colour and he'll pick it up");
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    for c in recent {
+                                        let (sw, resp) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
+                                        ui.painter().rect_filled(sw, cr(5.0), hex_colour(c));
+                                        ui.painter().rect_stroke(sw, cr(5.0), Stroke::new(1.0, pal.line), egui::StrokeKind::Inside);
+                                        resp.on_hover_text(c.as_str());
+                                    }
+                                });
+                            }
+                            ui.add_space(6.0);
+                            let has_colour = !drawing_colour.is_empty() && !pet.colours.iter().any(|c| c.eq_ignore_ascii_case(&drawing_colour));
+                            let give = chip(ui, sk, Id::unique("quill-feed"), "Give him this colour", false, has_colour && !away);
+                            if give.on_hover_text(if has_colour { format!("Give him {drawing_colour}") } else { "He already has this one".to_string() }).clicked() {
+                                acts.push(Act::Feed(drawing_colour.clone()));
+                            }
                         }
                         ui.add_space(10.0);
                         let stage = stage_of(pet.closeness);
@@ -604,6 +697,13 @@ impl Panel for QuillPetPanel {
                     self.shared.trick_req.set(Some(t));
                     ui.ctx().request_repaint();
                 }
+                Act::Wall => *self.shared.said.borrow_mut() = self.shared.pick_line("pet.wall", &[]),
+                Act::Toy => {
+                    self.poked = Some(Instant::now());
+                    *self.shared.said.borrow_mut() = self.shared.pick_line("pet.toy", &[]);
+                    ui.ctx().request_repaint();
+                }
+                Act::Feed(c) => self.shared.feed(&c),
             }
         }
     }
