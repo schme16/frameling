@@ -1,0 +1,1 @@
+After: Brush from selection on a drawing layer. A shape was drawn, picked and made a brush (Ctrl+Alt+B), then stamped along a line. This already worked through the command; what is gone is the sentence 'comes to the new Frameling later' left in the pixel select code, and its entry in the not-yet test.

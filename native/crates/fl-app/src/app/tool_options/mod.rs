@@ -301,6 +301,26 @@ impl ToolOptionsPanel {
             let v = t::typed_size(v, false);
             *edit = Some(Box::new(move |b| b.size = v));
         }
+        // A chalk, charcoal or pencil brush: the stick is its own choice, whichever tip it started from.
+        if let (Some(lib), true) = (self.library.clone(), fl_geom::tip::is_dry(brush)) {
+            ui.add_space(GAP);
+            let now = brush.tip.as_ref().and_then(|t| t.dry.as_ref()).map(|d| d.as_str().to_string());
+            let labels: Vec<&str> = fl_media::dry::MEDIA.iter().map(|m| m.label).collect();
+            let at = fl_media::dry::MEDIA.iter().position(|m| Some(m.name) == now.as_deref()).unwrap_or(0);
+            if let Some(i) = controls::choice_rows(ui, s, "tip-stick", "Stick", &labels, at, true, 2) {
+                lib.set_stick(fl_media::dry::MEDIA[i].name);
+            }
+            ui.add_space(4.0);
+            controls::tip(ui, s, fl_media::dry::MEDIA[at].hint);
+            let p = lib.parts();
+            if p.stick && lib.state(crate::app::brushes::Side::Vector).0.is_some() {
+                ui.add_space(4.0);
+                if controls::button(ui, s, "tip-stick-reset", "Put the stick back as the brush comes", false, true).clicked() {
+                    lib.reset("stick");
+                }
+            }
+            ui.add_space(GAP);
+        }
         if let Some(lib) = self.library.clone() {
             crate::app::brushes::picker::actions(&lib, ui, s);
             ui.add_space(6.0);
@@ -356,6 +376,64 @@ impl ToolOptionsPanel {
         });
         if e2.is_some() {
             *edit = e2;
+        }
+        if fl_geom::tip::is_dry(brush) {
+            ui.add_space(GAP);
+            if let Some(e) = self.vector_paper(ui, cx, s, brush, sheet) {
+                *edit = Some(e);
+            }
+        }
+    }
+
+    /// The Paper box for a chalk or charcoal brush on a drawing layer: the sheet's paper, and the brush keeping a paper of its own (`tip.paper`).
+    /// A pick on a brush that keeps its own is asked once, then remembered (`paper.pinned`).
+    fn vector_paper(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush: &fl_format::types::BrushSettings, sheet: fl_dab::paper::PaperKind) -> Option<BrushEdit> {
+        use fl_dab::paper::PaperKind as P;
+        let to_dab = |p: &fl_format::types::PaperKind| P::parse(Some(&serde_json::json!(p.as_str())));
+        let own = brush.tip.as_ref().and_then(|t| t.paper.as_ref()).and_then(to_dab);
+        let changed = self.library.as_ref().and_then(|l| (l.state(crate::app::brushes::Side::Vector).0.is_some() && own.is_some()).then(|| l.parts().paper));
+        let act = self.paper_group(ui, s, sheet, own, true, changed)?;
+        let set_own = |paper: Option<P>| -> BrushEdit {
+            Box::new(move |b: &mut fl_format::types::BrushSettings| {
+                if let Some(t) = b.tip.as_mut() {
+                    t.paper = paper.and_then(|p| <fl_format::types::PaperKind as std::str::FromStr>::from_str(p.name()).ok());
+                }
+            })
+        };
+        match act {
+            media::PaperAct::Keep => Some(set_own(Some(sheet))),
+            media::PaperAct::Release => Some(set_own(None)),
+            media::PaperAct::Reset => {
+                if let Some(l) = &self.library {
+                    l.reset("paper");
+                }
+                None
+            }
+            media::PaperAct::Pick(p) => {
+                use fl_media::sheet::{pick_needs_answer, pick_paper, PaperState, Where};
+                let now = PaperState { sheet, own };
+                let apply = {
+                    let (state, store) = (self.state.clone(), cx.store.clone());
+                    move |at: Where| {
+                        let next = pick_paper(now, p, at);
+                        if next.sheet != now.sheet {
+                            state.borrow_mut().set_dry(|d| d.paper = next.sheet);
+                        }
+                        if next.own != now.own {
+                            if let Ok(mut st) = store.try_borrow_mut() {
+                                st.set_ui_with(|u| set_own(next.own)(&mut u.brush));
+                            }
+                        }
+                    }
+                };
+                if pick_needs_answer(now, p) {
+                    let opts = fl_doc::choices::AskOpts { matters: Some(true), gently: None };
+                    let _ = self.choices.with_choice("paper.pinned", move |v| apply(if v == "sheet" { Where::Sheet } else { Where::Brush }), &opts);
+                } else {
+                    apply(Where::Sheet);
+                }
+                None
+            }
         }
     }
 

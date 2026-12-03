@@ -129,6 +129,12 @@ pub fn show(ctx: &Context, shell: &mut Shell, w: &mut ImportWin) -> Out {
                 ui::gap(ui, 6.0);
                 text(ui, cx, n, 400, true, fs, inner);
             }
+            // The paper pictures in these brushes were kept at the size the setting says, so it is said here, with where to change it.
+            if w.format == Format::Procreate {
+                ui::gap(ui, 6.0);
+                let words = format!("Paper pictures are kept up to {} across. Change that in Preferences, on the Performance page, and bring the file in again.", fl_import::brushes::procreate::file_texture_side());
+                text(ui, cx, &words, 400, true, fs, inner);
+            }
             if total > 1 {
                 ui::gap(ui, 10.0);
                 ui.horizontal(|ui| {

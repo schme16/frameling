@@ -15,11 +15,16 @@ pub struct PerfSettings {
     pub quick_scrub: bool,
     /// Most frames a second playback shows; 0 means no cap.
     pub fps_cap: u32,
+    /// The most a brush file's paper picture is kept at across when you bring brushes in (512 or 1024). Native only.
+    pub grain_side: u32,
 }
 
 /// What the cache held before this was a setting: 40 million pixels at 4 bytes each.
 pub const DEFAULT_CACHE_MB: u32 = 160;
-pub const DEFAULT: PerfSettings = PerfSettings { cache_mb: DEFAULT_CACHE_MB, quick_scrub: false, fps_cap: 0 };
+/// The paper picture sizes on offer, and the usual: 1024 is as sharp as the paper in a Procreate brush gets, 512 is a quarter of the memory.
+pub const GRAIN_SIDES: [(u32, &str); 2] = [(512, "512"), (1024, "1024")];
+pub const DEFAULT_GRAIN_SIDE: u32 = 1024;
+pub const DEFAULT: PerfSettings = PerfSettings { cache_mb: DEFAULT_CACHE_MB, quick_scrub: false, fps_cap: 0, grain_side: DEFAULT_GRAIN_SIDE };
 pub const CACHE_CHOICES: [(u32, &str); 4] = [(80, "Small"), (160, "Usual"), (320, "Large"), (640, "Huge")];
 pub const FPS_CAPS: [u32; 5] = [0, 30, 24, 15, 12];
 
@@ -41,13 +46,24 @@ pub fn clean(raw: &Value) -> PerfSettings {
     let num = |k: &str| raw.get(k).and_then(Value::as_f64).filter(|n| n.is_finite());
     let cache_mb = num("cacheMb").map_or(DEFAULT.cache_mb, |n| js_round(n.clamp(40.0, 2048.0)) as u32);
     let cap = num("fpsCap").map_or(0.0, js_round);
-    PerfSettings { cache_mb, quick_scrub: raw.get("scrub").and_then(Value::as_str) == Some("quick"), fps_cap: if cap >= 1.0 { cap.min(240.0) as u32 } else { 0 } }
+    let grain_side = num("grainSide").map(|n| n as u32).filter(|n| GRAIN_SIDES.iter().any(|(s, _)| s == n)).unwrap_or(DEFAULT_GRAIN_SIDE);
+    PerfSettings { cache_mb, quick_scrub: raw.get("scrub").and_then(Value::as_str) == Some("quick"), fps_cap: if cap >= 1.0 { cap.min(240.0) as u32 } else { 0 }, grain_side }
 }
 
 impl PerfSettings {
     /// The saved form, as the Electron app writes it.
     pub fn to_json(&self) -> Value {
-        json!({ "cacheMb": self.cache_mb, "scrub": if self.quick_scrub { "quick" } else { "full" }, "fpsCap": self.fps_cap })
+        let mut v = json!({ "cacheMb": self.cache_mb, "scrub": if self.quick_scrub { "quick" } else { "full" }, "fpsCap": self.fps_cap });
+        // Only this app has it, so the file stays what today's app writes until it is changed.
+        if self.grain_side != DEFAULT_GRAIN_SIDE {
+            v["grainSide"] = json!(self.grain_side);
+        }
+        v
+    }
+
+    /// Tells the brush importer how much of a paper picture to keep.
+    pub fn apply_grain_side(&self) {
+        fl_import::brushes::procreate::set_file_texture_side(self.grain_side as usize);
     }
 
     pub fn is_default(&self) -> bool {

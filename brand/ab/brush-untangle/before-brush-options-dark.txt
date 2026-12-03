@@ -1,0 +1,1 @@
+Before: a chalk tip brush has no stick choice and no paper in its options (the stick could only come with a brush).

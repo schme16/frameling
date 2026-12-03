@@ -13,7 +13,7 @@ import type { BlendMode } from '../../core/format';
 import type { PaperKind } from '../../dry/paper';
 import { cleanCurve } from '../../dab/curve';
 import { type DynRoute, type DynSource, type DynTarget, MAX_ROUTES } from '../../dab/dynamics';
-import { MAX_FILE_TEXTURE_SIDE, pictureFromPixels } from '../../dab/texturePicture';
+import { fileTextureSide, pictureFromPixels } from '../../dab/texturePicture';
 import { paperScale } from './procreatePaper';
 import { parsePlist, PlistDate, Uid, unarchive, type PlistDict, type PlistValue } from './bplist';
 import { decodeTipPng } from './krita';
@@ -861,9 +861,9 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
             g.px[i + c] = Math.abs(bright) > 0.01 || Math.abs(contrast) > 0.01 ? clamp((v - 127.5) * k + 127.5 + bright * 255, 0, 255) : v;
           }
       }
-      // The whole tile's worth of the picture is kept (256 across), not the 64 a picture you pick is boiled down to:
+      // The whole tile's worth of the picture is kept (up to 1024 across, or what the setting says), not the 64 a picture you pick is boiled down to:
       // the fine tooth is what makes Barely There a wisp of specks, and at 64 it was a few grey lumps.
-      const r = pictureFromPixels(g.w, g.h, g.px, MAX_FILE_TEXTURE_SIDE);
+      const r = pictureFromPixels(g.w, g.h, g.px, fileTextureSide());
       if (r.ok) {
         raw.grain = {
           picture: r.picture,

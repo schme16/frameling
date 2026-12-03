@@ -56,11 +56,11 @@ describe('the parts of this brush', () => {
     expect(status('stick-picker')).toBe('as it comes');
     expect(host.querySelector('[data-control="revert"]')).toBeNull();
   });
-  it('say "changed" for both the tip and the stick when a tip brings its own stick, and name both in the tag', () => {
+  it('say "changed" for the tip only when chalk and charcoal swap, because the stick stays, and name it in the tag', () => {
     act(() => void pickTip('tip:chalk'));
     expect(status('tip-picker')).toBe('changed');
-    expect(status('stick-picker')).toBe('changed');
-    expect(host.querySelector('.bf-tag')!.textContent).toBe('Tip: Chalk, Stick: Chalk');
+    expect(status('stick-picker')).toBe('as it comes');
+    expect(host.querySelector('.bf-tag')!.textContent).toBe('Tip: Chalk');
     expect(host.querySelector('[data-control="revert"]')!.textContent).toContain('Reset to defaults');
   });
   it('mark only the stick when only the stick changed, and each reset puts back its own part', () => {
@@ -91,7 +91,7 @@ describe('the parts of this brush', () => {
   });
   it('leave the flash to the words: the tag is there with no animation to depend on', () => {
     act(() => void pickTip('tip:chalk'));
-    expect(currentFlash().parts).toEqual(['tip', 'stick']);
+    expect(currentFlash().parts).toEqual(['tip']);
     const css = fs.readFileSync(path.join(__dirname, '../../src/brushes/parts.css'), 'utf8');
     expect(css).toMatch(/data-motion='reduce'\] \.bf-ring \{ animation: none/);
     // The line drawn on is the preview's own job, and it checks for reduced motion before it starts.

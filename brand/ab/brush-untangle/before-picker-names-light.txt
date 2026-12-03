@@ -1,0 +1,1 @@
+Before: searching soft pencil finds the brush Soft pencil (6B) and Soft 6B pencil; the stick of the same name is not in the list.

@@ -96,10 +96,11 @@ describe('in use', () => {
     store().setUi({ brush: { ...DEFAULT_BRUSH } });
     P.applyPreset('starter:sketch-pencil');
   });
-  it('a tip change marks the tip and the stick, and the command puts the tip back with its stick', () => {
+  it('swapping chalk and charcoal marks the tip only, because the stick stays, and the command puts the tip back', () => {
     expect(partsNow().changed).toBe(false);
     pickTip('tip:chalk');
-    expect(partsNow()).toMatchObject({ tip: true, stick: true });
+    expect(partsNow()).toMatchObject({ tip: true, stick: false });
+    expect(store().get().ui.brush.tip).toMatchObject({ kind: 'chalk', dry: 'sketch-pencil' });
     expect(resetTip()).toBe(true);
     expect(partsNow().changed).toBe(false);
     expect(store().get().ui.brush.tip).toMatchObject({ kind: 'charcoal', dry: 'sketch-pencil' });

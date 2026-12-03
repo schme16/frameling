@@ -4,7 +4,7 @@ import { TILE } from '../../src/dry/paper';
 import { cleanDab, DEFAULT_DAB, sameDab } from '../../src/dab/maths';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
 import { cleanDual, cleanGrain, dualTile, grainTile, sameDual, sameGrain, DEFAULT_DUAL, DEFAULT_GRAIN } from '../../src/dab/texture';
-import { cleanPicture, decodeBytes, dualPictureScale, dualTileFromPicture, encodeBytes, evenOut, grainTileFromPicture, pictureFromPixels, repeatInto, sideFor, type TexturePicture } from '../../src/dab/texturePicture';
+import { fileTextureSide, setFileTextureSide, cleanPicture, decodeBytes, dualPictureScale, dualTileFromPicture, encodeBytes, evenOut, grainTileFromPicture, pictureFromPixels, repeatInto, sideFor, type TexturePicture } from '../../src/dab/texturePicture';
 
 /** An RGBA picture from a function of x and y that gives a grey (0 to 255). */
 function pic(w: number, h: number, f: (x: number, y: number) => number, alpha = 255): Uint8ClampedArray {
@@ -265,5 +265,19 @@ describe('strokes with a picture for grain or dots', () => {
     const all = draw({ flow: 1 });
     expect(count(some)).toBeLessThan(count(all));
     expect(count(some)).toBeGreaterThan(count(all) * 0.3);
+  });
+});
+
+describe('how much of a brush file’s paper picture is kept', () => {
+  it('is 1024 until it is set, then 512 or 1024, and the usual for anything else', () => {
+    expect(fileTextureSide()).toBe(1024);
+    const big = pic(1800, 1800, (x, y) => ((x * 7 + y * 13) % 251));
+    for (const [set, want] of [[512, 512], [1024, 1024], [2048, 1024], [0, 1024], [256, 1024]] as const) {
+      setFileTextureSide(set);
+      expect(fileTextureSide()).toBe(want);
+      const r = pictureFromPixels(1800, 1800, big, fileTextureSide());
+      expect(r.ok && r.picture.side).toBe(want);
+    }
+    setFileTextureSide(1024);
   });
 });

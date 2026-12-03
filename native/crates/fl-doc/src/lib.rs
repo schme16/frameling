@@ -32,6 +32,7 @@ pub mod flow_ops;
 pub mod camera;
 pub mod colour;
 pub mod brush_library;
+pub mod brush_tips;
 pub mod tool_options;
 pub mod ui_memory;
 pub mod ease;

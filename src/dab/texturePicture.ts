@@ -16,6 +16,15 @@ export const MAX_TEXTURE_SIDE = 64;
  * and threads are crisp. At 1024 it is shown at about its own size.
  */
 export const MAX_FILE_TEXTURE_SIDE = 1024;
+/** The sizes the setting offers: 1024 is the usual, 512 keeps a little less of the grain and a quarter of the memory. */
+export const FILE_TEXTURE_SIDES = [512, 1024] as const;
+let fileSide: number = MAX_FILE_TEXTURE_SIDE;
+/** Sets the most a brush file's paper picture is kept at across (the nearest size on offer, 1024 if it is not a number). */
+export function setFileTextureSide(n: number): void {
+  fileSide = FILE_TEXTURE_SIDES.includes(n as 512 | 1024) ? n : MAX_FILE_TEXTURE_SIDE;
+}
+/** The most a brush file's paper picture is kept at across, as set. */
+export const fileTextureSide = (): number => fileSide;
 const SIDE_MIN = TEXTURE_SIDES[0];
 
 /** A texture picture as it is saved: `data` is how light each pixel is (0 black, 255 white), one byte a pixel, row by row, in base 64. When that is shorter squeezed it is saved packed, as `"z1:..."` (the same packing a soft tip's cells get). A picture is held in the form it is saved in, so nothing is packed or unpacked until a tile is made. */

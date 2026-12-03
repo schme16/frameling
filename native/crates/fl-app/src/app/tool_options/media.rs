@@ -14,7 +14,17 @@ use fl_dab::paper::{paper_tile, PaperKind, TILE};
 use fl_doc::jv::s as jstr;
 use fl_media::dry::{medium_info, MEDIA, PAPERS};
 use fl_media::settings::{DRY_SIZE, FLOW_RANGE, PRESS_RANGE, SOFT_SIZE};
+use fl_media::sheet::{paper_now, paper_said, Source};
 use fl_media::soft::{edge_for, SoftKind};
+
+/// What the Paper box asks for: a paper picked, the brush kept on the sheet's paper or let go of it, or its own paper put back as it came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaperAct {
+    Pick(PaperKind),
+    Keep,
+    Release,
+    Reset,
+}
 
 /// The tool ids this file draws the options of.
 pub fn handles(id: &str) -> bool {
@@ -164,7 +174,9 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         controls::tip(ui, s, info.hint);
         ui.add_space(GAP);
-        self.paper_group(ui, s, paper);
+        if let Some(PaperAct::Pick(p)) = self.paper_group(ui, s, paper, None, false, None) {
+            self.state.borrow_mut().set_dry(|d| d.paper = p);
+        }
         ui.add_space(GAP);
         let o = self.state.borrow().dry.tool(medium);
         let r = slider(ui, s, ("dry-size", medium.hash_id()), "Size", o.size, &SliderSpec::new(DRY_SIZE.0, DRY_SIZE.1).curved(DRY_SIZE.1), &format!("{} pixel{} across", fmt(o.size), if o.size == 1.0 { "" } else { "s" }), true);
@@ -194,16 +206,24 @@ impl ToolOptionsPanel {
         self.pen_options(ui, cx, s, "charcoal", true, false, true);
     }
 
-    /// The Paper group: one control for the paper, the same in every tool that catches on it. The paper is the sheet's: picking one here
-    /// picks it for all of them.
-    fn paper_group(&mut self, ui: &mut Ui, s: Skin, paper: PaperKind) {
-        let info = fl_media::dry::paper_info(paper);
-        controls::head(ui, s, "Paper", Some(&format!("{}, the sheet\u{2019}s", info.label)));
+    /// The Paper box: one control for the paper, the same in every tool that catches on it, set apart from the brush's own settings by its
+    /// own heading and a line that says whose paper it is (`PaperGroup.tsx`). The paper is the sheet's: picking one picks it for all of them.
+    /// A brush that can keep a paper of its own (`own_ok`) says so in words, and keeping or letting go is one button. Says what was asked for;
+    /// the caller changes the brush.
+    pub(super) fn paper_group(&mut self, ui: &mut Ui, s: Skin, paper: PaperKind, own: Option<PaperKind>, own_ok: bool, changed: Option<bool>) -> Option<PaperAct> {
+        // A line and some air, so the paper reads as the sheet's own box and not as one more brush setting.
+        let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().line_segment([rule.left_center(), rule.right_center()], Stroke::new(1.0, s.pal.line_soft));
+        ui.add_space(10.0);
+        let now = paper_now(paper, own);
+        let info = fl_media::dry::paper_info(now.paper);
+        let whose = if now.source == Source::Sheet { "the sheet\u{2019}s" } else { "this brush\u{2019}s own" };
+        controls::head(ui, s, "Paper", Some(&format!("{}, {whose}", info.label)));
         ui.add_space(6.0);
         let n = PAPERS.len();
         let gap = 6.0;
         let w = ((ui.available_width() - gap * (n as f32 - 1.0)) / n as f32).floor().clamp(28.0, 64.0);
-        let mut pick = None;
+        let mut act = None;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for p in PAPERS.iter() {
@@ -211,23 +231,39 @@ impl ToolOptionsPanel {
                 crate::app::shell::pointer::hand(&resp);
                 let tex = swatch(ui.ctx(), p.id);
                 let picture = Rect::from_min_size(r.min, vec2(w, w));
-                let on = p.id == paper;
+                let on = p.id == now.paper;
                 let painter = ui.painter();
                 painter.image(tex.id(), picture, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
                 painter.rect_stroke(picture, CornerRadius::same(4), Stroke::new(if on { 2.0 } else { 1.0 }, if on { s.pal.accent } else { s.pal.line }), StrokeKind::Inside);
                 let g = layout(painter, p.label, font(s.look, if on { 700 } else { 500 }, 10.5), if on { s.pal.text } else { s.pal.muted });
                 painter.galley(pos2(r.center().x - g.size().x / 2.0, r.top() + w + 2.0), g, Color32::PLACEHOLDER);
                 if resp.clicked() {
-                    pick = Some(p.id);
+                    act = Some(PaperAct::Pick(p.id));
                 }
                 let _ = crate::app::shell::tip::TipExt::tip(resp, p.hint);
             }
         });
-        if let Some(p) = pick {
-            self.state.borrow_mut().set_dry(|d| d.paper = p);
+        ui.add_space(4.0);
+        controls::tip(ui, s, &paper_said(&now, paper));
+        if own_ok {
+            ui.add_space(6.0);
+            if now.source == Source::Brush {
+                if controls::button(ui, s, "paper-release", "Use the sheet\u{2019}s paper", false, true).clicked() {
+                    act = Some(PaperAct::Release);
+                }
+            } else if controls::button(ui, s, "paper-keep", &format!("Keep this brush on {}", fl_media::dry::paper_info(paper).label), false, true).clicked() {
+                act = Some(PaperAct::Keep);
+            }
+            if changed == Some(true) {
+                ui.add_space(4.0);
+                if controls::button(ui, s, "paper-reset", "Put the paper back as the brush comes", false, true).clicked() {
+                    act = Some(PaperAct::Reset);
+                }
+            }
         }
         ui.add_space(4.0);
         controls::tip(ui, s, "The paper stays put on the page, so strokes over each other meet the same bumps.");
+        act
     }
 }
 

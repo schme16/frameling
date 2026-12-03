@@ -8,7 +8,7 @@ use super::page::PageCx;
 use super::pages::Page;
 use super::widgets::{Btn, Change, Control, Opt};
 use crate::app::perf::report::{self, DrawMode, GpuReport};
-use crate::app::perf::settings::{cap_effect, CACHE_CHOICES, FPS_CAPS};
+use crate::app::perf::settings::{cap_effect, CACHE_CHOICES, FPS_CAPS, GRAIN_SIDES};
 use crate::app::perf::PerfSettings;
 use crate::app::shell::theme::font;
 
@@ -140,6 +140,12 @@ pub fn show(pc: &mut PageCx, link: &mut PerfLink) -> Option<Page> {
     if s.fps_cap > 0 {
         note(pc, &format!("{} here {}", s.fps_cap, cap_effect(s.fps_cap as f64, link.fps)));
     }
+    let hint = "The most a brush's paper picture keeps across when you bring brushes in from another program's file (Procreate's, for one). 1024 is as sharp as the paper in those brushes gets. 512 keeps a quarter of the memory and a little less of the fine grain. Brushes you have already brought in keep what they came with: bring the file in again to change them.";
+    let opts: Vec<Opt> = GRAIN_SIDES.iter().map(|(n, l)| Opt::new(&n.to_string(), l)).collect();
+    if let Some(Change::Seg(v)) = pc.row("perf.grain", "Paper picture size", Some(hint), Some(Control::Seg { options: opts, value: s.grain_side.to_string() }), None) {
+        s.grain_side = v.parse().unwrap_or(s.grain_side);
+    }
+    note(pc, if s.grain_side == 1024 { "Across, in pixels. Each picture takes about 1 MB." } else { "Across, in pixels. Each picture takes about a quarter of a MB." });
     note(pc, "Undo steps live in General. Each step keeps a copy of what changed, so a long history is memory too.");
     if pc.button("perf.general", "Go to General", None) {
         go = Some(Page::General);
@@ -148,7 +154,7 @@ pub fn show(pc: &mut PageCx, link: &mut PerfLink) -> Option<Page> {
     let disabled = s.is_default() && on;
     let mut put = Btn::new("Reset to defaults");
     put.enabled = !disabled;
-    if let Some(Change::Button(_)) = pc.row("perf.put-back", "Reset to defaults", Some("Kept drawings, scrubbing, the limit and hardware drawing."), Some(Control::Buttons(vec![put])), None) {
+    if let Some(Change::Button(_)) = pc.row("perf.put-back", "Reset to defaults", Some("Kept drawings, scrubbing, the limit, paper picture size and hardware drawing."), Some(Control::Buttons(vec![put])), None) {
         s = PerfSettings::default();
         if r.off_file {
             link.hardware = Some(true);

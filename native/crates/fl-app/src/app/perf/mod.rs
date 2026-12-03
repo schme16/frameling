@@ -17,6 +17,7 @@ use std::rc::Rc;
 pub fn register(table: &mut CommandTable) -> PerfHandle {
     let set: PerfHandle = Rc::new(Cell::new(settings::load()));
     fl_render::cache::set_budget(set.get().cache_bytes());
+    set.get().apply_grain_side();
     let (get, put) = (set.clone(), set.clone());
     table.register(
         "perf.quickScrub",

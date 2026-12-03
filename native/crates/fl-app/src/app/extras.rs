@@ -123,6 +123,25 @@ pub fn add(reg: &Registry) {
     let grain = json!({"id": "brush.grainFollow", "label": "Grain grows with the brush", "category": "Tools", "description": "Chalk and charcoal: switch whether the paper's grain gets bigger as the stick gets wider. Off keeps the grain one size.", "help": "grain-grows",
         "keywords": ["grain", "chalk", "charcoal", "paper", "texture", "tooth", "size", "grows", "follow", "scale", "stick"], "hasEnabled": true, "hasReason": false, "hasChecked": true});
     reg.register_command(Command::from_json(&grain).expect("a command"));
+    // The sticks, one command each: the brush draws with that stick (a dry tip if it has none), whatever tip it started from.
+    for m in fl_media::dry::MEDIA.iter() {
+        let words = [&["brush", "stick", "dry", "paper", "tooth", "grain"][..], &[m.label.to_lowercase().leak() as &str][..]].concat();
+        reg.register_command(command(&format!("brush.stick.{}", m.name), &format!("Stick: {}", m.label), "Draw", &format!("Draw with the {} stick. {}", m.label.to_lowercase(), m.hint), "brush-tips", &words, &[]));
+    }
+    // How much of a paper picture a brush file keeps: the row is on the Performance page.
+    reg.register_command(command(
+        "brush.grainSize",
+        "Paper picture size...",
+        "Tools",
+        "Opens Preferences on Performance, where you choose how sharp the paper in brushes you bring in from other programs is kept: 1024 across (the usual) or 512.",
+        "grain-size",
+        &["paper", "picture", "size", "grain", "tooth", "texture", "sharp", "blurry", "procreate", "import", "brushes", "1024", "512", "memory"],
+        &[],
+    ));
+    // Keeping a paper with the brush: the sheet's paper is shared, so a brush that should look the same on any sheet keeps its own.
+    let keep = json!({"id": "brush.paperKeep", "label": "Keep this brush on its paper", "category": "Draw", "description": "Switch whether a chalk, charcoal or pencil brush keeps the paper it is on now, whatever the sheet is on. Off lets it follow the sheet's paper again.", "help": "paper",
+        "keywords": ["paper", "keep", "pin", "brush", "sheet", "own paper", "stick", "grain", "tooth"], "hasEnabled": true, "hasReason": false, "hasChecked": true, "keys": []});
+    reg.register_command(Command::from_json(&keep).expect("a command"));
     for (id, label, desc, kw) in [
         ("fill.onlyTouching", "Paint bucket: only touching pixels", "Switch whether the paint bucket fills only the pixels joined to the one you click, or every pixel of that colour (contiguous).", &["fill", "bucket", "contiguous", "touching", "joined", "every", "all of this colour"][..]),
         ("fill.smoothEdge", "Paint bucket: smooth edge", "Switch whether the paint bucket softens the edge of what it fills with half painted pixels (anti-alias). Off keeps it crisp.", &["fill", "bucket", "anti-alias", "antialias", "smooth", "soft", "edge", "crisp"][..]),
@@ -165,6 +184,15 @@ pub fn help_topics() -> Vec<HelpTopic> {
             &["grain", "chalk", "charcoal", "paper", "texture", "tooth", "size", "grows", "follow", "scale", "stick", "specks"],
             Some("grain-grows.png"),
             GRAIN_HELP,
+        ),
+        topic(
+            "grain-size",
+            "Paper picture size",
+            "Choose how sharp the paper in brushes you bring in from other programs is kept: 1024 across, or 512 to use less memory.",
+            "Drawing",
+            &["paper", "picture", "size", "grain", "tooth", "texture", "sharp", "blurry", "procreate", "import", "brushes", "1024", "512", "memory", "fine detail"],
+            Some("grain-size.png"),
+            GRAIN_SIZE_HELP,
         ),
         topic(
             "fill-options",
@@ -295,8 +323,8 @@ mod tests {
         let (base, _) = crate::app::shell::data::load_catalogue();
         let (n_commands, n_help, n_panels, n_tools) = (base.all_commands().len(), base.all_help().len(), base.all_panels().len(), base.all_tools().len());
         let reg = registry();
-        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4, "eight timer commands, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch and the bucket's two");
-        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 8, n_panels + 1, n_tools + 1));
+        assert_eq!(reg.all_commands().len(), n_commands + 8 + 1 + 1 + 1 + 1 + 1 + 1 + 4 + 9 + 1 + 1, "eight timer commands, nine sticks, the paper picture size, keeping a paper, the panel, the tool, the tablet page, the trick, the tool bar, making a theme, the status bar, the grain switch and the bucket's two");
+        assert_eq!((reg.all_help().len(), reg.all_panels().len(), reg.all_tools().len()), (n_help + 9, n_panels + 1, n_tools + 1));
         assert!(reg.get_command("tools.jumble").is_some() && reg.get_command("view.panel.timers").is_some() && reg.get_command("tablet.learn").is_some());
         // Nothing of today's was replaced.
         for c in base.all_commands() {
@@ -394,6 +422,18 @@ const GRAIN_HELP: &str = "Chalk and charcoal leave a grain, the little specks wh
 - **Off:** the grain stays one size, however wide the stick is. A very wide stroke looks fine and dusty, like the paper under it.
 
 It works for chalk and charcoal on lines, and for the chalk and charcoal tool on pixel layers. A brush you save keeps the choice.
+";
+
+const GRAIN_SIZE_HELP: &str = "Some brushes you bring in from other programs, Procreate's for one, come with a picture of paper that gives the line its grain. **Paper picture size** is how big Frameling keeps that picture, in pixels across.
+
+You find it in **Preferences**, on the **Performance** page. The command palette (**Ctrl+K**) has it too: look for **Paper picture size**.
+
+- **1024** (the usual): as sharp as the paper in those brushes gets. Fine grain stays fine, so a pencil looks like a pencil.
+- **512**: a quarter of the memory for each brush, and a little less of the finest grain. Good if you bring in hundreds of brushes on a small computer.
+
+**It applies when you bring brushes in.** A brush you already have keeps the picture it came with. To change one, bring its file in again.
+
+The brushes that come with Frameling are not touched by this setting.
 ";
 
 const FILL_HELP: &str = "With the paint bucket in your hand on a pixel layer, the tool bar along the top of the canvas has three settings. The command palette (Ctrl+K) has the two switches too.

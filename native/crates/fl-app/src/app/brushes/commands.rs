@@ -45,6 +45,19 @@ pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, 
         let (lb, id) = (l.clone(), id.to_string());
         cmd(&c.id, Box::new(move || void(lb.pick(&id))), None);
     }
+    // The sticks: one command for each ("Stick: Chalk").
+    for c in registry.all_commands() {
+        let Some(stick) = c.id.strip_prefix("brush.stick.") else { continue };
+        let (lb, st, sh, stick) = (l.clone(), store.clone(), show.clone(), stick.to_string());
+        cmd(&c.id, Box::new(move || {
+            show_options(&lb, &st, &*sh);
+            if lb.side() == Side::Vector {
+                lb.set_stick(&stick);
+            } else {
+                void(lb.refuse_words("Sticks are for the Brush on a drawing layer. On a pixel layer, use the Chalk and charcoal tool and pick its medium."));
+            }
+        }), None);
+    }
     let (lb, st, sh) = (l.clone(), store.clone(), show.clone());
     cmd("brush.picker", Box::new(move || {
         show_options(&lb, &st, &*sh);
@@ -188,6 +201,9 @@ pub fn register(table: &mut CommandTable, registry: &Registry, l: &Rc<Library>, 
             }
         }));
     }
+    // Keeping the paper this brush is on, or letting it follow the sheet again.
+    let (lb, lb2, lb3) = (l.clone(), l.clone(), l.clone());
+    table.register("brush.paperKeep", Handler::new(move || lb.toggle_paper_keep()).enabled(move || lb2.can_keep_paper()).checked(move || lb3.keeps_paper()));
     // The brush settings under Size: shown or folded away.
     let fold = || egui::Id::unique("tool-more-brush").with("open");
     let (lb, lb2, st, sh) = (l.clone(), l.clone(), store.clone(), show.clone());

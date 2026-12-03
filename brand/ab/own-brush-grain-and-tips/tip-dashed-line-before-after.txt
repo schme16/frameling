@@ -1,0 +1,1 @@
+Dashed line: its stamp picture is 32 cells across today (top left). After, a 128 across picture of the same shape (top right). Underneath, the same brush drawn five times bigger, where a 32 across picture has to be stretched. Random scatter and jitter are off in both so the two strokes match.

@@ -1,0 +1,1 @@
+Before and after are the same, and this shows it already works: the tool bar after picking Soft pastel and making it bigger (top), and after closing and opening Frameling (underneath). It still says (changed), not Custom brush.

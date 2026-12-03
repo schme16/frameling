@@ -1,0 +1,1 @@
+After: the same two bars with this change. Nothing needed doing: the picked brush and the live brush are both kept (brushes.json and tools.json).

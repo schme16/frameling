@@ -1,0 +1,1 @@
+Before: the Performance page has no setting for the paper picture size.
