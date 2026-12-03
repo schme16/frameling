@@ -13,6 +13,7 @@ pub enum PrefCmd {
     Sounds,
     Textures,
     ToolBar,
+    StatusBar,
     StreamSafe,
     Switcher(&'static str),
     KeySet(&'static str),
@@ -25,6 +26,7 @@ pub fn all() -> Vec<(String, PrefCmd)> {
         ("view.toggleSounds".to_string(), PrefCmd::Sounds),
         ("view.toggleTextures".to_string(), PrefCmd::Textures),
         ("view.toolBar".to_string(), PrefCmd::ToolBar),
+        ("view.statusBar".to_string(), PrefCmd::StatusBar),
         ("view.streamSafe".to_string(), PrefCmd::StreamSafe),
     ];
     for look in ["tabs", "chip", "off"] {
@@ -44,6 +46,7 @@ impl PrefCmd {
             PrefCmd::Sounds => p.sounds,
             PrefCmd::Textures => p.show_textures,
             PrefCmd::ToolBar => p.tool_bar,
+            PrefCmd::StatusBar => p.status_bar,
             PrefCmd::StreamSafe => p.stream_safe,
             PrefCmd::Switcher(look) => p.workspace_switcher.id() == look,
             PrefCmd::KeySet(id) => keymap_set(Some(&p.keymap_set)).id == id,
@@ -68,6 +71,10 @@ impl PrefCmd {
             PrefCmd::ToolBar => {
                 p.tool_bar = !p.tool_bar;
                 if p.tool_bar { "The tool bar is on, above the canvas." } else { "The tool bar is hidden. The Tool options panel still has every setting." }.into()
+            }
+            PrefCmd::StatusBar => {
+                p.status_bar = !p.status_bar;
+                if p.status_bar { "The status bar is on, along the bottom." } else { "The status bar is hidden. Zoom, size and the rest are in their own places." }.into()
             }
             PrefCmd::StreamSafe => {
                 p.stream_safe = !p.stream_safe;

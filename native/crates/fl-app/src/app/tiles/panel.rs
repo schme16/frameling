@@ -383,7 +383,7 @@ impl Panel for TilesetPanel {
                     ui.add_space(8.0);
 
                     if tiles.is_empty() {
-                        controls::tip(ui, sk, "Tiles are small pictures you paint levels with: grass, walls, water. Make one, draw it, then paint it onto a tilemap layer.");
+                        controls::tip(ui, sk, "No tiles yet.");
                         ui.add_space(6.0);
                         if controls::button(ui, sk, "tz-first", "Make my first tile", false, true).clicked() {
                             acts.push(Act::Run("tiles.newAndDraw"));
@@ -408,7 +408,6 @@ impl Panel for TilesetPanel {
                         let tile = find_tile(doc, if editing != 0 { editing } else { chosen });
                         self.props(ui, sk, icons, doc, blobs, ts, tile, &ui_state, &mut acts);
                         ui.add_space(6.0);
-                        controls::tip(ui, sk, "Click a tile to paint with it. Double-click to draw it. Drag to reorder. Double-click a name to rename it.");
                     }
                 });
                 used = ui.min_rect().bottom() - top;
@@ -681,7 +680,7 @@ impl TilesetPanel {
         let hint = if terrains.is_empty() { "none yet".to_string() } else { format!("{}", terrains.len()) };
         section(ui, sk, "terrain", "Terrain", &hint, |ui| {
             if terrains.is_empty() {
-                controls::tip(ui, sk, "A terrain is a kind of ground (grass, water, wall). Tiles of one terrain swap to the right edge or corner as you paint.");
+                controls::tip(ui, sk, "No terrains yet.");
             } else {
                 let own_id = tile.and_then(|t| t.get("terrain")).map(|x| f(x, "id") as u32);
                 let paint = if terrains.iter().any(|t| f(t, "id") as u32 == ui_state.terrain) { ui_state.terrain } else { own_id.or_else(|| terrains.first().map(|t| f(t, "id") as u32)).unwrap_or(0) };

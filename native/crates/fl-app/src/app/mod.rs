@@ -58,6 +58,7 @@ pub mod snap;
 pub mod sound;
 pub mod stream;
 pub mod tablet;
+pub mod status;
 pub mod tiles;
 pub mod timelapse;
 pub mod timers;

@@ -84,7 +84,7 @@ impl super::ToolOptionsPanel {
         use crate::app::draw::pixel_text::{set_style, style};
         use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};
         let t = style();
-        controls::tip(ui, sk, "Click on the picture and type. Every letter lands on the pixel grid in the Paint colour, with no smoothing. Press Esc when you're done.");
+        controls::tip(ui, sk, "Click on the picture and type. Press Esc when you're done.");
         ui.add_space(GAP);
         let names: Vec<&str> = PIXEL_FONTS.iter().map(|f| f.name).collect();
         if let Some(i) = controls::choice(ui, sk, "pxt-font", "Font", &names, t.font as usize, true) {
@@ -124,7 +124,7 @@ impl super::ToolOptionsPanel {
             set_style(|s| s.align = [PixelAlign::Left, PixelAlign::Center, PixelAlign::Right][i]);
         }
         ui.add_space(4.0);
-        controls::tip(ui, sk, "Hold Alt and press the arrow keys to nudge the words one pixel. When you finish, the words become plain pixels in the layer, so they can't be retyped later.");
+        controls::tip(ui, sk, "Alt and the arrow keys nudge the words one pixel.");
     }
 
     /// The Text tool's options, and the picked text's.

@@ -114,7 +114,7 @@ describe('the right side (Properties and the rail)', () => {
 
   it('the plain rail and the tabs are there for comparisons', () => {
     act(() => rightStyle.set('rail'));
-    expect(tabs()).toEqual(['Tool options', 'Colours', 'Particles', 'Help', 'Library']);
+    expect(tabs()).toEqual(['Colours', 'Tool options', 'Particles', 'Help', 'Library']);
     act(() => rightStyle.set('tabs'));
     expect(host.querySelector('.ui-tabbar')).toBeTruthy();
     expect(host.querySelector('[data-panels-button]')).toBeTruthy();

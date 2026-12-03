@@ -168,6 +168,7 @@ impl Shell {
         let menu_json: serde_json::Value = serde_json::from_str(data::MENUS).expect("menus.json");
         let mut menu_data = MenuData::from_json(&menu_json);
         menu_data.add_after("View", "view.rulers", "view.toolBar");
+        menu_data.add_after("View", "view.toolBar", "view.statusBar");
         menu_data.add_after("View", "view.themes", "view.makeTheme");
         let base_menus = (menu_data.menus.clone(), menu_data.subs.clone());
         let dynamic: HashSet<String> = menu_json["situations"][0]["dynamic"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();

@@ -168,6 +168,24 @@ impl Dock {
         }
     }
 
+    /// The ghost of a carried panel's tab, in the gap the other tabs have opened for it. Says how far it pushes the tabs after it.
+    #[allow(clippy::too_many_arguments)]
+    fn float_tab_ghost(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, id: &str, layout: &Layout, x: f32, top: f32, w: f32, h: f32) -> f32 {
+        let pal = &skin.pal;
+        let r = Rect::from_min_size(pos2(x, top), vec2(w, h));
+        let rr = if skin.look == Look::Crisp { cr(0.0) } else { cr((skin.m.radius - 2.0).max(0.0)) };
+        ui.painter().rect_filled(r, rr, with_alpha(pal.sunny, 0.12));
+        super::view::dashed(ui.painter(), r.shrink(1.0), Stroke::new(1.5, with_alpha(pal.sunny, 0.8)));
+        let c = pos2(r.left() + 10.0 + 7.5, r.center().y);
+        let icon = self.icon_of(id);
+        ui.ctx().request_repaint();
+        let title = self.title_of(layout, id);
+        let g = layout_text(ui, &title, font(skin.look, 700, skin.m.fs_small), with_alpha(pal.text, 0.45));
+        ui.painter().galley(pos2(r.left() + 31.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        env.shell.icons_mut().paint_at(ui, &icon, c, 15.0, with_alpha(pal.text, 0.45));
+        w + 2.0
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn float_ui(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, fid: &str, front: bool, embedded: bool) {
         let ctx = ui.ctx().clone();
@@ -230,6 +248,15 @@ impl Dock {
         let squeeze = total > tabs_right - tabs_left;
         let dragged = self.st.drag.as_ref().filter(|d| d.state.kind == DragKind::Panel).and_then(|d| d.state.panels.first().cloned());
         let drop_at = self.st.drag.as_ref().and_then(|d| drop_index_for(d.state.target.as_ref(), &at, f.tabs.len()));
+        // A carried panel headed for this window: the tabs close up round the gap it would land in, which shows a ghost of its tab.
+        let carried_here = dragged.as_ref().filter(|_| drop_at.is_some()).cloned();
+        let ghost_slot = match (&carried_here, drop_at) {
+            (Some(c), Some(d)) => Some(f.tabs.iter().enumerate().filter(|(k, t)| (*k as i64) < d && *t != c).count()),
+            _ => None,
+        };
+        let ghost_w = carried_here.as_ref().map(|c| 10.0 + 15.0 + 6.0 + layout_width(ui, &self.title_of(&layout, c), font_t.clone()) + 10.0);
+        let mut ghost_shift = 0.0f32;
+        let mut rest_i = 0usize;
         let mut x = tabs_left;
         let (top, tab_h) = match row {
             Some(r) => (r.top() + 1.0 + 3.0, BAR_H - 3.0 - 1.0 - 1.0),
@@ -245,6 +272,14 @@ impl Dock {
             if titled && row.is_none() {
                 break;
             }
+            if carried_here.as_deref() == Some(id.as_str()) {
+                continue;
+            }
+            if ghost_slot == Some(rest_i) && ghost_shift == 0.0 {
+                ghost_shift = self.float_tab_ghost(ui, env, skin, carried_here.as_deref().unwrap_or_default(), &layout, x, top, ghost_w.unwrap_or(80.0), tab_h);
+                x += ghost_shift;
+            }
+            rest_i += 1;
             let on = *id == active;
             let named = !squeeze || on;
             let w = if named { fulls[i] } else { 35.0 };
@@ -253,7 +288,8 @@ impl Dock {
             if tab.right() > tabs_right + 1.0 {
                 break;
             }
-            drawn.push((id.clone(), tab.translate(origin)));
+            // Where a drop would land is told by the tabs as they sit without the gap, so it doesn't flicker as the gap opens.
+            drawn.push((id.clone(), tab.translate(origin - vec2(ghost_shift, 0.0))));
             let resp = ui.interact(tab, Id::new(("float-tab", id)), Sense::click_and_drag()).hand();
             on_tab |= resp.hovered() || resp.dragged();
             let hov = resp.hovered() && dragged.is_none();
@@ -270,12 +306,6 @@ impl Dock {
             if named {
                 let g = layout_text(ui, &titles[i], font_t.clone(), with_alpha(fg, a));
                 ui.painter().galley(pos2(tab.left() + 31.0, tab.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            }
-            if let (Some(d), true) = (drop_at, dragged.is_some()) {
-                let bx = if d == i as i64 { Some(tab.left() - 3.0) } else if d == i as i64 + 1 && i + 1 == f.tabs.len() { Some(tab.right()) } else { None };
-                if let Some(bx) = bx {
-                    ui.painter().rect_filled(Rect::from_min_size(pos2(bx, tab.top() - 1.0), vec2(3.0, tab.height() + 1.0)), cr(2.0), pal.accent);
-                }
             }
             let mut closed = false;
             if on && several {
@@ -307,6 +337,9 @@ impl Dock {
                     menu = Some((p, super::menus::panel_menu(&self.model.borrow(), self, id)));
                 }
             }
+        }
+        if ghost_slot == Some(rest_i) && ghost_shift == 0.0 {
+            self.float_tab_ghost(ui, env, skin, carried_here.as_deref().unwrap_or_default(), &layout, x, top, ghost_w.unwrap_or(80.0), tab_h);
         }
         // A window with a single panel and no name shows its title as the one tab, which is the tab above. Buttons:
         let mut buttons = |ui: &mut Ui, shell: &mut Shell, r: Rect, icon: &str, key: &str| -> egui::Response {

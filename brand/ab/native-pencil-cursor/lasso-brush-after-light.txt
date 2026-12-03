@@ -1,0 +1,1 @@
+Brush from selection, shot again: draw a shape, pick round it, make it a brush (Ctrl+Alt+B), then clicks stamp it and a drag lays copies side by side.

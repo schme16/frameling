@@ -156,7 +156,6 @@ impl Panel for TimersPanel {
                         names = Some(text);
                     }
                     ui.add_space(4.0);
-                    controls::tip(ui, sk, "With names, a run ends on the last one, and the fastest finished run is kept to race against.");
                 }
             }
             ui.add_space(14.0);

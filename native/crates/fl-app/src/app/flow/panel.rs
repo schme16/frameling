@@ -90,7 +90,7 @@ impl Panel for FlowPanel {
             return;
         }
         if list(&doc, "clips").is_empty() {
-            controls::tip(ui, sk, "Clip flow decides which clip plays first and what follows what: idle until jump, jump then land, land back to idle. Make some clips first: drag across the clip row at the top of the timeline.");
+            controls::tip(ui, sk, "Make some clips first: drag across the clip row at the top of the timeline.");
             return;
         }
         themed_scroll(ui, &pal, "flow-scroll", |ui| self.body(ui, cx, sk, &doc));
@@ -339,25 +339,18 @@ impl FlowPanel {
                     acts.push(Act::Connect(id.clone(), s_or_empty(others[i - 1], "id").to_string()));
                 }
             }
-            controls::tip(ui, sk, "Drag its dot onto another clip to say what comes next, or pick one in Then go to.");
         } else if self.picked == Some(Pick::Clip(FLOW_ANY.to_string())) {
             controls::head(ui, sk, "Any clip", None);
-            controls::tip(ui, sk, "Arrows from here play from whichever clip is playing, like a hurt clip. Drag its dot onto a clip, or click an arrow to say when.");
             if list(&clean, "transitions").iter().any(|t| s_or_empty(t, "from") != FLOW_ANY) {
                 let cur = if clean.get("anyFirst") == Some(&Value::Bool(false)) { 1 } else { 0 };
                 if let Some(i) = controls::choice(ui, sk, "fl-anyfirst", "If a clip's own arrow is ready too", &["Any clip goes first", "The clip's own goes first"], cur, true) {
                     flow.ops.set_any_first_now(i == 0);
                 }
             }
-        } else {
-            controls::tip(ui, sk, "Drag a clip's dot onto another clip to say what comes next. Click an arrow to choose when: at the end, on a trigger like \"jump\", or as soon as an input says so. The star plays first.");
         }
 
         // The inputs.
         controls::head(ui, sk, "Inputs", None);
-        if inputs.is_empty() {
-            controls::tip(ui, sk, "Inputs are values your game sets while it plays, like speed or grounded. Arrows can check them.");
-        }
         for i in &inputs {
             let name = s_or_empty(i, "name").to_string();
             let toggle = s(i, "kind") == Some("toggle");

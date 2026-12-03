@@ -159,9 +159,8 @@ impl RigPanel {
         };
         let _ = frame_poses;
         let Some(rig) = rig.filter(|r| !list(&r["rig"], "bones").is_empty()) else {
-            controls::tip(ui, s, "No bones yet. Bones let you pose a character by dragging its arms and legs, like a puppet, and the frames in between move on their own.");
+            controls::tip(ui, s, "No bones yet.");
             ui.add_space(8.0);
-            controls::tip(ui, s, "Draw each part of your character on its own layer (head, body, arms, legs), then draw bones over it with the Bone tool.");
             ui.add_space(FIELD_GAP);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -243,7 +242,6 @@ impl RigPanel {
         ui.add_space(4.0);
         let poses: Vec<Value> = list(&rig["rig"], "poses").to_vec();
         if poses.is_empty() {
-            controls::tip(ui, s, "Save poses you like (a wave, a jump, a sit) and put them back on any frame with one click.");
             ui.add_space(6.0);
         }
         for p in &poses {

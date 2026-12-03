@@ -62,7 +62,7 @@ impl ToolOptionsPanel {
                 ui.add_space(GAP);
                 self.pen_options(ui, cx, s, "shade", true, false, false);
                 ui.add_space(GAP);
-                controls::tip(ui, s, "Shading moves each pixel one step along its colour ramp in the Palette panel. Go over it again to go further. Pixels that aren't palette colours are left alone.");
+                controls::tip(ui, s, "Shading moves each pixel one step along its colour ramp. Go over it again to go further.");
             }
             "dither" => self.pixel_dither(ui, cx, s, grid),
             "spray" => {
@@ -97,7 +97,7 @@ impl ToolOptionsPanel {
                     self.state.borrow_mut().set_pixel(|p| p.jumble_empty = !empty);
                 }
                 ui.add_space(4.0);
-                controls::tip(ui, s, "Drag over pixels and they swap places inside the brush. Nothing is added or lost. Go slowly to mix a little, or back and forth to scramble.");
+                controls::tip(ui, s, "Drag over pixels and they swap places inside the brush.");
             }
             "gradient" => self.pixel_gradient(ui, cx, s),
             "rect" | "ellipse" | "line" => self.pixel_shapes(ui, cx, s, tool, grid, stroke_on),
@@ -146,7 +146,7 @@ impl ToolOptionsPanel {
         controls::tip(ui, s, GradientColours::ALL.iter().find(|g| g.0 == colours).map_or("", |g| g.3));
         if colours == GradientColours::Palette {
             ui.add_space(4.0);
-            controls::tip(ui, s, "It starts at Paint and ends at Back, and for each stretch in between uses the palette colour nearest the smooth mix of the two. Change Paint or Back to steer it, or add colours to the Palette for more steps.");
+            controls::tip(ui, s, "It runs from Paint to Back through your palette.");
         }
         ui.add_space(GAP);
         if colours != GradientColours::Blend {
@@ -178,7 +178,7 @@ impl ToolOptionsPanel {
         ui.add_space(4.0);
         controls::tip(ui, s, if keep { "A see-through colour in the gradient leaves the pixel under it alone, so dithering with a clear step doesn't rub your drawing out." } else { "A see-through colour in the gradient clears the pixel under it." });
         ui.add_space(GAP);
-        controls::tip(ui, s, "Drag across the picture. The colours run from Paint to Back, stepping through your palette. Select first to keep it to one spot. Shift keeps 45 degree steps.");
+        controls::tip(ui, s, "Drag across the picture. Select first to keep it to one spot.");
     }
 
     /// For an even sized brush only: which of its four middle pixels sits under the pointer. Odd sizes have a middle, so nothing to pick.
@@ -191,7 +191,7 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_pixel(|p| p.even_anchor = if i == 0 { fl_pixel::px::EvenAnchor::LowerRight } else { fl_pixel::px::EvenAnchor::UpperLeft });
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "An even brush has no middle pixel, so one of its four middle ones goes under the pointer. Lower right is how Aseprite and Piskel do it.");
+        controls::tip(ui, s, "An even brush has no middle pixel, so the lower right one goes under the pointer.");
         ui.add_space(GAP);
     }
 
@@ -228,9 +228,9 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_pixel(|p| p.pencil_cursor = !pointer);
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "Shows a little pencil, its tip on the pixel you are about to paint, for the pencil, shading, dither, line, rectangle and ellipse tools. Off gives the crosshair.");
+        controls::tip(ui, s, "Shows a pencil with its tip on the pixel you are about to paint. Off gives the crosshair.");
         ui.add_space(GAP);
-        controls::tip(ui, s, "Size 1 is the plain pencil, and bigger sizes are the same pencil with a thicker tip. Hold Shift and click to draw a straight line from where you last stopped.");
+        controls::tip(ui, s, "Hold Shift and click to draw a straight line from where you last stopped.");
     }
 
     fn pixel_dither(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, grid: (f64, f64)) {
@@ -277,7 +277,7 @@ impl ToolOptionsPanel {
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "dither", true, false, false);
         ui.add_space(GAP);
-        controls::tip(ui, s, "The dark squares above take the stroke colour, the light ones the fill colour. Set the fill to none to leave those pixels as they are.");
+        controls::tip(ui, s, "The dark squares take the stroke colour, the light ones the fill.");
     }
 
     fn pixel_shapes(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, tool: &str, grid: (f64, f64), stroke_on: bool) {
@@ -340,6 +340,10 @@ impl ToolOptionsPanel {
         }
         ui.add_space(4.0);
         controls::tip(ui, s, "Recolour every pixel with the colour you click, even where it is not joined up.");
+        ui.add_space(GAP);
+        if controls::toggle(ui, s, "px-fill-smooth", "Smooth edge", o.smooth, true) {
+            self.state.borrow_mut().set_fill(|f| f.smooth = !o.smooth);
+        }
         ui.add_space(GAP);
         controls::tip(ui, s, "Click to pour the fill colour in. Mirror drawing makes the same fill on the other side too.");
     }
@@ -492,7 +496,7 @@ impl ToolOptionsPanel {
             set(self, "spacing", json!(v.round() / 100.0));
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "How far apart the dabs go, as a share of the size. Low is a smooth line, 100% puts them side by side, and more leaves gaps, like a dotted line.");
+        controls::tip(ui, s, "Low is a smooth line, 100% puts dabs side by side, more leaves gaps.");
         ui.add_space(GAP);
         let sharp = flag("aliased");
         if let Some(i) = controls::choice(ui, s, "px-brush-edges", "Edges", &["Sharp pixels", "Smooth"], usize::from(!sharp), true) {
@@ -514,7 +518,7 @@ impl ToolOptionsPanel {
             let perfect = self.state.borrow().pixel.perfect;
             if locked {
                 ui.add_space(4.0);
-                controls::tip(ui, s, "This layer keeps to its palette, so the smooth edge is a pattern of dots instead of see-through pixels. Every pixel stays one of your palette colours.");
+                controls::tip(ui, s, "On a palette layer the smooth edge is a pattern of dots.");
             } else if perfect && !plain {
                 // Pixel perfect only touches the plain Brush.
             }
@@ -525,7 +529,7 @@ impl ToolOptionsPanel {
             cx.shell.request("brush.fromSelection");
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "Turn the pixels you have selected into a brush: a small picture you stamp by clicking, or lay side by side by dragging.");
+        controls::tip(ui, s, "Turn the selected pixels into a brush you stamp by clicking.");
         ui.add_space(GAP);
         controls::fold(ui, s, "px-more-brush", "Shape, scatter and flow", "Angle, flat tips, turning with the line, scatter, size jitter, flow and opacity.", |ui| {
             let angle = num("angle", 0.0);
@@ -592,12 +596,12 @@ impl ToolOptionsPanel {
                 set(self, "opacity", json!(v.round() / 100.0));
             }
             ui.add_space(4.0);
-            controls::tip(ui, s, "The most paint any pixel can get in one stroke, however many dabs cross it. Flow is how fast it builds, opacity is where it stops.");
+            controls::tip(ui, s, "The most paint any pixel can get in one stroke.");
         });
         ui.add_space(GAP);
         self.pixel_mirror(ui, s, grid);
         ui.add_space(GAP);
-        controls::tip(ui, s, "Dabs go along the line you draw. Tight spacing makes a solid line; wide spacing makes dots or stamps.");
+        controls::tip(ui, s, "Tight spacing makes a solid line; wide spacing makes dots.");
         ui.add_space(GAP);
         greyed_select(ui, s, "Pen feel, grain and parts", "The pen's own curves, the paper grain, wet colour, blend modes and tapers come to the native app with the rest of the brush feel work.");
         ui.add_space(GAP);

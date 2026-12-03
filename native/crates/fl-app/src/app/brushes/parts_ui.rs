@@ -36,7 +36,7 @@ pub fn show(lib: &Rc<Library>, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, brush
             "picture" => 2,
             _ => 0,
         };
-        let status = if was.is_some() { if parts.tip { "Tip: changed" } else { "Tip: as it comes" } } else { "Tip" };
+        let status = if was.is_some() { if parts.tip { "Stamp shape: changed" } else { "Stamp shape: as it comes" } } else { "Stamp shape" };
         if let Some(i) = controls::choice(ui, s, "px-part-tip", status, &["Round", "Square", "Picture"], at, true) {
             match i {
                 0 => act = Some(Act::Tip("round")),

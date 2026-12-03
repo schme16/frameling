@@ -178,7 +178,7 @@ impl ToolOptionsPanel {
             self.state.borrow_mut().set_dry(|d| d.set_tool(medium, |o| o.press = v / 100.0));
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "How hard you press. Light pressure only catches the high points of the paper, so you get specks. Hard pressure fills the dips in too. With a pen, pressing harder does it for you.");
+        controls::tip(ui, s, "Light pressure only catches the high points of the paper. Hard pressure fills the dips in too.");
         ui.add_space(GAP);
         let pct = (o.hardness * 100.0).round();
         let r = slider(ui, s, ("dry-edge", medium.hash_id()), "Edge", pct, &SliderSpec::new(0.0, 100.0), &hardness_words(pct as u32, true), true);
@@ -189,7 +189,7 @@ impl ToolOptionsPanel {
         controls::tip(ui, s, "How much of the stick is solid before it fades. Low is dusty and wide, high is firm.");
         self.edge_line(ui, s, locked, crisp, "the grain is made of whole pixels instead of see-through ones", "Make the grain smooth instead");
         ui.add_space(GAP);
-        controls::tip(ui, s, "Rub it in with the Smudge tool, or lift it out with the Soft eraser, the way you would with a finger or a putty rubber.");
+        controls::tip(ui, s, "Rub it in with Smudge, or lift it out with the Soft eraser.");
         ui.add_space(GAP);
         self.pen_options(ui, cx, s, "charcoal", true, false, true);
     }

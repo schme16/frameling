@@ -628,6 +628,8 @@ impl Draw {
     }
 
     pub fn down(&mut self, t: Tool, e: &ToolPointer, cx: &mut Cx) {
+        // The pencil on the pointer's marks follows it through a stroke too, not only while nothing is pressed.
+        self.hover = Some((e.x, e.y));
         self.sync_view_factor(cx);
         match t {
             // Select says its own reason for a layer it cannot work on.
@@ -714,6 +716,7 @@ impl Draw {
     }
 
     pub fn move_to(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        self.hover = Some((e.x, e.y));
         if self.xf_pressed() {
             self.xf_move(e, cx);
         } else if self.gest_pressed() {
@@ -750,6 +753,7 @@ impl Draw {
     }
 
     pub fn up(&mut self, e: &ToolPointer, cx: &mut Cx) {
+        self.hover = Some((e.x, e.y));
         self.live_changed = true;
         if self.xf_pressed() {
             self.xf_up(e, cx);

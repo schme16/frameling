@@ -24,7 +24,7 @@ export const bodies: Record<string, string> = {
 For soft fades try [soft paint](help:soft-paint), for paper grain [chalk and charcoal](help:chalk-charcoal).`,
   'pixel-brush-picture': `A **picture tip** is a little drawing of your own that the [Pixel brush](help:pixel-brush) stamps along the line. The editor is where you make one, or change the one you have.
 
-**Open it:** pick the Pixel brush, set **Tip** to **Picture**, and press **Draw a picture...** (or **Edit the picture...** when you have one). Or open the command palette and type **picture tip**.
+**Open it:** pick the Pixel brush, set **Stamp shape** to **Picture**, and press **Draw a picture...** (or **Edit the picture...** when you have one). Or open the command palette and type **picture tip**.
 
 **Draw on the grid:**
 - **Draw, Rub out, Fill:** click or drag. Right-click rubs a cell out as you go.

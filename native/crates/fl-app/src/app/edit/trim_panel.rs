@@ -185,7 +185,7 @@ fn pct(v: f64) -> String {
 fn body(ui: &mut Ui, sk: Skin, v: Option<&TrimView>, frame: f64, playing: bool, takes: f64, acts: &mut Vec<Act>) {
     controls::head(ui, sk, "Draw on", None);
     let Some(v) = v else {
-        note(ui, sk, "Pick a line on the canvas (a brush line, or a shape with an outline) and it can draw itself in: Start and End say how much of it shows, and they can change over time.");
+        note(ui, sk, "Pick a line on the canvas to trim it.");
         return;
     };
     if v.mixed {

@@ -36,7 +36,7 @@ impl super::ToolOptionsPanel {
         }
         ui.add_space(super::GAP);
         if info.pixel {
-            controls::tip(ui, s, "Turning, slanting and stretching pixels picks them again, so doing it over and over softens the art. Moves by whole pixels, flips and right angles stay exact, and nothing is blended: no new colours.");
+            controls::tip(ui, s, "Turning, slanting and stretching pixels blends them, so doing it over and over softens the art.");
             ui.add_space(super::GAP);
         }
         let skew = if self.choices.current_choice(crate::app::draw::transform::SKEW_CHOICE).as_deref() == Some("shift") { "Shift" } else { "Ctrl" };

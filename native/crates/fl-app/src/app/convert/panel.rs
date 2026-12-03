@@ -49,14 +49,12 @@ impl Panel for ConvertPanel {
         let top = ui.cursor().top();
         egui::Frame::NONE.inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| match way {
             Some(Way::Pixels) => {
-                controls::tip(ui, sk, "Turns the shapes you picked, or this whole drawing, into pixels. You can paint them afterwards, but you can no longer reshape them. You see it first, and one undo takes it back.");
                 ui.add_space(6.0);
                 if controls::button(ui, sk, "convert-open-px", "Turn into pixels (rasterize)", true, true).on_hover_text("Turn these shapes into a grid of pixels (rasterize)").clicked() {
                     self.convert.ask(Way::Pixels);
                 }
             }
             Some(Way::Shapes) => {
-                controls::tip(ui, sk, "Turns the pixels you selected, or this whole drawing, into flat-colour shapes you can reshape. Flat colours work best: a photo makes a mess. You see it first, and one undo takes it back.");
                 ui.add_space(6.0);
                 if controls::button(ui, sk, "convert-open-sh", "Turn into shapes (trace)", true, true).on_hover_text("Trace these pixels into shapes (vectorize)").clicked() {
                     self.convert.ask(Way::Shapes);

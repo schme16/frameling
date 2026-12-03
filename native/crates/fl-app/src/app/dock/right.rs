@@ -25,8 +25,8 @@ pub const RAIL_W: f32 = 68.0;
 /// How tall a group's heading row is (its icon, name, help and close).
 const HEAD_H: f32 = 40.0;
 const PROPS: &str = "__properties";
-/// The Colours section (`COLOURS` in `propsOrder.ts`), which leads Properties.
-const COLOURS: &str = "colors";
+/// How tall a Properties section's header is (a section that is being carried is only that tall).
+const SECT_HEAD: f32 = 38.0;
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
     let l = |x: u8, y: u8| (x as f32 * t + y as f32 * (1.0 - t)).round() as u8;
@@ -97,7 +97,11 @@ impl Dock {
         self.st.regions.push(Region { rect: rect.translate(o), edge: None, strip: Some((head.translate(o), bar)), area: Some(area), in_float: None });
         self.right_content(ui, env, skin, layout, plan, rect);
         // The marks of a carried panel go on last, over the content: the dropdowns and fields would hide them otherwise.
-        self.mark_target(ui, skin, Zone::Right, plan.index, rect, rect);
+        // (A section being moved about in Properties shows its own gap instead.)
+        let moving_section = plan.on_props && self.st.drag.as_ref().is_some_and(|d| d.state.kind == DragKind::Panel && d.state.panels.first().is_some_and(|p| plan.sections.contains(p)));
+        if !moving_section {
+            self.mark_target(ui, skin, Zone::Right, plan.index, rect, rect);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -144,21 +148,34 @@ impl Dock {
     /// Properties: the sections for what you are doing, folding, in one scroll.
     fn inspector(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, layout: &Layout, plan: &RightGroupPlan, rect: Rect) {
         let pal = &skin.pal;
-        // Colours lead by default, so the colours you draw with are always in the same place.
-        let mut sections: Vec<String> = plan.sections.clone();
-        if let Some(i) = sections.iter().position(|s| s == COLOURS) {
-            let c = sections.remove(i);
-            sections.insert(0, c);
-        }
+        // The order the group has: Colours lead in a new layout (see `lead_with_colours`), and a section dragged elsewhere stays there.
+        let sections: Vec<String> = plan.sections.clone();
         let active = plan.active.clone();
+        // A section that was just let go of has landed where the person put it: it is not asked for like a new one (no opening, no scrolling).
+        if self.st.drag.is_none() && self.st.sect_was.take().is_some() {
+            self.st.last_section = plan.active.clone();
+        }
+        // A section's header being dragged: it follows the pointer and the others close up round the gap it would land in.
+        let at = PlaceAt::Zone { zone: Zone::Right, group: if plan.index == 0 { None } else { Some(plan.index) } };
+        let carried = self.st.drag.as_ref().filter(|d| d.state.kind == DragKind::Panel && d.float.is_none()).and_then(|d| d.state.panels.first().cloned()).filter(|id| sections.contains(id));
+        let slot_tab = self.st.drag.as_ref().and_then(|d| drop_index_for(d.state.target.as_ref(), &at, plan.tabs.len()));
+        let reordering = carried.is_some() && slot_tab.is_some();
+        if carried.is_some() {
+            self.st.sect_was = carried.clone();
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
         child.set_clip_rect(scroll_clip(rect).intersect(ui.clip_rect()));
         // Asking for a section (the View menu, a button elsewhere) opens it.
         if let Some(a) = active.as_ref().filter(|a| sections.contains(a)) {
             if self.st.last_section.as_ref() != Some(a) {
-                self.st.folded.remove(a);
+                // The first look at the list is from the top (Colours first), not scrolled to whichever section is in front.
+                let first = self.st.last_section.is_none();
                 self.st.last_section = Some(a.clone());
-                self.st.scroll_to = Some(a.clone());
+                if !first {
+                    self.st.folded.remove(a);
+                    self.st.scroll_to = Some(a.clone());
+                }
             }
         }
         // A tutorial step asked for these sections: open them, and scroll to them once they have been laid out.
@@ -184,8 +201,57 @@ impl Dock {
             if self.icon_btn(ui, env, skin, help, "help", 14.0, "What's this?", Id::new("rd-props-help")) {
                 crate::app::help::ask(ui.ctx(), "properties", None);
             }
-            for id in &sections {
+            let shown: Vec<String> = sections.iter().filter(|s| carried.as_deref() != Some(s.as_str())).cloned().collect();
+            let list_top = ui.cursor().min.y;
+            let ptr = ui.input(|i| i.pointer.latest_pos());
+            // The middle of the dragged header: where the pointer took hold of it, carried along.
+            let mid = ptr.map(|p| p.y - self.st.sect_grab + SECT_HEAD / 2.0);
+            let slot = match (&carried, mid, reordering) {
+                (Some(c), Some(mid), true) => {
+                    let heights: Vec<f32> = sections.iter().map(|s| if s == c { SECT_HEAD } else { self.st.sect_h.get(s).copied().unwrap_or(SECT_HEAD) }).collect();
+                    let order: Vec<usize> = (0..sections.len()).collect();
+                    let at = sections.iter().position(|s| s == c).unwrap_or(0);
+                    super::stack::stack_lifts(&order, &heights, 0.0, Some((at, mid - list_top))).slot
+                }
+                _ => None,
+            };
+            if carried.is_some() {
+                // Where a drop would land is told by the others packed up, not by where the gap has pushed them.
+                let hs: Vec<f32> = shown.iter().map(|s| self.st.sect_h.get(s).copied().unwrap_or(SECT_HEAD)).collect();
+                let shift = self.st.sect_grab - SECT_HEAD / 2.0;
+                let (left, right) = (ui.max_rect().left(), ui.max_rect().right());
+                let o = self.st.cur_origin;
+                let drawn: Vec<(String, super::drag::Rect)> = shown.iter().zip(super::stack::packed_spans(&hs, 0.0)).map(|(id, (t, b))| (id.clone(), to_r(Rect::from_min_max(pos2(left, list_top + t + shift), pos2(right, list_top + b + shift)).translate(o)))).collect();
+                let bar = StripInfo { at: at.clone(), tabs: plan.tabs.clone(), vertical: true, drawn };
+                let view = scroll_clip(rect);
+                self.st.regions.push(Region { rect: rect.translate(o), edge: None, strip: Some((view.translate(o), bar)), area: None, in_float: None });
+            }
+            for (i, id) in shown.iter().enumerate() {
+                if slot == Some(i) {
+                    if let Some(c) = &carried {
+                        self.section_gap(ui, env, skin, layout, c, w);
+                    }
+                }
                 self.section(ui, env, skin, layout, id, &sections, w);
+            }
+            if slot == Some(shown.len()) {
+                if let Some(c) = &carried {
+                    self.section_gap(ui, env, skin, layout, c, w);
+                }
+            }
+            if let (Some(c), Some(mid), true) = (&carried, mid, reordering) {
+                self.st.reorder_live = true;
+                let view = scroll_clip(rect);
+                let head = Rect::from_min_size(pos2(ui.max_rect().left(), (mid - SECT_HEAD / 2.0).clamp(view.top(), (view.bottom() - SECT_HEAD).max(view.top()))), vec2(w, SECT_HEAD));
+                self.section_carried(ui, env, skin, layout, c, head);
+                // Near the top or the bottom edge the list scrolls on, so a section can be carried past what is in view.
+                if let Some(p) = ptr.filter(|p| p.x >= view.left() && p.x <= view.right()) {
+                    let edge = 40.0;
+                    let dy = if p.y < view.top() + edge { (view.top() + edge - p.y).min(edge) } else if p.y > view.bottom() - edge { -(p.y - (view.bottom() - edge)).min(edge) } else { 0.0 };
+                    if dy != 0.0 {
+                        ui.scroll_with_delta(vec2(0.0, dy * 0.35));
+                    }
+                }
             }
             ui.add_space(12.0);
             // All the asked-for sections in view together when they fit, else the first one at the top.
@@ -211,7 +277,8 @@ impl Dock {
         let open = !self.st.folded.contains(id);
         let title = self.title_of(layout, id);
         let icon = self.icon_of(id);
-        let (head, _) = ui.allocate_exact_size(vec2(w, 38.0), Sense::hover());
+        let top = ui.cursor().min.y;
+        let (head, _) = ui.allocate_exact_size(vec2(w, SECT_HEAD), Sense::hover());
         // The whole heading gives the panel's menu on a right-click; the fold button and help sit above this and answer first.
         let ground = self.menu_ground(ui, head, id, "section-head");
         if self.st.scroll_to.as_deref() == Some(id) {
@@ -256,12 +323,13 @@ impl Dock {
             if self.locked() {
                 env.shell.say(super::lock::locked_reason(super::lock::LockKind::Panels, super::lock::Doing::Move));
             } else {
+                self.st.sect_grab = ui.input(|i| i.pointer.press_origin()).map_or(SECT_HEAD / 2.0, |p| p.y - head.top());
                 self.begin_panel_drag(ui.ctx(), id, title.clone());
             }
         }
         if resp.hovered() && self.st.drag.is_none() {
             let blurb = self.info.info_for(id, &title).blurb;
-            self.tip(ui, &resp, &format!("{} {title}", if open { "Fold" } else { "Open" }), Some(&format!("{blurb} Alt-click to open only this one.")), &[]);
+            self.tip(ui, &resp, &format!("{} {title}", if open { "Fold" } else { "Open" }), Some(&format!("{blurb} Alt-click to open only this one. Drag it to put it in another place, or out to make a window.")), &[]);
         }
         if self.icon_btn(ui, env, skin, help_r, "help", 13.0, &format!("What is {title}?"), Id::new(("rd-sec-help", id))) {
             crate::app::help::ask(ui.ctx(), &help_of(env, id, "properties"), None);
@@ -280,6 +348,39 @@ impl Dock {
         } else if self.st.reveal.iter().any(|r| r == id) {
             self.st.reveal_seen.push(head);
         }
+        self.st.sect_h.insert(id.to_string(), ui.cursor().min.y - top);
+    }
+
+    /// The gap a carried section would land in: its header drawn faint, in a dashed outline.
+    fn section_gap(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, layout: &Layout, id: &str, w: f32) {
+        let pal = &skin.pal;
+        let (r, _) = ui.allocate_exact_size(vec2(w, SECT_HEAD), Sense::hover());
+        let inner = r.shrink2(vec2(6.0, 3.0));
+        ui.painter().rect_filled(inner, cr(skin.m.radius_small), with_alpha(pal.sunny, 0.10));
+        super::view::dashed(ui.painter(), inner, Stroke::new(1.5, with_alpha(pal.sunny, 0.8)));
+        let title = self.title_of(layout, id);
+        let icon = self.icon_of(id);
+        let c = pos2(inner.left() + 12.0 + 6.5, inner.center().y);
+        env.shell.icons_mut().paint_at(ui, &icon, c, 15.0, with_alpha(pal.text, 0.4));
+        let g = layout_job(ui, &title, font(skin.look, 800, skin.m.fs), with_alpha(pal.text, 0.4), (inner.width() - 60.0).max(40.0));
+        ui.painter().galley(pos2(c.x + 7.5 + 7.0, c.y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    }
+
+    /// The section being carried: its header, raised, following the pointer up and down.
+    fn section_carried(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, layout: &Layout, id: &str, head: Rect) {
+        let pal = &skin.pal;
+        let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, Id::new("dock-carried-section")));
+        let r = head.shrink2(vec2(4.0, 2.0));
+        p.add(crate::app::shell::widgets::shadow_shape(r, skin.m.radius_small, &pal.shadow_small));
+        p.rect_filled(r, cr(skin.m.radius_small), pal.raised);
+        p.rect_stroke(r, cr(skin.m.radius_small), Stroke::new(1.0, pal.sunny), egui::StrokeKind::Inside);
+        let title = self.title_of(layout, id);
+        let icon = self.icon_of(id);
+        let c = pos2(r.left() + 10.0 + 6.5, r.center().y);
+        env.shell.icons_mut().paint_at_layer(ui.ctx(), &p, "grip", c, 13.0, pal.muted);
+        env.shell.icons_mut().paint_at_layer(ui.ctx(), &p, &icon, pos2(c.x + 6.5 + 8.0, c.y), 15.0, pal.text);
+        let g = p.layout_no_wrap(title, font(skin.look, 800, skin.m.fs), pal.text);
+        p.galley(pos2(c.x + 6.5 + 8.0 + 7.5 + 7.0, c.y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
     }
 
     // ------------------------------------------------------------ the rail

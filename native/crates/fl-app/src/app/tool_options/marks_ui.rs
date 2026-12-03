@@ -35,7 +35,7 @@ fn swatches(ui: &mut Ui, s: Skin, pen: &crate::app::marks::Shared) {
 impl super::ToolOptionsPanel {
     pub(super) fn marks_options(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin) {
         let Some(pen) = self.marks.clone() else { return };
-        controls::tip(ui, s, "Drag to draw. Hold Shift for a straight 15 degree arrow or a true circle. Marks are for you and your reviewers: they never come out in an export.");
+        controls::tip(ui, s, "Drag to draw. Hold Shift for a straight arrow or a true circle.");
         ui.add_space(GAP);
         let (shape, w, show) = {
             let p = pen.borrow();

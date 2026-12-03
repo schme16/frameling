@@ -147,6 +147,8 @@ pub struct App {
     /// The fourth pass of small commands and the windows they open (`help_cmds.rs`).
     more: crate::app::help_cmds::More,
     pass6: crate::app::more6::Pass6,
+    /// The thin bar along the bottom.
+    status_bar: crate::app::status::StatusBar,
     saved_window: crate::app::edit::saved::SavedWindow,
     edge_card: crate::app::edit::edge_card::EdgeCard,
     rotate_card: crate::app::edit::rotate_card::RotateCard,
@@ -463,7 +465,7 @@ impl App {
         dock.plug(Box::new(crate::app::timers::TimersPanel::new(timers.st.clone())));
         let tablet = Rc::new(RefCell::new(crate::app::tablet::load()));
         shell.pen_link.tablet = tablet.clone();
-        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default() };
+        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default() };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -976,6 +978,40 @@ impl App {
     }
 
     /// What the harness wrote since last frame (`--cmd-file`): a command, a frame, a workspace, a help topic or a Preferences page.
+    /// What the status bar says, from the open drawing and how the canvas is looking at it.
+    fn status_facts(&self) -> crate::app::status::Facts {
+        use fl_doc::jv::{f_or, s as jstr};
+        let st = self.store.borrow();
+        let (doc, ui) = (st.doc(), st.ui());
+        let (w, h) = (f_or(doc, "width", 0.0), f_or(doc, "height", 0.0));
+        let layer = fl_doc::doc::find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| doc.get("layers").and_then(|l| l.as_array()).and_then(|l| l.last()));
+        let pixel_size = layer.filter(|l| jstr(l, "kind") == Some("pixel")).map_or(0.0, |l| f_or(l, "pixelSize", 1.0).max(1.0));
+        let in_pixel_ws = self.dock.model.borrow().current_workspace().is_some_and(|ws| ws.id == "pixel") && pixel_size > 0.0;
+        let units = self.shell.prefs.units.as_str();
+        let dpi = f_or(doc, "dpi", 96.0);
+        let plain = if units == "px" { format!("{} x {}", w.round(), h.round()) } else { fl_doc::edit_ops::format_size(w, h, units, dpi) };
+        let size = if in_pixel_ws {
+            format!("{} x {} pixels", (w / pixel_size).round(), (h / pixel_size).round())
+        } else if pixel_size > 0.0 {
+            format!("{plain} ({} x {} pixels)", (w / pixel_size).round(), (h / pixel_size).round())
+        } else {
+            plain
+        };
+        let turn = self.canvas.turn;
+        let turned = crate::app::canvas::turn::is_turned(&turn).then(|| (crate::app::canvas::turn::describe_turn(&turn), turn.flip));
+        let (fps, length) = (f_or(doc, "fps", 12.0), f_or(doc, "length", 1.0));
+        crate::app::status::Facts {
+            zoom: crate::app::status::zoom_text(self.canvas.zoom(), in_pixel_ws, pixel_size),
+            turned,
+            size,
+            pixel: pixel_size > 0.0,
+            animated: fl_doc::animation::is_animated(doc),
+            fps: format!("{} fps", fl_geom::js::num_to_string(fps)),
+            frame: format!("Frame {} of {}", ui.frame.round() as i64 + 1, length.round() as i64),
+            snap_on: self.overlays.opts.get().snap,
+        }
+    }
+
     fn feed_frame(&mut self, ctx: &egui::Context) {
         use crate::app::cmd_feed::Want;
         if !self.feed.on() {
@@ -1321,6 +1357,10 @@ impl eframe::App for App {
         let (text_col, faint) = (p.text, p.muted);
         self.window_h.set(ctx.content_rect().height());
         self.shell.top_bar(ui);
+        if self.shell.prefs.status_bar {
+            let facts = self.status_facts();
+            self.status_bar.show(ui, &mut self.shell, &facts);
+        }
         let state = frame.wgpu_render_state().cloned();
         let mut next_unit: Option<String> = None;
         {

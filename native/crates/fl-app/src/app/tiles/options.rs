@@ -39,7 +39,7 @@ impl TileOptions {
             let doc = store.doc();
             let list_ = tiles_of(doc);
             if list_.is_empty() {
-                controls::tip(ui, sk, "There are no tiles yet. Make one in the Tileset panel, draw it, then paint with it here.");
+                controls::tip(ui, sk, "No tiles yet. Make one in the Tileset panel.");
                 ui.add_space(6.0);
                 if controls::button(ui, sk, "tile-opt-new", "New tile", false, true).clicked() {
                     run.push("tiles.new");

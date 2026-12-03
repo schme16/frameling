@@ -143,7 +143,7 @@ impl super::ToolOptionsPanel {
             self.state.borrow_mut().set_settings(|t| t.perspective_plane = word);
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "With the perspective guides showing, boxes and circles lie on the plane they are drawn on. Auto picks the one that fits where you drag. Flat ignores the guides.");
+        controls::tip(ui, s, "Auto picks the plane that fits where you drag. Flat ignores the guides.");
         ui.add_space(GAP);
     }
 
@@ -207,7 +207,6 @@ impl super::ToolOptionsPanel {
             self.state.borrow_mut().set_fill(|f| f.all_layers = !o.all_layers);
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "Fill areas closed in by lines on any visible layer. Handy for keeping colour on its own layer under your line art.");
     }
 
     /// The eyedropper: one switch.
@@ -217,7 +216,7 @@ impl super::ToolOptionsPanel {
             self.state.borrow_mut().set_settings(|t| t.pick_active_layer_only = !only);
         }
         ui.add_space(4.0);
-        controls::tip(ui, s, "Off picks whatever you see on the page. Hold Alt to read just the layer you are on for one click.");
+        controls::tip(ui, s, "Hold Alt to read just the layer you are on.");
         ui.add_space(GAP);
         controls::tip(ui, s, "Click to pick up a colour. Drag to keep looking.");
     }

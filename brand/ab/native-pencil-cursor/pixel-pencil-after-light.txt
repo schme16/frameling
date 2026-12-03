@@ -1,0 +1,1 @@
+The pixel pencil mid-stroke: before, the pencil stayed where the stroke began and its tip sat on a pixel corner; after, it goes along with the pointer and its tip sits on the pixel about to be painted.

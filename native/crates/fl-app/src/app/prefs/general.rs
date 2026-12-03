@@ -81,6 +81,14 @@ pub fn rows() -> Vec<GRow> {
             when: None,
         },
         GRow {
+            key: "statusBar",
+            label: "Status bar",
+            hint: "A thin bar along the bottom with the zoom, the page size, the speed, the frame and snapping, and a friendly tip. Pressing a part opens what it is telling you about.",
+            ctl: Switch(|p| p.status_bar, |p, v| p.status_bar = v),
+            later: None,
+            when: None,
+        },
+        GRow {
             key: "cleanTimeline",
             label: "Clean timeline",
             hint: "Off shows the detailed timeline: keys as diamonds, tweens with their easing, and rows for what changes on each layer. On shows one plain block per drawing.",
@@ -144,7 +152,7 @@ pub fn rows() -> Vec<GRow> {
             later: None,
             when: None,
         },
-        GRow { key: "tips", label: "Tips", hint: "A friendly tip in the status bar.", ctl: Switch(|p| p.show_tips, |p, v| p.show_tips = v), later: Some("Arrives with the status bar."), when: None },
+        GRow { key: "tips", label: "Tips", hint: "A friendly tip in the status bar.", ctl: Switch(|p| p.show_tips, |p, v| p.show_tips = v), later: None, when: None },
         GRow {
             key: "explanations",
             label: "Explanations",
@@ -365,7 +373,7 @@ mod tests {
     fn what_does_nothing_yet_says_so() {
         let all = rows();
         let live: Vec<_> = all.iter().filter(|r| r.later.is_none()).map(|r| r.key).collect();
-        assert_eq!(all.iter().filter(|r| r.later.is_some()).map(|r| r.key).collect::<Vec<_>>(), ["tips"]);
+        assert!(all.iter().all(|r| r.later.is_none()), "every setting works in the native app now");
         assert!(live.contains(&"mode") && live.contains(&"units") && live.contains(&"cleanTimeline"));
         assert!(all.iter().filter(|r| r.later.is_some()).all(|r| r.later.unwrap().ends_with('.')));
     }

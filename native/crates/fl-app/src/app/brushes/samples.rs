@@ -76,15 +76,40 @@ fn hex(ink: [u8; 3]) -> String {
     format!("#{:02x}{:02x}{:02x}", ink[0], ink[1], ink[2])
 }
 
-/// A vector brush drawn as a long sample stroke through the renderer, on a see-through box `w` by `h`.
+/// A vector brush drawn as a long sample stroke through the renderer, on a see-through box `w` by `h` pixels.
+#[allow(dead_code)]
 pub fn vector_stroke(brush: &Value, w: u32, h: u32, ink: [u8; 3], sheet: fl_dab::paper::PaperKind) -> ColorImage {
-    let (fw, fh) = (w as f64, h as f64);
+    vector_stroke_at(brush, w, h, 1.0, ink, sheet)
+}
+
+/// The same for a box that is `w` by `h` pixels on a screen with `ppp` pixels to the point: the stroke is worked out in points and drawn at the
+/// screen's own density, so it is as thick and as sharp as the same brush on the page.
+pub fn vector_stroke_at(brush: &Value, w: u32, h: u32, ppp: f64, ink: [u8; 3], sheet: fl_dab::paper::PaperKind) -> ColorImage {
+    let ppp = ppp.max(0.5);
+    let (fw, fh) = (w as f64 / ppp, h as f64 / ppp);
     let mut used = brush.clone();
     let size = brush["size"].as_f64().unwrap_or(8.0);
     used["size"] = json!(sample_size(size, fh));
     used["taperStart"] = json!(brush["taperStart"].as_f64().unwrap_or(0.0) * 0.5);
     used["taperEnd"] = json!(brush["taperEnd"].as_f64().unwrap_or(0.0) * 0.5);
-    vector_line(used, &sample_points(fw, fh), (fw, fh), 1.0, ink, sheet)
+    let img = vector_line(used, &sample_points(fw, fh), (fw, fh), ppp, ink, sheet);
+    fit_to(img, w, h)
+}
+
+/// A picture made to exactly `w` by `h` pixels (a half pixel of rounding either way is dropped or filled with nothing), so it lands on the
+/// screen's pixels one to one.
+fn fit_to(img: ColorImage, w: u32, h: u32) -> ColorImage {
+    let (w, h) = (w.max(1) as usize, h.max(1) as usize);
+    if img.size == [w, h] {
+        return img;
+    }
+    let mut out = ColorImage::filled([w, h], Color32::TRANSPARENT);
+    for y in 0..h.min(img.size[1]) {
+        for x in 0..w.min(img.size[0]) {
+            out.pixels[y * w + x] = img.pixels[y * img.size[0] + x];
+        }
+    }
+    out
 }
 
 /// The points of the Brush options' preview (`BrushPreview`): an S that swells in the middle like a real pen stroke, 14 in from each side.
@@ -138,15 +163,22 @@ fn vector_line(mut used: Value, points: &[(f64, f64, f64)], page: (f64, f64), sc
 
 /// A pixel brush (a dab brush) drawn as a long sample stroke on a box `w` by `h` pixels, as the pixels it makes.
 pub fn dab_stroke(brush: &Value, w: u32, h: u32, ink: [u8; 3]) -> ColorImage {
+    dab_stroke_at(brush, w, h, 1.0, ink)
+}
+
+/// The same on a screen with `ppp` pixels to the point: the brush is as many points across as it says, so it is as many pixels across as the
+/// screen has, and its edge is the smooth one the canvas draws (a sample is a picture of the brush, not a pixel-art stamp).
+pub fn dab_stroke_at(brush: &Value, w: u32, h: u32, ppp: f64, ink: [u8; 3]) -> ColorImage {
     use fl_dab::spec::DabBrush;
     use fl_dab::stroke::{BufferSurface, DabParams, DabStroke};
     let (uw, uh) = (w.max(1) as usize, h.max(1) as usize);
-    let b = DabBrush::clean(brush);
-    let mut p = DabParams::new(b.clone(), [ink[0], ink[1], ink[2], 255], crate::app::draw::dab::edge_for(b.aliased));
+    let mut b = DabBrush::clean(brush);
+    b.aliased = false;
+    let mut p = DabParams::new(b.clone(), [ink[0], ink[1], ink[2], 255], crate::app::draw::dab::edge_for(false));
     p.back = None;
     let mut stroke = DabStroke::new(BufferSurface::new(vec![0; uw * uh * 4], uw, uh), p);
     let mut meter = fl_dab::sense::SpeedMeter::new();
-    let size = b.size.clamp(1.0, (uh as f64 * 0.66).max(2.0));
+    let size = (b.size * ppp.max(0.5)).clamp(1.0, (uh as f64 * 0.66).max(2.0));
     for (i, (x, y, pressure)) in sample_points(uw as f64, uh as f64).into_iter().enumerate() {
         let fields = fl_dab::sense::PenFields { has_pressure: true, pressure, tilt_x: None, tilt_y: None, twist: None };
         let sense = fl_dab::sense::sense_of(&fields, meter.push(x, y, i as f64 * 8.0));
@@ -159,11 +191,17 @@ pub fn dab_stroke(brush: &Value, w: u32, h: u32, ink: [u8; 3]) -> ColorImage {
 }
 
 /// A sample for a pixel brush spec: a dab brush by the dab engine, and soft paint or a stick as the line a vector brush of the same look draws.
+#[allow(dead_code)]
 pub fn pixel_stroke(spec: &Value, w: u32, h: u32, ink: [u8; 3], sheet: fl_dab::paper::PaperKind) -> ColorImage {
+    pixel_stroke_at(spec, w, h, 1.0, ink, sheet)
+}
+
+/// The same at the screen's density (`ppp` pixels to the point).
+pub fn pixel_stroke_at(spec: &Value, w: u32, h: u32, ppp: f64, ink: [u8; 3], sheet: fl_dab::paper::PaperKind) -> ColorImage {
     if spec["kind"] == "dab" {
-        return dab_stroke(&spec["dab"], w, h, ink);
+        return dab_stroke_at(&spec["dab"], w, h, ppp, ink);
     }
-    vector_stroke(&super::translate::to_vector(spec), w, h, ink, sheet)
+    vector_stroke_at(&super::translate::to_vector(spec), w, h, ppp, ink, sheet)
 }
 
 #[cfg(test)]

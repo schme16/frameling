@@ -368,7 +368,12 @@ impl Library {
             let o = t.dry.tool(id);
             let name = fl_media::dry::MEDIA.iter().find(|m| m.id == id).map_or("chalk", |m| m.name);
             let grain_at = o.grain_at.unwrap_or_else(|| fl_media::dry::medium_info(id).size);
-            return json!({"kind": "dry", "medium": name, "size": o.size, "hardness": o.hardness, "press": o.press, "grainAt": grain_at});
+            let mut spec = json!({"kind": "dry", "medium": name, "size": o.size, "hardness": o.hardness, "press": o.press, "grainAt": grain_at});
+            // Only this app has the switch: a brush that keeps its grain one size says so, and today's app reads it as it always has.
+            if !o.grain_follow {
+                spec["grainFollow"] = json!(false);
+            }
+            return spec;
         }
         json!({"kind": "dab", "dab": t.brush})
     }

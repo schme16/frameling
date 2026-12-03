@@ -77,6 +77,8 @@ function Part({ label, changed, saved, reset, control, resetControl, command, ch
 
 interface View {
   parts: Parts;
+  /** What the tip row is called: Tip for the Brush, Stamp shape for the Pixel brush (Round, Square or Picture). */
+  tipLabel?: string;
   /** The name of the saved brush to put things back to, or undefined when there is none (not a saved brush). */
   was: string | undefined;
   tip: boolean;
@@ -85,7 +87,7 @@ interface View {
 }
 
 /** The parts box itself, the same for both sides: a title, Reset to defaults, and a row for each part the brush has. */
-function PartsView({ parts: p, was, tip, stick, footer }: View) {
+function PartsView({ parts: p, was, tip, stick, footer, tipLabel = 'Tip' }: View) {
   return (
     <section className="bp-parts" data-changed={p.changed} aria-label="Parts of this brush">
       <header className="bp-parts-head">
@@ -99,7 +101,7 @@ function PartsView({ parts: p, was, tip, stick, footer }: View) {
       </header>
       <div className="bp-parts-rows">
         {tip && (
-          <Part label="Tip" changed={p.tip} saved={!!was} reset={() => void resetTip()} control="tip-picker" resetControl="reset-tip" command="brush.resetTip">
+          <Part label={tipLabel} changed={p.tip} saved={!!was} reset={() => void resetTip()} control="tip-picker" resetControl="reset-tip" command="brush.resetTip">
             <LitRow part="tip">
               <span data-testid="brush-tips" className="tp-row">
                 <BrushPicker side="tip" />
@@ -131,7 +133,7 @@ export function PartsBox({ stick, stickOff, paperBelow }: { stick: boolean; stic
 }
 
 /**
- * The same box for a pixel brush: the Pixel brush has a Tip (Round, Square or Picture), Chalk and charcoal a Stick, Soft paint
+ * The same box for a pixel brush: the Pixel brush has a Stamp shape (Round, Square or Picture), Chalk and charcoal a Stick, Soft paint
  * neither (so it shows no box at all). A Pixel brush's paper is its grain's own, in the Paper group below.
  */
 export function PixelPartsBox({ tip, stick }: { tip: boolean; stick: boolean }) {
@@ -140,5 +142,5 @@ export function PixelPartsBox({ tip, stick }: { tip: boolean; stick: boolean }) 
   useBrushPresets(brushesVersion);
   const was = savedPixelBrush();
   if (!tip && !stick) return null;
-  return <PartsView parts={pixelPartsOf(was ? pixelHalf(was) : undefined, currentSpec())} was={was?.name} tip={tip} stick={{ shown: stick, off: false }} footer={null} />;
+  return <PartsView parts={pixelPartsOf(was ? pixelHalf(was) : undefined, currentSpec())} was={was?.name} tip={tip} tipLabel="Stamp shape" stick={{ shown: stick, off: false }} footer={null} />;
 }
