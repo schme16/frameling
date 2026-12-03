@@ -27,7 +27,7 @@ fn cr(r: f32) -> CornerRadius {
 }
 
 /// How the panel is laid out and how tall it came out, so a section of Properties is as tall as it needs.
-fn scrolled(ui: &mut Ui, cx: &mut PanelCx<'_>, id: &str, height: &mut f32, body: impl FnOnce(&mut Ui, &mut PanelCx<'_>, Skin)) {
+pub(crate) fn scrolled(ui: &mut Ui, cx: &mut PanelCx<'_>, id: &str, height: &mut f32, body: impl FnOnce(&mut Ui, &mut PanelCx<'_>, Skin)) {
     let pal = cx.pal.clone();
     let before = *height;
     let mut used = 0.0;

@@ -1,0 +1,1 @@
+Right-click on a drawing cell in the timeline grid, light theme: only the cell's own menu opens, the dock's panel menu does not open under it (claimed already by native-batch6's ge_menu_open check, so no code change was needed).

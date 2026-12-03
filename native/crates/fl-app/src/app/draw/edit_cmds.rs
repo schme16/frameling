@@ -33,6 +33,7 @@ impl Draw {
             EditCmd::Number(n) => self.number(cx, n),
             EditCmd::Instance { field, value } => self.instance(cx, field, value),
             EditCmd::ResetInstance => self.reset_instance(cx),
+            EditCmd::PlaceSymbol { id, at } => self.place_symbol(cx, &id, at),
             EditCmd::RepeatGrid => self.put_repeat(cx, "Repeat in rows and columns", "grid", Some(false)),
             EditCmd::RepeatRing { upright } => self.put_repeat(cx, "Repeat round a ring", "ring", upright),
             EditCmd::RepeatMirror => self.put_repeat(cx, "Repeat as a mirror image", "mirror", Some(false)),
@@ -143,6 +144,66 @@ impl Draw {
     }
 
     /// Back to full size and straight, where it stands (`resetTransform`: one undo step, "Reset size and angle").
+    /// `placeInstance`: a new copy of a symbol on the picked layer, picked, with the Select tool in hand. A pixel layer holds pixels, so the
+    /// copy goes on a new vector layer just above it.
+    fn place_symbol(&mut self, cx: &mut Cx, symbol: &str, at: Option<(f64, f64)>) {
+        let (name, origin, layer) = {
+            let doc = cx.store.doc();
+            let Some(c) = fl_doc::symbols::symbol_content(doc, symbol) else {
+                self.says.push("That symbol is missing, so it can't be placed.".into());
+                return;
+            };
+            if crate::app::library::rows::would_nest_in_itself(doc, symbol) {
+                self.says.push("A symbol can't go inside itself.".into());
+                return;
+            }
+            let layer = fl_doc::doc::find_layer(doc, cx.store.ui().active_layer_id.as_deref()).cloned();
+            (s(c.def, "name").unwrap_or("symbol").to_string(), fl_doc::symbols::origin_of(c.def), layer)
+        };
+        let Some(layer) = layer else {
+            self.says.push("Pick a layer first.".into());
+            return;
+        };
+        let inst = fl_doc::symbols::new_instance(symbol, at.unwrap_or(origin));
+        let iid = s(&inst, "id").unwrap_or("").to_string();
+        match s(&layer, "kind") {
+            Some("vector") => {
+                self.change_with(cx, &format!("Place \"{name}\""), None, Then::Select(vec![iid]), move |shapes| shapes.push(inst));
+                cx.store.set_ui(fl_doc::store::UiPatch { tool: Some("select".into()), ..Default::default() });
+            }
+            Some("pixel") => {
+                if fl_doc::jv::has(&layer, "locked") {
+                    self.says.push("That layer is locked. Unlock it first.".into());
+                    return;
+                }
+                let frame = cx.store.ui().frame;
+                let (new_id, layer_id) = (uid("l"), s(&layer, "id").unwrap_or("").to_string());
+                let nm = name.clone();
+                let ids = iid.clone();
+                cx.store.update(&format!("Place \"{name}\""), |d| {
+                    let li = fl_doc::jv::list(d.doc(), "layers").iter().position(|x| s(x, "id") == Some(layer_id.as_str()));
+                    let Some(li) = li else { return };
+                    let doc_len = fl_doc::jv::f(d.doc(), "length");
+                    let under = fl_doc::doc::cel_at(&fl_doc::jv::list(d.doc(), "layers")[li], frame).map(|i| fl_doc::jv::list(d.doc(), "layers")[li]["cels"][i].clone());
+                    let (start, len) = match &under {
+                        Some(c) => (fl_doc::jv::f(c, "start"), fl_doc::jv::f(c, "length")),
+                        None => (frame, (doc_len - frame).max(1.0)),
+                    };
+                    let did = uid("v");
+                    d.set(&fl_doc::path!["drawings"], &did, json!({"id": did, "kind": "vector", "shapes": [inst]}));
+                    let l = json!({"id": new_id, "name": nm, "kind": "vector", "visible": true, "locked": false, "opacity": 1,
+                        "cels": [{"id": uid("c"), "start": start, "length": len, "drawingId": did}]});
+                    if let Some(Value::Array(layers)) = d.at(&fl_doc::path!["layers"]) {
+                        layers.insert(li + 1, l);
+                    }
+                }, fl_doc::store::UpdateOpts::default());
+                cx.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some(new_id)), selection: Some(vec![ids]), tool: Some("select".into()), ..Default::default() });
+                self.says.push(format!("Put \"{name}\" on a new layer above, since pixel layers hold pixels and symbols go on their own layer."));
+            }
+            _ => self.says.push("Symbols go on drawing layers. Pick a vector or pixel layer first.".into()),
+        }
+    }
+
     fn reset_instance(&mut self, cx: &mut Cx) {
         let sel = self.selected_now(cx.store);
         let Some(id) = sel.first().filter(|_| sel.len() == 1).and_then(|v| s(v, "id")).map(String::from) else { return };

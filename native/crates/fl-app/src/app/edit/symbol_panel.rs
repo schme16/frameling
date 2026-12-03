@@ -49,10 +49,10 @@ struct InstSeen {
     between: Option<f64>,
 }
 
-struct TweenSeen {
-    camera: bool,
-    cel_start: f64,
-    tween: Option<Value>,
+pub(crate) struct TweenSeen {
+    pub(crate) camera: bool,
+    pub(crate) cel_start: f64,
+    pub(crate) tween: Option<Value>,
     next_start: Option<f64>,
     notes: Vec<String>,
 }
@@ -66,7 +66,7 @@ struct Seen {
     tween: Option<TweenSeen>,
 }
 
-enum Act {
+pub(crate) enum Act {
     Swap(String),
     DrawInside(String),
     SeeThrough(f64),
@@ -86,7 +86,16 @@ enum Act {
     Morph,
 }
 
+/// The in-betweens of the key under the playhead on the picked layer, for a section that shows them on their own (the Camera's).
+pub(crate) fn tween_seen(store: &Store) -> Option<TweenSeen> {
+    read_with(store, true).tween
+}
+
 fn read(store: &Store) -> Seen {
+    read_with(store, false)
+}
+
+fn read_with(store: &Store, camera_too: bool) -> Seen {
     let (doc, ui) = (store.doc(), store.ui());
     let layer = find_layer(doc, ui.active_layer_id.as_deref()).or_else(|| layers(doc).last());
     let cel_i = layer.and_then(|l| cel_at(l, ui.frame));
@@ -131,7 +140,8 @@ fn read(store: &Store) -> Seen {
     let tween = (|| {
         let (l, ci) = (layer?, cel_i?);
         let kind = s(l, "kind")?;
-        if kind != "vector" && kind != "camera" {
+        // A camera layer's in-betweens are in the Camera section (`camera::panel`), which uses the same section.
+        if kind != "vector" && !(camera_too && kind == "camera") {
             return None;
         }
         let cel = &list(l, "cels")[ci];
@@ -286,7 +296,7 @@ fn instance_section(ui: &mut Ui, sk: Skin, seen: &Seen, i: &InstSeen, acts: &mut
     }
 }
 
-fn tween_section(ui: &mut Ui, sk: Skin, t: &TweenSeen, has_selection: bool, acts: &mut Vec<Act>) {
+pub(crate) fn tween_section(ui: &mut Ui, sk: Skin, t: &TweenSeen, has_selection: bool, acts: &mut Vec<Act>) {
     let _ = has_selection;
     let Some(tw) = &t.tween else {
         if t.camera {
@@ -364,6 +374,11 @@ fn tween_section(ui: &mut Ui, sk: Skin, t: &TweenSeen, has_selection: bool, acts
     if chip(ui, sk, Id::unique("sy-remove"), "Remove in-betweens", false, true).clicked() {
         acts.push(Act::Remove);
     }
+}
+
+/// Applies one change made in the in-betweens section (the Camera section's too).
+pub(crate) fn apply_tween(store: &mut Store, hub: &Rc<Hub>, tw: Option<&TweenSeen>, a: Act) {
+    apply(store, hub, None, tw, a)
 }
 
 fn apply(store: &mut Store, hub: &Rc<Hub>, inst: Option<&InstSeen>, tw: Option<&TweenSeen>, a: Act) {

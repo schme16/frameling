@@ -9,6 +9,7 @@ pub fn release_memory() {
 pub mod about;
 pub mod more6;
 pub mod boards;
+pub mod camera;
 pub mod preview;
 pub mod ways;
 pub mod brushes;
@@ -34,6 +35,7 @@ pub mod host;
 pub mod brush_import;
 pub mod imports;
 pub mod layers;
+pub mod library;
 pub mod lipsync;
 pub mod marks;
 pub mod mascot;

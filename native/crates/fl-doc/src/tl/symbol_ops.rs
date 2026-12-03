@@ -243,6 +243,70 @@ impl<'a> Ops<'a> {
         n
     }
 
+    /// `renameSymbol`: another name for a symbol (60 letters at the most; an empty name changes nothing).
+    pub fn rename_symbol(&mut self, id: &str, name: &str) -> bool {
+        let n: String = name.trim().chars().take(60).collect();
+        if n.is_empty() || self.store.doc().get("symbols").and_then(|m| m.get(id)).is_none() {
+            return false;
+        }
+        self.plain("Rename symbol", None, |d, _| {
+            if let Some(Value::Object(sym)) = d.root().get_mut("symbols").and_then(|m| m.get_mut(id)) {
+                sym.insert("name".into(), Value::String(n));
+            }
+        });
+        true
+    }
+
+    /// `duplicateSymbolById`: a copy of a symbol that can be changed on its own (its layers and drawings are copies too). The new id.
+    pub fn duplicate_symbol(&mut self, id: &str) -> Option<String> {
+        let (layers, length, origin, name) = {
+            let doc = self.store.doc();
+            let c = symbol_content(doc, id)?;
+            (c.layers.to_vec(), c.length, c.def.get("origin").cloned(), s_or_empty(c.def, "name").to_string())
+        };
+        let copy_id = crate::doc::uid("y");
+        let mut made: Option<String> = None;
+        self.plain("Duplicate symbol", None, |d, cx| {
+            let root = d.root();
+            let mut layers = layers;
+            let mut map: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+            for l in layers.iter_mut() {
+                l["id"] = Value::String(crate::doc::uid("l"));
+                let Some(Value::Array(cels)) = l.get_mut("cels") else { continue };
+                for cel in cels.iter_mut() {
+                    cel["id"] = Value::String(crate::doc::uid("c"));
+                    let did = s_or_empty(cel, "drawingId").to_string();
+                    let nd = match map.get(&did) {
+                        Some(nd) => nd.clone(),
+                        None => {
+                            let Some(src) = fl_format::packed::drawing(root, &did).map(|d| d.into_owned()) else { continue };
+                            let nd = crate::doc::uid(if s(&src, "kind") == Some("pixel") { "p" } else { "v" });
+                            let copy = crate::boards::copy_drawing_as(&src, &nd, &mut cx.copies);
+                            if let Some(Value::Object(ds)) = root.get_mut("drawings") {
+                                ds.insert(nd.clone(), copy);
+                            }
+                            map.insert(did, nd.clone());
+                            nd
+                        }
+                    };
+                    cel["drawingId"] = Value::String(nd);
+                }
+            }
+            let new_name = crate::symbols::free_symbol_name(root, &format!("{name} copy"));
+            let mut sym = serde_json::Map::new();
+            sym.insert("id".into(), Value::String(copy_id.clone()));
+            sym.insert("name".into(), Value::String(new_name));
+            sym.insert("layers".into(), Value::Array(layers));
+            sym.insert("length".into(), crate::jv::num(length));
+            sym.insert("origin".into(), origin.unwrap_or(Value::Null));
+            if let Some(Value::Object(m)) = root.get_mut("symbols") {
+                m.insert(copy_id.clone(), Value::Object(sym));
+            }
+            made = Some(copy_id.clone());
+        });
+        made
+    }
+
     /// `open`: opens a symbol for editing in place (`at` is where it sits: the instance and its matrix, or just the identity).
     /// Says what to tell the person if the drawing sits off the stage.
     fn open_symbol(&mut self, kinds: &ShapeKinds, symbol_id: &str, instance_id: Option<&str>, matrix: [f64; 6], local_frame: f64) -> Result<Option<String>, String> {

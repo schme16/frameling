@@ -129,6 +129,9 @@ pub enum EditCmd {
     Spread { axis: Axis, gap: Option<f64> },
     Number(NumChange),
     Instance { field: InstanceField, value: f64 },
+    /// A new copy of a symbol on the picked layer (the Library's Place button, or a symbol dropped on the canvas): at this spot, or at the
+    /// symbol's own registration point (`placeInstance`).
+    PlaceSymbol { id: String, at: Option<(f64, f64)> },
     /// "Reset size and turn" on a lone symbol: back to full size and straight, staying where it is (`resetTransform`).
     ResetInstance,
     RepeatGrid,

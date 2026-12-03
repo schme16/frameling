@@ -556,8 +556,14 @@ fn resolve_added(l: &Value, vid: &str, base_drawings: &Obj, only: Option<&HashSe
 /// `resolveContent` (closed, not incremental): a variation's content, the original's with the overrides on, and the
 /// variation's own drawings (by alias id) its keys point at. `have` is where its redrawn copies are looked up.
 pub fn resolve_content(base: &Obj, base_drawings: &Obj, ov: &Obj, vid: &str, have: &Obj, blobs: &mut Blobs) -> (Obj, Vec<(String, Value)>) {
-    let only = own_copies(ov, base_drawings, blobs);
-    let only = Some(&only);
+    resolve_content_with(base, base_drawings, ov, vid, have, blobs, false)
+}
+
+/// [`resolve_content`] where, with `all`, every key has a drawing of its own (what the open variation needs, and what sizing a
+/// variation works from, `resolveContent`'s last argument).
+pub fn resolve_content_with(base: &Obj, base_drawings: &Obj, ov: &Obj, vid: &str, have: &Obj, blobs: &mut Blobs, all: bool) -> (Obj, Vec<(String, Value)>) {
+    let own = if all { None } else { Some(own_copies(ov, base_drawings, blobs)) };
+    let only = own.as_ref();
     let mut content = base.clone();
     if let Some(stage) = obj(ov.get("stage")) {
         for (k, v) in obj(stage.get("set")).into_iter().flatten() {

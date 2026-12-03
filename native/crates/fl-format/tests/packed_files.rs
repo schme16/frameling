@@ -33,6 +33,10 @@ fn every_golden_file_reads_and_saves_the_same_packed() {
         let Ok(bytes) = std::fs::read(&f) else { continue };
         let Ok(plain) = load_file(&bytes) else { continue };
         opened += 1;
+        // The drawings read one at a time (where the file allows it) are the same document.
+        let streamed = fl_format::load::load_file_streaming(&bytes).unwrap_or_else(|e| panic!("{}: {e}", f.display()));
+        assert_eq!(packed::expanded_owned(&streamed.doc), plain.doc, "{}: the same document read one drawing at a time", f.display());
+        assert_eq!(streamed.warnings, plain.warnings, "{}: the same warnings", f.display());
         let mut squeezed = plain.doc.clone();
         let n = packed::pack_all(&mut squeezed, 0);
         if n > 0 {
@@ -105,4 +109,61 @@ fn a_big_document_saves_the_same_packed_and_resolve_once_keeps_nothing() {
     let one = packed::resolve_once(stub);
     assert_eq!(one["id"], "v3");
     assert_eq!(packed::cache_stats().0, 0, "nothing kept");
+}
+
+/// A document read as its text streams past (each drawing repaired and packed in turn) is the document the plain read gives, with
+/// the drawings packed; the ones the plain read repairs (lineage, unknown shapes, a repeated id) come out the same.
+#[test]
+fn reading_drawings_one_at_a_time_gives_the_same_document() {
+    let _turn = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    use serde_json::json;
+    let build = |extra: serde_json::Value, repeat: bool| {
+        let mut drawings = serde_json::Map::new();
+        let mut cels = Vec::new();
+        for i in 0..150 {
+            let id = format!("v{i}");
+            let mut shapes: Vec<_> = (0..12).map(|j| json!({"id": format!("s{i}_{j}"), "type": "stroke", "color": "#336699", "opacity": 1, "brush": {"size": 6, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5}, "points": [{"x": 1, "y": 2, "p": 0.5}, {"x": 30.5, "y": 20.25, "p": 0.7}]})).collect();
+            if i % 7 == 0 {
+                shapes.push(json!({"id": "odd", "type": "banana"}));
+            }
+            drawings.insert(id.clone(), json!({"id": id, "kind": "vector", "shapes": shapes}));
+            cels.push(json!({"id": format!("c{i}"), "start": i, "length": 1, "drawingId": id}));
+        }
+        drawings.insert("cam".into(), json!({"id": "cam", "kind": "camera", "view": {"zoom": 2}}));
+        drawings.insert("junk".into(), json!(5));
+        let mut raw = json!({"format": "frameling", "version": 3, "lineage": true, "id": "doc", "name": "big", "width": 400, "height": 300, "fps": 12, "length": 150, "animated": true, "background": "#ffffff",
+            "layers": [{"id": "l1", "name": "Layer 1", "visible": true, "locked": false, "opacity": 1, "cels": cels, "kind": "vector"}], "drawings": drawings, "clips": [], "markers": [], "swatches": []});
+        for (k, v) in extra.as_object().unwrap() {
+            raw[k] = v.clone();
+        }
+        let mut text = raw.to_string();
+        if repeat {
+            // The same drawing id twice: the last one wins.
+            text = text.replacen("\"v1\":{", "\"v1\":{\"id\":\"old\",\"kind\":\"vector\",\"shapes\":[]},\"v1\":{", 1);
+        }
+        use std::io::Write;
+        let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let o = zip::write::SimpleFileOptions::default();
+        w.start_file("manifest.json", o).unwrap();
+        w.write_all(json!({"format": "frameling", "version": 3}).to_string().as_bytes()).unwrap();
+        w.start_file("doc.json", o).unwrap();
+        w.write_all(text.as_bytes()).unwrap();
+        w.finish().unwrap().into_inner()
+    };
+    for (name, bytes, stubs_expected) in [
+        ("plain", build(json!({}), false), true),
+        ("a repeated id", build(json!({}), true), false),
+        ("with a variation", build(json!({"artboards": [{"id": "a", "name": "A", "width": 400, "height": 300}, {"id": "b", "name": "B", "width": 400, "height": 300, "variationOf": "a"}]}), false), false),
+        ("no lineage", build(json!({"lineage": false}), false), false),
+    ] {
+        let plain = load_file(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let streamed = fl_format::load::load_file_streaming(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let stubs = streamed.doc["drawings"].as_object().unwrap().values().filter(|d| packed::is_stub(d)).count();
+        assert_eq!(stubs > 100, stubs_expected, "{name}: {stubs} drawings packed as they were read");
+        assert_eq!(packed::expanded_owned(&streamed.doc), plain.doc, "{name}: the same document");
+        assert_eq!(streamed.warnings, plain.warnings, "{name}: the same warnings");
+        assert_eq!(streamed.manifest, plain.manifest);
+        assert_eq!(streamed.blobs.len(), plain.blobs.len());
+        assert_eq!(streamed.doc["drawings"].as_object().unwrap().keys().collect::<Vec<_>>(), plain.doc["drawings"].as_object().unwrap().keys().collect::<Vec<_>>(), "{name}: the same order");
+    }
 }

@@ -1,0 +1,1 @@
+Artboards panel, Play all in order button, light theme (native): the shots player opens, the three artboards play one after another at their own speed, the strip shows which shot is on, then Pause. The player was already in the native app (the Play all command); the panel's button was the part that still said it was not there.

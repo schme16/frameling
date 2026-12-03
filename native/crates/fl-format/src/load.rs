@@ -201,15 +201,18 @@ pub fn blob_value(key: &str) -> Value {
 
 /// Opens a `.frameling` file. The document is repaired the way `loadFile` repairs it; `Err` carries the message to show.
 pub fn load_file(bytes: &[u8]) -> Result<Loaded, FileProblem> {
-    let mut entries = unzip_file(bytes)?;
-    // The document's text is let go of as soon as it is read: for a big document it is tens of megabytes that would sit beside its tree.
-    let doc_text = entries.remove("doc.json").ok_or_else(FileProblem::not_a_file)?;
-    let (manifest, raw) = match (parse_json(&entries["manifest.json"]), parse_json(&doc_text)) {
-        (Ok(m), Ok(d)) => (m, d),
-        _ => return Err(FileProblem::damaged()),
-    };
-    drop(doc_text);
-    let (Some(mo), Value::Object(mut raw)) = (manifest.as_object(), raw) else { return Err(FileProblem::not_a_file()) };
+    open_file(bytes, false)
+}
+
+/// [`load_file`] where the drawings are repaired and packed one after another as the document's text is read, whenever the file
+/// allows it (it has its lineage, and no undo steps or variations to look into the drawings). The answer is the same document.
+pub fn load_file_streaming(bytes: &[u8]) -> Result<Loaded, FileProblem> {
+    open_file(bytes, true)
+}
+
+/// What the manifest says about the file: its version, or the message to show when it is not one this loader opens.
+fn check_manifest(manifest: &Value, raw_is_object: bool) -> Result<f64, FileProblem> {
+    let (Some(mo), true) = (manifest.as_object(), raw_is_object) else { return Err(FileProblem::not_a_file()) };
     if string(mo.get("format")) != Some("frameling") {
         return Err(FileProblem::not_a_file());
     }
@@ -223,10 +226,160 @@ pub fn load_file(bytes: &[u8]) -> Result<Loaded, FileProblem> {
     if version > NEWEST_FORMAT_VERSION {
         return Err(FileProblem::new(format!("This file was made with a newer Frameling (file version {}). Update Frameling and try again.", num_str(version))));
     }
+    Ok(version)
+}
+
+/// How many drawings are read before their stubs are made, and how many shapes at the most they hold together.
+const PACK_EVERY: usize = 64;
+const PACK_SHAPES: usize = 256;
+
+/// The top level of `doc.json`, read as it is parsed: everything goes into a map as usual except `drawings`, whose drawings are
+/// each repaired and (the vector ones) packed the moment they are read, so the file's whole tree never exists at once.
+struct Top<'a, 'e> {
+    ctx: &'a mut build::Ctx<'e>,
+    read: &'a mut Option<Obj>,
+}
+
+impl<'de> serde::de::Visitor<'de> for Top<'_, '_> {
+    type Value = Obj;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a document")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Obj, A::Error> {
+        let mut raw = Obj::new();
+        while let Some(key) = m.next_key::<String>()? {
+            if key == "drawings" {
+                if self.read.is_some() {
+                    return Err(serde::de::Error::custom("drawings twice"));
+                }
+                // Only a file whose drawings need nothing from the rest (each already has its lineage, and the sizes are known).
+                let (width, height) = (num(raw.get("width"), 0.0), num(raw.get("height"), 0.0));
+                if is_true(raw.get("lineage")) && width >= 1.0 && height >= 1.0 && !raw.contains_key("drawings") {
+                    *self.read = Some(m.next_value_seed(Drawings { ctx: &mut *self.ctx, width, height })?);
+                    continue;
+                }
+            }
+            let mut v: Value = m.next_value()?;
+            normalise_numbers(&mut v);
+            raw.insert(key, v);
+        }
+        Ok(raw)
+    }
+}
+
+struct Drawings<'a, 'e> {
+    ctx: &'a mut build::Ctx<'e>,
+    width: f64,
+    height: f64,
+}
+
+impl<'de> serde::de::DeserializeSeed<'de> for Drawings<'_, '_> {
+    type Value = Obj;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> Result<Obj, D::Error> {
+        d.deserialize_map(self)
+    }
+}
+
+/// Packs the drawings that wait, and puts each stub where its drawing was held. The drawings are let go of here, on this thread.
+fn pack_waiting(out: &mut Obj, waiting: &mut Vec<(String, Value)>, pool: &Option<rayon::ThreadPool>) {
+    let stubs = crate::packed::pack_batch(pool.as_ref(), &waiting.iter().map(|(_, d)| d).collect::<Vec<_>>(), crate::packed::MIN_PACK_BYTES);
+    for ((id, d), stub) in waiting.drain(..).zip(stubs) {
+        if let Some(slot) = out.get_mut(&id) {
+            *slot = stub.unwrap_or(d);
+        }
+    }
+}
+
+impl<'de> serde::de::Visitor<'de> for Drawings<'_, '_> {
+    type Value = Obj;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("the drawings")
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut m: A) -> Result<Obj, A::Error> {
+        use serde::de::Error;
+        let mut out = Obj::new();
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut waiting: Vec<(String, Value)> = Vec::new();
+        let (mut shapes, mut pool) = (0usize, None);
+        while let Some(id) = m.next_key::<String>()? {
+            let mut v: Value = m.next_value()?;
+            // A repeated id is read the plain way, which keeps the last.
+            if !seen.insert(id.clone()) {
+                return Err(A::Error::custom("an id twice"));
+            }
+            normalise_numbers(&mut v);
+            let read = self.ctx.read_drawing(&id, &mut v, self.width, self.height).map_err(|e| A::Error::custom(e.message))?;
+            drop(v);
+            let Some(r) = read else { continue };
+            if r.get("kind").and_then(Value::as_str) != Some("vector") {
+                out.insert(id, r);
+                continue;
+            }
+            shapes += r.get("shapes").and_then(Value::as_array).map_or(0, Vec::len);
+            out.insert(id.clone(), Value::Null);
+            waiting.push((id, r));
+            if waiting.len() >= PACK_EVERY || shapes >= PACK_SHAPES {
+                let pool = pool.get_or_insert_with(crate::packed::pack_pool);
+                pack_waiting(&mut out, &mut waiting, pool);
+                shapes = 0;
+            }
+        }
+        if !waiting.is_empty() {
+            let pool = pool.get_or_insert_with(crate::packed::pack_pool);
+            pack_waiting(&mut out, &mut waiting, pool);
+        }
+        Ok(out)
+    }
+}
+
+/// The text of `doc.json` read the streaming way: the document without its drawings, and the drawings read (some of them
+/// packed) on the way. `None` when anything is odd, and the caller reads the plain way, which gives the same answer or the error.
+fn read_streaming(text: &str, ctx: &mut build::Ctx) -> Option<(Obj, Option<Obj>)> {
+    use serde::Deserializer;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut read = None;
+    let mut de = serde_json::Deserializer::from_str(text);
+    let raw = de.deserialize_map(Top { ctx, read: &mut read }).ok()?;
+    de.end().ok()?;
+    Some((raw, read))
+}
+
+/// [`load_file`], and with `stream` the drawings are repaired and packed one after another as the text is read (the app's open).
+fn open_file(bytes: &[u8], stream: bool) -> Result<Loaded, FileProblem> {
+    let mut entries = unzip_file(bytes)?;
+    // The document's text is let go of as soon as it is read: for a big document it is tens of megabytes that would sit beside its tree.
+    let doc_text = entries.remove("doc.json").ok_or_else(FileProblem::not_a_file)?;
+    let manifest = parse_json(&entries["manifest.json"]).map_err(|_| FileProblem::damaged())?;
+    let entries = entries;
+    let mut ctx = build::Ctx::new(&entries);
+    let mut streamed: Option<(Obj, Option<Obj>)> = None;
+    if stream && check_manifest(&manifest, true).is_ok() {
+        let text = String::from_utf8_lossy(&doc_text);
+        streamed = read_streaming(&text, &mut ctx);
+        if streamed.is_none() {
+            ctx = build::Ctx::new(&entries);
+        }
+    }
+    let (raw, read) = match streamed {
+        Some((raw, read)) => (raw, read),
+        None => match parse_json(&doc_text) {
+            Ok(Value::Object(raw)) => (raw, None),
+            Ok(_) => return Err(check_manifest(&manifest, false).err().unwrap_or_else(FileProblem::damaged)),
+            Err(()) => return Err(FileProblem::damaged()),
+        },
+    };
+    drop(doc_text);
+    let version = check_manifest(&manifest, true)?;
+    let mut raw = raw;
     migrate(&mut raw, version);
     let note = raw.get("history").cloned();
-    let mut ctx = build::Ctx::new(&entries);
-    let doc = Value::Object(ctx.build_doc(raw)?);
+    let had_read = read.is_some();
+    let mut doc = ctx.build_doc_with(raw, read)?;
+    if had_read && note.is_some() {
+        // Putting back the undo steps looks into the drawings.
+        crate::packed::expand_drawings(&mut doc);
+    }
+    let doc = Value::Object(doc);
     let mut blobs = ctx.blobs;
     let steps = entries.get(crate::history::HISTORY_STEPS_ENTRY).map(|b| b.as_slice());
     let data = entries.get(crate::history::HISTORY_DATA_ENTRY).map(|b| b.as_slice());
@@ -238,9 +391,15 @@ pub fn load_file(bytes: &[u8]) -> Result<Loaded, FileProblem> {
 /// the thread that made them, so the memory the open used goes back to the system when this returns, not when somebody else frees it.
 /// `FRAMELING_NO_PACK=1` leaves everything open.
 pub fn load_file_packed(bytes: &[u8]) -> Result<Loaded, FileProblem> {
-    let mut l = load_file(bytes)?;
-    if std::env::var_os("FRAMELING_NO_PACK").is_none() {
-        let n = crate::packed::pack_all(&mut l.doc, crate::packed::MIN_PACK_BYTES);
+    let packing = std::env::var_os("FRAMELING_NO_PACK").is_none();
+    // Each drawing is repaired and packed as it is read, so the whole file's tree is never held (a file that cannot be read that
+    // way is, and what is left unpacked is packed below).
+    let mut l = if packing && std::env::var_os("FRAMELING_NO_STREAM").is_none() { load_file_streaming(bytes)? } else { load_file(bytes)? };
+    if packing {
+        let mut n = crate::packed::pack_all(&mut l.doc, crate::packed::MIN_PACK_BYTES);
+        if let Some(Value::Object(ds)) = l.doc.get("drawings") {
+            n += ds.values().filter(|d| crate::packed::is_stub(d)).count();
+        }
         if n >= 64 {
             crate::packed::release_memory();
         }
