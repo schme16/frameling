@@ -18,7 +18,7 @@ import { paperScale } from './procreatePaper';
 import { parsePlist, PlistDate, Uid, unarchive, type PlistDict, type PlistValue } from './bplist';
 import { decodeTipPng } from './krita';
 import { tipFrom, type PixelReader } from './tip';
-import { MAX_SOFT_STAMP } from '../stamps';
+import { MAX_SOFT_STAMP, type PixelStamp } from '../stamps';
 import { BrushProblem, plural, type ImportedBrush, type ImportResult } from './types';
 import { applyLoadRules, isBlankBuiltIn } from './loadRules';
 import { fibrePaper } from './standInPaper';
@@ -48,6 +48,10 @@ export const PIXELS_PER_SIZE = 100;
 const MAX_SIZE = 300;
 /** The biggest a tip drawn as big as the page comes in at: the widest a brush may be. */
 const PATTERN_MAX = WIDE_SIZE_MAX;
+/** The second brush is stamped this many times bigger through each dab than its own picture of a stroke shows it (matched by eye on Dappled Metal: its speckles in Procreate's picture of the first brush are about two and a half times the size they are in its own). */
+const LAID_EACH_BIGGER = 2.7;
+/** A paper picture whose lights and darks are this close (out of 255) is a faint ripple. */
+const FAINT_PAPER_SPREAD = 100;
 
 /**
  * Procreate keeps a tip as a grey picture with the usual screen gamma on it, and paints with it as light, not as the
@@ -298,6 +302,8 @@ export interface Pictures {
   /** The dual brush's own `Sub01/Brush.archive`, `Sub01/Shape.png` and why they could not be read, when the file has them. */
   subArchive?: Uint8Array | null;
   subShape?: Uint8Array | null;
+  /** Procreate's picture of a stroke of the dual brush alone (`Sub01/QuickLook/Thumbnail.png`): it says how wide the second brush is. */
+  subThumb?: Uint8Array | null;
   subProblem?: string;
 }
 
@@ -358,7 +364,7 @@ function shapeTip(png: Uint8Array, inverted: boolean, budget: Budget, crop = 1) 
  * Checked against the three brushes whose dabs were measured by hand off their pictures: Sequins comes out 57 where the
  * hand said 57, Seed 219 where the hand said 190, Plain Stitch 27 where the hand said 34.
  */
-function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = false, ran?: { length: number; width?: number; height?: number }): number | null {
+function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = false, ran?: { length: number; width?: number; height?: number; filled?: boolean }): number | null {
   const { w, h, px } = decodeTipPng(png);
   budget.spend(w * h);
   if (w < 8 || h < 8) return null;
@@ -366,6 +372,8 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
   // How much ink each column holds, as pixels of full paint: a hairline shrunk into a small picture is only a faint smear a
   // pixel or two wide, so its run overstates it, and this is the width it would have as a solid line.
   const ink: number[] = [];
+  // Columns whose paint reaches both the top and the bottom edge of the picture.
+  let reaching = 0;
   for (let x = 0; x < w; x++) {
     let best = 0;
     let run = 0;
@@ -381,6 +389,7 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
     }
     // A brush that throws its dabs off the line draws a cloud: there the longest unbroken run is one speck, so the
     // whole reach of the cloud is measured instead, and the caller takes the throw back off it.
+    if (first >= 0 && first <= 1 && last >= h - 2) reaching++;
     if (best > 0) {
       runs.push(thrown ? last - first + 1 : best);
       let sum = 0;
@@ -398,14 +407,89 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
   // A long thin tip that turns along the line (a stitch, a dash) is cut on the slant by most columns, which reads it
   // thicker than it is: there the middle column is the fair one, not the ninth of ten.
   const wide = runs[Math.floor(runs.length * (slanted ? 0.5 : 0.9))];
-  // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is.
-  if (wide >= h - 1) return null;
+  // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is, only that it is
+  // at least as tall as the picture, so that is what comes back (Flat Paint Hatcher and the stipplers draw far past the edges).
+  if (wide >= h - 1 || reaching * 5 >= runs.length) {
+    if (ran) ran.filled = true;
+    return h;
+  }
   // A line four pixels across or less is a hairline: measured by its ink, as the width it would have solid.
   if (wide > 0 && wide <= HAIRLINE_RUN && !thrown) {
     ink.sort((a, b) => a - b);
     return Math.min(wide, Math.max(0.5, ink[Math.floor(ink.length * 0.9)]));
   }
   return wide > 0 ? wide : null;
+}
+
+/**
+ * The first repeat in a row of dots: the lag (in cells) where the rows of `a` (`w` across) match themselves best after the first dip,
+ * looking only at columns `x0..x1` of rows `y0..y1`. Null when nothing repeats.
+ */
+export function rowPeriod(a: Float32Array, w: number, x0: number, x1: number, y0: number, y1: number, minLag: number, maxLagIn: number): number | null {
+  const maxLag = Math.min(maxLagIn, Math.max(0, x1 - x0 - 4));
+  if (maxLag <= minLag + 2 || y1 <= y0) return null;
+  let sum = 0;
+  let n = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { sum += a[y * w + x]; n++; }
+  const mean = sum / Math.max(1, n);
+  let variance = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const d = a[y * w + x] - mean; variance += d * d; }
+  if (variance < 1e-9) return null;
+  const corr: number[] = [];
+  for (let lag = 0; lag <= maxLag; lag++) {
+    let c = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1 - lag; x++) c += (a[y * w + x] - mean) * (a[y * w + x + lag] - mean);
+    corr.push(((c / variance) * (x1 - x0)) / (x1 - x0 - lag));
+  }
+  // After the correlation first drops under a third, the first peak that climbs back over a third is the repeat.
+  let low = false;
+  for (let lag = 1; lag < maxLag; lag++) {
+    if (corr[lag] < 0.33) low = true;
+    if (low && lag >= minLag && corr[lag] >= 0.33 && corr[lag] >= corr[lag - 1] && corr[lag] >= corr[lag + 1]) return lag;
+  }
+  return null;
+}
+
+/** A grey copy of a picture shrunk by whole steps to at most `most` across. */
+function smallGrey(w: number, h: number, px: Uint8ClampedArray, ink: (i: number) => number, most: number): { a: Float32Array; w: number; h: number; step: number } {
+  const step = Math.max(1, Math.ceil(w / most));
+  const sw = Math.floor(w / step);
+  const sh = Math.floor(h / step);
+  const a = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++)
+    for (let x = 0; x < sw; x++) {
+      let t = 0;
+      for (let dy = 0; dy < step; dy++) for (let dx = 0; dx < step; dx++) t += ink(((y * step + dy) * w + x * step + dx) * 4);
+      a[y * sw + x] = t / (step * step);
+    }
+  return { a, w: sw, h: sh, step };
+}
+
+/**
+ * How wide a pattern tip (halftone dots, a grid of marks) was drawn, from how far apart its marks sit in Procreate's picture of the stroke
+ * against how far apart they sit in the tip, in pixels of a 1060 wide picture. Null when the tip or the picture is not a pattern.
+ */
+export function patternSize(shape: Uint8Array, inverted: boolean, thumb: Uint8Array): number | null {
+  let tip;
+  let pic;
+  try {
+    tip = decodeTipPng(shape);
+    pic = decodeTipPng(thumb);
+  } catch {
+    return null;
+  }
+  const t = smallGrey(tip.w, tip.h, tip.px, (i) => ((inverted ? 255 - tip.px[i] : tip.px[i]) * tip.px[i + 3]) / 65025, 384);
+  const p = smallGrey(pic.w, pic.h, pic.px, (i) => pic.px[i + 3] / 255, 700);
+  const cx = Math.floor(t.w / 2);
+  const cy = Math.floor(t.h / 2);
+  const tipLagCells = rowPeriod(t.a, t.w, Math.max(0, cx - Math.floor(t.w / 6)), cx + Math.floor(t.w / 6), Math.max(0, cy - Math.floor(t.h / 10)), cy + Math.floor(t.h / 10), 3, Math.floor(t.w / 6));
+  if (tipLagCells === null) return null;
+  const picLagCells = rowPeriod(p.a, p.w, 0, p.w, Math.floor(p.h / 4), Math.floor((p.h * 3) / 4), 6, Math.floor(p.w / 2));
+  if (picLagCells === null) return null;
+  const tipLag = tipLagCells * t.step;
+  const picLag = picLagCells * p.step * previewScale(pic.w);
+  const frac = tipLag / tip.w;
+  return frac > 0.003 ? picLag / frac : null;
 }
 
 // ---------------------------------------------------------------- one brush
@@ -605,15 +689,18 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // with the spacing, which fits Sequins as it was measured, because its dabs sit a whole width apart.
   if (!s.has('shapeCount')) scatter += (s.num('shapeScatter', 0) * s.num('plotSpacing', 0.1)) / share;
   let measured: number | null = null;
+  let filled = false;
   if (pics.thumb) {
     try {
       // Only a new file's jitter makes a cloud; an old file's scatter goes with wide spacing, where each dab stands alone.
-      const thrown = throwOf(jitter) / share > 0.1;
-      const ran: { length: number; width?: number; height?: number } = { length: 0 };
+      const thrown = throwOf(jitter) / share > 0.1 || dualLaidPossible(pics);
+      const ran: { length: number; width?: number; height?: number; filled?: boolean } = { length: 0 };
       let wide = strokeWidth(pics.thumb, budget, thrown, across < 0.5 && s.num('shapeRotation', 0) >= 0.5, ran);
+      filled = !!ran.filled;
       // Procreate draws every preview on one canvas and shrinks it, so a 327 wide picture shows a brush 3.24 times smaller than
       // a 1060 wide one. Sizes and lengths are worked in pixels of a 1060 wide picture, whatever picture the file carries.
-      // Only a picture shaped like the preview canvas (the 2015 files carry a 440 by 276 one that was drawn some other way).
+      // Only a picture shaped like the preview canvas (the 2015 files carry a 440 by 276 one that was drawn some other way: scaled up, Sequins and
+      // Plain Stitch came out two and a half times as big as Procreate's own picture of them).
       const toPreview = ran.width && ran.height && ran.width / ran.height > 3 ? previewScale(ran.width) : 1;
       if (wide !== null) wide *= toPreview;
       ran.length = Math.round(ran.length * toPreview);
@@ -643,6 +730,34 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       if (!(e instanceof BrushProblem)) throw e;
     }
   }
+  // A pattern tip (halftone dots) drawn far bigger than a brush can be shows only its middle in Procreate's picture of the stroke. How big it
+  // was is how far apart its marks sit in the picture against in the tip; the brush is then the middle of the tip at the biggest size.
+  let cropF = 1;
+  // A stamp brush's size is in its file (the spec's preview rule), which is exact where the measure off the picture is within a seventh.
+  const stampNumbers =
+    s.has('maxSize') && s.has('plotSpacingVersion')
+      ? tipDiameter({ minSize: s.num('minSize', 0), maxSize: s.num('maxSize', 1), plotSpacing: s.num('plotSpacing', 0.1) }, previewSlider({ maxSize: s.num('maxSize', 1), previewSize: s.num('previewSize', 0.3), speedSize: s.num('dynamicsSpeedSize', 0), stamp: true }))
+      : null;
+  if (filled && pictureStamp && pics.shape && pics.thumb) {
+    const fromPicture = patternSize(pics.shape, inverted, pics.thumb);
+    if (fromPicture !== null) {
+      const est = s.bool('stamp') && stampNumbers !== null ? stampNumbers : fromPicture;
+      if (est > MAX_SIZE * 1.2) {
+        const crop = clamp(PATTERN_MAX / est, 0.03, 1);
+        const t = shapeTip(pics.shape, inverted, budget, crop);
+        if (!t.solid) {
+          cropF = crop;
+          share = clamp(t.tip.size / Math.max(t.w, t.h), 0.02, 1);
+          raw.picture = t.tip.stamp;
+          hazy = null;
+          measured = Math.round(Math.min(est, PATTERN_MAX));
+          changed.push(
+            `Its tip is a pattern drawn about ${Math.round(est)} pixels across in Procreate's picture of the stroke, as big as the page, so it came at ${measured} pixels${crop < 1 ? ` with only the middle ${Math.round(crop * 100)}% of the tip (the rest would be off the page)` : ''}.`,
+          );
+        }
+      }
+    }
+  }
   // A wide brush with a haze round its tip takes the haze (see TIP_HAZE). The tip is bigger with it, and one that turns
   // at random sweeps a cloud as wide as its reach, so the size measured off the picture comes down by as much.
   if (hazy && measured !== null && measured >= HALO_MIN_SIZE) {
@@ -653,28 +768,16 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   }
   // The size the file's own numbers give, at the slider Procreate draws its picture with (procreateSize.ts), against the one
   // measured off that picture: pickSize says which to take.
+  // A pattern cropped to the page (cropF under 1) already has its size from the picture.
   const previewAt = previewSlider({ maxSize: s.num('maxSize', 1), previewSize: s.num('previewSize', 0.3), speedSize: s.num('dynamicsSpeedSize', 0), stamp: s.bool('stamp') });
   const diameter = tipDiameter({ minSize: s.num('minSize', 0), maxSize: s.num('maxSize', 1), plotSpacing: s.num('plotSpacing', 0.1) }, previewAt);
-  // A stamp drawn far bigger than a brush can be (Halftone Halo is 4096 pixels across, as big as Procreate allows) shows only its middle in
-  // Procreate's picture of it. The brush is the middle of the tip at the biggest size, so the dots sit as far apart as Procreate's do.
-  let cropped = false;
-  if (pictureStamp && pics.shape && s.bool('stamp') && s.has('maxSize') && s.has('plotSpacingVersion') && diameter > MAX_SIZE * 1.2) {
-    const t = shapeTip(pics.shape, inverted, budget, clamp(PATTERN_MAX / diameter, 0.03, 1));
-    if (!t.solid) {
-      raw.picture = t.tip.stamp;
-      share = clamp(t.tip.size / Math.max(t.w, t.h), 0.02, 1);
-      measured = Math.round(Math.min(diameter, PATTERN_MAX));
-      cropped = true;
-      hazy = null;
-      changed.push(`Its tip is drawn ${Math.round(diameter)} pixels across in Procreate, as big as the page, so it came at ${measured} pixels with only the middle ${Math.round(clamp(PATTERN_MAX / diameter, 0.03, 1) * 100)}% of the tip (the rest would be off the page).`);
-    }
-  }
   const tapered = ['taper', 'pencilTaper'].some((v) => s.num(`${v}StartLength`, 0) > 0.02 || s.num(`${v}EndLength`, 0) > 0.02);
   // A file from before Procreate 5 (no `plotSpacingVersion`, and its `maxSize` was not seen to mean this) has nothing to work it out from: there `paintSize` is read the plain way.
   const wanted = Math.round(s.num('paintSize', 0.2) * PIXELS_PER_SIZE * share);
   const formula = s.has('maxSize') && s.has('plotSpacingVersion') ? Math.round(clamp(diameter * share, MIN_SIZE, MAX_SIZE)) : null;
-  const picked = cropped ? { size: measured, fromFile: false } : pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered, soft: softRound });
+  const picked = cropF < 1 ? { size: measured, fromFile: false } : pickSize({ measured, formula, stamp: s.bool('stamp'), plotSpacing: s.num('plotSpacing', 0.1), tapered, soft: softRound });
   measured = picked.size;
+  if (picked.fromFile) filled = false;
   raw.size = measured ?? clamp(wanted, MIN_SIZE, MAX_SIZE);
   // A drawn tip whose fringe is sparse shows less of its width than its outline says: it asks to be drawn a little bigger.
   if (tipGrow !== 1) raw.size = clamp(Math.round((raw.size as number) * tipGrow), MIN_SIZE, MAX_SIZE);
@@ -682,7 +785,11 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     changed.push(
       `It came ${picked.size} pixel${picked.size === 1 ? '' : 's'} across, worked out from the size settings in the file: they give how wide Procreate drew the tip in its own picture of the stroke, and that picture could not be measured here (separate marks, or a stroke that fills the picture). Set the size you want after it lands.`,
     );
-  else if (measured !== null && !cropped)
+  else if (measured !== null && filled)
+    changed.push(
+      `Its stroke fills Procreate's own picture from top to bottom, so the brush is at least as big as the picture, which is ${measured} pixels across here: that is the size it came at. It is probably bigger still. Set the size you want after it lands.`,
+    );
+  else if (measured !== null && cropF >= 1)
     changed.push(
       `It came ${measured} pixels across, measured off Procreate's own picture of the stroke in the file. Procreate's size is a share of its own slider and never says how many pixels it is, so the picture is the closest thing to an answer the file has. Set the size you want after it lands.`,
     );
@@ -692,7 +799,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // one dab a step, so the same number of dabs comes from steps that many times closer.
   const count = stampCount(s.num('shapeCount', 0));
   const newer = s.num('plotSpacingVersion', 0) >= 1;
-  let spacing = s.num('plotSpacing', 0.1) / count;
+  let spacing = s.num('plotSpacing', 0.1) / count / cropF;
   // A newer file's steps come out about 1.35 times (a little under the square root of two) further apart than the number says (spec section 4.3), which is what
   // Procreate's own pictures show for the stamps that stand apart (Bullseye, Hatching, the stipplers) once the tip is the size
   // the file's numbers give. It is only taken where the size came from those numbers: a size measured off a picture is not the
@@ -782,6 +889,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // Under a gritty paper a lighter touch reaches fewer of the peaks, so the line breaks into specks instead of going
   // evenly faint: there Procreate's opacity controls come as flow. Everywhere else they come as opacity.
   const standIn = pics.grain ? undefined : standInFor(s, (s.str('bundledGrainPath') ?? '').replace(/^.*[/\\]/, ''));
+  const dualSpeckles = dualLaidPossible(pics);
   const fade: DynTarget = standIn?.grit && !BLANK_GRAIN.test(s.str('bundledGrainPath') ?? '') ? 'flow' : 'opacity';
   const routes: DynRoute[] = [];
   const used: string[] = [];
@@ -795,6 +903,12 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       const builtUp = tg.to === 'opacity' && src.from === 'pressure' && count >= MANY_STAMPS;
       const amount = (tg.to === 'opacity' && !opacityRoom) || builtUp ? 0 : Math.abs(v);
       if (amount < 0.02) continue;
+      // Under a speckled second brush the speckles are what lets the line through, and a pen that presses lightly lays fewer of them, not
+      // paler ones: Procreate's picture of Dappled Metal is black speckles to its ends, where this had them fade to grey.
+      if (tg.to === 'opacity' && dualSpeckles) {
+        dropped.push(`Its ${src.what} control of opacity: under a speckled second brush Procreate's picture shows the speckles black, not paler.`);
+        continue;
+      }
       // Procreate's speed runs the other way from its pressure: a positive number thins or fades the line as the hand
       // goes faster, so a slow hand draws at full strength.
       const route: DynRoute = { from: src.from, to: tg.to === 'opacity' ? fade : tg.to, amount: Math.min(1, amount), invert: src.from === 'speed' ? v > 0 : v < 0 };
@@ -883,7 +997,18 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
       }
       // The whole tile's worth of the picture is kept (up to 1024 across, or what the setting says), not the 64 a picture you pick is boiled down to:
       // the fine tooth is what makes Barely There a wisp of specks, and at 64 it was a few grey lumps.
-      const r = pictureFromPixels(g.w, g.h, g.px, fileTextureSide());
+      // Under a speckled second brush, a faint paper (its lights and darks under 40% apart) is a ripple, not a cut: Procreate's picture of
+      // Dappled Metal shows none of its metal in the line, and as it stood it greyed the whole stroke. Alone, a faint paper keeps cutting:
+      // Inky Water's marbling is what makes its line pale.
+      let faint = false;
+      if (dualSpeckles) {
+        const lum = new Uint8Array(g.px.length / 4);
+        for (let i = 0, k = 0; i < g.px.length; i += 4, k++) lum[k] = (g.px[i] * 77 + g.px[i + 1] * 151 + g.px[i + 2] * 28) >> 8;
+        lum.sort();
+        faint = lum.length > 0 && lum[Math.floor((lum.length * 19) / 20)] - lum[Math.floor(lum.length / 20)] < FAINT_PAPER_SPREAD;
+        if (faint) changed.push("Its paper picture is a faint ripple under a speckled second brush, which Procreate's own picture of the stroke shows none of, so it came without the paper.");
+      }
+      const r = faint ? { ok: false as const } : pictureFromPixels(g.w, g.h, g.px, fileTextureSide());
       if (r.ok) {
         raw.grain = {
           picture: r.picture,
@@ -955,7 +1080,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
     if (others.length) dropped.push(`Its other wet mix settings (${others.join(', ')}) are not used: Procreate's own pictures are drawn on a blank page, so they never show what these do to paint that is already down.`);
   }
   if (pics.sub) {
-    const dual = laidFromSub(s, pics, share, raw.scatter as number, budget);
+    const dual = laidFromSub(s, pics, raw.size as number, share, budget);
     if (dual.laid) raw.dual = { ...DUAL_PLAIN, laid: dual.laid };
     changed.push(...dual.changed);
     dropped.push(...dual.dropped);
@@ -979,102 +1104,127 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   return { name, dab: cleanDab(raw, undefined, WIDE_SIZE_MAX), dropped, changed };
 }
 
+/** Whether the dual brush can be laid: it has its own picture of a stroke to measure and a tip (in the file, or one we draw). */
+function dualLaidPossible(pics: Pictures): boolean {
+  if (!pics.sub || !pics.subThumb || pics.subProblem || !pics.subArchive) return false;
+  let d: Settings;
+  try {
+    d = settingsOf(pics.subArchive);
+  } catch {
+    return false;
+  }
+  return !!pics.subShape || !!standInTip((d.str('bundledShapePath') ?? '').replace(/^.*[/\\]/, ''), false);
+}
+
 // ---------------------------------------------------------------- the dual brush
 
 /** The plain dots a `dual` carries when it is a laid brush: they do not count, the laid brush does. */
 const DUAL_PLAIN = { tip: 'round', size: 3, density: 0.4, cut: false };
 
-/** Whether a tip picture is a plain solid disc (a dual brush's usual second tip), so a round tip can stand for it. */
-function isDisc(st: { w: number; h: number; cells: number[] }): boolean {
-  if (Math.abs(st.w - st.h) > 1 || st.w < 4) return false;
-  const c = (st.w - 1) / 2;
-  const half = (st.w - 1) / 2 + 0.5;
-  let wrong = 0;
-  for (let y = 0; y < st.h; y++)
-    for (let x = 0; x < st.w; x++) {
-      const r = Math.hypot(x - c, y - c);
-      const on = st.cells[y * st.w + x] !== 0;
-      if ((r < half * 0.9 && !on) || (r > half * 1.1 && on)) wrong++;
-    }
-  return wrong <= st.w * st.h * 0.01;
-}
-
 /**
- * The second brush of a dual brush (`Sub01/`), as a brush laid along the stroke on its own spacing that the first
- * brush is painted through. Read the way the main brush is: the same tip reading (light, gamma 2.2), the same spacing
- * and jitter. Only the size is new: it is the second brush's own size against the first's, taken off the two files'
- * `paintSize` and `maxSize` (the pixels per unit of `maxSize`, 256 in one reading and a 128 radius in another, cancel in the ratio, and
- * no dual brush in the pictures we have sits between the same size and many times wider, so none shows the ratio itself). A problem with the second brush costs only the dual.
+ * The second brush of a dual brush (`Sub01/`): the first brush is painted only where the second one's stroke lies, so a speckled second
+ * brush (Gouache-Splatter) breaks the first into speckles. Its width comes from its own picture of a stroke (`Sub01/QuickLook/Thumbnail.png`),
+ * measured the way the first's is, as a share of the first's. A second brush whose tip is not in the file and not one we draw is left out with a note.
  */
-function laidFromSub(main: Settings, pics: Pictures, mainShare: number, mainScatter: number, budget: Budget): { laid: LaidTip | null; changed: string[]; dropped: string[] } {
+function laidFromSub(main: Settings, pics: Pictures, mainSize: number, mainShare: number, budget: Budget): { laid: LaidTip | null; changed: string[]; dropped: string[] } {
   const changed: string[] = [];
   const dropped: string[] = [];
+  if (pics.subProblem) return { laid: null, changed, dropped: [`Its dual brush (a second brush the first is painted through): ${pics.subProblem}`] };
+  if (!pics.subArchive) return { laid: null, changed, dropped: ['Its dual brush (a second brush the first is painted through): Frameling could not find its settings.'] };
   const mode = Math.round(main.num('dualBlendMode', 0));
-  const none = (why: string): { laid: null; changed: string[]; dropped: string[] } => ({ laid: null, changed, dropped: [...dropped, `Its dual brush (a second brush the first is painted through): ${why}`] });
-  if (pics.subProblem) return none(pics.subProblem);
-  if (!pics.subArchive) return none('Frameling could not find its settings.');
+  const modeNote = '';
+  const leftOut = (why: string): string => `Its dual brush (a second brush the first is painted through) was left out: ${why}.${modeNote}`;
   let sub: Settings;
   try {
     sub = settingsOf(pics.subArchive);
   } catch (e) {
     if (!(e instanceof BrushProblem)) throw e;
-    return none(e.message);
+    return { laid: null, changed, dropped: ['Its dual brush (a second brush the first is painted through): Frameling could not read its settings.'] };
   }
-  let tip: LaidTip['tip'] = 'round';
-  let picture: LaidTip['picture'] = null;
+  // The second brush's tip: a picture in the file, or one of Procreate's own that we draw.
+  const named = (sub.str('bundledShapePath') ?? '').replace(/^.*[/\\]/, '');
   let share = 1;
-  const hardness = 1;
+  let stoodIn = false;
+  let stamp: PixelStamp | null = null;
   if (pics.subShape) {
     try {
+      // A second tip that cannot be read costs only the dual brush.
       const t = shapeTip(pics.subShape, sub.bool('shapeInverted'), budget);
-      if (t.solid) tip = 'square';
-      else {
+      if (!t.solid) {
         share = clamp(t.tip.size / Math.max(t.w, t.h), 0.02, 1);
-        if (!isDisc(t.tip.stamp)) {
-          tip = 'picture';
-          picture = t.tip.stamp;
-        }
+        stamp = t.tip.stamp;
       }
     } catch (e) {
       if (!(e instanceof BrushProblem)) throw e;
-      return none(e.message);
+      return { laid: null, changed, dropped: [`Its dual brush (a second brush the first is painted through): ${e.message}`] };
     }
-  } else changed.push("The second brush's tip is one of Procreate's own built in shapes, which is not in the file, so it came as a plain round one.");
-  // How wide it is against the first brush. Both are drawn from one slider, and the spec has each between its own smallest and biggest
-  // size, which puts Graphite ink's second brush at 0.79 of the first and The Eraser's at 0.58: the strokes then come out 7% and 14%
-  // narrower than Procreate's pictures, where a second tip as big as the first's (the same picture box, so the same size whatever is
-  // drawn in it) comes out the same width and with the same amount of ink. The second brush's own `paintSize` is only where its
-  // slider was left, and is not read.
-  const ratio = share / Math.max(0.02, mainShare);
-  const size = clamp(ratio, LAID_SIZE.min, LAID_SIZE.max);
-  const count = stampCount(sub.num('shapeCount', 0));
-  const spacing = clamp(sub.num('plotSpacing', 0.1) / count / share, LAID_SPACING.min, LAID_SPACING.max);
-  const scatter = clamp(throwOf(sub.num('plotJitter', 0)) / share, 0, 2);
-  const turn = sub.bool('shapeRandomise') ? 1 : clamp(sub.num('shapeScatter', 0), 0, 1);
-  const laid: LaidTip = {
-    tip,
-    ...(tip === 'picture' ? { picture } : {}),
-    size: Math.round(size * 1000) / 1000,
-    hardness,
-    roundness: clamp(sub.num('shapeRoundness', 1), 0.05, 1),
-    spacing: Math.round(spacing * 1000) / 1000,
-    scatter: Math.round(scatter * 1000) / 1000,
-    angleJitter: Math.round(turn * 1000) / 1000,
-    follow: sub.num('shapeRotation', 0) >= 0.5,
-    // Procreate works the first brush's paint out on its own and then blends it with the second brush's stroke, in the mode the file names.
-    ...(mode >= 2 && mode <= 26 && mode !== 3 ? { blend: mode } : {}),
-  };
-  const modeNote = mode >= 2 && mode <= 26 && mode !== 3 ? `The two are combined in ${BLEND_NAMES[mode] ? `${BLEND_NAMES[mode].term} mode` : `blend mode number ${mode}`}, the way Procreate does it: the first brush's paint is worked out on its own, then blended with the second brush's stroke.` : '';
-  // A plain disc or square at least twice as wide as everything the first brush lays across the line lets all of it
-  // through (Graphite ink's is eight times as wide): drawing it would only cost time.
-  if ((tip === 'round' || tip === 'square') && laid.roundness >= 0.9 && ratio >= 2 * (1 + 2 * mainScatter)) {
-    changed.push(`Its dual brush (a second brush the first is painted through) is a plain ${tip === 'square' ? 'square' : 'disc'} ${Math.round(ratio * 100)}% as wide as the first, wider than all of what the first paints, so it lets all of it through and Frameling left it out. That size comparison has not been checked against Procreate.`);
+  } else {
+    const made = standInTip(named, false);
+    if (made) {
+      const tip = tipFrom(made.w, made.h, (x, y, out) => {
+        out[0] = out[1] = out[2] = 0;
+        out[3] = made.paint(x, y);
+      }, false, MAX_SOFT_STAMP);
+      share = clamp(tip.size / Math.max(made.w, made.h), 0.02, 1);
+      stoodIn = true;
+      changed.push(`The dual brush's tip is one of Procreate's own built in shapes ("${named.slice(0, 40)}"), which is not in the file, so ${made.what} of Frameling's own stood in for it.`);
+      stamp = tip.stamp;
+    }
+  }
+  if (!stamp) {
+    changed.push(leftOut('its tip is a plain shape the file does not carry, and its size is only where its own slider was left'));
     return { laid: null, changed, dropped };
   }
-  changed.push(
-    `Its dual brush (a second brush the first is painted through) came as a second ${tip === 'picture' ? 'tip picture' : tip === 'square' ? 'square' : 'round'} tip laid along the line on its own spacing, ${Math.round(laid.size * 100)}% as wide as the first (its tip picture drawn as big as the first's), and the first only paints where it has been.${modeNote ? ` ${modeNote}` : ''}`,
-  );
-  if (ratio !== size) changed.push(`Its dual brush came out ${Math.round(ratio * 100)}% as wide as the first, more than Frameling goes, so it came at ${Math.round(size * 100)}%.`);
+  // How wide one of its dabs is. A second brush with its own picture of a stroke (Dappled Metal's) is measured off that, the way the first's
+  // is. One without (Graphite ink's, The Eraser's) has only size numbers, and read the way the spec has it (both brushes drawn from the same
+  // slider, each between its own smallest and biggest size) they come out narrower than Procreate's pictures show, where a second brush tip
+  // as big as the first's (the same picture box, so the same size whatever is drawn in it) ends up the same width and the same amount of ink.
+  // The second brush's own `paintSize` is only where its slider was left and is not read.
+  const jitter = sub.num('plotJitter', 0);
+  const throwBy = throwOf(jitter) / share;
+  const thrown = throwBy > 0.1;
+  let measured: { wide: number; toPreview: number } | null = null;
+  if (pics.subThumb) {
+    try {
+      const ran: { length: number; width?: number; height?: number } = { length: 0 };
+      const wide = strokeWidth(pics.subThumb, budget, thrown, false, ran);
+      if (wide !== null) measured = { wide, toPreview: ran.width && ran.height && ran.width / ran.height > 3 ? previewScale(ran.width) : 1 };
+    } catch (e) {
+      if (!(e instanceof BrushProblem)) throw e;
+    }
+  }
+  let shareOfFirst: number;
+  if (measured) {
+    const subSize = (measured.wide * measured.toPreview) / (1 + (thrown ? 1.5 * throwBy : 0));
+    shareOfFirst = clamp((LAID_EACH_BIGGER * subSize) / Math.max(1, mainSize), LAID_SIZE.min, LAID_SIZE.max);
+  } else shareOfFirst = clamp(share / Math.max(0.02, mainShare), LAID_SIZE.min, LAID_SIZE.max);
+  const count = stampCount(sub.num('shapeCount', 0));
+  const spacing = clamp(sub.num('plotSpacing', 0.1) / count / share, LAID_SPACING.min, LAID_SPACING.max);
+  const turn = sub.bool('shapeRandomise') ? 1 : clamp(sub.num('shapeScatter', 0), 0, 1);
+  const laid: LaidTip = {
+    tip: 'picture',
+    picture: stamp,
+    size: shareOfFirst,
+    hardness: 1,
+    roundness: 1,
+    spacing,
+    scatter: stoodIn ? 1 : clamp(throwOf(jitter) / share, 0, 2),
+    angleJitter: turn,
+    follow: false,
+    each: stoodIn,
+  };
+  // Procreate works the first brush's paint out on its own and then blends it with the second brush's stroke, in the mode the file names.
+  if (mode >= 2 && mode <= 26 && mode !== 3) laid.blend = mode;
+  const how = measured
+    ? "measured off the second brush's own picture of a stroke in the file"
+    : "its tip picture drawn as big as the first's, which is as wide as Procreate's own pictures show a second brush that has no stroke picture of its own";
+  const blendNote =
+    mode >= 2 && mode <= 26 && mode !== 3
+      ? BLEND_NAMES[mode]
+        ? ` The two are combined in ${BLEND_NAMES[mode].term} mode, the way Procreate does it: the first brush's paint is worked out on its own, then blended with the second brush's stroke.`
+        : ` The two are combined with Procreate's blend number ${mode}.`
+      : '';
+  changed.push(`Its dual brush (a second brush the first is painted through) came across: the line is laid only where the second brush's own stroke goes, as ${pct(shareOfFirst)} of the first's width, ${how}.${blendNote}`);
   return { laid, changed, dropped };
 }
 
@@ -1140,7 +1290,12 @@ function readSub(zip: Zip, find: (n: string) => ZipItem | undefined): Partial<Pi
   try {
     const arch = find('Sub01/Brush.archive');
     const shape = find('Sub01/Shape.png');
-    return { subArchive: arch ? zip.read(arch, MAX_ARCHIVE_BYTES) : null, subShape: shape ? zip.read(shape, MAX_PICTURE_BYTES) : null };
+    const thumb = find('Sub01/QuickLook/Thumbnail.png');
+    return {
+      subArchive: arch ? zip.read(arch, MAX_ARCHIVE_BYTES) : null,
+      subShape: shape ? zip.read(shape, MAX_PICTURE_BYTES) : null,
+      subThumb: thumb ? zip.read(thumb, MAX_PICTURE_BYTES) : null,
+    };
   } catch (e) {
     if (!(e instanceof BrushProblem) || /far more than/.test(e.message)) throw e;
     return { subProblem: e.message };

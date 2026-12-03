@@ -149,6 +149,10 @@ export class DabStroke {
   private readonly laidPath: DabPath | null;
   private readonly laidBrush: DabBrush | null;
   private readonly laidShare: number;
+  // A second brush laid afresh through each dab (`LaidTip.each`): its tip, scatter and how much it turns, and the tip placed for the dab being stamped.
+  private readonly each: { brush: DabBrush; share: number; scatter: number; turn: number } | null;
+  private eachNow: { sm: Sampler; ox: number; oy: number } | null = null;
+  private readonly eachRng: () => number;
   private readonly maskTiles: (Float32Array | undefined)[] | null;
   /**
    * How the second stroke combines with the paint (`LaidTip.blend`). Anything but the plain cap (1) puts a second half in each of the
@@ -199,9 +203,9 @@ export class DabStroke {
     this.h = surface.height;
     this.across = Math.ceil(this.w / TS);
     this.tiles = new Array(this.across * Math.ceil(this.h / TS));
-    this.maskTiles = p.brush.dual?.laid ? new Array(this.tiles.length) : null;
+    this.maskTiles = p.brush.dual?.laid && !p.brush.dual.laid.each ? new Array(this.tiles.length) : null;
     this.dualBlend = p.brush.dual?.laid?.blend ?? 1;
-    this.tileLen = this.dualBlend !== 1 ? 2 * TS * TS : TS * TS;
+    this.tileLen = this.dualBlend !== 1 && !p.brush.dual?.laid?.each ? 2 * TS * TS : TS * TS;
     this.crisp = p.edge === 'crisp';
     this.mixTiles = p.brush.wet > 0 && !p.pick && !(p.brush.tip === 'picture' && p.brush.picture?.keep) ? new Array(this.tiles.length) : null;
     this.blend = p.brush.blend;
@@ -226,9 +230,13 @@ export class DabStroke {
     const d = p.brush.dual;
     this.dual = d && !d.laid ? dualTile(d) : null;
     const l = d?.laid;
-    this.laidBrush = l ? cleanDab({ tip: l.tip, picture: l.picture ?? null, size: 1, hardness: l.hardness, roundness: l.roundness, spacing: l.spacing, scatter: l.scatter, angleJitter: l.angleJitter, follow: l.follow, aliased: false, dynamics: [], taper: null }) : null;
+    const laidAll = l ? cleanDab({ tip: l.tip, picture: l.picture ?? null, size: 1, hardness: l.hardness, roundness: l.roundness, spacing: l.spacing, scatter: l.scatter, angleJitter: l.angleJitter, follow: l.follow, aliased: false, dynamics: [], taper: null }) : null;
+    this.each = l?.each && laidAll ? { brush: laidAll, share: l.size, scatter: l.scatter, turn: l.angleJitter } : null;
+    // A second brush laid through each dab has no stroke-wide mask.
+    this.laidBrush = this.each ? null : laidAll;
     this.laidShare = l ? l.size : 0;
     this.laidPath = this.laidBrush ? new DabPath(this.laidBrush, makeRng((p.seed ?? 1) + 313)) : null;
+    this.eachRng = makeRng((p.seed ?? 1) + 557);
     const start = makeRng((p.seed ?? 1) + 77);
     this.dualOx = (start() * TILE) | 0;
     this.dualOy = (start() * TILE) | 0;
@@ -365,6 +373,7 @@ export class DabStroke {
     const circle = this.p.brush.tip === 'round' && this.p.brush.roundness === 1;
     const r2 = reach * reach;
     const dual = this.dual;
+    const each = this.eachNow;
     const grain = this.grainTile;
     const gs = this.grainScale;
     const gside = this.grainSide;
@@ -415,6 +424,11 @@ export class DabStroke {
         const c = sm.cov(x + 0.5 - d.x, dy);
         if (c <= 0) continue;
         let add = c * d.flow;
+        if (each !== null) {
+          const m = each.sm.cov(x + 0.5 - d.x - each.ox, dy - each.oy);
+          if (m <= 0) continue;
+          add *= m;
+        }
         let ceiling = dabCap;
         if (grain !== null) {
           let height: number;
@@ -706,6 +720,17 @@ export class DabStroke {
         this.gOy = (this.look() * span) | 0;
       }
       const sm = samplerFor(brush, d.size, d.angle, this.crisp);
+      const e = this.each;
+      if (e) {
+        // The second brush's tip lands somewhere new for each dab, turned any way, and speckles only that dab.
+        const px = Math.min(LAID_MAX_PIXELS, Math.max(0.5, d.size * e.share));
+        // It lands anywhere that still keeps the dab inside it (`scatter` is how much of that margin it may use).
+        const margin = Math.max(0, (px - d.size) / 2);
+        const a = this.eachRng() * Math.PI * 2;
+        const r = Math.min(e.scatter, 1) * margin * Math.sqrt(this.eachRng());
+        const turn = (this.eachRng() * 2 - 1) * Math.PI * e.turn;
+        this.eachNow = { sm: samplerFor(e.brush, px, turn, false), ox: Math.cos(a) * r, oy: Math.sin(a) * r };
+      }
       // An aliased brush puts its middle on the pixel grid, so its shape is the same wherever it lands. Snap first and
       // mirror after, so the images are snapped too (the mirror lines sit on whole or half pixels).
       const at = brush.aliased ? { ...d, x: snapAxis(d.x, sm.acrossX), y: snapAxis(d.y, sm.acrossY) } : d;

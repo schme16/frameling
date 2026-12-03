@@ -62,11 +62,14 @@ export function softPicture(w: number, h: number, paint: (x: number, y: number) 
   return { w, h, colours, cells, keep: false, soft: true };
 }
 
+/** How many cells across Frameling's own stamp pictures are: enough to stay crisp when a brush is drawn big (they were 32). */
+export const STAMP_SIDE = 128;
+
 /**
  * A vector stamp (a leaf, a paw, a dash) as a soft picture tip: the same outlines the vector brush draws, one unit across
  * and centred, laid on a square of `side` cells and sampled four by four a cell, so the pixel brush stamps the same shape.
  */
-export function stampPicture(shape: string, side = 32, custom: number[][] = []): PixelStamp {
+export function stampPicture(shape: string, side = STAMP_SIDE, custom: number[][] = []): PixelStamp {
   const rings = stampRings(shape, custom);
   const inside = (x: number, y: number): boolean => {
     let n = 0;

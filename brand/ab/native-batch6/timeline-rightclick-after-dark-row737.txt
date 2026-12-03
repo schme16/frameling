@@ -1,0 +1,1 @@
+Timeline right-click, after (dark), a folder row (Head): only the folder's menu opens.

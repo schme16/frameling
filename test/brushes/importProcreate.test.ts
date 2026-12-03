@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { parseBplist, parsePlist, parsePlistXml, PLIST_LIMITS, PlistDate, Uid, unarchive, type PlistValue } from '../../src/brushes/import/bplist';
 import { readBrushFile, sniff } from '../../src/brushes/import';
 import { applyLoadRules, isBlankBuiltIn } from '../../src/brushes/import/loadRules';
-import { blendNumber, Budget, brushFromArchive, PIXELS_PER_SIZE, stampCount, WIDE_FACTOR } from '../../src/brushes/import/procreate';
+import { blendNumber, Budget, brushFromArchive, PIXELS_PER_SIZE, rowPeriod, stampCount, WIDE_FACTOR } from '../../src/brushes/import/procreate';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
 import { encodePng } from '../../src/io/png';
 
@@ -867,16 +867,17 @@ describe('settings, built to the layout', () => {
       const b = one(brush(main, sub({ paintSize: 0.2, maxSize: 1, plotSpacing: 0.25, plotJitter: 0.5, shapeScatter: 0.3 })));
       const l = b.dab.dual?.laid;
       expect(l).toBeDefined();
-      // A plain disc tip is a round tip; its picture drawn as big as the first's whatever the second brush's own paintSize says;
+      // Its tip is a picture (a disc's too); its picture drawn as big as the first's whatever the second brush's own paintSize says;
       // spacing counted in what shows of the tip (a disc fills 70% of its picture).
-      expect(l?.tip).toBe('round');
+      expect(l?.tip).toBe('picture');
+      expect(l?.each).toBeUndefined();
       expect(l?.size).toBeCloseTo(1, 1);
       expect(l?.spacing).toBeGreaterThan(0.3);
       expect(l?.spacing).toBeLessThan(0.45);
       expect(l?.scatter).toBeGreaterThan(0);
       expect(l?.angleJitter).toBeCloseTo(0.3, 2);
       const said = b.changed.join(' | ');
-      expect(said).toMatch(/dual brush \(a second brush the first is painted through\) came as a second round tip/);
+      expect(said).toMatch(/dual brush \(a second brush the first is painted through\) came across: the line is laid only where the second brush's own stroke goes/);
       expect(said).toMatch(/as big as the first's/);
       expect(b.dropped.join(' ')).not.toMatch(/dual/);
     });
@@ -927,6 +928,43 @@ describe('settings, built to the layout', () => {
         expect(b.dab.dual?.laid).not.toHaveProperty('blend');
         expect(b.changed.join(' ')).not.toMatch(/combined in/);
       }
+    });
+
+    it('a second brush with one of Procreate\'s own splatter tips is drawn, and laid afresh through each dab', () => {
+      const b = one(brush(main, sub({ paintSize: 0.2, maxSize: 1, bundledShapePath: 'Brush-Preset-Gouache-Splatter.jpg' }, null)));
+      const l = b.dab.dual?.laid;
+      expect(l?.tip).toBe('picture');
+      expect(l?.each).toBe(true);
+      expect(l?.scatter).toBe(1);
+      expect(b.changed.join(' ')).toMatch(/dual brush's tip is one of Procreate's own built in shapes \("Brush-Preset-Gouache-Splatter.jpg"\)/);
+    });
+
+    it('a second brush with a built in tip that is not drawn is left out, with a note', () => {
+      const b = one(brush(main, sub({ paintSize: 0.2, maxSize: 1, bundledShapePath: 'Brush-Preset-Nothing-Like-It.jpg' }, null)));
+      expect(b.dab.dual).toBeNull();
+      expect(b.changed.join(' ')).toMatch(/dual brush \(a second brush the first is painted through\) was left out: its tip is a plain shape the file does not carry/);
+    });
+
+    it('a second brush that has its own picture of a stroke is measured off that, as a share of the first\'s width', () => {
+      // A 1060 wide picture of a stroke 20 pixels across, the first brush at 40: 2.7 times 20 over 40.
+      const thumb = strokePng(1060, 324, 20);
+      const b = one(brush({ ...main, paintSize: 0.4 }, { ...sub({ paintSize: 0.2, maxSize: 1 }, plusPng(64)), 'Sub01/QuickLook/Thumbnail.png': thumb }));
+      const l = b.dab.dual?.laid;
+      expect(l).toBeDefined();
+      expect(b.changed.join(' ')).toMatch(/measured off the second brush's own picture of a stroke in the file/);
+      expect(l!.size).toBeGreaterThan(0.05);
+    });
+
+    it('under a speckled second brush the opacity controls are left out, and a faint paper is a ripple', () => {
+      const thumb = strokePng(1060, 324, 20);
+      const faint = new Uint8ClampedArray(64 * 64 * 4);
+      for (let i = 0; i < 64 * 64; i++) faint.set([128 + (i % 7), 128 + (i % 5), 128, 255], i * 4);
+      const files = { ...sub({ paintSize: 0.2, maxSize: 1 }, plusPng(64)), 'Sub01/QuickLook/Thumbnail.png': thumb, 'Grain.png': encodePng({ width: 64, height: 64, pixels: faint }) };
+      const b = one(brush({ ...main, dynamicsPressureOpacity: 0.8, grainDepth: 1 }, files));
+      expect(b.dropped.join(' ')).toMatch(/pressure control of opacity: under a speckled second brush/);
+      expect(b.dab.dynamics.some((r) => r.to === 'opacity')).toBe(false);
+      expect(b.dab.grain).toBeNull();
+      expect(b.changed.join(' ')).toMatch(/paper picture is a faint ripple under a speckled second brush/);
     });
 
     it('a second brush that is not readable costs only the dual brush', () => {
@@ -1361,19 +1399,33 @@ describe("size from Procreate's own picture of the stroke", () => {
     expect(wide(1, 0.2) / wide(0, 0.2)).toBeCloseTo(1.5, 2);
   });
 
-  it('a stamp drawn far bigger than a brush can be keeps only its middle, at the biggest size', () => {
-    // maxSize 16 at a preview of 1 is 4096 pixels across: the brush takes the middle of the tip at 2000, as Procreate's picture of it shows.
-    // A white bar on black: not a plain disc, so it stays a picture.
-    const px = new Uint8ClampedArray(64 * 64 * 4);
-    for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) px.set(y > 20 && y < 44 ? [255, 255, 255, 255] : [0, 0, 0, 255], (y * 64 + x) * 4);
-    const bar = { 'Shape.png': encodePng({ width: 64, height: 64, pixels: px }) };
-    const b = one(brush({ stamp: true, maxSize: 16, minSize: 0, previewSize: 1, plotSpacing: 0.7, plotSpacingVersion: 1 }, bar));
+  it('a pattern tip drawn far bigger than a brush can be keeps only its middle, at the biggest size', () => {
+    // A tip with marks 20 pixels apart across 400, in Procreate's picture of the stroke (1060 across, filled top to bottom) marks 160 apart:
+    // 8 times as big, 3200 pixels: the brush takes the middle of the tip at 2000, as Procreate's picture of it shows.
+    const tip = new Uint8ClampedArray(400 * 400 * 4);
+    for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) tip.set(x % 20 < 6 && y % 20 < 6 ? [255, 255, 255, 255] : [0, 0, 0, 255], (y * 400 + x) * 4);
+    const thumb = new Uint8ClampedArray(1060 * 324 * 4);
+    for (let y = 0; y < 324; y++) for (let x = 0; x < 1060; x++) thumb.set([0, 0, 0, x % 160 < 60 ? 255 : 0], (y * 1060 + x) * 4);
+    const files = { 'Shape.png': encodePng({ width: 400, height: 400, pixels: tip }), 'QuickLook/Thumbnail.png': encodePng({ width: 1060, height: 324, pixels: thumb }) };
+    const b = one(brush({ paintSize: 0.5, maxSize: 1, plotSpacing: 0.7 }, files));
     expect(b.dab.size).toBe(2000);
     expect(b.changed.join(' ')).toMatch(/as big as the page/);
-    // A stamp that fits is left whole.
-    const small = one(brush({ stamp: true, maxSize: 1, minSize: 0, previewSize: 0.5, plotSpacing: 0.7, plotSpacingVersion: 1 }, bar));
-    expect(small.dab.size).toBeLessThan(300);
-    expect(small.changed.join(' ')).not.toMatch(/as big as the page/);
+    expect(b.changed.join(' ')).toMatch(/with only the middle \d+% of the tip/);
+    // Its spacing is counted in the part of the tip that shows.
+    expect(b.dab.spacing).toBeGreaterThan(0.7);
+    // Without Procreate's picture to measure by, a pattern is not sized at all.
+    const plain = one(brush({ paintSize: 0.5, maxSize: 1, plotSpacing: 0.7 }, { 'Shape.png': files['Shape.png'] }));
+    expect(plain.dab.size).toBeLessThan(300);
+    expect(plain.changed.join(' ')).not.toMatch(/as big as the page/);
+  });
+
+  it('the repeat in a row of dots is found, and a flat row has none', () => {
+    const w = 200;
+    const h = 10;
+    const a = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) a[y * w + x] = x % 12 < 4 ? 1 : 0;
+    expect(rowPeriod(a, w, 0, w, 0, h, 3, 100)).toBe(12);
+    expect(rowPeriod(new Float32Array(w * h).fill(0.5), w, 0, w, 0, h, 3, 100)).toBeNull();
   });
 
   it('a 327 wide picture shows the brush 3.24 times smaller, so its size is taken to a 1060 wide picture', () => {
@@ -1384,9 +1436,13 @@ describe("size from Procreate's own picture of the stroke", () => {
 
   it('falls back to paintSize when there is no picture, or when the picture cannot say', () => {
     expect(one(brush({ paintSize: 0.5 })).dab.size).toBeCloseTo(0.5 * PIXELS_PER_SIZE * 0.7, -1);
-    // A stroke that fills the picture top to bottom was drawn bigger than the picture.
-    const full = one(brush({ paintSize: 0.5 }, { 'QuickLook/Thumbnail.png': strokePng(400, 120, 200) }));
-    expect(full.dab.size).toBeCloseTo(0.5 * PIXELS_PER_SIZE * 0.7, -1);
+  });
+
+  it('a stroke that fills the picture top to bottom is at least as big as the picture, and says so', () => {
+    // It was drawn bigger than the picture, so the picture's height is the least it can be (a 400 wide picture counted up to 1060).
+    const full = one(brush({ paintSize: 0.1 }, { 'QuickLook/Thumbnail.png': strokePng(1060, 100, 200) }));
+    expect(full.dab.size).toBe(100);
+    expect(full.changed.join(' ')).toMatch(/fills Procreate's own picture from top to bottom, so the brush is at least as big as the picture, which is 100 pixels/);
     expect(full.changed.join(' ')).not.toMatch(/measured off/);
   });
 

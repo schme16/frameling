@@ -1,0 +1,1 @@
+paw-prints (light): left is before (a 32 across picture), right is after (128 across). Top row at the brush's own size, bottom row five times bigger (about 120 pixels); the same steps in the native app. Where the brush scatters or jitters, the marks fall differently each time, so compare their shape, not their places.

@@ -243,6 +243,47 @@ function bristles(seed: number, what: string, width: number, bare: number, fray:
   };
 }
 
+/**
+ * A splatter: a round of small hard blots, big and close in the middle and finer and further apart toward the rim, as Gouache-Splatter and
+ * Artery Splatters stamp. Procreate's own picture of a stroke made with it is a cloud of specks a few pixels across, dense at the middle.
+ */
+function splatter(): StandInTip {
+  const S = 256;
+  const CELL = 16;
+  const half = S / 2;
+  return {
+    w: S,
+    h: S,
+    what: 'a round of small blots, thick in the middle and thinning toward the rim',
+    paint: (x, y) => {
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const cx = Math.floor(px / CELL);
+      const cy = Math.floor(py / CELL);
+      let best = 0;
+      for (let j = -1; j <= 1; j++)
+        for (let i = -1; i <= 1; i++) {
+          const gx = cx + i;
+          const gy = cy + j;
+          // Where this cell's blot sits and how big it is.
+          const bx = (gx + 0.15 + 0.7 * hash(gx, gy, 101)) * CELL;
+          const by = (gy + 0.15 + 0.7 * hash(gx, gy, 102)) * CELL;
+          const d = Math.hypot((bx - half) / half, (by - half) / half);
+          // Thinner toward the rim: a blot is kept with the chance of (1 - d^2), and is smaller the further out it is.
+          if (d >= 0.97 || hash(gx, gy, 103) > 0.95 - 0.5 * d * d) continue;
+          const r = (1.4 + 2.6 * hash(gx, gy, 104)) * (1 - 0.4 * d);
+          // Some blots are faint, as the specks in Procreate's pictures are.
+          const weight = 0.6 + 0.4 * hash(gx, gy, 106);
+          const dist = Math.hypot(px - bx, py - by);
+          // A blot with a ragged rim, a pixel soft.
+          const rim = r * (0.85 + 0.3 * noise(px, py, 2, 105));
+          best = Math.max(best, clamp01(rim + 0.5 - dist) * weight);
+        }
+      return Math.round(255 * best);
+    },
+  };
+}
+
 const MADE: Record<string, StandInTip> = {};
 const make = (key: string, f: () => StandInTip): StandInTip => (MADE[key] ??= f());
 
@@ -250,6 +291,7 @@ const make = (key: string, f: () => StandInTip): StandInTip => (MADE[key] ??= f(
 export function standInTip(name: string, onSoftPaper = false): StandInTip | null {
   // The same Blotch is under a soft paper's brush and under the inking pens: soft and frayed in one, a rough clean line in the other.
   if (/blotch/i.test(name)) return onSoftPaper ? make('blotch', blotch) : make('rough', roughRound);
+  if (/splatter/i.test(name)) return make('splatter', splatter);
   if (/brick/i.test(name)) return make('brick', brick);
   if (/ink-?2/i.test(name)) return make('ink2', ink2);
   // Mess: finer hairs in a rounder fan, a good many left out, so Circle Paint Brush and Gouache Wet read as a dragged tuft.

@@ -1,0 +1,1 @@
+Timeline right-click, before (dark), a folder row (Head): the dock's own Timeline menu opens on top of the folder's menu.

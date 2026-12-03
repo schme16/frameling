@@ -2,7 +2,7 @@
 // brush that draws the width its vector brother draws at every pen pressure, and stamps taken from the vector outlines.
 import { describe, expect, it } from 'vitest';
 import { PIXEL_STARTERS, STARTERS } from '../../src/brushes/model';
-import { stampPicture } from '../../src/brushes/pixelStarters';
+import { STAMP_SIDE, stampPicture } from '../../src/brushes/pixelStarters';
 import { routeFor } from '../../src/dab/dynamics';
 import { BRUSH_PAIRS } from './parityGaps';
 
@@ -51,20 +51,21 @@ describe('brushes that pair across the two sides', () => {
 });
 
 describe('a stamp as a picture tip', () => {
-  it('is the vector outline on a 32 by 32 square, soft, and the same every time', () => {
+  it('is the vector outline on a 128 by 128 square, soft, and the same every time', () => {
     const a = stampPicture('leaf');
     const b = stampPicture('leaf');
     expect(a).toEqual(b);
-    expect([a.w, a.h, a.soft]).toEqual([32, 32, true]);
+    expect([a.w, a.h, a.soft]).toEqual([STAMP_SIDE, STAMP_SIDE, true]);
+    expect(STAMP_SIDE).toBe(128);
     const painted = a.cells.filter((c) => c > 0).length;
-    expect(painted).toBeGreaterThan(40);
-    expect(painted).toBeLessThan(32 * 32 * 0.8);
+    expect(painted).toBeGreaterThan(40 * 16);
+    expect(painted).toBeLessThan(STAMP_SIDE * STAMP_SIDE * 0.8);
   });
   it('keeps a dash thin and a paw in five pieces', () => {
     const dash = stampPicture('dash');
     const rows = new Set<number>();
-    dash.cells.forEach((c, i) => c > 0 && rows.add(Math.floor(i / 32)));
-    expect(rows.size).toBeLessThan(16);
-    expect(stampPicture('paw').cells.filter((c) => c > 0).length).toBeGreaterThan(20);
+    dash.cells.forEach((c, i) => c > 0 && rows.add(Math.floor(i / STAMP_SIDE)));
+    expect(rows.size).toBeLessThan(STAMP_SIDE / 2);
+    expect(stampPicture('paw').cells.filter((c) => c > 0).length).toBeGreaterThan(20 * 16);
   });
 });

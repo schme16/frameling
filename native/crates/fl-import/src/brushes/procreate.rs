@@ -451,7 +451,9 @@ fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ra
         return Ok(None);
     }
     *ran = runs.len();
-    *picture_w = w;
+    // Only a picture shaped like the preview canvas is counted up to its width: the 2015 files carry a 440 by 276 one that was drawn some other
+    // way, and scaled up Sequins and Plain Stitch came out two and a half times as big as Procreate's own picture of them.
+    *picture_w = if w as f64 / h as f64 > 3.0 { w } else { PREVIEW_WIDTH as usize };
     runs.sort_unstable();
     // A long thin tip that turns along the line is cut on the slant by most columns, which reads it thicker than it is: there the middle column is the fair one.
     let wide = runs[(runs.len() as f64 * if slanted { 0.5 } else { 0.9 }).floor() as usize];
@@ -1464,12 +1466,17 @@ fn laid_from_sub(main: &Settings, pics: &Pictures, main_size: f64, main_share: f
     let mut share = 1f64;
     let mut stood_in = false;
     let stamp: Option<PixelStamp> = if let Some(png) = &pics.sub_shape {
-        match shape_tip(png, sub.bool("shapeInverted"), budget)? {
-            Shaped::Tip { w, h, tip, .. } => {
+        // A second tip that cannot be read costs only the dual brush.
+        match shape_tip(png, sub.bool("shapeInverted"), budget) {
+            Ok(Shaped::Tip { w, h, tip, .. }) => {
                 share = clamp(tip.size / w.max(h) as f64, 0.02, 1.0);
                 Some(tip.stamp)
             }
-            Shaped::Solid => None,
+            Ok(Shaped::Solid) => None,
+            Err(e) => {
+                dropped.push(format!("Its dual brush (a second brush the first is painted through): {}", e.0));
+                return Ok(Sub { laid: None, changed, dropped });
+            }
         }
     } else if let Some(made) = stand_in_tip(&named, false) {
         let mut read = |x: usize, y: usize, out: &mut [f64; 4]| *out = [0.0, 0.0, 0.0, (made.paint)(x, y)];

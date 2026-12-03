@@ -619,6 +619,10 @@ impl TimelinePanel {
         // The layer column: releases, drags, right-clicks, F2.
         let side_geo = layer_ui::Geo { origin: pos2(body.left(), oy), side_w, view: side_rows };
         self.side_pre(&ctx, store, side_geo, hover);
+        // A row's own menu is open under this right-click: the dock's panel menu stays shut.
+        if (self.side.menu_open() || self.ge_menu_open()) && ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Secondary)) {
+            crate::app::dock::ui::claim_right_click(&ctx);
+        }
 
         // ---- the picture
         let cache = self.cache.as_ref().unwrap();

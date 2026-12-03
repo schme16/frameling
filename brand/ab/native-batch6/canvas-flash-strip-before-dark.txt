@@ -1,0 +1,1 @@
+Canvas flash, before (dark): twelve frames in a row from the clip, one every 1/30 s. The strokes come and go because the animation was playing: pressing Enter to pick a brush in the brush list also told the canvas to play, and the drawing only has strokes on frame 1.
