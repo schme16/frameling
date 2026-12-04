@@ -803,6 +803,7 @@ impl<S: Surface> DabStroke<S> {
             }
         }
         let grit = self.p.brush.gritty();
+        let gp = self.p.brush.fade_power();
         let mut again: Vec<Dab> = Vec::new();
         for d in &dabs {
             if d.at < runs[k].start {
@@ -815,7 +816,7 @@ impl<S: Surface> DabStroke<S> {
                 let mut e = *d;
                 e.size = (d.size * fs).max(0.5);
                 if grit {
-                    e.flow = d.flow * fc;
+                    e.flow = d.flow * if gp == 1.0 { fc } else { libm::pow(fc, gp) };
                 } else {
                     e.cap = Some(d.cap.unwrap_or(1.0) * fc);
                 }

@@ -295,7 +295,8 @@ impl DabPath {
                 let (ks, kc) = taper_at(&t, self.travelled, t.start * self.b.size, t.start_opacity.unwrap_or(t.opacity));
                 size = (size * ks).max(0.5);
                 if self.b.gritty() {
-                    flow *= kc;
+                    let fp = self.b.fade_power();
+                    flow *= if fp == 1.0 { kc } else { libm::pow(kc, fp) };
                 } else {
                     cap = kc;
                 }

@@ -236,11 +236,22 @@ impl DabBrush {
         self.tip == TipShape::Picture && self.picture.as_ref().is_some_and(|p| p.keep)
     }
 
-    /// True when the brush's paper stops paint that cannot reach a pit, so faint paint is specks on the peaks.
+    /// True when the grain rides along with each dab, or the brush's paper stops paint that cannot reach a pit, so faint paint is specks
+    /// on the peaks: a taper's fade thins the flow there.
     pub fn gritty(&self) -> bool {
-        self.grain.as_ref().is_some_and(|g| g.depth > 0.0 && !g.thin)
+        self.grain.as_ref().is_some_and(|g| g.depth > 0.0 && (!g.thin || g.moving))
+    }
+
+    /// How hard a taper's fade thins the flow (`MOVING_FADE_POWER` when the grain rides along with each dab, else 1).
+    pub fn fade_power(&self) -> f64 {
+        if self.grain.as_ref().is_some_and(|g| g.moving) { MOVING_FADE_POWER } else { 1.0 }
     }
 }
+
+/// How much faster a taper's fade thins the flow when the grain rides along with each dab. Every dab then carries the same grain,
+/// so a hundred of them over a spot fill it in solid unless each lays far less paint: to the fourth power, Messy Flat Oil's ends
+/// come apart in streaks along its bristles, as in Procreate's picture, where the plain fade left them solid.
+pub const MOVING_FADE_POWER: f64 = 4.0;
 
 /// A brush read from saved or shared data (`cleanDab`).
 pub fn clean_dab(raw: Option<&Value>, base: &DabBrush) -> DabBrush {

@@ -3,7 +3,7 @@
 // draws exactly as before, the widths at the start, middle and end, and that taking the tail back leaves the pixels
 // under it as they were.
 import { describe, expect, it } from 'vitest';
-import { cleanDab, cleanTaper, DEFAULT_DAB, sameDab, sameTaper, taperAt, type DabBrush, type Taper } from '../../src/dab/maths';
+import { cleanDab, cleanTaper, DEFAULT_DAB, gritty, MOVING_FADE_POWER, sameDab, sameTaper, taperAt, type DabBrush, type Taper } from '../../src/dab/maths';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
 
 const W = 400;
@@ -192,5 +192,30 @@ describe('taper: the line', () => {
   it('a sharp pixel line is left as it was drawn', () => {
     const sharp = draw({ aliased: true, taper: { ...taper, start: 0 } });
     expect(width(sharp, 354)).toBeGreaterThanOrEqual(17);
+  });
+});
+
+describe('a taper under a grain that rides along with each dab (tips 4)', () => {
+  const brush = (moving: boolean): DabBrush => cleanDab({ ...DEFAULT_DAB, size: 20, spacing: 0.02, grain: { paper: 'laid', depth: 0.5, scale: 1, moving, thin: true }, taper: { start: 3, end: 3, size: 0, opacity: 1, fade: 2.5 } });
+  it('fades by thinning the flow, harder than a paper that stays put', () => {
+    expect(gritty(brush(true))).toBe(true);
+    expect(gritty(brush(false))).toBe(false);
+    expect(MOVING_FADE_POWER).toBe(4);
+  });
+  it('comes apart toward its ends instead of filling in solid', () => {
+    const ink = (moving: boolean): number => {
+      const W = 200, H = 60, px = new Uint8ClampedArray(W * H * 4);
+      const s = new DabStroke(bufferSurface(px, W, H), { brush: brush(moving), color: [0, 0, 0, 255], edge: 'smooth', seed: 1 });
+      for (let i = 0; i <= 60; i++) s.moveTo({ x: 20 + (160 * i) / 60, y: 30 }, 20, 1, { pressure: 1, speed: 0.2 });
+      s.finish();
+      // the paint in the first 30 pixels, where the start taper is, against as much of the middle
+      const at = (x0: number): number => {
+        let sum = 0;
+        for (let y = 0; y < H; y++) for (let x = x0; x < x0 + 30; x++) sum += px[(y * W + x) * 4 + 3];
+        return sum;
+      };
+      return at(15) / at(85);
+    };
+    expect(ink(true)).toBeLessThan(ink(false));
   });
 });

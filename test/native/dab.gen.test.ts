@@ -235,6 +235,8 @@ function cases(): Spec[] {
   out.push({ id: 'taper-both-ends', brush: B({ size: 14, aliased: false, spacing: 0.05, taper: { start: 3, end: 6, size: 1, opacity: 0.4 } }), stroke: 'wave' });
   out.push({ id: 'taper-start-only', brush: B({ size: 14, aliased: false, spacing: 0.05, taper: { start: 5, end: 0, size: 0.8, opacity: 0, startOpacity: 0.5 } }), stroke: 'wave' });
   out.push({ id: 'taper-gritty-grain', brush: B({ size: 20, aliased: false, spacing: 0.06, flow: 0.6, grain: { paper: 'rough', depth: 0.8, scale: 1, moving: false }, taper: { start: 2, end: 5, size: 1, opacity: 0.6 } }), stroke: 'wave' });
+  // A grain that rides along with each dab: the taper's fade thins the flow to the fourth power (Messy Flat Oil's streaky ends).
+  out.push({ id: 'taper-moving-grain', brush: B({ size: 20, aliased: false, spacing: 0.02, flow: 1, grain: { paper: 'laid', depth: 0.5, scale: 1, moving: true, thin: true }, taper: { start: 3, end: 3, size: 0, opacity: 1, fade: 2.5 } }), stroke: 'wave' });
   out.push({ id: 'taper-short-flick', brush: B({ size: 12, aliased: false, spacing: 0.1, taper: { start: 4, end: 8, size: 1, opacity: 0 } }), stroke: 'click' });
   out.push({ id: 'taper-dynamics-wet', brush: B({ size: 14, aliased: false, spacing: 0.05, wet: 0.5, taper: { start: 0, end: 5, size: 1, opacity: 0.3 }, dynamics: [r('pressure', 'size', 0.6)] }), stroke: 'scribble', base: true, seed: 2 });
   // Grain: papers, a picture, smooth and scaled, thin, moving, holding back.

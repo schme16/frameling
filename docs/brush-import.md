@@ -917,3 +917,24 @@ The stamp pictures Frameling makes of its own vector stamps (Leaves, Falling lea
 ### Plain Stitch a seventh smaller (4 Dec 2026)
 
 The user said Sequins and Plain Stitch still looked far too large in the native app after the 440 wide fix. Measured against Procreate's own picture, drawn at one pixel to one (the 2015 picture is 440 wide, and the size is the picture's own pixels: Plain Stitch's whole tip is 62.5 px in it, and the size settings in the file allow at most 126 px at 1060 wide, so a stitch counted up to 93 px could not be Procreate's), Sequins already sits on it (a sequin is 59 px across in Procreate's picture, 57 drawn) and the TypeScript and native engines draw it identically. Plain Stitch was the one that was off: the middle column of its picture read 9 px thick where the stitch is 7, because its picture is a scribble and most columns cut a stitch on a steep slant, so it came 39 across and drew stitches 36 px long against Procreate's 30 (half the strongest paint). The quarter-way column, for that 440 wide picture only (the other slanted brushes, Flat Oil and Meadow's stitches, keep the middle one: the quarter-way one moved them by up to 6 times), gives 34, which draws 31 px long against 30. The two readers take the same rule (`SCRIBBLE_RANK`).
+
+### Ends that come apart, and paint that stays paint (4 Dec 2026)
+
+The user's notes on the tips 3 look, checked with an overlay and difference sheet per brush (red where Procreate has more
+ink, blue where ours has more; sheets in the lab's `web/sheets/procreate-tips4/`):
+
+- **A taper that only fades now fades.** A taper of size 0 with an opacity used to be dropped ("Procreate's picture shows
+  none"). The pictures of Messy Flat Oil, Flat Oil and Dirty Old Sponge say otherwise: they start late and come apart toward
+  their ends without thinning. Eleven lab brushes moved closer to Procreate, none further.
+- **Dry Acrylic Wash rides along with the dab.** Messy Flat Oil's stand in paper stayed put under the page, which mottled the
+  middle grey ("too charcoaly, not painty"). Carried by each dab, a hundred dabs over a spot fill it in solid, as Procreate's is.
+- **A grain that rides along thins the flow in a taper fade, to the fourth power** (`MOVING_FADE_POWER`). Every dab carries the
+  same grain, so only far less paint per dab lets the ends break up along the bristles.
+- **Opacity as flow under a plain stand in paper.** A brush that builds up dab by dab (not glazed, no modulated transfer) under a
+  paper Frameling draws by name takes its pen opacity as flow, so a light touch lays less paint in each dab and the ends come
+  apart along the tip's bristles. Triangle and Circle Paint Brush and Dry Brush Flat Paint Round are dark with soft streaky
+  ends now, not a long grey ramp. A soft tip with no paper keeps opacity (Round Sketch Brush is grey at its ends in Procreate).
+
+Still off: Dirty Old Sponge is a long line where Procreate's is a short smeared dab (its tip, Acrylic Dab 6, and its paper are
+built in and not in the file; Charge 6% may be what ends it), Gouache Wet has no wet fringe, and Dry Brush Pen is solid where
+Procreate's is a clumped grey (it is glazed, which Frameling does not model).

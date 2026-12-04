@@ -14,7 +14,7 @@ import type { BlendMode } from '../core/format';
 import { blendPaint } from './blend';
 import { shiftColour, mixRgb, pickUp, type Rgb } from './colour';
 import { touchesColour } from './dynamics';
-import { cleanDab, DabPath, gritty, makeRng, mirrorDabs, samplerFor, snapAxis, taperAt, type Dab, type DabBrush, type Sampler, type Sense } from './maths';
+import { cleanDab, DabPath, gritty, makeRng, MOVING_FADE_POWER, mirrorDabs, samplerFor, snapAxis, taperAt, type Dab, type DabBrush, type Sampler, type Sense } from './maths';
 import { LAID_MAX_PIXELS } from './dualLaid';
 import { blendChannel } from './pblend';
 import { dualAt, dualTile, grainCut, grainIsSmooth, grainTile, placeTilePx, riseCut, tileMips, tileSide, type GrainPlace } from './texture';
@@ -632,6 +632,7 @@ export class DabStroke {
         this.tiles[ti] = kept ? kept.slice() : new Float32Array(this.tileLen);
       }
     const grit = gritty(this.p.brush);
+    const gp = this.p.brush.grain?.moving ? MOVING_FADE_POWER : 1;
     const again: Dab[] = [];
     for (const d of dabs) {
       const at = d.at ?? 0;
@@ -639,7 +640,7 @@ export class DabStroke {
       if (at <= from) again.push(d);
       else {
         const f = taperAt(tp, total - at, len);
-        again.push(grit ? { ...d, size: Math.max(0.5, d.size * f.size), flow: d.flow * f.cap } : { ...d, size: Math.max(0.5, d.size * f.size), cap: (d.cap ?? 1) * f.cap });
+        again.push(grit ? { ...d, size: Math.max(0.5, d.size * f.size), flow: d.flow * (gp === 1 ? f.cap : Math.pow(f.cap, gp)) } : { ...d, size: Math.max(0.5, d.size * f.size), cap: (d.cap ?? 1) * f.cap });
       }
     }
     this.lay(again);
