@@ -419,6 +419,9 @@ fn shape_tip_cropped(png: &[u8], inverted: bool, budget: &mut Budget, crop: f64)
     Ok(Shaped::Tip { w, h, tip: plain, hazy: if halo >= HALO_MIN { Some(hazy) } else { None }, halo })
 }
 
+/// Which column of a 2015 file's scribble picture, from the thinnest, stands for the width of a tip that turns along the line.
+const SCRIBBLE_RANK: f64 = 0.25;
+
 /// How wide one dab is in Procreate's own picture of the stroke, in pixels, or None when the picture cannot say.
 fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ran: &mut usize, picture_w: &mut usize, filled: &mut bool) -> R<Option<f64>> {
     let (w, h, px) = decode_tip_png(png)?;
@@ -465,8 +468,11 @@ fn stroke_width(png: &[u8], budget: &mut Budget, thrown: bool, slanted: bool, ra
     // way, and scaled up Sequins and Plain Stitch came out two and a half times as big as Procreate's own picture of them.
     *picture_w = if w as f64 / h as f64 > 3.0 { w } else { PREVIEW_WIDTH as usize };
     runs.sort_unstable();
-    // A long thin tip that turns along the line is cut on the slant by most columns, which reads it thicker than it is: there the middle column is the fair one.
-    let wide = runs[(runs.len() as f64 * if slanted { 0.5 } else { 0.9 }).floor() as usize];
+    // A long thin tip that turns along the line is cut on the slant by most columns, which reads it thicker than it is: there the middle column is the
+    // fair one. The 2015 files' small picture is a hand scribble that turns every which way, so more of its columns are cut on a steep slant and the
+    // quarter-way one is fair there (the middle one read Plain Stitch 39 across where Procreate's own picture of it holds 34).
+    let slant_rank = if w as f64 / h as f64 > 3.0 { 0.5 } else { SCRIBBLE_RANK };
+    let wide = runs[(runs.len() as f64 * if slanted { slant_rank } else { 0.9 }).floor() as usize];
     // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is, only that it is
     // at least as tall as the picture, so that is what comes back (Flat Paint Hatcher and the stipplers draw far past the edges).
     if wide >= h - 1 || reaching * 5 >= runs.len() {

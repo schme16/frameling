@@ -366,6 +366,9 @@ function shapeTip(png: Uint8Array, inverted: boolean, budget: Budget, crop = 1) 
   return { solid: false as const, w, h, tip: plain, hazy: halo >= HALO_MIN ? hazy : null, halo };
 }
 
+/** Which column of a 2015 file's scribble picture, from the thinnest, stands for the width of a tip that turns along the line. */
+const SCRIBBLE_RANK = 0.25;
+
 /**
  * How wide one dab is in Procreate's own picture of the stroke, in pixels, or null when the picture cannot say.
  *
@@ -376,7 +379,7 @@ function shapeTip(png: Uint8Array, inverted: boolean, budget: Budget, crop = 1) 
  * than the widest, so a blotch on one column cannot decide the whole brush, and the thin tapered ends are left out.
  *
  * Checked against the three brushes whose dabs were measured by hand off their pictures: Sequins comes out 57 where the
- * hand said 57, Seed 219 where the hand said 190, Plain Stitch 27 where the hand said 34.
+ * hand said 57, Seed 219 where the hand said 190, Plain Stitch 34 where the hand said 34.
  */
 function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = false, ran?: { length: number; width?: number; height?: number; filled?: boolean }): number | null {
   const { w, h, px } = decodeTipPng(png);
@@ -419,8 +422,10 @@ function strokeWidth(png: Uint8Array, budget: Budget, thrown = false, slanted = 
   }
   runs.sort((a, b) => a - b);
   // A long thin tip that turns along the line (a stitch, a dash) is cut on the slant by most columns, which reads it
-  // thicker than it is: there the middle column is the fair one, not the ninth of ten.
-  const wide = runs[Math.floor(runs.length * (slanted ? 0.5 : 0.9))];
+  // thicker than it is: there the middle column is the fair one, not the ninth of ten. The 2015 files' small picture is a
+  // hand scribble that turns every which way, so more of its columns are cut on a steep slant and the quarter-way one is
+  // fair there (the middle one read Plain Stitch 39 across where Procreate's own picture of it holds 34).
+  const wide = runs[Math.floor(runs.length * (slanted ? (w / h > 3 ? 0.5 : SCRIBBLE_RANK) : 0.9))];
   // A stroke that fills the picture top to bottom was drawn bigger than the picture: it cannot say how wide the dab is, only that it is
   // at least as tall as the picture, so that is what comes back (Flat Paint Hatcher and the stipplers draw far past the edges).
   if (wide >= h - 1 || reaching * 5 >= runs.length) {
