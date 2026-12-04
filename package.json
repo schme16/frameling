@@ -9,6 +9,7 @@
   "scripts": {
     "test": "cd native && cargo test --workspace",
     "start": "cd native && cargo run --release -p fl-app",
+    "build:mascot": "cd native && cargo run --release -p fl-mascot --",
     "install-local": "node scripts/install-local.mjs",
     "dialogue:page": "node scripts/dialogue/page.mjs",
     "dialogue:apply": "node scripts/dialogue/apply.mjs",
