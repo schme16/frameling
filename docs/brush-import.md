@@ -938,3 +938,47 @@ ink, blue where ours has more; sheets in the lab's `web/sheets/procreate-tips4/`
 Still off: Dirty Old Sponge is a long line where Procreate's is a short smeared dab (its tip, Acrylic Dab 6, and its paper are
 built in and not in the file; Charge 6% may be what ends it), Gouache Wet has no wet fringe, and Dry Brush Pen is solid where
 Procreate's is a clumped grey (it is glazed, which Frameling does not model).
+
+### Dirty Old Sponge and Messy Flat Oil, round two (4 Dec 2026)
+
+The user, after tips 4: "Dirty old sponge is still wildly different, as is the right hand side of the messy flat oil." Both
+share one taper (`pencilTaper` start 0.19, end 0.09, size 0, opacity 1, pressure 1, version 0) and a pressure on size of 9%.
+Judged on overlay and difference sheets and on the ink profile along the stroke (the lab's `h/diff-sheet.py`, and the column
+ink of Procreate's picture against ours). The lab draws a classic taper with its end off, since Procreate's picture of a size
+tapered pen never shows it. A **fade only** taper is the exception: the pictures of these brushes dissolve at the right end
+exactly as at the left, so the lab now draws the end for them (a real stroke always tapers its end when the pen lifted).
+
+- **The taper's pressure counts only as far as the pressure moves the size.** The taper lets the pressure down along its length,
+  and with a whole 1 that thinned both brushes to a wedge at the start. Their pressure moves the size by 9%, and Procreate's
+  pictures keep nearly the full width to the very first ragged edge. A fade only taper (size 0) now takes `pressure x the
+  route's amount`; a pen whose size follows the pressure fully (amount 1) is as it was.
+- **A classic taper that only fades is read at least 220 pixels long at the start and 260 at the end.** The fade is light until
+  near the tip (the 2.5 power), so the ramp in Procreate's picture is longer than 100 and 50 pixels say. Swept on the Sponge
+  (start by end, pixels, profile error against Procreate's picture): 102 by 49 gave 24800, 130 by 130 18300, 200 by 250 9100,
+  250 by 300 8000, 250 by 450 14800. All seven Maru oils with this taper came closer (Sponge 24800 to 14100, Messy Flat Oil 17600
+  to 10500, Round Oil 6200 to 3700). It is a minimum, not a scale: Background (530) and the Lofi paint brushes (end 4 widths)
+  have long tapers already, and doubling those moved them further away, so a taper that is long enough is left alone. Only
+  classic (version 0) tapers: a newer one is stacked and measured as it was.
+- **Artery Clay, the Sponge's paper, is drawn and laid through each dab.** The importer had no paper for it ("a clay stand in did
+  not help" last time, because it was drawn as a page paper that stays put). Procreate's picture of the Sponge is black and
+  empty with fine hairline streaks along the stroke at both ends, which is what a picture carried by the dab at half speed
+  (`textureMovement` 0.504) leaves in the dabs' wake: the same placing as a grain picture in the file (`place`, its scale, zoom,
+  movement and turn), a cutting (not thinning) paper, and the fade to the fourth power. The paper itself is the charcoal recipe
+  at depth 1, since the real picture is not in the file. Scratchy Liner Pen names the same paper, stays put (movement 1) and
+  changed by 0.000 in the lab.
+
+Lab numbers (mean ink difference against Procreate's picture, before to after): Dirty Old Sponge 0.303 to 0.183, Round Oil Dry
+Brush 0.212 to 0.158, Simple Oil Blender 0.386 to 0.345, Round Oil 0.183 to 0.145, Soft Round Blender 0.574 to 0.556, Messy Flat
+Oil 0.172 to 0.165. Flat Oil went from 0.368 to 0.394: it is far too heavy (ink 1.5 times Procreate's) with a smooth start, and
+the old wedge hid some of that; it was not flagged and is the next place to look. The other 130 lab brushes are unchanged, and
+Frameling's own brushes hash the same (`h/own-check.cjs`, 120 of 120).
+
+Tried and put back: a gritty (cutting) stand in for Dry Acrylic Wash at three sizes, a page fixed one, and the same fibre paper at
+0.6 depth. Each scored worse than the fibre paper (mean ink difference 0.19 to 0.27 against 0.165): a barer middle, and
+none broke the ends into blotches.
+
+Still off: **Messy Flat Oil's ends.** Procreate's bristles end in ragged blotches, each at its own place; ours fade in smooth
+grey streaks. The bristle tip (Brush Preset Flat Brush 2) is not in the file, and Frameling's flat brush has every bristle at the
+same strength, so they all fade together. A tip with a strength per bristle, or a coarse grain with a hard cut at the tips only,
+is what is missing. **Dirty Old Sponge** is closer in length and streak but greyer at its ends than Procreate's two-tone
+dissolve, and its edge is a little too smooth. Goldens moved: `native/goldens/brushes/cases.json.gz` and `lab.json.gz`.

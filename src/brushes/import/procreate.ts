@@ -101,6 +101,15 @@ export function reachOf(st: { w: number; h: number; cells: number[] }): number {
  * at 14 and 80 pixels across, so the length does not go with the brush's size.
  */
 const TAPER_PIXELS = 530;
+/**
+ * A classic taper that only fades (size 0) is read at least this long, in pixels of Procreate's picture, at the start and at the end.
+ * Its fade is light until near the tip (see TAPER_FADE_POWER), so the ramp Procreate's picture shows is longer than a short length
+ * says: the Maru oils carry 100 and 50 pixels (0.19 and 0.09) and their pictures ramp over about 220 and 260. With those minimums all
+ * seven of them come closer to their pictures along the stroke (Dirty Old Sponge's ink profile error 24800 to 14100, Messy Flat Oil's
+ * 17600 to 10500); tapers already that long (Background, the Lofi paint brushes at 530) are left as they were.
+ */
+const FADE_TAPER_MIN_START = 220;
+const FADE_TAPER_MIN_END = 260;
 /** From this spacing on, a brush's stamps stand apart (half a tip or more between them). */
 const WIDE_SPACING = 0.5;
 /**
@@ -201,7 +210,7 @@ const BLANK_GRAIN = /blank/i;
  * names it and draws a smooth line, but that is its grain being stamped (movement 0.04), where every dab finds new
  * paper and they fill each other in. Dry Ink 1 names the same paper, rolling, and its stroke is rough all through.
  */
-const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; roll?: boolean; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string; fine?: boolean }[] = [
+const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; roll?: boolean; place?: boolean; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string; fine?: boolean }[] = [
   // Charcoal is held to the 6B Pencil on the exact stroke: its middle is 97% covered with a few pin holes, so it takes 0.7 of the depth
   // (1 left it 20% open), drawn at the finest size a smooth paper goes (0.25), as the grain in Procreate's picture is finer than a pixel or two.
   // `fine` makes each pixel read a 2 by 2 patch of that paper and average it: Procreate's picture is a canvas shrunk by a third, so its
@@ -212,6 +221,7 @@ const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; roll?: boolean; crisp?
   { words: /charcoal|corse|coarse/i, paper: 'fine', make: charcoalPaper, hold: 0.15, scale: 0.25, grit: true, share: 0.7, what: 'a gritty paper drawn to look like charcoal paper', fine: true },
   // Grunge is the paper under Dry Brush Flat Paint Messy, whose edge is ragged all round in Procreate's picture while its middle is solid: the charcoal recipe does that.
   { words: /grunge/i, paper: 'fine', make: charcoalPaper, hold: 0.15, scale: 0.25, grit: true, share: 0.7, what: 'a rough gritty paper', fine: true },
+  { words: /artery-?clay/i, paper: 'fine', make: charcoalPaper, place: true, roll: true, grit: true, share: 1, what: 'a rough clay paper' },
   { words: /splatter/i, paper: 'fine', crisp: true, make: splatterPaper, hold: 0.05, grit: true, share: 0.98, what: 'a speckled paper' },
   { words: /pastel/i, paper: 'laid', make: pastelPaper, fibre: true, grit: false, share: 1, what: 'a fine toothed paper drawn to look like pastel paper' },
   // Canvas, drawn with threads 8 pixels apart and blown up a quarter: in Procreate's picture of Simple Oil Blender (the one
@@ -874,9 +884,10 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   const tFade = tSize < TAPER_FADE_MAX ? Math.pow(tOpacity, TAPER_FADE_POWER) * opacityRange : 0;
   if ((tStart > 0.01 || tEnd > 0.01) && (tSize > 0.01 || tFade > 0.01 || tPressure > 0.02)) {
     const size = raw.size as number;
+    const fadeOnly = tSize <= 0.01 && tFade > 0.01 && s.num('taperVersion', 0) < 1;
     raw.taper = {
-      start: tStart > 0.01 ? (tStart * TAPER_PIXELS) / size : 0,
-      end: tEnd > 0.01 ? (tEnd * TAPER_PIXELS) / size : 0,
+      start: tStart > 0.01 ? (Math.max(tStart * TAPER_PIXELS, fadeOnly ? FADE_TAPER_MIN_START : 0)) / size : 0,
+      end: tEnd > 0.01 ? (Math.max(tEnd * TAPER_PIXELS, fadeOnly ? FADE_TAPER_MIN_END : 0)) / size : 0,
       size: tSize,
       opacity: tFade,
       ...(Math.abs(tPower - 1) > 0.01 ? { shape: tPower } : {}),
@@ -987,6 +998,12 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   if (taper?.pressure !== undefined && !routes.some((r) => r.from === 'pressure' && r.to === 'size')) {
     delete taper.pressure;
     if (taper.size <= 0.01 && taper.opacity <= 0.01) delete raw.taper;
+  } else if (taper?.pressure !== undefined && taper.size <= 0.01) {
+    // A taper that only fades lets the pressure down by only as much as the pressure moves the size: Dirty Old Sponge and Messy Flat Oil
+    // (pressure on size 9%) keep their full width to the ends in Procreate's pictures, where a whole pressure thinned them to a wedge.
+    const amount = routes.find((r) => r.from === 'pressure' && r.to === 'size')?.amount ?? 0;
+    taper.pressure *= amount;
+    if (taper.pressure < 0.02) delete taper.pressure;
   }
   if (used.length)
     changed.push(`Its pen controls (${used.slice(0, 6).join(', ')}${used.length > 6 ? ', and more' : ''}) are read by their names only: they have not been checked against Procreate, so they may feel different.`);
@@ -1095,6 +1112,9 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
         // A blend of the paint with the paper (Color burn, Hard mix) is what keeps Procreate's dry brushes solid between their streaks.
         ...((stand.make || stand.fibre) && s.num('grainBlendMode', 1) > 1 && s.num('grainBlendMode', 1) < 27 ? { rise: Math.round(s.num('grainBlendMode', 1)) } : {}),
         moving: !!stand.roll || s.num('textureMovement', 1) < 0.5,
+        ...(stand.place && s.num('textureApplication', 0) === 0
+          ? { place: { scale: clamp(s.num('textureScale', 1), 0.03125, 16), zoom: clamp(s.num('textureZoom', 0), 0, 1), drift: clamp(s.num('textureMovement', 1), 0, 1), crisp: !s.bool('textureFilter'), jitter: s.bool('textureOffsetJitter'), turn: clamp(s.num('textureRotation', 0), -1, 1) } }
+          : {}),
         ...(stand.thin ?? !stand.grit ? { thin: true } : { hold: stand.hold ?? GRIT_HOLD }),
       };
       changed.push(`Its paper ("${grainName}") is one of Procreate's own, which is not in the file, so ${stand.what} of Frameling's own stood in for it. Pick another in the brush options if it is not the tooth you wanted.`);

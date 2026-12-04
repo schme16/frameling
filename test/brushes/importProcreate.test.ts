@@ -722,6 +722,29 @@ describe('settings, built to the layout', () => {
     expect(g?.moving).toBe(true);
   });
 
+  it("a classic taper that only fades is read at least 220 and 260 pixels long, and lets the pressure down only as far as the pressure moves the size (tips 5)", () => {
+    const fade = { taperVersion: 0, pencilTaperStartLength: 0.19, pencilTaperEndLength: 0.09, pencilTaperSize: 0, pencilTaperOpacity: 1, taperPressure: 1 };
+    // Dirty Old Sponge and Messy Flat Oil: lengths of 100 and 50 pixels, pressure on size 9%.
+    const sponge = one(brush({ ...fade, dynamicsPressureSize: 0.088 })).dab;
+    expect(sponge.taper!.start * sponge.size).toBeCloseTo(220, 0);
+    expect(sponge.taper!.end * sponge.size).toBeCloseTo(260, 0);
+    expect(sponge.taper!.pressure).toBeCloseTo(0.088, 3);
+    // A long fade (Background's 530) is left as it was, and a pen whose size follows the pressure keeps the taper's pressure.
+    const long = one(brush({ ...fade, pencilTaperEndLength: 1, dynamicsPressureSize: 1 })).dab;
+    expect(long.taper!.end * long.size).toBeCloseTo(530, 0);
+    expect(long.taper!.pressure).toBeCloseTo(1, 2);
+    // A newer taper (version 1, stacked) is not stretched.
+    const newer = one(brush({ ...fade, taperVersion: 1, pencilTaperStartLength: 0.19, pencilTaperEndLength: 0.09 })).dab;
+    expect(newer.taper!.end * newer.size).toBeCloseTo(0.09 * 530, 0);
+  });
+
+  it("Artery Clay, the paper under Dirty Old Sponge, is laid through each dab, so its streaks run along the stroke (tips 5)", () => {
+    const g = one(brush({ bundledGrainPath: 'Brush-Artery-Clay.jpg', textureMovement: 0.5, textureScale: 0.72, textureZoom: 1 }, {}, false)).dab.grain;
+    expect(g?.picture).toBeTruthy();
+    expect(g?.place).toMatchObject({ drift: 0.5, zoom: 1 });
+    expect(g?.thin).not.toBe(true);
+  });
+
   it('taper comes across: the pen one, in brush widths, thinning only', () => {
     // A taper of 1 is 530 pixels of Procreate's own picture, whatever the brush's size. This made up brush has no
     // picture, so it comes in at 0.3 x 100 x 0.7 of its tip = 21 pixels.
@@ -1685,7 +1708,7 @@ describe('pen controls and papers, third round', () => {
     expect(wash.changed.join(' ')).toMatch(/barely holds the paint back/);
     const grunge = one(brush({ bundledGrainPath: 'Brush-Preset-Grunge.jpg', grainDepth: 1 }));
     expect(grunge.dab.grain).toMatchObject({ depth: 0.7, hold: 0.15, scale: 0.25, fine: true });
-    // Clay stays as it was (no paper drawn for it yet).
-    expect(one(brush({ bundledGrainPath: 'Brush-Artery-Clay.jpg', grainDepth: 1 })).dab.grain).toBe(null);
+    // Clay has a paper now (tips 5): a rough one, laid through each dab.
+    expect(one(brush({ bundledGrainPath: 'Brush-Artery-Clay.jpg', grainDepth: 1 })).dab.grain).toMatchObject({ depth: 1, moving: true });
   });
 });
