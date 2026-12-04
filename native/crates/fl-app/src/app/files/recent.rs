@@ -216,7 +216,9 @@ mod tests {
             let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(data.join("files.json")).unwrap()).unwrap();
             assert_eq!(on_disk, want(&step["file"]), "files.json after step {i}");
             let want_note = if let Some(s) = step["note"].as_str() { json!(fix(s)) } else { step["note"].clone() };
-            assert_eq!(note, want_note, "what step {i} said");
+            // The recorded answers join with '/', which Windows writes as '\\'.
+            let slashes = |v: Value| if cfg!(windows) { v.as_str().map_or(v.clone(), |s| json!(s.replace('/', "\\"))) } else { v };
+            assert_eq!(slashes(note), slashes(want_note), "what step {i} said");
             // The typed list says the same as the stored one.
             assert_eq!(store.list().len(), store.list_json().len());
         }

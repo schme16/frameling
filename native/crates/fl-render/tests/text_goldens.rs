@@ -33,6 +33,8 @@ fn max_mean(name: &str) -> f64 {
 const NEEDS_FONTS: &[(&str, &[&str])] = &[
     ("system-fonts", &["Arial", "Comic Sans MS", "Courier New", "DejaVu Sans", "Georgia", "JetBrains Mono", "Liberation Serif"]),
     ("transform", &["Courier New"]),
+    ("fallback-bold", &["Noto Sans CJK JP", "Noto Sans Thai", "Noto Sans Devanagari"]),
+    ("emoji", &["Noto Color Emoji"]),
     ("scripts", &["Noto Sans Hebrew", "Noto Sans Arabic UI", "Noto Sans Thai", "Noto Sans Devanagari", "Noto Sans CJK JP"]),
 ];
 
