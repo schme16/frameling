@@ -507,10 +507,19 @@ pub fn ids(doc: &Value) -> impl Iterator<Item = &String> {
 /// Opens a stub where it stands. Anything else is left alone.
 pub fn unpack_in_place(v: &mut Value) {
     if is_stub(v) {
-        if let Some(d) = unpack(v) {
+        // A drawing that has been looked at is already open in the cache (the canvas drew it): copying that tree is quicker than
+        // reading the squeezed text again, which is what the first change to a big drawing used to wait for.
+        if let Some(d) = cached_copy(v).or_else(|| unpack(v)) {
             *v = d;
         }
     }
+}
+
+/// A copy of the open drawing the cache holds for this stub, if it holds one. The copy is made outside the cache's lock.
+fn cached_copy(stub: &Value) -> Option<Value> {
+    let (Some(Value::String(text)), Some(h)) = (stub.get(KEY), stub.get(HASH).and_then(Value::as_u64)) else { return None };
+    let shared = with_cache(|c| c.map.get(&(h, text.len())).map(|e| e.value.clone()))?;
+    Some((*shared).clone())
 }
 
 /// The drawing `id`, open and ready to change.

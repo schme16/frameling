@@ -206,19 +206,44 @@ pub fn uses_colour(pixels: &[u8], r: u8, g: u8, b: u8) -> bool {
     (0..pixels.len()).step_by(4).any(|i| pixels[i + 3] != 0 && pixels[i] == r && pixels[i + 1] == g && pixels[i + 2] == b)
 }
 
+/// A plain, quick hash for a 24 bit colour key: the colours of a picture are few and a map is asked once for every pixel, which the
+/// standard map's keyed hash made the slowest thing a big pixel layer did.
+#[derive(Default)]
+struct ColourHasher(u64);
+
+impl std::hash::Hasher for ColourHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for b in bytes {
+            self.0 = (self.0 ^ *b as u64).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+    fn write_u32(&mut self, k: u32) {
+        let h = (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        self.0 = h ^ (h >> 29);
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
 /// How many opaque pixels use each palette colour (exact matches), for the panel's "in use" dots.
 pub fn colour_use(pixels: &[u8], rgb: &[u8]) -> Vec<u32> {
     let n = rgb.len() / 3;
     let mut counts = vec![0u32; n];
-    let mut seen: HashMap<u32, i64> = HashMap::new();
-    for i in (0..pixels.len()).step_by(4) {
-        if pixels[i + 3] == 0 {
+    let mut seen: HashMap<u32, i64, std::hash::BuildHasherDefault<ColourHasher>> = HashMap::default();
+    // Pixels come in runs of one colour: the colour just looked up is kept, so a run costs a compare.
+    let (mut last_key, mut last_idx) = (u32::MAX, -1i64);
+    for px in pixels.chunks_exact(4) {
+        if px[3] == 0 {
             continue;
         }
-        let k = ((pixels[i] as u32) << 16) | ((pixels[i + 1] as u32) << 8) | pixels[i + 2] as u32;
-        let idx = *seen.entry(k).or_insert_with(|| exact_index(rgb, pixels[i], pixels[i + 1], pixels[i + 2]));
-        if idx >= 0 {
-            counts[idx as usize] += 1;
+        let k = ((px[0] as u32) << 16) | ((px[1] as u32) << 8) | px[2] as u32;
+        if k != last_key {
+            last_idx = *seen.entry(k).or_insert_with(|| exact_index(rgb, px[0], px[1], px[2]));
+            last_key = k;
+        }
+        if last_idx >= 0 {
+            counts[last_idx as usize] += 1;
         }
     }
     counts

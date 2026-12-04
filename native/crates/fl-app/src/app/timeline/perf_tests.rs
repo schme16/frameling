@@ -69,3 +69,35 @@ fn where_the_time_goes() {
     let _ = shared::shared_drawings(doc);
     eprintln!("shared {:.2}", t.elapsed().as_secs_f64() * 1000.0);
 }
+
+/// The same split on a file from the stress set, opened the way the app opens it (drawings packed):
+/// `FRAMELING_PERF_DOC=vec-stress.frameling cargo test -p fl-app --release where_the_time_goes_in_a_file -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn where_the_time_goes_in_a_file() {
+    let Some(path) = std::env::var_os("FRAMELING_PERF_DOC") else { return eprintln!("FRAMELING_PERF_DOC names the file to look at") };
+    let l = fl_format::load::load_file_packed(&std::fs::read(path).expect("the file")).expect("opens");
+    let mut store = Store::new(serde_json::Value::Null);
+    store.enable_packing(fl_format::packed::MIN_PACK_BYTES);
+    store.load(l.doc, l.blobs, None, l.history);
+    let doc = store.doc();
+    let shut = Default::default();
+    let open = Default::default();
+    let t = Instant::now();
+    let rows = rows::timeline_rows(doc, &shut);
+    eprintln!("rows {:.2}", t.elapsed().as_secs_f64() * 1000.0);
+    let layers = fl_doc::jv::list(doc, "layers");
+    let t = Instant::now();
+    let tr: Vec<_> = layers.iter().map(|l| tracks::layer_tracks(doc, l)).collect();
+    eprintln!("tracks {:.2}", t.elapsed().as_secs_f64() * 1000.0);
+    let t = Instant::now();
+    let _ = layout::build_layout(doc, &rows, Style::Detailed, &open, &mut |i| tr[i].clone());
+    eprintln!("layout {:.2}", t.elapsed().as_secs_f64() * 1000.0);
+    let t = Instant::now();
+    let _ = shared::shared_drawings(doc);
+    eprintln!("shared {:.2}", t.elapsed().as_secs_f64() * 1000.0);
+    let t = Instant::now();
+    let mut panel = TimelinePanel::new();
+    panel.refresh(&store);
+    eprintln!("whole refresh {:.2}", t.elapsed().as_secs_f64() * 1000.0);
+}

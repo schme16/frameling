@@ -12,7 +12,7 @@ pub mod ops;
 
 use crate::app::controls::{self, Skin};
 use crate::app::dock::panel::{Panel, PanelCx};
-use crate::app::draw::pixel::block_placed;
+use crate::app::draw::pixel::block_shared;
 use crate::app::draw::edit::active_drawing_plain;
 use crate::app::shell::menu_ui::{self, Node};
 use crate::app::shell::pointer::PointerExt;
@@ -85,7 +85,19 @@ pub enum Req {
 
 pub type Reqs = Rc<RefCell<Vec<Req>>>;
 
+/// What the "in use" dots were counted from: the document, the picture and the palette.
+#[derive(PartialEq)]
+struct UsedKey {
+    version: u64,
+    loads: u64,
+    blob: Option<String>,
+    rgb: Vec<u8>,
+}
+
 pub struct PalettePanel {
+    /// The dots' counts and what they were counted from. Counting every pixel is the slowest thing a big pixel layer has, and the
+    /// panel is drawn many times a second, so the counts are kept until the document, the picture or the palette changes.
+    used_cache: Option<(UsedKey, Vec<u32>)>,
     reqs: Reqs,
     choices: Choices,
     recent: Rc<RefCell<Recent>>,
@@ -112,6 +124,19 @@ pub struct PalettePanel {
 }
 
 impl PalettePanel {
+    /// How many pixels of the drawing use each palette colour, counted again only when something it depends on changed.
+    fn used_colours(&mut self, st: &Store, d: &serde_json::Value, rgb: Vec<u8>) -> Vec<u32> {
+        let key = UsedKey { version: st.doc_version, loads: st.loads, blob: d.get("pixels").and_then(|p| p.get("$blob")).and_then(|b| b.as_str()).map(String::from), rgb };
+        if let Some((k, used)) = &self.used_cache {
+            if *k == key {
+                return used.clone();
+            }
+        }
+        let used = colour_use(&block_shared(d, &st.blobs), &key.rgb);
+        self.used_cache = Some((key, used.clone()));
+        used
+    }
+
     /// Shares the queue the palette commands use for what needs the panel's window.
     pub fn with_reqs(mut self, reqs: Reqs) -> PalettePanel {
         self.reqs = reqs;
@@ -119,7 +144,7 @@ impl PalettePanel {
     }
 
     pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>) -> PalettePanel {
-        PalettePanel { reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0 }
+        PalettePanel { used_cache: None, reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0 }
     }
 }
 
@@ -190,7 +215,7 @@ impl PalettePanel {
             let palette = ops::doc_palette(doc);
             let layer = fl_doc::doc::find_layer(doc, ui_.active_layer_id.as_deref()).or_else(|| list(doc, "layers").last()).filter(|l| s_kind(l) == Some("pixel")).cloned();
             let drawing = layer.as_ref().and_then(|_| active_drawing_plain(doc, ui_.active_layer_id.as_deref(), ui_.frame)).filter(|d| s_kind(d) == Some("pixel"));
-            let used = drawing.map(|d| colour_use(&block_placed(d, &st.blobs).pixels, &palette.rgb())).unwrap_or_default();
+            let used = drawing.map(|d| self.used_colours(&st, d, palette.rgb())).unwrap_or_default();
             let front = if ui_.active_well == "fill" { ui_.fill_color.clone().unwrap_or_default() } else { ui_.color.clone() };
             (palette, ui_.color.clone(), ui_.fill_color.clone(), front, self.wells.get(), layer, used, drawing.is_some(), ui_.active_well.clone())
         };
