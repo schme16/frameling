@@ -11,6 +11,22 @@ tiles-mid    the same at 200 x 200 (40,000 cells, 3,200 x 3,200)
 tiles-big    a 400 x 400 tilemap (160,000 cells), 4 layers, on a 6,400 x 6,400 page
 fx-heavy     12 layers that each carry soften, glow, shadow and colour adjust, 24 frames
 tips-mixed   300 lines a frame with stamp, watercolour, bristle, nib and chalk tips (the shapes a tip is made of), 6 frames
+
+The four corners of the stress set (native round 1, 4 Dec 2026), each with its own answer to "how big" and "how deep a history":
+
+    small-shallow       `small`        one layer, 12 frames, a few shapes a frame
+    small-huge-history  `small`        then `make-history` (below) puts 4,000 steps behind it
+    large-shallow       `vec-stress`   40 layers x 240 keys, 9,600 drawings. Also `long-clip` (480 frames), `symbols-300`
+                                       (300 symbols, 600 instances) and `pix-huge` (4,096 x 4,096 pixel layers)
+    large-huge-history  `vec-stress`   then `make-history` puts 4,000 steps behind it
+
+small        1280 x 720, one layer, 12 frames, three shapes a frame
+long-clip    480 frames, 8 layers, a key every 2 frames, a few shapes each
+symbols-300  300 symbols (12 frames, 2 layers each) and a stage layer of 600 instances over 120 frames
+pix-huge     4,096 x 4,096 page, two layers x four frames of full-page pixel drawings (about 0.5 GB open; named on its own, not in the default set)
+
+A history is made natively (there is no Python writer for undo steps): `scripts/perf-corners.sh OUTDIR` builds the plain
+documents with this file, then runs the `make-history` example (fl-render) over `small` and `vec-stress`.
 """
 import json, math, os, random, sys, zipfile, io
 from PIL import Image
@@ -150,9 +166,71 @@ def tips_mixed():
 def tiles_mid():
     return tiles_big(200)
 
-MAKERS = {"tiles-mid": tiles_mid, "vec-stress": vec_stress, "pix-stress": pix_stress, "vec-big": vec_big, "layers-300": layers_300, "tiles-big": tiles_big, "fx-heavy": fx_heavy, "tips-mixed": tips_mixed}
+def small():
+    d = base("small", 1280, 720, 12)
+    L = vlayer("Sketch")
+    for f in range(12):
+        x = 200 + f * 60; y = 300 + math.sin(f / 2) * 80
+        dr = {"id": nid("v"), "kind": "vector", "shapes": [blob(x, y, 40, f), line(x - 60, y + 70, f), blob(x + 120, y - 20, 22, f + 3)]}
+        d["drawings"][dr["id"]] = dr; L["cels"].append({"id": nid("c"), "start": f, "length": 1, "drawingId": dr["id"]})
+    d["layers"].append(L)
+    return d, None
+
+def long_clip():
+    d = base("long clip", 1280, 720, 480)
+    for i in range(8):
+        L = vlayer(f"Layer {i+1}")
+        for f in range(0, 480, 2):
+            x = 100 + ((i * 131) % 900) + 60 * math.sin(f / 15 + i); y = 100 + ((i * 71) % 450) + 40 * math.cos(f / 11)
+            dr = {"id": nid("v"), "kind": "vector", "shapes": [blob(x, y, 30, i + f), line(x - 50, y + 50, i + f), blob(x + 70, y + 10, 16, f)]}
+            d["drawings"][dr["id"]] = dr; L["cels"].append({"id": nid("c"), "start": f, "length": 2, "drawingId": dr["id"]})
+        d["layers"].append(L)
+    return d, None
+
+def symbols_300():
+    d = base("many symbols", 1280, 720, 120); d["symbols"] = {}
+    for k in range(300):
+        layers = []
+        for j in range(2):
+            L = vlayer(f"Part {j+1}")
+            for f in range(0, 12, 3):
+                dr = {"id": nid("v"), "kind": "vector", "shapes": [blob(0, 0, 14 + j * 6, k + f), line(-20, 18, k + f + j, n=10)]}
+                d["drawings"][dr["id"]] = dr; L["cels"].append({"id": nid("c"), "start": f, "length": 3, "drawingId": dr["id"]})
+            layers.append(L)
+        sid = nid("y"); d["symbols"][sid] = {"id": sid, "name": f"Symbol {k+1}", "layers": layers, "length": 12, "origin": {"x": 0, "y": 0}}
+    ids = list(d["symbols"])
+    L = vlayer("Stage")
+    for f in range(120):
+        shapes = []
+        for n in range(5):
+            k = (f * 5 + n) % 300
+            shapes.append({"id": nid("s"), "type": "instance", "symbolId": ids[k], "transform": {"x": 80 + (k * 37) % 1100, "y": 80 + (k * 53 + f * 3) % 560, "scaleX": 1, "scaleY": 1, "rotation": 0, "skew": 0}, "opacity": 1, "play": "loop", "firstFrame": 0})
+        dr = {"id": nid("v"), "kind": "vector", "shapes": shapes}; d["drawings"][dr["id"]] = dr
+        L["cels"].append({"id": nid("c"), "start": f, "length": 1, "drawingId": dr["id"]})
+    d["layers"].append(L)
+    return d, None
+
+def pix_huge():
+    import numpy as np
+    W = H = 4096; frames = 4
+    d = base("huge pixel", W, H, frames); d["layers"] = []
+    rng = np.random.default_rng(7)
+    pngs = {}
+    for li in range(2):
+        L = {"id": nid("l"), "name": f"Pixels {li+1}", "kind": "pixel", "visible": True, "locked": False, "opacity": 1, "pixelSize": 1, "cels": []}
+        for f in range(frames):
+            cells = rng.integers(0, 255, size=(W // 16, H // 16, 4), dtype=np.uint8); cells[..., 3] = 255
+            arr = np.kron(cells, np.ones((16, 16, 1), dtype=np.uint8))
+            buf = io.BytesIO(); Image.fromarray(arr, "RGBA").save(buf, "PNG", compress_level=1)
+            did = nid("p"); pngs[f"pixels/{did}.png"] = buf.getvalue()
+            d["drawings"][did] = {"id": did, "kind": "pixel", "x": 0, "y": 0, "width": W, "height": H, "pixels": f"pixels/{did}.png"}
+            L["cels"].append({"id": nid("c"), "start": f, "length": 1, "drawingId": did})
+        d["layers"].append(L)
+    return d, pngs
+
+MAKERS = {"small": small, "long-clip": long_clip, "symbols-300": symbols_300, "pix-huge": pix_huge, "tiles-mid": tiles_mid, "vec-stress": vec_stress, "pix-stress": pix_stress, "vec-big": vec_big, "layers-300": layers_300, "tiles-big": tiles_big, "fx-heavy": fx_heavy, "tips-mixed": tips_mixed}
 if __name__ == "__main__":
-    out = sys.argv[1]; names = sys.argv[2:] or list(MAKERS)
+    out = sys.argv[1]; names = sys.argv[2:] or [n for n in MAKERS if n != "pix-huge"]
     os.makedirs(out, exist_ok=True)
     for n in names:
         d, pngs = MAKERS[n](); p = os.path.join(out, n + ".frameling"); write(p, d, pngs)

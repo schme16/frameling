@@ -717,6 +717,10 @@ impl App {
         match o {
             Opened::File { path, loaded, ms } => {
                 self.status = None;
+                if self.args.stats {
+                    eprintln!("opened {}: read and unpacked in {:.0} ms, in the window {:.0} ms after launch", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), ms, crate::app::prof::since_launch_ms());
+                    crate::app::prof::note_opened();
+                }
                 // Bringing it in asks about unsaved work first, and puts the file on the recent list.
                 let hint = (self.shot.is_none()).then(|| format!("Opened {} in {:.0} ms", path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), ms));
                 let mut acts = Vec::new();

@@ -395,12 +395,10 @@ fn open_file(bytes: &[u8], stream: bool) -> Result<Loaded, FileProblem> {
     let mut raw = raw;
     migrate(&mut raw, version);
     let note = raw.get("history").cloned();
-    let had_read = read.is_some();
-    let mut doc = ctx.build_doc_with(raw, read)?;
-    if had_read && note.is_some() {
-        // Putting back the undo steps looks into the drawings.
-        crate::packed::expand_drawings(&mut doc);
-    }
+    let doc = ctx.build_doc_with(raw, read)?;
+    // The undo steps are put back against a copy of the document that still has its drawings packed: a step that reaches inside one opens
+    // it in the copy (`patch::apply_one`), and the pixel drawings the steps look at are never packed. Opening every drawing first cost a
+    // big document most of its open (and several times its memory) for nothing.
     let doc = Value::Object(doc);
     let mut blobs = ctx.blobs;
     let steps = entries.get(crate::history::HISTORY_STEPS_ENTRY).map(|b| b.as_slice());

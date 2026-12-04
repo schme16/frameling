@@ -961,6 +961,9 @@ impl CanvasView {
             Ok(id) => {
                 self.stats.draw_ms = surface.last_ms;
                 self.stats.drawn += 1;
+                if self.stats_visible {
+                    crate::app::prof::picture_after_open();
+                }
                 if self.stats.drawn == 1 {
                     self.stats.first_ms = self.made.elapsed().as_secs_f64() * 1000.0;
                     if self.stats_visible {

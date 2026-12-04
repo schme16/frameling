@@ -143,6 +143,11 @@ impl Pixel {
 }
 
 /// The block of a pixel drawing, as placed pixels.
+/// A pixel drawing's bytes as the store holds them: shared, not copied (a big layer is tens of megabytes).
+pub fn block_shared(d: &Value, blobs: &fl_format::load::Blobs) -> std::sync::Arc<Vec<u8>> {
+    super::dab::block_of(Some(d), blobs, false).0.pixels
+}
+
 pub fn block_placed(d: &Value, blobs: &fl_format::load::Blobs) -> Placed {
     let (b, _) = super::dab::block_of(Some(d), blobs, false);
     Placed { x: b.x, y: b.y, width: b.width, height: b.height, pixels: b.pixels.as_ref().clone(), changed: None }
