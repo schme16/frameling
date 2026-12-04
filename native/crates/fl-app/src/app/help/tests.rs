@@ -142,9 +142,9 @@ fn media_files_are_named_as_todays_are() {
 
 #[test]
 fn every_topics_media_is_on_disk_in_both_modes() {
-    // Somewhere: the native pictures (`native/help`) first, today's (`public/help`) for a topic not yet re-shot.
+    // The repository's own pictures (`native/help`) are found from a build.
     let reg = registry();
-    assert!(!media::media_dirs().is_empty(), "native/help or public/help is found from the repository");
+    assert!(!media::media_dirs().is_empty(), "native/help is found from the repository");
     let mut missing = Vec::new();
     for t in reg.all_help() {
         if let Some(m) = &t.media {

@@ -9,6 +9,12 @@ use fl_doc::owners::Owners;
 use fl_doc::registry::{Command, Registry};
 use serde_json::Value;
 
+/// The commands as the app embeds them (`native/data/registry/commands.json`).
+fn commands_data() -> Value {
+    serde_json::from_str(&std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/registry/commands.json")).unwrap()).unwrap()
+}
+
+#[allow(dead_code)]
 fn load(dir: &str, name: &str) -> Value {
     let p = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens").join(dir).join(name);
     let mut s = String::new();
@@ -19,7 +25,7 @@ fn load(dir: &str, name: &str) -> Value {
 #[test]
 fn registered_commands_keep_their_shortcuts_in_every_set() {
     let reg = Registry::new(Owners::new());
-    for v in load("registry", "catalogue.json.gz")["commands"].as_array().unwrap() {
+    for v in commands_data().as_array().unwrap() {
         reg.register_command(Command::from_json(v).unwrap());
     }
     let cmds = reg.all_commands();

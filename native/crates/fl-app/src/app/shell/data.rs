@@ -1,7 +1,7 @@
-//! The data the shell is built from: the registry's catalogue (every command, help topic, panel and tool as the Electron app
-//! registers them), the themes, the menus and the icons. All of it is written by TypeScript (`test/native/registry.gen.test.ts`
-//! and `shell.gen.test.ts`) into `native/goldens`, and is embedded here, so the native app and the goldens it is held to
-//! can never drift apart.
+//! The data the shell is built from: the registry's catalogue (every command, help topic, panel, tool and remembered-answer
+//! question), the help words, the themes, the menus and the icons. It lives as plain files in `native/data/` (the catalogue in
+//! `data/registry/`, one Markdown file a help topic in `data/help/`) and is embedded here. To add a command or a help topic, edit
+//! those files; `cargo test` holds them to the rules (keys that clash, help that is too long, links that go nowhere).
 
 use std::io::Read;
 
@@ -10,13 +10,25 @@ use fl_doc::owners::Owners;
 use fl_doc::registry::{Command, HelpTopic, PanelDef, Registry, Tool};
 use serde_json::Value;
 
-pub static CATALOGUE: &[u8] = include_bytes!("../../../../../goldens/registry/catalogue.json.gz");
-/// The words of every help topic, by topic id (`help-bodies.json.gz`): in the program, read when the help is first opened.
-pub static HELP_BODIES: &[u8] = include_bytes!("../../../../../goldens/registry/help-bodies.json.gz");
-pub static THEMES: &str = include_str!("../../../../../goldens/shell/themes.json");
-pub static MENUS: &str = include_str!("../../../../../goldens/shell/menus.json");
-pub static PREFS_TABLES: &str = include_str!("../../../../../goldens/prefs/tables.json");
-pub static ICONS: &str = include_str!("../../../../../goldens/shell/icons.json");
+/// The catalogue, a file a kind, in the order the registry takes them.
+pub static CATALOGUE: [(&str, &str); 5] = [
+    ("commands", include_str!("../../../../../data/registry/commands.json")),
+    ("help", include_str!("../../../../../data/registry/help.json")),
+    ("panels", include_str!("../../../../../data/registry/panels.json")),
+    ("tools", include_str!("../../../../../data/registry/tools.json")),
+    ("choices", include_str!("../../../../../data/registry/choices.json")),
+];
+// The words of every help topic, by topic id, one `data/help/<id>.md` each (listed by build.rs): read when the help is first opened.
+include!(concat!(env!("OUT_DIR"), "/help_bodies.rs"));
+
+/// The whole catalogue as one object: `{commands, help, panels, tools, choices}`.
+pub fn catalogue_json() -> Value {
+    Value::Object(CATALOGUE.iter().map(|(k, text)| (k.to_string(), serde_json::from_str(text).unwrap_or_else(|e| panic!("data/registry/{k}.json: {e}")))).collect())
+}
+pub static THEMES: &str = include_str!("../../../../../data/shell/themes.json");
+pub static MENUS: &str = include_str!("../../../../../data/shell/menus.json");
+pub static PREFS_TABLES: &str = include_str!("../../../../../data/prefs/tables.json");
+pub static ICONS: &str = include_str!("../../../../../data/shell/icons.json");
 
 pub fn gunzip_json(bytes: &[u8]) -> Value {
     let mut s = String::new();
@@ -32,7 +44,7 @@ pub fn load_registry() -> Registry {
 
 /// The registry, and the remembered-answer definitions beside it (what Preferences > Behaviour lists).
 pub fn load_catalogue() -> (Registry, Vec<ChoiceDef>) {
-    let cat = gunzip_json(CATALOGUE);
+    let cat = catalogue_json();
     let reg = Registry::new(Owners::new());
     for v in cat["commands"].as_array().into_iter().flatten() {
         if let Some(c) = Command::from_json(v) {
@@ -60,7 +72,7 @@ pub fn load_catalogue() -> (Registry, Vec<ChoiceDef>) {
 
 /// The help words as the registry takes them (`loadHelpBodies`).
 pub fn help_bodies() -> std::collections::HashMap<String, String> {
-    gunzip_json(HELP_BODIES).as_object().into_iter().flatten().filter_map(|(k, v)| v.as_str().map(|s| (k.clone(), s.to_string()))).collect()
+    HELP_BODIES.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
 }
 
 /// The help words the native app shows: today's, with `QUILL_MORE` added to the end of the Quill topics that have more to point to.

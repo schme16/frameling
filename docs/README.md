@@ -1,13 +1,13 @@
 # Frameling docs
 
-Start with `architecture.md`. Tasks, questions, looks and known gaps are on the project board (project `frameling`).
+Start with `../native/README.md` (which crate holds what) and `architecture.md`. Tasks, questions, looks and known gaps are on the project board (project `frameling`).
 
 | Doc | What it is |
 |---|---|
 | [agent-brief.md](agent-brief.md) | The shared brief given to every build agent. |
-| [architecture.md](architecture.md) | How the pieces fit: main process, bridge, store, registries, renderer, canvas, dock, timeline, exports, io, plugins and the rest, with file paths. |
+| [architecture.md](architecture.md) | How the native app is put together: the data it is built from, the crates, the frame loop, and where to add a command or a help topic. |
 | [format.md](format.md) | The `.frameling` document format, every type and field, how files are checked and repaired, compatibility rules, the `.flplay` package and the plugin manifest. |
-| [testing.md](testing.md) | Every test and check harness, with exact commands: vitest, the help audit, the Electron harnesses (run under xvfb), perf, screenshots and help clips, CI. |
+| [testing.md](testing.md) | The tests, the help audit and shortcut-clash check, the goldens, the capture and measuring scripts, and CI. |
 | [pixel-brush.md](pixel-brush.md) | The pixel brush engine: what a brush is made of (tip, spacing, scatter, grain, dual tip, dynamics routes, colour, wet), the maths, the file shape, and where a brush file from Photoshop, Krita, GIMP or Procreate lands. Read before writing an importer. |
 | [brush-import.md](brush-import.md) | Brush files from GIMP and Photoshop: which formats are read and from what, the rules every reader follows (untrusted input, `cleanDab`, say what was lost), the mapping, and what is doubtful. |
 | [mascots.md](mascots.md) | What a mascot is, the clip contract every mascot must keep, how to add one, and how the choice works. |
@@ -22,5 +22,5 @@ Start with `architecture.md`. Tasks, questions, looks and known gaps are on the 
 | [right-panel-research.md](right-panel-research.md) | Research behind the right side's Properties, rail and tabs. |
 | [first-hour-review.md](first-hour-review.md) | A new person's first hour in the built app, what went wrong and what changed. |
 
-Elsewhere: `README.md` (front page and commands), `scripts/perf/README.md` (performance measurements),
-`plugins/examples/` (two example plugins).
+Elsewhere: `README.md` (front page and commands), `native/README.md` (the crates), `native/plugins/examples/` (two
+example plugins). `retire-electron-audit.md` is the plan the Electron app was retired by, kept as history.

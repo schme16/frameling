@@ -224,7 +224,7 @@ mod tests {
 
     /// The chalk starter, as the Brush options hold it.
     fn chalk() -> Value {
-        let v: Value = serde_json::from_str(include_str!("../../../../../goldens/commands2/starters.json")).expect("the starters read");
+        let v: Value = serde_json::from_str(include_str!("../../../../../data/starters/vector.json")).expect("the starters read");
         v["starters"].as_array().unwrap().iter().find(|s| s["name"] == "Soft pastel").expect("soft pastel is a starter")["brush"].clone()
     }
 

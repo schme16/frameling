@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::model::{RAIL_GROUPS, is_rail_group};
 
-pub static TABLE: &str = include_str!("../../../../../goldens/dock/panel-info.json");
+pub static TABLE: &str = include_str!("../../../../../data/dock/panel-info.json");
 
 pub const GROUP_NAMES: [(&str, &str); 5] = [("properties", "Properties"), ("make", "Make"), ("animate", "Animate"), ("learn", "Learn"), ("more", "More")];
 

@@ -1,4 +1,4 @@
-//! The picture readers against the repo's real fixtures (`test/fixtures/gif`, `apng`): files made by Pillow, ImageMagick and ffmpeg, with
+//! The picture readers against the repo's real fixtures (`native/fixtures/gif`, `apng`): files made by Pillow, ImageMagick and ffmpeg, with
 //! what Pillow's own reader says each frame looks like beside them.
 
 use fl_import::picture::*;
@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 fn dir(d: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures").join(d)
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures").join(d)
 }
 
 fn hex(b: &[u8]) -> String {

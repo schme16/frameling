@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::app::prefs::plugins_link::{FeatureAct, FeatureRow, PluginsLink};
 use crate::app::shell::Shell;
 
-static GOLDEN: &str = include_str!("../../../../../goldens/plugins/features.json");
+static GOLDEN: &str = include_str!("../../../../../data/plugins/features.json");
 
 pub struct FeatureHost {
     pub features: Features,

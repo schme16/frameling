@@ -1,9 +1,9 @@
 # Frameling, native
 
-Frameling rebuilt as a native app on the same engine as Umber and Barro: Rust, eframe and egui for the window and the
-panels, wgpu for the canvas. When it's done it looks, feels and acts the same as the Electron Frameling, opens every
-file any Frameling saved, and saves files the Electron one opens. Until then the Electron app in `src/` is the product,
-and the reference this one is checked against.
+Frameling as a native app on the same engine as Umber and Barro: Rust, eframe and egui for the window and the panels,
+wgpu for the canvas. It replaced the Electron Frameling on 4 Dec 2026, opens every file any Frameling saved, and saves
+files the Electron one opens. The notes below were written while it was ported, so they name the TypeScript each piece
+came from (`src/...`); that code is in git history at `36ea6fc3`.
 
 The plan and the order of work: board doc `native-plan`, task `native-rewrite`.
 

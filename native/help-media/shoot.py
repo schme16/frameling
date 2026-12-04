@@ -11,7 +11,7 @@ driven on a hidden X display (`--shot` for a picture, the live window with xdoto
   [--out DIR] [--jobs N] [--bin PATH] [--keep-going]
 
 A clip's app has no --theme (so it reads its settings and remembered answers) and gets --cmd-file, a file the clip steps `run`, `frame` and
-the rest append to. An entry may also set plugins=[...] (installed from plugins/examples), env, file, demo (FRAMELING_PLUGIN_DEMO steps), notheme.
+the rest append to. An entry may also set plugins=[...] (installed from native/plugins/examples), env, file, demo (FRAMELING_PLUGIN_DEMO steps), notheme.
 
 Needs the debug or release build of fl-app (BIN or --bin), Xvfb, xdotool, ImageMagick and ffmpeg. Pictures and posters come out at
 800 pixels wide at most as 256 colour PNGs; clips are H.264, yuv420p.
@@ -42,12 +42,12 @@ def themed_config(work, theme, e):
     choices = {"workspace.follow": "never"}
     choices.update(e.get("choices", {}))
     json.dump(choices, open(os.path.join(cfg, "choices.json"), "w"))
-    # Plugins the entry wants installed and allowed: copied from plugins/examples with their asked-for powers switched on.
+    # Plugins the entry wants installed and allowed: copied from native/plugins/examples with their asked-for powers switched on.
     if e.get("plugins"):
         pdir = os.path.join(cfg, "plugins")
         saved = {}
         for pid in e["plugins"]:
-            src = os.path.join(ROOT, "plugins", "examples", pid)
+            src = os.path.join(ROOT, "native", "plugins", "examples", pid)
             os.makedirs(pdir, exist_ok=True)
             import zipfile
             with zipfile.ZipFile(os.path.join(pdir, pid + ".zip"), "w", zipfile.ZIP_DEFLATED) as z:
@@ -60,7 +60,7 @@ def themed_config(work, theme, e):
 
 
 def plugin_demo(e, work):
-    """FRAMELING_PLUGIN_DEMO for an entry: its `demo` steps, with {zip:ID} turned into a zip made from plugins/examples/ID."""
+    """FRAMELING_PLUGIN_DEMO for an entry: its `demo` steps, with {zip:ID} turned into a zip made from native/plugins/examples/ID."""
     steps = e.get("demo")
     if not steps:
         return None
@@ -68,7 +68,7 @@ def plugin_demo(e, work):
 
     def zipped(m):
         pid = m.group(1)
-        src = os.path.join(ROOT, "plugins", "examples", pid)
+        src = os.path.join(ROOT, "native", "plugins", "examples", pid)
         p = os.path.join(work, pid + ".zip")
         with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
             for f in os.listdir(src):

@@ -1,26 +1,24 @@
 # Releasing the native app
 
-The native app (the Rust one in `native/`) is built, tested and packed by GitHub Actions, beside the Electron app and never in place of
-it. Until the native one matches the Electron one, Electron stays the product and these builds are a preview.
+Frameling (the Rust app in `native/`) is built, tested and packed by GitHub Actions, in `.github/workflows/build.yml`.
 
 ## What runs when
 
-- **A pull request into `main`** (`.github/workflows/native.yml`): `cargo test --workspace`, then a release build and the installers
-  for Linux, Windows and macOS. Each system's files are attached to the run as artifacts named `native-<system>`. Today's Electron
-  build (`build.yml`) runs on the same pull request as before.
-- **A merge to `main`** (`build.yml`): the Electron draft release is made as always. If the repository variable
-  `FRAMELING_NATIVE_IN_RELEASE` is `true`, `build.yml` also runs `native.yml` and adds the native installers to that same draft, with a
-  checksums file and a line in the notes. A native failure never holds the Electron draft back. Nothing is public until you publish the
-  draft by hand.
+- **A pull request into `main`**: `cargo test --workspace`, then a release build and the installers for Linux, Windows and macOS.
+  Each system's files are attached to the run as artifacts named `native-<system>`.
+- **A merge to `main`**: the same, then a draft release with every system's files, a checksums file, and notes taken from the pull
+  request that was merged. The tag is `v<version>-<commit>`. Nothing is public until you publish the draft by hand.
 
-## The two switches
+## The switch
 
-Both are repository variables (Settings > Secrets and variables > Actions > Variables), off until you set them to `true`.
+One repository variable (Settings > Secrets and variables > Actions > Variables), off until you set it to `true`:
 
 | Variable | What it does |
 | --- | --- |
-| `FRAMELING_NATIVE_IN_RELEASE` | The native installers go on the draft release as extra files. |
-| `FRAMELING_NATIVE_UPDATES` | The native builds made by the workflow carry the updater (`FRAMELING_UPDATES=1` at build time). Without it the app never looks for updates, whatever the Preferences say. |
+| `FRAMELING_NATIVE_UPDATES` | The builds made by the workflow carry the updater (`FRAMELING_UPDATES=1` at build time). Without it the app never looks for updates, whatever the Preferences say. |
+
+The Electron app's updater couldn't read the `build-<date>` release tags, so it never offered anything: people still on it
+download the new app by hand, and its first start carries their settings over.
 
 ## The files
 
@@ -29,13 +27,13 @@ release only when its version is higher than the running app's, and reads the ve
 
 | File | What it is |
 | --- | --- |
-| `frameling-native-<version>-linux-x86_64.AppImage` | One file you make executable and run. The help pictures are inside it. |
-| `frameling-native-<version>-linux-x86_64.tar.gz` | The program, `help/`, the licence, an icon and a launcher in a folder. |
-| `frameling-native-<version>-windows-x86_64-setup.exe` | The installer. Per person, so no administrator and the updater can replace the program. |
-| `frameling-native-<version>-windows-x86_64.zip` | The program, `help/` and the licence in a folder. The updater unpacks this one. |
-| `frameling-native-<version>-macos-universal.dmg` | A disk image to drag `Frameling.app` out of. One build for Apple silicon and Intel, macOS 11 or later. |
-| `frameling-native-<version>-macos-universal.zip` | `Frameling.app`, zipped. The updater unpacks this one. |
-| `frameling-native-<version>-SHA256SUMS.txt` | A checksum for each file above, as `sha256sum` writes them. |
+| `frameling-<version>-linux-x86_64.AppImage` | One file you make executable and run. The help pictures are inside it. |
+| `frameling-<version>-linux-x86_64.tar.gz` | The program, `help/`, the licence, an icon and a launcher in a folder. |
+| `frameling-<version>-windows-x86_64-setup.exe` | The installer. Per person, so no administrator and the updater can replace the program. |
+| `frameling-<version>-windows-x86_64.zip` | The program, `help/` and the licence in a folder. The updater unpacks this one. |
+| `frameling-<version>-macos-universal.dmg` | A disk image to drag `Frameling.app` out of. One build for Apple silicon and Intel, macOS 11 or later. |
+| `frameling-<version>-macos-universal.zip` | `Frameling.app`, zipped. The updater unpacks this one. |
+| `frameling-<version>-SHA256SUMS.txt` | A checksum for each file above, as `sha256sum` writes them. |
 
 The updater looks for exactly these names (`app/release/update.rs`, with a test that keeps the scripts and the code agreeing), so change
 them in both places together. The fonts are inside the program; the help pictures and clips sit beside it (`help/` next to the program, or
@@ -47,14 +45,14 @@ hand on its own system. The Linux one runs here: `cargo build --release -p fl-ap
 
 ## What needs you
 
-- **Windows signing** (optional): the same secrets Electron's Windows build uses, `WIN_CSC_LINK` (the certificate as base64, or an https
+- **Windows signing** (optional): the secrets `WIN_CSC_LINK` (the certificate as base64, or an https
   address to fetch it from) and `WIN_CSC_KEY_PASSWORD`. Set, the program and the installer are signed; unset, they are not, and Windows
   shows its "unknown publisher" warning.
 - **macOS signing** (optional): the Mac app is signed ad hoc, so the first open needs right-click > Open. For a real signature you would
   import a Developer ID certificate into the runner's keychain and set the repository variable `FRAMELING_MAC_SIGN_IDENTITY`; notarising
   needs an Apple ID and an app-specific password as secrets, and a `notarytool` step, which is not written yet.
 - **Beta reports**: the key is never in a workflow. `FRAMELING_INGEST_KEY` (and `FRAMELING_INGEST_URL`) come only from the environment of
-  a build you make yourself: `npm run install-local-native` builds an ordinary copy with no key and, when the key is in your
+  a build you make yourself: `npm run install-local` builds an ordinary copy with no key and, when the key is in your
   environment, a beta copy with it.
 
 ## How the app updates itself

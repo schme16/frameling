@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 fn corpus() -> Vec<(String, Vec<u8>)> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut out = Vec::new();
-    let fx = root.join("../../../test/fixtures/brushes");
+    let fx = root.join("../../fixtures/brushes");
     for d in std::fs::read_dir(&fx).unwrap() {
         for f in std::fs::read_dir(d.unwrap().path()).unwrap() {
             let p = f.unwrap().path();

@@ -1,15 +1,21 @@
 name: Build desktop apps
 
-# Builds Frameling for Windows, macOS and Linux whenever a pull request targets main, when a merge lands on main, and
-# on demand. The installers are attached to the run as artifacts. Windows is signed with a self-signed certificate and
-# macOS is ad-hoc signed, so both need allowing once on first run (see the 'Installing Frameling' help topic).
+# Builds and tests Frameling (the Rust app in native/) for Windows, macOS and Linux, and packs the installers:
 #
-# A merge into main also leaves a draft release with the five installers on it and a summary taken from the pull
-# request that was merged. Nothing is public until the draft is published by hand, on the repo's Releases page.
+#   Linux    an AppImage, and a tarball
+#   Windows  an installer (per person, no administrator), and a zip
+#   macOS    a disk image and a zip of Frameling.app (one build for Apple silicon and Intel)
 #
-# The native (Rust) app is built by native.yml, which also runs on every pull request into main. After a merge it is built here too,
-# but only while the repository variable FRAMELING_NATIVE_IN_RELEASE is "true", and then its installers are added to the same draft as
-# extra files named frameling-native-<version>-<platform>.<ext>. With the variable unset the draft is exactly what it always was.
+# It runs on every pull request into main, when a merge lands on main, and on demand. The files are attached to the run as artifacts
+# named native-<system>, and are named frameling-<version>-<platform>.<ext> (docs/releasing-native.md lists them; the updater looks
+# for exactly those names). The version is native/Cargo.toml's.
+#
+# A merge into main also leaves a draft release with those files, a checksums file and a summary taken from the pull request that
+# was merged. Nothing is public until the draft is published by hand, on the repo's Releases page.
+#
+# The app only looks for updates in a build made while the repository variable FRAMELING_NATIVE_UPDATES is "true" (Settings > Secrets
+# and variables > Actions > Variables). No build here ever carries the beta reports key: it only comes from the environment of a build
+# you make yourself (npm run install-local), so FRAMELING_INGEST_KEY is blanked below whatever the runner has.
 on:
   pull_request:
     branches: [main]
@@ -21,68 +27,139 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  FRAMELING_INGEST_KEY: ''
+  FRAMELING_INGEST_URL: ''
+  FRAMELING_UPDATES: ${{ vars.FRAMELING_NATIVE_UPDATES == 'true' && '1' || '' }}
+
 jobs:
-  build:
-    name: ${{ matrix.name }}
+  native:
+    name: Native ${{ matrix.name }}
     strategy:
       fail-fast: false
       matrix:
         include:
+          # The oldest runner on offer, so the build runs on as many distributions as it can (glibc is only ever forwards compatible).
           - name: Linux
-            os: ubuntu-latest
-            args: --linux AppImage
+            os: ubuntu-22.04
           - name: Windows
             os: windows-latest
-            args: --win nsis portable
           - name: macOS
             os: macos-latest
-            args: --mac dmg --arm64 --x64
     runs-on: ${{ matrix.os }}
+    env:
+      # At the job level so a step's condition can ask whether it is set (a condition can't read a secret itself).
+      WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Read the version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' native/Cargo.toml | head -n 1)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+.][0-9A-Za-z.-]+)?$ ]] || { echo "::error::native/Cargo.toml has no version I can read ($version)"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Install the system libraries (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libfontconfig1-dev libx11-dev libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libudev-dev libxi-dev pkg-config
+      - name: Rust
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run build
-      - name: Package
-        run: npx electron-builder ${{ matrix.args }} --publish never
+          workspaces: native
+      - name: Test
+        shell: bash
+        working-directory: native
+        run: cargo test --workspace
+
+      # ---------------------------------------------------------------- Linux
+      - name: Build (Linux)
+        if: runner.os == 'Linux'
+        working-directory: native
+        run: cargo build --release -p fl-app
+      - name: Pack (Linux)
+        if: runner.os == 'Linux'
+        run: native/packaging/linux.sh "$VERSION" native-dist
+
+      # ---------------------------------------------------------------- Windows
+      - name: Draw the icon (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: python native/packaging/make-icons.py native/packaging/icons native/target/icons
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: native
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          # electron-builder skips signing on a pull request build unless this is set, and a pull request into main
-          # is exactly where the signing is meant to be tested. Secrets never reach a build from someone's fork.
-          CSC_FOR_PULL_REQUEST: 'true'
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Windows: signed with Frameling's self-signed code-signing certificate when these secrets are set (an
-          # unsigned build otherwise). macOS: ad-hoc signed by build/adhoc-sign.cjs, like Godot. Linux needs neither.
-          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          FRAMELING_ICO: ${{ github.workspace }}\native\target\icons\frameling.ico
+          # Statically linked C runtime, so there is no Visual C++ redistributable to install first.
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --release -p fl-app
+      - name: Install NSIS (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: choco install nsis -y --no-progress
+      - name: Get the signing certificate (Windows)
+        # Signed when these secrets are set (WIN_CSC_LINK holds the certificate as base64, or an https
+        # address to fetch it from; WIN_CSC_KEY_PASSWORD is its password). Without them the build is unsigned, which is fine for trying.
+        if: runner.os == 'Windows' && env.WIN_CSC_LINK != ''
+        shell: bash
+        env:
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          pfx="$RUNNER_TEMP/frameling-native.pfx"
+          if [[ "$WIN_CSC_LINK" == https://* ]]; then curl -fsSL -o "$pfx" "$WIN_CSC_LINK"; else echo "$WIN_CSC_LINK" | base64 -d > "$pfx"; fi
+          echo "PFX_PATH=$(cygpath -w "$pfx")" >> "$GITHUB_ENV"
+          echo "WIN_CSC_KEY_PASSWORD=$WIN_CSC_KEY_PASSWORD" >> "$GITHUB_ENV"
+          echo "SIGN_COMMAND=powershell -NoProfile -ExecutionPolicy Bypass -File native/packaging/sign-windows.ps1 -Path" >> "$GITHUB_ENV"
+      - name: Pack (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: native/packaging/windows.sh "$VERSION" native-dist
+
+      # ---------------------------------------------------------------- macOS
+      - name: Build both kinds of Mac and join them (macOS)
+        if: runner.os == 'macOS'
+        working-directory: native
+        env:
+          MACOSX_DEPLOYMENT_TARGET: '11.0'
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release -p fl-app --target aarch64-apple-darwin
+          cargo build --release -p fl-app --target x86_64-apple-darwin
+          mkdir -p target/universal
+          lipo -create -output target/universal/frameling target/aarch64-apple-darwin/release/frameling target/x86_64-apple-darwin/release/frameling
+      - name: Pack (macOS)
+        if: runner.os == 'macOS'
+        env:
+          # Ad hoc unless a Developer ID identity is installed and named here (needs the certificate imported into a keychain first).
+          CODESIGN_IDENTITY: ${{ vars.FRAMELING_MAC_SIGN_IDENTITY }}
+        run: native/packaging/macos.sh "$VERSION" native-dist
+
+      - name: Prove the program runs (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          # The AppImage unpacks itself (a runner has no FUSE) and prints its usage: it starts, finds its libraries and exits.
+          chmod +x native-dist/*.AppImage
+          native-dist/*.AppImage --appimage-extract-and-run --nonsense-option || test $? -eq 2
       - uses: actions/upload-artifact@v4
         with:
-          name: frameling-${{ matrix.name }}
-          path: |
-            release/*.AppImage
-            release/*.exe
-            release/*.dmg
+          name: native-${{ matrix.name }}
+          path: native-dist/*
           if-no-files-found: error
           retention-days: 14
 
-  # The native app's installers, for the draft release. Only after a merge, and only while the switch is on: otherwise the pull request
-  # run (native.yml on its own) is where the native build is checked, and a merge doesn't wait for it.
-  native:
-    name: Native apps
-    if: github.event_name == 'push' && vars.FRAMELING_NATIVE_IN_RELEASE == 'true'
-    uses: ./.github/workflows/native.yml
-    secrets: inherit
-
   release:
     name: Draft release
-    # Only for a merge that has landed on main: a pull request build and a manual run stop at the artifacts. The Electron draft is made
-    # whatever the native build did, so a native failure never holds back the product.
-    if: always() && github.event_name == 'push' && needs.build.result == 'success'
-    needs: [build, native]
+    # Only for a merge that has landed on main: a pull request build and a manual run stop at the artifacts.
+    if: github.event_name == 'push'
+    needs: [native]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -96,14 +173,19 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: release
-          pattern: frameling-*
+          pattern: native-*
           merge-multiple: true
       - name: Name the release
         run: |
+          version=$(ls release/frameling-*-linux-x86_64.AppImage | sed -n 's/.*frameling-\(.*\)-linux-x86_64\.AppImage/\1/p' | head -n 1)
+          [ -n "$version" ] || { echo "::error::No AppImage to read the version from"; exit 1; }
           short="${SHA:0:7}"
-          day="$(date -u +%Y.%m.%d)"
-          echo "TAG=build-$day-$short" >> "$GITHUB_ENV"
-          echo "TITLE=Frameling $day ($short)" >> "$GITHUB_ENV"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "TAG=v$version-$short" >> "$GITHUB_ENV"
+          echo "TITLE=Frameling $version ($short)" >> "$GITHUB_ENV"
+      - name: Checksum the files
+        # The updater checks each download against this list.
+        run: (cd release && sha256sum frameling-* > "frameling-$VERSION-SHA256SUMS.txt")
       - name: Write the summary
         # The words come from the pull request that was merged. They are written straight to a file, never through the
         # shell, so nothing in a title or a body can run.
@@ -118,36 +200,13 @@ jobs:
             echo
             echo "---"
             echo
-            echo "**Installing:** Windows is signed with Frameling's own certificate and macOS is ad-hoc signed, so each needs allowing once on first run. Linux is an AppImage: make it executable and run it."
+            echo "**Installing:** Windows has an installer and a zip, macOS a disk image and a zip, Linux an AppImage and a tarball. Windows is signed with Frameling's own certificate and macOS is ad-hoc signed, so each needs allowing once on first run. Linux: make the AppImage executable and run it."
+            echo
+            echo "**Coming from the older Frameling?** This is the same app rebuilt to be much faster. Your preferences, remembered answers, quests, recent files, kept copies and plugins come across on the first start."
             echo
             echo "Every change: https://github.com/$GH_REPO/compare/$BEFORE...$SHA"
           } >> notes.md
-      - name: Get the native installers
-        # The switch (FRAMELING_NATIVE_IN_RELEASE) is flipped in the repository's variables, not here.
-        if: vars.FRAMELING_NATIVE_IN_RELEASE == 'true' && needs.native.result == 'success'
-        uses: actions/download-artifact@v4
-        with:
-          path: native-release
-          pattern: native-*
-          merge-multiple: true
-      - name: Describe and checksum the native installers
-        if: vars.FRAMELING_NATIVE_IN_RELEASE == 'true' && needs.native.result == 'success'
-        run: |
-          # The updater reads the version from the file names and checks each download against this list.
-          version=$(ls native-release/frameling-native-*-linux-x86_64.AppImage | sed -n 's/.*frameling-native-\(.*\)-linux-x86_64\.AppImage/\1/p' | head -n 1)
-          [ -n "$version" ] || { echo "::error::No native AppImage to read the version from"; exit 1; }
-          (cd native-release && sha256sum frameling-native-* > "frameling-native-$version-SHA256SUMS.txt")
-          {
-            echo
-            echo "---"
-            echo
-            echo "**Native Frameling $version (preview):** the files named frameling-native-* are the new native app, built beside the Electron one. Try them, they don't replace anything. Windows has an installer and a zip, macOS a disk image and a zip, Linux an AppImage and a tarball."
-          } >> notes.md
-          ls -la native-release
       - name: Create the draft
         run: |
           ls -la release
-          extra=""
-          if [ -d native-release ]; then extra="native-release/*"; fi
-          gh release create "$TAG" release/* $extra --draft --target "$SHA" --title "$TITLE" --notes-file notes.md
-
+          gh release create "$TAG" release/* --draft --target "$SHA" --title "$TITLE" --notes-file notes.md

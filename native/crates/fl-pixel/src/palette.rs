@@ -333,7 +333,7 @@ pub struct StarterPalette {
 pub fn starter_palettes() -> &'static [StarterPalette] {
     static ALL: std::sync::OnceLock<Vec<StarterPalette>> = std::sync::OnceLock::new();
     ALL.get_or_init(|| {
-        let v: Value = serde_json::from_str(include_str!("../../../goldens/pixel/starters.json")).expect("the starters read");
+        let v: Value = serde_json::from_str(include_str!("../../../data/starters/pixel.json")).expect("the starters read");
         v["palettes"]
             .as_array()
             .into_iter()

@@ -18,7 +18,7 @@ if [ -z "${FRAMELING_IN_XVFB:-}" ]; then
 fi
 
 NAME=$1; shift
-FILE=${1:-../test/fixtures/pan-fill-gap.frameling}
+FILE=${1:-fixtures/pan-fill-gap.frameling}
 SIZE=${SIZE:-1400x900}
 MW=${SIZE%x*}; MH=${SIZE#*x}
 cd "$(dirname "$0")/.."

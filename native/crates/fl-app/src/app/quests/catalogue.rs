@@ -1,11 +1,11 @@
-//! Every quest, step and word, read from the list today's TypeScript writes (`goldens/quests/catalogue.json`, from `src/quests/library.ts`), so
+//! Every quest, step and word, read from the list today's TypeScript writes (`data/quests/catalogue.json`, from `src/quests/library.ts`), so
 //! the names, the instructions and the order are today's own.
 
 use super::types::{Badge, Progress, QuestDef, Show, StepDef, Target};
 use serde_json::Value;
 use std::sync::OnceLock;
 
-static CATALOGUE: &str = include_str!("../../../../../goldens/quests/catalogue.json");
+static CATALOGUE: &str = include_str!("../../../../../data/quests/catalogue.json");
 
 /// A heading the Quests panel sorts quests under.
 #[derive(Clone, Debug, PartialEq)]

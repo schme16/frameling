@@ -145,7 +145,7 @@ fn lead_with_colours(l: &mut Layout) {
 }
 
 /// What the three built-in workspaces say about the tool rail (`rails.json`, written by TypeScript).
-pub static RAILS: &str = include_str!("../../../../../goldens/dock/rails.json");
+pub static RAILS: &str = include_str!("../../../../../data/dock/rails.json");
 
 /// The three layouts that come with the app. They're built from whatever panels are registered.
 pub fn builtin_workspaces(panels: &[PanelMeta]) -> Vec<Workspace> {

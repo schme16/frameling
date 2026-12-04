@@ -32,7 +32,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 
-static VECTOR_STARTERS: &str = include_str!("../../../../../goldens/commands2/starters.json");
+static VECTOR_STARTERS: &str = include_str!("../../../../../data/starters/vector.json");
 
 /// Which kind of layer a brush is being used on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

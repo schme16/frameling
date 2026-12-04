@@ -19,7 +19,7 @@ const args = process.argv.slice(2);
 const forBoard = args.includes('--board') || args.includes('--put');
 const outArg = args.indexOf('--out');
 const OUT = outArg >= 0 ? path.resolve(args[outArg + 1]) : path.join(DIR, forBoard ? 'quill-dialogue.board.html' : 'index.html');
-const lines = JSON.parse(fs.readFileSync(path.join(ROOT, 'src/ui/mascot/lines.json'), 'utf8'));
+const lines = JSON.parse(fs.readFileSync(path.join(ROOT, 'native/crates/fl-app/assets/mascot/lines.json'), 'utf8'));
 const manifestFile = path.join(DIR, 'shots/manifest.json');
 const manifest = fs.existsSync(manifestFile) ? JSON.parse(fs.readFileSync(manifestFile, 'utf8')) : {};
 

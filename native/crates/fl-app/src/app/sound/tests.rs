@@ -14,7 +14,7 @@ use super::Sound;
 use crate::app::timeline::edit::Hub;
 
 fn fixture() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../test/lipsync/fixtures/moon-slt.wav")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/lipsync/moon-slt.wav")
 }
 
 pub(crate) fn blank(length: f64) -> Value {

@@ -25,7 +25,9 @@ fn goldens() -> PathBuf {
 }
 
 fn load(name: &str) -> Value {
-    let p = goldens().join(name);
+    // What the program embeds is in `native/data/shell`; the rest are checks in `native/goldens/shell`.
+    let data = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data/shell").join(name);
+    let p = if data.exists() { data } else { goldens().join(name) };
     let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
     if name.ends_with(".gz") {
         let mut s = String::new();

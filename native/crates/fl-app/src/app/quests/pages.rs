@@ -1,6 +1,6 @@
 //! The page each quest starts on (`ensure...Page` in `src/quests/actions.ts`, and the `prepare` of each quest): the open one when it will do (a blank
 //! page of the right kind), otherwise a fresh one. The scenes the quests build (the arm, the lantern, the valley, the animated pages) are today's own,
-//! written down by the TypeScript (`goldens/quests/scenes.json.gz`).
+//! written down by the TypeScript (`data/quests/scenes.json.gz`).
 
 use super::checks::inked_boards;
 use super::predicates::{Doc, has_pixel_layer};
@@ -14,7 +14,7 @@ use serde_json::Value;
 use std::io::Read;
 use std::sync::OnceLock;
 
-static SCENES: &[u8] = include_bytes!("../../../../../goldens/quests/scenes.json.gz");
+static SCENES: &[u8] = include_bytes!("../../../../../data/quests/scenes.json.gz");
 
 fn scenes() -> &'static Value {
     static S: OnceLock<Value> = OnceLock::new();

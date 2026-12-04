@@ -152,7 +152,7 @@ fn a_promise_nobody_caught_is_a_problem_but_one_that_is_awaited_later_is_not() {
 }
 
 fn example(name: &str) -> (fl_plugins::manifest::PluginPackage, Vec<Permission>) {
-    let dir = format!("{}/../../../plugins/examples/{name}", env!("CARGO_MANIFEST_DIR"));
+    let dir = format!("{}/../../plugins/examples/{name}", env!("CARGO_MANIFEST_DIR"));
     let files = vec![("manifest.json".to_string(), std::fs::read(format!("{dir}/manifest.json")).unwrap()), ("main.js".to_string(), std::fs::read(format!("{dir}/main.js")).unwrap())];
     let pkg = read_plugin_files(files).unwrap();
     let granted = pkg.manifest.permissions.clone();

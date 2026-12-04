@@ -9,7 +9,7 @@ from PIL import Image
 root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 out = sys.argv[1]
 os.makedirs(out, exist_ok=True)
-templates = json.load(gzip.open(os.path.join(root, "native/goldens/save/templates.json.gz")))
+templates = json.load(gzip.open(os.path.join(root, "native/data/templates/templates.json.gz")))
 
 
 def write(name, doc, blobs):

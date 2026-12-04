@@ -36,7 +36,7 @@ struct ExampleFile {
     examples: Vec<Example>,
 }
 
-static EXAMPLES_JSON: &str = include_str!("../../../../../goldens/plugins/scriptExamples.json");
+static EXAMPLES_JSON: &str = include_str!("../../../../../data/plugins/scriptExamples.json");
 
 fn examples() -> ExampleFile {
     serde_json::from_str(EXAMPLES_JSON).unwrap_or(ExampleFile { blank: "console.log('Hello from my script!');\n".into(), examples: Vec::new() })

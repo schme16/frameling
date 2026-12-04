@@ -3,10 +3,12 @@
 //! contents), "Learn more" on a question sheet and every `?` in Preferences and the Export window open it on their own topic, and a
 //! link in a topic goes to another topic or runs a command.
 //!
-//! The words of the topics (`goldens/registry/help-bodies.json.gz`) are in the program; the 856 pictures and clips are not, they are
+//! The words of the topics (`native/data/help/<id>.md`) are in the program; the 856 pictures and clips are not, they are
 //! read from the `help` folder beside it (`media.rs`), as today's read `help/` from the app's own files. Clips play through FFmpeg
 //! (`video.rs`).
 
+#[cfg(test)]
+mod audit;
 pub mod markdown;
 pub mod media;
 pub mod panel;

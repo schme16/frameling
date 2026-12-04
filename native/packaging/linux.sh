@@ -12,20 +12,19 @@ version=${1:?usage: linux.sh <version> <out folder>}
 out=$(mkdir -p "${2:?usage: linux.sh <version> <out folder>}" && cd "$2" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 bin=${BIN:-$root/native/target/release/frameling}
-name=frameling-native-$version-linux-x86_64
+name=frameling-$version-linux-x86_64
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 [ -x "$bin" ] || { echo "No program at $bin: run cargo build --release -p fl-app in native/ first." >&2; exit 1; }
-[ -d "$root/public/help" ] || { echo "No help folder at $root/public/help." >&2; exit 1; }
+[ -d "$root/native/help" ] || { echo "No help folder at $root/native/help." >&2; exit 1; }
 
 # The tarball: a folder with the program, its help, the licence and a launcher.
 dir=$work/$name
 mkdir -p "$dir"
 install -m755 "$bin" "$dir/frameling"
-cp -r "$root/public/help" "$dir/help"
-[ -d "$root/native/help" ] && cp "$root"/native/help/* "$dir/help"/ || true
+cp -r "$root/native/help" "$dir/help"
 cp "$root/LICENSE" "$dir/"
-install -m644 "$root/build/icons/256x256.png" "$dir/frameling-native.png"
+install -m644 "$root/native/packaging/icons/256x256.png" "$dir/frameling-native.png"
 # Launched from wherever it is unpacked or from the PATH, so the entry names no folder.
 sed 's|@EXEC@|frameling|' "$root/native/packaging/frameling-native.desktop" > "$dir/frameling-native.desktop"
 tar -C "$work" -czf "$out/$name.tar.gz" "$name"
@@ -43,10 +42,9 @@ fi
 app=$work/Frameling.AppDir
 install -Dm755 "$bin" "$app/usr/bin/frameling"
 mkdir -p "$app/usr/share/frameling"
-cp -r "$root/public/help" "$app/usr/share/frameling/help"
-[ -d "$root/native/help" ] && cp "$root"/native/help/* "$app/usr/share/frameling/help"/ || true
-install -Dm644 "$root/build/icons/256x256.png" "$app/usr/share/icons/hicolor/256x256/apps/frameling-native.png"
-install -Dm644 "$root/build/icons/256x256.png" "$app/frameling-native.png"
+cp -r "$root/native/help" "$app/usr/share/frameling/help"
+install -Dm644 "$root/native/packaging/icons/256x256.png" "$app/usr/share/icons/hicolor/256x256/apps/frameling-native.png"
+install -Dm644 "$root/native/packaging/icons/256x256.png" "$app/frameling-native.png"
 mkdir -p "$app/usr/share/applications"
 sed 's|@EXEC@|frameling|' "$root/native/packaging/frameling-native.desktop" > "$app/usr/share/applications/frameling-native.desktop"
 cp "$app/usr/share/applications/frameling-native.desktop" "$app/frameling-native.desktop"

@@ -13,7 +13,7 @@ import { applyChanges, DRAFT_DOC, formatLines } from './lines-tools.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // DIALOGUE_LINES points it at another copy (the tests use that).
-const LINES = process.env.DIALOGUE_LINES || path.join(here, '../../src/ui/mascot/lines.json');
+const LINES = process.env.DIALOGUE_LINES || path.join(here, '../../native/crates/fl-app/assets/mascot/lines.json');
 const args = process.argv.slice(2);
 const file = args.find((a) => !a.startsWith('--'));
 const check = args.includes('--check');
@@ -52,6 +52,6 @@ if (check) {
   console.log(`\n${res.changed.length} line${res.changed.length === 1 ? '' : 's'} would change (--check, nothing written).`);
 } else {
   fs.writeFileSync(LINES, formatLines(res.lines));
-  console.log(`\nUpdated ${res.changed.length} line${res.changed.length === 1 ? '' : 's'} in src/ui/mascot/lines.json.`);
+  console.log(`\nUpdated ${res.changed.length} line${res.changed.length === 1 ? '' : 's'} in native/crates/fl-app/assets/mascot/lines.json.`);
   if (fromBoard) console.log('The page tidies these away from the saved edits next time it opens (once the change is pushed, since it reads the live list from GitHub).');
 }

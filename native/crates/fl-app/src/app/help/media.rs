@@ -65,8 +65,7 @@ pub fn media_files(media: &str) -> Vec<String> {
 /// The folders the help pictures and clips are read from, best first. They are not inside the program: like today's, they sit beside it on
 /// the disk and are read when a topic is opened, so the program stays small. In order: `FRAMELING_HELP_DIR`, a `help` folder next to the
 /// program, `../share/frameling/help` (a Linux install), `../Resources/help` (a Mac bundle), then the repository's own `native/help`
-/// (pictures of this app, made by `native/help-media/shoot.py`) and, behind it, `public/help` (today's app's, for any topic not yet
-/// re-shot), when running from a build in `native/target`.
+/// (made by `native/help-media/shoot.py`), when running from a build in `native/target`.
 pub fn media_dirs() -> Vec<PathBuf> {
     let mut tries: Vec<PathBuf> = Vec::new();
     if let Some(d) = std::env::var_os("FRAMELING_HELP_DIR") {
@@ -79,13 +78,12 @@ pub fn media_dirs() -> Vec<PathBuf> {
             tries.push(dir.join("../Resources/help"));
             for up in dir.ancestors().take(6) {
                 tries.push(up.join("native/help"));
-                tries.push(up.join("public/help"));
             }
         }
     }
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     tries.push(manifest.join("../../help"));
-    tries.push(manifest.join("../../../public/help"));
+    tries.push(manifest.join("../../help"));
     let mut out: Vec<PathBuf> = Vec::new();
     for p in tries {
         if p.is_dir() && !out.iter().any(|q| same_dir(q, &p)) {

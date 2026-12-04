@@ -128,32 +128,9 @@ mod tests {
 
     #[test]
     fn every_css_cursor_in_the_app_has_a_shape() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src");
-        let mut stack = vec![root];
-        let mut seen = std::collections::BTreeSet::new();
-        while let Some(dir) = stack.pop() {
-            let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    stack.push(p);
-                } else if p.extension().is_some_and(|x| x == "css") {
-                    let text = std::fs::read_to_string(&p).unwrap_or_default();
-                    for line in text.lines() {
-                        if let Some(v) = line.trim().strip_prefix("cursor:") {
-                            let v = v.trim().trim_end_matches(';').trim_end_matches("!important").trim();
-                            seen.insert(v.to_string());
-                        }
-                    }
-                }
-            }
-        }
-        assert!(seen.contains("pointer"), "found no CSS at all");
-        for v in &seen {
-            // `url(...)` and `var(...)` ones are the canvas's own pictures.
-            if v.contains('(') {
-                continue;
-            }
+        // Every `cursor:` the Electron app's CSS used, recorded when it was retired (4 Dec 2026). `none` hides the pointer, so it has no shape.
+        let seen = ["col-resize", "copy", "crosshair", "default", "ew-resize", "grab", "grabbing", "move", "nesw-resize", "not-allowed", "ns-resize", "nwse-resize", "pointer", "row-resize", "text"];
+        for v in seen {
             assert!(Pointer::css(v).is_some(), "cursor: {v} has no shape in pointer.rs");
         }
     }

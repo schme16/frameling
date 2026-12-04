@@ -1,0 +1,25 @@
+**Turn into pixels** (also called **rasterize**) changes shapes into a grid of coloured squares, so you can paint on them like pixel art. Draw a character as shapes, then turn it into a sprite at the size your game wants.
+
+**Do it:**
+1. Pick a vector layer. Pick some shapes if you only want those, or pick none for the whole drawing.
+2. Click **Turn into pixels** in **Properties**, or find it in the command palette, or in **Tools > Shapes and colour**.
+3. Choose the settings, check **Now** and **After**, then click **Turn into pixels**.
+
+## The settings
+
+- **Where it goes:** **A new layer beside it** is the safe one, since your shapes are still there (they're hidden when all of them were turned). **In its place** takes the shapes out, and the pixels take over.
+- **How many frames:** **This drawing**, **This clip** or **Every frame**. The number says how many drawings it reaches. Every frame can be slow, so it starts on one.
+- **Pixel size:** how many page pixels make one art pixel. **Finest** matches the page. **8x** makes big chunky pixels, so a 256 wide page becomes a 32 pixel grid.
+- **Edges:** **Hard** paints every pixel fully or leaves it empty, the pixel art look. **Soft** lets edge pixels be partly see-through, so curves look smooth. It starts on hard for chunky pixels and pixel art, and soft for fine pixels on shapes.
+
+## What you give up
+
+Shapes can be reshaped and stay sharp at any size. Pixels can't: once they're pixels, zooming in shows the squares, and resizing blurs or blocks them. That's why you see the result first, and why one **Undo** puts it all back.
+
+## Good to know
+
+- Layer effects, opacity and blend mode move to the new layer, so it looks the same.
+- A shape that moves between two keys is turned frame by frame.
+- Very large pages at the finest size make a lot of pixels. The dialog tells you before you wait.
+
+Going the other way? See [Turn pixels into shapes](help:convert-to-shapes). Want to keep shapes but make them plain? See [Brush tips](help:brush-tips).
