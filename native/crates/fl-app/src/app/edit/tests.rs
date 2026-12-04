@@ -44,8 +44,9 @@ fn press(key: Key, m: Modifiers) -> Event {
     Event::Key { key, physical_key: Some(key), pressed: true, repeat: false, modifiers: m }
 }
 
+/// The app's Mod key: Cmd on a Mac, Ctrl elsewhere.
 fn ctrl() -> Modifiers {
-    Modifiers { ctrl: true, command: true, ..Default::default() }
+    if cfg!(target_os = "macos") { Modifiers { mac_cmd: true, command: true, ..Default::default() } } else { Modifiers { ctrl: true, command: true, ..Default::default() } }
 }
 
 impl Rig {

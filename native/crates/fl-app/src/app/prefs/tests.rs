@@ -304,7 +304,7 @@ mod driven {
         frame(&ctx, &mut shell, key(Key::Escape, Modifiers::NONE));
         assert!(!shell.prefs_win.open);
         // Its keys, Ctrl+Comma, open it too.
-        frame(&ctx, &mut shell, key(Key::Comma, Modifiers::CTRL));
+        frame(&ctx, &mut shell, key(Key::Comma, if cfg!(target_os = "macos") { Modifiers::MAC_CMD } else { Modifiers::CTRL }));
         assert!(shell.prefs_win.open, "Mod+, opens Preferences");
         // Search settings opens it ready to type.
         shell.prefs_win.close();

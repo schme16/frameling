@@ -51,14 +51,20 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static A: Counting = Counting;
 
+#[cfg(unix)]
 unsafe extern "C" {
     fn getrusage(who: i32, usage: *mut [i64; 18]) -> i32;
 }
-/// CPU seconds this process has used so far (user plus system, all threads).
+/// CPU seconds this process has used so far (user plus system, all threads). 0 where there's no getrusage (Windows).
 fn cpu() -> f64 {
-    let mut u = [0i64; 18];
-    unsafe { getrusage(0, &mut u) };
-    (u[0] + u[2]) as f64 + (u[1] + u[3]) as f64 / 1e6
+    #[cfg(unix)]
+    {
+        let mut u = [0i64; 18];
+        unsafe { getrusage(0, &mut u) };
+        (u[0] + u[2]) as f64 + (u[1] + u[3]) as f64 / 1e6
+    }
+    #[cfg(not(unix))]
+    0.0
 }
 fn rss_mb() -> f64 {
     std::fs::read_to_string("/proc/self/statm").ok().and_then(|s| s.split_whitespace().nth(1).and_then(|x| x.parse::<f64>().ok())).unwrap_or(0.0) * 4096.0 / 1048576.0

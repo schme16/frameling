@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(labels(&ruler_menu(4.0, false, Pos2::ZERO)).len(), 3);
         let m = ruler_menu(4.0, true, Pos2::ZERO);
         assert_eq!(labels(&m).last().unwrap(), "Play everything again (clear the play range)");
-        assert_eq!(item_of(&m, "Start the play range here (in)").hint.as_deref(), Some("Alt+["));
+        assert_eq!(item_of(&m, "Start the play range here (in)").hint.as_deref(), Some(if cfg!(target_os = "macos") { "⌥[" } else { "Alt+[" }));
     }
 
     #[test]

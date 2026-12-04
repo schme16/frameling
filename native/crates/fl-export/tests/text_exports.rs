@@ -93,6 +93,15 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("anim-wave", "pdf", "as anim-slide"),
 ];
 
+/// Cases drawn with fonts the recording machine had installed. Where one is missing the text falls back to another font,
+/// so the case is skipped (and says so) rather than failed: CI runners don't have Arial or JetBrains Mono.
+const NEEDS_FONTS: &[(&str, &[&str])] =
+    &[("system-fonts", &["Arial", "Comic Sans MS", "Courier New", "DejaVu Sans", "Georgia", "JetBrains Mono", "Liberation Serif"])];
+
+fn missing_fonts(name: &str) -> Vec<&'static str> {
+    NEEDS_FONTS.iter().filter(|c| c.0 == name).flat_map(|c| c.1.iter().copied()).filter(|f| !fl_text::fonts::font_is_here(f)).collect()
+}
+
 fn known(name: &str, format: &str) -> Option<&'static str> {
     KNOWN.iter().find(|k| k.0 == name && k.1.split(' ').any(|f| f == format)).map(|k| k.2)
 }
@@ -144,6 +153,11 @@ fn text_in_lottie_is_like_todays() {
     let mut failed = Vec::new();
     for c in cases() {
         let name = c["name"].as_str().unwrap();
+        let missing = missing_fonts(name);
+        if !missing.is_empty() {
+            report += &format!("{name:<20} skipped: this computer has no {}\n", missing.join(", "));
+            continue;
+        }
         let loaded = load(&c);
         let out = lottie_export(&loaded.doc, &loaded.blobs, &LottieOptions { pictures: PictureLook::Sharp, ..Default::default() });
         let mut got: Value = serde_json::from_str(&js(&out.data)).unwrap();
@@ -174,6 +188,11 @@ fn text_in_the_moving_svg_is_like_todays() {
     let mut failed = Vec::new();
     for c in cases() {
         let name = c["name"].as_str().unwrap();
+        let missing = missing_fonts(name);
+        if !missing.is_empty() {
+            report += &format!("{name:<20} skipped: this computer has no {}\n", missing.join(", "));
+            continue;
+        }
         let loaded = load(&c);
         let out = animated_svg_export(&loaded.doc, &loaded.blobs, &AnimatedSvgOptions::default());
         let notes_ok = out.notes.iter().map(String::as_str).collect::<Vec<_>>() == c["svgNotes"].as_array().unwrap().iter().map(|n| n.as_str().unwrap()).collect::<Vec<_>>();
@@ -260,6 +279,11 @@ fn text_in_pdf_is_like_todays() {
     let mut failed = Vec::new();
     for c in cases() {
         let name = c["name"].as_str().unwrap();
+        let missing = missing_fonts(name);
+        if !missing.is_empty() {
+            report += &format!("{name:<20} skipped: this computer has no {}\n", missing.join(", "));
+            continue;
+        }
         let loaded = load(&c);
         let frames: Vec<usize> = c["pdfFrames"].as_array().unwrap().iter().map(|x| x.as_u64().unwrap() as usize).collect();
         let background = Some(loaded.doc.get("background").and_then(|b| b.as_str()).map(String::from).unwrap_or_else(|| "#ffffff".into()));

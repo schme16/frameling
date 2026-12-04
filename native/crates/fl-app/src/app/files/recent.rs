@@ -224,7 +224,8 @@ mod tests {
     #[test]
     fn a_first_run_carries_over_electrons_list() {
         let root = tmp("seed");
-        let (electron, native) = (root.join("Frameling"), root.join("frameling"));
+        // Not "Frameling" and "frameling": on a Mac those are one folder.
+        let (electron, native) = (root.join("electron").join("Frameling"), root.join("native").join("frameling"));
         std::fs::create_dir_all(&electron).unwrap();
         std::fs::write(electron.join("files.json"), r#"{"recent":[{"path":"/a/b.frameling","name":"b","openedAt":5}],"lastDir":"/a"}"#).unwrap();
         let store = RecentStore::new(&native, root.join("Documents"));
