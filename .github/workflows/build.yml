@@ -80,7 +80,7 @@ jobs:
         # they run on the processor alone (FL_GPU_ADAPTER=none). The card's own paths are tested on a machine with one.
         env:
           FL_GPU_ADAPTER: ${{ runner.os == 'Windows' && 'none' || '' }}
-        run: cargo test --workspace
+        run: cargo test --workspace --no-fail-fast
 
       # ---------------------------------------------------------------- Linux
       - name: Build (Linux)

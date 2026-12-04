@@ -44,7 +44,7 @@ fn no_code_reads_one_drawing_without_asking_the_packed_module() {
     let mut found = Vec::new();
     for f in files {
         // Pixel, tile and camera drawings are never packed, and an importer builds a document that has nothing packed in it.
-        let name = f.to_string_lossy();
+        let name = f.to_string_lossy().replace('\\', "/"); // Windows paths use backslashes
         if ["packed.rs", "/tiles/", "camera.rs", "fl-import/", "tileset.rs"].iter().any(|x| name.contains(x)) {
             continue;
         }
