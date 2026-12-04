@@ -1,5 +1,7 @@
 # Pixel workspace review: powerful, easy, delightful
 
+_Written while the Electron app was current. The names of its files, scripts and commands below are as of then (git history at `36ea6fc3`)._
+
 Board task `pixel-workspace-delight`. Phase 1: review, plan and A/B mock-ups. No product code was changed.
 
 How this was done: the built app driven under xvfb with real mouse and key events (`scripts/docs/record.cjs`), every step screenshotted and looked at; Aseprite 1.3.18.6 run under xvfb with a throwaway home folder (its settings untouched) and its own `data/gui.xml` read for the key map; Frameling's source read for what is and isn't there. Pixelorama, LibreSprite, Piskel and Pro Motion are from knowledge only (not run).

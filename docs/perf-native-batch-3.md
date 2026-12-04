@@ -1,3 +1,5 @@
+_Names of files, scripts and commands below are as of the date of each batch, before the Electron app was retired on 4 Dec 2026 (git history at `36ea6fc3`)._
+
 ## 2026-12-02, third batch (the native app: what a save does again after a small change)
 
 The user chose to measure native's save before deciding anything about the parked "reuse drawing text" option. This batch is that

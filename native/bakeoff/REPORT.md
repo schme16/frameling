@@ -1,5 +1,7 @@
 # Drawing engine bake-off
 
+_Written while the Electron app was current. The names of its files, scripts and commands below are as of then (git history at `36ea6fc3`)._
+
 Which engine should draw Frameling's native canvas? The user's brief: the best one, not the one closest to today's
 Chromium Canvas2D; the picture may change where it improves. Every engine drew the same scenes, built from one scene
 description (`common/`), on this machine's RTX 4080 SUPER (Vulkan) and its CPU, release builds. Raw numbers are in

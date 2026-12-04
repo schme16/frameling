@@ -4,13 +4,13 @@ A script is a few lines of JavaScript with a name, kept so it can be run again, 
 It is the front door onto the plugin engine, not a second engine: same sandbox, same checked messages, same watchdog, same
 `frameling` object. Read [plugins.md](plugins.md) for those; this page is what is different.
 
-The code is in `src/scripts/`: `model.ts` (pure rules), `state.ts` (what exists, where it is kept, one command each),
-`runner.ts` (running one), `control.ts` (the look-first sheet, new scripts, scripts inside a drawing), `ScriptsPanel.tsx`
-(the panel), `examples.ts`, `reference.ts` (what the panel lists), `choices.ts`, `help.ts`, `debug.ts`.
+The code is `fl-plugins/src/scripts.rs` (pure rules, and the words of the look-first sheet), `fl-plugins/src/script_run.rs`
+(running one) and `fl-app/src/app/plugins/scripts.rs` (the panel, what exists, where it is kept, one command each, the look-first sheet,
+scripts inside a drawing).
 
 ## One run
 
-`startRun` (runner.ts) is a plugin in disguise. It wraps the script in a command of its own,
+`script_run` (`fl-plugins/src/script_run.rs`) is a plugin in disguise. It wraps the script in a command of its own,
 
 ```js
 frameling.commands.register({ id: 'run', label: 'Name' }, async () => {<the script, on the same line>
@@ -36,7 +36,7 @@ the command. Everything the script says goes through the runtime's checks, as a 
 
 ## The watchdog
 
-Scripts use the plugin watchdog (`watchdog.ts`) with a shorter leash: `WATCHDOG.scriptStuckMs` (5 s) without an answer to the
+Scripts use the plugin watchdog (`fl-plugins/src/watchdog.rs`) with a shorter leash: `WATCHDOG.script_stuck_ms` (5 s) without an answer to the
 heartbeat, running or not (a plugin's command gets 60 s). `frameling.progress(done, total)` buys more time, as for a plugin. A
 script stuck in `while (true) {}` is stopped, its sandbox taken away (which ends its worker), the drawing put back, and the app
 goes on. **Stop** in the panel does the same at once: `runtime.stop()` closes the transport, which removes the frame.
@@ -56,7 +56,7 @@ layer, shapes and colours first and press the command, or use an `edit` op, whic
 
 ### What is not reachable, and why
 
-`NOT_FOR_SCRIPTS` in `src/plugins/appRules.ts` is the list, by id or prefix. A script may not press:
+`NOT_FOR_SCRIPTS` in `fl-plugins/src/app_rules.rs` is the list, by id or prefix. A script may not press:
 
 | Not reachable | Why |
 |---|---|
@@ -68,7 +68,7 @@ layer, shapes and colours first and press the command, or use an `edit` op, whic
 | `plugins.*`, `plugin.*`, `script.*`, `scripts.*` | A script that starts a script could never be stopped sensibly, and a plugin's commands were allowed by someone else's yes. |
 
 Not reachable for other reasons: the pointer (a script cannot draw a stroke; a plugin can add a tool), the internet and files
-(none in the sandbox), and anything that is a dialog the person must answer. The `edit` ops are the 12 in `ops.ts`; what they
+(none in the sandbox), and anything that is a dialog the person must answer. The `edit` ops are the 12 in `fl-plugins/src/ops.rs`; what they
 do not cover (adding shapes, deleting layers, moving shapes) is reached by a command.
 
 ## Who may run what
@@ -81,15 +81,14 @@ do not cover (adding shapes, deleting layers, moving shapes) is reached by a com
 
 There is deliberately **no preference that lets pasted scripts run without the look**. The sandbox (no network, no files, checked
 messages, undo, watchdog) is what makes a wrong answer survivable; the sheet is the pause before it. The sheet reads the words in
-the script (`lookAt` in model.ts); it cannot know what a very clever script would do, and says so in the help.
+the script (`look_at` in `fl-plugins/src/scripts.rs`); it cannot know what a very clever script would do, and says so in the help.
 
 ### Where a script lives
 
 Two reasonable answers, so asked once and remembered (`scripts.home`, Preferences > Behaviour): **with Frameling** (the default; in
-`localStorage` as `frameling.scripts.v1`; every drawing can use it) or **inside the drawing** (`doc.ext.scripts`, `{ v: 1, items:
+`scripts.json` in Frameling's settings folder; every drawing can use it) or **inside the drawing** (`doc.ext.scripts`, `{ v: 1, items:
 [{ id, name, code, updated }] }`; it goes wherever the file goes). `ext` is the existing room for a feature's own data: older
-Frameling versions keep it untouched, and a drawing with no scripts has no `ext.scripts`. Writing it is `updateQuiet`, so it is
-not an Undo step.
+Frameling versions keep it untouched, and a drawing with no scripts has no `ext.scripts`. Writing it is not an Undo step.
 
 A script that comes inside a drawing runs when somebody else opens that file, so it has its own answer (`scripts.inFiles`,
 `mustAsk`: always a sheet that stops): **Leave them off** (this time), **Turn them on for this drawing** (this time), **Leave them
@@ -106,4 +105,4 @@ manifest, its own id, panels, tools, exports, events, optionally the internet.
 
 ## Tests
 
-`test/scripts/` (see testing.md) and `scripts/e2e/scripts.cjs` in the real app.
+`fl-plugins/tests/engine.rs` (the Scripts runs) and `fl-plugins/src/scripts.rs`; `scripts/e2e/scripts.cjs` in the real app (git history at `36ea6fc3`) has no native equivalent yet.

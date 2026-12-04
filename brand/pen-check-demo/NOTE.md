@@ -1,5 +1,7 @@
 # Quill's pen check: a dummy run on video
 
+_Written while the Electron app was current. The names of its files, scripts and commands below are as of then (git history at `36ea6fc3`)._
+
 A made-up pen goes through the whole of Quill's pen check (Preferences, Diagnostics, Check my pen with Quill), all nine
 steps, the Save step and Quill's closing line, then the saved report is shown. Step 5 has a short caption-only aside
 showing the button Quill offers on X11 when the eraser end does not show up ("My pen's eraser end doesn't show up here").

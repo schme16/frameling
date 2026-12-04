@@ -1,5 +1,7 @@
 # Proposal for the Interactives player: clips that play another way
 
+_Written while the Electron app was current. The names of its files, scripts and commands below are as of then (git history at `36ea6fc3`)._
+
 Status: written by Frameling's side, nothing in the Interactives repos was changed. Read from
 `interactives-player/src/frameling.ts` (`cleanManifest`, `clipRange`, `advanceAnimation`).
 
@@ -27,7 +29,7 @@ built package: a back-and-forth clip played twice shows 1 2 3 2 1, then holds):
 ## Optional, instead of baking
 
 Reading `direction` (`forward`, `reverse`, `pingpong`, `pingpong-reverse`) and `repeat` (number of passes, loops win) on
-each clip, with the order defined by Frameling's `src/core/clipPlay.ts` (`directedPosition`), would keep files small for
+each clip, with the order defined by Frameling's `fl-export/src/clip_play.rs` (`directed_position`), would keep files small for
 big repeat counts and let a layer override them. It needs `advanceAnimation`, `msToEnd`, `copyFrame`, the marker sweep
 and `ends` to count passes by direction, which is a larger change than item 1. Frameling would then stop baking and
 write the two fields (the flow states already carry `direction` and `repeat`, which the player does not read today).

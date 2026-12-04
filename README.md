@@ -24,7 +24,7 @@ the project board (project `frameling`, doc `evaluation`). Developer docs are in
   CSS and JSON, SVG and animated SVG, Lottie, PDF, `.ai`, PSD, ProRes 4444, Godot bones scenes and a Godot importer
   add-on, and `.flplay` for Interactives (with a round trip back into Frameling).
 - **Aseprite files** (`.aseprite`, `.ase`) open as a drawing or add to the open one: layers, groups, exact frame timing, linked cels, tags as clips, palettes, tilemaps as tiles, slices (`fl-import/src/aseprite`).
-- **Pictures and sprite sheets** (PNG, animated GIF, sprite sheets) open as pixel art or add to the open drawing, cut by a grid, by the gaps or by a JSON (`fl-import/src/sprite`). **Slices** (named rectangles with a 9-patch middle and a pivot) go to Godot, Unity, Phaser, PixiJS, CSS and JSON with the sprite sheet export (`src/pixel/slices`).
+- **Pictures and sprite sheets** (PNG, animated GIF, sprite sheets) open as pixel art or add to the open drawing, cut by a grid, by the gaps or by a JSON (`fl-import/src/sprite`). **Slices** (named rectangles with a 9-patch middle and a pivot) go to Godot, Unity, Phaser, PixiJS, CSS and JSON with the sprite sheet export (`fl-export/src/slices.rs`).
 - **Around it**: autosave, recovery and version history, templates (built in and your own), sandboxed plugins, quests
   and onboarding with Quill the mascot, in-app help with pictures and clips, themes and a theme editor, shortcut sets,
   workspaces.

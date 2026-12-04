@@ -1,5 +1,7 @@
 # First hour review
 
+_Written while the Electron app was current. The names of its files, scripts and commands below are as of then (git history at `36ea6fc3`)._
+
 A brand-new person's first hour with Frameling, driven in the real built app (real main process, a fresh user-data
 folder each time, real mouse and keyboard events) through five sessions. Every screenshot was looked at. Before and
 after pictures are in `brand/ab/first-hour/` (A is before, B is after).

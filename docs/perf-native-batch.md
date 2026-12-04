@@ -1,3 +1,5 @@
+_Names of files, scripts and commands below are as of the date of each batch, before the Electron app was retired on 4 Dec 2026 (git history at `36ea6fc3`)._
+
 ## 2026-12-02 (the native app: the first extreme review, release build)
 
 The first sweep of the native app (Rust, eframe, wgpu, Vello) over everything a person does with a big drawing, with the

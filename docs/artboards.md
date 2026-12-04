@@ -5,7 +5,7 @@ done for animation too)".
 
 An artboard is a named canvas inside one document, with its own size, background, place on the pasteboard and export
 name. All artboards share the document's palette, swatches, symbol library, tileset, folders' look and fps. The code
-is `src/artboards/`; the A/B for animation is in `brand/ab/artboards/`.
+is `fl-doc/src/boards/` (the model and the edits) and `fl-app/src/app/boards/` (the panel, the tool and the pasteboard); the A/B for animation is in `brand/ab/artboards/`.
 
 ## The format
 
@@ -26,7 +26,7 @@ swaps the two (`switchArtboard`): the open one's fields go into its `content`, t
 *view* step (`update(..., { view: true })`): it dirties nothing, never shows in the History panel and Undo never stops on
 it, but it stays in the stack so an earlier edit's patches still land on the artboard they were made on. Undo takes the
 looks on top along with the edit before them; Redo puts the looks that came before an edit back first. A new look
-clears Redo, since the steps waiting there were made on another artboard. Tests: `test/artboards/switch-is-a-look.test.ts`. Drawings stay in the shared `doc.drawings`, so pixels and shapes are never copied by a switch.
+clears Redo, since the steps waiting there were made on another artboard. Tests: `fl-doc/tests/artboards.rs`. Drawings stay in the shared `doc.drawings`, so pixels and shapes are never copied by a switch.
 
 Content is measured from the artboard's own top-left, so a pixel drawing is exactly its artboard's art grid and
 resizing one artboard never touches another's drawings.
@@ -38,7 +38,7 @@ artboards survive), `allLayerLists`/`symbolUsage` (so a symbol used only on anot
 In the `.frameling` zip, set-aside artboards' layers go through the same layer reader as the stage's; their sounds
 are stored as `audio/<id>.<ext>` entries like the open one's. Reading repairs what it can: an unreadable artboard is
 left out with a warning, and if no entry is marked open, the document's own content becomes an artboard so nothing
-is lost (`src/artboards/io.ts`, tests in `test/artboards/model.test.ts`).
+is lost (`fl-format/src/load.rs`, `fl-format/src/save.rs`, tests in `fl-format/tests/goldens.rs`).
 
 ## One stack of layers for every board (`doc.sharedLayers`)
 
@@ -47,19 +47,19 @@ missing in every older file) makes `doc.layers` the stack for the whole drawing,
 on each layer, in `ArtboardContent.cels` (a map from layer id to `Cel[]`), with `content.layers` empty. The open board's cels
 are in `doc.layers` as always. `takeContent` and `putContent` do the swap: `putContent` builds a new array of the document's
 layers holding the board's cels, so layer identity and every layer setting stay the document's and only the drawing swaps.
-`contentOf` and `boardLayers` (core/symbols.ts) give a closed board's layers as that same view, read only.
+`content_of` (`fl-doc/src/boards/mod.rs`) and `board_layers` (`fl-doc/src/symbols.rs`) give a closed board's layers as that same view, read only.
 
 - Adding, renaming, hiding, locking, reordering a layer, its blend, effects and folders: free, there is one stack.
 - Deleting a layer drops its cels from every board and duplicating copies them (with their own drawings) on every board
-  (`src/timeline/edit-core.ts`). `pruneDrawings` counts the cels in `content.cels`.
+  (`fl-doc/src/edit_core.rs`). `prune_drawings` (`fl-doc/src/boards/mod.rs`) counts the cels in `content.cels`.
 - In the file only `cels` is written for a closed board (no copies of the layers), read back through the same layer reader so a
-  cel with a missing or wrong drawing is left out with the usual warning (`src/artboards/io.ts`).
+  cel with a missing or wrong drawing is left out with the usual warning (`fl-format/src/load.rs`).
 - Variations lean on `content.layers`, so they are off while shared (`whyNoVariation`, `makeVariation` returns null), and the reader
   ignores the flag when a board is a variation (the app never writes both).
 - Sheets (a sprite per board) keep a stack per board. Converting frames on boards to a sheet gives each board its own copy.
-- An older file with a stack per board is never rewritten on its own: `shareLayers` (src/artboards/shared.ts) merges the stacks
+- An older file with a stack per board is never rewritten on its own: `share_layers` (`fl-doc/src/boards/shared.rs`) merges the stacks
   by kind, name and pixel size, behind the choice `pixel.shareLayers` and the command **Put the frames on one stack of layers**;
-  `unshareLayers` undoes it on purpose. Tests: `test/artboards/shared-layers.test.ts`.
+  `unshare_layers` undoes it on purpose. Tests: `fl-doc/tests/artboards.rs`.
 
 ## Pixel art (built)
 
@@ -70,17 +70,17 @@ layers holding the board's cels, so layer identity and every layer setting stay 
   the canvas engine), and the view moves by the distance between them so nothing jumps. Each artboard remembers the
   frame and layer it was left on.
 - **The pasteboard** shows the other artboards behind the open one at their own frames, each with its name above it
-  (`Underlay.tsx`, cached bitmaps per artboard, redrawn only when that artboard changes).
+  (`fl-app/src/app/boards/underlay.rs`).
 - **Artboards panel**: list with thumbnails, click to open, double-click the row to fill the window and double-click
   the name to rename it (the same as the Layers panel; the name stops the double-click reaching the row), a search
   box once there are more than six (Enter opens the first match; **Find an artboard by name** in the command palette
-  puts the cursor in it, `src/artboards/find.ts`), the open row kept in view, drag (or the arrows) to
+  puts the cursor in it, `fl-app/src/app/boards/panel.rs`), the open row kept in view, drag (or the arrows) to
   reorder, rename, duplicate (with its own copies of the drawings), delete (the last one stays). Below: name, export
   name, size and background (or see-through). Buttons: New artboard, Fit all, Play all in order, Export artboards,
   Line up.
 - **Onion skin and timeline** belong to the open artboard (they read `doc.layers`), and follow you: a press with any
   tool but the view tools and the Artboard tool on another artboard, or on its name above it, opens it first
-  (`openArtboardUnder` in `ops.ts`, called by the pointer-down hook), so the timeline, stage and tool all switch
+  (`fl-app/src/app/boards/tool.rs`, called when the pen goes down), so the timeline, stage and tool all switch
   together. There is one source of truth: the open artboard is the one with no `content` (`doc.activeArtboard` only
   says which when that is ambiguous), and everything else, the timeline included, reads the document's own fields.
 - **View**: Zoom to artboard, Fit all artboards (Ctrl+Alt+0), next and previous (Alt+PageDown, Alt+PageUp).
@@ -90,7 +90,7 @@ layers holding the board's cels, so layer identity and every layer setting stay 
     into a folder or one zip (asked the first time, then remembered: choice `artboards.exportAs`).
   - Packed onto one sheet (Sprite sheet format): every frame of every ticked artboard trimmed and packed on one
     picture, with a JSON atlas (hash style) whose animations are the artboards and their clips as "artboard/clip"
-    (`pack.ts`, pure and tested).
+    (`fl-export/src/pack.rs`, pure and tested).
 
 ## Animation: two ways it could work
 
@@ -115,10 +115,9 @@ by artboards. A/B: `brand/ab/artboards/ab.png` and `ab.mp4` (A built, B mocked).
   to end, each a clip named after it, markers and sounds moved along, a shot's own stage colour as a filled layer
   underneath when they differ, one merged camera layer (the plain view where a shot has none), and in-betweens cut at
   each shot's end. Shots of different sizes are fitted (below). With Sprite sheet the boards are the frames of ONE sprite
-  (`filmOf` in `export.ts`): the clips are dropped so the engine data has a single animation, `default`, with every
+  (`film_of` in `fl-export/src/artboard_export.rs`): the clips are dropped so the engine data has a single animation, `default`, with every
   frame of every ticked board in list order, and the range is always the whole film. Tested per engine format in
-  `test/artboards/frames-sheet.test.ts`; `frames-sheet-e2e.test.ts` (GODOT_BIN) and `scripts/e2e/artboards.cjs`
-  (also WEB_ENGINES=1) load the files in the real engines.
+  `fl-export/tests/exportcmds.rs` and `export_run.rs`; loading the files in the real engines has no native equivalent yet.
 - **Export "Each as its own file"** gives a file per shot.
 
 ### Shots of different sizes
@@ -126,8 +125,8 @@ by artboards. A/B: `brand/ab/artboards/ab.png` and `ab.mp4` (A built, B mocked).
 The picture is the first shot's size (`joinShots` takes a `size` to override). A shot of another size is placed in it
 by **camera keys**, not by copying or scaling anything: the joined film's one camera layer gets, for that shot, the
 view `{ x: width / 2, y: height / 2, zoom: k }` (the shot's own camera keys have their zoom multiplied by `k`, which
-is exact because zoom is a ratio), so every exporter and the renderer handle it with no new code. `fit.ts` is the
-pure maths (`fitPlacement`), and the choice `artboards.fit` (Preferences > Behaviour, and the Fit/Fill buttons in the
+is exact because zoom is a ratio), so every exporter and the renderer handle it with no new code. `fl-doc/src/boards/fit.rs` is the
+pure maths (`fit_placement`), and the choice `artboards.fit` (Preferences > Behaviour, and the Fit/Fill buttons in the
 player and the Export row) says which:
 
 - **Fit (bars)**, the default: `k` is the smaller ratio, so the whole shot shows, centred. The bars are a layer on top
@@ -141,7 +140,7 @@ added (the join is exactly as before). A shot's depth (parallax) layers scale by
 under a camera, so on a fitted shot they sit a little off the plain fit; rarely visible. Play all in order uses the
 same maths on its canvas. Each-as-its-own-file and the atlas never fit: every artboard keeps its size.
 
-Checked end to end by `scripts/e2e/artboards.cjs` (pixel colours of the bars, the crop and the hidden overhang).
+Checked by `fl-doc/tests/artboards.rs` and the picture goldens (the pixel colours of the bars, the crop and the hidden overhang have no native end to end check yet).
 
 ### Not done yet / later
 
@@ -153,14 +152,14 @@ Checked end to end by `scripts/e2e/artboards.cjs` (pixel colours of the bars, th
 ## Variations (linked copies)
 
 Built (board task `variations-linked`). B above, done properly: a **variation** is an artboard that follows another
-artboard (its **original**) and stores only what it changes. The code is `src/artboards/variations.ts` (pure),
-`variationsIo.ts` (file reading, saving), `variationOps.ts` (store actions), `VariationPanel.tsx` (the panel part),
-tests in `test/artboards/variations.test.ts`, and a real-app export check in `scripts/e2e/variations.cjs`. The file
+artboard (its **original**) and stores only what it changes. The code is `fl-doc/src/variations.rs` (pure),
+`fl-format/src/load/variations.rs` and `fl-format/src/variations.rs` (file reading, saving), `fl-doc/src/boards/variation_ops.rs` (store actions),
+`fl-app/src/app/boards/panel.rs` (the panel part), tests in `fl-doc/tests/settle_variations.rs`. The file
 format is in `docs/format.md` ("Variations").
 
 **How it fits the one decision above** (the open artboard's content is the document's own fields): a variation is
 edited like any artboard, and two directions of bookkeeping keep it linked, done by `settleVariations` which the
-store runs after every change, **inside the same undo step** (`registerSettler` in `src/core/store.ts`):
+store runs after every change, **inside the same undo step** (the settlers in `fl-doc/src/settle/`):
 
 - The **open** variation's overrides are worked out again from what is on the stage, against its original
   (`diffContent`). Nothing in the tools knows about it: draw, recolour, move a key, hide a layer, and the overrides
@@ -176,9 +175,7 @@ artboard's own fields or key lists changed, and which set-aside artboards' conte
 did not change and that nobody wrote a drawing of is not looked at; a drawing-only edit re-diffs just the touched
 drawings (`IncrementalDiff`) or re-resolves just the touched ones (`IncrementalResolve`); an edit that touches key lists
 or anything unclear (the whole `drawings` table, the artboard list) does the full pass. On a 9,600-key document
-(40 layers x 240 keys, one drawing per key) the settling now costs about 0.03 ms. What is left per edit is immer
-copying the `drawings` table (see `test/artboards/variationsPerf.test.ts`, which prints the numbers; run it with
-`VARIATIONS_PERF=1`). A variation that is **not open** keeps a copy only of the drawings it overrides, so the table is
+(40 layers x 240 keys, one drawing per key) the settling now costs about 0.03 ms. What is left per edit is copying the `drawings` table (the numbers were printed by a TypeScript perf test; no native equivalent yet). A variation that is **not open** keeps a copy only of the drawings it overrides, so the table is
 at most twice the original's however many variations there are: editing a drawing of the original went from 16 ms
 (one variation) and 55 ms (four) to 2 ms in both.
 
@@ -192,7 +189,7 @@ variation) makes the settler give every key its copy (`openAliasing`; a few tens
 immer patch per copy), and closing it drops the copies nobody overrides. A vector recolour is stored
 as shape property patches (so geometry edits to the original still arrive); a pixel or tile edit makes the variation's
 drawing for that key its own (`replaced`) and tools work on the whole drawing in memory. **In a file** such a drawing is
-saved as what changed (`variationDiffs` in `variationsIo.ts`): the changed pixels as a few small PNG rectangles
+saved as what changed (`variation_diffs` in `fl-format/src/save.rs`): the changed pixels as a few small PNG rectangles
 (`pixels/diff_<id>.png`; `changedRects` finds them: changes close together share a rectangle, far apart ones get their
 own, joined while that is cheaper than another zip entry and capped at 8; one rectangle is `DrawingOverride.diff.rect`,
 several are `diff.rects`), or the changed tile slots as pairs (`diff.cells`); when the changes cover most of the
@@ -201,7 +198,7 @@ bounding rectangle would have covered most of the picture and been stored whole.
 from the original's. A 60-frame 64 x 64 pixel animation with a small scar painted on every key adds about 15 KB to a
 600 KB file (it added 606 KB before).
 
-**Actions** (`variations.ts`, each one undo step): `makeVariation` (also from a variation: same changes, same
+**Actions** (`fl-doc/src/boards/variation_ops.rs`, each one undo step): `make_variation` (also from a variation: same changes, same
 original), `setVariationSize` (square, wide, tall or any size; the original is framed by a camera: its own camera keys
 are zoomed, or a "Framing" layer is added; Fill or Fit, the choice `variations.frame`), `resetDifference` (one
 item), `resetVariation` (all), `detachVariation` (a plain artboard keeping what it shows), `changeVariation` (for code
@@ -210,7 +207,7 @@ the panel shows: grouped by layer, a recolour across many keys on one line, each
 
 **Sound and palette** are overridable. Sound is a list override like layers (`overrides.audio`: a clip's volume, mute,
 start and name as patches, clips left out, clips added, with their bytes in the zip beside the others). The palette is
-overridden per colour (`overrides.palette`, `src/artboards/paletteOverride.ts`): a list of `{ from, to }`, `from` being
+overridden per colour (`overrides.palette`, `fl-doc/src/variations.rs`): a list of `{ from, to }`, `from` being
 the colour in the original's palette. `docPalette(doc)` gives the open variation's (the original's with the changes on),
 the palette panel and pixel commands write it through `setVariationPalette` (only colour edits; adding, removing and
 moving colours is the original's and is refused with a note), and `artboardDoc` gives the variation its palette for
@@ -222,7 +219,7 @@ palette) are turned into changes when read (`migrateLegacy`).
 
 **Limits, on purpose.** Symbols, tiles, swatches and layer folders are shared with the original, and the shared palette
 can only be changed from the original. A change that writes any of them while a variation is open is **refused whole**
-by a store guard (`registerGuard` in `src/core/store.ts`, with the sentence "Swatches are shared with the original.
+by a store guard (`guard_variations` in `fl-doc/src/variations.rs`, with the sentence "Swatches are shared with the original.
 Change them there, or detach this variation."), so nothing is lost or leaks into the original. The one exception is
 **adding** swatches: they are shared and harmless, so a change whose swatches are the old ones with more at the end
 goes through (renaming, recolouring, removing or reordering one is still refused). Opening a symbol or a
@@ -231,14 +228,13 @@ keeps its pixels' colours, but the palette list goes back to the shared one. A s
 original is resized later, the variation's zoom is not recomputed (it is an override). Deleting an original turns
 its variations into plain artboards; duplicating a variation makes a plain copy.
 
-**Bones.** Layer ids repeat across an original and its variations, so `anyLayer` in `src/rig/pose.ts` looks for the
+**Bones.** Layer ids repeat across an original and its variations, so `any_layer` in `fl-doc/src/rig.rs` looks for the
 bones layer a layer is attached to in that layer's own list first (`bindRig` passes the layer); without that, a closed
 variation read through the whole document found the original's skeleton. Poses, bones, attachments and weights made in a
-variation are overrides like any layer or drawing property (`test/artboards/variationsRig.test.ts`).
+variation are overrides like any layer or drawing property (`fl-doc/tests/settle_variations.rs`).
 
-**Looking through the camera** is remembered per artboard (`throughCameraOf`, `toggleThroughCamera` in
-`src/camera/ops.ts`), so making a square variation turns it on for that variation only. The choices are kept in the
-view settings (`throughBy` in `src/canvas/viewSettings.ts`, saved with the other view settings under document id and
+**Looking through the camera** is remembered per artboard (`fl-app/src/app/camera/mod.rs`), so making a square variation turns it on for that variation only. The choices are kept in the
+view settings (saved with the other view settings under document id and
 artboard id, so they survive a restart on this machine; the newest 300 are kept, older saves without it open with none
 chosen). They are not stored in the `.frameling` file.
 
@@ -251,18 +247,17 @@ variations** ticks the family.
 A pixel sprite is built one of four ways: **one picture**, **an animation** (frames on the timeline), **frames on
 boards** (one artboard per frame, played in order) or **sprites on a sheet** (one artboard per sprite). The file may say
 which in `doc.sprite.way`; when it does not, or no longer matches (a "picture" that now has two frames), `wayOf` works
-it out (`src/pixel/way.ts`). Conversions are plain functions on a document, one undo step each: `framesToBoards` (each
+it out (`infer_way` in `fl-doc/src/boards/way.rs`). Conversions are plain functions on a document, one undo step each: `frames_to_boards` (each
 frame of a one-board sprite becomes a board named Frame 1, Frame 2..., with its own copy of the drawings; clips are not
-kept), `boardsToFrames` (boards of one size, layers matched by name, end to end on one timeline, a clip per board for a
+kept), `boards_to_frames` (boards of one size, layers matched by name, end to end on one timeline, a clip per board for a
 sheet; variations, differing sizes and non-pixel layers are refused with the reason). Frames on boards and sprites on a
 sheet swap by changing the label only. Export starts on the way: frames on boards as "all in order, as one", a sheet as
-"packed onto one sheet" (`src/pixel/sheetMode.ts`), and Quill's sentence at the top of the Sprite sheet options follows
+"packed onto one sheet" (`fl-export/src/artboard_export.rs`), and Quill's sentence at the top of the Sprite sheet options follows
 the mode that is picked.
 
-## The panel is the Layers panel's list
+## The panel and the Layers panel's list
 
-`src/artboards/ArtboardsPanel.tsx` and the Layers panel (`src/timeline/Layers.tsx`) are built from the same parts in
-`src/timeline/PieceRow.tsx`: `PieceTools` (the header with its add buttons and the duplicate and delete pair), `PieceRow` (grip,
-picture, name with inline rename, buttons, the ... menu, drag marks, keys), `useRowDrag`, `dropIndex` and `pieceMenuBasics`. What
-only a board has stays in `ArtboardsPanel`: the thumbnail, the size in the row, the variation tag and indent, and the menu's
-Zoom to and variation items. Change the row or the header in `PieceRow` and both panels change.
+The Layers panel's rows are `PieceRow` (`fl-app/src/app/timeline/piece_row.rs`: grip, picture, name, buttons, the ... menu,
+drag marks, keys), drawn by `fl-app/src/app/timeline/layers.rs`. The Artboards panel (`fl-app/src/app/boards/panel.rs`) doesn't
+use the shared row yet (it did in the TypeScript app): it draws its own rows with the thumbnail, the size in the row, the variation
+tag and indent, and the menu's Zoom to and variation items.
