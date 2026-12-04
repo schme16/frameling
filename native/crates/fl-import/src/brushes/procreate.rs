@@ -150,6 +150,8 @@ struct StandIn {
     what: &'static str,
     /// See `Grain.fine` in fl-dab: each pixel averages a 2 by 2 patch of a paper twice as fine.
     fine: bool,
+    /// The paper rides along with each dab instead of staying put under the page (see the Dry Acrylic Wash entry).
+    roll: bool,
 }
 
 fn stand_ins() -> &'static Vec<StandIn> {
@@ -157,17 +159,17 @@ fn stand_ins() -> &'static Vec<StandIn> {
     S.get_or_init(|| {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
-            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true },
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true, roll: false },
             // Grunge is the paper under Dry Brush Flat Paint Messy: ragged all round at the edge, solid in the middle (the charcoal recipe does that).
-            StandIn { words: re("grunge"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a rough gritty paper", fine: true },
-            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false },
-            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false },
-            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false },
-            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false },
+            StandIn { words: re("grunge"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a rough gritty paper", fine: true, roll: false },
+            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false, roll: false },
+            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false, roll: false },
+            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false, roll: false },
+            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false, roll: false },
             // Dry Acrylic Wash is the paper under Messy Flat Oil, solid black with a few bare streaks in Procreate's picture: it holds back only a quarter of the paint.
-            StandIn { words: re("dry-?acrylic"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 0.25, what: "a dry paper that barely holds the paint back", fine: false },
-            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false },
-            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false },
+            StandIn { words: re("dry-?acrylic"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 0.25, what: "a dry paper that barely holds the paint back", fine: false, roll: true },
+            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false, roll: false },
+            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false, roll: false },
         ]
     })
 }
@@ -1102,7 +1104,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // How much of the pen's pressure the taper lets down as well (the line is thinner along the taper than its size alone makes it).
     // Only for an older (version 0) file: the newer files that carry a full 1 (Smudge brush, Dry Ink 1) came out pinched at the ends.
     let t_pressure = if s.num("taperVersion", 0.0) < 1.0 { clamp(s.num("taperPressure", 0.0), 0.0, 1.0) } else { 0.0 };
-    let t_fade = if t_size > 0.01 && t_size < TAPER_FADE_MAX { libm::pow(t_opacity, TAPER_FADE_POWER) * opacity_range } else { 0.0 };
+    let t_fade = if t_size < TAPER_FADE_MAX { libm::pow(t_opacity, TAPER_FADE_POWER) * opacity_range } else { 0.0 };
     if (t_start > 0.01 || t_end > 0.01) && (t_size > 0.01 || t_fade > 0.01 || t_pressure > 0.02) {
         let mut taper = json!({
             "start": if t_start > 0.01 { (t_start * TAPER_PIXELS) / size } else { 0.0 },
@@ -1154,7 +1156,11 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     // Under a gritty paper a lighter touch reaches fewer of the peaks, so the line breaks into specks instead of going evenly faint: there Procreate's opacity controls come as flow.
     let grain_path = s.str("bundledGrainPath").unwrap_or("");
     let stand_in = if pics.grain.is_some() { None } else { stand_in_for(&s, base(grain_path)) };
-    let fade: &'static str = if stand_in.is_some_and(|g| g.grit) && !blank_grain().is_match(grain_path) { "flow" } else { "opacity" };
+    // A brush that builds up dab by dab (not glazed) under a plain paper of Frameling's own: there a lighter touch lays less paint in each
+    // dab, so its ends come apart along the tip's own bristles, as Procreate's pictures of the Triangle and Circle Paint Brushes do,
+    // instead of going one even grey. A soft tip with no paper stays as opacity (Round Sketch Brush is grey at its ends).
+    let per_dab = pics.grain.is_none() && stand_in.is_some_and(|g| g.make.is_none()) && !s.bool("renderingModulatedTransfer") && s.num("dynamicsGlazedFlow", 1.0) >= 0.99;
+    let fade: &'static str = if (stand_in.is_some_and(|g| g.grit) && !blank_grain().is_match(grain_path)) || per_dab { "flow" } else { "opacity" };
     let dual_speckles = dual_laid_possible(pics);
     let mut routes: Vec<Route> = Vec::new();
     let mut used: Vec<String> = Vec::new();
@@ -1358,7 +1364,7 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             if (stand.make.is_some() || stand.fibre) && blend > 1.0 && blend < 27.0 {
                 g.insert("rise".into(), json!(blend.round() as i64));
             }
-            g.insert("moving".into(), json!(s.num("textureMovement", 1.0) < 0.5));
+            g.insert("moving".into(), json!(stand.roll || s.num("textureMovement", 1.0) < 0.5));
             if !stand.grit {
                 g.insert("thin".into(), json!(true));
             } else {

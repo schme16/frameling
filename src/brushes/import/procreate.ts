@@ -201,7 +201,7 @@ const BLANK_GRAIN = /blank/i;
  * names it and draws a smooth line, but that is its grain being stamped (movement 0.04), where every dab finds new
  * paper and they fill each other in. Dry Ink 1 names the same paper, rolling, and its stroke is rough all through.
  */
-const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string; fine?: boolean }[] = [
+const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; roll?: boolean; crisp?: boolean; fibre?: boolean; make?: () => TexturePicture; thin?: boolean; hold?: number; scale?: number; grit: boolean; share: number; what: string; fine?: boolean }[] = [
   // Charcoal is held to the 6B Pencil on the exact stroke: its middle is 97% covered with a few pin holes, so it takes 0.7 of the depth
   // (1 left it 20% open), drawn at the finest size a smooth paper goes (0.25), as the grain in Procreate's picture is finer than a pixel or two.
   // `fine` makes each pixel read a 2 by 2 patch of that paper and average it: Procreate's picture is a canvas shrunk by a third, so its
@@ -224,7 +224,7 @@ const PAPER_STAND_INS: { words: RegExp; paper: PaperKind; crisp?: boolean; fibre
   { words: /charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter/i, paper: 'fine', grit: true, share: 0.75, what: 'a gritty paper' },
   // Dry Acrylic Wash is the paper under Messy Flat Oil, whose line is solid black with a few bare streaks in Procreate's picture (ragged ends, no mottle),
   // so the soft paper that the word 'wash' would give it holds back only a quarter of its paint.
-  { words: /dry-?acrylic/i, paper: 'laid', fibre: true, grit: false, share: 0.25, what: 'a dry paper that barely holds the paint back' },
+  { words: /dry-?acrylic/i, paper: 'laid', fibre: true, roll: true, grit: false, share: 0.25, what: 'a dry paper that barely holds the paint back' },
   // A soft paper (pastel, watercolour, cotton) is drawn here, with fibres and a tooth (see standInPaper.ts), because
   // none of Frameling's tidy papers looks like one: the laid paper that stood in at first is a ruled grid, and
   // Procreate's own picture of Shenbot's Background brush (Pastel Paper) is wavy fibres lying across the stroke.
@@ -866,7 +866,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // the tip (0.5 is 18% at the very tip). It counts only where there is a tip left to fade (see TAPER_FADE_MAX: the 6B Pencil and Dry Ink 1,
   // size 1, are as dark at the tip as in the middle; Shenbot's Background, size 0, has only the pressure) and only as far as the opacity
   // range allows (Coloring brush keeps 79% at the least). `opacity` is the loss at the tip and `fade` the power.
-  const tFade = tSize > 0.01 && tSize < TAPER_FADE_MAX ? Math.pow(tOpacity, TAPER_FADE_POWER) * opacityRange : 0;
+  const tFade = tSize < TAPER_FADE_MAX ? Math.pow(tOpacity, TAPER_FADE_POWER) * opacityRange : 0;
   if ((tStart > 0.01 || tEnd > 0.01) && (tSize > 0.01 || tFade > 0.01 || tPressure > 0.02)) {
     const size = raw.size as number;
     raw.taper = {
@@ -904,7 +904,11 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
   // evenly faint: there Procreate's opacity controls come as flow. Everywhere else they come as opacity.
   const standIn = pics.grain ? undefined : standInFor(s, (s.str('bundledGrainPath') ?? '').replace(/^.*[/\\]/, ''));
   const dualSpeckles = dualLaidPossible(pics);
-  const fade: DynTarget = standIn?.grit && !BLANK_GRAIN.test(s.str('bundledGrainPath') ?? '') ? 'flow' : 'opacity';
+  // A brush that builds up dab by dab (not glazed) under a plain paper of Frameling's own: there a lighter touch lays less paint
+  // in each dab, so its ends come apart along the tip's own bristles, as Procreate's pictures of the Triangle and Circle Paint
+  // Brushes do, instead of going one even grey. A soft tip with no paper stays as opacity (Round Sketch Brush is grey at its ends).
+  const perDab = !pics.grain && !!standIn && !standIn.make && !s.bool('renderingModulatedTransfer') && s.num('dynamicsGlazedFlow', 1) >= 0.99;
+  const fade: DynTarget = (standIn?.grit && !BLANK_GRAIN.test(s.str('bundledGrainPath') ?? '')) || perDab ? 'flow' : 'opacity';
   const routes: DynRoute[] = [];
   const used: string[] = [];
   for (const src of SOURCES)
@@ -1085,7 +1089,7 @@ export function brushFromArchive(archive: Uint8Array, pics: Pictures, fallbackNa
         ...(stand.fine ? { fine: true } : {}),
         // A blend of the paint with the paper (Color burn, Hard mix) is what keeps Procreate's dry brushes solid between their streaks.
         ...((stand.make || stand.fibre) && s.num('grainBlendMode', 1) > 1 && s.num('grainBlendMode', 1) < 27 ? { rise: Math.round(s.num('grainBlendMode', 1)) } : {}),
-        moving: s.num('textureMovement', 1) < 0.5,
+        moving: !!stand.roll || s.num('textureMovement', 1) < 0.5,
         ...(stand.thin ?? !stand.grit ? { thin: true } : { hold: stand.hold ?? GRIT_HOLD }),
       };
       changed.push(`Its paper ("${grainName}") is one of Procreate's own, which is not in the file, so ${stand.what} of Frameling's own stood in for it. Pick another in the brush options if it is not the tooth you wanted.`);

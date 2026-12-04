@@ -639,6 +639,21 @@ describe('settings, built to the layout', () => {
     expect(b.dropped.join(' ')).toMatch(/at most 16 pen controls/);
   });
 
+  it('a brush that builds up dab by dab under a plain stand in paper takes its opacity controls as flow (tips 4)', () => {
+    const route = (extra: Record<string, unknown>) =>
+      one(brush({ bundledGrainPath: 'Brush-Pocket-Recycled-Paper.jpg', dynamicsPressureOpacity: 1, ...extra }, {}, false)).dab.dynamics.find((r) => r.from === 'pressure' && (r.to === 'flow' || r.to === 'opacity'))?.to;
+    // Triangle and Circle Paint Brush: their ends come apart along the bristles in Procreate's pictures, not one even grey.
+    expect(route({})).toBe('flow');
+    // A glazed brush keeps its ceiling (Dry Brush Pen is a flat grey in Procreate's picture).
+    expect(route({ renderingModulatedTransfer: true })).toBe('opacity');
+    expect(route({ dynamicsGlazedFlow: 0.35 })).toBe('opacity');
+  });
+
+  it("Dry Acrylic Wash rides along with each dab, so Messy Flat Oil's middle is solid paint, not mottled", () => {
+    const g = one(brush({ bundledGrainPath: 'Dry-Acrylic-Wash', textureMovement: 1 }, {}, false)).dab.grain;
+    expect(g?.moving).toBe(true);
+  });
+
   it('taper comes across: the pen one, in brush widths, thinning only', () => {
     // A taper of 1 is 530 pixels of Procreate's own picture, whatever the brush's size. This made up brush has no
     // picture, so it comes in at 0.3 x 100 x 0.7 of its tip = 21 pixels.
@@ -660,10 +675,11 @@ describe('settings, built to the layout', () => {
     expect(finger.start).toBeGreaterThan(0);
     const newer = one(brush({ taperVersion: 1, pencilTaperStartLength: 0, pencilTaperEndLength: 0.4, pencilTaperSize: 1, taperStartLength: 0.1 })).dab.taper!;
     expect(newer.start).toBe(0);
-    // A taper that only fades fades nothing: Shenbot's Background has the pressure and no taper at all in its picture.
-    const bg = one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 0, pencilTaperOpacity: 1 }));
-    expect(bg.dab.taper).toBeUndefined();
-    expect(bg.dropped.join(' ')).toMatch(/taper's fade/);
+    // A taper that only fades (size 0) fades the line: Procreate's pictures of Messy Flat Oil, Flat Oil and Dirty Old Sponge come
+    // apart toward their ends with no thinning at all.
+    const fadeOnly = one(brush({ taperVersion: 1, pencilTaperEndLength: 0.4, pencilTaperSize: 0, pencilTaperOpacity: 1 }));
+    expect(fadeOnly.dab.taper).toMatchObject({ size: 0, opacity: 1, fade: 2.5 });
+    expect(fadeOnly.dropped.join(' ')).not.toMatch(/taper's fade/);
     // One that thins and leaves a tip fades that tip (Inking Pen, Dry Ink v2: size 0.829, a grey end), by Procreate's power of 2.5.
     const pen = one(brush({ taperVersion: 1, pencilTaperStartLength: 0.2, pencilTaperEndLength: 0.4, pencilTaperSize: 0.8, pencilTaperOpacity: 1 })).dab.taper!;
     expect(pen.opacity).toBeCloseTo(1, 2);

@@ -70,8 +70,15 @@ export function cleanTaper(raw: unknown): Taper | null {
 }
 export const sameTaper = (a: Taper | null | undefined, b: Taper | null | undefined): boolean => (!a || !b ? !a === !b : a.start === b.start && a.end === b.end && a.size === b.size && a.opacity === b.opacity && (a.startOpacity ?? a.opacity) === (b.startOpacity ?? b.opacity) && (a.shape ?? 1) === (b.shape ?? 1) && (a.fade ?? 1) === (b.fade ?? 1) && (a.pressure ?? 0) === (b.pressure ?? 0) && !!a.stack === !!b.stack);
 
-/** True when the brush's paper stops paint that cannot reach a pit (see texture.ts), so faint paint is specks on the peaks. */
-export const gritty = (b: DabBrush): boolean => !!b.grain && b.grain.depth > 0 && !b.grain.thin;
+/**
+ * How much faster a taper's fade thins the flow when the grain rides along with each dab. Every dab then carries the same grain,
+ * so a hundred of them over a spot fill it in solid unless each lays far less paint: to the fourth power, Messy Flat Oil's ends
+ * come apart in streaks along its bristles, as in Procreate's picture, where the plain fade left them solid.
+ */
+export const MOVING_FADE_POWER = 4;
+
+/** True when the grain rides along with each dab, or the brush's paper stops paint that cannot reach a pit (see texture.ts), so faint paint is specks on the peaks: a taper's fade thins the flow there. */
+export const gritty = (b: DabBrush): boolean => !!b.grain && b.grain.depth > 0 && (!b.grain.thin || b.grain.moving);
 
 /** How much of a dab's width and opacity is left `along` pixels into a taper `length` pixels long (the tip is at 0). */
 export function taperAt(t: Taper, along: number, length: number, opacity: number = t.opacity): { size: number; cap: number } {
@@ -607,7 +614,7 @@ export class DabPath {
       const k = taperAt(t, this.travelled, t.start * this.b.size, t.startOpacity);
       size = Math.max(0.5, size * k.size);
       // Under a paper that stops the paint a fainter tip is fewer specks, not an even grey: there it thins the flow.
-      if (gritty(this.b)) flow *= k.cap;
+      if (gritty(this.b)) flow *= this.b.grain?.moving ? Math.pow(k.cap, MOVING_FADE_POWER) : k.cap;
       else cap = k.cap;
     }
     if (this.routes.length === 0) return { x: at.x, y: at.y, size, flow, fx: NEUTRAL, at: this.travelled, cap };
