@@ -1,5 +1,7 @@
 # Frameling on Linux: beta tester checklist
 
+_Written while the Electron app was current. The names of its files, scripts and commands below are as of then (git history at `36ea6fc3`)._
+
 For: Zorin OS 18.1 (Ubuntu 24.04 based, GNOME, Wayland or X11) with a Huion tablet. About ten minutes.
 The same words are in Frameling under Help, "Installing on Linux".
 

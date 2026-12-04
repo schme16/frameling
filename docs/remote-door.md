@@ -3,17 +3,15 @@
 A local door another program can knock on to drive Frameling, for testing and automation. **Off until the person switches it
 on**, behind a key, on this computer only. It is a way in to what the Scripts panel already reaches, not a second engine.
 
-Code: `src/remotedoor/` (the page's side), `src/main/remoteDoor.ts` (the server) and `src/main/remoteHandler.ts` (the rules for
-a request, pure), `src/shared/remoteDoor.ts` (what both sides pass each other). It is built on the pattern of the actions door
-(`src/streamdoor`, `src/main/actionsDoor.ts`), and shares its checks (`sameKey`, `hostOk`, `fromAWebPage`), but it is **not** that
+Code: `native/crates/fl-app/src/app/remote/` (`server.rs` the server, `handler.rs` and `rules.rs` the rules for
+a request, pure, `script.rs` what runs in the Scripts engine, `ui.rs` the settings screen). It is built on the pattern of the actions door
+(`fl-stream/src/door.rs`, `fl-app/src/app/stream/server.rs`), and shares its checks (`same_key`, `host_ok`, `from_a_web_page`), but it is **not** that
 door: its own switch, its own key (`frd_...`, never the actions door's `fld_...`), its own port (47231), its own file names.
 
 ## What is guaranteed
 
-1. **Off by default, nothing listening.** The server object is not even made until the page asks for it to open, and the page asks
-   only when the person presses the switch (Preferences > Plugins > Remote door, or the command **Remote door**). No port is open
-   before that, not one that refuses. It is **not remembered**: every start of Frameling begins with it off. A reload of the page,
-   quitting, closing the window and **Stop everything** all close it.
+1. **Off by default, nothing listening.** The server is not even made until the person presses the switch (Preferences > Plugins > Remote door, or the command **Remote door**). No port is open
+   before that, not one that refuses. It is **not remembered**: every start of Frameling begins with it off. Quitting, closing the window and **Stop everything** all close it.
 2. **A key**, in Preferences beside the switch (hidden until **Show**, hidden again after 15 s, never shown while Stream-safe is on,
    still copyable), carried by every request as `Authorization: Bearer <key>` (or `X-Frameling-Key`). **Make a new one** changes it
    at once. It is kept in `remote-door-key.txt` in the app's data folder, readable by this user only. The address file
@@ -37,10 +35,10 @@ door: its own switch, its own key (`frd_...`, never the actions door's `fld_...`
 | `GET /v1/commands` | Every command it may press, and whether each can run right now. |
 | `POST /v1/commands/<id>` | Presses one command. |
 | `POST /v1/run` | `{ "steps": [ { "command": "edit.duplicate" }, { "set": { "frame": 3 } } ], "label": "..." }`: presses and choices, together **one step in Undo**. Up to 200 steps. |
-| `POST /v1/script` | `{ "code": "...", "name": "..." }`: JavaScript in the same sandbox as the Scripts panel (`frameling.document`, `frameling.app`, `console.log`). It can read the whole drawing and change it. Its printed lines come back. |
+| `POST /v1/script` | `{ "code": "...", "name": "..." }`: JavaScript in the same engine as the Scripts panel (`frameling.document`, `frameling.app`, `console.log`). It can read the whole drawing and change it. Its printed lines come back. |
 
 The honest answer to "everything the app can do" is **the command registry, less the commands a script may not press** (`NOT_FOR_SCRIPTS`
-in `src/plugins/appRules.ts`, the one list both use), plus what the Scripts sandbox exposes.
+in `fl-plugins/src/app_rules.rs`, the one list both use), plus what the Scripts engine exposes.
 
 ## What it can NOT reach
 
@@ -60,12 +58,12 @@ in `src/plugins/appRules.ts`, the one list both use), plus what the Scripts sand
 
 ## Decisions
 
-**A request that arrives at a bad moment is refused, never queued.** While a pointer button is down on the page (someone mid-stroke
+**A request that arrives at a bad moment is refused, never queued.** While a pointer button is down on the canvas (someone mid-stroke
 or mid-drag), while a dialog, Preferences, Help or the palette is open, while a script is running, or while another request is
 part way, anything that changes the drawing gets `409` with `reason: "busy"`, `detail` (`stroke`, `dialog`, `script`,
 `another-request`), a plain `message` and `retryInMs`. Why: the caller knows what it was waiting for, a queue would run it later
 against a drawing that has moved on, and a person's pen must never be interrupted. Reading is always answered. The pointer is
-watched only while the door is open, and an "up" missed by the page cannot lock it shut (a move with no button down clears it).
+watched only while the door is open, and an "up" missed by the canvas cannot lock it shut (a move with no button down clears it).
 
 **A driven run is one step in Undo, the same rule as a script.** `POST /v1/run` and `POST /v1/commands/<id>` fold every change
 they make into one step named `Remote: <label>` (`store().startGroup/endGroup`). If any step fails, or the door is switched off
@@ -75,7 +73,7 @@ the same way (the runner's own grouping). The group starts a new step: it never 
 
 **A script from the door runs straight away.** The Scripts panel stops and shows a script that came from outside; the door does not,
 because the person holding the key already said yes to this program by switching the door on, and a dialog would block the caller.
-The sandbox is the same one, with no internet and no files, and a script is stopped after five seconds of silence. A running remote
+The engine is the same one, with no internet and no files, and a script is stopped after five seconds of silence. A running remote
 script is the one **Stop the running script** ends.
 
 **One request at a time.** A second change while one is running is refused, as above.
@@ -85,7 +83,7 @@ script is the one **Stop the running script** ends.
 A remote caller is not a viewer. It never goes through the audience gate, so it inherits none of the gate's allowances ("Let the
 audience interrupt your drawing" has no bearing on it), and none of the gate's refusals are lifted for it either. It cannot press
 the commands that would loosen a safeguard (Stream-safe, the audience switches, the spoiler cover's question, Stop everything). The
-key is hidden while Stream-safe is on. `test/remotedoor/safety.test.ts` and `scripts/e2e/remote-door.cjs` check the lot.
+key is hidden while Stream-safe is on. The tests in `fl-app/src/app/remote/tests.rs` check the lot.
 
 ## A worked example
 
@@ -106,11 +104,6 @@ curl -H "Authorization: Bearer $FRAMELING_KEY" -d '{"steps":[{"command":"select.
 
 ## Testing
 
-`test/remotedoor/` (the handler, the real server on a real port, the page's rules, undo grouping on the real store, the link, the
-key on the settings screen, Stop everything), `scripts/e2e/remote-door.cjs` (the whole thing in the real app) and
-`scripts/e2e/scripts-door.cjs` (the Scripts run checks, converted to drive the app through the door). See [testing.md](testing.md).
-
-**A bug it found in the door's own wiring**: a script's sandbox is a frame inside the page, and `did-start-loading` fires for it,
-so closing the door on that event shut it in the face of the first script it ran. The remote door closes on a main frame
-navigation only (`did-start-navigation`, `isMainFrame`). The actions door still uses `did-start-loading`; it runs no sandbox, so it
-has not met this.
+`fl-app/src/app/remote/tests.rs` (the handler, the real server on a real port, the rules, undo grouping on the real store, the link, the
+key on the settings screen, Stop everything), held to today's answers in `native/goldens/remote`. The old end to end checks
+(`scripts/e2e/remote-door.cjs` and `scripts-door.cjs`, git history at `36ea6fc3`) have no native equivalent yet. See [testing.md](testing.md).

@@ -2,13 +2,13 @@
 
 Brush files from other programs become pixel brushes (`DabBrush`, see [pixel-brush.md](pixel-brush.md)) in the person's own
 brush library. The command is **Add brushes from a file...** (`brush.addFile`, under **Tools > Saved brushes** and in the
-palette); it takes Frameling's own `.json` brush files too. Code: `src/brushes/import/`, the library side
-`addImportedBrushes` in `src/brushes/presets.ts`.
+palette); it takes Frameling's own `.json` brush files too. Code: `native/crates/fl-import/src/brushes/`, the library side
+`add_imported` in `fl-app/src/app/brush_import/library.rs`.
 
 An imported brush is a pixel brush made on the pixel side only, and the brush list is one list for both kinds of layer, so it is on a vector
-layer too: there it is drawn through `toVector` (`src/brushes/translate.ts`; a picture tip becomes a stamp traced from the picture), and
+layer too: there it is drawn through `to_vector` (`fl-app/src/app/brushes/translate.rs`; a picture tip becomes a stamp traced from the picture), and
 what a vector line cannot draw of it (a dual tip, wet paint, flow, a blend mode...) is said in one line under the Brush picker, with the controls greyed
-(`src/brushes/Kept.tsx`). The importers' reading of files is unchanged; only where the result lands is new.
+(`kept_on_vectors` in `fl-app/src/app/brushes/translate.rs`). The importers' reading of files is unchanged; only where the result lands is new.
 
 ## What is read
 
@@ -27,38 +27,38 @@ what a vector line cannot draw of it (a dual tip, wet paint, flow, a blend mode.
 
 No GPL code was read or copied (Frameling is MIT). GIMP's own loader is GPL, so the GIMP formats come from the format
 descriptions GIMP publishes, and from the brushes that ship with GIMP (CC0, per `gimp-data/LICENSE`). Fixtures and their
-origin: `test/fixtures/brushes/` (`abr/NOTICE.txt`, `krita/NOTICE.txt`). Krita's code is GPL and was not read either: its formats come from
+origin: `native/fixtures/brushes/` (`abr/NOTICE.txt`, `krita/NOTICE.txt`). Krita's code is GPL and was not read either: its formats come from
 the files Krita writes (its default bundles are CC0).
 
 ## The rules every reader follows
 
-- **Untrusted input.** A brush file comes from the internet. Every read goes through `Reader` (`bytes.ts`), which never goes
+- **Untrusted input.** A brush file comes from the internet. Every read goes through `Reader` (`fl-import/src/brushes/bytes.rs`), which never goes
   past the end; sizes are checked against what is really in the file before anything is allocated; depth, item counts, side
   lengths, pixel counts and brushes per file are capped (`MAX_FILE_BYTES` 64 MB, 1000 brushes, 8192 pixels a side for a
   Photoshop or Krita tip, 24 million pixels a tip, 24 levels of descriptor, 100000 descriptor items). Nothing is executed. A damaged
   file ends in a plain message (`BrushProblem`), never a crash: `readBrushFile` does not throw.
-- **Unpacking has a ceiling** (`inflate.ts`, `zip.ts`). A deflate stream can say a billion zeros in a few kilobytes, so the
+- **Unpacking has a ceiling** (`fl-import/src/brushes/inflate.rs`, `zip.rs`). A deflate stream can say a billion zeros in a few kilobytes, so the
   compressed bytes go in 1 KB at a time and the output is counted after each slice: the work stops when the ceiling is
   passed, not after the memory is spent. Ceilings: 16 MB for a preset's settings, 32 MB for one zip entry, 256 MB for all the
   entries of one file, 4096 entries a zip, 16 MB of XML. A tip PNG may not unpack to more than its header says it should
   (checked before it is decoded), is refused over 8192 pixels a side, 24 million pixels or when interlaced. Zip64 and
   password-locked zips are refused. Names in a zip are only compared, never turned into paths.
-- **XML (`xml.ts`)** is read by a small reader of our own: no DOCTYPE is followed, no entity is ever defined by the file, no
+- **XML (`fl-import/src/brushes/xml.rs`)** is read by a small reader of our own: no DOCTYPE is followed, no entity is ever defined by the file, no
   outside lookups, 32 levels of nesting, 100000 elements.
-- **Everything goes through `cleanDab`.** Readers build a plain object and `cleanDab` holds every range and drops what it
+- **Everything goes through `clean_dab` (`fl-dab/src/spec.rs`).** Readers build a plain object and `clean_dab` holds every range and drops what it
   does not know, the same as a brush from any other file.
 - **Say what was lost.** Each `ImportedBrush` carries `dropped` (a setting the file had and Frameling has no place for) and
   `changed` (it came as the nearest thing). The dialog shows both under the brush, and a brush with neither says **Came in
   whole**. A file-level `notes` line says how many brushes of a set could not be read.
-- **Show it before it lands.** The dialog (`Dialog.tsx`) lists every brush with its tip and a sample stroke from the real
+- **Show it before it lands.** The dialog (`fl-app/src/app/brush_import/window.rs`) lists every brush with its tip and a sample stroke from the real
   engine, a tick each, **Only the whole ones**, and the group name. Nothing is added until **Add**.
-- **A bitmap tip is a picture tip, made the way one from a selection is** (`tip.ts`): area-averaged down to the 32 by 32 a
+- **A bitmap tip is a picture tip, made the way one from a selection is** (`fl-import/src/brushes/tip.rs`): area-averaged down to the 32 by 32 a
   picture tip holds, the empty margin trimmed (so `size` means the part you can see), and the colours cut to the 256 a saved
   brush keeps. A grey tip (all of Photoshop's sampled tips, GIMP's masks) becomes a **soft** tip (`PixelStamp.soft`): each
   cell's see-through is how much paint it lays down, in the colour picked, so the shading stays. A colour tip (a GIMP pixmap)
   keeps its own colours (`keep`).
 - **Landing.** `addImportedBrushes` adds them as pixel presets in a group named for the set, keeping names (a taken name gets
-  a number), and they are saved with the rest, so they survive a reopen (`test/brushes/importLibrary.test.ts`).
+  a number), and they are saved with the rest, so they survive a reopen (`add_imported` and its tests in `fl-app/src/app/brush_import/library.rs`).
 
 ## Mapping
 
@@ -86,7 +86,7 @@ spacing. `Angl` turns counter-clockwise on screen and Frameling's angle clockwis
   controls, colour dynamics, wet edges, noise, build-up, brush pose, brush group, smoothing.
 - A group (`useTipDynamics`, `useScatter`, `usePaintDynamics`) that is switched off is ignored, as Photoshop ignores it.
 
-Krita (parameter names as in real presets; `.kpp` and `.bundle` share one reader, `krita.ts`): the tip is the preset's
+Krita (parameter names as in real presets; `.kpp` and `.bundle` share one reader, `fl-import/src/brushes/krita.rs`): the tip is the preset's
 `brush_definition`. An `auto_brush` is a round (`circle`) or square (`rect`) tip: `diameter` is `size`, `ratio` is `roundness`,
 `angle` (radians) is `angle` in degrees, `hfade` and `vfade` averaged are `hardness` (1 is hard), `antialiasEdges="0"` on a
 hard edge is `aliased`. The `soft` and `gauss` mask kinds come as a fixed softness (25% and 20% hardness) with a note, as their
@@ -101,7 +101,7 @@ one does, is read and the note says so). `spacing` is `spacing` (automatic spaci
   Flow also when their `<Name>UseCurve` is true (the flags real presets use for those two). The sensor is the `<Name>Sensor`
   text: `pressure`, `xtilt`/`ytilt`/`declination` (tilt), `speed`, `drawingangle` (direction; for Rotation it is `follow`),
   `rotation` (twist), `fuzzy`/`fuzzystroke` (random), `fade` (its `length` in dabs, as `fadeLength` pixels); a list of sensors is
-  one route each. A sensor's curve is kept as the route's `curve` (`routeOf` in `krita.ts`): the lowest and highest the line
+  one route each. A sensor's curve is kept as the route's `curve` (`route_of` in `fl-import/src/brushes/krita.rs`): the lowest and highest the line
   reaches give `amount = 1 - low / high`, `invert` is on when it ends lower than it starts, and the bend between is the points
   held to 0 to 1 across that range, so a jump early in Krita jumps early here. Points out of range or out of order are mended,
   a curve that starts after 0 or stops before 1 holds its end heights out to the edges, and a straight curve leaves the route
@@ -120,7 +120,7 @@ one does, is read and the note says so). `spacing` is `spacing` (automatic spaci
   clone, deform, curve, hatching, filter, particle, round marker), a preset with an SVG tip, and a preset whose tip picture is
   not in the bundle.
 
-Procreate (`procreate.ts`, with `bplist.ts` for the property lists; the whole story, with what was checked, is [below](#procreate-brush-brushset)): `Shape.png` is the picture tip (white paints; `shapeInverted` flips it; a tip that is white all over is a square), `size` is measured off `QuickLook/Thumbnail.png` (Procreate's own picture of the stroke), falling back to `paintSize x 100 x visible share`,
+Procreate (`fl-import/src/brushes/procreate.rs`, with `bplist.rs` for the property lists; the whole story, with what was checked, is [below](#procreate-brush-brushset)): `Shape.png` is the picture tip (white paints; `shapeInverted` flips it; a tip that is white all over is a square), `size` is measured off `QuickLook/Thumbnail.png` (Procreate's own picture of the stroke), falling back to `paintSize x 100 x visible share`,
 `spacing = plotSpacing / visible share`, `scatter = (shapeScatter + plotJitter) x plotSpacing / visible share`, `shapeRotation` 0.5 or more is `follow`, and `shapeRandomise`, or any `shapeScatter` on a tip that does not follow the line, is a full `angleJitter`.
 The `dynamics<Source><Target>` keys (pressure, tilt, speed, roll against size, opacity, hue, saturation, brightness) are routes, with their curves; jitter keys are
 `sizeJitter` and `random` routes; `Grain.png` is `grain.picture`; `dynamicsMix` is `wet`. A built in shape that is not in the file comes as a round tip, with a note; a built in grain gets the nearest paper Frameling draws itself when its name says what tooth it has, and none when it does not. A dual brush's second brush (`Sub01`) comes as a `dual.laid` second tip laid along the line (see below). Taper, count, glaze, bleed, metallic, wet and burnt edges,
@@ -165,13 +165,13 @@ a blend mode and the smoothing keys are dropped with a note when the brush uses 
 
 ## Procreate (`.brush`, `.brushset`)
 
-Built in `procreate.ts` (the mapping) and `bplist.ts` (binary and XML property lists, and Apple's keyed archives). Procreate does not publish the format. It was read from three real free files, from topsd's notes (CC BY 4.0), from CSP2PC (MIT) and from Procreate's own handbook for what each setting is called, and it was checked by drawing each file's stroke again and laying it beside Procreate's own picture of it. No copyleft code was read. The sources are in the evidence table further down.
+Built in `procreate.rs` (the mapping) and `bplist.rs` (binary and XML property lists, and Apple's keyed archives). Procreate does not publish the format. It was read from three real free files, from topsd's notes (CC BY 4.0), from CSP2PC (MIT) and from Procreate's own handbook for what each setting is called, and it was checked by drawing each file's stroke again and laying it beside Procreate's own picture of it. No copyleft code was read. The sources are in the evidence table further down.
 
 How sure each line is: **Seen** (opened in a real file, or checked against the thumbnail), **Two sources**, **One source**, **Guess** (from a key's name, or from what a converter's author did).
 
 ### The container
 
-A zip. A `.brush` has the brush at the top; a `.brushset` has a list, `brushset.plist` (the set's name and the brush order), and one folder per brush, named by a UUID and laid out like a `.brush`. The single `.brush` layout is **Seen** in all three files. The `.brushset` layout has **not been seen by us** (topsd saw it in a real set), so the set reader is written to the notes and to the single-brush layout: it takes the set's name and order from any list in `brushset.plist` (binary or XML) that names the brush folders, and when there is no list, or it cannot be read, it takes every folder that holds a `Brush.archive`, in name order, and says so in the file's note. A brush inside a dual brush (`Sub01/`) or a reset copy (`Reset/`) is not a brush of its own. Built to this layout in `test/brushes/importProcreate.test.ts`, and **not checked against a real set**.
+A zip. A `.brush` has the brush at the top; a `.brushset` has a list, `brushset.plist` (the set's name and the brush order), and one folder per brush, named by a UUID and laid out like a `.brush`. The single `.brush` layout is **Seen** in all three files. The `.brushset` layout has **not been seen by us** (topsd saw it in a real set), so the set reader is written to the notes and to the single-brush layout: it takes the set's name and order from any list in `brushset.plist` (binary or XML) that names the brush folders, and when there is no list, or it cannot be read, it takes every folder that holds a `Brush.archive`, in name order, and says so in the file's note. A brush inside a dual brush (`Sub01/`) or a reset copy (`Reset/`) is not a brush of its own. Built to this layout in `fl-import/tests/brushes.rs`, and **not checked against a real set**.
 
 | Part | What it is | How sure |
 |---|---|---|
@@ -186,7 +186,7 @@ A zip. A `.brush` has the brush at the top; a `.brushset` has a list, `brushset.
 ### What Procreate does as it opens a file (the load rules)
 
 Procreate fixes a few things in the settings as it decodes a brush (`initWithCoder:`, taken from the app's own loading code, board doc
-`procreate-rev-engineer-spec` section 2.2). `src/brushes/import/loadRules.ts` (and `apply_load_rules` in `fl-import`) do the same first, so the
+`procreate-rev-engineer-spec` section 2.2). `apply_load_rules` in `fl-import/src/brushes/procreate.rs` does the same first, so the
 rest of the reader sees one settled set of keys: `extendedBlend`, when the file has it, is the blend mode (even a 0), else `blendMode`; a
 `dualBlendMode` of 3 (Add) is 0 (Normal); a missing `textureOrientation` is read from `grainOrientation`; each missing `pencilTaper...` is read from
 its `taper...` twin; a missing `dynamicsWetAccumulation` is read from `dynamicsSmudgeAccumulation` (0.5 when that is missing too); an old
@@ -198,7 +198,7 @@ settings yet: they are here so the tasks that do (grain, wet mix, pressure) star
 
 ### What the thumbnail settled
 
-Every file carries Procreate's own picture of a stroke. Seen with the engine's own stroke code (`sh scripts/docs/ab-procreate/make.sh`, pictures in `brand/ab/procreate-import/`), drawn along the same path (read off the thumbnail) at the size the thumbnail shows, the first guess from the research notes and what the importer does now:
+Every file carries Procreate's own picture of a stroke. Seen with the engine's own stroke code (the A/B sheet script, no native equivalent yet; the sheets it drew are in `brand/ab/procreate-import/`; `cargo run --release -p fl-import --example procreate_ref` draws the same strokes), drawn along the same path (read off the thumbnail) at the size the thumbnail shows, the first guess from the research notes and what the importer does now:
 
 | Key | First guess | Now | What settled it |
 |---|---|---|---|
@@ -216,13 +216,13 @@ Sequins' thumbnail is **exactly half** as bright as its tip picture (five percen
 The first readings were tuned one number at a time against the thumbnails and kept going wrong on the next brush. The second went the other way: a small renderer outside the app (numpy, the file's own pictures at full size) tried each reading of a key against Procreate's picture until the stroke came out the same, and only then was the importer changed. What that found:
 
 - **A tip is light, not a number.** `Shape.png` is 8 bit grey with the usual screen gamma, and Procreate paints with it as light: paint = (v / 255) ^ 2.2. Graphite ink and Velvet int are 20 in 255 all over where they look black. As the plain number that is 8% of paint on every dab, and at a hundred dabs a pixel it was a solid band. As light it is under half a percent and is trimmed off with the margin.
-- **A tip keeps up to 256 pixels across** (`MAX_SOFT_STAMP`; a tip you draw by hand stays at 32). At 32 the scratches of Graphite ink and the bristles of Velvet int were a smudge; at 128 Graphite ink's specks were still a little soft. A saved soft tip is packed: its cells as bytes, squeezed (deflate), in base 64, as `cells: "z1:..."` (`SoftCells` in `src/brushes/stamps.ts`), so Graphite ink's tip is 3.6 KB in a saved brush where the list of numbers was 26 KB at 128 (and would have been 100 KB at 256). The old list of numbers is still read, and read tips are held packed, so an old brush saves packed the next time. Only a soft tip is packed (and only while every cell fits a byte).
-- **A grain picture is packed the same way.** A grain (or dual) picture from a brush file is up to 256 by 256 bytes, about 87 KB as plain base 64 (`TexturePicture.data`). It is now saved as `data: "z1:..."` when that is shorter, using the same packing as a tip (`packBytes` and `unpackBytes` in `src/dab/texturePicture.ts`, which the tips use too). Basic 01's grain goes from 87 KB to 13 KB. Barely There's grain is close to pure noise and only squeezes to 79 KB, so it stays big; a picture that will not squeeze is left plain. The plain form is still read (`cleanPicture` turns it into the packed form, so an old brush saves packed the next time), a packed string of the wrong length or one that is made up is refused before anything big is made, and tiles are made from the picture once and kept, so drawing is no slower.
-- **A small dab takes a smaller copy of the tip.** A tip drawn at a quarter of its size was sampled from four cells, skipping most of the picture, so a stroke of small dabs shimmered. `pictureOf` now also keeps the tip halved once and twice (each cell the average of four), and a smooth dab drawn under half a pixel a cell takes the halved one, under a quarter the twice halved one (`levelFor` in `src/dab/maths.ts`). Only a tip bigger than 32 (so one from a file) has them; a tip drawn by hand and pixel art sample as they were, and a crisp dab always does.
+- **A tip keeps up to 256 pixels across** (`MAX_SOFT_STAMP`; a tip you draw by hand stays at 32). At 32 the scratches of Graphite ink and the bristles of Velvet int were a smudge; at 128 Graphite ink's specks were still a little soft. A saved soft tip is packed: its cells as bytes, squeezed (deflate), in base 64, as `cells: "z1:..."` (`fl-dab/src/packed.rs`), so Graphite ink's tip is 3.6 KB in a saved brush where the list of numbers was 26 KB at 128 (and would have been 100 KB at 256). The old list of numbers is still read, and read tips are held packed, so an old brush saves packed the next time. Only a soft tip is packed (and only while every cell fits a byte).
+- **A grain picture is packed the same way.** A grain (or dual) picture from a brush file is up to 256 by 256 bytes, about 87 KB as plain base 64 (`TexturePicture.data`). It is now saved as `data: "z1:..."` when that is shorter, using the same packing as a tip (`pack_bytes` and `unpack_bytes` in `fl-dab/src/packed.rs`, which the tips use too). Basic 01's grain goes from 87 KB to 13 KB. Barely There's grain is close to pure noise and only squeezes to 79 KB, so it stays big; a picture that will not squeeze is left plain. The plain form is still read (`cleanPicture` turns it into the packed form, so an old brush saves packed the next time), a packed string of the wrong length or one that is made up is refused before anything big is made, and tiles are made from the picture once and kept, so drawing is no slower.
+- **A small dab takes a smaller copy of the tip.** A tip drawn at a quarter of its size was sampled from four cells, skipping most of the picture, so a stroke of small dabs shimmered. `pictureOf` now also keeps the tip halved once and twice (each cell the average of four), and a smooth dab drawn under half a pixel a cell takes the halved one, under a quarter the twice halved one (`level_for` in `fl-dab/src/spec.rs`). Only a tip bigger than 32 (so one from a file) has them; a tip drawn by hand and pixel art sample as they were, and a crisp dab always does.
 - **`paintOpacity` is where the slider was left**, like `paintSize`. The Sketch pencil is saved at 53% and its picture is black. So a brush comes at full strength and says where the slider was.
 - **Speed runs the other way from pressure**: a positive `dynamicsSpeed...` fades or thins the line as the hand goes faster. Read the same way round as pressure, a slow hand drew a fainter 6B Pencil.
 
-**The dual brush** is read now. Frameling's own `dual` was a field of dots fixed to the page, which cannot carry a second brush that has its own tip, size, spacing and scatter along the line, so it got a second form: `dual.laid` (`src/dab/dualLaid.ts`). A second `DabPath` lays the second brush's dabs along the same line into a mask, and the first brush's paint on each pixel is capped by what the mask holds there, which is Multiply on the whole stroke. A brush with no `laid` dual pays one `null` check per pixel for it, and nothing else (timings in the commit). `Sub01` goes through the same tip reading as the main brush (light, gamma 2.2, the pixel budget, sizes checked before they are allocated), and its `plotSpacing`, `shapeCount`, `plotJitter` and `shapeScatter` are read the way the main brush's are. A plain disc stays a round tip.
+**The dual brush** is read now. Frameling's own `dual` was a field of dots fixed to the page, which cannot carry a second brush that has its own tip, size, spacing and scatter along the line, so it got a second form: `dual.laid` (`fl-dab/src/path.rs`). A second `DabPath` lays the second brush's dabs along the same line into a mask, and the first brush's paint on each pixel is capped by what the mask holds there, which is Multiply on the whole stroke. A brush with no `laid` dual pays one `null` check per pixel for it, and nothing else (timings in the commit). `Sub01` goes through the same tip reading as the main brush (light, gamma 2.2, the pixel budget, sizes checked before they are allocated), and its `plotSpacing`, `shapeCount`, `plotJitter` and `shapeScatter` are read the way the main brush's are. A plain disc stays a round tip.
 
 What was **not** checked: the size against the first brush (it is the ratio of the two files' `paintSize` times `maxSize`, and how much of each picture shows), and how the two are combined. Only Multiply is laid; a file that asks for another `dualBlendMode` (Graphite ink's is 10, a brush with no dual has 0) says so. Graphite ink's second brush comes out eight times as wide as the first, so it lets everything through: that is left out with a note, because drawing it changes nothing. Tried by hand, a second brush half as wide or narrower thins Graphite ink's cloud to a band and moves it further from Procreate's own picture (shape distance 0.030 at the file's size, 0.137 at half, 0.333 at 15%), so the file's size is the one that fits, not a narrow disc. A textured second tip has no real file yet, so that path is tested on built files only.
 
@@ -232,8 +232,8 @@ Asked straight: is the paper system the limit? Partly. Looked at brush by brush 
 
 - **A grain picture was boiled down to 64 pixels.** That is right for a picture you pick (a saved brush stays small), and wrong for a 2048 pixel photograph of paper: Barely There came out as a few grey lumps where Procreate draws a wisp of specks. A grain read from a file now keeps the whole tile, 256 across (`MAX_FILE_TEXTURE_SIDE`; about 87 KB in a saved brush).
 - **A grain picture stays put**, whatever `textureMovement` says. Barely There is nearly stamped (0.16) and only a paper that stays put and holds the stroke back gives its sparse wisp; one that moved filled it in solid. (A stand in paper still follows the movement: that is what keeps the Inking Pen smooth.)
-- **Frameling's papers are tidy patterns**: a ruled grid, an even speckle, made for chalk on pixel art, with their bumps spread evenly from pit to peak. A photographed paper has fibres lying one way, bumps at several sizes at once, and is mostly mid height. So the laid paper that stood in for Pastel Paper drew Shenbot's Background as a tartan. A soft paper (pastel, watercolour, cotton) is now drawn from a recipe of its own (`standInPaper.ts`: wavy fibres across the sheet with a fine tooth over them, 256 across, seamless), and its stand in tip is softer (hardness 0.3). Canvas and linen keep the laid paper.
-- **More stand ins, drawn from recipes** (`standInGrit.ts` for papers, `standInTip.ts` for tips; nothing is copied from Procreate, each was matched by eye against Procreate's own picture of a brush that uses it). A name picks one, first match wins:
+- **Frameling's papers are tidy patterns**: a ruled grid, an even speckle, made for chalk on pixel art, with their bumps spread evenly from pit to peak. A photographed paper has fibres lying one way, bumps at several sizes at once, and is mostly mid height. So the laid paper that stood in for Pastel Paper drew Shenbot's Background as a tartan. A soft paper (pastel, watercolour, cotton) is now drawn from a recipe of its own (`stand_in.rs`: wavy fibres across the sheet with a fine tooth over them, 256 across, seamless), and its stand in tip is softer (hardness 0.3). Canvas and linen keep the laid paper.
+- **More stand ins, drawn from recipes** (`stand_in.rs` for papers and `stand_in_tip` for tips; nothing is copied from Procreate, each was matched by eye against Procreate's own picture of a brush that uses it). A name picks one, first match wins:
 
   | Procreate names | Stand in |
   | --- | --- |
@@ -265,7 +265,7 @@ The first lab could not say what `textureScale` and `textureZoom` mean: the thre
 
 1060 / 1500 is 0.7067 and 327 / 1500 is 0.218, so: **Procreate draws every preview stroke on a canvas 1500 pixels wide and shrinks the picture to the width the file carries (1060 for most files, 327 for The Triumvirate and Pixel Perfect), and a grain pixel is `textureScale` canvas pixels across.** Linear in the scale: three scales (0.775, 0.826, 1.0) and two picture widths agree to 1%, and a power law fitted to them comes out at 1.03. The size comes from the pictures here, not from the grain's own size: 784, 901, 1500, 1840 and 2048 pixel grains at one scale gave one magnification. The paper is fixed to the picture, one slide fits the whole stroke, for every `textureMovement` measured (1, and 0.16 for Barely There).
 
-The importer carries it as `scale = textureScale x (picture width / 1500) x (grain pixels / kept tile pixels)`, smooth (`procreatePaper.ts`): a grain kept at 256 across from a 1840 pixel picture has seven grain pixels in each kept one. The brush's own size is measured off the same picture, so paper and brush keep the proportion they have in Procreate's. Without a picture the usual 1060 is taken.
+The importer carries it as `scale = textureScale x (picture width / 1500) x (grain pixels / kept tile pixels)`, smooth (`fl-import/src/brushes/procreate.rs`): a grain kept at 256 across from a 1840 pixel picture has seven grain pixels in each kept one. The brush's own size is measured off the same picture, so paper and brush keep the proportion they have in Procreate's. Without a picture the usual 1060 is taken.
 
 **Checked again, on the user's report that Sweater and Fancy Flower look "a little bigger" than Procreate's (Dec 2026): the size is right, the paper starts in a different place.** Each brush's own paper picture was laid over Procreate's picture of the stroke at every scale (a match of the stroke's middle against the tiled grain, `h/t2-allscale.py` in the lab). For all 26 brushes whose picture matches at all (the Albaharu textures, Lace brush, Garnet Rose and others) the best scale is the importer's to within 1%, in the TypeScript engine and the native one. What differs is where the paper starts: in Procreate's picture the tile's first row sits at the picture's bottom edge (tile row = picture row minus the picture's height, the same for every tile size tried, across 0), where ours starts at the top. A knitted or brocade photo is not the same size all the way down (the sweater's stitches are 65 pixels across near its bottom and 85 near its top), so a stroke over a different stretch of it reads bigger or smaller. The lab's `PAPER_ORIGIN=1` draws with Procreate's start, and then the stitches line up. Nothing in the importer changes: on a real page the paper's start is arbitrary.
 
@@ -336,7 +336,7 @@ Brush settings are capped at 2 MB unpacked, each picture at 32 MB and 24 million
 
 ### Free real files, and how the rest could be checked
 
-The three files used as fixtures (`test/fixtures/brushes/procreate/`, `NOTICE.txt` names each, its source and its licence) are the only ones checked against. More:
+The three files used as fixtures (`native/fixtures/brushes/procreate/`, `NOTICE.txt` names each, its source and its licence) are the only ones checked against. More:
 
 | Pack | Licence | How to get it | What it is good for |
 |---|---|---|---|
@@ -433,34 +433,35 @@ settings against ones we already read. Free packs found, none opened and none st
 
 ## Adding another format
 
-Write `readXFile(bytes, fileName): ImportResult` that throws `BrushProblem` for a bad file and builds each brush with
-`cleanDab`; add it to `sniff` and `readBrushFile` in `index.ts` and its ending to `IMPORT_EXTS`. Tests go in
-`test/brushes/`: real files as fixtures where there are any, files built to the layout, a damaged one and a hostile one.
-Krita's `.kpp` and `.bundle` are the example of a format that needs an unpacking ceiling (`inflate.ts`, `zip.ts`).
+Write `read_x_file(bytes, file_name) -> ImportResult` that throws `BrushProblem` for a bad file and builds each brush with
+`clean_dab` (`fl-dab/src/spec.rs`); add it to `sniff` and `read_brush_file` in `fl-import/src/brushes/mod.rs` and its ending to `IMPORT_EXTS`. Tests go in
+`fl-import/tests/brushes.rs`: real files as fixtures where there are any, files built to the layout, a damaged one and a hostile one.
+Krita's `.kpp` and `.bundle` are the example of a format that needs an unpacking ceiling (`inflate.rs`, `zip.rs`).
 
 ## Looks
 
-`sh scripts/docs/ab-brush-import/make.sh` draws one stroke for every real file in `test/fixtures/brushes` (and the files in
-`BRUSH_AB_EXTRA`) with the real importer, and lays them beside their names and settings in `brand/ab/brush-import/`.
-`BRUSH_AB_SETS=krita BRUSH_AB_OUT=brand/ab/brush-import2` makes just one format's sheet somewhere else. The help
-picture is `scripts/docs/help/brush-import.cjs` (a made-up Photoshop set, `_brushset.cjs`).
+The sheets in `brand/ab/brush-import/` were drawn with the TypeScript importer, one stroke for every real file in
+`native/fixtures/brushes` beside its name and settings (no native script for the sheet yet). For one file,
+`cargo run -p fl-import --example brush_json -- file.abr [index]` prints what it reads as. The help picture is made by
+`native/help-media/shoot.py` (the `brush-import` entry in `entries_draw.py`).
 
-`sh scripts/docs/ab-procreate/make.sh` draws the stroke Procreate drew for each of the three Procreate fixtures again with the
-real importer and stroke engine (in Node, no screen), and lays Procreate's own picture beside the first guess and the current
-mapping in `brand/ab/procreate-import/`. It is how the units in [Procreate](#procreate-brush-brushset) were settled.
+`cargo run --release -p fl-import --example procreate_ref -- <out dir> <label> <file>...` draws the stroke Procreate drew for
+each brush in a file again with the real importer and stroke engine (no screen), to lay Procreate's own picture beside the
+first guess and the current mapping (the sheets from the TypeScript days are in `brand/ab/procreate-import/`). It is how the units in [Procreate](#procreate-brush-brushset) were settled.
 
 ## The native app
 
+The dated notes below were written while the TypeScript app still ran beside the native one, so "the TypeScript", "Electron" and the names of its files are as of then (git history at `36ea6fc3`). Lab scripts named `h/...` or `procreate-lab/...` live outside the repo.
+
 The native app (`native/`) reads the same files into the same brushes: `native/crates/fl-import/src/brushes/` is a line for line port
-of `src/brushes/import/`, and `fl_dab::value` writes a brush out as `cleanDab` gives it. `native/goldens/brushes` holds what today's
-code makes of the sample files, of a set built in `test/native/brushImport.gen.test.ts` and of the user's own Procreate brushes (results
+of the TypeScript importer, and `fl_dab::value` writes a brush out as `clean_dab` gives it. `native/goldens/brushes` holds what today's
+code makes of the sample files, of a set built by the TypeScript golden writer and of the user's own Procreate brushes (results
 only, never the files); `cargo test -p fl-import --test brushes` holds the port to them. Change a reader here and the goldens need
-regenerating (`NATIVE_GOLDENS=1 npx vitest run test/native/brushImport.gen.test.ts`).
+regenerating (the TypeScript golden writer (`NATIVE_GOLDENS=1`, gone with the TypeScript; the goldens are frozen now)).
 
 Where it differs: **Add brushes from a file...** takes the formats above (not Frameling's own `.json` yet), a brush file dropped on the
 window (or handed over on the command line) opens the same window, and the brushes land in the pixel brush picker under their group
-after the starters, kept in `brushes.json` beside the other settings. `scripts/native/brush-import-ab.py` lays both apps' window
-and stroke side by side.
+after the starters, kept in `brushes.json` beside the other settings. The window and stroke were laid side by side with both apps while the TypeScript one still ran (no native script for that now).
 
 ### Where the native Procreate reader moved on from the TypeScript (Dec 2026)
 
@@ -505,7 +506,7 @@ size (`procreate-lab/web/sheets/procreate-size/`). Only what visibly matched Pro
 - **Taken: sizes in pixels of a 1060 wide picture, in the TypeScript too.** The native reader already did this (above); the TypeScript
   measured a 327 wide picture in its own pixels, so those brushes came 3.24 times too small. Pictures not shaped like the preview canvas (the
   2015 files' 440 by 276) are left as they were in the TypeScript.
-- **Taken: the size from the file's numbers, where the picture cannot be measured.** `procreateSize.ts` / `size_cap`, `preview_slider`,
+- **Taken: the size from the file's numbers, where the picture cannot be measured.** `size_cap`, `preview_slider`,
   `tip_diameter`: a tip is `lerp(minSize, maxSize, s) x 256` pixels across (both capped by the spacing, 1 unit when close, 16 from 2%), with `s`
   the slider Procreate draws its picture at (the spec's preview rule, `previewSize` for a stamp). It is used for a file from Procreate 5 on
   (it has `plotSpacingVersion`) when the picture gave no width (a stamp, a stroke that fills it), when the stamps stand apart (spacing 0.5 and
@@ -536,7 +537,7 @@ size (`procreate-lab/web/sheets/procreate-size/`). Only what visibly matched Pro
 
 The first lab score (profile, core and ink error) said Flat Paint Speckles, Airbrush and Dappled Metal had improved, while by eye they were
 still far from Procreate's pictures. It adds up the ink down each column, so it can't tell a hard dark bar from a soft fade of the same weight,
-tiny dots from big ones, or a solid line from a speckled one. `scripts/procreate-lab/eye.py` looks at what the eye does, and
+tiny dots from big ones, or a solid line from a speckled one. `eye.py` (in git history at `36ea6fc3`, no native equivalent yet) looked at what the eye does, and
 `compare.py` scores every brush with it and lists what moved (lower is closer, 0 is the same picture):
 
 - **mass**: where the ink sits, blurred at four scales (how big it is, how soft its edges are), as a share of Procreate's own ink.
@@ -549,7 +550,7 @@ Over the 121 brushes the mean went **0.532 to 0.496**, no brush got worse, and e
 0.84, Dappled Metal 1.10 to 0.72, 1px 1.44 to 0.26, Smudge brush 0.37 to 0.20, Scratched Fluff 0.77 to 0.27, Thin Fluff 0.63 to 0.21,
 Smallest Fluff 0.47 to 0.11, Sketch brush 1.08 to 0.86, Thick Fluff 0.40 to 0.34, Line 0.61 to 0.60. Ranked worst first, Halftone Halo was 5th
 and Dappled Metal 10th of 121 before (Airbrush 39th), which is how the user sees them; after, Halftone Halo is 19th, Dappled Metal 29th and
-Airbrush 101st. Flat Paint Speckles is 38th and did not move (below). `scripts/procreate-lab/prep.cjs` makes the lab's inputs from the files,
+Airbrush 101st. Flat Paint Speckles is 38th and did not move (below). `prep.cjs` (also in git history at `36ea6fc3`, no native equivalent yet) made the lab's inputs from the files,
 `procreate_lab` draws, `compare.py` scores, `sheet.py` makes the before | after | Procreate pictures.
 
 What differed, and what was done:
@@ -625,7 +626,7 @@ Goldens moved on purpose (`UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test
 round tip at a spacing of 1% (every Procreate pen: Coloring, Base color, Lineart, Detailing) had no see-through pixel left on its edge: each dab's
 one pixel ramp was added to the pixel again for every dab laid over it (`have + add x (1 - have)`), so the ramp piled up to all or nothing. The same tip at a
 spacing of 25% was smooth, so it depended on the spacing. The stroke now keeps the widest coverage on that ramp instead of adding to it (`touch`'s `edge`,
-`Sampler.hardEdge`, in `src/dab/` and `native/crates/fl-dab/`). Only a smooth round or square tip with a hard edge, no grain and no dual tip is touched; the
+`Sampler.hardEdge`, in `native/crates/fl-dab/`). Only a smooth round or square tip with a hard edge, no grain and no dual tip is touched; the
 middle of the line still builds up with flow, a soft tip, a picture tip and a crisp (pixel art) edge are as they were. Frameling's own smooth brushes moved
 (the 120 brush-hash check: 48 of 120 hashes, 37 smooth and 11 crisp). The crisp ones only moved where their width follows the pen (the new step rule puts the dabs a little differently); their pixels are still all or nothing.
 
@@ -642,7 +643,7 @@ holds four draws of a random number that no reading of the file reproduces. The 
 Halo, C04 and the Meadow stitches are different from Procreate's pictures for other reasons (the stamp's own picture, the size, the grain) and were not touched.
 
 Goldens moved on purpose: `native/goldens/dab/cases.json.gz` and `native/goldens/pixelrest2/*.json.gz` (the edge and the step rule), written by
-`NATIVE_GOLDENS=1 npx vitest run test/native/dab.gen.test.ts test/native/pixelrest2.gen.test.ts`; native holds the new pixels.
+the TypeScript golden writer (`NATIVE_GOLDENS=1`, gone with the TypeScript; the goldens are frozen now); native holds the new pixels.
 
 ### Grain: where the picture lies, the Height blends, flip before lift (2 Dec 2026)
 
@@ -696,7 +697,7 @@ Sheets: `procreate-lab/web/sheets/procreate-stamps/` (Procreate, before, final).
   the middle of the dot pattern, the zoomed in dots the user saw. The TypeScript importer held every size to 300 and drew the whole tip as a
   speck of dots; native measured how far apart the dots sit (a size of about 3600) and was 14% short. Both now take the size from the file's numbers
   for a stamp (`PATTERN_MAX`, 2000 pixels, the middle 49% of the tip at the widest a brush may be), and the dots land where Procreate's do. In the TypeScript
-  `cleanDab` takes a `widest` for the Procreate reader (`WIDE_SIZE_MAX`); Frameling's own sliders and the Electron app's saved brushes stay at 300, so
+  `clean_dab` takes a `widest` for the Procreate reader (`WIDE_SIZE_MAX`); Frameling's own sliders and the Electron app's saved brushes stay at 300, so
   there the brush is clamped when it is applied. Native holds it (`SIZE_RANGE` 2000). The cropped tip is still the 254 pixel picture a tip holds,
   so the dots' edges are softer than Procreate's.
 - **Square Target: a newer file's stamps at a spacing of a tenth to half sit 1.5 times further apart** (`CLOSE_WIDE_FACTOR`), where 0.5 and up keep 1.35.
@@ -716,13 +717,13 @@ Sheets: `procreate-lab/web/sheets/procreate-stamps/` (Procreate, before, final).
 ### Blend modes: how a dual brush and a grain combine (3 Dec 2026)
 
 Judged on the exact thumbnail stroke (`procreate-lab/web/sheets/procreate-blends/`: Procreate, before, final). Both importers and both engines
-(`src/dab/pblend.ts`, `native/crates/fl-dab/src/pblend.rs`: `blendChannel` / `blend_channel`).
+(`native/crates/fl-dab/src/pblend.rs`: `blend_channel`).
 
 **Procreate's blend modes on one number.** `blend_channel(mode, base, blend)` is the usual formula for each of Procreate's numbers (1 Multiply, 2 Screen, 3 Add,
 4 Lighten, 5 Exclusion, 6 Difference, 7 Subtract, 8 Linear burn, 9 Colour dodge, 10 Colour burn, 11 Overlay, 12 Hard light, 17 Soft light, 18 Behind, 19 Darken,
 20 Hard mix, 21 Vivid light, 22 Linear light, 23 Pin light, 24 Lighter, 25 Darker, 26 Divide). The colour modes (13 to 16) have nothing to do on one number and act
 as Normal. Heights (27, 28) are the grain's `rise`. The spec gives no formulas, only the numbers, so these are the standard ones; Colour burn is the W3C one (a base of
-1 stays 1, a blend of 0 takes everything else away). Tested in `fl-dab` and `test/dab/pblend.test.ts`.
+1 stays 1, a blend of 0 takes everything else away). Tested in `fl-dab`.
 
 **A dual brush is blended with the first brush's paint, as Procreate does it.** `dual.laid.blend` is the file's `dualBlendMode` (2 to 26, not 3: Add loads as Normal;
 left out, the default, is 1: the old cap, paint held to what the second stroke holds). Procreate works the first brush's paint out on its own and then blends the result
@@ -805,7 +806,7 @@ drawn on the 1060 wide canvas the importer's sizes are in and shrunk, as Procrea
 
 **The pixelated look, in three parts.**
 
-- **A hard smooth tip now has a real anti-aliased edge** (`samplerFor` in `src/dab/maths.ts`, `Tip::Hard` in `native/crates/fl-dab/src/path.rs`). The old edge was a 0.75 pixel
+- **A hard smooth tip now has a real anti-aliased edge** (`sampler_for` and `Tip::Hard` in `native/crates/fl-dab/src/path.rs`). The old edge was a 0.75 pixel
   smoothstep inside the outline, so the edge sat 0.4 px in and each row of an almost flat edge went from solid to nothing within two or three pixels: a stair of grey
   steps. It is now the share of the pixel the shape covers: `0.5 + (r - d) / (|gx| + |gy|)`, where `d` is the distance from the middle and `g` the direction the outline runs
   (a straight edge on the grid is a pixel wide, a diagonal one a pixel and a half, as an exact box coverage is). The outline is where half is covered, so the tip is the size it says.
@@ -831,7 +832,7 @@ lengths; Frameling's own tapers and older files keep the sharing rule (a quick f
 now sit on Procreate's outline to within a few pixels (sheet `5-pens-final.png`); Detailing and Dry Ink were already within a few.
 
 Goldens moved on purpose: `native/goldens/dab/cases.json.gz`, `pixel/scenes.json.gz`, `pixelrest/translate.json.gz`, `pixelrest2/blur.json.gz` and `clone.json.gz` (the new edge), written by
-`NATIVE_GOLDENS=1 npx vitest run test/native/dab.gen.test.ts test/native/pixel*.gen.test.ts test/native/media.gen.test.ts test/native/commands2.gen.test.ts`; and in `native/goldens/brushes`,
+the TypeScript golden writer (`NATIVE_GOLDENS=1`, gone with the TypeScript; the goldens are frozen now); and in `native/goldens/brushes`,
 `UPDATE_BRUSH_GOLDENS=1 cargo test -p fl-import --test brushes` (the tips over 256: Plain Stitch, the cats-basics and Maru brushes, Halftone Halo and others; the `stack` flag on the taper brushes). (Since 3 Dec 2026 the
 two readers agree and `goldens/brushes` can be regenerated from TypeScript again: see "The two Procreate readers level again".)
 
@@ -851,7 +852,7 @@ lab. Airbrush's "hard middle" was the first; the Dry Brush family, The HB Pencil
 
 **Lineart goes solid to its ends.** A tip stamped 8 or more times at each step (Lineart: 16) builds a light touch up to solid in a few steps, so the pressure on opacity is dropped there (`MANY_STAMPS`; Sketch brush, 5 stamps, keeps it).
 **Airbrush is wider.** A soft round tip fades out, so the picture reads narrower than the tip: it takes the file's own size (127 where the picture said 97). **Velvet int** is a tenth narrower: a picture that reads at most 15% wider
-than the file's numbers is taken for haze and sits on the numbers (`WIDE_READ` in `procreateSize.ts`). **Ink Bleed 1, Ink Bleed 1 1 and Rough Sketch** draw an even line: a random strength for each dab comes as flow, so
+than the file's numbers is taken for haze and sits on the numbers (`WIDE_READ` in `fl-import/src/brushes/procreate.rs`). **Ink Bleed 1, Ink Bleed 1 1 and Rough Sketch** draw an even line: a random strength for each dab comes as flow, so
 closely spaced dabs build up evenly instead of showing as round beads. **Inking Pens** start tapered in: an older file (taper version 0) whose pen has no start taper still shows the finger's start in Procreate's picture. Procreate's start is
 a soft fade rather than the point ours makes. **The charcoal paper** (6B Pencil, Texture Brush) is drawn finer (0.4, was 0.6), so the speckle is as fine as Procreate's. **Soft tips** (a tip picture from a file, and the pictures that crop a stamp drawn far
 bigger than the page) are kept at up to 1024 pixels across, was 512 (`MAX_SOFT_STAMP`, both engines): Halftone Halo's edge was a blur 43% wider than Procreate's and is now level with it.
@@ -867,7 +868,7 @@ amount in Procreate and in ours (`shapeRandomise`, `shapeFlipXJitter` and `shape
 
 Measured with the lab's `h/lo-axes.py` over 126 brushes (ours divided by Procreate's, medians before to after): fine detail 0.71 to 0.89 (brushes within 15%: 18 to 33), width at the start 1.00 to 0.93 and at the end 1.01 to 0.95 (within 15%: 66 to 77 and 57 to 76), edge band 0.94 to 0.93 (within 15%: 33 to 40), width in the middle and darkness level.
 
-- **Ink2** (`Brush-Preset-Ink2.jpg`: Ink Bleed 1, Ink Bleed 1 1, Rough Sketch) is drawn in `standInTip.ts` (`ink2`): a solid core with a fringe of pixel specks, black and grey, thinning to the rim. It is sampled as it is (`sharp`) so the specks stay pixels, and drawn 12% bigger than measured (`grow`) because the sparse fringe shows less than its outline. The native copy is `ink2` in `stand_in.rs`.
+- **Ink2** (`Brush-Preset-Ink2.jpg`: Ink Bleed 1, Ink Bleed 1 1, Rough Sketch) is drawn in `stand_in.rs` (`ink2`): a solid core with a fringe of pixel specks, black and grey, thinning to the rim. It is sampled as it is (`sharp`) so the specks stay pixels, and drawn 12% bigger than measured (`grow`) because the sparse fringe shows less than its outline. The native copy is `ink2` in `stand_in.rs`.
 - **Charcoal paper** (6B Pencil, Pastel Stick, Texture Brush) is finer (scale 0.25, the finest a smooth paper goes), mostly high ground with a thin tail of pits, and takes 0.75 of its depth (1 left a fifth of the core open). The Brick tip's edge is softer (ramp 0.4, rough 1.5). The 6B Pencil's core is 95% covered with pin holes (Procreate's 97%); it still dithers black and white where Procreate's grain is smooth grey.
 - **Grain pictures are kept whole.** A file's own paper picture used to be shrunk to 256 across and blown up 2 to 5 times (the Albaharu textures), which is the blur in the user's "lower resolution". It is now kept up to 1024 across (`MAX_FILE_TEXTURE_SIDE`; `TEXTURE_SIDES` gained 512 and 1024), the tile reads and scaling (`repeatInto`, `scaled`, `scaleTile`, the place stride in `stroke`) take the tile's own side, and a picture kept big but read a pixel at a time is brought back to 256. A saved brush with such a grain is up to 1 MB of picture. Its price is memory for a baked tile of about 1000 pixels a side.
 - **Pressure on size** with no curve in the file now takes a power curve of 1.5 (`PRESSURE_SIZE_POWER`, `powerCurve`), as the pen's opacity controls take a power. 1.25 and 1.5 were run over the whole set; 1.5 had the most brushes within 15% at both shoulders.
@@ -883,7 +884,7 @@ Measured against Procreate's own picture of each stroke, drawn along the same th
 
 - **A brush's own paper is the right size.** See "How big the paper is": 26 brushes match at the importer's scale to within 1% in both engines, and Procreate's tile starts at the picture's bottom edge, which is why Sweater and Fancy Flower looked bigger. The lab can draw it that way (`PAPER_ORIGIN=1`). Nothing in the importer moved.
 - **6B Pencil's dust is soft grey.** A `fine` paper (see Papers) reads a 2 by 2 patch per pixel. Medians over the 126 brushes: detail 0.885 and spread 0.944 are unchanged to three places; the brushes that use the charcoal paper (6B Pencil, 6B Pencil Sketch, Pastel Stick, Texture Brush) moved: 6B Pencil detail 2.14 to 1.03, spread 1.52 to 1.03, mean 0.89 to 0.99.
-- **Tips drawn as recipes** (`standInTip.ts`, `stand_in.rs`, held to each other by drawing the lab set in both): Mess (a tuft of fine bristles), Flat Brush 2 and Flat Marker (rows of hairs, each its own strength and length, with a few bare lines), Chinese Ink (a fuzzy hairy edge), Paint Dab 2 (a torn solid), Acrylic Dab 6 (a sponge: a blot with holes) and Oval (a torn edge, only under a soft paper: the line art pens that name it stay a clean round). A bristle tip leaves the random turn off (`streaks`): Procreate's files ask for it (`shapeRandomise`) but its pictures show the streaks lying along the line, and turned at random each dab they fill in. Left alone because the pictures do not settle them: Scribble (The HB Pencil), Charcoal Macro, Distressed Stamp, Orbs and Medium. Soft Round Blender's tip is not what holds it back (its size comes out at 13 pixels off a picture of sparse specks), and the oil brushes' solid black is hidden under their paper stand-ins, which is a paper and wet mix matter.
+- **Tips drawn as recipes** (`stand_in.rs`, held to each other by drawing the lab set in both): Mess (a tuft of fine bristles), Flat Brush 2 and Flat Marker (rows of hairs, each its own strength and length, with a few bare lines), Chinese Ink (a fuzzy hairy edge), Paint Dab 2 (a torn solid), Acrylic Dab 6 (a sponge: a blot with holes) and Oval (a torn edge, only under a soft paper: the line art pens that name it stay a clean round). A bristle tip leaves the random turn off (`streaks`): Procreate's files ask for it (`shapeRandomise`) but its pictures show the streaks lying along the line, and turned at random each dab they fill in. Left alone because the pictures do not settle them: Scribble (The HB Pencil), Charcoal Macro, Distressed Stamp, Orbs and Medium. Soft Round Blender's tip is not what holds it back (its size comes out at 13 pixels off a picture of sparse specks), and the oil brushes' solid black is hidden under their paper stand-ins, which is a paper and wet mix matter.
 - **Wet mix: what the references settle, and what they do not.** The Handbook and the published readers of these files agree on the keys: Dilution `dynamicsMix`, Charge `dynamicsLoad`, Attack `dynamicsPressureMix`, Pull `dynamicsWetAccumulation` (older files `dynamicsSmudgeAccumulation`), Grade `dynamicsMixSoftening`, Wetness Jitter `dynamicsWetnessJitter`; and ProCraft (an open Procreate-compatible engine) treats the wet mix as off unless Dilution is above zero. So the importer now names the other settings a brush sets, as not used, but only when it has Dilution. What no reference gives is the arithmetic, and Procreate's pictures are drawn on a blank page, so they show none of the smearing. One thing the pictures do show: Dilution is not a plain thinning of the paint. With every dab's flow multiplied by (1 - Dilution)^2.4 (Attack as the floor), the two Dilution 1 blenders vanish where Procreate shows paint, and Gouache Wet (0.8) goes see-through where Procreate's is solid (sheet 5). The board spec's formulas (Dilution power 2.4, Charge `cbrt(L/33)`, Pull power 0.125, the three step kernel) were therefore not built: they need a Procreate picture of a wet brush over existing paint, which needs the iPad. The four strokes Procreate cuts short (Barely There, Basic 01, Teardrop Ink, Fuzzy ink) have Charge 0.5 like many that are not cut, no Dilution, and the shared `shapeCount` of 0.5 to 0.7, so Charge does not explain them either.
 
 ### Opacity read straight, dry brushes solid, more papers drawn (3 Dec 2026)
@@ -903,16 +904,16 @@ Still off: Gouache Wet (feathered, bristly ends; Procreate's Dilution lightens i
 
 ### The two Procreate readers level again (3 Dec 2026)
 
-The native reader had moved on from the TypeScript on some things and the TypeScript on others, so the goldens from the TypeScript (`NATIVE_GOLDENS=1 npx vitest run test/native/brushImport.gen.test.ts`) no longer held the Rust. They now do, on all 150 sample files and the 25 of the lab: `cargo test -p fl-import --test brushes` passes against what the TypeScript writes. Each difference was judged against Procreate's own picture (sheets in the lab's `web/sheets/native-batch6/`), and the better reading went into the other reader.
+The native reader had moved on from the TypeScript on some things and the TypeScript on others, so the goldens from the TypeScript (the TypeScript golden writer (`NATIVE_GOLDENS=1`, gone with the TypeScript; the goldens are frozen now)) no longer held the Rust. They now do, on all 150 sample files and the 25 of the lab: `cargo test -p fl-import --test brushes` passes against what the TypeScript writes. Each difference was judged against Procreate's own picture (sheets in the lab's `web/sheets/native-batch6/`), and the better reading went into the other reader.
 
-- **Native had it right, so the TypeScript took it:** a stroke that fills Procreate's picture gives its height as the least the brush can be, with the note (Flat Paint Speckles, the Maru brush that filled the picture); a pattern tip drawn bigger than the page is sized by how far apart its marks sit against how far apart they sit in Procreate's picture (`patternSize`, `rowPeriod`), with its spacing counted in the part of the tip that shows (Halftone Halo's dots now sit 1.45 steps apart, nearer Procreate's); the dual brush, laid only where the second brush's own stroke goes, its width measured off the second brush's own picture of a stroke (`Sub01/QuickLook/Thumbnail.png`), a splatter tip drawn for the built in Gouache-Splatter and laid afresh through each dab (`laid.each`, in the TypeScript engine too: `src/dab/stroke.ts`, held by `test/dab/dualEach.test.ts`), the opacity controls and a faint paper left out under a speckled second brush (Dappled Metal), and the second tip that cannot be read costing only the dual brush.
+- **Native had it right, so the TypeScript took it:** a stroke that fills Procreate's picture gives its height as the least the brush can be, with the note (Flat Paint Speckles, the Maru brush that filled the picture); a pattern tip drawn bigger than the page is sized by how far apart its marks sit against how far apart they sit in Procreate's picture (`patternSize`, `rowPeriod`), with its spacing counted in the part of the tip that shows (Halftone Halo's dots now sit 1.45 steps apart, nearer Procreate's); the dual brush, laid only where the second brush's own stroke goes, its width measured off the second brush's own picture of a stroke (`Sub01/QuickLook/Thumbnail.png`), a splatter tip drawn for the built in Gouache-Splatter and laid afresh through each dab (`laid.each`, in the TypeScript engine too, held now by `fl-dab/tests/each_dual.rs`), the opacity controls and a faint paper left out under a speckled second brush (Dappled Metal), and the second tip that cannot be read costing only the dual brush.
 - **The TypeScript had it right, so native took it:** a 440 by 276 picture (the 2015 files: Sequins, Plain Stitch) is not counted up to 1060 wide. Counted up, Sequins came 137 pixels across and Plain Stitch 93, two and a half times Procreate's own picture of them; as they were, 57 and 39 sit on it. Only a picture shaped like the preview canvas (wider than three times its height) is scaled. A second brush that cannot be read now costs only the dual brush in native too (it ended the whole brush before).
 
 Goldens moved: `native/goldens/brushes/cases.json.gz` only (the two 2015 sample files, and the synthetic `fills` and `tiny` pictures, which are not shaped like the preview canvas); none of the user's lab brushes changed.
 
 ### Frameling's own stamps at 128 across (3 Dec 2026)
 
-The stamp pictures Frameling makes of its own vector stamps (Leaves, Falling leaves, Paw prints, Dashed line, a star, and any vector stamp brush turned into a pixel brush) are 128 cells across, not 32 (`STAMP_SIDE`, `stampPicture`; native `translate::STAMP_SIDE`), so they stay crisp drawn big. At the usual size the stamp looks the same; a drawing already made keeps the picture it was drawn with. Goldens moved: `native/goldens/pixel/starters.json` and `native/goldens/pixelrest/translate.json.gz`. Before and after, at the own size and five times bigger: `brand/ab/native-batch6/`.
+The stamp pictures Frameling makes of its own vector stamps (Leaves, Falling leaves, Paw prints, Dashed line, a star, and any vector stamp brush turned into a pixel brush) are 128 cells across, not 32 (`STAMP_SIDE`, `stampPicture`; native `translate::STAMP_SIDE`), so they stay crisp drawn big. At the usual size the stamp looks the same; a drawing already made keeps the picture it was drawn with. Goldens moved: the pixel starters (now `native/data/starters/pixel.json`) and `native/goldens/pixelrest/translate.json.gz`. Before and after, at the own size and five times bigger: `brand/ab/native-batch6/`.
 
 ### Plain Stitch a seventh smaller (4 Dec 2026)
 

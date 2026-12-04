@@ -2,7 +2,7 @@
 
 A plugin adds commands, ways to export and panels to Frameling, and (version 2, with the person's yes) tools, its own
 kinds of shape, guides on the canvas and options in the Export dialog. It is a folder (or a `.zip` of it) with a
-`manifest.json` and one script. Examples are in `plugins/examples/`:
+`manifest.json` and one script. Examples are in `native/plugins/examples/`:
 
 - `flip-every-other-frame` (version 1): a command and a panel that mirror every other key on the current layer (reads and
   edits the drawing).
@@ -19,7 +19,7 @@ kinds of shape, guides on the canvas and options in the Export dialog. It is a f
 API, same install question as before. Version 2 only adds.
 
 Install one with **Plugins > Install a plugin...** (a `.zip`, or the same zip renamed `.flplugin`), or, while working on it, **Preferences > Plugins >
-Install from folder...** (desktop only). Installing again with the same `id` updates it.
+Install from folder...** (`install_from_folder` in `fl-app/src/app/plugins/mod.rs`). Installing again with the same `id` updates it.
 
 ## The manifest
 
@@ -90,12 +90,12 @@ A **version 1** manifest is asked as it always was (everything it lists is allow
 
 What was decided is remembered for each plugin: which powers were allowed, which were refused, the version it was decided
 for. A newer version that asks for nothing it was not already asked about keeps the answer; one that asks for more stays
-off until it is turned on and the person says yes (`samePermissions` in `src/plugins/manifest.ts`). **Preferences >
+off until it is turned on and the person says yes (`same_permissions` in `fl-plugins/src/manifest.rs`). **Preferences >
 Plugins** has a switch for each power: turning one off restarts the plugin without it at once; turning one on asks again.
 
 **Who an update is trusted to be (the trust model).** An id is only a name: anyone can make a package with the same id. So the
 decision is also tied to the plugin's code. When the person decides, Frameling saves a fingerprint (the SHA-256 of the script,
-`src/plugins/fingerprint.ts`) and where the package was picked from (the .zip's or folder's path). Installing the same id again:
+`code_fingerprint` in `fl-plugins/src/fingerprint.rs`) and where the package was picked from (the .zip's or folder's path). Installing the same id again:
 
 - with the **same code** (same fingerprint): keeps what was allowed, wherever it came from;
 - with **different code from the same place** (the same .zip path or folder, the usual "I rebuilt my plugin" case) and nothing
@@ -112,7 +112,7 @@ name from a plugin never finds something on `Object`.
 
 ## The API
 
-The script runs in a Web Worker with a global `frameling` object. Everything that talks to Frameling returns a promise.
+The script runs in an embedded JavaScript engine (QuickJS, on a thread of its own) with a global `frameling` object. Everything that talks to Frameling returns a promise.
 
 ### Commands
 
@@ -126,17 +126,17 @@ shortcut in Preferences > Keyboard.
 ### The drawing
 
 ```js
-const doc = await frameling.document.get();      // the whole document (src/core/format.ts), as saved
+const doc = await frameling.document.get();      // the whole document (see [format.md](format.md)), as saved
 const st = await frameling.document.state();     // { frame, activeLayerId, selection, drawingId }
 await frameling.document.edit('Label', [ops]);   // one undo step called "<plugin name>: Label"
 const p = await frameling.document.selected();   // { frame, layerId, drawingId, shapes: [the shapes picked] } (document.read)
 ```
 
 `console.log`, `info`, `warn` and `error` also go to whoever runs the code (a script's panel shows them; a plugin's are dropped
-at the host, the browser's console still has them). At most a hundred lines a second leave the worker.
+at the host). At most a hundred lines a second leave the plugin.
 
 `get()` is a copy: changing it changes nothing. Pixel drawings hold `pixels` as a `Uint8ClampedArray` (RGBA) of just the painted part: `width` x `height` art pixels at (`x`, `y`) on the art grid (`x` and `y` are missing when 0).
-Changes go through `edit()`, and only these ops exist (`src/plugins/ops.ts`). A batch is all or nothing: one bad op
+Changes go through `edit()`, and only these ops exist (`fl-plugins/src/ops.rs`). A batch is all or nothing: one bad op
 and nothing changes, and the promise rejects with a message saying why.
 
 | Op | Fields |
@@ -192,7 +192,7 @@ const panel = frameling.panels.register({ id: 'flip', title: 'Flip frames' }, ui
 panel.update(nextUi);
 ```
 
-A panel is described, not drawn. `ui` is a tree of these parts (`src/plugins/ui-schema.ts`), at most 200 of them:
+A panel is described, not drawn. `ui` is a tree of these parts (`fl-plugins/src/ui_schema.rs`), at most 200 of them:
 
 | Part | Fields | Event value |
 |---|---|---|
@@ -354,11 +354,11 @@ deep). The file reader already keeps `ext` untouched. If the plugin draws nothin
 
 Moving, colouring or deleting the parts with the ordinary tools works. Changing the settings needs the plugin: when a
 drawing that uses a plugin that is off or not installed opens, Frameling says so, with a **Turn it on** button
-(`src/plugins/docPrompt.ts`). A plugin can only redraw its own shapes (the ext key holds its id). At most 20 shapes a
+(`fl-app/src/app/plugins/shape_panel.rs`). A plugin can only redraw its own shapes (the ext key holds its id). At most 20 shapes a
 second; a locked layer refuses them.
 
 **Properties.** While a plugin with the `shapes` power is installed, Properties has a **Plugin shape** section
-(`PluginShapePanel.tsx`, `shapeSection.ts`). With one plugin shape picked it says who made it, and:
+(`fl-app/src/app/plugins/shape_panel.rs`). With one plugin shape picked it says who made it, and:
 
 - the plugin is on and gave `options` when it registered the kind (the same four kinds as exporter options: `number`,
   `choice`, `switch`, `text`): a **Change settings** form, drawn by Frameling. Choices and switches redraw the shape at
@@ -371,7 +371,7 @@ second; a locked layer refuses them.
 **Redrawing keeps the person's work.** The first part's `ext` also holds `m` (where the plugin's coordinates sat on
 the stage when it was last drawn) and `ref` (up to three anchor points as they were then). On a redraw Frameling finds
 the move, scale, turn, flip or slant that took those points to where the parts' anchors are now (`refit` in
-`shapes.ts`) and puts the new drawing through the same change, so a star scaled 2x and turned stays scaled and turned
+`fl-plugins/src/shapes.rs`) and puts the new drawing through the same change, so a star scaled 2x and turned stays scaled and turned
 when its points change. The plugin's own origin `(0, 0)` stays where it was (it is no longer re-centred on the old
 drawing's box). Shapes with no `m`/`ref` (placed by an earlier Frameling) and shapes whose points were edited one by one
 (the anchor count changed) are redrawn centred on where the old drawing was, as before.
@@ -388,68 +388,50 @@ Desktop only.
 ## How it runs
 
 ```
-app page ──MessagePort── sandboxed iframe (plugin-host.html) ── starts ──> Worker (prelude + plugin script)
-            (the port is handed straight to the worker; the frame only starts it)
+Frameling ──messages── plugin thread (QuickJS engine: prelude + plugin script)
 ```
 
-1. `src/plugins/sandbox.ts` adds a hidden `<iframe sandbox="allow-scripts">` that loads `public/plugin-host.html`
-   (or `plugin-host-net.html` for a plugin allowed onto the network).
-2. The frame says it's ready; the app sends it the prelude (`src/plugins/prelude.ts`), the plugin's script and one end
-   of a `MessageChannel`.
-3. The frame starts a Worker from the prelude and hands it the port. The prelude builds `frameling` on top of the port,
-   then loads the plugin's script.
-4. `src/plugins/runtime.ts` answers on the app's side. `src/plugins/manager.ts` wires what the plugin registers into
-   the app's command, panel and export registries, and takes it all away when the plugin is turned off.
+1. `fl-plugins/src/engine.rs` starts one QuickJS runtime on a thread of its own for each running plugin, so a plugin stuck in a
+   loop can never hold Frameling up. It has no files, no network (unless allowed, below) and no timers but the ones Frameling
+   gives it. Its only way out is the two message channels in `Worker`.
+2. The engine loads the prelude (`fl-plugins/src/prelude.js`), which builds `frameling` on top of the channels, then the plugin's script.
+3. `fl-plugins/src/runtime.rs` answers on Frameling's side, every frame (`pump`). `fl-plugins/src/manager.rs` wires what the
+   plugin registers into the app's command, panel and export registries, and takes it all away when the plugin is turned off.
+   The windows are in `fl-app/src/app/plugins/`.
 
-Turning a plugin off removes the frame, which ends its worker even if it's stuck in a loop.
+Turning a plugin off stops its engine, even if it's stuck in a loop (QuickJS's interrupt handler ends the loop).
 
 ### The watchdog
 
-`src/plugins/watchdog.ts`, started by each `PluginRuntime`. It is a safety net for careless plugins (a loop that never ends,
+`fl-plugins/src/watchdog.rs`, started by each running plugin (`fl-plugins/src/runtime.rs`). It is a safety net for careless plugins (a loop that never ends,
 a list that grows for ever), not a security boundary: a plugin set on mischief has other ways to be a nuisance and the
 person can always turn it off.
 
-- **Heartbeat.** Every second the host sends `{ t: 'ping' }` and the prelude answers `{ t: 'pong' }` from the worker's
-  own event loop, so a worker stuck in a loop cannot answer. A ping unanswered for 10 seconds (60 seconds while a command or an
+- **Heartbeat.** Every second the host sends `{ t: 'ping' }` and the prelude answers `{ t: 'pong' }` from the plugin's
+  own event loop, so a plugin stuck in a loop cannot answer. A ping unanswered for 10 seconds (60 seconds while a command or an
   export is running, which may think for a while) means stuck. A tick that comes very late (the computer slept) is not blamed on the plugin.
   `frameling.progress(done, total)` (see Progress) starts that count again while a command or export is running, when `done` has
   moved forward; the runtime hands it to the watchdog (`Watchdog.progress`) and, for an export, to the dialog's progress bar.
-- **Measuring (off by default).** Preferences > Diagnostics has a switch, "Measure plugins' memory and speed (uses more memory)"
-  (`pluginDiagnostics`, off). Off: the heartbeat above still runs, plugins share one process, nothing is counted and there is
-  no memory cap. On, two things happen:
-  - *Heartbeat numbers, straight away, nothing extra running* (`src/plugins/diagnostics.ts`): the round trip of each ping
-    (last, average and worst over a minute), and what the plugin asks of the app over the last minute (requests: calls,
-    panel updates and canvas drawings, and the number of items in the drawings it sent). `PluginRuntime.diag()` hands them over;
-    Preferences > Plugins shows a line per running plugin, refreshed while the page is open (`refreshDiag`, `pluginDiag` in `manager.ts`).
-  - *Memory, after a restart.* The choice is written as an empty file `plugin-diagnostics.flag` in the app's data folder
-    (`plugins:setDiagnostics`, `wantIsolation` in `src/main/pluginMemory.ts`). At start `src/main/main.ts` sees it and starts
-    Chromium with `IsolateSandboxedIframes:grouping/per-document` (`PLUGIN_PROCESS_FEATURE`), which gives each plugin's sandbox
-    a process of its own (about 80 to 100 MB each). The frame's address carries `?plugin=<id>` (the page ignores it); the main
-    process (`plugins:memory`) matches each plugin frame's process id to Electron's process metrics and reports bytes held per
-    plugin, every 4 seconds at most. A process shared with another plugin or the app is left out. Over 1 GB turns the plugin off.
-    The switch says when a restart is needed (`plugins:isolated` tells whether this run has the separate processes), both ways.
-  The memory cap only runs where memory could be measured (measuring on, desktop, restarted): a limit nobody can measure is not kept.
-  Measured with the six example plugins running (`scripts/e2e/plugins.cjs`): off, 2 renderer processes and about 380 MB; on,
-  7 processes and about 860 MB.
-  Options looked at and left out: *measuring inside the worker* (`performance.measureUserAgentSpecificMemory`) needs the page to be
-  cross-origin isolated, and neither the sandbox page nor the worker is (the e2e check asserts `crossOriginIsolated` is false and
-  the call does not exist); isolating the app page would also need COOP/COEP headers on every file it loads and does not make
-  an opaque-origin sandbox frame measurable. *Counting bytes sent* would only say what a plugin sends, not what it holds.
-  The web build cannot see memory at all, so there only the speed numbers are shown.
-- **Messages from the plugin are budgeted** (`admit` in `src/plugins/runtime.ts`). Each second at most 600 requests (calls,
-  registrations, panel updates, canvas drawings, subscriptions, progress) and about 24 MB of them (`approxBytes`, a cheap
+- **Measuring (off by default).** Preferences > Diagnostics has a switch, "Measure plugins' memory and speed"
+  (`pluginDiagnostics`, off). Off: the heartbeat above still runs and nothing is counted. On, Preferences > Plugins shows a
+  line per running plugin (`fl-plugins/src/diagnostics.rs`): the round trip of each ping (last, average and worst over a
+  minute), and what the plugin asks of Frameling over the last minute (requests: calls, panel updates and canvas drawings, and
+  the number of items in the drawings it sent).
+- **Memory.** The engine counts what a plugin holds (`Worker::memory` in `fl-plugins/src/engine.rs`) and the watchdog looks every
+  4 seconds; over 1 GB turns the plugin off (`WATCHDOG` in `fl-plugins/src/watchdog.rs`). The engine itself refuses more than
+  1.25 GB (`MEMORY_CAP`), so the watchdog acts first. Each plugin has its own engine, so there is no separate process to measure.
+- **Messages from the plugin are budgeted** (`admit` in `fl-plugins/src/runtime.rs`). Each second at most 600 requests (calls,
+  registrations, panel updates, canvas drawings, subscriptions, progress) and about 24 MB of them (`approx_bytes`, a cheap
   estimate) are taken; the rest are dropped, a dropped call is answered with a refusal so the plugin's promise ends, and the
   person is told once. Answers to the host's own requests, heartbeats and error reports are never counted, so they cannot be starved.
 - **What happens.** The plugin is turned off the ordinary way (so it stays off after a restart until the person turns it on),
   a plain toast says why with a **Turn it on** button, and Preferences > Plugins shows the same sentence.
 
-`runaway-test` has a command for each case. The limits are in `WATCHDOG`, which `?debug` exposes as
-`window.__framelingPlugins.watchdog` so the e2e check can shorten them.
+`runaway-test` has a command for each case. The limits are in `WATCHDOG` (`fl-plugins/src/watchdog.rs`); the tests pass shorter ones.
 
 ## Threat model
 
-**What we protect:** the person's files and computer, their other drawings, the app itself (its DOM, storage and the
-desktop bridge `window.frameling`), and their trust that a plugin does what its install dialog said.
+**What we protect:** the person's files and computer, their other drawings, the app itself (its memory, its settings and its windows), and their trust that a plugin does what its install dialog said.
 
 **Who we don't trust:** the plugin's code, completely. It may be careless or written to do harm. Everything it sends is
 treated as hostile input.
@@ -461,16 +443,16 @@ treated as hostile input.
 
 | Threat | What stops it |
 |---|---|
-| Reading files, running programs, Node | The plugin runs in the page's renderer, which has no Node (`nodeIntegration: false`, `sandbox: true`, `contextIsolation: true`). It never gets `window.frameling`. |
-| Reaching into the app's DOM, storage or the bridge | The worker has no DOM. The frame has `sandbox="allow-scripts"` without `allow-same-origin`, so it has an opaque origin: no access to the parent page, its storage or cookies, and no IndexedDB or cache storage of its own. `scripts/e2e/plugins.cjs` checks this in Electron. |
-| Talking to the internet without asking | The sandbox page's Content Security Policy: `default-src 'none'; connect-src 'none'` (fetch, XHR, WebSocket, EventSource), and scripts only from `blob:` and inline, so no `importScripts` from the web. A worker made from a `blob:` URL inherits that policy. The prelude also removes `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport`, `indexedDB` and `caches` so the error is clear, but the policy is the wall. Checked in Electron. |
-| Talking to sites it didn't list | `plugin-host-net.html` allows only `https:` and, before the worker starts, adds a second policy narrowing `connect-src` to the listed origins. Policies only ever add restrictions. Plain `http:` is never allowed. |
-| Popups, navigation, forms, downloads | Not allowed by the sandbox flags. The app also denies new windows and navigation (`src/main/main.ts`). |
+| Reading files, running programs, Node | The plugin runs in a bare QuickJS engine (`fl-plugins/src/engine.rs`) with no files, no processes and no Node; it is not a browser or a page. Its only way out is the two message channels. |
+| Reaching into the app's memory or settings | The engine has no DOM, storage or cookies, and no handle on the app at all: everything it asks for arrives as a message that `fl-plugins/src/runtime.rs` checks. `fl-plugins/tests/engine.rs` checks what the engine has. |
+| Talking to the internet without asking | The engine has no network. The prelude removes `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebTransport`, `indexedDB` and `caches` so the error is clear, and a plugin that was not allowed the internet has nothing to fetch with at all (`a_plugin_allowed_the_internet_reaches_only_its_listed_sites_and_one_that_was_not_cannot_fetch_at_all` in `fl-plugins/tests/engine.rs`). |
+| Talking to sites it didn't list | `fetch` goes through Frameling's own client (`fl-plugins/src/net.rs`): the address must be https, its origin one of the listed ones, and every hop of a redirect is checked again. Plain `http:` is never allowed. At most a minute a request, 64 MB of answer and eight requests at a time. |
+| Popups, navigation, forms, downloads | The engine has no windows, navigation, forms or downloads to ask for. |
 | Changing the drawing in ways the app can't handle | Edits are a short list of ops, each checked (ids exist, numbers are finite and in range, arrays the right size). A batch is applied in one `store.update`, so it is one undo step, and a bad op leaves the drawing untouched. Without `document.edit` the call is refused. |
-| Escaping through what Frameling draws | Panels are a small set of parts drawn by React from checked data; text is text. Export file names are cut down to plain names, and the files are written by Frameling to the place the person picked. |
+| Escaping through what Frameling draws | Panels are a small set of parts drawn by Frameling from checked data; text is text. Export file names are cut down to plain names, and the files are written by Frameling to the place the person picked. |
 | Flooding the app | At most 50 commands, 10 exports, 5 panels, 200 panel parts nested at most 6 deep, 5000 ops a batch, and 1000 export files and 1 GB per export. Problems are shown at most three times. Exports can be cancelled; turning the plugin off kills it. |
 | Doing more after an update | What was asked about is compared with the new manifest; anything new turns it off until approved again. A package with the same id but different code from somewhere else is asked about again too (see How the person is asked). |
-| Elevated powers without a yes | Each of `document.write`, `tools`, `canvas`, `shapes` and `network` has its own switch, off to start with. The host checks the grant on every message (`can()` needs it both listed in the manifest and granted), so a plugin cannot use a power it was refused or never asked for. |
+| Elevated powers without a yes | Each of `document.write`, `tools`, `canvas`, `shapes` and `network` has its own switch, off to start with. The host checks the grant on every message (`can` needs it both listed in the manifest and granted), so a plugin cannot use a power it was refused or never asked for. |
 | Drawing on the canvas or over Frameling's own screen | Plugins never get a canvas. Tools, guides and shapes send **draw lists**: plain data, checked (known items, finite numbers, hex colours only, at most 1000 items and 20000 points) and drawn by Frameling, inside the canvas, never in the page. Text is drawn with a fixed font. |
 | A tool or shape that hangs | Tool answers must come within 2 s (three misses in a row and it is left alone); a shape's draw function within 5 s. Pointer moves are folded while it is busy, so nothing queues up; a press, release or cancel is never dropped. |
 | A tool or shape flooding the drawing | Tool ops are the same checked ops (at most 5000 a batch, one undo step); at most 20 shapes a second; each shape's settings at most 64 KB. Events: at most 40 a second, and a plugin that does not finish them stops getting them. |
@@ -484,7 +466,7 @@ treated as hostile input.
   canvas area (it cannot reach outside it). The dialog says so; Preferences > Plugins can turn it off at once.
 - **A plugin you allowed to edit can still spoil your drawing.** Undo takes it back, but a plugin that makes a lot of
   changes over time can make that tedious. Save before trying a new plugin.
-- **A plugin can use CPU and memory** in its worker (there is no memory limit on a worker, only on what it sends back; the 1 GB cap runs only while "Measure plugins' memory and speed" is on). It can't freeze the app (it runs on another thread), and turning
+- **A plugin can use CPU and memory** in its worker (the watchdog turns it off over 1 GB). It can't freeze the app (it runs on another thread), and turning
   it off stops it.
 - **Data you let it see can be shown back to you** in its panel or messages. Without the network permission it has no
   way to send it anywhere.
@@ -492,28 +474,26 @@ treated as hostile input.
   separate and off by default, and why sites must be listed.
 - **There's no code signing or plugin store.** People install files they got from somewhere; the dialog shows the
   author's name as the plugin claims it. A future gallery would need signing and review.
-- **Side channels** (timing, Spectre-style attacks against the renderer process) are outside this design. Chromium's
-  site isolation may put the opaque-origin frame in its own process, but we don't rely on it.
+- **Side channels** (timing, Spectre-style attacks against the process Frameling runs in) are outside this design. The engine
+  shares Frameling's process; we don't rely on anything beyond what it is given.
 
 ## Where plugins are kept
 
-Desktop: `library/plugins/<id>.zip` in Frameling's user data folder (Preferences > Plugins > Show plugins folder).
-Web: the browser's IndexedDB (store `library`). On/off state and what was allowed are in `localStorage`
-(`frameling.plugins.v1`): whether it is on, which powers were allowed, which it was asked about and the version it was decided for. Export options are remembered in `frameling.plugins.exportOptions.v1` (forgotten when the plugin is removed). The saved decision also holds the code fingerprint and the source path it came from. `frameling.apiVersion` is 2 in the sandbox; a plugin that must run on an older Frameling checks it.
+In Frameling's settings folder, under `plugins/`: one `<id>.zip` for each plugin (Preferences > Plugins > Show plugins folder),
+and `plugins.json` beside them with what was decided (`fl-plugins/src/manager.rs`): whether it is on, which powers were allowed,
+which it was asked about, the version it was decided for, the code fingerprint and the source path it came from. Export
+options are remembered in `plugins/export-options.json` (forgotten when the plugin is removed). `frameling.apiVersion` is 2 in
+the sandbox; a plugin that must run on an older Frameling checks it.
 
 ## Tests
 
-- `test/plugins/`: manifests, ops (through a real store, with undo), the runtime against the real prelude over a real
-  `MessagePort` (permissions, hostile messages, the network block, both examples end to end), the sandbox flags and
-  policies, and the manager (install, turn off, update asking for more, remove). Version 2: `v2-manifest` (manifests, v1
-  compatibility, what is asked about), `runtime-v2` (events, tools, guides, shapes, files, exporter options and the limits,
-  against the real prelude), `manager-v2` (the permission flow: ask, remember per version, refuse, revoke; a tool and a shape
-  kind round trip through the real store; events), `drawlist`, `shapes` (placing, redrawing, a saved file opening and
-  saving without the plugin, redrawing after a move, scale or turn), `options`, `events`, `pipe`, `hardening3` (message budget, progress credit, update trust, dashes, reserved names). Later additions: `watchdog`, `manager-watchdog`
-  `diagnostics` (the per-minute counts and round trip times) and `process-memory` (the heartbeat, the memory cap only while measuring, which process is which plugin's, the remembered choice for the next start), `shape-panel` (the Properties
-  section through React), `tools-growth` (handles, snapping and keys through the real registries) and the font and handle
-  parts of `drawlist`.
-- `scripts/e2e/plugins.cjs` (Electron): the sandbox page blocks fetch, XHR, WebSocket, remote scripts and storage,
-  has no way into the app, the version 1 examples install, run, undo and export, and the version 2 examples run in the real
-  sandbox: powers start off in the dialog, a tool stamps a shape and fades a layer, an exporter gets its options, events flow, and
-  the watchdog turns off a frozen plugin; a memory hog is left alone with measuring off, and turned off with measuring on (`PLUGINS_DIAG=1`, a process per plugin, with its speed and memory numbers). Run it both ways.
+- `fl-plugins/tests/engine.rs`: the engine and the watchdog (a loop that never ends, a busy job that reports progress, too
+  much memory, timers, mistakes reported with their line, the network rule), the example plugins loading and registering
+  what they say, and Scripts runs.
+- `fl-plugins/tests/goldens.rs`: the manifests, rules, draw lists, options, events and diagnostics held to what the TypeScript
+  app answered (`native/goldens/plugins`). `fl-plugins/tests/shapes.rs`: draw lists becoming ordinary shapes, the anchors a
+  shape remembers, a shape drawn again after the person moved it. `fl-plugins/tests/smoke.rs`: a command running end to end.
+- The windows (the install question, the Plugins page, panels, tools and the shape section) are in `fl-app/src/app/plugins/`;
+  `FRAMELING_PLUGIN_DEMO` (see `fl-app/src/app/plugins/mod.rs`) steps the real app through an install, a panel and a command
+  for pictures, under xvfb. The old Electron end to end check (`scripts/e2e/plugins.cjs`) is in git history at `36ea6fc3`
+  (no native equivalent yet for the version 2 flow in a real window).

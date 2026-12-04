@@ -1,5 +1,7 @@
 # The right side: how other editors keep panels findable
 
+_Written while the Electron app was current. The names of its files, scripts and commands below are as of then (git history at `36ea6fc3`)._
+
 The problem (12 Nov 2026): Frameling's right zone holds 15 panels as tabs. At the default width only Tool options and
 Colours show; the other 13 sit behind a "+13" button as an unlabelled list. People can't find things, and can't tell
 what's there without opening the list.

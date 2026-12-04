@@ -85,7 +85,7 @@ to plain examples.
 ## Choosing
 
 The choice is the `mascot` preference. Anything unknown (a mascot that was removed, a damaged file) means the
-standard one. The picker, `MascotRow` in `PrefsModal.tsx`, draws nothing while there is only one mascot, because a
+standard one. The picker (its row in `fl-app/src/app/prefs/index.rs`, `all_rows`) draws nothing while there is only one mascot, because a
 setting with one option looks broken. It appears by itself when the second is in the manifest. Switching reloads the
 sheet and the pet repaints the new one's pencils, with no restart.
 

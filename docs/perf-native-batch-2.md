@@ -1,3 +1,5 @@
+_Names of files, scripts and commands below are as of the date of each batch, before the Electron app was retired on 4 Dec 2026 (git history at `36ea6fc3`)._
+
 ## 2026-12-02, second batch (the native app: what the first review left slow)
 
 The first review (batch one, same date) listed five things still slow. This batch takes each of them, measured before and after.
