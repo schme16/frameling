@@ -148,6 +148,94 @@ fn tracks_match_the_goldens() {
     assert!(tracks > 40, "the tracks goldens are there ({tracks})");
 }
 
+/// Rows read off a document whose drawings are packed come out the same as off the open one, whether the stubs carry their facts or
+/// are older ones without (those fall back to opening the drawing).
+#[test]
+fn packed_drawings_give_the_same_tracks_with_or_without_facts() {
+    let g = golden("tracks");
+    let (mut with_facts, mut without) = (0, 0);
+    for c in g["cases"].as_array().unwrap() {
+        let name = c["doc"].as_str().unwrap();
+        let open = doc(name);
+        let mut packed = open.clone();
+        fl_format::packed::pack_all(&mut packed, 0);
+        let mut old = packed.clone();
+        for (_, v) in old["drawings"].as_object_mut().into_iter().flatten() {
+            if fl_format::packed::is_stub(v) {
+                v.as_object_mut().unwrap().remove("$f");
+                without += 1;
+            }
+        }
+        for (_, v) in packed["drawings"].as_object().into_iter().flatten() {
+            if fl_format::packed::facts(v).is_some() {
+                with_facts += 1;
+            }
+        }
+        for (i, layer) in list(&open, "layers").iter().enumerate() {
+            let want: Vec<Value> = layer_tracks(&open, layer).iter().map(describe_track).collect();
+            for (label, d) in [("with facts", &packed), ("without facts", &old)] {
+                let got: Vec<Value> = layer_tracks(d, &list(d, "layers")[i]).iter().map(describe_track).collect();
+                assert_same(&format!("{name} layer {i} packed {label}"), &Value::Array(got), &Value::Array(want.clone()));
+            }
+        }
+    }
+    assert!(with_facts > 5 && without == with_facts, "the goldens' drawings were packed ({with_facts} with facts, {without} without)");
+}
+
+/// A packed drawing the facts call empty is never opened to build the rows (the point of the facts): a layer with no trim, symbol
+/// copy or pose opens none of its drawings, and one pose opens just that drawing.
+#[test]
+fn rows_do_not_open_drawings_that_hold_nothing_for_them() {
+    // Drawings of their own (the cache is shared by every test), so the check is about these.
+    let shapes = |n: usize| (0..n).map(|i| json!({"id": format!("s{i}"), "type": "stroke", "points": [{"x": i, "y": 0, "p": 0.5}], "color": "#4a7", "size": 4})).collect::<Vec<_>>();
+    let mut drawings = serde_json::Map::new();
+    let mut cels = Vec::new();
+    for i in 0..6 {
+        drawings.insert(format!("d{i}"), json!({"id": format!("d{i}"), "kind": "vector", "note": "rows-do-not-open", "shapes": shapes(30 + i)}));
+        cels.push(json!({"id": format!("c{i}"), "drawingId": format!("d{i}"), "start": i * 2, "length": 2}));
+    }
+    let mut d = json!({"width": 100, "height": 100, "fps": 12, "length": 12, "layers": [{"id": "l1", "kind": "vector", "name": "L", "cels": cels, "rig": {"bones": [{"id": "b1", "name": "Bone"}]}}], "drawings": drawings});
+    assert_eq!(fl_format::packed::pack_all(&mut d, 0), 6);
+    let layer = list(&d, "layers")[0].clone();
+    let cached = |d: &Value| (0..6).filter(|i| fl_format::packed::is_cached(&d["drawings"][format!("d{i}")])).count();
+    let _ = instance_lists(&d, &layer);
+    let _ = trim_lists(&d, &layer);
+    assert_eq!(cached(&d), 0, "nothing was opened for symbol copies or trims");
+    let posed = doc_with_pose(&d, "d3");
+    let _ = layer_tracks(&posed, &list(&posed, "layers")[0].clone());
+    assert_eq!(cached(&posed), 1, "only the drawing with a pose was opened");
+}
+
+/// The document with one drawing given a pose, repacked.
+fn doc_with_pose(d: &Value, id: &str) -> Value {
+    let mut open = fl_format::packed::expanded_owned(d);
+    open["drawings"][id]["pose"] = json!({"b1": {"r": 10.0}});
+    fl_format::packed::pack_all(&mut open, 0);
+    open
+}
+
+/// Working the layers out side by side gives what one after another gives, in the same order (also for just some of them).
+#[test]
+fn layers_worked_out_side_by_side_match_one_after_another() {
+    let g = golden("tracks");
+    let mut layers_seen = 0;
+    for c in g["cases"].as_array().unwrap() {
+        let d = doc(c["doc"].as_str().unwrap());
+        let layers = list(&d, "layers");
+        // Enough copies of the layers to go to the threads.
+        let many: Vec<Value> = layers.iter().cycle().take(layers.len().max(1) * 6).cloned().collect();
+        let all: Vec<usize> = (0..many.len()).collect();
+        let some: Vec<usize> = all.iter().copied().filter(|i| i % 3 == 1).collect();
+        for which in [&all, &some] {
+            let one_by_one: Vec<Vec<Value>> = which.iter().map(|&i| layer_tracks(&d, &many[i]).iter().map(describe_track).collect()).collect();
+            let together: Vec<Vec<Value>> = tracks_of_layers(&d, &many, which).iter().map(|t| t.iter().map(describe_track).collect()).collect();
+            assert_eq!(together, one_by_one, "{} layers worked out together", which.len());
+            layers_seen += which.len();
+        }
+    }
+    assert!(layers_seen > 40);
+}
+
 #[test]
 fn refs_round_trip() {
     assert_eq!(parse_ref(&cel_ref("l1", "c2")), Some(ParsedRef::Cel { layer_id: "l1".into(), cel_id: "c2".into() }));

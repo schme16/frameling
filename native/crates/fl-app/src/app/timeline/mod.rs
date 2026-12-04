@@ -307,15 +307,15 @@ impl TimelinePanel {
         let (tracks, shared) = match reuse {
             Some((c, (dirty, shared_changed))) => {
                 let mut tr = c.tracks.clone();
-                for i in dirty {
-                    tr[i] = tracks::layer_tracks(doc, &layers[i]);
+                for (i, t) in dirty.iter().zip(tracks::tracks_of_layers(doc, layers, &dirty)) {
+                    tr[*i] = t;
                     self.stats.layers_worked += 1;
                 }
                 (tr, if shared_changed { shared::shared_drawings(doc) } else { c.shared.clone() })
             }
             None => {
                 self.stats.layers_worked += layers.len() as u64;
-                ((0..layers.len()).map(|i| tracks::layer_tracks(doc, &layers[i])).collect(), shared::shared_drawings(doc))
+                (tracks::tracks_of_layers(doc, layers, &(0..layers.len()).collect::<Vec<_>>()), shared::shared_drawings(doc))
             }
         };
         let layout = build_layout(doc, &rows, style, &self.tl.open, &mut |i| tracks[i].clone());

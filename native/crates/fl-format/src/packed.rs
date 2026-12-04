@@ -5,8 +5,12 @@
 //! written as text, in a two-field object. Nothing else about the document changes, and nothing outside memory can tell.
 //!
 //! ```text
-//! {"$z": "<base64 of the squeezed JSON>", "$h": <hash of those bytes>, "$n": <how many shapes it holds>}
+//! {"$z": "<base64 of the squeezed JSON>", "$h": <hash of those bytes>, "$n": <how many shapes it holds>, "$f": <facts>}
 //! ```
+//!
+//! `$f` is optional (a stub without it is still a stub): a few bits about the drawing that the timeline needs for every drawing of
+//! a layer ([`Facts`]: it may hold instances, trims, a pose), so building its rows opens none of them. A bit is set when the drawing
+//! might have the thing and clear only when it surely has not.
 //!
 //! A stub is made by [`pack`] and read by [`resolve`] (the drawing as a shared, read-only value, kept for a while in a small
 //! cache) or opened in place by [`unpack_in_place`] when it is about to change. Every way to reach one drawing goes through
@@ -32,6 +36,8 @@ pub const KEY: &str = "$z";
 const HASH: &str = "$h";
 /// The field that holds how many shapes the drawing has (so counting them needs no unpacking).
 const COUNT: &str = "$n";
+/// The field that holds the facts bits (optional: stubs made before it was added have none).
+const FACTS: &str = "$f";
 /// How many threads a big pack uses.
 const PACK_THREADS: usize = 6;
 /// A drawing whose JSON is shorter than this is not worth packing: the stub would be nearly as big.
@@ -44,9 +50,71 @@ const INFLATE: usize = 13;
 /// Is this value a stub?
 pub fn is_stub(v: &Value) -> bool {
     match v {
-        Value::Object(o) => o.len() == 3 && matches!(o.get(KEY), Some(Value::String(_))) && matches!(o.get(HASH), Some(Value::Number(_))) && matches!(o.get(COUNT), Some(Value::Number(_))),
+        Value::Object(o) => {
+            (o.len() == 3 || (o.len() == 4 && matches!(o.get(FACTS), Some(Value::Number(_)))))
+                && matches!(o.get(KEY), Some(Value::String(_)))
+                && matches!(o.get(HASH), Some(Value::Number(_)))
+                && matches!(o.get(COUNT), Some(Value::Number(_)))
+        }
         _ => false,
     }
+}
+
+/// What a packed drawing may hold, known without opening it. Each is true when the drawing might have the thing, false only when it
+/// surely has not (so a reader that finds `false` can skip the drawing, and one that finds `true` opens it as before).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Facts {
+    /// A shape of type `instance` (a symbol copy).
+    pub instances: bool,
+    /// A line (brush line or path outline) that carries a trim.
+    pub trims: bool,
+    /// A pose (the bones' turn and move on this drawing).
+    pub pose: bool,
+}
+
+const F_INSTANCES: u64 = 1;
+const F_TRIMS: u64 = 2;
+const F_POSE: u64 = 4;
+
+impl Facts {
+    /// The facts of an open vector drawing.
+    pub fn of(d: &Value) -> Facts {
+        let shapes: &[Value] = d.get("shapes").and_then(Value::as_array).map_or(&[], Vec::as_slice);
+        fn ty(s: &Value) -> Option<&str> {
+            s.get("type").and_then(Value::as_str)
+        }
+        let set = |v: Option<&Value>| v.is_some_and(|v| !v.is_null());
+        Facts {
+            instances: shapes.iter().any(|s| ty(s) == Some("instance")),
+            trims: shapes.iter().any(|s| match ty(s) {
+                Some("stroke") => set(s.get("trim")),
+                Some("path") => set(s.get("stroke").and_then(|st| st.get("trim"))),
+                _ => false,
+            }),
+            pose: set(d.get("pose")),
+        }
+    }
+
+    fn bits(self) -> u64 {
+        (if self.instances { F_INSTANCES } else { 0 }) | (if self.trims { F_TRIMS } else { 0 }) | (if self.pose { F_POSE } else { 0 })
+    }
+
+    fn from_bits(b: u64) -> Facts {
+        Facts { instances: b & F_INSTANCES != 0, trims: b & F_TRIMS != 0, pose: b & F_POSE != 0 }
+    }
+}
+
+/// The facts a stub carries, or `None` for anything else (an open drawing, or a stub made without them): read the drawing then.
+pub fn facts(v: &Value) -> Option<Facts> {
+    if !is_stub(v) {
+        return None;
+    }
+    v.get(FACTS).and_then(Value::as_u64).map(Facts::from_bits)
+}
+
+/// [`facts`] of the drawing `id` in a document.
+pub fn facts_of(doc: &Value, id: &str) -> Option<Facts> {
+    facts(doc.get("drawings")?.get(id)?)
 }
 
 /// Is any drawing in this document a stub?
@@ -171,6 +239,12 @@ pub fn trim_idle(age: std::time::Duration) -> usize {
 /// What the cache holds now: how many drawings, their weight in bytes, and the hits and misses so far.
 pub fn cache_stats() -> (usize, usize, u64, u64) {
     with_cache(|c| (c.map.len(), c.bytes, c.hits, c.misses))
+}
+
+/// Is this stub's drawing open in the cache right now? (Tests use it to check that a reader did not open a drawing.)
+pub fn is_cached(stub: &Value) -> bool {
+    let (Some(Value::String(text)), Some(h)) = (stub.get(KEY), stub.get(HASH).and_then(Value::as_u64)) else { return false };
+    with_cache(|c| c.map.contains_key(&(h, text.len())))
 }
 
 // ---------------------------------------------------------------------------------------------------------- packing
@@ -323,6 +397,7 @@ pub fn pack_if(d: &Value, min_bytes: usize) -> Option<Value> {
     o.insert(KEY.into(), Value::String(b64_encode(&zipped)));
     o.insert(HASH.into(), Value::from(hash_of(&zipped)));
     o.insert(COUNT.into(), Value::from(d.get("shapes").and_then(Value::as_array).map_or(0, Vec::len)));
+    o.insert(FACTS.into(), Value::from(Facts::of(d).bits()));
     Some(Value::Object(o))
 }
 
@@ -725,6 +800,9 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// The tests that read or change the shared cache's size take turns.
+    static CACHE_TESTS: Mutex<()> = Mutex::new(());
+
     fn big(n: usize) -> Value {
         let pts: Vec<Value> = (0..n).map(|i| json!({"x": i as f64 * 1.5, "y": 2, "p": 0.5})).collect();
         json!({"id": "d1", "kind": "vector", "shapes": [{"id": "s", "type": "stroke", "points": pts, "color": "#fff"}]})
@@ -788,7 +866,49 @@ mod tests {
     }
 
     #[test]
+    fn a_stub_carries_what_its_drawing_may_hold() {
+        let stroke = |trim: Value| json!({"type": "stroke", "id": "a", "trim": trim});
+        let cases = [
+            (json!({"kind": "vector", "shapes": []}), Facts { instances: false, trims: false, pose: false }),
+            (json!({"kind": "vector", "shapes": [{"type": "rect"}, stroke(Value::Null)], "pose": null}), Facts { instances: false, trims: false, pose: false }),
+            (json!({"kind": "vector", "shapes": [{"type": "instance", "symbolId": "s"}]}), Facts { instances: true, trims: false, pose: false }),
+            (json!({"kind": "vector", "shapes": [stroke(json!({"start": 0, "end": 50}))]}), Facts { instances: false, trims: true, pose: false }),
+            (json!({"kind": "vector", "shapes": [{"type": "path", "stroke": {"trim": {"end": 20}}}]}), Facts { instances: false, trims: true, pose: false }),
+            (json!({"kind": "vector", "shapes": [{"type": "path", "stroke": {"width": 2}}]}), Facts { instances: false, trims: false, pose: false }),
+            (json!({"kind": "vector", "shapes": [], "pose": {"b": {"r": 3}}}), Facts { instances: false, trims: false, pose: true }),
+        ];
+        for (d, want) in cases {
+            assert_eq!(Facts::of(&d), want, "{d}");
+            let stub = pack_if(&d, 0).unwrap();
+            assert!(is_stub(&stub));
+            assert_eq!(facts(&stub), Some(want));
+            assert_eq!(unpack(&stub).unwrap(), d);
+            // The facts in the stub are those of the drawing it opens to.
+            assert_eq!(Facts::of(&unpack(&stub).unwrap()), want);
+            assert_eq!(shape_count(&stub), d["shapes"].as_array().map(Vec::len));
+        }
+        assert_eq!(facts(&json!({"kind": "vector"})), None, "an open drawing has no stub facts");
+    }
+
+    #[test]
+    fn a_stub_without_facts_is_still_a_stub() {
+        let d = big(200);
+        let mut stub = pack(&d).unwrap();
+        assert!(facts(&stub).is_some());
+        stub.as_object_mut().unwrap().remove(FACTS);
+        assert!(is_stub(&stub), "stubs made before the facts were added still read");
+        assert_eq!(facts(&stub), None);
+        assert_eq!(unpack(&stub).unwrap(), d);
+        assert_eq!(*resolve(&stub), d);
+        assert_eq!(shape_count(&stub), Some(1));
+        // A fourth field that is not the facts is not a stub.
+        stub.as_object_mut().unwrap().insert("zz".into(), json!(1));
+        assert!(!is_stub(&stub));
+    }
+
+    #[test]
     fn the_cache_lets_go_of_the_oldest() {
+        let _own = CACHE_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         clear_cache();
         let stubs: Vec<Value> = (0..6).map(|i| pack_if(&json!({"kind": "vector", "shapes": [], "pad": "x".repeat(2000 + i)}), 0).unwrap()).collect();
         let one = match &stubs[0] {

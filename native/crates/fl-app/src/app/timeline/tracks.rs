@@ -278,6 +278,11 @@ fn drawing_of<'a>(doc: &'a Value, cel: &Value) -> Option<fl_format::packed::Draw
     fl_format::packed::drawing(doc, s_or_empty(cel, "drawingId")).filter(|d| !d.is_null())
 }
 
+/// What a packed drawing may hold, read off its stub without opening it (None for an open drawing, or a stub made without the facts).
+fn stub_facts(doc: &Value, cel: &Value) -> Option<fl_format::packed::Facts> {
+    fl_format::packed::facts_of(doc, s_or_empty(cel, "drawingId"))
+}
+
 /// A holder: the document's own value when its drawing is in the open there, a copy of the small part the row reads when the drawing
 /// is kept packed.
 type Holder<'a> = std::borrow::Cow<'a, Value>;
@@ -296,7 +301,8 @@ pub fn instance_lists<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
     list(layer, "cels")
         .iter()
         .map(|c| {
-            let d = drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector"));
+            // A packed drawing that holds no symbol copy is not opened: it gives no items either way.
+            let d = if stub_facts(doc, c).is_some_and(|f| !f.instances) { None } else { drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector")) };
             let items: Vec<Holder<'a>> = d.as_ref().map(|d| shape_holders(d, &|x| is_instance(x))).unwrap_or_default();
             if items.is_empty() {
                 prev = None;
@@ -322,10 +328,19 @@ pub fn instance_lists<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
 
 /// The lines that carry a trim anywhere on the layer, on each key, so a line plain on one key still shows its row there.
 pub fn trim_lists<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
-    let drawings: Vec<Option<fl_format::packed::Drawing<'a>>> = list(layer, "cels").iter().map(|c| drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector"))).collect();
+    let cels = list(layer, "cels");
+    let open = |c: &Value| drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector"));
+    // A packed drawing that carries no trim is left shut for now: it adds no line to the set below.
+    let mut drawings: Vec<Option<fl_format::packed::Drawing<'a>>> = cels.iter().map(|c| if stub_facts(doc, c).is_some_and(|f| !f.trims) { None } else { open(c) }).collect();
     let lines: HashSet<String> = drawings.iter().flatten().flat_map(|d| list(d, "shapes").iter().filter(|x| can_trim(x) && trim_of(x).is_some()).map(|sh| shape_line(sh).to_string()).collect::<Vec<_>>()).collect();
     if lines.is_empty() {
-        return drawings.iter().map(|_| None).collect();
+        return cels.iter().map(|_| None).collect();
+    }
+    // The layer has a trim, so every key may show its row: open the ones left shut.
+    for (d, c) in drawings.iter_mut().zip(cels) {
+        if d.is_none() {
+            *d = open(c);
+        }
     }
     drawings
         .iter()
@@ -340,6 +355,10 @@ fn pose_holders<'a>(doc: &'a Value, layer: &'a Value) -> Holders<'a> {
     list(layer, "cels")
         .iter()
         .map(|c| {
+            // A packed drawing with no pose holds nothing the row reads: its pose is null, as it would be opened.
+            if stub_facts(doc, c).is_some_and(|f| !f.pose) {
+                return Some(vec![std::borrow::Cow::Owned(json!({"pose": Value::Null}))]);
+            }
             drawing_of(doc, c).filter(|d| s(d, "kind") == Some("vector")).map(|d| match d {
                 fl_format::packed::Drawing::Plain(p) => vec![std::borrow::Cow::Borrowed(p)],
                 // Only the pose is read off it.
@@ -523,6 +542,18 @@ pub fn layer_tracks(doc: &Value, layer: &Value) -> Vec<Track> {
         tracks.extend(effect_track(layer, e, *n));
     }
     tracks
+}
+
+/// [`layer_tracks`] for the layers `which` of the document, in that order. The layers are independent, so with enough of them they are
+/// worked out on all the cores (the answer is the same as one after another).
+pub fn tracks_of_layers(doc: &Value, layers: &[Value], which: &[usize]) -> Vec<Vec<Track>> {
+    use rayon::prelude::*;
+    /// Fewer layers than this are quicker one after another than the hand-over to other threads.
+    const PARALLEL_FROM: usize = 4;
+    if which.len() < PARALLEL_FROM {
+        return which.iter().map(|&i| layer_tracks(doc, &layers[i])).collect();
+    }
+    which.par_iter().map(|&i| layer_tracks(doc, &layers[i])).collect()
 }
 
 /// Every key ref on a layer's own row (its drawing keys).
