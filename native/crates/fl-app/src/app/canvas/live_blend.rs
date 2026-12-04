@@ -173,6 +173,10 @@ mod tests {
 
     /// A card, if the machine has one, with a renderer on it.
     fn card() -> Option<(GpuRenderer, wgpu::Device, wgpu::Queue)> {
+        // FL_GPU_ADAPTER=none: no card (CI's Windows runner has only a software one, which can crash).
+        if std::env::var("FL_GPU_ADAPTER").is_ok_and(|w| w == "none") {
+            return None;
+        }
         pollster::block_on(async {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
             let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions::default()).await.ok()?;

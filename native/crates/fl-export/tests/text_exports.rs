@@ -96,7 +96,7 @@ const KNOWN: &[(&str, &str, &str)] = &[
 /// Cases drawn with fonts the recording machine had installed. Where one is missing the text falls back to another font,
 /// so the case is skipped (and says so) rather than failed: CI runners don't have Arial or JetBrains Mono.
 const NEEDS_FONTS: &[(&str, &[&str])] =
-    &[("system-fonts", &["Arial", "Comic Sans MS", "Courier New", "DejaVu Sans", "Georgia", "JetBrains Mono", "Liberation Serif"])];
+    &[("system-fonts", &["Arial", "Comic Sans MS", "Courier New", "DejaVu Sans", "Georgia", "JetBrains Mono", "Liberation Serif"]), ("transform", &["Courier New"])];
 
 fn missing_fonts(name: &str) -> Vec<&'static str> {
     NEEDS_FONTS.iter().filter(|c| c.0 == name).flat_map(|c| c.1.iter().copied()).filter(|f| !fl_text::fonts::font_is_here(f)).collect()

@@ -61,11 +61,11 @@ const POOL_MAX: usize = 6;
 
 impl GpuRenderer {
     /// Opens an adapter of its own (the one named in `FL_GPU_ADAPTER`, else the fastest) and starts Vello on it. `Ok(None)`
-    /// when this machine has no adapter, so a test can skip instead of failing.
+    /// when this machine has no adapter, so a test can skip instead of failing. `FL_GPU_ADAPTER=none` names none on purpose.
     pub fn new() -> Result<Option<GpuRenderer>> {
         pollster::block_on(async {
             let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-            let want = std::env::var("FL_GPU_ADAPTER").ok();
+            let want = std::env::var("FL_GPU_ADAPTER").ok().filter(|w| !w.is_empty());
             let adapter = match want {
                 Some(w) => instance.enumerate_adapters(wgpu::Backends::all()).await.into_iter().find(|a| a.get_info().name.contains(&w)),
                 None => instance.request_adapter(&wgpu::RequestAdapterOptions { power_preference: wgpu::PowerPreference::HighPerformance, ..Default::default() }).await.ok(),

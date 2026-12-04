@@ -486,7 +486,13 @@ mod scenes {
                     let sel = run.draw.px.selection();
                     match (&sel, &w["selection"]) {
                         (None, Value::Null) => {}
-                        (Some(m), ws) if !ws.is_null() => assert_eq!(b64::encode(&m.bits), ws["bits"].as_str().unwrap(), "{at}: pixel selection"),
+                        (Some(m), ws) if !ws.is_null() => {
+                            // Exact on Linux, where it was recorded; a sliver elsewhere, as for the pixels above.
+                            let w = b64::decode(ws["bits"].as_str().unwrap()).unwrap();
+                            let off = m.bits.iter().zip(&w).filter(|(a, b)| a != b).count();
+                            let allowed = if cfg!(target_os = "linux") { 0 } else { w.len() / 100 };
+                            assert!(m.bits.len() == w.len() && off <= allowed, "{at}: pixel selection ({off} of {} differ)", w.len());
+                        }
                         (g, ws) => panic!("{at}: pixel selection {:?} but wanted {ws}", g.as_ref().map(fl_pixel::mask::mask_count)),
                     }
                     assert_eq!(run.draw.px.is_floating(), w["floating"].as_bool().unwrap(), "{at}: lifted");

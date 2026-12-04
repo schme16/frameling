@@ -76,6 +76,10 @@ jobs:
       - name: Test
         shell: bash
         working-directory: native
+        # Windows runners have only Microsoft's software card, which crashes the GPU tests rather than refusing them, so there
+        # they run on the processor alone (FL_GPU_ADAPTER=none). The card's own paths are tested on a machine with one.
+        env:
+          FL_GPU_ADAPTER: ${{ runner.os == 'Windows' && 'none' || '' }}
         run: cargo test --workspace
 
       # ---------------------------------------------------------------- Linux
