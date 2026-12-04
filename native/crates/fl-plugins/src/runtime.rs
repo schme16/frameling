@@ -152,7 +152,7 @@ pub trait Hooks {
     fn subscriptions_changed(&mut self) {}
     /// The plugin got stuck or used too much memory. Turning it off is the host's job.
     fn watchdog(&mut self, _trip: Trip) {}
-    /// Whether "Measure plugins' memory and speed" is on.
+    /// Whether "Measure my plugins" (Preferences > Diagnostics) is on.
     fn diagnostics(&mut self) -> bool {
         false
     }
