@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use egui::ColorImage;
 
-/// A pencil in his art: its bright part and its shaded part. Held to `src/ui/mascot/mascots.json` by a test.
+/// A pencil in his art: its bright part and its shaded part. Held to `assets/mascot/mascots.json` by a test.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pencil {
     pub bright: &'static str,

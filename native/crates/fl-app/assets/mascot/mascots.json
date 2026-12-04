@@ -1,5 +1,5 @@
 {
-	"$about": "The mascots the app knows. Read by the app (src/ui/mascot/mascots.ts) and by the build (scripts/build-mascot.mjs). Paths: source, icons and logo are from the repo root; sheet and meta are served from public/. See docs/mascots.md.",
+	"$about": "The mascots the app knows. Read by the app (app/mascot) and by the build (native/crates/fl-mascot, npm run build:mascot). Paths: source and appIcon are from the repo root; sheet and meta are inside native/crates/fl-app/assets/. See docs/mascots.md.",
 	"default": "quill",
 	"mascots": [
 		{

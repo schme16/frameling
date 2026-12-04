@@ -112,9 +112,10 @@ Quill, the mascot, is drawn in Frameling itself. The source files are in `brand/
   48 px, the 32 px art everywhere else.
 
 **Turning the file into the sheet the app plays** (`native/crates/fl-app/assets/mascot/mascot.png` and `mascot.json`) and
-the app icons (`native/packaging/icons/`) was done by the Electron app's `npm run build:mascot` and `brand/mascot/mascot.mjs`,
-which went with it. Until a native version exists (board task `native-mascot-build`), change those files by hand or ask
-for the sheet to be rebuilt.
+the app icons (`native/packaging/icons/` and `native/crates/fl-app/assets/logo.png`): save in Frameling, then run
+`npm run build:mascot` (`fl-mascot`, in `native/crates/fl-mascot`). It writes only the files that changed and fails if a
+clip the app asks for is missing. `npm run build:mascot -- check` says how the files on disk differ from what the source
+builds, frame by frame, and `-- list` shows the layers and animations. See `docs/mascots.md`.
 
 Watch for drawings that more than one animation shows: most of Body, Feet, Hood, Ear and the quills are drawn once and
 reused, so a pixel drawn on one of those in one animation changes it in every animation that shows it.

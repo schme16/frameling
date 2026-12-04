@@ -5,13 +5,13 @@ mascot, so a second one is an entry and a drawing rather than a hunt through the
 
 ## What a mascot is
 
-One entry in `src/ui/mascot/mascots.json`, read by the app (`mascots.ts`) and by the build (`scripts/build-mascot.mjs`):
+One entry in `native/crates/fl-app/assets/mascot/mascots.json`, read by the app and by the build (`fl-mascot`, in `native/crates/fl-mascot`):
 
 | Part | Where | Notes |
 |---|---|---|
 | Identity | `id`, `name`, `blurb` | `id` is what the `mascot` preference stores. |
 | The drawing | `source` (a `.frameling` file in `brand/`) | One animation each: an artboard of its own (Quill's, one stack of layers shared by every artboard), or a clip on one timeline. Both build the same way, in the artboard order or the clip order, and an artboard with one clip across all of it is named after the artboard. |
-| The sprite sheet | `sheet` and `meta`, served from `public/` | Made from `source` by `npm run build:mascot`. Never edited by hand. |
+| The sprite sheet | `sheet` and `meta`, paths inside `native/crates/fl-app/assets/` | Made from `source` by `npm run build:mascot`. Never edited by hand. |
 | The pencils | `pencils` (optional) | The coloured parts the pet repaints with your colours. No pencils, no repainting. |
 | His words | `lines` on the registered mascot (optional) | Overrides by line id. A line he doesn't have falls back to the standard one in `lines.json`. |
 | The app icon | `appIcon` (optional, one mascot only) | The icon and logo belong to the app, not to whoever is showing, so they stay Quill's. |
@@ -21,8 +21,8 @@ panel. They look the same whoever is showing.
 
 ## The clip contract
 
-The app asks a mascot for clips by name. `CLIPS` in `src/ui/mascot/timing.ts` is the list, and `QuillAnim` is derived
-from it, so a misspelt name fails the type check.
+The app asks a mascot for clips by name. `CLIPS` in `native/crates/fl-app/src/app/mascot/timing.rs` is the list, and the
+build reads that same file, so the build and the app can never disagree about it.
 
 | Clip | Loops | When the app asks for it |
 |---|---|---|
@@ -40,23 +40,46 @@ from it, so a misspelt name fails the type check.
 | `wave-sad` | any | The goodbye wave. |
 | `dazed` | any | The crash offer, after the app closed badly. |
 
-`sheetProblems` (in `timing.ts`) is the check: every clip present, `idle` and `sleep` looping. A mascot that fails it
-stops `npm run build:mascot`, and `test/ui/mascots.test.ts` fails for every mascot in the manifest whose built sheet
-breaks the contract, whose frames fall outside the picture, or whose source file is missing. Adding a clip to `CLIPS`
+`sheet_problems` (in `timing.rs`) is the check: every clip present, `idle` and `sleep` looping (and the optional pet clips
+that run for as long as they are wanted, looping where a mascot has drawn them). A mascot that fails it stops
+`npm run build:mascot` and `fl-mascot check`, and says in plain words which clip is missing. Adding a clip to `CLIPS`
 means every mascot has to draw it.
 
-The sheet builder (`scripts/mascot/sheet.ts`, `docToSheet`) draws the way the canvas does for what a pixel sheet can
-hold: a layer's opacity and blend mode, a folder's opacity and blend mode (a fading folder is drawn as one picture and
-then faded, so its layers don't show through each other), hidden folders left out, and a key's offset (a part nudged
-without redrawing it; the same drawing in two places is two tiles). Effects, clipping and masks are not applied, and the
-build says so for any layer that has them. `npm run build:mascot` and `node brand/mascot/mascot.mjs check` fail if a
-frame of the sheet that ships differs from what the file builds. Blend maths for plain bytes is `src/effects/blendPure.ts`.
+## Building the sheet
+
+```bash
+npm run build:mascot            # make the files, write only the ones whose content changed
+npm run build:mascot -- check   # make them in memory and say how they differ from the files on disk (exit 1 if they do)
+npm run build:mascot -- list    # the layers and every animation with its poses and frames
+```
+
+That runs `cargo run --release -p fl-mascot` in `native/`. It reads the `.frameling` files with `fl-format`, and what it
+makes is:
+
+| From | To |
+|---|---|
+| `brand/mascot/mascot.frameling` | `native/crates/fl-app/assets/mascot/mascot.png` and `mascot.json` (one animation per clip) |
+| `brand/mascot/mascot-icon.frameling` | `native/packaging/icons/` (`icon.png`, `icon.svg`, `16x16.png` to `512x512.png`) and `native/crates/fl-app/assets/logo.png` |
+
+A picture counts as unchanged when its pixels are the same, so a rebuild with no edits leaves git clean whatever the PNG
+encoder wrote last time. The frame list is written with tabs and a newline at the end, the way the app's files are.
+
+The builder (`native/crates/fl-mascot/src/sheet.rs`) draws the way the canvas does for what a pixel sheet can hold: a
+layer's opacity and blend mode, a folder's opacity and blend mode (a fading folder is drawn as one picture and then
+faded, so its layers don't show through each other), hidden folders left out, and a key's offset (a part nudged without
+redrawing it; the same drawing in two places is two tiles). Effects, clipping and masks are not applied, and the build
+says so for any layer that has them. One sheet frame is made for each different combination of drawings, in order of
+first use across every artboard, 8 to a row. A frame lasts as long as its cels stay the same (an exposure of 50 frames at
+100 fps is one 500 ms frame), and a hold that does not land on a whole millisecond is rounded and says so.
+
+`cargo test -p fl-mascot` holds the pure parts (frame runs and holds, layout, the clip contract, the icon sizes, blending)
+to plain examples.
 
 ## Adding a mascot
 
 1. Draw the source as a Frameling file with all the clips above, under `brand/<name>/`.
 2. Add an entry to `mascots.json`. Leave `appIcon` out.
-3. `npm run build:mascot`, then `npm test`. Both say in plain words which clip is missing.
+3. `npm run build:mascot`, then `npm test`. The build says in plain words which clip is missing.
 4. Give him his own `lines` if he talks differently, and add a help topic for the picker (see below).
 
 ## Choosing

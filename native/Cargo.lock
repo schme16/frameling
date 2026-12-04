@@ -2086,6 +2086,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fl-mascot"
+version = "0.1.0"
+dependencies = [
+ "fl-dab",
+ "fl-doc",
+ "fl-format",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fl-media"
 version = "0.1.0"
 dependencies = [
