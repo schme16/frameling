@@ -104,6 +104,44 @@ fn every_command_has_a_name_and_no_two_share_a_key_in_the_same_place() {
     }
 }
 
+/// Every id a menu lists is a real command (the catalogue plus what `extras.rs` adds), or a separator, a heading, a
+/// `group:` the menus fill in, or a `sub:` that names a submenu that exists. (`file.quit` is added by `files/ctl.rs` when the app starts, off the Mac.)
+#[test]
+fn every_menu_entry_is_a_command_or_a_real_submenu() {
+    let reg = registry();
+    let menus: serde_json::Value = serde_json::from_str(crate::app::shell::data::MENUS).expect("menus.json");
+    let subs = menus["submenus"].as_object().expect("submenus");
+    let groups = ["group:tools", "group:panels", "group:workspaces"];
+    let mut lists: Vec<(String, Vec<String>)> = Vec::new();
+    let strings = |v: &serde_json::Value| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+    for m in menus["menus"].as_array().expect("menus") {
+        lists.push((format!("menu {}", m["label"].as_str().unwrap_or("?")), strings(&m["items"])));
+    }
+    for (k, v) in subs {
+        lists.push((format!("submenu {k}"), strings(&v["items"])));
+    }
+    for (k, v) in menus["contributed"].as_object().expect("contributed") {
+        lists.push((format!("contributed to {k}"), strings(v)));
+    }
+    lists.push(("leftOut".into(), strings(&menus["leftOut"])));
+    let mut problems: Vec<String> = Vec::new();
+    for (where_, ids) in &lists {
+        for id in ids {
+            if id == "-" || id.starts_with("heading:") || groups.contains(&id.as_str()) {
+                continue;
+            }
+            if let Some(key) = id.strip_prefix("sub:") {
+                if !subs.contains_key(key) && !menus["contributed"].get(id).is_some() {
+                    problems.push(format!("{where_}: {id} is not a submenu"));
+                }
+            } else if reg.get_command(id).is_none() && id != "file.quit" {
+                problems.push(format!("{where_}: {id} is not a command"));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "menus.json names things that don't exist:\n{}", problems.join("\n"));
+}
+
 #[test]
 fn the_help_audit() {
     let reg = registry();

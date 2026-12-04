@@ -412,7 +412,7 @@ person can always turn it off.
   export is running, which may think for a while) means stuck. A tick that comes very late (the computer slept) is not blamed on the plugin.
   `frameling.progress(done, total)` (see Progress) starts that count again while a command or export is running, when `done` has
   moved forward; the runtime hands it to the watchdog (`Watchdog.progress`) and, for an export, to the dialog's progress bar.
-- **Measuring (off by default).** Preferences > Diagnostics has a switch, "Measure plugins' memory and speed"
+- **Measuring (off by default).** Preferences > Diagnostics has a switch, "Measure my plugins"
   (`pluginDiagnostics`, off). Off: the heartbeat above still runs and nothing is counted. On, Preferences > Plugins shows a
   line per running plugin (`fl-plugins/src/diagnostics.rs`): the round trip of each ping (last, average and worst over a
   minute), and what the plugin asks of Frameling over the last minute (requests: calls, panel updates and canvas drawings, and

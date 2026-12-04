@@ -1,4 +1,4 @@
-Some things only change when Frameling starts again: the **Hardware drawing** switch, measuring plugins' memory, a new version that has just been put in. Wherever Frameling says that, a **Restart now** button does the whole job.
+Some things only change when Frameling starts again: the **Hardware drawing** switch, or a new version that has just been put in. Wherever Frameling says that, a **Restart now** button does the whole job.
 
 **What happens:** Frameling closes and opens again by itself, on the same drawing, the same frame and layer, the same zoom, with the window where you left it. If you have unsaved changes, they come across too. It all looks as if nothing happened: the drawing is still marked as unsaved, so closing it later still asks, and **Save** still saves.
 

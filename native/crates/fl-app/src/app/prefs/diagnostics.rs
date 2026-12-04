@@ -55,7 +55,7 @@ pub fn show(pc: &mut PageCx, p: &mut Prefs, choices: &fl_doc::choices::Choices) 
                     p.plugin_diagnostics = on;
                     out.changed = true;
                 }
-                pc.intro("See how much memory and time your plugins use. The numbers show in Preferences, Plugins. It uses more memory, because every plugin needs its own process to be measured.");
+                pc.intro("See how much memory and time your plugins use. The numbers show in Preferences, Plugins. It takes effect straight away and costs next to nothing.");
                 pc.status(if p.plugin_diagnostics { "On. Each plugin that is running shows its memory and how fast it answers on the Plugins page." } else { "Off. Nothing is measured." });
             }
             CHECK_MY_PEN => {

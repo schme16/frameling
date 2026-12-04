@@ -278,7 +278,8 @@ pub fn clean_dab(raw: Option<&Value>, base: &DabBrush) -> DabBrush {
         picture,
         size: js_round(n("size", SIZE_RANGE.0, SIZE_RANGE.1, base.size)),
         hardness: r3(n("hardness", 0.0, 1.0, base.hardness)),
-        angle: js_round(((n("angle", -3600.0, 3600.0, base.angle) % 360.0) + 360.0) % 360.0),
+        // Round first, then wrap: 359.8 is 360 rounded, which is 0, so cleaning a cleaned brush gives the same answer.
+        angle: ((js_round(n("angle", -3600.0, 3600.0, base.angle)) % 360.0) + 360.0) % 360.0,
         roundness: r3(n("roundness", ROUND_RANGE.0, ROUND_RANGE.1, base.roundness)),
         follow: boolean("follow", base.follow),
         spacing: r3(n("spacing", SPACING_RANGE.0, SPACING_RANGE.1, base.spacing)),
@@ -343,5 +344,24 @@ mod taper_tests {
         let p = Taper { size: 0.5, pressure: 0.6, ..plain() };
         assert!((taper_at(&p, 0.0, 80.0, 0.0).0 - 0.2).abs() < 1e-9);
         assert_eq!(taper_at(&p, 80.0, 80.0, 0.0).0, 1.0);
+    }
+}
+
+#[cfg(test)]
+mod angle_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_tip_angle_just_short_of_a_full_turn_comes_out_as_none_and_cleaning_twice_changes_nothing() {
+        // Procreate's 0.003 radians is 359.83 degrees once turned the other way; that is a full turn, so no turn.
+        let once = DabBrush::clean(&json!({ "angle": 359.8257550440838 }));
+        assert_eq!(once.angle, 0.0);
+        for a in [-0.4, -90.0, 90.5, 359.5, 359.49, 720.0, 1234.6, -3599.7] {
+            let one = DabBrush::clean(&json!({ "angle": a }));
+            assert!((0.0..360.0).contains(&one.angle), "{a} gave {}", one.angle);
+            let two = DabBrush::clean(&json!({ "angle": one.angle }));
+            assert_eq!(one.angle, two.angle, "{a}");
+        }
     }
 }
