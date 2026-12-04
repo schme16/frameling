@@ -1,0 +1,7 @@
+Native drawing tools (brush, pencil, eraser) against the Electron app: the same three strokes in document pixels, drawn in each by the X test extension (a real pointer, a mouse in both), Electron on the left, native on the right.
+
+strokes-dark-side-by-side.png / strokes-dark-electron.png / strokes-dark-native.png: the finished page in the dark theme; the lines match, the panels around them are the other agents' work.
+strokes-light-side-by-side.png / strokes-light-electron.png / strokes-light-native.png: the same in the light theme.
+draw-dark-side-by-side.mp4 / draw-light-side-by-side.mp4: the strokes as they are drawn, both at once (H.264, 2800x900); the native line grows live over the page and settles into it when the pen lifts.
+
+Made by native/scripts/draw-ab.sh <dark|light> brand/ab/native-draw.

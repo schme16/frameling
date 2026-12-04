@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="320" height="192" viewBox="0 0 320 192" style="isolation:isolate">
+<defs>
+<filter id="fl-white" filterUnits="userSpaceOnUse" x="-320" y="-192" width="960" height="576"><feColorMatrix type="matrix" values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1 0"/></filter>
+<mask id="mk1" maskUnits="userSpaceOnUse" x="-320" y="-192" width="960" height="576"><g filter="url(#fl-white)"><use href="#base0"/></g></mask>
+<mask id="mk2" maskUnits="userSpaceOnUse" x="-320" y="-192" width="960" height="576"><g filter="url(#fl-white)"><g id="Window-mask">
+<path d="M0 0L320 0L320 120L0 120Z" fill="#000000" fill-rule="evenodd"/>
+</g></g></mask>
+<filter id="tint-5ab8ff-200" x="-50%" y="-50%" width="200%" height="200%" color-interpolation-filters="sRGB"><feFlood flood-color="#5ab8ff" flood-opacity="0.2"/><feComposite in2="SourceGraphic" operator="atop"/></filter>
+</defs>
+<rect width="320" height="192" fill="#fffaf0"/>
+<g id="Ground-tiles" shape-rendering="crispEdges">
+<rect x="0" y="176" width="32" height="16" fill="#50b43c"/>
+<rect x="32" y="176" width="16" height="16" fill="#78aafa"/>
+<rect x="48" y="176" width="64" height="16" fill="#50b43c"/>
+<rect x="112" y="176" width="16" height="16" fill="#78aafa"/>
+<rect x="128" y="176" width="64" height="16" fill="#50b43c"/>
+<rect x="192" y="176" width="16" height="16" fill="#78aafa"/>
+<rect x="208" y="176" width="64" height="16" fill="#50b43c"/>
+<rect x="272" y="176" width="16" height="16" fill="#78aafa"/>
+<rect x="288" y="176" width="32" height="16" fill="#50b43c"/>
+</g><g id="Sky-things" inkscape:label="Sky things"><g opacity="0.9"><g mask="url(#mk2)"><g style="mix-blend-mode:screen"><g id="base0"><g id="Sun">
+<path d="M260 18C272.15 18 282 27.85 282 40C282 52.15 272.15 62 260 62C247.85 62 238 52.15 238 40C238 27.85 247.85 18 260 18Z" fill="#ffc94a" fill-rule="evenodd"/>
+</g></g><g mask="url(#mk1)"><g id="Rays-clipped">
+<path d="M232.22 16.67Q232.22 16.67 236.53 19.55Q240.84 22.42 244.83 25.08Q248.82 27.74 252.67 30.31Q256.53 32.88 260.32 35.4Q264.11 37.93 267.88 40.45Q271.65 42.96 275.41 45.46Q279.16 47.97 285.69 52.32Q292.22 56.67 292.69 57.11Q293.17 57.55 293.47 58.12Q293.78 58.69 293.89 59.33Q294 59.97 293.9 60.61Q293.8 61.25 293.5 61.82Q293.2 62.4 292.74 62.84Q292.27 63.29 291.69 63.57Q291.1 63.85 290.46 63.92Q289.81 64 289.18 63.86Q288.55 63.73 287.99 63.4Q287.43 63.07 287.01 62.58Q286.59 62.09 286.34 61.49Q286.1 60.89 286.06 60.24Q286.02 59.6 286.19 58.97Q286.36 58.35 286.72 57.81Q287.08 57.27 287.59 56.88Q288.1 56.48 288.71 56.27Q289.32 56.06 289.97 56.05Q290.62 56.05 291.23 56.25Q291.85 56.45 292.36 56.84Q292.88 57.23 293.25 57.76Q293.62 58.29 293.8 58.92Q293.97 59.54 293.94 60.18Q293.91 60.83 293.68 61.43Q293.44 62.04 293.03 62.53Q292.61 63.03 292.06 63.37Q291.51 63.7 290.88 63.85Q290.25 63.99 289.6 63.93Q288.96 63.86 288.37 63.59Q287.78 63.33 287.78 63.33Q287.78 63.33 281.25 58.98Q274.73 54.62 270.97 52.12Q267.21 49.61 263.44 47.1Q259.67 44.59 255.88 42.06Q252.09 39.53 248.24 36.96Q244.38 34.4 240.4 31.74Q236.41 29.08 232.09 26.2Q227.78 23.33 227.42 23.01Q227.05 22.7 226.77 22.31Q226.49 21.92 226.31 21.47Q226.13 21.02 226.07 20.54Q226 20.06 226.05 19.58Q226.1 19.11 226.27 18.65Q226.43 18.2 226.7 17.8Q226.96 17.4 227.32 17.07Q227.68 16.75 228.1 16.51Q228.52 16.28 228.99 16.16Q229.45 16.04 229.94 16.03Q230.42 16.02 230.89 16.13Q231.36 16.24 231.79 16.45Q232.22 16.67 232.22 16.67Z" fill="#ff9e6d"/>
+</g></g></g><g id="Cloud-bank" inkscape:label="Cloud bank"><g opacity="0.85"><g style="mix-blend-mode:multiply"><g id="Clouds" shape-rendering="crispEdges">
+<rect x="56" y="16" width="104" height="4" fill="#c8d2f0"/>
+<rect x="60" y="20" width="100" height="4" fill="#c8d2f0"/>
+<rect x="64" y="24" width="96" height="4" fill="#c8d2f0"/>
+<rect x="68" y="28" width="92" height="4" fill="#c8d2f0"/>
+<rect x="72" y="32" width="88" height="4" fill="#c8d2f0"/>
+<rect x="76" y="36" width="84" height="4" fill="#c8d2f0"/>
+</g></g></g></g></g></g></g><g id="Bouncing-ball">
+<g transform="matrix(-0.71 -0.71 0.71 -0.71 149.21 37.9)" filter="url(#tint-5ab8ff-200)" opacity="0.8"><rect x="0" y="0" width="8" height="8" fill="#78aafa"/><rect x="8" y="0" width="8" height="8" fill="#50b43c"/><path d="M0 -14C7.73 -14 14 -7.73 14 0C14 7.73 7.73 14 0 14C-7.73 14 -14 7.73 -14 0C-14 -7.73 -7.73 -14 0 -14Z" fill="#ff6f91" fill-rule="evenodd" stroke="#1d1b26" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></g>
+</g><g id="Hand-follows">
+<path d="M206 72C210.42 72 214 75.58 214 80C214 84.42 210.42 88 206 88C201.58 88 198 84.42 198 80C198 75.58 201.58 72 206 72Z" fill="#4fd1a5" fill-rule="evenodd" stroke="#1d1b26" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+</g>
+</svg>

@@ -1,0 +1,14 @@
+[package]
+name = "fl-doc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-format = { path = "../fl-format" }
+fl-geom = { path = "../fl-geom" }
+regex = "1"
+serde_json.workspace = true
+
+[dev-dependencies]
+flate2 = "1"

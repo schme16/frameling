@@ -1,0 +1,29 @@
+[package]
+name = "fl-share"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Sharing and live review (`src/share/`, `src/livereview/`, `src/review/`): the code, the password handshake, the transfer, the
+# reviewer's closed list of words, the inbox and Keep. The network is iroh (QUIC, with its own relays); see `net.rs`.
+
+[dependencies]
+iroh = "1.5"
+iroh-mdns-address-lookup = "0.6"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "sync", "time", "net"] }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+p256 = { version = "0.13", default-features = false, features = ["arithmetic", "std"] }
+sha2 = "0.10"
+hmac = "0.12"
+hkdf = "0.12"
+scrypt = { version = "0.11", default-features = false }
+num-bigint = "0.4"
+subtle = "2"
+regex = "1"
+url = "2"
+unicode-normalization = "0.1"
+flate2 = "1"
+fl-format = { path = "../fl-format" }
+fl-doc = { path = "../fl-doc" }

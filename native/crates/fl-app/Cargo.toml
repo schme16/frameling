@@ -1,0 +1,94 @@
+[package]
+name = "fl-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+build = "build.rs"
+
+[[bin]]
+name = "frameling"
+path = "src/main.rs"
+
+[dependencies]
+fl-format = { path = "../fl-format" }
+fl-render = { path = "../fl-render" }
+fl-doc = { path = "../fl-doc" }
+fl-pen = { path = "../fl-pen" }
+fl-dab = { path = "../fl-dab" }
+fl-pixel = { path = "../fl-pixel" }
+fl-media = { path = "../fl-media" }
+fl-text = { path = "../fl-text" }
+fl-particles = { path = "../fl-particles" }
+fl-geom = { path = "../fl-geom" }
+fl-export = { path = "../fl-export" }
+fl-audio = { path = "../fl-audio" }
+fl-lipsync = { path = "../fl-lipsync" }
+fl-import = { path = "../fl-import" }
+fl-share = { path = "../fl-share" }
+fl-plugins = { path = "../fl-plugins" }
+fl-stream = { path = "../fl-stream" }
+serde_json.workspace = true
+# The global allocator: quicker than the system one for the many small blocks a document is made of (open and copy about 40 per cent quicker).
+mimalloc = "0.1"
+# The timeline works its layers out side by side.
+rayon = "1.10"
+libmimalloc-sys = { version = "0.1", features = ["extended"] }
+getrandom = "0.2"
+serde.workspace = true
+kurbo = "0.13"
+vello = "0.12"
+wgpu = "30"
+rfd.workspace = true
+pollster.workspace = true
+png.workspace = true
+regex = "1"
+zip.workspace = true
+# The local clock, for "today at 3:50 PM" on the recovery card and the lists.
+jiff = "0.2"
+flate2 = "1"
+# Draws the icons: the same SVG the Electron app uses, rasterised to the pixel size asked for.
+resvg = { version = "0.48", default-features = false }
+anyhow.workspace = true
+eframe.workspace = true
+egui.workspace = true
+# Colour emoji from the computer's own emoji font (COLR, bitmap) in egui text.
+epaint = { version = "0.37", default-features = false, features = ["color_fonts"] }
+raw-window-handle = "0.6"
+log.workspace = true
+env_logger.workspace = true
+rusty-leveldb = { version = "4.0.2", default-features = false, features = ["fs"] }
+# The updater and the report sender (`app/release/`): one small HTTPS client, the checksum of what it downloaded, and the tarball it unpacks.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+sha2 = "0.10"
+tar = { version = "0.4", default-features = false }
+# The picture on the clipboard (Paste a picture as a reference): egui reads text only.
+arboard = "3.7"
+# Twitch (`app/stream/twitch.rs`): the EventSub line is a WebSocket. The sign-in is kept in memory only (no key store yet).
+tungstenite = { version = "0.29", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+
+# Where the monitors are, so a floating panel left on a screen that is gone comes back onto one that isn't (X11 only: Wayland doesn't tell).
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "0.13", default-features = false, features = ["randr", "xinput"] }
+# The card's memory (`app/perf/vram.rs`): NVIDIA's own library (NVML) is opened by name only when the driver has it.
+libloading = "0.8"
+# The pen on Wayland: the compositor's tablet protocol (X11 has its own listener; both are in `app/pen/`).
+octotablet = { version = "0.1.0", default-features = false, features = ["wayland-tablet-unstable-v2"] }
+
+# Windows: the Pointer Input API's pen info (`app/pen/win.rs`), read in front of the window's own message handler. Written from Barro's, not yet run on Windows.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_Input_Pointer", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The card's memory (`app/perf/vram.rs`): DXGI for any card, NVML (opened by name) for NVIDIA. Written against the crate, not yet run on Windows.
+windows = { version = "0.62", default-features = false, features = ["Win32_Graphics_Dxgi"] }
+libloading = "0.8"
+
+# macOS: AppKit's tablet events (`app/pen/mac.rs`), through a local event monitor. Not yet run on a Mac.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "NSEvent", "NSResponder"] }
+block2 = "0.6"
+# The card's memory (`app/perf/vram.rs`): what Metal recommends keeping to, and what Frameling has taken. Not yet run on a Mac.
+objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLDevice"] }
+
+# Windows only, and only used when FRAMELING_ICO is set: the icon in the .exe (see build.rs).
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

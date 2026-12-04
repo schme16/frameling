@@ -1,0 +1,85 @@
+{
+  "anims": [
+    {
+      "key": "Idle",
+      "type": "frame",
+      "frames": [
+        {
+          "key": "kitchen-sink",
+          "frame": "Idle_0"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Idle_1"
+        }
+      ],
+      "frameRate": 12,
+      "repeat": -1,
+      "delay": 0,
+      "yoyo": false
+    },
+    {
+      "key": "Run",
+      "type": "frame",
+      "frames": [
+        {
+          "key": "kitchen-sink",
+          "frame": "Run_0"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Run_1"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Run_0"
+        }
+      ],
+      "frameRate": 12,
+      "repeat": 0,
+      "delay": 0,
+      "yoyo": false
+    },
+    {
+      "key": "slice_Hand_left_Idle",
+      "type": "frame",
+      "frames": [
+        {
+          "key": "kitchen-sink",
+          "frame": "Hand_left"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Hand_left"
+        }
+      ],
+      "frameRate": 12,
+      "repeat": -1,
+      "delay": 0,
+      "yoyo": false
+    },
+    {
+      "key": "slice_Hand_left_Run",
+      "type": "frame",
+      "frames": [
+        {
+          "key": "kitchen-sink",
+          "frame": "Hand_left_f3"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Hand_left_f4"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Hand_left_f3"
+        }
+      ],
+      "frameRate": 12,
+      "repeat": 0,
+      "delay": 0,
+      "yoyo": false
+    }
+  ],
+  "globalTimeScale": 1
+}

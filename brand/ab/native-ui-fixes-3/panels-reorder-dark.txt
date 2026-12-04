@@ -1,0 +1,1 @@
+Reordering panels: drag a section header up or down and the others close up round a ghost of where it will land; pull one out into a window of its own, drag a second panel in, and reorder the tabs there with the same ghost.

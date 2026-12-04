@@ -1,0 +1,123 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d12olc0019k23vf",
+  "name": "Untitled drawing",
+  "width": 1280,
+  "height": 720,
+  "fps": 12,
+  "length": 12,
+  "animated": true,
+  "background": "#ffffff",
+  "layers": [
+   {
+    "id": "l12olc0019wkrh7",
+    "name": "Colour",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c12olc0019z3200",
+      "start": 0,
+      "length": 1,
+      "drawingId": "v12olc0019ykrai"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "l12olc0019xebo3",
+    "name": "Lines",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c12olc001a1i48n",
+      "start": 0,
+      "length": 1,
+      "drawingId": "v12olc001a03fj1"
+     }
+    ],
+    "kind": "vector"
+   }
+  ],
+  "drawings": {
+   "v12olc0019ykrai": {
+    "id": "v12olc0019ykrai",
+    "kind": "vector",
+    "shapes": []
+   },
+   "v12olc001a03fj1": {
+    "id": "v12olc001a03fj1",
+    "kind": "vector",
+    "shapes": []
+   }
+  },
+  "clips": [],
+  "markers": [],
+  "swatches": [
+   {
+    "id": "s12olc0019lbrna",
+    "name": "Ink",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s12olc0019mgagl",
+    "name": "Paper",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s12olc0019nr8zm",
+    "name": "Sunny",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s12olc0019ozilx",
+    "name": "Peach",
+    "color": "#ff9e6d"
+   },
+   {
+    "id": "s12olc0019pblzn",
+    "name": "Rose",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s12olc0019qnj0e",
+    "name": "Grape",
+    "color": "#9b7bff"
+   },
+   {
+    "id": "s12olc0019rj4j9",
+    "name": "Sky",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s12olc0019sj2hm",
+    "name": "Mint",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s12olc0019ttln1",
+    "name": "Leaf",
+    "color": "#6abf4b"
+   },
+   {
+    "id": "s12olc0019u43fp",
+    "name": "Stone",
+    "color": "#8a8598"
+   }
+  ]
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Untitled drawing"
+ },
+ "warnings": []
+}

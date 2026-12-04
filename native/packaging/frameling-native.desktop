@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Frameling Native
+GenericName=2D animation
+Comment=Draw and animate 2D art, vector and pixel alike
+Exec=@EXEC@ %U
+Icon=frameling-native
+Terminal=false
+Categories=Graphics;2DGraphics;
+StartupWMClass=Frameling

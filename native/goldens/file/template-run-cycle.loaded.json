@@ -1,0 +1,328 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d12olc000xrkdyc",
+  "name": "Run cycle",
+  "width": 256,
+  "height": 256,
+  "fps": 12,
+  "length": 8,
+  "animated": true,
+  "background": null,
+  "layers": [
+   {
+    "id": "l12olc000ybfn12",
+    "name": "Dust",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c12olc000yibbzf",
+      "start": 1,
+      "length": 1,
+      "drawingId": "p12olc000yh381l"
+     },
+     {
+      "id": "c12olc000ymwxdn",
+      "start": 2,
+      "length": 1,
+      "drawingId": "p12olc000ylaf79"
+     },
+     {
+      "id": "c12olc000yuj2no",
+      "start": 5,
+      "length": 1,
+      "drawingId": "p12olc000yt0o6k"
+     },
+     {
+      "id": "c12olc000yy498x",
+      "start": 6,
+      "length": 1,
+      "drawingId": "p12olc000yxewxj"
+     }
+    ],
+    "kind": "pixel",
+    "pixelSize": 8
+   },
+   {
+    "id": "l12olc000ycnlxn",
+    "name": "Runner",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c12olc000ye3pux",
+      "start": 0,
+      "length": 1,
+      "drawingId": "p12olc000ydc7ik"
+     },
+     {
+      "id": "c12olc000ygeiun",
+      "start": 1,
+      "length": 1,
+      "drawingId": "p12olc000yfqulz"
+     },
+     {
+      "id": "c12olc000yk27ju",
+      "start": 2,
+      "length": 1,
+      "drawingId": "p12olc000yj1g80"
+     },
+     {
+      "id": "c12olc000yoq3fw",
+      "start": 3,
+      "length": 1,
+      "drawingId": "p12olc000ynd5c3"
+     },
+     {
+      "id": "c12olc000yqd5gh",
+      "start": 4,
+      "length": 1,
+      "drawingId": "p12olc000yp7xo2"
+     },
+     {
+      "id": "c12olc000ysp9p3",
+      "start": 5,
+      "length": 1,
+      "drawingId": "p12olc000yral6v"
+     },
+     {
+      "id": "c12olc000yw6ud6",
+      "start": 6,
+      "length": 1,
+      "drawingId": "p12olc000yv2yz8"
+     },
+     {
+      "id": "c12olc000z09ftt",
+      "start": 7,
+      "length": 1,
+      "drawingId": "p12olc000yz66ln"
+     }
+    ],
+    "kind": "pixel",
+    "pixelSize": 8
+   }
+  ],
+  "drawings": {
+   "p12olc000ydc7ik": {
+    "id": "p12olc000ydc7ik",
+    "kind": "pixel",
+    "x": 6,
+    "y": 3,
+    "width": 20,
+    "height": 27,
+    "pixels": {
+     "bytes": 2160,
+     "fnv": "cad0cd5d"
+    }
+   },
+   "p12olc000yfqulz": {
+    "id": "p12olc000yfqulz",
+    "kind": "pixel",
+    "x": 5,
+    "y": 1,
+    "width": 20,
+    "height": 28,
+    "pixels": {
+     "bytes": 2240,
+     "fnv": "b4f52883"
+    }
+   },
+   "p12olc000yh381l": {
+    "id": "p12olc000yh381l",
+    "kind": "pixel",
+    "x": 5,
+    "y": 27,
+    "width": 5,
+    "height": 4,
+    "pixels": {
+     "bytes": 80,
+     "fnv": "2f578005"
+    }
+   },
+   "p12olc000yj1g80": {
+    "id": "p12olc000yj1g80",
+    "kind": "pixel",
+    "x": 8,
+    "y": 1,
+    "width": 16,
+    "height": 29,
+    "pixels": {
+     "bytes": 1856,
+     "fnv": "b205ccfb"
+    }
+   },
+   "p12olc000ylaf79": {
+    "id": "p12olc000ylaf79",
+    "kind": "pixel",
+    "x": 3,
+    "y": 27,
+    "width": 3,
+    "height": 3,
+    "pixels": {
+     "bytes": 36,
+     "fnv": "559549f9"
+    }
+   },
+   "p12olc000ynd5c3": {
+    "id": "p12olc000ynd5c3",
+    "kind": "pixel",
+    "x": 7,
+    "y": 1,
+    "width": 18,
+    "height": 28,
+    "pixels": {
+     "bytes": 2016,
+     "fnv": "472b651c"
+    }
+   },
+   "p12olc000yp7xo2": {
+    "id": "p12olc000yp7xo2",
+    "kind": "pixel",
+    "x": 6,
+    "y": 3,
+    "width": 20,
+    "height": 27,
+    "pixels": {
+     "bytes": 2160,
+     "fnv": "a8ffaeab"
+    }
+   },
+   "p12olc000yral6v": {
+    "id": "p12olc000yral6v",
+    "kind": "pixel",
+    "x": 5,
+    "y": 1,
+    "width": 20,
+    "height": 28,
+    "pixels": {
+     "bytes": 2240,
+     "fnv": "203aeb6d"
+    }
+   },
+   "p12olc000yt0o6k": {
+    "id": "p12olc000yt0o6k",
+    "kind": "pixel",
+    "x": 5,
+    "y": 27,
+    "width": 5,
+    "height": 4,
+    "pixels": {
+     "bytes": 80,
+     "fnv": "2f578005"
+    }
+   },
+   "p12olc000yv2yz8": {
+    "id": "p12olc000yv2yz8",
+    "kind": "pixel",
+    "x": 8,
+    "y": 1,
+    "width": 16,
+    "height": 29,
+    "pixels": {
+     "bytes": 1856,
+     "fnv": "311cf73b"
+    }
+   },
+   "p12olc000yxewxj": {
+    "id": "p12olc000yxewxj",
+    "kind": "pixel",
+    "x": 3,
+    "y": 27,
+    "width": 3,
+    "height": 3,
+    "pixels": {
+     "bytes": 36,
+     "fnv": "559549f9"
+    }
+   },
+   "p12olc000yz66ln": {
+    "id": "p12olc000yz66ln",
+    "kind": "pixel",
+    "x": 7,
+    "y": 1,
+    "width": 18,
+    "height": 28,
+    "pixels": {
+     "bytes": 2016,
+     "fnv": "bb49d03f"
+    }
+   }
+  },
+  "clips": [
+   {
+    "id": "q12olc000z1x92l",
+    "name": "run",
+    "start": 0,
+    "end": 7,
+    "loop": true
+   }
+  ],
+  "markers": [
+   {
+    "id": "m12olc000z246ng",
+    "name": "footstep",
+    "frame": 0
+   },
+   {
+    "id": "m12olc000z363lp",
+    "name": "footstep",
+    "frame": 4
+   }
+  ],
+  "swatches": [
+   {
+    "id": "s12olc000y3ahhf",
+    "name": "Outline",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s12olc000y45znc",
+    "name": "Skin",
+    "color": "#ffc9a3"
+   },
+   {
+    "id": "s12olc000y5k6ou",
+    "name": "Hair",
+    "color": "#7a3d2a"
+   },
+   {
+    "id": "s12olc000y6d5dj",
+    "name": "Shirt",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s12olc000y7ks72",
+    "name": "Shirt shade",
+    "color": "#3a7fc2"
+   },
+   {
+    "id": "s12olc000y8m5op",
+    "name": "Trousers",
+    "color": "#4a4560"
+   },
+   {
+    "id": "s12olc000y94ezc",
+    "name": "Shoes",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s12olc000yan9tz",
+    "name": "Dust",
+    "color": "#e6dccb"
+   }
+  ]
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Run cycle"
+ },
+ "warnings": []
+}

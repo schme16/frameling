@@ -1,0 +1,45 @@
+{
+  "anims": [
+    {
+      "key": "Idle",
+      "type": "frame",
+      "frames": [
+        {
+          "key": "kitchen-sink",
+          "frame": "Idle_0"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Idle_1"
+        }
+      ],
+      "frameRate": 12,
+      "repeat": -1,
+      "delay": 0,
+      "yoyo": false
+    },
+    {
+      "key": "Run",
+      "type": "frame",
+      "frames": [
+        {
+          "key": "kitchen-sink",
+          "frame": "Run_0"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Run_1"
+        },
+        {
+          "key": "kitchen-sink",
+          "frame": "Run_0"
+        }
+      ],
+      "frameRate": 12,
+      "repeat": 0,
+      "delay": 0,
+      "yoyo": false
+    }
+  ],
+  "globalTimeScale": 1
+}

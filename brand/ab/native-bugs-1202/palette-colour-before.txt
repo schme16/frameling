@@ -1,0 +1,1 @@
+Before: the Fill colour box was in front when the brush was picked again; the orange swatch shows as picked but it set the fill, and the line stays near black.

@@ -1,0 +1,34 @@
+{
+  "add_one_cached": {
+    "max_ms": 0.09064,
+    "median_ms": 0.0713095,
+    "min_ms": 0.068259,
+    "notes": [
+      "scene build median 0.01 ms, render + wait median 0.07 ms"
+    ],
+    "p95_ms": 0.083349,
+    "runs": 40
+  },
+  "full_frame": {
+    "max_ms": 39.745214000000004,
+    "median_ms": 37.709444,
+    "min_ms": 37.499431,
+    "notes": [
+      "scene build median 29.01 ms, render + wait median 8.73 ms"
+    ],
+    "p95_ms": 38.509192999999996,
+    "runs": 40
+  },
+  "info": "skia-safe 0.158, Graphite on Vulkan on NVIDIA GeForce RTX 4080 SUPER",
+  "pan": {
+    "max_ms": 39.046379,
+    "median_ms": 35.5426865,
+    "min_ms": 32.348482,
+    "notes": [
+      "scene build median 28.84 ms, render + wait median 6.89 ms"
+    ],
+    "p95_ms": 37.661500000000004,
+    "runs": 40
+  },
+  "strokes": 5000
+}

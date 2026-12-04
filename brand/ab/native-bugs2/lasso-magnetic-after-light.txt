@@ -1,0 +1,1 @@
+Magnetic lasso, after: the trace goes right round the box, and moving the selection carries the whole box, in both apps.

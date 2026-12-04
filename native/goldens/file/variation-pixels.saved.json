@@ -1,0 +1,17 @@
+{
+ "docJson": "{\"format\":\"frameling\",\"version\":3,\"lineage\":true,\"id\":\"d12olc001ieievj\",\"name\":\"Px\",\"width\":64,\"height\":64,\"fps\":12,\"length\":2,\"background\":\"#ffffff\",\"layers\":[{\"id\":\"l12olc001ip2ccl\",\"name\":\"Layer 1\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[{\"id\":\"pc\",\"start\":0,\"length\":2,\"drawingId\":\"p12olc001iquqox\"}],\"kind\":\"pixel\",\"pixelSize\":1}],\"drawings\":{\"p12olc001iquqox\":{\"id\":\"p12olc001iquqox\",\"kind\":\"pixel\",\"width\":64,\"height\":64,\"pixels\":\"pixels/p12olc001iquqox.png\"}},\"clips\":[],\"markers\":[],\"swatches\":[{\"id\":\"s12olc001ifqrld\",\"name\":\"Ink\",\"color\":\"#1d1b26\"},{\"id\":\"s12olc001igid52\",\"name\":\"Paper\",\"color\":\"#fffaf0\"},{\"id\":\"s12olc001ih0257\",\"name\":\"Sunny\",\"color\":\"#ffc94a\"},{\"id\":\"s12olc001iitlnq\",\"name\":\"Peach\",\"color\":\"#ff9e6d\"},{\"id\":\"s12olc001ijjey6\",\"name\":\"Rose\",\"color\":\"#ff6f91\"},{\"id\":\"s12olc001ikzn8i\",\"name\":\"Grape\",\"color\":\"#9b7bff\"},{\"id\":\"s12olc001ilqvi0\",\"name\":\"Sky\",\"color\":\"#5ab8ff\"},{\"id\":\"s12olc001imtu3n\",\"name\":\"Mint\",\"color\":\"#4fd1a5\"},{\"id\":\"s12olc001inusot\",\"name\":\"Leaf\",\"color\":\"#6abf4b\"},{\"id\":\"s12olc001io93ix\",\"name\":\"Stone\",\"color\":\"#8a8598\"}],\"artboards\":[{\"id\":\"artboard-1\",\"name\":\"Artboard 1\",\"x\":0,\"y\":0},{\"id\":\"ab12olc001iru2w0\",\"name\":\"Artboard 1, variation 1\",\"x\":96,\"y\":0,\"variationOf\":\"artboard-1\",\"overrides\":{\"drawings\":{\"p12olc001iquqox\":{\"replaced\":true,\"diff\":{\"rects\":[{\"x\":0,\"y\":0,\"w\":2,\"h\":2,\"pixels\":\"pixels/diff_p12olc001iquqox_ab12olc001iru2w0.png\"},{\"x\":62,\"y\":63,\"w\":2,\"h\":1,\"pixels\":\"pixels/diff_p12olc001iquqox_ab12olc001iru2w0_.png\"}]}}}}}],\"activeArtboard\":\"artboard-1\"}",
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Px"
+ },
+ "entries": [
+  "pixels/diff_p12olc001iquqox_ab12olc001iru2w0.png",
+  "pixels/diff_p12olc001iquqox_ab12olc001iru2w0_.png",
+  "pixels/p12olc001iquqox.png",
+  "manifest.json",
+  "doc.json"
+ ]
+}

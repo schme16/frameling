@@ -1,0 +1,1 @@
+Change the tools... opened the panel beside the tool strip. (light theme)

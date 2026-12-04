@@ -1,0 +1,1095 @@
+//! The drawing tools held to what today's TypeScript does (`native/goldens/draw`, written by `test/native/draw.gen.test.ts`).
+
+use super::*;
+use fl_doc::doc::set_uid_source;
+use fl_doc::owners::Owners;
+use fl_doc::store::Store;
+use fl_pen::buttons::PointerType;
+use serde_json::{json, Value};
+use std::io::Read;
+
+fn scenes() -> Vec<Value> {
+    let mut all = scenes_in("scenes.json.gz");
+    all.extend(scenes_in("scenes-tools.json.gz"));
+    all
+}
+
+fn scenes_in(file: &str) -> Vec<Value> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/draw").join(file);
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run NATIVE_GOLDENS=1 npx vitest run test/native/draw.gen.test.ts)", path.display()));
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut text).expect("the golden unzips");
+    serde_json::from_str::<Value>(&text).expect("the golden is JSON")["scenes"].as_array().expect("scenes").clone()
+}
+
+fn ptr(v: &Value) -> ToolPointer {
+    let n = |k: &str| v.get(k).and_then(Value::as_f64);
+    ToolPointer {
+        x: n("x").unwrap(),
+        y: n("y").unwrap(),
+        pressure: n("pressure").unwrap(),
+        has_pressure: v["hasPressure"].as_bool().unwrap(),
+        shift: v["shift"].as_bool().unwrap(),
+        alt: v["alt"].as_bool().unwrap(),
+        modifier: v["mod"].as_bool().unwrap(),
+        button: n("button").unwrap() as i32,
+        pointer_type: match v["pointerType"].as_str().unwrap() {
+            "pen" => PointerType::Pen,
+            "touch" => PointerType::Touch,
+            _ => PointerType::Mouse,
+        },
+        time: n("time").unwrap(),
+        tilt_x: n("tiltX"),
+        tilt_y: n("tiltY"),
+        twist: n("twist"),
+    }
+}
+
+/// Equal to within `tol` (scaled by the numbers' size); numbers are numbers whether the file wrote them with a point or not.
+fn close(got: &Value, want: &Value, tol: f64, at: &str) {
+    match (got, want) {
+        (Value::Number(a), Value::Number(b)) => {
+            let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+            assert!((a - b).abs() <= tol * 1f64.max(a.abs()).max(b.abs()), "{at}: got {a}, want {b}");
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            assert_eq!(a.len(), b.len(), "{at}: list length");
+            for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                close(x, y, tol, &format!("{at}[{i}]"));
+            }
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            let mut ka: Vec<_> = a.keys().collect();
+            let mut kb: Vec<_> = b.keys().collect();
+            ka.sort();
+            kb.sort();
+            assert_eq!(ka, kb, "{at}: keys");
+            for k in a.keys() {
+                close(&a[k], &b[k], tol, &format!("{at}.{k}"));
+            }
+        }
+        _ => assert_eq!(got, want, "{at}"),
+    }
+}
+
+struct Run {
+    store: Store,
+    draw: Draw,
+    choices: Choices,
+    pen: PenSettings,
+    now: std::rc::Rc<std::cell::Cell<f64>>,
+    hints: Vec<String>,
+    says: Vec<String>,
+    asked: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+    /// Looking through the camera.
+    camera: bool,
+}
+
+fn choices() -> Choices {
+    let (_, defs) = crate::app::shell::data::load_catalogue();
+    let c = Choices::new(Owners::new(), None);
+    for d in defs {
+        c.register_choice(d);
+    }
+    c
+}
+
+impl Run {
+    fn new(doc: &Value) -> Run {
+        let mut store = Store::new(doc.clone());
+        let now = std::rc::Rc::new(std::cell::Cell::new(1_000_000.0));
+        let n = now.clone();
+        store.clock = Box::new(move || n.get());
+        let mut draw = Draw::new();
+        // The goldens' scenes pull nothing onto anything unless they say so.
+        draw.snap.snap_draw = false;
+        Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), says: Vec::new(), asked: Default::default(), camera: false }
+    }
+
+    fn store_ref(&self) -> &Store {
+        &self.store
+    }
+
+    fn cx(&mut self, zoom: f64) -> (Cx<'_>, &mut Draw) {
+        (Cx { store: &mut self.store, choices: &self.choices, pen: &self.pen, zoom, camera: self.camera }, &mut self.draw)
+    }
+
+    /// A frame passes: the answers that came and the commands queued are taken.
+    fn settle(&mut self) {
+        // A question that is answered at once leaves its follow-up for the next frame.
+        for _ in 0..4 {
+            let (mut cx, draw) = self.cx(1.0);
+            draw.frame(&mut cx);
+            self.hints.append(&mut self.draw.hints);
+            self.says.append(&mut self.draw.says);
+            if self.draw.cmds.borrow().is_empty() {
+                break;
+            }
+        }
+    }
+
+    fn command(&mut self, id: &str) {
+        let (_, cmd) = commands::SELECTION.iter().find(|(c, _)| *c == id).unwrap_or_else(|| panic!("command {id}"));
+        self.draw.cmds.borrow_mut().push(cmd.clone());
+        self.settle();
+    }
+
+    fn stroke(&mut self, tool: &str, ptrs: &[ToolPointer], zoom: f64, cancel: bool) {
+        let t = Tool::of(tool).unwrap();
+        let (mut cx, draw) = self.cx(zoom);
+        cx.store.set_ui_with(|ui| {
+            ui.tool = tool.to_string();
+            ui.zoom = zoom;
+        });
+        draw.down(t, &ptrs[0], &mut cx);
+        for p in &ptrs[1..ptrs.len() - 1] {
+            draw.move_to(p, &mut cx);
+        }
+        if cancel {
+            draw.cancel(&mut cx);
+        } else {
+            draw.up(ptrs.last().unwrap(), &mut cx);
+        }
+        self.hints.append(&mut self.draw.hints);
+        self.settle();
+        self.now.set(self.now.get() + 1000.0);
+    }
+}
+
+fn labels(v: &[fl_doc::store::HistoryStep]) -> Vec<String> {
+    v.iter().map(|s| s.label.clone()).collect()
+}
+
+#[test]
+fn the_tools_make_the_same_steps_as_todays() {
+    let scenes = scenes();
+    assert!(scenes.len() > 25);
+    for sc in &scenes {
+        let name = sc["name"].as_str().unwrap();
+        // Ids are the prefix and a count, the same as the generator hands out.
+        let n = std::rc::Rc::new(std::cell::Cell::new(0u64));
+        let c = n.clone();
+        set_uid_source(Some(Box::new(move |p| {
+            c.set(c.get() + 1);
+            format!("{p}{}", c.get())
+        })));
+        let mut run = Run::new(&sc["doc"]);
+        for (i, a) in sc["actions"].as_array().unwrap().iter().enumerate() {
+            let at = format!("{name} action {i} ({})", a["do"]);
+            run.hints.clear();
+            run.says.clear();
+            if a["do"] != "asker" {
+                run.asked.borrow_mut().clear();
+            }
+            match a["do"].as_str().unwrap() {
+                "stroke" | "cancel" => {
+                    let ptrs: Vec<ToolPointer> = a["ptrs"].as_array().unwrap().iter().map(ptr).collect();
+                    let zoom = a.get("zoom").and_then(Value::as_f64).unwrap_or(1.0);
+                    run.stroke(a["tool"].as_str().unwrap(), &ptrs, zoom, a["do"] == "cancel");
+                }
+                "ui" => {
+                    let p = &a["patch"];
+                    // The fields the store watches go through its own patch (a new frame brings the selection along).
+                    run.store.set_ui(fl_doc::store::UiPatch {
+                        frame: p.get("frame").and_then(Value::as_f64),
+                        active_layer_id: p.get("activeLayerId").and_then(Value::as_str).map(|l| Some(l.to_string())),
+                        selection: p.get("selection").and_then(Value::as_array).map(|sel| sel.iter().filter_map(|v| v.as_str().map(String::from)).collect()),
+                        tool: p.get("tool").and_then(Value::as_str).map(String::from),
+                        ..Default::default()
+                    });
+                    run.store.set_ui_with(|ui| {
+                        if let Some(c) = p.get("color").and_then(Value::as_str) {
+                            ui.color = c.to_string();
+                        }
+                        if let Some(b) = p.get("brush") {
+                            ui.brush = serde_json::from_value(b.clone()).unwrap();
+                        }
+                        if let Some(c) = p.get("fillColor") {
+                            ui.fill_color = c.as_str().map(String::from);
+                        }
+                        if let Some(b) = p.get("strokeOn").and_then(Value::as_bool) {
+                            ui.stroke_on = b;
+                        }
+                    });
+                }
+                "toolSettings" => {
+                    let p = &a["patch"];
+                    let n = |k: &str| p.get(k).and_then(Value::as_f64);
+                    let t = |k: &str| p.get(k).and_then(Value::as_str).map(String::from);
+                    if let Some(v) = n("pencilSize") {
+                        run.draw.settings.pencil_size = v;
+                    }
+                    if let Some(v) = n("eraserSize") {
+                        run.draw.settings.eraser_size = v;
+                    }
+                    if let Some(v) = n("shapeStroke") {
+                        run.draw.shape.stroke = v;
+                    }
+                    if let Some(v) = n("cornerRadius") {
+                        run.draw.shape.corner_radius = v;
+                    }
+                    if let Some(v) = n("polygonSides") {
+                        run.draw.shape.polygon_sides = v;
+                    }
+                    if let Some(v) = n("starPoints") {
+                        run.draw.shape.star_points = v;
+                    }
+                    if let Some(v) = n("starInner") {
+                        run.draw.shape.star_inner = v;
+                    }
+                    if let Some(v) = t("lineDash") {
+                        run.draw.shape.line.line_dash = Some(v);
+                    }
+                    if let Some(v) = t("lineWidth") {
+                        run.draw.shape.line.line_width = Some(v);
+                    }
+                    if let Some(v) = t("arrowStart") {
+                        run.draw.shape.line.arrow_start = Some(v);
+                    }
+                    if let Some(v) = t("arrowEnd") {
+                        run.draw.shape.line.arrow_end = Some(v);
+                    }
+                }
+                "buildMode" => run.draw.gest.builder.join = a["mode"] == "join",
+                "hintsClear" => {
+                    if let Err(why) = fl_doc::tl::symbol_ops::clear_shape_hints(&mut run.store) {
+                        run.says.push(why);
+                    }
+                }
+                "offset" => {
+                    let corners = if a["corners"] == "sharp" { crate::app::edit::offset_path::Corners::Sharp } else { crate::app::edit::offset_path::Corners::Round };
+                    run.draw.cmds.borrow_mut().push(clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::Offset { d: a["d"].as_f64().unwrap(), corners, replace: None }));
+                    run.settle();
+                }
+                "strokeLine" => {
+                    let ids: Vec<String> = run.store.ui().selection.iter().filter(|id| fl_doc::jv::list(&run.store.doc()["drawings"]["fx1"], "shapes").iter().any(|v| v["id"] == **id && v["type"] == "stroke")).cloned().collect();
+                    run.draw.cmds.borrow_mut().push(clip::ToolCmd::Edit(crate::app::edit::cmds::EditCmd::StrokeLine { smooth: a["smooth"].as_f64().unwrap(), ids, after: 0 }));
+                    run.settle();
+                }
+                "camera" => {
+                    use crate::app::draw::gestures::camera as cam;
+                    let say = match a["op"].as_str().unwrap() {
+                        "add" => cam::add_camera(&mut run.store),
+                        "reset" => cam::reset_view(&mut run.store),
+                        _ => {
+                            cam::pick_camera(&mut run.store);
+                            None
+                        }
+                    };
+                    run.says.extend(say.map(|s| s.text));
+                }
+                "leave" => {
+                    // The canvas calls `leave` as the tool goes: here another tool is picked and a frame passes.
+                    run.store.set_ui_with(|ui| ui.tool = "brush".to_string());
+                    run.settle();
+                }
+                "key" if a["tool"] == "pen" => {
+                    run.store.set_ui_with(|ui| ui.tool = "pen".to_string());
+                    match a["key"].as_str().unwrap() {
+                        "Backspace" | "Delete" => run.draw.cmds.borrow_mut().push(clip::ToolCmd::Delete),
+                        "Escape" => run.draw.cmds.borrow_mut().push(clip::ToolCmd::SelectNone),
+                        _ => run.draw.enter = true,
+                    }
+                    run.settle();
+                }
+                "key" if a["tool"] == "points" || a["tool"] == "width" => {
+                    let tool = a["tool"].as_str().unwrap().to_string();
+                    run.store.set_ui_with(|ui| ui.tool = tool.clone());
+                    let (mut cx, draw) = run.cx(1.0);
+                    // The tool's own answer to the key; a key it does not take is the app's (the harness has none).
+                    match (tool.as_str(), a["key"].as_str().unwrap()) {
+                        ("points", "Escape") => draw.points_key_escape(&mut cx),
+                        ("points", _) => draw.points_key_delete(&mut cx),
+                        (_, "Escape") => draw.width_key_escape(&mut cx),
+                        _ => draw.width_key_delete(&mut cx),
+                    };
+                    run.hints.append(&mut run.draw.hints);
+                    run.settle();
+                }
+                "key" => {
+                    run.store.set_ui_with(|ui| ui.tool = a["tool"].as_str().unwrap().to_string());
+                    let (mut cx, draw) = run.cx(1.0);
+                    match a["key"].as_str().unwrap() {
+                        "Backspace" => {
+                            draw.back_open_lasso(1.0);
+                        }
+                        _ => {
+                            draw.close_open_lasso(&mut cx);
+                        }
+                    }
+                    run.settle();
+                }
+                "cling" => run.draw.cling = a["value"].as_f64().unwrap(),
+                "mirror" => {
+                    let p = &a["patch"];
+                    if let Some(k) = p.get("symmetry").and_then(Value::as_str) {
+                        run.draw.mirror.mode = mirror::Mode::of(k);
+                    }
+                    for (k, slot) in [("vectorAxisX", &mut run.draw.mirror.axis_x), ("vectorAxisY", &mut run.draw.mirror.axis_y)] {
+                        if let Some(v) = p.get(k) {
+                            *slot = v.as_f64();
+                        }
+                    }
+                }
+                "style" => {
+                    use crate::app::draw::restyle::StyleReq;
+                    let v = a["value"].as_str().unwrap().to_string();
+                    let req = match a["kind"].as_str().unwrap() {
+                        "dash" => {
+                            run.draw.shape.line.line_dash = Some(v.clone());
+                            StyleReq::Dash(v)
+                        }
+                        "width" => {
+                            run.draw.shape.line.line_width = Some(v.clone());
+                            StyleReq::Width(v)
+                        }
+                        "arrowStart" => {
+                            run.draw.shape.line.arrow_start = Some(v.clone());
+                            StyleReq::Arrow { start: true, head: v }
+                        }
+                        _ => {
+                            run.draw.shape.line.arrow_end = Some(v.clone());
+                            StyleReq::Arrow { start: false, head: v }
+                        }
+                    };
+                    {
+                        let (mut cx, draw) = run.cx(1.0);
+                        draw.style_selected(&mut cx, &req);
+                    }
+                    run.settle();
+                }
+                "penTool" => {
+                    let t = run.pen.tool_mut(a["id"].as_str().unwrap()).unwrap();
+                    for (k, v) in a["patch"].as_object().unwrap() {
+                        let on = v.as_bool().unwrap();
+                        match k.as_str() {
+                            "size" => t.size = on,
+                            "opacity" => t.opacity = on,
+                            "flow" => t.flow = on,
+                            "tilt" => t.tilt = on,
+                            other => panic!("pen setting {other}"),
+                        }
+                    }
+                }
+                "choice" => run.choices.set_choice(a["id"].as_str().unwrap(), a["value"].as_str()),
+                "undo" => run.store.undo(),
+                "redo" => run.store.redo(),
+                "wait" => run.now.set(run.now.get() + a["ms"].as_f64().unwrap()),
+                "cmd" => run.command(a["id"].as_str().unwrap()),
+                "view" => {
+                    let p = &a["patch"];
+                    if let Some(b) = p.get("snapDraw").and_then(Value::as_bool) {
+                        run.draw.snap.snap_draw = b;
+                    }
+                    if let Some(b) = p.get("throughCamera").and_then(Value::as_bool) {
+                        run.camera = b;
+                    }
+                    if let Some(b) = p.get("snap").and_then(Value::as_bool) {
+                        run.draw.snap.snap = b;
+                    }
+                    if let Some(b) = p.get("snapAllLayers").and_then(Value::as_bool) {
+                        run.draw.snap.snap_all_layers = b;
+                    }
+                    if let Some(g) = p.get("grid").and_then(Value::as_str) {
+                        run.draw.snap.grid = if g == "square" { crate::app::snap::Grid::Square } else { crate::app::snap::Grid::Off };
+                    }
+                    if let Some(g) = p.get("gridSize").and_then(Value::as_f64) {
+                        run.draw.snap.grid_size = g;
+                    }
+                }
+                "fillOptions" => {
+                    let p = &a["patch"];
+                    if let Some(g) = p.get("gap").and_then(Value::as_str) {
+                        run.draw.fill.gap = match g {
+                            "none" => bucket::Gap::None,
+                            "medium" => bucket::Gap::Medium,
+                            "large" => bucket::Gap::Large,
+                            _ => bucket::Gap::Small,
+                        };
+                    }
+                    if let Some(b) = p.get("onTop").and_then(Value::as_bool) {
+                        run.draw.fill.on_top = b;
+                    }
+                    if let Some(b) = p.get("allLayers").and_then(Value::as_bool) {
+                        run.draw.fill.all_layers = b;
+                    }
+                }
+                "asker" => {
+                    run.asked.borrow_mut().clear();
+                    match a["answers"].as_object() {
+                        None => run.choices.set_asker(None),
+                        Some(table) => {
+                            let table = table.clone();
+                            let asked = run.asked.clone();
+                            // The sheet answers at once with what the scene says (or is closed with no answer).
+                            run.choices.set_asker(Some(std::rc::Rc::new(move |def, reply| {
+                                asked.borrow_mut().push(def.id.clone());
+                                reply(table.get(&def.id).filter(|v| !v.is_null()).map(|v| fl_doc::choices::Answer { value: v["value"].as_str().unwrap().to_string(), remember: v["remember"].as_bool().unwrap() }));
+                            })));
+                        }
+                    }
+                }
+                other => panic!("{other}"),
+            }
+            let want = &sc["after"][i];
+            if std::env::var("DRAW_DEBUG").is_ok_and(|v| name.starts_with(&v)) {
+                eprintln!("{at}: {}", serde_json::to_string(&run.store.doc()["drawings"]).unwrap());
+            }
+            close(&fl_format::packed::expanded_owned(run.store.doc()), &want["doc"], 1e-9, &format!("{at}: doc"));
+            let (done, undone) = run.store.history_list();
+            assert_eq!(json!(labels(&done)), want["done"], "{at}: the steps done");
+            assert_eq!(json!(labels(&undone)), want["undone"], "{at}: the steps undone");
+            assert_eq!(run.store.can_undo(), want["canUndo"], "{at}");
+            assert_eq!(run.store.can_redo(), want["canRedo"], "{at}");
+            assert_eq!(json!(run.hints), want["hints"], "{at}: what the tool said");
+            assert_eq!(json!(run.says), want["says"], "{at}: what the commands said");
+            assert_eq!(json!(run.asked.borrow().clone()), want["asked"], "{at}: what was asked");
+            assert_eq!(json!(run.store.ui().selection), want["selection"], "{at}: selection");
+            assert_eq!(run.store.ui().frame, want["frame"].as_f64().unwrap(), "{at}: frame");
+        }
+        set_uid_source(None);
+    }
+}
+
+// ---------------------------------------------------------------- the pen path in front of the tools, and the commands
+
+fn event(kind: fl_pen::stream::Kind, x: f64, y: f64, pressure: f64, time: f64) -> fl_pen::stream::PointerEvent {
+    let down = kind != fl_pen::stream::Kind::Up;
+    fl_pen::stream::PointerEvent {
+        kind,
+        pointer_type: PointerType::Pen,
+        button: if kind == fl_pen::stream::Kind::Move { -1 } else { 0 },
+        buttons: u32::from(down),
+        pressure: if down { pressure } else { 0.0 },
+        x,
+        y,
+        time,
+        tilt_x: Some(12.0),
+        tilt_y: Some(-18.0),
+        twist: None,
+        device_id: None,
+        shift: false,
+        alt: false,
+        modifier: false,
+        coalesced: Vec::new(),
+    }
+}
+
+/// A pen stroke through today's pen path (the stabiliser and the pressure curve in front of it) into the tools.
+#[test]
+fn a_pen_stroke_through_the_pen_path_lands_as_one_step_that_undo_takes_back() {
+    use fl_pen::stream::{Context, Kind, PenStream};
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    let mut stream = PenStream::new(false);
+    let pen = PenSettings::default();
+    let mut outs = Vec::new();
+    {
+        let cx = Context { pen: &pen, host: fl_pen::buttons::PenHost::default(), tool: "brush", zoom: 1.0, effect: None, hover_drag: false, paint_wells: false, hand: false, phases: [0.1, 0.2, 0.3, 0.4], alt_press: Default::default() };
+        outs.extend(stream.event(&event(Kind::Down, 50.0, 60.0, 0.2, 0.0), &cx));
+        for i in 1..40 {
+            let k = i as f64 / 40.0;
+            outs.extend(stream.event(&event(Kind::Move, 50.0 + 300.0 * k, 60.0 + 40.0 * (k * 6.0).sin(), 0.2 + 0.6 * k, i as f64 * 8.0), &cx));
+        }
+        outs.extend(stream.event(&event(Kind::Up, 350.0, 60.0, 0.0, 320.0), &cx));
+    }
+    let (mut cx, draw) = run.cx(1.0);
+    draw.apply(&outs, &mut cx);
+    let hints = std::mem::take(&mut draw.hints);
+    assert!(hints.is_empty(), "{hints:?}");
+    assert_eq!(run.store.undo_label(), Some("Draw stroke"));
+    let shapes: Vec<&Value> = run.store.doc()["drawings"].as_object().unwrap().values().flat_map(|d| d["shapes"].as_array().unwrap()).collect();
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes[0]["realPressure"], true, "a pen drew it");
+    assert!(shapes[0]["points"].as_array().unwrap().len() > 20);
+    // The line ends where the pen lifted.
+    let last = shapes[0]["points"].as_array().unwrap().last().unwrap();
+    assert_eq!((last["x"].as_f64().unwrap(), last["y"].as_f64().unwrap()), (350.0, 60.0));
+    run.store.undo();
+    assert!(run.store.doc()["drawings"].as_object().unwrap().values().all(|d| d["shapes"].as_array().unwrap().is_empty()) || !run.store.can_undo());
+}
+
+#[test]
+fn the_line_in_progress_is_a_live_stroke_and_nothing_is_in_the_document_until_the_pen_lifts() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    let pts: Vec<ToolPointer> = (0..10).map(|i| ptr(&json!({"x": 20.0 + i as f64 * 10.0, "y": 50.0, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": i as f64 * 8.0}))).collect();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &pts[0], &mut cx);
+        for p in &pts[1..9] {
+            draw.move_to(p, &mut cx);
+        }
+    }
+    assert!(run.draw.busy());
+    assert!(run.draw.live_changed);
+    let live = run.draw.live(run.store_ref()).expect("a live stroke");
+    let Live::Stroke(shapes) = live else { panic!("the brush's line is a stroke") };
+    assert_eq!(shapes.len(), 1);
+    let shape = &shapes[0];
+    assert_eq!(shape["points"].as_array().unwrap().len(), 9);
+    // The preview never takes an id from the document's source.
+    assert_eq!(shape["id"], "live");
+    assert!(!run.store.can_undo(), "nothing landed yet");
+}
+
+#[test]
+fn the_tool_commands_pick_the_tool_the_way_the_rail_does() {
+    let doc = scenes()[0]["doc"].clone();
+    let store = std::rc::Rc::new(std::cell::RefCell::new(Store::new(doc)));
+    let mut table = crate::app::shell::commands::CommandTable::default();
+    let (asks, draw) = (crate::app::ask::Queue::new(false), Draw::new());
+    commands::register(&mut table, &store, &choices(), &asks, &draw.cmds, &draw.clip_has);
+    for id in ["pencil", "eraser", "brush"] {
+        let Some(crate::app::shell::commands::Action::Handler(h)) = table.get(&format!("tools.{id}")) else { panic!("tools.{id} has a handler") };
+        (h.run)();
+        assert_eq!(store.borrow().ui().tool, id);
+        assert!((h.checked.as_ref().unwrap())());
+    }
+    // Picking a tool is looking, not editing: nothing to undo.
+    assert!(!store.borrow().can_undo());
+    // "Eraser rubs out just the bit" flips the choice both ways.
+    let c = choices();
+    commands::register(&mut table, &store, &c, &asks, &draw.cmds, &draw.clip_has);
+    let Some(crate::app::shell::commands::Action::Handler(h)) = table.get("eraser.bit") else { panic!("eraser.bit has a handler") };
+    assert!((h.checked.as_ref().unwrap())());
+    (h.run)();
+    assert_eq!(c.current_choice("eraser.vectorWay").as_deref(), Some("whole"));
+    assert_eq!(asks.toasts().last().map(|t| t.msg.clone()).as_deref(), Some("The eraser now removes whole lines."), "it says so");
+    assert!(!(h.checked.as_ref().unwrap())());
+    (h.run)();
+    assert_eq!(c.current_choice("eraser.vectorWay").as_deref(), Some("bit"));
+    assert_eq!(asks.toasts().last().map(|t| t.msg.clone()).as_deref(), Some("The eraser now rubs out just the bit you drag over."));
+}
+
+#[test]
+fn b_p_and_e_are_the_keys_of_the_three_tools() {
+    let (reg, _) = crate::app::shell::data::load_catalogue();
+    for (id, key) in [("tools.brush", "b"), ("tools.pencil", "p"), ("tools.eraser", "e")] {
+        let c = reg.get_command(id).unwrap_or_else(|| panic!("{id} is in the catalogue"));
+        assert_eq!(c.keys.as_deref(), Some(&[key.to_string()][..]), "{id}");
+    }
+}
+
+#[test]
+// The Brush paints dabs there now (`draw/dab`); the pencil still says so.
+fn pixel_layers_say_so_instead_of_doing_nothing() {
+    let mut doc = scenes()[0]["doc"].clone();
+    doc["layers"][0]["kind"] = json!("pixel");
+    let mut run = Run::new(&doc);
+    run.stroke("polygon", &[ptr(&json!({"x": 10.0, "y": 10.0, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": 0.0})), ptr(&json!({"x": 20.0, "y": 10.0, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": 8.0}))], 1.0, false);
+    assert_eq!(run.hints.len(), 1);
+    assert!(run.hints[0].contains("vector layers"));
+    assert!(!run.store.can_undo());
+}
+
+/// What each frame of moving 280 of 4,000 strokes costs, part by part (`cargo test --release -p fl-app moving_many -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn moving_many_shapes_costs() {
+    use crate::app::canvas::compose::{build_canvas_scene, leave_tests::crowded, CanvasFrame, ViewSettings};
+    use crate::app::canvas::{backdrop::CanvasColours, turn::Turn, view::View};
+    let doc = crowded(4000);
+    let mut run = Run::new(&doc);
+    let n: usize = std::env::var("MOVE_N").ok().and_then(|v| v.parse().ok()).unwrap_or(280);
+    let ids: Vec<String> = (0..n).map(|i| format!("s{i}")).collect();
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(ids), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    let (mut pick, mut live, mut scene, mut over) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        // MOVE_HOW=scale takes hold of the corner handle and MOVE_HOW=rotate the round one; the default drags the shapes.
+        let how = std::env::var("MOVE_HOW").unwrap_or_default();
+        let frame = draw.select_overlay(cx.store, 1.0).frame.expect("a selection has a box");
+        let at = match how.as_str() {
+            "scale" => frame.handles[2],
+            "rotate" => frame.stem.1,
+            _ => (21.0, 20.0),
+        };
+        draw.down(Tool::of("select").unwrap(), &mouse(at.0, at.1), &mut cx);
+        for k in 1..60 {
+            let t0 = std::time::Instant::now();
+            draw.move_to(&mouse(at.0 + k as f64 * 3.0, at.1 + k as f64), &mut cx);
+            pick.push(t0.elapsed().as_secs_f64() * 1000.0);
+            let t0 = std::time::Instant::now();
+            let _ = draw.select_overlay(cx.store, 1.0);
+            over.push(t0.elapsed().as_secs_f64() * 1000.0);
+            let t0 = std::time::Instant::now();
+            let l = draw.live(cx.store);
+            live.push(t0.elapsed().as_secs_f64() * 1000.0);
+            if let Some(Live::Moved { moved, shift: None, .. }) = l {
+                let t0 = std::time::Instant::now();
+                let ld = live::shapes_doc(cx.store.doc(), moved.to_vec());
+                let ui = cx.store.ui().clone();
+                let (colours, traced) = (CanvasColours::default(), HashSet::new());
+                let f = CanvasFrame { doc: cx.store.doc(), blobs: &cx.store.blobs, frame: 0.0, view: View { zoom: 1.0, pan_x: 100.0, pan_y: 60.0 }, turn: Turn::default(), window: (1400.0, 900.0), dpr: 1.0, playing: false, onion: &ui.onion, light_table: None, settings: ViewSettings::default(), colours: &colours, traced: &traced, leave: None };
+                let _ = crate::app::canvas::compose::build_live_scene(&f, &ld, (0, 0), (1400, 900));
+                scene.push(t0.elapsed().as_secs_f64() * 1000.0);
+                let _ = build_canvas_scene;
+            }
+        }
+    }
+    let med = |v: &mut Vec<f64>| {
+        v.sort_by(|a, b| a.total_cmp(b));
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    // Letting go: the move lands in the document.
+    let t0 = std::time::Instant::now();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        let at = (cx.store.ui().selection.len() as f64 * 0.0, 0.0);
+        let _ = at;
+        draw.up(&mouse(21.0 + 60.0 * 3.0, 20.0 + 60.0), &mut cx);
+    }
+    eprintln!("letting go lands the move in {:.2} ms ({})", t0.elapsed().as_secs_f64() * 1000.0, crate::app::prof::take_line());
+    eprintln!("moving N of 4,000 strokes (MOVE_N, default 280), median ms a frame: the gesture {:.2}, the live shapes {:.2}, the live picture's scene {:.2}, the overlay {:.2}", med(&mut pick), med(&mut live), med(&mut scene), med(&mut over));
+}
+
+/// The page drawn ahead of a move is the page the move asks for: the same shapes left out, under the same name, so the canvas can show it
+/// as it stands; and a small drawing is not drawn ahead at all.
+#[test]
+fn the_page_drawn_ahead_of_a_move_is_the_one_the_move_asks_for() {
+    use crate::app::canvas::compose::leave_tests::crowded;
+    let mut run = Run::new(&crowded(400));
+    let ids: Vec<String> = (0..30).map(|i| format!("s{i}")).collect();
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(ids), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    run.store.set_ui_with(|u| u.tool = "select".into());
+    let (mut cx, draw) = run.cx(1.0);
+    let (_, ahead_ids, name) = draw.move_ahead(cx.store).map(|a| (a.0, a.1, a.2)).expect("400 shapes are worth drawing ahead");
+    assert_eq!(ahead_ids.len(), 30);
+    // Asked again for the same picking, it is the same (and was made once).
+    assert_eq!(draw.move_ahead(cx.store).map(|a| a.2), Some(name));
+    draw.down(Tool::of("select").unwrap(), &mouse(21.0, 20.0), &mut cx);
+    assert_eq!(draw.move_ahead(cx.store).map(|a| a.2), Some(name), "a press on what is picked asks for the same page");
+    draw.move_to(&mouse(80.0, 60.0), &mut cx);
+    match draw.live(cx.store) {
+        Some(Live::Moved { serial, hide, shift: Some(_), .. }) => {
+            assert_eq!(serial, name, "the move names its page as the one drawn ahead");
+            assert_eq!(*hide, *ahead_ids);
+        }
+        _ => panic!("a plain move of whole shapes is a slid picture"),
+    }
+    assert!(draw.move_ahead(cx.store).is_none(), "once it is moving there is nothing to draw ahead");
+    // Another pick is another page.
+    let mut small = Run::new(&crowded(50));
+    small.store.set_ui(fl_doc::store::UiPatch { selection: Some(vec!["s1".into()]), active_layer_id: Some(Some("l1".into())), ..Default::default() });
+    small.store.set_ui_with(|u| u.tool = "select".into());
+    let (cx, draw) = small.cx(1.0);
+    assert!(draw.move_ahead(cx.store).is_none(), "a small drawing's page costs nothing to make when the move starts");
+}
+
+fn mouse(x: f64, y: f64) -> ToolPointer {
+    ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: PointerType::Mouse, time: 0.0, tilt_x: None, tilt_y: None, twist: None }
+}
+
+/// Shift held for the whole drag but let go in the same instant as the button: the frame handles the last sample after the key is up, so the
+/// press ends as the keys were held in it (a Shift line stays at its 45 degree step, a Shift+Alt rectangle stays a square from its middle).
+#[test]
+fn a_key_let_go_with_the_button_still_counts_for_the_whole_press() {
+    use fl_pen::stream::Out;
+    let doc = json!({ "format": "frameling", "version": 5, "lineage": true, "id": "d", "name": "T", "width": 400, "height": 300, "fps": 12, "length": 24, "background": "#ffffff",
+        "layers": [{ "id": "l1", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{ "id": "c1", "start": 0, "length": 24, "drawingId": "d1" }] }],
+        "drawings": { "d1": { "id": "d1", "kind": "vector", "shapes": [] } }, "clips": [], "markers": [], "swatches": [] });
+    let mut run = Run::new(&doc);
+    let held = |x: f64, y: f64, shift: bool, alt: bool| ToolPointer { shift, alt, ..mouse(x, y) };
+    let go = |run: &mut Run, tool: &str, a: (f64, f64), b: (f64, f64), shift: bool, alt: bool| {
+        run.store.set_ui_with(|u| u.tool = tool.into());
+        let (mut cx, draw) = run.cx(1.0);
+        let outs = [
+            Out::Down { ptr: held(a.0, a.1, shift, alt), tool: tool.into(), restore: None, pick: false, right_click: false, filtered: false, meaning: None },
+            Out::Move { ptr: held(b.0, b.1, shift, alt), catch_up: false },
+            // The keys are already up by the time this sample is handled.
+            Out::Up { ptr: held(b.0, b.1, false, false), tool: tool.into(), restore: None },
+        ];
+        draw.apply(&outs, &mut cx);
+    };
+    go(&mut run, "line", (50.0, 50.0), (150.0, 70.0), true, false);
+    go(&mut run, "rect", (200.0, 150.0), (260.0, 170.0), true, true);
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 2);
+    let pts = |v: &Value| v["paths"][0]["points"].as_array().unwrap().iter().map(|p| (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())).collect::<Vec<_>>();
+    // The line went to the nearest 45 degree step (flat), the rectangle is a square about its starting point.
+    let line = pts(&shapes[0]);
+    assert!((line[1].1 - line[0].1).abs() < 1e-9, "{line:?}");
+    let sq = pts(&shapes[1]);
+    let (w, h) = (sq[1].0 - sq[0].0, sq[2].1 - sq[1].1);
+    assert!((w - h).abs() < 1e-9 && w > 100.0, "{sq:?}");
+}
+
+// ---------------------------------------------------------------- the Text tool (`text.rs`)
+
+fn text_pointer(x: f64, y: f64, time: f64) -> ToolPointer {
+    ptr(&json!({"x": x, "y": y, "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": time}))
+}
+
+fn texts(run: &Run) -> Vec<Value> {
+    run.store.doc()["drawings"].as_object().unwrap().values().flat_map(|d| d["shapes"].as_array().unwrap().iter().filter(|s| s["type"] == "text").cloned().collect::<Vec<_>>()).collect()
+}
+
+fn key(k: egui::Key, mods: egui::Modifiers) -> egui::Event {
+    egui::Event::Key { key: k, physical_key: Some(k), pressed: true, repeat: false, modifiers: mods }
+}
+
+fn typed(run: &mut Run, events: &[egui::Event]) {
+    let ctx = egui::Context::default();
+    let (mut cx, draw) = run.cx(1.0);
+    draw.text_events(events, &ctx, &mut cx);
+    run.settle();
+}
+
+#[test]
+fn clicking_and_typing_makes_text_in_one_run_of_steps_and_leaving_empty_takes_it_away() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(100.0, 100.0, 0.0), &mut cx);
+        draw.up(&text_pointer(100.0, 100.0, 5.0), &mut cx);
+    }
+    assert!(texts(&run).is_empty(), "nothing is added until the first letter");
+    typed(&mut run, &[egui::Event::Text("Hel".into())]);
+    assert_eq!(run.store.undo_label(), Some("Add text"));
+    let t = &texts(&run)[0];
+    assert_eq!((t["text"].as_str(), t["font"].as_str(), t["size"].as_f64()), (Some("Hel"), Some("Nunito"), Some(48.0)));
+    // The first line's baseline sits a little under the click.
+    assert_eq!(t["transform"]["y"].as_f64(), Some(100.0 + 48.0 * 0.8));
+    typed(&mut run, &[egui::Event::Text("lo".into()), key(egui::Key::ArrowLeft, egui::Modifiers::NONE), key(egui::Key::Backspace, egui::Modifiers::NONE), egui::Event::Text("X".into())]);
+    assert_eq!(texts(&run)[0]["text"], "HelXo");
+    assert_eq!(run.store.undo_label(), Some("Type"));
+    // A selection is replaced by what is typed.
+    typed(&mut run, &[key(egui::Key::A, egui::Modifiers::COMMAND), egui::Event::Text("Hi\nthere".into())]);
+    assert_eq!(texts(&run)[0]["text"], "Hi\nthere");
+    // Up and down keep to the column, Home and End go to the line's ends.
+    typed(&mut run, &[key(egui::Key::Home, egui::Modifiers::NONE), key(egui::Key::ArrowUp, egui::Modifiers::NONE), key(egui::Key::End, egui::Modifiers::NONE), egui::Event::Text("!".into())]);
+    assert_eq!(texts(&run)[0]["text"], "Hi!\nthere");
+    // Typing within the merge window is one undo step, so Undo goes back to the text as the first letters added it, and the session follows.
+    run.store.undo();
+    run.settle();
+    assert_eq!(texts(&run)[0]["text"], "Hel");
+    assert_eq!(run.draw.text.session.as_ref().map(|s| s.text.as_str()), Some("Hel"));
+    typed(&mut run, &[key(egui::Key::A, egui::Modifiers::COMMAND), key(egui::Key::Backspace, egui::Modifiers::NONE)]);
+    assert_eq!(texts(&run)[0]["text"], "");
+    typed(&mut run, &[key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    assert!(!run.draw.text.active());
+    assert!(texts(&run).is_empty(), "text emptied while typing goes away");
+    assert_eq!(run.store.undo_label(), Some("Remove empty text"));
+}
+
+#[test]
+fn a_double_click_on_text_with_select_types_into_it_and_a_single_click_does_not() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(60.0, 60.0, 0.0), &mut cx);
+    }
+    typed(&mut run, &[egui::Event::Text("abc".into()), key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    let id = texts(&run)[0]["id"].as_str().unwrap().to_string();
+    run.store.set_ui_with(|ui| ui.tool = "select".into());
+    // One click picks it up and nothing is typed into.
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Select(super::select::Way::Box), &text_pointer(75.0, 90.0, 5000.0), &mut cx);
+        draw.up(&text_pointer(75.0, 90.0, 5010.0), &mut cx);
+    }
+    assert!(!run.draw.text.active());
+    // The second click, close in time and place, opens it for typing: the Text tool takes over.
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Select(super::select::Way::Box), &text_pointer(75.0, 90.0, 5200.0), &mut cx);
+        draw.up(&text_pointer(75.0, 90.0, 5210.0), &mut cx);
+    }
+    assert_eq!(run.draw.text.session.as_ref().and_then(|s| s.id.clone()), Some(id));
+    assert_eq!(run.store.ui().tool, "text");
+    typed(&mut run, &[egui::Event::Text("Z".into())]);
+    assert!(texts(&run)[0]["text"].as_str().unwrap().contains('Z'));
+}
+
+#[test]
+fn a_click_on_text_types_into_it_and_the_options_change_the_picked_text() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    run.store.set_ui_with(|ui| {
+        ui.tool = "text".into();
+        ui.zoom = 1.0;
+    });
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(60.0, 60.0, 0.0), &mut cx);
+    }
+    typed(&mut run, &[egui::Event::Text("abc".into()), key(egui::Key::Escape, egui::Modifiers::NONE)]);
+    let id = texts(&run)[0]["id"].as_str().unwrap().to_string();
+    // A click on it (its box starts at the click and the baseline is 38 below) types into it, caret near the click.
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Text, &text_pointer(75.0, 90.0, 1000.0), &mut cx);
+        draw.up(&text_pointer(75.0, 90.0, 1010.0), &mut cx);
+    }
+    assert_eq!(run.draw.text.session.as_ref().and_then(|s| s.id.clone()), Some(id.clone()));
+    typed(&mut run, &[egui::Event::Text("Z".into())]);
+    let t = texts(&run)[0]["text"].as_str().unwrap().to_string();
+    assert!(t.contains('Z') && t.len() == 4, "{t}");
+    // The options act on the picked text in one named step.
+    run.store.set_ui(fl_doc::store::UiPatch { selection: Some(vec![id.clone()]), ..Default::default() });
+    super::text_ops::update_texts(&mut run.store, "Text size", Some(format!("text-size-{id}")), None, |t| t["size"] = json!(72)).unwrap();
+    assert_eq!(texts(&run)[0]["size"], 72);
+    assert_eq!(run.store.undo_label(), Some("Text size"));
+    super::text_ops::add_animator(&mut run.store, fl_text::anim::Kind::Fade, None).unwrap();
+    assert_eq!(texts(&run)[0]["animators"][0]["kind"], "fade");
+    let aid = texts(&run)[0]["animators"][0]["id"].as_str().unwrap().to_string();
+    super::text_ops::remove_animator(&mut run.store, &id, &aid).unwrap();
+    assert!(texts(&run)[0].get("animators").is_none());
+    // Convert to shapes: the text becomes one fill that is selected, in one step.
+    let said = super::text_ops::convert_selected(&mut run.store, &fl_text::kind::kinds());
+    assert_eq!(said, "");
+    assert!(texts(&run).is_empty());
+    assert_eq!(run.store.undo_label(), Some("Convert text to shapes"));
+}
+
+// ---------------------------------------------------------------- draw anywhere: a stroke goes on the kind of layer it writes
+
+fn pair_doc() -> Value {
+    json!({
+        "id": "d", "name": "Pairs", "width": 64, "height": 48, "fps": 12, "length": 8, "background": "#ffffff",
+        "layers": [
+            {"id": "A", "name": "Ink", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{"id": "c1", "start": 0, "length": 4, "drawingId": "v1"}, {"id": "c2", "start": 4, "length": 4, "drawingId": "v2"}]},
+            {"id": "L", "name": "Locked", "kind": "vector", "visible": true, "locked": true, "opacity": 1, "cels": [{"id": "c3", "start": 0, "length": 8, "drawingId": "v3"}]}
+        ],
+        "drawings": {"v1": {"id": "v1", "kind": "vector", "shapes": []}, "v2": {"id": "v2", "kind": "vector", "shapes": []}, "v3": {"id": "v3", "kind": "vector", "shapes": []}}
+    })
+}
+
+fn press(run: &mut Run, tool: &str, at: f64) {
+    use fl_pen::stream::Out;
+    let p = text_pointer(at, at, 1000.0);
+    let (mut cx, draw) = run.cx(1.0);
+    draw.apply(&[Out::Down { ptr: p, tool: tool.into(), restore: None, pick: false, right_click: false, filtered: false, meaning: None }], &mut cx);
+    run.hints.append(&mut run.draw.hints);
+    run.says.append(&mut run.draw.says);
+}
+
+fn anywhere_run() -> Run {
+    let mut run = Run::new(&pair_doc());
+    fl_doc::settle::add_app_settlers(&mut run.store);
+    for (t, l) in [("brush", vec!["vector", "pixel"]), ("shade", vec!["pixel"]), ("eraser", vec!["vector", "pixel"])] {
+        run.draw.tool_layers.insert(t.into(), l.into_iter().map(String::from).collect());
+    }
+    anywhere::forget_told();
+    anywhere::with_intent(|i| i.clear());
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("A".into())), ..Default::default() });
+    run
+}
+
+fn layer_kinds(run: &Run) -> Vec<String> {
+    list(run.store.doc(), "layers").iter().map(|l| format!("{}:{}", fl_doc::jv::s_or_empty(l, "name"), fl_doc::jv::s_or_empty(l, "kind"))).collect()
+}
+
+#[test]
+fn a_stroke_for_the_other_kind_makes_the_other_half_and_goes_on_it() {
+    use fl_doc::tl::anywhere::Side;
+    let mut run = anywhere_run();
+    // Pressing Pixels says what the next stroke is; nothing moves yet.
+    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("A")));
+    assert_eq!(layer_kinds(&run).len(), 2);
+    press(&mut run, "brush", 10.0);
+    assert_eq!(layer_kinds(&run), ["Ink:vector", "Ink (pixels):pixel", "Locked:vector"]);
+    let made = fl_doc::jv::s_or_empty(&list(run.store.doc(), "layers")[1], "id").to_string();
+    assert_eq!(run.store.ui().active_layer_id.as_deref(), Some(made.as_str()), "you are on it");
+    // The first time a stroke makes a layer, it says so, and what Undo will do.
+    assert_eq!(run.says.len(), 1);
+    assert!(run.says[0].contains("Ink (pixels)") && run.says[0].contains("Its squares are 8 wide"), "{:?}", run.says);
+    // The side you pressed was for that one stroke, so it is spent.
+    anywhere::with_intent(|i| assert!(i.for_layer(Some("A")).is_none(), "the intent is spent"));
+}
+
+#[test]
+fn a_tool_that_only_draws_pixels_goes_to_the_pixel_half_and_a_second_press_stays_there() {
+    let mut run = anywhere_run();
+    press(&mut run, "shade", 10.0);
+    assert_eq!(layer_kinds(&run)[1], "Ink (pixels):pixel");
+    let n = layer_kinds(&run).len();
+    press(&mut run, "shade", 20.0);
+    // The first press drew nothing, so the layer it made is taken back before the next one starts, and made again: one layer, not two.
+    assert_eq!(layer_kinds(&run).len(), n);
+}
+
+#[test]
+fn a_tool_that_works_on_what_is_there_never_makes_a_layer() {
+    let mut run = anywhere_run();
+    press(&mut run, "eraser", 10.0);
+    press(&mut run, "brush", 10.0);
+    assert_eq!(layer_kinds(&run).len(), 2, "no side was pressed, the brush draws vectors on a vector layer");
+}
+
+#[test]
+fn a_locked_layer_refuses_and_changes_nothing() {
+    use fl_doc::tl::anywhere::Side;
+    let mut run = anywhere_run();
+    run.store.set_ui(fl_doc::store::UiPatch { active_layer_id: Some(Some("L".into())), ..Default::default() });
+    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("L")));
+    let before = run.store.doc().clone();
+    press(&mut run, "brush", 10.0);
+    assert_eq!(*run.store.doc(), before);
+    assert_eq!(run.hints, ["This layer is locked. Unlock it in the timeline to draw on it."]);
+}
+
+#[test]
+fn someone_who_said_dont_make_layers_for_me_is_given_the_reason_and_no_layer() {
+    use fl_doc::tl::anywhere::Side;
+    let mut run = anywhere_run();
+    run.choices.set_choice("toggle.makeLayer", Some("tell"));
+    anywhere::with_intent(|i| i.set(Some(Side::Pixel), Some("A")));
+    press(&mut run, "brush", 10.0);
+    assert_eq!(layer_kinds(&run).len(), 2);
+    assert!(run.hints[0].starts_with("There is no pixel layer next to \"Ink\" yet."), "{:?}", run.hints);
+}
+
+fn blank_doc() -> Value {
+    json!({ "format": "frameling", "version": 5, "lineage": true, "id": "d", "name": "T", "width": 400, "height": 300, "fps": 12, "length": 24, "background": "#ffffff",
+        "layers": [{ "id": "l1", "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{ "id": "c1", "start": 0, "length": 24, "drawingId": "d1" }] }],
+        "drawings": { "d1": { "id": "d1", "kind": "vector", "shapes": [] } }, "clips": [], "markers": [], "swatches": [] })
+}
+
+/// Hold to tidy: a circle drawn with the pen held still at the end becomes a clean circle, as a step of its own, and Undo gives the line back.
+#[test]
+fn a_circle_held_still_is_tidied_as_its_own_step() {
+    let mut run = Run::new(&blank_doc());
+    run.choices.set_choice("draw.holdToTidy", Some("on"));
+    run.draw.settings.hold_ms = 300.0;
+    run.store.set_ui_with(|u| u.tool = "brush".into());
+    let at = |i: usize| {
+        let a = i as f64 / 60.0 * std::f64::consts::TAU;
+        mouse(200.0 + 80.0 * a.cos(), 150.0 + 80.0 * a.sin())
+    };
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &at(0), &mut cx);
+        for i in 1..=60 {
+            draw.move_to(&at(i), &mut cx);
+        }
+    }
+    // The pen stays still: the clean shape comes up once the wait is over.
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    run.settle();
+    assert!(run.hints.iter().any(|h| h.starts_with("A circle")), "{:?}", run.hints);
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.up(&at(60), &mut cx);
+    }
+    run.settle();
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes[0]["type"], "path", "the line became a path");
+    assert_eq!(run.draw.tidied, vec!["Tidied into a circle.".to_string()]);
+    let (undo, _) = run.store.history_list();
+    let names: Vec<String> = labels(&undo);
+    assert!(names.ends_with(&["Draw stroke".to_string(), "Tidy into a shape".to_string()]), "{names:?}");
+    run.store.undo();
+    assert_eq!(active_shapes(run.store_ref())[0]["type"], "stroke", "Undo gives the line back");
+}
+
+#[test]
+fn with_it_off_a_held_line_stays_as_drawn() {
+    let mut run = Run::new(&blank_doc());
+    run.choices.set_choice("draw.holdToTidy", Some("off"));
+    run.draw.settings.hold_ms = 300.0;
+    let at = |i: usize| {
+        let a = i as f64 / 60.0 * std::f64::consts::TAU;
+        mouse(200.0 + 80.0 * a.cos(), 150.0 + 80.0 * a.sin())
+    };
+    run.store.set_ui_with(|u| u.tool = "brush".into());
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &at(0), &mut cx);
+        for i in 1..=60 {
+            draw.move_to(&at(i), &mut cx);
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(350));
+    run.settle();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.up(&at(60), &mut cx);
+    }
+    assert_eq!(active_shapes(run.store_ref())[0]["type"], "stroke");
+    assert!(run.draw.tidied.is_empty());
+}
+
+/// The pencil's Clean line: a wobbly drag becomes a stroked path of a few curves, in one step called "Draw clean line".
+#[test]
+fn the_pencil_can_draw_a_clean_line() {
+    let mut run = Run::new(&blank_doc());
+    run.draw.settings.pencil_clean = true;
+    run.store.set_ui_with(|u| u.tool = "pencil".into());
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Pencil, &mouse(20.0, 100.0), &mut cx);
+        for i in 1..=50 {
+            let x = 20.0 + i as f64 * 6.0;
+            draw.move_to(&mouse(x, 100.0 + (i as f64 * 0.7).sin() * 1.5 + (x / 300.0 * std::f64::consts::PI).sin() * 30.0), &mut cx);
+        }
+        draw.up(&mouse(320.0, 100.0), &mut cx);
+    }
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 1);
+    assert_eq!(shapes[0]["type"], "path");
+    assert_eq!(shapes[0]["stroke"]["width"], 2);
+    let n = shapes[0]["paths"][0]["points"].as_array().unwrap().len();
+    assert!((2..=20).contains(&n), "{n} points, from 51");
+    let (undo, _) = run.store.history_list();
+    assert_eq!(labels(&undo).last().map(String::as_str), Some("Draw clean line"));
+}
+
+/// Shapes on a perspective plane: with a vanishing point showing, a box dragged below the horizon lies on the floor (its far edges run to the
+/// point); with "Flat" chosen, with the guides hidden, or with Ctrl held it stays a plain box.
+#[test]
+fn a_rectangle_below_the_horizon_lies_on_the_floor() {
+    let mut doc = blank_doc();
+    doc["perspective"] = json!({"points": [{"x": 200, "y": 60}]});
+    let drag = |run: &mut Run, ctrl: bool| {
+        run.store.set_ui_with(|u| {
+            u.tool = "rect".into();
+            u.fill_color = Some("#ff0000".into());
+        });
+        let (mut cx, draw) = run.cx(1.0);
+        let p = |x: f64, y: f64| ToolPointer { modifier: ctrl, ..mouse(x, y) };
+        draw.down(Tool::of("rect").unwrap(), &p(100.0, 150.0), &mut cx);
+        draw.move_to(&p(220.0, 220.0), &mut cx);
+        draw.up(&p(220.0, 220.0), &mut cx);
+    };
+    let corners = |run: &Run| -> Vec<(f64, f64)> { active_shapes(run.store_ref()).last().unwrap()["paths"][0]["points"].as_array().unwrap().iter().map(|p| (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())).collect() };
+    let mut run = Run::new(&doc);
+    run.draw.snap.perspective = true;
+    drag(&mut run, false);
+    let c = corners(&run);
+    assert_eq!(c.len(), 4);
+    // The dragged corners stay, and the other two sit where the edges through them cross: level at the top, running to the point.
+    let near = |p: &(f64, f64), x: f64, y: f64| (p.0 - x).abs() < 1e-6 && (p.1 - y).abs() < 1e-6;
+    assert!(c.iter().any(|p| near(p, 100.0, 150.0)) && c.iter().any(|p| near(p, 220.0, 220.0)), "{c:?}");
+    assert!(c.iter().any(|p| (p.0 - 100.0).abs() > 1e-3 && (p.0 - 220.0).abs() > 1e-3), "a box lying on the floor has slanted sides: {c:?}");
+    // Ctrl lets go of the guides: a plain box.
+    let mut flat = Run::new(&doc);
+    flat.draw.snap.perspective = true;
+    drag(&mut flat, true);
+    let f = corners(&flat);
+    assert!(f.iter().all(|p| p.0 == 100.0 || p.0 == 220.0), "{f:?}");
+    // The guides hidden: a plain box too.
+    let mut hidden = Run::new(&doc);
+    hidden.draw.snap.perspective = false;
+    drag(&mut hidden, false);
+    assert!(corners(&hidden).iter().all(|p| p.0 == 100.0 || p.0 == 220.0));
+    // Flat chosen: a plain box.
+    let mut chose = Run::new(&doc);
+    chose.draw.snap.perspective = true;
+    chose.draw.shape.plane = fl_geom::perspective_plane::PlaneChoice::Flat;
+    drag(&mut chose, false);
+    assert!(corners(&chose).iter().all(|p| p.0 == 100.0 || p.0 == 220.0));
+}

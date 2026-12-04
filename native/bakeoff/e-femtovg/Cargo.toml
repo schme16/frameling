@@ -1,0 +1,10 @@
+[package]
+name = "e-femtovg"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bk-common = { path = "../common" }
+femtovg = { version = "0.28", default-features = false, features = ["wgpu"] }
+wgpu = "30"
+pollster = "0.4"

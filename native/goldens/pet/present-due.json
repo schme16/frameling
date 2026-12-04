@@ -1,0 +1,247 @@
+{
+ "at": 1794535200000,
+ "cases": [
+  {
+   "name": "none-without-a-drawing",
+   "pet": {
+    "metAt": 1791943200000,
+    "closeness": 0,
+    "days": 0,
+    "lastDay": "",
+    "things": [
+     {
+      "id": "a",
+      "name": "a",
+      "picture": "data:,",
+      "givenAt": 1794535200000
+     }
+    ],
+    "colours": [],
+    "seen": [],
+    "presents": [],
+    "lastPresentAt": 0
+   },
+   "due": null
+  },
+  {
+   "name": "a-new-step",
+   "pet": {
+    "metAt": 1791943200000,
+    "closeness": 40,
+    "days": 0,
+    "lastDay": "",
+    "things": [
+     {
+      "id": "a",
+      "name": "a",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     }
+    ],
+    "colours": [],
+    "seen": [],
+    "presents": [],
+    "lastPresentAt": 0
+   },
+   "due": "stage"
+  },
+  {
+   "name": "step-marked",
+   "pet": {
+    "metAt": 1791943200000,
+    "closeness": 40,
+    "days": 0,
+    "lastDay": "",
+    "things": [
+     {
+      "id": "a",
+      "name": "a",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     }
+    ],
+    "colours": [],
+    "seen": [
+     "gift.friends"
+    ],
+    "presents": [],
+    "lastPresentAt": 0
+   },
+   "due": null
+  },
+  {
+   "name": "thank-you",
+   "pet": {
+    "metAt": 1791943200000,
+    "closeness": 0,
+    "days": 0,
+    "lastDay": "",
+    "things": [
+     {
+      "id": "a",
+      "name": "a",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     },
+     {
+      "id": "b",
+      "name": "b",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     },
+     {
+      "id": "c",
+      "name": "c",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     }
+    ],
+    "colours": [],
+    "seen": [
+     "gift.met"
+    ],
+    "presents": [],
+    "lastPresentAt": 1794362400000
+   },
+   "due": "thanks"
+  },
+  {
+   "name": "too-soon",
+   "pet": {
+    "metAt": 1791943200000,
+    "closeness": 0,
+    "days": 0,
+    "lastDay": "",
+    "things": [
+     {
+      "id": "a",
+      "name": "a",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     },
+     {
+      "id": "b",
+      "name": "b",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     },
+     {
+      "id": "c",
+      "name": "c",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     }
+    ],
+    "colours": [],
+    "seen": [],
+    "presents": [],
+    "lastPresentAt": 1794535199000
+   },
+   "due": null
+  },
+  {
+   "name": "too-few",
+   "pet": {
+    "metAt": 1791943200000,
+    "closeness": 0,
+    "days": 0,
+    "lastDay": "",
+    "things": [
+     {
+      "id": "a",
+      "name": "a",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     }
+    ],
+    "colours": [],
+    "seen": [],
+    "presents": [],
+    "lastPresentAt": 1793757600000
+   },
+   "due": null
+  },
+  {
+   "name": "same-day",
+   "pet": {
+    "metAt": 1791943200000,
+    "closeness": 400,
+    "days": 0,
+    "lastDay": "",
+    "things": [
+     {
+      "id": "a",
+      "name": "a",
+      "picture": "data:,",
+      "givenAt": 1794448800000,
+      "source": {
+       "width": 480,
+       "height": 480,
+       "background": "#ffffff",
+       "shapes": []
+      }
+     }
+    ],
+    "colours": [],
+    "seen": [],
+    "presents": [],
+    "lastPresentAt": 1794535140000
+   },
+   "due": null
+  }
+ ]
+}

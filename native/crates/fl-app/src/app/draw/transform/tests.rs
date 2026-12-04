@@ -1,0 +1,515 @@
+//! The Transform box held to what today's TypeScript does (`native/goldens/transform/units.json.gz`, written by `test/native/transform.gen.test.ts`):
+//! where each handle is, what a pointer lands on, and the matrix every drag makes, with Shift and Alt.
+
+use super::maths::*;
+use fl_doc::edit_ops::Rect;
+use fl_geom::matrix::Matrix;
+use serde_json::{json, Value};
+use std::io::Read;
+
+fn golden() -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/transform/units.json.gz");
+    let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run NATIVE_GOLDENS=1 npx vitest run test/native/transform.gen.test.ts)", path.display()));
+    let mut text = String::new();
+    flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut text).expect("the golden unzips");
+    serde_json::from_str::<Value>(&text).expect("the golden is JSON")["box"].clone()
+}
+
+fn n(v: &Value) -> f64 {
+    v.as_f64().unwrap_or_else(|| panic!("a number, not {v}"))
+}
+
+fn rect(v: &Value) -> Rect {
+    Rect { x: n(&v["x"]), y: n(&v["y"]), w: n(&v["w"]), h: n(&v["h"]) }
+}
+
+fn matrix(v: &Value) -> Matrix {
+    let a = v.as_array().unwrap();
+    std::array::from_fn(|i| n(&a[i]))
+}
+
+fn pt(v: &Value) -> Pt {
+    (n(&v["x"]), n(&v["y"]))
+}
+
+fn frames(g: &Value) -> Vec<Frame> {
+    g["frames"].as_array().unwrap().iter().map(|f| Frame { r0: rect(&f["r0"]), m: matrix(&f["m"]), pivot: pt(&f["pivot"]) }).collect()
+}
+
+/// Equal to within a hair, scaled by the numbers' size.
+fn near(a: f64, b: f64, at: &str) {
+    assert!((a - b).abs() <= 1e-9 * 1f64.max(a.abs()).max(b.abs()), "{at}: got {a}, want {b}");
+}
+
+fn near_m(got: &Matrix, want: &Value, at: &str) {
+    let w = matrix(want);
+    for i in 0..6 {
+        near(got[i], w[i], &format!("{at}[{i}]"));
+    }
+}
+
+fn near_pt(got: Pt, want: &Value, at: &str) {
+    near(got.0, n(&want["x"]), &format!("{at}.x"));
+    near(got.1, n(&want["y"]), &format!("{at}.y"));
+}
+
+fn hit_word(h: Option<BoxHit>) -> Value {
+    match h {
+        None => Value::Null,
+        Some(h) => json!(match h {
+            BoxHit::Nw => "nw",
+            BoxHit::Ne => "ne",
+            BoxHit::Se => "se",
+            BoxHit::Sw => "sw",
+            BoxHit::N => "n",
+            BoxHit::E => "e",
+            BoxHit::S => "s",
+            BoxHit::W => "w",
+            BoxHit::Rotate => "rotate",
+            BoxHit::Pivot => "pivot",
+            BoxHit::Move => "move",
+        }),
+    }
+}
+
+#[test]
+fn what_the_pointer_lands_on_is_what_todays_says() {
+    let g = golden();
+    let fs = frames(&g);
+    let cases = g["hit"].as_array().unwrap();
+    assert!(cases.len() > 500);
+    for c in cases {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        let got = hit_word(hit_box(f, n(&c["x"]), n(&c["y"]), n(&c["zoom"])));
+        assert_eq!(got, c["hit"], "frame {} at ({}, {}) zoom {}", c["f"], c["x"], c["y"], c["zoom"]);
+    }
+}
+
+#[test]
+fn every_stretch_and_slant_makes_todays_matrix() {
+    let g = golden();
+    let fs = frames(&g);
+    for c in g["stretch"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        let h = Handle::of(c["handle"].as_str().unwrap()).unwrap();
+        let got = stretch_box(f, h, pt(&c["p"]), c["shift"].as_bool().unwrap(), c["alt"].as_bool().unwrap());
+        near_m(&got, &c["m"], &format!("stretch frame {} {} shift {} alt {}", c["f"], c["handle"], c["shift"], c["alt"]));
+    }
+    for c in g["skew"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        let h = Handle::of(c["handle"].as_str().unwrap()).unwrap();
+        let got = skew_box(f, h, pt(&c["p"]), c["alt"].as_bool().unwrap(), c["snap"].as_bool().unwrap());
+        near_m(&got, &c["m"], &format!("skew frame {} {} alt {} snap {}", c["f"], c["handle"], c["alt"], c["snap"]));
+    }
+}
+
+#[test]
+fn turning_moving_and_the_pivot_are_todays() {
+    let g = golden();
+    let fs = frames(&g);
+    for c in g["turn"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        near_m(&turn_box(f, n(&c["start"]), pt(&c["p"]), c["snap"].as_bool().unwrap()), &c["m"], &format!("turn frame {} snap {}", c["f"], c["snap"]));
+    }
+    for c in g["move"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        let got = move_box(f, n(&c["dx"]), n(&c["dy"]));
+        let want = if n(&c["dx"]) == 0.0 && n(&c["dy"]) == 0.0 { f.m } else { fl_geom::matrix::multiply(&fl_geom::matrix::translate(n(&c["dx"]), n(&c["dy"])), &f.m) };
+        for i in 0..6 {
+            near(got[i], want[i], "move");
+        }
+    }
+    for c in g["pivot"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        near_pt(move_pivot(f, pt(&c["p"]), n(&c["zoom"]), c["cling"].as_bool().unwrap()), &c["at"], &format!("pivot frame {} {}", c["f"], c["p"]));
+    }
+}
+
+#[test]
+fn the_knob_corners_readout_and_inverse_are_todays() {
+    let g = golden();
+    let fs = frames(&g);
+    for c in g["misc"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        let at = format!("frame {}", c["f"]);
+        let (stem, knob) = rotate_knob(f, 1.0);
+        near_pt(stem, &c["knob"]["stem"], &format!("{at} stem"));
+        near_pt(knob, &c["knob"]["knob"], &format!("{at} knob"));
+        near_pt(rotate_knob(f, 3.0).1, &c["knob3"]["knob"], &format!("{at} knob at zoom 3"));
+        for (i, q) in corners(f).iter().enumerate() {
+            near_pt(*q, &c["corners"][i], &format!("{at} corner {i}"));
+        }
+        near_pt(pivot_point(f), &c["pivotPoint"], &format!("{at} pivot"));
+        // A flat turn is plus or minus a half turn, whichever sign a zero had in the file the matrix came from.
+        let (a, w) = (box_angle(&f.m), n(&c["angle"]));
+        near(a.sin().abs(), w.sin().abs(), &format!("{at} angle sin"));
+        near(a.cos(), w.cos(), &format!("{at} angle cos"));
+        let r = readout(f);
+        for (k, v) in [("w", r.w), ("h", r.h), ("turn", r.turn), ("slant", r.slant)] {
+            let w = n(&c["readout"][k]);
+            // A flat turn is plus or minus 180, whichever sign a zero had.
+            let v = if k == "turn" && (v.abs() - 180.0).abs() < 1e-9 && (w.abs() - 180.0).abs() < 1e-9 { w } else { v };
+            near(v, w, &format!("{at} readout {k}"));
+        }
+        assert_eq!(is_identity(&f.m), c["identity"].as_bool().unwrap(), "{at}: identity");
+    }
+    for c in g["inverse"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        match (inverse(&f.m), &c["inv"]) {
+            (None, Value::Null) => {}
+            (Some(m), v) if !v.is_null() => near_m(&m, v, "inverse"),
+            (got, want) => panic!("frame {}: inverse {got:?} against {want}", c["f"]),
+        }
+    }
+    for c in g["toArt"].as_array().unwrap() {
+        let f = &fs[c["f"].as_u64().unwrap() as usize];
+        near_m(&to_art(&f.m, n(&c["size"])), &c["m"], "to art");
+    }
+    for c in g["arrow"].as_array().unwrap() {
+        let got = arrow_step(c["key"].as_str().unwrap());
+        match &c["step"] {
+            Value::Null => assert_eq!(got, None),
+            v => assert_eq!(got, Some((n(&v["dx"]), n(&v["dy"])))),
+        }
+    }
+}
+
+// ---------------------------------------------------------------- whole sessions, through the real store
+
+mod scenes {
+    use crate::app::draw::clip::ToolCmd;
+    use crate::app::draw::transform::XCmd;
+    use crate::app::draw::{Cx, Draw, Tool};
+    use crate::app::files::b64;
+    use fl_doc::choices::Choices;
+    use fl_doc::doc::set_uid_source;
+    use fl_doc::owners::Owners;
+    use fl_doc::store::{Store, UiPatch};
+    use fl_pen::buttons::PointerType;
+    use fl_pen::settings::PenSettings;
+    use fl_pen::stream::ToolPointer;
+    use serde_json::{json, Value};
+    use std::io::Read;
+
+    fn scenes() -> Vec<Value> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/draw/scenes-transform.json.gz");
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e} (run NATIVE_GOLDENS=1 npx vitest run test/native/draw.gen.test.ts)", path.display()));
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(&bytes[..]).read_to_string(&mut text).expect("the golden unzips");
+        serde_json::from_str::<Value>(&text).expect("the golden is JSON")["scenes"].as_array().expect("scenes").clone()
+    }
+
+    fn ptr(v: &Value) -> ToolPointer {
+        let n = |k: &str| v.get(k).and_then(Value::as_f64);
+        ToolPointer {
+            x: n("x").unwrap(),
+            y: n("y").unwrap(),
+            pressure: n("pressure").unwrap(),
+            has_pressure: v["hasPressure"].as_bool().unwrap(),
+            shift: v["shift"].as_bool().unwrap(),
+            alt: v["alt"].as_bool().unwrap(),
+            modifier: v["mod"].as_bool().unwrap(),
+            button: n("button").unwrap() as i32,
+            pointer_type: PointerType::Mouse,
+            time: n("time").unwrap(),
+            tilt_x: n("tiltX"),
+            tilt_y: n("tiltY"),
+            twist: n("twist"),
+        }
+    }
+
+    fn close(got: &Value, want: &Value, at: &str) {
+        match (got, want) {
+            (Value::Number(a), Value::Number(b)) => {
+                let (a, b) = (a.as_f64().unwrap(), b.as_f64().unwrap());
+                assert!((a - b).abs() <= 1e-9 * 1f64.max(a.abs()).max(b.abs()), "{at}: got {a}, want {b}");
+            }
+            (Value::Array(a), Value::Array(b)) => {
+                assert_eq!(a.len(), b.len(), "{at}: list length");
+                for (i, (x, y)) in a.iter().zip(b).enumerate() {
+                    close(x, y, &format!("{at}[{i}]"));
+                }
+            }
+            (Value::Object(a), Value::Object(b)) => {
+                let (mut ka, mut kb): (Vec<_>, Vec<_>) = (a.keys().collect(), b.keys().collect());
+                ka.sort();
+                kb.sort();
+                assert_eq!(ka, kb, "{at}: keys");
+                for k in a.keys() {
+                    close(&a[k], &b[k], &format!("{at}.{k}"));
+                }
+            }
+            _ => assert_eq!(got, want, "{at}"),
+        }
+    }
+
+    fn choices() -> Choices {
+        let (_, defs) = crate::app::shell::data::load_catalogue();
+        let c = Choices::new(Owners::new(), None);
+        for d in defs {
+            c.register_choice(d);
+        }
+        c
+    }
+
+    struct Run {
+        store: Store,
+        draw: Draw,
+        choices: Choices,
+        pen: PenSettings,
+        now: std::rc::Rc<std::cell::Cell<f64>>,
+        hints: Vec<String>,
+        says: Vec<String>,
+    }
+
+    impl Run {
+        fn new(doc: &Value) -> Run {
+            let mut store = Store::new(doc.clone());
+            let now = std::rc::Rc::new(std::cell::Cell::new(1_000_000.0));
+            let n = now.clone();
+            store.clock = Box::new(move || n.get());
+            store.set_ui_with(|ui| {
+                ui.color = "#000000".into();
+                ui.fill_color = Some("#ffc94a".into());
+                ui.stroke_on = true;
+            });
+            let mut draw = Draw::new();
+            draw.snap.snap_draw = false;
+            // Today's goldens put an even brush's pointer pixel in its upper left; the app's own default is the lower right.
+            draw.px.opts.even_anchor = fl_pixel::px::EvenAnchor::UpperLeft;
+            Run { store, draw, choices: choices(), pen: PenSettings::default(), now, hints: Vec::new(), says: Vec::new() }
+        }
+
+        fn cx(&mut self, zoom: f64) -> (Cx<'_>, &mut Draw) {
+            (Cx { store: &mut self.store, choices: &self.choices, pen: &self.pen, zoom, camera: false }, &mut self.draw)
+        }
+
+        fn settle(&mut self) {
+            let (mut cx, draw) = self.cx(1.0);
+            draw.frame(&mut cx);
+            self.hints.append(&mut self.draw.hints);
+            self.says.append(&mut self.draw.says);
+        }
+
+        fn stroke(&mut self, tool: &str, ptrs: &[ToolPointer], zoom: f64, cancel: bool) {
+            let t = Tool::of(tool).unwrap();
+            self.draw.px.clock_ms = Some(self.now.get());
+            // Putting a tool down lets what it held open land (the frame does that).
+            if self.store.ui().tool != tool {
+                self.store.set_ui(UiPatch { tool: Some(tool.to_string()), ..Default::default() });
+                self.settle();
+            }
+            let (mut cx, draw) = self.cx(zoom);
+            cx.store.set_ui_with(|ui| {
+                ui.tool = tool.to_string();
+                ui.zoom = zoom;
+            });
+            draw.down(t, &ptrs[0], &mut cx);
+            for p in &ptrs[1..ptrs.len() - 1] {
+                draw.move_to(p, &mut cx);
+            }
+            if cancel {
+                draw.cancel(&mut cx);
+            } else {
+                draw.up(ptrs.last().unwrap(), &mut cx);
+            }
+            self.hints.append(&mut self.draw.hints);
+            self.settle();
+            self.now.set(self.now.get() + 1000.0);
+        }
+
+        /// The tool's own keys, as `onKey` takes them: Enter applies, Escape puts back, the arrows nudge.
+        fn key(&mut self, key: &str, shift: bool) {
+            self.store.set_ui(UiPatch { tool: Some("transform".into()), ..Default::default() });
+            let step = if shift { 10.0 } else { 1.0 };
+            let (mut cx, draw) = self.cx(1.0);
+            match key {
+                "Enter" => drop(draw.xf_enter(&mut cx)),
+                "Escape" => drop(draw.xf_escape()),
+                "ArrowLeft" => drop(draw.xf_nudge(-step, 0.0, &mut cx)),
+                "ArrowRight" => drop(draw.xf_nudge(step, 0.0, &mut cx)),
+                "ArrowUp" => drop(draw.xf_nudge(0.0, -step, &mut cx)),
+                "ArrowDown" => drop(draw.xf_nudge(0.0, step, &mut cx)),
+                _ => {}
+            }
+            self.hints.append(&mut self.draw.hints);
+            self.settle();
+        }
+
+        fn command(&mut self, id: &str) {
+            let cmd = match id {
+                "transform.apply" => ToolCmd::Xform(XCmd::Apply),
+                "transform.putBack" => ToolCmd::Xform(XCmd::PutBack),
+                "transform.pivotMiddle" => {
+                    // The command picks the tool first.
+                    self.store.set_ui(UiPatch { tool: Some("transform".into()), ..Default::default() });
+                    ToolCmd::Xform(XCmd::PivotMiddle)
+                }
+                // Undo while a transform is open puts it back first.
+                "edit.undo" => {
+                    if self.draw.xf_dirty() {
+                        ToolCmd::Xform(XCmd::PutBack)
+                    } else {
+                        self.store.undo();
+                        self.settle();
+                        return;
+                    }
+                }
+                _ => crate::app::draw::commands::SELECTION.iter().find(|(c, _)| *c == id).unwrap_or_else(|| panic!("command {id}")).1.clone(),
+            };
+            self.draw.cmds.borrow_mut().push(cmd);
+            self.settle();
+        }
+
+        /// What the generator's snapshot writes of a pixel layer: its cels with each drawing's block and the whole grid.
+        fn pixels(&self) -> Value {
+            let doc = self.store.doc();
+            let layers = doc["layers"].as_array().unwrap();
+            let active = self.store.ui().active_layer_id.clone();
+            let layer = layers.iter().find(|l| Some(l["id"].as_str().unwrap().to_string()) == active).unwrap_or_else(|| layers.last().unwrap());
+            let (gw, gh) = crate::app::draw::dab::pixel_grid(doc, layer);
+            let cels: Vec<Value> = layer["cels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| {
+                    let d = &doc["drawings"][c["drawingId"].as_str().unwrap()];
+                    let block = (d["kind"] == "pixel").then(|| {
+                        let p = crate::app::draw::pixel::block_placed(d, &self.store.blobs);
+                        let grid = crate::app::draw::pixel::fill::place_on_grid(&p, gw, gh);
+                        (json!({"x": p.x, "y": p.y, "width": p.width, "height": p.height, "pixels": b64::encode(&p.pixels)}), (p.width > 0).then(|| b64::encode(&grid)))
+                    });
+                    json!({"start": c["start"], "length": c["length"], "block": block.as_ref().map(|b| b.0.clone()), "grid": block.and_then(|b| b.1)})
+                })
+                .collect();
+            json!(cels)
+        }
+    }
+
+    #[test]
+    fn whole_sessions_end_in_todays_documents_and_pixels() {
+        let scenes = scenes();
+        assert!(scenes.len() > 15, "{} scenes", scenes.len());
+        for sc in &scenes {
+            let name = sc["name"].as_str().unwrap();
+            let n = std::rc::Rc::new(std::cell::Cell::new(0u64));
+            let c = n.clone();
+            set_uid_source(Some(Box::new(move |p| {
+                c.set(c.get() + 1);
+                format!("{p}{}", c.get())
+            })));
+            let mut run = Run::new(&sc["doc"]);
+            for (i, a) in sc["actions"].as_array().unwrap().iter().enumerate() {
+                let at = format!("{name} action {i} ({} {})", a["do"], a.get("tool").or(a.get("key")).or(a.get("id")).unwrap_or(&Value::Null));
+                run.hints.clear();
+                run.says.clear();
+                match a["do"].as_str().unwrap() {
+                    "stroke" | "cancel" => {
+                        let ptrs: Vec<ToolPointer> = a["ptrs"].as_array().unwrap().iter().map(ptr).collect();
+                        let zoom = a.get("zoom").and_then(Value::as_f64).unwrap_or(1.0);
+                        run.stroke(a["tool"].as_str().unwrap(), &ptrs, zoom, a["do"] == "cancel");
+                    }
+                    "xkey" => run.key(a["key"].as_str().unwrap(), a["shift"].as_bool().unwrap_or(false)),
+                    "leave" => {
+                        let (mut cx, draw) = run.cx(1.0);
+                        draw.xf_land(&mut cx);
+                        run.hints.append(&mut run.draw.hints);
+                        run.settle();
+                    }
+                    "ui" => {
+                        let p = &a["patch"];
+                        run.store.set_ui(UiPatch {
+                            frame: p.get("frame").and_then(Value::as_f64),
+                            tool: p.get("tool").and_then(Value::as_str).map(String::from),
+                            selection: p.get("selection").and_then(Value::as_array).map(|sel| sel.iter().filter_map(|v| v.as_str().map(String::from)).collect()),
+                            ..Default::default()
+                        });
+                        run.store.set_ui_with(|ui| {
+                            if let Some(c) = p.get("color").and_then(Value::as_str) {
+                                ui.color = c.to_string();
+                            }
+                            if let Some(c) = p.get("fillColor") {
+                                ui.fill_color = c.as_str().map(String::from);
+                            }
+                            if let Some(b) = p.get("strokeOn").and_then(Value::as_bool) {
+                                ui.stroke_on = b;
+                            }
+                        });
+                        run.settle();
+                    }
+                    "view" => {
+                        if let Some(b) = a["patch"].get("snap").and_then(Value::as_bool) {
+                            run.draw.snap.snap = b;
+                        }
+                    }
+                    "choice" => run.choices.set_choice(a["id"].as_str().unwrap(), a["value"].as_str()),
+                    "camera" => {
+                        let say = crate::app::draw::gestures::camera::add_camera(&mut run.store);
+                        run.says.extend(say.map(|s| s.text));
+                    }
+                    "undo" => {
+                        run.store.undo();
+                        run.settle();
+                    }
+                    "redo" => {
+                        run.store.redo();
+                        run.settle();
+                    }
+                    "cmd" => run.command(a["id"].as_str().unwrap()),
+                    other => panic!("{other}"),
+                }
+                let want = &sc["after"][i];
+                if !want["doc"].is_null() {
+                    close(&fl_format::packed::expanded_owned(run.store.doc()), &want["doc"], &format!("{at}: doc"));
+                }
+                if !want["pixels"].is_null() {
+                    let (got, w) = (run.pixels(), &want["pixels"]);
+                    let (gc, wc) = (got.as_array().unwrap(), w["cels"].as_array().unwrap());
+                    assert_eq!(gc.len(), wc.len(), "{at}: cels");
+                    for (k, (g, w)) in gc.iter().zip(wc).enumerate() {
+                        assert_eq!((&g["start"], &g["length"]), (&w["start"], &w["length"]), "{at}: cel {k} span");
+                        assert_eq!(g["block"].is_null(), w["block"].is_null(), "{at}: cel {k} has a drawing");
+                        if !w["block"].is_null() {
+                            let (gb, wb) = (&g["block"], &w["block"]);
+                            assert_eq!((&gb["x"], &gb["y"], &gb["width"], &gb["height"]), (&wb["x"], &wb["y"], &wb["width"], &wb["height"]), "{at}: cel {k} block box");
+                            if gb["pixels"] != wb["pixels"] {
+                                // The answers were recorded on Linux. Another system's maths library can round a sine a hair
+                                // differently and move a pixel or two on an edge, so there a sliver is let through.
+                                let (g, w) = (b64::decode(gb["pixels"].as_str().unwrap()).unwrap(), b64::decode(wb["pixels"].as_str().unwrap()).unwrap());
+                                let off = g.chunks(4).zip(w.chunks(4)).filter(|(a, b)| a != b).count();
+                                let total = (w.len() / 4).max(1);
+                                let allowed = if cfg!(target_os = "linux") { 0 } else { total / 100 };
+                                assert!(g.len() == w.len() && off <= allowed, "{at}: cel {k} pixels differ ({off} of {total})");
+                            }
+                        }
+                    }
+                    let sel = run.draw.px.selection();
+                    match (&sel, &w["selection"]) {
+                        (None, Value::Null) => {}
+                        (Some(m), ws) if !ws.is_null() => {
+                            // Exact on Linux, where it was recorded; a sliver elsewhere, as for the pixels above.
+                            let w = b64::decode(ws["bits"].as_str().unwrap()).unwrap();
+                            let off = m.bits.iter().zip(&w).filter(|(a, b)| a != b).count();
+                            let allowed = if cfg!(target_os = "linux") { 0 } else { w.len() / 100 };
+                            assert!(m.bits.len() == w.len() && off <= allowed, "{at}: pixel selection ({off} of {} differ)", w.len());
+                        }
+                        (g, ws) => panic!("{at}: pixel selection {:?} but wanted {ws}", g.as_ref().map(fl_pixel::mask::mask_count)),
+                    }
+                    assert_eq!(run.draw.px.is_floating(), w["floating"].as_bool().unwrap(), "{at}: lifted");
+                }
+                let (done, undone) = run.store.history_list();
+                let labels = |v: &[fl_doc::store::HistoryStep]| v.iter().map(|s| s.label.clone()).collect::<Vec<_>>();
+                assert_eq!(json!(labels(&done)), want["done"], "{at}: the steps done");
+                assert_eq!(json!(labels(&undone)), want["undone"], "{at}: the steps undone");
+                assert_eq!(run.store.can_undo(), want["canUndo"], "{at}");
+                assert_eq!(run.store.can_redo(), want["canRedo"], "{at}");
+                assert_eq!(json!(run.hints), want["hints"], "{at}: what the tool said");
+                assert_eq!(json!(run.says), want["says"], "{at}: what the commands said");
+                assert_eq!(json!(run.store.ui().selection), want["selection"], "{at}: selection");
+                assert_eq!(run.store.ui().frame, want["frame"].as_f64().unwrap(), "{at}: frame");
+                assert_eq!(run.draw.xf_dirty(), want["open"].as_bool().unwrap(), "{at}: something open");
+            }
+            set_uid_source(None);
+        }
+    }
+}

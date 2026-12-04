@@ -1,0 +1,99 @@
+{
+  "blends": {
+    "first_ms": 17.945991000000003,
+    "median_ms": 0.139119,
+    "notes": [
+      "scene build median 0.11 ms, render + wait median 17.06 ms"
+    ],
+    "p95_ms": 0.169118
+  },
+  "clipping": {
+    "first_ms": 1.2342799999999998,
+    "median_ms": 0.141909,
+    "notes": [
+      "scene build median 0.13 ms, render + wait median 0.98 ms"
+    ],
+    "p95_ms": 0.17138799999999998
+  },
+  "compose": {
+    "first_ms": 2.959385,
+    "median_ms": 0.13705900000000001,
+    "notes": [
+      "scene build median 0.11 ms, render + wait median 2.74 ms"
+    ],
+    "p95_ms": 0.159258
+  },
+  "fillrules": {
+    "first_ms": 0.278128,
+    "median_ms": 0.06311900000000001,
+    "notes": [
+      "scene build median 0.09 ms, render + wait median 0.09 ms"
+    ],
+    "p95_ms": 0.124499
+  },
+  "freehand": {
+    "first_ms": 2.40411,
+    "median_ms": 0.9385720000000001,
+    "notes": [
+      "scene build median 0.64 ms, render + wait median 1.15 ms"
+    ],
+    "p95_ms": 0.984462
+  },
+  "gradients": {
+    "first_ms": 6.661284,
+    "median_ms": 0.056159999999999995,
+    "notes": [
+      "scene build median 0.09 ms, render + wait median 6.32 ms"
+    ],
+    "p95_ms": 0.07773000000000001
+  },
+  "hairlines": {
+    "first_ms": 1.9198030000000001,
+    "median_ms": 0.06867000000000001,
+    "notes": [
+      "scene build median 0.09 ms, render + wait median 1.61 ms"
+    ],
+    "p95_ms": 0.088909
+  },
+  "images": {
+    "first_ms": 2.747537,
+    "median_ms": 0.04745,
+    "notes": [
+      "scene build median 1.18 ms, render + wait median 1.41 ms"
+    ],
+    "p95_ms": 0.07202
+  },
+  "info": "skia-safe 0.158, Graphite on Vulkan on NVIDIA GeForce RTX 4080 SUPER",
+  "layers": {
+    "first_ms": 4.591032,
+    "median_ms": 0.171019,
+    "notes": [
+      "scene build median 0.11 ms, render + wait median 4.35 ms"
+    ],
+    "p95_ms": 0.195549
+  },
+  "mesh": {
+    "first_ms": 1.8860540000000001,
+    "median_ms": 0.351147,
+    "notes": [
+      "scene build median 0.32 ms, render + wait median 1.29 ms"
+    ],
+    "p95_ms": 0.391836
+  },
+  "precision": {
+    "first_ms": 1.3345390000000001,
+    "median_ms": 0.12326899999999999,
+    "notes": [
+      "scene build median 0.11 ms, render + wait median 1.10 ms"
+    ],
+    "p95_ms": 0.15376800000000002
+  },
+  "seams": {
+    "first_ms": 15.034075,
+    "median_ms": 0.087829,
+    "notes": [
+      "scene build median 0.17 ms, render + wait median 13.25 ms"
+    ],
+    "p95_ms": 0.113749
+  }
+}

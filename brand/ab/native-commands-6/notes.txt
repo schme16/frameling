@@ -1,0 +1,19 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+save-version-window-dark.png: File > Save a version: a name box. Your file is not changed.
+versions-window-dark.png: File > Versions with nothing kept yet. Once there are some: the list down the left, a picture of the one picked with a slider through its frames, and Bring this back, Open as a copy, Name it and Delete.
+where-did-it-go-dark.png: View > Where did my drawing go? on a drawing whose layer is hidden: Quill says why, with a button that brings it back.
+tool-builder-dark.png: View > Change the tools: the shelf of put-away tools, the button size, group names, tools that do not work on this layer, the rail style, Put the tools back and Done, beside the tool rail.
+reference-place-dark.png: View > Move, size and turn the reference picture: the box with a handle at each corner and a knob above to turn it, and the bar with the exact numbers, Fit, Fill, Own size, Lock and Done.
+quill-house-room-dark.png: Quill's house, on the Room tab: how he is, how close you two are, a scratch, and a way to give him this drawing. His things and Presents are the other two tabs. Native does not walk him about the room or make crayon presents yet.
+pen-check-window-dark.png: Help > Check my pen with Quill: the nine steps ticked off as the pen shows them, the pad, Next and Skip this one, then Save the report.
+save-version-window-light.png: File > Save a version: a name box. Your file is not changed.
+versions-window-light.png: File > Versions with nothing kept yet. Once there are some: the list down the left, a picture of the one picked with a slider through its frames, and Bring this back, Open as a copy, Name it and Delete.
+where-did-it-go-light.png: View > Where did my drawing go? on a drawing whose layer is hidden: Quill says why, with a button that brings it back.
+tool-builder-light.png: View > Change the tools: the shelf of put-away tools, the button size, group names, tools that do not work on this layer, the rail style, Put the tools back and Done, beside the tool rail.
+reference-place-light.png: View > Move, size and turn the reference picture: the box with a handle at each corner and a knob above to turn it, and the bar with the exact numbers, Fit, Fill, Own size, Lock and Done.
+quill-house-room-light.png: Quill's house, on the Room tab: how he is, how close you two are, a scratch, and a way to give him this drawing. His things and Presents are the other two tabs. Native does not walk him about the room or make crayon presents yet.
+pen-check-window-light.png: Help > Check my pen with Quill: the nine steps ticked off as the pen shows them, the pad, Next and Skip this one, then Save the report.
+
+second-window-native.png and capture-view-native.png: native only (the Electron harness cannot picture a second window). The second window shows the page big on a dark ground; the capture view has no title bar and keeps the green for a key behind the page, the pointer hidden.
+audit-before.txt and audit-after.txt: every command nothing answers (322 before, 294 after).

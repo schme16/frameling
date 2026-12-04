@@ -3,6 +3,24 @@
 Two things the browser engine used to guess, and now doesn't: which colours the screen has, and whether the card or
 software draws. For a drawing app the first is the worse one, because the picture looks right while it is wrong.
 
+## Today: the native app
+
+Frameling now draws through wgpu (`native/crates/fl-render/src/gpu.rs`, with Vello) in an eframe window
+(`native/crates/fl-app/src/main.rs`), so there is no browser engine to guess colours or to pick the card. What exists today:
+
+- **Hardware or software drawing.** **Preferences > Performance** (`fl-app/src/app/prefs/perf_page.rs`) switches the card off and
+  on and says what it found (`fl-app/src/app/perf/report.rs`: the card, the way it talks to it, whether it is really the CPU in
+  disguise). Off means a software adapter when there is one. `FRAMELING_GPU=off` in the environment does the same for a run, and
+  an empty file called `gpu-off` in the settings folder keeps it off if Frameling will not open with hardware drawing on.
+- **Under xvfb.** Harnesses run on a virtual screen (`xvfb-run -a -s "-screen 0 1600x1000x24"`), where wgpu finds a software adapter;
+  `FRAMELING_NO_VSYNC=1` shows frames as soon as they are made, for measuring.
+- **Colour profile.** Whether the native app converts to the screen's profile is not written up yet (no native equivalent yet of
+  the measurements below).
+
+Everything below is the record of the Electron app (retired 4 Dec 2026): what was measured about Chromium's colour handling and
+its card and software modes. The names of its files, flags and harnesses (`src/main/gpuFlags.ts`, `scripts/e2e/colour.cjs` and
+the rest) are as of git `36ea6fc3`; none of them exist now.
+
 ## The colour profile is pinned to sRGB
 
 `src/main/gpuFlags.ts` sets `--force-color-profile=srgb` before the engine starts. Every harness in `scripts/` sets the

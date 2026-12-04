@@ -1,0 +1,26 @@
+[package]
+name = "fl-plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
+fl-geom = { path = "../fl-geom" }
+fl-pixel = { path = "../fl-pixel" }
+serde_json.workspace = true
+serde.workspace = true
+zip.workspace = true
+regex = "1"
+# The JavaScript engine: QuickJS, in a worker thread of its own.
+rquickjs = { version = "0.11", features = ["array-buffer"] }
+base64 = "0.22"
+png.workspace = true
+sha2 = "0.10"
+unicode-normalization = "0.1"
+# `fetch` for a plugin that was allowed the internet (`net.rs`).
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+flate2 = "1"

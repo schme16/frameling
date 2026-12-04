@@ -1,0 +1,1 @@
+Move, size and turn the picture started the placing bar and handles on the canvas for the reference picture (light theme).

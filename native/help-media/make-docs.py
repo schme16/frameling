@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Writes the example drawings (the 21 templates) as .frameling files, so the native help harness can open them.
+
+  native/help-media/make-docs.py <outDir>
+"""
+import base64, gzip, io, json, os, sys, zipfile
+from PIL import Image
+
+root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+out = sys.argv[1]
+os.makedirs(out, exist_ok=True)
+templates = json.load(gzip.open(os.path.join(root, "native/data/templates/templates.json.gz")))
+
+
+def write(name, doc, blobs):
+    with zipfile.ZipFile(os.path.join(out, name + ".frameling"), "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("manifest.json", json.dumps({"format": "frameling", "version": 5, "app": "help-media", "created": "2026-12-01T00:00:00.000Z", "name": doc.get("name", name)}))
+        z.writestr("doc.json", json.dumps(doc))
+        for path, data in blobs.items():
+            z.writestr(path, data)
+
+
+def lift(doc):
+    """Swaps each {"$bytes": ...} for a path inside the file."""
+    blobs = {}
+    for did, d in doc.get("drawings", {}).items():
+        p = d.get("pixels")
+        if isinstance(p, dict) and "$bytes" in p:
+            path = f"pixels/{did}.png"
+            raw = base64.b64decode(p["$bytes"])
+            w, h = d.get("width", 0), d.get("height", 0)
+            if w < 1 or h < 1 or len(raw) != w * h * 4:
+                print("odd pixel drawing", did, w, h, len(raw))
+                d["width"], d["height"] = max(w, 1), max(h, 1)
+                raw = bytes(d["width"] * d["height"] * 4)
+            img = Image.frombytes("RGBA", (d["width"], d["height"]), raw)
+            buf = io.BytesIO()
+            img.save(buf, "PNG")
+            blobs[path] = buf.getvalue()
+            d["pixels"] = path
+    return blobs
+
+
+for t in templates:
+    doc = json.loads(json.dumps(t["doc"]))
+    write(t["id"], doc, lift(doc))
+print(len(templates), "drawings in", out)
+
+
+# Sample files for the import topics: an SVG with named groups and a layered OpenRaster picture.
+open(os.path.join(out, "scene.svg"), "w").write("""<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">
+  <rect width="800" height="500" fill="#bfe3ff"/>
+  <g id="Hills"><path d="M0 380 Q200 250 400 340 T800 320 V500 H0Z" fill="#6cc070" stroke="#2f6b3a" stroke-width="4"/></g>
+  <g id="House"><rect x="300" y="250" width="200" height="140" fill="#ffb877" stroke="#7a4a1a" stroke-width="5"/><path d="M280 250 L400 150 L520 250Z" fill="#e85a6e" stroke="#7a2a3a" stroke-width="5"/><rect x="380" y="320" width="40" height="70" fill="#7a5ac8"/></g>
+  <g id="Sun"><circle cx="680" cy="90" r="50" fill="#ffd84a" stroke="#d9a400" stroke-width="5"/></g>
+  <g id="Tree"><rect x="120" y="290" width="24" height="90" fill="#8a5a2a"/><circle cx="132" cy="270" r="56" fill="#3f9f4a" stroke="#1f5f2a" stroke-width="4"/></g>
+</svg>""")
+from PIL import ImageDraw
+
+
+def _png(draw):
+    im = Image.new("RGBA", (400, 250), (0, 0, 0, 0))
+    draw(ImageDraw.Draw(im))
+    b = io.BytesIO()
+    im.save(b, "PNG")
+    return b.getvalue()
+
+
+_layers = [("Background", lambda d: d.rectangle([0, 0, 399, 249], fill=(190, 227, 255, 255))),
+           ("Ground", lambda d: d.rectangle([0, 190, 399, 249], fill=(108, 192, 112, 255))),
+           ("Hero", lambda d: (d.ellipse([160, 70, 240, 150], fill=(255, 184, 119, 255), outline=(0, 0, 0, 255), width=4), d.rectangle([180, 150, 220, 210], fill=(122, 90, 200, 255)))),
+           ("Shadow", lambda d: d.ellipse([150, 200, 250, 222], fill=(0, 0, 0, 90)))]
+_stack = '<?xml version="1.0"?><image version="0.0.1" w="400" h="250"><stack>' + "".join(f'<layer name="{n}" src="data/{n}.png" x="0" y="0" opacity="1" visibility="visible"/>' for n, _ in reversed(_layers)) + "</stack></image>"
+with zipfile.ZipFile(os.path.join(out, "layers.ora"), "w") as z:
+    z.writestr("mimetype", "image/openraster", compress_type=zipfile.ZIP_STORED)
+    z.writestr("stack.xml", _stack)
+    for n, f in _layers:
+        z.writestr(f"data/{n}.png", _png(f))
+    z.writestr("mergedimage.png", _png(lambda d: [f(d) for _, f in _layers]))
+
+
+# A voice-like sound for the sound topics: syllables of a rising and falling hum, so the waveform on the timeline has a shape.
+import math, struct, wave
+with wave.open(os.path.join(out, "voice.wav"), "wb") as w:
+    w.setnchannels(1)
+    w.setsampwidth(2)
+    w.setframerate(22050)
+    frames = bytearray()
+    for i in range(int(22050 * 1.2)):
+        t = i / 22050
+        syl = max(0.0, math.sin(math.pi * ((t * 3.4) % 1.0))) ** 0.7 * (0.5 + 0.5 * math.sin(t * 1.3))
+        f = 140 + 40 * math.sin(t * 5)
+        v = syl * (math.sin(2 * math.pi * f * t) + 0.5 * math.sin(2 * math.pi * 2 * f * t) + 0.25 * math.sin(2 * math.pi * 3 * f * t)) / 1.75
+        frames += struct.pack("<h", int(v * 22000))
+    w.writeframes(bytes(frames))

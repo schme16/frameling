@@ -1,0 +1,36 @@
+/* Made with Frameling. Use: <div class="kitchen-sink kitchen-sink-idle"></div> */
+.kitchen-sink {
+  display: inline-block;
+  background: url("kitchen-sink.png") no-repeat;
+  width: 64px;
+  height: 64px;
+  image-rendering: pixelated;
+}
+
+.kitchen-sink-frame-idle-0 { background-position: -2px -2px; }
+.kitchen-sink-frame-idle-1 { background-position: -68px -2px; }
+.kitchen-sink-frame-run-0 { background-position: -134px -2px; }
+.kitchen-sink-frame-run-1 { background-position: -2px -68px; }
+.kitchen-sink-frame-frame-4 { background-position: -68px -68px; }
+.kitchen-sink-frame-frame-5 { background-position: -134px -68px; }
+
+.kitchen-sink-idle {
+  background-position: -2px -2px;
+  animation: kitchen-sink-idle 0.1667s step-end infinite;
+}
+@keyframes kitchen-sink-idle {
+  0% { background-position: -2px -2px; }
+  50% { background-position: -68px -2px; }
+  100% { background-position: -68px -2px; }
+}
+
+.kitchen-sink-run {
+  background-position: -134px -2px;
+  animation: kitchen-sink-run 0.25s step-end 1 forwards;
+}
+@keyframes kitchen-sink-run {
+  0% { background-position: -134px -2px; }
+  33.333% { background-position: -2px -68px; }
+  66.667% { background-position: -134px -2px; }
+  100% { background-position: -134px -2px; }
+}

@@ -1,0 +1,1 @@
+Canvas flash, before (dark): the same steps as a clip, canvas only. The strokes flip on and off from the first Enter in the brush list onwards.

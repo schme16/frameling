@@ -1,9 +1,9 @@
 # The .frameling format
 
-The types are in `src/core/format.ts`. That file is the contract the canvas, tools, timeline, exports and files all
-build on, and it is meant to become the shared format package Interactives reads, so it has no DOM or Electron
-imports. Reading and writing the file is `src/io/file.ts` (pure bytes in and out, so it runs in Node tests and in
-`scripts/build-mascot.mjs` unchanged).
+The types are in `native/crates/fl-format/src/types/` (`doc.rs`, `layer.rs`, `drawing.rs`, `shape.rs`, `anim.rs`). They
+are the contract the canvas, tools, timeline, exports and files all build on, and `fl-format` is meant to be the shared
+format crate Interactives reads, so it has no window or GPU code. Reading the file is `fl-format/src/load.rs` (and
+`load/`), writing it is `fl-format/src/save.rs` (pure bytes in and out, so the tests and `fl-mascot` use them unchanged).
 
 Units: positions are document pixels, origin top left, the stage is `width` x `height`. Time is whole frames at
 `fps`, frame 0 first. Colours are CSS hex strings (`#rrggbb` or `#rrggbbaa`). Angles are degrees, positive clockwise
@@ -20,27 +20,27 @@ A `.frameling` file is a zip (fflate) with:
 | `pixels/<id>.png` | One PNG per pixel drawing. `doc.json` holds the entry name in `pixels` instead of the bytes. |
 | `audio/<id>.<ext>` | One entry per sound clip (stored, not compressed). `doc.json` holds the entry name in `data`. |
 | `pictures/<id>.<ext>` | One entry per reference picture a layer still shows (`jpg` or `png`, stored as it came). `doc.json` holds the entry name in `data`. Pictures no layer shows are not written. |
-| `preview.png` | A small picture of the first frame (the first that isn't empty), longest side 160 px or less, a few KB, with the drawing's background behind it (see-through where it has none). Stored, not compressed. Written on Save by `src/io/preview.ts` for lists of files (Open recent, the welcome sheet); read without reading the rest of the zip (`src/shared/zipTail.ts`, `src/main/preview.ts`). Optional: a file from an older Frameling has none, a build that doesn't know the entry skips it, and the document never reads it. |
+| `preview.png` | A small picture of the first frame (the first that isn't empty), longest side 160 px or less, a few KB, with the drawing's background behind it (see-through where it has none). Stored, not compressed. Written on Save (`preview_png` in `fl-app/src/app/files/saver.rs`) for lists of files (Open recent, the welcome sheet); read without reading the rest of the zip (`embedded_preview` in `fl-app/src/app/files/pictures.rs`). Optional: a file from an older Frameling has none, a build that doesn't know the entry skips it, and the document never reads it. |
 
 Tilemap drawings store `cells` as a plain number list in `doc.json`. Sounds on artboards that aren't open are packed
-the same way (`src/artboards/io.ts` `packArtboards`). `saveFile(doc, appVersion)` always saves `rootDoc(doc)`
-(`src/core/symbols.ts`), so a symbol open for editing is put back first and `Doc.editing` is never written.
+the same way (`pack_artboards` in `fl-format/src/save.rs`). `save_file` always saves `root_doc`
+(`fl-format/src/save.rs`), so a symbol open for editing is put back first and `Doc.editing` is never written.
 
-PNGs are cached per pixel array in a `WeakMap` (`pngCache` in `file.ts`). Edits replace pixel arrays rather than
+PNGs are kept per pixel block, by a weak link to it (`fl-format/src/reuse.rs`). Edits replace pixel blocks rather than
 changing them, so an unchanged drawing is never encoded twice, which matters for autosave.
 
 ## Version and compatibility rules
 
 - `FORMAT_VERSION` is 3. Every field added since the first commit is optional, so the version was not bumped until
-  clip repeat counts changed meaning (see the clips note below): `MIGRATIONS[1]` in `file.ts` turns a version 1 file's
+  clip repeat counts changed meaning (see the clips note below): the version 1 step of `migrate` in `fl-format/src/load.rs` turns a version 1 file's
   back and forth repeat counts into the new ones, so every older file still opens and plays as it did. Version 3 is
   trimmed pixel drawings (see `PixelDrawing`): `MIGRATIONS[2]` changes nothing, because a whole-grid drawing is still
   a valid drawing. The bump is there because an older build would take a trimmed drawing for the whole grid and
   misplace it, so it refuses the file instead.
 - A new field must be optional, and missing must mean "the old behaviour". Write it only when it isn't the default
   (the readers drop `onion: true`, `blend: 'normal'`, `s: 1` and so on), so files stay small and diffable.
-- If a change can't be made optional, bump `FORMAT_VERSION` and add a step to `MIGRATIONS` in `file.ts`:
-  `MIGRATIONS[n]` turns a version n document into version n + 1, and `migrate()` runs them in order. A missing step
+- If a change can't be made optional, bump `FORMAT_VERSION` and add a step to `migrate` in `fl-format/src/load.rs`:
+  each step turns a version n document into version n + 1, and `migrate` runs them in order. A missing step
   means "this file is too old" (`FileProblem`). The list has two steps today (1 to 2, clips; 2 to 3, nothing to change).
 - A file whose manifest version is higher than `FORMAT_VERSION` is refused with "made with a newer Frameling".
 - Older readers drop fields they don't know without a warning (the tween reader builds a new `Tween` from the fields it
@@ -54,8 +54,8 @@ changing them, so an unchanged drawing is never encoded twice, which matters for
 - Readers never trust the file. Anything odd is repaired or dropped with a plain-words warning, rather than failing
   the whole file. Only structural damage (below) refuses to open.
 
-`test/io/file.test.ts` covers the round trip, the zip layout, friendly errors, newer files, broken documents and
-repairs. Most feature folders also have a save and load test of their own fields.
+`fl-format/tests/goldens.rs` and the tests in `fl-format/src/save.rs` cover the round trip, the zip layout, friendly errors,
+newer files, broken documents and repairs. Most crates also have a save and load test of their own fields.
 
 ## How loading checks and repairs
 
@@ -98,7 +98,7 @@ Repaired quietly (defaults filled, values clamped):
 
 - Layer `name`, `visible`, `locked` default; `opacity` is clamped to 0..1; `depth` to -0.9..100; `pixelSize` rounded,
   at least 1; unknown `label` dropped.
-- Effects: unknown kinds dropped, values filled from the effect's defaults (`src/effects/io.ts`), keys deduplicated by
+- Effects: unknown kinds dropped, values filled from the effect's defaults (`read_effects` in `fl-format/src/load/shapes.rs`), keys deduplicated by
   frame and sorted. Layers naming a missing folder leave it; folders no layer is in or under are dropped. A folder's `parent` is kept
   only when that folder exists; loops and self-parents are cut, and a chain deeper than 8 is cut at the top.
 - Bones: a bone whose parent doesn't come before it becomes a root; duplicate ids are skipped; `length` at least 1;
@@ -108,21 +108,21 @@ Repaired quietly (defaults filled, values clamped):
   are kept only on shape tweens, at most 26.
 - Clip flow: transitions between clips that don't exist are dropped; triggers are cut to 60 characters; inputs, checks and fades are validated (see Clip flow below).
 - Clips: `direction` is kept only when it is one of the four known words (and not `'forward'`); `repeat` only when it
-  rounds to a whole number from 2 to 999 (`readClip` in `src/core/clipPlay.ts`, also used for artboards).
-- Gradients that don't parse are removed from the shape (`cleanGradients` in `src/core/gradient.ts`).
-- Text and particles are read field by field with clamps and defaults (`src/io/shapes-extra.ts`); particle defaults
+  rounds to a whole number from 2 to 999 (`read_clip` in `fl-format/src/load/read.rs`, also used for artboards).
+- Gradients that don't parse are removed from the shape (`clean_gradients` in `fl-format/src/load/shapes.rs`).
+- Text and particles are read field by field with clamps and defaults (`read_text_shape` and `read_particles_shape` in `fl-format/src/load/shapes.rs`); particle defaults
   come from the shape's `preset`.
 - Palette colours must be hex (`#rrggbb`, or `#rrggbbaa` for a see-through one), at most 256; ramps must point inside the palette. A six digit colour is fully solid and is always written back as six digits. On a layer with `paletteLock`, painting and Reduce to palette give each pixel its palette colour's own opacity (solid unless the entry has an `aa`); colour matching looks at the `rrggbb` part only. `dpi` outside 1..10000 is dropped.
   `inOut` is clamped to the length and put in order; `perspective` keeps at most two points. `exports` keeps only plain
   settings (no format means the entry is dropped), ways without a name or with a repeated id are dropped, and at most 12
-  ways are kept (`readExports` in `src/export/saved.ts`).
+  ways are kept (`read_exports` in `fl-format/src/load/read.rs`).
 
 Stroke, fill and path shapes are otherwise passed through as stored.
 
 ## Data the reader does not know
 
 Nothing a file holds is dropped because the app that opens it lacks the feature (a built-in feature turned off, a plugin,
-a newer minor version). `src/io/ext.ts`:
+a newer minor version). `read_ext` and `keep_unknown_shape` in `fl-format/src/load/read.rs`:
 
 - `ext` (`Record<featureId, plain JSON>`) is allowed on the document, every layer, every drawing and every shape.
   It is copied on load and written back unchanged on save. Each feature's entry is checked: keys named `__proto__`,
@@ -146,13 +146,13 @@ feature brought it rather than a date that means much. Fields without a note wer
 |---|---|---|
 | `format` | `'frameling'` | |
 | `version` | number | `FORMAT_VERSION` |
-| `lineage` | `true` | Optional. Set by `newDoc` and kept on saving: every shape carries lineage (`origin`) from the start, so keys with no shared lineage are unrelated. Missing in older files until they are opened: reading one upgrades it once (`src/core/upgradeLineage.ts`, part of loading, no undo step), so in memory and from the next save it has the flag. Read as `true` or dropped (then upgraded like an old file). |
+| `lineage` | `true` | Optional. Set when a document is made (`fl-doc/src/new_doc.rs`) and kept on saving: every shape carries lineage (`origin`) from the start, so keys with no shared lineage are unrelated. Missing in older files until they are opened: reading one upgrades it once (`upgrade_lineage` in `fl-format/src/load/build.rs`, part of loading, no undo step), so in memory and from the next save it has the flag. Read as `true` or dropped (then upgraded like an old file). |
 | `id`, `name` | string | `id` is stable across saves (used for the .flplay link and versions). |
 | `width`, `height` | number | Stage size. |
 | `fps` | number | |
 | `dpi?` | number | Missing = 96. For sizes in mm, cm, in, pt. Added with onboarding (`977be97`). |
 | `length` | number | Frames, at least 1. |
-| `animated?` | boolean | Optional. True = an animation (timeline, frame rate and animation tools shown). False = a still picture: those are tucked away, and any frames stay in the file. Missing = what every older file meant: animated when `length` is above 1. Turning it off never deletes frames. See `src/core/animation.ts`. |
+| `animated?` | boolean | Optional. True = an animation (timeline, frame rate and animation tools shown). False = a still picture: those are tucked away, and any frames stay in the file. Missing = what every older file meant: animated when `length` is above 1. Turning it off never deletes frames. See `fl-doc/src/animation.rs`. |
 | `background` | Color or null | null = see-through. |
 | `layers` | `Layer[]` | Bottom first. |
 | `drawings` | `Record<Id, Drawing>` | Cels point here; several cels can share one drawing. |
@@ -168,15 +168,15 @@ feature brought it rather than a date that means much. Fields without a note wer
 | `audio?` | `AudioClip[]` | (`0b554d4`) |
 | `pictures?` | `ReferencePicture[]` | The pictures reference layers show: `{id, name, data, mime, width, height}`. Bytes in `pictures/<id>.<ext>`; `width` and `height` are as the picture shows (a phone photo's turn already applied). Shared by every layer and shot that names the id. |
 | `guides?` | `Guide[]` | Ruler guides, never exported (`b5f0737`). |
-| `notes?` | `CanvasNote[]` | Notes left on the canvas: `{ id, x, y, text, pin?, frame?, layer?, board?, by?, at?, done?, replies? }`. `pin` is `'page'` (the default), `'frame'` (with `frame`) or `'layer'` (with `layer`). Read by `readNotes` (src/notes/model.ts), which drops what is malformed. Never exported: every way out passes the document through `withoutNotes`. An older Frameling ignores the field. |
-| `marks?` | `CanvasMark[]` | Marks drawn over the picture (arrow, circle, sketch, words): `{ id, kind, pts, color?, w?, text?, pin?, frame?, layer?, board? }`. `kind` is `'arrow'`, `'circle'`, `'scribble'` or `'text'`; `pts` is a flat list of stage pixels (an arrow is tail then tip, a circle two opposite corners of its box, a scribble the stroke's points, a text mark its top left). `color` (default red) and `w` (line thickness in screen pixels, default 3) are written only when they differ. `pin` works as it does for notes. Read by `readMarks` (src/notes/marks.ts), which drops what is malformed. Never exported: every way out passes the document through `withoutNotes`, which takes marks out with the notes, and `test/notes/marks-never-exported.test.ts` proves it for every format. An older Frameling ignores the field. |
-| `selections?` | `SavedSelection[]` | Selections saved under a name: `{ id, name, kind: 'pixels', width, height, cover }` or `{ id, name, kind: 'shapes', layerId, ids }`. `cover` is a pixel selection's cover over the art grid (0 to 255 each, so a feathered edge comes back feathered) as runs, base64: for each run one value byte then its length in 7 bit pieces, the top bit of a piece meaning another follows (`encodeCover`, `decodeCover` in src/select/saved.ts). Read by `readSavedSelections`, which drops what is malformed, a repeated id and any pixel one whose runs do not add up to `width` x `height`; at most 60 are kept. Never exported, and a reviewer is not sent them. An older Frameling ignores the field. |
+| `notes?` | `CanvasNote[]` | Notes left on the canvas: `{ id, x, y, text, pin?, frame?, layer?, board?, by?, at?, done?, replies? }`. `pin` is `'page'` (the default), `'frame'` (with `frame`) or `'layer'` (with `layer`). Read by `read_notes` (`fl-format/src/load/read.rs`), which drops what is malformed. Never exported: every way out passes the document through `without_notes` (`fl-doc/src/pose.rs`). An older Frameling ignores the field. |
+| `marks?` | `CanvasMark[]` | Marks drawn over the picture (arrow, circle, sketch, words): `{ id, kind, pts, color?, w?, text?, pin?, frame?, layer?, board? }`. `kind` is `'arrow'`, `'circle'`, `'scribble'` or `'text'`; `pts` is a flat list of stage pixels (an arrow is tail then tip, a circle two opposite corners of its box, a scribble the stroke's points, a text mark its top left). `color` (default red) and `w` (line thickness in screen pixels, default 3) are written only when they differ. `pin` works as it does for notes. Read by `read_marks` (`fl-format/src/load/read.rs`), which drops what is malformed. Never exported: every way out passes the document through `without_notes`, which takes marks out with the notes (no test of its own for every format yet). An older Frameling ignores the field. |
+| `selections?` | `SavedSelection[]` | Selections saved under a name: `{ id, name, kind: 'pixels', width, height, cover }` or `{ id, name, kind: 'shapes', layerId, ids }`. `cover` is a pixel selection's cover over the art grid (0 to 255 each, so a feathered edge comes back feathered) as runs, base64: for each run one value byte then its length in 7 bit pieces, the top bit of a piece meaning another follows (`encode_cover`, `decode_cover` in `fl-pixel/src/saved.rs`). Read by `read_saved_selections` (`fl-format/src/load/read.rs`), which drops what is malformed, a repeated id and any pixel one whose runs do not add up to `width` x `height`; at most 60 are kept. Never exported, and a reviewer is not sent them. An older Frameling ignores the field. |
 | `inOut?` | `{start, end}` | Play range, inclusive (`9edd74d`). |
 | `perspective?` | `{points: {x, y}[]}` | One or two vanishing points, never exported (`4dfae46`). |
 | `exports?` | `{last?: {settings, way?}, ways?: {id, name, settings}[]}` | How the drawing was last exported (what Export again repeats) and up to 12 named ways ("the sprite sheet"). Settings are the Export window's choices as plain data. Missing = never exported; old files have none. |
 | `artboards?` | `Artboard[]` | (`d7cd660`) |
 | `activeArtboard?` | Id | Missing = the first (`d7cd660`). |
-| `sprite?` | `{way}` | How a pixel sprite is built: `picture`, `animation`, `boards` (artboards are the frames) or `sheet` (artboards are separate sprites). Missing = worked out from the document (`inferWay` in `src/pixel/way.ts`), so old files open unchanged. Never added to a file that does not say it. |
+| `sprite?` | `{way}` | How a pixel sprite is built: `picture`, `animation`, `boards` (artboards are the frames) or `sheet` (artboards are separate sprites). Missing = worked out from the document (`infer_way` in `fl-doc/src/boards/way.rs`), so old files open unchanged. Never added to a file that does not say it. |
 
 ### Artboards
 
@@ -227,7 +227,7 @@ Rect               = { x, y, w, h, pixels: "pixels/diff_<id>.png" }
   on purpose: an override is "that layer, there".
 - **Saving.** If the open artboard is a variation, the file is written as if its original were open and
   `variationOpen` names the variation, so it opens on it again. Reading does the reverse and resolves every
-  variation (`resolveAfterLoad` in `src/artboards/variationsIo.ts`).
+  variation (`resolve_after_load` in `fl-format/src/load/variations.rs`).
 
 See "Variations" in `docs/artboards.md` for how they are kept in step while editing.
 
@@ -254,7 +254,7 @@ See "Variations" in `docs/artboards.md` for how they are kept in step while edit
 | `folder?` | Key of `doc.folders` (`ebd1163`). |
 | `depth?` | Parallax distance from the camera, missing = 0, kept above -0.9 (`f587827`). |
 | `label?` | Timeline colour, one of `LAYER_LABELS` (`f2492a4`). |
-| `pair?` | Id of the other half of a pair: a vector layer and a pixel layer made by drawing, shown as one row in the Layers panel, whose cels keep the same starts, lengths and offsets (`core/pairs.ts`, kept by the settler in `timeline/pairs.ts`). Both halves name each other. On reading, a link the other layer does not return, or one that joins two layers of one kind, is dropped, so a file without the field, or with a stale one, opens as plain layers. No format version change. |
+| `pair?` | Id of the other half of a pair: a vector layer and a pixel layer made by drawing, shown as one row in the Layers panel, whose cels keep the same starts, lengths and offsets (`fl-doc/src/settle/pairs.rs`, kept by the settler in `fl-doc/src/settle/`). Both halves name each other. On reading, a link the other layer does not return, or one that joins two layers of one kind, is dropped, so a file without the field, or with a stale one, opens as plain layers. No format version change. |
 
 Per kind:
 
@@ -286,23 +286,23 @@ in-betweens to the next key on the layer when it starts right where this one end
 means the hold reaches the next key and gives way when someone draws on a later frame of it. `offset` is `{x, y}` in
 document pixels (right and down positive): where the key's drawing sits, so a breathe or a head bob moves a part
 without a new drawing per position. Missing means not moved; a zero move is never written; numbers are rounded to a
-thousandth and held within 16384, and anything that isn't a pair of numbers is dropped on open (`cleanOffset` in
-`core/offset.ts`). On a pixel layer the editor keeps it to whole art pixels. In-betweens run from this key's offset to
+thousandth and held within 16384, and anything that isn't a pair of numbers is dropped on open (`clean_offset` in
+`fl-format/src/load/read.rs`). On a pixel layer the editor keeps it to whole art pixels. In-betweens run from this key's offset to
 the next key's while the key has a tween (a missing one counts as 0). Only vector layers without bones and pixel
-layers use it (not cameras, bones layers or tilemaps). Every renderer and export shows it through `poseAt`, which wraps
-the drawing in the same posed group a bone-attached layer uses; `celOffsetAt` (`core/symbols.ts`) is the one place that
+layers use it (not cameras, bones layers or tilemaps). Every renderer and export shows it through `pose_at` (`fl-doc/src/pose.rs`), which wraps
+the drawing in the same posed group a bone-attached layer uses; `cel_offset_at` (`fl-doc/src/pose.rs`) is the one place that
 works the offset out. A folder has no offset of its own: moving a folder (Frameling's "Move the whole folder together")
 sets the offset of every layer under it on that frame, so the group moves as one.
 
 **Version.** A file that uses an offset anywhere (stage, symbols, artboards, what a variation changes) is saved as
 version 4 (`OFFSET_FORMAT_VERSION`); a file that doesn't stays version 3, so nothing changes for anyone not using it.
 (A file with any points in it is saved as version 5 for packed points, see below, which covers almost every drawing.)
-`versionFor` in `core/offset.ts` decides. An older Frameling refuses a version 4 file with the "made with a newer
+`version_for` in `fl-doc/src/offset.rs` decides. An older Frameling refuses a version 4 file with the "made with a newer
 Frameling" message. That is on purpose: opening it anyway would drop the offsets without a word, draw every moved part
 in the wrong place, and take the moves out of the file for good on the next save. `NEWEST_FORMAT_VERSION` is the
-newest this build opens. `test/offset/offset.test.ts` covers the round trip, the repair of odd values and the version.
+newest this build opens. `fl-doc/tests/offset.rs` covers the round trip, the repair of odd values and the version.
 
-drawing ("eyes sad"): optional, tidied by `cleanCelName` (`src/core/celName.ts`: spaces folded, 60 characters at most)
+drawing ("eyes sad"): optional, tidied by `clean_cel_name` (`fl-format/src/load/read.rs`: spaces folded, 60 characters at most)
 and written only when there is one, so a file with no names is the file it always was. The format version stays 3: an
 older Frameling builds each cel from the fields it knows and drops `name` without a warning, so the file opens and plays
 the same there, just without the names. Copying or pasting keys does not carry a name; duplicating a layer does.
@@ -321,7 +321,7 @@ the same there, just without the names. Copying or pasting keys does not carry a
   whole grid at (0, 0), which is still valid. A PNG in the file holds the block, and `doc.json` has `x` and `y` beside
   it (left out when 0). A blank drawing has `width: 0, height: 0, pixels: ""` and no PNG entry. Edits replace the
   array, never mutate it. Code that wants the whole grid (fills, selections, filters) calls `gridPixels(d, gridW,
-  gridH)` and writes a grid-sized result with `setGridPixels` (`src/core/pixelBounds.ts`), which trims it. The block is
+  gridH)` and writes a grid-sized result with `drawing_from_grid` (`fl-doc/src/tl/pixels.rs`), which trims it. The block is
   trimmed after every edit, when a file is opened (older files too) and when one is saved; tile frames are never
   trimmed. Variation changes (`DiffRect`) stay in grid coordinates and are worked out over both drawings' blocks.
 - `TilemapDrawing` (`cd7bd81`): `{id, kind: 'tilemap', columns, rows, cells: Uint32Array}`. Row by row; 0 is empty,
@@ -348,28 +348,35 @@ when comparing two drawings for "same look" (as `id` is ignored).
   BrushSettings` (`size, thinning, smoothing, streamline, taperStart, taperEnd, capStart, capEnd`, and `tip?`), `color`,
   `opacity`. Kept as input points so it re-renders losslessly. **Brush tips** (`brush.tip`, all optional, missing = a plain
   line, so older files read unchanged): `kind` is `'chalk' | 'charcoal' | 'watercolour' | 'stamp'`, and the rest depend on it:
-  `amount` and `grain` (chalk and charcoal: how much grain, 0 to 1, and how coarse, 0.5 to 3; on a dry medium `streak` 0 to 1 overrides how much the stick's bumps streak along the line; watercolour: `amount` is the edge
+  `amount` and `grain` (chalk and charcoal: how much grain, 0 to 1, and how coarse, 0.5 to 3; on a dry medium `streak` 0 to 1 overrides how much the stick's bumps streak along the line, and `paper` (`smooth`, `fine`, `medium`, `laid` or `rough`, optional) is a paper this brush keeps for itself: the line then carries that paper in its Paper tooth effect, and without it the sheet's paper as it is when the line is drawn; read only on a tip with a `dry` medium; watercolour: `amount` is the edge
   strength), and for a stamp `shape` (`dot | leaf | star | diamond | dash | heart | paw | custom`), `spacing` (a share of the
   brush size), `jitter`, `angle` (`follow | upright | random`), `scatter`, `custom` (a made-from-a-selection stamp as closed
   outlines, flat `[x, y, ...]` lists centred on 0 and 1 unit across, at most 90 points in all) and `seed` (set when the line is
-  drawn, so the random parts stay put). Four more kinds are the brushes you build yourself (`src/geometry/tipRibbon.ts`), each
+  drawn, so the random parts stay put). Four more kinds are the brushes you build yourself (`fl-geom/src/tip_ribbon.rs`), each
   field optional: `'nib'` (`roundness` 0.05 to 1, `nibAngle` -90 to 90 degrees, `angle` `upright` = fixed on the page or
   `follow` = measured from the line), `'bristle'` (`count` 3 to 60, `stiffness` 0 to 1, `amount` = dry gaps, `body` -1 to 1 = how fat each bristle is next to its gap (below 0 clear tines, above 0 closing into solid paint), `tone` 0 to 1 = how far bristles run lighter and darker than the colour in broad streaks, `seed`), `'along'`
   (`custom` is the drawing, up to 240 points, 4 digits, and `fit` `stretch | repeat`) and `'edged'` (`custom` is the sides,
   `pieces: { start?, end?, inner?, outer? }` the other drawings). A stamp also takes `turn` (0 to 1, random spin), `fixedSize`
   (true ignores pen pressure) and `gapVary` (0 to 1). `along` and `edged` with no usable drawing read back as a plain line.
-  Any tip can also carry `matte` (0 to 1, missing or 0 = none): the line is stored with a Colour adjust (paler, chalkier) and a faint Film grain in its `effects`, both editable in the Effects panel, and its colour stays solid so it covers what is underneath. Gouache is a solid bristle tip with `matte: 1`. A tipped line that carries any effect is kept whole by `withTips` (src/core/tips.ts) so the effect runs on all of it.
-  A tip is read by `readTip` (`src/geometry/tip.ts`), on open and when a saved brush is
+  Any tip can also carry `matte` (0 to 1, missing or 0 = none): the line is stored with a Colour adjust (paler, chalkier) and a faint Film grain in its `effects`, both editable in the Effects panel, and its colour stays solid so it covers what is underneath. Gouache is a solid bristle tip with `matte: 1`. A tipped line that carries any effect is kept whole by `with_tips` (`fl-geom/src/tips.rs`) so the effect runs on all of it.
+  A tip is read by `read_tip` (`fl-geom/src/tip.rs`), on open and when a saved brush is
   read: anything that is not a tip makes the line plain, numbers are held to their range. The line keeps its points; the
-  fills and lines a tip draws are worked out by `src/geometry/tipShapes.ts` when drawing and exporting (`poseAt` swaps them
-  in, see `src/core/tips.ts`), never stored. A saved brush (`src/brushes`) and a shared brush file hold the same `tip`.
-  A pixel brush made from a selection is not in the document: it is the `pixelStamp` tool setting (`src/brushes/stamps.ts`).
-  Saved and shared brushes (`src/brushes/model.ts`, file `*.frameling-brushes.json`, still version 1) have a `tool`: `'brush'` (the
-  default, so every old file reads as before) or `'pixel'`, which holds `pixel` instead of `brush`: a `PixelSpec` (`src/dab/spec.ts`) that is
+  fills and lines a tip draws are worked out by `fl-geom/src/tip_shapes.rs` when drawing and exporting (`pose_at` swaps them
+  in, see `fl-doc/src/pose.rs`), never stored. A saved brush (`fl-doc/src/brush_library.rs`) and a shared brush file hold the same `tip`.
+  A pixel brush made from a selection is not in the document: it is the picture tip of the shared pixel brush (`pixel_stamp_from` in `fl-pixel/src/stamp_from.rs`). The old tool setting `pixelStamp` was only read once, to move an older Brush's picture there (no native equivalent yet).
+  Saved and shared brushes (`fl-doc/src/brush_library.rs`, file `*.frameling-brushes.json`, still version 1) have a `tool`: `'brush'` (the
+  default, so every old file reads as before) or `'pixel'`, which holds `pixel` instead of `brush`: a pixel brush spec (`fl-dab/src/spec.rs`) that is
   one of `{ kind: 'dab', dab }` (the Pixel brush: `tip`, `picture`, `size`, `hardness`, `angle`, `roundness`, `follow`, `spacing`,
   `scatter`, `sizeJitter`, `angleJitter`, `flow`, `opacity`, `aliased`, and since the second slice `dynamics` (a list of `{ from, to, amount, invert }` routes), `fadeLength`, `grain`, `dual` and `wet`; a `picture` (`PixelStamp`) has an optional `soft: true` (each cell's see-through is the amount of paint, in the colour picked; an older Frameling reads it as a plain picture), set by brushes brought in from GIMP and Photoshop files, see `docs/brush-import.md`; every field optional on read, with a default and a range, and a file from before the second slice reads as a plain brush; see `docs/pixel-brush.md`),
   `{ kind: 'soft', tool, size, hardness, flow }` or `{ kind: 'dry', medium, paper, size, hardness, press }`. An older Frameling
   skips a `'pixel'` brush as unreadable and keeps the rest. The brush in use is the `frameling.pixelBrush.v1` setting.
+  Both kinds may carry an optional `pair`: the other half of the brush, when it was made on both sides. A `'brush'` preset's `pair` is a
+  `PixelSpec`, a `'pixel'` preset's is a vector brush (the same fields as `brush`). Left out, the other half is worked out from this one
+  when a layer of that kind needs it (`to_pixel` and `to_vector`, `fl-app/src/app/brushes/translate.rs`) and the preset is never changed for it, so
+  swapping to the other kind of layer and back loses nothing. A pair that is rubbish or of the wrong kind is dropped on read. The
+  `frameling-brushes` file stays version 1: an older Frameling ignores `pair`, and if it rewrites the file the pair is dropped and
+  rebuilt by translation. Saved brushes live under `frameling.brushPresets` in the same shape. The brush list is one list for both kinds
+  of layer; a vector starter and a pixel starter that draw the same thing are one brush with two halves (no native equivalent yet for the merged pairs and the old pixel ids that still open them).
 - `FillShape` (`type: 'fill'`): `paths: SubPath[]` (even-odd), `color`, `opacity`, `gradient?` (`e352d32`; `color`
   stays as its first stop).
 - `PathShape` (`type: 'path'`): `paths`, `fill: Color | null`, `stroke: {color, width, join, cap} | null`, `opacity`,
@@ -378,25 +385,25 @@ when comparing two drawings for "same look" (as `id` is ignored).
   `dash?: number[]` and `dashOffset?` (dashes and gaps, in **line widths**, so they scale with the line; a dash of about
   0 with round caps is a dot), `arrowStart?` / `arrowEnd?` (`'triangle' | 'open' | 'dot' | 'bar'`, on every open subpath),
   `arrowSize?` (line widths, default 4) and `widths?: {at, w}[]` (width along the line, `at` 0 to 1, `w` times `width`).
-  `src/geometry/lineStyle.ts` turns these into plain shapes for the writers; see `test/export/line-style.test.ts` for
+  `fl-geom/src/line_style.rs` turns these into plain shapes for the writers; see `fl-geom/tests/line_style.rs` for
   what each format does with them. It can also carry `trim?: {start, end, offset, order?}` (a line that draws itself:
   percents of the line's length; the part between `start` and `end` shows, `offset` slides it, `order` is `'inOrder'`
   to treat several outlines as one long line, missing = each the same; whole line = missing). A `StrokeShape` takes the
   same `trim?` on the shape. Cleaned on open by `cleanTrim`. Between two drawing keys joined by a classic tween the trims
-  of the same shape (found by `origin`) blend at the eased progress (`src/core/trimTween.ts`); the timeline shows it as
-  the "Draw on" row (`trim`). See `test/trim/`.
+  of the same shape (found by `origin`) blend at the eased progress (`fl-doc/src/trim_tween.rs`); the timeline shows it as
+  the "Draw on" row (`trim`). See `fl-geom/tests/trim.rs`.
 - Stroke, fill, path, symbol and text shapes take an optional `repeat?: Repeat`: `{kind: 'grid', cols, rows, dx, dy}`
   (rows and columns, steps in document pixels, either sign), `{kind: 'ring', count, cx, cy, sweep?, turn?}` (round a
   centre; `sweep` degrees, missing = 360, a full ring; `turn: false` keeps each copy upright, missing = turned to
   follow the ring) or `{kind: 'mirror', x, y, angle?, point?}` (across the line through the point at `angle` degrees,
-  missing = 90, up and down; `point: true` reflects through the point). The copies are never stored: `src/core/repeats.ts`
+  missing = 90, up and down; `point: true` reflects through the point). The copies are never stored: `fl-doc/src/repeats.rs`
   makes them when the drawing is posed (like tipped lines, so the canvas and every writer that reads `poseAt` see them),
   after the shape, with ids `<id>~r<n>`. At most 400 shapes in all. A copy can't be clicked and isn't a snap target.
   The centre and the line are in document pixels and stay put when the shape moves, so moving the shape changes the
-  ring's radius or the copy's distance from the line. Cleaned on open by `cleanRepeat` (`src/geometry/repeat.ts`), which
-  drops one that makes no sense. An older file has none. See `test/repeat/`.
+  ring's radius or the copy's distance from the line. Cleaned on open by `clean_repeat` (`fl-geom/src/repeat.rs`), which
+  drops one that makes no sense. An older file has none. See `fl-geom/tests/repeat.rs`.
 - `SubPath` is `{points: PathPoint[], closed}`; `PathPoint` is `{x, y, c1?, c2?}` (cubic controls arriving at it).
-- **Points in the file are flat numbers** (`src/io/packPoints.ts`). In memory a point is an object, as above. In a saved
+- **Points in the file are flat numbers** (`fl-format/src/packed.rs`). In memory a point is an object, as above. In a saved
   file every point list is written as a list of numbers instead: a stroke is `x, y, p, x, y, p, ...`, and a curve point
   starts with which controls it has (0 none, 1 just `c1`, 2 just `c2`, 3 both), then its own `x, y`, then those
   controls. `{"x":1,"y":2,"p":0.5}` is seven things for a parser to make (an object, three key strings, three numbers);
@@ -407,19 +414,19 @@ when comparing two drawings for "same look" (as `id` is ignored).
   (`onPath.curve`); the shapes a variation adds in its overrides, and the undo steps in `history/`, stay objects. The
   reader takes both shapes (a point list whose first item is a number is packed), so every file ever saved still opens,
   and a shape of a kind this build doesn't know is kept and written back exactly as it came. A damaged packed list
-  loses its tail rather than the whole shape. See `test/io/packed-points.test.ts`.
+  loses its tail rather than the whole shape. See `fl-format/tests/packed_files.rs` and `packed_lint.rs`.
 - `Gradient` is `{kind: 'linear' | 'radial' | 'angular' | 'diamond', stops: {at, color}[], from, to}` in document pixels, so it moves with
   the shape. Linear runs `from` to `to`; radial is a circle round `from` out to `to`; angular (conic) sweeps once round `from`,
   clockwise on screen, starting in the direction of `to` (stops 0 and 1 meet there), so how far `to` is only places the handle.
-  `angular` is new: `readGradient` (src/core/gradient.ts) accepts it, and an older Frameling that meets one drops it and shows
+  `angular` is new: `read_gradient` (`fl-format/src/load/shapes.rs`) accepts it, and an older Frameling that meets one drops it and shows
   the shape's plain colour. Writers with no conic gradient: SVG and PDF (and so Illustrator) cut it into 90 wedges of plain colour;
-  Lottie keeps the shape's plain colour (see `ANGULAR_NOTE` and the `gradientAngular` row in src/export/carries.ts).
+  Lottie keeps the shape's plain colour (see `ANGULAR_NOTE` and the `gradientAngular` row in `fl-export/src/carries.rs`).
   `diamond` steps out from `from` in a square turned on its corner: `to` is the corner on the way out (stop 1 sits there, and the
   last colour carries on past it), so turning `to` round `from` turns the diamond. It is a straight gradient in each of four
   mirrored quarters (`diamondQuarters`), and a point is `(|along| + |across|) / distance` of the way out (`diamondAt`). Also new,
   and dropped by an older Frameling the same way. Canvas formats draw the four quarters exactly; SVG makes a pattern of four
   pieces with a straight gradient each; PDF cuts the shape along the two axes and shades each piece (so Illustrator gets four
-  gradient fills); Lottie keeps the shape's plain colour (see `DIAMOND_NOTE` and the `gradientDiamond` row in src/export/carries.ts).
+  gradient fills); Lottie keeps the shape's plain colour (see `DIAMOND_NOTE` and the `gradientDiamond` row in `fl-export/src/carries.rs`).
 - `InstanceShape` (`type: 'instance'`, `828d4a8`): `symbolId`, `transform: Transform2D`, `opacity`, `tint?: {color,
   amount}`, `play: 'loop' | 'once' | 'single'`, `firstFrame`. `Transform2D` is `{x, y, scaleX, scaleY, rotation,
   skew}`, applied translate, rotate, skew, scale around the symbol's origin.
@@ -430,7 +437,7 @@ when comparing two drawings for "same look" (as `id` is ignored).
   `onPath?: TextOnPath` runs the words along a curve (text on a path): `{curve: SubPath, source?, side?, flip?, start?,
   offset?}`. `curve` is the line in the text's own space (before its transform), kept inside the text so it draws,
   hits, exports and saves with no lookup; `source` is the id of the line or shape in the same drawing it follows (a
-  change to that shape works `curve` out again in the same undo step, `src/text/onPathSettle.ts`; with no source, or one
+  change to that shape works `curve` out again in the same undo step, `fl-doc/src/settle/path_text.rs`; with no source, or one
   that is gone, the words keep the curve they have). `side` is `'outside'` (missing: clockwise round a closed curve, on
   top of an open line) or `'inside'` (anticlockwise with the tops in, or under an open line); `flip` turns the words
   the other way round; `start` is where the line of words begins as a fraction of the curve's length (missing 0; with
@@ -452,10 +459,10 @@ when comparing two drawings for "same look" (as `id` is ignored).
 - `Tween`: `{kind?: 'classic' | 'shape', ease, slice?, spin?, path?, hints?}`. Missing kind = classic (instances move
   between the two keys' transforms, opacity and tint). `'shape'` morphs one key's drawing into the next. `slice`
   (`[from, to]` within 0..1, optional) is the part of the easing curve the span plays; it is set when a span is cut in
-  two by a property key so both halves together move exactly as the one span did (`tweenEase` in `src/core/ease.ts`).
-  Drawing on an in-between with "make a new key" (`src/tools/edit.ts`) cuts a tween the same way.
-  The timeline shows no diamond for a cut key on a row where nothing was set (`passesThrough` in
-  `src/timeline/tracks.ts`): the two halves are classic tweens with the same easing and slices that meet, and the
+  two by a property key so both halves together move exactly as the one span did (`tween_ease` in `fl-doc/src/ease.rs`).
+  Drawing on an in-between with "make a new key" (`fl-doc/src/tween_cut.rs`, `fl-app/src/app/draw/edit.rs`) cuts a tween the same way.
+  The timeline shows no diamond for a cut key on a row where nothing was set (`passes_through` in
+  `fl-app/src/app/timeline/tracks.rs`): the two halves are classic tweens with the same easing and slices that meet, and the
   row's value there equals the key before plus the key after blended by the uncut curve at that point, to 1e-6. A row
   whose value differs there keeps its diamond. This is display only; the document keeps the cut key.
 - `Easing`: `linear, easeIn, easeOut, easeInOut, backIn, backOut, elasticOut, bounceOut` (the names Interactives uses),
@@ -476,14 +483,14 @@ when comparing two drawings for "same look" (as `id` is ignored).
 
   The last five (film grain, wave, colour fringe, dark corners, motion blur) were added later: an older build opens a file
   that has them without those effects (unknown kinds are dropped on read), and a file from before them has none. Their
-  settings are all optional on read and take their defaults (`src/effects/model.ts`, `EFFECTS`). Grain's moving pattern is
+  settings are all optional on read and take their defaults (`EFFECTS` in `fl-doc/src/effects.rs`). Grain's moving pattern is
   worked out from the frame and the `seed` and `change` settings, never stored.
 
 - Shapes can carry `effects?: LayerEffect[]` too (every kind of shape: stroke, fill, path, instance, text, particles). It is
   the same list a layer has, run on that shape alone before the layer's own effects. Optional: a file from before has none and
   writes back without the field, and an older build ignores it. `keys` are not kept (a shape's effects are the same on every
-  frame); a bad list or kind is dropped on read (`withShapeEffects`, `src/effects/io.ts`). A shape with effects is left out of
-  merge drawing (`mergeable`, `src/geometry/merge.ts`).
+  frame); a bad list or kind is dropped on read (`with_shape_effects`, `fl-format/src/load/shapes.rs`). A shape with effects is left out of
+  merge drawing (`mergeable`, `fl-geom/src/merge.rs`).
 
 See `docs/effects.md`.
 
@@ -497,9 +504,9 @@ See `docs/effects.md`.
   once, and it holds the frame its last direction ends on. Forever goes round 0..n-1, n-2..1 without end.
   **Format 1** counted whole trips there and back (repeat N = 2N directions, and no repeat = one trip), so opening a
   version 1 file doubles the repeat of every back and forth clip (a clip with `loop: false` and no repeat gets 2); loops,
-  forward and backward clips are untouched, and artboards' clips are migrated too (test/clips/clipPlay.test.ts). Old
+  forward and backward clips are untouched, and artboards' clips are migrated too (`double_bounce_repeats` in `fl-format/src/load.rs`). Old
   files have neither field on plain clips and play forward, exactly as before. The rules and the maths are in
-  `src/core/clipPlay.ts` (`directedPosition` for playback, `bakedPositions` for exports, `stillPositions` for stills).
+  `fl-export/src/clip_play.rs` (`directed_position` for playback, `baked_positions` for exports, `still_positions` for stills).
   Exports: GIF, APNG, video, animated SVG and sheet frame lists bake the order and the repeats; a PNG sequence, PDF and
   Illustrator pages hold each frame once, in the order the clip starts (`stillPositions`). Godot and Phaser can use their
   own ping-pong for back and forth clips (preference `export.clipEngineBounce`, default baked): Godot's SpriteFrames
@@ -514,7 +521,7 @@ See `docs/effects.md`.
   - `dataLayers`: `{name, type: 'bool' | 'int' | 'float' | 'string'}[]`, the named values every tile can carry; a tile's `data` is `{[name]: value}`.
   - `terrains`: `{id, name, color}[]` (ids are never reused); `terrainMode`: `'corners-and-sides'` (the default, missing), `'corners'` or `'sides'`. A tile's `terrain` is `{id, bits?}`, where `bits` says which terrain touches each of `right`, `bottom-right`, `bottom`, `bottom-left`, `left`, `top-left`, `top`, `top-right`.
   - While a tile is open for editing, these three live in the tile document's `ext['tiles.props']` and are written back with Done.
-  - The Godot export writes them as a physics layer, custom data layers and one terrain set (see `src/tiles/export.ts`).
+  - The Godot export writes them as a physics layer, custom data layers and one terrain set (see `fl-export/src/tileset.rs`).
 
 ### Clip flow (`f587827`)
 
@@ -532,7 +539,7 @@ All of these are optional, so older files read unchanged (an older Frameling rea
 - `blend`: seconds of fade into the next clip, 0 to 5 (missing = a straight cut).
 - `anyFirst: false`: a clip's own arrows are tried before the Any clip ones (missing = Any clip first). The first ready arrow wins.
 
-The rules (`pickTransition`, `conditionHolds`) are pure functions in `src/core/flow.ts`; `readFlow` in `src/io/file.ts` validates the fields.
+The rules (`pick_transition`, `condition_holds`) are pure functions in `fl-doc/src/flow.rs`; `read_flow` in `fl-format/src/load/read.rs` validates the fields.
 
 ### Bones (`0b554d4`, stretch `d31ae80`)
 
@@ -550,7 +557,7 @@ The rules (`pickTransition`, `conditionHolds`) are pure functions in `src/core/f
 
 ## The Interactives package (.flplay)
 
-Written by `src/export/playable.ts` (`playablePackage`), a zip with media type `application/vnd.frameling.playable+zip`:
+The native app doesn't write or open this package yet (no native equivalent yet). It was written by the Electron app (`playablePackage`, git history at `36ea6fc3`), a zip with media type `application/vnd.frameling.playable+zip`:
 
 | Entry | What it is |
 |---|---|
@@ -582,16 +589,15 @@ Written by `src/export/playable.ts` (`playablePackage`), a zip with media type `
   animation without them. The flow's `frames` is the baked length and its `direction`/`repeat` are left out for such
   a clip. The `.frameling` source inside has the settings.
 - `flow?`: when the document has a clip flow, `{start, states: {name, loop, frames, direction?, repeat?}[], inputs?: {name, kind, start}[], transitions: {from?, any?: true, to, on:
-  'end' | 'trigger' | 'now', trigger?, conditions?, blend?}[]}` by clip name (`flowManifest` in `src/core/flow.ts`). `transitions` are in the
+  'end' | 'trigger' | 'now', trigger?, conditions?, blend?}[]}` by clip name (`flow_manifest` in `fl-export/src/flow.rs`). `transitions` are in the
   order they are tried (the first ready one wins); an Any clip arrow has `any: true` and no `from`. Older readers ignore it.
 
 Changes stay additive: a new field is optional, and anything that would break an older player bumps `version`.
-The round trip (opening a `.flplay`'s source and saving back into it) is `src/interactives/`, described in
-`docs/architecture.md`.
+The round trip (opening a `.flplay`'s source and saving back into it) has no native equivalent yet.
 
 ## Plugin packages
 
-`src/plugins/manifest.ts`. A plugin is a folder or `.zip` holding `manifest.json` and one script. A zip made by
+`fl-plugins/src/manifest.rs`. A plugin is a folder or `.zip` holding `manifest.json` and one script. A zip made by
 "compress folder" with one shared top folder is unwrapped. Only `.json` and `.js` entries are read; the package may be
 at most 8 MB unzipped and the script 2 MB. Frameling keeps an installed plugin as a small zip of the manifest and the
 script (`packPlugin`).

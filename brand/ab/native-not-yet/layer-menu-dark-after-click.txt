@@ -1,0 +1,1 @@
+Effects and blend... brought the Effects panel forward for that layer. (dark theme)

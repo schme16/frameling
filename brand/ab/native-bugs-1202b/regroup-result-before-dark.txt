@@ -1,0 +1,1 @@
+Before (dark): after the drop the right side has three groups (Top, Middle, Bottom) instead of two.

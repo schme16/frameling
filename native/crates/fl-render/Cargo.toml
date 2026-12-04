@@ -1,0 +1,34 @@
+[package]
+name = "fl-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-format = { path = "../fl-format" }
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+png.workspace = true
+zune-jpeg = "0.5"
+fl-doc = { path = "../fl-doc" }
+fl-geom = { path = "../fl-geom" }
+fl-media = { path = "../fl-media" }
+fl-dab = { path = "../fl-dab" }
+fl-text = { path = "../fl-text" }
+fl-particles = { path = "../fl-particles" }
+kurbo = "0.13"
+vello = "0.12"
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "png", "u8_pipeline", "f32_pipeline", "multithreading"] }
+wgpu = "30"
+pollster.workspace = true
+rayon = "1.10"
+mimalloc = { version = "0.1", optional = true }
+libmimalloc-sys = { version = "0.1", features = ["extended"], optional = true }
+
+[features]
+# The perf bench can run on the same allocator the app does: `--features mimalloc`.
+mimalloc = ["dep:mimalloc", "dep:libmimalloc-sys"]
+
+[dev-dependencies]
+jpeg-encoder = "0.7"

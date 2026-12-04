@@ -1,0 +1,1 @@
+Re-shot help picture for tool-bar into native/help (light).

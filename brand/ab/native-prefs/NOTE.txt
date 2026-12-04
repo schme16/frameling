@@ -1,0 +1,7 @@
+Native Preferences window (wave 4b, part 3), Electron on the left, native on the right, same size, cosy look. Each file is dark or light.
+general-*.png: General page. Same rows and order; rows whose feature is not in the native app yet are greyed with a short note (Textures, Clean timeline, Units...). Mode, Look, Interface size and Undo steps work.
+themes-*.png: Themes page. Native has the mode, theme picking and plain swatch cards; today's hero picture of your two themes and the miniature app on each card are not drawn yet.
+keyboard-*.png: Keyboard page. Same list, key chips with x, Add, Change, Set and Reset; the shortcut set is a plain list. Add and Change record a key and ask before taking one that is used.
+behaviour-*.png: Behaviour page. Every remembered answer with its question and a list of answers. The native list says 80 questions where today's says 82, and starts at Export where today's starts at Drawing (registration order).
+search-*.png: the search box typing "smoothing". Same page grouping, same match first, commands last; row height and spacing within a pixel or two.
+Taken under xvfb: scripts/shoot.cjs for Electron, native/scripts/capture.sh with --prefs for native.

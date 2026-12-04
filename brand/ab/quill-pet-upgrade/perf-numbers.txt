@@ -1,0 +1,8 @@
+Quill's house, CPU time per frame, from native/crates/fl-app/src/app/more6/pet/perf_gate.rs (real egui frames with no window: the shell, his house and tessellation, release build, 900 frames each, a 16 ms gap between frames, run twice with the same result). Machine was otherwise idle apart from this run.
+
+state                      mean per frame   over an empty frame   slowest 0.1%   frames he asked for   target                met
+house hidden               10.1 us          0.000 ms              40 us          0 of 900              0.00 ms, none         yes (no measurable cost, no repaints)
+playing, house open        89.6 us          0.079 ms              228 us         0 of 900              0.00 ms of his own    his clock, brain and repaints are off (clock_runs is false); the 0.079 ms is only his static room being drawn because it is on screen
+house open, not playing    96.3 us          0.086 ms              308 us         900 of 900 (111 for the very next frame, never a wait over 50 ms)   under 0.4 ms   yes, a fifth of the budget
+
+An empty frame measures 10 us. Hidden is the house window's shut frame, his own per-frame look at what commands asked, and the watch on the drawing. Nothing got faster, so nothing goes in perf-wins. Re-run: FRAMELING_CONFIG_DIR=$(mktemp -d) cargo test --release -p fl-app pet_gate -- --ignored --nocapture --test-threads=1

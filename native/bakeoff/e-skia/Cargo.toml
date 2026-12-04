@@ -1,0 +1,9 @@
+[package]
+name = "e-skia"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bk-common = { path = "../common" }
+skia-safe = { version = "0.158", features = ["ganesh", "vulkan", "graphite"] }
+ash = "0.38"

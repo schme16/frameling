@@ -1,0 +1,487 @@
+//! The small form controls the panels share (`src/canvas/controls.tsx`, `canvas.css`): a field with its label and value, the slider that
+//! takes a typed number, the switch, the row of choices, a note, a button and a text box. Drawn from the palette so they match today's,
+//! and held to the slider maths of today's (`fl_doc::tool_options`). Plain words, big targets, theme colours only.
+
+pub mod colour_field;
+pub mod inline;
+pub use colour_field::{colour_field, ColourField};
+
+use crate::app::shell::tip::TipExt;
+use crate::app::shell::theme::{font, Look, Palette};
+use crate::app::shell::pointer::{Pointer, PointerExt};
+use crate::app::shell::widgets::{layout, layout_fit, with_alpha};
+use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
+use fl_doc::tool_options::{slider_key, slider_plain, slider_typed, slider_value_at, SliderDrag};
+
+/// What the controls are drawn with.
+#[derive(Clone, Copy)]
+pub struct Skin<'a> {
+    pub pal: &'a Palette,
+    pub look: Look,
+}
+
+impl<'a> Skin<'a> {
+    pub fn new(pal: &'a Palette, look: Look) -> Skin<'a> {
+        Skin { pal, look }
+    }
+    fn small(&self) -> f32 {
+        self.look.metrics().fs_small
+    }
+    fn radius(&self) -> CornerRadius {
+        CornerRadius::same(self.look.metrics().radius_small.round() as u8)
+    }
+}
+
+/// The gap between fields in the options (`.cv-options`).
+pub const FIELD_GAP: f32 = 12.0;
+
+/// A label on the left with a value on the right (`.cv-field-head`). Returns the rect of the value, so a caller can put a box over it.
+pub fn head(ui: &mut Ui, s: Skin, label: &str, value: Option<&str>) -> Rect {
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(w, 18.0), Sense::hover());
+    let p = ui.painter();
+    // The value keeps its place at the right; a long name is cut to leave room for it.
+    let vw = value.map_or(0.0, |v| layout(p, v, font(s.look, 400, s.small()), s.pal.text).size().x + 8.0);
+    let g = layout_fit(p, label, font(s.look, 700, s.small()), s.pal.muted, (w - vw).max(20.0), false);
+    p.galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    let mut vr = Rect::from_min_max(r.right_top(), r.right_bottom());
+    if let Some(v) = value {
+        let g = layout(p, v, font(s.look, 400, s.small()), s.pal.text);
+        let at = pos2(r.right() - g.size().x, r.center().y - g.size().y / 2.0);
+        vr = Rect::from_min_size(at, g.size());
+        p.galley(at, g, Color32::PLACEHOLDER);
+    }
+    vr
+}
+
+/// A note in the faint colour, wrapped to the width (`.cv-tip`).
+pub fn tip(ui: &mut Ui, s: Skin, text: &str) {
+    let w = ui.available_width();
+    let g = ui.painter().layout(text.to_string(), font(s.look, 400, s.small()), s.pal.faint, w);
+    let (r, _) = ui.allocate_exact_size(g.size().max(vec2(w, 0.0)), Sense::hover());
+    ui.painter().galley(r.min, g, Color32::PLACEHOLDER);
+}
+
+/// What a slider did this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SliderOut {
+    /// The new value, when it changed.
+    pub value: Option<f64>,
+    /// The drag ended, or the number was typed in: a good moment to save.
+    pub done: bool,
+}
+
+pub struct SliderSpec {
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub curve: bool,
+    /// Where the number box stops accepting (more than the slider reaches).
+    pub type_max: f64,
+    /// Filled in the theme's accent colour (the timeline's menu sliders, `accent-color: var(--accent)`), not the usual gold.
+    pub accent: bool,
+}
+
+impl SliderSpec {
+    pub fn new(min: f64, max: f64) -> SliderSpec {
+        SliderSpec { min, max, step: 1.0, curve: false, type_max: max, accent: false }
+    }
+    pub fn accented(mut self) -> SliderSpec {
+        self.accent = true;
+        self
+    }
+    pub fn step(mut self, s: f64) -> SliderSpec {
+        self.step = s;
+        self
+    }
+    pub fn curved(mut self, type_max: f64) -> SliderSpec {
+        self.curve = true;
+        self.type_max = type_max;
+        self
+    }
+}
+
+const THUMB: f32 = 7.0;
+
+/// A slider with its value shown as a button: click the number to type one in (Enter keeps it, Escape cancels). Shift drags in big steps,
+/// Alt or Ctrl in fine ones, and the arrow keys do the same (`Slider` in `controls.tsx`).
+pub fn slider(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, value: f64, spec: &SliderSpec, shown: &str, enabled: bool) -> SliderOut {
+    let id = Id::unique(id);
+    let mut out = SliderOut::default();
+    let typing: Option<String> = ui.ctx().data(|d| d.get_temp(id.with("typing")));
+    let vr = head(ui, s, label, if typing.is_some() || !enabled { if enabled { None } else { Some(shown) } } else { Some(shown) });
+    if enabled {
+        value_box(ui, s, id, vr, value, spec, &mut out);
+    }
+    // The track.
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(w, 20.0), Sense::hover());
+    track(ui, s, id, r, value, spec, enabled, &mut out);
+    out
+}
+
+/// The number of a slider as a button (click to type one in), or the box it turns into. `vr` is where the number is drawn.
+pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec: &SliderSpec, out: &mut SliderOut) {
+    let typing_id = id.with("typing");
+    let mut typing: Option<String> = ui.ctx().data(|d| d.get_temp(typing_id));
+    if let Some(text) = typing.as_mut() {
+        let box_r = Rect::from_min_size(pos2(vr.right() - 74.0, vr.top() - 3.0), vec2(74.0, 22.0));
+        let mut done = false;
+        let mut cancel = false;
+        {
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r));
+            let te = egui::TextEdit::singleline(text).font(font(s.look, 400, s.small())).desired_width(box_r.width()).margin(egui::Margin::symmetric(6, 2)).align(egui::Align2::RIGHT_CENTER);
+            let r = child.add(te);
+            if !r.has_focus() && !r.gained_focus() {
+                r.request_focus();
+            }
+            if r.lost_focus() {
+                done = true;
+            }
+            if child.input(|i| i.key_pressed(egui::Key::Escape)) {
+                cancel = true;
+            }
+        }
+        if cancel {
+            ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
+        } else if done {
+            if let Some(v) = slider_typed(text, spec.min, spec.max, spec.type_max) {
+                out.value = Some(v);
+                out.done = true;
+            }
+            ui.ctx().data_mut(|d| d.remove_temp::<String>(typing_id));
+        } else {
+            ui.ctx().data_mut(|d| d.insert_temp(typing_id, text.clone()));
+        }
+    } else {
+        let resp = ui.interact(vr.expand2(vec2(4.0, 2.0)), id.with("value"), Sense::click()).pointer(Pointer::Text);
+        if resp.hovered() {
+            ui.painter().rect_filled(vr.expand2(vec2(4.0, 1.0)), s.radius(), s.pal.hover_bg);
+            resp.clone().tip("Click to type a number");
+        }
+        if resp.clicked() {
+            ui.ctx().data_mut(|d| d.insert_temp(typing_id, fmt_typed(value)));
+        }
+    }
+}
+
+/// Is the number of this slider being typed in?
+pub(crate) fn is_typing(ui: &Ui, id: Id) -> bool {
+    ui.ctx().data(|d| d.get_temp::<String>(id.with("typing"))).is_some()
+}
+
+/// The track of a slider in `r`: the bar, the thumb, the drag, the keys.
+pub(crate) fn track(ui: &mut Ui, s: Skin, id: Id, r: Rect, value: f64, spec: &SliderSpec, enabled: bool, out: &mut SliderOut) {
+    let resp = ui.interact(r, id, if enabled { Sense::click_and_drag() } else { Sense::hover() });
+    if enabled {
+        crate::app::shell::pointer::hand(&resp);
+    }
+    let (left, width) = ((r.left() + THUMB) as f64, (r.width() - 2.0 * THUMB) as f64);
+    let fine_id = id.with("fine");
+    if enabled {
+        if resp.drag_started() || resp.clicked() {
+            resp.request_focus();
+        }
+        if resp.dragged() || resp.clicked() || resp.drag_started() {
+            if let Some(p) = resp.interact_pointer_pos() {
+                let m = ui.input(|i| i.modifiers);
+                let precise = m.alt || m.ctrl || m.command;
+                let mut fine: Option<(f64, f64)> = ui.ctx().data(|d| d.get_temp(fine_id));
+                if precise && fine.is_none() {
+                    fine = Some((p.x as f64, value));
+                }
+                if !precise {
+                    fine = None;
+                }
+                ui.ctx().data_mut(|d| match fine {
+                    Some(f) => {
+                        d.insert_temp(fine_id, f);
+                    }
+                    None => {
+                        d.remove_temp::<(f64, f64)>(fine_id);
+                    }
+                });
+                let v = if precise || m.shift {
+                    slider_value_at(&SliderDrag { x: p.x as f64, left, width, min: spec.min, max: spec.max, step: spec.step, fine, coarse: m.shift, curve: spec.curve })
+                } else {
+                    slider_plain((p.x as f64 - left) / width.max(1.0), spec.min, spec.max, spec.step, spec.curve)
+                };
+                if v != value {
+                    out.value = Some(v);
+                }
+            }
+        }
+        if resp.drag_stopped() {
+            ui.ctx().data_mut(|d| d.remove_temp::<(f64, f64)>(fine_id));
+            out.done = true;
+        }
+        if resp.has_focus() {
+            let (right, leftk, up, down, sh, fine) = ui.input(|i| (i.key_pressed(egui::Key::ArrowRight), i.key_pressed(egui::Key::ArrowLeft), i.key_pressed(egui::Key::ArrowUp), i.key_pressed(egui::Key::ArrowDown), i.modifiers.shift, i.modifiers.alt || i.modifiers.ctrl || i.modifiers.command));
+            let dir = if right || up { 1 } else if leftk || down { -1 } else { 0 };
+            if dir != 0 {
+                if let Some(v) = slider_key(value, dir, spec.step, spec.min, spec.max, spec.curve, sh, fine) {
+                    if v != value {
+                        out.value = Some(v);
+                    }
+                    out.done = true;
+                }
+            }
+        }
+    }
+    let shown_value = out.value.unwrap_or(value);
+    let frac = if spec.curve { fl_doc::tool_options::curve_pos(shown_value, spec.min, spec.max) } else if spec.max > spec.min { ((shown_value - spec.min) / (spec.max - spec.min)).clamp(0.0, 1.0) } else { 0.0 } as f32;
+    let fade = if enabled { 1.0 } else { 0.45 };
+    let track = Rect::from_center_size(r.center(), vec2(r.width() - 2.0, 6.0));
+    let p = ui.painter();
+    p.rect_filled(track, CornerRadius::same(3), with_alpha(s.pal.line, fade));
+    let x = r.left() + THUMB + frac * (r.width() - 2.0 * THUMB);
+    let fill = if spec.accent { s.pal.accent } else { s.pal.sunny_deep };
+    p.rect_filled(Rect::from_min_max(track.min, pos2(x, track.bottom())), CornerRadius::same(3), with_alpha(fill, fade));
+    p.circle_filled(pos2(x, r.center().y), THUMB, with_alpha(fill, fade));
+    if enabled && resp.has_focus() {
+        p.circle_stroke(pos2(x, r.center().y), THUMB + 2.0, Stroke::new(2.0, s.pal.focus));
+    }
+}
+
+fn fmt_typed(v: f64) -> String {
+    if v.fract() == 0.0 { format!("{}", v as i64) } else { format!("{v}") }
+}
+
+/// A switch: gold when on, as every chosen state is. Says true when it was clicked this frame.
+pub fn toggle(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, on: bool, enabled: bool) -> bool {
+    let id = Id::unique(id);
+    let w = ui.available_width();
+    // The name wraps under itself when the panel is narrow, rather than being cut or running off the edge.
+    let g = ui.painter().layout(label.to_string(), font(s.look, 600, s.look.metrics().fs), with_alpha(s.pal.text, if enabled { 1.0 } else { 0.5 }), (w - 44.0).max(20.0));
+    let (r, _) = ui.allocate_exact_size(vec2(w, g.size().y.max(22.0)), Sense::hover());
+    let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+    if enabled {
+        crate::app::shell::pointer::hand(&resp);
+    }
+    let fade = if enabled { 1.0 } else { 0.5 };
+    let p = ui.painter();
+    let track = Rect::from_min_size(pos2(r.left(), r.top() + (22.0f32.min(r.height()) - 20.0) / 2.0), vec2(34.0, 20.0));
+    let (bg, border, knob) = if on { (s.pal.chosen_bg, s.pal.chosen_bg, s.pal.chosen_fg) } else { (s.pal.raised, s.pal.line, s.pal.muted) };
+    p.rect_filled(track, CornerRadius::same(10), with_alpha(bg, fade));
+    p.rect_stroke(track, CornerRadius::same(10), Stroke::new(1.0, with_alpha(border, fade)), StrokeKind::Inside);
+    let kx = track.left() + 2.0 + 7.0 + if on { 14.0 } else { 0.0 };
+    p.circle_filled(pos2(kx, track.center().y), 7.0, with_alpha(knob, fade));
+    if enabled && resp.has_focus() {
+        p.rect_stroke(track.expand(2.0), CornerRadius::same(12), Stroke::new(2.0, s.pal.focus), StrokeKind::Outside);
+    }
+    p.galley(pos2(track.right() + 10.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    enabled && resp.clicked()
+}
+
+/// A labelled row of choices, one picked (`Choice`). Says which was clicked.
+pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
+    head(ui, s, label, None);
+    ui.add_space(4.0);
+    choice_row(ui, s, id, options, selected, enabled)
+}
+
+/// The same with more choices than fit in a row: rows of `per_row`, one of them holding the pick.
+#[allow(clippy::too_many_arguments)]
+pub fn choice_rows(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, options: &[&str], selected: usize, enabled: bool, per_row: usize) -> Option<usize> {
+    head(ui, s, label, None);
+    let mut picked = None;
+    for (k, chunk) in options.chunks(per_row.max(1)).enumerate() {
+        ui.add_space(4.0);
+        let here = selected.checked_sub(k * per_row).filter(|j| *j < chunk.len()).unwrap_or(usize::MAX);
+        if let Some(j) = choice_row(ui, s, (&id, k), chunk, here, enabled) {
+            picked = Some(k * per_row + j);
+        }
+    }
+    picked
+}
+
+/// The width of each choice in a row `spare` wide, given how wide its words are, and how much smaller the words get (1 = not at all).
+/// Equal shares while every word fits its share; otherwise the roomy ones lend to the short ones, and past that the words shrink a
+/// little (never below 78%) before any is cut short.
+pub(crate) fn segment_widths(text: &[f32], spare: f32) -> (Vec<f32>, f32) {
+    let n = text.len().max(1);
+    let each = spare / n as f32;
+    let total: f32 = text.iter().sum();
+    let shrink = ((spare - 8.0 * n as f32) / total.max(1.0)).min(1.0);
+    if text.iter().any(|w| *w + 8.0 > each) && shrink >= 0.78 {
+        let grow = (spare - total * shrink - 8.0 * n as f32).max(0.0) / n as f32;
+        (text.iter().map(|w| w * shrink + 8.0 + grow).collect(), shrink)
+    } else {
+        (vec![each; n], 1.0)
+    }
+}
+
+pub(crate) fn choice_row(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, options: &[&str], selected: usize, enabled: bool) -> Option<usize> {
+    let id = Id::unique(id);
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(w, 32.0), Sense::hover());
+    let rad = s.radius();
+    let p = ui.painter().clone();
+    p.rect_filled(r, rad, s.pal.panel_2);
+    p.rect_stroke(r, rad, Stroke::new(1.0, s.pal.line_soft), StrokeKind::Inside);
+    // Equal shares, unless a label needs more than its share (see `segment_widths`).
+    let fs = s.look.metrics().fs;
+    let text: Vec<f32> = options.iter().map(|o| layout(ui.painter(), o, font(s.look, 600, fs), s.pal.text).size().x).collect();
+    let spare = r.width() - 4.0 - 2.0 * (options.len().max(1) as f32 - 1.0);
+    let (widths, shrink) = segment_widths(&text, spare);
+    let fs = fs * shrink;
+    let mut picked = None;
+    let mut at = r.left() + 2.0;
+    let mut cells = Vec::with_capacity(options.len());
+    for (i, _) in options.iter().enumerate() {
+        cells.push(Rect::from_min_size(pos2(at, r.top() + 2.0), vec2(widths[i], r.height() - 4.0)));
+        at += widths[i] + 2.0;
+    }
+    crate::app::shell::widgets::segment_dividers(&p, s.pal, &cells, Some(selected), if enabled { 1.0 } else { 0.5 });
+    for (i, o) in options.iter().enumerate() {
+        let b = cells[i];
+        let resp = ui.interact(b, id.with(i), if enabled { Sense::click() } else { Sense::hover() });
+        if enabled {
+            crate::app::shell::pointer::hand(&resp);
+        }
+        let on = i == selected;
+        let fade = if enabled { 1.0 } else { 0.5 };
+        if on {
+            p.rect_filled(b, CornerRadius::same((s.look.metrics().radius_small - 2.0).round() as u8), with_alpha(s.pal.chosen_bg, fade));
+        } else if resp.hovered() && enabled {
+            p.rect_filled(b, CornerRadius::same((s.look.metrics().radius_small - 2.0).round() as u8), s.pal.hover_bg);
+        }
+        let ink = if on { s.pal.chosen_fg } else { s.pal.text };
+        let g = layout_fit(&p, o, font(s.look, 600, fs), with_alpha(ink, fade), b.width() - 8.0, false);
+        p.galley(pos2(b.center().x - g.size().x / 2.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        if enabled && resp.clicked() {
+            picked = Some(i);
+        }
+    }
+    picked
+}
+
+/// A button: the raised colour with a line round it (`.cv-action`). Fills the width when `full`.
+pub fn button(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, text: &str, full: bool, enabled: bool) -> egui::Response {
+    button_padded(ui, s, id, text, full, enabled, 22.0)
+}
+
+/// A button with `pad` across the words in all (half each side): the usual 22, or roomier for a row of small ones.
+pub fn button_padded(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, text: &str, full: bool, enabled: bool, pad: f32) -> egui::Response {
+    let id = Id::unique(id);
+    let f = font(s.look, 600, s.look.metrics().fs);
+    let g = layout(ui.painter(), text, f, s.pal.text);
+    let w = if full { ui.available_width() } else { g.size().x + pad };
+    let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+    let resp = ui.interact(r, id, if enabled { Sense::click() } else { Sense::hover() });
+    if enabled {
+        crate::app::shell::pointer::hand(&resp);
+    }
+    let fade = if enabled { 1.0 } else { 0.5 };
+    let p = ui.painter();
+    p.rect_filled(r, s.radius(), if resp.hovered() && enabled { s.pal.hover_bg } else { with_alpha(s.pal.raised, fade) });
+    p.rect_stroke(r, s.radius(), Stroke::new(1.0, with_alpha(s.pal.line, fade)), StrokeKind::Inside);
+    let g = layout(p, text, font(s.look, 600, s.look.metrics().fs), with_alpha(s.pal.text, fade));
+    p.galley(pos2(r.center().x - g.size().x / 2.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    resp
+}
+
+/// A folding group (`MoreOptions`): a chevron and a title with a line of what is inside, which opens to show the controls.
+pub fn fold<R>(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, title: &str, hint: &str, body: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    let id = Id::unique(id);
+    let open_id = id.with("open");
+    let mut open: bool = ui.ctx().data(|d| d.get_temp(open_id)).unwrap_or(false);
+    let w = ui.available_width();
+    let (r, _) = ui.allocate_exact_size(vec2(w, 22.0), Sense::hover());
+    let resp = ui.interact(r, id, Sense::click()).hand();
+    let p = ui.painter().clone();
+    let c = pos2(r.left() + 9.0, r.center().y);
+    let (a, b, t) = if open { (pos2(c.x - 4.0, c.y - 2.0), pos2(c.x, c.y + 2.0), pos2(c.x + 4.0, c.y - 2.0)) } else { (pos2(c.x - 2.0, c.y - 4.0), pos2(c.x + 2.0, c.y), pos2(c.x - 2.0, c.y + 4.0)) };
+    let ink = Stroke::new(1.8, s.pal.text);
+    p.line_segment([a, b], ink);
+    p.line_segment([b, t], ink);
+    let g = layout(&p, title, font(s.look, 700, s.look.metrics().fs_small), s.pal.text);
+    p.galley(pos2(r.left() + 26.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    if resp.clicked() {
+        open = !open;
+        ui.ctx().data_mut(|d| d.insert_temp(open_id, open));
+    }
+    if !open {
+        ui.add_space(2.0);
+        let g = ui.painter().layout(hint.to_string(), font(s.look, 400, s.small()), s.pal.muted, (w - 26.0).max(40.0));
+        let (hr, _) = ui.allocate_exact_size(vec2(w, g.size().y), Sense::hover());
+        ui.painter().galley(pos2(hr.left() + 26.0, hr.top()), g, Color32::PLACEHOLDER);
+        return None;
+    }
+    ui.add_space(FIELD_GAP * 0.5);
+    Some(body(ui))
+}
+
+/// A single line text box in the raised colour, with a line round it (`.cv-hex-input`); red round it when `bad`. Says what changed.
+pub fn text_box(ui: &mut Ui, s: Skin, id: Id, text: &mut String, width: f32, mono: bool, bad: bool, enabled: bool) -> egui::Response {
+    let (r, _) = ui.allocate_exact_size(vec2(width, 30.0), Sense::hover());
+    let p = ui.painter().clone();
+    p.rect_filled(r, s.radius(), s.pal.raised);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(0.0, 0.0))));
+    let f = if mono { egui::FontId::monospace(s.look.metrics().fs) } else { font(s.look, 400, s.look.metrics().fs) };
+    let te = egui::TextEdit::singleline(text).id(id).font(f).frame(egui::Frame::NONE).desired_width(r.width()).margin(egui::Margin::symmetric(8, 0)).min_size(vec2(r.width(), r.height())).align(egui::Align2::LEFT_CENTER).text_color(s.pal.text).interactive(enabled);
+    let resp = child.add(te);
+    let line = if bad { s.pal.danger } else { s.pal.line };
+    p.rect_stroke(r, s.radius(), Stroke::new(1.0, line), StrokeKind::Inside);
+    if resp.has_focus() {
+        p.rect_stroke(r.expand(2.0), CornerRadius::same(s.look.metrics().radius_small.round() as u8 + 2), Stroke::new(2.0, s.pal.focus), StrokeKind::Inside);
+    }
+    resp
+}
+
+/// The colour with a chequerboard behind it when it is see-through, so it reads as see-through (`chipBackground`).
+pub fn paint_chip(p: &egui::Painter, r: Rect, rad: CornerRadius, rgba: [u8; 4], pal: &Palette) {
+    if rgba[3] < 255 {
+        paint_checker(p, r, rad, pal);
+    }
+    p.rect_filled(r, rad, Color32::from_rgba_unmultiplied(rgba[0], rgba[1], rgba[2], rgba[3]));
+}
+
+/// A grey chequerboard in a rounded box (`--cp-checker`).
+pub fn paint_checker(p: &egui::Painter, r: Rect, rad: CornerRadius, pal: &Palette) {
+    let (a, b) = if pal.mode == crate::app::shell::theme::Mode::Dark { (Color32::from_gray(0x55), Color32::from_gray(0x3c)) } else { (Color32::from_gray(0xe6), Color32::from_gray(0xc4)) };
+    p.rect_filled(r, rad, a);
+    let cell = 5.0;
+    let p2 = p.with_clip_rect(r);
+    let mut y = r.top();
+    let mut row = 0;
+    while y < r.bottom() {
+        let mut x = r.left() + if row % 2 == 0 { 0.0 } else { cell };
+        while x < r.right() {
+            p2.rect_filled(Rect::from_min_size(pos2(x, y), vec2(cell, cell)), 0.0, b);
+            x += cell * 2.0;
+        }
+        y += cell;
+        row += 1;
+    }
+}
+
+#[cfg(test)]
+mod segment_tests {
+    use super::segment_widths;
+
+    #[test]
+    fn short_words_keep_equal_shares() {
+        let (w, shrink) = segment_widths(&[30.0, 40.0, 35.0], 270.0);
+        assert_eq!(w, vec![90.0; 3]);
+        assert_eq!(shrink, 1.0);
+    }
+
+    #[test]
+    fn a_long_word_borrows_from_the_short_ones_and_everything_fits() {
+        let text = [22.0, 78.0, 85.0, 62.0];
+        let (w, shrink) = segment_widths(&text, 272.0);
+        assert!((w.iter().sum::<f32>() - 272.0).abs() < 0.5 || w.iter().sum::<f32>() <= 272.0);
+        for (i, t) in text.iter().enumerate() {
+            assert!(w[i] - 8.0 >= t * shrink - 0.01, "choice {i} is {} wide for {} of words", w[i], t * shrink);
+        }
+        assert!(shrink >= 0.78);
+    }
+
+    #[test]
+    fn far_too_much_text_falls_back_to_equal_shares_to_be_cut_short() {
+        let (w, shrink) = segment_widths(&[200.0, 200.0, 200.0], 270.0);
+        assert_eq!(w, vec![90.0; 3]);
+        assert_eq!(shrink, 1.0);
+    }
+}

@@ -1,0 +1,1 @@
+Left: before, right: after (dark theme). A layout that already had Top and Bottom groups: before it keeps them with 'Top group' and 'Bottom group' headings, after it is made one group with plain rail buttons.

@@ -1,0 +1,1 @@
+A press far from a dialog (Help): before did nothing and asked nothing, after asks once what it should do (light).

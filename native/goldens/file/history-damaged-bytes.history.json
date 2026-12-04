@@ -1,0 +1,63 @@
+{
+ "undo": [
+  {
+   "label": "New frame",
+   "at": 1795910400000,
+   "patches": [
+    {
+     "op": "add",
+     "path": [
+      "layers",
+      1,
+      "cels",
+      1
+     ],
+     "value": {
+      "id": "c2",
+      "start": 2,
+      "length": 2,
+      "drawingId": "p12olc001kasjpc"
+     }
+    },
+    {
+     "op": "add",
+     "path": [
+      "drawings",
+      "p12olc001kasjpc"
+     ],
+     "value": {
+      "id": "p12olc001kasjpc",
+      "kind": "pixel",
+      "width": 4,
+      "height": 3,
+      "pixels": {
+       "bytes": 48,
+       "fnv": "6d3a7b35"
+      },
+      "x": 6,
+      "y": 7
+     }
+    }
+   ],
+   "inverse": [
+    {
+     "op": "remove",
+     "path": [
+      "layers",
+      1,
+      "cels",
+      1
+     ]
+    },
+    {
+     "op": "remove",
+     "path": [
+      "drawings",
+      "p12olc001kasjpc"
+     ]
+    }
+   ]
+  }
+ ],
+ "redo": []
+}

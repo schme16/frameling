@@ -1,0 +1,12 @@
+Electron on the left, native on the right, the right column of a 1400 x 900 window, cosy look.
+
+draw-on-panel-dark.png: The Draw on panel with a brush line picked: Start, End and Offset, the three buttons that make it draw itself, rub itself out or show it all, and how many frames it takes.
+notes-panel-dark.png: The Notes panel with three notes (one on the layer and done, one on a frame with an answer): the counts, the switches and the list. The pins show on the page.
+about-window-dark.png: Help > About Frameling: the version, Quill saying hello, Meet Quill and Lovely.
+grid-settings-window-dark.png: View > Grid and perspective settings: none, squares or isometric, the size, the slope, snapping, and the perspective guides.
+save-template-window-dark.png: File > Save as template: name, what it is, tags, who made it, licence, and a copy to share.
+draw-on-panel-light.png: The Draw on panel with a brush line picked: Start, End and Offset, the three buttons that make it draw itself, rub itself out or show it all, and how many frames it takes.
+notes-panel-light.png: The Notes panel with three notes (one on the layer and done, one on a frame with an answer): the counts, the switches and the list. The pins show on the page.
+about-window-light.png: Help > About Frameling: the version, Quill saying hello, Meet Quill and Lovely.
+grid-settings-window-light.png: View > Grid and perspective settings: none, squares or isometric, the size, the slope, snapping, and the perspective guides.
+save-template-window-light.png: File > Save as template: name, what it is, tags, who made it, licence, and a copy to share.

@@ -1,0 +1,75 @@
+   3.7s  cue petPurr
+   4.2s  ended Rest after 5.1s, cut by None
+   4.2s  Fussed(Stroked)
+   4.3s  cue petPurr
+   5.0s  cue petPurr
+   5.6s  cue petPurr
+   7.5s  cue petPurr
+   7.8s  ended Fussed(Stroked) after 3.6s, cut by None
+   7.8s  Fussed(Stroked)
+   8.1s  cue petPurr
+   8.7s  cue petPurr
+  11.0s  cue petPurr
+  11.4s  ended Fussed(Stroked) after 3.6s, cut by None
+  11.4s  Fussed(Stroked)
+  11.7s  cue petPurr
+  15.0s  ended Fussed(Stroked) after 3.6s, cut by None
+  15.0s  Fussed(Stroked)
+  18.1s  ended Fussed(Stroked) after 3.1s, cut by None
+  18.1s  PlayToy("eraser")
+  18.1s  cue petHop
+  18.7s  ended PlayToy("eraser") after 0.5s, cut by Some(Tactile)
+  18.7s  CatchTreat
+  19.7s  cue petCrunch
+  19.7s  ended CatchTreat after 0.0s
+  20.3s  Fussed(Fed)
+  20.3s  cue petCrunch
+  20.8s  cue petHop
+  23.9s  ended Fussed(Fed) after 3.6s, cut by None
+  23.9s  PlayToy("s-a")
+  23.9s  cue petHop
+  25.7s  cue petHop
+  26.3s  ended PlayToy("s-a") after 2.3s, cut by Some(Tactile)
+  26.3s  CatchTreat
+  26.5s  cue petToyBounce
+  27.1s  cue petToyBounce
+  27.1s  ended CatchTreat after 0.0s
+  27.2s  Fussed(Fed)
+  27.2s  cue petCrunch
+  28.2s  cue petHop
+  30.3s  ended Fussed(Fed) after 3.1s, cut by None
+  30.3s  WatchCursor
+  30.3s  cue petHop
+  32.8s  ended WatchCursor after 2.4s, cut by Some(Tactile)
+  32.8s  CatchTreat
+  32.8s  cue petHop
+  33.7s  cue petCrunch
+  33.7s  ended CatchTreat after 0.0s
+  33.8s  Fussed(Fed)
+  34.8s  cue petHop
+  37.4s  ended Fussed(Fed) after 3.6s, cut by None
+  37.4s  LookAtFrame("d-a")
+  37.4s  cue petHop
+  41.4s  ended LookAtFrame("d-a") after 3.7s, cut by Some(Tactile)
+  41.4s  ChaseToy("eraser")
+  41.4s  cue petHop
+  41.8s  cue petToyBounce
+  42.9s  cue petToyBounce
+  43.6s  cue petToyBounce
+  45.6s  cue petHop
+  46.1s  cue petRally
+  47.2s  cue petToyBounce
+  47.9s  cue petToyBounce
+  49.8s  cue petHop
+  50.3s  cue petRally
+  51.4s  cue petToyBounce
+  52.1s  cue petToyBounce
+  54.1s  visitor bird arrived
+  54.1s  cue petHop
+  54.6s  cue petRally
+  55.7s  cue petToyBounce
+  56.4s  cue petToyBounce
+  60.3s  cue petHop
+  60.3s  ended ChaseToy("eraser") after 18.2s
+  60.3s  WatchVisitor(Bird)
+  60.5s  cue petChirp

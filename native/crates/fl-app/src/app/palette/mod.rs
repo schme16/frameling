@@ -1,0 +1,809 @@
+//! The Palette panel (`src/pixel/PalettePanel.tsx`, `PaintWells.tsx`): the document's pixel art palette laid out in ramps. Click a colour to paint
+//! with it; drag to reorder; right-click for more. Also the palette lock for the active pixel layer, the starter palettes and palette files
+//! (`.gpl`, `.hex`, `.pal`). The maths is `fl_pixel::palette`, held to today's; what it does to the document is `ops.rs`, one undo step each.
+//!
+//! Adobe `.ase` swatch files load, and a picture's best colours can become the palette (a PNG, until the picture import brings the other kinds).
+//! A palette colour is changed in a colour picker window (the square, the hue and opacity strips, and a hex box).
+
+#![allow(deprecated)]
+
+pub mod commands;
+pub mod ops;
+
+use crate::app::controls::{self, Skin};
+use crate::app::dock::panel::{Panel, PanelCx};
+use crate::app::draw::pixel::block_shared;
+use crate::app::draw::edit::active_drawing_plain;
+use crate::app::shell::menu_ui::{self, Node};
+use crate::app::shell::pointer::PointerExt;
+use crate::app::shell::theme::font;
+use crate::app::shell::tip::TipExt;
+use crate::app::shell::widgets::{layout, select_height, themed_scroll, with_alpha};
+use crate::app::colours::Recent;
+use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Sense, Stroke, StrokeKind, Ui};
+use fl_doc::choices::{AskOpts, Choices};
+use fl_doc::colour::parse_hex;
+use fl_doc::jv::{list, s};
+use fl_doc::store::Store;
+use fl_pixel::palette::{colour_use, insert_colour, make_ramp, move_colour, ramps, remove_colour, starter_palettes, toggle_ramp_start, Palette, MAX_PALETTE};
+use fl_pixel::palette_io::{palette_from_pixels, parse_palette_file, Format};
+use fl_pixel::quantise::{clamp_colours, DEFAULT_COLOURS, MAX_COLOURS, MIN_COLOURS};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+const PAD: f32 = 12.0;
+const GAP: f32 = 8.0;
+const CHIP: f32 = 26.0;
+const CHIP_GAP: f32 = 4.0;
+
+enum Act {
+    /// Paint (or, with the fill well in front, the fill) takes this colour.
+    Pick(String),
+    UseAsStroke(String),
+    UseAsFill(String),
+    SetColour(usize, String),
+    Move(usize, usize),
+    Remove(usize),
+    ToggleRamp(usize),
+    AddColour(String),
+    AddRamp(String),
+    Starter(usize),
+    Load,
+    Save(Format),
+    FromDrawing,
+    /// "From a picture...": pick a picture file, then say how many colours to take.
+    FromPicture,
+    /// The picture's window said go: take at most this many colours.
+    TakePicture(usize),
+    ToggleLock,
+    Reduce,
+    Rename(String),
+    Swap,
+    Well(&'static str),
+}
+
+/// A picture chosen for "From a picture...": straight RGBA, how many solid colours it has, and how many to take.
+pub struct Picture {
+    name: String,
+    pixels: Vec<u8>,
+    distinct: usize,
+    max: usize,
+}
+
+impl Picture {
+    pub fn new(name: String, pixels: Vec<u8>, distinct: usize, max: usize) -> Picture {
+        Picture { name, pixels, distinct, max }
+    }
+}
+
+/// What the palette commands (`commands.rs`) hand to the panel, which owns the picture window: asked in the next frame it draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Req {
+    Load,
+    FromPicture,
+}
+
+pub type Reqs = Rc<RefCell<Vec<Req>>>;
+
+/// What the "in use" dots were counted from: the document, the picture and the palette.
+#[derive(PartialEq)]
+struct UsedKey {
+    version: u64,
+    loads: u64,
+    blob: Option<String>,
+    rgb: Vec<u8>,
+}
+
+pub struct PalettePanel {
+    /// The dots' counts and what they were counted from. Counting every pixel is the slowest thing a big pixel layer has, and the
+    /// panel is drawn many times a second, so the counts are kept until the document, the picture or the palette changes.
+    used_cache: Option<(UsedKey, Vec<u32>)>,
+    reqs: Reqs,
+    choices: Choices,
+    recent: Rc<RefCell<Recent>>,
+    name: String,
+    name_for: String,
+    /// The name's box is open (opened from the pencil beside the title) and wants the keyboard.
+    renaming: bool,
+    focus_name: bool,
+    /// The right-click menu on a colour: which colour, where, and how it is open.
+    menu: Option<(usize, egui::Rect, menu_ui::State)>,
+    /// The starter palettes' and the Save as menus.
+    pick: Option<(&'static str, egui::Rect, menu_ui::State)>,
+    /// A colour being changed: which one, and the text in the hex box.
+    edit: Option<(usize, String)>,
+    /// The picker in the window that changes a colour.
+    picker: Option<fl_doc::colour::Picker>,
+    /// A picture waiting to become the palette: its pixels, its name, and the most colours to take.
+    picture: Option<Picture>,
+    drag: Option<usize>,
+    /// How tall the body was last time, so a section of Properties is as tall as the palette needs: no cut-off colours, no empty gap.
+    height: f32,
+    /// The Pixel workspace is showing: Paint and Back stand in for Fill and Stroke.
+    wells: Rc<std::cell::Cell<bool>>,
+}
+
+impl PalettePanel {
+    /// How many pixels of the drawing use each palette colour, counted again only when something it depends on changed.
+    fn used_colours(&mut self, st: &Store, d: &serde_json::Value, rgb: Vec<u8>) -> Vec<u32> {
+        let key = UsedKey { version: st.doc_version, loads: st.loads, blob: d.get("pixels").and_then(|p| p.get("$blob")).and_then(|b| b.as_str()).map(String::from), rgb };
+        if let Some((k, used)) = &self.used_cache {
+            if *k == key {
+                return used.clone();
+            }
+        }
+        let used = colour_use(&block_shared(d, &st.blobs), &key.rgb);
+        self.used_cache = Some((key, used.clone()));
+        used
+    }
+
+    /// Shares the queue the palette commands use for what needs the panel's window.
+    pub fn with_reqs(mut self, reqs: Reqs) -> PalettePanel {
+        self.reqs = reqs;
+        self
+    }
+
+    pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>) -> PalettePanel {
+        PalettePanel { used_cache: None, reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0 }
+    }
+}
+
+fn same(a: &str, b: &str) -> bool {
+    a.len() >= 7 && b.len() >= 7 && a[..7].eq_ignore_ascii_case(&b[..7])
+}
+
+fn paint_chip(ui: &mut Ui, s: Skin, r: Rect, colour: &str, on: bool, over: bool) {
+    let rad = CornerRadius::same(4);
+    let rgba = parse_hex(colour).unwrap_or([0, 0, 0, 255]);
+    controls::paint_chip(ui.painter(), r, rad, rgba, s.pal);
+    ui.painter().rect_stroke(r, rad, Stroke::new(1.0, with_alpha(s.pal.text, 0.18)), StrokeKind::Inside);
+    if on {
+        ui.painter().rect_stroke(r.expand(3.0), CornerRadius::same(6), Stroke::new(2.0, s.pal.chosen_bg), StrokeKind::Outside);
+    }
+    if over {
+        ui.painter().line_segment([pos2(r.left() - 3.0, r.top()), pos2(r.left() - 3.0, r.bottom())], Stroke::new(3.0, s.pal.chosen_bg));
+    }
+}
+
+impl Panel for PalettePanel {
+    fn id(&self) -> &str {
+        "palette"
+    }
+    fn title(&self) -> &str {
+        "Palette"
+    }
+    fn icon(&self) -> &str {
+        "palette"
+    }
+    fn section_height(&self) -> Option<f32> {
+        Some(self.height)
+    }
+    fn ui(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) {
+        let pal = cx.pal.clone();
+        let mut acts: Vec<Act> = Vec::new();
+        let out = themed_scroll(ui, &pal, "palette-scroll", |ui| {
+            egui::Frame::NONE.inner_margin(egui::Margin::same(PAD as i8)).show(ui, |ui| {
+                let skin = Skin::new(&pal, cx.look);
+                self.body(ui, cx, skin, &mut acts);
+            });
+        });
+        // Whole pixels, and only a real change: half a pixel of noise would ask for a frame for ever.
+        let used = out.content_size.y.ceil();
+        if used > 0.0 && (used - self.height).abs() > 0.5 {
+            self.height = used;
+            ui.ctx().request_repaint();
+        }
+        let store = cx.store.clone();
+        for r in std::mem::take(&mut *self.reqs.borrow_mut()) {
+            acts.push(match r {
+                Req::Load => Act::Load,
+                Req::FromPicture => Act::FromPicture,
+            });
+        }
+        for a in acts {
+            self.apply(a, &store, cx);
+        }
+    }
+}
+
+impl PalettePanel {
+    fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
+        let (palette, stroke, fill, front, wells, layer, used, has_drawing, active_well) = {
+            let st = cx.store.borrow();
+            let ui_ = st.ui();
+            let doc = st.doc();
+            let palette = ops::doc_palette(doc);
+            let layer = fl_doc::doc::find_layer(doc, ui_.active_layer_id.as_deref()).or_else(|| list(doc, "layers").last()).filter(|l| s_kind(l) == Some("pixel")).cloned();
+            let drawing = layer.as_ref().and_then(|_| active_drawing_plain(doc, ui_.active_layer_id.as_deref(), ui_.frame)).filter(|d| s_kind(d) == Some("pixel"));
+            let used = drawing.map(|d| self.used_colours(&st, d, palette.rgb())).unwrap_or_default();
+            let front = if ui_.active_well == "fill" { ui_.fill_color.clone().unwrap_or_default() } else { ui_.color.clone() };
+            (palette, ui_.color.clone(), ui_.fill_color.clone(), front, self.wells.get(), layer, used, drawing.is_some(), ui_.active_well.clone())
+        };
+        if self.name_for != palette.name {
+            self.name = palette.name.clone();
+            self.name_for = palette.name.clone();
+        }
+        if wells {
+            self.wells(ui, s, &stroke, fill.as_deref(), &active_well, acts);
+            ui.add_space(GAP);
+        }
+        // The name, set as a title with a small pencil beside it (the box only opens from the pencil), and how many colours.
+        ui.horizontal(|ui| {
+            let w = ui.available_width() - 40.0;
+            if self.renaming {
+                let r = controls::text_box(ui, s, Id::new("palette-name"), &mut self.name, w, false, false, true);
+                if self.focus_name {
+                    r.request_focus();
+                    self.focus_name = false;
+                }
+                let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
+                if cancel {
+                    self.name = palette.name.clone();
+                    self.renaming = false;
+                } else if r.lost_focus() {
+                    let n = self.name.trim().to_string();
+                    if !n.is_empty() && n != palette.name {
+                        acts.push(Act::Rename(n));
+                    } else {
+                        self.name = palette.name.clone();
+                    }
+                    self.renaming = false;
+                }
+            } else {
+                let g = crate::app::shell::widgets::layout_fit(ui.painter(), &palette.name, font(s.look, 800, s.look.metrics().fs + 2.0), s.pal.text, (w - 32.0).max(40.0), false);
+                let (rt, _) = ui.allocate_exact_size(vec2(g.size().x, 30.0), Sense::hover());
+                ui.painter().galley(pos2(rt.left(), rt.center().y - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
+                let (re, resp) = ui.allocate_exact_size(vec2(26.0, 26.0), Sense::click());
+                let resp = resp.hand();
+                if resp.hovered() {
+                    ui.painter().rect_filled(re, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.hover_bg);
+                }
+                cx.shell.icons_mut().paint_at(ui, "pencil", re.center(), 14.0, s.pal.muted);
+                if resp.tip("Rename this palette").clicked() {
+                    self.renaming = true;
+                    self.focus_name = true;
+                }
+                // The count sits at the right edge, whatever the title took.
+                ui.add_space((w - g.size().x - 26.0 - ui.spacing().item_spacing.x * 2.0).max(0.0));
+            }
+            let g = layout(ui.painter(), &palette.colors.len().to_string(), font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+            let (rc, resp) = ui.allocate_exact_size(vec2(36.0, 24.0), Sense::hover());
+            ui.painter().galley(pos2(rc.right() - g.size().x, rc.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            resp.tip("Colours in this palette");
+        });
+        ui.add_space(GAP);
+        // The colours, a ramp to a row.
+        let mut over: Option<usize> = None;
+        let mut released = ui.input(|i| i.pointer.any_released());
+        for (rs, re) in ramps(&palette) {
+            if let Some(n) = palette.ramp_names.get(&rs) {
+                let g = layout(ui.painter(), n, font(s.look, 700, s.look.metrics().fs_small), s.pal.muted);
+                let (rc, _) = ui.allocate_exact_size(vec2(ui.available_width(), g.size().y + 2.0), Sense::hover());
+                ui.painter().galley(rc.min, g, Color32::PLACEHOLDER);
+            }
+            let w = ui.available_width();
+            let per = (((w + CHIP_GAP) / (CHIP + CHIP_GAP)).floor() as usize).max(1);
+            let n = re - rs;
+            let rows = n.div_ceil(per);
+            let (area, _) = ui.allocate_exact_size(vec2(w, rows as f32 * (CHIP + CHIP_GAP) - CHIP_GAP), Sense::hover());
+            for k in 0..n {
+                let i = rs + k;
+                let c = &palette.colors[i];
+                let r = Rect::from_min_size(area.min + vec2((k % per) as f32 * (CHIP + CHIP_GAP), (k / per) as f32 * (CHIP + CHIP_GAP)), vec2(CHIP, CHIP));
+                let resp = ui.interact(r, Id::new(("palette-chip", i)), Sense::click_and_drag()).hand();
+                let on = same(c, &front);
+                let dragging_over = self.drag.is_some_and(|d| d != i) && resp.hovered();
+                if dragging_over {
+                    over = Some(i);
+                }
+                let rr = if resp.hovered() && self.drag.is_none() { Rect::from_center_size(r.center(), r.size() * 1.12) } else { r };
+                paint_chip(ui, s, rr, c, on, dragging_over);
+                if used.get(i).copied().unwrap_or(0) > 0 {
+                    let lum = parse_hex(c).map(|v| 0.299 * v[0] as f64 + 0.587 * v[1] as f64 + 0.114 * v[2] as f64).unwrap_or(0.0);
+                    ui.painter().circle_filled(pos2(rr.right() - 5.0, rr.bottom() - 5.0), 2.5, if lum > 140.0 { Color32::from_black_alpha(190) } else { Color32::from_white_alpha(220) });
+                }
+                if resp.drag_started() {
+                    self.drag = Some(i);
+                }
+                if resp.clicked() {
+                    acts.push(Act::Pick(c.clone()));
+                }
+                if resp.double_clicked() {
+                    self.edit = Some((i, c.clone()));
+                }
+                if resp.secondary_clicked() {
+                    self.menu = Some((i, Rect::from_min_size(resp.interact_pointer_pos().unwrap_or(r.center()), vec2(1.0, 1.0)), menu_ui::State { open: Some(0), ..Default::default() }));
+                }
+                let nm = palette.names.as_ref().and_then(|n| n.get(i)).filter(|n| !n.is_empty());
+                resp.tip(&format!("{}{}. Click to paint with it, double-click to change it, right-click for more.", nm.map(|n| format!("{n}, ")).unwrap_or_default(), c));
+            }
+            ui.add_space(6.0);
+        }
+        if released {
+            if let (Some(from), Some(to)) = (self.drag.take(), over) {
+                acts.push(Act::Move(from, to));
+            }
+            released = false;
+        }
+        let _ = released;
+        // Which colour a locked layer paints with.
+        let locked = layer.as_ref().is_some_and(|l| fl_doc::jv::has(l, "paletteLock"));
+        if locked {
+            if let Some(ix) = super::draw::pixel::commands::palette_index_of(&palette, &front) {
+                let exact = same(&palette.colors[ix], &front);
+                controls::tip(ui, s, &if exact { format!("Painting with colour {} (index {ix})", ix + 1) } else { format!("Snaps to colour {} (index {ix})", ix + 1) });
+                ui.add_space(GAP);
+            }
+        }
+        // Add colours.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            let has = palette.colors.iter().any(|c| same(c, &front));
+            if controls::button_padded(ui, s, "palette-add", "+ Add colour", false, !has && palette.colors.len() < MAX_PALETTE, 30.0).on_hover_text(if has { "The current colour is already in the palette" } else { "Add the current colour to the end of the palette" }).clicked() {
+                acts.push(Act::AddColour(front.clone()));
+            }
+            if controls::button_padded(ui, s, "palette-ramp", "+ Add ramp", false, palette.colors.len() <= 251, 30.0).on_hover_text("Add five shades of the current colour, dark to light, as a new ramp").clicked() {
+                acts.push(Act::AddRamp(front.clone()));
+            }
+        });
+        ui.add_space(GAP);
+        // Starter palettes, files and where to take colours from.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            let r = menu_button(ui, s, "palette-starters", "Starter palettes...", "Ready-made palettes to start from");
+            if r.clicked() {
+                self.pick = Some(("starters", r.rect, menu_ui::State { open: Some(0), ..Default::default() }));
+            }
+            if controls::button_padded(ui, s, "palette-load", "Load...", false, true, 30.0).on_hover_text("Load a palette: .gpl, .hex, .pal, Adobe swatches (.ase) or a picture").clicked() {
+                acts.push(Act::Load);
+            }
+            let r = menu_button(ui, s, "palette-save", "Save as...", "Save this palette as a file");
+            if r.clicked() {
+                self.pick = Some(("save", r.rect, menu_ui::State { open: Some(0), ..Default::default() }));
+            }
+            if controls::button_padded(ui, s, "palette-from-drawing", "From drawing", false, has_drawing, 30.0).on_hover_text("Make a palette from the colours in the drawing on this frame").clicked() {
+                acts.push(Act::FromDrawing);
+            }
+            if controls::button_padded(ui, s, "palette-from-picture", "From a picture...", false, true, 30.0).on_hover_text("Take the colours of a picture and make a palette from them").clicked() {
+                acts.push(Act::FromPicture);
+            }
+        });
+        ui.add_space(GAP);
+        // The palette lock.
+        if layer.is_some() {
+            if controls::toggle(ui, s, "palette-lock", "Lock this layer to the palette", locked, true) {
+                acts.push(Act::ToggleLock);
+            }
+            ui.add_space(4.0);
+            ui.add_space(GAP);
+            if controls::button(ui, s, "palette-reduce", "Reduce this frame to the palette", true, has_drawing).on_hover_text("Change every pixel on this frame to its nearest palette colour").clicked() {
+                acts.push(Act::Reduce);
+            }
+        } else {
+            controls::tip(ui, s, "Pick a pixel layer to use the lock and shading.");
+        }
+        self.menus(ui, cx, &palette, acts);
+        self.hex_box(ui, cx, s, &palette, acts);
+        self.picture_window(ui, s, acts);
+    }
+
+    /// Paint and Back: the two wells at the top of the Palette in the Pixel workspace. Paint is in front, Back is behind.
+    fn wells(&mut self, ui: &mut Ui, s: Skin, paint: &str, back: Option<&str>, active: &str, acts: &mut Vec<Act>) {
+        ui.horizontal(|ui| {
+            let (area, _) = ui.allocate_exact_size(vec2(72.0, 64.0), Sense::hover());
+            let back_r = Rect::from_min_size(area.min + vec2(24.0, 18.0), vec2(40.0, 40.0));
+            let paint_r = Rect::from_min_size(area.min + vec2(2.0, 2.0), vec2(40.0, 40.0));
+            for (r, colour, which, name) in [(back_r, back, "fill", "Back"), (paint_r, Some(paint), "stroke", "Paint")] {
+                let resp = ui.interact(r, Id::new(("well", which)), Sense::click()).hand();
+                let rad = CornerRadius::same(6);
+                match colour.filter(|c| !c.is_empty()).and_then(parse_hex) {
+                    Some(c) => controls::paint_chip(ui.painter(), r, rad, c, s.pal),
+                    None => {
+                        controls::paint_checker(ui.painter(), r, rad, s.pal);
+                        ui.painter().line_segment([r.left_bottom(), r.right_top()], Stroke::new(2.0, s.pal.danger));
+                    }
+                }
+                let on = active == which;
+                ui.painter().rect_stroke(r, rad, Stroke::new(if on { 2.0 } else { 1.0 }, if on { s.pal.chosen_bg } else { s.pal.line }), StrokeKind::Inside);
+                if resp.clicked() {
+                    acts.push(Act::Well(which));
+                }
+                resp.tip(&format!("{name} colour: {}. Click to pick another in the Colours panel.", colour.filter(|c| !c.is_empty()).unwrap_or("none")));
+            }
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                if controls::button(ui, s, "palette-swap", "Swap (X)", false, back.is_some_and(|b| !b.is_empty())).on_hover_text("Swap Paint and Back (X)").clicked() {
+                    acts.push(Act::Swap);
+                }
+            });
+        });
+    }
+
+    fn menus(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, palette: &Palette, acts: &mut Vec<Act>) {
+        let look = cx.look;
+        let wells = self.wells.get();
+        if let Some((i, anchor, mut st)) = self.menu.take() {
+            let Some(c) = palette.colors.get(i).cloned() else { return };
+            let front = {
+                let b = cx.store.borrow();
+                if b.ui().active_well == "fill" { b.ui().fill_color.clone().unwrap_or_default() } else { b.ui().color.clone() }
+            };
+            let starts = palette.ramps.contains(&i);
+            let cmd = |id: &str, label: String, enabled: bool| Node::Command { id: id.into(), label, caps: vec![], enabled, checked: false, why: None };
+            let rows = vec![
+                Node::Heading(c.clone()),
+                cmd("stroke", if wells { "Paint with this".into() } else { "Use for lines (stroke)".into() }, true),
+                cmd("fill", if wells { "Use as the Back colour".into() } else { "Use for the bucket (fill)".into() }, true),
+                cmd("edit", "Change colour...".into(), true),
+                cmd("current", format!("Set to the current colour ({front})"), !same(&front, &c) && !front.is_empty()),
+                if i > 0 { cmd("ramp", if starts { "Join the ramp before".into() } else { "Start a new ramp here".into() }, true) } else { Node::Separator },
+                cmd("remove", "Remove from palette".into(), palette.colors.len() > 1),
+            ];
+            let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, look, cx.shell.icons_mut(), &[anchor]);
+            match res.run.as_deref() {
+                Some("stroke") => acts.push(Act::UseAsStroke(c)),
+                Some("fill") => acts.push(Act::UseAsFill(c)),
+                Some("edit") => self.edit = Some((i, c)),
+                Some("current") => acts.push(Act::SetColour(i, front)),
+                Some("ramp") => acts.push(Act::ToggleRamp(i)),
+                Some("remove") => acts.push(Act::Remove(i)),
+                _ => {
+                    if st.open.is_some() {
+                        self.menu = Some((i, anchor, st));
+                    }
+                }
+            }
+        }
+        if let Some((which, anchor, mut st)) = self.pick.take() {
+            let rows: Vec<Node> = if which == "starters" {
+                starter_palettes().iter().enumerate().map(|(i, p)| Node::Command { id: i.to_string(), label: format!("{} ({})", p.palette.name, p.palette.colors.len()), caps: vec![], enabled: true, checked: false, why: Some(p.blurb.clone()) }).collect()
+            } else {
+                [("gpl", "GIMP palette (.gpl)"), ("hex", "Hex list (.hex)"), ("pal", "JASC palette (.pal)")].iter().map(|(id, l)| Node::Command { id: id.to_string(), label: l.to_string(), caps: vec![], enabled: true, checked: false, why: None }).collect()
+            };
+            let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, look, cx.shell.icons_mut(), &[anchor]);
+            match res.run.as_deref() {
+                Some(id) if which == "starters" => acts.push(Act::Starter(id.parse().unwrap_or(0))),
+                Some("gpl") => acts.push(Act::Save(Format::Gpl)),
+                Some("hex") => acts.push(Act::Save(Format::Hex)),
+                Some("pal") => acts.push(Act::Save(Format::Pal)),
+                _ => {
+                    if st.open.is_some() {
+                        self.pick = Some((which, anchor, st));
+                    }
+                }
+            }
+        }
+    }
+
+    /// A small box to type a colour into (the colour picker window for one palette colour is not here yet).
+    /// The window that changes one palette colour: the square, the hue and opacity strips, and a hex box.
+    fn hex_box(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, palette: &Palette, acts: &mut Vec<Act>) {
+        use crate::app::colours::picker_paint as paint;
+        use fl_doc::colour as c;
+        let Some((i, mut text)) = self.edit.take() else { return };
+        let mut done = false;
+        let mut keep = true;
+        let picker = self.picker.get_or_insert_with(|| c::Picker::new(&text));
+        let mut typed = false;
+        egui::Window::new(format!("Palette colour {}", i + 1)).id(Id::new("palette-hex")).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+            ui.set_width(240.0);
+            let w = ui.available_width();
+            let byte = c::alpha_byte(&text);
+            let id = Id::new("palette-picker");
+            let mut sent: Option<String> = None;
+            let (sq, _) = ui.allocate_exact_size(vec2(w, 128.0), Sense::hover());
+            let resp = ui.interact(sq, id.with("sv"), Sense::click_and_drag());
+            if resp.dragged() || resp.clicked() {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    sent = Some(picker.drag_square(((p.x - sq.left()) / sq.width()).clamp(0.0, 1.0) as f64, ((p.y - sq.top()) / sq.height()).clamp(0.0, 1.0) as f64, byte, true));
+                }
+            }
+            paint::square(ui, s, sq, picker.hsv);
+            ui.add_space(10.0);
+            let (hr, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
+            let resp = ui.interact(hr.expand2(vec2(0.0, 3.0)), id.with("hue"), Sense::click_and_drag());
+            if resp.dragged() || resp.clicked() {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    sent = Some(picker.drag_hue(((p.x - hr.left()) / hr.width()).clamp(0.0, 1.0) as f64, byte, true));
+                }
+            }
+            paint::hue_strip(ui, s, hr, picker.hsv);
+            ui.add_space(10.0);
+            let (or, _) = ui.allocate_exact_size(vec2(w, 14.0), Sense::hover());
+            let resp = ui.interact(or.expand2(vec2(0.0, 3.0)), id.with("opacity"), Sense::click_and_drag());
+            if resp.dragged() || resp.clicked() {
+                if let Some(p) = resp.interact_pointer_pos() {
+                    sent = Some(picker.drag_opacity(((p.x - or.left()) / or.width()).clamp(0.0, 1.0) as f64));
+                }
+            }
+            paint::opacity_strip(ui, s, or, &text);
+            ui.add_space(8.0);
+            controls::tip(ui, s, &format!("Opacity {}%. A palette colour with less than 100% paints see-through, by exactly that much.", c::alpha_percent(&text)));
+            ui.add_space(6.0);
+            if let Some(v) = sent {
+                text = v;
+            }
+            let bad = parse_hex(&text).is_none();
+            let before = text.clone();
+            let r = controls::text_box(ui, s, Id::new("palette-hex-text"), &mut text, 160.0, true, bad, true);
+            if r.changed() || text != before {
+                typed = true;
+            }
+            let ok = parse_hex(&text).is_some();
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if controls::button(ui, s, "palette-hex-ok", "Change", false, ok).clicked() || (ok && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
+                    done = true;
+                }
+                if controls::button(ui, s, "palette-hex-cancel", "Cancel", false, true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    keep = false;
+                }
+            });
+        });
+        // Typing in the hex box moves the picker to that colour.
+        if typed && parse_hex(&text).is_some() {
+            picker.follow(&text);
+        }
+        let _ = (cx, palette);
+        if done {
+            self.picker = None;
+            acts.push(Act::SetColour(i, text.to_lowercase()));
+        } else if keep {
+            self.edit = Some((i, text));
+        } else {
+            self.picker = None;
+        }
+    }
+
+    /// The window that asks how many colours to take from the picture: the most there can be, with what it would make.
+    fn picture_window(&mut self, ui: &mut Ui, s: Skin, acts: &mut Vec<Act>) {
+        let Some(mut pic) = self.picture.take() else { return };
+        let (mut go, mut keep) = (false, true);
+        egui::Window::new("Colours of a picture").id(Id::new("palette-picture")).collapsible(false).resizable(false).show(ui.ctx(), |ui| {
+            ui.set_width(260.0);
+            controls::tip(ui, s, &format!("{} has {} different colour{}. Pick the most colours to take. With fewer, the closest ones are blended into one.", pic.name, pic.distinct, if pic.distinct == 1 { "" } else { "s" }));
+            ui.add_space(8.0);
+            let o = controls::slider(ui, s, "palette-picture-max", "Most colours", pic.max as f64, &controls::SliderSpec::new(MIN_COLOURS as f64, MAX_COLOURS as f64).step(1.0), &format!("{}", pic.max), true);
+            if let Some(v) = o.value {
+                pic.max = clamp_colours(v, DEFAULT_COLOURS);
+            }
+            ui.add_space(8.0);
+            // What it would make, as a strip of chips.
+            if let Ok(p) = palette_from_pixels(&pic.pixels, &pic.name, pic.max) {
+                let n = p.colors.len();
+                let per = 14usize;
+                for row in p.colors.chunks(per).take(6) {
+                    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 14.0), Sense::hover());
+                    let cw = r.width() / per as f32;
+                    for (k, col) in row.iter().enumerate() {
+                        let rgba = parse_hex(col).unwrap_or([0, 0, 0, 255]);
+                        ui.painter().rect_filled(Rect::from_min_size(pos2(r.left() + k as f32 * cw, r.top()), vec2(cw, 14.0)), 0.0, Color32::from_rgb(rgba[0], rgba[1], rgba[2]));
+                    }
+                }
+                ui.add_space(4.0);
+                controls::tip(ui, s, &format!("That makes a palette of {n} colour{}.", if n == 1 { "" } else { "s" }));
+            }
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if controls::button(ui, s, "palette-picture-ok", "Make palette", false, true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                    go = true;
+                }
+                if controls::button(ui, s, "palette-picture-cancel", "Cancel", false, true).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    keep = false;
+                }
+            });
+        });
+        if go {
+            let max = pic.max;
+            self.picture = Some(pic);
+            acts.push(Act::TakePicture(max));
+        } else if keep {
+            self.picture = Some(pic);
+        }
+    }
+
+    fn apply(&mut self, a: Act, store: &Rc<RefCell<Store>>, cx: &mut PanelCx<'_>) {
+        let say = |cx: &mut PanelCx<'_>, m: &str| cx.shell.say(m.to_string());
+        let mut b = store.borrow_mut();
+        let p = ops::doc_palette(b.doc());
+        match a {
+            Act::Pick(c) => {
+                let fill = b.ui().active_well == "fill" && !self.wells.get();
+                b.set_ui_with(|ui| if fill { ui.fill_color = Some(c.clone()) } else { ui.color = c.clone(); ui.stroke_on = true });
+                self.recent.borrow_mut().note(&c);
+            }
+            Act::UseAsStroke(c) => {
+                b.set_ui_with(|ui| {
+                    ui.color = c.clone();
+                    ui.stroke_on = true;
+                });
+                self.recent.borrow_mut().note(&c);
+            }
+            Act::UseAsFill(c) => {
+                b.set_ui_with(|ui| ui.fill_color = Some(c.clone()));
+                self.recent.borrow_mut().note(&c);
+            }
+            Act::Well(w) => b.set_ui_with(|ui| ui.active_well = w.to_string()),
+            Act::Swap => {
+                if let Some(back) = b.ui().fill_color.clone().filter(|c| !c.is_empty()) {
+                    let paint = b.ui().color.clone();
+                    b.set_ui_with(|ui| {
+                        ui.color = back;
+                        ui.fill_color = Some(paint);
+                        ui.stroke_on = true;
+                    });
+                }
+            }
+            Act::SetColour(i, c) => {
+                let Some(old) = p.colors.get(i).cloned() else { return };
+                if old.eq_ignore_ascii_case(&c) {
+                    return;
+                }
+                let (a, bb) = (parse_hex(&old), parse_hex(&c));
+                let only_opacity = solid_same(&old, &c);
+                let uses = a.is_some_and(|a| ops::doc_uses(&b, [a[0], a[1], a[2]]));
+                if only_opacity || !uses || bb.is_none() {
+                    ops::apply_colour_change(&mut b, i, &c, false);
+                    return;
+                }
+                drop(b);
+                let (st2, ch) = (store.clone(), self.choices.clone());
+                let _ = ch.with_choice(
+                    "palette.recolour",
+                    move |v| {
+                        if let Ok(mut b) = st2.try_borrow_mut() {
+                            ops::apply_colour_change(&mut b, i, &c, v == "recolour");
+                        }
+                    },
+                    &AskOpts::default(),
+                );
+            }
+            Act::Move(from, to) => {
+                let q = move_colour(&p, from, to as i64);
+                ops::set_doc_palette(&mut b, &q, "Move palette colour", None);
+            }
+            Act::Remove(i) => {
+                let q = remove_colour(&p, i);
+                ops::set_doc_palette(&mut b, &q, "Remove palette colour", None);
+            }
+            Act::ToggleRamp(i) => {
+                let q = toggle_ramp_start(&p, i);
+                ops::set_doc_palette(&mut b, &q, "Change ramps", None);
+            }
+            Act::AddColour(c) => {
+                let q = insert_colour(&p, &c, p.colors.len() as i64 - 1);
+                ops::set_doc_palette(&mut b, &q, "Add palette colour", None);
+            }
+            Act::AddRamp(c) => {
+                let start = p.colors.len();
+                let mut q = p.clone();
+                q.colors.extend(make_ramp(&c, 5));
+                if start > 0 {
+                    q.ramps.push(start);
+                }
+                ops::set_doc_palette(&mut b, &q, "Add ramp", None);
+            }
+            Act::Starter(i) => {
+                if let Some(sp) = starter_palettes().get(i) {
+                    ops::set_doc_palette(&mut b, &sp.palette, "Use starter palette", None);
+                }
+            }
+            Act::Rename(n) => {
+                let q = Palette { name: n, ..p };
+                ops::set_doc_palette(&mut b, &q, "Rename palette", None);
+            }
+            Act::ToggleLock => {
+                let Some(id) = fl_doc::doc::find_layer(b.doc(), b.ui().active_layer_id.as_deref()).or_else(|| list(b.doc(), "layers").last()).and_then(|l| s(l, "id")).map(String::from) else { return };
+                if let Some(m) = ops::toggle_lock(&mut b, &id) {
+                    drop(b);
+                    say(cx, m);
+                }
+            }
+            Act::Reduce => {
+                let r = ops::reduce_frame(&mut b);
+                drop(b);
+                if let Err(m) = r {
+                    say(cx, m);
+                }
+            }
+            Act::FromDrawing => {
+                let r = ops::palette_from_drawing(&b);
+                match r {
+                    Ok(q) => {
+                        let n = q.colors.len();
+                        ops::set_doc_palette(&mut b, &q, "Palette from drawing", None);
+                        drop(b);
+                        say(cx, &format!("Made a palette of {n} colour{} from this drawing.", if n == 1 { "" } else { "s" }));
+                    }
+                    Err(m) => {
+                        drop(b);
+                        say(cx, &m);
+                    }
+                }
+            }
+            Act::FromPicture => {
+                drop(b);
+                let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Take the colours of a picture").pick_file() else { return };
+                match ops::picture_to_ask(&path) {
+                    Ok(pic) => self.picture = Some(pic),
+                    Err(m) => say(cx, &m),
+                }
+            }
+            Act::TakePicture(max) => {
+                let Some(pic) = self.picture.take() else { return };
+                match palette_from_pixels(&pic.pixels, &pic.name, max) {
+                    Ok(q) => {
+                        let n = q.colors.len();
+                        ops::set_doc_palette(&mut b, &q, "Palette from picture", None);
+                        drop(b);
+                        say(cx, &format!("Made a palette of {n} colour{} from {}.", if n == 1 { "" } else { "s" }, pic.name));
+                    }
+                    Err(m) => {
+                        drop(b);
+                        say(cx, &m);
+                    }
+                }
+            }
+            Act::Load => {
+                drop(b);
+                let Some(path) = rfd::FileDialog::new().add_filter("Palettes and pictures", &["gpl", "hex", "pal", "txt", "ase", "png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Load palette").pick_file() else { return };
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let lower = name.to_lowercase();
+                if fl_import::picture::picture_ext(&lower) {
+                    match ops::picture_to_ask(&path) {
+                        Ok(pic) => self.picture = Some(pic),
+                        Err(m) => say(cx, &m),
+                    }
+                    return;
+                }
+                let read = if lower.ends_with(".ase") {
+                    std::fs::read(&path).map_err(|_| "That file couldn't be read as a palette.".to_string()).and_then(|bytes| ops::swatches_to_palette(&bytes, &name))
+                } else {
+                    std::fs::read_to_string(&path).map_err(|_| "That file couldn't be read as a palette.".to_string()).and_then(|t| parse_palette_file(&name, &t).map(|q| (q, String::new())))
+                };
+                match read {
+                    Ok((q, extra)) => {
+                        let n = q.colors.len();
+                        let label = q.name.clone();
+                        ops::set_doc_palette(&mut store.borrow_mut(), &q, "Load palette", None);
+                        say(cx, &format!("Loaded \"{label}\": {n} colour{}{extra}.", if n == 1 { "" } else { "s" }));
+                    }
+                    Err(m) => say(cx, &m),
+                }
+            }
+            Act::Save(f) => {
+                drop(b);
+                say(cx, &ops::save_palette(&p, f));
+            }
+        }
+    }
+}
+
+fn solid_same(a: &str, b: &str) -> bool {
+    fl_doc::colour::solid_of(a).eq_ignore_ascii_case(&fl_doc::colour::solid_of(b))
+}
+
+fn s_kind(v: &serde_json::Value) -> Option<&str> {
+    s(v, "kind")
+}
+
+/// A box that looks like a drop-down button (the text, then a chevron).
+fn menu_button(ui: &mut Ui, s: Skin, id: &str, text: &str, tip: &str) -> egui::Response {
+    let g = layout(ui.painter(), text, font(s.look, 400, s.look.metrics().fs), s.pal.text);
+    let (r, resp) = ui.allocate_exact_size(vec2(g.size().x + 40.0, select_height(s.look)), Sense::click());
+    let resp = resp.hand();
+    let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+    let hot = resp.hovered();
+    let p = ui.painter();
+    p.rect_filled(r, rad, s.pal.panel_2);
+    p.rect_stroke(r, rad, Stroke::new(1.0, if hot { s.pal.accent } else { s.pal.line }), StrokeKind::Inside);
+    p.galley(pos2(r.left() + 12.0, r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+    let c = pos2(r.right() - 14.0, r.center().y);
+    p.add(egui::Shape::convex_polygon(vec![pos2(c.x - 4.0, c.y - 2.0), pos2(c.x + 4.0, c.y - 2.0), pos2(c.x, c.y + 3.0)], s.pal.muted, Stroke::NONE));
+    let _ = id;
+    let clicked_rect = resp.rect;
+    let resp2 = resp.clone();
+    resp2.tip(tip);
+    let _ = clicked_rect;
+    resp
+}

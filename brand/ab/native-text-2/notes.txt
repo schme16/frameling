@@ -1,0 +1,5 @@
+lottie-dark.png, lottie-light.png: Text in a Lottie file: the wave text at frame 8, played by lottie-web. Every letter is its own little shape with its own motion. Electron left, native right. Mean difference 0.66 of 255.
+svganim-dark.png, svganim-light.png: Text in a Moving SVG: the wave text at frame 8, played by Chromium. The words stay real text. Electron left, native right. Mean difference 0.00 of 255.
+pdf-dark.png, pdf-light.png: Text in a PDF: the fonts sheet drawn by poppler. The letters are filled outlines. Electron left, native right. Mean difference 0.93 of 255.
+emoji-dark.png, emoji-light.png: Colour emoji drawn at the text size from the emoji font, in regular and bold text. Electron left, native right. Mean difference 0.74 of 255.
+fallback-bold-dark.png, fallback-bold-light.png: Letters from a fallback font with no bold (Chinese, Japanese, Thai, Hindi, Korean) are thickened for bold, as the browser does. Electron left, native right. Mean difference 2.35 of 255.

@@ -1,0 +1,10 @@
+Lab sheets for procreate-leftovers (outside the repo, the user's brush files are in them): /mnt/109313D2109313D2/projects/frameling-wt/procreate-lab/web/sheets/procreate-leftovers/
+Each sheet stacks Procreate's picture, the development engine (dev2), this branch (fin2) and a red (Procreate) / cyan (ours) overlay, drawn along Procreate's exact preview stroke.
+1-lineart-airbrush.png: Lineart brush (ends no longer grey) and Airbrush (soft through the middle, wider)
+2-beads-ink-bleed-rough-sketch.png: Ink Bleed 1, Ink Bleed 1 1, Rough Sketch (an even line, no round beads)
+3-inking-pens.png: Inking Pen, Inking Pen 1 (the start now tapers in; Procreate's fade is softer than a point)
+4-velvet-graphite.png: Velvet int (on the file's size) and Graphite ink (left unchanged: not closed)
+5-6b-pencils.png: 6B Pencil and 6B Pencil - Sketch (finer grain)
+6-halftone-halo.png: Halftone Halo (edges as crisp as Procreate's, was a blur)
+7-cut-short-unchanged.png: Barely There, Basic 01, Teardrop Ink, Fuzzy ink (unchanged: Procreate's stroke stops early, cause not found)
+axes-fin2.json, axes-dev2.json: the measured axes behind difference-analysis.md

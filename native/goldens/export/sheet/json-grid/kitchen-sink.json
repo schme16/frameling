@@ -1,0 +1,130 @@
+{
+  "meta": {
+    "app": "Frameling",
+    "format": "frameling-atlas",
+    "version": 1,
+    "image": "kitchen-sink.png",
+    "size": {
+      "w": 640,
+      "h": 384
+    },
+    "scale": 1,
+    "fps": 12,
+    "frameCount": 4
+  },
+  "frames": [
+    {
+      "index": 0,
+      "filename": "Idle_0",
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    },
+    {
+      "index": 1,
+      "filename": "Idle_1",
+      "frame": {
+        "x": 320,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    },
+    {
+      "index": 2,
+      "filename": "Run_0",
+      "frame": {
+        "x": 0,
+        "y": 192,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    },
+    {
+      "index": 3,
+      "filename": "Run_1",
+      "frame": {
+        "x": 320,
+        "y": 192,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    }
+  ],
+  "animations": {
+    "Idle": {
+      "fps": 12,
+      "loop": true,
+      "frames": [
+        0,
+        1
+      ]
+    },
+    "Run": {
+      "fps": 12,
+      "loop": false,
+      "direction": "pingpong",
+      "repeat": 2,
+      "frames": [
+        2,
+        3,
+        2
+      ]
+    }
+  }
+}

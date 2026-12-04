@@ -1,0 +1,1 @@
+Artboards panel rows now the same band, line and edge bar as the Layers list. Electron | native before | native after (light).

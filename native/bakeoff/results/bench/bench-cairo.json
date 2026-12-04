@@ -1,0 +1,28 @@
+{
+  "add_one_cached": {
+    "max_ms": 0.189908,
+    "median_ms": 0.149899,
+    "min_ms": 0.143679,
+    "notes": [],
+    "p95_ms": 0.181848,
+    "runs": 40
+  },
+  "full_frame": {
+    "max_ms": 724.4667860000001,
+    "median_ms": 714.2503735,
+    "min_ms": 708.6946899999999,
+    "notes": [],
+    "p95_ms": 722.0044690000001,
+    "runs": 40
+  },
+  "info": "cairo 1.18.0 (pixman), CPU, one thread, 8-bit premultiplied",
+  "pan": {
+    "max_ms": 761.2988389999999,
+    "median_ms": 660.817542,
+    "min_ms": 556.2839939999999,
+    "notes": [],
+    "p95_ms": 729.763571,
+    "runs": 40
+  },
+  "strokes": 5000
+}

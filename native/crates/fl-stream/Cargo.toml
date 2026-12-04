@@ -1,0 +1,21 @@
+[package]
+name = "fl-stream"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
+fl-pen = { path = "../fl-pen" }
+regex = "1"
+sha2 = "0.10"
+unicode-normalization = "0.1"
+url = "2"
+percent-encoding = "2"
+fancy-regex = "0.14"
+getrandom = "0.2"
+
+[dev-dependencies]
+flate2 = "1"

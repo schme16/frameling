@@ -1,0 +1,285 @@
+{
+ "howMany": [
+  {
+   "gap": 0,
+   "n": 0
+  },
+  {
+   "gap": 0.5,
+   "n": 0
+  },
+  {
+   "gap": 1,
+   "n": 1
+  },
+  {
+   "gap": 2,
+   "n": 1
+  },
+  {
+   "gap": 3,
+   "n": 2
+  },
+  {
+   "gap": 9,
+   "n": 2
+  },
+  {
+   "gap": 10,
+   "n": 3
+  },
+  {
+   "gap": 20,
+   "n": 3
+  },
+  {
+   "gap": 21,
+   "n": 4
+  },
+  {
+   "gap": 400,
+   "n": 4
+  }
+ ],
+ "did": [
+  {
+   "pet": 0,
+   "gap": 1,
+   "did": [
+    {
+     "kind": "slept",
+     "v": 2,
+     "spot": "desk"
+    }
+   ]
+  },
+  {
+   "pet": 0,
+   "gap": 2,
+   "did": [
+    {
+     "kind": "watched",
+     "v": 2
+    }
+   ]
+  },
+  {
+   "pet": 0,
+   "gap": 5,
+   "did": [
+    {
+     "kind": "watched",
+     "v": 2
+    },
+    {
+     "kind": "slept",
+     "v": 2,
+     "spot": "middle"
+    }
+   ]
+  },
+  {
+   "pet": 0,
+   "gap": 12,
+   "did": [
+    {
+     "kind": "drew",
+     "v": 2,
+     "seed": 1214771712,
+     "colours": []
+    },
+    {
+     "kind": "watched",
+     "v": 3
+    },
+    {
+     "kind": "slept",
+     "v": 0,
+     "spot": "desk"
+    }
+   ]
+  },
+  {
+   "pet": 0,
+   "gap": 30,
+   "did": [
+    {
+     "kind": "found",
+     "v": 2
+    },
+    {
+     "kind": "slept",
+     "v": 1,
+     "spot": "desk"
+    },
+    {
+     "kind": "watched",
+     "v": 0
+    },
+    {
+     "kind": "drew",
+     "v": 0,
+     "seed": 297874193,
+     "colours": []
+    }
+   ]
+  },
+  {
+   "pet": 1,
+   "gap": 1,
+   "did": [
+    {
+     "kind": "sorted",
+     "v": 0
+    }
+   ]
+  },
+  {
+   "pet": 1,
+   "gap": 2,
+   "did": [
+    {
+     "kind": "remembered",
+     "v": 1,
+     "thingId": "t1",
+     "name": "Thing 1",
+     "givenAt": 1700000001000
+    }
+   ]
+  },
+  {
+   "pet": 1,
+   "gap": 5,
+   "did": [
+    {
+     "kind": "watched",
+     "v": 3
+    },
+    {
+     "kind": "moved",
+     "v": 2,
+     "thingId": "t1",
+     "name": "Thing 1",
+     "to": "desk"
+    }
+   ]
+  },
+  {
+   "pet": 1,
+   "gap": 12,
+   "did": [
+    {
+     "kind": "moved",
+     "v": 1,
+     "thingId": "t0",
+     "name": "Thing 0",
+     "to": "bed"
+    },
+    {
+     "kind": "remembered",
+     "v": 1,
+     "thingId": "t1",
+     "name": "Thing 1",
+     "givenAt": 1700000001000
+    },
+    {
+     "kind": "drew",
+     "v": 2,
+     "seed": 1576985971,
+     "colours": [
+      "#112233",
+      "#445566",
+      "#778899"
+     ]
+    }
+   ]
+  },
+  {
+   "pet": 1,
+   "gap": 30,
+   "did": [
+    {
+     "kind": "found",
+     "v": 0
+    },
+    {
+     "kind": "remembered",
+     "v": 1,
+     "thingId": "t1",
+     "name": "Thing 1",
+     "givenAt": 1700000001000
+    },
+    {
+     "kind": "moved",
+     "v": 2,
+     "thingId": "t1",
+     "name": "Thing 1",
+     "to": "window"
+    },
+    {
+     "kind": "slept",
+     "v": 1,
+     "spot": "window"
+    }
+   ]
+  }
+ ],
+ "back": {
+  "day": "2026-12-02",
+  "did": [
+   {
+    "kind": "watched",
+    "v": 2
+   },
+   {
+    "kind": "sorted",
+    "v": 1
+   }
+  ]
+ },
+ "readBack": {
+  "day": "2026-12-02",
+  "did": [
+   {
+    "kind": "watched",
+    "v": 2
+   },
+   {
+    "kind": "sorted",
+    "v": 1
+   }
+  ]
+ },
+ "when": [
+  {
+   "givenAt": 1796176800000,
+   "now": 1796176800000,
+   "text": "today"
+  },
+  {
+   "givenAt": 1796090400000,
+   "now": 1796176800000,
+   "text": "yesterday"
+  },
+  {
+   "givenAt": 1795917600000,
+   "now": 1796176800000,
+   "text": "on 29 November"
+  },
+  {
+   "givenAt": 1793584800000,
+   "now": 1796176800000,
+   "text": "on 2 November"
+  },
+  {
+   "givenAt": 1787536800000,
+   "now": 1796176800000,
+   "text": "on 24 August"
+  },
+  {
+   "givenAt": 1761616800000,
+   "now": 1796176800000,
+   "text": "on 28 October 2025"
+  }
+ ]
+}

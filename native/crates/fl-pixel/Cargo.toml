@@ -1,0 +1,17 @@
+[package]
+name = "fl-pixel"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
+fl-pen = { path = "../fl-pen" }
+fl-dab = { path = "../fl-dab" }
+fl-geom = { path = "../fl-geom" }
+serde_json.workspace = true
+
+[dev-dependencies]
+flate2 = "1"
+base64 = "0.22"

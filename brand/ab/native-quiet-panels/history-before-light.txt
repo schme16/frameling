@@ -1,0 +1,1 @@
+History: the paragraph about steps turning grey is gone (the (?) help says it); the empty state is one short line.

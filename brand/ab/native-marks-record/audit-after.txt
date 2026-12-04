@@ -1,0 +1,38 @@
+libEGL warning: DRI3 error: Could not get DRI3 device
+libEGL warning: Ensure your X server supports DRI3 to get accelerated rendering
+vulkan: No DRI3 support detected - required for presentation
+Note: you can probably enable DRI3 in your Xorg config
+MISSING artboards.exportAtlas | Pack artboards into one sprite sheet... | Export
+MISSING artboards.playAll | Play all artboards in order | Artboards
+MISSING artboards.recolourVariation | Recolour this variation... | Artboards
+MISSING audience.walk | Walk me through going live | Audience
+MISSING brush.edged.end | Edged brush: end from the selection | Draw
+MISSING brush.edged.inner | Edged brush: inside corner from the selection | Draw
+MISSING brush.edged.outer | Edged brush: outside corner from the selection | Draw
+MISSING brush.edged.sides | Edged brush: sides from the selection | Draw
+MISSING brush.edged.start | Edged brush: start from the selection | Draw
+MISSING brush.makeAlong | Make a brush that goes along the line, from the selection | Draw
+MISSING convert.toPixels | Turn into pixels (rasterize)... | Draw
+MISSING convert.toShapes | Turn into shapes (trace)... | Draw
+MISSING dares.try.budge | Try the dare: Budge the drawing | Audience
+MISSING dares.try.jelly | Try the dare: Jelly wobble | Audience
+MISSING file.exportAll | Export all saved ways | File
+MISSING file.exportIllustrator | Export for Illustrator (.ai)... | File
+MISSING file.exportLottie | Export a Lottie animation... | File
+MISSING file.exportPdf | Export PDF... | File
+MISSING file.exportProres | Export ProRes video... | File
+MISSING file.exportPsd | Export Photoshop layers (PSD)... | File
+MISSING file.exportStickers | Export a sticker or emoji pack... | File
+MISSING file.exportSvgAnimated | Export a moving SVG... | File
+MISSING pixelbrush.picture.edit | Pixel brush: draw or edit the picture tip | Pixel
+MISSING streamdoor.firebotSetup | Save the Firebot setup file | Audience
+MISSING timelapse.clear | Throw away the timelapse pictures | Export
+MISSING timelapse.export | Make a timelapse video | Export
+MISSING timelapse.pause | Pause or carry on the timelapse | Export
+MISSING timelapse.record | Record a timelapse | Export
+MISSING tools.transform | Transform (move, turn, stretch, slant) | Tools
+MISSING transform.apply | Apply the transform | Select
+MISSING transform.pivotMiddle | Pivot to the middle | Select
+MISSING transform.putBack | Put the transform back | Select
+TWICE tools.hand
+wrote /tmp/claude-1000/-mnt-109313D2109313D2-projects-frameling/f16d9db3-00b3-48c8-a77d-1dbf118d8e09/scratchpad/audit.png (1400x900) on NVIDIA GeForce RTX 4080 SUPER (first picture after 744 ms, zoom 0.6140625, pan 48, 75.93750000000003, frame 1, turn 0 flip false, canvas 162,46,882,594)

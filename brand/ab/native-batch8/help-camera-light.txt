@@ -1,0 +1,1 @@
+Native help clip for the camera topic (light): looking through the camera as it pans, zooms and tilts.

@@ -1,0 +1,1 @@
+Library tab, dark theme: Electron on the left, the native app on the right, same drawing (four symbols, one animated, two not used). Rows show the picture, name (double-click to rename), use, and Place, Draw inside, Copy, Delete.

@@ -1,0 +1,1 @@
+Palette: the lock, starter palette and layer explainers are gone; a pixel layer prompt stays one short line.

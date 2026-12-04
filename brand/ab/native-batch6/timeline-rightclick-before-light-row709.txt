@@ -1,0 +1,1 @@
+Timeline right-click, before (light), a layer row (Sparkle), the very first right-click: the dock's own Timeline / Lock the panels menu opens on top of the layer's menu.

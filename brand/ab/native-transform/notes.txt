@@ -1,0 +1,6 @@
+Electron on the left, native on the right, the canvas of a 1400 x 900 window, cosy look. Clips are H.264, one step a little over half a second.
+
+transform-shape-dark.mp4 and .png: The Transform tool on a shape: click it, drag a corner to stretch, drag the round knob to turn, then apply. It lands as one undo step.
+transform-pixels-dark.mp4 and .png: The Transform tool on selected pixels: select a box, move it by whole pixels, stretch it, apply. Stretching picks pixels again, never blends, so no new colours.
+transform-shape-light.mp4 and .png: The Transform tool on a shape: click it, drag a corner to stretch, drag the round knob to turn, then apply. It lands as one undo step.
+transform-pixels-light.mp4 and .png: The Transform tool on selected pixels: select a box, move it by whole pixels, stretch it, apply. Stretching picks pixels again, never blends, so no new colours.

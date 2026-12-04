@@ -1,0 +1,1 @@
+Snapping page, before: light. Every row greyed and pointing at View > Snapping options.

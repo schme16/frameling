@@ -1,0 +1,1 @@
+After: picking the brush brings its Stroke colour box forward, so the orange swatch is the brush colour and the line is orange.

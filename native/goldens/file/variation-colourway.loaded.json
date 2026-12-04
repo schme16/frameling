@@ -1,0 +1,348 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d12olc001j6ffc5",
+  "name": "Px",
+  "width": 4,
+  "height": 1,
+  "fps": 12,
+  "length": 2,
+  "background": "#ffffff",
+  "layers": [
+   {
+    "id": "l12olc001jhu702",
+    "name": "Layer 1",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "pc",
+      "start": 0,
+      "length": 2,
+      "drawingId": "p12olc001jivyzw"
+     }
+    ],
+    "kind": "pixel",
+    "pixelSize": 1
+   },
+   {
+    "id": "LV",
+    "name": "Shapes",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "cv",
+      "start": 0,
+      "length": 2,
+      "drawingId": "vv"
+     }
+    ],
+    "kind": "vector"
+   }
+  ],
+  "drawings": {
+   "p12olc001jivyzw": {
+    "id": "p12olc001jivyzw",
+    "kind": "pixel",
+    "width": 3,
+    "height": 1,
+    "pixels": {
+     "bytes": 12,
+     "fnv": "352526a9"
+    }
+   },
+   "vv": {
+    "id": "vv",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s1",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#ff0000",
+      "stroke": null,
+      "opacity": 1
+     },
+     {
+      "id": "s2",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 20,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 10
+         },
+         {
+          "x": 20,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#00ff00",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "p12olc001jivyzw~ab12olc001jj29e1": {
+    "id": "p12olc001jivyzw~ab12olc001jj29e1",
+    "kind": "pixel",
+    "width": 3,
+    "height": 1,
+    "pixels": {
+     "bytes": 12,
+     "fnv": "93f50459"
+    }
+   },
+   "vv~ab12olc001jj29e1": {
+    "id": "vv~ab12olc001jj29e1",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s1",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#0000ff",
+      "stroke": null,
+      "opacity": 1
+     },
+     {
+      "id": "s2",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 20,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 0
+         },
+         {
+          "x": 30,
+          "y": 10
+         },
+         {
+          "x": 20,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#00ff00",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   }
+  },
+  "clips": [],
+  "markers": [],
+  "swatches": [
+   {
+    "id": "s12olc001j7pfh0",
+    "name": "Ink",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s12olc001j8qjq2",
+    "name": "Paper",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s12olc001j9qwbw",
+    "name": "Sunny",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s12olc001ja9wmk",
+    "name": "Peach",
+    "color": "#ff9e6d"
+   },
+   {
+    "id": "s12olc001jba7zh",
+    "name": "Rose",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s12olc001jcfhk6",
+    "name": "Grape",
+    "color": "#9b7bff"
+   },
+   {
+    "id": "s12olc001jd2ybv",
+    "name": "Sky",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s12olc001jeyq1f",
+    "name": "Mint",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s12olc001jffmvq",
+    "name": "Leaf",
+    "color": "#6abf4b"
+   },
+   {
+    "id": "s12olc001jgx57n",
+    "name": "Stone",
+    "color": "#8a8598"
+   }
+  ],
+  "palette": {
+   "name": "P",
+   "colors": [
+    "#ff0000",
+    "#00ff00",
+    "#ffffff"
+   ],
+   "names": [
+    "a",
+    "b",
+    "c"
+   ]
+  },
+  "artboards": [
+   {
+    "id": "artboard-1",
+    "name": "Artboard 1",
+    "x": 0,
+    "y": 0
+   },
+   {
+    "id": "ab12olc001jj29e1",
+    "name": "Artboard 1, variation 1",
+    "x": 36,
+    "y": 0,
+    "variationOf": "artboard-1",
+    "overrides": {
+     "palette": {
+      "changes": [
+       {
+        "from": "#ff0000",
+        "to": "#0000ff"
+       }
+      ]
+     }
+    },
+    "content": {
+     "width": 4,
+     "height": 1,
+     "background": "#ffffff",
+     "length": 2,
+     "layers": [
+      {
+       "id": "l12olc001jhu702",
+       "name": "Layer 1",
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "pc",
+         "start": 0,
+         "length": 2,
+         "drawingId": "p12olc001jivyzw~ab12olc001jj29e1"
+        }
+       ],
+       "kind": "pixel",
+       "pixelSize": 1
+      },
+      {
+       "id": "LV",
+       "name": "Shapes",
+       "visible": true,
+       "locked": false,
+       "opacity": 1,
+       "cels": [
+        {
+         "id": "cv",
+         "start": 0,
+         "length": 2,
+         "drawingId": "vv~ab12olc001jj29e1"
+        }
+       ],
+       "kind": "vector"
+      }
+     ],
+     "clips": [],
+     "markers": [],
+     "fps": 12
+    }
+   }
+  ],
+  "activeArtboard": "artboard-1"
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 5,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Px"
+ },
+ "warnings": []
+}

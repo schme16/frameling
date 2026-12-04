@@ -1,0 +1,1 @@
+Native app, your undo-test drawing panned at 4x (light theme), after the change: 10 ms of work a frame. The picture is the same pixel for pixel in all 90 frames.

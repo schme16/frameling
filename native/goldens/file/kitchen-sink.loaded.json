@@ -1,0 +1,1645 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d12olc001awmdxw",
+  "name": "Kitchen sink",
+  "width": 320,
+  "height": 192,
+  "fps": 12,
+  "length": 24,
+  "background": "#fffaf0",
+  "layers": [
+   {
+    "id": "l12olc001bbjvhe",
+    "name": "Ground tiles",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "effects": [
+     {
+      "id": "e12olc001bes4qs",
+      "kind": "outline",
+      "values": {
+       "color": "#1d1b26",
+       "width": 1
+      }
+     }
+    ],
+    "cels": [
+     {
+      "id": "c12olc001bdk8jr",
+      "start": 0,
+      "length": 24,
+      "drawingId": "t12olc001bc82rz"
+     }
+    ],
+    "kind": "tilemap",
+    "pixelSize": 2
+   },
+   {
+    "id": "l12olc001bgrvrv",
+    "name": "Sun",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "blend": "screen",
+    "effects": [
+     {
+      "id": "e12olc001bh3o9u",
+      "kind": "glow",
+      "values": {
+       "color": "#ffc94a",
+       "size": 8,
+       "strength": 1
+      },
+      "keys": [
+       {
+        "frame": 0,
+        "values": {
+         "size": 4
+        }
+       },
+       {
+        "frame": 23,
+        "values": {
+         "size": 14
+        }
+       }
+      ]
+     }
+    ],
+    "folder": "f1",
+    "cels": [
+     {
+      "id": "c12olc001bk05yr",
+      "start": 0,
+      "length": 24,
+      "drawingId": "v12olc001bjf7eq"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "l12olc001bl1pnk",
+    "name": "Rays (clipped)",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "clipToBelow": true,
+    "folder": "f1",
+    "cels": [
+     {
+      "id": "c12olc001bo669o",
+      "start": 0,
+      "length": 24,
+      "drawingId": "v12olc001bngpdq"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "l12olc001bp9h2i",
+    "name": "Clouds",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "blend": "multiply",
+    "effects": [
+     {
+      "id": "e12olc001bqtdzl",
+      "kind": "blur",
+      "values": {
+       "radius": 2
+      }
+     }
+    ],
+    "folder": "f2",
+    "cels": [
+     {
+      "id": "c12olc001bsamf9",
+      "start": 0,
+      "length": 24,
+      "drawingId": "p12olc001br3ymj"
+     }
+    ],
+    "kind": "pixel",
+    "pixelSize": 4
+   },
+   {
+    "id": "l12olc001bt1mkc",
+    "name": "Window (mask)",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "mask": "show",
+    "folder": "f1",
+    "cels": [
+     {
+      "id": "c12olc001bw4lpr",
+      "start": 0,
+      "length": 24,
+      "drawingId": "v12olc001bvan45"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "l12olc001c89ecl",
+    "name": "Bouncing ball",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c12olc001cbf08a",
+      "start": 0,
+      "length": 12,
+      "drawingId": "v12olc001c9tr2p",
+      "tween": {
+       "ease": "easeInOut",
+       "spin": 1,
+       "path": {
+        "points": [
+         {
+          "x": 40,
+          "y": 140
+         },
+         {
+          "x": 160,
+          "y": 40,
+          "c1": {
+           "x": 60,
+           "y": 40
+          },
+          "c2": {
+           "x": 120,
+           "y": 30
+          }
+         },
+         {
+          "x": 280,
+          "y": 140
+         }
+        ],
+        "orient": false
+       }
+      }
+     },
+     {
+      "id": "c12olc001cco42r",
+      "start": 12,
+      "length": 12,
+      "drawingId": "v12olc001ca772p"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "l12olc001cllrp5",
+    "name": "Sleeve (bends)",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "bind": {
+     "rig": "l12olc001cff3l9",
+     "bone": "b12olc001cdgdyp",
+     "mesh": {
+      "points": [
+       112,
+       68,
+       124,
+       68,
+       112,
+       80,
+       124,
+       80,
+       136,
+       68,
+       136,
+       80,
+       148,
+       68,
+       148,
+       80,
+       160,
+       68,
+       160,
+       80,
+       172,
+       68,
+       172,
+       80,
+       184,
+       68,
+       184,
+       80,
+       196,
+       68,
+       196,
+       80,
+       208,
+       68,
+       208,
+       80,
+       112,
+       92,
+       124,
+       92,
+       136,
+       92,
+       148,
+       92,
+       160,
+       92,
+       172,
+       92,
+       184,
+       92,
+       196,
+       92,
+       208,
+       92
+      ],
+      "triangles": [
+       0,
+       1,
+       2,
+       1,
+       3,
+       2,
+       1,
+       4,
+       3,
+       4,
+       5,
+       3,
+       4,
+       6,
+       5,
+       6,
+       7,
+       5,
+       6,
+       8,
+       7,
+       8,
+       9,
+       7,
+       8,
+       10,
+       9,
+       10,
+       11,
+       9,
+       10,
+       12,
+       11,
+       12,
+       13,
+       11,
+       12,
+       14,
+       13,
+       14,
+       15,
+       13,
+       14,
+       16,
+       15,
+       16,
+       17,
+       15,
+       2,
+       3,
+       18,
+       3,
+       19,
+       18,
+       3,
+       5,
+       19,
+       5,
+       20,
+       19,
+       5,
+       7,
+       20,
+       7,
+       21,
+       20,
+       7,
+       9,
+       21,
+       9,
+       22,
+       21,
+       9,
+       11,
+       22,
+       11,
+       23,
+       22,
+       11,
+       13,
+       23,
+       13,
+       24,
+       23,
+       13,
+       15,
+       24,
+       15,
+       25,
+       24,
+       15,
+       17,
+       25,
+       17,
+       26,
+       25
+      ],
+      "bones": [
+       "b12olc001cdgdyp",
+       "b12olc001cewb2v"
+      ],
+      "weights": [
+       [
+        0,
+        0.9722706873308279,
+        1,
+        0.027729312669172224
+       ],
+       [
+        0,
+        0.964145831951995,
+        1,
+        0.03585416804800492
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        0.9075263755646763,
+        1,
+        0.09247362443532375
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        0.7253898893535692,
+        1,
+        0.27461011064643087
+       ],
+       [
+        0,
+        1
+       ],
+       [
+        0,
+        0.5,
+        1,
+        0.5
+       ],
+       [
+        0,
+        0.5,
+        1,
+        0.5
+       ],
+       [
+        1,
+        0.7253898893535692,
+        0,
+        0.27461011064643087
+       ],
+       [
+        1,
+        1
+       ],
+       [
+        1,
+        0.9075263755646763,
+        0,
+        0.09247362443532375
+       ],
+       [
+        1,
+        1
+       ],
+       [
+        1,
+        0.964145831951995,
+        0,
+        0.03585416804800492
+       ],
+       [
+        1,
+        1
+       ],
+       [
+        1,
+        0.9722706873308279,
+        0,
+        0.027729312669172224
+       ],
+       [
+        1,
+        1
+       ],
+       [
+        0,
+        0.9722706873308279,
+        1,
+        0.027729312669172224
+       ],
+       [
+        0,
+        0.964145831951995,
+        1,
+        0.03585416804800492
+       ],
+       [
+        0,
+        0.9075263755646763,
+        1,
+        0.09247362443532375
+       ],
+       [
+        0,
+        0.7253898893535692,
+        1,
+        0.27461011064643087
+       ],
+       [
+        0,
+        0.5,
+        1,
+        0.5
+       ],
+       [
+        1,
+        0.7253898893535692,
+        0,
+        0.27461011064643087
+       ],
+       [
+        1,
+        0.9075263755646763,
+        0,
+        0.09247362443532375
+       ],
+       [
+        1,
+        0.964145831951995,
+        0,
+        0.03585416804800492
+       ],
+       [
+        1,
+        0.9722706873308279,
+        0,
+        0.027729312669172224
+       ]
+      ]
+     }
+    },
+    "blend": "multiply",
+    "effects": [
+     {
+      "id": "e12olc001cpr83j",
+      "kind": "shadow",
+      "values": {
+       "color": "#000000",
+       "opacity": 0.35,
+       "x": 0,
+       "y": 3,
+       "softness": 2
+      }
+     }
+    ],
+    "cels": [
+     {
+      "id": "c12olc001cocmjy",
+      "start": 0,
+      "length": 24,
+      "drawingId": "v12olc001cn4do4"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "l12olc001cq3yq2",
+    "name": "Hand (follows)",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "bind": {
+     "rig": "l12olc001cff3l9",
+     "bone": "b12olc001cewb2v"
+    },
+    "effects": [
+     {
+      "id": "e12olc001cuh9b7",
+      "kind": "adjust",
+      "values": {
+       "hue": 0,
+       "saturation": 120,
+       "brightness": 110,
+       "contrast": 100
+      }
+     }
+    ],
+    "cels": [
+     {
+      "id": "c12olc001ctsc6z",
+      "start": 0,
+      "length": 24,
+      "drawingId": "v12olc001cscgyz"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "l12olc001cff3l9",
+    "name": "Bones",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "onion": false,
+    "cels": [
+     {
+      "id": "c12olc001cjpy7p",
+      "start": 0,
+      "length": 12,
+      "drawingId": "v12olc001ch9uyv",
+      "tween": {
+       "ease": "linear"
+      }
+     },
+     {
+      "id": "c12olc001ckiv6l",
+      "start": 12,
+      "length": 12,
+      "drawingId": "v12olc001ciffcj"
+     }
+    ],
+    "kind": "vector",
+    "rig": {
+     "bones": [
+      {
+       "id": "b12olc001cdgdyp",
+       "name": "Upper arm",
+       "parent": null,
+       "x": 120,
+       "y": 80,
+       "angle": 0,
+       "length": 40
+      },
+      {
+       "id": "b12olc001cewb2v",
+       "name": "Lower arm",
+       "parent": "b12olc001cdgdyp",
+       "x": 160,
+       "y": 80,
+       "angle": 0,
+       "length": 40
+      }
+     ],
+     "poses": [
+      {
+       "id": "o12olc001cg6zq7",
+       "name": "Bent",
+       "pose": {
+        "b12olc001cewb2v": {
+         "r": -50
+        }
+       }
+      }
+     ]
+    }
+   }
+  ],
+  "drawings": {
+   "p12olc001b86l0i": {
+    "id": "p12olc001b86l0i",
+    "kind": "pixel",
+    "width": 8,
+    "height": 8,
+    "pixels": {
+     "bytes": 256,
+     "fnv": "9b20d9c5"
+    }
+   },
+   "p12olc001b9hx5q": {
+    "id": "p12olc001b9hx5q",
+    "kind": "pixel",
+    "width": 8,
+    "height": 8,
+    "pixels": {
+     "bytes": 256,
+     "fnv": "492f1945"
+    }
+   },
+   "p12olc001ba5jtl": {
+    "id": "p12olc001ba5jtl",
+    "kind": "pixel",
+    "width": 8,
+    "height": 8,
+    "pixels": {
+     "bytes": 256,
+     "fnv": "4966a745"
+    }
+   },
+   "t12olc001bc82rz": {
+    "id": "t12olc001bc82rz",
+    "kind": "tilemap",
+    "columns": 20,
+    "rows": 12,
+    "cells": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     1,
+     1,
+     2,
+     1,
+     1,
+     1,
+     1,
+     2,
+     1,
+     1,
+     1,
+     1,
+     2,
+     1,
+     1,
+     1,
+     1,
+     2,
+     1,
+     1
+    ]
+   },
+   "v12olc001bjf7eq": {
+    "id": "v12olc001bjf7eq",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s12olc001binw2l",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 260,
+          "y": 18,
+          "c1": {
+           "x": 238,
+           "y": 27.8494
+          },
+          "c2": {
+           "x": 247.8494,
+           "y": 18
+          }
+         },
+         {
+          "x": 282,
+          "y": 40,
+          "c1": {
+           "x": 272.1506,
+           "y": 18
+          },
+          "c2": {
+           "x": 282,
+           "y": 27.8494
+          }
+         },
+         {
+          "x": 260,
+          "y": 62,
+          "c1": {
+           "x": 282,
+           "y": 52.1506
+          },
+          "c2": {
+           "x": 272.1506,
+           "y": 62
+          }
+         },
+         {
+          "x": 238,
+          "y": 40,
+          "c1": {
+           "x": 247.8494,
+           "y": 62
+          },
+          "c2": {
+           "x": 238,
+           "y": 52.1506
+          }
+         }
+        ]
+       }
+      ],
+      "fill": "#ffc94a",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "v12olc001bngpdq": {
+    "id": "v12olc001bngpdq",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "k12olc001bmmnls",
+      "type": "stroke",
+      "points": [
+       {
+        "x": 230,
+        "y": 20,
+        "p": 0.5
+       },
+       {
+        "x": 237.5,
+        "y": 25,
+        "p": 0.5
+       },
+       {
+        "x": 245,
+        "y": 30,
+        "p": 0.5
+       },
+       {
+        "x": 252.5,
+        "y": 35,
+        "p": 0.5
+       },
+       {
+        "x": 260,
+        "y": 40,
+        "p": 0.5
+       },
+       {
+        "x": 267.5,
+        "y": 45,
+        "p": 0.5
+       },
+       {
+        "x": 275,
+        "y": 50,
+        "p": 0.5
+       },
+       {
+        "x": 282.5,
+        "y": 55,
+        "p": 0.5
+       },
+       {
+        "x": 290,
+        "y": 60,
+        "p": 0.5
+       }
+      ],
+      "brush": {
+       "size": 8,
+       "thinning": 0,
+       "smoothing": 0.5,
+       "streamline": 0.5,
+       "taperStart": 0,
+       "taperEnd": 0,
+       "capStart": true,
+       "capEnd": true
+      },
+      "color": "#ff9e6d",
+      "opacity": 1
+     }
+    ]
+   },
+   "p12olc001br3ymj": {
+    "id": "p12olc001br3ymj",
+    "kind": "pixel",
+    "x": 14,
+    "y": 4,
+    "width": 26,
+    "height": 6,
+    "pixels": {
+     "bytes": 624,
+     "fnv": "20d4eba6"
+    }
+   },
+   "v12olc001bvan45": {
+    "id": "v12olc001bvan45",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s12olc001buak5j",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 320,
+          "y": 0
+         },
+         {
+          "x": 320,
+          "y": 120
+         },
+         {
+          "x": 0,
+          "y": 120
+         }
+        ]
+       }
+      ],
+      "fill": "#000000",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "v12olc001c003mz": {
+    "id": "v12olc001c003mz",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s12olc001bz4de6",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": -12,
+          "c1": {
+           "x": -12,
+           "y": -6.6276
+          },
+          "c2": {
+           "x": -6.6276,
+           "y": -12
+          }
+         },
+         {
+          "x": 12,
+          "y": 0,
+          "c1": {
+           "x": 6.6276,
+           "y": -12
+          },
+          "c2": {
+           "x": 12,
+           "y": -6.6276
+          }
+         },
+         {
+          "x": 0,
+          "y": 12,
+          "c1": {
+           "x": 12,
+           "y": 6.6276
+          },
+          "c2": {
+           "x": 6.6276,
+           "y": 12
+          }
+         },
+         {
+          "x": -12,
+          "y": 0,
+          "c1": {
+           "x": -6.6276,
+           "y": 12
+          },
+          "c2": {
+           "x": -12,
+           "y": 6.6276
+          }
+         }
+        ]
+       }
+      ],
+      "fill": "#ff6f91",
+      "stroke": {
+       "color": "#1d1b26",
+       "width": 2,
+       "join": "round",
+       "cap": "round"
+      },
+      "opacity": 1
+     }
+    ]
+   },
+   "v12olc001c3soi6": {
+    "id": "v12olc001c3soi6",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s12olc001c21xp1",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": -14,
+          "c1": {
+           "x": -14,
+           "y": -7.732200000000001
+          },
+          "c2": {
+           "x": -7.732200000000001,
+           "y": -14
+          }
+         },
+         {
+          "x": 14,
+          "y": 0,
+          "c1": {
+           "x": 7.732200000000001,
+           "y": -14
+          },
+          "c2": {
+           "x": 14,
+           "y": -7.732200000000001
+          }
+         },
+         {
+          "x": 0,
+          "y": 14,
+          "c1": {
+           "x": 14,
+           "y": 7.732200000000001
+          },
+          "c2": {
+           "x": 7.732200000000001,
+           "y": 14
+          }
+         },
+         {
+          "x": -14,
+          "y": 0,
+          "c1": {
+           "x": -7.732200000000001,
+           "y": 14
+          },
+          "c2": {
+           "x": -14,
+           "y": 7.732200000000001
+          }
+         }
+        ]
+       }
+      ],
+      "fill": "#ff6f91",
+      "stroke": {
+       "color": "#1d1b26",
+       "width": 2,
+       "join": "round",
+       "cap": "round"
+      },
+      "opacity": 1
+     }
+    ]
+   },
+   "t12olc001c649ml": {
+    "id": "t12olc001c649ml",
+    "kind": "tilemap",
+    "columns": 2,
+    "rows": 1,
+    "cells": [
+     2,
+     1
+    ]
+   },
+   "v12olc001c9tr2p": {
+    "id": "v12olc001c9tr2p",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "ball-1",
+      "type": "instance",
+      "symbolId": "ball",
+      "transform": {
+       "x": 40,
+       "y": 140,
+       "scaleX": 1,
+       "scaleY": 1,
+       "rotation": 0,
+       "skew": 0
+      },
+      "opacity": 1,
+      "play": "loop",
+      "firstFrame": 0
+     }
+    ]
+   },
+   "v12olc001ca772p": {
+    "id": "v12olc001ca772p",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "ball-1",
+      "type": "instance",
+      "symbolId": "ball",
+      "transform": {
+       "x": 280,
+       "y": 140,
+       "scaleX": 1,
+       "scaleY": 1,
+       "rotation": 90,
+       "skew": 0
+      },
+      "opacity": 0.6,
+      "tint": {
+       "color": "#5ab8ff",
+       "amount": 0.4
+      },
+      "play": "loop",
+      "firstFrame": 0
+     }
+    ]
+   },
+   "v12olc001ch9uyv": {
+    "id": "v12olc001ch9uyv",
+    "kind": "vector",
+    "shapes": [],
+    "pose": {}
+   },
+   "v12olc001ciffcj": {
+    "id": "v12olc001ciffcj",
+    "kind": "vector",
+    "shapes": [],
+    "pose": {
+     "b12olc001cdgdyp": {
+      "r": 20
+     },
+     "b12olc001cewb2v": {
+      "r": -60
+     }
+    }
+   },
+   "v12olc001cn4do4": {
+    "id": "v12olc001cn4do4",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s12olc001cmvo93",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 116,
+          "y": 72
+         },
+         {
+          "x": 204,
+          "y": 72
+         },
+         {
+          "x": 204,
+          "y": 88
+         },
+         {
+          "x": 116,
+          "y": 88
+         }
+        ]
+       }
+      ],
+      "fill": "#9b7bff",
+      "stroke": {
+       "color": "#1d1b26",
+       "width": 2,
+       "join": "round",
+       "cap": "round"
+      },
+      "opacity": 1
+     }
+    ]
+   },
+   "v12olc001cscgyz": {
+    "id": "v12olc001cscgyz",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s12olc001cr1skj",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 206,
+          "y": 72,
+          "c1": {
+           "x": 198,
+           "y": 75.5816
+          },
+          "c2": {
+           "x": 201.5816,
+           "y": 72
+          }
+         },
+         {
+          "x": 214,
+          "y": 80,
+          "c1": {
+           "x": 210.4184,
+           "y": 72
+          },
+          "c2": {
+           "x": 214,
+           "y": 75.5816
+          }
+         },
+         {
+          "x": 206,
+          "y": 88,
+          "c1": {
+           "x": 214,
+           "y": 84.4184
+          },
+          "c2": {
+           "x": 210.4184,
+           "y": 88
+          }
+         },
+         {
+          "x": 198,
+          "y": 80,
+          "c1": {
+           "x": 201.5816,
+           "y": 88
+          },
+          "c2": {
+           "x": 198,
+           "y": 84.4184
+          }
+         }
+        ]
+       }
+      ],
+      "fill": "#4fd1a5",
+      "stroke": {
+       "color": "#1d1b26",
+       "width": 2,
+       "join": "round",
+       "cap": "round"
+      },
+      "opacity": 1
+     }
+    ]
+   }
+  },
+  "clips": [
+   {
+    "id": "q12olc001cwedjz",
+    "name": "whole",
+    "start": 0,
+    "end": 23,
+    "loop": true
+   }
+  ],
+  "markers": [
+   {
+    "id": "m12olc001cx4dxk",
+    "name": "top",
+    "frame": 6
+   }
+  ],
+  "swatches": [
+   {
+    "id": "s12olc001ax8isz",
+    "name": "Ink",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s12olc001ay83tz",
+    "name": "Paper",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s12olc001az7e3a",
+    "name": "Sunny",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s12olc001b0d4hh",
+    "name": "Peach",
+    "color": "#ff9e6d"
+   },
+   {
+    "id": "s12olc001b1waoi",
+    "name": "Rose",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s12olc001b2g179",
+    "name": "Grape",
+    "color": "#9b7bff"
+   },
+   {
+    "id": "s12olc001b3o8j4",
+    "name": "Sky",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s12olc001b4qt6x",
+    "name": "Mint",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s12olc001b50leu",
+    "name": "Leaf",
+    "color": "#6abf4b"
+   },
+   {
+    "id": "s12olc001b63v2d",
+    "name": "Stone",
+    "color": "#8a8598"
+   }
+  ],
+  "folders": {
+   "f1": {
+    "id": "f1",
+    "name": "Sky things",
+    "visible": true,
+    "opacity": 0.9,
+    "effects": [
+     {
+      "id": "e12olc001bfnypz",
+      "kind": "shadow",
+      "values": {
+       "color": "#000000",
+       "opacity": 0.4,
+       "x": 4,
+       "y": 4,
+       "softness": 3
+      }
+     }
+    ]
+   },
+   "f2": {
+    "id": "f2",
+    "name": "Cloud bank",
+    "visible": true,
+    "opacity": 0.85,
+    "parent": "f1"
+   }
+  },
+  "symbols": {
+   "ball": {
+    "id": "ball",
+    "name": "Ball",
+    "layers": [
+     {
+      "id": "l12olc001c51cka",
+      "name": "Ball tiles",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c12olc001c7izk5",
+        "start": 0,
+        "length": 4,
+        "drawingId": "t12olc001c649ml"
+       }
+      ],
+      "kind": "tilemap",
+      "pixelSize": 1
+     },
+     {
+      "id": "l12olc001bxbndp",
+      "name": "Ball",
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "effects": [
+       {
+        "id": "e12olc001bydklv",
+        "kind": "blur",
+        "values": {
+         "radius": 3
+        }
+       }
+      ],
+      "cels": [
+       {
+        "id": "c12olc001c1fjb3",
+        "start": 0,
+        "length": 2,
+        "drawingId": "v12olc001c003mz"
+       },
+       {
+        "id": "c12olc001c4mat9",
+        "start": 2,
+        "length": 2,
+        "drawingId": "v12olc001c3soi6"
+       }
+      ],
+      "kind": "vector"
+     }
+    ],
+    "length": 4,
+    "origin": {
+     "x": 0,
+     "y": 0
+    }
+   }
+  },
+  "tileset": {
+   "tileWidth": 8,
+   "tileHeight": 8,
+   "tiles": [
+    {
+     "key": 1,
+     "name": "Grass",
+     "frames": [
+      {
+       "drawingId": "p12olc001b86l0i",
+       "duration": 1
+      }
+     ]
+    },
+    {
+     "key": 2,
+     "name": "Water",
+     "frames": [
+      {
+       "drawingId": "p12olc001b9hx5q",
+       "duration": 2
+      },
+      {
+       "drawingId": "p12olc001ba5jtl",
+       "duration": 2
+      }
+     ]
+    }
+   ],
+   "nextKey": 3
+  },
+  "audio": [
+   {
+    "id": "a12olc001cvvml1",
+    "name": "Beep",
+    "start": 0,
+    "data": {
+     "bytes": 16044,
+     "fnv": "6bc8c054"
+    },
+    "mime": "audio/wav",
+    "duration": 1
+   }
+  ]
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 5,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Kitchen sink"
+ },
+ "warnings": []
+}

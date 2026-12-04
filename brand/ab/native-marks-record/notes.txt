@@ -1,0 +1,4 @@
+Electron on the left, native on the right, the canvas of a 1400 x 900 window, cosy look. Clips are H.264, one step a little over half a second.
+
+record-dark.mp4 and .png: Record a move: press on the canvas and drag; the timeline plays while you move the box, and your drag becomes keys. The bar says how many.
+record-light.mp4 and .png: Record a move: press on the canvas and drag; the timeline plays while you move the box, and your drag becomes keys. The bar says how many.

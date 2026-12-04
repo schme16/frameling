@@ -1,0 +1,1 @@
+Eraser tool, dark theme: the bar along the top of the canvas holds Rub out and Size.

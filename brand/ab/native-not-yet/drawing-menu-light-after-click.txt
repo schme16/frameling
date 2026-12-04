@@ -1,0 +1,1 @@
+Make it bounce on this drawing: the first time it asks what to do when the motion runs into the next drawing (usual answer taken here), then it adds the motion. (light theme)

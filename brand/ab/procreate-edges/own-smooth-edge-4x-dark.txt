@@ -1,0 +1,1 @@
+Frameling's own smooth pen and broad nib at 4x, before (left) and after (right): the hard edge is now an anti-aliased edge, so the diagonals are smooth instead of stepped.

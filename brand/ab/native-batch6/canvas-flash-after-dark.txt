@@ -1,0 +1,1 @@
+Canvas flash, after (dark): the clip re-shot with the fix; the strokes stay put.

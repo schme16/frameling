@@ -1,0 +1,1 @@
+Before, on the same timeline in the old build: the moment you start drawing he stays on one spot, 'Happy' then 'Watching you work', for the rest of the clip, even after you stop (light theme).

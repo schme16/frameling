@@ -1,0 +1,1 @@
+Soft pastel at three sizes, top to bottom 30 (the size it comes in), 7 and 111 pixels. Before (left): the grain is the same size at every brush size, so the big stroke is just more of the same speckle. After (right): the grain grows and shrinks with the brush, and at 30 pixels it looks exactly as it did.

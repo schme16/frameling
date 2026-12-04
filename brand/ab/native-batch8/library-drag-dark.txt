@@ -1,0 +1,1 @@
+Dragging the Star row from the Library onto the canvas in the native app (dark): the picture follows the pointer, a dashed outline shows the canvas is a drop target, and it lands where you let go, selected.

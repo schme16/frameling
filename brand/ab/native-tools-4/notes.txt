@@ -1,0 +1,7 @@
+Electron on the left, native on the right, H.264 (libx264, yuv420p, 2800x900), dark and light. Made by native/scripts/tools4-ab.sh.
+
+move-*-side-by-side.mp4      A box round 281 of 4,000 strokes (the thick one included), then the picked strokes carried across the page and back.
+restyle-*-side-by-side.mp4   A rectangle, an ellipse and a line drawn and picked, then Line: dashed, an arrow head at the end, Line width: fat in the middle and Line: dotted from the command palette (Ctrl+K), each putting itself on the picked shapes.
+mirror-*-side-by-side.mp4    Shift+M for left and right, top and bottom, then both ways, with a brush line drawn each time and a rectangle at the end, the mirror lines dashed over the page.
+magnetic-*-side-by-side.mp4  Shift+E, a rough trace round a rectangle and (with Shift) an ellipse, clicking round each and closing on the first point; both clung to the outlines and picked the two shapes.
+(Each .png beside a clip is its last frame. Native asks "whole shape or just the bit" the first time a trace covers part of a shape, answered with the usual one, as Electron would with no answer kept.)

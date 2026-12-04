@@ -1,0 +1,122 @@
+{
+  "frames": {
+    "Idle_0": {
+      "frame": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Idle_1": {
+      "frame": {
+        "x": 320,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Run_0": {
+      "frame": {
+        "x": 0,
+        "y": 192,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    },
+    "Run_1": {
+      "frame": {
+        "x": 320,
+        "y": 192,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      }
+    }
+  },
+  "animations": {
+    "Idle": [
+      "Idle_0",
+      "Idle_1"
+    ],
+    "Run": [
+      "Run_0",
+      "Run_1",
+      "Run_0"
+    ]
+  },
+  "meta": {
+    "app": "Frameling",
+    "version": "1",
+    "image": "kitchen-sink.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 640,
+      "h": 384
+    },
+    "scale": "1",
+    "frameling": {
+      "animations": {
+        "Idle": {
+          "fps": 12,
+          "loop": true,
+          "animationSpeed": 0.2
+        },
+        "Run": {
+          "fps": 12,
+          "loop": false,
+          "animationSpeed": 0.2,
+          "direction": "pingpong",
+          "repeat": 2
+        }
+      }
+    }
+  }
+}

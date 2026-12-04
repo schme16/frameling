@@ -1,0 +1,1 @@
+Timeline right-click, after (light): a short clip of right-clicking a layer row, a folder row and another layer row in turn.

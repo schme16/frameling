@@ -1,0 +1,2949 @@
+{
+ "cases": {
+  "real": {
+   "file": {
+    "format": "photocraft",
+    "width": 640,
+    "height": 360,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Background",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 640,
+      "height": 360,
+      "pixels": {
+       "bytes": 921600,
+       "fnv": "ce9cd82e"
+      }
+     }
+    ],
+    "left": [],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 640,
+    "height": 360,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Background",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 640,
+      "height": 360,
+      "pixels": {
+       "bytes": 921600,
+       "fnv": "ce9cd82e"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "basic": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Hero",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 32,
+      "height": 16,
+      "pixels": {
+       "bytes": 2048,
+       "fnv": "0ca527c5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "Top",
+      "hidden": true,
+      "locked": true,
+      "opacity": 0.25,
+      "blend": "color-dodge",
+      "clip": true,
+      "x": 0,
+      "y": 16,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "feba67c5"
+      }
+     }
+    ],
+    "left": [],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d7",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Hero",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     },
+     {
+      "id": "l4",
+      "name": "Top",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": false,
+      "locked": true,
+      "opacity": 0.25,
+      "cels": [
+       {
+        "id": "c6",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p5"
+       }
+      ],
+      "blend": "color-dodge",
+      "clipToBelow": true
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 32,
+      "height": 16,
+      "pixels": {
+       "bytes": 2048,
+       "fnv": "0ca527c5"
+      }
+     },
+     "p5": {
+      "id": "p5",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "feba67c5"
+      },
+      "y": 16
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s8",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s9",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s10",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s11",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s12",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s13",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s14",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s15",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s16",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s17",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "groups": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "group",
+      "name": "G",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "children": [
+       {
+        "type": "layer",
+        "name": "Inside",
+        "hidden": false,
+        "opacity": 1,
+        "blend": "normal",
+        "clip": false,
+        "x": 0,
+        "y": 0,
+        "width": 16,
+        "height": 16,
+        "pixels": {
+         "bytes": 1024,
+         "fnv": "fee375c5"
+        }
+       }
+      ]
+     },
+     {
+      "type": "group",
+      "name": "G2",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "children": [
+       {
+        "type": "layer",
+        "name": "Inside 2",
+        "hidden": false,
+        "opacity": 1,
+        "blend": "normal",
+        "clip": false,
+        "x": 0,
+        "y": 0,
+        "width": 16,
+        "height": 16,
+        "pixels": {
+         "bytes": 1024,
+         "fnv": "39db7fc5"
+        }
+       }
+      ]
+     }
+    ],
+    "left": [],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d9",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l2",
+      "name": "Inside",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c4",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p3"
+       }
+      ],
+      "folder": "f1"
+     },
+     {
+      "id": "l6",
+      "name": "Inside 2",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c8",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p7"
+       }
+      ],
+      "folder": "f5"
+     }
+    ],
+    "drawings": {
+     "p3": {
+      "id": "p3",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "fee375c5"
+      }
+     },
+     "p7": {
+      "id": "p7",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s10",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s11",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s12",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s13",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s14",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s15",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s16",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s17",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s18",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s19",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ],
+    "folders": {
+     "f1": {
+      "id": "f1",
+      "name": "G",
+      "visible": true,
+      "opacity": 1
+     },
+     "f5": {
+      "id": "f5",
+      "name": "G2",
+      "visible": true,
+      "opacity": 1
+     }
+    }
+   }
+  },
+  "leftovers": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Hero",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "Fine",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Hero\") used the blend mode \"VividLight\", which Frameling doesn't have: they came in as normal.",
+     "1 layer (\"Hero\") with layer styles (shadows, glows, strokes): they came in without the styles.",
+     "1 layer mask on \"Hero\": the layers show in full, not cut by the mask.",
+     "1 vector mask on \"Hero\": the layers show in full, not cut by the mask.",
+     "1 layer (\"Title\") that are text layers: Frameling has nothing to draw them with, so they were left out.",
+     "1 layer (\"Title 2\") that are text layers: Frameling has nothing to draw them with, so they were left out.",
+     "1 layer (\"Curves 1\") that are adjustment layers (levels, curves and the like): Frameling has nothing to draw them with, so they were left out.",
+     "1 layer (\"Odd\") that are layers of a kind called \"hologram\": Frameling has nothing to draw them with, so they were left out.",
+     "1 layer (\"None\") that are layers with no picture data: Frameling has nothing to draw them with, so they were left out."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d7",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Hero",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     },
+     {
+      "id": "l4",
+      "name": "Fine",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c6",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p5"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p5": {
+      "id": "p5",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s8",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s9",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s10",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s11",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s12",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s13",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s14",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s15",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s16",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s17",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "fill": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 20,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Sky",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 32,
+      "height": 20,
+      "pixels": {
+       "bytes": 2560,
+       "fnv": "14c470c5"
+      }
+     }
+    ],
+    "left": [],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 20,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Sky",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 32,
+      "height": 20,
+      "pixels": {
+       "bytes": 2560,
+       "fnv": "14c470c5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "fill6": {
+   "file": {
+    "format": "photocraft",
+    "width": 4,
+    "height": 4,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Six",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 4,
+      "height": 4,
+      "pixels": {
+       "bytes": 64,
+       "fnv": "6bd09d05"
+      }
+     }
+    ],
+    "left": [],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 4,
+    "height": 4,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Six",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 4,
+      "height": 4,
+      "pixels": {
+       "bytes": 64,
+       "fnv": "6bd09d05"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "edges": {
+   "file": {
+    "format": "photocraft",
+    "width": 24,
+    "height": 24,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Edges",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 24,
+      "pixels": {
+       "bytes": 2304,
+       "fnv": "f3579145"
+      }
+     }
+    ],
+    "left": [],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 24,
+    "height": 24,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Edges",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 24,
+      "height": 24,
+      "pixels": {
+       "bytes": 2304,
+       "fnv": "f3579145"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "kinds": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Grey",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "c4804dc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "Grey no alpha",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "1bd849c5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "Rgb no alpha",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "844e53c5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "Fine",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Deep\") whose picture can't be read: it is in 16 bit colour, and only 8 bit is read.",
+     "1 layer (\"Float\") whose picture can't be read: it is in floating point colour, and only 8 bit is read.",
+     "1 layer (\"Cmyk\") whose picture can't be read: it is in Cmyk colour, and only RGB and grey are read."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d13",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Grey",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     },
+     {
+      "id": "l4",
+      "name": "Grey no alpha",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c6",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p5"
+       }
+      ]
+     },
+     {
+      "id": "l7",
+      "name": "Rgb no alpha",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c9",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p8"
+       }
+      ]
+     },
+     {
+      "id": "l10",
+      "name": "Fine",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c12",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p11"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "c4804dc5"
+      }
+     },
+     "p5": {
+      "id": "p5",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "1bd849c5"
+      }
+     },
+     "p8": {
+      "id": "p8",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "844e53c5"
+      }
+     },
+     "p11": {
+      "id": "p11",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s14",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s15",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s16",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s17",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s18",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s19",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s20",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s21",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s22",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s23",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "lost": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Ok",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Lost\") whose picture can't be read: some of its tiles are not in the file."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Ok",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "sizes": {
+   "error": "That Photocraft file has no layers that Frameling can read. 1 layer (\"Odd size\") whose picture can't be read: its tiles are not a size Frameling can place."
+  },
+  "mixed": {
+   "error": "That Photocraft file has no layers that Frameling can read. 1 layer (\"Mixed\") whose picture can't be read: its tiles are not all the same size."
+  },
+  "bomb": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Fine",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Bomb\") whose picture can't be read: a tile can't be read (it is bigger than a tile should be)."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Fine",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "trailing": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Sum",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "fff595c5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Trail\") whose picture can't be read: a tile can't be read (there is more after the end of it)."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Sum",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "fff595c5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "garbage": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Fine",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Garbage\") whose picture can't be read: a tile can't be read (not a zstandard frame)."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Fine",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "newer": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "A",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "An animation timeline: the layers came in as a still picture."
+    ],
+    "info": [
+     "This file is Photocraft format version 3, newer than the one Frameling was made for. What it understood is in; anything newer is listed.",
+     "The document is in Cmyk colour. Layers in RGB and grey come across; others are listed.",
+     "The file carries a colour profile (ICC). Frameling used the colours as stored, without converting them."
+    ]
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "A",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "preview": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Flat",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 32,
+      "height": 32,
+      "pixels": {
+       "bytes": 4096,
+       "fnv": "1433cdc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Text\") that are text layers: Frameling has nothing to draw them with, so they were left out."
+    ],
+    "info": [
+     "None of the layers could be read, so this is the flattened picture the file keeps (its preview), on one layer."
+    ]
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Flat",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 32,
+      "height": 32,
+      "pixels": {
+       "bytes": 4096,
+       "fnv": "1433cdc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "previewsize": {
+   "error": "That Photocraft file has no layers that Frameling can read. 1 layer (\"Text\") that are text layers: Frameling has nothing to draw them with, so they were left out."
+  },
+  "none": {
+   "error": "That Photocraft file has no layers that Frameling can read. 1 layer (\"Text\") that are text layers: Frameling has nothing to draw them with, so they were left out."
+  },
+  "empty": {
+   "error": "That Photocraft file has no layers that Frameling can read."
+  },
+  "blends": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "B0",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "multiply",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "B1",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "color-dodge",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "B2",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "color-burn",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "B3",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "linear-dodge",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "B4",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "subtract",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "B5",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "B6",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     {
+      "type": "layer",
+      "name": "B7",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"B6\") used the blend mode \"Dissolve\", which Frameling doesn't have: they came in as normal.",
+     "1 layer (\"B7\") used the blend mode \"Linear Burn\", which Frameling doesn't have: they came in as normal."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d25",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "B0",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ],
+      "blend": "multiply"
+     },
+     {
+      "id": "l4",
+      "name": "B1",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c6",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p5"
+       }
+      ],
+      "blend": "color-dodge"
+     },
+     {
+      "id": "l7",
+      "name": "B2",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c9",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p8"
+       }
+      ],
+      "blend": "color-burn"
+     },
+     {
+      "id": "l10",
+      "name": "B3",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c12",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p11"
+       }
+      ],
+      "blend": "linear-dodge"
+     },
+     {
+      "id": "l13",
+      "name": "B4",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c15",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p14"
+       }
+      ],
+      "blend": "subtract"
+     },
+     {
+      "id": "l16",
+      "name": "B5",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c18",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p17"
+       }
+      ]
+     },
+     {
+      "id": "l19",
+      "name": "B6",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c21",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p20"
+       }
+      ]
+     },
+     {
+      "id": "l22",
+      "name": "B7",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c24",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p23"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p5": {
+      "id": "p5",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p8": {
+      "id": "p8",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p11": {
+      "id": "p11",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p14": {
+      "id": "p14",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p17": {
+      "id": "p17",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p20": {
+      "id": "p20",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     },
+     "p23": {
+      "id": "p23",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s26",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s27",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s28",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s29",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s30",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s31",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s32",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s33",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s34",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s35",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "nodoc": {
+   "error": "That file's manifest.json isn't a Photocraft one: it has no document in it."
+  },
+  "oldver": {
+   "error": "That Photocraft file says it is format version 0, which isn't one Frameling knows."
+  },
+  "nosize": {
+   "error": "That file does not say how big the picture is: it is damaged."
+  },
+  "toobig": {
+   "error": "That picture is 30000 x 4, which is bigger than Frameling can hold. Make it smaller first."
+  },
+  "nolist": {
+   "error": "That file has no layer list."
+  },
+  "notjson": {
+   "error": "The layer list (manifest.json) in that Photocraft file can't be read: it isn't valid text. The file may be damaged."
+  },
+  "badtext": {
+   "error": "The layer list (manifest.json) in that Photocraft file can't be read: it isn't valid text. The file may be damaged."
+  },
+  "nomanifest": {
+   "error": "That zip has no stack.xml, so it isn't an OpenRaster file."
+  },
+  "outside": {
+   "error": "That Photocraft file can't be trusted, so nothing was read: it has a file named \"../evil.txt\", which points outside the file."
+  },
+  "backslash": {
+   "error": "That Photocraft file can't be trusted, so nothing was read: it has a file named \"a\\b.txt\", which points outside the file."
+  },
+  "absolute": {
+   "error": "That Photocraft file can't be trusted, so nothing was read: it has a file named \"/etc/x\", which points outside the file."
+  },
+  "drive": {
+   "error": "That Photocraft file can't be trusted, so nothing was read: it has a file named \"c:x\", which points outside the file."
+  },
+  "scripts": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Fine",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Fine",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "tilelist": {
+   "error": "That Photocraft file has no layers that Frameling can read. 1 layer (\"Bad tile\") whose picture can't be read: its tile list is damaged."
+  },
+  "badhash": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Fine",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "1 layer (\"Hash\") whose picture can't be read: its tile list is damaged."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Fine",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  },
+  "notiles": {
+   "file": {
+    "format": "photocraft",
+    "width": 32,
+    "height": 32,
+    "nodes": [
+     {
+      "type": "layer",
+      "name": "Fine",
+      "hidden": false,
+      "opacity": 1,
+      "blend": "normal",
+      "clip": false,
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    ],
+    "left": [
+     "2 layers (\"NoTiles\", \"NoSurface\") whose picture can't be read: its tile list is missing."
+    ],
+    "info": []
+   },
+   "doc": {
+    "format": "frameling",
+    "version": 3,
+    "lineage": true,
+    "id": "d4",
+    "name": "layers",
+    "width": 32,
+    "height": 32,
+    "fps": 12,
+    "length": 24,
+    "animated": false,
+    "background": null,
+    "layers": [
+     {
+      "id": "l1",
+      "name": "Fine",
+      "kind": "pixel",
+      "pixelSize": 1,
+      "visible": true,
+      "locked": false,
+      "opacity": 1,
+      "cels": [
+       {
+        "id": "c3",
+        "start": 0,
+        "length": 24,
+        "drawingId": "p2"
+       }
+      ]
+     }
+    ],
+    "drawings": {
+     "p2": {
+      "id": "p2",
+      "kind": "pixel",
+      "width": 16,
+      "height": 16,
+      "pixels": {
+       "bytes": 1024,
+       "fnv": "39db7fc5"
+      }
+     }
+    },
+    "clips": [],
+    "markers": [],
+    "swatches": [
+     {
+      "id": "s5",
+      "name": "Ink",
+      "color": "#1d1b26"
+     },
+     {
+      "id": "s6",
+      "name": "Paper",
+      "color": "#fffaf0"
+     },
+     {
+      "id": "s7",
+      "name": "Sunny",
+      "color": "#ffc94a"
+     },
+     {
+      "id": "s8",
+      "name": "Peach",
+      "color": "#ff9e6d"
+     },
+     {
+      "id": "s9",
+      "name": "Rose",
+      "color": "#ff6f91"
+     },
+     {
+      "id": "s10",
+      "name": "Grape",
+      "color": "#9b7bff"
+     },
+     {
+      "id": "s11",
+      "name": "Sky",
+      "color": "#5ab8ff"
+     },
+     {
+      "id": "s12",
+      "name": "Mint",
+      "color": "#4fd1a5"
+     },
+     {
+      "id": "s13",
+      "name": "Leaf",
+      "color": "#6abf4b"
+     },
+     {
+      "id": "s14",
+      "name": "Stone",
+      "color": "#8a8598"
+     }
+    ]
+   }
+  }
+ }
+}

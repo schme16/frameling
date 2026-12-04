@@ -1,0 +1,1 @@
+Left: before, right: after (light theme). After letting go: before it makes a 'Bottom group' with its own heading on the rail, after the Palette is just another section of Properties in the one group.

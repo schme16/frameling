@@ -1,0 +1,122 @@
+{
+  "meta": {
+    "app": "Frameling",
+    "format": "frameling-atlas",
+    "version": 1,
+    "image": "kitchen-sink.png",
+    "size": {
+      "w": 1024,
+      "h": 512
+    },
+    "scale": 1,
+    "fps": 12,
+    "frameCount": 4
+  },
+  "frames": {
+    "Idle_0": {
+      "frame": {
+        "x": 3,
+        "y": 3,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    },
+    "Idle_1": {
+      "frame": {
+        "x": 326,
+        "y": 3,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    },
+    "Run_0": {
+      "frame": {
+        "x": 649,
+        "y": 3,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    },
+    "Run_1": {
+      "frame": {
+        "x": 3,
+        "y": 198,
+        "w": 320,
+        "h": 192
+      },
+      "rotated": false,
+      "trimmed": false,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 192
+      },
+      "sourceSize": {
+        "w": 320,
+        "h": 192
+      },
+      "duration": 83
+    }
+  },
+  "animations": {
+    "Idle": {
+      "fps": 12,
+      "loop": true,
+      "frames": [
+        "Idle_0",
+        "Idle_1"
+      ]
+    },
+    "Run": {
+      "fps": 12,
+      "loop": false,
+      "direction": "pingpong",
+      "repeat": 2,
+      "frames": [
+        "Run_0",
+        "Run_1",
+        "Run_0"
+      ]
+    }
+  }
+}

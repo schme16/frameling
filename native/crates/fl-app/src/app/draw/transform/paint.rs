@@ -1,0 +1,73 @@
+//! The Transform box on screen (`overlay` in `src/transform/tool.ts`): the box in white then ink so it reads on any art, a thin box round each shape
+//! when several are picked, the four corners and four sides, the turn knob on its stem, and the pivot as a ring with a dot so it doesn't look like a
+//! handle.
+
+use super::maths::{corners, local_points, pivot_point, place, rotate_knob, Pt};
+use crate::app::draw::Draw;
+use eframe::egui::{self, Color32, Pos2, Shape, Stroke};
+use fl_doc::store::Store;
+
+fn poly(painter: &egui::Painter, pts: &[Pos2], stroke: Stroke) {
+    painter.add(Shape::closed_line(pts.to_vec(), stroke));
+}
+
+fn with_alpha(c: Color32, a: f32) -> Color32 {
+    Color32::from_rgba_unmultiplied(c.r(), c.g(), c.b(), (a * 255.0) as u8)
+}
+
+impl Draw {
+    /// The box, its handles and the pivot, over the page. Nothing when nothing is selected.
+    pub fn xf_paint(&self, painter: &egui::Painter, to_win: &dyn Fn((f64, f64)) -> Pos2, zoom: f64, store: &Store, ink: Color32) {
+        let Some(f) = self.xf_current_frame(store) else { return };
+        let q: Vec<Pos2> = corners(&f).iter().map(|p| to_win(*p)).collect();
+        // Several shapes each get a thin box of their own, so you can see what is in.
+        let picked: Vec<serde_json::Value> = match self.xf_picked() {
+            Some(p) => p.to_vec(),
+            None if self.xf.session().is_none() && !self.xf_selection_is_pixel(store) => self.xf_picked_now(store),
+            None => Vec::new(),
+        };
+        if picked.len() > 1 {
+            for sh in &picked {
+                let b = fl_doc::shape_geom::shape_bounds(store.doc(), &self.kinds, sh);
+                let c: Vec<Pos2> = [(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)].iter().map(|p| to_win(fl_geom::matrix::apply(&f.m, p.0, p.1))).collect();
+                poly(painter, &c, Stroke::new(1.0, with_alpha(ink, 0.5)));
+            }
+        }
+        // The box, in white then ink so it reads on any art.
+        poly(painter, &q, Stroke::new(3.0, Color32::from_white_alpha(204)));
+        poly(painter, &q, Stroke::new(1.25, ink));
+        // Handles: four corners, four sides, the turn knob on its stem, and the pivot.
+        let (stem, knob) = rotate_knob(&f, zoom);
+        let (stem, knob) = (to_win(stem), to_win(knob));
+        painter.line_segment([stem, knob], Stroke::new(1.25, ink));
+        let l = local_points(&f.r0);
+        let mids: [Pt; 4] = [l.n, l.e, l.s, l.w];
+        let square = |p: Pos2, size: f32| {
+            let r = egui::Rect::from_center_size(p, egui::vec2(size, size));
+            painter.rect_filled(r, 0.0, Color32::WHITE);
+            painter.rect_stroke(r, 0.0, Stroke::new(1.5, ink), egui::StrokeKind::Middle);
+        };
+        for p in &q {
+            square(*p, 8.0);
+        }
+        for m in mids {
+            square(to_win(place(&f, m)), 6.0);
+        }
+        painter.circle_filled(knob, 5.0, Color32::WHITE);
+        painter.circle_stroke(knob, 5.0, Stroke::new(1.25, ink));
+        // The pivot: a ring with a dot, so it does not look like a handle.
+        let pv = to_win(pivot_point(&f));
+        painter.circle_filled(pv, 5.0, Color32::from_white_alpha(230));
+        painter.circle_stroke(pv, 5.0, Stroke::new(1.5, ink));
+        painter.circle_filled(pv, 1.6, ink);
+    }
+
+    fn xf_selection_is_pixel(&self, store: &Store) -> bool {
+        self.xf_selection_box(store).is_some_and(|b| b.pixel)
+    }
+
+    /// The shapes picked right now (when no session holds them).
+    fn xf_picked_now(&self, store: &Store) -> Vec<serde_json::Value> {
+        crate::app::draw::select::vector_drawing(store).map(|d| crate::app::draw::select::selected_on(&d, &store.ui().selection)).unwrap_or_default()
+    }
+}

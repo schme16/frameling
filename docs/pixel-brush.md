@@ -1,13 +1,13 @@
 # The pixel brush engine
 
-One engine draws every pixel brush that is not soft paint or a dry medium: `src/dab/`. The brush library, the picker and the
-palette commands sit on it (`src/brushes/`), and the saved brush is a `PixelSpec` (`src/dab/spec.ts`). Brush files from other
+One engine draws every pixel brush that is not soft paint or a dry medium: `native/crates/fl-dab/`. The brush library, the picker and the
+palette commands sit on it (`fl-doc/src/brush_library.rs`, `fl-app/src/app/brushes/`), and the saved brush is a pixel brush spec (`fl-dab/src/spec.rs`). Brush files from other
 programs (card `brush-import`) are meant to land on this and not grow a second system. The clone stamp and the blur and sharpen
-brushes did (`src/retouch/`, see the end of this page). This page is what they land on.
+brushes did (`fl-dab/src/retouch.rs`, see the end of this page). This page is what they land on.
 
 ## The shape of a brush
 
-`DabBrush` (`src/dab/maths.ts`). Colour is never part of it: the colour is the tool's, so one brush paints in any colour.
+`DabBrush` (`fl-dab/src/path.rs`). Colour is never part of it: the colour is the tool's, so one brush paints in any colour.
 
 | Field | Meaning | Maps from |
 |---|---|---|
@@ -27,7 +27,7 @@ brushes did (`src/retouch/`, see the end of this page). This page is what they l
 
 ### Dynamics are a list of routes
 
-`DynRoute = { from, to, amount 0..1, invert }` (`src/dab/dynamics.ts`). At most 16, malformed ones dropped on read.
+`DynRoute = { from, to, amount 0..1, invert }` (`fl-dab/src/dynamics.rs`). At most 16, malformed ones dropped on read.
 
 - Sources: `pressure`, `tilt` (lean, 0 upright to 1 flat), `twist`, `speed`, `direction` (heading round the compass), `fade` (1 at the
   stroke start to 0 at `fadeLength`), `random`. A source the device lacks (a mouse has no tilt) leaves its routes out, so a
@@ -39,10 +39,10 @@ brushes did (`src/retouch/`, see the end of this page). This page is what they l
   `lightness` (swing both ways round the middle of the source, so a `random` source is a plain jitter).
 - Several routes to one target multiply (size, flow, opacity) or add (the rest). The options show the first route per target and say
   when a brush file brought more.
-- A route can carry a `curve` (`src/dab/curve.ts`): a list of 2 to 8 `[x, y]` points, x from 0 (first point) to 1 (last), y 0 to 1,
+- A route can carry a `curve` (`fl-dab/src/curve.rs`): a list of 2 to 8 `[x, y]` points, x from 0 (first point) to 1 (last), y 0 to 1,
   joined by a monotone smooth line. It bends the source before the flip (`invert`), so the graph always reads as drawn. A straight
   curve is left out. Read with `cleanCurve`, which mends what is off (order, range, ends, crowded points) and thins a long list with
-  `thin` (so a curve of any length comes in as its nearest 8 points). Krita's sensor curves land here (Photoshop's and GIMP's files carry none); Procreate's pressure curves land here too (`procreate.ts`). Pass the points as 0 to 1, with the input on x.
+  `thin` (so a curve of any length comes in as its nearest 8 points). Krita's sensor curves land here (Photoshop's and GIMP's files carry none); Procreate's pressure curves land here too (`fl-import/src/brushes/procreate.rs`). Pass the points as 0 to 1, with the input on x.
 - Mapping rule for importers: one control per property is one route. A "minimum" of `m` is `amount = 1 - m`. A curve goes in `curve` as its points, never flattened
   to a straight line (Krita's reader does this, see `routeOf`). Opacity and flow are both `flow` here, so
   a file that puts pressure on both gets one route, not two. The full mapping is in [brush-import.md](brush-import.md).
@@ -54,8 +54,8 @@ brushes did (`src/retouch/`, see the end of this page). This page is what they l
 ### Texture, and why there is one mechanism
 
 Grain and dual are small repeating tiles looked up one pixel at a time (256 by 256; a read and a mask each). Grain reuses the dry
-media's paper tiles (`src/dry/paper.ts`), so chalk and charcoal and the pixel brush share one set of papers, and one paper: the sheet's (`DrySettings.paper`, chosen in the shared Paper group, `src/dry/PaperGroup.tsx`). A grain's `paper` is optional; left out it follows the sheet, set it and the brush keeps its own (`src/dry/sheet.ts` has the rules, `DabParams.sheet` carries the sheet's paper into a stroke). The chalk and
-charcoal look card should build on `grainCut`/`grainHeight` in `src/dab/texture.ts`. Grain cuts the paint of each dab (`add`) by the
+media's paper tiles (`fl-dab/src/paper.rs`), so chalk and charcoal and the pixel brush share one set of papers, and one paper: the sheet's (`DrySettings.paper` in `fl-media/src/settings.rs`, chosen in the shared Paper group in `fl-app/src/app/tool_options/media.rs`). A grain's `paper` is optional; left out it follows the sheet, set it and the brush keeps its own (`fl-media/src/sheet.rs` has the rules, `DabParams.sheet` carries the sheet's paper into a stroke). The chalk and
+charcoal look card should build on `grain_cut` in `fl-dab/src/texture.rs`. Grain cuts the paint of each dab (`add`) by the
 paper's height: light paint lands on the peaks first, full paint always fills. (That matches the dry media, which take
 pigment on the peaks. It used to be the other way round; the direction is invisible on the built-in papers and only shows
 on a picture used as grain, where the paint now catches on the light parts, with Invert to swap it back: see the board
@@ -71,20 +71,20 @@ dots and one stroke is stable).
 
 ### Pictures: a tip you draw, grain and dots from an image
 
-All three take a picture the person supplies, so all three go through `src/brushes/imageIn.ts` first: the file is capped at 12 MB, its
+All three take a picture the person supplies, so all three go through `fl-app/src/app/brushes/pictures.rs` first: the file is capped at 12 MB, its
 size is read from the header (PNG, GIF, JPEG, WebP, BMP) and the picture is refused above 8192 a side or 16 million pixels
 *before* anything is unpacked, and an animation gives its first still through the page's decoder instead of the frame reader. The
 same file goes on to be boiled down at once, so no big buffer outlives the call.
 
-- **Picture tip editor** (`src/brushes/TipEditor.tsx`, grid maths in `tipGrid.ts`, file route in `tipEdit.ts`): a grid up to 32 by 32
+- **Picture tip editor** (`fl-app/src/app/brushes/tip_editor.rs`, grid maths in `fl-import/src/brushes/tip_grid.rs`): a grid up to 32 by 32
   to paint, rub out, fill, flip, turn and shift, undo, with the real brush shown beside it (`PixelTip`/`PixelStroke`). It starts blank,
   from the brush's own picture, from the pixel selection (`makePixelBrush`) or from a picture file (`gridFromPicture`: shrunk to fit,
   box averaged). It hands back a plain `PixelStamp`, so a saved brush, the brush file importers and the engine are unchanged:
   `stampFromGrid` keeps a full cell exactly full (plain tip), writes shades as a soft tip, and keeps colours as the picture's own
   (reduced to 256 by `tipFrom` when there are more). A picture with see-through parts is taken as its own shape; a solid one asks
   once (`brush.imageTipReading`: dark parts, light parts or the whole picture), and several colours ask `brush.pixelStampColours`.
-- **Grain and dual from a picture** (`src/dab/texturePicture.ts`): `Grain.picture` and `Dual.picture` are a `TexturePicture`, a square of
-  lightness 8, 16, 32 or 64 across (see-through counts as white paper), saved as base 64 (at most 5.5 KB). A grain read from a brush file may be 128 or 256 across (the whole tile, about 87 KB as plain base 64), so a photographed paper keeps its tooth. A picture is saved packed when that is shorter: the bytes squeezed (deflate) in base 64, as `data: "z1:..."`, the same packing a soft tip's cells get (`packBytes` and `unpackBytes` in `src/dab/texturePicture.ts`; see `docs/brush-import.md`). The old plain base 64 is still read, and a picture is held in the form it is saved in, so an old brush saves packed the next time and the dab loop never unpacks anything (a tile is made once and kept). `grainTileFromPicture`
+- **Grain and dual from a picture** (`fl-dab/src/packed.rs`): `Grain.picture` and `Dual.picture` are a `TexturePicture`, a square of
+  lightness 8, 16, 32 or 64 across (see-through counts as white paper), saved as base 64 (at most 5.5 KB). A grain read from a brush file may be 128 or 256 across (the whole tile, about 87 KB as plain base 64), so a photographed paper keeps its tooth. A picture is saved packed when that is shorter: the bytes squeezed (deflate) in base 64, as `data: "z1:..."`, the same packing a soft tip's cells get (`pack_bytes` and `unpack_bytes` in `fl-dab/src/packed.rs`; see `docs/brush-import.md`). The old plain base 64 is still read, and a picture is held in the form it is saved in, so an old brush saves packed the next time and the dab loop never unpacks anything (a tile is made once and kept). `grainTileFromPicture`
   evens the greys out (histogram equalising, like the papers) and repeats them into the 256 tile; the paint catches on the dark
   parts, as it does on a paper's low values. `dualTileFromPicture` lets paint through the darkest `density` of the picture, scaled 1,
   2, 4 or 8 times as far as it fits the tile. `invert` swaps light and dark. Both end as the same `Uint8Array(256*256)` the dab loop
@@ -103,25 +103,26 @@ same file goes on to be boiled down at once, so no big buffer outlives the call.
 
 ## Where each piece lives
 
-`maths.ts` (the brush, the tip sampler, `DabPath` that walks the pointer and makes dabs), `stroke.ts` (`DabStroke`: per pixel paint,
-flow and opacity, crisp dither, palette snap, mirror, texture, colour), `dynamics.ts`, `curve.ts` (pen curves) and `CurveEditor.tsx`, `blend.ts` (paint modes), `texture.ts`, `colour.ts`, `sense.ts` (pointer
-to inputs, speed), `spec.ts` (what a saved brush is, read defensively), `sample.ts` (picker thumbnails by the real engine, with a pretend
-pen), `cursor.ts` (the tip as the cursor), `tools.ts`, `Options.tsx` and `DynamicsOptions.tsx`. Starters: `src/brushes/pixelStarters.ts`.
+`fl-dab/src/path.rs` (the brush, the tip sampler, `DabPath` that walks the pointer and makes dabs), `stroke.rs` (`DabStroke`: per pixel paint,
+flow and opacity, crisp dither, palette snap, mirror, texture, colour), `dynamics.rs`, `curve.rs` (pen curves; the curve editor is
+`fl-app/src/app/edit/curve_editor.rs`), `blend.rs` and `pblend.rs` (paint modes), `texture.rs`, `colour.rs`, `sense.rs` (pointer
+to inputs, speed), `spec.rs` (what a saved brush is, read defensively), `fl-app/src/app/brushes/samples.rs` (picker thumbnails by the
+real engine, with a pretend pen), `fl-app/src/app/tool_options/pixel.rs` (the options). Starters: `fl-app/src/app/draw/dab/starters.rs`.
 
 Hard rules: a locked palette is applied last (`snap` after every colour step), so no hue swing, mix, wet colour or grain can make a
-colour it did not have. A brush read from any file goes through `cleanDab`: ranges held, unknown things dropped, nothing trusted.
+colour it did not have. A brush read from any file goes through `clean_dab`: ranges held, unknown things dropped, nothing trusted.
 
 ## Retouch brushes: the one hook they use
 
-The clone stamp, the Blur brush and the Sharpen brush (`src/retouch/`) are dab brushes that paint a colour worked out from the picture
+The clone stamp, the Blur brush and the Sharpen brush (`fl-dab/src/retouch.rs`) are dab brushes that paint a colour worked out from the picture
 instead of a flat one. The engine has one extra input for this, `DabParams.pick(x, y, was, out)`: given the pixel as it was before the
 stroke, write the colour this pixel should become. The paint share the dab put there then moves the pixel that far toward it
-(`mixTowards` in `src/soft/maths.ts`, colour and see-through together), so size, hardness, spacing, flow, opacity, the pen routes,
+(`mix_towards` in `fl-dab/src/soft.rs`, colour and see-through together), so size, hardness, spacing, flow, opacity, the pen routes,
 the selection and the palette lock all work as on any brush. A pixel is never painted over itself, so a clone of its own layer never smears.
 
-Each tool keeps its own `DabBrush` (`src/retouch/settings.ts`, so a wide soft blur does not move the pencil's one pixel) and shows the same
-Pen, speed and fade options (`DynamicsSection` takes a `DabHandle`). They hold the brush to their kind: no picture tip, no colour, no
-texture. The clone stamp's source and offset live in `src/retouch/aim.ts` with the rules in `maths.ts` (`strokeOffset`: aligned keeps the
+Each tool keeps its own `DabBrush` (`fl-app/src/app/tool_options/retouch.rs`, so a wide soft blur does not move the pencil's one pixel) and shows the same
+Pen, speed and fade options (`fl-app/src/app/tool_options/pixel.rs`). They hold the brush to their kind: no picture tip, no colour, no
+texture. The clone stamp's source and offset live in `fl-dab/src/retouch.rs` (`stroke_offset`: aligned keeps the
 offset between strokes, otherwise every stroke restarts from the source). Which of the two is the ask-once choice `clone.align`, asked after
 the first stroke.
 

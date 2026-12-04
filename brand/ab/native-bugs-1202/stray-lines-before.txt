@@ -1,0 +1,1 @@
+Before: dragging the pen over another window that sits on top of Frameling (a screenshot tool picking a region) draws a long straight line on the page underneath.

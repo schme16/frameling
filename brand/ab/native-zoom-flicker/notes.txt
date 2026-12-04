@@ -1,0 +1,3 @@
+zoom-dark / zoom-light side-by-side.mp4: Electron left, native right. 1,500 chalk lines on a 1920x1080 page: zoom in about the middle, hold while it sharpens, zoom out. Native now keeps one smooth overview up (stretched with linear filtering) while the zoom moves and until every sharp picture is ready, then swaps them all in one frame, as Electron does.
+*-end.png: the last frame of each clip, side by side.
+*-native.log: the native frame times for the clip run.

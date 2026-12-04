@@ -1,0 +1,454 @@
+{
+ "seconds": [
+  [
+   0,
+   "0 seconds"
+  ],
+  [
+   1,
+   "1 second"
+  ],
+  [
+   2.4,
+   "2.4 seconds"
+  ],
+  [
+   2.45,
+   "2.5 seconds"
+  ],
+  [
+   59.95,
+   "60 seconds"
+  ],
+  [
+   60,
+   "1 minute 0 seconds"
+  ],
+  [
+   65,
+   "1 minute 5 seconds"
+  ],
+  [
+   125.5,
+   "2 minutes 6 seconds"
+  ],
+  [
+   3599,
+   "59 minutes 59 seconds"
+  ]
+ ],
+ "counts": [
+  [
+   29,
+   29,
+   [
+    0,
+    0.08333333333333333,
+    0.16666666666666666,
+    0.25,
+    0.3333333333333333,
+    0.4166666666666667,
+    0.5,
+    0.5833333333333334,
+    0.6666666666666666,
+    0.75,
+    0.8333333333333334,
+    0.9166666666666666,
+    1,
+    1.0833333333333333,
+    1.1666666666666667,
+    1.25,
+    1.3333333333333333,
+    1.4166666666666667,
+    1.5,
+    1.5833333333333333,
+    1.6666666666666667,
+    1.75,
+    1.8333333333333333,
+    1.9166666666666667,
+    2,
+    2.0833333333333335,
+    2.1666666666666665,
+    2.25,
+    2.3333333333333335
+   ]
+  ],
+  [
+   1000,
+   2835,
+   [
+    1,
+    1.0333333333333334,
+    1.0666666666666667,
+    1.1,
+    1.1333333333333333,
+    1.1666666666666667,
+    1.2,
+    1.2333333333333334,
+    1.2666666666666666,
+    1.3,
+    1.3333333333333333,
+    1.3666666666666667,
+    1.4,
+    1.4333333333333333,
+    1.4666666666666668,
+    1.5,
+    1.5333333333333332,
+    1.5666666666666667,
+    1.6,
+    1.6333333333333333,
+    1.6666666666666665,
+    1.7,
+    1.7333333333333334,
+    1.7666666666666666,
+    1.8,
+    1.8333333333333335,
+    1.8666666666666667,
+    1.9,
+    1.9333333333333333,
+    1.9666666666666668,
+    2,
+    2.033333333333333,
+    2.0666666666666664,
+    2.1,
+    2.1333333333333333,
+    2.166666666666667,
+    2.2,
+    2.2333333333333334,
+    2.2666666666666666,
+    2.3
+   ]
+  ],
+  [
+   60,
+   60,
+   [
+    0,
+    0.016666666666666666,
+    0.03333333333333333,
+    0.05,
+    0.06666666666666667,
+    0.08333333333333333,
+    0.1,
+    0.11666666666666667,
+    0.13333333333333333,
+    0.15,
+    0.16666666666666666,
+    0.18333333333333332,
+    0.2,
+    0.21666666666666667,
+    0.23333333333333334,
+    0.25,
+    0.26666666666666666,
+    0.2833333333333333,
+    0.3,
+    0.31666666666666665,
+    0.3333333333333333,
+    0.35,
+    0.36666666666666664,
+    0.38333333333333336,
+    0.4,
+    0.4166666666666667,
+    0.43333333333333335,
+    0.45,
+    0.4666666666666667,
+    0.48333333333333334,
+    0.5,
+    0.5166666666666667,
+    0.5333333333333333,
+    0.55,
+    0.5666666666666667,
+    0.5833333333333334,
+    0.6,
+    0.6166666666666667,
+    0.6333333333333333,
+    0.65
+   ]
+  ],
+  [
+   0,
+   0,
+   [
+    -1,
+    0
+   ]
+  ],
+  [
+   0,
+   0,
+   []
+  ]
+ ],
+ "sizes": [
+  {
+   "width": 1280,
+   "height": 720
+  },
+  {
+   "width": 320,
+   "height": 240
+  },
+  {
+   "width": 160,
+   "height": 120
+  },
+  {
+   "width": 1,
+   "height": 1
+  },
+  {
+   "width": 1,
+   "height": 1
+  }
+ ],
+ "landing": [
+  [
+   0,
+   1,
+   6
+  ],
+  [
+   5,
+   17,
+   30
+  ]
+ ],
+ "holds": [
+  1,
+  1,
+  24,
+  1
+ ],
+ "bytes": [
+  [
+   368640000,
+   "352 MB",
+   null
+  ],
+  [
+   82944000,
+   "79 MB",
+   null
+  ],
+  [
+   307200000,
+   "293 MB",
+   null
+  ]
+ ],
+ "mbs": [
+  "1 MB",
+  "1 MB",
+  "1 MB",
+  "3 MB",
+  "1.0 GB",
+  "2.5 GB"
+ ],
+ "found": [
+  {
+   "found": "2.4 seconds of video, 1920 x 1080, 30 pictures a second. That stretch makes 29 pictures of 1280 x 720.",
+   "left": [
+    "The sound. Only the pictures come in; to use the sound, add the video's file in [Sound](help:sound)."
+   ],
+   "notes": [
+    "The pictures are made smaller than the video (1920 x 1080) to keep them light."
+   ]
+  },
+  {
+   "found": "2.4 seconds of video, 1920 x 1080, 30 pictures a second. That stretch makes 1000 pictures of 480 x 270.",
+   "left": [
+    "The sound. Only the pictures come in; to use the sound, add the video's file in [Sound](help:sound).",
+    "1835 pictures past the limit of 1000. Pick a shorter stretch or fewer pictures a second to get them."
+   ],
+   "notes": [
+    "The video only has 30 pictures a second, so some pictures will repeat.",
+    "The pictures are made smaller than the video (1920 x 1080) to keep them light."
+   ]
+  },
+  {
+   "found": "2.4 seconds of video, 1920 x 1080, 30 pictures a second. That stretch makes 60 pictures of 1920 x 1080.",
+   "left": [
+    "The sound. Only the pictures come in; to use the sound, add the video's file in [Sound](help:sound)."
+   ],
+   "notes": [
+    "The video only has 30 pictures a second, so some pictures will repeat."
+   ]
+  },
+  {
+   "found": "1 minute 36 seconds of video, 320 x 240. That stretch makes 29 pictures of 320 x 240.",
+   "left": [],
+   "notes": []
+  },
+  {
+   "found": "1 minute 36 seconds of video, 320 x 240. That stretch makes 1000 pictures of 320 x 240.",
+   "left": [
+    "1835 pictures past the limit of 1000. Pick a shorter stretch or fewer pictures a second to get them."
+   ],
+   "notes": []
+  },
+  {
+   "found": "1 minute 36 seconds of video, 320 x 240. That stretch makes 60 pictures of 320 x 240.",
+   "left": [],
+   "notes": []
+  },
+  {
+   "found": "1 second of video, 4000 x 3000, 24 pictures a second. That stretch makes 29 pictures of 1280 x 960.",
+   "left": [
+    "The sound. Only the pictures come in; to use the sound, add the video's file in [Sound](help:sound)."
+   ],
+   "notes": [
+    "The pictures are made smaller than the video (4000 x 3000) to keep them light."
+   ]
+  },
+  {
+   "found": "1 second of video, 4000 x 3000, 24 pictures a second. That stretch makes 1000 pictures of 480 x 360.",
+   "left": [
+    "The sound. Only the pictures come in; to use the sound, add the video's file in [Sound](help:sound).",
+    "1835 pictures past the limit of 1000. Pick a shorter stretch or fewer pictures a second to get them."
+   ],
+   "notes": [
+    "The video only has 24 pictures a second, so some pictures will repeat.",
+    "The pictures are made smaller than the video (4000 x 3000) to keep them light.",
+    "That is about 659 MB of pictures to hold, which may make Frameling slow. Fewer pictures a second, a shorter stretch or a smaller size would help."
+   ]
+  },
+  {
+   "found": "1 second of video, 4000 x 3000, 24 pictures a second. That stretch makes 60 pictures of 2560 x 1920.",
+   "left": [
+    "The sound. Only the pictures come in; to use the sound, add the video's file in [Sound](help:sound)."
+   ],
+   "notes": [
+    "The video only has 24 pictures a second, so some pictures will repeat.",
+    "The pictures are made smaller than the video (4000 x 3000) to keep them light.",
+    "That is about 1.1 GB of pictures to hold, which may make Frameling slow. Fewer pictures a second, a shorter stretch or a smaller size would help."
+   ]
+  }
+ ],
+ "tidy": [
+  [
+   {
+    "start": 0,
+    "end": 2.4,
+    "rate": 12,
+    "side": 1280,
+    "as": "reference"
+   },
+   {
+    "start": 0,
+    "end": 0,
+    "rate": 12,
+    "side": 1280,
+    "as": "reference"
+   }
+  ],
+  [
+   {
+    "start": 1,
+    "end": 2.4,
+    "rate": 30,
+    "side": 480,
+    "as": "pixel"
+   },
+   {
+    "start": 0,
+    "end": 0,
+    "rate": 30,
+    "side": 480,
+    "as": "pixel"
+   }
+  ],
+  [
+   {
+    "start": 0,
+    "end": 1,
+    "rate": 60,
+    "side": 2560,
+    "as": "pixel"
+   },
+   {
+    "start": 0,
+    "end": 0,
+    "rate": 60,
+    "side": 2560,
+    "as": "pixel"
+   }
+  ],
+  [
+   {
+    "start": 0,
+    "end": 2.4,
+    "rate": 1,
+    "side": 1280,
+    "as": "reference"
+   },
+   {
+    "start": 0,
+    "end": 0,
+    "rate": 1,
+    "side": 1280,
+    "as": "reference"
+   }
+  ],
+  [
+   {
+    "start": 2.39,
+    "end": 2.4,
+    "rate": 120,
+    "side": 16,
+    "as": "reference"
+   },
+   {
+    "start": 0,
+    "end": 0,
+    "rate": 120,
+    "side": 16,
+    "as": "reference"
+   }
+  ],
+  [
+   {
+    "start": 1.5,
+    "end": 1.51,
+    "rate": 12,
+    "side": 1000,
+    "as": "pixel"
+   },
+   {
+    "start": 0,
+    "end": 0,
+    "rate": 12,
+    "side": 1000,
+    "as": "pixel"
+   }
+  ]
+ ],
+ "report": [
+  {
+   "headline": "Added \"clip\": 7 pictures on a reference layer, from 0 seconds to 2.4 seconds.",
+   "left": [
+    "l1"
+   ],
+   "info": [
+    "n1"
+   ]
+  },
+  {
+   "headline": "Added \"clip\": 7 frames of 320 x 180, from 1 second to 1 minute 36 seconds.",
+   "left": [
+    "l1"
+   ],
+   "info": [
+    "n1"
+   ]
+  },
+  {
+   "headline": "Added \"clip\": 7 frames of 320 x 180, from 0 seconds to 1 second.",
+   "left": [
+    "l1"
+   ],
+   "info": [
+    "n1"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,1 @@
+Paint bucket tool, light theme: the bar along the top of the canvas holds Close gaps, Fill on top and All layers.

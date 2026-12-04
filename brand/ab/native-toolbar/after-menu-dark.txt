@@ -1,0 +1,1 @@
+View menu, dark theme: Tool bar sits beside Rulers and Guides with a tick when it is showing.

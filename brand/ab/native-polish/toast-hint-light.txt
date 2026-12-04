@@ -1,0 +1,1 @@
+The hint over the canvas (light table note) had hardly any padding; now 20 across and 14 up and down. light theme.

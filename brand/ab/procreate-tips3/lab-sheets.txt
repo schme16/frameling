@@ -1,0 +1,8 @@
+Lab sheets for procreate-tips3. They live in the Procreate lab (outside the repo, they carry the user's brush files):
+/mnt/109313D2109313D2/projects/frameling-wt/procreate-lab/web/sheets/procreate-tips3/
+Every sheet is drawn along Procreate's own thumbnail stroke; per brush the strips are Procreate's picture, before (the tips 2 import), after (this branch). The last strip is the final import.
+
+1-tips3-bristles.png: Gouache Wet, Circle Paint Brush, Gouache Dry Brush Flat, Messy Flat Oil, Streaky Marker. Dry Brush Flat and Messy Flat Oil are now dark with bare streaks and ragged ends instead of grey mottle; Streaky Marker is see-through at the ends instead of solid black; Circle Paint Brush ends are darker and frayed but still paler than Procreate's. Gouache Wet is almost unchanged: Procreate's feathered ends and Dilution are not modelled.
+2-tips3-edges-and-sponge.png: Dry Brush Pen, Dry Brush Flat Paint Messy, Dirty Old Sponge, Gouache Flat. Flat Paint Messy is black with a ragged edge, not grey with a dark blob; the others change little. Dry Brush Pen is still too dark in the middle and Dirty Old Sponge still a round blob.
+3-tips3-opacity-and-dry-family.png: Triangle Paint Brush, Sketch brush, Background, Rough Liner, Dry Brush Flat Paint Round, Hatcher, Speckles. What the straight opacity line, the dropped speed fade and the paper blends do for the rest of the set. Background's ends are now harder than Procreate's soft fade; Hatcher's hairs are still much narrower.
+axes-base.json and axes-after.json (per brush, the seven axes for Procreate and ours), prof-base.json (the 14 slice profiles before) are in the same folder.

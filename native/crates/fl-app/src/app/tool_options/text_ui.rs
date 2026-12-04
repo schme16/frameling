@@ -1,0 +1,366 @@
+//! The Text options (`src/text/TextPanel.tsx`): what new text starts with, and the selected text's words' font and look, its
+//! animations, Put on a curve and Convert to shapes. Changing a field changes the picked text in one undo step (a slider's drag is
+//! one step) and what the next new text starts with, as today's does.
+
+use super::{fmt, GAP};
+use crate::app::ask::ToastOpts;
+use crate::app::controls::{self, slider, Skin, SliderSpec};
+use crate::app::dock::panel::PanelCx;
+use crate::app::draw::text::{defaults, set_defaults};
+use crate::app::draw::text_ops as ops;
+use egui::Ui;
+use fl_doc::jv::{f_or, s};
+use fl_text::anim::{anim_info, Kind, TEXT_ANIMS};
+use serde_json::{json, Value};
+
+const WEIGHTS: [(f64, &str); 5] = [(300.0, "Light"), (400.0, "Regular"), (600.0, "Semi-bold"), (700.0, "Bold"), (900.0, "Black")];
+const ALIGNS: [(&str, &str); 3] = [("left", "Left"), ("center", "Middle"), ("right", "Right")];
+const UNITS: [(&str, &str); 3] = [("letter", "Letters"), ("word", "Words"), ("line", "Lines")];
+const ORDERS: [(&str, &str); 4] = [("forward", "In order"), ("backward", "Backwards"), ("middle", "From the middle"), ("random", "Shuffled")];
+const WAYS: [(&str, &str); 2] = [("in", "In"), ("out", "Out")];
+
+fn at(list: &[(&str, &str)], word: &str) -> usize {
+    list.iter().position(|(w, _)| *w == word).unwrap_or(0)
+}
+
+fn weight_at(w: f64) -> usize {
+    WEIGHTS.iter().enumerate().min_by(|a, b| (a.1 .0 - w).abs().partial_cmp(&(b.1 .0 - w).abs()).unwrap()).map(|(i, _)| i).unwrap_or(1)
+}
+
+/// What a text field of the options (or of the tool bar) does: the next new text starts with it, and the picked text takes it in one undo step.
+pub(super) mod apply {
+    use super::*;
+
+    fn say(cx: &mut PanelCx<'_>, r: Result<(), &'static str>) {
+        if let Err(why) = r {
+            cx.shell.asks.toast(why, ToastOpts::default());
+        }
+    }
+
+    pub fn font(cx: &mut PanelCx<'_>, f: String) {
+        set_defaults(|t| t.font = f.clone());
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text font", None, None, move |t| t["font"] = json!(f)));
+    }
+
+    /// `picked` is the id of the one picked text, when there is one (a drag of the slider is one undo step for it).
+    pub fn size(cx: &mut PanelCx<'_>, picked: Option<String>, v: f64) {
+        let v = v.round().max(1.0);
+        set_defaults(|t| t.size = v);
+        let key = picked.map(|i| format!("text-size-{i}"));
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text size", key, None, move |t| t["size"] = json!(v)));
+    }
+
+    pub fn weight(cx: &mut PanelCx<'_>, w: f64) {
+        set_defaults(|t| t.weight = w);
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text weight", None, None, move |t| t["weight"] = json!(w)));
+    }
+
+    pub fn align(cx: &mut PanelCx<'_>, a: String) {
+        set_defaults(|t| t.align = a.clone());
+        say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text alignment", None, None, move |t| t["align"] = json!(a)));
+    }
+}
+
+/// The weights and alignments the text fields offer, with the word for each.
+pub(super) fn weights() -> &'static [(f64, &'static str)] {
+    &WEIGHTS
+}
+
+pub(super) fn aligns() -> &'static [(&'static str, &'static str)] {
+    &ALIGNS
+}
+
+pub(super) fn weight_index(w: f64) -> usize {
+    weight_at(w)
+}
+
+pub(super) fn align_index(a: &str) -> usize {
+    at(&ALIGNS, a)
+}
+
+impl super::ToolOptionsPanel {
+    /// The Text tool's options on a pixel layer (`PixelTextOptions.tsx`): the font, the size in whole pixels, bold, spacing and line up.
+    pub(super) fn pixel_text(&mut self, ui: &mut Ui, sk: Skin) {
+        use crate::app::draw::pixel_text::{set_style, style};
+        use fl_text::pixel::{PixelAlign, PixelFont, MAX_LINE_GAP, MAX_SCALE, MAX_SPACING, MIN_LINE_GAP, MIN_SCALE, PIXEL_FONTS};
+        let t = style();
+        controls::tip(ui, sk, "Click on the picture and type. Press Esc when you're done.");
+        ui.add_space(GAP);
+        let names: Vec<&str> = PIXEL_FONTS.iter().map(|f| f.name).collect();
+        if let Some(i) = controls::choice(ui, sk, "pxt-font", "Font", &names, t.font as usize, true) {
+            set_style(|s| s.font = if i == 1 { PixelFont::Tiny } else { PixelFont::Classic });
+        }
+        ui.add_space(GAP);
+        let shown = if t.scale == 1 { "Normal".to_string() } else { format!("{} times bigger", t.scale) };
+        if let Some(v) = slider(ui, sk, "pxt-size", "Size", t.scale as f64, &SliderSpec::new(MIN_SCALE as f64, MAX_SCALE as f64).step(1.0), &shown, true).value {
+            set_style(|s| s.scale = v.round() as i64);
+        }
+        ui.add_space(GAP);
+        if controls::toggle(ui, sk, "pxt-bold", "Bold", t.bold, true) {
+            set_style(|s| s.bold = !t.bold);
+        }
+        ui.add_space(GAP);
+        let shown = format!("{} pixel{} extra", t.spacing, if t.spacing == 1 { "" } else { "s" });
+        if let Some(v) = slider(ui, sk, "pxt-spacing", "Letter spacing", t.spacing as f64, &SliderSpec::new(0.0, MAX_SPACING as f64).step(1.0), &shown, true).value {
+            set_style(|s| s.spacing = v.round() as i64);
+        }
+        ui.add_space(GAP);
+        let g = t.line_gap;
+        let shown = match g {
+            0 => "Usual".to_string(),
+            g if g > 0 => format!("{g} row{} extra", if g == 1 { "" } else { "s" }),
+            g => format!("{} row{} closer", -g, if g == -1 { "" } else { "s" }),
+        };
+        if let Some(v) = slider(ui, sk, "pxt-linegap", "Line spacing", g as f64, &SliderSpec::new(MIN_LINE_GAP as f64, MAX_LINE_GAP as f64).step(1.0), &shown, true).value {
+            set_style(|s| s.line_gap = v.round() as i64);
+        }
+        ui.add_space(GAP);
+        let at = match t.align {
+            PixelAlign::Left => 0,
+            PixelAlign::Center => 1,
+            PixelAlign::Right => 2,
+        };
+        if let Some(i) = controls::choice(ui, sk, "pxt-align", "Line up", &["Left", "Middle", "Right"], at, true) {
+            set_style(|s| s.align = [PixelAlign::Left, PixelAlign::Center, PixelAlign::Right][i]);
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, sk, "Alt and the arrow keys nudge the words one pixel.");
+    }
+
+    /// The Text tool's options, and the picked text's.
+    pub(super) fn text(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin) {
+        let picked = ops::selected_texts(&cx.store.borrow());
+        let one = picked.first().cloned();
+        let d = defaults();
+        let say = |cx: &mut PanelCx<'_>, r: Result<(), &'static str>| {
+            if let Err(why) = r {
+                cx.shell.asks.toast(why, ToastOpts::default());
+            }
+        };
+        if !self.in_text_panel {
+            controls::tip(ui, sk, if one.is_some() { "These change the picked text, and what the next new text starts with." } else { "Click the page and type. These are what the new text starts with; pick some text to change it." });
+            ui.add_space(GAP);
+        }
+        // Font.
+        let font = one.as_ref().and_then(|t| s(t, "font")).unwrap_or(&d.font).to_string();
+        controls::head(ui, sk, "Font", None);
+        ui.add_space(4.0);
+        let (shipped, system) = fl_text::fonts::replacement_fonts(std::slice::from_ref(&font));
+        let here = fl_text::fonts::font_is_here(&font);
+        let mut pick: Option<String> = None;
+        egui::ComboBox::from_id_salt("text-font").width(ui.available_width()).selected_text(if here { font.clone() } else { format!("{font} (not on this computer)") }).show_ui(ui, |ui| {
+            for f in shipped.iter().chain(system.iter()) {
+                if ui.selectable_label(f.eq_ignore_ascii_case(&font), f).clicked() {
+                    pick = Some(f.clone());
+                }
+            }
+        });
+        if let Some(f) = pick {
+            apply::font(cx, f);
+        }
+        ui.add_space(GAP);
+        // Size.
+        let size = one.as_ref().map(|t| f_or(t, "size", d.size)).unwrap_or(d.size);
+        let o = slider(ui, sk, "text-size", "Size", size, &SliderSpec::new(6.0, 400.0).curved(400.0).step(1.0), &format!("{}px", fmt(size)), true);
+        if let Some(v) = o.value {
+            apply::size(cx, one.as_ref().and_then(|t| s(t, "id")).map(str::to_string), v);
+        }
+        ui.add_space(GAP);
+        // Weight and italic.
+        let weight = one.as_ref().map(|t| f_or(t, "weight", d.weight)).unwrap_or(d.weight);
+        let labels: Vec<&str> = WEIGHTS.iter().map(|w| w.1).collect();
+        if let Some(i) = controls::choice(ui, sk, "text-weight", "Weight", &labels, weight_at(weight), true) {
+            apply::weight(cx, WEIGHTS[i].0);
+        }
+        ui.add_space(GAP);
+        if one.is_some() {
+            let italic = one.as_ref().and_then(|t| t.get("italic")).and_then(Value::as_bool).unwrap_or(false);
+            if controls::toggle(ui, sk, "text-italic", "Italic", italic, true) {
+                say(
+                    cx,
+                    ops::update_texts(&mut cx.store.borrow_mut(), "Text italic", None, None, move |t| {
+                        if italic {
+                            t.as_object_mut().map(|o| o.remove("italic"));
+                        } else {
+                            t["italic"] = json!(true);
+                        }
+                    }),
+                );
+            }
+            ui.add_space(GAP);
+        }
+        // Alignment.
+        let align = one.as_ref().and_then(|t| s(t, "align")).unwrap_or(&d.align).to_string();
+        let labels: Vec<&str> = ALIGNS.iter().map(|a| a.1).collect();
+        if let Some(i) = controls::choice(ui, sk, "text-align", "Line up", &labels, at(&ALIGNS, &align), true) {
+            apply::align(cx, ALIGNS[i].0.to_string());
+        }
+        ui.add_space(GAP);
+        let Some(t) = one else { return };
+        let id = s(&t, "id").unwrap_or("").to_string();
+        // Line height and letter spacing.
+        let lh = f_or(&t, "lineHeight", 1.2);
+        let o = slider(ui, sk, "text-lh", "Line height", lh, &SliderSpec::new(0.5, 3.0).step(0.05), &format!("{:.2}", lh), true);
+        if let Some(v) = o.value {
+            let v = (v * 100.0).round() / 100.0;
+            say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text line height", Some(format!("text-lh-{id}")), None, move |t| t["lineHeight"] = json!(v)));
+        }
+        ui.add_space(GAP);
+        let ls = f_or(&t, "letterSpacing", 0.0);
+        let o = slider(ui, sk, "text-ls", "Letter spacing", ls, &SliderSpec::new(-10.0, 60.0).step(0.5), &format!("{}px", fmt(ls)), true);
+        if let Some(v) = o.value {
+            say(cx, ops::update_texts(&mut cx.store.borrow_mut(), "Text letter spacing", Some(format!("text-ls-{id}")), None, move |t| t["letterSpacing"] = json!(v)));
+        }
+        ui.add_space(GAP);
+        self.text_path_fields(ui, cx, sk, &t);
+        self.text_animators(ui, cx, sk, &t);
+        if controls::button(ui, sk, "text-convert", "Convert to shapes", true, true).clicked() {
+            cx.shell.request("text.toShapes");
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, sk, "Turns the letters into shapes you can reshape. The words stop being editable.");
+    }
+
+    /// Words on a curve: which side, flipped, where they start and how far off the curve.
+    fn text_path_fields(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, t: &Value) {
+        let id = s(t, "id").unwrap_or("").to_string();
+        let Some(p) = t.get("onPath").filter(|p| p.is_object()) else {
+            if controls::button(ui, sk, "text-oncurve", "Put on a curve", true, true).clicked() {
+                cx.shell.request("text.onPath");
+            }
+            ui.add_space(4.0);
+            controls::tip(ui, sk, "Pick this text and a line or shape, then put the words along it.");
+            ui.add_space(GAP);
+            return;
+        };
+        controls::head(ui, sk, "On a curve", None);
+        ui.add_space(4.0);
+        let closed = p.get("curve").and_then(|c| c.get("closed")).and_then(Value::as_bool).unwrap_or(false);
+        let inside = s(p, "side") == Some("inside");
+        let ways = if closed { ["Outside", "Inside"] } else { ["On top", "Underneath"] };
+        if let Some(i) = controls::choice(ui, sk, "text-side", "Which side", &ways, usize::from(inside), true) {
+            let _ = ops::update_texts(&mut cx.store.borrow_mut(), "Words on the other side", None, Some(&id), move |t| t["onPath"] = ops::turned_on_path(&t["onPath"], Some(i == 1), None));
+        }
+        ui.add_space(GAP);
+        let flip = p.get("flip").and_then(Value::as_bool).unwrap_or(false);
+        if controls::toggle(ui, sk, "text-flip", "Turn the words round", flip, true) {
+            let _ = ops::update_texts(&mut cx.store.borrow_mut(), "Turn the words round the curve", None, Some(&id), move |t| t["onPath"] = ops::turned_on_path(&t["onPath"], None, Some(!flip)));
+        }
+        ui.add_space(GAP);
+        let start = f_or(p, "start", 0.0);
+        let o = slider(ui, sk, "text-start", "Where they start", start * 100.0, &SliderSpec::new(0.0, 100.0).step(0.5), &format!("{}%", fmt((start * 1000.0).round() / 10.0)), true);
+        if let Some(v) = o.value {
+            let f = (v / 100.0).clamp(0.0, 1.0);
+            let _ = ops::update_texts(&mut cx.store.borrow_mut(), "Move where the words start", Some(format!("path-start-{id}")), Some(&id), move |t| t["onPath"]["start"] = json!((f * 1000.0).round() / 1000.0));
+        }
+        ui.add_space(GAP);
+        let off = f_or(p, "offset", 0.0);
+        let o = slider(ui, sk, "text-offset", "Off the curve", off, &SliderSpec::new(-200.0, 200.0).step(0.5), &format!("{}px", fmt(off)), true);
+        if let Some(v) = o.value {
+            let _ = ops::update_texts(&mut cx.store.borrow_mut(), "Move the words off the curve", Some(format!("path-off-{id}")), Some(&id), move |t| {
+                if (v * 10.0).round() == 0.0 {
+                    t["onPath"].as_object_mut().map(|o| o.remove("offset"));
+                } else {
+                    t["onPath"]["offset"] = json!((v * 10.0).round() / 10.0);
+                }
+            });
+        }
+        ui.add_space(GAP);
+        if controls::button(ui, sk, "text-offcurve", "Take off the curve", true, true).clicked() {
+            cx.shell.request("text.offPath");
+        }
+        ui.add_space(GAP);
+    }
+
+    /// The animations: add one, and each one's timing.
+    fn text_animators(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, sk: Skin, t: &Value) {
+        let id = s(t, "id").unwrap_or("").to_string();
+        controls::head(ui, sk, "Animate the letters", None);
+        ui.add_space(4.0);
+        let labels: Vec<&str> = TEXT_ANIMS.iter().map(|a| a.label).collect();
+        if let Some(i) = controls::choice_rows(ui, sk, "text-add-anim", "Add one", &labels, usize::MAX, true, 3) {
+            let _ = ops::add_animator(&mut cx.store.borrow_mut(), TEXT_ANIMS[i].kind, Some(&id));
+        }
+        ui.add_space(4.0);
+        controls::tip(ui, sk, "Pick one to add it. Each plays from the frame this text's key starts on.");
+        ui.add_space(GAP);
+        let list: Vec<Value> = t.get("animators").and_then(Value::as_array).cloned().unwrap_or_default();
+        for a in list {
+            let Some(kind) = s(&a, "kind").and_then(Kind::of) else { continue };
+            let aid = s(&a, "id").unwrap_or("").to_string();
+            let info = anim_info(kind);
+            let title = format!("{}  ({})", info.label, info.term);
+            let on = a.get("on").and_then(Value::as_bool) != Some(false);
+            controls::fold(ui, sk, ("text-anim", &aid), &title, info.description, |ui| {
+                let store = cx.store;
+                let set = |label: &str, f: Box<dyn Fn(&mut Value)>| {
+                    let _ = ops::update_animator(&mut store.borrow_mut(), &id, &aid, label, f);
+                };
+                if controls::toggle(ui, sk, ("text-anim-on", &aid), "On", on, true) {
+                    set("Turn a text animation on or off", Box::new(move |a| a["on"] = json!(!on)));
+                }
+                ui.add_space(4.0);
+                let units: Vec<&str> = UNITS.iter().map(|u| u.1).collect();
+                if let Some(i) = controls::choice(ui, sk, ("text-anim-by", &aid), "Moves", &units, at(&UNITS, s(&a, "by").unwrap_or("letter")), true) {
+                    let by = UNITS[i].0;
+                    set("Change what a text animation moves", Box::new(move |a| a["by"] = json!(by)));
+                }
+                ui.add_space(4.0);
+                if info.directional {
+                    let ways: Vec<&str> = WAYS.iter().map(|w| w.1).collect();
+                    if let Some(i) = controls::choice(ui, sk, ("text-anim-dir", &aid), "Goes", &ways, at(&WAYS, s(&a, "direction").unwrap_or("in")), true) {
+                        let out = i == 1;
+                        set(
+                            "Change the way a text animation goes",
+                            Box::new(move |a| {
+                                if out {
+                                    a["direction"] = json!("out");
+                                } else {
+                                    a.as_object_mut().map(|o| o.remove("direction"));
+                                }
+                            }),
+                        );
+                    }
+                    ui.add_space(4.0);
+                }
+                for (field, label, lo, hi, step) in [("start", "Starts at frame", -50.0, 500.0, 1.0), ("duration", "Each takes (frames)", 1.0, 200.0, 1.0), ("stagger", "Gap between (frames)", 0.0, 60.0, 0.5)] {
+                    let v = f_or(&a, field, 0.0);
+                    let o = slider(ui, sk, ("text-anim-f", &aid, field), label, v, &SliderSpec::new(lo, hi).step(step), &fmt(v), true);
+                    if let Some(n) = o.value {
+                        let n = if field == "stagger" { n } else { n.round() };
+                        set(&format!("Text animation {field}"), Box::new(move |a| a[field] = json!(n)));
+                    }
+                    ui.add_space(4.0);
+                }
+                if let Some(am) = info.amount {
+                    let v = f_or(&a, "amount", am.default);
+                    let o = slider(ui, sk, ("text-anim-amount", &aid), am.label, v, &SliderSpec::new(am.min, am.max).step(am.step), &format!("{}{}", fmt(v), am.unit), true);
+                    if let Some(n) = o.value {
+                        set("Text animation amount", Box::new(move |a| a["amount"] = json!(n)));
+                    }
+                    ui.add_space(4.0);
+                }
+                let orders: Vec<&str> = ORDERS.iter().map(|o| o.1).collect();
+                if let Some(i) = controls::choice(ui, sk, ("text-anim-order", &aid), "Order", &orders, at(&ORDERS, s(&a, "order").unwrap_or("forward")), true) {
+                    let word = ORDERS[i].0;
+                    set(
+                        "Change the order of a text animation",
+                        Box::new(move |a| {
+                            if word == "forward" {
+                                a.as_object_mut().map(|o| o.remove("order"));
+                            } else {
+                                a["order"] = json!(word);
+                            }
+                        }),
+                    );
+                }
+                ui.add_space(6.0);
+                if controls::button(ui, sk, ("text-anim-remove", &aid), "Remove this animation", true, true).clicked() {
+                    let _ = ops::remove_animator(&mut store.borrow_mut(), &id, &aid);
+                }
+            });
+            ui.add_space(4.0);
+        }
+        ui.add_space(GAP);
+    }
+}

@@ -1,0 +1,1 @@
+Left: before, right: after (dark theme). Carrying the Palette to the foot of the right side: before it offers 'new group below' and lights the lower half, after it only says 'dock on the right' (the highlight is drawn on top of the dropdowns too).

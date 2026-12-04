@@ -1,0 +1,51 @@
+{
+  "blends": {
+    "first_ms": 12.593036,
+    "median_ms": 0.976621,
+    "notes": [
+      "scene build median 2.07 ms, render + wait median 10.52 ms"
+    ],
+    "p95_ms": 2.1472689999999997
+  },
+  "clipping": {
+    "first_ms": 6.6901399999999995,
+    "median_ms": 0.307904,
+    "notes": [
+      "scene build median 1.98 ms, render + wait median 4.71 ms"
+    ],
+    "p95_ms": 0.388663
+  },
+  "compose": {
+    "first_ms": 12.925370000000001,
+    "median_ms": 0.252726,
+    "notes": [
+      "scene build median 1.92 ms, render + wait median 11.01 ms"
+    ],
+    "p95_ms": 0.33894399999999997
+  },
+  "images": {
+    "first_ms": 5.14073,
+    "median_ms": 0.11560799999999999,
+    "notes": [
+      "scene build median 2.56 ms, render + wait median 2.58 ms"
+    ],
+    "p95_ms": 0.157687
+  },
+  "info": "femtovg 0.28, wgpu renderer on wgpu 30, adapter NVIDIA GeForce RTX 4080 SUPER (Vulkan, driver NVIDIA)",
+  "layers": {
+    "first_ms": 4.921854,
+    "median_ms": 0.468631,
+    "notes": [
+      "scene build median 1.80 ms, render + wait median 3.12 ms"
+    ],
+    "p95_ms": 0.51053
+  },
+  "mesh": {
+    "first_ms": 7.618633,
+    "median_ms": 1.047369,
+    "notes": [
+      "scene build median 3.17 ms, render + wait median 4.45 ms"
+    ],
+    "p95_ms": 1.287775
+  }
+}

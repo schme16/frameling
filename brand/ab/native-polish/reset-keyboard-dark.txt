@@ -1,0 +1,1 @@
+Keyboard page: the reset button said "Reset all", now "Reset to defaults" (and the button grows to fit it). dark theme.

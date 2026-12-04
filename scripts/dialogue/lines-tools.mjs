@@ -1,4 +1,4 @@
-// Shared bits for Quill's lines (src/ui/mascot/lines.json): placeholder checks, merging an exported changes file
+// Shared bits for Quill's lines (native/crates/fl-app/assets/mascot/lines.json): placeholder checks, merging an exported changes file
 // back in, and writing the file in its tidy one-entry-per-line shape. Plain JS so node runs it without a build.
 
 /** The {placeholders} in a line or list of lines, without repeats, sorted. */
@@ -94,7 +94,7 @@ export function formatLines(lines) {
 // Everything below is plain JS with no imports, because page.mjs copies this whole file into the review page.
 
 /** Where the master list is read from: the public repo's development branch. No key, and the host allows any site to read it. */
-export const RAW_LINES_URL = 'https://raw.githubusercontent.com/schme16/frameling/development/src/ui/mascot/lines.json';
+export const RAW_LINES_URL = 'https://raw.githubusercontent.com/schme16/frameling/development/native/crates/fl-app/assets/mascot/lines.json';
 /** The board doc that holds edits not yet in the app: plain `{ "line id": "new words" }`, the file dialogue:apply takes. */
 export const DRAFT_DOC = 'quill-lines-draft';
 /** Tag on the board task that asks for the words to be merged. */
@@ -170,7 +170,7 @@ export function mergeTask(master, changes, now = new Date()) {
     '',
     '```',
     'npm run dialogue:apply -- --board --check   # see what changes, write nothing',
-    'npm run dialogue:apply -- --board           # merge them into src/ui/mascot/lines.json',
+    'npm run dialogue:apply -- --board           # merge them into native/crates/fl-app/assets/mascot/lines.json',
     '```',
     '',
     'If the board is down, the same words are in the changes file at the bottom: save it and `npm run dialogue:apply <file>`.',

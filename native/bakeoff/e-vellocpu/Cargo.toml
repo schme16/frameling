@@ -1,0 +1,8 @@
+[package]
+name = "e-vellocpu"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+bk-common = { path = "../common" }
+vello_cpu = { version = "0.4", default-features = false, features = ["std", "png", "u8_pipeline", "f32_pipeline", "multithreading"] }

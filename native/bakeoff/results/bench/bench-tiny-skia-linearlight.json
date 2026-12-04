@@ -1,0 +1,25 @@
+{
+  "add_one_cached": {
+    "max_ms": 0.333967,
+    "median_ms": 0.32870749999999993,
+    "min_ms": 0.326337,
+    "p95_ms": 0.332877,
+    "runs": 40
+  },
+  "full_frame": {
+    "max_ms": 1606.15127,
+    "median_ms": 1111.2420095000002,
+    "min_ms": 1048.017424,
+    "p95_ms": 1601.273506,
+    "runs": 34
+  },
+  "info": "tiny-skia 0.12, CPU, one thread, 8-bit premultiplied",
+  "pan": {
+    "max_ms": 1055.209126,
+    "median_ms": 923.6911709999999,
+    "min_ms": 780.806906,
+    "p95_ms": 1040.828475,
+    "runs": 40
+  },
+  "strokes": 5000
+}

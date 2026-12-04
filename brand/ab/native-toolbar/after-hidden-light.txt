@@ -1,0 +1,1 @@
+View > Tool bar clicked off, light theme: the strip is gone and the canvas takes the room back.

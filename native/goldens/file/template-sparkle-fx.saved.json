@@ -1,0 +1,23 @@
+{
+ "docJson": "{\"format\":\"frameling\",\"version\":3,\"lineage\":true,\"id\":\"d12olc000gpoty4\",\"name\":\"Sparkle FX\",\"width\":256,\"height\":256,\"fps\":12,\"length\":6,\"animated\":true,\"background\":null,\"layers\":[{\"id\":\"l12olc000h5w9xf\",\"name\":\"Sparks\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[{\"id\":\"c12olc000he4fqw\",\"start\":2,\"length\":1,\"drawingId\":\"p12olc000hd9tbb\"},{\"id\":\"c12olc000hi2wwk\",\"start\":3,\"length\":1,\"drawingId\":\"p12olc000hh8u4r\"},{\"id\":\"c12olc000hmzhik\",\"start\":4,\"length\":1,\"drawingId\":\"p12olc000hleo77\"},{\"id\":\"c12olc000hodwdz\",\"start\":5,\"length\":1,\"drawingId\":\"p12olc000hn9shb\"}],\"kind\":\"pixel\",\"pixelSize\":16},{\"id\":\"l12olc000h6adec\",\"name\":\"Star\",\"visible\":true,\"locked\":false,\"opacity\":1,\"cels\":[{\"id\":\"c12olc000h8q1mu\",\"start\":0,\"length\":1,\"drawingId\":\"p12olc000h7r6v5\"},{\"id\":\"c12olc000ha0onb\",\"start\":1,\"length\":1,\"drawingId\":\"p12olc000h994mx\"},{\"id\":\"c12olc000hc7hxu\",\"start\":2,\"length\":1,\"drawingId\":\"p12olc000hbskdx\"},{\"id\":\"c12olc000hgzp64\",\"start\":3,\"length\":1,\"drawingId\":\"p12olc000hfgx7x\"},{\"id\":\"c12olc000hkbev2\",\"start\":4,\"length\":1,\"drawingId\":\"p12olc000hjujry\"}],\"kind\":\"pixel\",\"pixelSize\":16}],\"drawings\":{\"p12olc000h7r6v5\":{\"id\":\"p12olc000h7r6v5\",\"kind\":\"pixel\",\"x\":7,\"y\":7,\"width\":2,\"height\":2,\"pixels\":\"pixels/p12olc000h7r6v5.png\"},\"p12olc000h994mx\":{\"id\":\"p12olc000h994mx\",\"kind\":\"pixel\",\"x\":5,\"y\":5,\"width\":6,\"height\":6,\"pixels\":\"pixels/p12olc000h994mx.png\"},\"p12olc000hbskdx\":{\"id\":\"p12olc000hbskdx\",\"kind\":\"pixel\",\"x\":2,\"y\":1,\"width\":12,\"height\":14,\"pixels\":\"pixels/p12olc000hbskdx.png\"},\"p12olc000hd9tbb\":{\"id\":\"p12olc000hd9tbb\",\"kind\":\"pixel\",\"x\":3,\"y\":3,\"width\":10,\"height\":10,\"pixels\":\"pixels/p12olc000hd9tbb.png\"},\"p12olc000hfgx7x\":{\"id\":\"p12olc000hfgx7x\",\"kind\":\"pixel\",\"x\":3,\"y\":3,\"width\":10,\"height\":10,\"pixels\":\"pixels/p12olc000hfgx7x.png\"},\"p12olc000hh8u4r\":{\"id\":\"p12olc000hh8u4r\",\"kind\":\"pixel\",\"x\":1,\"y\":1,\"width\":14,\"height\":14,\"pixels\":\"pixels/p12olc000hh8u4r.png\"},\"p12olc000hjujry\":{\"id\":\"p12olc000hjujry\",\"kind\":\"pixel\",\"x\":2,\"y\":2,\"width\":12,\"height\":12,\"pixels\":\"pixels/p12olc000hjujry.png\"},\"p12olc000hleo77\":{\"id\":\"p12olc000hleo77\",\"kind\":\"pixel\",\"x\":2,\"y\":2,\"width\":12,\"height\":12,\"pixels\":\"pixels/p12olc000hleo77.png\"},\"p12olc000hn9shb\":{\"id\":\"p12olc000hn9shb\",\"kind\":\"pixel\",\"x\":1,\"y\":1,\"width\":12,\"height\":13,\"pixels\":\"pixels/p12olc000hn9shb.png\"}},\"clips\":[{\"id\":\"q12olc000hp7tkf\",\"name\":\"burst\",\"start\":0,\"end\":5,\"loop\":true}],\"markers\":[{\"id\":\"m12olc000hqvaij\",\"name\":\"flash\",\"frame\":2}],\"swatches\":[{\"id\":\"s12olc000h1ns33\",\"name\":\"Cream\",\"color\":\"#fffaf0\"},{\"id\":\"s12olc000h20hwu\",\"name\":\"Sunny\",\"color\":\"#ffc94a\"},{\"id\":\"s12olc000h3gr5r\",\"name\":\"Peach\",\"color\":\"#ff9e6d\"},{\"id\":\"s12olc000h4ate1\",\"name\":\"Rose\",\"color\":\"#ff6f91\"}]}",
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Sparkle FX"
+ },
+ "entries": [
+  "pixels/p12olc000h7r6v5.png",
+  "pixels/p12olc000h994mx.png",
+  "pixels/p12olc000hbskdx.png",
+  "pixels/p12olc000hd9tbb.png",
+  "pixels/p12olc000hfgx7x.png",
+  "pixels/p12olc000hh8u4r.png",
+  "pixels/p12olc000hjujry.png",
+  "pixels/p12olc000hleo77.png",
+  "pixels/p12olc000hn9shb.png",
+  "manifest.json",
+  "doc.json"
+ ]
+}

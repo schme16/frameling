@@ -1,0 +1,252 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d12olc001jk7kyb",
+  "name": "Steps, renamed é😀",
+  "width": 200,
+  "height": 100,
+  "fps": 12,
+  "length": 8,
+  "background": "#ffffff",
+  "layers": [
+   {
+    "id": "L1",
+    "name": "Body",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [
+     {
+      "id": "c1",
+      "start": 0,
+      "length": 8,
+      "drawingId": "d1"
+     }
+    ],
+    "kind": "vector"
+   },
+   {
+    "id": "L2",
+    "name": "Hat",
+    "visible": true,
+    "locked": false,
+    "opacity": 0.5,
+    "cels": [
+     {
+      "id": "c2",
+      "start": 0,
+      "length": 3,
+      "drawingId": "d2"
+     }
+    ],
+    "kind": "vector"
+   }
+  ],
+  "drawings": {
+   "d1": {
+    "id": "d1",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s1",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#ff00ff",
+      "stroke": null,
+      "opacity": 1
+     },
+     {
+      "id": "s3",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 40,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 0
+         },
+         {
+          "x": 50,
+          "y": 10
+         },
+         {
+          "x": 40,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#0000ff",
+      "stroke": null,
+      "opacity": 1
+     },
+     {
+      "id": "s4",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 60,
+          "y": 0
+         },
+         {
+          "x": 70,
+          "y": 0
+         },
+         {
+          "x": 70,
+          "y": 10
+         },
+         {
+          "x": 60,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#123456",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   },
+   "d2": {
+    "id": "d2",
+    "kind": "vector",
+    "shapes": [
+     {
+      "id": "s5",
+      "type": "path",
+      "paths": [
+       {
+        "closed": true,
+        "points": [
+         {
+          "x": 0,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 0
+         },
+         {
+          "x": 10,
+          "y": 10
+         },
+         {
+          "x": 0,
+          "y": 10
+         }
+        ]
+       }
+      ],
+      "fill": "#abcdef",
+      "stroke": null,
+      "opacity": 1
+     }
+    ]
+   }
+  },
+  "clips": [],
+  "markers": [],
+  "swatches": [
+   {
+    "id": "s12olc001jl5esi",
+    "name": "Ink",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s12olc001jmba39",
+    "name": "Paper",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s12olc001jn8z0r",
+    "name": "Sunny",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s12olc001jodxsf",
+    "name": "Peach",
+    "color": "#ff9e6d"
+   },
+   {
+    "id": "s12olc001jpcgcw",
+    "name": "Rose",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s12olc001jqcw0j",
+    "name": "Grape",
+    "color": "#9b7bff"
+   },
+   {
+    "id": "s12olc001jrblne",
+    "name": "Sky",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s12olc001js8wfs",
+    "name": "Mint",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s12olc001jt1akr",
+    "name": "Leaf",
+    "color": "#6abf4b"
+   },
+   {
+    "id": "s12olc001jund3w",
+    "name": "Stone",
+    "color": "#8a8598"
+   }
+  ],
+  "notes": [
+   {
+    "id": "n1",
+    "x": 5,
+    "y": 6,
+    "text": "look here"
+   }
+  ]
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 5,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "Steps, renamed é😀"
+ },
+ "warnings": []
+}

@@ -1,0 +1,4 @@
+Popped-out panels stay above the main window: no screenshot can show stacking on a display with no window manager, so this is the log of a stand-in window manager (xvfb) listening for what the app asks of it for the Palette's window.
+1. Frameling has the keyboard and the Palette is torn out: the window asks to be ABOVE (action=1, add _NET_WM_STATE_ABOVE).
+2. Another app takes the keyboard: it asks for ABOVE to be removed (action=0), so it doesn't hang over a browser.
+3. Back to Frameling: ABOVE again (action=1).

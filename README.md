@@ -2,7 +2,7 @@
 
 A friendly desktop tool for drawing and animating 2D art, made for vector and pixel art alike. Draw frame by frame or tween between poses, then export to video, GIFs, sprite sheets, Godot, and natively into Interactives.
 
-It runs as a desktop app (Electron, Windows, macOS, Linux). The plan lives on
+It's a native desktop app for Windows, macOS and Linux, written in Rust (`native/`). The plan lives on
 the project board (project `frameling`, doc `evaluation`). Developer docs are in [docs/](docs/README.md).
 
 ## What it does
@@ -23,56 +23,39 @@ the project board (project `frameling`, doc `evaluation`). Developer docs are in
 - **Export**: MP4, WebM, GIF, APNG, PNG and PNG sequences, sprite sheets with data for Godot, Unity, Phaser, PixiJS,
   CSS and JSON, SVG and animated SVG, Lottie, PDF, `.ai`, PSD, ProRes 4444, Godot bones scenes and a Godot importer
   add-on, and `.flplay` for Interactives (with a round trip back into Frameling).
-- **Aseprite files** (`.aseprite`, `.ase`) open as a drawing or add to the open one: layers, groups, exact frame timing, linked cels, tags as clips, palettes, tilemaps as tiles, slices (`src/aseprite`).
-- **Pictures and sprite sheets** (PNG, animated GIF, sprite sheets) open as pixel art or add to the open drawing, cut by a grid, by the gaps or by a JSON (`src/pixel/import`). **Slices** (named rectangles with a 9-patch middle and a pivot) go to Godot, Unity, Phaser, PixiJS, CSS and JSON with the sprite sheet export (`src/pixel/slices`).
+- **Aseprite files** (`.aseprite`, `.ase`) open as a drawing or add to the open one: layers, groups, exact frame timing, linked cels, tags as clips, palettes, tilemaps as tiles, slices (`fl-import/src/aseprite`).
+- **Pictures and sprite sheets** (PNG, animated GIF, sprite sheets) open as pixel art or add to the open drawing, cut by a grid, by the gaps or by a JSON (`fl-import/src/sprite`). **Slices** (named rectangles with a 9-patch middle and a pivot) go to Godot, Unity, Phaser, PixiJS, CSS and JSON with the sprite sheet export (`fl-export/src/slices.rs`).
 - **Around it**: autosave, recovery and version history, templates (built in and your own), sandboxed plugins, quests
   and onboarding with Quill the mascot, in-app help with pictures and clips, themes and a theme editor, shortcut sets,
   workspaces.
 
 ## Get it
 
-Every pull request into `main` builds the app for all three systems. Open the pull request's **Checks**, then **Build desktop apps**, and download it from **Artifacts** at the bottom of the run:
+Every merge into `main` leaves a draft release, and every pull request into `main` builds the app for all three systems
+(open the pull request's **Checks**, then **Build desktop apps**, and download it from **Artifacts**):
 
 | System | File |
 |---|---|
-| Windows | `Frameling-<version>-setup-x64.exe` (installer) or `...-portable-x64.exe` (runs without installing) |
-| macOS | `Frameling-<version>-mac-arm64.dmg` (Apple silicon) or `...-mac-x64.dmg` (Intel) |
-| Linux | `Frameling-<version>-linux-x86_64.AppImage` (make it executable, then run it; see Help, Installing on Linux) |
+| Windows | `frameling-<version>-windows-x86_64-setup.exe` (installer, no administrator needed) or `...-windows-x86_64.zip` |
+| macOS | `frameling-<version>-macos-universal.dmg` (Apple silicon and Intel) or `...-macos-universal.zip` |
+| Linux | `frameling-<version>-linux-x86_64.AppImage` (make it executable, then run it) or `...-linux-x86_64.tar.gz` |
 
-The builds are only self-signed (Windows) and ad-hoc signed (macOS), so on Windows click **More info → Run anyway**, and on macOS right-click the app and choose **Open** the first time (see Signing, below).
-
+Windows is self-signed and macOS ad-hoc signed, so on Windows click **More info, Run anyway**, and on macOS right-click
+the app and choose **Open** the first time (see Signing, below). Coming from the older Frameling? Your
+preferences, remembered answers, quests, recent files, kept copies and plugins come across on the first start.
 
 ### Build it yourself
 
-You need [Node.js](https://nodejs.org) 22 or newer and this repository. Then, in the repository folder:
+You need [Rust](https://rustup.rs) (stable) and this repository. On Linux, also the libraries listed in
+`.github/workflows/build.yml` (ALSA, fontconfig, X11, xkbcommon, Wayland, udev). Then:
 
-- **Windows:** double-click `build.cmd`, or run it in a terminal.
-- **macOS and Linux:** run `./build.sh`.
-
-A menu asks what to build:
-
-```
-  1. This computer (Linux)
-  2. Everything this computer can build
-  3. Windows
-  4. macOS  (not on this computer)
-  5. Linux
+```bash
+cd native
+cargo run --release -p fl-app      # build and start it
 ```
 
-Or skip the menu by naming it: `./build.sh this`, `all`, `windows`, `mac` or `linux` (the same words work with
-`build.cmd`). Add `--test` to run the tests first. The first run installs the packages (`npm ci`); the apps land in
-`release/`.
-
-What each computer can build:
-
-| On | Can build |
-|---|---|
-| Windows | Windows |
-| macOS | macOS, Linux (Windows too with [Wine](https://www.winehq.org)) |
-| Linux | Linux (Windows too with Wine) |
-
-Only a Mac can build the macOS app. Builds made this way are unsigned on Windows; macOS ones are ad-hoc signed (see
-Signing, below).
+The packaging scripts in `native/packaging/` (`linux.sh`, `windows.sh`, `macos.sh`) make the same installers CI makes;
+[docs/releasing-native.md](docs/releasing-native.md) has the details.
 
 ## Changes
 
@@ -87,39 +70,30 @@ Signing, below).
 
 ## Work on it
 
-Needs Node 22.
-
 ```bash
-npm install
-npm run dev            # opens the app with hot reload (Vite dev server on 5199)
-npm test               # vitest: everything under test/
-npm run typecheck      # tsc --noEmit
-npm run help:audit     # checks the in-app help, and prints what it found
-npm run build          # mascot, type check, then build into dist/ (renderer, main, preload)
-npm run build:mascot   # just rebuild Quill's sprite sheet and the app icons
-npm start              # build, then run the built app
-npm run dist           # installers for this system, into release/
-npm run dist:linux     # just the Linux AppImage
+cd native
+cargo run -p fl-app                # the app, debug build
+cargo test --workspace             # every test, the help audit and the shortcut-clash check included
+cargo test -p fl-app audit -- --nocapture   # the help audit, with the long-topics list
 ```
 
-Checks that drive the real app in Electron (accessibility, every export format, effects pixels, the plugin sandbox,
-performance, screenshots, help clips) are in [docs/testing.md](docs/testing.md). They all run inside xvfb, never on
-the desktop you're working at, for example:
-
-```bash
-xvfb-run -a -s "-screen 0 1600x1000x24" npm run a11y
-```
+`npm test` and `npm start` run the same two from the repository folder. Screenshots, clips and measuring scripts are in
+`native/scripts/` and [docs/testing.md](docs/testing.md); they all run inside xvfb, never on the desktop you're working at.
 
 ### Install on this Linux machine
 
 ```bash
-npm run install-local                 # build the AppImage and install it
+npm run install-local                 # build the release and install it
 npm run install-local -- --no-build   # install the last build without rebuilding
 ```
 
-This copies the AppImage to `/mnt/109313D2109313D2/lutris-applications/frameling/frameling.AppImage`. If Frameling is running from there, the script closes it first so the file can be replaced. Set `FRAMELING_INSTALL_DIR` to install somewhere else. It also writes the launcher, which lists Frameling under "Open with" for Aseprite files (and adds the Aseprite file type to your own mime folder if nothing else defines it) without becoming their default.
+This puts the program, its help pictures, an icon and a launcher in `/mnt/109313D2109313D2/applications/frameling-native/`.
+Set `FRAMELING_INSTALL_DIR` to install somewhere else.
 
-If `FRAMELING_INGEST_KEY` is set in your environment, it builds a second copy as well, `frameling.beta.AppImage`: the same app with the key compiled in, so it can send reports. The ordinary copy is always built without the key, even when the key is set. The beta copy has its own launcher (**Frameling Beta**), its own settings, recent files and crash notes (a `Frameling Beta` data folder), and never claims `frameling://` links or Aseprite files, so you can run both at once. It is only installed after `npm run beta:check -- --expect-key` finds the key inside the packed app. With no key set, the beta copy is skipped with one line saying so. The key is read from the environment only, and never printed or written to a file.
+If `FRAMELING_INGEST_KEY` is set in your environment, it builds a second copy as well, **Frameling Beta**: the same app with
+the key compiled in, so it can send reports. The ordinary copy is always built without the key. The beta copy has its own
+launcher and its own settings. With no key set, the beta copy is skipped with one line saying so. The key is read from the
+environment only, and never printed or written to a file.
 
 ### Editing the mascot
 
@@ -137,44 +111,27 @@ Quill, the mascot, is drawn in Frameling itself. The source files are in `brand/
   hand-drawn 16 px one is on frame 1 (clip `icon16`, layer "16 px", pixel size 2). The 16 px art is used at 16 and
   48 px, the 32 px art everywhere else.
 
-To change Quill: open the file in Frameling, edit, save, then run `npm run build:mascot` (`npm run build` does this
-first anyway). That writes `public/mascot/mascot.png` + `mascot.json` (what the app plays), `build/icon.png`,
-`build/icon.svg`, `build/icons/` and `public/mascot/logo.png`, touching only files that changed. Commit those along
-with the `.frameling` file.
-
-To add a pose or an animation: `node brand/mascot/mascot.mjs copy idle shy` adds a copy of an animation as a new
-artboard, named `shy`, after the last one, with drawings of its own (painting on the copy never touches `idle`). Open the
-file, pick `shy` in the Artboards panel, pick the layer that should change (usually Eyes or Mouth), go to the first frame
-of one of its drawings and draw. A drawing held over several frames changes for all of them. Where the head bobs, each
-bob position is its own drawing, so repeat it on those. Save, then `npm run build:mascot`. (The Artboards panel's own
-Duplicate does the same; the copy is named after the artboard either way.)
+**Turning the file into the sheet the app plays** (`native/crates/fl-app/assets/mascot/mascot.png` and `mascot.json`) and
+the app icons (`native/packaging/icons/` and `native/crates/fl-app/assets/logo.png`): save in Frameling, then run
+`npm run build:mascot` (`fl-mascot`, in `native/crates/fl-mascot`). It writes only the files that changed and fails if a
+clip the app asks for is missing. `npm run build:mascot -- check` says how the files on disk differ from what the source
+builds, frame by frame, and `-- list` shows the layers and animations. See `docs/mascots.md`.
 
 Watch for drawings that more than one animation shows: most of Body, Feet, Hood, Ear and the quills are drawn once and
-reused, so a pixel drawn on one of those in one animation changes it in every animation that shows it. Frameling does
-not say when that is so. `node brand/mascot/mascot.mjs check` after saving tells you which animations changed, so a
-change meant for one animation that shows up in others is caught before it ships.
+reused, so a pixel drawn on one of those in one animation changes it in every animation that shows it.
 
-The same script has `node brand/mascot/mascot.mjs` (what is in the file), `node brand/mascot/mascot.mjs poses` (every
-pose, a row per animation, in `brand/mascot/poses-dark.png` and `poses-light.png`) and `node brand/mascot/mascot.mjs check
-[file]`, which builds the sheet from the file and compares it, frame by frame, with the one that ships: after a save
-that was not meant to change him it says so, and after one that was, it lists exactly which frames of which animations
-look different. (`split` is the one-off that gave an older one-timeline file an artboard per clip.) It is the only script
-the mascot has; everything else is done in Frameling.
-
-How the file becomes the sheet: each artboard is an animation, walked in the order of the Artboards panel (that order is the order of the tiles in the sheet and the animations in `mascot.json`, so reordering artboards reorders them; a clip or a pose you add goes after the ones that exist); each clip is an animation; a sheet frame lasts as long as its layers stay the same, so
-holding a drawing for 30 frames makes a 300 ms frame. Visible pixel layers in visible folders are flattened, bottom
-first (hidden ones are skipped, so a hidden layer is a good place for reference sketches); vector layers are left out
-with a warning. Keep clip names as they are: the app asks for animations by name. `brand/quill/` is the old generator
-the art was first made with, kept for history only.
+How the file becomes the sheet: each artboard is an animation, walked in the order of the Artboards panel; visible pixel
+layers in visible folders are flattened, bottom first, and vector layers are left out. Keep clip names as they are: the
+app asks for animations by name. `brand/quill/` is the old generator the art was first made with, kept for history only.
 
 ### Editing Quill's words
 
-Everything Quill says is in one file, `src/ui/mascot/lines.json`: the first-run hello, his reactions, the Strawberry
+Everything Quill says is in one file, `native/crates/fl-app/assets/mascot/lines.json`: the first-run hello, his reactions, the Strawberry
 gushing, nodding off, goodbye and welcome back, the quest cheers and badge card, the welcome sheet, About, empty
 states and his toasts. Each entry has the `text`, a `where` (when and where it shows) and the `vars` it uses. Words
 in `{curly}` brackets are filled in by the app, so keep them. A list is several bubbles shown together, or a set the
 app picks from (silly names, quest cheers). Quest step instructions are tutorial content and stay in
-`src/quests/library.ts`; help topics and plain app messages (errors, saving) aren't in it either.
+`native/data/quests/catalogue.json`; help topics and plain app messages (errors, saving) aren't in it either.
 
 The easy way to edit them is the review page, `brand/dialogue/index.html`. Open it straight from disk:
 
@@ -194,49 +151,38 @@ page, the edits stay in the browser and the button copies the task text instead.
 2. `npm run dialogue:apply ~/Downloads/quill-lines-2026-11-11.json` merges them into `lines.json` and prints what
    changed. It refuses the whole file, and writes nothing, if a line lost or gained a `{placeholder}` or names a line
    that doesn't exist. Add `--check` to see the changes without writing them.
-3. `npm run dialogue:page` refreshes the page's built-in copy (the fallback); `SHOT_SHOW=1 xvfb-run -a -s "-screen 0 1600x1000x24" npm run
-   dialogue:shots` rebuilds the app and retakes every screenshot too (about two minutes, inside xvfb, see
-   `scripts/dialogue/shots.cjs`). A shot that only shows the nearest moment says so under the line.
+3. `npm run dialogue:page` refreshes the page's built-in copy (the fallback). Its screenshots were taken from the
+   Electron app and stay as they are until a native shooter retakes them.
 
-Code reads the lines through `line(id, vars)`, `lines(id, vars)` (for lists) and `lineParts(id, vars)` (to fill a
-placeholder with bold text) in `src/ui/mascot/lines.ts`; the ids are typed, so a typo fails `npm run typecheck`. A new
-line goes in `lines.json` with its `where`, and in the moments list in `shots.cjs`. `test/ui/quill-lines.test.ts`
-checks every line is used, every id used exists, and the placeholders match.
+Code reads the lines through `line(id, vars)` and `lines(id, vars)` in `native/crates/fl-app/src/app/mascot/lines.rs`, and
+its tests check every id used exists and the placeholders match.
 
 ### Editing the app's other words
 
-Everything else the app says is moving into `src/words/`, one JSON file per area, in the same shape as Quill's
-lines. Done so far: the questions the app asks once and remembers (`choices.json`) and the quests (`quests.json`).
-`npm run words:list` prints them to read in one sitting, and `npm run words:apply <changes.json>` merges edited words
-back in, refusing the whole file if a `{placeholder}` was lost or gained. Help topics stay in their own
-`*.bodies.ts` files. More in `docs/architecture.md`.
+The questions the app asks once and remembers are in `native/data/registry/choices.json`, the quests in
+`native/data/quests/catalogue.json`, the commands' names and descriptions in `native/data/registry/commands.json`. Edit
+them there; keep any `{placeholder}` as it is.
 
 ## In-app help
 
-Topics are registered with `registerHelp` next to the feature (`src/*/help.ts`), their words are in the `help.bodies.ts` beside it (a lazily loaded chunk), and every one has a picture or a
-short clip in `public/help/`. `npm run help:audit` (also part of `npm test`) fails when a command has no topic, a
-topic has no media, a media file is missing or unused, a `help:` link goes nowhere, or a topic names a shortcut no
-command has any more. It also lists topics over 400 words. `test/ui/help-words.test.ts` checks that the plain words
-people type ("rubber", "lost my work") find the right topic; add a pair there when someone can't find something.
+Each topic is listed in `native/data/registry/help.json` (title, summary, section, picture) and its words are one Markdown
+file, `native/data/help/<id>.md`. Every topic has a picture or a short clip in `native/help/`, twice, `<name>-dark` and
+`<name>-light`, and the help shows the one for the mode the app is in. `cargo test` fails when a command has no topic, a
+topic has no picture, a picture is missing or unused, a `help:` link goes nowhere, a topic names a shortcut no command
+has, or a topic runs past 500 words (`native/crates/fl-app/src/app/help/audit.rs`).
 
-Every picture and clip is in public/help/ twice, `<name>-dark` and `<name>-light`, and the help browser shows the one for
-the mode the app is in (and switches with it, Auto included). A topic's `media` names the base file (`select.png`). They
-are all captured from the built app, inside xvfb, by the steps in `scripts/docs/help/`:
+The pictures and clips are captured from the app, inside a hidden X display, by `native/help-media/shoot.py`:
 
 ```bash
-npm run help:media                         # everything, both themes
-npm run help:media -- --only select,tour   # just those
+native/help-media/shoot.py                       # everything, both themes
+native/help-media/shoot.py --only select,tour    # just those
 ```
-
-To add media for a new topic, add an entry there (the help media test fails if a topic has none) and run it with
-`--only`. The entry format, the step list and the details are in [docs/testing.md](docs/testing.md). Clips are always
-H.264, never AV1.
 
 ## The Interactives package (.flplay)
 
 **File > Export for Interactives** (or the **Interactives** card in the Export window) writes one `.flplay` file: the
 playable form of the animation, which Interactives drops onto a page as a "Frameling animation" layer. It is a zip
-(`application/vnd.frameling.playable+zip`), made by `src/export/playable.ts`:
+(`application/vnd.frameling.playable+zip`), made by `fl-export`:
 
 | File | What it is |
 |---|---|
@@ -274,14 +220,13 @@ The same format is in [docs/format.md](docs/format.md), next to the `.frameling`
 
 **File > Open Interactives file...** (or double-clicking a `.flplay`, which the installers register) opens the
 `source.frameling` inside a package. Saving then writes the drawing back into the same `.flplay`, at the package's own
-`scale` and see-through choice, with the source included again (`src/interactives/`). The first save asks whether to
+`scale` and see-through choice, with the source included again. The first save asks whether to
 just update the package or also keep a `.frameling` (Preferences > Behaviour). **File > Update the Interactives file
-when saving** turns it off for a drawing; the link is remembered per document id in `localStorage`
-(`frameling.playableLinks.v1`). The desktop side only writes to a package that was opened or picked
+when saving** turns it off for a drawing; the link is remembered per document id in the settings folder. The desktop side only writes to a package that was opened or picked
 (`files:linkPlayable` keeps that list in `linked-playables.json` in the user data folder).
 
 The installed app also answers `frameling://open?path=<absolute path to a .frameling or .flplay>` (registered by the
-installers; `src/main/library.ts` `fileFromUrl`). For a one-click **Edit in Frameling** in Interactives, its editor
+installers). For a one-click **Edit in Frameling** in Interactives, its editor
 would need to:
 
 1. Know the local path of the `.flplay` (the desktop Interactives editor has it; a browser editor would have to
@@ -293,8 +238,8 @@ would need to:
 ## Plugins
 
 Sandboxed add-ons that add commands, exports and panels: see [docs/plugins.md](docs/plugins.md) for the API, the
-sandbox and the threat model. Examples are in `plugins/examples/`. Installed plugins live in `library/plugins/` in the
-user data folder.
+sandbox and the threat model. Examples are in `native/plugins/examples/`. Installed plugins live in `plugins/` in the
+settings folder.
 
 ## Scripts
 
@@ -304,33 +249,25 @@ See [docs/scripting.md](docs/scripting.md).
 
 ## Templates
 
-Built-in templates are built in code (`src/templates/`). Your templates are `.frameling` files with a `template.json`
-beside the drawing (name, blurb, kind, tags, author, licence, card frame; `src/templates/community.ts`), kept in
-`library/templates/` in the user data folder. Files dropped into that folder show up too. The welcome
-sheet lists sources from `registerTemplateSource` (`src/templates/user.ts`), so an online gallery can be added later
-as one more source with its own section; there is no server for one today.
+The built-in examples are documents in `native/data/templates/templates.json.gz`. Your templates are `.frameling` files
+with a `template.json` beside the drawing (name, blurb, kind, tags, author, licence, card frame), kept in
+`library/templates/` in the settings folder. Files dropped into that folder show up too.
 
 ## How it's put together
 
-The full map is [docs/architecture.md](docs/architecture.md). In short:
+The crate map is [native/README.md](native/README.md). In short:
 
-- `src/main/`: the Electron main process (windows, dialogs, files, autosave copies, the user library, FFmpeg).
-- `src/preload/`: the small, safe bridge between the page and the desktop (`window.frameling`).
-- `src/platform/`: the few things the page does for itself rather than through the desktop bridge.
-- `src/renderer/`: the page's entry (`main.tsx`, `App.tsx`), `features.ts` (loads every area) and the `?debug` hooks.
-- `src/core/`: the document format (`format.ts`), the store with undo (`store.ts`), the registries, and the single
-  renderer (`render.ts`) and posing (`symbols.ts`) every view and export uses.
-- `src/canvas/`, `src/tools/`, `src/timeline/`, `src/ui/`: the canvas engine, the tools, the timeline, and the shell
-  (dock, menus, palette, keyboard, preferences, themes, help, Quill, onboarding, sounds).
-- One folder per feature: `artboards`, `audio`, `camera`, `effects`, `flow`, `geometry`, `lipsync`, `particles`,
-  `pixel`, `quests`, `rig`, `select`, `symbols`, `text`, `tiles`.
-- `src/io/`: files, autosave, recovery, versions. `src/export/`: every exporter. `src/plugins/`: the plugin sandbox
-  and API. `src/interactives/`: the .flplay round trip. `src/templates/`: templates.
-- `test/`: vitest. `scripts/`: dev, build, install, the mascot build, and the Electron harnesses (`e2e/`, `perf/`,
-  `docs/`, `dialogue/`, `a11y.cjs`, `shoot.cjs`); see [docs/testing.md](docs/testing.md).
-- `public/`: help media, the mascot sheet, the plugin host pages. `brand/`: mascot sources, A/B shots, the dialogue
-  review page. `godot/`: the Godot importer add-on. `plugins/examples/`: example plugins.
-- `.github/workflows/build.yml`: the Windows, macOS and Linux builds.
+- `native/crates/fl-app/`: the app, one folder per feature under `src/app/` (shell, dock, canvas, timeline, help, prefs,
+  quests, mascot, plugins, release and the rest).
+- The engine crates: `fl-doc` (the document, registry, keys, undo), `fl-format` (the `.frameling` file), `fl-render`,
+  `fl-dab` (brushes), `fl-pixel`, `fl-geom`, `fl-text`, `fl-particles`, `fl-import`, `fl-export`, `fl-media`, `fl-audio`,
+  `fl-lipsync`, `fl-pen`, `fl-plugins`, `fl-share`, `fl-stream`.
+- `native/data/`: the commands, help, menus, themes, icons, quests and examples the app is built from.
+- `native/goldens/`: recorded answers the tests compare against. `native/fixtures/`: sample files for the tests.
+- `native/help/`: help pictures and clips. `native/plugins/examples/`: example plugins. `native/packaging/`: installers
+  and icons. `native/scripts/`, `native/help-media/`: capture and measuring scripts.
+- `brand/`: mascot sources, A/B shots, the dialogue review page. `godot/`: the Godot importer add-on.
+- `.github/workflows/build.yml`: the Windows, macOS and Linux builds and the draft release.
 
 Branches: work happens on `development`, which reaches `main` through pull requests, and each pull request builds the apps.
 
@@ -340,14 +277,14 @@ Releases are signed the cheap way for now, like Godot's own builds:
 
 - **Windows:** signed with Frameling's self-signed code-signing certificate (publisher "Frameling (self-signed)"). The
   build uses it when the repository secrets `WIN_CSC_LINK` (the .pfx, base64) and `WIN_CSC_KEY_PASSWORD` are set, and
-  builds unsigned otherwise. The certificate's public half is `build/frameling-codesign.cer`; the private key and its
+  builds unsigned otherwise. The certificate's public half is `native/packaging/frameling-codesign.cer`; the private key and its
   password live outside the repo, with the maintainer. SmartScreen still warns ("More info", "Run anyway").
-- **macOS:** ad-hoc signed after packaging (`build/adhoc-sign.cjs`, `codesign --sign -`), so Apple Silicon will run it
+- **macOS:** ad-hoc signed by `native/packaging/macos.sh` (`codesign --sign -`), so Apple Silicon will run it
   once it's allowed (right-click, Open). Not notarised.
 - **Linux:** the AppImage needs no signing.
 
 The in-app help topic "Installing Frameling" walks people through the first-run prompts. Moving to paid certificates
-later means setting `CSC_LINK`/`CSC_KEY_PASSWORD` (and Apple's notarisation variables) and removing the ad-hoc hook.
+later means setting `FRAMELING_MAC_SIGN_IDENTITY` and Apple's notarisation (see docs/releasing-native.md).
 
 ## Licence
 
@@ -357,5 +294,4 @@ copyright line and the permission notice with any substantial piece you take, an
 The packages Frameling depends on keep their own licences, and so does anything it reads or writes: a file format
 being readable is not a licence to copy somebody's code for reading it.
 
-Packages that read file formats, and their licences: **fzstd** 0.1.1 (MIT, Arjun Barrett), which unpacks the zstandard
-tiles in Photocraft files (`src/import/layered/photocraft.ts`, checked first by `zstdSafe.ts`); **fflate** (MIT), for zips.
+The Rust crates it uses are listed, with their licences, in `native/Cargo.lock`.

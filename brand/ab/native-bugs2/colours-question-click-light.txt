@@ -1,0 +1,1 @@
+Brush from selection's colours question, before (top) and after (bottom): a click on the canvas away from the question used to dismiss it; now it stays until answered, like today's app. A click just beside it does nothing either; Escape and the close button still close it.

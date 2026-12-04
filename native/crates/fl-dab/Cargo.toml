@@ -1,0 +1,15 @@
+[package]
+name = "fl-dab"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-pen = { path = "../fl-pen" }
+serde_json.workspace = true
+# Deflate, for the packed cells and texture pictures a saved brush carries.
+flate2 = "1"
+# V8's Math.sin, cos, atan2, exp and log are fdlibm; libm is the same family, so dabs land on the same numbers.
+libm = "0.2"
+
+[dev-dependencies]

@@ -1,0 +1,36 @@
+{
+ "native": {
+  "ai": {
+   "out": "wrote /tmp/tmpgv_woy1x/native/ai/kitchen.ai (1 file, 1 frame, 320 x 192, 35 KB, 83 ms)",
+   "seconds": 0.195
+  },
+  "ai-artboards": {
+   "out": "wrote /tmp/tmpgv_woy1x/native/ai-artboards/kitchen.ai (1 file, 24 frames, 320 x 192, 761 KB, 2103 ms)",
+   "seconds": 2.306
+  },
+  "lottie": {
+   "out": "wrote /tmp/tmpgv_woy1x/native/lottie/effects.json (1 file, 8 frames, 128 x 96, 11 KB, 637 ms)\n\"art\" became pictures, since Lottie has no colour adjust or outline or shadow effect.",
+   "seconds": 0.869
+  }
+ },
+ "electron": {
+  "ai": {
+   "outcome": "done",
+   "ms": 256,
+   "progress": 2,
+   "wall": 314
+  },
+  "ai-artboards": {
+   "outcome": "done",
+   "ms": 1767,
+   "progress": 25,
+   "wall": 1773
+  },
+  "lottie": {
+   "outcome": "done",
+   "ms": 108,
+   "progress": 1,
+   "wall": 108
+  }
+ }
+}

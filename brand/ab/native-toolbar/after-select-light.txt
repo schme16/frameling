@@ -1,0 +1,1 @@
+Select tool, light theme: the bar along the top of the canvas holds what a drag picks.

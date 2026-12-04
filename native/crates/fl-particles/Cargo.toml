@@ -1,0 +1,16 @@
+[package]
+name = "fl-particles"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fl-doc = { path = "../fl-doc" }
+fl-format = { path = "../fl-format" }
+fl-geom = { path = "../fl-geom" }
+fl-text = { path = "../fl-text" }
+serde_json.workspace = true
+kurbo = "0.13"
+
+[dev-dependencies]
+flate2 = "1"

@@ -1,0 +1,89 @@
+{
+ "doc": {
+  "format": "frameling",
+  "version": 3,
+  "lineage": true,
+  "id": "d12olc001kpdydt",
+  "name": "name 304",
+  "width": 10,
+  "height": 10,
+  "fps": 12,
+  "length": 1,
+  "background": "#ffffff",
+  "layers": [
+   {
+    "id": "l12olc001l03vyu",
+    "name": "Layer 1",
+    "visible": true,
+    "locked": false,
+    "opacity": 1,
+    "cels": [],
+    "kind": "vector"
+   }
+  ],
+  "drawings": {},
+  "clips": [],
+  "markers": [],
+  "swatches": [
+   {
+    "id": "s12olc001kqslat",
+    "name": "Ink",
+    "color": "#1d1b26"
+   },
+   {
+    "id": "s12olc001kr962z",
+    "name": "Paper",
+    "color": "#fffaf0"
+   },
+   {
+    "id": "s12olc001ksv2ee",
+    "name": "Sunny",
+    "color": "#ffc94a"
+   },
+   {
+    "id": "s12olc001ktk4pj",
+    "name": "Peach",
+    "color": "#ff9e6d"
+   },
+   {
+    "id": "s12olc001kugnb5",
+    "name": "Rose",
+    "color": "#ff6f91"
+   },
+   {
+    "id": "s12olc001kv0bte",
+    "name": "Grape",
+    "color": "#9b7bff"
+   },
+   {
+    "id": "s12olc001kwk6zt",
+    "name": "Sky",
+    "color": "#5ab8ff"
+   },
+   {
+    "id": "s12olc001kxs4b6",
+    "name": "Mint",
+    "color": "#4fd1a5"
+   },
+   {
+    "id": "s12olc001kyv2f7",
+    "name": "Leaf",
+    "color": "#6abf4b"
+   },
+   {
+    "id": "s12olc001kzabnu",
+    "name": "Stone",
+    "color": "#8a8598"
+   }
+  ]
+ },
+ "manifest": {
+  "format": "frameling",
+  "version": 3,
+  "app": "goldens",
+  "created": "2026-11-29T00:00:00.000Z",
+  "name": "name 304"
+ },
+ "warnings": [],
+ "history": true
+}

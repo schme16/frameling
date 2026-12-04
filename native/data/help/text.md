@@ -1,0 +1,21 @@
+## Type something
+
+1. Pick the **Text** tool (**T**) on a vector layer. (On a pixel layer it types crisp pixel letters instead: see [Pixel text](help:pixel-text).)
+2. Click on the stage where the words should start, and type. **Enter** starts a new line.
+3. Press **Esc** (or click somewhere else) when you're done.
+
+To change the words later, **double-click** the text, or click it with the Text tool.
+
+## Fonts and looks
+
+Select the text and open the **Text** panel. Change the font, weight, size, colour, line up (left, middle or right), line spacing (leading) and letter spacing (tracking). The Text tool's options set what new text starts with.
+
+**Nunito** and **Inter** come with Frameling, so they look the same on every computer and in every export. In the desktop app you can also pick fonts installed on your computer. A file that uses one shows it with a stand-in font on a computer that doesn't have it, so **convert it to shapes** before sending the file to someone else.
+
+Text is a shape like any other: move it, stretch it, turn it and flip it with the **Select** tool.
+
+## Convert to shapes
+
+**Convert to shapes** in the Text panel (or Ctrl+Shift+O) turns the text into ordinary filled shapes (outlines). Now you can reshape the letters, merge them with drawings, or fill them with the paint bucket. They can't be typed into afterwards, so keep a copy if you might change the words.
+
+Want the letters to move one by one? See [Text animations](help:text-animators).

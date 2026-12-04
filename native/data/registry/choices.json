@@ -1,0 +1,3369 @@
+[
+ {
+  "id": "draw.heldFrame",
+  "title": "Drawing on a held frame",
+  "question": "This frame is still showing a drawing from an earlier frame (it's being held). When you draw here, what should happen?",
+  "options": [
+   {
+    "value": "new-key",
+    "label": "Make a new drawing here",
+    "detail": "This frame gets its own copy of the drawing, with your change. Earlier frames stay as they were."
+   },
+   {
+    "value": "edit-held",
+    "label": "Change the held drawing",
+    "detail": "Your change shows on every frame that holds that drawing."
+   }
+  ],
+  "default": "new-key",
+  "category": "Drawing",
+  "help": "timeline-frames"
+ },
+ {
+  "id": "draw.sharedDrawing",
+  "title": "Drawing on a shared drawing",
+  "question": "This drawing is shown in more than one place (the link mark on its block in the timeline says where). When you change it, what should happen?",
+  "options": [
+   {
+    "value": "everywhere",
+    "label": "Change it everywhere",
+    "detail": "Every place that shows this drawing changes with it. Good when they are meant to match.",
+    "did": "Changed the drawing everywhere it is shown."
+   },
+   {
+    "value": "own",
+    "label": "Make this one its own",
+    "detail": "This place gets a copy of its own, with your change. The other places keep the drawing as it was.",
+    "did": "Made this one its own, so only this place changed."
+   }
+  ],
+  "default": "everywhere",
+  "category": "Drawing",
+  "help": "timeline-shared"
+ },
+ {
+  "id": "draw.tweenFrame",
+  "title": "Changing an in-between",
+  "question": "This frame is an in-between: Frameling works it out from the keys on either side. When you move or change something here, what should happen?",
+  "options": [
+   {
+    "value": "new-key",
+    "label": "Make a key here",
+    "detail": "This frame becomes a key with your change, and the glide goes through it. The keys on either side stay as they were."
+   },
+   {
+    "value": "edit-key",
+    "label": "Change the key before",
+    "detail": "Your change goes to the key the in-betweens start from, so the whole glide changes."
+   }
+  ],
+  "default": "new-key",
+  "category": "Drawing",
+  "help": "tweens"
+ },
+ {
+  "id": "artboards.fit",
+  "title": "Shots of different sizes",
+  "question": "When shots are different sizes, how should each fit the picture?",
+  "category": "Export",
+  "default": "bars",
+  "silent": true,
+  "help": "Used by Play all in order and by exporting the artboards all in order, as one.",
+  "options": [
+   {
+    "value": "bars",
+    "label": "Fit (bars)",
+    "detail": "The whole shot shows, with bars at the sides or top and bottom."
+   },
+   {
+    "value": "fill",
+    "label": "Fill (crop)",
+    "detail": "The shot covers the whole picture and what hangs over is cropped."
+   }
+  ]
+ },
+ {
+  "id": "artboards.barColor",
+  "title": "Bars round a shot that does not fill the picture",
+  "question": "What colour should the bars be?",
+  "category": "Export",
+  "default": "background",
+  "silent": true,
+  "help": "The picture is the first shot, so by default the bars are its background colour.",
+  "options": [
+   {
+    "value": "background",
+    "label": "Background colour",
+    "detail": "The first shot's stage colour (none if it is see-through)."
+   },
+   {
+    "value": "black",
+    "label": "Black",
+    "detail": "Classic letterbox bars."
+   },
+   {
+    "value": "white",
+    "label": "White"
+   }
+  ]
+ },
+ {
+  "id": "artboards.pictureSize",
+  "title": "Picture size when shots are joined",
+  "question": "How big should the picture be when shots are played or exported in order?",
+  "category": "Export",
+  "default": "first",
+  "silent": true,
+  "help": "Used by Play all in order and by exporting the artboards all in order, as one. Shots of another size are fitted into it.",
+  "options": [
+   {
+    "value": "first",
+    "label": "First shot",
+    "detail": "The picture is the size of the first shot."
+   },
+   {
+    "value": "largest",
+    "label": "Largest shot",
+    "detail": "The picture is the size of the biggest shot, so none of them has to shrink."
+   },
+   {
+    "value": "custom",
+    "label": "Custom",
+    "detail": "Type the width and height you want."
+   }
+  ]
+ },
+ {
+  "id": "props.order",
+  "title": "What leads the Properties panel",
+  "question": "When you have something picked, which part of Properties should come first?",
+  "category": "View",
+  "default": "colours",
+  "silent": true,
+  "help": "properties",
+  "options": [
+   {
+    "value": "colours",
+    "label": "Colours",
+    "detail": "Your fill and stroke colours stay at the top, so they are always in the same place. What is about your pick comes next."
+   },
+   {
+    "value": "selection",
+    "label": "What I picked",
+    "detail": "The settings for the shape, text or symbol you picked lead, with the colours below them."
+   }
+  ]
+ },
+ {
+  "id": "select.vectorScope",
+  "title": "Selecting part of a shape",
+  "question": "You've dragged round only part of a shape. Should Frameling pick just the bit you went round (so you can move one corner), or the whole shape? Hold Ctrl while you drag to get the other one for a go. You can change this any time in Preferences.",
+  "options": [
+   {
+    "value": "parts",
+    "label": "Just the bit I went round",
+    "detail": "Only the points and edges inside your drag are picked. Move them and the shape stretches, so you can nudge one corner and leave the rest.",
+    "did": "Picked just the bit you went round."
+   },
+   {
+    "value": "whole",
+    "label": "The whole shape",
+    "detail": "Any shape your drag touches is picked all of it. Move it and it goes as one piece, so you are arranging, not reshaping.",
+    "did": "Picked the whole shape."
+   }
+  ],
+  "default": "whole",
+  "dismiss": "whole",
+  "category": "Drawing",
+  "help": "tool-select"
+ },
+ {
+  "id": "draw.newLayerMode",
+  "title": "New vector layers",
+  "question": "When you add a vector layer, how should shapes drawn on it behave?",
+  "options": [
+   {
+    "value": "object",
+    "label": "Keep shapes separate",
+    "detail": "Each shape stays on its own, so you can pick it up and move it later (object drawing)."
+   },
+   {
+    "value": "merge",
+    "label": "Merge shapes together",
+    "detail": "Shapes cut and join each other like paint (merge drawing)."
+   }
+  ],
+  "default": "object",
+  "category": "Drawing",
+  "help": "merge-drawing",
+  "silent": true
+ },
+ {
+  "id": "effects.breakApart",
+  "title": "Break apart on a shape with an effect",
+  "question": "That shape has an effect on it, and joining it to the paint around it would lose the effect. What should Break apart do?",
+  "options": [
+   {
+    "value": "keep",
+    "label": "Keep the effect",
+    "detail": "The pieces stay shapes of their own and each one keeps the effect, so they do not merge with what is around them.",
+    "did": "Kept the effect on the pieces."
+   },
+   {
+    "value": "drop",
+    "label": "Make plain paint",
+    "detail": "The pieces lose the effect and merge with the drawing like any paint. Undo brings it back.",
+    "did": "Made plain paint, without the effect."
+   }
+  ],
+  "default": "keep",
+  "category": "Drawing",
+  "help": "shape-effects"
+ },
+ {
+  "id": "brush.alongFit",
+  "title": "A brush that goes along the line",
+  "question": "Your drawing is shorter than most lines. What should it do on a long line?",
+  "options": [
+   {
+    "value": "stretch",
+    "label": "Stretch to fit",
+    "detail": "One copy, stretched down the whole line. Good for a ribbon, a rope or a flame.",
+    "did": "Made it stretch down the whole line."
+   },
+   {
+    "value": "repeat",
+    "label": "Repeat",
+    "detail": "Whole copies end to end, a little stretched so they fit exactly. Good for a chain, a border or a row of beads.",
+    "did": "Made it repeat along the line."
+   }
+  ],
+  "default": "stretch",
+  "category": "Drawing",
+  "help": "brush-own"
+ },
+ {
+  "id": "brush.pixelStampColours",
+  "title": "A brush made from pixels with several colours",
+  "question": "This brush has more than one colour in it. How should it paint?",
+  "options": [
+   {
+    "value": "own",
+    "label": "With its own colours",
+    "detail": "Each click stamps the picture as it was, like a little sticker. Dragging lays copies side by side.",
+    "did": "Made it paint with its own colours."
+   },
+   {
+    "value": "mine",
+    "label": "In the colour I have picked",
+    "detail": "Only its shape counts, painted in your colour, so you can draw with it like any other brush.",
+    "did": "Made it paint in your colour."
+   }
+  ],
+  "default": "own",
+  "category": "Drawing",
+  "help": "brush-tips"
+ },
+ {
+  "id": "paper.pinned",
+  "title": "Picking a paper on a brush that keeps its own",
+  "question": "This brush keeps its own paper, which is not your sheet’s. Should the paper you just picked change only the brush, or the whole sheet?",
+  "category": "Drawing",
+  "help": "paper",
+  "default": "brush",
+  "options": [
+   {
+    "value": "brush",
+    "label": "Just this brush",
+    "detail": "Your sheet and the other tools stay as they are. The brush keeps its own paper.",
+    "did": "Changed the paper for this brush only."
+   },
+   {
+    "value": "sheet",
+    "label": "The whole sheet",
+    "detail": "Chalk, charcoal and every grainy brush use it, and this brush goes back to following the sheet.",
+    "did": "Changed the sheet’s paper. This brush follows it now."
+   }
+  ]
+ },
+ {
+  "id": "paper.saved",
+  "title": "Using a brush saved on another paper",
+  "question": "This brush was saved on a different paper from your sheet’s. Should using it change the sheet?",
+  "category": "Drawing",
+  "help": "paper",
+  "default": "sheet",
+  "options": [
+   {
+    "value": "sheet",
+    "label": "Change the sheet",
+    "detail": "The brush looks the way it did when you saved it. Chalk, charcoal and grainy brushes use that paper too.",
+    "did": "Moved the sheet to the brush’s paper."
+   },
+   {
+    "value": "keep",
+    "label": "Keep my sheet",
+    "detail": "The brush draws on the paper you are on, so it may look a little different from when you saved it.",
+    "did": "Kept your sheet’s paper."
+   }
+  ]
+ },
+ {
+  "id": "brushes.rows",
+  "title": "How the brush picker lists brushes",
+  "question": "How should the brush picker list your brushes?",
+  "options": [
+   {
+    "value": "tip",
+    "label": "One column",
+    "detail": "Each brush gets a wide row: its tip and size, a long stroke, and its name."
+   },
+   {
+    "value": "two",
+    "label": "Two columns, denser",
+    "detail": "Two brushes side by side, so more fit before you scroll."
+   }
+  ],
+  "default": "tip",
+  "category": "Drawing",
+  "help": "brush-picker",
+  "silent": true
+ },
+ {
+  "id": "brushes.edits",
+  "title": "Changing a saved brush",
+  "question": "When you change a saved brush (its size, say), should the saved copy change too?",
+  "options": [
+   {
+    "value": "keep",
+    "label": "No, keep it as saved",
+    "detail": "The brush row shows it has changed, with Update to keep the change and the brush button to go back."
+   },
+   {
+    "value": "follow",
+    "label": "Yes, save every change",
+    "detail": "Your saved brush always matches what you are drawing with. The starters never change."
+   }
+  ],
+  "default": "keep",
+  "category": "Drawing",
+  "help": "brush-presets",
+  "silent": true
+ },
+ {
+  "id": "brushes.swap.pixels",
+  "title": "A vector brush on a pixel layer",
+  "question": "This brush was made for vectors, and a pixel layer can’t draw all of it. What should it do on pixel layers?",
+  "options": [
+   {
+    "value": "close",
+    "label": "Draw it as close as pixels can",
+    "detail": "The brush is worked out as a pixel brush, and what pixels can’t draw is listed under the brush. Go back to a vector layer and nothing was lost.",
+    "did": "Drew the brush as close as pixels can."
+   },
+   {
+    "value": "pick",
+    "label": "Pick a pixel brush",
+    "detail": "This layer keeps the brush it had, and the brush list opens so you can pick one that pixels draw well.",
+    "did": "Kept this layer’s brush, and opened the brush list."
+   }
+  ],
+  "default": "close",
+  "category": "Drawing",
+  "help": "brush-presets"
+ },
+ {
+  "id": "brushes.swap.vectors",
+  "title": "A pixel brush on a vector layer",
+  "question": "This brush was made for pixels, and a vector layer can’t draw all of it. What should it do on vector layers?",
+  "options": [
+   {
+    "value": "close",
+    "label": "Draw it as close as vectors can",
+    "detail": "The brush is worked out as a vector brush, and what vectors can’t draw is listed under the brush. Go back to a pixel layer and nothing was lost.",
+    "did": "Drew the brush as close as vectors can."
+   },
+   {
+    "value": "pick",
+    "label": "Pick a vector brush",
+    "detail": "This layer keeps the brush it had, and the brush list opens so you can pick one that vectors draw well.",
+    "did": "Kept this layer’s brush, and opened the brush list."
+   }
+  ],
+  "default": "close",
+  "category": "Drawing",
+  "help": "brush-presets"
+ },
+ {
+  "id": "trim.order",
+  "title": "A shape with several outlines drawing itself",
+  "question": "This shape is made of several separate outlines. Should they all draw at the same time, or one after another like one long line?",
+  "category": "Animation",
+  "default": "together",
+  "help": "You can change it for a shape any time in the Draw on panel. Drawing together fits a set of rings or a signature; one after another fits a path that goes round a map.",
+  "options": [
+   {
+    "value": "together",
+    "label": "All at once",
+    "detail": "Every outline draws at the same time, each by the same amount.",
+    "did": "Made all the outlines draw at once."
+   },
+   {
+    "value": "inOrder",
+    "label": "One after another",
+    "detail": "The outlines draw in turn, as if they were one long line.",
+    "did": "Made the outlines draw one after another."
+   }
+  ]
+ },
+ {
+  "id": "convert.where",
+  "title": "Turn into pixels or shapes: where it goes",
+  "question": "When you turn shapes into pixels, or pixels into shapes, where should the result go?",
+  "category": "Draw",
+  "default": "beside",
+  "silent": true,
+  "help": "Where the Turn into dialogs start: on a new layer next to the original, or in its place. A new layer is the safe one, since the original is still there.",
+  "options": [
+   {
+    "value": "beside",
+    "label": "A new layer beside it",
+    "detail": "The original stays (it is hidden when all of it was turned), so you can compare or go back."
+   },
+   {
+    "value": "replace",
+    "label": "In its place",
+    "detail": "What was turned comes out of the original, and the result takes its place."
+   }
+  ]
+ },
+ {
+  "id": "convert.frames",
+  "title": "Turn into pixels or shapes: how many frames",
+  "question": "How many frames should it reach?",
+  "category": "Draw",
+  "default": "this",
+  "silent": true,
+  "help": "Where the Turn into dialogs start: just the drawing you are on, the clip you are in, or every frame. Every frame can be slow, so this one starts small. With something selected it is always just this drawing.",
+  "options": [
+   {
+    "value": "this",
+    "label": "This drawing",
+    "detail": "Just the drawing on this layer at this frame."
+   },
+   {
+    "value": "clip",
+    "label": "The clip",
+    "detail": "Every frame of the clip you are in."
+   },
+   {
+    "value": "all",
+    "label": "Every frame",
+    "detail": "The whole layer. Slow for a long animation."
+   }
+  ]
+ },
+ {
+  "id": "convert.edges.pixels",
+  "title": "Turn into pixels: edges",
+  "question": "Should the pixels have hard edges or soft ones?",
+  "category": "Draw",
+  "default": "follow",
+  "silent": true,
+  "help": "Hard edges: every pixel is fully painted or empty, the pixel art look. Soft edges: the edge pixels are partly see-through, so the shape looks smooth. Follow the drawing picks hard for chunky pixels and pixel art, soft for fine pixels on vector art.",
+  "options": [
+   {
+    "value": "follow",
+    "label": "Follow the drawing",
+    "detail": "Hard for chunky pixels and pixel art, soft for fine pixels on a vector drawing."
+   },
+   {
+    "value": "hard",
+    "label": "Hard edges",
+    "detail": "Every pixel is painted or empty."
+   },
+   {
+    "value": "smooth",
+    "label": "Soft edges",
+    "detail": "Edge pixels are partly see-through."
+   }
+  ]
+ },
+ {
+  "id": "convert.edges.shapes",
+  "title": "Turn into shapes: edges",
+  "question": "Should the shapes keep the pixel stair steps, or be rounded into curves?",
+  "category": "Draw",
+  "default": "follow",
+  "silent": true,
+  "help": "Keep the steps: the shapes follow the pixel edges exactly, right for pixel art. Curves: the steps are rounded off, right for a scanned drawing. Follow the drawing picks steps for chunky pixel art and small flat-colour pictures, curves for the rest.",
+  "options": [
+   {
+    "value": "follow",
+    "label": "Follow the drawing",
+    "detail": "Steps for pixel art, curves for everything else."
+   },
+   {
+    "value": "hug",
+    "label": "Keep the pixel steps",
+    "detail": "Straight edges exactly where the pixels were."
+   },
+   {
+    "value": "smooth",
+    "label": "Round into curves",
+    "detail": "Smooth edges with far fewer points."
+   }
+  ]
+ },
+ {
+  "id": "convert.layering",
+  "title": "Turn into shapes: stacking",
+  "question": "Should each colour sit on top of the one below, or beside it?",
+  "category": "Draw",
+  "default": "stacked",
+  "silent": true,
+  "help": "Stacked: every colour is a shape that also covers the colours above it, so there are never thin gaps between shapes. Side by side: each shape is only its own colour, which is cleaner to pull apart but can show hairlines between neighbours.",
+  "options": [
+   {
+    "value": "stacked",
+    "label": "Stacked, no gaps",
+    "detail": "Each colour also sits under the ones above it."
+   },
+   {
+    "value": "pieces",
+    "label": "Side by side",
+    "detail": "Each shape is only its own colour."
+   }
+  ]
+ },
+ {
+  "id": "convert.split",
+  "title": "Turn into shapes: one shape for",
+  "question": "Should each colour be one shape, or each blob of colour?",
+  "category": "Draw",
+  "default": "colour",
+  "silent": true,
+  "help": "One shape per colour keeps the layer tidy and is best for pixel art. One per blob gives you every separate piece to move on its own.",
+  "options": [
+   {
+    "value": "colour",
+    "label": "Each colour",
+    "detail": "All the red is one shape, even in two places."
+   },
+   {
+    "value": "blob",
+    "label": "Each blob",
+    "detail": "Every separate piece is its own shape."
+   }
+  ]
+ },
+ {
+  "id": "variations.frame",
+  "title": "A variation of a different size",
+  "question": "When a variation has a different size, how should it frame the original?",
+  "category": "Artboards",
+  "default": "fill",
+  "help": "A camera is added to the variation to frame the original. You can move it like any camera.",
+  "options": [
+   {
+    "value": "fill",
+    "label": "Fill (crop)",
+    "detail": "The picture is filled, and what hangs over the edges is cropped. Good for a square or tall cut of a wide shot."
+   },
+   {
+    "value": "bars",
+    "label": "Fit (show it all)",
+    "detail": "The whole original shows, with the stage colour round it where it does not fill the picture."
+   }
+  ]
+ },
+ {
+  "id": "timeline.newKey",
+  "title": "New drawing (N)",
+  "question": "When you make a new drawing on a frame, should it start blank or as a copy of the drawing that was there?",
+  "options": [
+   {
+    "value": "blank",
+    "label": "Start blank",
+    "did": "Started a blank drawing.",
+    "detail": "A clean page. The onion skin shows the last drawing faintly, so you can draw over it like a flipbook."
+   },
+   {
+    "value": "copy",
+    "label": "Start as a copy",
+    "did": "Started a copy of the drawing.",
+    "detail": "Begin with the last drawing and change a little of it. Handy for small movements."
+   }
+  ],
+  "default": "blank",
+  "category": "Timeline",
+  "help": "timeline-frames"
+ },
+ {
+  "id": "timeline.holdLonger",
+  "title": "Holding a drawing longer",
+  "question": "When you make a drawing stay on screen for more frames, what should happen to the drawings after it?",
+  "options": [
+   {
+    "value": "push",
+    "label": "Move them later",
+    "did": "Moved the drawings after it later.",
+    "detail": "Nothing is lost. The animation gets longer."
+   },
+   {
+    "value": "cover",
+    "label": "Cover them",
+    "did": "Covered the drawings after it.",
+    "detail": "The animation stays the same length. The drawings after it are shortened or covered."
+   }
+  ],
+  "default": "push",
+  "category": "Timeline",
+  "help": "timeline-frames"
+ },
+ {
+  "id": "timeline.frameScope",
+  "title": "Adding or removing a frame",
+  "question": "When you add or remove a frame, should it happen on every layer, or only the layer you are on?",
+  "options": [
+   {
+    "value": "all",
+    "label": "Every layer",
+    "did": "Added a frame on every layer.",
+    "detail": "Like adding a page to the whole flipbook. Layers stay in step. Hold Alt to do just one layer."
+   },
+   {
+    "value": "layer",
+    "label": "Just this layer",
+    "did": "Added a frame on this layer only.",
+    "detail": "Only the selected layer changes. Hold Alt to do every layer."
+   }
+  ],
+  "default": "all",
+  "category": "Timeline",
+  "help": "timeline-frames"
+ },
+ {
+  "id": "timeline.newKeyHold",
+  "title": "How long a new drawing lasts",
+  "question": "When you draw on an empty frame, how long should the new drawing stay on screen?",
+  "options": [
+   {
+    "value": "until-next",
+    "label": "Until the next drawing",
+    "detail": "It stays until your next drawing, or the end, so playing never shows blank gaps. Draw on a later frame to start a new drawing there."
+   },
+   {
+    "value": "one-frame",
+    "label": "One frame",
+    "detail": "Each drawing is one frame (on ones) until you hold it longer. Empty frames stay empty."
+   }
+  ],
+  "default": "until-next",
+  "category": "Timeline",
+  "help": "drawings-carry-on",
+  "silent": true
+ },
+ {
+  "id": "timeline.tidyEnd",
+  "title": "Empty frames at the end",
+  "question": "Take the empty frames off the end?",
+  "options": [
+   {
+    "value": "tidy",
+    "label": "Take them off",
+    "did": "Took the empty frames off the end.",
+    "detail": "The animation ends where its last drawing, marker or clip ends. Every time an edit leaves empty frames on the end, they go."
+   },
+   {
+    "value": "keep",
+    "label": "Keep the length I have",
+    "did": "Kept the length you have.",
+    "detail": "The animation stays as long as it was. The empty frames wait at the end until you change the length or use Tidy the end."
+   }
+  ],
+  "default": "tidy",
+  "dismiss": "keep",
+  "category": "Timeline",
+  "help": "timeline-tidy-end"
+ },
+ {
+  "id": "timeline.onionClips",
+  "title": "Onion skin at the end of a clip",
+  "question": "The onion skin is at the edge of a clip. Should it stop there, or carry on into the next clip?",
+  "options": [
+   {
+    "value": "inside",
+    "label": "Stop at the edge of the clip",
+    "did": "The onion skin stays inside the clip you are in, so you draw against your own animation.",
+    "detail": "Ghosts never come from the clip next door. Best when each clip is its own animation (idle, run, jump)."
+   },
+   {
+    "value": "across",
+    "label": "Carry on into the next clip",
+    "did": "The onion skin carries on over the edge of a clip into the next one.",
+    "detail": "Handy for one long scene made of clips back to back, where the end of one is the start of the next."
+   }
+  ],
+  "default": "inside",
+  "category": "Timeline",
+  "help": "timeline-onion"
+ },
+ {
+  "id": "toggle.makeLayer",
+  "title": "Drawing pixels or vectors with no layer of that kind",
+  "question": "You pressed Pixels or Vectors, or picked a tool that draws one of them, and there is no layer of that kind yet. Make one for you?",
+  "category": "Layers",
+  "help": "drawing-mode",
+  "default": "make",
+  "dismiss": "tell",
+  "options": [
+   {
+    "value": "make",
+    "label": "Make one",
+    "did": "Made the layer you asked for.",
+    "detail": "When you draw, a new layer of that kind goes right next to the one you are on and shows as one row with it. Undo takes the layer and the stroke back together."
+   },
+   {
+    "value": "tell",
+    "label": "Just tell me how",
+    "did": "Said how to add one.",
+    "detail": "Nothing is made. A note says where New layer is."
+   }
+  ]
+ },
+ {
+  "id": "tools.offLayer",
+  "title": "Tools that do not work on this layer",
+  "question": "Some tools only work on one kind of layer. Hide the ones that do not work here, or keep them on the rail, greyed out?",
+  "category": "Tools",
+  "help": "tool-strip",
+  "default": "hide",
+  "options": [
+   {
+    "value": "hide",
+    "label": "Hide them",
+    "did": "Tools that do not work on this layer are hidden. The line at the top of the rail says what is off.",
+    "detail": "A shorter rail. The line at the top says which layer you are on and how many tools are off."
+   },
+   {
+    "value": "grey",
+    "label": "Grey them out",
+    "did": "Tools that do not work on this layer are greyed out, in their usual places.",
+    "detail": "Every tool stays where it is. The ones that cannot be used here are dimmed, and say why when you point at them."
+   }
+  ]
+ },
+ {
+  "id": "tools.stackClick",
+  "title": "Clicking a button with more tools behind it",
+  "question": "A button on the tool rail can have more tools behind it (the Brush, with the Soft brush and the Airbrush). What does a plain click pick?",
+  "category": "Tools",
+  "help": "tool-pullouts",
+  "default": "last",
+  "silent": true,
+  "options": [
+   {
+    "value": "last",
+    "label": "The one you used last",
+    "detail": "The button shows it, and a click picks it again. Press and hold for the others."
+   },
+   {
+    "value": "first",
+    "label": "Always the first one",
+    "detail": "The button always shows the first tool (the Brush). Press and hold, or use the key, for the others."
+   }
+  ]
+ },
+ {
+  "id": "tools.stackShare",
+  "title": "Similar tools share a button",
+  "question": "Should similar tools (the brushes, the erasers, the retouch tools) share one button, or have a button each?",
+  "category": "Tools",
+  "help": "tool-pullouts",
+  "default": "share",
+  "silent": true,
+  "options": [
+   {
+    "value": "share",
+    "label": "Share a button",
+    "detail": "A shorter rail. Press and hold a button to pick another tool from it."
+   },
+   {
+    "value": "apart",
+    "label": "A button each",
+    "detail": "Every tool is on the rail, a longer rail with nothing to hold."
+   }
+  ]
+ },
+ {
+  "id": "toolRail.widthOnStyle",
+  "title": "Tool rail width when you change its style",
+  "question": "You pulled the tool rail to a width of your own. Keep that width in the new style, or start the new style at its own usual width?",
+  "category": "Tools",
+  "help": "tool-strip",
+  "default": "keep",
+  "options": [
+   {
+    "value": "keep",
+    "label": "Keep my width",
+    "detail": "The rail stays as wide as you pulled it, even if a group name is cut short in the new style.",
+    "did": "Kept the rail at the width you pulled it to."
+   },
+   {
+    "value": "natural",
+    "label": "Use the style's usual width",
+    "detail": "The rail starts at the width that suits the new style, with room for the group names. Pull it again whenever you like.",
+    "did": "Put the rail at the new style's usual width."
+   }
+  ]
+ },
+ {
+  "id": "panels.putBackWindows",
+  "title": "Panels in their own window, when putting the panels back",
+  "question": "Some panels are in windows of their own. Should Reset panels to defaults dock them too?",
+  "category": "Workspaces",
+  "help": "panels-back",
+  "default": "dock",
+  "options": [
+   {
+    "value": "dock",
+    "label": "Dock them too",
+    "detail": "Every panel goes back where its workspace puts it, windows included.",
+    "did": "Docked the windows too."
+   },
+   {
+    "value": "leave",
+    "label": "Leave the windows alone",
+    "detail": "Panels in a window of their own stay there. Dock every window back does those on its own.",
+    "did": "Left the windows where they are."
+   }
+  ]
+ },
+ {
+  "id": "menus.newEntries",
+  "title": "New things in a menu you changed",
+  "question": "When Frameling adds something new to a menu you have changed, where should it go?",
+  "category": "Menus",
+  "help": "change-the-menus",
+  "default": "add",
+  "silent": true,
+  "options": [
+   {
+    "value": "add",
+    "label": "Put it in the menu",
+    "detail": "It goes next to the entry it follows. Nothing you moved or took out comes back."
+   },
+   {
+    "value": "leave",
+    "label": "Leave it out",
+    "detail": "Your menus stay exactly as you made them. The new thing is still in the command search."
+   }
+  ]
+ },
+ {
+  "id": "recolour.where",
+  "title": "Recolour reaches",
+  "question": "When you recolour, where should it start out?",
+  "category": "Draw",
+  "default": "all",
+  "silent": true,
+  "help": "Where the recolour dialog starts: everything, this layer, this frame or the selection. The Where buttons in the dialog change it. A choice that cannot apply (no selection) falls back to everything.",
+  "options": [
+   {
+    "value": "all",
+    "label": "Everything",
+    "detail": "Every frame and every layer, and the swatches."
+   },
+   {
+    "value": "layer",
+    "label": "This layer",
+    "detail": "Every frame of the layer you are on."
+   },
+   {
+    "value": "frame",
+    "label": "This frame",
+    "detail": "The drawing showing on this frame, on every layer."
+   },
+   {
+    "value": "selection",
+    "label": "The selection",
+    "detail": "Only the shapes or pixels you have selected."
+   }
+  ]
+ },
+ {
+  "id": "canvas.wheel",
+  "title": "Mouse wheel",
+  "question": "What should the mouse wheel do over the canvas?",
+  "category": "Canvas",
+  "silent": true,
+  "default": "zoom",
+  "help": "Pinching on a trackpad always zooms.",
+  "options": [
+   {
+    "value": "zoom",
+    "label": "Zoom",
+    "detail": "The wheel zooms towards the cursor. Shift+wheel scrolls sideways."
+   },
+   {
+    "value": "scroll",
+    "label": "Scroll",
+    "detail": "The wheel moves the drawing up and down. Hold Ctrl to zoom."
+   }
+  ]
+ },
+ {
+  "id": "canvas.wheelCtrl",
+  "title": "Ctrl with the wheel",
+  "question": "When the wheel already zooms, should Ctrl make the zoom steps bigger?",
+  "category": "Canvas",
+  "silent": true,
+  "default": "same",
+  "help": "Alt still takes careful little steps, and a trackpad pinch always zooms.",
+  "options": [
+   {
+    "value": "same",
+    "label": "Same as the wheel",
+    "detail": "Ctrl does nothing extra, so pressing it out of habit never zooms further than the wheel alone. Ctrl and Shift still takes big steps."
+   },
+   {
+    "value": "bigger",
+    "label": "Bigger steps",
+    "detail": "Ctrl and the wheel takes big sweeping steps, more than twice the size."
+   }
+  ]
+ },
+ {
+  "id": "canvas.zoomSpeed",
+  "title": "Wheel zoom speed",
+  "question": "How fast should the mouse wheel zoom?",
+  "category": "Canvas",
+  "silent": true,
+  "default": "normal",
+  "help": "Hold Alt for careful little steps while you scroll.",
+  "options": [
+   {
+    "value": "slow",
+    "label": "Slower",
+    "detail": "A notch zooms about 14%."
+   },
+   {
+    "value": "normal",
+    "label": "Usual",
+    "detail": "A notch zooms about 25%."
+   },
+   {
+    "value": "fast",
+    "label": "Faster",
+    "detail": "A notch zooms about 42%."
+   }
+  ]
+ },
+ {
+  "id": "canvas.spaceTap",
+  "title": "Tapping Space",
+  "question": "Should a quick tap of Space play and pause your animation?",
+  "category": "Canvas",
+  "default": "play",
+  "help": "Holding Space and dragging always moves the drawing around.",
+  "options": [
+   {
+    "value": "play",
+    "label": "Play or pause",
+    "detail": "A quick tap plays. Holding Space and dragging still pans."
+   },
+   {
+    "value": "pan-only",
+    "label": "Only for panning",
+    "detail": "Space does nothing unless you hold it and drag."
+   }
+  ]
+ },
+ {
+  "id": "reference.drop",
+  "title": "Dropping one JPG or PNG on the window",
+  "question": "What should a picture dropped on the window be?",
+  "category": "Files",
+  "default": "reference",
+  "help": "Several pictures at once, GIFs and sprite sheets always open the pixel picture window. File > Import has both ways whenever you want the other one.",
+  "options": [
+   {
+    "value": "reference",
+    "label": "A reference behind my drawing",
+    "detail": "To trace or copy from. It is never exported, and you can move, size and fade it."
+   },
+   {
+    "value": "pixel",
+    "label": "Pixel art to work with",
+    "detail": "Opens the picture window, to cut it into pixel frames or a sheet."
+   }
+  ]
+ },
+ {
+  "id": "reference.longVideo",
+  "title": "A video longer than the animation",
+  "question": "The video is longer than your animation. Make the animation as long as the video?",
+  "category": "Files",
+  "default": "extend",
+  "help": "Frames added this way are empty, ready for you to draw on. Choosing \"Keep it\" leaves the end of the video hanging past the last frame, where it is not shown.",
+  "options": [
+   {
+    "value": "extend",
+    "label": "Make it as long as the video",
+    "detail": "Adds empty frames so every picture from the video has a frame to sit on."
+   },
+   {
+    "value": "keep",
+    "label": "Keep my animation as it is",
+    "detail": "The pictures that fall after the last frame are left out."
+   }
+  ]
+ },
+ {
+  "id": "notes.pin",
+  "title": "Where a new note belongs",
+  "question": "A note can belong to this frame, to the whole page, or to this layer. Which should a new note start as?",
+  "category": "Canvas",
+  "default": "frame",
+  "help": "You can move any note to the page, a frame or a layer later, from its card. A note on a frame only shows while you are on that frame. A note on the page shows all the time.",
+  "options": [
+   {
+    "value": "frame",
+    "label": "This frame",
+    "detail": "It shows only on the frame you are on, and the timeline marks the frame.",
+    "did": "Pinned the note to this frame."
+   },
+   {
+    "value": "page",
+    "label": "The page",
+    "detail": "It shows on every frame, for things about the whole drawing.",
+    "did": "Put the note on the page."
+   },
+   {
+    "value": "layer",
+    "label": "This layer",
+    "detail": "It shows on the frames where that layer has a drawing.",
+    "did": "Pinned the note to this layer."
+   }
+  ]
+ },
+ {
+  "id": "tween.plainDrawing",
+  "title": "In-betweens on a plain drawing",
+  "question": "This drawing is not a symbol. How should it change from this key to the next?",
+  "category": "Animation",
+  "default": "symbol",
+  "help": "Drawings that already hold symbols always move. You can switch any in-betweens in the Symbol and motion panel.",
+  "options": [
+   {
+    "value": "symbol",
+    "label": "Move it as one piece",
+    "detail": "Frameling makes it a symbol, then you move, turn, resize or fade it on the next key (classic tween)."
+   },
+   {
+    "value": "morph",
+    "label": "Morph the shapes",
+    "detail": "The outlines and colours melt into whatever you draw on the next key (shape tween)."
+   }
+  ]
+ },
+ {
+  "id": "symbols.frames",
+  "title": "Symbol from a layer with several drawings",
+  "question": "This layer has several drawings. What should the new symbol hold?",
+  "category": "Animation",
+  "default": "all",
+  "help": "symbols-frames",
+  "options": [
+   {
+    "value": "all",
+    "label": "The whole animation",
+    "detail": "Every drawing, in time, as one looping symbol. Place it again and again, move it, fade it."
+   },
+   {
+    "value": "one",
+    "label": "Just this drawing",
+    "detail": "Only the drawing on this frame (or your selection on a vector layer). The other drawings stay on the layer."
+   }
+  ]
+ },
+ {
+  "id": "marks.pin",
+  "title": "Where a new mark belongs",
+  "question": "A mark can belong to this frame, to the whole page, or to this layer. Which should a new mark start as?",
+  "category": "Canvas",
+  "default": "frame",
+  "help": "A mark on a frame only shows while you are on that frame, which suits circling the thing that is wrong on that frame. A mark on the page shows all the time, for a note about the whole drawing. Marks are never part of an export either way.",
+  "options": [
+   {
+    "value": "frame",
+    "label": "This frame",
+    "detail": "It shows only on the frame you are on.",
+    "did": "Put the mark on this frame."
+   },
+   {
+    "value": "page",
+    "label": "The page",
+    "detail": "It shows on every frame, for things about the whole drawing.",
+    "did": "Put the mark on the page."
+   },
+   {
+    "value": "layer",
+    "label": "This layer",
+    "detail": "It shows on the frames where that layer has a drawing.",
+    "did": "Put the mark on this layer."
+   }
+  ]
+ },
+ {
+  "id": "nudge.page",
+  "title": "A hint on an empty page",
+  "question": "Should a new, empty page say what to do?",
+  "category": "Quill",
+  "silent": true,
+  "default": "on",
+  "help": "It is a faint line on the page itself, and it goes the moment you draw. It needs Show Quill to be on.",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes please",
+    "detail": "A little nudge when it can help, never more than a few times."
+   },
+   {
+    "value": "off",
+    "label": "No thank you",
+    "detail": "Nothing is said."
+   }
+  ]
+ },
+ {
+  "id": "nudge.drawn",
+  "title": "Quill's tip after your first drawing",
+  "question": "Should Quill say what to try next after your first drawing?",
+  "category": "Quill",
+  "silent": true,
+  "default": "on",
+  "help": "One line, a few times at most, and never again after Not now. It needs Show Quill to be on.",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes please",
+    "detail": "A little nudge when it can help, never more than a few times."
+   },
+   {
+    "value": "off",
+    "label": "No thank you",
+    "detail": "Nothing is said."
+   }
+  ]
+ },
+ {
+  "id": "motion.room",
+  "title": "A motion that runs into the next drawing",
+  "question": "This motion is longer than the gap before the next drawing on this layer. What should happen?",
+  "category": "Animation",
+  "default": "squeeze",
+  "help": "You can change the speed afterwards by dragging the keys in the timeline.",
+  "options": [
+   {
+    "value": "squeeze",
+    "label": "Make it quicker to fit",
+    "detail": "The motion plays faster, and the next drawing stays where it is."
+   },
+   {
+    "value": "push",
+    "label": "Move later drawings along",
+    "detail": "The motion keeps its speed, and the drawings after it on this layer move later."
+   }
+  ]
+ },
+ {
+  "id": "record.room",
+  "title": "A recorded move that runs over later drawings",
+  "question": "Your move is longer than the gap before the next drawing on this layer. What should happen?",
+  "category": "Animation",
+  "default": "replace",
+  "help": "record-motion",
+  "options": [
+   {
+    "value": "replace",
+    "label": "The move takes their place",
+    "detail": "The later drawings that it runs over are replaced by the move. Undo brings them back.",
+    "did": "The move took the place of the drawings it ran over."
+   },
+   {
+    "value": "push",
+    "label": "Move later drawings along",
+    "detail": "The move keeps its length and the drawings after it on this layer move later.",
+    "did": "Later drawings moved along to make room."
+   }
+  ]
+ },
+ {
+  "id": "save.history",
+  "title": "Undo steps in the file",
+  "question": "Save your Undo steps inside the file, so whoever opens it can step back through what you did?",
+  "options": [
+   {
+    "value": "keep",
+    "label": "Save the steps too",
+    "detail": "You, or anyone you send the file to, can Undo back through your steps. The file gets bigger, and anything you drew and then took out can still be found in it."
+   },
+   {
+    "value": "plain",
+    "label": "Just the drawing",
+    "detail": "A smaller file with only what you see. Nobody can step back to what you took out, and Undo starts empty when the file opens."
+   }
+  ],
+  "default": "keep",
+  "dismiss": "plain",
+  "mustAsk": true,
+  "category": "Files",
+  "help": "saving-and-opening"
+ },
+ {
+  "id": "stream.golive.stop",
+  "title": "When OBS stops streaming",
+  "question": "OBS has stopped, and Frameling had turned Stream-safe on for you. Turn it off again? You may still be sharing your screen.",
+  "category": "Sharing your screen",
+  "help": "obs-golive",
+  "default": "keep",
+  "dismiss": "keep",
+  "highlight": "off",
+  "options": [
+   {
+    "value": "off",
+    "label": "Turn it off",
+    "detail": "File paths, names and keys show as they really are again.",
+    "did": "Turned Stream-safe off because OBS stopped."
+   },
+   {
+    "value": "keep",
+    "label": "Leave it on",
+    "detail": "Stream-safe stays on until you turn it off yourself. The safe choice if you are still sharing.",
+    "did": "Left Stream-safe on after OBS stopped."
+   },
+   {
+    "value": "wait",
+    "label": "Not now",
+    "detail": "Leave it on this time and ask again next time.",
+    "once": true
+   }
+  ]
+ },
+ {
+  "id": "draw.holdToTidy",
+  "title": "Hold to tidy",
+  "question": "When you hold the pen still at the end of a brush or pencil line, should it turn into a clean line, circle or box?",
+  "options": [
+   {
+    "value": "off",
+    "label": "Leave my lines as I drew them",
+    "detail": "Nothing changes. You can still tidy a line any time with Tidy into a shape.",
+    "did": "Left your line as you drew it. Hold to tidy can turn it into a clean line, circle or box."
+   },
+   {
+    "value": "on",
+    "label": "Tidy them into shapes",
+    "detail": "Hold still for about half a second and a rough circle, box, triangle or straight line becomes a clean one. Undo gives your line back.",
+    "did": "Tidied it into a clean shape."
+   }
+  ],
+  "default": "off",
+  "category": "Drawing",
+  "help": "hold-to-tidy",
+  "silent": false
+ },
+ {
+  "id": "soft.edge",
+  "title": "Soft paint and charcoal with Pixel perfect on",
+  "question": "Pixel perfect is on, which keeps every pixel all or nothing. How should the soft brushes, charcoal and chalk make a soft edge or a grain?",
+  "category": "Drawing",
+  "help": "soft-paint",
+  "default": "crisp",
+  "options": [
+   {
+    "value": "crisp",
+    "label": "Dither it, keep pixels crisp",
+    "detail": "The edge becomes a pattern of dots, so no see-through or new colours are made. Best for pixel art. Pick this if you are not sure.",
+    "did": "Dithered the soft edge to keep pixels crisp."
+   },
+   {
+    "value": "smooth",
+    "label": "Smooth it, with see-through pixels",
+    "detail": "A true soft edge, the way a paint program does it. A layer with a locked palette still dithers, since it can only hold its own colours.",
+    "did": "Made the soft edge smooth."
+   }
+  ]
+ },
+ {
+  "id": "ui.backdropClick",
+  "title": "Pressing beside a dialog",
+  "question": "Should pressing the dim area beside a dialog close it?",
+  "category": "Dialogs",
+  "default": "stay",
+  "dismiss": "stay",
+  "help": "behaviour#dialogs",
+  "options": [
+   {
+    "value": "close",
+    "label": "Yes, close it",
+    "detail": "A press beside a dialog puts it away, the way it works in a lot of apps."
+   },
+   {
+    "value": "stay",
+    "label": "No, leave it open",
+    "detail": "Only Escape and the close button close a dialog, so a stray press never costs you anything."
+   }
+  ]
+ },
+ {
+  "id": "brush.imageTipReading",
+  "title": "A solid picture made into a brush tip",
+  "question": "That picture has no see-through part. Which part of it should be the brush?",
+  "options": [
+   {
+    "value": "dark",
+    "label": "The dark parts",
+    "detail": "Good for black drawings on white paper. The darker it is, the more paint it lays down.",
+    "did": "Made the dark parts the brush."
+   },
+   {
+    "value": "light",
+    "label": "The light parts",
+    "detail": "Good for a white shape on black. The lighter it is, the more paint it lays down.",
+    "did": "Made the light parts the brush."
+   },
+   {
+    "value": "colours",
+    "label": "The whole picture, in its colours",
+    "detail": "It stamps the picture as a little block, the way it looks.",
+    "did": "Made the whole picture the brush, in its colours."
+   }
+  ],
+  "default": "dark",
+  "category": "Drawing",
+  "help": "pixel-brush-picture"
+ },
+ {
+  "id": "eraser.vectorWay",
+  "title": "Eraser on lines and shapes",
+  "question": "When the eraser touches a line or shape, what should it rub out?",
+  "options": [
+   {
+    "value": "bit",
+    "label": "Just the bit I drag over",
+    "detail": "Like a real rubber: a line is cut or nibbled where the circle passes, and the rest stays."
+   },
+   {
+    "value": "whole",
+    "label": "The whole line",
+    "detail": "Anything the circle touches disappears, so one swipe removes a stroke or a shape."
+   }
+  ],
+  "default": "bit",
+  "category": "Drawing",
+  "help": "tool-eraser",
+  "silent": true
+ },
+ {
+  "id": "pixelGradient.where",
+  "title": "Gradient on pixel layers",
+  "question": "Should a gradient on a pixel layer cover the empty pixels too?",
+  "category": "Drawing",
+  "default": "all",
+  "silent": true,
+  "help": "pixel-gradient",
+  "options": [
+   {
+    "value": "all",
+    "label": "Everywhere",
+    "detail": "Covers the whole selection, or the whole canvas when nothing is selected, empty pixels too. Good for a sky or a backdrop."
+   },
+   {
+    "value": "painted",
+    "label": "Only painted pixels",
+    "detail": "Colours what is already drawn and leaves empty pixels empty. Good for shading a sprite."
+   }
+  ]
+ },
+ {
+  "id": "shapes.combineLook",
+  "title": "Colours when shapes are combined",
+  "question": "When shapes with different colours are joined into one, whose colours should it keep?",
+  "options": [
+   {
+    "value": "bottom",
+    "label": "The bottom shape",
+    "detail": "The one furthest back. The result takes its fill, outline and see-through.",
+    "did": "Kept the bottom shape’s colours."
+   },
+   {
+    "value": "top",
+    "label": "The top shape",
+    "detail": "The one in front. The result takes its fill, outline and see-through.",
+    "did": "Kept the top shape’s colours."
+   }
+  ],
+  "default": "bottom",
+  "category": "Drawing",
+  "help": "combine-shapes"
+ },
+ {
+  "id": "shapes.offsetKeep",
+  "title": "Offset path: the original",
+  "question": "When you copy a shape a bit bigger or smaller, should the original stay?",
+  "options": [
+   {
+    "value": "copy",
+    "label": "Keep it, and add the copy",
+    "detail": "You get both. A bigger copy goes behind the original, a smaller one in front.",
+    "did": "Kept the original and added the copy."
+   },
+   {
+    "value": "replace",
+    "label": "Swap it for the copy",
+    "detail": "The shape itself gets bigger or smaller. Nothing is left behind.",
+    "did": "Swapped the original for the copy."
+   }
+  ],
+  "default": "copy",
+  "category": "Drawing",
+  "help": "offset-path"
+ },
+ {
+  "id": "shapes.buildLook",
+  "title": "Colours in Shape builder",
+  "question": "You dragged across bits with different colours. Whose colours should the one new shape keep?",
+  "options": [
+   {
+    "value": "dragged",
+    "label": "The bit you started on",
+    "detail": "Where your drag began is what you pulled from, so its fill and outline carry over to the rest.",
+    "did": "Kept the colours of the bit you started on."
+   },
+   {
+    "value": "bottom",
+    "label": "The bottom shape",
+    "detail": "The lowest shape in the pile, whichever bit you started on. It matches Join.",
+    "did": "Kept the bottom shape’s colours."
+   }
+  ],
+  "default": "dragged",
+  "category": "Drawing",
+  "help": "tool-shape-builder"
+ },
+ {
+  "id": "memory.onion",
+  "title": "Onion skin at launch",
+  "question": "When Frameling opens, should the onion skin be on if you left it on?",
+  "options": [
+   {
+    "value": "remember",
+    "label": "Yes, as I left it",
+    "detail": "The onion skin comes back on, with the same frames and strength."
+   },
+   {
+    "value": "fresh",
+    "label": "No, start with it off",
+    "detail": "Your frames before and after, and the strength, are still remembered. Only on or off starts off."
+   }
+  ],
+  "default": "remember",
+  "category": "Drawing",
+  "help": "remembered-settings",
+  "silent": true
+ },
+ {
+  "id": "palette.recolour",
+  "title": "Changing a palette colour",
+  "question": "You changed a colour in the palette. Should the pixels already painted in that colour change too?",
+  "options": [
+   {
+    "value": "recolour",
+    "label": "Change the pixels too",
+    "detail": "Every pixel of the old colour, on every pixel layer and frame, becomes the new colour. Great for trying out colour schemes."
+   },
+   {
+    "value": "palette-only",
+    "label": "Just the palette",
+    "detail": "Your drawing stays as it is. Only the palette changes."
+   }
+  ],
+  "default": "recolour",
+  "category": "Pixel art",
+  "help": "palette"
+ },
+ {
+  "id": "workspace.follow",
+  "title": "Workspace follows the drawing",
+  "question": "Switch workspaces to match the kind of drawing? (Pixel for pixel art, Draw for drawings)",
+  "category": "Workspace",
+  "help": "pixel-workspace",
+  "default": "always",
+  "dismiss": "later",
+  "quill": true,
+  "options": [
+   {
+    "value": "always",
+    "label": "Always",
+    "did": "Switched workspace to match your drawing.",
+    "detail": "Pixel art opens in the Pixel workspace, and drawings in Draw. After this it happens by itself, no more questions."
+   },
+   {
+    "value": "later",
+    "label": "Not now",
+    "detail": "Stay as you are this time. Frameling asks again next time it matters.",
+    "once": true
+   },
+   {
+    "value": "never",
+    "label": "Never",
+    "detail": "Keep my layout as it is. The workspace lines in the View menu switch any time."
+   }
+  ]
+ },
+ {
+  "id": "pixel.twoBoards",
+  "title": "A second board in a one-picture sprite",
+  "question": "Two boards! Are these frames of one sprite, or two different sprites?",
+  "category": "Pixel art",
+  "help": "pixel-ways",
+  "default": "boards",
+  "quill": true,
+  "options": [
+   {
+    "value": "boards",
+    "label": "Frames of one sprite",
+    "detail": "Each board is a frame, and they play in order as one animation."
+   },
+   {
+    "value": "sheet",
+    "label": "Two different sprites",
+    "detail": "Each board is a sprite of its own, and they pack onto one sheet."
+   }
+  ]
+ },
+ {
+  "id": "pixel.shareLayers",
+  "title": "Frames on boards: one stack of layers",
+  "question": "Every board of this sprite has layers of its own. Put the frames on one stack, so a layer you add once shows on every frame?",
+  "category": "Pixel art",
+  "help": "pixel-shared-layers",
+  "default": "later",
+  "dismiss": "later",
+  "options": [
+   {
+    "value": "share",
+    "label": "One stack for all the frames",
+    "detail": "Layers with the same name and kind join up, and every board keeps its own pixels. One undo step puts it back."
+   },
+   {
+    "value": "leave",
+    "label": "Leave my files as they are",
+    "detail": "Each board keeps layers of its own. You can put them on one stack later, from the Layers and artboards menu."
+   },
+   {
+    "value": "later",
+    "label": "Not now",
+    "detail": "Ask again the next time a file like this opens.",
+    "once": true
+   }
+  ]
+ },
+ {
+  "id": "pixel.keys",
+  "title": "Coming from Aseprite?",
+  "question": "Coming from Aseprite? I can use its keys: B for the pencil, X to swap colours, [ and ] to step along the palette, and number keys to zoom. Or you can keep Frameling's style, either way you can always customise them later!",
+  "category": "Keyboard",
+  "help": "pixel-aseprite-habits",
+  "default": "frameling",
+  "quill": true,
+  "options": [
+   {
+    "value": "aseprite",
+    "label": "Use Aseprite keys",
+    "detail": "B is the pencil, X swaps Paint and Back, [ and ] step the palette, 1 to 6 zoom."
+   },
+   {
+    "value": "frameling",
+    "label": "Use Frameling keys",
+    "detail": "Frameling's own keys. Aseprite keys are one pick away in Preferences, Keyboard."
+   }
+  ]
+ },
+ {
+  "id": "clone.align",
+  "title": "Clone stamp after you lift the pen",
+  "question": "You have just made your first clone stroke. When you lift the pen and start another, where should the copy come from?",
+  "category": "Drawing",
+  "help": "clone-stamp",
+  "default": "aligned",
+  "options": [
+   {
+    "value": "aligned",
+    "label": "Carry on where it left off",
+    "detail": "The copy keeps the same gap from your hand, so a second stroke carries on the picture the first one started. Best for covering a big area in several goes. This is the usual way in other programs.",
+    "did": "Cloning carries on in step after you lift the pen."
+   },
+   {
+    "value": "restart",
+    "label": "Start from the source again",
+    "detail": "Every stroke begins by copying the spot you chose, so you can stamp the same thing again and again. Best for repeating one patch, like a leaf or a brick.",
+    "did": "Cloning starts from the source again after you lift the pen."
+   }
+  ]
+ },
+ {
+  "id": "select.altInside",
+  "title": "Alt+drag inside a pixel selection",
+  "question": "What should Alt+drag do when it starts inside the selected pixels?",
+  "category": "Pixel art",
+  "silent": true,
+  "default": "copy",
+  "help": "Alt+drag outside the selection always takes away from it.",
+  "options": [
+   {
+    "value": "copy",
+    "label": "Copy the pixels",
+    "detail": "Drags a copy and leaves the originals where they were."
+   },
+   {
+    "value": "subtract",
+    "label": "Take away from the selection",
+    "detail": "Draws a box or lasso that is cut out of the selection."
+   }
+  ]
+ },
+ {
+  "id": "transform.skewKey",
+  "title": "Slanting with the Transform tool",
+  "question": "Which key turns an edge drag into a slant (a skew)?",
+  "category": "Drawing",
+  "silent": true,
+  "default": "ctrl",
+  "help": "transform",
+  "options": [
+   {
+    "value": "ctrl",
+    "label": "Ctrl (Cmd on a Mac)",
+    "detail": "Hold Ctrl and drag the middle of a side. Shift stays free to keep proportions and to snap turns and slants to 15 degrees."
+   },
+   {
+    "value": "shift",
+    "label": "Shift",
+    "detail": "Hold Shift and drag the middle of a side. Shift no longer keeps proportions on a side; corners still do."
+   }
+  ]
+ },
+ {
+  "id": "transform.resample",
+  "title": "Turning and slanting pixels",
+  "question": "How should pixels be picked again when you turn or slant a pixel selection?",
+  "category": "Pixel art",
+  "silent": true,
+  "default": "crisp",
+  "help": "transform",
+  "options": [
+   {
+    "value": "crisp",
+    "label": "Crisp (rounds the steps)",
+    "detail": "The art is doubled with Scale2x first, so diagonal lines come out smoother. Still no blending, so no new colours."
+   },
+   {
+    "value": "plain",
+    "label": "Plain (nearest pixel)",
+    "detail": "Each pixel just takes the colour of the pixel under it. Blockier, and exactly what a stretch does."
+   }
+  ]
+ },
+ {
+  "id": "clipboard.bigPicture",
+  "title": "Pasting a picture bigger than the page",
+  "question": "This picture is bigger than the layer. Shrink it to fit, or keep its size and cut off what hangs over?",
+  "options": [
+   {
+    "value": "shrink",
+    "label": "Shrink it to fit",
+    "did": "Shrank the picture to fit.",
+    "detail": "The whole picture stays, smaller, with its shape kept. A picture that already fits is never made bigger."
+   },
+   {
+    "value": "crop",
+    "label": "Keep its size, cut the edges",
+    "did": "Kept its size and cut off the edges.",
+    "detail": "It stays at its own size, centred, so the edges that hang over the page are cut off."
+   }
+  ],
+  "default": "shrink",
+  "category": "Edit",
+  "help": "clipboard-system"
+ },
+ {
+  "id": "effects.maskScope",
+  "title": "Using a layer as a mask",
+  "question": "This layer is going to be a mask: what is drawn on it shows the layers under it, and the rest is hidden. Which layers should it mask?",
+  "options": [
+   {
+    "value": "below",
+    "label": "Just the layer under it",
+    "detail": "The mask and that one layer go into a folder together. Drag more layers into the folder to mask them too."
+   },
+   {
+    "value": "all",
+    "label": "Every layer under it",
+    "detail": "The mask and every layer under it go into a folder together."
+   }
+  ],
+  "default": "below",
+  "category": "Layers",
+  "help": "masks"
+ },
+ {
+  "id": "effects.maskStart",
+  "title": "A new mask starts as",
+  "question": "You are adding a mask to this layer. What should it start as?",
+  "options": [
+   {
+    "value": "show",
+    "label": "Paint where it shows",
+    "detail": "The mask starts empty, so the layer is hidden until you paint on the mask. What you paint is what you see.",
+    "did": "Added a mask that shows where you paint."
+   },
+   {
+    "value": "hide",
+    "label": "Paint where it hides",
+    "detail": "The layer shows in full, and what you paint on the mask is hidden. Like rubbing out, but you can change your mind later.",
+    "did": "Added a mask that hides where you paint."
+   }
+  ],
+  "default": "show",
+  "category": "Layers",
+  "help": "masks"
+ },
+ {
+  "id": "effects.maskLeavesFolder",
+  "title": "A mask that leaves its folder",
+  "question": "That mask is out of its folder now, so it reaches every layer under it. What should happen to it?",
+  "options": [
+   {
+    "value": "keep",
+    "label": "Keep it a mask",
+    "detail": "It now shows or hides every layer under it, not just the ones in its folder.",
+    "did": "Kept it as a mask."
+   },
+   {
+    "value": "plain",
+    "label": "Make it a plain layer again",
+    "detail": "It stops being a mask and shows its drawing like any layer. Nothing is lost.",
+    "did": "Made it a plain layer."
+   }
+  ],
+  "default": "keep",
+  "category": "Layers",
+  "help": "masks"
+ },
+ {
+  "id": "effects.addTarget",
+  "title": "Effects on picked shapes or the whole layer",
+  "question": "You have shapes picked. Should the effect go on just those shapes, or on the whole layer?",
+  "options": [
+   {
+    "value": "shapes",
+    "label": "Just the picked shapes",
+    "detail": "A soft shadow under one shape, a glow round a title. The rest of the layer is left alone.",
+    "did": "Put the effect on the picked shapes."
+   },
+   {
+    "value": "layer",
+    "label": "The whole layer",
+    "detail": "Everything on the layer takes it together, the way a layer effect always has.",
+    "did": "Put the effect on the whole layer."
+   }
+  ],
+  "default": "shapes",
+  "category": "Layers",
+  "help": "shape-effects"
+ },
+ {
+  "id": "timeline.tweenOffer",
+  "title": "Offer in-betweens between keys",
+  "question": "When you click a frame between two drawings, should Frameling offer to make the in-betweens?",
+  "options": [
+   {
+    "value": "on",
+    "label": "Offer them",
+    "detail": "A small \"Move\" or \"Morph\" offer appears on the frames you clicked. Ignore it and it goes away."
+   },
+   {
+    "value": "off",
+    "label": "Don't offer",
+    "detail": "Make in-betweens from the right-click menu or Ctrl+Shift+T instead."
+   }
+  ],
+  "default": "on",
+  "category": "Timeline",
+  "help": "tweens",
+  "silent": true
+ },
+ {
+  "id": "timeline.pasteOver",
+  "title": "Pasting keys onto other keys",
+  "question": "This paste lands on frames that already have drawings. Should they make room, or should the paste cover them?",
+  "options": [
+   {
+    "value": "insert",
+    "label": "Make room",
+    "did": "Moved the drawings in the way later.",
+    "detail": "Nothing is lost. The drawings in the way move later, and the animation gets longer if it needs to."
+   },
+   {
+    "value": "cover",
+    "label": "Paste over them",
+    "did": "Covered the drawings in the way.",
+    "detail": "The animation stays the same length. The drawings in the way are shortened or covered (Undo brings them back)."
+   }
+  ],
+  "default": "insert",
+  "category": "Timeline",
+  "help": "timeline-copy-keys"
+ },
+ {
+  "id": "animation.openAnimate",
+  "title": "The Animate room on a still picture",
+  "question": "You opened the Animate room on a drawing that has no animation yet. Should Frameling add animation for you?",
+  "options": [
+   {
+    "value": "add",
+    "label": "Add animation",
+    "did": "Added animation to this drawing.",
+    "detail": "The timeline and the frames arrive straight away. Anything you have already drawn stays as frame 1."
+   },
+   {
+    "value": "offer",
+    "label": "Just show me the button",
+    "did": "Left the drawing as a still. The Add animation button is where the timeline goes.",
+    "detail": "The room opens with an Add animation button where the timeline goes. Nothing changes until you press it."
+   }
+  ],
+  "default": "add",
+  "category": "Animating",
+  "help": "animation-add"
+ },
+ {
+  "id": "repeat.ringTurn",
+  "title": "Copies round a ring",
+  "question": "When you repeat a shape round a ring, should each copy turn to follow the ring, or stay the way up it is?",
+  "options": [
+   {
+    "value": "follow",
+    "label": "Turn to follow the ring",
+    "detail": "Petals, spokes and clock hands: each copy points outwards, like the spokes of a wheel.",
+    "did": "Each copy turns to follow the ring."
+   },
+   {
+    "value": "upright",
+    "label": "Stay upright",
+    "detail": "Beads on a necklace, or people round a table: each copy keeps the way up the original has.",
+    "did": "Each copy stays the way up the original is."
+   }
+  ],
+  "default": "follow",
+  "category": "Drawing",
+  "help": "repeat"
+ },
+ {
+  "id": "send.history",
+  "title": "Undo history in a copy you send",
+  "question": "Send your undo history along with this copy? It lets whoever opens it step back through what you did, and it makes the file bigger.",
+  "options": [
+   {
+    "value": "plain",
+    "label": "Just the drawing",
+    "detail": "The smallest file, with only what you see. Nobody can step back to what you took out."
+   },
+   {
+    "value": "keep",
+    "label": "Send my undo history too",
+    "detail": "Whoever opens it can Undo back through your steps. The file gets bigger, and anything you drew and then took out can still be found in it."
+   }
+  ],
+  "default": "plain",
+  "dismiss": "plain",
+  "category": "Files",
+  "help": "send-a-copy"
+ },
+ {
+  "id": "send.names",
+  "title": "Your name on a copy you send",
+  "question": "A note you leave is stamped with your name and the time. Should a copy you send keep them?",
+  "options": [
+   {
+    "value": "off",
+    "label": "Take them off",
+    "detail": "The notes go, the names do not. What you wrote still reads the same."
+   },
+   {
+    "value": "keep",
+    "label": "Keep them",
+    "detail": "Useful when you are working with somebody and it matters who said what."
+   }
+  ],
+  "default": "off",
+  "category": "Files",
+  "silent": true,
+  "help": "send-a-copy"
+ },
+ {
+  "id": "share.expiry",
+  "title": "How long a share code lasts",
+  "question": "When you send a drawing with a code, how long should the code keep working if nobody uses it?",
+  "options": [
+   {
+    "value": "5",
+    "label": "5 minutes",
+    "detail": "A short window. Good when you are on the phone with them right now."
+   },
+   {
+    "value": "10",
+    "label": "10 minutes",
+    "detail": "Long enough to tell them and for them to open Frameling."
+   },
+   {
+    "value": "30",
+    "label": "30 minutes",
+    "detail": "For when they are not at their computer yet. Your window has to stay open the whole time."
+   }
+  ],
+  "default": "10",
+  "category": "Files",
+  "silent": true,
+  "help": "share-with-a-code"
+ },
+ {
+  "id": "restart.undo",
+  "title": "Restarting with Undo steps",
+  "question": "Frameling will restart and come back to your drawing just as it is, unsaved changes and all. The one thing that can't come across is Undo: it starts fresh. Restart?",
+  "category": "Files",
+  "help": "restart",
+  "default": "go",
+  "options": [
+   {
+    "value": "go",
+    "label": "Restart",
+    "detail": "Your drawing comes back as it is. Undo starts fresh.",
+    "did": "Restarted, and Undo started fresh."
+   },
+   {
+    "value": "wait",
+    "label": "Not now",
+    "detail": "Stay here and keep Undo.",
+    "once": true
+   }
+  ]
+ },
+ {
+  "id": "versions.restore",
+  "title": "Bringing back a version",
+  "question": "When you bring back an earlier version, should it replace what you have now, or open as a separate copy?",
+  "options": [
+   {
+    "value": "in-place",
+    "label": "Replace what I have",
+    "detail": "Your drawing goes back to that version. Changed your mind? Undo (Ctrl+Z) brings it straight back. A version of how it was is kept too."
+   },
+   {
+    "value": "copy",
+    "label": "Open as a copy",
+    "detail": "The version opens as a new, unsaved drawing, and the one you have now stays as it is."
+   }
+  ],
+  "default": "in-place",
+  "mustAsk": true,
+  "category": "Files",
+  "help": "version-history"
+ },
+ {
+  "id": "aseprite.drop",
+  "title": "An Aseprite file dropped on the window",
+  "question": "You dropped an Aseprite file. What should Frameling do with it?",
+  "category": "Files",
+  "default": "open",
+  "help": "Open it as a new drawing, or add its layers and frames to the drawing you have open. File > Import > Aseprite file does the adding any time.",
+  "options": [
+   {
+    "value": "open",
+    "label": "Open it as a new drawing",
+    "detail": "Asks to save changes to the open drawing first."
+   },
+   {
+    "value": "add",
+    "label": "Add it to this drawing",
+    "detail": "Its layers go on top, its tiles and colours join yours."
+   }
+  ]
+ },
+ {
+  "id": "import.where",
+  "title": "Bringing in a sequence, an SVG or a layered file",
+  "question": "Where should it go?",
+  "category": "Files",
+  "default": "add",
+  "help": "import-sequence",
+  "options": [
+   {
+    "value": "add",
+    "label": "Add it to this drawing",
+    "detail": "Its layers go on top of yours, as one undo step.",
+    "did": "Added it to this drawing."
+   },
+   {
+    "value": "new",
+    "label": "Open it as a new drawing",
+    "detail": "Asks to save changes to the open drawing first.",
+    "did": "Opened it as a new drawing."
+   }
+  ]
+ },
+ {
+  "id": "timelapse.startAgain",
+  "title": "Timelapse with old pictures waiting",
+  "question": "You still have pictures from an earlier timelapse. Carry on with them, or start a new one?",
+  "category": "Export",
+  "help": "timelapse",
+  "default": "continue",
+  "mustAsk": true,
+  "options": [
+   {
+    "value": "continue",
+    "label": "Carry on",
+    "detail": "New pictures are added to the end of the last timelapse.",
+    "did": "Carried on with the last timelapse."
+   },
+   {
+    "value": "fresh",
+    "label": "Start a new one",
+    "detail": "The old pictures are thrown away.",
+    "did": "Started a new timelapse and threw the old pictures away."
+   }
+  ]
+ },
+ {
+  "id": "timelapse.afterExport",
+  "title": "Timelapse pictures after the video is made",
+  "question": "Your timelapse video is saved. Keep the pictures, in case you want another length or kind of file, or clear them to free the space?",
+  "category": "Export",
+  "help": "timelapse",
+  "default": "keep",
+  "options": [
+   {
+    "value": "keep",
+    "label": "Keep them",
+    "detail": "You can make another video from them any time, until the next timelapse starts.",
+    "did": "Kept the timelapse pictures."
+   },
+   {
+    "value": "clear",
+    "label": "Clear them",
+    "detail": "The pictures are thrown away as soon as the video is saved.",
+    "did": "Cleared the timelapse pictures."
+   }
+  ]
+ },
+ {
+  "id": "timelapse.autoStart",
+  "title": "Timelapse when a drawing opens",
+  "question": "Start a timelapse every time a drawing is opened?",
+  "category": "Export",
+  "help": "timelapse",
+  "default": "off",
+  "silent": true,
+  "options": [
+   {
+    "value": "off",
+    "label": "No, I will press Record",
+    "detail": "Nothing is recorded until you start it."
+   },
+   {
+    "value": "on",
+    "label": "Yes, start recording",
+    "detail": "A badge shows while it records, and you can stop it any time.",
+    "did": "Started recording a timelapse."
+   }
+  ]
+ },
+ {
+  "id": "popout.camera",
+  "title": "Second window and the camera",
+  "question": "This drawing has a camera. In the second window, should the picture be what the camera sees, or the same as your drawing window?",
+  "category": "Canvas",
+  "default": "camera",
+  "help": "canvas-popout",
+  "options": [
+   {
+    "value": "camera",
+    "label": "What the camera sees",
+    "detail": "The finished picture, as an export would show it, even while you work on the whole page.",
+    "did": "The second window shows what the camera sees."
+   },
+   {
+    "value": "same",
+    "label": "Same as my drawing window",
+    "detail": "It looks through the camera when your drawing window does, and shows the whole page when it does.",
+    "did": "The second window shows what your drawing window shows."
+   }
+  ]
+ },
+ {
+  "id": "popout.marks",
+  "title": "Second window and marks",
+  "question": "This drawing has marks (arrows, circles and words you drew over it). Should the second window show them?",
+  "category": "Canvas",
+  "default": "hide",
+  "help": "canvas-popout",
+  "options": [
+   {
+    "value": "hide",
+    "label": "Hide them",
+    "detail": "The second window shows the picture only, clean, like an export.",
+    "did": "The second window hides marks."
+   },
+   {
+    "value": "show",
+    "label": "Show them",
+    "detail": "Marks sit over the picture while it is still. They never show while it plays or through the camera.",
+    "did": "The second window shows marks."
+   }
+  ]
+ },
+ {
+  "id": "popout.captureBackground",
+  "title": "Capture view background",
+  "question": "What colour should sit behind your drawing in the capture view? A streaming program can key out green, blue or magenta so only the drawing shows.",
+  "category": "Sharing your screen",
+  "default": "green",
+  "help": "stream-capture",
+  "options": [
+   {
+    "value": "green",
+    "label": "Green",
+    "detail": "Chroma key green. In OBS, add a Chroma Key filter and pick Green.",
+    "did": "The capture view has a green background."
+   },
+   {
+    "value": "blue",
+    "label": "Blue",
+    "detail": "Chroma key blue, for a drawing that uses a lot of green.",
+    "did": "The capture view has a blue background."
+   },
+   {
+    "value": "magenta",
+    "label": "Magenta",
+    "detail": "A bright pink, for a drawing that uses both green and blue.",
+    "did": "The capture view has a magenta background."
+   },
+   {
+    "value": "dark",
+    "label": "Dark",
+    "detail": "The same dark as the second window. Nothing to key out.",
+    "did": "The capture view has a dark background."
+   },
+   {
+    "value": "black",
+    "label": "Black",
+    "detail": "Plain black.",
+    "did": "The capture view has a black background."
+   },
+   {
+    "value": "white",
+    "label": "White",
+    "detail": "Plain white.",
+    "did": "The capture view has a white background."
+   }
+  ]
+ },
+ {
+  "id": "popout.captureCursor",
+  "title": "Capture view mouse pointer",
+  "question": "Should the mouse pointer show when it is over the capture view?",
+  "category": "Sharing your screen",
+  "silent": true,
+  "default": "hide",
+  "help": "stream-capture",
+  "options": [
+   {
+    "value": "hide",
+    "label": "Hide it",
+    "detail": "No pointer over the picture, so nothing drifts across the stream if the window is captured with the cursor."
+   },
+   {
+    "value": "show",
+    "label": "Show it",
+    "detail": "The usual pointer, so you can see where it is when you move the window."
+   }
+  ]
+ },
+ {
+  "id": "popout.captureSize",
+  "title": "Capture view size",
+  "question": "What size should the capture view be?",
+  "category": "Sharing your screen",
+  "silent": true,
+  "default": "free",
+  "help": "stream-capture",
+  "options": [
+   {
+    "value": "free",
+    "label": "Any size",
+    "detail": "Drag the edges of the window to whatever size you like."
+   },
+   {
+    "value": "1920x1080",
+    "label": "1920 x 1080 (full HD)",
+    "detail": "The window is exactly this many pixels and stays that size, so your streaming program always sees the same picture."
+   },
+   {
+    "value": "1280x720",
+    "label": "1280 x 720 (HD)",
+    "detail": "The window is exactly this many pixels and stays that size, so your streaming program always sees the same picture."
+   },
+   {
+    "value": "2560x1440",
+    "label": "2560 x 1440 (QHD)",
+    "detail": "The window is exactly this many pixels and stays that size, so your streaming program always sees the same picture."
+   },
+   {
+    "value": "3840x2160",
+    "label": "3840 x 2160 (4K)",
+    "detail": "The window is exactly this many pixels and stays that size, so your streaming program always sees the same picture."
+   },
+   {
+    "value": "1080x1080",
+    "label": "1080 x 1080 (1:1)",
+    "detail": "The window is exactly this many pixels and stays that size, so your streaming program always sees the same picture."
+   },
+   {
+    "value": "1080x1920",
+    "label": "1080 x 1920 (tall, for phones)",
+    "detail": "The window is exactly this many pixels and stays that size, so your streaming program always sees the same picture."
+   }
+  ]
+ },
+ {
+  "id": "review.keep",
+  "title": "Comments left in a live review",
+  "question": "The review is over and some comments are not in your drawing yet. What should happen to them?",
+  "options": [
+   {
+    "value": "all",
+    "label": "Add them as they come",
+    "detail": "A reviewer's comment goes straight into your drawing as a note or mark with their name on, with no button to press. Your Undo and Redo are not touched. While you stream they wait covered in the card, and go in when it is safe.",
+    "did": "Added every comment to your drawing."
+   },
+   {
+    "value": "none",
+    "label": "Leave them behind",
+    "detail": "Comments wait in the card and nothing is written to your drawing. They are forgotten when the card closes.",
+    "did": "Left the comments behind."
+   },
+   {
+    "value": "look",
+    "label": "Show me first",
+    "detail": "Comments wait in the card and you keep the ones you want. Keeping is one step that Undo takes back. Pick this if you want to read before anything lands.",
+    "did": "Left the comments in the card for you to look at."
+   }
+  ],
+  "default": "all",
+  "dismiss": "look",
+  "category": "Streaming",
+  "help": "live-review"
+ },
+ {
+  "id": "review.linkShape",
+  "title": "What Copy the link copies",
+  "question": "Copy the link for your live review. Do you want just the link, or a short message with the link and the four words?",
+  "options": [
+   {
+    "value": "link",
+    "label": "Just the link",
+    "detail": "Tidy, for an address bar or a note. Some chat apps won't make it clickable.",
+    "did": "Copied just the link."
+   },
+   {
+    "value": "message",
+    "label": "A message with the link and the words",
+    "detail": "Ready to paste into a chat. If the link doesn't open for them, the four words are right there. Pick this if you are not sure.",
+    "did": "Copied a message with the link and the four words."
+   }
+  ],
+  "default": "message",
+  "category": "Streaming",
+  "help": "review-link"
+ },
+ {
+  "id": "scripts.home",
+  "title": "Where new scripts are kept",
+  "question": "Where should this script live? With Frameling, every drawing you open can use it. Inside the drawing, it travels with the file.",
+  "category": "Scripts",
+  "help": "scripts",
+  "default": "app",
+  "options": [
+   {
+    "value": "app",
+    "label": "With Frameling",
+    "detail": "Every drawing can use it. It stays on this computer, and it is yours alone.",
+    "did": "Kept the script with Frameling."
+   },
+   {
+    "value": "doc",
+    "label": "Inside the drawing",
+    "detail": "It is saved in the file and goes wherever the file goes. Whoever opens it is asked before it can run.",
+    "did": "Kept the script inside the drawing."
+   }
+  ]
+ },
+ {
+  "id": "scripts.inFiles",
+  "title": "Scripts inside a drawing you open",
+  "question": "This drawing has scripts inside it. A script can change your drawing and press Frameling's commands, so turn them on only if you trust whoever made the file. They have no internet and can't reach your other files. What now?",
+  "category": "Scripts",
+  "help": "scripts",
+  "default": "off",
+  "dismiss": "off",
+  "mustAsk": true,
+  "options": [
+   {
+    "value": "off",
+    "label": "Leave them off",
+    "detail": "You can still read them in the Scripts panel. Nothing runs.",
+    "once": true
+   },
+   {
+    "value": "on",
+    "label": "Turn them on for this drawing",
+    "detail": "They can run, and they are asked about again if the file changes them.",
+    "once": true
+   },
+   {
+    "value": "never",
+    "label": "Leave them off, and don't ask again",
+    "detail": "Scripts inside drawings stay off until you change this in Preferences, Behaviour.",
+    "did": "Left the scripts in this drawing off."
+   }
+  ]
+ },
+ {
+  "id": "streaming.offer",
+  "title": "Do you stream?",
+  "question": "Frameling grew a lot of tools for streaming: chat dares, votes, a prompt jar, Twitch and more. Do you stream? If not, I'll tuck them away so the menus and lists stay short.",
+  "options": [
+   {
+    "value": "yes",
+    "label": "Yes, I stream",
+    "detail": "Nothing changes. Every streaming tool stays where it is.",
+    "did": "Kept the streaming tools."
+   },
+   {
+    "value": "no",
+    "label": "No, tuck them away",
+    "detail": "Puts the streaming tools out of sight. The Streaming tab in Preferences, or the command palette, brings them back any time.",
+    "did": "Tucked away the streaming tools."
+   }
+  ],
+  "default": "yes",
+  "dismiss": "yes",
+  "category": "Streaming",
+  "quill": true,
+  "help": "features"
+ },
+ {
+  "id": "tiles.autoEdges",
+  "title": "Tile edges (terrains)",
+  "question": "When you paint with a tile that belongs to a terrain (grass, water), should Frameling pick the right edge and corner tiles for you?",
+  "category": "Drawing",
+  "default": "on",
+  "help": "tile-terrains",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes, pick them for me",
+    "detail": "Paint with any tile of the terrain and its edges and corners swap to the ones that fit what is around them. Erasing heals the edges too.",
+    "did": "Picking edge tiles for you as you paint."
+   },
+   {
+    "value": "off",
+    "label": "No, paint exactly the tile I chose",
+    "detail": "Every click places the tile you picked, whatever is next to it.",
+    "did": "Painting exactly the tile you pick."
+   }
+  ]
+ },
+ {
+  "id": "beta.crashOffer",
+  "title": "Quill after a crash",
+  "question": "When Frameling crashed last time, shall Quill turn up and offer to send the crash notes? Nothing is ever sent without a press.",
+  "category": "Diagnostics",
+  "default": "ask",
+  "silent": true,
+  "help": "crash-notes",
+  "options": [
+   {
+    "value": "ask",
+    "label": "Offer to send the notes",
+    "detail": "Quill asks once per crash. You can read the notes before anything goes."
+   },
+   {
+    "value": "no",
+    "label": "No thanks",
+    "detail": "Quill stays away after a crash. The command Send the notes from the last crash still works."
+   }
+  ]
+ },
+ {
+  "id": "beta.autoMachine",
+  "title": "Your computer in automatic crash reports",
+  "question": "When a beta build tells the makers about a crash by itself, may that report say what your computer is: the processor, the memory and the graphics card? It goes without you reading it first, so it only does if you say yes.",
+  "category": "Diagnostics",
+  "default": "no",
+  "dismiss": "no",
+  "highlight": "no",
+  "mustAsk": true,
+  "help": "beta-reports",
+  "options": [
+   {
+    "value": "yes",
+    "label": "Yes, include them",
+    "detail": "A crash report carries the same computer details as one you send by hand. It helps a lot with a blank or slow canvas."
+   },
+   {
+    "value": "no",
+    "label": "No, keep them out",
+    "detail": "Automatic crash reports stay as they are: what went wrong, and nothing about your computer. A report you send by hand can still carry them."
+   }
+  ]
+ },
+ {
+  "id": "audience.strictness",
+  "title": "How careful audience features are",
+  "question": "How careful should Frameling be with what your audience can do?",
+  "options": [
+   {
+    "value": "relaxed",
+    "label": "Relaxed",
+    "detail": "Up to 20 things a minute, a short wait between them, and short cooldowns. For a friendly small stream.",
+    "did": "Audience features are relaxed."
+   },
+   {
+    "value": "balanced",
+    "label": "Balanced",
+    "detail": "Up to 10 things a minute, a few seconds between them. A good place to start.",
+    "did": "Audience features are balanced."
+   },
+   {
+    "value": "strict",
+    "label": "Strict",
+    "detail": "Up to 4 things a minute, a good wait between them, and long cooldowns. For a big, busy chat.",
+    "did": "Audience features are strict."
+   }
+  ],
+  "default": "balanced",
+  "category": "Streaming",
+  "help": "audience"
+ },
+ {
+  "id": "audience.view",
+  "title": "What your viewers can see",
+  "question": "What can your viewers see of Frameling? Secret words and prompts from chat can stay covered until you press to read them. If they only see one screen, Stream control on your other screen can show everything plainly.",
+  "options": [
+   {
+    "value": "screen",
+    "label": "All my screens, or I am not sure",
+    "detail": "Secret words, pulled prompts and words from chat stay covered until you press to read them, in every Frameling window. Pick this if you are not sure.",
+    "did": "Secret words and words from chat stay covered everywhere until you press to read them."
+   },
+   {
+    "value": "display",
+    "label": "One screen, the one Frameling is on",
+    "detail": "Your viewers see that one screen. Stream control on your other screen is private and shows everything plainly. The drawing window stays covered.",
+    "did": "Secret words stay covered in the drawing window, and show plainly on Stream control when it is on your other screen."
+   },
+   {
+    "value": "capture",
+    "label": "Only the capture window",
+    "detail": "Your viewers see the capture window and nothing else, so this window and Stream control are private. Secret words and prompts show plainly in both.",
+    "did": "Secret words and prompts show plainly in this window and in Stream control."
+   }
+  ],
+  "default": "screen",
+  "dismiss": "screen",
+  "category": "Streaming",
+  "help": "cover-spoilers"
+ },
+ {
+  "id": "audience.startup",
+  "title": "Audience features when Frameling opens",
+  "question": "When Frameling opens, should audience features be on or off?",
+  "options": [
+   {
+    "value": "off",
+    "label": "Always start off",
+    "detail": "You switch them on when you go live. Safest.",
+    "did": "Audience features start off."
+   },
+   {
+    "value": "keep",
+    "label": "Start as I left them",
+    "detail": "If they were on when you closed Frameling, they are on again.",
+    "did": "Audience features start as you left them."
+   }
+  ],
+  "default": "off",
+  "category": "Streaming",
+  "help": "audience",
+  "silent": true
+ },
+ {
+  "id": "streamboard.top",
+  "title": "Stream control above other windows",
+  "question": "Should the Stream control window stay on top of your other windows, such as OBS? It is for a second screen, where it is easy to lose behind things.",
+  "options": [
+   {
+    "value": "normal",
+    "label": "Like any other window",
+    "detail": "Other windows can cover it. Pick this if you are not sure.",
+    "did": "Stream control sits like any other window."
+   },
+   {
+    "value": "top",
+    "label": "Always on top",
+    "detail": "It floats above everything, so a full screen window cannot hide it.",
+    "did": "Stream control stays on top of your other windows."
+   }
+  ],
+  "default": "normal",
+  "category": "Streaming",
+  "help": "stream-control"
+ },
+ {
+  "id": "streamboard.front",
+  "title": "Buttons that open a setup window",
+  "question": "Some buttons, like Start a vote, open a setup window in Frameling. Should Frameling come forward so you can fill it in?",
+  "options": [
+   {
+    "value": "front",
+    "label": "Bring Frameling forward",
+    "detail": "The setup window is right there under your pen. Pick this if you are not sure.",
+    "did": "Frameling came forward for the setup window."
+   },
+   {
+    "value": "stay",
+    "label": "Leave things where they are",
+    "detail": "The setup window opens in Frameling, and you go to it when you are ready.",
+    "did": "Frameling stayed where it was for the setup window."
+   }
+  ],
+  "default": "front",
+  "category": "Streaming",
+  "help": "stream-control"
+ },
+ {
+  "id": "streamboard.onstream",
+  "title": "Stream control on your stream",
+  "question": "Is Stream control shown on your stream, as a panel your viewers can see? Most people keep it on a screen only they see.",
+  "options": [
+   {
+    "value": "private",
+    "label": "Only I see it",
+    "detail": "Stream control follows what your viewers can see: private when they only see the capture window, or one screen that it is not on.",
+    "did": "Stream control is private again, if your viewers cannot see its screen."
+   },
+   {
+    "value": "onstream",
+    "label": "It is on my stream",
+    "detail": "Your viewers can see it, so secret words and chat words stay covered on it until you press to read them.",
+    "did": "Stream control is on your stream, so it covers secrets and chat words."
+   }
+  ],
+  "default": "private",
+  "silent": true,
+  "category": "Streaming",
+  "help": "stream-control"
+ },
+ {
+  "id": "audio.scrub",
+  "title": "Hear the sound while you drag the playhead",
+  "question": "Play a short bit of the sound as you move the playhead?",
+  "category": "Sound",
+  "silent": true,
+  "default": "on",
+  "help": "Dragging the playhead (or stepping frame by frame) plays a short snippet of the sound at that spot, which is how you line up a mouth with a word.",
+  "options": [
+   {
+    "value": "on",
+    "label": "Yes, play a snippet",
+    "detail": "You hear the sound at the playhead as you scrub or step."
+   },
+   {
+    "value": "off",
+    "label": "No, keep it quiet",
+    "detail": "Sound plays only when you press play."
+   }
+  ]
+ },
+ {
+  "id": "audio.longSound",
+  "title": "A sound longer than the animation",
+  "question": "This sound is longer than your animation. Make the animation as long as the sound?",
+  "category": "Sound",
+  "default": "extend",
+  "help": "Frames added this way are empty, ready for you to draw on. Choosing \"Keep it\" leaves the end of the sound hanging past the last frame.",
+  "options": [
+   {
+    "value": "extend",
+    "label": "Make it as long as the sound",
+    "detail": "Adds empty frames so the whole sound fits."
+   },
+   {
+    "value": "keep",
+    "label": "Keep my animation as it is",
+    "detail": "The end of the sound goes past the last frame and is not played or exported."
+   }
+  ]
+ },
+ {
+  "id": "export.mp4Sound",
+  "title": "MP4 videos with sound",
+  "question": "This computer can't make the usual kind of sound for MP4 (AAC), so the sound would be Opus. Opus plays in Chrome, Edge, Firefox, VLC and Windows, but Apple's QuickTime, Safari and iPhones play the video silent. What would you like?",
+  "category": "Export",
+  "default": "mp4",
+  "help": "Installing ffmpeg fixes this for good: Frameling finds it and makes the sound AAC, which plays everywhere.",
+  "options": [
+   {
+    "value": "mp4",
+    "label": "Keep it MP4",
+    "detail": "Sound plays almost everywhere, but not in QuickTime, Safari or on iPhones."
+   },
+   {
+    "value": "webm",
+    "label": "Make a WebM instead",
+    "detail": "Made for the web: plays with sound in every browser, though not in QuickTime."
+   }
+  ]
+ },
+ {
+  "id": "flow.anyFirst",
+  "title": "Any clip arrows and a clip's own arrows",
+  "question": "Sometimes an \"Any clip\" arrow (like hurt) and a clip's own arrow (like run to jump) are ready at the same moment. Which should go first?",
+  "options": [
+   {
+    "value": "any",
+    "label": "The Any clip arrow",
+    "detail": "Hurt cuts in on whatever is playing, even if the clip had somewhere else to go.",
+    "did": "Any clip arrows go first."
+   },
+   {
+    "value": "own",
+    "label": "The clip's own arrow",
+    "detail": "A clip finishes its own business first. Any clip arrows only go when nothing else is ready.",
+    "did": "A clip's own arrows go first."
+   }
+  ],
+  "default": "any",
+  "category": "Timeline",
+  "help": "clip-flow"
+ },
+ {
+  "id": "particles.where",
+  "title": "Where new particles go",
+  "question": "Where should new particles go?",
+  "options": [
+   {
+    "value": "new-layer",
+    "label": "On a new layer of their own",
+    "detail": "Easiest to give them a glow or a blend mode, hide them, or move them in front of or behind things."
+   },
+   {
+    "value": "this-layer",
+    "label": "On the layer I have picked",
+    "detail": "They sit with the drawing on that layer and share its look."
+   }
+  ],
+  "default": "new-layer",
+  "category": "Drawing",
+  "help": "particles"
+ },
+ {
+  "id": "quill.presents",
+  "title": "Quill's presents",
+  "question": "Quill made you something out of a drawing you gave him. Would you like him to do that now and then?",
+  "options": [
+   {
+    "value": "yes",
+    "label": "Yes, now and then",
+    "detail": "He makes you one once in a while, as a quiet toast you can ignore. Never more than one a day."
+   },
+   {
+    "value": "no",
+    "label": "No thank you",
+    "detail": "He keeps the drawings you give him and makes nothing from them."
+   }
+  ],
+  "default": "yes",
+  "category": "Quill",
+  "quill": true,
+  "help": "quill-presents"
+ },
+ {
+  "id": "quill.yours",
+  "title": "Your work in Quill's room",
+  "question": "Should Quill's room show what you have made?",
+  "options": [
+   {
+    "value": "show",
+    "label": "Show it",
+    "detail": "Your newest drawings hang on his wall and your newest sprite is a toy on his floor. Only work you really made, and it updates when you save something new."
+   },
+   {
+    "value": "hide",
+    "label": "Keep the room plain",
+    "detail": "His room stays his own. Nothing is lost: turn it back on and your work is there again."
+   }
+  ],
+  "default": "show",
+  "category": "Quill",
+  "silent": true,
+  "help": "quill-yours"
+ },
+ {
+  "id": "quill.lately",
+  "title": "Quill gets up to things",
+  "question": "When you come back to Frameling, should Quill have been up to something?",
+  "options": [
+   {
+    "value": "yes",
+    "label": "Yes, he's been busy",
+    "detail": "He might have drawn something, moved a toy or fallen asleep somewhere new. It shows on his Room tab, and it is never anything sad."
+   },
+   {
+    "value": "no",
+    "label": "No, keep the room as it is",
+    "detail": "Nothing in his room changes while you are out. He still says hello."
+   }
+  ],
+  "default": "yes",
+  "category": "Quill",
+  "silent": true,
+  "help": "quill-pet"
+ },
+ {
+  "id": "rig.newPose",
+  "title": "Posing on a new frame",
+  "question": "You're posing bones on a frame that has no pose of its own yet. How should the frames in between move?",
+  "options": [
+   {
+    "value": "glide",
+    "label": "Glide from the last pose",
+    "detail": "The bones move smoothly from the pose before to this one (a tween with easing)."
+   },
+   {
+    "value": "hold",
+    "label": "Jump to the new pose",
+    "detail": "The old pose holds until this frame, then the bones snap to the new one (good for snappy, stepped motion)."
+   }
+  ],
+  "default": "glide",
+  "category": "Animating",
+  "help": "rig-posing"
+ },
+ {
+  "id": "rig.removeBone",
+  "title": "Removing a bone with bones hanging from it",
+  "question": "The bone you removed had other bones hanging from it (like a forearm from an upper arm). What should happen to those?",
+  "options": [
+   {
+    "value": "keep",
+    "label": "Keep them",
+    "detail": "They stay, and hang from the bone above instead. Good for taking one joint out of a chain.",
+    "did": "Removed the bone and kept the ones hanging from it."
+   },
+   {
+    "value": "branch",
+    "label": "Remove them too",
+    "detail": "The whole branch goes: the bone and everything hanging from it. Good for taking a whole arm away.",
+    "did": "Removed the bone and everything hanging from it."
+   }
+  ],
+  "default": "keep",
+  "category": "Animating",
+  "help": "rig-bone-tools"
+ },
+ {
+  "id": "text.fontSwapScope",
+  "title": "Swap fonts changes",
+  "question": "When you swap fonts, which text should change?",
+  "category": "Draw",
+  "silent": true,
+  "default": "missing",
+  "help": "Where the Swap fonts window starts: only the fonts this computer does not have, or any font in the list. The buttons in the window change it. With no missing fonts it starts on every font.",
+  "options": [
+   {
+    "value": "missing",
+    "label": "Only the missing fonts",
+    "detail": "Fonts that are here are left alone, so a swap fixes what is broken and nothing else."
+   },
+   {
+    "value": "all",
+    "label": "Every font",
+    "detail": "Any font in the list can be swapped for another."
+   }
+  ]
+ },
+ {
+  "id": "text.pixelClickAway",
+  "title": "Clicking away from pixel text",
+  "question": "When you are typing pixel text and click somewhere else on the picture, what should happen?",
+  "category": "Draw",
+  "silent": true,
+  "default": "finish",
+  "help": "Whether a click outside the words you are typing just finishes them, or finishes them and starts new words where you clicked. A click inside the words always moves the caret.",
+  "options": [
+   {
+    "value": "finish",
+    "label": "Just finish the words",
+    "detail": "The click puts the pixels in the layer and nothing more. Click again to start new words."
+   },
+   {
+    "value": "new",
+    "label": "Finish and start new words there",
+    "detail": "Handy for labelling lots of things in a row: click, type, click the next place, type."
+   }
+  ]
+ },
+ {
+  "id": "text.pathSide",
+  "title": "Words round a shape",
+  "question": "Which side of the shape should the words run on?",
+  "category": "Draw",
+  "default": "outside",
+  "help": "text-on-path",
+  "options": [
+   {
+    "value": "outside",
+    "label": "Round the outside",
+    "detail": "The letters stand on the edge with their tops pointing out, and read clockwise, like the name round a badge. On a line that is not closed they sit on top of it.",
+    "did": "Put the words round the outside."
+   },
+   {
+    "value": "inside",
+    "label": "Round the inside",
+    "detail": "The letters stand on the edge with their tops pointing in, and read anticlockwise, like words along the bottom of a coin. On a line that is not closed they hang under it.",
+    "did": "Put the words round the inside."
+   }
+  ]
+ },
+ {
+  "id": "streamdoor.portBusy",
+  "title": "When the actions door's port is taken",
+  "question": "Another program is already using the actions door's port. Use the next free one, or leave the door closed?",
+  "options": [
+   {
+    "value": "next",
+    "label": "Use the next free port",
+    "detail": "The door opens anyway. Frameling shows the new port, so you can point your stream tool at it.",
+    "did": "The actions door uses the next free port."
+   },
+   {
+    "value": "stay",
+    "label": "Leave it closed",
+    "detail": "Your tools keep the address they have. Pick a different port in Preferences > Features when you are ready.",
+    "did": "The actions door stays closed when its port is taken."
+   }
+  ],
+  "default": "next",
+  "category": "Streaming",
+  "help": "actions-door"
+ },
+ {
+  "id": "quillreacts.signs",
+  "title": "Signs from chat",
+  "question": "Chat can send words for Quill to hold up on a sign. Take them, with a question to you first, or never take them?",
+  "options": [
+   {
+    "value": "ask",
+    "label": "Ask me first",
+    "detail": "A sign waits for you to say yes. Nothing from chat shows on stream until you do.",
+    "did": "Signs from chat wait for your yes."
+   },
+   {
+    "value": "off",
+    "label": "Never take signs",
+    "detail": "Chat can still make Quill cheer, hop and eat, but no words from chat ever reach the screen.",
+    "did": "Signs from chat are turned away."
+   }
+  ],
+  "default": "ask",
+  "category": "Streaming",
+  "help": "quill-reacts",
+  "silent": true
+ },
+ {
+  "id": "quillreacts.names",
+  "title": "Names in welcomes",
+  "question": "When somebody follows, subscribes, cheers or raids, Quill can welcome them by name. Say the name, ask you before he says it, or never use names?",
+  "options": [
+   {
+    "value": "say",
+    "label": "Say the name",
+    "detail": "Quill greets people by name, with no question. A crude display name can reach your screen and the overlay before you have read it.",
+    "did": "Quill says names without asking."
+   },
+   {
+    "value": "ask",
+    "label": "Ask me first",
+    "detail": "A name waits for your yes, covered until you press Read it. Say nothing and Quill welcomes them without it. The safest answer if you stream to people you do not know.",
+    "did": "Quill asks before he says a name."
+   },
+   {
+    "value": "never",
+    "label": "Never use names",
+    "detail": "Quill welcomes everybody without a name, and Frameling does not even read the name from Twitch.",
+    "did": "Quill welcomes without names."
+   }
+  ],
+  "default": "say",
+  "category": "Streaming",
+  "help": "quill-welcomes",
+  "silent": true
+ },
+ {
+  "id": "dares.length",
+  "title": "How long a dare lasts",
+  "question": "When a dare lasts for a while (a flipped view, a countdown), how long should it last?",
+  "options": [
+   {
+    "value": "short",
+    "label": "Short",
+    "detail": "About 15 seconds. Quick and light.",
+    "did": "Dares last about 15 seconds."
+   },
+   {
+    "value": "normal",
+    "label": "Normal",
+    "detail": "About 30 seconds. Long enough to be funny.",
+    "did": "Dares last about 30 seconds."
+   },
+   {
+    "value": "long",
+    "label": "Long",
+    "detail": "About a minute, for a streamer who likes a proper challenge.",
+    "did": "Dares last about a minute."
+   }
+  ],
+  "default": "normal",
+  "category": "Streaming",
+  "help": "dares",
+  "silent": true
+ },
+ {
+  "id": "promptjar.keep",
+  "title": "Keep the prompt jar",
+  "question": "Prompts from your audience wait in the jar. Forget them when you close Frameling, or keep them on this computer for next time?",
+  "options": [
+   {
+    "value": "forget",
+    "label": "Forget them when I close Frameling",
+    "detail": "The jar lives in memory only. Closing Frameling empties it, and nothing is written to your computer.",
+    "did": "The prompt jar is forgotten when you close Frameling."
+   },
+   {
+    "value": "keep",
+    "label": "Keep them for next time",
+    "detail": "The words are saved on this computer, with no names and no times, so a good prompt is still here next stream. Empty the jar wipes them.",
+    "did": "The prompt jar is kept for next time."
+   }
+  ],
+  "default": "forget",
+  "category": "Streaming",
+  "help": "prompt-jar",
+  "silent": true
+ },
+ {
+  "id": "promptjar.pace",
+  "title": "Pause between prompts",
+  "question": "After a prompt goes in the jar, how long before the next one is taken from anyone in your chat?",
+  "options": [
+   {
+    "value": "1",
+    "label": "1 second",
+    "detail": "A busy chat fills the jar fast, up to about 60 prompts a minute. The jar still stops at 50.",
+    "did": "The jar takes a prompt every second."
+   },
+   {
+    "value": "3",
+    "label": "3 seconds (usual)",
+    "detail": "Up to about 20 prompts a minute across the whole channel. Plenty for a lively chat, and the jar fills at a pace you can keep up with.",
+    "did": "The jar takes a prompt every 3 seconds."
+   },
+   {
+    "value": "8",
+    "label": "8 seconds",
+    "detail": "About 7 prompts a minute across the whole channel. Quiet and slow, for a jar you want to fill gently.",
+    "did": "The jar takes a prompt every 8 seconds."
+   },
+   {
+    "value": "15",
+    "label": "15 seconds",
+    "detail": "About 4 prompts a minute across the whole channel.",
+    "did": "The jar takes a prompt every 15 seconds."
+   },
+   {
+    "value": "30",
+    "label": "30 seconds",
+    "detail": "About 2 prompts a minute across the whole channel.",
+    "did": "The jar takes a prompt every 30 seconds."
+   }
+  ],
+  "default": "3",
+  "category": "Streaming",
+  "help": "prompt-jar",
+  "silent": true
+ },
+ {
+  "id": "votes.again",
+  "title": "When someone votes twice",
+  "question": "A person sends a second vote in the same vote. Keep their first, or let them change their mind?",
+  "options": [
+   {
+    "value": "first",
+    "label": "Keep their first vote",
+    "detail": "Each person counts once, and their first choice stands. The simplest and hardest to game.",
+    "did": "A second vote is turned away; the first stands."
+   },
+   {
+    "value": "latest",
+    "label": "Let them change their mind",
+    "detail": "Their newest choice replaces the old one, still one vote each. Good for a long, chatty vote.",
+    "did": "A person can change their vote."
+   }
+  ],
+  "default": "first",
+  "category": "Streaming",
+  "help": "votes",
+  "silent": true
+ },
+ {
+  "id": "votes.noId",
+  "title": "A vote that comes with no voter id",
+  "question": "Frameling can only keep to one vote each when your stream tool sends who is voting, as an id. Turn away votes with no id, or count them anyway?",
+  "options": [
+   {
+    "value": "refuse",
+    "label": "Turn them away",
+    "detail": "Only votes with a voter id count, so nobody can vote twice. Frameling tells you how many it turned away.",
+    "did": "Votes with no voter id are turned away."
+   },
+   {
+    "value": "count",
+    "label": "Count them anyway",
+    "detail": "Every request counts as one vote. Your tool has to make sure each person only sends one.",
+    "did": "Votes with no voter id are counted."
+   }
+  ],
+  "default": "refuse",
+  "category": "Streaming",
+  "help": "votes",
+  "silent": true
+ },
+ {
+  "id": "streamoverlay.quill",
+  "title": "Quill on the stream overlay",
+  "question": "When chat makes Quill cheer, hop or hold up a sign, should he show on the stream overlay too?",
+  "options": [
+   {
+    "value": "show",
+    "label": "Show him",
+    "detail": "Your viewers see Quill react on stream, with his words beside him.",
+    "did": "Quill shows on the stream overlay."
+   },
+   {
+    "value": "hide",
+    "label": "Keep him off it",
+    "detail": "Quill still reacts on your screen, but nothing of him goes to the overlay.",
+    "did": "Quill stays off the stream overlay."
+   }
+  ],
+  "default": "show",
+  "category": "Streaming",
+  "help": "stream-overlay",
+  "silent": true
+ },
+ {
+  "id": "streamoverlay.prompt",
+  "title": "Prompts on the stream overlay",
+  "question": "When you pull a prompt out of the jar, should it go up on the stream overlay straight away, or wait until you press Show on stream?",
+  "options": [
+   {
+    "value": "ask",
+    "label": "Wait for me",
+    "detail": "You read it first. It only goes on stream when you press Show on stream on the jar card.",
+    "did": "A prompt you pull waits for Show on stream."
+   },
+   {
+    "value": "now",
+    "label": "Straight away",
+    "detail": "A prompt goes up the moment you pull it. With Stream-safe on, it still waits for Show it.",
+    "did": "A prompt you pull goes straight onto the stream overlay."
+   }
+  ],
+  "default": "ask",
+  "category": "Streaming",
+  "help": "stream-overlay",
+  "silent": true
+ },
+ {
+  "id": "guess.ending",
+  "title": "When a guessing round ends",
+  "question": "Should a round end as soon as someone gets the word, or keep going until the time is up?",
+  "options": [
+   {
+    "value": "first",
+    "label": "When someone gets it",
+    "detail": "The first right guess ends the round and shows the word. Quick, and a good moment.",
+    "did": "A guessing round ends as soon as someone gets it."
+   },
+   {
+    "value": "timer",
+    "label": "When the time is up",
+    "detail": "Everyone who gets it counts, and the word shows at the end. Best with a timer.",
+    "did": "A guessing round runs until the time is up."
+   }
+  ],
+  "default": "first",
+  "category": "Streaming",
+  "help": "guess",
+  "silent": true
+ },
+ {
+  "id": "guess.winnerName",
+  "title": "Showing the winner's name",
+  "question": "Your stream tool can send the name of whoever gets the word. Show it in the result, or keep the winner anonymous?",
+  "options": [
+   {
+    "value": "hide",
+    "label": "Keep them anonymous",
+    "detail": "The result says someone got it. No name is read, shown or kept.",
+    "did": "The winner of a guessing round stays anonymous."
+   },
+   {
+    "value": "show",
+    "label": "Show their name",
+    "detail": "The result names the winner, then forgets the name when you close it. Nothing is written down.",
+    "did": "The winner's name shows in a guessing round's result."
+   }
+  ],
+  "default": "hide",
+  "category": "Streaming",
+  "help": "guess",
+  "silent": true
+ },
+ {
+  "id": "guess.peek",
+  "title": "Peeking at the word",
+  "question": "While a round runs, can you look at the word again for a moment? Your window may be on stream.",
+  "options": [
+   {
+    "value": "never",
+    "label": "Never show it again",
+    "detail": "The word stays hidden from the moment the round starts until the result. The safest if your window is on stream.",
+    "did": "The word stays hidden until the result."
+   },
+   {
+    "value": "allow",
+    "label": "Let me peek",
+    "detail": "A button shows it for three seconds, but only when your viewers cannot see this window (see What your viewers can see).",
+    "did": "You can peek at the word for a moment."
+   }
+  ],
+  "default": "never",
+  "category": "Streaming",
+  "help": "guess",
+  "silent": true
+ },
+ {
+  "id": "twitch.starter",
+  "title": "Links to start a new Twitch connection with",
+  "question": "Start with a few small Quill reactions linked to Twitch events (a raid is a wave and a cheer, a follow is a wave and a hello), or with an empty list?",
+  "options": [
+   {
+    "value": "suggest",
+    "label": "A few small reactions",
+    "detail": "Quill reacts on your screen and nothing else. You can change or remove each one in the list.",
+    "did": "Added a few small Quill reactions to your Twitch links."
+   },
+   {
+    "value": "empty",
+    "label": "An empty list",
+    "detail": "Nothing happens for any Twitch event until you add a link yourself.",
+    "did": "Started your Twitch links with an empty list."
+   }
+  ],
+  "default": "suggest",
+  "category": "Streaming",
+  "help": "twitch"
+ },
+ {
+  "id": "twitch.refusedNote",
+  "title": "When your limits turn a Twitch event away",
+  "question": "Sometimes a Twitch event arrives while a cooldown or the queue says no. Tell you with a small note each time, or just count it on the audience card?",
+  "options": [
+   {
+    "value": "count",
+    "label": "Just count it",
+    "detail": "Nothing pops up. The audience card shows how many were turned away and why.",
+    "did": "Twitch events turned away by your limits are only counted."
+   },
+   {
+    "value": "toast",
+    "label": "Tell me each time",
+    "detail": "A small note says which link was turned away and why. It can show on stream, so it never names a viewer. Good for setting up.",
+    "did": "You get a small note when your limits turn a Twitch event away."
+   }
+  ],
+  "default": "count",
+  "silent": true,
+  "category": "Streaming",
+  "help": "twitch"
+ },
+ {
+  "id": "export.webmCodec",
+  "title": "WebM video codec",
+  "question": "Which codec should WebM videos use?",
+  "category": "Export",
+  "silent": true,
+  "default": "av1",
+  "help": "AV1 makes smaller files at the same quality and plays in today's browsers and players. VP9 is the safer one for an older player or phone. If this computer cannot make the one you pick, Frameling quietly uses another that works.",
+  "options": [
+   {
+    "value": "av1",
+    "label": "AV1",
+    "detail": "Smaller files at the same quality. Today's browsers and players handle it; it takes a little longer to make."
+   },
+   {
+    "value": "vp9",
+    "label": "VP9",
+    "detail": "The safe one: plays in older browsers, phones and players too. Files are a little bigger."
+   }
+  ]
+ },
+ {
+  "id": "export.clipEngineBounce",
+  "title": "Back-and-forth clips in game engines",
+  "question": "How should a back and forth clip go into Godot and Phaser?",
+  "category": "Export",
+  "silent": true,
+  "default": "bake",
+  "help": "Only Godot and Phaser can bounce a clip themselves; every other format always lists the frames. The engine's own back and forth loop (Godot calls it ping-pong) works for clips that loop (and in Phaser, for an even number of directions); other back and forth clips are always listed frame by frame.",
+  "options": [
+   {
+    "value": "bake",
+    "label": "Baked, ends show once",
+    "detail": "Every frame is listed in the order it plays, so the ends show once and it looks exactly like Frameling. A little more data."
+   },
+   {
+    "value": "engine",
+    "label": "The engine's own back and forth",
+    "detail": "Smaller data: only one direction is listed and the engine bounces it. In Godot the two end frames show twice, and it needs Godot 4.7 or newer (older Godot plays it forward only); Phaser plays it the same as baked."
+   }
+  ]
+ },
+ {
+  "id": "export.iconFit",
+  "title": "Icons from a drawing that is not square",
+  "question": "An icon is square. What should happen to a drawing that is wider or taller?",
+  "category": "Export",
+  "silent": true,
+  "default": "fit",
+  "help": "App icons, favicons and stickers are square. \"Show it all\" keeps the whole drawing and leaves empty margins at the sides. \"Fill the square\" fills it edge to edge and cuts off what sticks out. A square drawing is the same either way.",
+  "options": [
+   {
+    "value": "fit",
+    "label": "Show it all",
+    "detail": "Keeps the whole drawing, with empty margins at the sides."
+   },
+   {
+    "value": "fill",
+    "label": "Fill the square",
+    "detail": "Fills the square edge to edge and cuts off what sticks out."
+   }
+  ]
+ },
+ {
+  "id": "export.svgTooth",
+  "title": "Chalk and charcoal on paper in an SVG",
+  "question": "This drawing has chalk or charcoal that catches on paper. An SVG can hold it two ways, and each gives something up. How should it go into the file?",
+  "category": "Export",
+  "help": "export-svg",
+  "default": "shapes",
+  "options": [
+   {
+    "value": "shapes",
+    "label": "Scale forever",
+    "detail": "Tiny shapes, so the file stays sharp at any size. The grain is the older, simpler kind, so it looks less like charcoal.",
+    "did": "Wrote the chalk and charcoal as tiny shapes."
+   },
+   {
+    "value": "picture",
+    "label": "Look right",
+    "detail": "A picture of each line, so it looks as it does on the canvas. That part stops being sharp at any size, and the file comes out much bigger.",
+    "did": "Baked the chalk and charcoal as pictures."
+   },
+   {
+    "value": "ask",
+    "label": "Ask me every time",
+    "detail": "Never remembered. You pick again on every SVG export that has chalk or charcoal on paper."
+   }
+  ]
+ },
+ {
+  "id": "artboards.exportAs",
+  "title": "Exporting several artboards",
+  "question": "Where should the artboards go, one file each?",
+  "category": "Export",
+  "default": "folder",
+  "help": "Each artboard is saved as its own file, named after the artboard.",
+  "options": [
+   {
+    "value": "folder",
+    "label": "Into a folder",
+    "detail": "Pick a folder and every artboard lands in it, ready to use."
+   },
+   {
+    "value": "zip",
+    "label": "One zip file",
+    "detail": "Everything in one .zip, handy for sending or uploading."
+   }
+  ]
+ },
+ {
+  "id": "newDrawing.customStart",
+  "title": "Where Custom starts from",
+  "question": "When you open Custom on the New drawing sheet, where should its settings start from?",
+  "category": "Files",
+  "help": "new-document",
+  "default": "last",
+  "silent": true,
+  "options": [
+   {
+    "value": "last",
+    "label": "The settings I used last time",
+    "detail": "Your size, frame rate and ticks come back, so making the same thing again is one press. The name always starts as Untitled."
+   },
+   {
+    "value": "fresh",
+    "label": "Fresh each time",
+    "detail": "Custom always opens with the first-time settings. Your favourites are still there."
+   }
+  ]
+ }
+]
