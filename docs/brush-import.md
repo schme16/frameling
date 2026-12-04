@@ -982,3 +982,38 @@ grey streaks. The bristle tip (Brush Preset Flat Brush 2) is not in the file, an
 same strength, so they all fade together. A tip with a strength per bristle, or a coarse grain with a hard cut at the tips only,
 is what is missing. **Dirty Old Sponge** is closer in length and streak but greyer at its ends than Procreate's two-tone
 dissolve, and its edge is a little too smooth. Goldens moved: `native/goldens/brushes/cases.json.gz` and `lab.json.gz`.
+
+### Dirty Old Sponge and Messy Flat Oil, round three: organic, not smooth (4 Dec 2026)
+
+The user, on the tips 5 look: "Still quite a difference, as theirs looks more organic and disorganised and ours looks much more
+artificial and smooth/homogeneous." Shape and length were close; the texture was not. Procreate's picture of both is two-tone,
+black or bare, with torn edges, bristles that stop at different places and blotches and gaps that vary along the stroke. Ours
+was grey, with every bristle fading together and a fine even speckle for an edge.
+
+The lab now draws with the native importer and engine (`cargo run --release -p fl-import --example procreate_ref`, driven by
+`go-native.sh` in the lab; it matches the last TypeScript render pixel for pixel on 115 of 137 lab brushes and within 0.003 on
+135; the two that differ, YumyumHime and Dappled Metal Brush, differ in the native engine's grain placement, not in anything
+here). Frameling's own brushes: `cargo run --release -p fl-dab --example starters_hash -- native/data/starters/pixel.json`
+hashes the same before and after (120 of 120), and `fl-dab` is untouched.
+
+- **Dry Acrylic Wash and Artery Clay are now a level the paint has to rise above** (Procreate's Height blend, `rise: "height"`),
+  not a thinning. Where the paint is faint (the ends of a stroke, the soft rim of a tip) the paper cuts it hard, so the result is
+  black or bare, never a grey ramp; where it is full the stroke stays solid. This is what turned both pictures two-tone.
+- **Their papers are drawn to tear, not speckle.** Dry Acrylic Wash is dashes and hairlines lying along the stroke with blotches
+  over them, spread so a good part of the sheet lets paint through. Artery Clay is lumps drawn out along the stroke with almost no
+  fine tooth (the charcoal stand in it had was what speckled the edge evenly), at a twelfth of the depth the file asks for,
+  because the Height blend multiplies the depth by twelve. The papers are fixed under the page for Dry Acrylic Wash (a paper
+  that rides along with each dab made every dab cut the same way and left clean tapers).
+- **The flat brush stand in has weak bristles.** A few rows (5 in 100) are kept at half strength so the paper cuts them into the
+  dotted lines Procreate's picture has, and the share of bare rows went from 7 to 3 in 100 (Procreate has two thin dotted lines,
+  not three or four white ones).
+
+Lab numbers (mean ink difference against Procreate's picture, before to after): Messy Flat Oil 0.165 to 0.162, Dirty Old Sponge
+0.203 to 0.222 (a two-tone picture misses by more when an edge lands a pixel off, so the score is worse where the look is
+better: judged on the sheets in `brand/ab/procreate-tips6/`). Moved by more than 0.01 elsewhere: Gouache Dry Brush Flat 0.235 to
+0.228 (it names the same Dry Acrylic Wash paper and came out darker and closer), Scratchy Liner Pen 0.128 to 0.140 (the Clay
+paper again; the edge is a different tear, the stroke the same). The other 133 lab brushes are unchanged.
+
+Still off: the Sponge's solid part is a long even band where Procreate's is a blob, widest in the middle and narrower at the
+ends, and its right end comes to points where Procreate's is a few thin streaks. Messy Flat Oil is a few pixels narrower than
+Procreate's and runs a little long at the left end. The papers are still made up, since the real pictures are not in the file.

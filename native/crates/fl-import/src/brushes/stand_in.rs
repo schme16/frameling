@@ -264,8 +264,8 @@ fn sponge() -> StandInTip {
 }
 
 /// Bristles: rows of hairs, each its own strength and length, leaving streaks along the line (`bristles` in standInTip.ts, which this matches).
-/// `bare` is the share of rows left out, `width` how many rows a hair is wide, `fray` how much the hairs' lengths differ, `dry` how much weaker some rows are.
-fn bristles(seed: i32, what: &'static str, width: f64, bare: f64, fray: f64, rim: f64, length: usize, dry: f64) -> StandInTip {
+/// `bare` is the share of rows left out, `weak` the share left at half their strength (a paper then cuts them into dotted lines rather than bare ones), `width` how many rows a hair is wide, `fray` how much the hairs' lengths differ, `dry` how much weaker some rows are.
+fn bristles(seed: i32, what: &'static str, width: f64, bare: f64, fray: f64, rim: f64, length: usize, dry: f64, weak: f64) -> StandInTip {
     const SIDE_B: usize = 192;
     let half = SIDE_B as f64 / 2.0;
     let lhalf = length as f64 / 2.0;
@@ -281,7 +281,8 @@ fn bristles(seed: i32, what: &'static str, width: f64, bare: f64, fray: f64, rim
             let dy = (yf + 0.5 - half) / half;
             let dx = (xf + 0.5 - lhalf) / lhalf;
             let hair = ((yf + 0.5) / width).floor() as i32;
-            let strength = 1.0 - dry * hash(hair, 0, seed);
+            let weak_row = hash(hair, 3, seed + 17) < weak;
+            let strength = (1.0 - dry * hash(hair, 0, seed)) * if weak_row { 0.5 } else { 1.0 };
             if hash(hair, 1, seed + 5) < bare {
                 return 0.0;
             }
@@ -315,7 +316,7 @@ pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
     }
     // Mess: finer hairs in a rounder fan, so Circle Paint Brush and Gouache Wet read as a dragged tuft.
     if n.starts_with("brush-preset-mess") {
-        return Some(bristles(411, "a tuft of fine bristles", 2.0, 0.0, 0.9, 0.55, 160, 0.35));
+        return Some(bristles(411, "a tuft of fine bristles", 2.0, 0.0, 0.9, 0.55, 160, 0.35, 0.0));
     }
     if n.contains("chinese-ink") || n.contains("chineseink") {
         return Some(chinese_ink());
@@ -327,14 +328,14 @@ pub fn stand_in_tip(name: &str, on_soft_paper: bool) -> Option<StandInTip> {
         return Some(sponge());
     }
     if n.contains("flat-marker") || n.contains("flatmarker") {
-        return Some(bristles(421, "a marker with fine streaks", 3.0, 0.0, 0.5, 0.02, 64, 0.3));
+        return Some(bristles(421, "a marker with fine streaks", 3.0, 0.0, 0.5, 0.02, 64, 0.3, 0.0));
     }
     // Oval: a hard edge, a little torn under a soft paper (Gouache Flat); the line art pens that name it are clean, so they keep the plain round.
     if n.starts_with("brush-preset-oval") {
         return if on_soft_paper { Some(rough_round()) } else { None };
     }
     if n.contains("flat-brush-2") || n.contains("flat-brush2") || n.contains("flatbrush2") {
-        return Some(bristles(401, "a flat brush of bristles with a few bare lines", 4.0, 0.07, 0.9, 0.1, 140, 0.45));
+        return Some(bristles(401, "a flat brush of bristles with a few bare lines", 4.0, 0.03, 0.9, 0.1, 140, 0.45, 0.05));
     }
     None
 }
@@ -441,6 +442,26 @@ fn charcoal_bytes() -> Vec<u8> {
     spread(&field, &[(0.0, 0.0), (0.01, 0.6), (0.04, 0.85), (0.1, 0.95), (1.0, 1.0)])
 }
 
+/// A dry, streaky wash (Dry Acrylic Wash): hairlines and dashes lying along the stroke, with blotches over them, pressed into a spread where a good part of the sheet is
+/// low (the paint passes) and the rest climbs, the way Procreate's picture of it breaks up at the ends of a stroke and stays solid between.
+fn dry_acrylic_bytes() -> Vec<u8> {
+    let field = draw(|x, y| {
+        let wy = y + (cell_noise(x, y, 8, 8, 81) - 0.5) * 3.0;
+        cell_noise(x, wy, 10, 128, 82) * 0.35 + cell_noise(x, wy, 24, 48, 83) * 0.25 + cell_noise(x, y, 16, 16, 84) * 0.2 + hash(x as i32, y as i32, 85) * 0.2
+    });
+    spread(&field, &[(0.0, 0.0), (0.15, 0.12), (0.5, 0.45), (0.85, 0.85), (1.0, 1.0)])
+}
+
+/// A dry, torn clay (Artery Clay): lumps and ragged chunks drawn out along the stroke, with almost no fine tooth, spread so that most of the sheet lets paint through and a
+/// tail does not. A stroke's edge tears in chunks and its ends come apart in dashes, where the fine charcoal paper only speckled it.
+fn clay_bytes() -> Vec<u8> {
+    let field = draw(|x, y| {
+        let wx = x + (cell_noise(x, y, 6, 6, 91) - 0.5) * 8.0;
+        cell_noise(wx, y, 6, 48, 92) * 0.3 + cell_noise(wx, y, 12, 64, 93) * 0.3 + cell_noise(wx, y, 24, 96, 94) * 0.2 + cell_noise(x, y, 8, 8, 95) * 0.2 + hash(x as i32, y as i32, 96) * 0.05
+    });
+    spread(&field, &[(0.0, 0.0), (0.3, 0.15), (0.7, 0.5), (0.93, 0.85), (1.0, 1.0)])
+}
+
 fn splatter_bytes() -> Vec<u8> {
     let field = draw(|x, y| {
         // Pin pricks: each cell of a coarse grid may hold one, of a size that varies, sitting where its hash says.
@@ -509,6 +530,8 @@ cached!(fibre_paper, fibre_bytes);
 cached!(pastel_paper, pastel_bytes);
 cached!(charcoal_paper, charcoal_bytes);
 cached!(splatter_paper, splatter_bytes);
+cached!(dry_acrylic_paper, dry_acrylic_bytes);
+cached!(clay_paper, clay_bytes);
 cached!(canvas_paper, canvas_bytes);
 
 /// The raw bytes of each stand in paper, for the tests.
@@ -518,6 +541,8 @@ pub fn paper_bytes(which: &str) -> Vec<u8> {
         "pastel" => pastel_bytes(),
         "charcoal" => charcoal_bytes(),
         "splatter" => splatter_bytes(),
+        "dry_acrylic" => dry_acrylic_bytes(),
+        "clay" => clay_bytes(),
         _ => canvas_bytes(),
     }
 }
