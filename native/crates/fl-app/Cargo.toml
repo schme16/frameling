@@ -31,6 +31,8 @@ fl-stream = { path = "../fl-stream" }
 serde_json.workspace = true
 # The global allocator: quicker than the system one for the many small blocks a document is made of (open and copy about 40 per cent quicker).
 mimalloc = "0.1"
+# The timeline works its layers out side by side.
+rayon = "1.10"
 libmimalloc-sys = { version = "0.1", features = ["extended"] }
 getrandom = "0.2"
 serde.workspace = true

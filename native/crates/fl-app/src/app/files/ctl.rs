@@ -97,6 +97,29 @@ enum Busy {
     Writing { worker: Worker, what: What, after: Option<After>, doc_id: String },
 }
 
+/// When the window must look at the file side again after a frame.
+#[derive(Debug, PartialEq, Eq)]
+enum Wake {
+    /// On the next frame (something is being made, or about to move on).
+    Now,
+    /// Not before this long (a question is up: the answer wakes the window itself, this is the safety net).
+    After(std::time::Duration),
+    /// Only when something else wakes it.
+    Never,
+}
+
+/// How soon to look again: at once while a save, copy or search is under way, every 100 ms while only a question waits, and not at
+/// all when nothing is going on.
+fn wake_for(idle: bool, waiting_for_answer: bool, search_running: bool) -> Wake {
+    if search_running || (!idle && !waiting_for_answer) {
+        Wake::Now
+    } else if waiting_for_answer {
+        Wake::After(std::time::Duration::from_millis(100))
+    } else {
+        Wake::Never
+    }
+}
+
 /// What the commands and the choices share with the window's frame.
 #[derive(Default)]
 struct Shared {
@@ -394,8 +417,10 @@ impl Files {
         self.sync_title();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.worst_frame_ms = self.worst_frame_ms.max(ms);
-        if !matches!(self.busy, Busy::Idle) || self.found_rx.is_some() {
-            self.ctx.request_repaint();
+        match wake_for(matches!(self.busy, Busy::Idle), self.waiting_for_answer(), self.found_rx.is_some()) {
+            Wake::Now => self.ctx.request_repaint(),
+            Wake::After(d) => self.ctx.request_repaint_after(d),
+            Wake::Never => {}
         }
         acts
     }
@@ -494,7 +519,12 @@ impl Files {
         match id.filter(|_| has_steps && fits) {
             Some(id) => {
                 let a = answer.clone();
-                let _ = self.choices.choose(id, move |v| *a.borrow_mut() = Some(v));
+                let ctx = self.ctx.clone();
+                // An answer wakes the window, so it is picked up at once even though the window was resting while the question was up.
+                let _ = self.choices.choose(id, move |v| {
+                    *a.borrow_mut() = Some(v);
+                    ctx.request_repaint();
+                });
             }
             None => *answer.borrow_mut() = Some("plain".into()),
         }
@@ -504,6 +534,14 @@ impl Files {
     /// The drawing a copy is made of: the notes in it carry no names, unless the person asked to keep them.
     fn copy_doc(&self, s: &Store) -> Value {
         if self.choices.current_choice("send.names").as_deref() == Some("keep") { s.root_doc().into_owned() } else { super::words::with_names_off(&s.root_doc()) }
+    }
+
+    /// A question about the file is up and nobody has answered yet: nothing to do until a person does.
+    fn waiting_for_answer(&self) -> bool {
+        match &self.busy {
+            Busy::Asking { answer, .. } | Busy::Choosing { answer, .. } => answer.borrow().is_none(),
+            _ => false,
+        }
     }
 
     fn step_busy(&mut self, shell: &mut Shell, acts: &mut Vec<HostAction>) {
@@ -635,7 +673,11 @@ impl Files {
                 self.shared.sizes.set(Some((plain.len(), full.len())));
                 let answer = Rc::new(RefCell::new(None));
                 let a = answer.clone();
-                let _ = self.choices.choose("send.history", move |v| *a.borrow_mut() = Some(v));
+                let ctx = self.ctx.clone();
+                let _ = self.choices.choose("send.history", move |v| {
+                    *a.borrow_mut() = Some(v);
+                    ctx.request_repaint();
+                });
                 self.busy = Busy::Choosing { answer, plain, full, snap, suggested, start_dir, avoid, after };
             }
             Outcome::Copied { path, bytes, full } => {

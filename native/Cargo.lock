@@ -1941,6 +1941,7 @@ dependencies = [
  "png",
  "pollster",
  "raw-window-handle",
+ "rayon",
  "regex",
  "resvg",
  "rfd",

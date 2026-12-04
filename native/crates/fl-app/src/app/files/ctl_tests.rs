@@ -255,3 +255,63 @@ fn a_copy_with_steps_asks_with_the_real_sizes_and_says_what_history_would_have_a
     unsafe { std::env::remove_var("FRAMELING_AUTOMATION_DIR") };
     let _ = std::fs::remove_dir_all(&r.dir);
 }
+
+/// How soon the window looks again, by what is going on.
+#[test]
+fn the_window_looks_again_at_once_while_working_and_slowly_while_a_question_waits() {
+    let wait = Duration::from_millis(100);
+    // Nothing going on: only when something else wakes it. A save or copy under way: the next frame.
+    assert_eq!(wake_for(true, false, false), Wake::Never);
+    assert_eq!(wake_for(false, false, false), Wake::Now);
+    // A question up with nobody having answered: a slow look.
+    assert_eq!(wake_for(false, true, false), Wake::After(wait));
+    // The search for lost work is still under way: every frame, question or not.
+    assert_eq!(wake_for(true, false, true), Wake::Now);
+    assert_eq!(wake_for(false, true, true), Wake::Now);
+}
+
+/// With the undo steps question up, the window is not asked to redraw every frame, and the answer wakes it and is taken up.
+#[test]
+fn a_waiting_question_does_not_keep_the_window_redrawing_and_its_answer_wakes_it() {
+    let mut r = rig("waiting");
+    r.open_file("steps.frameling");
+    // Steps to ask about: an edit and another.
+    r.edit();
+    r.store.borrow_mut().update("Rename again", |d| { d.set(&[], "name", json!("Cat run")); }, Default::default());
+    let asked: std::sync::Arc<std::sync::Mutex<Vec<Duration>>> = Default::default();
+    let log = asked.clone();
+    r.ctx.set_request_repaint_callback(move |i| log.lock().unwrap().push(i.delay));
+    r.files.push(Cmd::Save);
+    for _ in 0..50 {
+        r.frame();
+        if r.files.ask.is_some() {
+            break;
+        }
+    }
+    assert!(r.files.ask.is_some(), "the question is up");
+    // Frames while it waits: the file side asks to be woken after 100 ms, never at once (the sheet's own fading in is its own business).
+    for _ in 0..5 {
+        r.frame();
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    asked.lock().unwrap().clear();
+    for _ in 0..8 {
+        r.ctx.begin_pass(egui::RawInput::default());
+        r.files.frame(&mut r.shell);
+        r.ctx.end_pass().textures_delta.clear();
+    }
+    let seen = asked.lock().unwrap().clone();
+    // (A periodic check of the file's folder may ask once for a frame of its own; the question itself never does.)
+    let at_once = seen.iter().filter(|d| **d < Duration::from_millis(100)).count();
+    assert!(seen.len() >= 8 && at_once <= 1, "wake-ups while it waits: {seen:?}");
+    // The answer wakes the window straight away.
+    asked.lock().unwrap().clear();
+    let a = r.files.ask.take().unwrap();
+    a.reply(Some(fl_doc::choices::Answer { value: "keep".into(), remember: false }));
+    assert!(asked.lock().unwrap().iter().any(|d| d.is_zero()), "the answer asked for a frame at once");
+    // And the next frames take it up and the file is written with the steps.
+    r.settle();
+    let loaded = load_file(&std::fs::read(r.dir.join("steps.frameling")).unwrap()).unwrap();
+    assert!(loaded.history.is_some(), "the answer was taken up: the file carries the steps");
+    let _ = std::fs::remove_dir_all(&r.dir);
+}
