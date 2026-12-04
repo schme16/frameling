@@ -29,6 +29,17 @@ fn max_mean(name: &str) -> f64 {
     }
 }
 
+/// Cases drawn with fonts this computer may not have (CI's runners have none of them): they skip, naming what's missing.
+const NEEDS_FONTS: &[(&str, &[&str])] = &[
+    ("system-fonts", &["Arial", "Comic Sans MS", "Courier New", "DejaVu Sans", "Georgia", "JetBrains Mono", "Liberation Serif"]),
+    ("transform", &["Courier New"]),
+    ("scripts", &["Noto Sans Hebrew", "Noto Sans Arabic UI", "Noto Sans Thai", "Noto Sans Devanagari", "Noto Sans CJK JP"]),
+];
+
+fn missing_fonts(name: &str) -> Vec<&'static str> {
+    NEEDS_FONTS.iter().filter(|c| c.0 == name).flat_map(|c| c.1.iter().copied()).filter(|f| !fl_text::fonts::font_is_here(f)).collect()
+}
+
 fn dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/text")
 }
@@ -41,6 +52,11 @@ fn text_goldens_through_vello_cpu() {
     let mut worst: f64 = 0.0;
     for c in index["cases"].as_array().unwrap() {
         let name = c["name"].as_str().unwrap();
+        let missing = missing_fonts(name);
+        if !missing.is_empty() {
+            table += &format!("{name:<22} skipped: this computer has no {}\n", missing.join(", "));
+            continue;
+        }
         let file = index["docs"][c["doc"].as_str().unwrap()].as_str().unwrap();
         let loaded = fl_format::load::load_file(&std::fs::read(dir().join(file)).unwrap()).map_err(|e| format!("{e:?}")).unwrap();
         let doc = &loaded.doc;

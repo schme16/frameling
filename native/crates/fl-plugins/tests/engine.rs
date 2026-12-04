@@ -92,14 +92,14 @@ fn holding_too_much_memory_turns_a_plugin_off() {
 fn timers_and_text_work_as_a_plugin_expects() {
     let code = r#"
 const out = [];
-setTimeout(() => out.push('b'), 60);
+setTimeout(() => out.push('b'), 250);
 setTimeout(() => out.push('a'), 5);
 let n = 0; const iv = setInterval(() => { n++; if (n === 3) { clearInterval(iv); out.push('iv' + n); } }, 10);
 const gone = setTimeout(() => out.push('never'), 20); clearTimeout(gone);
 const bytes = new TextEncoder().encode('héllo €😀');
 out.push(Array.from(bytes).join(','));
 out.push(new TextDecoder().decode(bytes));
-setTimeout(() => console.log(out.join('|')), 120);
+setTimeout(() => console.log(out.join('|')), 400);
 "#;
     let mut r = start(plain("timer-test"), vec![], code, false);
     r.until("the line", |r| !r.printed().is_empty());

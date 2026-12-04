@@ -208,7 +208,9 @@ mod tests {
                 "isRecent" => note = json!(store.is_recent(path.as_deref().unwrap())),
                 other => panic!("a step this test does not know: {other}"),
             }
-            let want = |v: &Value| -> Value { serde_json::from_str(&fix(&v.to_string())).unwrap() };
+            // Paths go into the JSON text escaped (a Windows path's backslashes would otherwise break it).
+            let esc = |p: &std::path::Path| serde_json::to_string(p.to_str().unwrap()).unwrap().trim_matches('"').to_string();
+            let want = |v: &Value| -> Value { serde_json::from_str(&v.to_string().replace("$FILES", &esc(&files)).replace("$DATA", &esc(&data))).unwrap() };
             let got_list: Vec<Value> = store.list_json();
             assert_eq!(Value::Array(got_list), want(&step["list"]), "the list after step {i}: {st}");
             let on_disk: Value = serde_json::from_str(&std::fs::read_to_string(data.join("files.json")).unwrap()).unwrap();

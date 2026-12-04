@@ -363,7 +363,11 @@ fn appimage_env(dir: &Path, base: &str) -> (Env, PathBuf) {
 }
 
 fn only_the_program(dir: &Path) -> bool {
-    fs::read_dir(dir).unwrap().all(|e| e.unwrap().file_name().to_string_lossy() == "Frameling.AppImage")
+    // Windows can't delete a running program, so there the old one is kept aside as `.old` until the next start.
+    fs::read_dir(dir).unwrap().all(|e| {
+        let n = e.unwrap().file_name().to_string_lossy().into_owned();
+        n == "Frameling.AppImage" || (cfg!(windows) && n == "Frameling.AppImage.old")
+    })
 }
 
 #[test]
