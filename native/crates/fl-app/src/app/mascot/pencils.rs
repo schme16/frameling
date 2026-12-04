@@ -163,8 +163,8 @@ mod tests {
 
     #[test]
     fn the_pencils_are_the_ones_in_the_mascot_file() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../src/ui/mascot/mascots.json");
-        let Ok(text) = std::fs::read_to_string(path) else { return };
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/mascot/mascots.json");
+        let text = std::fs::read_to_string(path).unwrap();
         let v: serde_json::Value = serde_json::from_str(&text).unwrap();
         let pencils = v["mascots"][0]["pencils"].as_array().unwrap();
         assert_eq!(pencils.len(), PENCILS.len());

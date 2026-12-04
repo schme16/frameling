@@ -1,5 +1,5 @@
 //! The example drawings on the New drawing screen (`src/templates`). Today's TypeScript makes each one with steady ids and writes
-//! it down (`goldens/save/templates.json.gz`); this reads that list, so the cards, their words and the drawings they start are
+//! it down (`data/templates/templates.json.gz`); this reads that list, so the cards, their words and the drawings they start are
 //! today's own. A drawing started from a card gets a new id of its own, so two drawings never share one.
 
 use super::b64;
@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::io::Read;
 use std::sync::OnceLock;
 
-static GOLDEN: &[u8] = include_bytes!("../../../../../goldens/save/templates.json.gz");
+static GOLDEN: &[u8] = include_bytes!("../../../../../data/templates/templates.json.gz");
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {

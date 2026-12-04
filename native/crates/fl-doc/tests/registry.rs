@@ -17,6 +17,30 @@ fn goldens() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../goldens/registry")
 }
 
+fn data() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../data")
+}
+
+/// The catalogue as the app embeds it: `native/data/registry/<kind>.json`, one object.
+fn catalogue() -> Value {
+    let mut cat = serde_json::Map::new();
+    for k in ["commands", "help", "panels", "tools", "choices"] {
+        let text = std::fs::read_to_string(data().join(format!("registry/{k}.json"))).unwrap();
+        cat.insert(k.into(), serde_json::from_str(&text).unwrap());
+    }
+    Value::Object(cat)
+}
+
+/// The help words, one `native/data/help/<id>.md` a topic.
+fn help_bodies() -> HashMap<String, String> {
+    std::fs::read_dir(data().join("help"))
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "md"))
+        .map(|p| (p.file_stem().unwrap().to_string_lossy().into_owned(), std::fs::read_to_string(&p).unwrap()))
+        .collect()
+}
+
 fn read(name: &str) -> Value {
     let mut text = String::new();
     flate2::read::GzDecoder::new(std::fs::File::open(goldens().join(name)).unwrap()).read_to_string(&mut text).unwrap();
@@ -29,7 +53,7 @@ fn items<'a>(cat: &'a Value, k: &str) -> &'a Vec<Value> {
 
 #[test]
 fn the_whole_apps_registrations_round_trip_in_order() {
-    let cat = read("catalogue.json.gz");
+    let cat = catalogue();
     let reg = Registry::new(Owners::new());
     let commands = items(&cat, "commands");
     let help = items(&cat, "help");
@@ -77,8 +101,8 @@ fn the_whole_apps_registrations_round_trip_in_order() {
 
 #[test]
 fn the_help_words_come_in_once() {
-    let cat = read("catalogue.json.gz");
-    let bodies: HashMap<String, String> = read("help-bodies.json.gz").as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
+    let cat = catalogue();
+    let bodies: HashMap<String, String> = help_bodies();
     let reg = Registry::new(Owners::new());
     for v in items(&cat, "help") {
         reg.register_help(HelpTopic::from_json(v).unwrap());

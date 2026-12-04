@@ -594,7 +594,7 @@ fn drop_maths_match_dock_drag_ts() {
 
 /// A panel's registered title, for the words a drag chip says.
 fn real_title(id: &str) -> String {
-    let cat = super::super::shell::data::gunzip_json(super::super::shell::data::CATALOGUE);
+    let cat = super::super::shell::data::catalogue_json();
     cat["panels"].as_array().unwrap().iter().find(|p| p["id"] == id).and_then(|p| p["title"].as_str()).unwrap_or(id).to_string()
 }
 
@@ -607,7 +607,7 @@ fn panel_info_matches_panel_info_ts() {
     for (id, name) in info::GROUP_NAMES {
         assert_eq!(s(&g["GROUP_NAMES"][id]), name);
     }
-    let cat = super::super::shell::data::gunzip_json(super::super::shell::data::CATALOGUE);
+    let cat = super::super::shell::data::catalogue_json();
     let title_of = |id: &str| -> String { cat["panels"].as_array().unwrap().iter().find(|p| p["id"] == id).and_then(|p| p["title"].as_str()).map(str::to_string).unwrap_or_else(|| if id == "plugin-thing" { "A thing".into() } else { "Nope".into() }) };
     for c in g["panels"].as_array().unwrap() {
         let id = s(&c["id"]);

@@ -723,7 +723,7 @@ mod tests {
     fn every_quill_topic_is_under_four_hundred_words_plain_and_has_both_pictures() {
         let reg = registry();
         reg.set_help_bodies(crate::app::shell::data::help_bodies_native());
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../public/help");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../help");
         let mut seen = 0;
         for t in reg.all_help().iter().filter(|t| t.id.starts_with("quill-") || t.id == "meet-quill") {
             seen += 1;
@@ -740,7 +740,7 @@ mod tests {
             if let Some(media) = t.media.clone() {
                 for m in HELP_MODES {
                     let f = mode_file(&media, m);
-                    assert!(dir.join(&f).exists(), "{}: {f} is missing from public/help", t.id);
+                    assert!(dir.join(&f).exists(), "{}: {f} is missing from native/help", t.id);
                 }
             }
         }
@@ -778,12 +778,12 @@ mod tests {
 
     #[test]
     fn every_picture_a_topic_names_is_on_disk_in_both_themes() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../public/help");
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../help");
         for t in help_topics() {
             let media = t.media.clone().unwrap();
             for m in HELP_MODES {
                 let f = mode_file(&media, m);
-                assert!(dir.join(&f).exists(), "{}: {f} is missing from public/help", t.id);
+                assert!(dir.join(&f).exists(), "{}: {f} is missing from native/help", t.id);
             }
         }
     }

@@ -17,7 +17,9 @@ use fl_plugins::ui_schema::sanitize_ui;
 use serde_json::{json, Value};
 
 fn golden(name: &str) -> Value {
-    let p = format!("{}/../../goldens/plugins/{name}.json", env!("CARGO_MANIFEST_DIR"));
+    // The feature list and the script examples are what the app embeds (`native/data/plugins`); the rest are checks.
+    let dir = if matches!(name, "features" | "scriptExamples") { "data" } else { "goldens" };
+    let p = format!("{}/../../{dir}/plugins/{name}.json", env!("CARGO_MANIFEST_DIR"));
     serde_json::from_str(&std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{p}: {e}"))).unwrap()
 }
 

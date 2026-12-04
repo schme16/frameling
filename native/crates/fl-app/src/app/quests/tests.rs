@@ -105,7 +105,7 @@ fn extras_into(p: &mut Probe, v: &Value) {
 #[test]
 fn every_quest_and_step_is_todays_with_todays_words() {
     let c = catalogue();
-    let g = golden(include_str!("../../../../../goldens/quests/catalogue.json"));
+    let g = golden(include_str!("../../../../../data/quests/catalogue.json"));
     let want = g["quests"].as_array().unwrap();
     assert_eq!(c.quests.len(), want.len());
     assert_eq!(c.quests.len(), 18);

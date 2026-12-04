@@ -30,17 +30,17 @@ fn versions_compare_the_way_semver_does() {
 #[test]
 fn the_version_comes_from_the_file_name_not_the_tag() {
     let k = Kind::AppImage;
-    assert_eq!(version_in_name("frameling-native-0.3.1-linux-x86_64.AppImage", k).unwrap().text(), "0.3.1");
-    assert_eq!(version_in_name("frameling-native-1.0.0-beta.2-linux-x86_64.AppImage", k).unwrap().text(), "1.0.0-beta.2");
+    assert_eq!(version_in_name("frameling-0.3.1-linux-x86_64.AppImage", k).unwrap().text(), "0.3.1");
+    assert_eq!(version_in_name("frameling-1.0.0-beta.2-linux-x86_64.AppImage", k).unwrap().text(), "1.0.0-beta.2");
     // Another platform's file, the Electron build, and the checksums are not this machine's build.
-    assert!(version_in_name("frameling-native-0.3.1-windows-x86_64.zip", k).is_none());
+    assert!(version_in_name("frameling-0.3.1-windows-x86_64.zip", k).is_none());
     assert!(version_in_name("Frameling-0.0.1-linux-x64.AppImage", k).is_none());
-    assert!(version_in_name("frameling-native-0.3.1-SHA256SUMS.txt", k).is_none());
-    assert!(version_in_name("frameling-native--linux-x86_64.AppImage", k).is_none());
+    assert!(version_in_name("frameling-0.3.1-SHA256SUMS.txt", k).is_none());
+    assert!(version_in_name("frameling--linux-x86_64.AppImage", k).is_none());
     // The names the updater looks for are the ones the workflow writes.
-    assert_eq!(Kind::Tarball.file_name("0.3.1"), "frameling-native-0.3.1-linux-x86_64.tar.gz");
-    assert_eq!(Kind::MacZip.file_name("0.3.1"), "frameling-native-0.3.1-macos-universal.zip");
-    assert_eq!(sums_name("0.3.1"), "frameling-native-0.3.1-SHA256SUMS.txt");
+    assert_eq!(Kind::Tarball.file_name("0.3.1"), "frameling-0.3.1-linux-x86_64.tar.gz");
+    assert_eq!(Kind::MacZip.file_name("0.3.1"), "frameling-0.3.1-macos-universal.zip");
+    assert_eq!(sums_name("0.3.1"), "frameling-0.3.1-SHA256SUMS.txt");
 }
 
 #[test]
@@ -61,8 +61,8 @@ fn the_mac_bundle_is_found_from_the_program() {
 #[test]
 fn checksums_are_read_the_way_sha256sum_writes_them() {
     let h = "a".repeat(64);
-    let text = format!("{h}  frameling-native-0.2.0-linux-x86_64.AppImage\n{} *other\nnot a line\n", "B".repeat(64));
-    assert_eq!(parse_sums(&text, "frameling-native-0.2.0-linux-x86_64.AppImage"), Some(h));
+    let text = format!("{h}  frameling-0.2.0-linux-x86_64.AppImage\n{} *other\nnot a line\n", "B".repeat(64));
+    assert_eq!(parse_sums(&text, "frameling-0.2.0-linux-x86_64.AppImage"), Some(h));
     assert_eq!(parse_sums(&text, "other"), Some("b".repeat(64)));
     assert_eq!(parse_sums(&text, "missing"), None);
     assert_eq!(parse_sums("abc  file", "file"), None, "a short hash is not a checksum");
@@ -113,8 +113,8 @@ fn the_newest_published_native_release_is_offered() {
     let Verdict::Offer(r) = decide(&env, list, "", "", false) else { panic!("an offer") };
     assert_eq!(r.version.text(), "0.3.0", "not the draft, not the pre-release, not the old one");
     let plan = r.plan.expect("a plan");
-    assert_eq!(plan.asset.name, "frameling-native-0.3.0-linux-x86_64.AppImage");
-    assert_eq!(plan.sums.name, "frameling-native-0.3.0-SHA256SUMS.txt");
+    assert_eq!(plan.asset.name, "frameling-0.3.0-linux-x86_64.AppImage");
+    assert_eq!(plan.sums.name, "frameling-0.3.0-SHA256SUMS.txt");
     assert_eq!(r.page, "https://github.com/x/y/releases/tag/build-2");
     let _ = fs::remove_dir_all(&dir);
 }
@@ -226,7 +226,7 @@ fn a_tarball_swaps_the_program_and_the_help_pictures() {
     let target = Target { kind: Kind::Tarball, path: dir.join("frameling"), restart: dir.join("frameling") };
     fs::write(&target.path, b"old program").unwrap();
     let a = dir.join("a.tar.gz");
-    let top = "frameling-native-0.2.0-linux-x86_64";
+    let top = "frameling-0.2.0-linux-x86_64";
     tar_gz(&a, &[(&format!("{top}/frameling"), b"new program"), (&format!("{top}/help/new.png"), b"new"), (&format!("{top}/help/sub/deep.mp4"), b"deep"), (&format!("{top}/LICENSE"), b"mit")]);
     install_archive(&target, "0.2.0", &a, &dir.join("staged")).unwrap();
     assert_eq!(fs::read(&target.path).unwrap(), b"new program");
@@ -248,7 +248,7 @@ fn a_windows_zip_and_a_mac_zip_go_in() {
     let target = Target { kind: Kind::WindowsZip, path: dir.join("frameling.exe"), restart: dir.join("frameling.exe") };
     fs::write(&target.path, b"old exe").unwrap();
     let a = dir.join("w.zip");
-    let top = "frameling-native-0.2.0-windows-x86_64";
+    let top = "frameling-0.2.0-windows-x86_64";
     zip_of(&a, &[(&format!("{top}/frameling.exe"), b"new exe", 0o755), (&format!("{top}/help/a.png"), b"a", 0o644)]);
     install_archive(&target, "0.2.0", &a, &dir.join("staged")).unwrap();
     assert_eq!(fs::read(&target.path).unwrap(), b"new exe");
@@ -464,4 +464,17 @@ fn the_updater_is_off_unless_the_build_says_so() {
     if option_env!("FRAMELING_UPDATES").is_none() && std::env::var_os("FRAMELING_UPDATE_URL").is_none() {
         assert!(!enabled());
     }
+}
+
+#[test]
+fn the_packaging_scripts_and_the_release_job_write_the_names_the_updater_reads() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+    assert_eq!(NAME_PREFIX, "frameling-");
+    assert!(read("native/packaging/linux.sh").contains("name=frameling-$version-linux-x86_64"));
+    assert!(read("native/packaging/windows.sh").contains("name=frameling-$version-windows-x86_64"));
+    assert!(read("native/packaging/macos.sh").contains("name=frameling-$version-macos-universal"));
+    let wf = read(".github/workflows/build.yml");
+    assert!(wf.contains("\"frameling-$VERSION-SHA256SUMS.txt\""), "the release job writes the checksums the updater reads");
+    assert_eq!(sums_name("1.2.3"), "frameling-1.2.3-SHA256SUMS.txt");
 }

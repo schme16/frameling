@@ -2,7 +2,7 @@
 //! Krita, Procreate, Flash and Clip Studio call the same thing, and what people say when they half remember it.
 //!
 //! Fixed rows, the other names for choices and features, and the switchable features come from the TypeScript as data
-//! (`goldens/prefs/tables.json`; the native app has no feature host yet). The rest is built here from what the registry
+//! (`data/prefs/tables.json`; the native app has no feature host yet). The rest is built here from what the registry
 //! holds: a row for each remembered answer, each feature, and each command the Keyboard page lists. The whole list is held to
 //! `goldens/prefs/rows.json`.
 

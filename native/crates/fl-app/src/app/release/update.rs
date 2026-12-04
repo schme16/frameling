@@ -7,7 +7,7 @@
 //! still being tried out beside the Electron one.
 //!
 //! Which release is offered: the native installers are extra files on the same GitHub release as the Electron ones, named
-//! `frameling-native-<version>-<platform>.<ext>` (`docs/releasing-native.md` lists them). The version is read from those names, not
+//! `frameling-<version>-<platform>.<ext>` (`docs/releasing-native.md` lists them). The version is read from those names, not
 //! from the release's tag (the tags are `build-<date>-<commit>`). Only published releases count, so a draft being tried out is never
 //! offered to anyone.
 //!
@@ -158,7 +158,7 @@ pub enum Kind {
 }
 
 /// The first part of every native file name on a release.
-pub const NAME_PREFIX: &str = "frameling-native-";
+pub const NAME_PREFIX: &str = "frameling-";
 
 impl Kind {
     /// Which file suits this machine, from its system, its processor and whether it is running from an AppImage.
@@ -181,7 +181,7 @@ impl Kind {
         }
     }
 
-    /// `frameling-native-<version>-<platform>.<ext>`, exactly as `docs/releasing-native.md` lists them.
+    /// `frameling-<version>-<platform>.<ext>`, exactly as `docs/releasing-native.md` lists them.
     pub fn file_name(self, version: &str) -> String {
         format!("{NAME_PREFIX}{version}-{}", self.suffix())
     }
@@ -200,7 +200,7 @@ impl Kind {
     }
 }
 
-/// The version in a native file's name, when the name is `frameling-native-<version>-<suffix>`.
+/// The version in a native file's name, when the name is `frameling-<version>-<suffix>`.
 pub fn version_in_name(name: &str, kind: Kind) -> Option<Version> {
     let rest = name.strip_prefix(NAME_PREFIX)?;
     let version = rest.strip_suffix(kind.suffix())?.strip_suffix('-')?;

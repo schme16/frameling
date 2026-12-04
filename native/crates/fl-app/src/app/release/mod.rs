@@ -160,7 +160,7 @@ impl Release {
             version: update::Version::parse("0.2.0").expect("a version"),
             page: update::releases_page(),
             notes: "## What's new\n- Soft paint brushes now blend like wet paint\n- The timeline keeps up with long drawings\n- Lip sync reads Japanese\n- Fixed a blank canvas on some graphics cards\n".into(),
-            plan: Some(update::Plan { asset: asset("frameling-native-0.2.0-linux-x86_64.AppImage"), sums: asset("frameling-native-0.2.0-SHA256SUMS.txt"), target }),
+            plan: Some(update::Plan { asset: asset("frameling-0.2.0-linux-x86_64.AppImage"), sums: asset("frameling-0.2.0-SHA256SUMS.txt"), target }),
             why: String::new(),
         };
         let notes = CrashNotes { how: "killed".into(), started_at: crash::now_ms() - 600_000, version: env!("CARGO_PKG_VERSION").into(), platform: format!("{} {}", std::env::consts::OS, std::env::consts::ARCH), events: vec![], facts: Some(crash::RunFacts { ran_minutes: Some(42), peak_mb: Some(1400), lowest_free_mb: Some(2100), restarted: false }) };

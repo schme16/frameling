@@ -161,9 +161,9 @@ fn listening_matches_on_the_fixed_clips() {
     for clip in g.as_array().unwrap() {
         let name = clip["name"].as_str().unwrap();
         let (samples, rate) = match name {
-            "moon-slt" => read_wav("test/lipsync/fixtures/moon-slt.wav"),
-            "moon-espeak" => read_wav("test/lipsync/fixtures/moon-espeak.wav"),
-            "hello-speech" => read_wav("scripts/docs/help/assets/hello-speech.wav"),
+            "moon-slt" => read_wav("native/fixtures/lipsync/moon-slt.wav"),
+            "moon-espeak" => read_wav("native/fixtures/lipsync/moon-espeak.wav"),
+            "hello-speech" => read_wav("native/fixtures/lipsync/hello-speech.wav"),
             _ => {
                 // The made-up signal.
                 let n = 96000usize;

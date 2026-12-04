@@ -157,10 +157,7 @@ mod tests {
 
     #[test]
     fn the_words_are_the_catalogues() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../goldens/registry/catalogue.json.gz");
-        let mut text = String::new();
-        std::io::Read::read_to_string(&mut flate2::read::GzDecoder::new(&std::fs::read(path).unwrap()[..]), &mut text).unwrap();
-        let cat: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let cat = crate::app::shell::data::catalogue_json();
         for (_, id, label, category, keys, description, help, keywords) in TABLE {
             let c = cat["commands"].as_array().unwrap().iter().find(|c| c["id"] == *id).unwrap_or_else(|| panic!("{id} is not in the catalogue"));
             let list = |k: &str| c[k].as_array().map(|a| a.iter().map(|s| s.as_str().unwrap().to_string()).collect::<Vec<_>>()).unwrap_or_default();

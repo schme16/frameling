@@ -11,7 +11,7 @@ version=${1:?usage: macos.sh <version> <out folder>}
 out=$(mkdir -p "${2:?usage: macos.sh <version> <out folder>}" && cd "$2" && pwd)
 root=$(cd "$(dirname "$0")/../.." && pwd)
 bin=${BIN:-$root/native/target/universal/frameling}
-name=frameling-native-$version-macos-universal
+name=frameling-$version-macos-universal
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 [ -f "$bin" ] || { echo "No program at $bin." >&2; exit 1; }
@@ -19,9 +19,8 @@ trap 'rm -rf "$work"' EXIT
 app=$work/Frameling.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install -m755 "$bin" "$app/Contents/MacOS/frameling"
-cp -r "$root/public/help" "$app/Contents/Resources/help"
-[ -d "$root/native/help" ] && cp "$root"/native/help/* "$app/Contents/Resources/help"/ || true
-python3 "$root/native/packaging/make-icons.py" "$root/build/icons" "$work/icons" > /dev/null
+cp -r "$root/native/help" "$app/Contents/Resources/help"
+python3 "$root/native/packaging/make-icons.py" "$root/native/packaging/icons" "$work/icons" > /dev/null
 cp "$work/icons/frameling.icns" "$app/Contents/Resources/frameling.icns"
 sed "s|@VERSION@|$version|g" "$root/native/packaging/Info.plist" > "$app/Contents/Info.plist"
 codesign --force --deep --sign "${CODESIGN_IDENTITY:--}" "$app"

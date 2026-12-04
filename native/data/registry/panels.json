@@ -1,0 +1,255 @@
+[
+ {
+  "id": "tool-options",
+  "title": "Tool options",
+  "icon": "sliders",
+  "zone": "right",
+  "order": 10,
+  "help": "tool-options"
+ },
+ {
+  "id": "timeline",
+  "title": "Timeline",
+  "icon": "timeline",
+  "zone": "bottom",
+  "order": 10,
+  "help": "timeline"
+ },
+ {
+  "id": "colors",
+  "title": "Colours",
+  "icon": "palette",
+  "zone": "right",
+  "order": 20,
+  "help": "colours"
+ },
+ {
+  "id": "palette",
+  "title": "Palette",
+  "icon": "palette",
+  "zone": "right",
+  "order": 25,
+  "help": "palette"
+ },
+ {
+  "id": "tileset",
+  "title": "Tileset",
+  "icon": "tiles",
+  "zone": "right",
+  "order": 30,
+  "help": "tileset"
+ },
+ {
+  "id": "selection-numbers",
+  "title": "Position and size",
+  "icon": "transform",
+  "zone": "right",
+  "order": 33,
+  "help": "selection-numbers"
+ },
+ {
+  "id": "align",
+  "title": "Align and space out",
+  "icon": "grid",
+  "zone": "right",
+  "order": 34,
+  "help": "align-space-out"
+ },
+ {
+  "id": "symbol-props",
+  "title": "Symbol and motion",
+  "icon": "tween",
+  "zone": "right",
+  "order": 35,
+  "help": "symbol-properties"
+ },
+ {
+  "id": "effects",
+  "title": "Effects",
+  "icon": "effects",
+  "zone": "right",
+  "order": 35,
+  "help": "effects"
+ },
+ {
+  "id": "draw-on",
+  "title": "Draw on",
+  "icon": "draw-on",
+  "zone": "right",
+  "order": 36,
+  "startsAway": true,
+  "help": "draw-on"
+ },
+ {
+  "id": "clip-play",
+  "title": "Clip",
+  "icon": "timeline",
+  "zone": "right",
+  "order": 36,
+  "help": "timeline-clip-play"
+ },
+ {
+  "id": "particles",
+  "title": "Particles",
+  "icon": "particles",
+  "zone": "right",
+  "order": 36,
+  "help": "particles"
+ },
+ {
+  "id": "convert",
+  "title": "Turn into",
+  "icon": "convert",
+  "zone": "right",
+  "order": 37,
+  "help": "convert-to-pixels"
+ },
+ {
+  "id": "clip-drawings",
+  "title": "Drawings",
+  "icon": "film",
+  "zone": "right",
+  "order": 37,
+  "startsAway": true,
+  "help": "timeline-drawings"
+ },
+ {
+  "id": "camera",
+  "title": "Camera",
+  "icon": "camera",
+  "zone": "right",
+  "order": 37,
+  "help": "camera"
+ },
+ {
+  "id": "text",
+  "title": "Text",
+  "icon": "text",
+  "zone": "right",
+  "order": 37,
+  "help": "text"
+ },
+ {
+  "id": "repeat",
+  "title": "Repeat",
+  "icon": "repeat",
+  "zone": "right",
+  "order": 38,
+  "help": "repeat"
+ },
+ {
+  "id": "clip-flow",
+  "title": "Clip flow",
+  "icon": "flow",
+  "zone": "right",
+  "order": 38,
+  "startsAway": true,
+  "help": "clip-flow"
+ },
+ {
+  "id": "rig",
+  "title": "Rig",
+  "commandLabel": "Skeleton panel (Rig)",
+  "icon": "rig",
+  "zone": "right",
+  "order": 38,
+  "help": "rig"
+ },
+ {
+  "id": "layers",
+  "title": "Layers",
+  "icon": "layers",
+  "zone": "right",
+  "order": 39,
+  "help": "timeline-layers"
+ },
+ {
+  "id": "artboards",
+  "title": "Artboards",
+  "icon": "artboard",
+  "zone": "right",
+  "order": 40,
+  "help": "artboards"
+ },
+ {
+  "id": "notes",
+  "title": "Notes",
+  "icon": "note",
+  "zone": "right",
+  "order": 45,
+  "help": "canvas-notes"
+ },
+ {
+  "id": "lipsync",
+  "title": "Lip sync",
+  "icon": "mouth",
+  "zone": "right",
+  "order": 70,
+  "help": "lip-sync"
+ },
+ {
+  "id": "preview",
+  "title": "Preview",
+  "icon": "film",
+  "zone": "right",
+  "order": 80,
+  "help": "pixel-preview"
+ },
+ {
+  "id": "slices",
+  "title": "Slices",
+  "icon": "slice",
+  "zone": "right",
+  "order": 82,
+  "help": "pixel-slices"
+ },
+ {
+  "id": "quests",
+  "title": "Quests",
+  "icon": "quest",
+  "zone": "right",
+  "order": 85,
+  "help": "quests"
+ },
+ {
+  "id": "quill-pet",
+  "title": "Quill",
+  "icon": "heart",
+  "zone": "right",
+  "order": 85,
+  "help": "quill-pet"
+ },
+ {
+  "id": "history",
+  "title": "History",
+  "icon": "history",
+  "zone": "right",
+  "order": 88,
+  "help": "history"
+ },
+ {
+  "id": "help",
+  "title": "Help",
+  "icon": "help",
+  "zone": "right",
+  "order": 90,
+  "help": "using-help"
+ },
+ {
+  "id": "scripts",
+  "title": "Scripts",
+  "icon": "script",
+  "zone": "bottom",
+  "order": 91,
+  "startsAway": true,
+  "help": "scripts"
+ },
+ {
+  "id": "library",
+  "title": "Library",
+  "icon": "symbol",
+  "zone": "right",
+  "order": 92,
+  "help": "symbols"
+ }
+]

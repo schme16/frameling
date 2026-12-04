@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Makes the Windows icon (frameling.ico) and the Mac icon (frameling.icns) from the PNGs in build/icons, with nothing to install.
+"""Makes the Windows icon (frameling.ico) and the Mac icon (frameling.icns) from the PNGs in native/packaging/icons, with nothing to install.
 Both formats can hold PNG pictures as they are, so this only writes the wrappers.
 
-    python3 native/packaging/make-icons.py <icons folder, e.g. build/icons> <out folder>
+    python3 native/packaging/make-icons.py <icons folder, e.g. native/packaging/icons> <out folder>
 """
 import struct
 import sys

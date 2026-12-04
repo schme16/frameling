@@ -205,7 +205,7 @@ fn constants() {
 #[test]
 fn real_fixture_round_trips() {
     use std::io::Read;
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures/pan-fill-gap.frameling");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/pan-fill-gap.frameling");
     let Ok(file) = std::fs::File::open(&path) else {
         eprintln!("fixture not found, skipping");
         return;

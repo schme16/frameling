@@ -158,7 +158,7 @@ pub struct HelpTopic {
     /// Where it sits in the help contents.
     pub section: String,
     pub keywords: Option<Vec<String>>,
-    /// The base name of a picture or video under public/help/.
+    /// The base name of a picture or video under native/help/.
     pub media: Option<String>,
     /// Place in its section's list, lower first (missing = 50, then by title).
     pub order: Option<f64>,

@@ -483,7 +483,7 @@ fn shape_track(layer: &Value) -> Option<Track> {
 }
 
 /// The effect kinds' names, as the Electron app words them (written by `test/native/timeline.gen.test.ts`).
-static EFFECTS: &str = include_str!("../../../../../goldens/timeline/effects.json");
+static EFFECTS: &str = include_str!("../../../../../data/timeline/effects.json");
 
 fn effects_table() -> &'static Value {
     static T: std::sync::OnceLock<Value> = std::sync::OnceLock::new();

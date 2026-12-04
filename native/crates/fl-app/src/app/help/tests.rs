@@ -142,9 +142,9 @@ fn media_files_are_named_as_todays_are() {
 
 #[test]
 fn every_topics_media_is_on_disk_in_both_modes() {
-    // Somewhere: the native pictures (`native/help`) first, today's (`public/help`) for a topic not yet re-shot.
+    // The repository's own pictures (`native/help`) are found from a build.
     let reg = registry();
-    assert!(!media::media_dirs().is_empty(), "native/help or public/help is found from the repository");
+    assert!(!media::media_dirs().is_empty(), "native/help is found from the repository");
     let mut missing = Vec::new();
     for t in reg.all_help() {
         if let Some(m) = &t.media {
@@ -172,28 +172,6 @@ fn native_pictures_come_first_and_todays_fill_in() {
     assert_eq!(media::find_in(&dirs, "only-old-dark.png"), Some(b.join("only-old-dark.png")));
     assert_eq!(media::find_in(&dirs, "nope.png"), None);
     std::fs::remove_dir_all(&tmp).ok();
-}
-
-#[test]
-fn how_many_topics_have_native_pictures() {
-    // Not a gate: says how far the re-shoot is. Every file in `native/help` must belong to a topic (no strays), the native-only topics too.
-    let reg = registry();
-    crate::app::extras::add(&reg);
-    let Some(dir) = media::media_dirs().into_iter().find(|d| d.ends_with("native/help")) else { return };
-    let mut wanted = std::collections::HashSet::new();
-    for t in reg.all_help() {
-        if let Some(m) = &t.media {
-            wanted.extend(media::media_files(m));
-        }
-    }
-    let mut strays = Vec::new();
-    for e in std::fs::read_dir(&dir).unwrap().flatten() {
-        let n = e.file_name().to_string_lossy().to_string();
-        if (n.ends_with(".png") || n.ends_with(".mp4")) && !wanted.contains(&n) {
-            strays.push(n);
-        }
-    }
-    assert!(strays.is_empty(), "files in native/help that no topic names: {strays:?}");
 }
 
 #[test]

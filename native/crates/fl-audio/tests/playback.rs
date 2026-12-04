@@ -15,7 +15,7 @@ fn repo() -> PathBuf {
 }
 
 fn wav() -> Vec<u8> {
-    std::fs::read(repo().join("test/lipsync/fixtures/moon-slt.wav")).unwrap()
+    std::fs::read(repo().join("native/fixtures/lipsync/moon-slt.wav")).unwrap()
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -30,7 +30,7 @@ fn have_ffmpeg() -> bool {
 
 fn convert(to: &str, extra: &[&str]) -> Vec<u8> {
     let out = scratch(&format!("moon.{to}"));
-    let src = repo().join("test/lipsync/fixtures/moon-slt.wav");
+    let src = repo().join("native/fixtures/lipsync/moon-slt.wav");
     let ok = Command::new("ffmpeg").args(["-y", "-loglevel", "error", "-i"]).arg(&src).args(extra).arg(&out).status().unwrap().success();
     assert!(ok, "ffmpeg could not make {to}");
     std::fs::read(out).unwrap()
@@ -184,7 +184,7 @@ fn the_mix_matches_what_the_video_export_mixes() {
     let clips = vec![json!({"id": "a", "start": 0, "duration": sound.duration()}), json!({"id": "b", "start": 12, "volume": 0.5, "duration": sound.duration()})];
     let mine = render_mix(&clips, 24.0, 0.0, 48.0, &|_| Some(sound.clone())).unwrap();
     // The export's own mix, by FFmpeg, from the same plan.
-    let src = repo().join("test/lipsync/fixtures/moon-slt.wav");
+    let src = repo().join("native/fixtures/lipsync/moon-slt.wav");
     let item = |index, when, gain| fl_export::video::MixPart { index, when, offset: 0.0, length: 2.0, gain, mono: true };
     let filter = format!("{}", fl_export::video::mix_filter(2, 0, &[item(0, 0.0, 1.0), item(1, 0.5, 0.5)], 2.0));
     let out = scratch("export-mix.raw");

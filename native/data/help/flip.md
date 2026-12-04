@@ -1,0 +1,1 @@
+Select something, then use **Flip horizontal** or **Flip vertical** (in the Select tool's options, or search for them in the command palette). The selection is mirrored around its own middle and stays where it is.

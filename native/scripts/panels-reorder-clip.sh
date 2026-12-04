@@ -21,7 +21,7 @@ D=$(free_display 250); Xvfb ":$D" -screen 0 ${W}x${H}x24 -nolisten tcp >/dev/nul
 export DISPLAY=:$D
 export FRAMELING_CONFIG_DIR=$work/cfg; mkdir -p "$FRAMELING_CONFIG_DIR"
 printf '{"theme":"%s","look":"cosy","showWelcome":false,"firstDrawn":true}\n' "$theme" > "$FRAMELING_CONFIG_DIR/shell.json"
-FRAMELING_WINDOW=${W}x${H} FRAMELING_AUDIO=null WGPU_BACKEND=${WGPU_BACKEND:-vulkan} "$BIN" "$root/test/fixtures/pan-fill-gap.frameling" >"$work/app.log" 2>&1 & pids+=($!)
+FRAMELING_WINDOW=${W}x${H} FRAMELING_AUDIO=null WGPU_BACKEND=${WGPU_BACKEND:-vulkan} "$BIN" "$root/native/fixtures/pan-fill-gap.frameling" >"$work/app.log" 2>&1 & pids+=($!)
 for _ in $(seq 1 120); do WIN=$(xdotool search --name 'Frameling$' 2>/dev/null | head -1 || true); [ -n "${WIN:-}" ] && break; sleep 0.25; done
 [ -n "${WIN:-}" ] || { echo "no window; see $work/app.log" >&2; tail -5 "$work/app.log" >&2; exit 1; }
 xdotool windowmove "$WIN" 0 0; xdotool windowsize "$WIN" $W $H; sleep 3

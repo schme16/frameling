@@ -30,7 +30,7 @@ fn mouth_doc() -> Value {
 }
 
 fn fixture() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../test/lipsync/fixtures/moon-slt.wav")
+    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/lipsync/moon-slt.wav")
 }
 
 fn setup() -> (Rc<RefCell<fl_doc::store::Store>>, Rc<crate::app::timeline::edit::Hub>, Rc<crate::app::sound::Sound>, Rc<LipSync>) {

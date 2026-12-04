@@ -1,11 +1,11 @@
 //! The pixel brushes that come with Frameling (`src/brushes/pixelStarters.ts`): a few plain pixel brushes, shapes, scatter and picture tips,
 //! sketching and inking brushes, smooth edges, and the vector brushes' look-alikes. They never change and can't be deleted. Written by
-//! `test/native/pixel.gen.test.ts` into `native/goldens/pixel/starters.json`, so this list and today's can never drift apart.
+//! `test/native/pixel.gen.test.ts` into `native/data/starters/pixel.json`, so this list and today's can never drift apart.
 
 use serde_json::Value;
 use std::sync::OnceLock;
 
-static DATA: &str = include_str!("../../../../../../goldens/pixel/starters.json");
+static DATA: &str = include_str!("../../../../../../data/starters/pixel.json");
 
 /// What a starter holds: a dab brush (the pixel brush's own engine), a soft paint tool, or a dry medium (chalk, charcoal, pencil).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

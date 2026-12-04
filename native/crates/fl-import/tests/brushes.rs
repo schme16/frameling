@@ -1,6 +1,6 @@
 //! The brush file readers (GIMP, Photoshop, Krita, Procreate) held to today's TypeScript (`native/goldens/brushes`): the same brushes as
 //! saved JSON, the same notes about what came across and what did not, and the same messages for a file that cannot be read. The
-//! sample files are the repo's own (`test/fixtures/brushes`) and a set built by the generator (`test/native/brushImport.gen.test.ts`);
+//! sample files are the repo's own (`native/fixtures/brushes`) and a set recorded from the TypeScript importer;
 //! the user's own Procreate brushes are checked too when their folder is on this machine (results only, nothing of theirs is kept).
 
 mod common;
@@ -80,7 +80,7 @@ fn outcome(bytes: &[u8], name: &str) -> Value {
 }
 
 fn fixtures_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../test/fixtures/brushes")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/brushes")
 }
 
 #[test]
