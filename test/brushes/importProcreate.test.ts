@@ -9,7 +9,7 @@ import { readBrushFile, sniff } from '../../src/brushes/import';
 import { applyLoadRules, isBlankBuiltIn } from '../../src/brushes/import/loadRules';
 import { blendNumber, Budget, brushFromArchive, PIXELS_PER_SIZE, rowPeriod, stampCount, WIDE_FACTOR } from '../../src/brushes/import/procreate';
 import { bufferSurface, DabStroke } from '../../src/dab/stroke';
-import { encodePng } from '../../src/io/png';
+import { decodePng, encodePng } from '../../src/io/png';
 
 const fx = (n: string): Uint8Array => new Uint8Array(readFileSync(new URL(`../fixtures/brushes/procreate/${n}`, import.meta.url)));
 const text = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -374,14 +374,82 @@ describe('the real Procreate brushes', () => {
     expect(d.follow).toBe(true);
     // The stitch is a long thin shape: about half the picture wide and a seventh of that tall.
     expect(d.picture!.w).toBeGreaterThan(d.picture!.h * 2);
-    // Measured off Procreate's picture, down the middle column of ten because most columns cut a turned stitch on the
-    // slant. A stitch read off the picture by hand is 34 pixels long.
-    expect(d.size).toBe(39);
+    // Measured off Procreate's picture, down the quarter-way column because most columns cut a turned stitch on the
+    // slant (the middle one gave 39, a seventh too long against the picture). A stitch read off the picture by hand is 34 long.
+    expect(d.size).toBe(34);
     // 0.551 of the whole picture is nearly one stitch length (0.54 of the picture), so the stitches sit end to end with a gap.
     expect(d.spacing).toBeGreaterThan(0.9);
     expect(d.spacing).toBeLessThan(1.1);
     expect(d.scatter).toBe(0);
     expect(b.dropped).toEqual([]);
+  });
+
+  // How big Procreate's own picture of the stroke shows each dab (the picture inside the file, 440 wide, drawn at one pixel to one),
+  // against the same dab drawn at the size the import chose: separate marks cut out at half the strongest paint, no ground to guess.
+  const marksOf = (alpha: Float32Array, W: number, H: number, cut = 0.5): { w: number; h: number; area: number; edge: boolean }[] => {
+    const top = alpha.reduce((a, v) => Math.max(a, v), 0);
+    const on = (i: number) => alpha[i] >= top * cut;
+    const seen = new Uint8Array(W * H);
+    const out: { w: number; h: number; area: number; edge: boolean }[] = [];
+    for (let i0 = 0; i0 < W * H; i0++) {
+      if (seen[i0] || !on(i0)) continue;
+      const q = [i0];
+      seen[i0] = 1;
+      let x0 = W, x1 = 0, y0 = H, y1 = 0, area = 0;
+      while (q.length) {
+        const i = q.pop()!;
+        const x = i % W, y = (i - x) / W;
+        area++;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const j = ny * W + nx;
+          if (!seen[j] && on(j)) { seen[j] = 1; q.push(j); }
+        }
+      }
+      if (area >= 100) out.push({ w: x1 - x0 + 1, h: y1 - y0 + 1, area, edge: x0 === 0 || y0 === 0 || x1 === W - 1 || y1 === H - 1 });
+    }
+    return out.filter((m) => !m.edge);
+  };
+  const thumbMarks = (n: string, cut = 0.5) => {
+    const t = decodePng(unzipSync(fx(n))['QuickLook/Thumbnail.png']);
+    return marksOf(Float32Array.from({ length: t.width * t.height }, (_, i) => t.pixels[i * 4 + 3] / 255), t.width, t.height, cut);
+  };
+  const drawnMarks = (d: ReturnType<typeof read>['dab'], pts: number[][], cut = 0.5) => {
+    const W = 440, H = 276;
+    const px = new Uint8ClampedArray(W * H * 4);
+    const s = new DabStroke(bufferSurface(px, W, H), { brush: d, color: [0, 0, 0, 255], edge: 'smooth', seed: 1 });
+    for (const [x, y] of pts) s.moveTo({ x, y }, d.size, 1, { pressure: 1, speed: 0.4 });
+    s.finish();
+    return marksOf(Float32Array.from({ length: W * H }, (_, i) => px[i * 4 + 3] / 255), W, H, cut);
+  };
+  const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+
+  it('Sequins drawn: one sequin as wide as Procreate\'s own picture shows it', () => {
+    const procreate = median(thumbMarks('Sequins.brush', 0.15).filter((m) => m.area > 1000).map((m) => m.w));
+    expect(procreate).toBeGreaterThan(50);
+    const ours = drawnMarks(read('Sequins.brush').dab, [[220, 138]], 0.15);
+    expect(ours).toHaveLength(1);
+    expect(ours[0].w / procreate).toBeGreaterThan(0.93);
+    expect(ours[0].w / procreate).toBeLessThan(1.07);
+  });
+
+  it('Plain Stitch drawn: one stitch as long and as thick as Procreate\'s own picture shows it', () => {
+    // The stitches that lie nearly level in Procreate's picture: their width is their length.
+    const level = thumbMarks('Plain_Stitch.brush').filter((m) => m.h <= 12);
+    expect(level.length).toBeGreaterThanOrEqual(4);
+    const length = median(level.map((m) => m.w));
+    const thick = median(level.map((m) => m.h));
+    const line: number[][] = [];
+    for (let x = 20; x <= 420; x += 2) line.push([x, 138]);
+    const ours = drawnMarks(read('Plain_Stitch.brush').dab, line).filter((m) => m.w > 15);
+    expect(ours.length).toBeGreaterThan(5);
+    expect(median(ours.map((m) => m.w)) / length).toBeGreaterThan(0.92);
+    expect(median(ours.map((m) => m.w)) / length).toBeLessThan(1.08);
+    // The thickness is a few pixels either way (the stitches in Procreate's picture lie a little slanted), so only a loose check.
+    expect(median(ours.map((m) => m.h)) / thick).toBeGreaterThan(0.6);
+    expect(median(ours.map((m) => m.h)) / thick).toBeLessThan(1.4);
   });
 
   it('Plain Stitch drawn: separate stitches, not a solid line', () => {
