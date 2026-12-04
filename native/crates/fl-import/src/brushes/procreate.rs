@@ -10,7 +10,7 @@
 
 use super::bplist::{Dict, PlistValue, parse_plist, unarchive};
 use super::krita::decode_tip_png;
-use super::stand_in::{StandInTip, canvas_paper, charcoal_paper, fibre_paper, pastel_paper, splatter_paper, stand_in_tip};
+use super::stand_in::{StandInTip, canvas_paper, charcoal_paper, clay_paper, dry_acrylic_paper, fibre_paper, pastel_paper, splatter_paper, stand_in_tip};
 use super::tip::{Tip, tip_from};
 use super::types::{BrushProblem, Format, ImportResult, ImportedBrush, R, plural, problem};
 use super::zip::{Zip, ZipItem, open_zip};
@@ -153,10 +153,12 @@ struct StandIn {
     what: &'static str,
     /// See `Grain.fine` in fl-dab: each pixel averages a 2 by 2 patch of a paper twice as fine.
     fine: bool,
-    /// The paper rides along with each dab instead of staying put under the page (see the Dry Acrylic Wash entry).
+    /// The paper rides along with each dab instead of staying put under the page.
     roll: bool,
     /// The paper is laid through each dab the way a grain picture in the file is (its own scale, zoom, movement and turn).
     place: bool,
+    /// The paper is a level the paint has to rise above (Procreate's Height blend), so it cuts hard where the paint is faint and leaves a solid stroke solid.
+    height: bool,
 }
 
 fn stand_ins() -> &'static Vec<StandIn> {
@@ -164,18 +166,18 @@ fn stand_ins() -> &'static Vec<StandIn> {
     S.get_or_init(|| {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
-            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true, roll: false, place: false },
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true, roll: false, place: false, height: false },
             // Grunge is the paper under Dry Brush Flat Paint Messy: ragged all round at the edge, solid in the middle (the charcoal recipe does that).
-            StandIn { words: re("grunge"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a rough gritty paper", fine: true, roll: false, place: false },
-            StandIn { words: re("artery-?clay"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: None, hold: None, grit: true, share: 1.0, what: "a rough clay paper", fine: false, roll: true, place: true },
-            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false, roll: false, place: false },
-            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false, roll: false, place: false },
-            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false, roll: false, place: false },
-            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false, roll: false, place: false },
-            // Dry Acrylic Wash is the paper under Messy Flat Oil, solid black with a few bare streaks in Procreate's picture: it holds back only a quarter of the paint.
-            StandIn { words: re("dry-?acrylic"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 0.25, what: "a dry paper that barely holds the paint back", fine: false, roll: true, place: false },
-            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false, roll: false, place: false },
-            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false, roll: false, place: false },
+            StandIn { words: re("grunge"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a rough gritty paper", fine: true, roll: false, place: false, height: false },
+            StandIn { words: re("artery-?clay"), paper: "fine", crisp: false, fibre: false, make: Some(clay_paper), scale: None, hold: None, grit: true, share: 0.12, what: "a rough clay paper", fine: false, roll: true, place: true, height: true },
+            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false, roll: false, place: false, height: false },
+            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false, roll: false, place: false, height: false },
+            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false, roll: false, place: false, height: false },
+            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false, roll: false, place: false, height: false },
+            // Dry Acrylic Wash is the paper under Messy Flat Oil: solid black in Procreate's picture with a few dotted lines and torn ends. A level the paint rises above, so it tears the faint ends and leaves the full stroke solid (a quarter of the depth, since the Height blend multiplies it by twelve).
+            StandIn { words: re("dry-?acrylic"), paper: "laid", crisp: false, fibre: true, make: Some(dry_acrylic_paper), scale: None, hold: None, grit: false, share: 0.25, what: "a dry paper that barely holds the paint back", fine: false, roll: false, place: false, height: true },
+            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false, roll: false, place: false, height: false },
+            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false, roll: false, place: false, height: false },
         ]
     })
 }
@@ -1377,6 +1379,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
             if (stand.make.is_some() || stand.fibre) && blend > 1.0 && blend < 27.0 {
                 g.insert("rise".into(), json!(blend.round() as i64));
             }
+            if stand.height {
+                g.insert("rise".into(), json!("height"));
+            }
             g.insert("moving".into(), json!(stand.roll || s.num("textureMovement", 1.0) < 0.5));
             if stand.place && s.num("textureApplication", 0.0) == 0.0 {
                 g.insert(
@@ -1391,7 +1396,9 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                     }),
                 );
             }
-            if !stand.grit {
+            if stand.height {
+                // A level the paint rises above: not thinned, not held.
+            } else if !stand.grit {
                 g.insert("thin".into(), json!(true));
             } else {
                 g.insert("hold".into(), json!(stand.hold.unwrap_or(GRIT_HOLD)));
@@ -1859,6 +1866,19 @@ pub fn read_brushset_file(bytes: &[u8], file_name: &str) -> R<ImportResult> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn dry_acrylic_wash_and_artery_clay_are_levels_the_paint_rises_above() {
+        for (name, paper) in [("Brush-Dry-Acrylic-Wash.png", "dry"), ("Brush-Artery-Clay.png", "clay")] {
+            let g = stand_ins().iter().find(|g| g.words.is_match(name)).unwrap_or_else(|| panic!("{name}"));
+            assert!(g.height, "{paper}");
+            assert!(g.make.is_some(), "{paper}");
+            // A twelfth-scale depth: the Height blend multiplies the depth by twelve, so a share near 1 would be solid everywhere.
+            assert!(g.share <= 0.3, "{paper}");
+        }
+        // Every other paper keeps the thinning or cutting it had.
+        assert!(stand_ins().iter().filter(|g| g.height).count() == 2);
+    }
 
     #[test]
     fn size_from_the_numbers() {

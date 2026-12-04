@@ -1,0 +1,6 @@
+# mean ink difference against Procreate, before -> after, on the 137 lab brushes drawn along Procreate's exact preview stroke with the native importer and engine (negative is closer). Only brushes that changed by more than 0.003 are listed; the rest are unchanged.
+-0.007  Gouache - Dry Brush Flat                       0.235 -> 0.228  (A vs B 0.013)
+-0.003  Messy Flat Oil                                 0.165 -> 0.162  (A vs B 0.109)
++0.012  Scratchy Liner Pen                             0.128 -> 0.140  (A vs B 0.033)
++0.019  Dirty Old Sponge                               0.203 -> 0.222  (A vs B 0.110)
+changed 4 of 137

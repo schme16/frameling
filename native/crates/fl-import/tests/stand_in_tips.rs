@@ -59,3 +59,30 @@ fn oval_is_only_drawn_under_a_soft_paper_and_the_plain_presets_not_at_all() {
         assert!(stand_in_tip(name, false).is_none(), "{name}");
     }
 }
+
+#[test]
+fn the_flat_brush_has_weak_bristles_besides_the_bare_ones() {
+    let t = stand_in_tip("Brush-Preset-Flat-Brush2.jpg", false).unwrap();
+    // The strongest paint on each row of hairs (4 rows a hair).
+    let peaks: Vec<f64> = (0..t.h / 4).map(|hair| (0..t.w).flat_map(|x| (0..4).map(move |k| (x, hair * 4 + k))).map(|(x, y)| (t.paint)(x, y) / 255.0).fold(0.0, f64::max)).collect();
+    let top = peaks.iter().cloned().fold(0.0, f64::max);
+    let bare = peaks.iter().filter(|p| **p == 0.0).count();
+    let weak = peaks.iter().filter(|p| **p > 0.0 && **p < 0.55 * top).count();
+    // Not every bristle at one strength: a few at half, and only a few bare rows (Procreate's picture has two thin dotted lines).
+    assert!(weak >= 1, "weak {weak}");
+    assert!(bare <= peaks.len() / 10, "bare {bare} of {}", peaks.len());
+}
+
+#[test]
+fn the_dry_papers_are_drawn_the_same_each_time_and_let_most_paint_through() {
+    use fl_import::brushes::stand_in::paper_bytes;
+    for which in ["dry_acrylic", "clay"] {
+        let a = paper_bytes(which);
+        assert_eq!(a, paper_bytes(which), "{which}");
+        assert_eq!(a.len(), 256 * 256);
+        // The paint rises above the paper where its level is lower than the paint: most of the sheet is low, a tail is high.
+        let low = a.iter().filter(|v| **v < 128).count() as f64 / a.len() as f64;
+        assert!(low > 0.4 && low < 0.95, "{which} low share {low}");
+        assert!(a.iter().any(|v| *v > 230) && a.iter().any(|v| *v < 25), "{which}");
+    }
+}
