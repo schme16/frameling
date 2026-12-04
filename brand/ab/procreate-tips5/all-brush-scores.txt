@@ -1,0 +1,10 @@
+# mean ink difference against Procreate, before -> after, on the 137 lab brushes drawn along Procreate exact preview stroke (negative is closer). Only brushes that changed by more than 0.003 are listed; the rest are unchanged.
+-0.120 Dirty Old Sponge                         0.303 -> 0.183 (A vs B 0.257)
+-0.054 Round Oil Dry Brush                      0.212 -> 0.158 (A vs B 0.076)
+-0.041 Simple Oil Blender                       0.386 -> 0.345 (A vs B 0.065)
+-0.037 Round Oil                                0.183 -> 0.145 (A vs B 0.069)
+-0.018 Soft Round Blender                       0.574 -> 0.556 (A vs B 0.032)
+-0.007 Messy Flat Oil                           0.172 -> 0.165 (A vs B 0.101)
+-0.000 Scratchy Liner Pen                       0.127 -> 0.127 (A vs B 0.017)
++0.026 Flat Oil                                 0.368 -> 0.394 (A vs B 0.064)
+changed 8 of 137

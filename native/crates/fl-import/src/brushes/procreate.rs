@@ -53,6 +53,9 @@ fn preview_scale(width: usize) -> f64 {
 }
 /// How long a taper of 1 is, in pixels of that picture: half its width.
 const TAPER_PIXELS: f64 = 530.0;
+/// A classic taper that only fades is read at least this long (pixels of Procreate's picture) at the start and at the end (see `FADE_TAPER_MIN_START` in src/brushes/import/procreate.ts).
+const FADE_TAPER_MIN_START: f64 = 220.0;
+const FADE_TAPER_MIN_END: f64 = 260.0;
 /// A taper's fade counts only for a taper whose size is under this.
 const TAPER_FADE_MAX: f64 = 0.95;
 /// The power Procreate raises a taper's opacity loss to (`pow(taperOpacity * (1 - amount ^ shape), 2.5)`).
@@ -152,6 +155,8 @@ struct StandIn {
     fine: bool,
     /// The paper rides along with each dab instead of staying put under the page (see the Dry Acrylic Wash entry).
     roll: bool,
+    /// The paper is laid through each dab the way a grain picture in the file is (its own scale, zoom, movement and turn).
+    place: bool,
 }
 
 fn stand_ins() -> &'static Vec<StandIn> {
@@ -159,17 +164,18 @@ fn stand_ins() -> &'static Vec<StandIn> {
     S.get_or_init(|| {
         let re = |w: &str| Regex::new(&format!("(?i){w}")).unwrap();
         vec![
-            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true, roll: false },
+            StandIn { words: re("charcoal|corse|coarse"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a gritty paper drawn to look like charcoal paper", fine: true, roll: false, place: false },
             // Grunge is the paper under Dry Brush Flat Paint Messy: ragged all round at the edge, solid in the middle (the charcoal recipe does that).
-            StandIn { words: re("grunge"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a rough gritty paper", fine: true, roll: false },
-            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false, roll: false },
-            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false, roll: false },
-            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false, roll: false },
-            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false, roll: false },
+            StandIn { words: re("grunge"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: Some(0.25), hold: Some(0.15), grit: true, share: 0.7, what: "a rough gritty paper", fine: true, roll: false, place: false },
+            StandIn { words: re("artery-?clay"), paper: "fine", crisp: false, fibre: false, make: Some(charcoal_paper), scale: None, hold: None, grit: true, share: 1.0, what: "a rough clay paper", fine: false, roll: true, place: true },
+            StandIn { words: re("splatter"), paper: "fine", crisp: true, fibre: false, make: Some(splatter_paper), scale: None, hold: Some(0.05), grit: true, share: 0.98, what: "a speckled paper", fine: false, roll: false, place: false },
+            StandIn { words: re("pastel"), paper: "laid", crisp: false, fibre: true, make: Some(pastel_paper), scale: None, hold: None, grit: false, share: 1.0, what: "a fine toothed paper drawn to look like pastel paper", fine: false, roll: false, place: false },
+            StandIn { words: re("canvas|linen|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: Some(canvas_paper), scale: Some(1.25), hold: None, grit: false, share: 0.7, what: "a canvas weave", fine: false, roll: false, place: false },
+            StandIn { words: re("charcoal|coarse|corse|rough|grit|chalk|sand|noise|grain|graphite|pencil|concrete|stone|gravel|splatter"), paper: "fine", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: true, share: 0.75, what: "a gritty paper", fine: false, roll: false, place: false },
             // Dry Acrylic Wash is the paper under Messy Flat Oil, solid black with a few bare streaks in Procreate's picture: it holds back only a quarter of the paint.
-            StandIn { words: re("dry-?acrylic"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 0.25, what: "a dry paper that barely holds the paint back", fine: false, roll: true },
-            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false, roll: false },
-            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false, roll: false },
+            StandIn { words: re("dry-?acrylic"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 0.25, what: "a dry paper that barely holds the paint back", fine: false, roll: true, place: false },
+            StandIn { words: re("pastel|watercolou?r|cotton|paper|fibre|fiber|felt|wash"), paper: "laid", crisp: false, fibre: true, make: None, scale: None, hold: None, grit: false, share: 1.0, what: "a soft fibrous paper", fine: false, roll: false, place: false },
+            StandIn { words: re("canvas|linen|laid|weave|cloth"), paper: "laid", crisp: false, fibre: false, make: None, scale: None, hold: None, grit: false, share: 0.7, what: "a paper with a weave", fine: false, roll: false, place: false },
         ]
     })
 }
@@ -1112,9 +1118,10 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
     let t_pressure = if s.num("taperVersion", 0.0) < 1.0 { clamp(s.num("taperPressure", 0.0), 0.0, 1.0) } else { 0.0 };
     let t_fade = if t_size < TAPER_FADE_MAX { libm::pow(t_opacity, TAPER_FADE_POWER) * opacity_range } else { 0.0 };
     if (t_start > 0.01 || t_end > 0.01) && (t_size > 0.01 || t_fade > 0.01 || t_pressure > 0.02) {
+        let fade_only = t_size <= 0.01 && t_fade > 0.01 && s.num("taperVersion", 0.0) < 1.0;
         let mut taper = json!({
-            "start": if t_start > 0.01 { (t_start * TAPER_PIXELS) / size } else { 0.0 },
-            "end": if t_end > 0.01 { (t_end * TAPER_PIXELS) / size } else { 0.0 },
+            "start": if t_start > 0.01 { (t_start * TAPER_PIXELS).max(if fade_only { FADE_TAPER_MIN_START } else { 0.0 }) / size } else { 0.0 },
+            "end": if t_end > 0.01 { (t_end * TAPER_PIXELS).max(if fade_only { FADE_TAPER_MIN_END } else { 0.0 }) / size } else { 0.0 },
             "size": t_size,
             "opacity": t_fade,
         });
@@ -1371,6 +1378,19 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
                 g.insert("rise".into(), json!(blend.round() as i64));
             }
             g.insert("moving".into(), json!(stand.roll || s.num("textureMovement", 1.0) < 0.5));
+            if stand.place && s.num("textureApplication", 0.0) == 0.0 {
+                g.insert(
+                    "place".into(),
+                    json!({
+                        "scale": clamp(s.num("textureScale", 1.0), 0.03125, 16.0),
+                        "zoom": clamp(s.num("textureZoom", 0.0), 0.0, 1.0),
+                        "drift": clamp(s.num("textureMovement", 1.0), 0.0, 1.0),
+                        "crisp": !s.bool("textureFilter"),
+                        "jitter": s.bool("textureOffsetJitter"),
+                        "turn": clamp(s.num("textureRotation", 0.0), -1.0, 1.0),
+                    }),
+                );
+            }
             if !stand.grit {
                 g.insert("thin".into(), json!(true));
             } else {
@@ -1431,6 +1451,20 @@ pub fn brush_from_archive(archive: &[u8], pics: &Pictures, fallback_name: &str, 
         }
         if empty {
             raw.remove("taper");
+        }
+    } else if let Some(amount) = routes.iter().find(|r| r.from == "pressure" && r.to == "size").map(|r| r.amount) {
+        // A taper that only fades lets the pressure down by only as much as the pressure moves the size (see the same step in procreate.ts).
+        if let Some(t) = raw.get_mut("taper").and_then(Value::as_object_mut) {
+            if t.get("size").and_then(Value::as_f64).unwrap_or(1.0) <= 0.01 {
+                if let Some(p) = t.get("pressure").and_then(Value::as_f64) {
+                    let scaled = p * amount;
+                    if scaled < 0.02 {
+                        t.remove("pressure");
+                    } else {
+                        t.insert("pressure".into(), json!(scaled));
+                    }
+                }
+            }
         }
     }
     raw.insert("dynamics".into(), Value::Array(routes.iter().map(Route::json).collect()));
