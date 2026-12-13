@@ -7,8 +7,8 @@ use crate::app::dock::panel::PanelCx;
 use egui::{vec2, Color32, Sense, Stroke, Ui};
 use fl_doc::marks::{MARK_COLORS, MAX_W, MIN_W};
 
-const SHAPES: [(&str, &str); 5] = [("arrow", "Arrow"), ("circle", "Circle"), ("scribble", "Sketch"), ("text", "Words"), ("erase", "Rub out")];
-const PINS: [(&str, &str); 3] = [("frame", "This frame"), ("page", "The page"), ("layer", "This layer")];
+pub(super) const SHAPES: [(&str, &str); 5] = [("arrow", "Arrow"), ("circle", "Circle"), ("scribble", "Sketch"), ("text", "Words"), ("erase", "Rub out")];
+pub(super) const PINS: [(&str, &str); 3] = [("frame", "This frame"), ("page", "The page"), ("layer", "This layer")];
 
 /// The colour swatches (`MarkColours`).
 fn swatches(ui: &mut Ui, s: Skin, pen: &crate::app::marks::Shared) {

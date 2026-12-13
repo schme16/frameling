@@ -1,11 +1,17 @@
-This panel changes to match whichever tool you've picked. Brush opens on its size, with the rest under **More brush options**. Shapes have fill and outline. The eraser has its reach.
+Every tool keeps its settings in the bar along the top of the canvas, right under the menus. It starts with the tool's name, then the options in the order you reach for them. Brush opens on its picker and size. Shapes have their outline. The eraser has its reach.
+
+If the window is narrow, the options at the end of the bar move into the **More** button at the far right, so nothing is cut off. Click it to see the whole list for the tool.
 
 ## Sliders
 
 Click a slider's number to type an exact value (Enter keeps it, Escape cancels). Hold **Shift** while dragging for big steps, or **Alt** or **Ctrl** for fine control. The arrow keys work the same way.
 
-## More brush options
+## The Tool options panel
 
-The brush shows **Size** and the colour first, so you can start drawing. Press **More brush options** for smoothing, pressure, pointy ends, the stabilizer, [mirror drawing](help:mirror-drawing) and **Merge shapes together**. It stays open or shut the way you left it. You can also flip it from the command palette.
+The same settings also live in the **Tool options** panel, a bigger view you can keep open on the side. Change one in the bar and it changes in the panel too, and the other way round.
+
+## More
+
+For the brush, **More** holds smoothing, pressure, pointy ends, the stabilizer, [mirror drawing](help:mirror-drawing) and **Merge shapes together**. You can also flip them from the command palette.
 
 Your settings are remembered, so the brush is just as you left it next time.

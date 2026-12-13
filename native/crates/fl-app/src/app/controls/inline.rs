@@ -74,3 +74,43 @@ pub fn choice(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, 
     }
     picked
 }
+
+/// A button on the bar's line: its words, as wide as they need. Says true when it was clicked. Greyed and quiet when `enabled` is false.
+pub fn button(ui: &mut Ui, s: Skin, id: impl std::hash::Hash + std::fmt::Debug, label: &str, enabled: bool, tip: &str) -> bool {
+    let w = layout(ui.painter(), label, font(s.look, 600, s.look.metrics().fs), s.pal.text).size().x + 22.0;
+    let (r, _) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::hover());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::left_to_right(egui::Align::Center)));
+    let resp = super::button(&mut child, s, id, label, false, enabled);
+    if !tip.is_empty() {
+        resp.clone().tip(tip);
+    }
+    enabled && resp.clicked()
+}
+
+/// How wide the More button is: its word, a small chevron and a little room.
+pub fn more_width(ui: &Ui, s: Skin) -> f32 {
+    layout(ui.painter(), "More", font(s.look, 600, s.look.metrics().fs), s.pal.text).size().x + 22.0 + 16.0
+}
+
+/// The More button at the bar's end: its word and a chevron, lit while its dropdown is open. The caller anchors the dropdown to what it
+/// returns.
+pub fn more_button(ui: &mut Ui, s: Skin, open: bool) -> egui::Response {
+    let w = more_width(ui, s);
+    let (r, _) = ui.allocate_exact_size(vec2(w, 30.0), Sense::hover());
+    let resp = ui.interact(r, Id::unique("bar-more"), Sense::click());
+    crate::app::shell::pointer::hand(&resp);
+    let rad = egui::CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+    let p = ui.painter();
+    let bg = if open { s.pal.chosen_bg } else if resp.hovered() { s.pal.hover_bg } else { s.pal.raised };
+    p.rect_filled(r, rad, bg);
+    p.rect_stroke(r, rad, egui::Stroke::new(1.0, if open { s.pal.chosen_bg } else { s.pal.line }), egui::StrokeKind::Inside);
+    let ink = if open { s.pal.chosen_fg } else { s.pal.text };
+    let g = layout(p, "More", font(s.look, 600, s.look.metrics().fs), ink);
+    let gx = r.left() + 11.0;
+    p.galley(pos2(gx, r.center().y - g.size().y / 2.0), g.clone(), Color32::PLACEHOLDER);
+    let c = pos2(gx + g.size().x + 10.0, r.center().y);
+    let stroke = egui::Stroke::new(1.6, ink);
+    p.line_segment([pos2(c.x - 3.5, c.y - 2.0), pos2(c.x, c.y + 2.0)], stroke);
+    p.line_segment([pos2(c.x, c.y + 2.0), pos2(c.x + 3.5, c.y - 2.0)], stroke);
+    resp.tip("More options for this tool")
+}

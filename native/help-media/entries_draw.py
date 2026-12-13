@@ -14,7 +14,7 @@ ENTRIES = [
     C("brush-tips", stroke_clip(), run=["tools.brush", "brush.tip.chalk"], doc="blank-vector", crop="full", choices=QUIET),
     C("brush-own", stroke_clip(), run=["tools.brush", "brush.makeAlong"], doc="blank-vector", crop="full"),
     C("brush-picker", [("wait", 3.0)], run=["tools.brush", "brush.picker"], doc="blank-vector", crop="full", choices=QUIET),
-    P("tool-bar", doc="blank-vector", run=["tools.brush"], size=(1400, 900), crop=[162, 44, 881, 150], choices=QUIET),
+    P("tool-bar", doc="blank-vector", run=["tools.brush"], size=(1700, 900), crop=[162, 44, 1181, 150], choices=QUIET),
     P("text", doc="blank-vector", run=["tools.text", "view.panel.text"], crop="right"),
     P("text-on-path", doc="blank-vector", run=["tools.text", "text.onPath"], crop="right"),
     C("text-animators", [("wait", 3.0)], run=["tools.text", "text.animate.fade"], doc="title-card", crop="right"),

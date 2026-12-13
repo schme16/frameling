@@ -1,4 +1,4 @@
-Each vector layer has a **Merge shapes together** switch in the tool options (under **More brush options** for the brush), and **J** flips it.
+Each vector layer has a **Merge shapes together** switch in the tool bar (under **More** for the brush), and **J** flips it.
 
 **Off** (object drawing) is how layers start. Every line and shape stays on its own. You can click it later, move it, and everything under it is still there.
 

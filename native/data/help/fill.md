@@ -28,7 +28,7 @@ On a pixel layer the paint bucket fills the joined-up pixels of the colour you c
 - **Fill on top**: put the colour above your lines instead of behind them. Most of the time you want it off.
 - **Use lines from all layers**: the bucket sees lines on every visible layer, not just the one you are on. Keep your line art on one layer, pick a colour layer underneath, and fill there. Your lines stay clean and the colour is easy to change later. It works on pixel layers too. Paint on a layer above yours counts as a line too. Paint below doesn't, and neither does a patch over the spot you click.
 - **Colour match** (pixel layers): how alike a colour has to be to get filled as well. **Exact colour** fills only the very same colour; raise it for art whose colours drift a little. See [Filling pixel art under your lines](help:fill-pixel).
-- **Only touching** (pixel layers): off, every pixel of that colour fills, joined up or not (**Fill all of this colour** in Tool options).
+- **Only touching** (pixel layers): off, every pixel of that colour fills, joined up or not (the **Only touching** switch in the tool bar).
 
 ## Tips
 

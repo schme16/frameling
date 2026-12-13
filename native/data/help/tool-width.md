@@ -5,7 +5,7 @@ A line that's the same width all the way looks like a line. One that's fat where
 - **Drag a point's edge:** fatter or thinner at that spot, and the line eases smoothly between points.
 - **Shift+drag a point:** slide it along the line.
 - **Alt+click a point**, or press **Delete** on the chosen one: take it away.
-- **Make even** in the tool options: back to the same width all the way.
+- **Make even** in the tool bar: back to the same width all the way.
 
 **Start from a shape.** Under **Dashes, arrows and width** are ready-made ones: **Fat in the middle**, **Thin in the middle**, **Tapers to a point** and more. They're the same points the Width tool moves, so pick one, then fine tune it by hand.
 
