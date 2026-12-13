@@ -179,8 +179,52 @@ impl Draw {
         };
         let placed = fl_doc_trim(filled, gw, gh);
         self.commit_block(cx, "Fill", placed, false, None);
+        if mode == FillMode::Contiguous && px >= 0 && py >= 0 && (px as usize) < gw && (py as usize) < gh {
+            let i = (py as usize * gw + px as usize) * 4;
+            if self.fill_streak.note([base[i], base[i + 1], base[i + 2], base[i + 3]], color) && tip_once(ALL_OF_COLOUR_TIP_ID) {
+                self.says.push(ALL_OF_COLOUR_TIP.into());
+                self.offers.push(("Turn it off".into(), "fill.onlyTouching".into()));
+            }
+        }
         self.pop = Some(crate::app::draw::Pop { x: px as f64 * ps + ps / 2.0, y: py as f64 * ps + ps / 2.0, color: colour, at: std::time::Instant::now() });
     }
+}
+
+/// Fills in a row on the same colour with the same Paint before the tip about Only touching comes.
+pub const STREAK_FOR_TIP: u32 = 3;
+pub const ALL_OF_COLOUR_TIP_ID: &str = "bucket.allOfColour";
+pub const ALL_OF_COLOUR_TIP: &str = "Filling every patch of that colour one by one? Turn off Only touching on the bar and one click fills them all.";
+
+/// The pixel bucket's run of fills: the colour clicked on, the colour poured, and how many in a row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Streak {
+    last: Option<([u8; 4], [u8; 4])>,
+    count: u32,
+}
+
+impl Streak {
+    /// Counts a fill of `target` with `paint`, and says whether this is the one that should bring the tip (exactly the third in a row).
+    pub fn note(&mut self, target: [u8; 4], paint: [u8; 4]) -> bool {
+        if self.last == Some((target, paint)) {
+            self.count += 1;
+        } else {
+            self.last = Some((target, paint));
+            self.count = 1;
+        }
+        self.count == STREAK_FOR_TIP
+    }
+}
+
+/// True the first time a tip is asked for on this computer, false ever after (kept in `tips.json` beside the settings). With no
+/// settings folder the tip stays quiet rather than coming every time.
+pub fn tip_once(id: &str) -> bool {
+    let Some(path) = crate::app::shell::prefs::config_dir().map(|d| d.join("tips.json")) else { return false };
+    let mut seen: Vec<String> = std::fs::read_to_string(&path).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    if seen.iter().any(|s| s == id) {
+        return false;
+    }
+    seen.push(id.to_string());
+    std::fs::write(&path, serde_json::to_string(&seen).unwrap_or_default()).is_ok()
 }
 
 /// What the scope keys reach with the bucket on "Fill all of this colour": Shift every frame, Ctrl (Cmd) every layer, both together all of both.
@@ -361,5 +405,28 @@ mod soften_tests {
         filled[4..8].copy_from_slice(&[0, 0, 255, 255]);
         let soft = soften_edge(&base, &filled, gw, gh);
         assert_eq!(&soft[4..8], &[0, 0, 255, 128]);
+    }
+}
+
+#[cfg(test)]
+mod streak_tests {
+    use super::*;
+
+    #[test]
+    fn the_tip_comes_on_the_third_fill_of_the_same_colour_in_a_row_and_only_then() {
+        let (red, blue, green) = ([255, 0, 0, 255], [0, 0, 255, 255], [0, 255, 0, 255]);
+        let mut s = Streak::default();
+        assert!(!s.note(red, blue));
+        assert!(!s.note(red, blue));
+        assert!(s.note(red, blue));
+        assert!(!s.note(red, blue));
+        // A different colour clicked, or a different Paint, starts again.
+        let mut s = Streak::default();
+        assert!(!s.note(red, blue));
+        assert!(!s.note(green, blue));
+        assert!(!s.note(red, blue));
+        assert!(!s.note(red, green));
+        assert!(!s.note(red, green));
+        assert!(s.note(red, green));
     }
 }

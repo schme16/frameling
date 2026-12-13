@@ -277,9 +277,9 @@ pub fn add(reg: &Registry) {
         &["theme", "colours", "colors", "customise", "customize", "palette", "design", "create", "new theme", "edit theme"],
         &[],
     ));
-    reg.register_command(command("view.panel.timers", "Timers", "View", "Show or hide the Timers panel.", "timers", &["panel", "window", "show", "hide", "timer", "pomodoro", "stopwatch"], &[]));
+    reg.register_command(command("view.panel.timers", "Timers", "View", "Show or hide the Timers panel.", "timers", &["panel", "window", "show", "hide", "timer", "pomodoro", "stopwatch", "splits", "speedrun", "stream timer", "countdown"], &[]));
     reg.register_panel(PanelDef::from_json(&json!({"id": "timers", "title": "Timers", "icon": "timer", "zone": "right", "order": 92, "startsAway": true, "help": "timers"})).expect("a panel"));
-    reg.register_command(command("tools.jumble", "Jumble", "Tools", "Switch to the jumble tool.", "tool-jumble", &["tool", "shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise"], &["Alt+Shift+J"]));
+    reg.register_command(command("tools.jumble", "Jumble", "Tools", "Switch to the jumble tool.", "tool-jumble", &["tool", "shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "jumble brush", "scatter pixels", "texture", "dither by hand"], &["Alt+Shift+J"]));
     reg.register_tool(
         Tool::from_json(&json!({"id": "jumble", "label": "Jumble", "icon": "jumble", "key": "Alt+Shift+J", "layers": ["pixel"], "order": 27, "group": "extras", "groupAt": 6, "help": "tool-jumble", "cursor": "crosshair",
             "hasOptions": true, "hasDown": true, "hasMove": true, "hasUp": true, "hasHover": false, "hasCancel": true, "hasOverlay": true, "hasOnKey": false, "hasLeave": false}))
@@ -317,7 +317,7 @@ pub fn add(reg: &Registry) {
         "keywords": ["paper", "keep", "pin", "brush", "sheet", "own paper", "stick", "grain", "tooth"], "hasEnabled": true, "hasReason": false, "hasChecked": true, "keys": []});
     reg.register_command(Command::from_json(&keep).expect("a command"));
     for (id, label, desc, kw) in [
-        ("fill.onlyTouching", "Paint bucket: only touching pixels", "Switch whether the paint bucket fills only the pixels joined to the one you click, or every pixel of that colour (contiguous).", &["fill", "bucket", "contiguous", "touching", "joined", "every", "all of this colour"][..]),
+        ("fill.onlyTouching", "Paint bucket: only touching pixels", "Switch whether the paint bucket fills only the pixels joined to the one you click, or every pixel of that colour (contiguous).", &["fill", "bucket", "contiguous", "touching", "joined", "every", "all of this colour", "fill all of a colour", "every pixel of a colour", "replace colour", "global fill", "non-contiguous"][..]),
         ("fill.smoothEdge", "Paint bucket: smooth edge", "Switch whether the paint bucket softens the edge of what it fills with half painted pixels (anti-alias). Off keeps it crisp.", &["fill", "bucket", "anti-alias", "antialias", "smooth", "soft", "edge", "crisp"][..]),
     ] {
         let mut v = json!({"id": id, "label": label, "category": "Tools", "description": desc, "help": "fill-options", "keywords": kw, "hasEnabled": false, "hasReason": false, "hasChecked": true});
@@ -337,7 +337,7 @@ pub fn help_topics() -> Vec<HelpTopic> {
             "Timers",
             "A pomodoro, a stopwatch with splits and a countdown, with a soft chime and a cheer from Quill.",
             "Getting around",
-            &["timer", "pomodoro", "stopwatch", "splits", "speedrun", "countdown", "break", "focus", "alarm", "chime", "tomato", "stream"],
+            &["timer", "pomodoro", "stopwatch", "splits", "speedrun", "countdown", "break", "focus", "alarm", "chime", "tomato", "stream", "stream timer", "timer on stream", "lap"],
             Some("timers.png"),
             TIMERS_HELP,
         ),
@@ -377,7 +377,7 @@ pub fn help_topics() -> Vec<HelpTopic> {
             Some("fill-options.png"),
             FILL_HELP,
         ),
-        topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture"], Some("pixel-jumble.png"), JUMBLE_HELP),
+        topic("tool-jumble", "Jumble", "Brush over pixels and they swap places inside the brush, for grit and broken-up edges.", "Pixel art", &["shuffle", "scramble", "mix", "stir", "swap pixels", "aseprite", "grit", "noise", "texture", "jumble brush", "scatter pixels"], Some("pixel-jumble.png"), JUMBLE_HELP),
         topic("recolour-palette", "Pick the new colour from your palette", "The Recolour window shows your swatches and palette beside the picker, so the new colour is one click.", "Drawing", &["recolour", "palette swap", "swatches", "palette", "new colour", "picker"], Some("recolour-palette.png"), RECOLOUR_PALETTE_HELP),
         topic(
             "quill-house-window",
@@ -834,7 +834,7 @@ The brushes that come with Frameling are not touched by this setting.
 const FILL_HELP: &str = "With the paint bucket in your hand on a pixel layer, the tool bar along the top of the canvas has three settings. The command palette (Ctrl+K) has the two switches too.
 
 - **How alike** (tolerance): how close a colour has to be to the one you click to get filled as well. **Exact** fills only the very same colour. Slide it up to fill shades that are nearly the same, like a gradient or a soft edge.
-- **Only touching** (contiguous): on, the fill spreads only through pixels joined to the one you clicked. Off, every pixel of that colour on the layer is filled, even the ones that are not joined up.
+- **Only touching** (contiguous): on, the fill spreads only through pixels joined to the one you clicked. Off, every pixel of that colour on the layer is filled, even the ones that are not joined up. **Tool options** shows the same switch the other way round, as **Fill all of this colour**.
 - **Smooth edge** (anti-alias): off, the edge of the fill is crisp, the pixel art way. On, the pixels round the rim are half painted, so the edge is softer. A layer locked to its palette always stays crisp.
 
 On a vector layer the bucket has its own settings in the bar: how big a gap in the lines still counts as closed, whether the colour goes on top, and whether lines on every layer count.

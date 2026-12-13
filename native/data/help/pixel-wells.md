@@ -1,4 +1,4 @@
-In the [Pixel workspace](help:pixel-workspace) the colour boxes are called **Paint** (the square in front) and **Back** (behind it). Every pixel tool paints with Paint, and nothing quietly switches to a different colour when you change tool: pick green and the bucket pours green.
+In the [Pixel workspace](help:pixel-workspace) the colour boxes are called **Paint** (the square in front) and **Back** (behind it). Other programs call them the main (primary) and second (secondary) colour. Every pixel tool paints with Paint, and nothing quietly switches to a different colour when you change tool: pick green and the bucket pours green.
 
 - **Click a swatch** in the [Palette](help:palette) to set Paint. Click a big square to pick any colour for it.
 - **X** swaps Paint and Back. The squares do a little pop.

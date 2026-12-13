@@ -1763,7 +1763,11 @@
    "color",
    "flood",
    "fill in",
-   "bucket"
+   "bucket",
+   "fill all of a colour",
+   "every pixel of a colour",
+   "only touching",
+   "contiguous"
   ],
   "media": "fill-bucket.mp4"
  },
@@ -1782,7 +1786,11 @@
    "flats",
    "tolerance",
    "colour match",
-   "anti-aliased"
+   "anti-aliased",
+   "fill all of a colour",
+   "every pixel of a colour",
+   "only touching",
+   "contiguous"
   ],
   "media": "fill-pixel.png"
  },
@@ -2637,7 +2645,13 @@
    "right click",
    "alt",
    "wells",
-   "colour"
+   "colour",
+   "secondary colour",
+   "secondary color",
+   "second colour",
+   "primary colour",
+   "right-click",
+   "right mouse"
   ],
   "media": "pixel-wells.png",
   "order": 5

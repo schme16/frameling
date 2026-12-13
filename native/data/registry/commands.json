@@ -5560,7 +5560,13 @@
    "swap",
    "colours",
    "wells",
-   "x"
+   "x",
+   "secondary colour",
+   "secondary color",
+   "second colour",
+   "primary colour",
+   "right-click",
+   "right click"
   ],
   "hasEnabled": true,
   "hasReason": false,
@@ -19174,7 +19180,9 @@
    "color",
    "flood",
    "fill in",
-   "bucket"
+   "bucket",
+   "fill all of a colour",
+   "every pixel of a colour"
   ],
   "layers": [
    "vector",

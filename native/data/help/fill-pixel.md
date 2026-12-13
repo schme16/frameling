@@ -10,9 +10,9 @@ The lines can be pixels or vector shapes on any visible layer. A layer that cove
 
 **Colours that are close but not the same:** raise **Colour match**. The bucket then fills every joined-up pixel within that many per cent of the colour you clicked, which tidies noisy or smoothed art in one go. Pixels more different than that stay, so a lighter edge survives. **Exact colour** (the default) fills only the very same colour.
 
-Both work with **Fill all of this colour**, mirror drawing, tile mode, a selection (the colour stays inside it) and a locked palette.
+Both work with **Only touching** off (every pixel of the colour, joined up or not; **Fill all of this colour** in Tool options), mirror drawing, tile mode, a selection (the colour stays inside it) and a locked palette.
 
-**Swapping a colour in other frames and layers:** with **Fill all of this colour** on, hold **Shift** as you click to reach every frame of the layer, **Ctrl** (Cmd on a Mac) to reach every pixel layer on this frame, or both for every layer and every frame. The colour you click is swapped for your Paint colour in one undo step. It ignores a selection and leaves locked layers alone.
+**Swapping a colour in other frames and layers:** with **Only touching** off (**Fill all of this colour** on), hold **Shift** as you click to reach every frame of the layer, **Ctrl** (Cmd on a Mac) to reach every pixel layer on this frame, or both for every layer and every frame. The colour you click is swapped for your Paint colour in one undo step. It ignores a selection and leaves locked layers alone.
 
 ## Good to know
 

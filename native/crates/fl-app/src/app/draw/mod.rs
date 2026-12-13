@@ -344,6 +344,8 @@ pub struct Draw {
     /// What the commands need to know about the clipboard and the selection (`commands::HAS_*`).
     pub clip_has: Rc<std::cell::Cell<u8>>,
     pub pop: Option<Pop>,
+    /// The pixel bucket's run of fills on the same colour, for the one-time tip about Only touching.
+    pub fill_streak: pixel::fill::Streak,
     /// Where the pointer is over the canvas with nothing pressed, for the brush ring and where a stroke would start.
     pub hover: Option<(f64, f64)>,
     hover_spot: Option<(f64, f64)>,
@@ -416,6 +418,7 @@ impl Default for Draw {
             cmds: Rc::default(),
             clip_has: Rc::default(),
             pop: None,
+            fill_streak: Default::default(),
             hover: None,
             hover_spot: None,
             cursor: Cursor::Default,
