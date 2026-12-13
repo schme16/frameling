@@ -22,6 +22,7 @@ ENTRIES = [
     P("pixel-text", doc="hero-sprites", run=["tools.text", "text.pixelType"], crop="right"),
     P("tileset", doc="tileset", run=["view.panel.tileset"], crop="right"),
     C("tilemaps", stroke_clip(), doc="blank-level", run=["tools.tile-brush"]),
+    C("tile-select", [("abs", (229, 702)), ("wait", 0.6), ("adrag", (362, 261), (502, 314)), ("wait", 1.0), ("adrag", (432, 288), (579, 221)), ("wait", 1.4)], doc="tileset", run=["tools.tile-select"], size=(1280, 800)),
     C("tile-mode", [("wait", 3.0)], doc="tileset", run=["tiles.tileMode"]),
     P("tile-grid", doc="tileset", run=["tiles.gridStart"]),
     C("tile-collision", [("wait", 3.0)], doc="tileset", run=["tiles.solid"]),

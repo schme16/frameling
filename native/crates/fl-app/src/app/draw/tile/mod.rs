@@ -5,9 +5,12 @@
 //! `native/goldens/tiles/scenes.json.gz` (`test/native/tiles.gen.test.ts`).
 
 pub mod marks;
+pub mod select;
 pub mod session;
 pub mod shape;
 
+#[cfg(test)]
+mod select_tests;
 #[cfg(test)]
 mod tests;
 
@@ -38,6 +41,8 @@ pub enum TileTool {
     Eraser,
     Picker,
     Shape,
+    /// Pick cells, carry them, send them to another layer (`select.rs`).
+    Select,
 }
 
 impl TileTool {
@@ -49,6 +54,7 @@ impl TileTool {
             "tile-eraser" => TileTool::Eraser,
             "tile-picker" => TileTool::Picker,
             "tile-shape" => TileTool::Shape,
+            select::TOOL => TileTool::Select,
             _ => return None,
         })
     }
@@ -85,6 +91,8 @@ pub struct TileDraw {
     /// Alt is held over the canvas (the grid handle shows).
     pub alt_held: bool,
     pub shape: shape::ShapeState,
+    /// The Select tool's pick, drag, copied tiles and open question.
+    pub sel: select::TileSel,
     /// The tile pictures the ghost and the options draw.
     pub thumbs: crate::app::tiles::thumbs::Thumbs,
     /// Something shown over the canvas changed.
@@ -93,13 +101,13 @@ pub struct TileDraw {
 
 impl Default for TileDraw {
     fn default() -> Self {
-        TileDraw { tiles: Rc::new(RefCell::new(Tiles::new())), s: None, last: None, value: 0, picking: false, erase: false, last_end: None, rect: None, grid_drag: None, alt_held: false, shape: Default::default(), thumbs: Default::default(), marks_changed: false }
+        TileDraw { tiles: Rc::new(RefCell::new(Tiles::new())), s: None, last: None, value: 0, picking: false, erase: false, last_end: None, rect: None, grid_drag: None, alt_held: false, shape: Default::default(), sel: Default::default(), thumbs: Default::default(), marks_changed: false }
     }
 }
 
 impl TileDraw {
     pub fn busy(&self) -> bool {
-        self.s.is_some() || self.rect.is_some() || self.grid_drag.is_some() || self.picking || self.shape.busy()
+        self.s.is_some() || self.rect.is_some() || self.grid_drag.is_some() || self.picking || self.shape.busy() || self.sel.busy()
     }
 }
 
@@ -212,6 +220,9 @@ impl Draw {
         if t == TileTool::Shape {
             return self.coll_down(e, cx);
         }
+        if t == TileTool::Select {
+            return self.tsel_down(e, cx);
+        }
         // The grid handle comes first, wherever the tool is.
         if let Some(layer) = self.tile_handle_layer(cx) {
             if self.tile_handle_on(e.alt) {
@@ -234,13 +245,16 @@ impl Draw {
                 self.tile_pick_at(e, cx, true);
                 self.tile.picking = true;
             }
-            TileTool::Shape => {}
+            TileTool::Shape | TileTool::Select => {}
         }
     }
 
     pub(super) fn tile_move(&mut self, e: &ToolPointer, cx: &mut Cx) {
         if self.tile.shape.drag_open() {
             return self.coll_move(e, cx);
+        }
+        if self.tile.sel.busy() {
+            return self.tsel_move(e);
         }
         if self.tile.grid_drag.is_some() {
             if let Some(layer) = self.tile_handle_layer(cx) {
@@ -260,6 +274,9 @@ impl Draw {
     pub(super) fn tile_up(&mut self, e: &ToolPointer, cx: &mut Cx) {
         if self.tile.shape.drag_open() {
             return self.coll_up(e, cx);
+        }
+        if self.tile.sel.busy() {
+            return self.tsel_up(e, cx);
         }
         if let Some(g) = self.tile.grid_drag.take() {
             let ts = cx.store.doc().get("tileset");
@@ -288,6 +305,7 @@ impl Draw {
         self.tile.s = None;
         self.tile.rect = None;
         self.tile.grid_drag = None;
+        self.tsel_cancel();
         self.tile.last = None;
         self.tile.picking = false;
         self.coll_cancel();
@@ -395,6 +413,9 @@ impl Draw {
 
     /// What the tile tools are showing live: the map as the gesture has it so far.
     pub(super) fn tile_live(&self, store: &fl_doc::store::Store) -> Option<super::Live> {
+        if let Some(l) = self.tile.sel.live() {
+            return Some(l);
+        }
         let s = self.tile.s.as_ref()?;
         let _ = store;
         Some(s.live())

@@ -182,7 +182,7 @@ pub fn run(id: &str, t: &mut Tiles, st: &mut Store, choices: &Choices) {
 }
 
 /// The tile tools a person picks with a key or the palette (the Collision tool has no place on the rail: Box and Shape in the panel bring it up).
-pub const TOOLS: [&str; 5] = ["tile-brush", "tile-rect", "tile-fill", "tile-eraser", "tile-picker"];
+pub const TOOLS: [&str; 6] = ["tile-brush", "tile-rect", "tile-fill", "tile-eraser", "tile-picker", "tile-select"];
 
 /// `toolEnabled(['tilemap'])`: the picked layer (else the top one) is a tilemap, or there is no layer at all.
 fn works_here(store: &Store) -> bool {
@@ -200,6 +200,7 @@ fn tool_words(id: &str) -> &'static str {
         "tile-rect" => "tile rectangle",
         "tile-fill" => "tile fill",
         "tile-eraser" => "tile eraser",
+        "tile-select" => "tile select",
         _ => "tile picker",
     }
 }

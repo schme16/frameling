@@ -31,6 +31,8 @@ pub const SELECTION: &[(&str, ToolCmd)] = &[
     ("arrange.backward", ToolCmd::Arrange(Arrange::Backward)),
     ("arrange.front", ToolCmd::Arrange(Arrange::Front)),
     ("arrange.back", ToolCmd::Arrange(Arrange::Back)),
+    ("tiles.moveToLayer", ToolCmd::Tiles(super::tile::select::TileCmd::ToLayer { moving: true })),
+    ("tiles.copyToLayer", ToolCmd::Tiles(super::tile::select::TileCmd::ToLayer { moving: false })),
     ("select.nudgeLeft", ToolCmd::Nudge { dx: -1.0, dy: 0.0 }),
     ("select.nudgeRight", ToolCmd::Nudge { dx: 1.0, dy: 0.0 }),
     ("select.nudgeUp", ToolCmd::Nudge { dx: 0.0, dy: -1.0 }),
@@ -49,9 +51,24 @@ pub const HAS_PIXEL_SELECTION: u8 = 4;
 /// A transform is open with something changed (Apply and Put back are on), and there is a box to put the pivot in the middle of.
 pub const XFORM_DIRTY: u8 = 8;
 pub const XFORM_BOX: u8 = 16;
+/// Cells are picked on a tilemap layer, and tiles have been copied.
+pub const HAS_TILE_SELECTION: u8 = 32;
+pub const HAS_TILES: u8 = 64;
 
 fn enabled(cmd: &ToolCmd, store: &Store, flags: u8) -> bool {
     let clip_has = flags & HAS_SHAPES != 0;
+    // On a tilemap layer the selection is of cells, which the Select tool looks after.
+    if matches!(cmd, ToolCmd::Tiles(_)) {
+        return super::on_tile_layer(store) && flags & HAS_TILE_SELECTION != 0;
+    }
+    if super::on_tile_layer(store) {
+        return match cmd {
+            ToolCmd::SelectAll => true,
+            ToolCmd::Paste => flags & HAS_TILES != 0,
+            ToolCmd::SelectNone | ToolCmd::Copy | ToolCmd::Cut | ToolCmd::Delete | ToolCmd::Nudge { .. } => flags & HAS_TILE_SELECTION != 0,
+            _ => false,
+        };
+    }
     // On a pixel layer the selection is of pixels, which the pixel tools look after.
     if super::on_pixel_layer(store) {
         return match cmd {
@@ -187,6 +204,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, choices: &
         let (q, c) = (cmds.clone(), cmd.clone());
         let (st, has, c2) = (store.clone(), clip_has.clone(), cmd.clone());
         let h = Handler::new(move || q.borrow_mut().push(c.clone())).enabled(move || st.try_borrow().map(|s| enabled(&c2, &s, has.get())).unwrap_or(true));
+        let h = if matches!(cmd, ToolCmd::Tiles(_)) { h.reason(|| Some("Pick some tiles first: use the Select tool on a tile layer and drag a box over them.".to_string())) } else { h };
         table.register(id, if matches!(cmd, ToolCmd::Nudge { .. }) { h.repeats() } else { h });
     }
 }

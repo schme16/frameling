@@ -14715,6 +14715,48 @@
   "hasChecked": false
  },
  {
+  "id": "tiles.moveToLayer",
+  "label": "Move tiles to layer...",
+  "category": "Layers",
+  "description": "Take the picked tiles off this tile layer and put them on another one, in the same cells.",
+  "help": "tile-select",
+  "keywords": [
+   "tiles",
+   "tilemap",
+   "level",
+   "layer",
+   "send tiles",
+   "move tiles",
+   "other layer",
+   "transfer",
+   "cut"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": false
+ },
+ {
+  "id": "tiles.copyToLayer",
+  "label": "Copy tiles to layer...",
+  "category": "Layers",
+  "description": "Put a copy of the picked tiles on another tile layer, in the same cells.",
+  "help": "tile-select",
+  "keywords": [
+   "tiles",
+   "tilemap",
+   "level",
+   "layer",
+   "send tiles",
+   "copy tiles",
+   "other layer",
+   "transfer",
+   "duplicate"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": false
+ },
+ {
   "id": "tiles.gridStart",
   "label": "Where the tile grid starts...",
   "category": "Tiles",
@@ -19923,6 +19965,38 @@
    "flip",
    "rotate",
    "grid"
+  ],
+  "layers": [
+   "tilemap"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": true
+ },
+ {
+  "id": "tools.tile-select",
+  "label": "Select",
+  "category": "Tools",
+  "keys": [
+   "v"
+  ],
+  "description": "Switch to the select tool.",
+  "help": "tile-select",
+  "keywords": [
+   "tool",
+   "tilemap",
+   "tile map",
+   "level",
+   "select tiles",
+   "pick tiles",
+   "move tiles",
+   "marquee",
+   "box select",
+   "cut tiles",
+   "copy tiles",
+   "paste tiles",
+   "nudge tiles",
+   "selection"
   ],
   "layers": [
    "tilemap"
