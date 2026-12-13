@@ -71,10 +71,32 @@ enum Inked {
 enum Gesture {
     Ink { stroke: Box<PixelStroke>, label: &'static str, adds: bool },
     Shape { edit: Box<PixelEdit>, kind: PixelShapeKind, start: Px, size: f64, label: &'static str },
-    Spray { edit: Box<PixelEdit>, ink: Ink, rng: Seeded, last: Option<Px>, radius: f64, density: f64 },
+    Spray(Box<SprayState>),
     Jumble { edit: Box<PixelEdit>, rng: Seeded, last: Option<Px>, size: f64, strength: f64, empty: bool },
     Gradient { edit: Box<PixelEdit>, drag: gradient::Drag, big: bool, pixel_size: f64 },
 }
+
+/// A spray in progress: the edit, and what the cloud is made of.
+pub struct SprayState {
+    pub edit: Box<PixelEdit>,
+    ink: Ink,
+    /// What the cloud is seeded from, so the part on another board scatters the same way.
+    seed: u32,
+    rng: Seeded,
+    last: Option<Px>,
+    radius: f64,
+    density: f64,
+}
+
+/// The part of a shape on another board (`across.rs`): its edit, and where the press was in that board's own pixels.
+pub struct ShapePart {
+    pub edit: Box<PixelEdit>,
+    kind: PixelShapeKind,
+    start: Px,
+    size: f64,
+}
+
+pub use gradient::GradientPart;
 
 /// Where the last stroke ended, for Shift+click straight lines: one layer of one document.
 #[derive(Clone, Debug, PartialEq)]
@@ -146,7 +168,8 @@ impl Pixel {
     pub(super) fn live(&self) -> Option<Rc<RefCell<super::dab::session::Session>>> {
         match self.gesture.as_ref() {
             Some(Gesture::Ink { stroke, .. }) => Some(stroke.edit.session.clone()),
-            Some(Gesture::Shape { edit, .. } | Gesture::Spray { edit, .. } | Gesture::Jumble { edit, .. } | Gesture::Gradient { edit, big: false, .. }) => Some(edit.session.clone()),
+            Some(Gesture::Shape { edit, .. } | Gesture::Jumble { edit, .. } | Gesture::Gradient { edit, big: false, .. }) => Some(edit.session.clone()),
+            Some(Gesture::Spray(st)) => Some(st.edit.session.clone()),
             Some(Gesture::Gradient { .. }) => None,
             None => self.float_live(),
         }
@@ -240,7 +263,7 @@ impl Draw {
             _ => self.px.opts.brush_size,
         };
         self.px.gesture = Some(Gesture::Ink { stroke, label, adds });
-        self.across_begin(super::across::Kind::Ink(t), size, layer, e, cx);
+        self.across_begin(super::across::Kind::Ink(t), size, adds, layer, e, cx);
     }
 
     /// The stroke a pixel tool paints with, not yet begun. `over` is a board that is not the open one, when this is the part of a stroke that
@@ -313,18 +336,30 @@ impl Draw {
         let Some(rgba) = parse_hex(&cx.store.ui().color) else { return self.hints.push(BAD_COLOUR.into()) };
         let o = self.px.opts.clone();
         let edit = Box::new(PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), true));
-        let ink = edit.lock(Ink::solid(rgba));
         let now = self.px.clock_ms.unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as f64).unwrap_or(0.0));
-        let rng = seeded(((now as u64) & 0xffff) as u32 + 1);
-        self.px.gesture = Some(Gesture::Spray { edit, ink, rng, last: None, radius: o.spray_size / 2.0, density: SPRAY_DENSITY });
-        self.spray_go(e, true, cx);
+        let mut st = Box::new(Self::spray_state(edit, rgba, ((now as u64) & 0xffff) as u32 + 1, &o));
+        self.spray_step(&mut st, e, true, cx);
+        self.px.gesture = Some(Gesture::Spray(st));
+        self.across_begin(super::across::Kind::Spray, o.spray_size, true, layer, e, cx);
     }
 
-    fn spray_go(&mut self, e: &ToolPointer, first: bool, cx: &Cx) {
+    fn spray_state(edit: Box<PixelEdit>, rgba: [u8; 4], seed: u32, o: &PixelOpts) -> SprayState {
+        let ink = edit.lock(Ink::solid(rgba));
+        SprayState { edit, ink, seed, rng: seeded(seed), last: None, radius: o.spray_size / 2.0, density: SPRAY_DENSITY }
+    }
+
+    fn spray_go(&mut self, e: &ToolPointer, cx: &Cx) {
+        let Some(Gesture::Spray(mut st)) = self.px.gesture.take() else { return };
+        self.spray_step(&mut st, e, false, cx);
+        self.px.gesture = Some(Gesture::Spray(st));
+    }
+
+    /// One more place the spray reaches (on this board or, shifted, on another).
+    pub(super) fn spray_step(&self, st: &mut SprayState, e: &ToolPointer, first: bool, cx: &Cx) {
         let tp = self.tool_pen(cx, "spray");
         let (size, spray_size) = (size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()), self.px.opts.spray_size);
         let flow = flow_factor(&tp, &e.reading());
-        let Some(Gesture::Spray { edit, ink, rng, last, radius, density }) = self.px.gesture.as_mut() else { return };
+        let SprayState { edit, ink, rng, last, radius, density, .. } = st;
         // A pen: pressure and tilt change the size of the cloud, and how thick it is.
         *radius = (spray_size / 2.0) * size;
         *density = 1f64.min(SPRAY_DENSITY * flow);
@@ -339,6 +374,21 @@ impl Draw {
             }
         }
         *last = Some(at);
+    }
+
+    /// The part of a spray on another board: begun where the press began and brought up to the pointer (`trail`).
+    pub(super) fn spray_part(&mut self, target: &super::across::Target, trail: &[ToolPointer], offset: (f64, f64), cx: &mut Cx) -> Option<super::across::Body> {
+        let rgba = parse_hex(&cx.store.ui().color)?;
+        let seed = match &self.px.gesture {
+            Some(Gesture::Spray(st)) => st.seed,
+            _ => 1,
+        };
+        let o = self.px.opts.clone();
+        let mut st = Box::new(Self::spray_state(Box::new(PixelEdit::on_board(cx.store, target, &o)), rgba, seed, &o));
+        for (i, e) in trail.iter().enumerate() {
+            self.spray_step(&mut st, &super::across::Across::shifted(e, offset), i == 0, cx);
+        }
+        Some(super::across::Body::Spray(st))
     }
 
     /// Jumble goes down: it only moves the pixels that are there, so it adds nothing and a held frame is left as one drawing.
@@ -403,6 +453,40 @@ impl Draw {
         };
         self.px.gesture = Some(Gesture::Shape { edit, kind, start, size, label });
         self.px_shape_draw(e, cx);
+        let outline = self.px.opts.outline_width;
+        self.across_begin(super::across::Kind::Shape(k), outline, true, layer, e, cx);
+    }
+
+    /// The part of a shape on another board: its edit on that board's drawing, starting where the press was in that board's pixels.
+    pub(super) fn shape_part(&mut self, k: ShapeKind, target: &super::across::Target, press: &[ToolPointer], offset: (f64, f64), cx: &mut Cx) -> Option<super::across::Body> {
+        let kind = match k {
+            ShapeKind::Rect => PixelShapeKind::Rect,
+            ShapeKind::Ellipse => PixelShapeKind::Ellipse,
+            _ => PixelShapeKind::Line,
+        };
+        let o = self.px.opts.clone();
+        let edit = Box::new(PixelEdit::on_board(cx.store, target, &o));
+        let size = f_or(&target.layer, "pixelSize", 1.0).max(1.0);
+        let first = super::across::Across::shifted(press.first()?, offset);
+        let start = doc_to_pixel(first.x, first.y, size);
+        Some(super::across::Body::Shape(Box::new(ShapePart { edit, kind, start, size })))
+    }
+
+    /// The shape as the drag has it now, on another board (`e` is the pointer in that board's space). A board the drag no longer reaches
+    /// is put back to how it was.
+    pub(super) fn shape_step(&self, sp: &mut ShapePart, e: &ToolPointer, reached: bool, cx: &Cx) {
+        if !reached {
+            if sp.edit.changed() {
+                sp.edit.reset();
+            }
+            return;
+        }
+        let colours = self.shape_colours(cx.store);
+        let thick = self.outline_thick();
+        let angles = crate::app::snap::angle_steps(&self.snap_cx(cx.store));
+        let here = doc_to_pixel(e.x, e.y, sp.size);
+        // Perspective guides shape the part on the open board only.
+        paint_pixel_shape(&mut sp.edit, sp.kind, sp.start, here, e.shift, e.alt, angles, &colours, thick, None);
     }
 
     /// The fill, stroke and line colours shapes are drawn with (`shapeColors`).
@@ -441,10 +525,19 @@ impl Draw {
                 stroke.move_to(p);
                 self.across_follow(e, cx);
             }
-            Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
-            Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
+            Some(Gesture::Shape { .. }) => {
+                self.px_shape_draw(e, cx);
+                self.across_follow(e, cx);
+            }
+            Some(Gesture::Spray(_)) => {
+                self.spray_go(e, cx);
+                self.across_follow(e, cx);
+            }
             Some(Gesture::Jumble { .. }) => self.jumble_go(e, false, cx),
-            Some(Gesture::Gradient { .. }) => self.gradient_move(e, cx),
+            Some(Gesture::Gradient { .. }) => {
+                self.gradient_move(e, cx);
+                self.across_follow(e, cx);
+            }
             None => {}
         }
     }
@@ -460,8 +553,14 @@ impl Draw {
                 stroke.move_to(p);
                 self.across_follow(e, cx);
             }
-            Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
-            Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
+            Some(Gesture::Shape { .. }) => {
+                self.px_shape_draw(e, cx);
+                self.across_follow(e, cx);
+            }
+            Some(Gesture::Spray(_)) => {
+                self.spray_go(e, cx);
+                self.across_follow(e, cx);
+            }
             Some(Gesture::Jumble { .. }) => self.jumble_go(e, false, cx),
             Some(Gesture::Gradient { .. }) | None => {}
         }
@@ -474,7 +573,7 @@ impl Draw {
                 (edit, label, adds, end)
             }
             Gesture::Shape { edit, label, .. } => (*edit, label, true, None),
-            Gesture::Spray { edit, .. } => (*edit, "Spray pixels", true, None),
+            Gesture::Spray(st) => (*st.edit, "Spray pixels", true, None),
             Gesture::Jumble { edit, .. } => (*edit, "Jumble pixels", false, None),
             Gesture::Gradient { .. } => return,
         };

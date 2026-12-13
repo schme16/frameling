@@ -571,7 +571,7 @@ fn prefs_round_trip_in_the_same_fields_as_the_electron_app() {
 fn the_registry_loads_what_the_electron_app_registers() {
     let reg = data::load_registry();
     assert_eq!(reg.all_commands().len(), 1036);
-    assert_eq!(reg.all_help().len(), 326);
+    assert_eq!(reg.all_help().len(), 327);
     assert_eq!(reg.all_panels().len(), 31);
     assert_eq!(reg.all_tools().len(), 60);
     let _ = Kind::Command;

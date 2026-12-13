@@ -127,7 +127,7 @@ impl Draw {
         let size = g.brush.size;
         self.dab.gesture = Some(g);
         self.live_changed = true;
-        self.across_begin(super::across::Kind::Dab, size, &layer, e, cx);
+        self.across_begin(super::across::Kind::Dab, size, true, &layer, e, cx);
     }
 
     /// The stroke the pixel brush paints on a layer, not yet fed: on `drawing` (its block is the start), on a grid `(w, h)` of art pixels.
@@ -155,7 +155,7 @@ impl Draw {
             return None;
         }
         let drawing = fl_format::packed::drawing_plain(cx.store.doc(), &target.drawing_id);
-        let mut g = self.dab_gesture(&target.layer, drawing, target.grid, false, false, cx);
+        let mut g = self.dab_gesture(&target.layer, drawing, target.grid, target.blank, false, cx);
         for e in trail {
             g.add(&super::across::Across::shifted(e, offset), cx);
         }

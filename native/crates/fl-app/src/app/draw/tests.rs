@@ -1492,6 +1492,371 @@ fn the_pixel_brush_carries_on_over_each_board_too() {
     assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p) && board_lit(&run, &rects[1].id).0.iter().all(|p| !p), "and Undo clears them");
 }
 
+/// Which art pixels of a board's first layer hold something at `frame`, as colours, and the size of its grid.
+fn board_px(run: &Run, board: &str, frame: f64) -> (Vec<[u8; 4]>, usize, usize) {
+    let doc = run.store.doc().clone();
+    let c = fl_doc::boards::content_of(&doc, board).unwrap();
+    let l = list(&c, "layers")[0].clone();
+    let (gw, gh) = crate::app::draw::dab::pixel_grid(&doc, &l);
+    let Some(i) = fl_doc::doc::cel_at(&l, frame) else { return (vec![[0; 4]; gw * gh], gw, gh) };
+    let d = fl_format::packed::drawing(&doc, fl_doc::jv::s_or_empty(&list(&l, "cels")[i], "drawingId")).unwrap().into_owned();
+    let grid = fl_doc::tiles::edit::grid_pixels(&d, &run.store.blobs, gw, gh);
+    (grid.chunks(4).map(|p| [p[0], p[1], p[2], p[3]]).collect(), gw, gh)
+}
+
+/// The cels of a board's first layer.
+fn board_cels(run: &Run, board: &str) -> Vec<Value> {
+    let c = fl_doc::boards::content_of(run.store.doc(), board).unwrap();
+    list(&list(&c, "layers")[0], "cels").to_vec()
+}
+
+/// A stroke with the pen still down: the press and the moves, no lift.
+fn hold(run: &mut Run, tool: &str, ptrs: &[ToolPointer]) {
+    let t = Tool::of(tool).unwrap();
+    let (mut cx, draw) = run.cx(1.0);
+    cx.store.set_ui_with(|ui| ui.tool = tool.to_string());
+    draw.down(t, &ptrs[0], &mut cx);
+    for p in &ptrs[1..] {
+        draw.move_to(p, &mut cx);
+    }
+}
+
+/// Lets go of a held stroke.
+fn release(run: &mut Run, at: &ToolPointer) {
+    let (mut cx, draw) = run.cx(1.0);
+    draw.up(at, &mut cx);
+    run.settle();
+}
+
+/// The eraser's picture on the other boards: while the pen is down, the old drawing of each board it reaches is left off the page, so
+/// the rubbed out pixels really vanish there as they do on the open board (not only once the pen lifts).
+#[test]
+fn the_erasers_preview_hides_the_old_drawing_on_every_board_it_reaches() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    hold(&mut run, "eraser", &pts[..pts.len() - 1]);
+    let live = run.draw.across_live();
+    assert_eq!(live.len(), 2, "a picture for each board beside the open one");
+    let doc = run.store.doc().clone();
+    for (board, (sess, off)) in rects.iter().zip(&live) {
+        let c = fl_doc::boards::content_of(&doc, &board.id).unwrap();
+        let cel = &list(&list(&c, "layers")[0], "cels")[0];
+        assert_eq!(sess.borrow().hide.as_deref(), Some(fl_doc::jv::s_or_empty(cel, "drawingId")), "{} is left off the page", board.id);
+        assert_eq!((off.0, off.1), (board.x, board.y), "and the picture sits on that board");
+    }
+    assert!(run.draw.px.live().is_some(), "the open board's own picture as well");
+    release(&mut run, pts.last().unwrap());
+    for id in ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()] {
+        assert!(board_lit(&run, id).0.iter().all(|p| !p), "{id} is clear");
+    }
+}
+
+/// A sprite sheet whose boards each hold one drawing over frames 0 to 3 (`auto`: as a hold the timeline made, else one the person
+/// stretched), with the second frame shown.
+fn held_run(auto: bool) -> Run {
+    let run = sheet_run_with(|doc| {
+        let hold = |layer: &mut Value| {
+            let first = layer["cels"][0]["drawingId"].clone();
+            let mut cel = serde_json::json!({"id": "held", "start": 0, "length": 4, "drawingId": first});
+            if auto {
+                cel["autoHold"] = serde_json::json!(true);
+            }
+            layer["cels"] = serde_json::json!([cel]);
+        };
+        hold(&mut doc["layers"][0]);
+        for b in 1..3 {
+            hold(&mut doc["artboards"][b]["content"]["layers"][0]);
+        }
+    });
+    run.choices.set_choice("draw.heldFrame", Some("new-key"));
+    run.choices.set_choice("draw.sharedDrawing", Some("everywhere"));
+    run
+}
+
+fn at_frame(run: &mut Run, frame: f64) {
+    run.store.set_ui_with(|ui| ui.frame = frame);
+}
+
+/// A stroke on a later frame of an automatic hold starts a new drawing there on every board it crosses (the earlier part of the hold
+/// keeps what it had), as the open board's own edit does.
+#[test]
+fn a_stroke_on_a_later_frame_of_an_automatic_hold_starts_a_new_drawing_on_each_board() {
+    let mut run = held_run(true);
+    at_frame(&mut run, 2.0);
+    let (pts, rects) = along_the_top(&run, 40.0);
+    let ids = ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()];
+    let before: Vec<String> = ids.iter().map(|id| fl_doc::jv::s_or_empty(&board_cels(&run, id)[0], "drawingId").to_string()).collect();
+    run.stroke("pencil", &pts, 1.0, false);
+    for (id, old) in ids.iter().zip(&before) {
+        let cels = board_cels(&run, id);
+        assert_eq!(cels.len(), 2, "{id}: the hold is cut in two");
+        assert_eq!((cels[0]["start"].as_f64(), cels[0]["length"].as_f64(), fl_doc::jv::s_or_empty(&cels[0], "drawingId")), (Some(0.0), Some(2.0), old.as_str()), "{id}: the earlier frames keep their drawing");
+        assert_eq!((cels[1]["start"].as_f64(), cels[1]["length"].as_f64()), (Some(2.0), Some(2.0)), "{id}: a new key from this frame to the end");
+        assert!(cels[1]["autoHold"].as_bool() == Some(true) && cels[1]["drawingId"] != cels[0]["drawingId"], "{id}: still held, on a drawing of its own");
+        assert!(board_px(&run, id, 0.0).0.iter().all(|p| p[3] == 0), "{id}: frame 0 is untouched");
+        assert!(board_px(&run, id, 2.0).0.iter().any(|p| p[3] > 0), "{id}: frame 2 has the line");
+        assert!(board_px(&run, id, 3.0).0.iter().any(|p| p[3] > 0), "{id}: and so does the rest of the hold");
+    }
+}
+
+/// On a hold the person stretched, the remembered answer to "drawing on a held frame" decides for every board: a new drawing from a
+/// copy of the held one, or the held drawing itself.
+#[test]
+fn a_stroke_on_a_held_frame_follows_the_held_frame_answer_on_each_board() {
+    for (answer, cut) in [("new-key", true), ("edit-held", false)] {
+        let mut run = held_run(false);
+        run.choices.set_choice("draw.heldFrame", Some(answer));
+        let (pts, rects) = along_the_top(&run, 40.0);
+        let ids = ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()];
+        // Frame 0 gets its line first, then the next stroke is on frame 2, a held one.
+        run.stroke("pencil", &pts, 1.0, false);
+        at_frame(&mut run, 2.0);
+        let lower: Vec<ToolPointer> = pts.iter().map(|p| mouse(p.x, p.y + 64.0)).collect();
+        run.stroke("pencil", &lower, 1.0, false);
+        for id in ids {
+            let (px0, gw, _) = board_px(&run, id, 0.0);
+            let (px2, _, _) = board_px(&run, id, 2.0);
+            assert_eq!(board_cels(&run, id).len(), if cut { 2 } else { 1 }, "{id} ({answer})");
+            let row = |px: &Vec<[u8; 4]>, y: usize| (0..gw).any(|x| px[y * gw + x][3] > 0);
+            assert!(row(&px2, 3) && row(&px2, 5), "{id} ({answer}): frame 2 has both lines");
+            assert_eq!(row(&px0, 5), !cut, "{id} ({answer}): frame 0 {}", if cut { "keeps only the first line" } else { "shows the held drawing, so it has both" });
+        }
+    }
+}
+
+/// The eraser on a held frame does the same: with a new drawing it rubs out on its own copy and the earlier frames keep the line.
+#[test]
+fn the_eraser_on_a_held_frame_makes_its_own_drawing_on_each_board() {
+    let mut run = held_run(false);
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    at_frame(&mut run, 2.0);
+    run.stroke("eraser", &pts, 1.0, false);
+    for id in ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()] {
+        assert_eq!(board_cels(&run, id).len(), 2, "{id}");
+        assert!(board_px(&run, id, 0.0).0.iter().any(|p| p[3] > 0), "{id}: frame 0 still has its line");
+        assert!(board_px(&run, id, 2.0).0.iter().all(|p| p[3] == 0), "{id}: frame 2 is rubbed out");
+    }
+}
+
+/// One Undo takes the new keys and their drawings back too.
+#[test]
+fn undo_takes_the_keys_made_on_held_frames_back_as_well() {
+    let mut run = held_run(true);
+    at_frame(&mut run, 2.0);
+    let before = (run.store.doc()["drawings"].clone(), run.store.doc()["artboards"].clone(), run.store.doc()["layers"].clone());
+    let steps = run.store.history_list().0.len();
+    let (pts, _) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    run.store.undo();
+    assert_eq!((run.store.doc()["drawings"].clone(), run.store.doc()["artboards"].clone(), run.store.doc()["layers"].clone()), before);
+}
+
+/// What each way of meeting a frame comes to, by itself.
+#[test]
+fn the_frame_a_part_lands_on_is_made_ready_the_way_the_open_boards_edit_does() {
+    use crate::app::draw::across::{target_on, Held, How};
+    let mut doc = serde_json::json!({
+        "id": "doc", "width": 64, "height": 64, "length": 6, "activeArtboard": "a",
+        "layers": [{"id": "la", "name": "Sprite", "kind": "pixel", "visible": true, "locked": false, "pixelSize": 8, "cels": [{"id": "c", "start": 0, "length": 6, "drawingId": "da"}]}],
+        "artboards": [{"id": "a", "name": "A", "x": 0, "y": 0}, {"id": "b", "name": "B", "x": 100, "y": 0, "content": {"width": 64, "height": 64, "length": 6, "clips": [],
+            "layers": [{"id": "lb", "name": "Sprite", "kind": "pixel", "visible": true, "locked": false, "pixelSize": 8, "cels": [{"id": "k", "start": 0, "length": 6, "drawingId": "db", "autoHold": true}]}]}}],
+        "drawings": {"da": {"id": "da", "kind": "pixel", "width": 0, "height": 0}, "db": {"id": "db", "kind": "pixel", "width": 0, "height": 0}},
+    });
+    let like = doc["layers"][0].clone();
+    let how = |doc: &Value, frame: f64, held: Held| target_on(doc, "b", &like, frame, held).map(|t| (t.fresh.map(|k| k.how), t.blank, t.drawing_id == t.write_to));
+    // The first frame of the hold, and a later one, with the usual answers.
+    let usual = Held { adds: true, cut: true, own: false };
+    assert_eq!(how(&doc, 0.0, usual), Some((None, false, true)), "the key itself: the drawing is changed where it is");
+    assert_eq!(how(&doc, 2.0, usual), Some((Some(How::Auto), true, false)), "an automatic hold, painting: a new blank drawing");
+    assert_eq!(how(&doc, 2.0, Held { adds: false, ..usual }), Some((Some(How::Cut), false, false)), "rubbing out: a copy of the held drawing");
+    assert_eq!(how(&doc, 2.0, Held { adds: false, cut: false, own: false }), Some((None, false, true)), "or the held drawing itself, when that is the answer");
+    // A hold made by hand is cut from a copy even when painting.
+    doc["artboards"][1]["content"]["layers"][0]["cels"][0].as_object_mut().unwrap().remove("autoHold");
+    assert_eq!(how(&doc, 2.0, usual), Some((Some(How::Cut), false, false)));
+    // A drawing shown in more than one place is copied for this one when that is the answer.
+    doc["artboards"][1]["content"]["layers"][0]["cels"][0]["drawingId"] = serde_json::json!("da");
+    let own = Held { adds: true, cut: false, own: true };
+    assert_eq!(how(&doc, 0.0, own), Some((Some(How::Own), false, false)));
+    assert_eq!(how(&doc, 0.0, Held { own: false, ..own }), Some((None, false, true)), "and left alone when it is not");
+}
+
+/// The spray carries on over each board it crosses, just as the pencil does.
+#[test]
+fn the_spray_carries_on_over_each_board_too() {
+    let mut run = sheet_run();
+    run.draw.px.clock_ms = Some(5.0);
+    let steps = run.store.history_list().0.len();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("spray", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let (b, gw, gh) = board_lit(&run, &rects[0].id);
+    let (c, _, _) = board_lit(&run, &rects[1].id);
+    let near = |p: &Vec<bool>, x0: usize, x1: usize| (0..gh).filter(|y| (*y as i64 - 3).abs() <= 6).any(|y| (x0..x1).any(|x| p[y * gw + x]));
+    assert!(near(&b, 0, gw), "the middle board has spray on the line");
+    assert!(near(&c, 0, 8), "so has the last one, as far as the pen went");
+    assert!(!(0..gw).any(|x| (12..gh).any(|y| b[y * gw + x])), "and nothing far from the line");
+    assert!(!(12..gw).any(|x| (0..gh).any(|y| c[y * gw + x])), "or past where the pen lifted");
+    run.store.undo();
+    assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p) && board_lit(&run, &rects[1].id).0.iter().all(|p| !p), "Undo clears them");
+}
+
+/// A line dragged out over the boards is cut by each board's page, like the pencil's.
+#[test]
+fn a_line_dragged_over_the_boards_is_drawn_on_each() {
+    let mut run = sheet_run();
+    let steps = run.store.history_list().0.len();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("line", &[pts[0], pts[pts.len() / 2], *pts.last().unwrap()], 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let (a, gw, _) = board_lit(&run, "artboard-1");
+    let (b, _, _) = board_lit(&run, &rects[0].id);
+    let (c, _, _) = board_lit(&run, &rects[1].id);
+    assert!((1..gw).all(|x| a[3 * gw + x]), "the first board, to its edge");
+    assert!((0..gw).all(|x| b[3 * gw + x]), "the middle board, all the way across");
+    assert!((0..=6).all(|x| c[3 * gw + x]) && !c[3 * gw + 7], "the last board, as far as the pen went");
+    run.store.undo();
+    assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p), "Undo clears them");
+}
+
+/// A rectangle dragged from one board to another is drawn on each board it covers, with its top and bottom edge on the middle one.
+#[test]
+fn a_rectangle_dragged_over_the_boards_is_drawn_on_each_it_covers() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    let ps = 32.0;
+    let (from, to) = (pts[0], mouse(pts.last().unwrap().x, ps * 9.5));
+    run.stroke("rect", &[from, mouse(to.x, to.y), to], 1.0, false);
+    let (b, gw, _) = board_lit(&run, &rects[0].id);
+    let (c, _, _) = board_lit(&run, &rects[1].id);
+    assert!((0..gw).all(|x| b[3 * gw + x] && b[9 * gw + x]), "the middle board has the top and the bottom edge all the way across");
+    assert!(!b[2 * gw + 4] && !b[10 * gw + 4], "and nothing above or below the rectangle");
+    assert!((0..=6).all(|x| c[3 * gw + x]) && c[5 * gw + 6], "the last board has the end of it, with its right edge");
+    assert!(!c[5 * gw + 7], "and not past it");
+}
+
+/// Dragging the rectangle back off a board takes it off that board again: only what it covers when the pen lifts is written.
+#[test]
+fn a_rectangle_pulled_back_off_a_board_leaves_that_board_alone() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    let far = *pts.last().unwrap();
+    let back = mouse(pts[0].x + 96.0, pts[0].y + 96.0);
+    run.stroke("rect", &[pts[0], far, back, back], 1.0, false);
+    assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p), "the middle board is clear");
+    assert!(board_lit(&run, &rects[1].id).0.iter().all(|p| !p), "and the last");
+    assert!(board_lit(&run, "artboard-1").0.iter().any(|p| *p), "the rectangle is on the board it ended on");
+}
+
+fn gradient_run() -> Run {
+    let mut run = sheet_run();
+    run.store.set_ui_with(|ui| {
+        ui.color = "#ff0000".into();
+        ui.fill_color = Some("#0000ff".into());
+    });
+    run
+}
+
+/// A gradient dragged over the boards carries on, one ramp along the line, so each board it crosses is filled too.
+#[test]
+fn a_gradient_dragged_over_the_boards_runs_on_over_each() {
+    let mut run = gradient_run();
+    let steps = run.store.history_list().0.len();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("gradient", &[pts[0], pts[pts.len() / 2], *pts.last().unwrap()], 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step, called Gradient");
+    for id in ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()] {
+        assert!(board_px(&run, id, 0.0).0.iter().all(|p| p[3] > 0), "{id} is filled");
+    }
+    let (b, gw, _) = board_px(&run, &rects[0].id, 0.0);
+    let (c, _, _) = board_px(&run, &rects[1].id, 0.0);
+    assert_ne!(b[3 * gw], c[3 * gw + gw - 1], "the colours move along from one end to the other");
+    run.store.undo();
+    assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p) && board_lit(&run, &rects[1].id).0.iter().all(|p| !p), "Undo clears them");
+}
+
+/// A gradient dragged inside its own board leaves the others alone.
+#[test]
+fn a_gradient_inside_one_board_leaves_the_others_alone() {
+    let mut run = gradient_run();
+    let rects = crate::app::draw::across::others(run.store.doc());
+    run.stroke("gradient", &[mouse(40.0, 100.0), mouse(200.0, 140.0), mouse(440.0, 300.0)], 1.0, false);
+    assert!(board_lit(&run, "artboard-1").0.iter().all(|p| *p), "its own board is filled");
+    assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p) && board_lit(&run, &rects[1].id).0.iter().all(|p| !p));
+}
+
+/// Frames on boards share one stack of layers, each board holding its own cels: a stroke across them lands on that layer on each board.
+#[test]
+fn a_stroke_across_frames_on_boards_lands_on_each_boards_frame() {
+    let mut blobs = fl_format::load::Blobs::new();
+    let doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Boards, 16.0, 16.0, &mut blobs).unwrap();
+    let mut run = Run::new(&doc);
+    for (k, v) in blobs.iter() {
+        run.store.blobs.insert(k.clone(), v.clone());
+    }
+    let layer = list(run.store.doc(), "layers")[0].clone();
+    run.store.set_ui_with(|ui| ui.active_layer_id = Some(fl_doc::jv::s_or_empty(&layer, "id").to_string()));
+    let rects = crate::app::draw::across::others(run.store.doc());
+    assert_eq!(rects.len(), 3, "four frames start");
+    let ps = 32.0;
+    let pts: Vec<ToolPointer> = (0..=60).map(|i| mouse(ps * 1.5 + (rects[2].x + ps * 6.5 - ps * 1.5) * i as f64 / 60.0, ps * 3.5)).collect();
+    let steps = run.store.history_list().0.len();
+    run.stroke("pencil", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let (a, gw, _) = board_lit(&run, "artboard-1");
+    assert!((1..gw).all(|x| a[3 * gw + x]), "the open frame");
+    for r in &rects[..2] {
+        assert!((0..gw).all(|x| board_lit(&run, &r.id).0[3 * gw + x]), "{} has the line across", r.id);
+    }
+    assert!((0..=6).all(|x| board_lit(&run, &rects[2].id).0[3 * gw + x]), "the last frame, as far as the pen went");
+    run.store.undo();
+    assert!(rects.iter().all(|r| board_lit(&run, &r.id).0.iter().all(|p| !p)), "Undo clears them all");
+}
+
+/// Frames on boards, a frame with no key yet on the next board: the stroke makes its key on the shared layer, and Undo takes it away.
+#[test]
+fn a_stroke_across_frames_on_boards_makes_the_key_a_board_is_missing() {
+    let mut blobs = fl_format::load::Blobs::new();
+    let mut doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Boards, 16.0, 16.0, &mut blobs).unwrap();
+    let layer_id = doc["layers"][0]["id"].as_str().unwrap().to_string();
+    doc["artboards"][1]["content"]["cels"][&layer_id] = serde_json::json!([]);
+    let mut run = Run::new(&doc);
+    for (k, v) in blobs.iter() {
+        run.store.blobs.insert(k.clone(), v.clone());
+    }
+    run.store.set_ui_with(|ui| ui.active_layer_id = Some(layer_id.clone()));
+    let before = run.store.doc().clone();
+    let rects = crate::app::draw::across::others(run.store.doc());
+    let ps = 32.0;
+    let pts: Vec<ToolPointer> = (0..=40).map(|i| mouse(ps * 1.5 + (rects[0].x + ps * 6.5 - ps * 1.5) * i as f64 / 40.0, ps * 3.5)).collect();
+    run.stroke("pencil", &pts, 1.0, false);
+    assert!(board_lit(&run, &rects[0].id).0.iter().any(|p| *p), "the board with no key got one");
+    assert_eq!(board_cels(&run, &rects[0].id).len(), 1);
+    run.store.undo();
+    assert_eq!(run.store.doc()["artboards"], before["artboards"]);
+    assert_eq!(run.store.doc()["drawings"], before["drawings"]);
+}
+
+/// A selection belongs to the board it began on: a box dragged over the next board is cut off at the page, and it says so.
+#[test]
+fn a_selection_dragged_onto_another_board_stays_on_its_own_and_says_so() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pixel-select", &[pts[0], pts[pts.len() / 2], *pts.last().unwrap()], 1.0, false);
+    let sel = run.draw.px.sel.clone().expect("the box selected something");
+    assert_eq!((sel.width, sel.height), (16, 16), "it is on the open board's page");
+    let on: Vec<usize> = (0..sel.width * sel.height).filter(|i| sel.bits[*i] != 0).map(|i| i % sel.width).collect();
+    assert!(on.iter().all(|x| *x >= 1) && on.contains(&15), "from where it began to the edge of the page");
+    assert!(run.hints.iter().any(|h| h == crate::app::draw::across::SELECTION_STAYS), "it said why: {:?}", run.hints);
+    assert!(rects.iter().all(|r| board_lit(&run, &r.id).0.iter().all(|p| !p)), "nothing was drawn on the others");
+    // Inside its own board it says nothing.
+    run.hints.clear();
+    run.stroke("pixel-select", &[mouse(40.0, 40.0), mouse(100.0, 80.0), mouse(200.0, 200.0)], 1.0, false);
+    assert!(run.hints.is_empty(), "{:?}", run.hints);
+}
+
 /// Calling a stroke off (Escape) leaves every board alone.
 #[test]
 fn calling_a_stroke_off_leaves_every_board_alone() {

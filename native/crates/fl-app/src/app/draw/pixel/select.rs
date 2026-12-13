@@ -411,6 +411,7 @@ impl Draw {
                     }
                     return;
                 }
+                self.selection_stays_here(&[start, (e.x, e.y)], cx);
                 let (p, q) = (cell_of(start, size), cell_of((e.x, e.y), size));
                 self.apply_mask(rect_mask(w, h, p.0, p.1, q.0, q.1), op, cx);
             }
@@ -426,6 +427,9 @@ impl Draw {
             Some(m) => m.outline(),
             None => pts,
         };
+        if !self.px.fill_loop {
+            self.selection_stays_here(&pts, cx);
+        }
         let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0 / size, p.1 / size)).collect();
         if std::mem::take(&mut self.px.fill_loop) {
             self.live_changed = true;

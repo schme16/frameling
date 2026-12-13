@@ -786,6 +786,7 @@ impl Draw {
             self.sel.g = Some(s_);
             self.select_move(e, cx);
             let s_ = self.sel.g.take().expect("held");
+            self.selection_stays_here(&[s_.start, (e.x, e.y)], cx);
             let area = Area::Box(rect_from_points(s_.start, (e.x, e.y)));
             self.conclude(cx, s_, area, e.modifier);
             return;
@@ -819,6 +820,7 @@ impl Draw {
         if pts.len() < 3 {
             return;
         }
+        self.selection_stays_here(&pts, cx);
         let swap = s_.cur.modifier;
         self.conclude(cx, s_, Area::Lasso(pts), swap);
     }

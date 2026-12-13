@@ -43,11 +43,12 @@ impl PixelEdit {
         Self::build(doc, &store.blobs, layer, drawing, grid, fresh, opts, mask)
     }
 
-    /// An edit on the drawing a stroke's part lands on, on a board that is not the open one (`across.rs`): its own grid, no selection.
+    /// An edit on the drawing a stroke's part lands on, on a board that is not the open one (`across.rs`): its own grid, no selection. It
+    /// starts from a blank page when the part makes a new drawing over an automatic hold.
     pub fn on_board(store: &Store, target: &crate::app::draw::across::Target, opts: &PixelOpts) -> PixelEdit {
         let doc = store.doc();
         let drawing = fl_format::packed::drawing_plain(doc, &target.drawing_id);
-        Self::build(doc, &store.blobs, &target.layer, drawing, target.grid, false, opts, None)
+        Self::build(doc, &store.blobs, &target.layer, drawing, target.grid, target.blank, opts, None)
     }
 
     #[allow(clippy::too_many_arguments)]
