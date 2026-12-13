@@ -27,11 +27,13 @@ pub struct RigPanel {
     acts: Rc<Acts>,
     naming: Option<Naming>,
     height: f32,
+    /// The right-click menu of a bone.
+    menu: Option<crate::app::draw::sel_menu::SelMenu>,
 }
 
 impl RigPanel {
     pub fn new(acts: Rc<Acts>) -> RigPanel {
-        RigPanel { acts, naming: None, height: 420.0 }
+        RigPanel { acts, naming: None, height: 420.0, menu: None }
     }
 }
 
@@ -83,6 +85,11 @@ impl Panel for RigPanel {
         if used > 0.0 && (used - before).abs() > 0.5 {
             self.height = used;
             ui.ctx().request_repaint();
+        }
+        if let Some(mut m) = self.menu.take() {
+            if m.show(ui.ctx(), cx.shell) {
+                self.menu = Some(m);
+            }
         }
     }
 }
@@ -193,6 +200,13 @@ impl RigPanel {
                 self.naming = Some(Naming { id: id.clone(), text: name.clone() });
             } else if r.clicked() {
                 acts.pick(Some(&id));
+            }
+            if r.secondary_clicked() {
+                // The bone under the pointer is the one the menu is about.
+                acts.pick(Some(&id));
+                if let Some(at) = r.interact_pointer_pos() {
+                    self.menu = Some(crate::app::draw::sel_menu::SelMenu::open(at, crate::app::draw::sel_menu::Kind::Bone));
+                }
             }
             let pin = has(b, "pin");
             let rect = egui::Rect::from_min_size(pos2(r.rect.right() + 4.0, r.rect.top() + 2.0), vec2(26.0, ROW_H - 4.0));
