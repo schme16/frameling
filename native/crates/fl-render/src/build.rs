@@ -955,6 +955,139 @@ pub fn sub_paths(paths: &[SubPath], _fill_only: bool) -> BezPath {
     b
 }
 
+/// The op a lone plain brush stroke becomes, from its outline already worked out (a line still being drawn, whose outline grows
+/// point by point without starting over): the same path, cut and moved into the view as `StrokeCtx::path_of` does, and the same fill.
+/// None when nothing of it shows. `flatten` is `RenderOptions::flatten`.
+pub fn plain_stroke_op(outline: &[[f64; 2]], color: &str, opacity: f64, view: &View, flatten: f64) -> Option<Op> {
+    let c = colour(color, opacity);
+    if c.components[3] <= 0.0 {
+        return None;
+    }
+    let m = Affine::new(view.transform);
+    let (w, h) = (view.width as f64, view.height as f64);
+    let local = outline_path(outline);
+    let path = match Some(flatten).filter(|t| *t > 0.0).and_then(|tol| flat_scale(&m).map(|s| (tol, s))) {
+        Some((tol, s)) => {
+            let mut flat = BezPath::new();
+            kurbo::flatten(local.iter(), tol / s, |el| flat.push(el));
+            moved_in_view(&flat, &m, w, h)
+        }
+        None => to_view(&(m * &local), None, w, h),
+    }?;
+    Some(Op::Fill { path: SharedPath::from(path), rule: Fill::NonZero, paint: Paint::Solid(c) })
+}
+
+/// The straight pieces of a growing line's settled sides, kept from frame to frame so that only the last stretch is cut again
+/// (`plain_stroke_op_grown`). They are in the line's own space, cut for one fineness; another line, or another zoom, starts it over.
+#[derive(Default)]
+pub struct LiveFlat {
+    epoch: u64,
+    tol: u64,
+    /// The pieces of the polygon's quads 0 to `left_done`, in order.
+    left: Vec<kurbo::PathEl>,
+    left_done: usize,
+    /// The right side's quads in the order they were made, which is backwards along the polygon, a batch at a time: the quads of
+    /// vertices 1 to `right_hi` of the right side. Each batch is in polygon order (its vertices going down); the batches go in
+    /// reverse.
+    right: Vec<Vec<kurbo::PathEl>>,
+    right_hi: usize,
+}
+
+/// `plain_stroke_op` for a polygon that came from `fl_geom::outline::LiveOutline`, with `layout` saying which parts of it are settled:
+/// the same op, but the settled parts are cut into straight pieces once and kept in `cache`. Falls back to `plain_stroke_op` when there is
+/// nothing settled (or the view cannot cut by a fineness).
+pub fn plain_stroke_op_grown(outline: &[[f64; 2]], layout: Option<&fl_geom::outline::Layout>, cache: &mut LiveFlat, color: &str, opacity: f64, view: &View, flatten: f64) -> Option<Op> {
+    use kurbo::PathEl;
+    let m = Affine::new(view.transform);
+    let n = outline.len();
+    let tol = Some(flatten).filter(|t| *t > 0.0).and_then(|tol| flat_scale(&m).map(|s| tol / s));
+    let (Some(l), Some(tol_local)) = (layout, tol) else { return plain_stroke_op(outline, color, opacity, view, flatten) };
+    let (ls, rs) = (l.left_settled, l.right_settled);
+    // Where the right side's vertex j is in the polygon.
+    let pos = |j: usize| l.right_at + (l.right_len - 1 - j);
+    if n < 8 || ls < 3 || rs < 3 || l.right_at + l.right_len > n || ls > l.right_at || pos(rs - 2) < ls {
+        return plain_stroke_op(outline, color, opacity, view, flatten);
+    }
+    let c = colour(color, opacity);
+    if c.components[3] <= 0.0 {
+        return None;
+    }
+    if cache.epoch != l.epoch || cache.tol != tol_local.to_bits() {
+        *cache = LiveFlat { epoch: l.epoch, tol: tol_local.to_bits(), ..Default::default() };
+    }
+    let v = |k: usize| Point::new(outline[k % n][0], outline[k % n][1]);
+    let mid = |a: [f64; 2], b: [f64; 2]| Point::new((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+    // Quad i of the polygon's path, cut into pieces and pushed on `to`.
+    let cut = |i: usize, to: &mut Vec<PathEl>| {
+        let start = if i == 0 { v(0) } else { mid(outline[i - 1], outline[i]) };
+        let (ctrl, end) = (v(i), mid(outline[i], outline[(i + 1) % n]));
+        let two = [PathEl::MoveTo(start), PathEl::QuadTo(ctrl, end)];
+        kurbo::flatten(two.iter().copied(), tol_local, |el| {
+            if !matches!(el, PathEl::MoveTo(_)) {
+                to.push(el);
+            }
+        });
+    };
+    // The settled left side: quads 0 to ls - 2 (each looks one vertex ahead).
+    let mut left = std::mem::take(&mut cache.left);
+    for i in cache.left_done..ls - 1 {
+        cut(i, &mut left);
+    }
+    cache.left = left;
+    cache.left_done = cache.left_done.max(ls - 1);
+    // The settled right side: vertices 1 to rs - 2.
+    if rs - 2 > cache.right_hi {
+        let mut batch = Vec::new();
+        for j in ((cache.right_hi + 1)..=(rs - 2)).rev() {
+            cut(pos(j), &mut batch);
+        }
+        cache.right.push(batch);
+        cache.right_hi = rs - 2;
+    }
+    let mut els: Vec<PathEl> = Vec::with_capacity(cache.left.len() + n * 3 + 8);
+    els.push(PathEl::MoveTo(v(0)));
+    els.extend_from_slice(&cache.left);
+    for i in cache.left_done..pos(cache.right_hi) {
+        cut(i, &mut els);
+    }
+    for batch in cache.right.iter().rev() {
+        els.extend_from_slice(batch);
+    }
+    for i in (pos(1) + 1)..n {
+        cut(i, &mut els);
+    }
+    els.push(PathEl::ClosePath);
+    // Moved into the view in one pass that also finds the box the moved path really has, as `moved_in_view` does.
+    let (w, h) = (view.width as f64, view.height as f64);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut grow = |p: Point| {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    };
+    for el in els.iter_mut() {
+        *el = m * *el;
+        match *el {
+            PathEl::MoveTo(p) | PathEl::LineTo(p) => grow(p),
+            PathEl::QuadTo(p, q) => {
+                grow(p);
+                grow(q);
+            }
+            PathEl::CurveTo(p, q, r) => {
+                grow(p);
+                grow(q);
+                grow(r);
+            }
+            PathEl::ClosePath => {}
+        }
+    }
+    if x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
+        return None;
+    }
+    Some(Op::Fill { path: SharedPath::from(BezPath::from_vec(els)), rule: Fill::NonZero, paint: Paint::Solid(c) })
+}
+
 /// `outlinePath`: a smooth closed path through a brush stroke's outline points (quadratics through the midpoints, as
 /// perfect-freehand recommends).
 pub fn outline_path(points: &[[f64; 2]]) -> BezPath {

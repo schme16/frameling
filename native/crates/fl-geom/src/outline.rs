@@ -262,146 +262,379 @@ fn initial_pressure(points: &[SPoint], simulate: bool, size: f64) -> f64 {
     acc
 }
 
-/// `getStrokeOutlinePoints`: the polygon around the processed points.
-pub fn get_stroke_outline_points(points: &[SPoint], o: &StrokeOptions) -> Vec<Pt> {
-    let size = o.size;
-    if points.is_empty() || size <= 0.0 {
-        return Vec::new();
-    }
-    let n = points.len();
-    let total = points[n - 1].running_length;
-    let taper_start = o.start.taper;
-    let taper_end = o.end.taper;
-    let min_distance = (size * o.smoothing).powi(2);
-    let mut left: Vec<Pt> = Vec::new();
-    let mut right: Vec<Pt> = Vec::new();
-    let mut prev_pressure = initial_pressure(points, o.simulate_pressure, size);
-    let mut radius = stroke_radius(size, o.thinning, points[n - 1].pressure);
-    let mut first_radius: Option<f64> = None;
-    let mut prev_vector = points[0].vector;
-    let mut prev_left = points[0].point;
-    let mut prev_right = prev_left;
-    let mut temp_left = prev_left;
-    let mut temp_right = prev_right;
-    let mut prev_sharp = false;
+/// What the outline's forward pass carries from one point to the next (everything but the two sides themselves).
+#[derive(Clone, Copy)]
+struct Carry {
+    prev_pressure: f64,
+    radius: f64,
+    first_radius: Option<f64>,
+    prev_vector: Pt,
+    prev_left: Pt,
+    prev_right: Pt,
+    temp_left: Pt,
+    temp_right: Pt,
+    prev_sharp: bool,
+}
 
-    for i in 0..n {
+/// The outline's forward pass over the processed points: the two sides so far and what carries between points.
+struct Pass {
+    left: Vec<Pt>,
+    right: Vec<Pt>,
+    c: Carry,
+}
+
+impl Pass {
+    /// The start of a pass over `points` (not empty).
+    fn new(points: &[SPoint], o: &StrokeOptions) -> Pass {
+        let n = points.len();
+        let prev_left = points[0].point;
+        Pass {
+            left: Vec::new(),
+            right: Vec::new(),
+            c: Carry {
+                prev_pressure: initial_pressure(points, o.simulate_pressure, o.size),
+                radius: stroke_radius(o.size, o.thinning, points[n - 1].pressure),
+                first_radius: None,
+                prev_vector: points[0].vector,
+                prev_left,
+                prev_right: prev_left,
+                temp_left: prev_left,
+                temp_right: prev_left,
+                prev_sharp: false,
+            },
+        }
+    }
+
+    /// Works point `i` in. `total` is the line's whole length, `points` all of them (the next one is looked at).
+    fn step(&mut self, i: usize, points: &[SPoint], total: f64, o: &StrokeOptions) {
+        let size = o.size;
+        let n = points.len();
+        let min_distance = (size * o.smoothing).powi(2);
+        let c = &mut self.c;
         let mut pressure = points[i].pressure;
         let (point, vector, distance, running) = (points[i].point, points[i].vector, points[i].distance, points[i].running_length);
         let is_last = i == n - 1;
         if !is_last && total - running < END_NOISE_THRESHOLD {
-            continue;
+            return;
         }
+        let mut radius;
         if o.thinning != 0.0 {
             if o.simulate_pressure {
-                pressure = simulate_pressure(prev_pressure, distance, size);
+                pressure = simulate_pressure(c.prev_pressure, distance, size);
             }
             radius = stroke_radius(size, o.thinning, pressure);
         } else {
             radius = size / 2.0;
         }
-        if first_radius.is_none() {
-            first_radius = Some(radius);
+        if c.first_radius.is_none() {
+            c.first_radius = Some(radius);
         }
-        let taper_start_strength = if running < taper_start {
-            let e = running / taper_start;
+        let taper_start_strength = if running < o.start.taper {
+            let e = running / o.start.taper;
             e * (2.0 - e)
         } else {
             1.0
         };
-        let taper_end_strength = if total - running < taper_end {
-            let e = (total - running) / taper_end - 1.0;
+        let taper_end_strength = if total - running < o.end.taper {
+            let e = (total - running) / o.end.taper - 1.0;
             e * e * e + 1.0
         } else {
             1.0
         };
         radius = max(MIN_RADIUS, radius * min(taper_start_strength, taper_end_strength));
+        c.radius = radius;
 
         let next_vector = if !is_last { points[i + 1].vector } else { points[i].vector };
         let next_dpr = if !is_last { dpr(vector, next_vector) } else { 1.0 };
-        let prev_dpr = dpr(vector, prev_vector);
-        let is_point_sharp = prev_dpr < 0.0 && !prev_sharp;
+        let prev_dpr = dpr(vector, c.prev_vector);
+        let is_point_sharp = prev_dpr < 0.0 && !c.prev_sharp;
         let is_next_sharp = next_dpr < 0.0;
 
         if is_point_sharp || is_next_sharp {
-            let offset = mul(per(prev_vector), radius);
+            let offset = mul(per(c.prev_vector), radius);
             let step = 1.0 / CORNER_CAP_SEGMENTS;
             let mut t = 0.0;
             while t <= 1.0 {
-                temp_left = rot_around(sub(point, offset), point, FIXED_PI * t);
-                left.push(temp_left);
-                temp_right = rot_around(add(point, offset), point, FIXED_PI * -t);
-                right.push(temp_right);
+                c.temp_left = rot_around(sub(point, offset), point, FIXED_PI * t);
+                self.left.push(c.temp_left);
+                c.temp_right = rot_around(add(point, offset), point, FIXED_PI * -t);
+                self.right.push(c.temp_right);
                 t += step;
             }
-            prev_left = temp_left;
-            prev_right = temp_right;
+            c.prev_left = c.temp_left;
+            c.prev_right = c.temp_right;
             if is_next_sharp {
-                prev_sharp = true;
+                c.prev_sharp = true;
             }
-            continue;
+            return;
         }
-        prev_sharp = false;
+        c.prev_sharp = false;
 
         if is_last {
             let offset = mul(per(vector), radius);
-            left.push(sub(point, offset));
-            right.push(add(point, offset));
-            continue;
+            self.left.push(sub(point, offset));
+            self.right.push(add(point, offset));
+            return;
         }
 
         let offset = mul(per(lrp(next_vector, vector, next_dpr)), radius);
-        temp_left = sub(point, offset);
-        if i <= 1 || dist2(prev_left, temp_left) > min_distance {
-            left.push(temp_left);
-            prev_left = temp_left;
+        c.temp_left = sub(point, offset);
+        if i <= 1 || dist2(c.prev_left, c.temp_left) > min_distance {
+            self.left.push(c.temp_left);
+            c.prev_left = c.temp_left;
         }
-        temp_right = add(point, offset);
-        if i <= 1 || dist2(prev_right, temp_right) > min_distance {
-            right.push(temp_right);
-            prev_right = temp_right;
+        c.temp_right = add(point, offset);
+        if i <= 1 || dist2(c.prev_right, c.temp_right) > min_distance {
+            self.right.push(c.temp_right);
+            c.prev_right = c.temp_right;
         }
-        prev_pressure = pressure;
-        prev_vector = vector;
+        c.prev_pressure = pressure;
+        c.prev_vector = vector;
     }
 
-    let first_point = points[0].point;
-    let last_point = if n > 1 { points[n - 1].point } else { add(points[0].point, [1.0, 1.0]) };
-    let mut start_cap: Vec<Pt> = Vec::new();
-    let mut end_cap: Vec<Pt> = Vec::new();
-    let (ts, te) = (truthy(Some(taper_start)), truthy(Some(taper_end)));
-    if n == 1 {
-        if !(ts || te) || o.last {
-            return draw_dot(first_point, first_radius.filter(|r| truthy(Some(*r))).unwrap_or(radius));
-        }
-    } else {
-        if ts || (te && n == 1) {
-            // The start is tapered: no cap.
-        } else if o.start.cap {
-            start_cap.extend(draw_round_start_cap(first_point, right.first().copied().unwrap_or([f64::NAN; 2]), START_CAP_SEGMENTS));
+    /// The polygon: the left side, the end cap, the right side back again, the start cap. Also where in the polygon the right side
+    /// (backwards) begins.
+    fn finish(&self, points: &[SPoint], o: &StrokeOptions) -> (Vec<Pt>, usize) {
+        let n = points.len();
+        let (taper_start, taper_end) = (o.start.taper, o.end.taper);
+        let radius = self.c.radius;
+        let first_point = points[0].point;
+        let last_point = if n > 1 { points[n - 1].point } else { add(points[0].point, [1.0, 1.0]) };
+        let mut start_cap: Vec<Pt> = Vec::new();
+        let mut end_cap: Vec<Pt> = Vec::new();
+        let (ts, te) = (truthy(Some(taper_start)), truthy(Some(taper_end)));
+        if n == 1 {
+            if !(ts || te) || o.last {
+                return (draw_dot(first_point, self.c.first_radius.filter(|r| truthy(Some(*r))).unwrap_or(radius)), 0);
+            }
         } else {
-            start_cap.extend(draw_flat_start_cap(first_point, left.first().copied().unwrap_or([f64::NAN; 2]), right.first().copied().unwrap_or([f64::NAN; 2])));
+            if ts || (te && n == 1) {
+                // The start is tapered: no cap.
+            } else if o.start.cap {
+                start_cap.extend(draw_round_start_cap(first_point, self.right.first().copied().unwrap_or([f64::NAN; 2]), START_CAP_SEGMENTS));
+            } else {
+                start_cap.extend(draw_flat_start_cap(first_point, self.left.first().copied().unwrap_or([f64::NAN; 2]), self.right.first().copied().unwrap_or([f64::NAN; 2])));
+            }
+            let direction = per(neg(points[n - 1].vector));
+            if te || (ts && n == 1) {
+                end_cap.push(last_point);
+            } else if o.end.cap {
+                end_cap.extend(draw_round_end_cap(last_point, direction, radius, END_CAP_SEGMENTS));
+            } else {
+                end_cap.extend(draw_flat_end_cap(last_point, direction, radius));
+            }
         }
-        let direction = per(neg(points[n - 1].vector));
-        if te || (ts && n == 1) {
-            end_cap.push(last_point);
-        } else if o.end.cap {
-            end_cap.extend(draw_round_end_cap(last_point, direction, radius, END_CAP_SEGMENTS));
-        } else {
-            end_cap.extend(draw_flat_end_cap(last_point, direction, radius));
-        }
+        let mut out = Vec::with_capacity(self.left.len() + self.right.len() + end_cap.len() + start_cap.len());
+        out.extend_from_slice(&self.left);
+        out.extend(end_cap);
+        let right_at = out.len();
+        out.extend(self.right.iter().rev());
+        out.extend(start_cap);
+        (out, right_at)
     }
-    right.reverse();
-    let mut out = left;
-    out.extend(end_cap);
-    out.extend(right);
-    out.extend(start_cap);
-    out
+}
+
+/// `getStrokeOutlinePoints`: the polygon around the processed points.
+pub fn get_stroke_outline_points(points: &[SPoint], o: &StrokeOptions) -> Vec<Pt> {
+    if points.is_empty() || o.size <= 0.0 {
+        return Vec::new();
+    }
+    let total = points[points.len() - 1].running_length;
+    let mut pass = Pass::new(points, o);
+    for i in 0..points.len() {
+        pass.step(i, points, total, o);
+    }
+    pass.finish(points, o).0
 }
 
 /// `getStroke`: the outline of `[x, y, pressure]` points.
 pub fn get_stroke(points: &[[f64; 3]], o: &StrokeOptions) -> Vec<Pt> {
     get_stroke_outline_points(&get_stroke_points(points, o.streamline, o.size, o.last), o)
+}
+
+// ---- a line that grows
+
+/// Where the settled parts of a line's polygon are (see `LiveOutline::layout`): the polygon is the left side, the end cap, the right side
+/// backwards and the start cap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layout {
+    /// Tells which line's work this is: the same number while the kept work goes on, another once it starts over.
+    pub epoch: u64,
+    /// The first this many vertices of the left side can no longer change.
+    pub left_settled: usize,
+    /// So can the first this many of the right side, which in the polygon is read backwards from its last vertex.
+    pub right_settled: usize,
+    /// Where in the polygon the right side begins (its last vertex), and how many vertices it has.
+    pub right_at: usize,
+    pub right_len: usize,
+}
+
+static NEXT_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// The fewest processed points before the outline's early part can be kept (its start looks at the first ten).
+const LIVE_KEEP_FROM: usize = 12;
+
+/// The outline of a line the hand is still drawing, worked out again as each point comes in without starting over: the early part of
+/// the line cannot change any more, so the work for it is kept and only the last stretch is done again. What comes out is exactly
+/// what `get_stroke` gives for the same points (a test checks every length).
+///
+/// Points are only ever added at the end, and the end is the one thing that moves: the last point is taken as it is, and becomes a
+/// smoothed one when the next arrives. A point is settled once the line has gone on past it by the end's noise gap and taper.
+#[derive(Default)]
+pub struct LiveOutline {
+    /// What the kept work was made for.
+    opts: Option<StrokeOptions>,
+    /// The input points taken in as settled (all but the last one given), to know the next call is the same line grown.
+    raw: Vec<[f64; 3]>,
+    /// The processed points that cannot change: every input point but the last, smoothed (`get_stroke_points`).
+    sp: Vec<SPoint>,
+    running: f64,
+    reached: bool,
+    /// The outline's forward pass, as far as it is settled: through point `kept_at` of `sp`, with this much of each side and this carried on.
+    pass: Option<Pass>,
+    kept_at: usize,
+    kept: Option<(usize, usize, Carry)>,
+    epoch: u64,
+    layout: Option<Layout>,
+}
+
+impl LiveOutline {
+    pub fn new() -> LiveOutline {
+        LiveOutline::default()
+    }
+
+    fn reset(&mut self) {
+        *self = LiveOutline::default();
+    }
+
+    /// Where the settled parts of the polygon `outline` last gave are: what is in them stays as it is for as long as the line is the same
+    /// one (the same `epoch`). None when this was a short line, which keeps nothing.
+    pub fn layout(&self) -> Option<Layout> {
+        self.layout
+    }
+
+    /// The outline of `input` (as `get_stroke` takes it) for `o`; `o.last` must be set, as `StrokeOptions::from_brush` does.
+    pub fn outline(&mut self, input: &[[f64; 3]], o: &StrokeOptions) -> Vec<Pt> {
+        let same_line = self.opts.as_ref() == Some(o)
+            && input.len() > self.raw.len()
+            && !self.raw.is_empty()
+            && self.raw.iter().zip(input).all(|(a, b)| a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits()));
+        if !same_line {
+            self.reset();
+        }
+        // Short lines are quick, and the one or two point cases are special: no work is kept for them.
+        if !o.last || input.len() < LIVE_KEEP_FROM + 2 || o.size <= 0.0 || input.iter().any(|p| p.iter().any(|v| v.is_nan())) {
+            self.reset();
+            return get_stroke(input, o);
+        }
+        self.opts = Some(*o);
+        if self.epoch == 0 {
+            self.epoch = NEXT_EPOCH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.layout = None;
+        let n_in = input.len();
+        let t = 0.15 + (1.0 - o.streamline) * 0.85;
+        let size = o.size;
+        let valid = |p: f64| p >= 0.0;
+        if self.sp.is_empty() {
+            let p = input[0];
+            self.sp.push(SPoint { point: [p[0], p[1]], pressure: if valid(p[2]) { p[2] } else { DEFAULT_FIRST_PRESSURE }, vector: [1.0, 1.0], distance: 0.0, running_length: 0.0 });
+            self.raw.push(p);
+        }
+        // Settle every input point but the last.
+        while self.raw.len() < n_in - 1 {
+            let i = self.raw.len();
+            let p = input[i];
+            self.raw.push(p);
+            let prev = self.sp.last().expect("the first point is in");
+            let point = lrp(prev.point, [p[0], p[1]], t);
+            if prev.point[0] == point[0] && prev.point[1] == point[1] {
+                continue;
+            }
+            let distance = dist(point, prev.point);
+            self.running += distance;
+            if !self.reached {
+                if self.running < size {
+                    continue;
+                }
+                self.reached = true;
+            }
+            let next = SPoint { point, pressure: if valid(p[2]) { p[2] } else { DEFAULT_PRESSURE }, vector: uni(sub(prev.point, point)), distance, running_length: self.running };
+            self.sp.push(next);
+            if self.sp.len() == 2 {
+                self.sp[0].vector = self.sp[1].vector;
+            }
+        }
+        let settled = self.sp.len();
+        // The last input point, as it is.
+        let p = input[n_in - 1];
+        let prev = self.sp[settled - 1].clone();
+        let point = [p[0], p[1]];
+        let mut pushed = false;
+        if !(prev.point[0] == point[0] && prev.point[1] == point[1]) {
+            let distance = dist(point, prev.point);
+            self.sp.push(SPoint { point, pressure: if valid(p[2]) { p[2] } else { DEFAULT_PRESSURE }, vector: uni(sub(prev.point, point)), distance, running_length: self.running + distance });
+            pushed = true;
+            if settled == 1 {
+                self.sp[0].vector = self.sp[1].vector;
+            }
+        }
+        let out = self.outline_of_points(settled, o);
+        if pushed {
+            self.sp.pop();
+        }
+        out
+    }
+
+    /// The outline round `self.sp`, whose first `settled` points can no longer change.
+    fn outline_of_points(&mut self, settled: usize, o: &StrokeOptions) -> Vec<Pt> {
+        let points = &self.sp;
+        if points.is_empty() {
+            return Vec::new();
+        }
+        let n = points.len();
+        let total = points[n - 1].running_length;
+        if settled < LIVE_KEEP_FROM {
+            return get_stroke_outline_points(points, o);
+        }
+        // The last point whose work is final: the next one is settled, and the end's noise gap and taper are behind it.
+        let reach = points[settled - 1].running_length;
+        let gap = END_NOISE_THRESHOLD + o.end.taper;
+        let mut keep = settled - 2;
+        while keep > 0 && reach - points[keep].running_length < gap {
+            keep -= 1;
+        }
+        let mut pass = match (self.pass.take(), self.kept) {
+            (Some(mut p), Some((l, r, c))) => {
+                p.left.truncate(l);
+                p.right.truncate(r);
+                p.c = c;
+                p
+            }
+            _ => {
+                self.kept_at = 0;
+                Pass::new(points, o)
+            }
+        };
+        let from = if self.kept.is_some() { self.kept_at + 1 } else { 0 };
+        let mut kept = self.kept;
+        let mut kept_at = self.kept_at;
+        for i in from..n {
+            pass.step(i, points, total, o);
+            if i == keep && reach - points[keep].running_length >= gap {
+                kept = Some((pass.left.len(), pass.right.len(), pass.c));
+                kept_at = i;
+            }
+        }
+        let (out, right_at) = pass.finish(points, o);
+        if let Some((l, r, _)) = kept {
+            self.layout = Some(Layout { epoch: self.epoch, left_settled: l, right_settled: r, right_at, right_len: pass.right.len() });
+        }
+        self.pass = Some(pass);
+        self.kept = kept;
+        self.kept_at = kept_at;
+        out
+    }
 }
 
 // ---- render.ts

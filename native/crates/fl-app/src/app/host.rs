@@ -2145,9 +2145,12 @@ impl App {
             let arrived = self.pen.frame().raw.last().map(|s| s.arrived);
             let _p = crate::app::prof::span("live.make+set");
             let canvas = &self.canvas;
+            let t_make = std::time::Instant::now();
             let live = self.draw.live_with(&store, &|b| canvas.can_slide(&store, b));
+            let make_ms = t_make.elapsed().as_secs_f64() * 1000.0;
             self.canvas.set_extra_live(self.draw.across_live());
             self.canvas.set_live(live, self.live_ver, &store, arrived);
+            self.canvas.stats.live_make_ms = make_ms;
         }
     }
 

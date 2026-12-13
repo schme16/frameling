@@ -90,6 +90,11 @@ impl QuickHold {
         self.still = Some(((x, y), now));
     }
 
+    /// Is the wait over (so `poll` has something to look at)?
+    pub fn due(&self, now: f64) -> bool {
+        self.still.is_some_and(|(_, since)| now - since >= self.ms / 1000.0) && self.shape.is_none()
+    }
+
     /// Has the pen waited long enough? Looks at the stroke once, and says whether something changed (a clean shape is showing now).
     pub fn poll(&mut self, points: &[QPt], now: f64) -> bool {
         let Some((_, since)) = self.still else { return false };

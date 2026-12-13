@@ -26,7 +26,7 @@ enum Key {
 
 fn key_of(l: &Live) -> Key {
     match l {
-        Live::Stroke(_) => Key::Stroke,
+        Live::Stroke(_) | Live::Line(_) => Key::Stroke,
         Live::Erased { .. } => Key::Erased,
         Live::Moved { serial, .. } => Key::Moved(*serial),
         Live::Dab(s) => Key::Pixels(std::rc::Rc::as_ptr(s) as usize),
@@ -96,8 +96,9 @@ impl InkOut {
         }
         let (g, f) = (self.g, frame);
         match live {
-            Live::Stroke(shapes) => {
+            Live::Stroke(_) | Live::Line(_) => {
                 if self.said_ver != Some(ver) {
+                    let shapes = live.stroke_shapes().unwrap_or_default();
                     self.say(host, &json!({"t": "ink", "g": g, "f": f, "shapes": shapes}), ver);
                 }
             }

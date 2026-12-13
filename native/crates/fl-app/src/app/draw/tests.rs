@@ -524,13 +524,52 @@ fn the_line_in_progress_is_a_live_stroke_and_nothing_is_in_the_document_until_th
     assert!(run.draw.busy());
     assert!(run.draw.live_changed);
     let live = run.draw.live(run.store_ref()).expect("a live stroke");
-    let Live::Stroke(shapes) = live else { panic!("the brush's line is a stroke") };
+    let shapes = live.stroke_shapes().expect("the brush's line is a stroke");
     assert_eq!(shapes.len(), 1);
     let shape = &shapes[0];
     assert_eq!(shape["points"].as_array().unwrap().len(), 9);
     // The preview never takes an id from the document's source.
     assert_eq!(shape["id"], "live");
     assert!(!run.store.can_undo(), "nothing landed yet");
+}
+
+#[test]
+fn a_plain_line_is_shown_from_its_outline_and_that_is_the_outline_its_shape_has() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    // A wavy line of 120 points, as a pen would send it, with the live line asked for after every one (as each frame does).
+    let pts: Vec<ToolPointer> = (0..120)
+        .map(|i| {
+            let t = i as f64;
+            ptr(&json!({"x": 30.0 + t * 4.0 + 6.0 * (t / 3.0).sin(), "y": 100.0 + 40.0 * (t / 17.0).sin(), "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": t * 8.0}))
+        })
+        .collect();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &pts[0], &mut cx);
+    }
+    let mut checked = 0;
+    for (i, p) in pts[1..].iter().enumerate() {
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.move_to(p, &mut cx);
+        }
+        let live = run.draw.live(run.store_ref()).expect("a live line");
+        let Live::Line(line) = &live else { panic!("a plain brush line comes as its outline") };
+        if i % 7 == 0 || i > 100 {
+            // What the document would have drawn: the outline of the shape the line would be.
+            let shape: fl_format::types::StrokeShape = serde_json::from_value(line.shapes()[0].clone()).unwrap();
+            assert_eq!(line.outline, fl_geom::outline::compute_outline(&shape, false), "{} points", i + 2);
+            checked += 1;
+        }
+    }
+    assert!(checked > 20);
+    // The same line as a shape (mirror drawing, a tidied shape) has the points the outline came from.
+    let (shape, line) = {
+        let (_, st) = run.draw.stroke.as_ref().expect("the line is still being drawn");
+        (st.live_shape().unwrap(), st.live_line().unwrap())
+    };
+    assert_eq!(line.shapes()[0], shape);
 }
 
 #[test]

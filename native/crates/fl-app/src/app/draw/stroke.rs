@@ -96,6 +96,10 @@ pub struct VectorStroke {
     pub hold: Option<super::quick::QuickHold>,
     /// The pencil's Clean line: the line's width, when the hand's path is to become a few smooth curves of an even width (`clean_line.rs`).
     pub clean: Option<f64>,
+    /// The line's outline as far as it is settled, so showing it as it grows does not start over each time (`live_line`).
+    grown: std::cell::RefCell<fl_geom::outline::LiveOutline>,
+    /// The straight pieces the canvas cut that outline's settled parts into (kept here so they last as long as the line does).
+    flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
 }
 
 /// A number the way the document keeps it: whole numbers as integers (what JSON written by JavaScript has).
@@ -114,7 +118,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), flat: Default::default() }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -201,11 +205,8 @@ impl VectorStroke {
         self.points.last().map(|p| (p.x, p.y))
     }
 
-    /// The stroke as it would be committed now (`buildStroke`), with `id` for it. None before the first point.
-    pub fn shape(&self, id: String) -> Option<Value> {
-        if self.points.is_empty() {
-            return None;
-        }
+    /// The points the line is made from: the hand's, the pulled tip as the last one while it shows, and a second one on a lone click.
+    fn line_points(&self) -> Vec<Point> {
         let mut pts = self.points.clone();
         // Pulled onto something: the line shows ending there.
         if let Some(t) = self.snap.tip {
@@ -215,7 +216,20 @@ impl VectorStroke {
         if pts.len() == 1 {
             pts.push(pts[0]);
         }
-        let points: Vec<Value> = pts.iter().map(|p| json!({"x": num(p.x), "y": num(p.y), "p": num(p.p)})).collect();
+        pts
+    }
+
+    /// The stroke as it would be committed now (`buildStroke`), with `id` for it. None before the first point.
+    pub fn shape(&self, id: String) -> Option<Value> {
+        if self.points.is_empty() {
+            return None;
+        }
+        let points: Vec<Value> = self.line_points().iter().map(|p| json!({"x": num(p.x), "y": num(p.y), "p": num(p.p)})).collect();
+        Some(self.shape_with(id, points))
+    }
+
+    /// The stroke's shape round `points` (already as the document keeps them).
+    fn shape_with(&self, id: String, points: Vec<Value>) -> Value {
         let mut brush = norm(serde_json::to_value(&self.brush).expect("a brush is JSON"));
         // A stamp line gets a seed of its own, so its jitter is the same every time it is drawn.
         if let Some(tip) = self.brush.tip.as_ref() {
@@ -234,13 +248,40 @@ impl VectorStroke {
         }
         o.push(("color", Value::String(self.color.clone())));
         o.push(("opacity", num(self.opacity())));
-        Some(obj(o))
+        obj(o)
     }
 
     /// Has the pen held still long enough to tidy the line? True when the clean shape just came up.
     pub fn poll_hold(&mut self, now: f64) -> bool {
+        // Most frames the pen is still moving: the points are only looked at when the wait is over.
+        if !self.hold.as_ref().is_some_and(|h| h.due(now)) {
+            return false;
+        }
         let pts: Vec<fl_geom::quickshape::QPt> = self.points.iter().map(|p| fl_geom::quickshape::QPt { x: p.x, y: p.y }).collect();
         self.hold.as_mut().is_some_and(|h| h.poll(&pts, now))
+    }
+
+    /// The line as the canvas can draw it straight from its outline, when it is a plain brush line (no tip, tooth, tidied shape or
+    /// clean line): the outline is kept and only its last stretch is worked out again as the line grows. None for the rest, which go
+    /// through `live_shape`. It has the very outline the shape would have (`fl_geom::outline::compute_outline_with`).
+    pub fn live_line(&self) -> Option<super::live::LiveLine> {
+        if self.points.is_empty() || self.clean.is_some() || self.brush.tip.is_some() || self.hold.as_ref().is_some_and(|h| h.shape.is_some()) {
+            return None;
+        }
+        let input: Vec<[f64; 3]> = self.line_points().iter().map(|p| [p.x, p.y, p.p]).collect();
+        let meta = self.shape_with("live".to_string(), Vec::new());
+        let shape: fl_format::types::StrokeShape = serde_json::from_value(meta.clone()).ok()?;
+        // Every point at the middle means nothing varied, so widths come from the speed instead. A pen's own widths stand.
+        let simulate = shape.real_pressure != Some(true) && input.iter().all(|p| p[2] == 0.5);
+        let opts = fl_geom::outline::StrokeOptions::from_brush(&shape.brush, simulate);
+        let outline = self.grown.borrow_mut().outline(&input, &opts);
+        let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for p in &input {
+            b = (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1]));
+        }
+        let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
+        let layout = self.grown.borrow().layout();
+        Some(super::live::LiveLine { meta, input, outline, bounds: b, reach, layout, flat: self.flat.clone() })
     }
 
     /// The line as the preview shows it: the clean shape once the pen has held, else the line as drawn.
