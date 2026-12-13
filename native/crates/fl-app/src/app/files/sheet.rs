@@ -501,7 +501,12 @@ pub fn show(ctx: &Context, cx: &mut Cx, s: &mut Sheet, found: Option<&Found>, tz
                     cx.icons.paint_at(ui, "undo", pos2(r.left() + 14.0 + 11.0, r.center().y), 22.0, pal.sunny);
                     let tx = r.left() + 14.0 + 22.0 + 12.0;
                     let a = p.layout_no_wrap(format!("Your unsaved work from {}", when_saved(f.saved_at, now, tz, s.clock)), font(look, 800, m.fs), pal.text);
-                    let b = p.layout_no_wrap(format!("{} was still open when Frameling closed. We kept a copy.", f.name), font(look, 400, 13.0), pal.muted);
+                    let words = match f.more {
+                        0 => format!("{} was still open when Frameling closed. We kept a copy.", f.name),
+                        1 => format!("{} and 1 more drawing were still open when Frameling closed. We kept a copy of each.", f.name),
+                        n => format!("{} and {n} more drawings were still open when Frameling closed. We kept a copy of each.", f.name),
+                    };
+                    let b = p.layout_no_wrap(words, font(look, 400, 13.0), pal.muted);
                     let y0 = r.center().y - (a.size().y + b.size().y) / 2.0;
                     p.galley(pos2(tx, y0), a.clone(), Color32::PLACEHOLDER);
                     p.galley(pos2(tx, y0 + a.size().y), b, Color32::PLACEHOLDER);

@@ -1,7 +1,15 @@
 # Several drawings open at once: tabs in one window
 
-Board: `fb2-several-files`. The user chose tabs in one window (`q-several-files-tabs`). Nothing here is built yet.
+Board: `fb2-several-files`. The user chose tabs in one window (`q-several-files-tabs`).
 Mock-ups of where the tab row sits: `brand/ab/tabs-plan/`.
+
+**Status (14 Dec 2026): stage 0 and stage 1 are built** (branch `wip/tabs`). The user's answers: the row sits under the menus (A); only
+Ctrl+Tab and Ctrl+Shift+Tab switch, plus the list button at the row's end (Ctrl+1 stays Zoom to 100%); Open, recent, examples, drops
+and the command line always make a new tab, and an untouched blank page is reused; reopening the tabs on launch is an ask-once choice
+(`tabs.reopen`, listed in Preferences > Behaviour). Where it lives: `fl-doc/src/store.rs` (`park`, `unpark`, `Parked`), `fl-app/src/app/tabs/`
+(`model.rs`, `view.rs`), `fl-app/src/app/files/ctl_tabs.rs`. Per-tab copies are in `autosave/tabs/<doc id>/`, the open tabs in
+`autosave/session.json`. Not built yet: stage 2 (whole layers, `ClipExtras`, the longer-layer question), the shared undo budget, and most of
+stage 3 (per-tab pixel selection and folds, drag to reorder, tab right-click menu).
 
 ## What Sarah wants
 

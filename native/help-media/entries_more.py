@@ -3,6 +3,7 @@ from entries import P, C, play, stroke_clip
 ENTRIES = [
     C("tour", [("wait", 4.0)], args=["--help-page", "whats-in-frameling"], crop="centre"),
     P("saving-and-opening", args=["--show", "recent"]),
+    P("tabs", args=["--show", "tabs"], crop=[0, 0, 1280, 430]),
     C("send-a-copy", [("wait", 3.0)], run=["file.sendCopy"], crop="full"),
     C("share-with-a-code", [("wait", 3.0)], run=["file.shareCode"], crop="full"),
     P("autosave", args=["--show", "recover"]),

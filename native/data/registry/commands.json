@@ -11365,7 +11365,7 @@
   "keys": [
    "Mod+W"
   ],
-  "description": "Put this drawing away and go back to the start screen. It asks about anything unsaved first.",
+  "description": "Close this drawing's tab. It asks about anything unsaved first. Close the last one and you are back at the start screen.",
   "help": "saving-and-opening",
   "keywords": [
    "put away",
@@ -11373,9 +11373,76 @@
    "start screen",
    "welcome",
    "back to start",
-   "shut"
+   "shut",
+   "tab",
+   "close tab"
   ],
   "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tabs.next",
+  "label": "Next drawing",
+  "category": "File",
+  "keys": [
+   "Mod+Tab"
+  ],
+  "description": "Go to the next open drawing in the row of tabs. After the last one it goes round to the first.",
+  "help": "tabs",
+  "keywords": [
+   "tab",
+   "switch",
+   "next tab",
+   "drawings",
+   "window",
+   "page",
+   "ctrl tab"
+  ],
+  "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tabs.prev",
+  "label": "Previous drawing",
+  "category": "File",
+  "keys": [
+   "Mod+Shift+Tab"
+  ],
+  "description": "Go back to the open drawing before this one. From the first it goes round to the last.",
+  "help": "tabs",
+  "keywords": [
+   "tab",
+   "switch",
+   "previous tab",
+   "back",
+   "drawings",
+   "window",
+   "page"
+  ],
+  "global": true,
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "tabs.list",
+  "label": "Open drawings...",
+  "category": "File",
+  "description": "See every drawing that is open in a list, and jump to one.",
+  "help": "tabs",
+  "keywords": [
+   "tabs",
+   "switch",
+   "drawings",
+   "windows",
+   "pick a tab",
+   "list of tabs",
+   "overflow"
+  ],
   "hasEnabled": false,
   "hasReason": false,
   "hasChecked": false

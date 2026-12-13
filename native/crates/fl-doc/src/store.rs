@@ -249,6 +249,97 @@ struct Nested {
     merge: Box<dyn Fn(&Value, &Value) -> Value>,
 }
 
+/// A whole drawing put aside while another one is in front: its document, pictures, undo and redo, view and the number that names it.
+/// What belongs to the person and not the drawing (tool, colours, brush, onion skin) stays in the store.
+pub struct Parked {
+    doc: Value,
+    blobs: Blobs,
+    ui: UiState,
+    undo_stack: Vec<HistoryEntry>,
+    redo_stack: Vec<HistoryEntry>,
+    nested: Option<Nested>,
+    follow: Option<FollowMemory>,
+    uid: u64,
+    doc_version: u64,
+    hot: std::collections::HashSet<String>,
+    hot_all: bool,
+}
+
+impl std::fmt::Debug for Parked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Parked({:?})", self.name())
+    }
+}
+
+impl Parked {
+    /// The drawing as it would be saved (what is open inside it, a tile say, merged in).
+    pub fn root_doc(&self) -> std::borrow::Cow<'_, Value> {
+        match &self.nested {
+            None => std::borrow::Cow::Borrowed(&self.doc),
+            Some(n) => std::borrow::Cow::Owned((n.merge)(&n.parent, &self.doc)),
+        }
+    }
+    pub fn pictures(&self) -> &Blobs {
+        &self.blobs
+    }
+    pub fn ui(&self) -> &UiState {
+        &self.ui
+    }
+    /// The file it was opened from or saved to.
+    pub fn file_path(&self) -> Option<&str> {
+        self.ui.file_path.as_deref()
+    }
+    pub fn dirty(&self) -> bool {
+        self.ui.dirty
+    }
+    /// The drawing's own id (not the tab's).
+    pub fn doc_id(&self) -> &str {
+        self.root_ref().get("id").and_then(Value::as_str).unwrap_or("")
+    }
+    pub fn name(&self) -> &str {
+        self.root_ref().get("name").and_then(Value::as_str).unwrap_or("")
+    }
+    fn root_ref(&self) -> &Value {
+        match &self.nested {
+            None => &self.doc,
+            Some(n) => &n.parent,
+        }
+    }
+    /// How many changes the drawing had when it was put aside, for matching a save that was cut from it.
+    pub fn doc_version(&self) -> u64 {
+        self.doc_version
+    }
+    pub fn can_undo(&self) -> bool {
+        self.undo_stack.iter().any(|e| !e.view)
+    }
+    pub fn can_redo(&self) -> bool {
+        self.redo_stack.iter().any(|e| !e.view)
+    }
+    /// Roughly the memory its undo and redo steps hold.
+    pub fn history_weight(&self) -> usize {
+        self.undo_stack.iter().chain(self.redo_stack.iter()).map(|e| e.weight).sum()
+    }
+    /// Says the drawing was saved to `path` (a save that finished while another drawing was in front).
+    pub fn mark_saved(&mut self, path: &str) {
+        self.ui.file_path = Some(path.to_string());
+        self.ui.dirty = false;
+    }
+    /// Says the drawing now lives at `path`, still unsaved if it was.
+    pub fn set_file_path(&mut self, path: &str) {
+        self.ui.file_path = Some(path.to_string());
+    }
+    /// Gives it a new id (a Save as copy that finished while it was behind).
+    pub fn set_doc_id(&mut self, id: &str) {
+        let target = match &mut self.nested {
+            Some(n) => &mut n.parent,
+            None => &mut self.doc,
+        };
+        if let Value::Object(o) = target {
+            o.insert("id".into(), Value::String(id.into()));
+        }
+    }
+}
+
 /// Options for [`Store::update`].
 #[derive(Default)]
 pub struct UpdateOpts {
@@ -282,6 +373,8 @@ pub struct Store {
     pub clock: Box<dyn Fn() -> f64>,
     /// How many times a whole document has been put in.
     pub loads: u64,
+    /// A parked drawing was just brought back: the canvas keeps its zoom and pan instead of fitting the page (`take_restored_view`).
+    restored_view: bool,
     /// How many times Undo has run, so a watcher can tell a step taken back from a step made.
     pub undos: u64,
     /// Bumped on every change, so a view can tell it needs drawing again.
@@ -368,6 +461,7 @@ impl Store {
             history_steps: DEFAULT_HISTORY_STEPS,
             clock: Box::new(system_ms),
             loads: 0,
+            restored_view: false,
             undos: 0,
             version: 0,
             doc_version: 0,
@@ -994,6 +1088,7 @@ impl Store {
         }
         self.trim_history();
         self.loads += 1;
+        self.restored_view = false;
         let u = std::mem::replace(&mut self.ui, initial_ui(&doc));
         let ui = &mut self.ui;
         ui.file_path = file_path;
@@ -1006,6 +1101,83 @@ impl Store {
         self.compact();
         self.version += 1;
         self.doc_version += 1;
+    }
+
+    /// Is the store in the middle of something that a drawing must not be swapped out from under (a group of changes, a step waiting to be joined)?
+    pub fn swap_refused(&self) -> bool {
+        self.groups_open > 0 || self.parked_redo.is_some()
+    }
+
+    /// Puts the open drawing aside and leaves an empty page in the store, which the caller fills at once (`load`). None while a group of
+    /// changes is open: switch between gestures, not in the middle of one.
+    pub fn park(&mut self) -> Option<Parked> {
+        if self.swap_refused() {
+            return None;
+        }
+        let blank = Parked {
+            doc: Value::Null,
+            blobs: Blobs::new(),
+            ui: initial_ui(&Value::Null),
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            nested: None,
+            follow: None,
+            uid: NEXT_STORE_ID.fetch_add(1, Ordering::Relaxed),
+            doc_version: self.doc_version,
+            hot: Default::default(),
+            hot_all: false,
+        };
+        self.unpark(blank).ok()
+    }
+
+    /// Brings a parked drawing to the front and hands back the one that was there. Nothing is read from disk or rebuilt: the document, its
+    /// pictures, undo and redo, frame, selection, zoom and pan come back as they were left. Err (the drawing handed back) while a group of
+    /// changes is open. The tool, the colours and the brush stay as the person has them.
+    pub fn unpark(&mut self, incoming: Parked) -> Result<Parked, Parked> {
+        if self.swap_refused() {
+            return Err(incoming);
+        }
+        // What is nobody's business to carry over: a step waiting to be joined, the last change's patches.
+        self.join_to = None;
+        self.last_patches.clear();
+        self.view_change = false;
+        self.blocked = None;
+        // Squeeze what can be squeezed before it sits there (a drawing that is open is only packed once nobody is looking at it).
+        self.compact_with(false);
+        let Parked { doc, blobs, ui, undo_stack, redo_stack, nested, follow, uid, doc_version, hot, hot_all } = incoming;
+        // A drawing that was put away before anybody saw it (opened beside others in one go) has no view to keep: its page gets fitted.
+        let seen = ui.zoom != 1.0 || ui.pan_x != 0.0 || ui.pan_y != 0.0;
+        let mut leaving_ui = ui;
+        // The person's own settings stay; the drawing's own go with it.
+        std::mem::swap(&mut leaving_ui, &mut self.ui);
+        let keep = &leaving_ui;
+        let ui = &mut self.ui;
+        (ui.tool, ui.color, ui.fill_color, ui.stroke_on, ui.active_well, ui.brush, ui.loop_playback, ui.ping_pong, ui.onion) = (keep.tool.clone(), keep.color.clone(), keep.fill_color.clone(), keep.stroke_on, keep.active_well.clone(), keep.brush.clone(), keep.loop_playback, keep.ping_pong, keep.onion.clone());
+        ui.playing = false;
+        let out = Parked {
+            doc: std::mem::replace(&mut self.doc, doc),
+            blobs: std::mem::replace(&mut self.blobs, blobs),
+            ui: leaving_ui,
+            undo_stack: std::mem::replace(&mut self.undo_stack, undo_stack),
+            redo_stack: std::mem::replace(&mut self.redo_stack, redo_stack),
+            nested: std::mem::replace(&mut self.nested, nested),
+            follow: std::mem::replace(&mut self.follow, follow),
+            uid: std::mem::replace(&mut self.uid, uid),
+            doc_version: self.doc_version,
+            hot: std::mem::replace(&mut self.hot, hot),
+            hot_all: std::mem::replace(&mut self.hot_all, hot_all),
+        };
+        // The count only ever goes up, so a cache that watches it alone still sees a different drawing; the stamp differs by number anyway.
+        self.doc_version = self.doc_version.max(doc_version) + 1;
+        self.loads += 1;
+        self.version += 1;
+        self.restored_view = seen;
+        Ok(out)
+    }
+
+    /// True once after a parked drawing was brought back (the canvas then keeps the view it had).
+    pub fn take_restored_view(&mut self) -> bool {
+        std::mem::take(&mut self.restored_view)
     }
 
     /// Gives the open document a new id (no undo step), for a Save as copy.

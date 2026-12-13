@@ -175,8 +175,8 @@ pub fn resolve(map: &Keymap, ev: &KeyEvent, mac: bool, cx: KeyCx, enabled: &dyn 
     if found.is_empty() {
         return None;
     }
-    // A bare Tab moves focus round the app, so a shortcut on it only fires from the canvas.
-    if combo.key == "Tab" && !cx.pointer_over_canvas {
+    // A bare Tab moves focus round the app, so a shortcut on it only fires from the canvas (Ctrl+Tab is nobody else's).
+    if combo.key == "Tab" && !combo.mod_key && !combo.alt && !cx.pointer_over_canvas {
         return None;
     }
     if cx.control_wants && combo.key == "Enter" && !combo.mod_key && !combo.alt {

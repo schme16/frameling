@@ -25,10 +25,12 @@ use crate::app::shell::commands::Handler;
 use crate::app::shell::prefs::config_dir;
 use fl_doc::choices::Choices;
 use fl_doc::registry::Command;
-use fl_doc::store::{Store, UiPatch};
+use fl_doc::store::{Parked, Store, UiPatch};
 use fl_format::load::{Blobs, Loaded, load_file};
 use serde_json::Value;
+use crate::app::tabs::model::{TabInfo, TabList};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
@@ -56,6 +58,11 @@ pub enum Cmd {
     Quit,
     /// Help > Show the welcome screen.
     Welcome,
+    /// Ctrl+Tab and Ctrl+Shift+Tab: the next and the previous open drawing.
+    NextTab,
+    PrevTab,
+    /// The list of open drawings, under the button at the end of the row.
+    TabsList,
 }
 
 /// What waits for the unsaved-changes question, and runs once it is answered.
@@ -67,6 +74,10 @@ pub enum After {
     /// Put the drawing away and go back to the start screen.
     CloseDrawing,
     Quit,
+    /// Bring another open drawing to the front (once the one leaving has been copied aside, if it had unsaved work).
+    Switch { to: u64 },
+    /// One drawing of a quit that is going through them one at a time is done.
+    QuitStep,
 }
 
 /// What the window itself has to do (Files cannot reach it).
@@ -135,6 +146,10 @@ pub struct Found {
     pub saved_at: f64,
     pub path: Option<String>,
     pub loaded: Box<Loaded>,
+    /// The folder a drawing's own copy lives in; None for the single copy older builds left.
+    pub slot: Option<PathBuf>,
+    /// How many more drawings' work was found beside this one (the start screen says so).
+    pub more: usize,
 }
 
 pub struct Files {
@@ -158,9 +173,27 @@ pub struct Files {
     pub modal: Modal,
     tz: jiff::tz::TimeZone,
     pub found: Option<Found>,
-    found_rx: Option<Receiver<Option<Found>>>,
-    /// Which version of the drawing the autosave copy has, and when it was last looked at.
-    autosaved: Option<u64>,
+    /// Work found beyond the first (one copy for each drawing that was open).
+    found_more: Vec<Found>,
+    found_rx: Option<Receiver<Vec<Found>>>,
+    /// The open drawings: the one in front lives in the store, the others are parked here (`ctl_tabs.rs`).
+    pub tabs: TabList<Parked>,
+    /// What is waiting to change which drawing is in front.
+    tab_ops: Vec<tabs_impl::TabOp>,
+    /// The list of drawings is open under this button.
+    pub tabs_list: Option<egui::Rect>,
+    /// Where the row was last drawn, so the list can open under it when a command asks for it.
+    tabs_button: egui::Rect,
+    /// The quit sheet, while it asks which of several unsaved drawings to save.
+    pub quit_sheet: Option<dialogs::QuitSheet>,
+    /// A quit going through the unsaved drawings one at a time: each tab and whether to save it.
+    quit_run: Option<Vec<(u64, bool)>>,
+    /// What the last run left open, to offer when this one starts (`ctl_tabs.rs`).
+    pub reopen: tabs_impl::Reopen,
+    /// The tabs and which one was in front, as last written to `session.json`.
+    session_seen: String,
+    /// Which version of each drawing its autosave copy has (by the drawing's id), and when it was last looked at.
+    autosaved: HashMap<String, u64>,
     last_tick: f64,
     seen_version: u64,
     changed_at: f64,
@@ -246,8 +279,17 @@ impl Files {
             modal: Modal::None,
             tz: jiff::tz::TimeZone::system(),
             found: None,
+            found_more: Vec::new(),
             found_rx: None,
-            autosaved: None,
+            tabs: TabList::new(),
+            tab_ops: Vec::new(),
+            tabs_list: None,
+            tabs_button: egui::Rect::NOTHING,
+            quit_sheet: None,
+            quit_run: None,
+            reopen: Default::default(),
+            session_seen: String::new(),
+            autosaved: HashMap::new(),
             last_tick: 0.0,
             seen_version: 0,
             changed_at: 0.0,
@@ -274,7 +316,7 @@ impl Files {
 
     /// Hands the file commands to the shell, and the question for a choice that needs the person to answer.
     pub fn register(&self, shell: &mut Shell) {
-        let table: [(&str, Cmd); 12] = [
+        let table: [(&str, Cmd); 15] = [
             ("file.new", Cmd::NewSheet { custom: false }),
             ("file.newCustom", Cmd::NewSheet { custom: true }),
             ("file.openExample", Cmd::Examples),
@@ -287,6 +329,9 @@ impl Files {
             ("file.sendCopy", Cmd::SendCopy),
             ("file.close", Cmd::Close),
             ("help.welcome", Cmd::Welcome),
+            ("tabs.next", Cmd::NextTab),
+            ("tabs.prev", Cmd::PrevTab),
+            ("tabs.list", Cmd::TabsList),
         ];
         for (id, cmd) in table {
             let shared = self.shared.clone();
@@ -322,7 +367,7 @@ impl Files {
 
     /// A question, a sheet or a list is up and waiting for an answer.
     pub fn dialog_up(&self) -> bool {
-        self.ask.is_some() || self.shared.ask.borrow().is_some() || self.unsaved.is_some() || self.remove_template.is_some() || !matches!(self.modal, Modal::None)
+        self.ask.is_some() || self.shared.ask.borrow().is_some() || self.unsaved.is_some() || self.quit_sheet.is_some() || self.remove_template.is_some() || !matches!(self.modal, Modal::None)
     }
 
     /// Opens a window by name, for pictures (`--show`).
@@ -335,6 +380,7 @@ impl Files {
             "pixel" => self.push(Cmd::PixelChooser),
             "recent" => self.push(Cmd::OpenRecent),
             "recover" => self.push(Cmd::Recover),
+            "tabs" => self.show_tabs_demo(),
             "copy" => {
                 // For a picture of the question Send a copy asks: one undoable step first, so there is history to ask about.
                 self.store.borrow_mut().update("Rename", |d| { d.set(&[], "name", serde_json::json!("Cat walk")); }, Default::default());
@@ -411,13 +457,18 @@ impl Files {
                 self.begin(what, ask_where, after);
             }
         }
+        self.sync_front_tab();
+        self.tab_frame(shell, &mut acts);
+        self.quit_run_frame(&mut acts);
+        self.reopen_frame(&mut acts);
+        self.write_session();
         self.save_test_frame(shell, &mut acts);
         self.autosave_tick(now);
         self.close_requested(&mut acts);
         self.sync_title();
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         self.worst_frame_ms = self.worst_frame_ms.max(ms);
-        match wake_for(matches!(self.busy, Busy::Idle), self.waiting_for_answer(), self.found_rx.is_some()) {
+        match wake_for(matches!(self.busy, Busy::Idle) && self.tab_ops.is_empty() && self.quit_run.is_none() && !self.reopen.active(), self.waiting_for_answer(), self.found_rx.is_some()) {
             Wake::Now => self.ctx.request_repaint(),
             Wake::After(d) => self.ctx.request_repaint_after(d),
             Wake::Never => {}
@@ -485,6 +536,9 @@ impl Files {
             Cmd::Close => self.guard(After::CloseDrawing, shell, acts),
             Cmd::Quit => self.guard(After::Quit, shell, acts),
             Cmd::Welcome => self.open_welcome(),
+            Cmd::NextTab => self.tab_ops.push(tabs_impl::TabOp::Step(1)),
+            Cmd::PrevTab => self.tab_ops.push(tabs_impl::TabOp::Step(-1)),
+            Cmd::TabsList => self.tabs_list = Some(egui::Rect::NOTHING),
         }
     }
 
@@ -590,7 +644,7 @@ impl Files {
                     Progress::More => self.busy = Busy::Copying { job, what, ask_where, plain, after, copy_doc, tries },
                     Progress::Restarted => {
                         // A drawing that keeps changing is not copied for an autosave; it is tried again a minute on.
-                        if what == What::Autosave && job.restarts() > 2 {
+                        if what == What::Autosave && after.is_none() && job.restarts() > 2 {
                             return;
                         }
                         self.busy = Busy::Copying { job, what, ask_where, plain, after, copy_doc, tries: tries + 1 };
@@ -609,7 +663,7 @@ impl Files {
     fn start_worker(&mut self, snap: super::snapshot::Snapshot, what: What, ask_where: bool, plain: bool, after: Option<After>, copy_doc: Option<Value>, _shell: &mut Shell, acts: &mut Vec<HostAction>) {
         let (file_path, name, doc_id) = {
             let s = self.store.borrow();
-            (s.ui().file_path.clone(), s.doc().get("name").and_then(Value::as_str).unwrap_or("Untitled").to_string(), s.doc().get("id").and_then(Value::as_str).unwrap_or("").to_string())
+            (s.ui().file_path.clone(), s.doc().get("name").and_then(Value::as_str).unwrap_or("Untitled").to_string(), tabs_impl::front_id(&s))
         };
         let start_dir = file_path.as_deref().and_then(|p| std::path::Path::new(p).parent().map(PathBuf::from)).unwrap_or_else(|| self.recent.last_dir());
         let meta = AutosaveMeta { name: name.clone(), file_path: file_path.clone(), doc_id: doc_id.clone() };
@@ -617,11 +671,11 @@ impl Files {
             What::Save => Purpose::Save { path: if let Some(p) = self.forced_path.take() { Some(p) } else if ask_where { None } else { file_path.clone().map(PathBuf::from) }, suggested: file_path.as_deref().map(|p| super::names::strip_ext(super::names::base_name(p))).unwrap_or(name.clone()), start_dir, old_path: file_path },
             What::Measure => Purpose::Measure { suggested: if name.is_empty() { "Untitled".into() } else { name }, start_dir, avoid: file_path, doc: copy_doc.unwrap_or_else(|| snap.doc.clone()) },
             What::Copy => Purpose::Copy { suggested: if name.is_empty() { "Untitled".into() } else { name }, start_dir, avoid: file_path, doc: copy_doc.unwrap_or_else(|| snap.doc.clone()) },
-            What::Autosave => Purpose::Autosave { meta, dir: self.autosaves.dir().to_path_buf() },
+            What::Autosave => Purpose::Autosave { meta, dir: self.slot_dir(&doc_id) },
             What::Keep => Purpose::Keep { meta, dir: self.autosaves.dir().to_path_buf() },
         };
         self.last_save = Some(SaveTiming { bytes: 0, worker_ms: 0.0, slices: snap.slices, worst_slice_ms: snap.worst_slice_ms, restarts: snap.restarts });
-        if what == What::Keep {
+        if what == What::Keep || (what == What::Autosave && after.is_some()) {
             // The drawing is copied; what comes after can go ahead while the copy is written.
             if let Some(a) = after {
                 self.run_after(a, acts);
@@ -638,7 +692,9 @@ impl Files {
         match out {
             Outcome::Saved { path, bytes, ms, copy_id, version, note, made } => {
                 let p = path.to_string_lossy().into_owned();
-                {
+                // The drawing may have been put behind another while the file was written: it is found by its own id.
+                let in_front = self.store.borrow().root_doc().get("id").and_then(Value::as_str).unwrap_or("") == doc_id;
+                if in_front || doc_id.is_empty() {
                     let mut s = self.store.borrow_mut();
                     // If they kept drawing while the file was being written, the newest changes are not in it yet.
                     let unchanged = s.doc_version == version;
@@ -650,9 +706,26 @@ impl Files {
                     } else {
                         s.set_ui(UiPatch { file_path: Some(Some(p.clone())), ..Default::default() });
                     }
+                } else if let Some(i) = self.tabs.find_doc(&doc_id) {
+                    if let Some(parked) = self.tabs.tabs[i].parked.as_mut() {
+                        if let Some(id) = &copy_id {
+                            parked.set_doc_id(id);
+                        }
+                        if parked.doc_version() == version {
+                            parked.mark_saved(&p);
+                        } else {
+                            parked.set_file_path(&p);
+                        }
+                        let info = tab_info_of(parked);
+                        self.tabs.tabs[i].info = info;
+                    }
                 }
                 self.autosaves.clear();
-                self.autosaved = None;
+                self.clear_slot(&doc_id);
+                self.autosaved.remove(&doc_id);
+                if let Some(id) = &copy_id {
+                    self.clear_slot(id);
+                }
                 // Whatever was set aside for this drawing is in the file now.
                 self.autosaves.remove_kept(&doc_id);
                 self.recent.add(&p);
@@ -686,14 +759,17 @@ impl Files {
                 shell.say(format!("Saved a copy as {name} ({}), showing in your file manager now.{more}", size_words(bytes as f64)));
                 show_in_folder(&path);
             }
-            Outcome::Autosaved { version, .. } => self.autosaved = Some(version),
+            Outcome::Autosaved { version, .. } => {
+                self.autosaved.insert(doc_id.clone(), version);
+            }
             Outcome::Kept => {}
-            Outcome::Cancelled => {}
+            Outcome::Cancelled => self.quit_run = None,
             Outcome::Failed(m) => {
                 if what != What::Autosave {
                     shell.say(m);
                 }
                 self.quit_after_write = false;
+                self.quit_run = None;
             }
         }
         if self.quit_after_write && matches!(self.busy, Busy::Idle) {
@@ -707,6 +783,16 @@ impl Files {
     /// Makes it safe to replace the open drawing: when there is unsaved work it asks "Save changes?" first, and `after` runs once
     /// the answer is Save (and the save worked) or Don't save. Cancel drops it.
     pub fn guard(&mut self, after: After, _shell: &mut Shell, acts: &mut Vec<HostAction>) {
+        // A drawing that comes in gets a tab of its own, so nothing is asked and nothing is lost: it goes in on the next frame, between
+        // gestures (the window lands what is lifted or half-drawn first).
+        if matches!(after, After::Load { .. } | After::Make { .. }) {
+            self.tab_ops.push(tabs_impl::TabOp::Open(after));
+            self.ctx.request_repaint();
+            return;
+        }
+        if matches!(after, After::Quit) {
+            return self.ask_before_quit(acts);
+        }
         let dirty = self.store.borrow().ui().dirty;
         if !dirty {
             return self.run_after(after, acts);
@@ -742,7 +828,13 @@ impl Files {
     pub fn run_after(&mut self, after: After, acts: &mut Vec<HostAction>) {
         match after {
             After::Load { path, loaded, dirty, recent, hint } => {
+                if self.store.borrow().swap_refused() {
+                    // In the middle of a group of changes: it goes in a moment from now.
+                    self.tab_ops.insert(0, tabs_impl::TabOp::Open(After::Load { path, loaded, dirty, recent, hint }));
+                    return;
+                }
                 let l = *loaded;
+                self.make_room_for_new_tab(acts);
                 self.store.borrow_mut().load(l.doc, l.blobs, path.clone(), l.history);
                 if dirty {
                     self.store.borrow_mut().set_ui(UiPatch { dirty: Some(true), ..Default::default() });
@@ -758,23 +850,21 @@ impl Files {
                 self.modal_closed = true;
             }
             After::Make { doc, blobs, label } => {
+                if self.store.borrow().swap_refused() {
+                    self.tab_ops.insert(0, tabs_impl::TabOp::Open(After::Make { doc, blobs, label }));
+                    return;
+                }
+                self.make_room_for_new_tab(acts);
                 self.store.borrow_mut().load(doc, blobs, None, None);
                 self.modal = Modal::None;
                 self.modal_closed = true;
                 acts.push(HostAction::Hint(format!("A fresh {label} is ready. Have fun!")));
             }
-            After::CloseDrawing => {
-                // The drawing waits in Open recent. A save or an open already put it there; this moves it to the top.
-                let path = self.store.borrow().ui().file_path.clone();
-                if let Some(p) = path {
-                    self.recent.add(&p);
-                }
-                let blank = new_doc::new_doc(&NewDoc { animated: Some(false), ..Default::default() });
-                self.store.borrow_mut().load(blank, Blobs::new(), None, None);
-                self.autosaves.clear();
-                self.autosaved = None;
-                self.open_welcome();
+            After::CloseDrawing => self.close_front_tab(acts),
+            After::Switch { to } => {
+                self.do_switch(to);
             }
+            After::QuitStep => {}
             After::Quit => {
                 if matches!(self.busy, Busy::Writing { .. }) {
                     self.quit_after_write = true;
@@ -790,33 +880,28 @@ impl Files {
         if self.allow_close || !self.ctx.input(|i| i.viewport().close_requested()) {
             return;
         }
-        let dirty = self.store.borrow().ui().dirty;
+        let dirty = self.any_unsaved();
         if dirty || !matches!(self.busy, Busy::Idle) {
             self.ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if dirty {
-                if self.unsaved.is_none() {
-                    let (name, never) = {
-                        let s = self.store.borrow();
-                        (document_title(s.ui().file_path.as_deref(), s.doc().get("name").and_then(Value::as_str).unwrap_or("")), s.ui().file_path.is_none())
-                    };
-                    self.unsaved = Some(Unsaved::new(name, never, After::Quit));
+                if self.unsaved.is_none() && self.quit_sheet.is_none() && self.quit_run.is_none() {
+                    self.ask_before_quit(acts);
                 }
             } else {
                 // Something is still being written: it closes when that is done.
                 self.quit_after_write = true;
             }
         }
-        let _ = acts;
     }
 
     /// Whether a quit is waiting on something: the question about unsaved work, or a save that the quit follows.
     pub fn quit_waiting(&self) -> bool {
-        let quit = |a: &Option<After>| matches!(a, Some(After::Quit));
+        let quit = |a: &Option<After>| matches!(a, Some(After::Quit | After::QuitStep));
         let busy = match &self.busy {
             Busy::Idle => false,
             Busy::Asking { after, .. } | Busy::Choosing { after, .. } | Busy::Copying { after, .. } | Busy::Writing { after, .. } => quit(after),
         };
-        self.quit_after_write || busy || self.unsaved.as_ref().is_some_and(|u| quit(&u.after)) || self.queued.as_ref().is_some_and(|(_, _, a)| quit(a))
+        self.quit_after_write || busy || self.quit_sheet.is_some() || self.quit_run.is_some() || self.unsaved.as_ref().is_some_and(|u| quit(&u.after)) || self.queued.as_ref().is_some_and(|(_, _, a)| quit(a))
     }
 
     /// A picture or measuring run closes the window itself, with nothing to ask.
@@ -840,17 +925,18 @@ impl Files {
             return;
         }
         self.last_tick = now;
-        let (dirty, version) = {
+        let (dirty, version, id) = {
             let s = self.store.borrow();
-            (s.ui().dirty, s.doc_version)
+            (s.ui().dirty, s.doc_version, s.root_doc().get("id").and_then(Value::as_str).unwrap_or("").to_string())
         };
-        if !dirty || self.autosaved == Some(version) || now - self.changed_at < STILL_FOR {
+        if !dirty || self.autosaved.get(&id) == Some(&version) || now - self.changed_at < STILL_FOR {
             return;
         }
         self.begin(What::Autosave, false, None);
     }
 
-    /// Looks for work the last run left, on a worker (the copy is read and checked as a file).
+    /// Looks for work the last run left, on a worker (the copy is read and checked as a file): the one copy older builds left, and a copy
+    /// for each drawing that was open.
     fn look_for_lost_work(&mut self) {
         let dir = self.autosaves.dir().to_path_buf();
         let (tx, rx) = channel();
@@ -858,21 +944,37 @@ impl Files {
         std::thread::Builder::new()
             .name("lost work".into())
             .spawn(move || {
-                let saves = Autosaves::new(dir);
-                let found = saves.read().and_then(|f| {
+                let mut slots: Vec<(Autosaves, Option<PathBuf>)> = vec![(Autosaves::new(dir.clone()), None)];
+                if let Ok(rd) = std::fs::read_dir(dir.join("tabs")) {
+                    let mut names: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+                    names.sort();
+                    slots.extend(names.into_iter().map(|p| (Autosaves::new(p.clone()), Some(p))));
+                }
+                let mut found = Vec::new();
+                for (saves, slot) in slots {
+                    let Some(f) = saves.read() else {
+                        if let Some(d) = &slot {
+                            let _ = std::fs::remove_dir_all(d);
+                        }
+                        continue;
+                    };
+                    let clear = |saves: &Autosaves| match &slot {
+                        Some(d) => {
+                            let _ = std::fs::remove_dir_all(d);
+                        }
+                        None => saves.clear(),
+                    };
                     // The saved file was changed after the copy was made, so the copy is old news.
                     if f.file_modified_at.is_some_and(|m| m >= f.saved_at) {
-                        saves.clear();
-                        return None;
+                        clear(&saves);
+                        continue;
                     }
                     match load_file(&f.bytes) {
-                        Ok(loaded) => Some(Found { name: if f.meta.name.is_empty() { "Untitled".into() } else { f.meta.name }, saved_at: f.saved_at, path: f.meta.file_path, loaded: Box::new(loaded) }),
-                        Err(_) => {
-                            saves.clear();
-                            None
-                        }
+                        Ok(loaded) => found.push(Found { name: if f.meta.name.is_empty() { "Untitled".into() } else { f.meta.name }, saved_at: f.saved_at, path: f.meta.file_path, loaded: Box::new(loaded), slot, more: 0 }),
+                        Err(_) => clear(&saves),
                     }
-                });
+                }
+                found.sort_by(|a, b| b.saved_at.total_cmp(&a.saved_at));
                 let _ = tx.send(found);
                 ctx.request_repaint();
             })
@@ -883,33 +985,62 @@ impl Files {
     fn take_found(&mut self, _shell: &mut Shell) {
         let Some(rx) = &self.found_rx else { return };
         match rx.try_recv() {
-            Ok(Some(f)) => {
-                self.found = Some(f);
+            Ok(mut all) if !all.is_empty() => {
+                let mut first = all.remove(0);
+                first.more = all.len();
+                self.found = Some(first);
+                self.found_more = all;
                 self.found_rx = None;
                 // The start screen shows it as its first card.
                 if matches!(self.modal, Modal::None) {
                     self.open_welcome();
                 }
             }
-            Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.found_rx = None,
+            Ok(_) | Err(std::sync::mpsc::TryRecvError::Disconnected) => self.found_rx = None,
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
         }
     }
 
-    /// Brings the found work back, as unsaved work (Restore).
+    /// How many drawings' work was found.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn found_count(&self) -> usize {
+        usize::from(self.found.is_some()) + self.found_more.len()
+    }
+
+    /// Brings the found work back, as unsaved work (Restore): each drawing in a tab of its own.
     pub fn restore_found(&mut self, acts: &mut Vec<HostAction>) {
-        if let Some(f) = self.found.take() {
-            self.run_after(After::Load { path: f.path, loaded: f.loaded, dirty: true, recent: false, hint: Some("Your work is back. It is still unsaved.".into()) }, acts);
+        let mut all: Vec<Found> = self.found.take().into_iter().collect();
+        all.append(&mut self.found_more);
+        let many = all.len() > 1;
+        for f in all {
+            let hint = if many { None } else { Some("Your work is back. It is still unsaved.".to_string()) };
+            self.run_after(After::Load { path: f.path, loaded: f.loaded, dirty: true, recent: false, hint }, acts);
+        }
+        if many {
+            acts.push(HostAction::Hint("Your work is back, each drawing in its own tab. It is still unsaved.".into()));
         }
     }
 
     /// Leaves it in Recover unsaved work and stops offering it.
     pub fn dismiss_found(&mut self) {
-        if let Some(f) = self.found.take() {
+        let mut all: Vec<Found> = self.found.take().into_iter().collect();
+        all.append(&mut self.found_more);
+        for f in all {
             // The copy stays where it is until it is put aside, which happens when the app starts again or the work is saved.
-            let _ = f;
-            self.autosaves.keep(None, now_ms());
-            self.autosaves.clear();
+            match f.slot {
+                None => {
+                    self.autosaves.keep(None, now_ms());
+                    self.autosaves.clear();
+                }
+                Some(dir) => {
+                    if let Some(info) = Autosaves::new(dir.clone()).read() {
+                        let _ = self.autosaves.write(&info.bytes, &info.meta, info.saved_at);
+                        self.autosaves.keep(None, now_ms());
+                        self.autosaves.clear();
+                    }
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+            }
         }
     }
 
@@ -970,7 +1101,7 @@ impl Files {
     /// Whether anything is being copied or written, for a harness to wait on.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn idle(&self) -> bool {
-        matches!(self.busy, Busy::Idle)
+        matches!(self.busy, Busy::Idle) && self.tab_ops.is_empty() && self.quit_run.is_none()
     }
 }
 
@@ -990,3 +1121,7 @@ mod show_ui;
 
 #[path = "ctl_rescue.rs"]
 mod rescue;
+
+#[path = "ctl_tabs.rs"]
+pub mod tabs_impl;
+use tabs_impl::tab_info_of;

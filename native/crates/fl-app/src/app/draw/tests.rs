@@ -1587,3 +1587,38 @@ fn a_new_shape_is_filled_with_a_and_outlined_with_b_and_the_brush_paints_with_a(
     assert_eq!(shapes.last().unwrap()["type"], "stroke");
     assert_eq!(shapes.last().unwrap()["color"], "#112233");
 }
+
+// ---------------------------------------------------------------- copying between drawings open in tabs
+
+fn blank_vector_doc(id: &str, layer: &str, drawing: &str) -> Value {
+    json!({ "format": "frameling", "version": 5, "lineage": true, "id": id, "name": id, "width": 400, "height": 300, "fps": 12, "length": 24, "background": "#ffffff",
+        "layers": [{ "id": layer, "name": "L", "kind": "vector", "visible": true, "locked": false, "opacity": 1, "cels": [{ "id": format!("c_{layer}"), "start": 0, "length": 24, "drawingId": drawing }] }],
+        "drawings": { drawing: { "id": drawing, "kind": "vector", "shapes": [] } }, "clips": [], "markers": [], "swatches": [] })
+}
+
+#[test]
+fn shapes_copied_in_one_drawing_paste_into_another_that_was_open_beside_it() {
+    let mut run = Run::new(&blank_vector_doc("d_a", "l1", "d1"));
+    run.stroke("rect", &[mouse(50.0, 50.0), mouse(90.0, 70.0), mouse(120.0, 110.0)], 1.0, false);
+    assert_eq!(active_shapes(run.store_ref()).len(), 1);
+    run.command("select.all");
+    run.command("edit.copy");
+    // What a tab switch does on the window's side: land what is in hand, put the drawing behind, bring the other one in.
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.cancel(&mut cx);
+        draw.set_pixel_selection(None, &mut cx);
+    }
+    let behind = run.store.park().expect("between gestures");
+    run.store.load(blank_vector_doc("d_b", "m1", "e1"), Default::default(), None, None);
+    assert!(active_shapes(run.store_ref()).is_empty());
+    run.command("edit.paste");
+    let shapes = active_shapes(run.store_ref());
+    assert_eq!(shapes.len(), 1, "the shape came across");
+    assert_eq!(run.store.undo_label(), Some("Paste"));
+    // The first one is still as it was, and brings its own Undo back with it.
+    let b = run.store.unpark(behind).unwrap();
+    assert_eq!(active_shapes(run.store_ref()).len(), 1);
+    assert_eq!(b.doc_id(), "d_b");
+    assert!(run.store.can_undo());
+}
