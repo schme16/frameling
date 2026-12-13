@@ -9,7 +9,7 @@ use crate::js::{hypot, max, min, round};
 use crate::jsmath::{atan2, cos, sign, sin};
 use crate::outline::stroke_point_list;
 use crate::tip::ResolvedTip;
-use crate::tip_shapes::{Site, closed_path, fill_shape, hash3, r2, round_stroke, stamp_sites, vnoise};
+use crate::tip_shapes::{Site, capped_sites, closed_path, fill_shape, hash3, r2, round_stroke, stamp_sites, vnoise};
 use fl_format::types::{PathPoint, PathShape, Rest, Shape, StrokeShape, SubPath};
 
 type V = [f64; 2];
@@ -29,10 +29,19 @@ fn width_at(p: f64, thinning: f64) -> f64 {
     max(0.15, 2.0 * (0.5 - thinning * (0.5 - p)))
 }
 
-/// How wide the brush is at a point: pressure (when the pen gave any) and the pointy ends. 1 = full size.
-fn width_factor(s: &StrokeShape, q: &Site, ignore_pressure: bool) -> f64 {
+/// Whether nothing about the pressure varied (and no real pen made the line), so every site is full width. Worked out once for a line, not
+/// for each of its sites.
+fn flat_line(s: &StrokeShape) -> bool {
+    s.real_pressure != Some(true) && match &s.points {
+        fl_format::types::Points::Objects(v) => v.iter().all(|p| p.p == 0.5),
+        fl_format::types::Points::Packed(v) => v.chunks_exact(3).all(|c| c[2] == 0.5),
+    }
+}
+
+/// How wide the brush is at a point: pressure (when the pen gave any) and the pointy ends. 1 = full size. `flat` is `flat_line` of the line (or
+/// true to ignore the pressure).
+fn width_factor(s: &StrokeShape, q: &Site, flat: bool) -> f64 {
     let b = &s.brush;
-    let flat = ignore_pressure || (s.real_pressure != Some(true) && stroke_point_list(&s.points).iter().all(|p| p.p == 0.5));
     let mut k = if flat { 1.0 } else { width_at(q.p, b.thinning) };
     if b.taper_start > 0.0 {
         k *= 0.12 + 0.88 * min(1.0, (q.d + b.size * 0.25) / b.taper_start);
@@ -47,11 +56,7 @@ fn width_factor(s: &StrokeShape, q: &Site, ignore_pressure: bool) -> f64 {
 fn sites_for(s: &StrokeShape, step: f64, max_sites: f64) -> Vec<Site> {
     let smooth = round(s.brush.streamline * 3.0);
     let pts = stroke_point_list(&s.points);
-    let mut sites = stamp_sites(&pts, step, smooth);
-    if sites.len() as f64 > max_sites && sites[0].len > 0.0 {
-        sites = stamp_sites(&pts, sites[0].len / (max_sites - 1.0), smooth);
-    }
-    sites
+    capped_sites(&pts, step, smooth, max_sites)
 }
 
 // ---------------------------------------------------------------- the pen nib
@@ -117,9 +122,10 @@ pub fn nib_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
     if sites.is_empty() {
         return None;
     }
+    let flat = flat_line(s);
     let mut ovals: Vec<Vec<V>> = Vec::new();
     for q in &sites {
-        let dd = b.size * width_factor(s, q, false);
+        let dd = b.size * width_factor(s, q, flat);
         if dd < 0.3 {
             continue;
         }
@@ -353,7 +359,8 @@ fn fills_of(s: &StrokeShape, tiles: Vec<Vec<SubPath>>, suffix: &str) -> Option<V
 /// Your drawing down the line: stretched over the whole length, or copies end to end that fit it exactly.
 pub fn along_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
     let tile = tile_of(Some(&t.custom))?;
-    let spine = spine_for(s, |q| width_factor(s, q, false))?;
+    let flat = flat_line(s);
+    let spine = spine_for(s, |q| width_factor(s, q, flat))?;
     let size = s.brush.size;
     let mut tiles: Vec<Vec<SubPath>> = Vec::new();
     if t.fit.as_str() == "repeat" {
@@ -462,7 +469,8 @@ struct Run {
 /// The edged brush: sides repeated to fit, an end drawing at each end and a corner drawing at each corner, where you made them.
 pub fn edged_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
     let side = tile_of(Some(&t.custom))?;
-    let spine = spine_for(s, |q| width_factor(s, q, false))?;
+    let flat = flat_line(s);
+    let spine = spine_for(s, |q| width_factor(s, q, flat))?;
     let size = s.brush.size;
     let start = tile_of(t.pieces.start.as_deref());
     let end = tile_of(t.pieces.end.as_deref());
@@ -579,7 +587,8 @@ fn open_path(points: Vec<PathPoint>) -> SubPath {
 /// `tone` runs them lighter and darker in broad streaks along the line.
 pub fn bristle_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
     let b = &s.brush;
-    let spine = spine_for(s, |q| width_factor(s, q, false))?;
+    let flat = flat_line(s);
+    let spine = spine_for(s, |q| width_factor(s, q, flat))?;
     let n = max(3.0, min(60.0, t.count));
     // Hairs a little wider than their gap, so the row has body but still shows the lines. `body` fattens them past touching.
     let line_w = max(0.5, (b.size / n) * (1.2 + t.body * (if t.body > 0.0 { 1.8 } else { 0.8 })));

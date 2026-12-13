@@ -1092,6 +1092,134 @@ fn grown_flat(outline: &[[f64; 2]], l: &fl_geom::outline::Layout, cache: &mut Li
     Some(els)
 }
 
+/// The stamps of a growing stamp line as straight pieces in the line's own space (`fl_geom::stamp_live::LiveStamps`), the settled ones
+/// kept from frame to frame, and the fills made of them for one view (`stamp_ops`), so only the few stamps at the end are made again.
+#[derive(Default)]
+pub struct LiveStampFlat {
+    epoch: Option<u64>,
+    /// The settled stamps' pieces, in order, and where each stamp's pieces end.
+    els: Vec<kurbo::PathEl>,
+    ends: Vec<usize>,
+    /// The stamps after them, the same way, made again each frame.
+    tail: Vec<kurbo::PathEl>,
+    tail_ends: Vec<usize>,
+    /// Every stamp is one ring.
+    single: bool,
+    /// The fills of the settled stamps (as many as `ops_for` says of them) for the view and colour they were made for.
+    ops: Vec<Op>,
+    ops_for: Option<([f64; 6], u32, u32, [f32; 4])>,
+    ops_done: usize,
+}
+
+impl LiveStampFlat {
+    /// One stamp's rings as the path `sub_paths` makes of the same outlines (straight sides, each ring closed).
+    fn push(els: &mut Vec<kurbo::PathEl>, ends: &mut Vec<usize>, rings: &fl_geom::tip_shapes::Rings) {
+        for r in rings.iter().filter(|r| !r.is_empty()) {
+            els.push(kurbo::PathEl::MoveTo(Point::new(r[0][0], r[0][1])));
+            els.extend(r[1..].iter().map(|p| kurbo::PathEl::LineTo(Point::new(p[0], p[1]))));
+            els.push(kurbo::PathEl::ClosePath);
+        }
+        ends.push(els.len());
+    }
+
+    /// Takes in the stamps as they are now: the settled ones not seen before are added, the rest of the line is made again.
+    pub fn take(&mut self, now: &fl_geom::stamp_live::StampsNow) {
+        if self.epoch != Some(now.epoch) || self.ends.len() > now.settled.len() {
+            *self = LiveStampFlat { epoch: Some(now.epoch), ..Default::default() };
+        }
+        for f in &now.settled[self.ends.len()..] {
+            Self::push(&mut self.els, &mut self.ends, f);
+        }
+        self.tail.clear();
+        self.tail_ends.clear();
+        for f in &now.tail {
+            Self::push(&mut self.tail, &mut self.tail_ends, f);
+        }
+        self.single = now.single_ring;
+    }
+
+    /// How many stamps there are.
+    pub fn len(&self) -> usize {
+        self.ends.len() + self.tail_ends.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+}
+
+/// One stamp's fill in the view `m` (`w` by `h`), as `Builder::fill` makes it; None where none of it shows.
+fn stamp_fill(els: &[kurbo::PathEl], m: &Affine, w: f64, h: f64, rule: Fill, c: AlphaColor<Srgb>) -> Option<Op> {
+    use kurbo::PathEl;
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut grow = |p: Point| {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    };
+    let out: Vec<PathEl> = els
+        .iter()
+        .map(|el| {
+            let el = *m * *el;
+            match el {
+                PathEl::MoveTo(p) | PathEl::LineTo(p) => grow(p),
+                PathEl::QuadTo(p, q) => {
+                    grow(p);
+                    grow(q);
+                }
+                PathEl::CurveTo(p, q, r) => {
+                    grow(p);
+                    grow(q);
+                    grow(r);
+                }
+                PathEl::ClosePath => {}
+            }
+            el
+        })
+        .collect();
+    if out.is_empty() || x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
+        return None;
+    }
+    Some(Op::Fill { path: SharedPath::from(BezPath::from_vec(out)), rule, paint: Paint::Solid(c) })
+}
+
+/// The ops a growing stamp line is laid down as: the very fills the finished line has (one for each stamp, as `Builder::shape` makes them),
+/// the settled stamps' kept from frame to frame while the view stays. Stamps of one ring that are see-through come as the single fill of
+/// them all that the finished line joins them into (the same region, laid as one path). Nothing of the line is laid where nothing of it shows.
+pub fn stamp_ops(stamps: &mut LiveStampFlat, color: &str, opacity: f64, view: &View) -> Vec<Op> {
+    let c = colour(color, opacity);
+    if c.components[3] <= 0.0 || stamps.is_empty() {
+        return Vec::new();
+    }
+    let m = Affine::new(view.transform);
+    let (w, h) = (view.width as f64, view.height as f64);
+    if stamps.single && opacity < 1.0 && stamps.len() > 1 {
+        let mut all = Vec::with_capacity(stamps.els.len() + stamps.tail.len());
+        all.extend_from_slice(&stamps.els);
+        all.extend_from_slice(&stamps.tail);
+        return stamp_fill(&all, &m, w, h, Fill::NonZero, c).into_iter().collect();
+    }
+    let key = (view.transform, view.width, view.height, c.components);
+    if stamps.ops_for != Some(key) {
+        stamps.ops.clear();
+        stamps.ops_done = 0;
+        stamps.ops_for = Some(key);
+    }
+    for i in stamps.ops_done..stamps.ends.len() {
+        let from = if i == 0 { 0 } else { stamps.ends[i - 1] };
+        stamps.ops.extend(stamp_fill(&stamps.els[from..stamps.ends[i]], &m, w, h, Fill::EvenOdd, c));
+    }
+    stamps.ops_done = stamps.ends.len();
+    let mut ops = stamps.ops.clone();
+    let mut from = 0;
+    for end in &stamps.tail_ends {
+        ops.extend(stamp_fill(&stamps.tail[from..*end], &m, w, h, Fill::EvenOdd, c));
+        from = *end;
+    }
+    ops
+}
+
 /// Hands a finished plain brush line's outline to the renderer's caches under the shape's own key, so the page drawn again with the
 /// line in it finds the outline (and, for the fineness the live picture was cut at, the straight pieces) already made instead of
 /// working them out from the points. `shape` is the stroke as the document will keep it, `outline` and `layout` what

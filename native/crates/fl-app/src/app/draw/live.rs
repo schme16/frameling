@@ -29,6 +29,8 @@ pub struct LiveLine {
     /// Which parts of the outline are settled, and the pieces the canvas has cut them into, kept from frame to frame.
     pub layout: Option<fl_geom::outline::Layout>,
     pub flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
+    /// A stamp line is laid from its stamps, not an outline (`outline`, `layout` and `flat` are then empty): the stamps' pieces, kept from frame to frame.
+    pub stamps: Option<std::rc::Rc<std::cell::RefCell<fl_render::LiveStampFlat>>>,
     /// With mirror drawing on, the reflections, each a line of its own with its own kept work (and none of its own copies). The line's
     /// `bounds` then take in all of them.
     pub copies: Vec<LiveLine>,

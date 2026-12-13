@@ -21,6 +21,7 @@ pub mod jsmath;
 pub mod color;
 pub mod tip;
 pub mod tip_shapes;
+pub mod stamp_live;
 pub mod tip_ribbon;
 pub mod tips;
 pub mod barrier;

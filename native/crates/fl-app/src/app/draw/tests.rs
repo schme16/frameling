@@ -627,6 +627,86 @@ fn a_mirrored_line_is_shown_from_its_outlines_and_they_are_the_shapes_it_would_h
 }
 
 #[test]
+fn a_stamp_line_is_shown_from_its_stamps_and_they_are_the_stamps_its_shape_has() {
+    let doc = scenes()[0]["doc"].clone();
+    for mode in [mirror::Mode::Off, mirror::Mode::Across] {
+        let mut run = Run::new(&doc);
+        run.draw.mirror.mode = mode;
+        run.draw.mirror.axis_x = Some(210.5);
+        let brush = json!({"size": 6, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": {"kind": "stamp", "shape": "leaf"}});
+        run.store.set_ui_with(|ui| ui.brush = serde_json::from_value(brush).unwrap());
+        let pts: Vec<ToolPointer> = (0..200)
+            .map(|i| {
+                let t = i as f64;
+                ptr(&json!({"x": 30.0 + t * 1.7 + 6.0 * (t / 3.0).sin(), "y": 80.0 + 40.0 * (t / 11.0).sin(), "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": t * 8.0}))
+            })
+            .collect();
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.down(Tool::Brush, &pts[0], &mut cx);
+        }
+        let mut checked = 0;
+        for (i, p) in pts[1..].iter().enumerate() {
+            {
+                let (mut cx, draw) = run.cx(1.0);
+                draw.move_to(p, &mut cx);
+            }
+            let live = run.draw.live(run.store_ref()).expect("a live line");
+            let Live::Line(line) = &live else { panic!("a stamp line comes as its stamps") };
+            if i % 9 != 0 && i < 190 {
+                continue;
+            }
+            for (l, shape) in line.all().zip(line.shapes()) {
+                let typed: fl_format::types::StrokeShape = serde_json::from_value(shape).unwrap();
+                let tip = fl_geom::tip::resolve_tip(typed.brush.tip.as_ref().unwrap());
+                let whole = fl_geom::tip_shapes::stamp_list(&typed, &tip);
+                assert_eq!(l.stamps.as_ref().expect("laid from stamps").borrow().len(), whole.len(), "{} points", i + 2);
+                checked += 1;
+            }
+            // And the shape it stands for is the one the old way showed.
+            let old = {
+                let (_, st) = run.draw.stroke.as_ref().unwrap();
+                run.draw.live_with_mirrors(run.store_ref(), st.live_shape().unwrap())
+            };
+            assert_eq!(line.shapes(), old, "{} points", i + 2);
+        }
+        assert!(checked > 20);
+    }
+}
+
+#[test]
+fn a_stamp_line_so_long_that_its_stamps_are_spread_is_still_shown_from_its_stamps() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    let brush = json!({"size": 1, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": {"kind": "stamp", "shape": "dot", "spacing": 0.5}});
+    run.store.set_ui_with(|ui| ui.brush = serde_json::from_value(brush).unwrap());
+    // At a step of 0.5 each, 3,000 stamps are 1,500 long: 600 points five apart is well past it.
+    let pts: Vec<ToolPointer> = (0..600)
+        .map(|i| ptr(&json!({"x": 10.0 + i as f64 * 5.0, "y": 100.0 + 20.0 * (i as f64 / 9.0).sin(), "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": i as f64 * 8.0})))
+        .collect();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &pts[0], &mut cx);
+    }
+    let mut spread = 0;
+    for (i, p) in pts[1..].iter().enumerate() {
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.move_to(p, &mut cx);
+        }
+        let live = run.draw.live(run.store_ref()).expect("a live line");
+        let Live::Line(line) = &live else { panic!("a stamp line comes as its stamps") };
+        if i % 20 == 0 || i > 590 {
+            let typed: fl_format::types::StrokeShape = serde_json::from_value(line.shapes()[0].clone()).unwrap();
+            let whole = fl_geom::tip_shapes::stamp_list(&typed, &fl_geom::tip::resolve_tip(typed.brush.tip.as_ref().unwrap()));
+            assert_eq!(line.stamps.as_ref().unwrap().borrow().len(), whole.len(), "{} points", i + 2);
+            spread += (whole.len() > 2900) as usize;
+        }
+    }
+    assert!(spread > 3, "the line goes past the cap ({spread})");
+}
+
+#[test]
 fn a_finished_plain_line_leaves_its_outline_in_the_renderers_cache() {
     let doc = scenes()[0]["doc"].clone();
     let mut run = Run::new(&doc);

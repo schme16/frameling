@@ -606,15 +606,44 @@ pub struct Site {
     pub len: f64,
 }
 
-#[derive(Clone, Copy)]
-struct Pp {
-    x: f64,
-    y: f64,
-    p: f64,
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct Pp {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) p: f64,
 }
 
 /// Where along a line to put stamps: points `step` apart with the way the line runs and the pressure there.
 pub fn stamp_sites(points: &[StrokePoint], step: f64, smooth: f64) -> Vec<Site> {
+    match smoothed(points, smooth) {
+        Err(sites) => sites,
+        Ok(line) => line.sites(step),
+    }
+}
+
+/// `stamp_sites` for a line that may have no more than `max_sites` of them: where `step` would give more, they are spread over the line instead.
+pub fn capped_sites(points: &[StrokePoint], step: f64, smooth: f64, max_sites: f64) -> Vec<Site> {
+    match smoothed(points, smooth) {
+        Err(sites) => sites,
+        Ok(line) => {
+            if line.count(step) > max_sites {
+                line.sites(line.total / (max_sites - 1.0))
+            } else {
+                line.sites(step)
+            }
+        }
+    }
+}
+
+/// A line's points as far as stamps are concerned: smoothed, and how far along each is.
+struct Smoothed {
+    pts: Vec<Pp>,
+    cum: Vec<f64>,
+    total: f64,
+}
+
+/// The smoothed line, or (as Err) the sites a line too short to cut has: its one point, or none.
+fn smoothed(points: &[StrokePoint], smooth: f64) -> Result<Smoothed, Vec<Site>> {
     let mut pts: Vec<Pp> = Vec::new();
     for q in points {
         match pts.last() {
@@ -624,7 +653,7 @@ pub fn stamp_sites(points: &[StrokePoint], step: f64, smooth: f64) -> Vec<Site> 
     }
     let lone = |p: &Pp| Site { x: p.x, y: p.y, ang: 0.0, p: p.p, d: 0.0, len: 0.0 };
     if pts.len() < 2 {
-        return pts.first().map(|p| vec![lone(p)]).unwrap_or_default();
+        return Err(pts.first().map(|p| vec![lone(p)]).unwrap_or_default());
     }
     let mut pass = 0.0;
     while pass < smooth {
@@ -643,53 +672,87 @@ pub fn stamp_sites(points: &[StrokePoint], step: f64, smooth: f64) -> Vec<Site> 
     }
     let total = cum[cum.len() - 1];
     if total <= 0.0 {
-        return vec![lone(&pts[0])];
+        return Err(vec![lone(&pts[0])]);
     }
-    let mut st = max(0.5, step);
-    if total / st + 1.0 > MAX_STAMPS {
-        st = total / (MAX_STAMPS - 1.0);
-    }
-    let at = |d: f64| -> Pp {
-        let mut k = 1;
-        while k < cum.len() - 1 && cum[k] < d {
-            k += 1;
-        }
-        let sg = cum[k] - cum[k - 1];
-        let seg = if truthy(Some(sg)) { sg } else { 1.0 };
-        let t = min(1.0, max(0.0, (d - cum[k - 1]) / seg));
-        Pp { x: pts[k - 1].x + (pts[k].x - pts[k - 1].x) * t, y: pts[k - 1].y + (pts[k].y - pts[k - 1].y) * t, p: pts[k - 1].p + (pts[k].p - pts[k - 1].p) * t }
-    };
-    let mut out = Vec::new();
-    let n = (total / st).floor() + 1.0;
-    let look = min(st * 0.75, total / 2.0);
-    let mut i = 0.0;
-    while i < n {
-        let d = i * st;
-        let a = at(max(0.0, d - look));
-        let b = at(min(total, d + look));
-        let c = at(d);
-        out.push(Site { x: c.x, y: c.y, ang: atan2(b.y - a.y, b.x - a.x), p: c.p, d, len: total });
-        i += 1.0;
-    }
-    out
+    Ok(Smoothed { pts, cum, total })
 }
 
-fn stamp_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
-    let b = &s.brush;
-    let pts = stroke_point_list(&s.points);
-    if pts.is_empty() {
-        return None;
+impl Smoothed {
+    /// The distance between stamps for a wanted `step`: never under half a pixel, and wider where it would be more than `MAX_STAMPS` of them.
+    fn spacing(&self, step: f64) -> f64 {
+        let st = max(0.5, step);
+        if self.total / st + 1.0 > MAX_STAMPS { self.total / (MAX_STAMPS - 1.0) } else { st }
     }
-    let rings = stamp_rings(t.shape.as_str(), &t.custom);
-    let flat = s.real_pressure != Some(true) && pts.iter().all(|p| p.p == 0.5);
-    let sites = stamp_sites(&pts, t.spacing * b.size, round(b.streamline * 3.0));
-    let mut out: Vec<FillShape> = Vec::new();
-    let seed = t.seed;
-    let angle = t.angle.as_str();
-    let upright_shape = matches!(t.shape.as_str(), "heart" | "paw" | "custom");
-    for (i, q) in sites.iter().enumerate() {
+
+    /// How many sites `sites(step)` has.
+    fn count(&self, step: f64) -> f64 {
+        (self.total / self.spacing(step)).floor() + 1.0
+    }
+
+    fn sites(&self, step: f64) -> Vec<Site> {
+        let st = self.spacing(step);
+        let mut out = Vec::new();
+        let n = (self.total / st).floor() + 1.0;
+        let look = min(st * 0.75, self.total / 2.0);
+        let mut i = 0.0;
+        while i < n {
+            out.push(site_on(&self.pts, &self.cum, i * st, look, self.total));
+            i += 1.0;
+        }
+        out
+    }
+}
+
+/// Where the line is `d` along it: the segment it falls in (the first that ends at or past `d`, never the first or last point's own), and the point
+/// on it.
+fn point_at(pts: &[Pp], cum: &[f64], d: f64) -> Pp {
+    let k = cum.partition_point(|c| *c < d).clamp(1, cum.len() - 1);
+    let sg = cum[k] - cum[k - 1];
+    let seg = if truthy(Some(sg)) { sg } else { 1.0 };
+    let t = min(1.0, max(0.0, (d - cum[k - 1]) / seg));
+    Pp { x: pts[k - 1].x + (pts[k].x - pts[k - 1].x) * t, y: pts[k - 1].y + (pts[k].y - pts[k - 1].y) * t, p: pts[k - 1].p + (pts[k].p - pts[k - 1].p) * t }
+}
+
+/// The site `d` along a smoothed line `pts` (`cum` the lengths up to each point, `total` the whole line's), the way it runs looked at `look` either side.
+pub(crate) fn site_on(pts: &[Pp], cum: &[f64], d: f64, look: f64, total: f64) -> Site {
+    let a = point_at(pts, cum, max(0.0, d - look));
+    let b = point_at(pts, cum, min(total, d + look));
+    let c = point_at(pts, cum, d);
+    Site { x: c.x, y: c.y, ang: atan2(b.y - a.y, b.x - a.x), p: c.p, d, len: total }
+}
+
+/// The outlines of one stamp: each a ring of points.
+pub type Rings = Vec<Vec<V>>;
+
+/// What stamping one line needs besides where the stamps go.
+pub(crate) struct StampSpec<'a> {
+    pub s: &'a StrokeShape,
+    pub t: &'a ResolvedTip,
+    pub rings: Vec<Vec<f64>>,
+    /// Nothing about the pressure varied, so every stamp is full size.
+    pub flat: bool,
+}
+
+impl<'a> StampSpec<'a> {
+    pub fn new(s: &'a StrokeShape, t: &'a ResolvedTip, flat: bool) -> Self {
+        StampSpec { s, t, rings: stamp_rings(t.shape.as_str(), &t.custom), flat }
+    }
+
+    /// Stamp number `i` at `q`, or None when it comes out too small to draw.
+    pub fn stamp(&self, i: usize, q: &Site) -> Option<FillShape> {
+        let rings = self.rings_at(i, q)?;
+        let paths = rings.into_iter().map(|r| sub_path(r.into_iter().map(|p| path_point(p[0], p[1])).collect(), true)).collect();
+        Some(fill_shape(format!("{}~s{}", self.s.id, i), paths, &self.s.color, self.s.opacity))
+    }
+
+    /// The outlines of stamp number `i` at `q` (each a ring of points, rounded to hundredths), or None when it comes out too small to draw.
+    pub fn rings_at(&self, i: usize, q: &Site) -> Option<Rings> {
+        let (t, b) = (self.t, &self.s.brush);
         let fi = i as f64;
-        let mut k = if flat || t.fixed_size { 1.0 } else { width_at(q.p, b.thinning) };
+        let seed = t.seed;
+        let angle = t.angle.as_str();
+        let upright_shape = matches!(t.shape.as_str(), "heart" | "paw" | "custom");
+        let mut k = if self.flat || t.fixed_size { 1.0 } else { width_at(q.p, b.thinning) };
         k *= 1.0 - t.jitter * 0.7 * hash3(seed, fi, 1.0);
         if b.taper_start > 0.0 {
             k *= 0.12 + 0.88 * min(1.0, (q.d + b.size * 0.25) / b.taper_start);
@@ -699,7 +762,7 @@ fn stamp_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
         }
         let dd = b.size * k;
         if dd < 0.3 {
-            continue;
+            return None;
         }
         let mut ang = if angle == "follow" {
             q.ang + (hash3(seed, fi, 2.0) - 0.5) * t.jitter * 0.8
@@ -722,25 +785,48 @@ fn stamp_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
         let oy = q.y + cos(q.ang) * off + sin(q.ang) * slide;
         let co = cos(ang) * dd;
         let si = sin(ang) * dd;
-        let paths: Vec<SubPath> = rings
+        let rings: Rings = self
+            .rings
             .iter()
             .map(|r| {
-                let mut points = Vec::new();
+                let mut points = Vec::with_capacity(r.len() / 2);
                 let mut m = 0;
                 while m < r.len() {
-                    points.push(path_point(r2(ox + r[m] * co - r[m + 1] * si), r2(oy + r[m] * si + r[m + 1] * co)));
+                    points.push([r2(ox + r[m] * co - r[m + 1] * si), r2(oy + r[m] * si + r[m + 1] * co)]);
                     m += 2;
                 }
-                sub_path(points, true)
+                points
             })
             .collect();
-        out.push(fill_shape(format!("{}~s{}", s.id, i), paths, &s.color, s.opacity));
+        Some(rings)
     }
+}
+
+/// True when nothing about the pressure of these points varied (and no real pen made them), so the stamps are all one size.
+pub(crate) fn flat_pressure(s: &StrokeShape, mut ps: impl Iterator<Item = f64>) -> bool {
+    s.real_pressure != Some(true) && ps.all(|p| p == 0.5)
+}
+
+/// Every stamp of a line, in order, before see-through ones are joined.
+pub fn stamp_list(s: &StrokeShape, t: &ResolvedTip) -> Vec<FillShape> {
+    let b = &s.brush;
+    let pts = stroke_point_list(&s.points);
+    if pts.is_empty() {
+        return Vec::new();
+    }
+    let spec = StampSpec::new(s, t, flat_pressure(s, pts.iter().map(|p| p.p)));
+    let sites = stamp_sites(&pts, t.spacing * b.size, round(b.streamline * 3.0));
+    sites.iter().enumerate().filter_map(|(i, q)| spec.stamp(i, q)).collect()
+}
+
+fn stamp_shapes(s: &StrokeShape, t: &ResolvedTip) -> Option<Vec<Shape>> {
+    let out = stamp_list(s, t);
     if out.is_empty() {
         return None;
     }
+    let single = stamp_rings(t.shape.as_str(), &t.custom).len() == 1;
     // See-through stamps would show darker where they overlap, which no single brush mark does: join them.
-    if s.opacity < 1.0 && rings.len() == 1 && out.len() > 1 {
+    if s.opacity < 1.0 && single && out.len() > 1 {
         return Some(joined_stamps(s, out));
     }
     Some(out.into_iter().map(Shape::Fill).collect())
