@@ -183,6 +183,13 @@ def C(name, clip, doc="bouncing-ball", run=(), crop="stage", ws=None, **kw):
     return e
 
 
+def more_open(name, doc, run, extra=(), ws=None, size=(1700, 900), pos=(1291, 69), crop=(162, 44, 1181, 560), **kw):
+    """A picture of the tool bar with its More dropdown open (the tool's other options), taken as the last frame of a short filming.
+    `pos` is the More button in window pixels; `extra` are more clicks inside the dropdown."""
+    steps = [("abs", pos), ("wait", 0.6)] + list(extra) + [("move_abs", (size[0] - 60, size[1] - 60), 0.8)]
+    return C(name, steps, doc=doc, run=run, ws=ws, size=size, crop=list(crop), still=True, settle=5, **kw)
+
+
 def play(seconds=3.0):
     return [("wait", seconds)]
 
