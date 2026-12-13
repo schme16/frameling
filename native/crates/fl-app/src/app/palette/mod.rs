@@ -9,6 +9,7 @@
 
 pub mod commands;
 pub mod ops;
+pub mod recent;
 
 use crate::app::controls::{self, Skin};
 use crate::app::dock::panel::{Panel, PanelCx};
@@ -48,6 +49,8 @@ enum Act {
     AddColour(String),
     AddRamp(String),
     Starter(usize),
+    /// One of the recent palettes takes over.
+    UseRecent(Palette),
     Load,
     Save(Format),
     FromDrawing,
@@ -81,6 +84,8 @@ impl Picture {
 pub enum Req {
     Load,
     FromPicture,
+    /// Open the recent palettes list.
+    Recent,
 }
 
 pub type Reqs = Rc<RefCell<Vec<Req>>>;
@@ -121,6 +126,9 @@ pub struct PalettePanel {
     height: f32,
     /// The Pixel workspace is showing: Paint and Back stand in for Fill and Stroke.
     wells: Rc<std::cell::Cell<bool>>,
+    /// The recent palettes list is open, under the button that opens it (where it was last drawn).
+    recent_open: bool,
+    recent_at: Option<Rect>,
 }
 
 impl PalettePanel {
@@ -144,7 +152,7 @@ impl PalettePanel {
     }
 
     pub fn new(choices: Choices, recent: Rc<RefCell<Recent>>, wells: Rc<std::cell::Cell<bool>>) -> PalettePanel {
-        PalettePanel { used_cache: None, reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0 }
+        PalettePanel { used_cache: None, reqs: Default::default(), wells, choices, recent, name: String::new(), name_for: String::new(), renaming: false, focus_name: false, menu: None, pick: None, edit: None, picker: None, picture: None, drag: None, height: 260.0, recent_open: false, recent_at: None }
     }
 }
 
@@ -198,6 +206,10 @@ impl Panel for PalettePanel {
             acts.push(match r {
                 Req::Load => Act::Load,
                 Req::FromPicture => Act::FromPicture,
+                Req::Recent => {
+                    self.recent_open = true;
+                    continue;
+                }
             });
         }
         for a in acts {
@@ -350,6 +362,12 @@ impl PalettePanel {
         // Starter palettes, files and where to take colours from.
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+            let any_recent = !recent::others(&recent::list(), &palette).is_empty();
+            let r = controls::button_padded(ui, s, "palette-recent", "Recent...", false, any_recent, 30.0).on_hover_text(if any_recent { "Swap back to a palette you used lately" } else { "Palettes you switch to land here, so you can swap back in a click" });
+            self.recent_at = Some(r.rect);
+            if r.clicked() {
+                self.recent_open = !self.recent_open;
+            }
             let r = menu_button(ui, s, "palette-starters", "Starter palettes...", "Ready-made palettes to start from");
             if r.clicked() {
                 self.pick = Some(("starters", r.rect, menu_ui::State { open: Some(0), ..Default::default() }));
@@ -383,6 +401,7 @@ impl PalettePanel {
             controls::tip(ui, s, "Pick a pixel layer to use the lock and shading.");
         }
         self.menus(ui, cx, &palette, acts);
+        self.recent_list(ui, s, &palette, acts);
         self.hex_box(ui, cx, s, &palette, acts);
         self.picture_window(ui, s, acts);
     }
@@ -556,6 +575,62 @@ impl PalettePanel {
     }
 
     /// The window that asks how many colours to take from the picture: the most there can be, with what it would make.
+    /// The recent palettes, each a name and a strip of its colours; a click swaps to it.
+    fn recent_list(&mut self, ui: &mut Ui, s: Skin, palette: &Palette, acts: &mut Vec<Act>) {
+        if !self.recent_open {
+            return;
+        }
+        let list = recent::others(&recent::list(), palette);
+        let Some(at) = self.recent_at else { return };
+        if list.is_empty() {
+            self.recent_open = false;
+            return;
+        }
+        let (w, row_h) = (280.0, 46.0);
+        let h = 12.0 + list.len() as f32 * row_h;
+        let spot = crate::app::shell::place::place_at(at.left_bottom() + vec2(0.0, 4.0), vec2(w, h), ui.ctx().content_rect(), crate::app::shell::place::EDGE).rect;
+        let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
+        let mut chosen = None;
+        let area = egui::Area::new(Id::new("palette-recent-list")).order(egui::Order::Foreground).fixed_pos(spot.min).show(ui.ctx(), |ui| {
+            let (r, _) = ui.allocate_exact_size(spot.size(), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(r, rad, s.pal.raised);
+            p.rect_stroke(r, rad, Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
+            for (i, pal) in list.iter().enumerate() {
+                let row = Rect::from_min_size(pos2(r.left() + 6.0, r.top() + 6.0 + i as f32 * row_h), vec2(w - 12.0, row_h));
+                let resp = ui.interact(row, Id::new(("palette-recent", i)), Sense::click()).hand();
+                if resp.hovered() {
+                    p.rect_filled(row, rad, s.pal.hover_bg);
+                }
+                let name = if pal.name.is_empty() { "Unnamed palette" } else { pal.name.as_str() };
+                let n = pal.colors.len();
+                p.text(pos2(row.left() + 8.0, row.top() + 6.0), egui::Align2::LEFT_TOP, format!("{name}  ({n} colour{})", if n == 1 { "" } else { "s" }), font(s.look, 600, s.look.metrics().fs), s.pal.text);
+                // The colours in a strip, squeezed to fit.
+                let strip = Rect::from_min_size(pos2(row.left() + 8.0, row.top() + 26.0), vec2(row.width() - 16.0, 12.0));
+                let shown = n.min(64).max(1);
+                let cw = strip.width() / shown as f32;
+                for (k, col) in pal.colors.iter().take(shown).enumerate() {
+                    let rgba = parse_hex(col).unwrap_or([0, 0, 0, 255]);
+                    p.rect_filled(Rect::from_min_size(pos2(strip.left() + k as f32 * cw, strip.top()), vec2(cw.ceil(), 12.0)), 0.0, Color32::from_rgb(rgba[0], rgba[1], rgba[2]));
+                }
+                p.rect_stroke(strip, 0.0, Stroke::new(1.0, s.pal.line), StrokeKind::Outside);
+                if resp.clicked() {
+                    chosen = Some(pal.clone());
+                }
+            }
+        });
+        if let Some(p) = chosen {
+            acts.push(Act::UseRecent(p));
+            self.recent_open = false;
+            return;
+        }
+        let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        let away = ui.input(|i| i.pointer.any_pressed()) && ui.input(|i| i.pointer.interact_pos()).is_some_and(|q| !area.response.rect.contains(q) && !at.contains(q));
+        if esc || away {
+            self.recent_open = false;
+        }
+    }
+
     fn picture_window(&mut self, ui: &mut Ui, s: Skin, acts: &mut Vec<Act>) {
         let Some(mut pic) = self.picture.take() else { return };
         let (mut go, mut keep) = (false, true);
@@ -685,9 +760,10 @@ impl PalettePanel {
             }
             Act::Starter(i) => {
                 if let Some(sp) = starter_palettes().get(i) {
-                    ops::set_doc_palette(&mut b, &sp.palette, "Use starter palette", None);
+                    ops::switch_palette(&mut b, &sp.palette, "Use starter palette");
                 }
             }
+            Act::UseRecent(q) => ops::switch_palette(&mut b, &q, "Use a recent palette"),
             Act::Rename(n) => {
                 let q = Palette { name: n, ..p };
                 ops::set_doc_palette(&mut b, &q, "Rename palette", None);
@@ -711,7 +787,7 @@ impl PalettePanel {
                 match r {
                     Ok(q) => {
                         let n = q.colors.len();
-                        ops::set_doc_palette(&mut b, &q, "Palette from drawing", None);
+                        ops::switch_palette(&mut b, &q, "Palette from drawing");
                         drop(b);
                         say(cx, &format!("Made a palette of {n} colour{} from this drawing.", if n == 1 { "" } else { "s" }));
                     }
@@ -723,7 +799,7 @@ impl PalettePanel {
             }
             Act::FromPicture => {
                 drop(b);
-                let Some(path) = rfd::FileDialog::new().add_filter("Pictures", &["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Take the colours of a picture").pick_file() else { return };
+                let Some(path) = crate::app::files::picker::Picker::new().add_filter("Pictures", &["png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Take the colours of a picture").pick_file() else { return };
                 match ops::picture_to_ask(&path) {
                     Ok(pic) => self.picture = Some(pic),
                     Err(m) => say(cx, &m),
@@ -734,7 +810,7 @@ impl PalettePanel {
                 match palette_from_pixels(&pic.pixels, &pic.name, max) {
                     Ok(q) => {
                         let n = q.colors.len();
-                        ops::set_doc_palette(&mut b, &q, "Palette from picture", None);
+                        ops::switch_palette(&mut b, &q, "Palette from picture");
                         drop(b);
                         say(cx, &format!("Made a palette of {n} colour{} from {}.", if n == 1 { "" } else { "s" }, pic.name));
                     }
@@ -746,7 +822,7 @@ impl PalettePanel {
             }
             Act::Load => {
                 drop(b);
-                let Some(path) = rfd::FileDialog::new().add_filter("Palettes and pictures", &["gpl", "hex", "pal", "txt", "ase", "png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Load palette").pick_file() else { return };
+                let Some(path) = crate::app::files::picker::Picker::new().add_filter("Palettes and pictures", &["gpl", "hex", "pal", "txt", "ase", "png", "apng", "gif", "webp", "jpg", "jpeg", "bmp"]).set_title("Load palette").pick_file() else { return };
                 let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let lower = name.to_lowercase();
                 if fl_import::picture::picture_ext(&lower) {
@@ -765,7 +841,7 @@ impl PalettePanel {
                     Ok((q, extra)) => {
                         let n = q.colors.len();
                         let label = q.name.clone();
-                        ops::set_doc_palette(&mut store.borrow_mut(), &q, "Load palette", None);
+                        ops::switch_palette(&mut store.borrow_mut(), &q, "Load palette");
                         say(cx, &format!("Loaded \"{label}\": {n} colour{}{extra}.", if n == 1 { "" } else { "s" }));
                     }
                     Err(m) => say(cx, &m),

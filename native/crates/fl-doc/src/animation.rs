@@ -2,8 +2,12 @@
 //! file (no field) is an animation when it has more than one frame. Turning animation off never deletes anything: the frames stay in the
 //! file. Adding and removing are one undo step each, called "Add animation" and "Turn animation off". Held to `goldens/timeline-edit`
 //! (`script-animation-on-and-off`).
+//!
+//! Turning it off can also take the timeline out for good (`remove_animation`): every layer, on every artboard, keeps the one drawing it
+//! shows on the frame you are on (frame 1 on the artboards that aren't open), and the other frames, clips, markers and play range leave
+//! the file. Still one undo step.
 
-use serde_json::Value;
+use serde_json::{json, Map, Value};
 
 use crate::jv::{f, list, num, s_or_empty};
 use crate::tl::ops::Ops;
@@ -40,6 +44,76 @@ pub fn frames_drawn(doc: &Value) -> usize {
 /// `hasFrames`: longer than one frame and drawn on more than one.
 pub fn has_frames(doc: &Value) -> bool {
     f(doc, "length") > 1.0 && frames_drawn(doc) > 1
+}
+
+/// More than one frame drawn on the open artboard or any other: there is something a full removal would take away.
+pub fn has_frames_anywhere(doc: &Value) -> bool {
+    if has_frames(doc) {
+        return true;
+    }
+    list(doc, "artboards").iter().filter_map(|a| a.get("content")).any(|c| {
+        if f(c, "length") <= 1.0 {
+            return false;
+        }
+        let mut starts: Vec<f64> = Vec::new();
+        let shared = c.get("cels").and_then(Value::as_object).into_iter().flat_map(|m| m.values()).flat_map(|v| v.as_array().into_iter().flatten());
+        for cel in list(c, "layers").iter().flat_map(|l| list(l, "cels")).chain(shared) {
+            let st = f(cel, "start");
+            if !starts.contains(&st) {
+                starts.push(st);
+            }
+        }
+        starts.len() > 1
+    })
+}
+
+/// The cels of one layer cut down to the one showing on `frame`, moved to frame 1 and one frame long (no tween, no hold to stretch).
+fn cel_kept(cels: &[Value], frame: f64) -> Value {
+    let Some(c) = cels.iter().find(|c| frame >= f(c, "start") && frame < f(c, "start") + f(c, "length").max(1.0)) else { return json!([]) };
+    let mut k = Map::new();
+    for key in ["id", "drawingId", "name", "offset"] {
+        if let Some(v) = c.get(key) {
+            k.insert(key.into(), v.clone());
+        }
+    }
+    k.insert("start".into(), num(0.0));
+    k.insert("length".into(), num(1.0));
+    json!([Value::Object(k)])
+}
+
+/// A stage (the document, or an artboard's content) cut down to frame `frame`: each layer keeps the drawing it shows then, and the
+/// length, clips, markers, play range and clip flow go.
+pub fn keep_one_frame(stage: &mut Value, frame: f64) {
+    if let Some(Value::Array(ls)) = stage.get_mut("layers") {
+        for l in ls.iter_mut() {
+            let kept = cel_kept(list(l, "cels"), frame);
+            if let Some(o) = l.as_object_mut() {
+                o.insert("cels".into(), kept);
+            }
+        }
+    }
+    // Artboards that share one layer stack keep their cels by layer id.
+    if let Some(Value::Object(m)) = stage.get_mut("cels") {
+        for v in m.values_mut() {
+            let kept = cel_kept(v.as_array().map_or(&[][..], Vec::as_slice), frame);
+            *v = kept;
+        }
+    }
+    if let Some(o) = stage.as_object_mut() {
+        o.insert("length".into(), num(1.0));
+        for k in ["clips", "markers"] {
+            if o.contains_key(k) {
+                o.insert(k.into(), json!([]));
+            }
+        }
+        o.shift_remove("inOut");
+        o.shift_remove("flow");
+    }
+}
+
+/// The words for a full removal.
+pub fn removed_words(frame: f64) -> String {
+    format!("Animation is off and the timeline is gone. Every layer kept its drawing from frame {}.", frame + 1.0)
 }
 
 /// `startFrames`: pixel art starts small, everything else gets two seconds.
@@ -117,6 +191,32 @@ impl<'a> Ops<'a> {
         self.store.set_ui(crate::store::UiPatch { frame: Some(0.0), playing: Some(false), ..Default::default() });
         out
     }
+
+    /// Turns animation off and takes the timeline out of the file: every layer keeps the drawing it shows on `frame` (frame 1 on the
+    /// artboards that aren't open), the rest goes, and drawings nothing uses any more are dropped. False when animation is not on, or
+    /// can't be changed now.
+    pub fn remove_animation(&mut self, frame: f64) -> bool {
+        if !is_animated(self.store.doc()) || self.why_not_animation_now().is_some() {
+            return false;
+        }
+        self.plain("Turn animation off", None, |d, _| {
+            let root = d.root();
+            keep_one_frame(root, frame);
+            if let Some(Value::Array(boards)) = root.get_mut("artboards") {
+                for b in boards.iter_mut() {
+                    if let Some(c) = b.get_mut("content") {
+                        keep_one_frame(c, 0.0);
+                    }
+                }
+            }
+            if let Some(o) = root.as_object_mut() {
+                o.insert("animated".into(), Value::Bool(false));
+            }
+            crate::boards::prune_drawings(root);
+        });
+        self.store.set_ui(crate::store::UiPatch { frame: Some(0.0), playing: Some(false), ..Default::default() });
+        true
+    }
 }
 
 #[cfg(test)]
@@ -138,6 +238,40 @@ mod tests {
         assert_eq!(start_frames(&json!({"layers": [{"kind": "pixel"}]})), 4.0);
         assert_eq!(start_frames(&json!({"layers": [{"kind": "pixel"}, {"kind": "vector"}]})), 24.0);
         assert_eq!(start_frames(&json!({"layers": []})), 24.0);
+    }
+
+    #[test]
+    fn one_frame_is_kept_from_each_layer_and_the_timeline_bits_go() {
+        let mut d = json!({
+            "length": 12, "animated": true, "inOut": {"start": 0, "end": 5}, "flow": {}, "clips": [{"id": "q"}], "markers": [{"id": "m"}],
+            "layers": [
+                {"id": "a", "cels": [{"id": "c1", "start": 0, "length": 4, "drawingId": "d1", "tween": true}, {"id": "c2", "start": 4, "length": 8, "drawingId": "d2", "offset": {"x": 3, "y": 0}}]},
+                {"id": "b", "cels": [{"id": "c3", "start": 0, "length": 2, "drawingId": "d3"}]}
+            ]
+        });
+        keep_one_frame(&mut d, 6.0);
+        assert_eq!(d["length"], json!(1.0));
+        assert_eq!(d["layers"][0]["cels"], json!([{"id": "c2", "drawingId": "d2", "offset": {"x": 3, "y": 0}, "start": 0.0, "length": 1.0}]));
+        assert_eq!(d["layers"][1]["cels"], json!([]));
+        assert_eq!(d["clips"], json!([]));
+        assert_eq!(d["markers"], json!([]));
+        assert!(d.get("inOut").is_none() && d.get("flow").is_none());
+    }
+
+    #[test]
+    fn shared_layer_artboards_are_cut_by_layer_id() {
+        let mut c = json!({"length": 3, "layers": [], "cels": {"a": [{"id": "x", "start": 0, "length": 1, "drawingId": "d1"}, {"id": "y", "start": 1, "length": 2, "drawingId": "d2"}]}});
+        keep_one_frame(&mut c, 0.0);
+        assert_eq!(c["cels"]["a"], json!([{"id": "x", "drawingId": "d1", "start": 0.0, "length": 1.0}]));
+    }
+
+    #[test]
+    fn frames_on_another_artboard_count_too() {
+        let one = json!({"length": 1, "layers": [{"cels": [{"start": 0, "length": 1}]}]});
+        assert!(!has_frames_anywhere(&one));
+        let mut two = one.clone();
+        two["artboards"] = json!([{"id": "b", "content": {"length": 4, "layers": [{"cels": [{"start": 0, "length": 2}, {"start": 2, "length": 2}]}]}}]);
+        assert!(has_frames_anywhere(&two));
     }
 
     #[test]

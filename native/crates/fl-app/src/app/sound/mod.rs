@@ -108,7 +108,7 @@ impl Sound {
         }
         let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let picked = rfd::FileDialog::new().set_title("Import sound").add_filter("Sound", &SOUND_EXTENSIONS).pick_file();
+            let picked = crate::app::files::picker::Picker::new().set_title("Import sound").add_filter("Sound", &SOUND_EXTENSIONS).pick_file();
             let msg = match picked {
                 Some(p) => read_file(&p, 0.0),
                 None => Err(String::new()),

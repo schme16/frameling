@@ -187,7 +187,7 @@ fn pick_path(title: &str, start_dir: &PathBuf, suggested: &str) -> Option<PathBu
         let _ = std::fs::create_dir_all(&dir);
         return Some(dir.join(default_file_name(suggested)));
     }
-    let picked = rfd::FileDialog::new().set_title(title).set_directory(start_dir).set_file_name(default_file_name(suggested)).add_filter("Frameling drawings", &["frameling"]).save_file()?;
+    let picked = crate::app::files::picker::Picker::new().set_title(title).set_directory(start_dir).set_file_name(default_file_name(suggested)).add_filter("Frameling drawings", &["frameling"]).save_file()?;
     Some(PathBuf::from(with_frameling(&picked.to_string_lossy())))
 }
 

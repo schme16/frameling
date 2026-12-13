@@ -12,8 +12,10 @@ Open it from View > Palette, or switch to the **Pixel** workspace, which puts it
 
 **Starter palettes.** A few to get going: *Cosy Sixteen* (a good all-rounder), *Pocket Moss* (four greens, like an old handheld game screen), *Dusk Ramps*, *Arcade Bright* and *Paper and Ink* (one-bit).
 
+**Recent palettes.** **Recent...** lists your last eight palettes, newest first, each with a strip of its colours. Click one to swap straight back, edits and all. In the command palette: **Switch to a recent palette...**.
+
 **Files.** **Load...** reads GIMP `.gpl`, `.hex` lists (as used by many palette sites), JASC `.pal` and Adobe `.ase` swatch files (from Illustrator or Photoshop; their groups become ramps and the colour names show when you hover), or takes the colours from a picture (see [Taking the colours from a picture](help:palette-picture)). You can also drop an `.ase` file on the window. **Save as...** writes any of the three. **From drawing** makes a palette from the colours on this frame.
 
-**Your swatches.** A file that has named colours of its own (in the Swatches panel) but no pixel palette still shows the starter palette, so the Palette panel offers **Use my swatches** under the colours. It keeps their order and names, and your pixels don't change. The same thing is in the command palette as **Make a palette from the swatches**. It asks first, instead of doing it when you open the file, because opening a file shouldn't change it.
+**Your swatches.** A file that has named colours of its own (in the Swatches panel) but no pixel palette still shows the starter palette, so the Palette panel offers **Use my swatches** under the colours. It keeps their order and names, and your pixels don't change. The same thing is in the command palette as **Make a palette from the swatches**. It asks first, because opening a file shouldn't change it.
 
 The palette is saved with your document. Until you change it, a new document uses Cosy Sixteen.

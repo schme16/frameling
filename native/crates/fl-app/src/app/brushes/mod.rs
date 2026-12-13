@@ -852,7 +852,7 @@ impl Library {
             self.say("Save a brush of your own first.");
             return;
         }
-        let Some(path) = rfd::FileDialog::new().set_file_name(lib::brushes_file_name()).add_filter("Frameling brushes", &["json"]).set_title("Save my brushes").save_file() else { return };
+        let Some(path) = crate::app::files::picker::Picker::new().set_file_name(lib::brushes_file_name()).add_filter("Frameling brushes", &["json"]).set_title("Save my brushes").save_file() else { return };
         match std::fs::write(&path, self.text()) {
             Ok(()) => self.say(&format!("Saved your brushes to {}.", path.display())),
             Err(_) => self.say("Those brushes couldn't be saved there."),

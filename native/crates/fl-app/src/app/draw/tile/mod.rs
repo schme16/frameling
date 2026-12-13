@@ -103,7 +103,7 @@ impl TileDraw {
     }
 }
 
-const NOT_A_MAP: &str = "Tile tools work on tilemap layers. Add one with Layer > Add a tilemap layer.";
+const NOT_A_MAP: &str = "Tile tools work on tilemap layers. Add one with the Tiles button at the top of the Layers panel.";
 
 impl Draw {
     /// The tilemap layer being drawn on, or a hint about why not.

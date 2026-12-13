@@ -14,11 +14,16 @@ You get a timeline with 24 frames, or 4 for pixel art. What you already drew sta
 
 ## Starters that move
 
-Starters that are animations come with animation already on. Nothing to add and nothing to ask. A file you saved as an animation opens as one, because the file says so.
+Animation starters come with animation already on, and a file saved as an animation opens as one.
 
 ## Turn it off again
 
-**Animation > Turn animation off** tucks the timeline, the frame rate and the animation tools away. **Nothing is deleted.** If you had frames, they stay in the file, and the message says how many. **Add animation** brings the timeline back with all of them. **Undo** works too.
+**Animation > Turn animation off** puts the timeline, the frame rate and the animation tools away. If you have frames, Frameling asks the first time what should happen to them, then remembers (change it in **Preferences > Behaviour**):
+
+- **Tuck them away.** Nothing is deleted. The frames stay in the file, the message says how many, and **Add animation** brings the timeline back with all of them.
+- **Keep only the frame I'm on.** The timeline leaves the file for good: every layer keeps the drawing it shows now, and the other frames, clips and markers go. Other artboards keep their frame 1.
+
+Either way, **Undo** takes it back. A pixel sprite can also [turn its frames into artboards](help:pixel-ways).
 
 While animation is off, the animation tools in the command search are greyed, and each says "Add animation first". Press one and the message has an **Add animation** button.
 
@@ -29,8 +34,6 @@ The **Lip sync**, **Draw on** and **Clip flow** panels and the **Path to follow*
 - **Doodle** and **Square** start as one picture.
 - **Custom** starts as a picture unless you tick **Add animation**.
 - **Game sprite** and **Tiny sprite** start as one picture. Add animation gives them 4 frames.
-- Starters made for animation, like the bouncing ball and the walk cycle, start animated. So do the sticker pack and the UI icon set, which keep one picture on each frame. **Blank level** starts as a picture.
-
-Every drawing can change its mind. Doing one of each in a day is fine, because it belongs to the drawing and not to you.
+- Animation starters, like the bouncing ball and the walk cycle, start animated. **Blank level** starts as a picture.
 
 Next: [the timeline](help:timeline), and [frames, keys and holds](help:timeline-frames).

@@ -271,7 +271,7 @@ pub fn show(t: &mut Timelapse, ctx: &Context, shell: &mut Shell) {
                                 }
                                 None => {
                                     let ext = kind.id().to_string();
-                                    let mut dlg = rfd::FileDialog::new().set_title("Save the timelapse").set_file_name(file.clone()).add_filter(match kind { Kind::Mp4 => "MP4 video", Kind::Webm => "WebM video", Kind::Gif => "GIF picture" }, &[ext.as_str()]);
+                                    let mut dlg = crate::app::files::picker::Picker::new().set_title("Save the timelapse").set_file_name(file.clone()).add_filter(match kind { Kind::Mp4 => "MP4 video", Kind::Webm => "WebM video", Kind::Gif => "GIF picture" }, &[ext.as_str()]);
                                     if let Some(d) = dir {
                                         dlg = dlg.set_directory(d);
                                     }

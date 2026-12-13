@@ -65,7 +65,7 @@ impl Stream {
                         let _ = std::fs::create_dir_all(&d);
                         Some(d.join(FIREBOT_SETUP_FILE))
                     }
-                    None => rfd::FileDialog::new().set_title("Save the Firebot setup file").set_file_name(FIREBOT_SETUP_FILE).add_filter("Firebot setup", &["firebotsetup"]).save_file(),
+                    None => crate::app::files::picker::Picker::new().set_title("Save the Firebot setup file").set_file_name(FIREBOT_SETUP_FILE).add_filter("Firebot setup", &["firebotsetup"]).save_file(),
                 };
                 let _ = tx.send(target.map(|p| std::fs::write(p, text).is_ok()));
                 ctx.request_repaint();

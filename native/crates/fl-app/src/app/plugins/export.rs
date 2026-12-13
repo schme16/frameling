@@ -479,9 +479,9 @@ fn pick_target(def: &ExporterDef, name: &str) -> Option<Target> {
         return Some(if def.multiple { Target::Folder(dir) } else { Target::File(dir.join(format!("{name}.{ext}"))) });
     }
     if def.multiple {
-        return rfd::FileDialog::new().set_title(format!("Choose a folder for {}", def.label)).pick_folder().map(Target::Folder);
+        return crate::app::files::picker::Picker::new().set_title(format!("Choose a folder for {}", def.label)).pick_folder().map(Target::Folder);
     }
-    let picked = rfd::FileDialog::new().set_title(format!("Export {}", def.label)).set_file_name(format!("{name}.{ext}")).add_filter(&def.label, &[ext]).save_file()?;
+    let picked = crate::app::files::picker::Picker::new().set_title(format!("Export {}", def.label)).set_file_name(format!("{name}.{ext}")).add_filter(&def.label, &[ext]).save_file()?;
     let has = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
     Some(Target::File(if has { picked } else { PathBuf::from(format!("{}.{ext}", picked.display())) }))
 }
@@ -500,7 +500,7 @@ fn write_files(pname: &str, def: &ExporterDef, target: &Target, files: &[OutFile
             let there: Vec<String> = files.iter().filter(|f| dir.join(&f.name).exists()).map(|f| f.name.clone()).collect();
             if !there.is_empty() && std::env::var_os("FRAMELING_AUTOMATION_DIR").is_none() {
                 let message = if there.len() == 1 { format!("There's already a file called \"{}\" in that folder.", there[0]) } else { format!("{} of these files are already in that folder.", there.len()) };
-                let yes = rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title("Replace it?").set_description(format!("{message}\n\nReplace it with the new one?")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes;
+                let yes = crate::app::files::picker::message().set_level(rfd::MessageLevel::Warning).set_title("Replace it?").set_description(format!("{message}\n\nReplace it with the new one?")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes;
                 if !yes {
                     return Err("Nothing was saved.".into());
                 }

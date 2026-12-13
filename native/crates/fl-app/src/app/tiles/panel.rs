@@ -395,7 +395,7 @@ impl Panel for TilesetPanel {
                         ui.add_space(8.0);
                         controls::tip(ui, sk, "To paint a level with these tiles, add a tilemap layer.");
                         ui.add_space(4.0);
-                        if controls::button(ui, sk, "tz-layer", "Add a tilemap layer", false, true).clicked() {
+                        if controls::button(ui, sk, "tz-layer", "New tile layer", false, true).clicked() {
                             acts.push(Act::Run("tiles.addLayer"));
                         }
                     }

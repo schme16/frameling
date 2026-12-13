@@ -1627,6 +1627,7 @@ impl App {
     fn pen_frame(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         self.sync_lens();
         self.pen.begin_frame(ctx, frame);
+        crate::app::files::picker::note_window(frame);
         self.sync_tool_options();
         self.draw.enter = ctx.input(|i| i.key_pressed(egui::Key::Enter));
         self.draw.enter_down = ctx.input(|i| i.key_down(egui::Key::Enter));

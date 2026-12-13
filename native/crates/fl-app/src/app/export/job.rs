@@ -106,12 +106,12 @@ pub fn pick_target(settings: &ExportSettings, plan: &Plan, start_dir: &Path) -> 
         return Some(if folder { Target::Folder(dir) } else { Target::File(dir.join(format!("{}.{}", plan.name, extension_of(settings)))) });
     }
     if folder {
-        let picked = rfd::FileDialog::new().set_title("Choose a folder for your sprite sheet").set_directory(start_dir).pick_folder()?;
+        let picked = crate::app::files::picker::Picker::new().set_title("Choose a folder for your sprite sheet").set_directory(start_dir).pick_folder()?;
         return Some(Target::Folder(picked));
     }
     let ext = extension_of(settings);
     let kind = if matches!(format, "pngseq" | "icons" | "favicon") || ext == "zip" { "Zip file" } else if format == "jpeg" { "JPEG picture" } else if format == "ai" { "Adobe Illustrator" } else { info.title };
-    let picked = rfd::FileDialog::new().set_title(format!("Export {}", info.title)).set_directory(start_dir).set_file_name(format!("{}.{ext}", plan.name)).add_filter(kind, &[ext]).save_file()?;
+    let picked = crate::app::files::picker::Picker::new().set_title(format!("Export {}", info.title)).set_directory(start_dir).set_file_name(format!("{}.{ext}", plan.name)).add_filter(kind, &[ext]).save_file()?;
     // A name typed without its ending gets it.
     let has_ext = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext));
     Some(Target::File(if has_ext { picked } else { PathBuf::from(format!("{}.{ext}", picked.display())) }))
@@ -126,9 +126,9 @@ pub fn pick_each_target(zip: bool, set_name: &str, start_dir: &Path) -> Option<T
         return Some(if zip { Target::File(dir.join(format!("{name}.zip"))) } else { Target::Folder(dir) });
     }
     if !zip {
-        return rfd::FileDialog::new().set_title("Choose a folder for your artboards").set_directory(start_dir).pick_folder().map(Target::Folder);
+        return crate::app::files::picker::Picker::new().set_title("Choose a folder for your artboards").set_directory(start_dir).pick_folder().map(Target::Folder);
     }
-    let picked = rfd::FileDialog::new().set_title("Export artboards").set_directory(start_dir).set_file_name(format!("{name}.zip")).add_filter("Zip file", &["zip"]).save_file()?;
+    let picked = crate::app::files::picker::Picker::new().set_title("Export artboards").set_directory(start_dir).set_file_name(format!("{name}.zip")).add_filter("Zip file", &["zip"]).save_file()?;
     let has_ext = picked.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip"));
     Some(Target::File(if has_ext { picked } else { PathBuf::from(format!("{}.zip", picked.display())) }))
 }

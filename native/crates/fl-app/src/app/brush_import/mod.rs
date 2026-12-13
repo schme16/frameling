@@ -103,7 +103,7 @@ impl BrushImport {
         let (tx, rx) = channel();
         let (start, ctx) = (self.start_dir.clone(), self.ctx.clone());
         std::thread::spawn(move || {
-            let mut d = rfd::FileDialog::new().set_title("Add brushes from a file").add_filter("Brush files", &IMPORT_EXTS.iter().map(|e| e.trim_start_matches('.')).collect::<Vec<_>>());
+            let mut d = crate::app::files::picker::Picker::new().set_title("Add brushes from a file").add_filter("Brush files", &IMPORT_EXTS.iter().map(|e| e.trim_start_matches('.')).collect::<Vec<_>>());
             if let Some(s) = start {
                 d = d.set_directory(s);
             }

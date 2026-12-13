@@ -25,7 +25,7 @@ fn plural(n: usize) -> &'static str {
 }
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, asks: &Queue, reqs: &Reqs, show: Rc<dyn Fn(&str)>) {
-    for (id, req) in [("palette.import", Req::Load), ("palette.fromPicture", Req::FromPicture)] {
+    for (id, req) in [("palette.import", Req::Load), ("palette.fromPicture", Req::FromPicture), ("palette.recent", Req::Recent)] {
         let (r, sh) = (reqs.clone(), show.clone());
         table.register(id, Handler::new(move || {
             r.borrow_mut().push(req);
@@ -50,7 +50,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, asks: &Que
         match ops::palette_from_swatches(b.doc()) {
             Some(p) => {
                 let n = p.colors.len();
-                ops::set_doc_palette(&mut b, &p, "Palette from swatches", None);
+                ops::switch_palette(&mut b, &p, "Palette from swatches");
                 q.toast(&format!("Made a palette of {n} colour{} from the swatches.", plural(n)), ToastOpts::default());
             }
             None => {
@@ -64,7 +64,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, asks: &Que
         match ops::palette_from_drawing(&b) {
             Ok(p) => {
                 let n = p.colors.len();
-                ops::set_doc_palette(&mut b, &p, "Palette from drawing", None);
+                ops::switch_palette(&mut b, &p, "Palette from drawing");
                 q.toast(&format!("Made a palette of {n} colour{} from this drawing.", plural(n)), ToastOpts::default());
             }
             Err(m) => {

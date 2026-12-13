@@ -6001,6 +6001,26 @@
   "hasChecked": false
  },
  {
+  "id": "palette.recent",
+  "label": "Switch to a recent palette...",
+  "category": "Pixel",
+  "description": "Swap back to a palette you used lately, from a list with each one's colours.",
+  "help": "palette",
+  "keywords": [
+   "palette",
+   "recent",
+   "last",
+   "previous",
+   "swap",
+   "switch",
+   "history",
+   "colours"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "palette.import",
   "label": "Load a palette...",
   "category": "Pixel",
@@ -14678,7 +14698,7 @@
  },
  {
   "id": "tiles.addLayer",
-  "label": "Add a tilemap layer",
+  "label": "New tile layer",
   "category": "Layers",
   "description": "A layer you paint with tiles from the Tileset panel, for game levels.",
   "help": "tilemaps",
@@ -19262,6 +19282,37 @@
   "layers": [
    "vector",
    "pixel"
+  ],
+  "hasEnabled": true,
+  "hasReason": true,
+  "hasChecked": true
+ },
+ {
+  "id": "tools.lasso-fill",
+  "label": "Lasso fill",
+  "category": "Tools",
+  "keys": [
+   "Alt+Shift+L"
+  ],
+  "description": "Switch to lasso fill: draw a loop and the inside fills with Paint.",
+  "help": "lasso-fill",
+  "layers": [
+   "pixel"
+  ],
+  "keywords": [
+   "tool",
+   "lasso",
+   "fill",
+   "lasso fill",
+   "fill shape",
+   "freehand fill",
+   "loop",
+   "polygon fill",
+   "aseprite",
+   "procreate",
+   "colour in",
+   "block in",
+   "bucket"
   ],
   "hasEnabled": true,
   "hasReason": true,

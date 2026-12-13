@@ -240,7 +240,7 @@ impl ReportWindow {
                     std::thread::Builder::new()
                         .name("save report".into())
                         .spawn(move || {
-                            if let Some(path) = rfd::FileDialog::new().set_title("Save the report").set_file_name("frameling-report.json").add_filter("Report", &["json"]).save_file() {
+                            if let Some(path) = crate::app::files::picker::Picker::new().set_title("Save the report").set_file_name("frameling-report.json").add_filter("Report", &["json"]).save_file() {
                                 let _ = std::fs::write(path, report::report_text(&r));
                             }
                         })

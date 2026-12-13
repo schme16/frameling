@@ -587,6 +587,31 @@
   "hasCancel": true,
   "hasOverlay": true,
   "hasOnKey": false,
+  "hasLeave": false,
+  "stack": "fill"
+ },
+ {
+  "id": "lasso-fill",
+  "label": "Lasso fill",
+  "icon": "lasso-fill",
+  "key": "Alt+Shift+L",
+  "layers": [
+   "pixel"
+  ],
+  "order": 30,
+  "group": "draw",
+  "groupAt": 3.1,
+  "stack": "fill",
+  "help": "lasso-fill",
+  "cursor": "crosshair",
+  "hasOptions": false,
+  "hasDown": true,
+  "hasMove": true,
+  "hasUp": true,
+  "hasHover": false,
+  "hasCancel": true,
+  "hasOverlay": true,
+  "hasOnKey": false,
   "hasLeave": false
  },
  {

@@ -142,24 +142,40 @@ impl Panel for LayersPanel {
 }
 
 impl LayersPanel {
-    /// The buttons above the list: a new vector or pixel layer, then duplicate, mask and delete.
+    /// The buttons above the list: a new vector, pixel or tile layer, then duplicate, mask and delete.
     fn tools(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, count: usize, acts: &mut Vec<Act>) {
         let p = ui.painter().clone();
         let rad = CornerRadius::same(s.look.metrics().radius_small.round() as u8);
         let mut x = r.left() + 8.0;
         let y = r.center().y - 14.0;
-        for (id, icon, word, tip, vector) in [("add-vector", "vector", "Vector", "New vector layer: smooth drawing you can resize and edit", true), ("add-pixel", "pixel", "Pixel", "New pixel layer: pixel art, one square at a time", false)] {
-            let g = layout(&p, word, font(s.look, 600, s.look.metrics().fs), s.pal.text);
-            let w = 8.0 + 15.0 + 6.0 + g.size().x + 10.0;
+        let adds = [
+            ("add-vector", "vector", "Vector", "New vector layer: smooth drawing you can resize and edit", "layers.addVector"),
+            ("add-pixel", "pixel", "Pixel", "New pixel layer: pixel art, one square at a time", "layers.addPixel"),
+            ("add-tiles", "tilemap", "Tiles", "New tile layer: paint a game level with tiles from the Tileset panel", "tiles.addLayer"),
+        ];
+        let words: Vec<_> = adds.iter().map(|a| layout(&p, a.2, font(s.look, 600, s.look.metrics().fs), s.pal.text)).collect();
+        // Words while they fit beside the three buttons on the right, icons alone when the panel is narrow.
+        let room = r.width() - 16.0 - 3.0 * 32.0 - 8.0;
+        let worded = add_buttons_fit(&words.iter().map(|g| g.size().x).collect::<Vec<_>>(), room);
+        for ((id, icon, _, tip, cmd), g) in adds.into_iter().zip(words) {
+            let w = if worded { 8.0 + 15.0 + 6.0 + g.size().x + 10.0 } else { 28.0 };
             let b = Rect::from_min_size(pos2(x, y), vec2(w, 28.0));
             let resp = ui.interact(b, Id::unique(("layers-tool", id)), Sense::click()).hand();
             p.rect_filled(b, rad, if resp.hovered() { s.pal.hover_bg } else { s.pal.raised });
             p.rect_stroke(b, rad, Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
-            cx.shell.icons_mut().paint_at(ui, icon, pos2(b.left() + 8.0 + 7.5, b.center().y), 15.0, s.pal.text);
-            p.galley(pos2(b.left() + 8.0 + 15.0 + 6.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
-            let resp = crate::app::timeline::a11y::button(resp.tip_cmd(if vector { "layers.addVector" } else { "layers.addPixel" }, tip), tip);
+            if worded {
+                cx.shell.icons_mut().paint_at(ui, icon, pos2(b.left() + 8.0 + 7.5, b.center().y), 15.0, s.pal.text);
+                p.galley(pos2(b.left() + 8.0 + 15.0 + 6.0, b.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+            } else {
+                cx.shell.icons_mut().paint_at(ui, icon, b.center(), 15.0, s.pal.text);
+            }
+            let resp = crate::app::timeline::a11y::button(resp.tip_cmd(cmd, tip), tip);
             if resp.clicked() {
-                acts.push(if vector { Act::AddVector(None) } else { Act::AddPixel(None) });
+                acts.push(match id {
+                    "add-vector" => Act::AddVector(None),
+                    "add-pixel" => Act::AddPixel(None),
+                    _ => Act::Command("tiles.addLayer"),
+                });
             }
             x += w + 6.0;
         }
@@ -689,6 +705,7 @@ impl LayersPanel {
             ("-", String::new(), true, false),
             ("addv", "Add a vector layer above".into(), true, false),
             ("addp", "Add a pixel layer above".into(), true, false),
+            ("addt", "Add a tile layer above".into(), true, false),
             ]
         };
         let w = 250.0;
@@ -752,6 +769,10 @@ impl LayersPanel {
                 "split" => acts.push(Act::Split(id.clone())),
                 "addv" => acts.push(Act::AddVector(Some(id.clone()))),
                 "addp" => acts.push(Act::AddPixel(Some(id.clone()))),
+                "addt" => {
+                    acts.push(Act::Pick(id.clone()));
+                    acts.push(Act::Command("tiles.addLayer"));
+                }
                 _ => {}
             }
             self.menu = None;
@@ -808,4 +829,9 @@ impl LayersPanel {
 fn mix(a: Color32, b: Color32, pa: f32) -> Color32 {
     let m = |x: u8, y: u8| (x as f32 * pa + y as f32 * (1.0 - pa)).round() as u8;
     Color32::from_rgb(m(a.r(), b.r()), m(a.g(), b.g()), m(a.b(), b.b()))
+}
+
+/// Do the add buttons fit with their words (each is the word's width plus 39 for the icon and padding, 6 apart) in `room`?
+fn add_buttons_fit(word_widths: &[f32], room: f32) -> bool {
+    word_widths.iter().map(|w| w + 39.0).sum::<f32>() + 6.0 * (word_widths.len().saturating_sub(1)) as f32 <= room
 }

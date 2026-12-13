@@ -97,7 +97,7 @@ fn on_pixel_layer(store: &Store) -> bool {
 
 pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, cmds: &Rc<RefCell<Vec<super::super::clip::ToolCmd>>>) {
     // Picking the tools only the pixel side has.
-    for id in ["pixel-brush", "shade", "dither", "spray", "jumble", "gradient", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand"] {
+    for id in ["pixel-brush", "shade", "dither", "spray", "jumble", "gradient", "lasso-fill", "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand"] {
         let (st, tool) = (store.clone(), id.to_string());
         let (st2, tool2) = (store.clone(), id.to_string());
         let h = Handler::new(move || {
@@ -107,7 +107,7 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
         })
         .checked(move || st2.try_borrow().map(|s| s.ui().tool == tool2).unwrap_or(false));
         let st3 = store.clone();
-        let h = if id.starts_with("pixel-select") { h.enabled(move || st3.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)) } else { h };
+        let h = if id.starts_with("pixel-select") || id == "lasso-fill" { h.enabled(move || st3.try_borrow().map(|s| on_pixel_layer(&s)).unwrap_or(true)) } else { h };
         table.register(&format!("tools.{id}"), h);
     }
     // Flipping the drawing (or just the selected pixels), and inverting the selection.

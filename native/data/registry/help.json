@@ -4309,6 +4309,27 @@
   "media": "layer-to-artboard.png"
  },
  {
+  "id": "lasso-fill",
+  "title": "Lasso fill",
+  "summary": "Draw a loop and the inside fills with Paint, for blocking in shapes fast.",
+  "section": "Pixel art",
+  "keywords": [
+   "lasso",
+   "fill",
+   "lasso fill",
+   "freehand fill",
+   "fill shape",
+   "loop",
+   "block in",
+   "colour in",
+   "aseprite",
+   "procreate",
+   "bucket",
+   "Alt+Shift+L"
+  ],
+  "media": "lasso-fill.mp4"
+ },
+ {
   "id": "artboards-shots",
   "title": "Artboards for animation: shots",
   "summary": "Each artboard has its own timeline and length, like the shots of a film. Play them all in order, and export one, some or all.",
