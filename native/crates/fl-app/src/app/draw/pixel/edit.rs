@@ -37,11 +37,23 @@ impl PixelEdit {
     pub fn new(store: &Store, layer: &Value, opts: &PixelOpts, mask: Option<&Mask>, adds: bool) -> PixelEdit {
         let ui = store.ui();
         let doc = store.doc();
-        let (w, h) = pixel_grid(doc, layer);
-        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let grid = pixel_grid(doc, layer);
         let fresh = adds && auto_held_at_frame(layer, ui.frame);
         let drawing = active_drawing_plain(doc, ui.active_layer_id.as_deref(), ui.frame);
-        let (block, from) = block_of(drawing, &store.blobs, fresh);
+        Self::build(doc, &store.blobs, layer, drawing, grid, fresh, opts, mask)
+    }
+
+    /// An edit on the drawing a stroke's part lands on, on a board that is not the open one (`across.rs`): its own grid, no selection.
+    pub fn on_board(store: &Store, target: &crate::app::draw::across::Target, opts: &PixelOpts) -> PixelEdit {
+        let doc = store.doc();
+        let drawing = fl_format::packed::drawing_plain(doc, &target.drawing_id);
+        Self::build(doc, &store.blobs, &target.layer, drawing, target.grid, false, opts, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(doc: &Value, blobs: &fl_format::load::Blobs, layer: &Value, drawing: Option<&Value>, (w, h): (usize, usize), fresh: bool, opts: &PixelOpts, mask: Option<&Mask>) -> PixelEdit {
+        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
+        let (block, from) = block_of(drawing, blobs, fresh);
         let mut session = Session::new(w, h, ps, block);
         session.replace_mode(drawing.and_then(|d| s(d, "id")).unwrap_or("").to_string());
         let palette = fl_doc::jv::has(layer, "paletteLock").then(|| doc_palette(doc));

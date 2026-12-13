@@ -2146,6 +2146,7 @@ impl App {
             let _p = crate::app::prof::span("live.make+set");
             let canvas = &self.canvas;
             let live = self.draw.live_with(&store, &|b| canvas.can_slide(&store, b));
+            self.canvas.set_extra_live(self.draw.across_live());
             self.canvas.set_live(live, self.live_ver, &store, arrived);
         }
     }

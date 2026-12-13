@@ -13,6 +13,7 @@
 //! `dab/` is the pixel brush: the Brush on a pixel layer, and `pixel-brush`, drawn by the dab engine (`fl-dab`). Left for later waves: the pixel pencil, mirror drawing, Hold to
 //! tidy, the pencil's clean line, gradient wells, the magnetic lasso, and the tips and effects that need the dry media.
 
+pub mod across;
 pub mod anywhere;
 pub mod arrange_cmds;
 pub mod bucket;
@@ -370,6 +371,8 @@ pub struct Draw {
     pub pressing: std::rc::Rc<std::cell::Cell<bool>>,
     /// The press was called off: the rest of it (its moves and its lift) is let go by, up to the next press.
     dropped: bool,
+    /// The other boards a pixel stroke has reached, while the press lasts (`across.rs`).
+    pub(crate) across: across::Across,
     /// The colour the eyedropper ended on, for the host to put in the recent colours.
     pub picked: Option<String>,
 }
@@ -439,6 +442,7 @@ impl Default for Draw {
             held_mods: None,
             pressing: std::rc::Rc::default(),
             dropped: false,
+            across: Default::default(),
             picked: None,
         }
     }
@@ -843,6 +847,7 @@ impl Draw {
         self.drag = None;
         self.picking = false;
         self.dab.gesture = None;
+        self.across = Default::default();
         self.slice.drag = None;
         self.pixel_cancel();
         self.psel_cancel();

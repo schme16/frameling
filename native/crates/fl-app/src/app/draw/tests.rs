@@ -1135,6 +1135,166 @@ fn a_pencil_stroke_on_a_new_sprite_sheet_keeps_every_part() {
     assert!(on(last_x, last_y), "bottom right");
 }
 
+/// A new sprite sheet (three boards side by side) with the first board open and its layer picked.
+fn sheet_run() -> Run {
+    sheet_run_with(|_| {})
+}
+
+/// `sheet_run`, with the document changed first.
+fn sheet_run_with(change: impl FnOnce(&mut Value)) -> Run {
+    let mut blobs = fl_format::load::Blobs::new();
+    let mut doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+    change(&mut doc);
+    let mut run = Run::new(&doc);
+    for (k, v) in blobs.iter() {
+        run.store.blobs.insert(k.clone(), v.clone());
+    }
+    let layer = list(run.store.doc(), "layers")[0].clone();
+    run.store.set_ui_with(|ui| ui.active_layer_id = Some(fl_doc::jv::s_or_empty(&layer, "id").to_string()));
+    run
+}
+
+/// Which art pixels of a board's first layer, at the first frame, hold something, and the size of its grid.
+fn board_lit(run: &Run, board: &str) -> (Vec<bool>, usize, usize) {
+    let doc = run.store.doc().clone();
+    let c = fl_doc::boards::content_of(&doc, board).unwrap();
+    let l = list(&c, "layers")[0].clone();
+    let cel = list(&l, "cels").iter().find(|c| c["start"].as_f64() == Some(0.0)).cloned().unwrap();
+    let d = fl_format::packed::drawing(&doc, fl_doc::jv::s_or_empty(&cel, "drawingId")).unwrap().into_owned();
+    let (gw, gh) = crate::app::draw::dab::pixel_grid(&doc, &l);
+    let grid = fl_doc::tiles::edit::grid_pixels(&d, &run.store.blobs, gw, gh);
+    (grid.chunks(4).map(|p| p[3] > 0).collect(), gw, gh)
+}
+
+/// A line along art row 3 from the open board, over the whole of the next one, on to a few pixels into the third. A sample every `step`
+/// document pixels (a held mouse), so none of them need land on the middle board.
+fn along_the_top(run: &Run, step: f64) -> (Vec<ToolPointer>, Vec<crate::app::draw::across::Rect>) {
+    let rects = crate::app::draw::across::others(run.store.doc());
+    assert_eq!(rects.len(), 2, "a sheet starts with three boards");
+    let ps = list(run.store.doc(), "layers")[0]["pixelSize"].as_f64().unwrap();
+    let (x0, x1, y) = (ps * 1.5, rects[1].x + ps * 6.5, ps * 3.5);
+    let n = ((x1 - x0) / step).ceil() as usize;
+    let pts = (0..=n).map(|i| mouse(x0 + (x1 - x0) * i as f64 / n as f64, y)).collect();
+    (pts, rects)
+}
+
+/// The report: a stroke that runs off the board it began on carries on onto each board it crosses, each part on that board's own layer.
+#[test]
+fn a_pencil_stroke_carries_on_over_each_board_it_crosses() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    let (a, gw, _) = board_lit(&run, "artboard-1");
+    let (b, _, _) = board_lit(&run, &rects[0].id);
+    let (c, _, _) = board_lit(&run, &rects[1].id);
+    assert!((1..gw).all(|x| a[3 * gw + x]) && !a[3 * gw], "the first board: from where the press began to its edge");
+    assert!((0..gw).all(|x| b[3 * gw + x]), "the middle board: the whole way across");
+    assert!((0..=6).all(|x| c[3 * gw + x]) && !c[3 * gw + 7], "the last board: from its edge to where the pen lifted");
+    assert_eq!(a.iter().filter(|p| **p).count(), gw - 1, "nothing but the line");
+    assert_eq!(b.iter().filter(|p| **p).count(), gw);
+    assert_eq!(c.iter().filter(|p| **p).count(), 7);
+}
+
+/// One long step (a fast flick) from the first board to the last still paints the board in between.
+#[test]
+fn a_fast_flick_over_a_board_still_paints_it() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &[pts[0], *pts.last().unwrap()], 1.0, false);
+    let (b, gw, _) = board_lit(&run, &rects[0].id);
+    let (c, _, _) = board_lit(&run, &rects[1].id);
+    assert!((0..gw).all(|x| b[3 * gw + x]), "the board the flick jumped over");
+    assert!((0..=6).all(|x| c[3 * gw + x]));
+}
+
+/// Undo takes the whole stroke back in one step, Redo puts every part back.
+#[test]
+fn undo_takes_every_part_of_a_stroke_across_boards_back_at_once() {
+    let mut run = sheet_run();
+    let before = run.store.doc()["drawings"].clone();
+    let steps = run.store.history_list().0.len();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step for the whole stroke");
+    let drawn = [board_lit(&run, "artboard-1").0, board_lit(&run, &rects[0].id).0, board_lit(&run, &rects[1].id).0];
+    run.store.undo();
+    assert_eq!(run.store.doc()["drawings"], before, "every board is as it was");
+    run.store.redo();
+    assert_eq!([board_lit(&run, "artboard-1").0, board_lit(&run, &rects[0].id).0, board_lit(&run, &rects[1].id).0], drawn);
+}
+
+/// A stroke that stays on its own board writes nothing to the others, and is one step as before.
+#[test]
+fn a_stroke_inside_one_board_leaves_the_others_alone() {
+    let mut run = sheet_run();
+    let steps = run.store.history_list().0.len();
+    let rects = crate::app::draw::across::others(run.store.doc());
+    let pts: Vec<ToolPointer> = (0..10).map(|i| mouse(40.0 + i as f64 * 30.0, 100.0)).collect();
+    run.stroke("pencil", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1);
+    assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p));
+    assert!(board_lit(&run, &rects[1].id).0.iter().all(|p| !p));
+}
+
+/// The eraser rubs out across boards the same way.
+#[test]
+fn the_eraser_carries_on_over_each_board_too() {
+    let mut run = sheet_run();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    let steps = run.store.history_list().0.len();
+    run.stroke("eraser", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    for id in ["artboard-1", rects[0].id.as_str(), rects[1].id.as_str()] {
+        assert!(board_lit(&run, id).0.iter().all(|p| !p), "{id} is clear");
+    }
+}
+
+/// A board that was just made has a layer with nothing on it yet: the stroke makes its first key there, in the same one undo step.
+#[test]
+fn a_board_with_an_empty_layer_gets_its_first_key_from_the_stroke() {
+    let mut run = sheet_run_with(|doc| {
+        doc["artboards"][1]["content"]["layers"][0]["cels"] = serde_json::json!([]);
+    });
+    let steps = run.store.history_list().0.len();
+    let before = run.store.doc().clone();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let (b, gw, _) = board_lit(&run, &rects[0].id);
+    assert!((0..gw).all(|x| b[3 * gw + x]), "the empty board got the line");
+    run.store.undo();
+    assert_eq!(run.store.doc()["drawings"], before["drawings"]);
+    assert_eq!(run.store.doc()["artboards"], before["artboards"], "and the key is gone");
+}
+
+/// The pixel brush too.
+#[test]
+fn the_pixel_brush_carries_on_over_each_board_too() {
+    let mut run = sheet_run();
+    let steps = run.store.history_list().0.len();
+    let (pts, rects) = along_the_top(&run, 40.0);
+    run.stroke(crate::app::draw::dab::TOOL_ID, &pts, 1.0, false);
+    assert_eq!(run.store.history_list().0.len(), steps + 1, "one step");
+    let (b, gw, _) = board_lit(&run, &rects[0].id);
+    let (c, _, _) = board_lit(&run, &rects[1].id);
+    assert!((0..gw).any(|x| b[3 * gw + x]), "the middle board has paint on the line");
+    assert!((0..=5).any(|x| c[3 * gw + x]), "so has the last one");
+    run.store.undo();
+    assert!(board_lit(&run, &rects[0].id).0.iter().all(|p| !p) && board_lit(&run, &rects[1].id).0.iter().all(|p| !p), "and Undo clears them");
+}
+
+/// Calling a stroke off (Escape) leaves every board alone.
+#[test]
+fn calling_a_stroke_off_leaves_every_board_alone() {
+    let mut run = sheet_run();
+    let before = run.store.doc()["drawings"].clone();
+    let (pts, _) = along_the_top(&run, 40.0);
+    run.stroke("pencil", &pts, 1.0, true);
+    assert_eq!(run.store.doc()["drawings"], before);
+    assert!(!run.draw.across.on, "nothing carried over to the next press");
+}
+
 /// Undo (or Escape) in the middle of a stroke calls the stroke off: nothing lands, nothing is undone, and the rest of the press (its moves
 /// and its lift) is let go by.
 #[test]
