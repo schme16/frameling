@@ -49,11 +49,11 @@ pub struct Gesture {
     from: Option<String>,
     meter: SpeedMeter,
     pixel_size: f64,
-    brush: DabBrush,
+    pub(in crate::app::draw) brush: DabBrush,
     /// What the undo step is called.
     label: String,
     /// The clone stamp's gap and last spot, when this stroke is one.
-    run: Option<retouch::CloneRun>,
+    pub(in crate::app::draw) run: Option<retouch::CloneRun>,
 }
 
 /// What is being drawn, for the canvas to show over the page.
@@ -114,34 +114,58 @@ impl Draw {
             self.hints.push("This layer keeps to its palette, which the pixel brush doesn't follow yet. Unlock the palette on the layer to paint with it.".into());
             return;
         }
-        let ui = cx.store.ui();
-        let Some(colour) = fl_doc::colour::parse_hex(&ui.color) else {
+        if fl_doc::colour::parse_hex(&cx.store.ui().color).is_none() {
             self.hints.push("That colour isn't something I can paint with. Pick one from the Colours panel.".into());
             return;
-        };
-        let back = ui.fill_color.as_deref().and_then(fl_doc::colour::parse_hex).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64, c[3] as f64]);
-        let (w, h) = pixel_grid(cx.store.doc(), &layer);
+        }
+        let ui = cx.store.ui();
         let fresh = auto_held_at_frame(&layer, ui.frame);
-        let (block, from) = block_of(active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame), &cx.store.blobs, fresh);
-        let ps = f_or(&layer, "pixelSize", 1.0).max(1.0);
+        let grid = pixel_grid(cx.store.doc(), &layer);
+        let drawing = active_drawing_plain(cx.store.doc(), ui.active_layer_id.as_deref(), ui.frame);
+        let mut g = self.dab_gesture(&layer, drawing, grid, fresh, true, cx);
+        g.add(e, cx);
+        let size = g.brush.size;
+        self.dab.gesture = Some(g);
+        self.live_changed = true;
+        self.across_begin(super::across::Kind::Dab, size, &layer, e, cx);
+    }
+
+    /// The stroke the pixel brush paints on a layer, not yet fed: on `drawing` (its block is the start), on a grid `(w, h)` of art pixels.
+    /// `own` is the open board's stroke, which keeps to the pixel selection; the part of a stroke on another board does not.
+    fn dab_gesture(&self, layer: &Value, drawing: Option<&Value>, (w, h): (usize, usize), fresh: bool, own: bool, cx: &Cx) -> Gesture {
+        let ui = cx.store.ui();
+        let colour = fl_doc::colour::parse_hex(&ui.color).expect("the colour was checked");
+        let back = ui.fill_color.as_deref().and_then(fl_doc::colour::parse_hex).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64, c[3] as f64]);
+        let (block, from) = block_of(drawing, &cx.store.blobs, fresh);
+        let ps = f_or(layer, "pixelSize", 1.0).max(1.0);
         let mut raw = Session::new(w, h, ps, block);
         let brush = self.dab.brush.clone();
         let mut p = DabParams::new(brush.clone(), colour, edge_for(brush.aliased));
         p.back = back;
         p.wrap = self.px.opts.tile_mode;
-        self.dab_guards(&mut raw, &mut p, w, h);
+        self.dab_guards(&mut raw, &mut p, w, h, own);
         let session = Rc::new(RefCell::new(raw));
         let stroke = DabStroke::new(SessionSurface(session.clone()), p);
-        let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: "Draw with the pixel brush".into(), run: None };
-        g.add(e, cx);
-        self.dab.gesture = Some(g);
-        self.live_changed = true;
+        Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: "Draw with the pixel brush".into(), run: None }
+    }
+
+    /// The part of a pixel brush stroke on another board: begun where the path began and brought up to the pointer (see `ink_part`).
+    pub(super) fn dab_part(&mut self, target: &super::across::Target, trail: &[ToolPointer], offset: (f64, f64), cx: &mut Cx) -> Option<super::across::Body> {
+        if fl_doc::jv::has(&target.layer, "paletteLock") {
+            return None;
+        }
+        let drawing = fl_format::packed::drawing_plain(cx.store.doc(), &target.drawing_id);
+        let mut g = self.dab_gesture(&target.layer, drawing, target.grid, false, false, cx);
+        for e in trail {
+            g.add(&super::across::Across::shifted(e, offset), cx);
+        }
+        Some(super::across::Body::Dab(Box::new(g)))
     }
 
     /// Keeps the stroke inside the pixel selection and lays its mirror images across the mirror lines, as `PixelSession` does for every stroke.
-    pub(super) fn dab_guards(&self, session: &mut Session, p: &mut DabParams, w: usize, h: usize) {
+    pub(super) fn dab_guards(&self, session: &mut Session, p: &mut DabParams, w: usize, h: usize, own: bool) {
         use fl_pixel::ink::{make_mirror, Symmetry};
-        if let Some(m) = self.px.selection() {
+        if let Some(m) = self.px.selection().filter(|_| own) {
             session.set_clip(m);
         }
         let o = &self.px.opts;
@@ -159,6 +183,9 @@ impl Draw {
         if let Some(g) = &mut self.dab.gesture {
             g.add(e, cx);
             self.live_changed = true;
+            if g.run.is_none() {
+                self.across_follow(e, cx);
+            }
         }
     }
 
@@ -166,13 +193,27 @@ impl Draw {
         let Some(mut g) = self.dab.gesture.take() else { return };
         self.live_changed = true;
         g.add(e, cx);
+        if g.run.is_none() {
+            self.across_follow(e, cx);
+        }
+        let parts = self.across.finish();
         g.stroke.finish();
+        let others = super::across::written(parts);
         let mut session = g.session.borrow_mut();
-        if !session.changed {
+        let changed = session.changed;
+        let placed = changed.then(|| session.finish());
+        drop(session);
+        if !others.is_empty() {
+            // The parts on the other boards go in with the open board's: one undo step for the whole stroke.
+            let mark = cx.store.start_group();
+            self.across_write(cx, &g.label, others);
+            if let Some(placed) = placed {
+                self.commit_block(cx, &g.label, placed, true, g.from.clone());
+            }
+            cx.store.end_group(&mark, &g.label);
             return;
         }
-        let placed = session.finish();
-        drop(session);
+        let Some(placed) = placed else { return };
         self.commit_block(cx, &g.label, placed, true, g.from.clone());
         if let Some(r) = &g.run {
             self.clone_done(r.offset, cx);
@@ -235,7 +276,14 @@ impl Draw {
 }
 
 impl Gesture {
-    fn add(&mut self, e: &ToolPointer, cx: &Cx) {
+    /// The pen is up for the part of a stroke on another board: what it painted, as the block to write, and the blob it grew from (none when nothing changed).
+    pub(in crate::app::draw) fn finish_part(mut self) -> Option<(session::Placed, Option<String>)> {
+        self.stroke.finish();
+        let mut session = self.session.borrow_mut();
+        session.changed.then(|| (session.finish(), self.from.clone()))
+    }
+
+    pub(in crate::app::draw) fn add(&mut self, e: &ToolPointer, cx: &Cx) {
         let tp = cx.pen.tool(if self.run.is_some() { retouch::TOOL } else { TOOL_ID }).copied().unwrap_or_else(ToolPen::plain);
         let (x, y) = (e.x / self.pixel_size, e.y / self.pixel_size);
         if let Some(r) = &mut self.run {

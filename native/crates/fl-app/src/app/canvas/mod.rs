@@ -187,6 +187,10 @@ pub struct CanvasView {
     live_tex: Option<egui::TextureId>,
     /// The pixel brush's stroke on the card, tile by tile.
     pub dab_overlay: dab_overlay::DabOverlay,
+    /// A pixel stroke that has run onto other boards: each part's tiles, and how far its board is from the open one (`set_extra_live`).
+    extras: Vec<(crate::app::draw::dab::DabLive, (f64, f64))>,
+    extra_key: u64,
+    extra_overlays: Vec<dab_overlay::DabOverlay>,
     /// Where the live picture sits in the window's picture (its corner, in device pixels) and how big that picture is.
     live_at: ((i32, i32), (u32, u32)),
     live_size: (u32, u32),
@@ -268,6 +272,9 @@ impl CanvasView {
             pen_arrived: None,
             live_tex: None,
             dab_overlay: Default::default(),
+            extras: Vec::new(),
+            extra_key: 0,
+            extra_overlays: Vec::new(),
             live_at: ((0, 0), (1, 1)),
             live_size: (1, 1),
         }
@@ -316,6 +323,12 @@ impl CanvasView {
         self.hint = Some((text.into(), self.now_ms + 3200.0));
     }
 
+    /// The parts of a pixel stroke that have run onto other boards, shown over those boards as the open board's own part is. Set before `set_live`.
+    pub fn set_extra_live(&mut self, extras: Vec<(crate::app::draw::dab::DabLive, (f64, f64))>) {
+        self.extra_key = extras.iter().fold(0u64, |k, (s, _)| k.wrapping_mul(31).wrapping_add(std::rc::Rc::as_ptr(s) as usize as u64 & 0xffff_ffff));
+        self.extras = extras;
+    }
+
     /// What the tools are drawing right now, for the canvas to show over the page (`version` moves when it changed). `arrived` is when
     /// the newest pen sample behind it reached the queue, for measuring how long the pen takes to show.
     pub fn set_live(&mut self, live: Option<Live>, version: u64, store: &Store, arrived: Option<f64>) {
@@ -349,11 +362,11 @@ impl CanvasView {
             }
             // A pixel edit that replaces pixels shows the whole drawing itself (its tiles), so the page is made once without that drawing.
             Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => {
-                let key = std::rc::Rc::as_ptr(sess) as usize as u64;
+                let key = (std::rc::Rc::as_ptr(sess) as usize as u64).wrapping_add(self.extra_key);
                 if self.moved_gen != Some(key) || self.erased_doc.is_none() {
                     let mut doc = store.doc().clone();
-                    if let Some(id) = sess.borrow().hide.clone() {
-                        if let Some(d) = fl_format::packed::drawing_mut(&mut doc, id.as_str()) {
+                    for hide in std::iter::once(sess).chain(self.extras.iter().map(|(x, _)| x)).filter_map(|x| x.borrow().hide.clone()) {
+                        if let Some(d) = fl_format::packed::drawing_mut(&mut doc, hide.as_str()) {
                             d["width"] = serde_json::json!(0);
                             d["height"] = serde_json::json!(0);
                         }
@@ -820,7 +833,7 @@ impl CanvasView {
         let erased = match &self.live {
             Some(Live::Erased { .. } | Live::Cells { .. }) => self.live_ver.max(1),
             Some(Live::Moved { serial, .. }) => moved_page_name(*serial),
-            Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => (1 << 41) + (std::rc::Rc::as_ptr(sess) as usize as u64 & 0xffff_ffff),
+            Some(Live::Dab(sess)) if sess.borrow().hide.is_some() => (1 << 41) + ((std::rc::Rc::as_ptr(sess) as usize as u64).wrapping_add(self.extra_key) & 0xffff_ffff),
             _ => 0,
         };
         self.key_with(store, size, dpr, erased)
@@ -1065,11 +1078,31 @@ impl CanvasView {
             self.live_key = None;
             let map = |d: (f64, f64)| self.doc_to_window(d, rect);
             self.dab_overlay.paint(ui.painter(), &s, &map);
+            drop(s);
+            // The parts of the stroke on other boards, each moved over to its own board.
+            while self.extra_overlays.len() < self.extras.len() {
+                self.extra_overlays.push(Default::default());
+            }
+            for (o, (x, _)) in self.extra_overlays.iter_mut().zip(&self.extras) {
+                o.sync(state, &mut x.borrow_mut(), std::rc::Rc::as_ptr(x) as usize);
+            }
+            for (o, (x, off)) in self.extra_overlays.iter().zip(&self.extras) {
+                let map = |d: (f64, f64)| self.doc_to_window((d.0 + off.0, d.1 + off.1), rect);
+                o.paint(ui.painter(), &x.borrow(), &map);
+            }
+            for o in self.extra_overlays.iter_mut().skip(self.extras.len()) {
+                o.clear(state);
+            }
             return;
         }
         if !self.dab_overlay.is_empty() {
             if let Some(state) = state {
                 self.dab_overlay.clear(state);
+            }
+        }
+        if let Some(state) = state {
+            for o in self.extra_overlays.iter_mut().filter(|o| !o.is_empty()) {
+                o.clear(state);
             }
         }
         let (live_shapes, bounds, shift) = match &self.live {

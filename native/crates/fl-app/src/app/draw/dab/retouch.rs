@@ -152,7 +152,7 @@ impl Draw {
         // Inside the selection, and across the mirror lines, as every other stroke on a pixel layer.
         {
             let mut raw = session.borrow_mut();
-            self.dab_guards(&mut raw, &mut p, w, h);
+            self.dab_guards(&mut raw, &mut p, w, h, true);
         }
         let stroke = DabStroke::new(super::session::SessionSurface(session.clone()), p);
         let mut g = Gesture { stroke, session, from, meter: SpeedMeter::new(), pixel_size: ps, brush, label: "Clone".into(), run: Some(CloneRun { offset, last: at }) };

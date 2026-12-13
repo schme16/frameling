@@ -227,6 +227,25 @@ impl Draw {
     }
 
     fn ink_down(&mut self, t: Tool, layer: &Value, e: &ToolPointer, cx: &mut Cx) {
+        let Some((mut stroke, label, adds)) = self.ink_make(t, layer, e, cx, None) else { return };
+        let here = stroke.cell(e.x, e.y);
+        let from = if e.shift { self.last_pixel_end(cx.store, layer) } else { None };
+        match from {
+            Some(f) => stroke.begin_line(f, here),
+            None => stroke.begin(here),
+        }
+        let size = match t {
+            Tool::Eraser => self.px.opts.eraser_size,
+            Tool::Dither => self.px.opts.dither_size,
+            _ => self.px.opts.brush_size,
+        };
+        self.px.gesture = Some(Gesture::Ink { stroke, label, adds });
+        self.across_begin(super::across::Kind::Ink(t), size, layer, e, cx);
+    }
+
+    /// The stroke a pixel tool paints with, not yet begun. `over` is a board that is not the open one, when this is the part of a stroke that
+    /// has run onto it (`across.rs`); the stroke is then on that board's own drawing and grid.
+    fn ink_make(&mut self, t: Tool, layer: &Value, e: &ToolPointer, cx: &mut Cx, over: Option<&super::across::Target>) -> Option<(Box<PixelStroke>, &'static str, bool)> {
         let inked = match t {
             Tool::Eraser => Inked::Eraser,
             Tool::Shade => Inked::Shade,
@@ -237,35 +256,52 @@ impl Draw {
         let o = self.px.opts.clone();
         let (colour, size, perfect, ink, label): ([u8; 4], f64, bool, Option<Ink>, &'static str) = match inked {
             Inked::Pencil => {
-                let Some(c) = parse_hex(&ui.color) else { return self.hints.push(BAD_COLOUR.into()) };
+                let Some(c) = parse_hex(&ui.color) else {
+                    self.hints.push(BAD_COLOUR.into());
+                    return None;
+                };
                 (c, self.px.view_size(o.brush_size), o.perfect, None, "Draw pixels")
             }
             Inked::Eraser => ([0, 0, 0, 0], self.px.view_size(o.eraser_size), false, None, "Erase pixels"),
             Inked::Shade => {
                 let p = edit::doc_palette(cx.store.doc());
                 if p.colors.len() < 2 {
-                    return self.hints.push(ONE_COLOUR.into());
+                    self.hints.push(ONE_COLOUR.into());
+                    return None;
                 }
                 ([0, 0, 0, 255], self.px.view_size(o.brush_size), o.perfect, Some(Ink::shade(&p, o.shade_lighter)), "Shade pixels")
             }
             Inked::Dither => {
-                let Some(a) = parse_hex(&ui.color) else { return self.hints.push(BAD_COLOUR.into()) };
+                let Some(a) = parse_hex(&ui.color) else {
+                    self.hints.push(BAD_COLOUR.into());
+                    return None;
+                };
                 let b = ui.fill_color.as_deref().and_then(parse_hex);
                 ([0, 0, 0, 255], self.px.view_size(o.dither_size), false, Some(Ink::dither(o.dither_pattern, a, b)), "Dither pixels")
             }
         };
         let adds = ink.is_none() && colour[3] > 0;
-        let pe = PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), adds);
+        let pe = match over {
+            Some(target) => PixelEdit::on_board(cx.store, target, &o),
+            None => PixelEdit::new(cx.store, layer, &o, self.px.selection().as_ref(), adds),
+        };
         let mut stroke = Box::new(PixelStroke::new(pe, colour, size, o.brush_shape, perfect, ink).anchored(o.even_anchor));
         let tp = self.tool_pen(cx, pencil_tool_id(t));
         stroke.scale(size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()));
-        let here = stroke.cell(e.x, e.y);
-        let from = if e.shift { self.last_pixel_end(cx.store, layer) } else { None };
-        match from {
-            Some(f) => stroke.begin_line(f, here),
-            None => stroke.begin(here),
+        Some((stroke, label, adds))
+    }
+
+    /// The part of a pixel stroke on another board: begun where the path began and brought up to the pointer (`trail`, in the open board's
+    /// space; `offset` is how far this board's corner is from the open board's).
+    pub(super) fn ink_part(&mut self, t: Tool, target: &super::across::Target, trail: &[ToolPointer], offset: (f64, f64), cx: &mut Cx) -> Option<super::across::Body> {
+        let first = super::across::Across::shifted(trail.first()?, offset);
+        let (mut stroke, _, _) = self.ink_make(t, &target.layer, &first, cx, Some(target))?;
+        let here = stroke.cell(first.x, first.y);
+        stroke.begin(here);
+        for e in &trail[1..] {
+            ink_feed(t, &mut stroke, &super::across::Across::shifted(e, offset), cx);
         }
-        self.px.gesture = Some(Gesture::Ink { stroke, label, adds });
+        Some(super::across::Body::Ink(stroke))
     }
 
     fn last_pixel_end(&self, store: &fl_doc::store::Store, layer: &Value) -> Option<Px> {
@@ -407,6 +443,7 @@ impl Draw {
                 stroke.scale(size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()));
                 let p = stroke.cell(e.x, e.y);
                 stroke.move_to(p);
+                self.across_follow(e, cx);
             }
             Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
             Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
@@ -425,6 +462,7 @@ impl Draw {
             Some(Gesture::Ink { stroke, .. }) => {
                 let p = stroke.cell(e.x, e.y);
                 stroke.move_to(p);
+                self.across_follow(e, cx);
             }
             Some(Gesture::Shape { .. }) => self.px_shape_draw(e, cx),
             Some(Gesture::Spray { .. }) => self.spray_go(e, false, cx),
@@ -432,6 +470,8 @@ impl Draw {
             Some(Gesture::Gradient { .. }) | None => {}
         }
         let Some(g) = self.px.gesture.take() else { return };
+        // The parts of this stroke on other boards (none for the tools that stay on the open one).
+        let parts = self.across.finish();
         let (edit, label, adds, end): (PixelEdit, &str, bool, Option<Px>) = match g {
             Gesture::Ink { stroke, label, adds } => {
                 let (edit, end) = stroke.into_parts();
@@ -445,6 +485,19 @@ impl Draw {
         if let Some(at) = end {
             let l = LastEnd { doc: s(cx.store.doc(), "id").unwrap_or("").to_string(), layer: cx.store.ui().active_layer_id.clone().unwrap_or_default(), at };
             self.px.last_end = Some(l);
+        }
+        let others = super::across::written(parts);
+        if !others.is_empty() {
+            // Every board the stroke reached is written in one go, with the open board's part: one undo step for the whole stroke.
+            let mark = cx.store.start_group();
+            self.across_write(cx, label, others);
+            if edit.changed() {
+                let from = edit.from.clone();
+                let placed = edit.finish();
+                self.commit_block(cx, label, placed, adds, from);
+            }
+            cx.store.end_group(&mark, label);
+            return;
         }
         if !edit.changed() {
             return;
@@ -498,4 +551,13 @@ impl Draw {
     pub(super) fn pixel_cancel(&mut self) {
         self.px.gesture = None;
     }
+}
+
+
+/// One more pointer position for the part of a stroke on another board.
+pub(super) fn ink_feed(t: Tool, stroke: &mut PixelStroke, e: &ToolPointer, cx: &Cx) {
+    let tp = cx.pen.tool(pencil_tool_id(t)).copied().unwrap_or_else(ToolPen::plain);
+    stroke.scale(size_factor(&tp, cx.pen.pen.tilt_amount, &e.reading()));
+    let p = stroke.cell(e.x, e.y);
+    stroke.move_to(p);
 }
