@@ -438,7 +438,8 @@ impl Shared {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = crate::app::files::disk::write_atomic(&p, text.as_bytes());
+            // Off the frame: Quill is told about every stroke, and the disk takes its time to say it has the file.
+            crate::app::files::disk::write_atomic_later(p, text.into_bytes());
         }
     }
 

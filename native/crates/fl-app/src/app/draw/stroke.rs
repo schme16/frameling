@@ -98,6 +98,12 @@ pub struct VectorStroke {
     pub clean: Option<f64>,
     /// The line's outline as far as it is settled, so showing it as it grows does not start over each time (`live_line`).
     grown: std::cell::RefCell<fl_geom::outline::LiveOutline>,
+    /// The line last made for the canvas, with what it was made from (how many points, the pulled tip, the mirror).
+    last_line: std::cell::RefCell<Option<(LineKey, std::rc::Rc<super::live::LiveLine>)>>,
+    /// The tidied shape last shown, with what it was made from (how many points, the pulled tip, the shape).
+    held: std::cell::RefCell<Option<((usize, Option<(f64, f64)>, fl_geom::quickshape::QuickShape), Value)>>,
+    /// The same for each reflection when mirror drawing is on, in the order the mirror lays them.
+    copies: std::cell::RefCell<Vec<(fl_geom::outline::LiveOutline, std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>)>>,
     /// The straight pieces the canvas cut that outline's settled parts into (kept here so they last as long as the line does).
     flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
 }
@@ -118,7 +124,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), flat: Default::default() }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default() }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -261,27 +267,66 @@ impl VectorStroke {
         self.hold.as_mut().is_some_and(|h| h.poll(&pts, now))
     }
 
+    /// The pen is up and `shapes` are what the line (and, with mirror drawing, its reflections after it) become in the document: hands
+    /// the outlines the live picture kept to the renderer, so drawing the page again with the line in it does not work them out from the
+    /// points again. Nothing for the lines that are not drawn from their outline (`live_line`).
+    pub fn seed_renderer(&self, shapes: &[Value], mirror: Mirror) {
+        // Most often the line is the one the last live picture was made of, so there is nothing to work out again.
+        if let Some(line) = self.live_lines(mirror) {
+            for (l, shape) in line.all().zip(shapes) {
+                fl_render::seed_plain_stroke(shape, &l.outline, l.layout.as_ref(), &mut l.flat.borrow_mut());
+            }
+        }
+    }
+
     /// The line as the canvas can draw it straight from its outline, when it is a plain brush line (no tip, tooth, tidied shape or
     /// clean line): the outline is kept and only its last stretch is worked out again as the line grows. None for the rest, which go
     /// through `live_shape`. It has the very outline the shape would have (`fl_geom::outline::compute_outline_with`).
-    pub fn live_line(&self) -> Option<super::live::LiveLine> {
+    #[cfg(test)]
+    pub fn live_line(&self) -> Option<std::rc::Rc<super::live::LiveLine>> {
+        self.live_lines(None)
+    }
+
+    /// `live_line`, and with mirror drawing on (the mirror, the document and the kinds of shape) each reflection as a line of its own,
+    /// laid as `fl_doc::shape_geom::transform_shape` would lay it.
+    pub fn live_lines(&self, mirror: Mirror) -> Option<std::rc::Rc<super::live::LiveLine>> {
         if self.points.is_empty() || self.clean.is_some() || self.brush.tip.is_some() || self.hold.as_ref().is_some_and(|h| h.shape.is_some()) {
             return None;
         }
+        // The same line again (asked for twice in a frame, or at the lift): what was made for the last picture.
+        let key = (self.points.len(), self.snap.tip, mirror.map(|m| *m.0));
+        if let Some((k, line)) = self.last_line.borrow().as_ref() {
+            if *k == key {
+                return Some(line.clone());
+            }
+        }
         let input: Vec<[f64; 3]> = self.line_points().iter().map(|p| [p.x, p.y, p.p]).collect();
         let meta = self.shape_with("live".to_string(), Vec::new());
-        let shape: fl_format::types::StrokeShape = serde_json::from_value(meta.clone()).ok()?;
-        // Every point at the middle means nothing varied, so widths come from the speed instead. A pen's own widths stand.
-        let simulate = shape.real_pressure != Some(true) && input.iter().all(|p| p[2] == 0.5);
-        let opts = fl_geom::outline::StrokeOptions::from_brush(&shape.brush, simulate);
-        let outline = self.grown.borrow_mut().outline(&input, &opts);
-        let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-        for p in &input {
-            b = (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1]));
+        let mut line = line_of(&mut self.grown.borrow_mut(), self.flat.clone(), input, meta)?;
+        if let Some((m, doc, kinds)) = mirror {
+            let mats = m.matrices();
+            let mut state = self.copies.borrow_mut();
+            state.resize_with(mats.len(), Default::default);
+            for (mat, (grown, flat)) in mats.iter().zip(state.iter_mut()) {
+                let input: Vec<[f64; 3]> = line.input.iter().map(|p| {
+                    let q = fl_geom::matrix::apply(mat, p[0], p[1]);
+                    [q.0, q.1, p[2]]
+                }).collect();
+                // The shape the document makes of the reflection, without its points: the brush as the reflection has it.
+                let mut meta = fl_doc::shape_geom::transform_shape(doc, kinds, &line.meta, mat);
+                if let Some(o) = meta.as_object_mut() {
+                    for k in ["origin", "group", "repeat"] {
+                        o.remove(k);
+                    }
+                }
+                let copy = line_of(grown, flat.clone(), input, meta)?;
+                line.bounds = (line.bounds.0.min(copy.bounds.0), line.bounds.1.min(copy.bounds.1), line.bounds.2.max(copy.bounds.2), line.bounds.3.max(copy.bounds.3));
+                line.copies.push(copy);
+            }
         }
-        let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
-        let layout = self.grown.borrow().layout();
-        Some(super::live::LiveLine { meta, input, outline, bounds: b, reach, layout, flat: self.flat.clone() })
+        let line = std::rc::Rc::new(line);
+        *self.last_line.borrow_mut() = Some((key, line.clone()));
+        Some(line)
     }
 
     /// The line as the preview shows it: the clean shape once the pen has held, else the line as drawn.
@@ -289,11 +334,20 @@ impl VectorStroke {
         if let Some(w) = self.clean {
             return super::clean_line::preview_shape(&self.clean_points(), &self.color, w);
         }
-        let line = self.shape("live".to_string())?;
-        match self.hold.as_ref().and_then(|h| h.shape.as_ref()) {
-            Some(q) => Some(super::quick::stroke_to_shape(&line, q)),
-            None => Some(line),
+        if let Some(q) = self.hold.as_ref().and_then(|h| h.shape.as_ref()) {
+            // The tidied shape only changes when the shape does or the line has grown: the line's points are not made into a shape
+            // again for every frame the pen is held.
+            let key = (self.points.len(), self.snap.tip, q.clone());
+            if let Some((k, v)) = self.held.borrow().as_ref() {
+                if *k == key {
+                    return Some(v.clone());
+                }
+            }
+            let tidy = super::quick::stroke_to_shape(&self.shape("live".to_string())?, q);
+            *self.held.borrow_mut() = Some((key, tidy.clone()));
+            return Some(tidy);
         }
+        self.shape("live".to_string())
     }
 
     /// The finished stroke, with its id (made now: the preview never takes one).
@@ -327,4 +381,27 @@ impl VectorStroke {
 fn rand_seed() -> u64 {
     use std::time::{SystemTime, UNIX_EPOCH};
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.subsec_nanos() as u64 ^ (d.as_secs() << 7)).unwrap_or(1)
+}
+
+/// What a made line was made from: how many points, the pulled tip and the mirror.
+type LineKey = (usize, Option<(f64, f64)>, Option<super::mirror::VectorMirror>);
+
+/// The mirror, the document and the kinds of shape a line's reflections are made with (`VectorStroke::live_lines`).
+pub type Mirror<'a> = Option<(&'a super::mirror::VectorMirror, &'a Value, &'a fl_doc::shape_kinds::ShapeKinds)>;
+
+/// One plain line as the canvas draws it: its outline (kept in `grown` between calls), its box and its reach. `meta` is the shape
+/// without its points, `input` the points as the outline is made from them.
+fn line_of(grown: &mut fl_geom::outline::LiveOutline, flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>, input: Vec<[f64; 3]>, meta: Value) -> Option<super::live::LiveLine> {
+    let shape: fl_format::types::StrokeShape = serde_json::from_value(meta.clone()).ok()?;
+    // Every point at the middle means nothing varied, so widths come from the speed instead. A pen's own widths stand.
+    let simulate = shape.real_pressure != Some(true) && input.iter().all(|p| p[2] == 0.5);
+    let opts = fl_geom::outline::StrokeOptions::from_brush(&shape.brush, simulate);
+    let outline = grown.outline(&input, &opts);
+    let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in &input {
+        b = (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1]));
+    }
+    let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
+    let layout = grown.layout();
+    Some(super::live::LiveLine { meta, input, outline, bounds: b, reach, layout, flat, copies: Vec::new() })
 }

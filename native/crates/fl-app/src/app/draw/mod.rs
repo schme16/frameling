@@ -968,6 +968,8 @@ impl Draw {
             None => Then::Nothing,
         };
         let shapes = self.with_mirrors(cx.store, vec![shape]);
+        let mirror = self.mirror.active(cx.store);
+        st.seed_renderer(&shapes, mirror.as_ref().map(|m| (m, cx.store.doc(), &self.kinds)));
         self.add_drawn_then(cx, if st.clean.is_some() { "Draw clean line" } else { "Draw stroke" }, shapes, then);
         let Some(id) = stroke_value.get("id").and_then(Value::as_str).map(String::from) else { return };
         if let Some(q) = hold_shape {
@@ -1273,11 +1275,10 @@ impl Draw {
             return Some(Live::Erased { drawing_id, shapes });
         }
         if let Some((_, st)) = &self.stroke {
-            // A plain line is drawn from its outline; with mirror drawing on it goes the long way, as the reflections need its shape.
-            if self.mirror.active(store).is_none() {
-                if let Some(line) = st.live_line() {
-                    return Some(Live::Line(Rc::new(line)));
-                }
+            // A plain line is drawn from its outline, and so is each of its reflections when mirror drawing is on.
+            let mirror = self.mirror.active(store);
+            if let Some(line) = st.live_lines(mirror.as_ref().map(|m| (m, store.doc(), &self.kinds))) {
+                return Some(Live::Line(line));
             }
             return st.live_shape().map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
         }

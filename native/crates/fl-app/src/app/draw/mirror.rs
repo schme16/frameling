@@ -122,6 +122,11 @@ impl VectorMirror {
         out
     }
 
+    /// The matrices the reflections are made with, in the order `reflect` lays them.
+    pub fn matrices(&self) -> Vec<fl_geom::matrix::Matrix> {
+        axis_reflections(self.mode.h(), self.mode.v(), self.ax, self.ay)
+    }
+
     /// The shapes' reflections, each a shape of its own: a new id, and not grouped with the original (`mirrorShapes`). With `keep_id`
     /// they keep the id they had (the picture of a shape still being drawn).
     pub fn reflect(&self, doc: &Value, kinds: &ShapeKinds, shapes: &[Value], keep_id: bool) -> Vec<Value> {

@@ -584,6 +584,84 @@ fn a_plain_line_is_shown_from_its_outline_and_that_is_the_outline_its_shape_has(
 }
 
 #[test]
+fn a_mirrored_line_is_shown_from_its_outlines_and_they_are_the_shapes_it_would_have() {
+    let doc = scenes()[0]["doc"].clone();
+    for mode in [mirror::Mode::Across, mirror::Mode::Both] {
+        let mut run = Run::new(&doc);
+        run.draw.mirror.mode = mode;
+        run.draw.mirror.axis_x = Some(210.5);
+        let pts: Vec<ToolPointer> = (0..90)
+            .map(|i| {
+                let t = i as f64;
+                ptr(&json!({"x": 30.0 + t * 1.7 + 6.0 * (t / 3.0).sin(), "y": 80.0 + 40.0 * (t / 11.0).sin(), "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": t * 8.0}))
+            })
+            .collect();
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.down(Tool::Brush, &pts[0], &mut cx);
+        }
+        let want_copies = if mode == mirror::Mode::Both { 3 } else { 1 };
+        for (i, p) in pts[1..].iter().enumerate() {
+            {
+                let (mut cx, draw) = run.cx(1.0);
+                draw.move_to(p, &mut cx);
+            }
+            let live = run.draw.live(run.store_ref()).expect("a live line");
+            let Live::Line(line) = &live else { panic!("a mirrored line comes as its outlines too") };
+            assert_eq!(line.copies.len(), want_copies);
+            // The shapes the old way would have shown, reflections and all.
+            let old = {
+                let (_, st) = run.draw.stroke.as_ref().unwrap();
+                run.draw.live_with_mirrors(run.store_ref(), st.live_shape().unwrap())
+            };
+            let shapes = line.shapes();
+            assert_eq!(shapes, old, "{} points", i + 2);
+            if i % 5 == 0 || i > 80 {
+                for (l, shape) in line.all().zip(&shapes) {
+                    let typed: fl_format::types::StrokeShape = serde_json::from_value(shape.clone()).unwrap();
+                    assert_eq!(l.outline, fl_geom::outline::compute_outline(&typed, false), "{} points", i + 2);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_finished_plain_line_leaves_its_outline_in_the_renderers_cache() {
+    let doc = scenes()[0]["doc"].clone();
+    let mut run = Run::new(&doc);
+    // A line of its own (no other test draws it), asked for as a live picture after every point, then lifted.
+    let pts: Vec<ToolPointer> = (0..300)
+        .map(|i| {
+            let t = i as f64;
+            ptr(&json!({"x": 17.25 + t * 1.5 + 5.0 * (t / 4.0).sin(), "y": 91.5 + 33.0 * (t / 19.0).sin(), "pressure": 0.5, "hasPressure": false, "shift": false, "alt": false, "mod": false, "button": 0, "pointerType": "mouse", "time": t * 8.0}))
+        })
+        .collect();
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.down(Tool::Brush, &pts[0], &mut cx);
+    }
+    for p in &pts[1..299] {
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.move_to(p, &mut cx);
+        }
+        assert!(matches!(run.draw.live(run.store_ref()), Some(Live::Line(_))));
+    }
+    {
+        let (mut cx, draw) = run.cx(1.0);
+        draw.up(&pts[299], &mut cx);
+    }
+    run.settle();
+    let shapes = super::active_shapes(run.store_ref());
+    let shape = shapes.last().expect("the line is in the drawing");
+    assert!(shape["points"].as_array().unwrap().len() > 250, "the line is a long one");
+    let kept = fl_render::cache::kept_outline(fl_render::stroke_local_key(shape)).expect("the outline was handed over");
+    let typed: fl_format::types::StrokeShape = serde_json::from_value(shape.clone()).unwrap();
+    assert_eq!(kept.elements(), fl_render::build::outline_path(&fl_geom::outline::compute_outline(&typed, false)).elements(), "it is the very outline the shape has");
+}
+
+#[test]
 fn the_tool_commands_pick_the_tool_the_way_the_rail_does() {
     let doc = scenes()[0]["doc"].clone();
     let store = std::rc::Rc::new(std::cell::RefCell::new(Store::new(doc)));

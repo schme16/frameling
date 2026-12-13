@@ -86,6 +86,7 @@ impl Pass6 {
         self.pen_check.show(ctx, shell);
         // He notices what you do: a stroke every so often counts, and so does playing, an Undo and a save.
         if let Ok(st) = self.store.try_borrow() {
+            let _q = crate::app::prof::span("quill.notice");
             let seen = pet::signals::Seen { doc_version: st.doc_version, loads: st.loads, undos: st.undos, playing: st.ui().playing, dirty: st.ui().dirty };
             let step = self.watch.step(&seen, crate::app::files::disk::now_ms());
             if step != pet::signals::Step::default() {

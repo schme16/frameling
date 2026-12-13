@@ -1272,6 +1272,7 @@ impl eframe::App for App {
     fn on_exit(&mut self) {
         self.door.close(None);
         self.release.on_exit();
+        crate::app::files::disk::flush_later();
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
