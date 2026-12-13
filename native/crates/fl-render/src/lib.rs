@@ -36,7 +36,7 @@ pub mod tooth_gpu;
 use anyhow::Result;
 use serde_json::Value;
 
-pub use build::{build_ghost_scene, build_ghost_scene_leaving, build_scene, build_scene_blobs, build_scene_leaving, Leave};
+pub use build::{plain_stroke_op, plain_stroke_op_grown, LiveFlat, build_ghost_scene, build_ghost_scene_leaving, build_scene, build_scene_blobs, build_scene_leaving, Leave};
 pub use cpu::{render_cpu, CpuOptions};
 pub use gpu::GpuRenderer;
 pub use scene::{Op, Paint, Picture, RenderOptions, Scene, View};

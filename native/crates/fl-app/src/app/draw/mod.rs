@@ -229,6 +229,9 @@ pub struct End {
 pub enum Live {
     /// The line (or shape) so far, as the shape it would be committed as, and its reflections when mirror drawing is on.
     Stroke(Vec<Value>),
+    /// A plain brush line as its outline, for a long line that grows by a point at a time: the canvas lays it down as it is, with no
+    /// shape made of it (`LiveLine::shapes` makes the shape when something wants one).
+    Line(Rc<live::LiveLine>),
     /// The drawing the eraser or a move is working on, with its shapes as they will be after it.
     Erased { drawing_id: String, shapes: Vec<Value> },
     /// A move, resize or turn: the page without the shapes being moved (`hide`: the same for the whole move, so the page is drawn once) and those
@@ -241,6 +244,17 @@ pub enum Live {
     /// A tile map as a tile tool has it so far: the drawing's cells in place of its own (`tile/`). `drawing_id` is None when the layer has no
     /// drawing here yet (the first stroke makes one).
     Cells { layer_id: String, drawing_id: Option<String>, frame: f64, columns: i64, rows: i64, cells: Rc<Vec<u32>> },
+}
+
+impl Live {
+    /// The shapes a line or shape being drawn stands for, as the document would have them (for sharing the ink, and tests).
+    pub fn stroke_shapes(&self) -> Option<Vec<Value>> {
+        match self {
+            Live::Stroke(shapes) => Some(shapes.clone()),
+            Live::Line(line) => Some(line.shapes()),
+            _ => None,
+        }
+    }
 }
 
 /// A shape being dragged out.
@@ -1239,6 +1253,12 @@ impl Draw {
             return Some(Live::Erased { drawing_id, shapes });
         }
         if let Some((_, st)) = &self.stroke {
+            // A plain line is drawn from its outline; with mirror drawing on it goes the long way, as the reflections need its shape.
+            if self.mirror.active(store).is_none() {
+                if let Some(line) = st.live_line() {
+                    return Some(Live::Line(Rc::new(line)));
+                }
+            }
             return st.live_shape().map(|sh| Live::Stroke(self.live_with_mirrors(store, sh)));
         }
         if let Some(d) = &self.drag {

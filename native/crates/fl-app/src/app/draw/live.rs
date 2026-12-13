@@ -13,3 +13,30 @@ pub fn shapes_doc(doc: &Value, shapes: Vec<Value>) -> Value {
         "drawings": {"live": {"id": "live", "kind": "vector", "shapes": shapes}}, "clips": [], "markers": [], "swatches": []
     })
 }
+
+/// A freehand line being drawn, as the canvas draws it without making a document of it every frame: its outline is kept (see
+/// `fl_geom::outline::LiveOutline`) and only laid down as a fill. `meta` is the stroke's shape without its points, the rest of what
+/// the shape would be, so a copy of it as the document would have it can be made when something wants one (`shapes`).
+pub struct LiveLine {
+    pub meta: Value,
+    /// The points as the outline was made from them (the pulled tip and the lone click's second point included).
+    pub input: Vec<[f64; 3]>,
+    pub outline: Vec<[f64; 2]>,
+    /// The box round the points, in the line's own space: left, top, right, bottom.
+    pub bounds: (f64, f64, f64, f64),
+    /// How far the line reaches past its points, in the line's own space.
+    pub reach: f64,
+    /// Which parts of the outline are settled, and the pieces the canvas has cut them into, kept from frame to frame.
+    pub layout: Option<fl_geom::outline::Layout>,
+    pub flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
+}
+
+impl LiveLine {
+    /// The stroke shape this stands for, points and all.
+    pub fn shapes(&self) -> Vec<Value> {
+        use fl_doc::jv::num;
+        let mut shape = self.meta.clone();
+        shape["points"] = Value::Array(self.input.iter().map(|p| json!({"x": num(p[0]), "y": num(p[1]), "p": num(p[2])})).collect());
+        vec![shape]
+    }
+}

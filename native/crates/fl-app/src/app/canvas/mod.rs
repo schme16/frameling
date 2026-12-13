@@ -96,6 +96,14 @@ pub struct Stats {
     pub live_scene_ms: f64,
     pub live_draw_ms: f64,
     pub live_drawn: u64,
+    /// Making the live shapes from the pen's points, in ms (set by the host as the line grows; for `FRAMELING_LIVE_TRACE`).
+    pub live_make_ms: f64,
+}
+
+/// `FRAMELING_LIVE_TRACE=1` with `--stats`: one line per live picture with the stroke's length and what making it took.
+fn live_trace() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FRAMELING_LIVE_TRACE").is_some())
 }
 
 pub struct CanvasView {
@@ -1074,11 +1082,17 @@ impl CanvasView {
         }
         let (live_shapes, bounds, shift) = match &self.live {
             Some(Live::Stroke(shapes)) => (std::rc::Rc::new(shapes.clone()), None, None),
+            // A plain line comes as its outline: no shapes to make, the picture is laid from the outline.
+            Some(Live::Line(_)) => (std::rc::Rc::new(Vec::new()), None, None),
             Some(Live::Moved { moved, bounds, shift, .. }) => (moved.clone(), Some(*bounds), *shift),
             _ => {
                 self.live_key = None;
                 return;
             }
+        };
+        let line = match &self.live {
+            Some(Live::Line(l)) => Some(l.clone()),
+            _ => None,
         };
         let size = compose::target_size(self.win, dpr);
         // A slid picture is made once for the whole move: its key is the move's, not the frame's.
@@ -1107,10 +1121,15 @@ impl CanvasView {
                 traced: &self.traced,
                 leave: None,
             };
-            let live_doc = crate::app::draw::live::shapes_doc(store.doc(), live_shapes.to_vec());
+            let live_doc = if line.is_some() { serde_json::Value::Null } else { crate::app::draw::live::shapes_doc(store.doc(), live_shapes.to_vec()) };
             let xy = |p: &serde_json::Value| Some((p["x"].as_f64()?, p["y"].as_f64()?));
             let (pts, reach): (Vec<(f64, f64)>, f64) = match (&self.live, bounds) {
                 (_, Some(b)) => (vec![(b.x, b.y), (b.x + b.w, b.y), (b.x + b.w, b.y + b.h), (b.x, b.y + b.h)], 0.0),
+                // The box of the points: the same region the points themselves would give, or a little more when the page is turned.
+                (Some(Live::Line(l)), None) => {
+                    let (x0, y0, x1, y1) = l.bounds;
+                    (vec![(x0, y0), (x1, y0), (x1, y1), (x0, y1)], l.reach)
+                }
                 (Some(Live::Stroke(shapes)), None) => {
                     // The lines' points, or the shapes' (corners and curve handles), the reflections included.
                     let mut pts: Vec<(f64, f64)> = Vec::new();
@@ -1136,13 +1155,24 @@ impl CanvasView {
                 ((o.0 as i32, o.1 as i32), s)
             });
             let origin = (ox, oy);
-            let mut scene = compose::build_live_scene_through(&frame, &live_doc, origin, size, shift.is_none(), self.lens.as_ref());
+            let mut scene = match &line {
+                Some(l) => compose::build_live_line_scene(&frame, l, origin, size, self.lens.as_ref()),
+                None => compose::build_live_scene_through(&frame, &live_doc, origin, size, shift.is_none(), self.lens.as_ref()),
+            };
             if self.grey {
                 fl_render::filter::greyscale(&mut scene);
             }
             self.live_at = (origin, compose::target_size(self.win, dpr));
             self.stats.live_scene_ms = t0.elapsed().as_secs_f64() * 1000.0;
-            match surface.draw_live(&scene) {
+            let drawn = surface.draw_live(&scene);
+            if self.stats_visible && live_trace() {
+                let n = match &line {
+                    Some(l) => l.input.len(),
+                    None => live_shapes.first().and_then(|sh| sh["points"].as_array().map(Vec::len)).unwrap_or(0),
+                };
+                eprintln!("livetrace: n={n} make={:.3} scene={:.3} draw={:.3} region={}x{}", self.stats.live_make_ms, self.stats.live_scene_ms, surface.live_ms, size.0, size.1);
+            }
+            match drawn {
                 Ok(id) => {
                     self.live_tex = Some(id);
                     self.live_size = (scene.width, scene.height);
