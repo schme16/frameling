@@ -76,8 +76,8 @@ pub struct ColoursPanel {
     height: f32,
     /// The swatch a right-click opened the menu for.
     menu: Option<SwatchMenu>,
-    /// The highlight colour that goes with the theme, for colour B in the default pair.
-    theme_fill: Rc<RefCell<String>>,
+    /// The pair Shift+D brings back, A then B: set by the Starting colours preference and the theme's highlight.
+    start_pair: StartPair,
     /// What the boxes hold as gradients, shared with the commands and the drawing tools.
     wells: gradients::Handle,
     /// The Pixel workspace's plain colour boxes are on (no gradients there).
@@ -93,8 +93,8 @@ struct SwatchMenu {
 }
 
 impl ColoursPanel {
-    pub fn new(recent: Rc<RefCell<Recent>>, theme_fill: Rc<RefCell<String>>, wells: gradients::Handle, pixel_wells: Rc<std::cell::Cell<bool>>) -> ColoursPanel {
-        ColoursPanel { recent, picker: None, shown: String::new(), hex: String::new(), hex_bad: false, pct: String::new(), height: 560.0, menu: None, theme_fill, wells, pixel_wells, drag: None }
+    pub fn new(recent: Rc<RefCell<Recent>>, start_pair: StartPair, wells: gradients::Handle, pixel_wells: Rc<std::cell::Cell<bool>>) -> ColoursPanel {
+        ColoursPanel { recent, picker: None, shown: String::new(), hex: String::new(), hex_bad: false, pct: String::new(), height: 560.0, menu: None, start_pair, wells, pixel_wells, drag: None }
     }
 }
 
@@ -557,8 +557,8 @@ impl ColoursPanel {
                 }
                 Act::Swap => self.with_ctx(cx, |ctx| ctx.swap_boxes()),
                 Act::Reset => {
-                    let f = self.theme_fill.borrow().clone();
-                    self.with_ctx(cx, |ctx| ctx.reset_boxes(&f));
+                    let (a, b) = self.start_pair.borrow().clone();
+                    self.with_ctx(cx, |ctx| ctx.reset_boxes(&a, &b));
                 }
                 Act::None => self.with_ctx(cx, |ctx| ctx.set_none()),
                 Act::Solid(col) => {
@@ -624,7 +624,7 @@ fn void<T>(_: T) {}
 
 /// The commands the panel's keys run: X (swap A and B), Shift+X (which box is in front), Shift+D, / and the eyedropper (`src/tools/wells.ts`, `src/tools/eyedropper.ts`), and the
 /// gradient commands (an angular or a diamond box, and making picked shapes match).
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill: Rc<RefCell<String>>, wells: &gradients::Handle, choices: &fl_doc::choices::Choices, pixel_wells: &Rc<std::cell::Cell<bool>>) {
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, start_pair: StartPair, wells: &gradients::Handle, choices: &fl_doc::choices::Choices, pixel_wells: &Rc<std::cell::Cell<bool>>) {
     let run = |table: &mut CommandTable, id: &str, f: Rc<dyn Fn(&mut gradients::Ctx)>| {
         let (st, wl, ch, px) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
         table.register(id, Handler::new(move || {
@@ -644,8 +644,11 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill
     };
     on(table, "colors.toggleWell", Rc::new(c::toggle_well));
     run(table, "colors.swap", Rc::new(|ctx| ctx.swap_boxes()));
-    let tf = theme_fill.clone();
-    run(table, "colors.reset", Rc::new(move |ctx| ctx.reset_boxes(&tf.borrow())));
+    let tf = start_pair.clone();
+    run(table, "colors.reset", Rc::new(move |ctx| {
+        let (a, b) = tf.borrow().clone();
+        ctx.reset_boxes(&a, &b)
+    }));
     run(table, "colors.none", Rc::new(|ctx| ctx.set_none()));
     for kind in ["angular", "diamond"] {
         let (st, wl, ch, px) = (store.clone(), wells.clone(), choices.clone(), pixel_wells.clone());
@@ -703,6 +706,13 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, theme_fill
 }
 
 /// The fill the theme goes with: its highlight colour as `#rrggbb` (`themeFill`), so a new shape reads on white paper.
+/// Colour A and colour B as Shift+D brings them back: the Starting colours preference's pair (`classic` borrows the theme's highlight).
+pub type StartPair = Rc<RefCell<(String, String)>>;
+
+pub fn start_pair_of(kind: &str, pal: &crate::app::shell::theme::Palette) -> (String, String) {
+    fl_doc::colour::start_pair(kind, &theme_fill_of(pal))
+}
+
 pub fn theme_fill_of(pal: &crate::app::shell::theme::Palette) -> String {
     format!("#{:02x}{:02x}{:02x}", pal.chosen_bg.r(), pal.chosen_bg.g(), pal.chosen_bg.b())
 }

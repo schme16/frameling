@@ -213,6 +213,17 @@ pub fn native_rows() -> Vec<PrefRow> {
             kind: Kind::Setting,
             command_id: None,
         },
+        PrefRow {
+            id: "general.starting-colours".into(),
+            page: Page::General,
+            label: "Starting colours".into(),
+            hint: Some("The pair of colours A and B you start with, and the pair Shift+D brings back: black and white, or a dark ink and your theme's highlight.".into()),
+            also: ["colour a", "colour b", "default colours", "black and white", "reset colours", "shift d", "stroke", "fill", "ink", "first colours"].iter().map(|s| s.to_string()).collect(),
+            group: None,
+            find: Some("Starting colours".into()),
+            kind: Kind::Setting,
+            command_id: None,
+        },
         row("pen.tablet.also", "Also do what a key normally does", "Keep a tablet key's usual job as well as the action you gave it.", &["tablet key", "pad", "shortcut"], "Also do what a key normally does"),
     ]
 }

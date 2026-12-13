@@ -59,9 +59,13 @@ fn x_swaps_a_and_b_so_the_brush_and_the_next_shape_follow() {
 }
 
 #[test]
-fn the_default_pair_is_a_dark_a_and_the_themes_b() {
+fn the_default_pair_is_black_and_white_and_the_preference_can_bring_back_the_old_one() {
     let mut ui = pair(Some("#ff0000"), None);
-    reset_colours(&mut ui, "#4f9a45");
+    let (a, b) = start_pair("blackWhite", "#4f9a45");
+    reset_colours(&mut ui, &a, &b);
+    assert_eq!((ui.color.as_str(), ui.fill_color.as_deref(), ui.stroke_on), ("#000000", Some("#ffffff"), true));
+    let (a, b) = start_pair("classic", "#4f9a45");
+    reset_colours(&mut ui, &a, &b);
     assert_eq!((ui.color.as_str(), ui.fill_color.as_deref(), ui.stroke_on), (DEFAULT_STROKE, Some("#4f9a45"), true));
 }
 

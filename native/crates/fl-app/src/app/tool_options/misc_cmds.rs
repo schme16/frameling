@@ -15,7 +15,7 @@ fn pen_tool(store: &Store) -> Option<String> {
     fl_pen::settings::PEN_TOOLS.contains(&t.as_str()).then(|| t.clone())
 }
 
-pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, choices: &Choices, asks: &Queue) {
+pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc<RefCell<ToolState>>, choices: &Choices, asks: &Queue, start_pair: crate::app::colours::StartPair) {
     // The pen's eraser end: flip the pen over and it erases.
     let (ts, ts2) = (tools.clone(), tools.clone());
     table.register(
@@ -105,6 +105,9 @@ pub fn register(table: &mut CommandTable, store: &Rc<RefCell<Store>>, tools: &Rc
             let Ok(mut s) = st.try_borrow_mut() else { return };
             let start = fl_doc::ui_memory::read_remembered(&fl_doc::ui_memory::remembered_of(&fl_doc::store::initial_ui(s.doc())), s.ui());
             s.set_ui_with(|ui| fl_doc::ui_memory::apply_remembered(ui, &start, true));
+            // The colours go back to the pair the Starting colours preference names.
+            let (a, b) = start_pair.borrow().clone();
+            s.set_ui_with(|ui| fl_doc::colour::reset_colours(ui, &a, &b));
             drop(s);
             if let Ok(mut t) = ts.try_borrow_mut() {
                 t.set_remembered(None);

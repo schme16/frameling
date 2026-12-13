@@ -574,6 +574,27 @@ impl DockModel {
         self.apply(|l, _| Some(place_tools_in(l, place, at)), persist);
     }
 
+    /// The Tool options panel starts closed now that the tool bar carries the main settings. A saved layout that is still the one that came
+    /// with the app, with the panel open and nothing else moved, is brought up to date; one the person has arranged is left alone. Returns
+    /// whether it closed the panel. The host asks once, so a panel opened again by hand stays open.
+    pub fn close_untouched_tool_options(&mut self) -> bool {
+        const ID: &str = "tool-options";
+        let live = &self.state.layout;
+        if !matches!(self.state.workspace_id.as_str(), "draw" | "animate" | "pixel") || !matches!(locate(live, ID), Some(Place::Zone { .. })) || !live.floats.is_empty() {
+            return false;
+        }
+        let Some(came_with) = builtin_workspaces(&self.panels).into_iter().find(|w| w.id == self.state.workspace_id) else { return false };
+        let came_with = reconcile(&came_with.layout, &self.panels.clone(), &mut self.ids);
+        // Without the panel, every zone holds just what the app's own layout holds.
+        let Some(without) = close_panel(live, ID) else { return false };
+        let same = ZONES.iter().all(|z| without[*z].tabs == came_with[*z].tabs && without[*z].more == came_with[*z].more);
+        if !same || self.panels.iter().find(|p| p.id == ID).is_none_or(|p| !p.starts_away) {
+            return false;
+        }
+        self.apply(|l, _| close_panel(l, ID), true);
+        true
+    }
+
     pub fn hide_panel(&mut self, id: &str) {
         self.apply(|l, _| close_panel(l, id), true);
     }
@@ -971,5 +992,74 @@ impl DockModel {
         let w = next.user.remove(from);
         next.user.insert(at, w);
         self.commit(next);
+    }
+}
+
+#[cfg(test)]
+mod tidy_tests {
+    use super::*;
+
+    fn metas(tool_options_away: bool) -> Vec<PanelMeta> {
+        let reg = crate::app::shell::data::load_registry();
+        reg.all_panels().iter().map(|p| PanelMeta::from_def(p)).map(|mut m| {
+            if m.id == "tool-options" {
+                m.starts_away = tool_options_away;
+            }
+            m
+        }).collect()
+    }
+
+    /// A dock saved in the days when the Tool options panel started open, then opened by an app where it starts closed.
+    fn saved_with_panel_open() -> DockModel {
+        let mut old = DockModel::from_saved(None, metas(false), IdGen::fixed(0));
+        old.sync_panels();
+        assert!(old.is_visible("tool-options"));
+        let saved = old.state.layout.to_json();
+        let mut m = DockModel::from_saved(None, metas(true), IdGen::fixed(0));
+        m.state.fresh = Some(false);
+        m.state.layout = reconcile_value(&saved, &metas(true), &mut IdGen::fixed(0));
+        m
+    }
+
+    #[test]
+    fn a_new_dock_starts_with_the_tool_options_panel_closed() {
+        let mut m = DockModel::from_saved(None, metas(true), IdGen::fixed(0));
+        m.sync_panels();
+        assert!(!m.is_visible("tool-options"));
+        assert!(m.state.layout.hidden.iter().any(|h| h == "tool-options"));
+        assert!(m.is_visible("colors"), "the other panels are where they were");
+    }
+
+    #[test]
+    fn a_saved_layout_that_is_still_the_apps_own_gets_the_panel_closed() {
+        let mut m = saved_with_panel_open();
+        assert!(m.is_visible("tool-options"));
+        assert!(m.close_untouched_tool_options());
+        assert!(!m.is_visible("tool-options"));
+        assert!(m.is_visible("colors") && m.is_visible("layers"));
+        // It can be opened again, and asking again would not be done by the app (the host asks once).
+        m.show_panel("tool-options");
+        assert!(m.is_visible("tool-options"));
+    }
+
+    #[test]
+    fn a_layout_the_person_arranged_is_left_alone() {
+        let mut m = saved_with_panel_open();
+        m.hide_panel("layers");
+        assert!(!m.close_untouched_tool_options());
+        assert!(m.is_visible("tool-options"));
+        // A panel floating in its own window counts as arranged too.
+        let mut m = saved_with_panel_open();
+        m.move_panel("colors", Zone::Bottom, None);
+        assert!(!m.close_untouched_tool_options());
+        assert!(m.is_visible("tool-options"));
+    }
+
+    #[test]
+    fn a_workspace_of_the_persons_own_is_left_alone() {
+        let mut m = saved_with_panel_open();
+        m.state.workspace_id = "mine".into();
+        assert!(!m.close_untouched_tool_options());
+        assert!(m.is_visible("tool-options"));
     }
 }

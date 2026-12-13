@@ -42,6 +42,9 @@ fn as_golden(p: &Prefs) -> Value {
     // The tool bar is the native app's own; today's has nothing like it.
     m.remove("toolBar");
     m.remove("statusBar");
+    // The starting pair of colours is the native app's own.
+    m.remove("startColours");
+    m.remove("toolOptionsTidied");
     // How floating windows look is kept apart from the preferences in today's app (`frameling.dock.chrome`).
     m.remove("floatChrome");
     let themes: Vec<Value> = p.custom_themes.iter().map(|t| json!({ "id": t.id, "name": t.name, "mode": t.mode.name(), "basedOn": t.based_on })).collect();
@@ -105,6 +108,18 @@ fn the_report_switch_starts_as_the_build_says_and_a_saved_answer_wins() {
     assert_eq!(Prefs::from_json(&json!({ "betaReports": "maybe" })).beta_reports, on, "damaged: the build's default");
     assert!(Prefs::from_json(&json!({ "betaReports": true })).beta_reports);
     assert!(!Prefs::from_json(&json!({ "betaReports": false })).beta_reports);
+}
+
+#[test]
+fn the_starting_colours_are_black_and_white_unless_the_preference_says_otherwise() {
+    use crate::app::prefs::fields::StartColours;
+    assert_eq!(Prefs::default().start_colours, StartColours::BlackWhite);
+    assert_eq!(Prefs::from_json(&json!({ "startColours": "classic" })).start_colours, StartColours::Classic);
+    assert_eq!(Prefs::from_json(&json!({ "startColours": "purple" })).start_colours, StartColours::BlackWhite, "damaged: the default");
+    let p = Prefs { start_colours: StartColours::Classic, ..Prefs::default() };
+    assert_eq!(Prefs::from_json(&p.to_json()).start_colours, StartColours::Classic);
+    assert!(!Prefs::default().tool_options_tidied);
+    assert!(Prefs::from_json(&json!({ "toolOptionsTidied": true })).tool_options_tidied);
 }
 
 #[test]

@@ -8,7 +8,7 @@ Click a slider's number to type an exact value (Enter keeps it, Escape cancels).
 
 ## The Tool options panel
 
-The same settings also live in the **Tool options** panel, a bigger view you can keep open on the side. Change one in the bar and it changes in the panel too, and the other way round.
+The same settings also live in the **Tool options** panel, a bigger view you can keep open on the side. It starts closed, because the bar has the ones you reach for most. Open it from the **View** menu or the command palette when you want the lot. Change one in the bar and it changes in the panel too, and the other way round.
 
 ## More
 

@@ -334,9 +334,23 @@ pub fn colour_b(ui: &UiState) -> Option<String> {
     ui.fill_color.clone().filter(|c| !c.is_empty())
 }
 
-/// The starting pair: a dark ink for A, and for B the highlight colour (Shift+D picks the theme's own).
+/// The starting pair: black for A and white for B (the Starting colours preference can bring back the older pair). The app puts it
+/// in at launch; the store's own first state stays as the recorded goldens have it.
+pub const START_A: &str = "#000000";
+pub const START_B: &str = "#ffffff";
+/// The older pair: a dark ink for A and the highlight colour for B (Shift+D used the theme's own).
 pub const DEFAULT_FILL: &str = "#ffc94a";
 pub const DEFAULT_STROKE: &str = "#1d1b26";
+
+/// The pair the Starting colours preference names, as A and B. `classic` is the dark ink with the theme's highlight; anything else is
+/// black and white.
+pub fn start_pair(kind: &str, theme_fill: &str) -> (String, String) {
+    if kind == "classic" {
+        (DEFAULT_STROKE.to_string(), theme_fill.to_string())
+    } else {
+        (START_A.to_string(), START_B.to_string())
+    }
+}
 
 /// The colour in the box that is in front, or None when it is set to none.
 pub fn active_colour(ui: &UiState) -> Option<String> {
@@ -394,10 +408,10 @@ pub fn swap_colours(ui: &mut UiState) {
     }
 }
 
-/// Shift+D: the default pair, a dark ink for A and the theme's highlight colour for B.
-pub fn reset_colours(ui: &mut UiState, theme_fill: &str) {
-    ui.fill_color = Some(theme_fill.to_string());
-    ui.color = DEFAULT_STROKE.to_string();
+/// Shift+D: the starting pair, A then B (what the Starting colours preference says).
+pub fn reset_colours(ui: &mut UiState, a: &str, b: &str) {
+    ui.fill_color = Some(b.to_string());
+    ui.color = a.to_string();
     ui.stroke_on = true;
 }
 
