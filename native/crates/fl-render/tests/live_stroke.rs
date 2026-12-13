@@ -220,3 +220,107 @@ fn lift_costs() {
     let _ = build_scene_blobs(&doc, &Default::default(), 0.0, &opts, &view);
     println!("page scene after seeding {:.3} ms", ms(t));
 }
+
+/// A stamp line grown a point at a time and laid from its stamps (`stamp_ops`) is the picture the finished line has: the very fills, shape for
+/// shape. Only see-through stamps of one ring come as one fill, as the finished line joins them: the same region, to the pixel apart from the
+/// edge pixels the join's own rounding touches.
+#[test]
+fn a_growing_stamp_line_is_the_picture_the_finished_line_has() {
+    use fl_geom::stamp_live::LiveStamps;
+    use fl_render::{render_cpu, stamp_ops, CpuOptions, LiveStampFlat};
+    let opts = RenderOptions { background: false, include_hidden: false, camera: false, dither: false, ..RenderOptions::default() };
+    let views = [
+        View { width: 500, height: 400, transform: [1.0, 0.0, 0.0, 1.0, 40.0, 30.0] },
+        View { width: 320, height: 240, transform: [1.7, 0.0, 0.0, 1.7, -120.0, -30.5] },
+        View { width: 500, height: 500, transform: [0.8, 0.6, -0.6, 0.8, 120.0, 10.0] },
+        View { width: 100, height: 100, transform: [1.0, 0.0, 0.0, 1.0, 5000.0, 5000.0] },
+    ];
+    for (k, (shape_name, opacity, n)) in [("leaf", 1.0, 400usize), ("dot", 0.5, 300), ("star", 1.0, 250), ("paw", 1.0, 300), ("paw", 0.5, 200), ("heart", 0.6, 200), ("diamond", 1.0, 2500)].into_iter().enumerate() {
+        let pts = line(n, 0.3 * k as f64);
+        // The last case is long and small enough for its stamps to be spread (3,000 of them over the whole line).
+        let size = if n > 2000 { 1.5 } else { 9.0 };
+        let brush = json!({"size": size, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": {"kind": "stamp", "shape": shape_name, "seed": 5}});
+        let meta = json!({"id": "live", "type": "stroke", "points": [], "brush": brush, "color": "#336699", "opacity": opacity});
+        let typed: fl_format::types::StrokeShape = serde_json::from_value(meta.clone()).unwrap();
+        let (mut stamps, mut flat) = (LiveStamps::new(), LiveStampFlat::default());
+        let mut view_checks = Vec::new();
+        for i in 2..=pts.len() {
+            let now = stamps.update(&typed, &pts[..i]).expect("laid out");
+            flat.take(&now);
+            // The ops are asked for as the line grows, in a view now and then (the kept fills must follow the view and the line).
+            if i % 53 == 0 {
+                view_checks.push((i, stamp_ops(&mut flat, "#336699", opacity, &views[i / 53 % 2]).len()));
+            }
+        }
+        let mut shape = meta.clone();
+        shape["points"] = json!(pts.iter().map(|p| json!({"x": p[0], "y": p[1], "p": p[2]})).collect::<Vec<_>>());
+        let doc = doc_with(shape);
+        let joined = opacity < 1.0 && shape_name != "paw";
+        for (v, view) in views.iter().enumerate() {
+            let scene = build_scene_blobs(&doc, &Default::default(), 0.0, &opts, view);
+            let got = stamp_ops(&mut flat, "#336699", opacity, view);
+            if !joined {
+                let (g, w): (Vec<String>, Vec<String>) = (got.iter().map(|o| format!("{o:?}")).collect(), scene.ops.iter().map(|o| format!("{o:?}")).collect());
+                assert_eq!(g.len(), w.len(), "{shape_name} {opacity}, view {v}: how many fills");
+                assert_eq!(g, w, "{shape_name} {opacity}, view {v}: the fills");
+                continue;
+            }
+            assert_eq!(got.is_empty(), scene.ops.is_empty(), "{shape_name}, view {v}: it shows or it does not");
+            if got.is_empty() {
+                continue;
+            }
+            let (a, b) = (render_cpu(&fl_render::Scene { ops: got, width: view.width, height: view.height, ..Default::default() }, CpuOptions::default()).unwrap(), render_cpu(&scene, CpuOptions::default()).unwrap());
+            let (mut worst, mut off) = (0i32, 0usize);
+            for (x, y) in a.rgba.iter().zip(&b.rgba) {
+                let d = (*x as i32 - *y as i32).abs();
+                worst = worst.max(d);
+                off += (d > 2) as usize;
+            }
+            eprintln!("{shape_name} opacity {opacity}, view {v}: worst channel difference {worst}, {off} values over 2 of {}", a.rgba.len());
+            assert!(off * 500 < a.rgba.len(), "{shape_name}, view {v}: {off} values differ");
+        }
+        assert!(!view_checks.is_empty() || n < 53);
+    }
+}
+
+/// What one frame of a 5,000 point stamp line costs, step by step (`cargo test --release -p fl-render --test live_stroke stamp_costs -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn stamp_costs() {
+    use fl_geom::stamp_live::LiveStamps;
+    use fl_render::{stamp_ops, LiveStampFlat};
+    use std::time::Instant;
+    let pts = line(5000, 0.7);
+    let view = View { width: 768, height: 502, transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
+    for (name, size, spacing) in [("spread over the cap (size 8, spacing 0.5)", 8.0, 0.5), ("under the cap (size 8, spacing 3)", 8.0, 3.0)] {
+        let brush = json!({"size": size, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true, "tip": {"kind": "stamp", "shape": "leaf", "seed": 5, "spacing": spacing}});
+        let meta = json!({"id": "live", "type": "stroke", "points": [], "brush": brush, "color": "#336699", "opacity": 1.0});
+        let typed: fl_format::types::StrokeShape = serde_json::from_value(meta).unwrap();
+        let (mut stamps, mut flat) = (LiveStamps::new(), LiveStampFlat::default());
+        let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+        let (mut u, mut k, mut o) = (0.0, 0.0, 0.0);
+        let mut n = 0;
+        for i in (2..=pts.len()).step_by(1) {
+            let t = Instant::now();
+            let now = stamps.update(&typed, &pts[..i]).unwrap();
+            u += ms(t);
+            let t = Instant::now();
+            flat.take(&now);
+            k += ms(t);
+            let t = Instant::now();
+            let _ = stamp_ops(&mut flat, "#336699", 1.0, &view);
+            o += ms(t);
+            n += 1;
+        }
+        println!("{name}: per frame over {n} frames, update {:.3} ms, take {:.3} ms, stamp_ops {:.3} ms, {} stamps at the end", u / n as f64, k / n as f64, o / n as f64, flat.len());
+        let t = Instant::now();
+        let now = stamps.update(&typed, &pts).unwrap();
+        println!("   last frame: update {:.3} ms", ms(t));
+        let t = Instant::now();
+        flat.take(&now);
+        println!("   take {:.3} ms", ms(t));
+        let t = Instant::now();
+        let _ = stamp_ops(&mut flat, "#336699", 1.0, &view);
+        println!("   stamp_ops {:.3} ms", ms(t));
+    }
+}

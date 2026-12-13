@@ -227,7 +227,10 @@ pub fn build_live_line_scene(f: &CanvasFrame, line: &crate::app::draw::live::Liv
     sc.ops.push(Op::PushLayer { clip: Some(page_path), blend: BlendMode::default(), alpha: 1.0 });
     let (color, opacity) = (line.meta["color"].as_str().unwrap_or("#000000"), line.meta["opacity"].as_f64().unwrap_or(1.0));
     for l in line.all() {
-        sc.ops.extend(fl_render::plain_stroke_op_grown(&l.outline, l.layout.as_ref(), &mut l.flat.borrow_mut(), color, opacity, &scene_view, RenderOptions::default().flatten));
+        match &l.stamps {
+            Some(stamps) => sc.ops.extend(fl_render::stamp_ops(&mut stamps.borrow_mut(), color, opacity, &scene_view)),
+            None => sc.ops.extend(fl_render::plain_stroke_op_grown(&l.outline, l.layout.as_ref(), &mut l.flat.borrow_mut(), color, opacity, &scene_view, RenderOptions::default().flatten)),
+        }
     }
     sc.ops.push(Op::PopLayer);
     sc

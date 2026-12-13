@@ -103,9 +103,21 @@ pub struct VectorStroke {
     /// The tidied shape last shown, with what it was made from (how many points, the pulled tip, the shape).
     held: std::cell::RefCell<Option<((usize, Option<(f64, f64)>, fl_geom::quickshape::QuickShape), Value)>>,
     /// The same for each reflection when mirror drawing is on, in the order the mirror lays them.
-    copies: std::cell::RefCell<Vec<(fl_geom::outline::LiveOutline, std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>)>>,
+    copies: std::cell::RefCell<Vec<Kept>>,
     /// The straight pieces the canvas cut that outline's settled parts into (kept here so they last as long as the line does).
     flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
+    /// A stamp line's stamps as far as they are settled, and the pieces the canvas made of them (`live_lines`).
+    stamps: std::cell::RefCell<fl_geom::stamp_live::LiveStamps>,
+    stamp_flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveStampFlat>>,
+}
+
+/// What a mirror reflection of a growing line keeps between frames, as the line itself does (`grown`, `flat`, `stamps`, `stamp_flat`).
+#[derive(Default)]
+struct Kept {
+    grown: fl_geom::outline::LiveOutline,
+    flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
+    stamps: fl_geom::stamp_live::LiveStamps,
+    stamp_flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveStampFlat>>,
 }
 
 /// A number the way the document keeps it: whole numbers as integers (what JSON written by JavaScript has).
@@ -124,7 +136,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default() }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None, grown: Default::default(), copies: Default::default(), last_line: Default::default(), held: Default::default(), flat: Default::default(), stamps: Default::default(), stamp_flat: Default::default() }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -273,7 +285,7 @@ impl VectorStroke {
     pub fn seed_renderer(&self, shapes: &[Value], mirror: Mirror) {
         // Most often the line is the one the last live picture was made of, so there is nothing to work out again.
         if let Some(line) = self.live_lines(mirror) {
-            for (l, shape) in line.all().zip(shapes) {
+            for (l, shape) in line.all().zip(shapes).filter(|(l, _)| l.stamps.is_none()) {
                 fl_render::seed_plain_stroke(shape, &l.outline, l.layout.as_ref(), &mut l.flat.borrow_mut());
             }
         }
@@ -290,7 +302,9 @@ impl VectorStroke {
     /// `live_line`, and with mirror drawing on (the mirror, the document and the kinds of shape) each reflection as a line of its own,
     /// laid as `fl_doc::shape_geom::transform_shape` would lay it.
     pub fn live_lines(&self, mirror: Mirror) -> Option<std::rc::Rc<super::live::LiveLine>> {
-        if self.points.is_empty() || self.clean.is_some() || self.brush.tip.is_some() || self.hold.as_ref().is_some_and(|h| h.shape.is_some()) {
+        // A stamp tip is laid a bit at a time too; the other tips, and a stamp line that would be spread over its stamps' cap, go the whole way.
+        let stamped = self.brush.tip.as_ref().is_some_and(|t| t.kind.as_str() == "stamp");
+        if self.points.is_empty() || self.clean.is_some() || (self.brush.tip.is_some() && !stamped) || self.hold.as_ref().is_some_and(|h| h.shape.is_some()) {
             return None;
         }
         // The same line again (asked for twice in a frame, or at the lift): what was made for the last picture.
@@ -302,12 +316,16 @@ impl VectorStroke {
         }
         let input: Vec<[f64; 3]> = self.line_points().iter().map(|p| [p.x, p.y, p.p]).collect();
         let meta = self.shape_with("live".to_string(), Vec::new());
-        let mut line = line_of(&mut self.grown.borrow_mut(), self.flat.clone(), input, meta)?;
+        let mut line = if stamped {
+            stamp_line_of(&mut self.stamps.borrow_mut(), self.stamp_flat.clone(), input, meta)?
+        } else {
+            line_of(&mut self.grown.borrow_mut(), self.flat.clone(), input, meta)?
+        };
         if let Some((m, doc, kinds)) = mirror {
             let mats = m.matrices();
             let mut state = self.copies.borrow_mut();
             state.resize_with(mats.len(), Default::default);
-            for (mat, (grown, flat)) in mats.iter().zip(state.iter_mut()) {
+            for (mat, kept) in mats.iter().zip(state.iter_mut()) {
                 let input: Vec<[f64; 3]> = line.input.iter().map(|p| {
                     let q = fl_geom::matrix::apply(mat, p[0], p[1]);
                     [q.0, q.1, p[2]]
@@ -319,7 +337,7 @@ impl VectorStroke {
                         o.remove(k);
                     }
                 }
-                let copy = line_of(grown, flat.clone(), input, meta)?;
+                let copy = if stamped { stamp_line_of(&mut kept.stamps, kept.stamp_flat.clone(), input, meta)? } else { line_of(&mut kept.grown, kept.flat.clone(), input, meta)? };
                 line.bounds = (line.bounds.0.min(copy.bounds.0), line.bounds.1.min(copy.bounds.1), line.bounds.2.max(copy.bounds.2), line.bounds.3.max(copy.bounds.3));
                 line.copies.push(copy);
             }
@@ -403,5 +421,18 @@ fn line_of(grown: &mut fl_geom::outline::LiveOutline, flat: std::rc::Rc<std::cel
     }
     let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
     let layout = grown.layout();
-    Some(super::live::LiveLine { meta, input, outline, bounds: b, reach, layout, flat, copies: Vec::new() })
+    Some(super::live::LiveLine { meta, input, outline, bounds: b, reach, layout, flat, stamps: None, copies: Vec::new() })
+}
+
+/// One stamp line as the canvas draws it: its stamps, the settled ones kept in `stamps` between calls (and the pieces of them in `flat`). None
+/// when the line cannot be laid a bit at a time (`fl_geom::stamp_live::LiveStamps::update`): the caller shows it the whole way.
+fn stamp_line_of(stamps: &mut fl_geom::stamp_live::LiveStamps, flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveStampFlat>>, input: Vec<[f64; 3]>, meta: Value) -> Option<super::live::LiveLine> {
+    let shape: fl_format::types::StrokeShape = serde_json::from_value(meta.clone()).ok()?;
+    flat.borrow_mut().take(&stamps.update(&shape, &input)?);
+    let mut b = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    for p in &input {
+        b = (b.0.min(p[0]), b.1.min(p[1]), b.2.max(p[0]), b.3.max(p[1]));
+    }
+    let reach = meta["brush"]["size"].as_f64().unwrap_or(8.0) * 2.0 + meta["brush"]["tip"]["size"].as_f64().unwrap_or(0.0);
+    Some(super::live::LiveLine { meta, input, outline: Vec::new(), bounds: b, reach, layout: None, flat: Default::default(), stamps: Some(flat), copies: Vec::new() })
 }
