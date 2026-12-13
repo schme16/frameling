@@ -203,7 +203,7 @@ impl Hooks for AppHooks {
     }
 
     fn pick_file(&mut self, extensions: &[String], title: &str) -> Option<PickedFile> {
-        let mut d = rfd::FileDialog::new().set_title(title);
+        let mut d = crate::app::files::picker::Picker::new().set_title(title);
         if !extensions.is_empty() {
             let e: Vec<&str> = extensions.iter().map(String::as_str).collect();
             d = d.add_filter(extensions.join(", "), &e);

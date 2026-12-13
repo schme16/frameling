@@ -427,6 +427,10 @@ impl Draw {
             None => pts,
         };
         let pts: Vec<(f64, f64)> = pts.iter().map(|p| (p.0 / size, p.1 / size)).collect();
+        if std::mem::take(&mut self.px.fill_loop) {
+            self.live_changed = true;
+            return self.lasso_fill_finish(&pts, cx);
+        }
         if pts.len() < 3 {
             if op == SelectOp::Replace {
                 self.set_pixel_selection(None, cx);
@@ -452,6 +456,7 @@ impl Draw {
     }
 
     pub(in crate::app::draw) fn psel_cancel(&mut self) {
+        self.px.fill_loop = false;
         // A drag that already lifted pixels keeps them lifted where they were before it; anything else is dropped.
         if let Some(Gesture::Move { from, lifted: true, .. }) = self.px.sg.take() {
             self.move_floating(from.0, from.1);

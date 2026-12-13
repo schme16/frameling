@@ -246,7 +246,7 @@ pub fn frame(shell: &mut crate::app::shell::Shell, model: &Rc<RefCell<DockModel>
                     Some(text) => {
                         let wake = ctx.clone();
                         std::thread::spawn(move || {
-                            if let Some(path) = rfd::FileDialog::new().set_title("Save a workspace").set_file_name(workspace_file_name(&name)).add_filter("Frameling workspace", &["json"]).save_file() {
+                            if let Some(path) = crate::app::files::picker::Picker::new().set_title("Save a workspace").set_file_name(workspace_file_name(&name)).add_filter("Frameling workspace", &["json"]).save_file() {
                                 match std::fs::write(path, text) {
                                     Ok(()) => say(format!("Saved {name} as a file you can share."), Kind::Success),
                                     Err(_) => say("That file could not be saved.", Kind::Error),
@@ -267,7 +267,7 @@ pub fn frame(shell: &mut crate::app::shell::Shell, model: &Rc<RefCell<DockModel>
             WsAct::AddFile => {
                 let wake = ctx.clone();
                 std::thread::spawn(move || {
-                    let Some(path) = rfd::FileDialog::new().set_title("Add a workspace").add_filter("Frameling workspace", &["json"]).pick_file() else { return };
+                    let Some(path) = crate::app::files::picker::Picker::new().set_title("Add a workspace").add_filter("Frameling workspace", &["json"]).pick_file() else { return };
                     match std::fs::metadata(&path) {
                         Ok(m) if m.len() as usize > MAX_WORKSPACE_BYTES => say("That file is too big to be a workspace.", Kind::Warn),
                         _ => match std::fs::read_to_string(&path) {

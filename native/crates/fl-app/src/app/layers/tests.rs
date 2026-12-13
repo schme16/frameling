@@ -175,3 +175,11 @@ fn each_layers_command_registers_once() {
         assert!(table.has(id), "{id}");
     }
 }
+
+#[test]
+fn add_buttons_keep_their_words_only_while_they_fit() {
+    let words = [40.0, 30.0, 30.0];
+    // 79 + 69 + 69 + 12 = 229
+    assert!(super::add_buttons_fit(&words, 229.0));
+    assert!(!super::add_buttons_fit(&words, 228.0));
+}

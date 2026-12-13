@@ -918,7 +918,7 @@ fn import_template() -> SheetOut {
     // Tests answer the picker through this folder, as the Save dialog does.
     let picked = match std::env::var_os("FRAMELING_AUTOMATION_DIR") {
         Some(d) => std::fs::read_to_string(std::path::Path::new(&d).join("import-template.txt")).ok().map(|s| std::path::PathBuf::from(s.trim())),
-        None => rfd::FileDialog::new().set_title("Import a template").set_directory(start_dir()).add_filter("Frameling templates", &["frameling"]).pick_file(),
+        None => crate::app::files::picker::Picker::new().set_title("Import a template").set_directory(start_dir()).add_filter("Frameling templates", &["frameling"]).pick_file(),
     };
     let Some(path) = picked else { return SheetOut::Open };
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -933,7 +933,7 @@ fn share_template(c: &Yours) -> SheetOut {
     let name: String = c.name.chars().map(|ch| if ch.is_alphanumeric() || ch == ' ' || ch == '-' { ch } else { '-' }).collect();
     let picked = match std::env::var_os("FRAMELING_AUTOMATION_DIR") {
         Some(d) => Some(std::path::Path::new(&d).join(format!("{name}.frameling"))),
-        None => rfd::FileDialog::new().set_title("Save the template to share").set_directory(start_dir()).set_file_name(format!("{name}.frameling")).add_filter("Frameling templates", &["frameling"]).save_file(),
+        None => crate::app::files::picker::Picker::new().set_title("Save the template to share").set_directory(start_dir()).set_file_name(format!("{name}.frameling")).add_filter("Frameling templates", &["frameling"]).save_file(),
     };
     let Some(target) = picked else { return SheetOut::Open };
     match std::fs::copy(&c.path, &target) {

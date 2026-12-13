@@ -236,7 +236,7 @@ fn make_and_write(doc: &Value, blobs: &Blobs, st: &TilesetSettings, frame: f64, 
         }
         None => {
             let name = s(doc, "name").filter(|n| !n.is_empty()).unwrap_or("tileset");
-            let Some(d) = rfd::FileDialog::new().set_title("Choose a folder for your tileset").set_directory(start).set_file_name(format!("{name} tileset")).pick_folder() else { return Ok(None) };
+            let Some(d) = crate::app::files::picker::Picker::new().set_title("Choose a folder for your tileset").set_directory(start).set_file_name(format!("{name} tileset")).pick_folder() else { return Ok(None) };
             d
         }
     };

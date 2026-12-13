@@ -689,7 +689,7 @@ impl PenCheck {
             let (tx, rx) = channel();
             let wake = ctx.clone();
             std::thread::spawn(move || {
-                let r = match rfd::FileDialog::new().set_title("Save the pen report").set_file_name(report_file_name(&date)).add_filter("Report", &["json"]).save_file() {
+                let r = match crate::app::files::picker::Picker::new().set_title("Save the pen report").set_file_name(report_file_name(&date)).add_filter("Report", &["json"]).save_file() {
                     Some(p) => std::fs::write(&p, serde_json::to_string_pretty(&report).unwrap_or_default()).map_err(|e| e.to_string()),
                     None => Err(String::new()),
                 };

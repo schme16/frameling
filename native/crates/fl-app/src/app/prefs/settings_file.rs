@@ -174,7 +174,7 @@ pub fn frame(shell: &mut crate::app::shell::Shell, ctx: &egui::Context) {
             let text = file_text(&items, &stamp());
             let (n, wake) = (items.len(), ctx.clone());
             std::thread::spawn(move || {
-                let r = match rfd::FileDialog::new().set_title("Backup your settings").set_file_name(file_name()).add_filter("Frameling settings", &["json"]).save_file() {
+                let r = match crate::app::files::picker::Picker::new().set_title("Backup your settings").set_file_name(file_name()).add_filter("Frameling settings", &["json"]).save_file() {
                     Some(path) => std::fs::write(path, text).map(|_| n).map_err(|e| e.to_string()),
                     None => Err(String::new()),
                 };
@@ -185,7 +185,7 @@ pub fn frame(shell: &mut crate::app::shell::Shell, ctx: &egui::Context) {
         Some(Ask::Restore) => {
             let wake = ctx.clone();
             std::thread::spawn(move || {
-                let r = match rfd::FileDialog::new().set_title("Restore your settings").add_filter("Frameling settings", &["json"]).pick_file() {
+                let r = match crate::app::files::picker::Picker::new().set_title("Restore your settings").add_filter("Frameling settings", &["json"]).pick_file() {
                     Some(path) => match std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
                         Some(v) => read(&v),
                         None => Err("That file could not be read.".into()),

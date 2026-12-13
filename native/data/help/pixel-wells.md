@@ -2,7 +2,7 @@ In the [Pixel workspace](help:pixel-workspace) the colour boxes are called **Pai
 
 - **Click a swatch** in the [Palette](help:palette) to set Paint. Click a big square to pick any colour for it.
 - **X** swaps Paint and Back. The squares do a little pop.
-- **Right-click** on the canvas paints with Back, for that one stroke.
+- **Right-click** on the canvas paints with Back, for that one stroke. When Back is none, right-click erases instead, as in Aseprite. The first time, a message says so, with **Change** if you'd rather it told you to pick a Back colour (change it later in **Preferences > Behaviour**).
 - **Hold Alt** and click to pick a colour from the canvas, then let go to carry on drawing (the temporary eyedropper). Drag instead of clicking and the page turns ([see how](help:turn-flip-view)).
 - The [dither](help:tool-dither) brush uses Paint and Back as its two colours. Shapes are drawn in Paint, and filled in Paint when you turn on **Filled** in their options.
 

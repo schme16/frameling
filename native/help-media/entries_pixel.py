@@ -41,4 +41,5 @@ ENTRIES = [
     P("curves-levels", doc="bouncing-ball", run=["tone.curves"]),
     tool_clip("pixel-select", "pixel-select-lasso", doc=H, path=circle(0.5, 0.5, 0.2)),
     tool_clip("select-magnetic", "pixel-select-magnetic", doc=H, path=circle(0.5, 0.5, 0.2)),
+    tool_clip("lasso-fill", "lasso-fill", doc="blank-pixel", ws="pixel", path=circle(0.5, 0.5, 0.25), args=["--colours", "#e85a7a,#e85a7a"]),
 ]

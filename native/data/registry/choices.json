@@ -661,8 +661,7 @@
   ],
   "default": "until-next",
   "category": "Timeline",
-  "help": "drawings-carry-on",
-  "silent": true
+  "help": "drawings-carry-on"
  },
  {
   "id": "timeline.tidyEnd",
@@ -1962,6 +1961,47 @@
     "once": true
    }
   ]
+ },
+ {
+  "id": "animation.offFrames",
+  "title": "Turning animation off",
+  "question": "This drawing has frames on its timeline. When you turn animation off, what should happen to them?",
+  "options": [
+   {
+    "value": "hide",
+    "label": "Tuck them away",
+    "detail": "The timeline goes, but every frame stays in the file. Add animation brings them all back."
+   },
+   {
+    "value": "remove",
+    "label": "Keep only the frame I'm on",
+    "detail": "Every layer keeps the drawing it shows now (frame 1 on your other artboards). The other frames, clips and markers are taken out of the file. Undo brings them back."
+   }
+  ],
+  "default": "hide",
+  "mustAsk": true,
+  "category": "Drawing",
+  "help": "animation-add"
+ },
+ {
+  "id": "pixel.rightClickNoBack",
+  "title": "Right-click when Back is none",
+  "question": "Right-click paints with Back, but Back is set to none. What should right-click do then?",
+  "options": [
+   {
+    "value": "erase",
+    "label": "Erase",
+    "detail": "Right-click rubs out, as in Aseprite. Pick a Back colour any time to paint with it again."
+   },
+   {
+    "value": "hint",
+    "label": "Remind me to pick a Back colour",
+    "detail": "Nothing is drawn, and a hint says Back is none."
+   }
+  ],
+  "default": "erase",
+  "category": "Drawing",
+  "help": "pixel-wells"
  },
  {
   "id": "versions.restore",

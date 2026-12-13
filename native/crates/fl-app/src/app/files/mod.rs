@@ -13,6 +13,7 @@ pub mod favourites;
 pub mod new_doc;
 pub mod names;
 pub mod pictures;
+pub mod picker;
 pub mod pixel_chooser;
 pub mod quill;
 pub mod recent;

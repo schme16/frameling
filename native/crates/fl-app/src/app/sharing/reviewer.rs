@@ -261,7 +261,7 @@ impl Reviewer {
         let target = if let Some(dir) = std::env::var_os("FRAMELING_AUTOMATION_DIR") {
             Some(std::path::PathBuf::from(dir).join("review-picture.png"))
         } else {
-            rfd::FileDialog::new().set_title("Save this picture").set_file_name("review-picture.png").add_filter("PNG picture", &["png"]).save_file()
+            crate::app::files::picker::Picker::new().set_title("Save this picture").set_file_name("review-picture.png").add_filter("PNG picture", &["png"]).save_file()
         };
         if let Some(p) = target {
             match std::fs::write(&p, out) {

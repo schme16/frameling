@@ -112,7 +112,7 @@ impl Templates {
             let (tx, rx) = channel();
             let (c2, start) = (ctx.clone(), None::<std::path::PathBuf>);
             std::thread::spawn(move || {
-                let mut d = rfd::FileDialog::new().set_title("Import a template").add_filter("Frameling templates", &["frameling"]);
+                let mut d = crate::app::files::picker::Picker::new().set_title("Import a template").add_filter("Frameling templates", &["frameling"]);
                 if let Some(s) = start {
                     d = d.set_directory(s);
                 }
@@ -250,7 +250,7 @@ impl Templates {
                         let (tx, rx) = channel();
                         let (c2, file) = (ctx.clone(), format!("{}.frameling", yours::id_from_name(&name)));
                         std::thread::spawn(move || {
-                            let msg = match rfd::FileDialog::new().set_title("Save the template to share").set_file_name(&file).add_filter("Frameling templates", &["frameling"]).save_file() {
+                            let msg = match crate::app::files::picker::Picker::new().set_title("Save the template to share").set_file_name(&file).add_filter("Frameling templates", &["frameling"]).save_file() {
                                 Some(p) => match std::fs::write(&p, bytes) {
                                     Ok(()) => format!("Saved {}. Anyone can add it with Import template.", p.file_name().and_then(|n| n.to_str()).unwrap_or("the template")),
                                     Err(_) => "Frameling couldn't save that file.".to_string(),

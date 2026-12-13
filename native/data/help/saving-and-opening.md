@@ -16,6 +16,8 @@ Frameling can save your undo steps inside the file, so **Undo** still works afte
 
 Press **Ctrl+O** (**Cmd+O**) and pick a file. You can also double-click a .frameling file in your file manager, and it opens in Frameling.
 
+Every file window (open, save, export, import, loading a palette or a brush) opens on top of Frameling and starts in the folder you last opened from or saved to. Cancelling doesn't change it.
+
 **Open recent...** lists the drawings you had open lately, each with a little picture, so you can jump straight back in. See [Open recent](help:recent-drawings).
 
 ## Putting a drawing away

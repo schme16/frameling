@@ -43,7 +43,7 @@ impl Opening {
         std::thread::Builder::new()
             .name("open dialog".into())
             .spawn(move || {
-                let mut d = rfd::FileDialog::new().set_title("Open a drawing").add_filter("Frameling drawings", &["frameling"]).add_filter("All files", &["*"]);
+                let mut d = crate::app::files::picker::Picker::new().set_title("Open a drawing").add_filter("Frameling drawings", &["frameling"]).add_filter("All files", &["*"]);
                 if let Some(dir) = start_in {
                     d = d.set_directory(dir);
                 }

@@ -35,7 +35,7 @@ pub const PIXEL_TOOLS: [&str; 31] = [
     "pixel-select", "pixel-select-lasso", "pixel-select-polygon", "pixel-select-magnetic", "pixel-select-wand", "eyedropper", "hand", "zoom",
 ];
 /// The tools only the native app has, and the tool each sits after on the Pixel workspace's strip.
-pub const NATIVE_PIXEL_TOOLS: [(&str, &str); 1] = [("jumble", "spray")];
+pub const NATIVE_PIXEL_TOOLS: [(&str, &str); 2] = [("jumble", "spray"), ("lasso-fill", "fill")];
 
 /// The Pixel workspace's own list of tools with the native-only ones placed beside their neighbours, when the list is the untouched one (a
 /// strip somebody arranged is left as they made it).

@@ -135,6 +135,8 @@ pub enum Tool {
     Jumble,
     /// The Gradient tool on a pixel layer (`pixel/gradient.rs`).
     Gradient,
+    /// Lasso fill: a loop on a pixel layer whose inside fills with Paint (`pixel/lasso_fill.rs`).
+    LassoFill,
     /// Select on a pixel layer: a box, a lasso, a polygon or the wand (`pixel/select.rs`).
     PixelSelect(pixel::select::Pick),
     /// The soft paint tools and the chalk and charcoal tool (`media/`).
@@ -166,6 +168,7 @@ impl Tool {
             "spray" => Some(Tool::Spray),
             "jumble" => Some(Tool::Jumble),
             "gradient" => Some(Tool::Gradient),
+            pixel::lasso_fill::TOOL => Some(Tool::LassoFill),
             id if pixel::select::Pick::of(id).is_some() => pixel::select::Pick::of(id).map(Tool::PixelSelect),
             id if media::MediaTool::of(id).is_some() => media::MediaTool::of(id).map(Tool::Media),
             id if tile::TileTool::of(id).is_some() => tile::TileTool::of(id).map(Tool::Tile),
@@ -190,6 +193,7 @@ impl Tool {
             Tool::Spray => "The spray",
             Tool::Jumble => "Jumble",
             Tool::Gradient => "The gradient tool",
+            Tool::LassoFill => "Lasso fill",
             Tool::PixelSelect(_) => "Select",
             Tool::Media(t) => t.what(),
             Tool::Tile(_) => "The tile tools",
@@ -473,6 +477,8 @@ impl Draw {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
                 // A right-click in the Pixel workspace paints with Back for that one stroke (Back stands in for Paint, and goes back after).
                 self.px.swapped = *right_click && self.px.opts.paint_wells && self.pixel_swap(tool, cx);
+                // Back is none and a right-click erases: the eraser takes this one stroke.
+                let tool = if std::mem::take(&mut self.px.erase_right) { "eraser" } else { tool.as_str() };
                 if let Some(t) = Tool::of(tool) {
                     // A stroke goes on the layer of the kind it writes: the other half of the pair, made when it is not there.
                     if self.begin_stroke(tool, cx) {
@@ -647,6 +653,8 @@ impl Draw {
             }
             // The bucket says its own reasons too.
             Tool::Fill => return self.bucket_down(e, cx),
+            // Lasso fill says its own reasons too.
+            Tool::LassoFill => return self.lasso_fill_down(e, cx),
             // So does the eyedropper: it reads the page, so any layer will do.
             Tool::Eyedropper => return self.pick_down(e, cx),
             // The text tool opens or moves the caret, on vector layers (it says its own reason for others).

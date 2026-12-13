@@ -13,6 +13,7 @@ pub mod cursor;
 pub mod edit;
 pub mod fill;
 pub mod gradient;
+pub mod lasso_fill;
 pub mod select;
 pub mod settings;
 pub mod shapes;
@@ -26,6 +27,10 @@ mod tests;
 mod jumble_tests;
 
 use super::dab::session::Placed;
+
+/// What a right-click does with a painting tool when Back is none: `erase`, or `hint` (say to pick a Back colour).
+pub const RIGHT_NO_BACK: &str = "pixel.rightClickNoBack";
+const NO_BACK_HINT: &str = "Back is set to none, so there is nothing to right-click paint with. Pick a Back colour first.";
 use super::edit::active_layer;
 use super::{Cx, Draw, Tool};
 use crate::app::draw::shape_tool::Kind as ShapeKind;
@@ -97,6 +102,10 @@ pub struct Pixel {
     pub clip_set: bool,
     /// This stroke paints with Back (a right-click in the Pixel workspace): Paint and Back are swapped until it ends.
     pub swapped: bool,
+    /// This right-click stroke erases, because Back is none (and the remembered answer says to).
+    pub erase_right: bool,
+    /// The lasso being drawn is lasso fill's: closing it paints the inside rather than selecting it (`lasso_fill.rs`).
+    pub fill_loop: bool,
     /// The clock the spray seeds itself from (milliseconds); tests set it, otherwise the real one is read.
     pub clock_ms: Option<f64>,
     /// Pasted or moved pixels are still floating: Undo puts them back before it reaches the drawing's own steps.
@@ -452,7 +461,16 @@ impl Draw {
             return false;
         }
         let Some(back) = cx.store.ui().fill_color.clone().filter(|c| !c.is_empty()) else {
-            self.hints.push("Back is set to none, so there is nothing to right-click paint with. Pick a Back colour first.".into());
+            // Back is none: erase (as in Aseprite) or keep the hint, asked gently the first time.
+            let erase = std::rc::Rc::new(std::cell::Cell::new(false));
+            let e = erase.clone();
+            let gently = fl_doc::choices::Gently::Undo(Some(std::rc::Rc::new(|| {})));
+            let _ = cx.choices.with_choice(RIGHT_NO_BACK, move |v| e.set(v == "erase"), &fl_doc::choices::AskOpts { gently: Some(gently), ..Default::default() });
+            if erase.get() {
+                self.px.erase_right = true;
+            } else {
+                self.hints.push(NO_BACK_HINT.into());
+            }
             return false;
         };
         let paint = cx.store.ui().color.clone();

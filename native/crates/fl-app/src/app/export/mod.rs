@@ -630,5 +630,5 @@ fn saved_ways(doc: &Value) -> std::collections::VecDeque<ExportSettings> {
 /// Asked on the worker's thread, when files that are already in the folder would be replaced (`files:writeMany`).
 fn confirm_replace(there: &[String]) -> bool {
     let message = if there.len() == 1 { format!("There's already a file called \"{}\" in that folder.", there[0]) } else { format!("{} of these files are already in that folder.", there.len()) };
-    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning).set_title("Replace it?").set_description(format!("{message}\n\nReplace it with the new one?")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes
+    crate::app::files::picker::message().set_level(rfd::MessageLevel::Warning).set_title("Replace it?").set_description(format!("{message}\n\nReplace it with the new one?")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes
 }
