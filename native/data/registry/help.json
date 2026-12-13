@@ -1826,6 +1826,28 @@
   "order": 1
  },
  {
+  "id": "tool-wheel",
+  "title": "Tool wheel",
+  "summary": "Hold the backtick key, or a pen button, and a ring of tools and quick actions opens round your pointer. Flick toward one and let go.",
+  "section": "Drawing",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "switch tools",
+   "pen button",
+   "barrel button",
+   "backtick",
+   "swap colours",
+   "bigger",
+   "smaller"
+  ],
+  "media": "tool-wheel.mp4",
+  "order": 1.5
+ },
+ {
   "id": "tool-pencil",
   "title": "Pencil",
   "summary": "A thin, even line for sketching. On a pixel layer it is the pixel pencil: one clean pixel at a time.",

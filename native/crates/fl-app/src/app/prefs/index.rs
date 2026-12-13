@@ -202,6 +202,17 @@ pub fn native_rows() -> Vec<PrefRow> {
     };
     vec![
         row("pen.tablet", "Your tablet's buttons and dials", "Teach Frameling what your tablet's buttons, keys and dials send, then say what each does.", &["kamvas", "huion", "wacom", "express keys", "pad", "dial", "wheel", "learn", "driver", "shortcut keys"], "Your tablet's buttons and dials"),
+        PrefRow {
+            id: "pen.wheel".into(),
+            page: Page::Pen,
+            label: "Tool wheel".into(),
+            hint: Some("A ring of twelve places round your pointer, opened by holding the ` key or a pen button. Choose what each place does.".into()),
+            also: ["radial", "pie menu", "quick menu", "ring", "flick", "backtick", "pen button", "barrel", "tools", "swap tools"].iter().map(|s| s.to_string()).collect(),
+            group: Some("Tool wheel".into()),
+            find: Some("Tool wheel".into()),
+            kind: Kind::Setting,
+            command_id: None,
+        },
         row("pen.tablet.also", "Also do what a key normally does", "Keep a tablet key's usual job as well as the action you gave it.", &["tablet key", "pad", "shortcut"], "Also do what a key normally does"),
     ]
 }

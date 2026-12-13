@@ -62,6 +62,7 @@ pub mod stream;
 pub mod tablet;
 pub mod status;
 pub mod tiles;
+pub mod wheel;
 pub mod timelapse;
 pub mod timers;
 // Parts of the timeline ported ahead for phase 5 (editing) are tested against goldens but not called yet.

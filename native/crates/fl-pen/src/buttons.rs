@@ -11,11 +11,13 @@ pub enum BarrelAction {
     Pan,
     Eraser,
     Back,
+    /// Opens the tool wheel round the pen while it is held (the app does this; a stroke is drawn as with nothing).
+    ToolWheel,
 }
 
 impl BarrelAction {
     /// The order the settings page lists them in.
-    pub const ALL: [BarrelAction; 5] = [BarrelAction::Eyedropper, BarrelAction::Pan, BarrelAction::Eraser, BarrelAction::Back, BarrelAction::None];
+    pub const ALL: [BarrelAction; 6] = [BarrelAction::Eyedropper, BarrelAction::Pan, BarrelAction::Eraser, BarrelAction::Back, BarrelAction::ToolWheel, BarrelAction::None];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -24,6 +26,7 @@ impl BarrelAction {
             BarrelAction::Pan => "pan",
             BarrelAction::Eraser => "eraser",
             BarrelAction::Back => "back",
+            BarrelAction::ToolWheel => "wheel",
         }
     }
     pub fn label(self) -> &'static str {
@@ -32,6 +35,7 @@ impl BarrelAction {
             BarrelAction::Pan => "Move the page",
             BarrelAction::Eraser => "Erase",
             BarrelAction::Back => "Paint with Back colour",
+            BarrelAction::ToolWheel => "Open the tool wheel",
             BarrelAction::None => "Nothing",
         }
     }
@@ -157,6 +161,6 @@ pub fn meaning_of_press(e: &PressLike, s: &PenButtonSettings, eraser: bool, host
         BarrelAction::Back => PressMeaning { button: 2, ..draw },
         BarrelAction::Eraser => PressMeaning { eraser: true, ..draw },
         BarrelAction::Eyedropper => PressMeaning { pick: true, ..draw },
-        BarrelAction::None => draw,
+        BarrelAction::None | BarrelAction::ToolWheel => draw,
     }
 }

@@ -1,0 +1,234 @@
+//! The tool wheel: hold the backtick key (or the pen's button, set in Preferences > Pen and tablet) and a ring of twelve places opens
+//! round the pointer. Flick toward one and let go to take it; tap the key to leave the ring open and click one. The places are tools
+//! and a few quick actions (swap colours, bigger, smaller, undo, redo), with one set for vector layers and one for pixel layers, and
+//! each is yours to change in Preferences.
+//!
+//! - `ring.rs`: which place a movement picks, where the chips sit, and the hold, flick, tap and aim rules (pure, tested).
+//! - `places.rs`: what can sit on the wheel, the usual twelve, and `wheel.json`.
+//! - `paint.rs`: the picture.
+//! - this file: reads the frame's pen samples, runs the ring, and says which place was picked. The window does what a pick means by
+//!   running its command (`host.rs`).
+
+pub mod paint;
+pub mod places;
+pub mod ring;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use egui::{Pos2, Rect};
+
+use super::pen::sample::RawPen;
+use places::{Kind, Prefs};
+use ring::{Done, Input, Ring};
+
+/// What the window tells the wheel each frame.
+pub struct Frame<'a> {
+    /// The pen's (or mouse's) samples this frame, oldest first.
+    pub samples: &'a [RawPen],
+    /// Where egui last saw the pointer, for a frame with no sample yet.
+    pub egui_pointer: Option<Pos2>,
+    /// The hold key is down and nothing else wants it (not typing, no Ctrl or Alt).
+    pub key: bool,
+    pub escape: bool,
+    /// The pen button that opens the wheel, as the bit its samples carry (0 when none is set to).
+    pub barrel_bit: u32,
+    /// The canvas.
+    pub view: Rect,
+    /// A press may start here (not under a panel, a menu or a window).
+    pub open_ok: &'a dyn Fn(Pos2) -> bool,
+    /// The kind of layer in hand.
+    pub kind: Kind,
+    pub now: f64,
+}
+
+pub struct Wheel {
+    pub ring: Ring,
+    pub prefs: Prefs,
+    pub kind: Kind,
+    /// Set by the "Tool wheel" command: open it, left open.
+    pub ask: Rc<Cell<bool>>,
+    touching: bool,
+    barrel: bool,
+    last_pos: Option<Pos2>,
+    /// The ring went away in the frame just run, so what the let-go did is not the page's either.
+    just_closed: bool,
+}
+
+impl Wheel {
+    pub fn new(prefs: Prefs) -> Wheel {
+        Wheel { ring: Ring::default(), prefs, kind: Kind::Vector, ask: Rc::new(Cell::new(false)), touching: false, barrel: false, last_pos: None, just_closed: false }
+    }
+
+    /// Up, or went away this frame: the pen's presses are not the page's (a stroke is never started by a click on the wheel).
+    pub fn busy(&self) -> bool {
+        self.ring.active() || self.just_closed
+    }
+
+    /// Runs a frame. Gives the id of the place picked, if one was.
+    pub fn update(&mut self, f: &Frame) -> Option<String> {
+        self.kind = f.kind;
+        let (mut pressed, mut released) = (false, false);
+        for s in f.samples {
+            let down = s.touching && s.in_range;
+            pressed |= down && !self.touching;
+            released |= !down && self.touching;
+            self.touching = down;
+            if s.in_range {
+                if let Some(p) = s.pos {
+                    self.last_pos = Some(Pos2::new(p[0], p[1]));
+                }
+                self.barrel = f.barrel_bit != 0 && s.buttons & f.barrel_bit != 0;
+            } else {
+                self.barrel = false;
+            }
+        }
+        let pointer = self.last_pos.or(f.egui_pointer);
+        // A stroke going (the tip is down) is never interrupted.
+        let may_open = pointer.filter(|p| !self.touching && f.view.contains(*p) && (f.open_ok)(*p));
+        let ask = self.ask.replace(false) && !f.key;
+        let input = Input { key: f.key, barrel: self.barrel, ask, pointer, tip_pressed: pressed, tip_released: released, escape: f.escape, now: f.now, may_open, view: f.view };
+        let done = self.ring.update(&input);
+        self.just_closed = done != Done::Nothing;
+        match done {
+            Done::Picked(slot) => self.prefs.id(self.kind, slot).map(str::to_owned),
+            _ => None,
+        }
+    }
+
+    pub fn pointer(&self, egui_pointer: Option<Pos2>) -> Option<Pos2> {
+        self.last_pos.or(egui_pointer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::pen::sample::bits;
+    use egui::Vec2;
+
+    fn view() -> Rect {
+        Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 700.0))
+    }
+    fn sample(x: f32, y: f32, touching: bool, buttons: u32) -> RawPen {
+        RawPen { pos: Some([x, y]), touching, buttons, in_range: true, ..Default::default() }
+    }
+    fn frame<'a>(samples: &'a [RawPen], key: bool, barrel_bit: u32, now: f64, ok: &'a dyn Fn(Pos2) -> bool) -> Frame<'a> {
+        Frame { samples, egui_pointer: None, key, escape: false, barrel_bit, view: view(), open_ok: ok, kind: Kind::Vector, now }
+    }
+
+    #[test]
+    fn the_key_and_a_flick_take_the_place_in_that_direction() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        assert_eq!(w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &ok)), None);
+        assert!(w.ring.active());
+        assert_eq!(w.update(&frame(&[sample(560.0, 352.0, false, 0)], true, 0, 1.4, &ok)), None);
+        // Let go of the key: right is the fourth place, Bigger.
+        assert_eq!(w.update(&frame(&[sample(560.0, 352.0, false, 0)], false, 0, 1.5, &ok)).as_deref(), Some(places::BIGGER));
+        assert!(!w.ring.active());
+    }
+
+    #[test]
+    fn the_pens_button_opens_it_and_letting_go_picks() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        let b = bits::BARREL1;
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], false, b, 1.0, &ok));
+        assert!(!w.ring.active(), "the button is not down yet");
+        w.update(&frame(&[sample(500.0, 350.0, false, b)], false, b, 1.1, &ok));
+        assert!(w.ring.active());
+        w.update(&frame(&[sample(498.0, 300.0, false, b)], false, b, 1.4, &ok));
+        // Up is the first place: the vector set starts with the brush.
+        assert_eq!(w.update(&frame(&[sample(498.0, 300.0, false, 0)], false, b, 1.5, &ok)).as_deref(), Some("tools.brush"));
+    }
+
+    #[test]
+    fn the_other_barrel_button_does_not_open_it() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        w.update(&frame(&[sample(500.0, 350.0, false, bits::BARREL2)], false, bits::BARREL1, 1.0, &ok));
+        assert!(!w.ring.active());
+    }
+
+    #[test]
+    fn a_pixel_layer_takes_from_the_pixel_set() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        let s0 = [sample(500.0, 350.0, false, 0)];
+        let mut f = frame(&s0, true, 0, 1.0, &ok);
+        f.kind = Kind::Pixel;
+        w.update(&f);
+        let s = [sample(500.0, 300.0, false, 0)];
+        let mut f = frame(&s, true, 0, 1.3, &ok);
+        f.kind = Kind::Pixel;
+        w.update(&f);
+        let mut f = frame(&s, false, 0, 1.4, &ok);
+        f.kind = Kind::Pixel;
+        assert_eq!(w.update(&f).as_deref(), Some("tools.pencil"));
+    }
+
+    #[test]
+    fn it_stays_shut_over_a_panel_and_during_a_stroke() {
+        let mut w = Wheel::new(Prefs::default());
+        let shut = |_: Pos2| false;
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &shut));
+        assert!(!w.ring.active(), "over a panel");
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        w.update(&frame(&[sample(500.0, 350.0, true, bits::TIP)], true, 0, 1.0, &ok));
+        assert!(!w.ring.active(), "the tip is down: a stroke is going");
+    }
+
+    #[test]
+    fn a_tap_of_the_key_leaves_it_open_and_a_click_picks() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &ok));
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], false, 0, 1.1, &ok));
+        assert!(w.ring.active() && w.ring.sticky());
+        // Move to the left place (the tenth: Smaller), press the tip, lift it.
+        w.update(&frame(&[sample(350.0, 350.0, false, 0)], false, 0, 1.5, &ok));
+        w.update(&frame(&[sample(350.0, 350.0, true, bits::TIP)], false, 0, 1.6, &ok));
+        assert_eq!(w.update(&frame(&[sample(350.0, 350.0, false, 0)], false, 0, 1.7, &ok)).as_deref(), Some(places::SMALLER));
+    }
+
+    #[test]
+    fn the_command_opens_it_and_a_held_key_wins_over_the_command() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        w.ask.set(true);
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], false, 0, 1.0, &ok));
+        assert!(w.ring.active() && w.ring.sticky(), "from the palette it stays open");
+        assert!(!w.ask.get());
+        // With the key down in the same frame the key's own way (hold and flick) is used.
+        let mut w = Wheel::new(Prefs::default());
+        w.ask.set(true);
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &ok));
+        assert!(w.ring.active() && !w.ring.sticky());
+    }
+
+    #[test]
+    fn presses_are_the_wheels_while_it_is_up_and_the_frame_it_goes() {
+        let mut w = Wheel::new(Prefs::default());
+        let ok = |_: Pos2| true;
+        assert!(!w.busy());
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &ok));
+        assert!(w.busy(), "up");
+        w.update(&frame(&[sample(560.0, 350.0, false, 0)], false, 0, 1.3, &ok));
+        assert!(w.busy(), "the frame it goes");
+        w.update(&frame(&[sample(560.0, 350.0, false, 0)], false, 0, 1.4, &ok));
+        assert!(!w.busy(), "after that a new stroke can start at once");
+    }
+
+    #[test]
+    fn an_empty_place_picks_nothing() {
+        let mut p = Prefs::default();
+        p.vector[3] = None;
+        let mut w = Wheel::new(p);
+        let ok = |_: Pos2| true;
+        w.update(&frame(&[sample(500.0, 350.0, false, 0)], true, 0, 1.0, &ok));
+        w.update(&frame(&[sample(560.0, 350.0, false, 0)], true, 0, 1.3, &ok));
+        assert_eq!(w.update(&frame(&[sample(560.0, 350.0, false, 0)], false, 0, 1.4, &ok)), None);
+    }
+}

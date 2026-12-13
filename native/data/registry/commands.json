@@ -7723,6 +7723,30 @@
   "hasChecked": false
  },
  {
+  "id": "view.toolWheel",
+  "label": "Tool wheel",
+  "category": "View",
+  "keys": [
+   "`"
+  ],
+  "description": "A ring of twelve places round your pointer: tools, swap colours, bigger, smaller, undo and redo. Hold the key and flick toward one, or tap it and click one.",
+  "help": "tool-wheel",
+  "keywords": [
+   "ring",
+   "radial",
+   "pie menu",
+   "quick menu",
+   "flick",
+   "switch tool",
+   "pen button",
+   "barrel",
+   "backtick"
+  ],
+  "hasEnabled": false,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "pen.eraserEnd",
   "label": "Pen eraser end erases",
   "category": "Tools",

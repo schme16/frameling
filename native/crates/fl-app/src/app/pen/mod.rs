@@ -95,6 +95,8 @@ impl Gate {
 pub struct PenInput {
     /// Set each frame by whoever draws: presses outside it are left to the rest of the window (the strokes that began inside carry on).
     pub gate: Option<Gate>,
+    /// The tool wheel is up (or only just away): presses are not the page's, and the ones that began are dropped to their end.
+    pub suppress: bool,
     press_refused: bool,
     queue: Queue,
     status: SharedStatus,
@@ -135,6 +137,7 @@ impl PenInput {
         win.set_ppp(ctx.pixels_per_point());
         PenInput {
             gate: None,
+            suppress: false,
             press_refused: false,
             queue,
             status,
@@ -352,7 +355,11 @@ impl PenInput {
             let Some(pos) = e.raw.pos else { continue };
             // A press the gate refuses, and the moves and the lift that go with it, never reach the strokes.
             if e.kind == fl_pen::stream::Kind::Down {
-                self.press_refused = self.gate.as_ref().is_some_and(|g| !g.accepts(egui::pos2(pos[0], pos[1])));
+                self.press_refused = self.suppress || self.gate.as_ref().is_some_and(|g| !g.accepts(egui::pos2(pos[0], pos[1])));
+            }
+            // With the wheel up, hovering moves and the like are not the page's either.
+            if self.suppress && !self.press_refused {
+                continue;
             }
             if self.press_refused {
                 if matches!(e.kind, fl_pen::stream::Kind::Up | fl_pen::stream::Kind::Cancel | fl_pen::stream::Kind::Lost) {

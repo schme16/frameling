@@ -165,6 +165,8 @@ pub struct App {
     /// The card of the open note, and the markers that open it.
     note_card: crate::app::notes::card::Card,
     mark_pins: std::rc::Rc<std::cell::RefCell<Vec<(serde_json::Value, String)>>>,
+    /// The tool wheel: a ring of twelve places opened by a held key or a pen button (`app/wheel`).
+    wheel: crate::app::wheel::Wheel,
     stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard,
     /// Sound: import, the rows in the timeline, hearing it as it plays (`sound/`).
     sound: Rc<crate::app::sound::Sound>,
@@ -427,6 +429,12 @@ impl App {
             let m = meet.clone();
             shell.commands.register("help.meetQuill", Handler::new(move || m.set(true)));
         }
+        // The Tool wheel command opens the ring where the pointer is, left open to click a place (holding the key does the rest).
+        let wheel = crate::app::wheel::Wheel::new(crate::app::wheel::places::load());
+        {
+            let ask = wheel.ask.clone();
+            shell.commands.register("view.toolWheel", Handler::new(move || ask.set(true)));
+        }
         dock.plug(Box::new(crate::app::quests::panel::QuestsPanel::new(quests.st.clone())));
         crate::app::tool_options::mirror_ui::register(&mut shell.commands, &tool_state, &shell.asks);
         crate::app::draw::media::commands::register(&mut shell.commands, &store, &tool_state);
@@ -486,7 +494,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { sel_menu: None, onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default() };
+        let mut app = App { sel_menu: None, onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default(), wheel };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1473,6 +1481,7 @@ impl eframe::App for App {
         if let Some(changed) = self.shell.pen_link.changed.take() {
             self.tool_state.borrow_mut().set_pen_settings(changed);
         }
+        self.wheel_prefs();
         let _w = crate::app::prof::span("windows");
         let acts = self.files.show(&ctx, &mut self.shell);
         self.do_acts(acts);
@@ -1654,6 +1663,7 @@ impl App {
         // A tool the pen path has no settings for is read as the brush, so `--pen-debug` shows what a brush stroke would be told.
         let tool = if drawing || fl_pen::settings::PEN_TOOLS.contains(&tool.as_str()) { tool } else { "brush".to_string() };
         self.pen.gate = Some(crate::app::pen::Gate { rect, ctx: ctx.clone() });
+        self.wheel_frame(ctx, rect);
         let canvas = &self.canvas;
         let hand = canvas.space_held() || !drawing;
         let pen_effect = crate::app::stream::pen::active();
@@ -1683,6 +1693,110 @@ impl App {
         self.repeat_tool.apply(&outs, &self.store, &self.draw.cmds, &self.draw.snap, &crate::app::draw::kinds::kinds(), self.canvas.zoom());
         // A plugin's own tool takes the same samples.
         self.plugins.apply_outs(&outs, self.canvas.zoom(), &self.draw.snap);
+    }
+
+    /// The tool wheel, once a frame, after the pen's samples are in and before the strokes are made: it reads the key and the pen's button,
+    /// runs the ring, draws it, and does what a pick means. While it is up (and a moment after) the pen's presses are not the page's.
+    fn wheel_frame(&mut self, ctx: &egui::Context, rect: egui::Rect) {
+        use crate::app::wheel::{paint, places};
+        let now = ctx.input(|i| i.time);
+        let kind = places::Kind::of_layer(crate::app::draw::on_pixel_layer(&self.store.borrow()));
+        let (key, escape, egui_pointer) = ctx.input(|i| (i.key_down(egui::Key::Backtick) && !i.modifiers.ctrl && !i.modifiers.alt && !i.modifiers.mac_cmd, i.key_pressed(egui::Key::Escape), i.pointer.latest_pos()));
+        let key = key && !ctx.egui_wants_keyboard_input();
+        // The pen's button that is set to open it, as the bit its samples carry.
+        let pen = &self.pen.settings.pen;
+        let (first, second) = if pen.swap_buttons { (crate::app::pen::sample::bits::BARREL2, crate::app::pen::sample::bits::BARREL1) } else { (crate::app::pen::sample::bits::BARREL1, crate::app::pen::sample::bits::BARREL2) };
+        let barrel_bit = if pen.barrel1 == fl_pen::buttons::BarrelAction::ToolWheel { first } else if pen.barrel2 == fl_pen::buttons::BarrelAction::ToolWheel { second } else { 0 };
+        let gate = self.pen.gate.as_ref().map(|g| (g.rect, g.ctx.clone()));
+        let open_ok = move |p: egui::Pos2| gate.as_ref().is_none_or(|(r, c)| r.contains(p) && c.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background));
+        let frame = crate::app::wheel::Frame { samples: &self.pen.frame().raw, egui_pointer, key, escape, barrel_bit, view: rect, open_ok: &open_ok, kind, now };
+        let picked = self.wheel.update(&frame);
+        self.pen.suppress = self.wheel.busy();
+        if let Some(id) = picked {
+            self.wheel_pick(&id);
+        }
+        if self.wheel.ring.active() {
+            let tool = self.store.borrow().ui().tool.clone();
+            let chips: Vec<Option<paint::Chip>> = (0..crate::app::wheel::ring::SLOTS).map(|s| self.wheel.prefs.id(kind, s).and_then(|id| self.wheel_chip(id, &tool, kind))).collect();
+            let name = self.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_default();
+            let pointer = self.wheel.pointer(egui_pointer);
+            paint::paint(ctx, &self.wheel.ring, pointer, &chips, &name, self.shell.palette(), self.shell.look(), now);
+            ctx.request_repaint();
+        }
+    }
+
+    /// What a place says on the ring: its name, what it does, and whether it is what is in hand. `None` for something that is no longer there.
+    fn wheel_chip(&self, id: &str, tool: &str, kind: crate::app::wheel::places::Kind) -> Option<crate::app::wheel::paint::Chip> {
+        use crate::app::wheel::places;
+        let chip = |label: &str, tip: &str, on: bool| Some(crate::app::wheel::paint::Chip { label: places::chip_label(label).into(), tip: tip.into(), on });
+        if let Some(p) = places::extras(kind).into_iter().find(|p| p.id == id) {
+            return chip(&p.label, &p.tip, false);
+        }
+        if let Some(t) = id.strip_prefix("tools.") {
+            let t = self.shell.registry.get_tool(t)?;
+            return chip(&t.label, &format!("Take the {} tool", t.label.to_lowercase()), t.id == tool);
+        }
+        let c = self.shell.registry.get_command(id)?;
+        chip(c.label.trim_end_matches("..."), c.description.as_deref().unwrap_or(""), false)
+    }
+
+    /// What a pick on the wheel does: a tool or a command runs as if chosen from the menu (and says why if it can't), and the two size
+    /// places step the size of the tool in hand.
+    fn wheel_pick(&mut self, id: &str) {
+        use crate::app::wheel::places;
+        match id {
+            places::BIGGER | places::SMALLER => {
+                let dir = if id == places::BIGGER { 1 } else { -1 };
+                if crate::app::draw::on_pixel_layer(&self.store.borrow()) {
+                    self.shell.request(if dir > 0 { "pixel.sizeUp" } else { "pixel.sizeDown" });
+                    return;
+                }
+                let tool = self.store.borrow().ui().tool.clone();
+                let Some(which) = places::vector_size_of(&tool) else {
+                    self.shell.say("This tool has no size to change.".into());
+                    return;
+                };
+                let mut st = self.tool_state.borrow_mut();
+                let now = match which {
+                    "pencil" => st.settings.pencil_size,
+                    "eraser" => st.settings.eraser_size,
+                    "shape" => st.settings.shape_stroke,
+                    _ => st.brush.get("size").and_then(serde_json::Value::as_f64).unwrap_or(6.0),
+                };
+                let Some(n) = places::step_size(now, dir) else {
+                    drop(st);
+                    self.shell.say(if dir > 0 { "As big as it goes." } else { "As small as it goes." }.into());
+                    return;
+                };
+                match which {
+                    "pencil" => st.set_settings(|t| t.pencil_size = n),
+                    "eraser" => st.set_settings(|t| t.eraser_size = n),
+                    "shape" => st.set_settings(|t| t.shape_stroke = n),
+                    _ => st.set_brush_fields(&[("size", serde_json::json!(n))]),
+                }
+                drop(st);
+                self.shell.say(format!("Size {}", if n.fract() == 0.0 { format!("{n:.0}") } else { format!("{n:.1}") }));
+            }
+            other => self.shell.request(other),
+        }
+    }
+
+    /// Preferences > Pen and tablet: what each place can be goes in while it is open, and a change comes out and is kept.
+    fn wheel_prefs(&mut self) {
+        use crate::app::wheel::places;
+        if self.shell.prefs_win.open {
+            let tools = self.shell.registry.all_tools();
+            let w = &mut self.shell.pen_link.wheel;
+            w.prefs = self.wheel.prefs.clone();
+            if w.vector.is_empty() {
+                w.vector = places::candidates(&tools, places::Kind::Vector);
+                w.pixel = places::candidates(&tools, places::Kind::Pixel);
+            }
+        }
+        if let Some(p) = self.shell.pen_link.wheel.changed.take() {
+            self.wheel.prefs = p;
+            places::save(&self.wheel.prefs);
+        }
     }
 
     /// Quill's first-run hello: what it needs to know, drawing it, and what is done when it ends.
