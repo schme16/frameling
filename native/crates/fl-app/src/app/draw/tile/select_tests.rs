@@ -463,3 +463,45 @@ fn the_sheet_and_the_preferences_row_agree_and_remembering_starts_unticked() {
     assert_eq!((reg.remember_off, asked.remember_off), (Some(true), Some(true)));
     assert_eq!(kinds(&asked)[..2], [("replace".to_string(), "Replace them".to_string(), false), ("keep".to_string(), "Keep what's there".to_string(), false)]);
 }
+
+#[test]
+fn flip_mirrors_the_picked_block_and_each_tile_as_one_step() {
+    use fl_doc::tiles::cells::{make_cell, FLIP_X, FLIP_Y};
+    let mut r = Run::new(&level(None));
+    // Tiles 1 and 2 on the top row, picked as a box of two cells across.
+    r.drag((0, 0), (1, 0), false, false, false);
+    r.cmd(ToolCmd::Flip { horizontal: true });
+    assert_eq!(r.cells(A)[..4], [make_cell(2, FLIP_X), make_cell(1, FLIP_X), 0, 0]);
+    assert_eq!(r.undo_label().as_deref(), Some("Flip tiles across"));
+    assert_eq!(r.picked(), vec![(0, 0), (1, 0)], "the pick follows the block");
+    r.store.undo();
+    assert_eq!(r.cells(A), vec![1, 2, 0, 0, 3, 0, 0, 0]);
+    // Up and down: the block of two rows swaps its rows.
+    r.cmd(ToolCmd::SelectNone);
+    r.drag((0, 0), (0, 1), false, false, false);
+    r.cmd(ToolCmd::Flip { horizontal: false });
+    assert_eq!(r.cells(A)[0], make_cell(3, FLIP_Y));
+    assert_eq!(r.cells(A)[4], make_cell(1, FLIP_Y));
+    assert_eq!(r.undo_label().as_deref(), Some("Flip tiles up and down"));
+}
+
+#[test]
+fn flip_with_nothing_picked_or_only_empty_cells_changes_nothing_and_says_so() {
+    let mut r = Run::new(&level(None));
+    r.cmd(ToolCmd::Flip { horizontal: true });
+    assert!(r.store.undo_label().is_none());
+    r.drag((2, 0), (3, 1), false, false, false);
+    r.cmd(ToolCmd::Flip { horizontal: true });
+    assert!(r.store.undo_label().is_none());
+    assert!(r.hints.last().is_some_and(|h| h.contains("only empty ones")));
+}
+
+#[test]
+fn duplicate_puts_a_copy_a_step_down_and_across_and_picks_it() {
+    let mut r = Run::new(&level(None));
+    r.drag((0, 0), (0, 0), false, false, false);
+    r.cmd(ToolCmd::Duplicate);
+    // Tile 1 stays, and a copy lands one cell across and down, where tile 1's row below was empty.
+    assert_eq!(r.cells(A), vec![1, 2, 0, 0, 3, 1, 0, 0]);
+    assert_eq!(r.picked(), vec![(1, 1)]);
+}

@@ -4,7 +4,7 @@
 //! Empty cells can be picked too (so a block keeps its shape when it is copied), but an empty cell never covers anything when it
 //! is put down: only tiles land.
 
-use super::cells::{get_cell, in_map};
+use super::cells::{cell_flags, cell_key, get_cell, in_map, make_cell, mirror_flags};
 use std::collections::BTreeSet;
 
 /// A cell on a map: column and row.
@@ -141,6 +141,43 @@ pub fn clear_picked(cells: &mut [u32], columns: i64, rows: i64, p: &Picked) -> u
     n
 }
 
+/// What flipping the picked block did, or why it could not.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Flipped {
+    /// The block mirrored inside its own box, every tile turned to match, with the pick following it.
+    Done { cells: Vec<u32>, picked: Picked },
+    /// The mirrored shape would land on this many tiles that were not picked (a pick that is not a box and not mirror-shaped).
+    Covers(usize),
+    /// Nothing to flip: nothing picked, or the pick holds no tiles.
+    Nothing,
+}
+
+/// Mirrors the picked cells inside the box round them, left to right (`across`) or top to bottom. Each tile's own flags are mirrored too,
+/// so the picture really is the mirror image. A box always works; another shape works when its mirror image lands only on empty cells.
+pub fn flip_picked(cells: &[u32], columns: i64, rows: i64, p: &Picked, across: bool) -> Flipped {
+    let p = p.on_map(columns, rows);
+    let Some((l, t, r, b)) = p.bounds() else { return Flipped::Nothing };
+    if p.0.iter().all(|&(x, y)| get_cell(cells, columns, rows, x, y) == 0) {
+        return Flipped::Nothing;
+    }
+    let mirror = |(x, y): Cell| if across { (l + r - x, y) } else { (x, t + b - y) };
+    let target = Picked(p.0.iter().map(|&c| mirror(c)).collect());
+    let covered = target.0.iter().filter(|c| !p.contains(**c) && get_cell(cells, columns, rows, c.0, c.1) != 0).count();
+    if covered > 0 {
+        return Flipped::Covers(covered);
+    }
+    let mut out = cells.to_vec();
+    clear_picked(&mut out, columns, rows, &p);
+    for &c in &p.0 {
+        let v = get_cell(cells, columns, rows, c.0, c.1);
+        let m = mirror(c);
+        if v != 0 && in_map(columns, rows, m.0, m.1) {
+            out[(m.1 * columns + m.0) as usize] = make_cell(cell_key(v), mirror_flags(cell_flags(v), across));
+        }
+    }
+    Flipped::Done { cells: out, picked: target }
+}
+
 /// What to do where a tile would land on one that is already there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overwrite {
@@ -248,6 +285,8 @@ pub fn paste_shift(same_layer: bool, pastes_so_far: u32) -> (i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tiles::cells::FLIP_Y;
+    use crate::tiles::cells::FLIP_X;
 
     const W: i64 = 6;
     const H: i64 = 4;
@@ -264,6 +303,39 @@ mod tests {
         let mut p = Picked::default();
         p.add_rect(x0, y0, x1, y1, W, H);
         p
+    }
+
+    #[test]
+    fn flipping_a_box_across_swaps_its_columns_and_mirrors_each_tile() {
+        let cells = map(|x, y| if y == 1 && (1..=3).contains(&x) { (x + 1) as u32 } else { 0 });
+        let Flipped::Done { cells: out, picked } = flip_picked(&cells, W, H, &pick(1, 1, 3, 1), true) else { panic!("should flip") };
+        assert_eq!(picked, pick(1, 1, 3, 1));
+        assert_eq!([at(&out, 1, 1), at(&out, 2, 1), at(&out, 3, 1)], [make_cell(4, FLIP_X), make_cell(3, FLIP_X), make_cell(2, FLIP_X)]);
+        assert_eq!(at(&out, 0, 1), 0);
+    }
+
+    #[test]
+    fn flipping_up_and_down_swaps_rows_and_twice_gives_the_original() {
+        let cells = map(|x, y| if x < 2 && y < 3 { (1 + x + 2 * y) as u32 } else { 0 });
+        let Flipped::Done { cells: once, picked } = flip_picked(&cells, W, H, &pick(0, 0, 1, 2), false) else { panic!("should flip") };
+        assert_eq!(at(&once, 0, 0), make_cell(5, FLIP_Y));
+        let Flipped::Done { cells: twice, .. } = flip_picked(&once, W, H, &picked, false) else { panic!("should flip back") };
+        assert_eq!(twice, cells);
+    }
+
+    #[test]
+    fn a_pick_that_is_not_mirror_shaped_is_left_alone_when_the_mirror_would_land_on_tiles() {
+        // An L: (0,0), (1,0), (0,1) picked; a tile sits at (1,1), outside the pick, where the mirror lands.
+        let cells = map(|x, y| if (x, y) == (1, 1) { 9 } else if x < 2 && y < 2 { 1 } else { 0 });
+        let mut p = Picked::default();
+        p.0.extend([(0, 0), (1, 0), (0, 1)]);
+        assert_eq!(flip_picked(&cells, W, H, &p, true), Flipped::Covers(1));
+    }
+
+    #[test]
+    fn a_pick_of_only_empty_cells_has_nothing_to_flip() {
+        assert_eq!(flip_picked(&map(|_, _| 0), W, H, &pick(0, 0, 2, 2), true), Flipped::Nothing);
+        assert_eq!(flip_picked(&map(|_, _| 1), W, H, &Picked::default(), true), Flipped::Nothing);
     }
 
     #[test]

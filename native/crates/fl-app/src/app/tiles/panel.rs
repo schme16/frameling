@@ -434,6 +434,13 @@ impl TilesetPanel {
     fn tile_menu(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, acts: &mut Vec<Act>) {
         let Some((key, name, anchor, mut st)) = self.menu.take() else { return };
         let cmd = |id: &str, label: &str| Node::Command { id: id.into(), label: label.into(), caps: vec![], enabled: true, checked: false, why: None };
+        // Where it stands in the set, for Move earlier and Move later (the same move a drag makes).
+        let (at, count) = {
+            let st = cx.store.borrow();
+            let tiles = list(&st.doc()["tileset"], "tiles");
+            (tiles.iter().position(|t| f(t, "key") as u32 == key), tiles.len())
+        };
+        let step = |id: &str, label: &str, on: bool, why: &str| Node::Command { id: id.into(), label: label.into(), caps: vec![], enabled: on, checked: false, why: (!on).then(|| why.to_string()) };
         let rows = vec![
             Node::Heading(name.clone()),
             cmd("edit", "Draw this tile"),
@@ -446,6 +453,9 @@ impl TilesetPanel {
             Node::Command { id: "flipX".into(), label: "Flip across".into(), caps: vec![], enabled: true, checked: false, why: Some("Flips the tile itself, so every place it's used flips too".into()) },
             Node::Command { id: "flipY".into(), label: "Flip up and down".into(), caps: vec![], enabled: true, checked: false, why: Some("Flips the tile itself, so every place it's used flips too".into()) },
             Node::Separator,
+            step("earlier", "Move earlier in the set", at.is_some_and(|i| i > 0), "It is already first in the set."),
+            step("later", "Move later in the set", at.is_some_and(|i| i + 1 < count), "It is already last in the set."),
+            Node::Separator,
             cmd("delete", "Delete"),
         ];
         let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, cx.look, cx.shell.icons_mut(), &[anchor]);
@@ -457,6 +467,8 @@ impl TilesetPanel {
             Some("dupY") => acts.push(Act::DuplicateFlipped(key, false)),
             Some("flipX") => acts.push(Act::Flip(key, true)),
             Some("flipY") => acts.push(Act::Flip(key, false)),
+            Some("earlier") => acts.extend(at.map(|i| Act::Move(key, i as i64 - 1))),
+            Some("later") => acts.extend(at.map(|i| Act::Move(key, i as i64 + 1))),
             Some("delete") => acts.push(Act::Run("tiles.delete")),
             _ => {
                 if st.open.is_some() {

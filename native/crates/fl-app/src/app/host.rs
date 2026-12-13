@@ -1672,14 +1672,24 @@ impl App {
             crate::app::canvas::wheel::alt_use(&tool, crate::app::draw::on_pixel_layer(&store).then_some("pixel"))
         };
         // With a selection tool in hand and something picked, the right button opens the selection's menu instead of painting with colour B.
-        let picked = !self.store.borrow().ui().selection.is_empty() || self.draw.px.has_selection();
+        let picked = self.draw.anything_picked(&self.store.borrow());
         let select_tool = self.registry.get_tool(&tool).is_some_and(|t| t.group.as_deref() == Some("select"));
         let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells && !(picked && select_tool), hand, alt_press, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_art(p, rect));
-        // A right-click the tools had no use for, with something picked: the selection's menu, where it was clicked.
-        if picked && self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button"))) && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
+        // A right-click the tools had no use for, with something picked: the menu for what is picked, where it was clicked. A selection tool
+        // takes it anywhere; with another tool in hand it has to land on the picked things. In the pixel workspace a right-click paints with
+        // colour B for every tool that is not a selection tool, and keeps doing so.
+        if self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button"))) && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
             if let Some(at) = ctx.input(|i| i.pointer.interact_pos()) {
-                self.sel_menu = Some(crate::app::draw::sel_menu::SelMenu::open(at));
+                let art = self.canvas.window_to_art(at, rect);
+                let kind = {
+                    let store = self.store.borrow();
+                    let bone = crate::app::rig::handles_tool(&tool) && crate::app::rig::actions::picked_bone(&store, &self.rig_acts.tools.borrow()).is_some();
+                    if bone { Some(crate::app::draw::sel_menu::Kind::Bone) } else { self.draw.menu_kind_at(&store, select_tool, (art.0, art.1)) }
+                };
+                if let Some(kind) = kind {
+                    self.sel_menu = Some(crate::app::draw::sel_menu::SelMenu::open(at, kind));
+                }
             }
         }
         self.draw_frame(ctx, frame);

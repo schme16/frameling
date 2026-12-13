@@ -65,7 +65,7 @@ fn enabled(cmd: &ToolCmd, store: &Store, flags: u8) -> bool {
         return match cmd {
             ToolCmd::SelectAll => true,
             ToolCmd::Paste => flags & HAS_TILES != 0,
-            ToolCmd::SelectNone | ToolCmd::Copy | ToolCmd::Cut | ToolCmd::Delete | ToolCmd::Nudge { .. } => flags & HAS_TILE_SELECTION != 0,
+            ToolCmd::SelectNone | ToolCmd::Copy | ToolCmd::Cut | ToolCmd::Delete | ToolCmd::Duplicate | ToolCmd::Flip { .. } | ToolCmd::Nudge { .. } => flags & HAS_TILE_SELECTION != 0,
             _ => false,
         };
     }

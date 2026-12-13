@@ -482,6 +482,13 @@ impl Draw {
                 }
             }
             ToolCmd::Delete if any => self.tsel_clear(cx, "Clear tiles"),
+            ToolCmd::Flip { horizontal } if any => self.tsel_flip(*horizontal, cx),
+            ToolCmd::Duplicate if any => {
+                // A copy put down a step across and down, picked, so it can be dragged where it goes.
+                if self.tsel_copy(cx) {
+                    self.tsel_paste(cx);
+                }
+            }
             ToolCmd::Nudge { dx, dy } if any => self.tsel_nudge(dx.round() as i64, dy.round() as i64, cx),
             ToolCmd::Tiles(TileCmd::ToLayer { moving }) if any => self.tsel_to_layer(*moving, cx),
             _ => return false,
@@ -522,6 +529,21 @@ impl Draw {
         }
         self.tile_commit(cx, label, cols, rows, cells);
         self.live_changed = true;
+    }
+
+    /// Mirrors the picked block in its own box, each tile turned to match (the right-click menu's Flip).
+    fn tsel_flip(&mut self, across: bool, cx: &mut Cx) {
+        let Some((_, cols, rows, cells)) = self.tsel_map(cx) else { return };
+        match flip_picked(&cells, cols, rows, &self.tile.sel.picked, across) {
+            Flipped::Done { cells, picked } => {
+                self.tile_commit(cx, if across { "Flip tiles across" } else { "Flip tiles up and down" }, cols, rows, cells);
+                self.tile.sel.picked = picked;
+                self.tile.marks_changed = true;
+                self.live_changed = true;
+            }
+            Flipped::Covers(n) => self.hints.push(format!("Flipping that shape would cover {} you didn't pick, so nothing was changed. Pick a box, or a shape that is the same flipped.", plural(n, "tile", "tiles"))),
+            Flipped::Nothing => self.hints.push("There are no tiles in the cells you picked, only empty ones.".into()),
+        }
     }
 
     fn tsel_nudge(&mut self, dx: i64, dy: i64, cx: &mut Cx) {
