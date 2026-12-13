@@ -8,6 +8,9 @@
 //! options, mirror drawing, Hold to tidy and the clean pencil line. They are shown greyed with a note, so nothing seems to be missing.
 
 mod bar;
+mod bar_fit;
+mod bar_more;
+mod bar_plan;
 mod pixel;
 pub mod line_cmds;
 pub mod misc_cmds;

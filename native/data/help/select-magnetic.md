@@ -10,6 +10,6 @@ On a **pixel layer** the edge is exact: it follows the line where one colour mee
 
 On a **vector layer** it clings to the outlines of your shapes, so one trace picks up the shapes you went round.
 
-**How strongly it clings** is in the tool options. Light only catches an edge right under the pointer. Strong reaches for one from further off, so a rough trace still lands on the outline. If it grabs the wrong line in a busy drawing, turn it down, or zoom in and click your own points.
+**How strongly it clings** is in the tool bar (**Cling**). Light only catches an edge right under the pointer. Strong reaches for one from further off, so a rough trace still lands on the outline. If it grabs the wrong line in a busy drawing, turn it down, or zoom in and click your own points.
 
 Shift adds to the selection and Alt takes away, the same as the other ways to pick. See [Selecting pixels](help:pixel-select).

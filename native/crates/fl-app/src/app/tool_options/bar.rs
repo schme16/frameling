@@ -1,7 +1,9 @@
-//! The tool bar along the top of the canvas: the few settings people change most for the tool in hand, in one row, right where they draw.
-//! It is the Tool options panel's own settings (the same fields, the same setters, the same controls drawn on one line), not a second
-//! copy of them. A change in one shows in the other. Everything else stays in the panel. A tool with nothing worth putting here shows
-//! its name and a line about how to use it.
+//! The tool bar along the top of the canvas: the tool's options in one row, right where you draw, in the order you reach for them.
+//! They are the Tool options panel's own settings (the same fields, the same setters, the same controls drawn on one line), not a second
+//! copy of them. A change in one shows in the other. When the window is too narrow, the options that do not fit wait in a More dropdown
+//! at the bar's end (`bar_fit.rs` decides which), which opens the tool's whole list. The bar never clips and never wraps to a second row.
+//! `bar_plan.rs` says which options each tool has up top; this file draws the bar and the vector drawing tools' items, and `bar_more.rs`
+//! the rest.
 
 use super::{apply_brush, fmt, preview, BrushEdit, PenPatch, ToolOptionsPanel};
 use crate::app::controls::inline::{self, ROW_H};
@@ -13,18 +15,18 @@ use crate::app::draw::select::SCOPE_CHOICE;
 use crate::app::draw::text::defaults;
 use crate::app::draw::text_ops as ops;
 use crate::app::shell::theme::font;
-use crate::app::shell::widgets::{layout, layout_fit};
+use crate::app::shell::widgets::layout;
 use egui::{pos2, vec2, Color32, Rect, Sense, Stroke, Ui};
 use fl_doc::jv::{f_or, s as jstr};
 use fl_doc::tool_options as t;
 
 /// How tall the bar is: a control and a little air above and below.
 pub const BAR_H: f32 = ROW_H + 14.0;
-const GAP: f32 = 20.0;
-const TRACK: f32 = 120.0;
-const NUMBER: f32 = 46.0;
+pub(super) const GAP: f32 = 20.0;
+pub(super) const TRACK: f32 = 120.0;
+pub(super) const NUMBER: f32 = 46.0;
 
-/// What can sit in the bar. The list for a tool is in order of how much it matters, so a narrow window drops the last first.
+/// What can sit in the bar. The list for a tool is in order of how much it matters, so a narrow window moves the last ones into More first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     BrushPicker,
@@ -56,43 +58,96 @@ pub enum Item {
     FillAlike,
     FillTouching,
     FillSmooth,
+    /// Drawing tools on a drawing layer: how much the line is smoothed, and holding the pen still to tidy it.
+    Smoothing,
+    HoldTidy,
+    /// Mirror drawing: off, left and right, top and bottom, both. Where the lines stand is in More.
+    Mirror,
+    /// The pixel tools' own settings (`bar_more.rs`).
+    PxSize,
+    PxPerfect,
+    PxEraserSize,
+    PxSpraySize,
+    PxDitherSize,
+    PxShadeWay,
+    PxBrushSize,
+    PxSpacing,
+    PxEdges,
+    PxHardness,
+    PxFlow,
+    PxOpacity,
+    PxFilled,
+    PxThick,
+    PxOutline,
+    PxSelectOp,
+    PxMatch,
+    PxTouching,
+    /// The soft paint tools, chalk and charcoal, the clone stamp, blur and sharpen.
+    SoftSize,
+    SoftHardness,
+    SoftFlow,
+    SoftBuilds,
+    DryMedium,
+    DrySize,
+    DryPress,
+    DryEdge,
+    CloneSample,
+    CloneAlign,
+    CloneSize,
+    CloneHardness,
+    CloneFlow,
+    CloneSource,
+    RetouchSize,
+    RetouchHardness,
+    RetouchAmount,
+    SliceShow,
+    /// Record a move, notes, marks, the shape builder and the point tools.
+    RecordDetail,
+    RecordKeep,
+    RecordFace,
+    NotesPin,
+    MarksShape,
+    MarksThickness,
+    MarksPin,
+    MarksShow,
+    BuilderMode,
+    BuilderLook,
+    PointsSmooth,
+    PointsDelete,
+    WidthDelete,
+    WidthEven,
+    /// The rig tools.
+    BoneTool,
+    RigGrab,
+    RigRemoveHow,
+    RigStretch,
+    RigBrushMode,
+    RigBrushSize,
+    RigBrushStrength,
+    /// The tile tools.
+    TileAuto,
+    /// A button that runs a command.
+    Cmd(Button),
 }
 
-/// What the bar holds for a tool on this kind of layer. Empty: the bar says what the tool is for instead.
+pub use super::bar_more::Button;
+
+/// What the bar holds for a tool on this kind of layer, in order of use. A narrow window moves the tail into More.
 pub fn plan(tool: &str, pixel: bool) -> &'static [Item] {
-    use Item::*;
-    if pixel {
-        return match tool {
-            "charcoal" => &[GrainGrows],
-            "fill" => &[FillAlike, FillTouching, FillSmooth],
-            _ => &[],
-        };
-    }
-    match tool {
-        "brush" => &[BrushPicker, BrushSize, GrainGrows, Stabilizer("brush")],
-        "pencil" => &[PencilLine, PencilSize, Stabilizer("pencil")],
-        "eraser" => &[EraserWay, EraserSize, Stabilizer("eraser")],
-        "rect" => &[ShapeStroke, Corners, Merge],
-        "ellipse" => &[ShapeStroke, Merge],
-        "line" => &[ShapeStroke, Merge],
-        "pen" => &[ShapeStroke, Merge],
-        "polygon" => &[Sides, ShapeStroke, Merge],
-        "star" => &[Points, Dip, ShapeStroke, Merge],
-        "select" | "select-lasso" | "select-polygon" => &[Picks],
-        "select-magnetic" => &[Picks, Cling],
-        "fill" => &[FillGap, FillTop, FillAll],
-        "eyedropper" => &[PickLayer],
-        "text" => &[TextFont, TextSize, TextWeight, TextAlign],
-        _ => &[],
-    }
+    super::bar_plan::plan(tool, pixel)
 }
 
-/// The line the bar shows when a tool has nothing in it (or nothing to show right now).
+/// Whether the tool has options the bar does not list (so More shows even in a wide window). False when the bar is all there is.
+pub fn has_extra(tool: &str, pixel: bool, has_options: bool) -> bool {
+    has_options && !matches!(tool, "eyedropper" | "notes" | "zoom" | "hand" | "camera" | "fill") && !(pixel && matches!(tool, "polygon" | "star" | "pen"))
+}
+
+/// The line the bar shows after the options when there is room: how the tool is used. Empty when there is nothing to say.
 pub fn hint(tool: &str, pixel: bool) -> &'static str {
-    if pixel && matches!(tool, "brush" | "pencil" | "eraser" | "fill" | "text" | "rect" | "ellipse" | "line" | "polygon" | "star" | "pen" | "select" | "select-lasso" | "select-polygon" | "select-magnetic") {
-        return "This is a pixel layer. Its options are in the Tool options panel.";
-    }
+    let needs_pixels = "This tool paints on a pixel layer. Pick one in the timeline.";
     match tool {
+        "soft-brush" | "airbrush" | "highlighter" | "soft-eraser" | "smudge" | "charcoal" | "clone-stamp" | "blur-brush" | "sharpen-brush" | "slice" | "shade" | "dither" | "spray" | "pixel-brush" if !pixel => needs_pixels,
+        "polygon" | "star" | "pen" if pixel => "Drawn in pixels with Colour A. Hold Shift to keep it even.",
         "select" | "select-lasso" | "select-polygon" => "Click a shape, or drag round several. Hold Shift to add more.",
         "select-magnetic" => "Trace roughly round a shape and the line clings to its edge.",
         "zoom" => "Click to zoom in, Alt and click to zoom out, drag a box to zoom to it.",
@@ -102,43 +157,64 @@ pub fn hint(tool: &str, pixel: bool) -> &'static str {
         "notes" => "Click the picture to leave a note, then type.",
         "motion-path" => "Draw the line the in-betweens travel along.",
         "transform" => "Drag the handles to resize or turn what is picked.",
-        _ => "More about this tool is in the Tool options panel.",
+        "text" if pixel => "Click the picture and type. The rest is under More.",
+        "points" => "Click a shape to see its points. Drag a point or a handle to bend it.",
+        "shape-builder" => "Drag across the bits you want as one shape.",
+        "artboard" => "Drag on the page to draw an artboard.",
+        _ => "",
     }
 }
 
-/// Roughly how much room an item wants, so a narrow bar leaves out what would be cut in half.
-fn need(item: Item) -> f32 {
+/// Roughly how much room an item wants, so the bar moves what would be cut in half into More.
+pub(super) fn need(item: Item) -> f32 {
+    use Item::*;
     match item {
-        Item::BrushPicker => 270.0,
-        Item::FillGap => 330.0,
-        Item::TextAlign | Item::PencilLine | Item::EraserWay | Item::Picks => 230.0,
-        Item::FillTop | Item::FillAll | Item::PickLayer | Item::Merge => 190.0,
-        Item::TextFont => 190.0,
-        Item::TextWeight => 170.0,
-        Item::GrainGrows => 150.0,
-        Item::FillAlike => 250.0,
-        Item::FillTouching | Item::FillSmooth => 150.0,
-        _ => 235.0,
+        BrushPicker => 270.0,
+        FillGap => 330.0,
+        TextAlign | PencilLine | EraserWay | Picks => 230.0,
+        FillTop | FillAll | PickLayer | Merge => 190.0,
+        TextFont => 190.0,
+        TextWeight => 170.0,
+        GrainGrows => 150.0,
+        FillAlike => 250.0,
+        FillTouching | FillSmooth => 150.0,
+        HoldTidy | PxPerfect | PxThick | PxFilled | SoftBuilds | MarksShow | RecordFace | TileAuto => 160.0,
+        PxSelectOp | PxShadeWay => 215.0,
+        Mirror | PxEdges | CloneSample | CloneAlign | RecordKeep | NotesPin | BuilderMode | BuilderLook | MarksPin | RigRemoveHow | RigGrab | RigBrushMode | BoneTool => 270.0,
+        DryMedium => 230.0,
+        MarksShape => 330.0,
+        SliceShow => 230.0,
+        CloneSource | PointsSmooth | PointsDelete | WidthDelete | WidthEven => 130.0,
+        PxTouching => 190.0,
+        Item::Cmd(c) => 26.0 + 7.4 * c.label.len() as f32,
+        _ => 225.0,
     }
 }
 
 impl ToolOptionsPanel {
     /// Draws the bar's contents into `ui` (the strip the dock gives it). True when it drew; the text panel's copy has no bar.
+    ///
+    /// The tool's name, then its options in order of use, then the line about how it is used if there is room. What does not fit moves
+    /// into the More button at the bar's end, which opens the tool's whole list of options below it (`bar_fit.rs` decides what fits).
     pub fn draw_bar(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>) -> bool {
         if self.in_text_panel {
             return false;
         }
-        let (tool, w, h, pixel, color, brush) = {
+        let (tool, w, h, pixel, color, brush, grid) = {
             let st = cx.store.borrow();
             let u = st.ui();
             let doc = st.doc();
             let layer = fl_doc::doc::find_layer(doc, u.active_layer_id.as_deref()).or_else(|| doc.get("layers").and_then(|l| l.as_array()).and_then(|l| l.last()));
             let pixel = layer.and_then(|l| l.get("kind")).and_then(|k| k.as_str()) == Some("pixel");
-            (u.tool.clone(), doc.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0), doc.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0), pixel, u.color.clone(), u.brush.clone())
+            let ps = layer.and_then(|l| l.get("pixelSize")).and_then(|v| v.as_f64()).unwrap_or(1.0);
+            let (w, h) = (doc.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0), doc.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0));
+            (u.tool.clone(), w, h, pixel, u.color.clone(), u.brush.clone(), ((w / ps).ceil(), (h / ps).ceil()))
         };
         let pal = cx.pal.clone();
         let sk = Skin::new(&pal, cx.look);
-        let label = cx.shell.registry.get_tool(&tool).map(|t| t.label.clone()).unwrap_or_else(|| tool.clone());
+        let tool_info = cx.shell.registry.get_tool(&tool);
+        let label = tool_info.as_ref().map(|t| t.label.clone()).unwrap_or_else(|| tool.clone());
+        let has_options = tool_info.as_ref().is_some_and(|t| t.has_options);
         // The name, then a line down, then the controls.
         let g = layout(ui.painter(), &label, font(sk.look, 800, 14.0), sk.pal.text);
         let name_w = g.size().x.max(60.0);
@@ -148,22 +224,37 @@ impl ToolOptionsPanel {
         let (line, _) = ui.allocate_exact_size(vec2(1.0, 20.0), Sense::hover());
         ui.painter().line_segment([line.center_top(), line.center_bottom()], Stroke::new(1.0, sk.pal.line_soft));
         ui.add_space(GAP * 0.6);
+        // What fits. More sits at the right end of the strip, so the options get what is left of the row without it.
+        let strip = ui.max_rect();
+        let items = plan(&tool, pixel);
+        let widths: Vec<f32> = items.iter().map(|i| need(*i)).collect();
+        let more_w = inline::more_width(ui, sk);
+        let fit = super::bar_fit::fit(&widths, GAP, ui.available_width(), more_w + 6.0, has_extra(&tool, pixel, has_options));
         let mut drawn = 0;
         let mut edit: Option<BrushEdit> = None;
-        for &item in plan(&tool, pixel) {
-            if ui.available_width() < need(item) {
-                break;
-            }
-            if self.bar_item(ui, cx, sk, item, &tool, w, h, &brush, &color, &mut edit) {
+        for &item in &items[..fit.shown] {
+            if self.bar_item(ui, cx, sk, item, &tool, w, h, grid, &brush, &color, &mut edit) {
                 drawn += 1;
                 ui.add_space(GAP);
             }
         }
-        if drawn == 0 {
-            let room = ui.available_width().max(40.0);
-            let g = layout_fit(ui.painter(), hint(&tool, pixel), font(sk.look, 400, sk.look.metrics().fs), sk.pal.muted, room, false);
-            let (r, _) = ui.allocate_exact_size(vec2(g.size().x, ROW_H), Sense::hover());
+        // The hint, when nothing is waiting and there is room for a few words.
+        let reserved = if fit.more { more_w + 14.0 } else { 0.0 };
+        let room = ui.available_width() - reserved;
+        let words = hint(&tool, pixel);
+        if !words.is_empty() && !(fit.more && fit.shown < items.len()) && (drawn == 0 || room >= 180.0) && room >= 60.0 {
+            let mut job = egui::text::LayoutJob::single_section(words.to_string(), egui::TextFormat::simple(font(sk.look, 400, sk.look.metrics().fs), sk.pal.muted));
+            job.wrap = egui::text::TextWrapping { max_width: room, max_rows: 1, break_anywhere: false, overflow_character: Some('\u{2026}') };
+            let g = ui.painter().layout_job(job);
+            let (r, _) = ui.allocate_exact_size(vec2(g.size().x.min(room), ROW_H), Sense::hover());
             ui.painter().galley(pos2(r.left(), r.center().y - g.size().y / 2.0), g, Color32::PLACEHOLDER);
+        }
+        if fit.more {
+            let rect = Rect::from_min_max(pos2(strip.right() - more_w, strip.top()), strip.right_bottom());
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::right_to_left(egui::Align::Center)));
+            let open = egui::Popup::is_id_open(ui.ctx(), egui::Id::new("bar-more-pop"));
+            let resp = inline::more_button(&mut child, sk, open);
+            self.bar_more_popup(&resp, cx, sk);
         }
         if let Some(e) = edit {
             apply_brush(cx.store, e);
@@ -171,9 +262,24 @@ impl ToolOptionsPanel {
         true
     }
 
+    /// The dropdown under More: the tool's whole list of options, the same ones the Tool options panel holds.
+    fn bar_more_popup(&mut self, resp: &egui::Response, cx: &mut PanelCx<'_>, sk: Skin) {
+        let max_h = (resp.ctx.content_rect().height() - 160.0).clamp(200.0, 640.0);
+        let id = egui::Id::new("bar-more-pop");
+        let popup = egui::Popup::from_toggle_button_response(resp).id(id).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).align(egui::RectAlign::BOTTOM_END).width(360.0);
+        popup.show(|ui| {
+            ui.set_width(360.0);
+            egui::ScrollArea::vertical().max_height(max_h).auto_shrink([false, true]).show(ui, |ui| {
+                egui::Frame::NONE.inner_margin(egui::Margin::same(super::PAD as i8)).show(ui, |ui| {
+                    self.body(ui, cx, sk);
+                });
+            });
+        });
+    }
+
     /// One item. False when there was nothing to show for it just now (the layer has no shapes to merge, say).
     #[allow(clippy::too_many_arguments)]
-    fn bar_item(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, item: Item, tool: &str, w: f64, h: f64, brush: &fl_format::types::BrushSettings, color: &str, edit: &mut Option<BrushEdit>) -> bool {
+    fn bar_item(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, item: Item, tool: &str, w: f64, h: f64, grid: (f64, f64), brush: &fl_format::types::BrushSettings, color: &str, edit: &mut Option<BrushEdit>) -> bool {
         let range = t::brush_range(w, h, 1.0);
         let settings = self.state.borrow().settings.clone();
         let slider = |ui: &mut Ui, id: &str, label: &str, value: f64, spec: &SliderSpec, shown: String, tip: &str| inline::slider(ui, s, id, label, value, spec, &shown, TRACK, NUMBER, tip).value;
@@ -360,6 +466,7 @@ impl ToolOptionsPanel {
                 }
             }
             Item::TextFont | Item::TextSize | Item::TextWeight | Item::TextAlign => return self.bar_text(ui, cx, s, item),
+            other => return self.bar_more_item(ui, cx, s, other, tool, w, h, grid, brush),
         }
         true
     }
@@ -441,29 +548,38 @@ mod tests {
     }
 
     #[test]
-    fn a_pixel_layer_and_a_tool_with_nothing_in_the_bar_say_what_they_are_for_instead() {
-        assert!(plan("brush", true).is_empty());
-        assert!(plan("zoom", false).is_empty());
-        assert!(hint("brush", true).contains("pixel layer"));
+    fn a_pixel_layer_has_its_own_options_in_the_bar_and_the_bar_never_points_to_the_panel() {
+        assert!(plan("brush", true).contains(&Item::PxBrushSize));
+        assert!(plan("pencil", true).contains(&Item::PxPerfect));
+        assert!(plan("pixel-select-wand", true).contains(&Item::PxMatch));
+        assert!(plan("zoom", false).contains(&super::super::bar_plan::BUTTONS[0]));
         assert!(hint("zoom", false).contains("zoom"));
-        assert!(!hint("something-new", false).is_empty());
+        for tool in ["brush", "pencil", "eraser", "fill", "text", "rect", "select", "something-new"] {
+            for pixel in [false, true] {
+                assert!(!hint(tool, pixel).to_lowercase().contains("panel"), "{tool}");
+            }
+        }
     }
 
     #[test]
     fn the_words_are_plain_and_have_no_em_dashes() {
-        for tool in ["select", "select-magnetic", "zoom", "hand", "gradient", "camera", "notes", "motion-path", "transform", "other"] {
-            assert!(!hint(tool, false).contains('\u{2014}'), "{tool}");
+        for tool in ["select", "select-magnetic", "zoom", "hand", "gradient", "camera", "notes", "motion-path", "transform", "points", "shape-builder", "text", "other"] {
+            for pixel in [false, true] {
+                assert!(!hint(tool, pixel).contains('\u{2014}'), "{tool}");
+            }
         }
     }
 
     #[test]
     fn the_most_wanted_item_comes_first_so_a_narrow_bar_drops_the_last() {
-        // Merge is last on every shape tool, and a stabilizer last on every brush.
+        // Merge comes just before Mirror on every shape tool; the stabilizer comes before the extras on a brush.
         for tool in ["rect", "ellipse", "line", "pen", "polygon", "star"] {
-            assert_eq!(plan(tool, false).last(), Some(&Item::Merge), "{tool}");
+            let p = plan(tool, false);
+            assert_eq!(p[p.len() - 2], Item::Merge, "{tool}");
+            assert_eq!(p.last(), Some(&Item::Mirror), "{tool}");
         }
         for tool in ["brush", "pencil", "eraser"] {
-            assert!(matches!(plan(tool, false).last(), Some(Item::Stabilizer(_))), "{tool}");
+            assert!(plan(tool, false).iter().any(|i| matches!(i, Item::Stabilizer(_))), "{tool}");
         }
     }
 }

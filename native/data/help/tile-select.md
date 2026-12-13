@@ -22,7 +22,7 @@ Empty cells can be picked too, so a block keeps its shape when copied.
 
 ## To another layer
 
-With cells picked, use **Move tiles to layer...** or **Copy tiles to layer...** (in the Tool options, the **Layers** menu or **Ctrl+K**), then pick the layer. The tiles land in the same cells.
+With cells picked, use **Move tiles to layer...** or **Copy tiles to layer...** (in the tool bar, the **Layers** menu or **Ctrl+K**), then pick the layer. The tiles land in the same cells.
 
 ## When tiles are in the way
 

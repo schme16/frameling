@@ -4,7 +4,7 @@ Draw two circles that cross and you get three bits: the lens where they overlap,
 
 **Take bits away:** hold **Alt** and drag across the bits you want gone. They light up in red with stripes, so you can see what is about to go before you let go. Some desktops keep Alt+drag for moving the window, so **Shift** does the same thing.
 
-**Change what a plain drag does:** in the tool options, **Dragging across** can be **Joins them** or **Takes them away**. Alt and Shift flip it for one drag. It is handy on a pen with no keys.
+**Change what a plain drag does:** in the tool bar, **Dragging across** can be **Joins them** or **Takes them away**. Alt and Shift flip it for one drag. It is handy on a pen with no keys.
 
 **Which shapes it works on:** pick two or more first and it works on just those. Pick nothing and it works on the shapes around the bit you point at.
 

@@ -24,7 +24,7 @@ Paint a tile mirrored or turned without drawing a new one:
 - **Shift+V** flips it up and down.
 - **Shift+R** turns it a quarter clockwise (square tiles only).
 
-The buttons are in the Tool options panel too. Game engines get the same flips, so nothing needs redrawing there.
+The buttons are in the tool bar too. Game engines get the same flips, so nothing needs redrawing there.
 
 ## Where the grid starts
 

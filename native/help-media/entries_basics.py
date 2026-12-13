@@ -46,7 +46,7 @@ ENTRIES = [
     C("pixel-heart", [("wait", 1), ("key", "plus"), ("wait", 1.5)], doc="hero-sprites", run=["view.pixelGrid"], ws="pixel"),
     P("colours", run=["view.panel.colors"], crop="right"),
     P("colour-picker", run=["view.panel.colors"], crop="right"),
-    P("tool-options", run=["tools.brush", "view.panel.tool-options"], crop="right"),
+    P("tool-options", doc="blank-vector", run=["tools.brush"], size=(1700, 900), crop=[162, 44, 1181, 48]),
     P("grids-perspective", run=["view.gridSquare", "view.perspective1"], crop="stage"),
     P("light-table", run=["view.lightTable"], doc="walk-cycle", crop="stage"),
     C("turn-flip-view", [("wait", 0.4), ("key", "alt+period"), ("wait", 0.8), ("key", "alt+period"), ("wait", 0.8), ("key", "ctrl+alt+h"), ("wait", 1.2)], run=[]),
