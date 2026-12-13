@@ -39,6 +39,7 @@ pub mod pixel;
 pub mod pick;
 pub mod restyle;
 pub mod select;
+pub mod sel_menu;
 pub mod shape_tool;
 pub mod shapes;
 pub mod stroke;
@@ -365,6 +366,10 @@ pub struct Draw {
     picking: bool,
     /// Shift, Alt and Ctrl as the last press or move of the gesture had them.
     held_mods: Option<(bool, bool, bool)>,
+    /// A press is in hand (a stroke, a drag, a marquee): Undo and Escape call it off before anything else.
+    pub pressing: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The press was called off: the rest of it (its moves and its lift) is let go by, up to the next press.
+    dropped: bool,
     /// The colour the eyedropper ended on, for the host to put in the recent colours.
     pub picked: Option<String>,
 }
@@ -432,6 +437,8 @@ impl Default for Draw {
             enter_down: false,
             picking: false,
             held_mods: None,
+            pressing: std::rc::Rc::default(),
+            dropped: false,
             picked: None,
         }
     }
@@ -472,6 +479,12 @@ impl Draw {
     }
 
     fn apply_one(&mut self, o: &Out, cx: &mut Cx) {
+        if self.dropped {
+            if !matches!(o, Out::Down { .. }) {
+                return;
+            }
+            self.dropped = false;
+        }
         match o {
             Out::Down { ptr, tool, right_click, .. } => {
                 self.held_mods = Some((ptr.shift, ptr.alt, ptr.modifier));
@@ -560,6 +573,7 @@ impl Draw {
         }
         self.run_cmds(cx);
         self.px.float_open.set(self.px.float_changed());
+        self.pressing.set(self.busy());
         // What a command changed behind an open transform's back puts it back now, not a frame later.
         self.xf_watch(cx);
         self.record_tick(cx);
@@ -799,6 +813,20 @@ impl Draw {
         } else if self.picking {
             self.pick_up(cx);
         }
+    }
+
+    /// Undo or Escape in the middle of a press: what the press was doing is called off, as if it never started, and the rest of it is
+    /// let go by. False when no press is in hand.
+    pub fn cancel_press(&mut self, cx: &mut Cx) -> bool {
+        if !self.busy() {
+            return false;
+        }
+        self.cancel(cx);
+        self.pixel_unswap(cx);
+        self.dropped = true;
+        self.live_changed = true;
+        self.pressing.set(false);
+        true
     }
 
     pub fn cancel(&mut self, cx: &mut Cx) {

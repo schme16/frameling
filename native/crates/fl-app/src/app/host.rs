@@ -40,6 +40,8 @@ struct Shot {
 }
 
 pub struct App {
+    /// The selection's right-click menu on the canvas, while it is open.
+    sel_menu: Option<crate::app::draw::sel_menu::SelMenu>,
     /// Quill's first-run hello.
     onboarding: crate::app::onboarding::ui::Onboarding,
     /// A name for the drawing a quest is about to put on the page, once it has.
@@ -264,6 +266,8 @@ impl App {
         // Undo, Redo and Go back or forward 10 steps, with the step named in the menu and the palette.
         let undo_hooks = Rc::new(crate::app::edit::UndoHooks::default());
         let lasso_open = Rc::new(std::cell::Cell::new(false));
+        // A press still in hand is called off first of all.
+        undo_hooks.plug(Rc::new(crate::app::edit::PressInHand { pressing: draw.pressing.clone(), cmds: draw.cmds.clone() }));
         undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: lasso_open.clone(), cmds: draw.cmds.clone() }));
         // Corners of a collision shape are taken back one at a time before the drawing is.
         undo_hooks.plug(Rc::new(crate::app::edit::OpenLasso { open: draw.tile.shape.draft_open.clone(), cmds: draw.cmds.clone() }));
@@ -482,7 +486,7 @@ impl App {
             lines.push("done".into());
             let _ = std::fs::write(path, lines.join("\n"));
         }
-        let mut app = App { onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default() };
+        let mut app = App { sel_menu: None, onboarding: Default::default(), pending_name: None, meet: meet.clone(), scripted: Vec::new(), store, shell, canvas, overlays, menus_rev: u64::MAX, dock, window_h, timeline, registry, hub, opening: None, status: None, shot: args.shot.clone().map(|path| Shot { path, settled: 0, asked: false }), args: args.clone(), started: None, pending_args: true, scrub: Scrub::default(), perf: Perf::default(), pen: crate::app::pen::PenInput::start(&cc.egui_ctx), draw, rig, rig_acts, boards, flow, live_ver: 0, summary_in: 0, settle_ms: 0.0, dock_ms: 0.0, files, export, imports, brush_import, swap: Default::default(), open_swap, recent, theme_fill, tool_state, wells, tool_version: 0, lasso_open, undo_hooks: undo_hooks.clone(), page_settings: crate::app::edit::page_settings::PageSettings::new(store_for_dialogs.clone()), saved_window: crate::app::edit::saved::SavedWindow::new(store_for_dialogs, draw_cmds_for_dialogs.clone()), edge_card: crate::app::edit::edge_card::EdgeCard::new(draw_cmds_for_dialogs.clone()), edit_state, sound, lipsync, release, sharing, plugins, quests, stream, perf_set, gpu, copy_gpu_report, door, door_on, delayed_runs: Vec::new(), frames_seen: 0, grad_wells: grad_wells.clone(), last_pick: String::new(), last_tool: String::new(), repeat_tool: Default::default(), recolour, timers, tablet, snap_options, rotate_card: crate::app::edit::rotate_card::RotateCard::new(draw_cmds_for_dialogs.clone()), last_remembered: None, brushes, more, tone_card: crate::app::edit::tone_card::ToneCard::new(draw_cmds_for_dialogs.clone()), tiles: tile_hub, tile_sync: false, tile_loads: 0, feed: crate::app::cmd_feed::CmdFeed::new(args.cmd_file.clone()), pass6, status_bar: Default::default(), ways, pen_script: crate::app::pen_script::PenScript::from_env(), offset_card: crate::app::edit::offset_card::OffsetCard::new(store_for_cards.clone(), draw_cmds_for_dialogs.clone()), note_pins: Default::default(), stroke_line_card: crate::app::edit::stroke_line_card::StrokeLineCard::new(store_for_cards, draw_cmds_for_dialogs), convert, tip_editor: crate::app::brushes::tip_editor::TipEditor::new(brushes_for_editor), mark_pins: Default::default(), note_card: Default::default() };
         app.pen.set_debug(args.pen_debug);
         // Left drag moves the page until the drawing tools are here; with the pen overlay on, it would move the page under every stroke.
         if args.pen_debug {
@@ -1456,7 +1460,8 @@ impl eframe::App for App {
         }
         // A symbol carried over from the Library: its picture, the outline on the canvas, and the drop.
         crate::app::library::drag::frame(&ctx, self.dock.st.canvas, &self.canvas, self.shell.palette(), &self.draw.cmds);
-        let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p));
+        // Over the canvas only when nothing floats on top there (a window, a pop-up, the help).
+        let over = self.dock.st.canvas.zip(ctx.pointer_latest_pos()).is_some_and(|(r, p)| r.contains(p) && ctx.layer_id_at(p).is_none_or(|l| l.order == egui::Order::Background));
         self.shell.env.pointer_over_canvas = over;
         self.shell.env.tool_takes_enter = self.draw.takes_enter(&self.store.borrow());
         // The Pen and tablet page reads the pen's samples and settings, and says what the person changed.
@@ -1499,6 +1504,11 @@ impl eframe::App for App {
             self.edge_card.give_source(src);
         }
         self.edge_card.show(&ctx, &mut self.shell, &self.edit_state);
+        if let Some(mut m) = self.sel_menu.take() {
+            if m.show(&ctx, &mut self.shell) {
+                self.sel_menu = Some(m);
+            }
+        }
         self.ways.show(&ctx, &mut self.shell);
         self.offset_card.show(&ctx, &mut self.shell, &self.edit_state);
         self.stroke_line_card.show(&ctx, &mut self.shell, &self.edit_state);
@@ -1651,8 +1661,17 @@ impl App {
             let store = self.store.borrow();
             crate::app::canvas::wheel::alt_use(&tool, crate::app::draw::on_pixel_layer(&store).then_some("pixel"))
         };
-        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells, hand, alt_press, modifiers };
+        // With a selection tool in hand and something picked, the right button opens the selection's menu instead of painting with Back.
+        let picked = !self.store.borrow().ui().selection.is_empty() || self.draw.px.has_selection();
+        let select_tool = self.registry.get_tool(&tool).is_some_and(|t| t.group.as_deref() == Some("select"));
+        let cx = crate::app::pen::ProcessCtx { tool: &tool, zoom: canvas.zoom(), effect: pen_effect.as_ref(), hover_drag: false, paint_wells: self.draw.px.opts.paint_wells && !(picked && select_tool), hand, alt_press, modifiers };
         self.pen.process(&cx, &|p| canvas.window_to_art(p, rect));
+        // A right-click the tools had no use for, with something picked: the selection's menu, where it was clicked.
+        if picked && self.pen.frame().outs.iter().any(|o| matches!(o, fl_pen::stream::Out::Ignored("button"))) && ctx.input(|i| i.pointer.button_pressed(egui::PointerButton::Secondary)) {
+            if let Some(at) = ctx.input(|i| i.pointer.interact_pos()) {
+                self.sel_menu = Some(crate::app::draw::sel_menu::SelMenu::open(at));
+            }
+        }
         self.draw_frame(ctx, frame);
         // Check my pen takes the raw readings too.
         let raw = self.pen.frame().raw.clone();
@@ -1950,6 +1969,8 @@ impl App {
         let mut store = self.store.borrow_mut();
         {
             let mut outs = self.pen.frame().outs.clone();
+            // Pressing on another artboard opens it, so any of them can be drawn on.
+            self.boards.open_board_under_press(&mut store, &mut outs);
             // A vanishing point's handle takes the pen before the tool under it does.
             self.overlays.grab_perspective(&mut outs, &mut store, zoom);
             // What a quest's "Show me how" asked the real tools to do.

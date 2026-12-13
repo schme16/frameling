@@ -88,6 +88,8 @@ pub struct VectorStroke {
     pub snap: EndSnap,
     /// Which stick the paper tooth streaks come from, the same through the whole line so the preview does not flicker.
     tooth_seed: u32,
+    /// The stamp tip's seed for this one line, picked once, so the preview doesn't shimmer and the line kept is the one you saw.
+    pub line_seed: f64,
     /// The sheet's paper, for a dry tip that keeps none of its own.
     pub sheet_paper: fl_dab::paper::PaperKind,
     /// Hold to tidy: watches for the pen staying still at the end of the line.
@@ -112,7 +114,7 @@ pub fn norm(v: Value) -> Value {
 impl VectorStroke {
     /// `brush` is the brush with the dynamics' thinning already in it (what `vectorDynamics` hands back as `.brush`).
     pub fn new(brush: BrushSettings, color: &str, dynamics: VectorDynamics, sc: &SnapCx) -> VectorStroke {
-        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None }
+        VectorStroke { points: Vec::new(), strengths: Vec::new(), from_pen: false, brush, color: color.to_string(), dynamics, snap: EndSnap::new(sc), tooth_seed: (rand_seed() % 1000) as u32, line_seed: 1.0 + (rand_seed() % (1 << 30)) as f64, sheet_paper: fl_dab::paper::PaperKind::Medium, hold: None, clean: None }
     }
 
     fn point(&mut self, e: &ToolPointer) -> Point {
@@ -218,7 +220,7 @@ impl VectorStroke {
         // A stamp line gets a seed of its own, so its jitter is the same every time it is drawn.
         if let Some(tip) = self.brush.tip.as_ref() {
             if fl_geom::tip::uses_seed(&tip.kind) && tip.seed.is_none() {
-                brush = norm(serde_json::to_value(fl_geom::tip::brush_for_line(&self.brush, 1.0 + (rand_seed() % (1 << 30)) as f64)).expect("a brush is JSON"));
+                brush = norm(serde_json::to_value(fl_geom::tip::brush_for_line(&self.brush, self.line_seed)).expect("a brush is JSON"));
             }
         }
         let mut o = vec![("id", Value::String(id)), ("type", "stroke".into()), ("points", Value::Array(points)), ("brush", brush)];

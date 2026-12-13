@@ -166,6 +166,25 @@ pub(crate) fn value_box(ui: &mut Ui, s: Skin, id: Id, vr: Rect, value: f64, spec
 }
 
 /// Is the number of this slider being typed in?
+/// Is this the first pass a box has been shown in (it wasn't there the pass before)?
+pub(crate) fn opened_now(last_seen: Option<u64>, now: u64) -> bool {
+    last_seen.is_none_or(|l| l + 1 < now)
+}
+
+/// Gives a box the keyboard the first pass it shows, and never again, so a click elsewhere or Tab can take it away.
+pub(crate) fn focus_when_opened(ui: &Ui, r: &egui::Response) {
+    let ctx = ui.ctx();
+    let (key, now) = (r.id.with("shown-at"), ctx.cumulative_pass_nr());
+    let last = ctx.data_mut(|d| {
+        let last = d.get_temp::<u64>(key);
+        d.insert_temp(key, now);
+        last
+    });
+    if opened_now(last, now) {
+        r.request_focus();
+    }
+}
+
 pub(crate) fn is_typing(ui: &Ui, id: Id) -> bool {
     ui.ctx().data(|d| d.get_temp::<String>(id.with("typing"))).is_some()
 }
@@ -419,7 +438,7 @@ pub fn text_box(ui: &mut Ui, s: Skin, id: Id, text: &mut String, width: f32, mon
     p.rect_filled(r, s.radius(), s.pal.raised);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r.shrink2(vec2(0.0, 0.0))));
     let f = if mono { egui::FontId::monospace(s.look.metrics().fs) } else { font(s.look, 400, s.look.metrics().fs) };
-    let te = egui::TextEdit::singleline(text).id(id).font(f).frame(egui::Frame::NONE).desired_width(r.width()).margin(egui::Margin::symmetric(8, 0)).min_size(vec2(r.width(), r.height())).align(egui::Align2::LEFT_CENTER).text_color(s.pal.text).interactive(enabled);
+    let te = egui::TextEdit::singleline(text).id(id).font(f).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 0))).desired_width(r.width()).min_size(vec2(r.width(), r.height())).align(egui::Align2::LEFT_CENTER).text_color(s.pal.text).interactive(enabled);
     let resp = child.add(te);
     let line = if bad { s.pal.danger } else { s.pal.line };
     p.rect_stroke(r, s.radius(), Stroke::new(1.0, line), StrokeKind::Inside);
@@ -483,5 +502,18 @@ mod segment_tests {
         let (w, shrink) = segment_widths(&[200.0, 200.0, 200.0], 270.0);
         assert_eq!(w, vec![90.0; 3]);
         assert_eq!(shrink, 1.0);
+    }
+}
+
+#[cfg(test)]
+mod focus_tests {
+    use super::opened_now;
+
+    #[test]
+    fn a_box_takes_the_keyboard_only_when_it_first_shows() {
+        assert!(opened_now(None, 10), "never shown before");
+        assert!(!opened_now(Some(9), 10), "shown last pass: it has had its chance, clicking away lets it go");
+        assert!(!opened_now(Some(10), 10), "a second look in the same pass");
+        assert!(opened_now(Some(4), 10), "shown again after it was closed");
     }
 }

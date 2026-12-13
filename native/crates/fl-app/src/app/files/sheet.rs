@@ -715,15 +715,14 @@ fn fav_tools(ui: &mut Ui, cx: &mut Cx, r: Rect, fi: usize, s: &mut Sheet) -> Opt
         let rid = Id::unique(("files-fav-rename", fi));
         let text = &mut s.renaming.as_mut().unwrap().1;
         let resp = ui::input(&mut child, cx, rid, text, box_r.width(), "");
-        if !resp.has_focus() && !resp.lost_focus() {
-            resp.request_focus();
-        }
+        crate::app::controls::focus_when_opened(&child, &resp);
         let (enter, esc) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        if enter {
+        // Enter or moving away keeps the name; only Escape puts it back.
+        if esc {
+            s.renaming = None;
+        } else if enter || resp.lost_focus() {
             let text = s.renaming.take().unwrap().1;
             favourites::save(&favourites::rename(&s.favs, &id, &text));
-        } else if esc || resp.lost_focus() {
-            s.renaming = None;
         }
         return None;
     }

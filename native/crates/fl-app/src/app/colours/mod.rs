@@ -134,6 +134,26 @@ impl Panel for ColoursPanel {
     }
 }
 
+/// What the two halves of the panel are drawn from, worked out once a frame.
+struct Bits {
+    well: String,
+    fill: Option<String>,
+    stroke: Option<String>,
+    now: Option<String>,
+    view: gradients::View,
+    wid: gradients::Well,
+    stop: usize,
+    colour: String,
+    swatches: Vec<Value>,
+    tool: String,
+    animated: bool,
+}
+
+/// Side by side once each half can be this wide, and never wider than the second.
+const COL_MIN: f32 = 280.0;
+const COL_MAX: f32 = 380.0;
+const COL_GAP: f32 = 28.0;
+
 impl ColoursPanel {
     fn body(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>) {
         let (well, fill, color, stroke_on, swatches, tool) = {
@@ -154,8 +174,36 @@ impl ColoursPanel {
         let stop_colour = view.style().map(|g| g.stops[stop.min(g.stops.len() - 1)].color.clone());
         let colour = stop_colour.or_else(|| if let gradients::View::Colour { color, .. } = &view { Some(color.clone()) } else { None }).unwrap_or_else(|| now.clone().unwrap_or_else(|| color.clone()));
         let animated = cx.store.borrow().doc().get("length").and_then(Value::as_f64).unwrap_or(1.0) > 1.0;
+        let k = Bits { well, fill, stroke, now, view, wid, stop, colour, swatches, tool, animated };
+        // In a wide, short dock the picker and the swatches sit side by side; in a side dock, one under the other.
         let w = ui.available_width();
+        if w >= 2.0 * COL_MIN + COL_GAP {
+            let cw = ((w - COL_GAP) / 2.0).min(COL_MAX);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(vec2(cw, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(cw);
+                    self.body_picker(ui, cx, s, acts, &k);
+                });
+                ui.add_space(COL_GAP);
+                ui.allocate_ui_with_layout(vec2(cw, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                    ui.set_width(cw);
+                    ui.add_space(6.0);
+                    self.body_swatches(ui, cx, s, acts, &k);
+                });
+            });
+        } else {
+            self.body_picker(ui, cx, s, acts, &k);
+            self.body_swatches(ui, cx, s, acts, &k);
+        }
+        self.swatch_menu(ui, s, acts);
+    }
 
+    /// The wells, what the colour is made of, the gradient's markers and the picker.
+    fn body_picker(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>, k: &Bits) {
+        let Bits { well, fill, stroke, now, view, wid, stop, colour, tool, .. } = k;
+        let (well, fill, stroke, now, wid, stop, colour, tool) = (well.as_str(), fill, stroke, now, *wid, *stop, colour.as_str(), tool.as_str());
+        let _ = (now, view);
+        let w = ui.available_width();
         // ---- the boxes
         ui.add_space(6.0);
         let (row, _) = ui.allocate_exact_size(vec2(w, 62.0), Sense::hover());
@@ -186,6 +234,13 @@ impl ColoursPanel {
         self.picker_ui(ui, cx, s, &colour, acts, &tool);
         ui.add_space(GAP + 4.0);
 
+    }
+
+    /// The swatches, the colours used lately and Recolour.
+    fn body_swatches(&mut self, ui: &mut Ui, _cx: &mut PanelCx<'_>, s: Skin, acts: &mut Vec<Act>, k: &Bits) {
+        let Bits { colour, swatches, animated, .. } = k;
+        let (colour, animated) = (colour.as_str(), *animated);
+        let w = ui.available_width();
         // ---- swatches
         let n = swatches.len();
         {
@@ -226,7 +281,6 @@ impl ColoursPanel {
             acts.push(Act::Recolour);
         }
         r.tip("Swap one colour for another everywhere, on every frame and every layer, vector and pixel (palette swap), picking the new colour from your own palette.");
-        self.swatch_menu(ui, s, acts);
     }
 
     /// The picker: the square, the hue strip, the opacity strip and the hex box with the eyedropper.
@@ -336,7 +390,7 @@ impl ColoursPanel {
             child.painter().rect_filled(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), s.pal.raised);
             child.painter().rect_stroke(r, CornerRadius::same(s.look.metrics().radius_small.round() as u8), Stroke::new(1.0, s.pal.line), StrokeKind::Inside);
             let mut inner = child.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_max(r.min, pos2(r.right() - 20.0, r.bottom()))));
-            let te = egui::TextEdit::singleline(&mut self.pct).id(id_t).frame(egui::Frame::NONE).font(font(s.look, 400, s.look.metrics().fs)).margin(egui::Margin::symmetric(4, 0)).min_size(vec2(r.width() - 20.0, r.height())).align(egui::Align2::RIGHT_CENTER).desired_width(r.width() - 20.0);
+            let te = egui::TextEdit::singleline(&mut self.pct).id(id_t).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 0))).font(font(s.look, 400, s.look.metrics().fs)).min_size(vec2(r.width() - 20.0, r.height())).align(egui::Align2::RIGHT_CENTER).desired_width(r.width() - 20.0);
             let te_r = inner.add(te);
             child.painter().text(pos2(r.right() - 7.0, r.center().y), Align2::RIGHT_CENTER, "%", font(s.look, 400, s.look.metrics().fs_small), s.pal.muted);
             if te_r.has_focus() {
@@ -445,9 +499,7 @@ impl ColoursPanel {
             ui.painter().galley(pos2(r.left() + 10.0, r.top() + 8.0), g, Color32::PLACEHOLDER);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 26.0), vec2(170.0, 30.0))));
             let resp = controls::text_box(&mut child, s, Id::unique("swatch-name"), &mut m.name, 170.0, true, false, true);
-            if !resp.has_focus() && !resp.lost_focus() {
-                resp.request_focus();
-            }
+            crate::app::controls::focus_when_opened(&child, &resp);
             let enter = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             let rm = Rect::from_min_size(pos2(r.left() + 10.0, r.top() + 64.0), vec2(170.0, 30.0));
             let rr = ui.interact(rm, Id::unique("swatch-remove"), Sense::click()).hand();

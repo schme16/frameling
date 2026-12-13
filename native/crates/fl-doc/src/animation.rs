@@ -250,8 +250,8 @@ mod tests {
             ]
         });
         keep_one_frame(&mut d, 6.0);
-        assert_eq!(d["length"], json!(1.0));
-        assert_eq!(d["layers"][0]["cels"], json!([{"id": "c2", "drawingId": "d2", "offset": {"x": 3, "y": 0}, "start": 0.0, "length": 1.0}]));
+        assert_eq!(d["length"], json!(1));
+        assert_eq!(d["layers"][0]["cels"], json!([{"id": "c2", "drawingId": "d2", "offset": {"x": 3, "y": 0}, "start": 0, "length": 1}]));
         assert_eq!(d["layers"][1]["cels"], json!([]));
         assert_eq!(d["clips"], json!([]));
         assert_eq!(d["markers"], json!([]));
@@ -262,7 +262,7 @@ mod tests {
     fn shared_layer_artboards_are_cut_by_layer_id() {
         let mut c = json!({"length": 3, "layers": [], "cels": {"a": [{"id": "x", "start": 0, "length": 1, "drawingId": "d1"}, {"id": "y", "start": 1, "length": 2, "drawingId": "d2"}]}});
         keep_one_frame(&mut c, 0.0);
-        assert_eq!(c["cels"]["a"], json!([{"id": "x", "drawingId": "d1", "start": 0.0, "length": 1.0}]));
+        assert_eq!(c["cels"]["a"], json!([{"id": "x", "drawingId": "d1", "start": 0, "length": 1}]));
     }
 
     #[test]

@@ -597,7 +597,7 @@ pub fn show(sh: &mut Sharing, ctx: &Context, shell: &mut Shell) {
                     egui::Frame::new().fill(pal.panel).stroke(Stroke::new(1.0, pal.line)).corner_radius(cr(m.radius)).shadow(pal.shadow_small.egui()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                         ui.set_width(240.0);
                         let resp = ui.add(egui::TextEdit::multiline(&mut text).desired_rows(3).hint_text("Say what you see...").desired_width(240.0));
-                        resp.request_focus();
+                        crate::app::controls::focus_when_opened(ui, &resp);
                         if resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift) {
                             send = true;
                         }

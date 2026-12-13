@@ -189,6 +189,7 @@ pub fn bar(ui: &mut Ui, st: &mut State, titles: &[String], pal: &Palette, look: 
 /// Draws the open menu (and its submenu) under its name on the bar.
 pub fn dropdown(ctx: &Context, st: &mut State, anchor: Rect, rows: &[Node], pal: &Palette, look: Look, icons: &mut Icons, bar: &[Rect]) -> Outcome {
     let mut out = Outcome::default();
+    super::tip::menu_shown(ctx);
     let screen = ctx.content_rect();
     let mut inside: Vec<Rect> = bar.to_vec();
 

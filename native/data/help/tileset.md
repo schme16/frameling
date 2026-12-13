@@ -16,6 +16,7 @@ Undo works while you draw the tile, and the whole visit counts as one step after
 - **Double-click** it (or press **Enter**) to draw it.
 - **Drag** tiles to put them in a different order. Maps don't change.
 - **Double-click the name** (or press **F2**) to rename it.
+- **Right-click** it for more: **Duplicate**, **Duplicate flipped across** or **up and down** (a mirrored copy, the original stays as it is), and **Flip across** or **Flip up and down**, which flip the tile itself, so every place it's used on a map flips too. Its blocking shapes and terrain edges flip with it.
 - The buttons along the top: new, duplicate, draw, delete, [tile mode](help:tile-mode), and the **tile size** (16 × 16 to begin with). Changing the size crops or pads every tile from its top-left corner. The same form has **Grid starts at x, y**, see [Where the tile grid starts](help:tile-grid).
 
 Deleting a tile empties the places it was used. Undo puts it all back.

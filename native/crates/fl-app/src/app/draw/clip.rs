@@ -76,6 +76,8 @@ pub enum ToolCmd {
     Xform(super::transform::XCmd),
     /// What the Record a move bar and commands asked of the last recording.
     Record(super::gestures::record_tool::RecAct),
+    /// Undo pressed in the middle of a press: call the press off.
+    CancelPress,
     /// Undo while pasted or moved pixels float: they go back, and the drawing is left as it was.
     PutBackPixels,
 }
@@ -203,6 +205,13 @@ impl Draw {
     }
 
     pub fn run_cmd(&mut self, c: ToolCmd, cx: &mut Cx) {
+        // Undo, or Escape, while a press is still in hand calls the press off and does nothing else.
+        if matches!(c, ToolCmd::CancelPress | ToolCmd::SelectNone) && self.cancel_press(cx) {
+            return;
+        }
+        if c == ToolCmd::CancelPress {
+            return;
+        }
         // The Collision tool takes Backspace and Delete first: a corner back, or the picked shape.
         if matches!(c, ToolCmd::Delete) && cx.store.ui().tool == "tile-shape" && self.tile_key("Backspace", cx) {
             return;
@@ -262,6 +271,7 @@ impl Draw {
             ToolCmd::Gest(a) => self.gest_act(a, cx),
             ToolCmd::Xform(x) => self.xf_cmd(x, cx),
             ToolCmd::Record(a) => self.record_act(a, cx),
+            ToolCmd::CancelPress => {}
             ToolCmd::Flip { horizontal } => {
                 let sel = self.selected_now(cx.store);
                 let parts = self.current_parts_now(cx.store);

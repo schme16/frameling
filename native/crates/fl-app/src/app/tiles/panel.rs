@@ -9,6 +9,7 @@ use crate::app::dock::panel::{Panel, PanelCx};
 use crate::app::shell::theme::font;
 use crate::app::shell::tip::TipExt;
 use crate::app::shell::icons::Icons;
+use crate::app::shell::menu_ui::{self, Node};
 use crate::app::shell::widgets::{layout_fit, themed_scroll, with_alpha};
 use egui::{pos2, vec2, Color32, CornerRadius, Id, Rect, Response, Sense, Stroke, StrokeKind, Ui};
 use fl_doc::jv::{f, f_or, list, s};
@@ -48,6 +49,10 @@ enum Act {
     Mode(Mode),
     TerrainOf(u32, Option<u32>),
     Edge(u32, &'static str, Option<u32>),
+    Duplicate(u32),
+    Flip(u32, bool),
+    DuplicateFlipped(u32, bool),
+    StartRename(u32, String),
 }
 
 pub struct TilesetPanel {
@@ -63,11 +68,13 @@ pub struct TilesetPanel {
     new_value_type: usize,
     terrain_names: HashMap<u32, String>,
     height: f32,
+    /// The right-click menu of a tile: its key, its name, where it opened.
+    menu: Option<(u32, String, Rect, menu_ui::State)>,
 }
 
 impl TilesetPanel {
     pub fn new(hub: TileHub) -> TilesetPanel {
-        TilesetPanel { hub, thumbs: Thumbs::default(), renaming: 0, rename_text: String::new(), drag: None, size_text: None, value_editing: None, value_text: HashMap::new(), new_value: String::new(), new_value_type: 1, terrain_names: HashMap::new(), height: 260.0 }
+        TilesetPanel { hub, thumbs: Thumbs::default(), renaming: 0, rename_text: String::new(), drag: None, size_text: None, value_editing: None, value_text: HashMap::new(), new_value: String::new(), new_value_type: 1, terrain_names: HashMap::new(), height: 260.0, menu: None }
     }
 
     fn thumb(&mut self, ui: &Ui, doc: &Value, blobs: &fl_format::load::Blobs, tile: &Value, frame: f64) -> Option<(egui::TextureId, ())> {
@@ -417,7 +424,46 @@ impl Panel for TilesetPanel {
                 ui.ctx().request_repaint();
             }
         }
+        self.tile_menu(ui, cx, &mut acts);
         self.apply(acts, cx);
+    }
+}
+
+impl TilesetPanel {
+    /// A tile's right-click menu: draw it, rename, duplicate (plain or flipped), flip the tile itself, delete.
+    fn tile_menu(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, acts: &mut Vec<Act>) {
+        let Some((key, name, anchor, mut st)) = self.menu.take() else { return };
+        let cmd = |id: &str, label: &str| Node::Command { id: id.into(), label: label.into(), caps: vec![], enabled: true, checked: false, why: None };
+        let rows = vec![
+            Node::Heading(name.clone()),
+            cmd("edit", "Draw this tile"),
+            cmd("rename", "Rename"),
+            Node::Separator,
+            cmd("dup", "Duplicate"),
+            cmd("dupX", "Duplicate flipped across"),
+            cmd("dupY", "Duplicate flipped up and down"),
+            Node::Separator,
+            Node::Command { id: "flipX".into(), label: "Flip across".into(), caps: vec![], enabled: true, checked: false, why: Some("Flips the tile itself, so every place it's used flips too".into()) },
+            Node::Command { id: "flipY".into(), label: "Flip up and down".into(), caps: vec![], enabled: true, checked: false, why: Some("Flips the tile itself, so every place it's used flips too".into()) },
+            Node::Separator,
+            cmd("delete", "Delete"),
+        ];
+        let res = menu_ui::dropdown(ui.ctx(), &mut st, anchor, &rows, &cx.pal, cx.look, cx.shell.icons_mut(), &[anchor]);
+        match res.run.as_deref() {
+            Some("edit") => acts.push(Act::Edit(key)),
+            Some("rename") => acts.push(Act::StartRename(key, name)),
+            Some("dup") => acts.push(Act::Duplicate(key)),
+            Some("dupX") => acts.push(Act::DuplicateFlipped(key, true)),
+            Some("dupY") => acts.push(Act::DuplicateFlipped(key, false)),
+            Some("flipX") => acts.push(Act::Flip(key, true)),
+            Some("flipY") => acts.push(Act::Flip(key, false)),
+            Some("delete") => acts.push(Act::Run("tiles.delete")),
+            _ => {
+                if st.open.is_some() {
+                    self.menu = Some((key, name, anchor, st));
+                }
+            }
+        }
     }
 }
 
@@ -448,10 +494,15 @@ impl TilesetPanel {
             if tile.get("terrain").is_some() {
                 hover_tip.push_str(", part of a terrain");
             }
-            hover_tip.push_str(". Click to paint with it, double-click to draw it.");
+            hover_tip.push_str(". Click to paint with it, double-click to draw it, right-click for more.");
             resp.clone().tip(hover_tip);
             if resp.clicked() {
                 acts.push(Act::Pick(key));
+            }
+            if resp.secondary_clicked() {
+                acts.push(Act::Pick(key));
+                let at = resp.interact_pointer_pos().unwrap_or(r.center());
+                self.menu = Some((key, name.clone(), Rect::from_min_size(at, vec2(1.0, 1.0)), menu_ui::State { open: Some(0), ..Default::default() }));
             }
             if resp.double_clicked() && !pointer.is_some_and(|p| p.y > r.top() + THUMB + 12.0) {
                 acts.push(Act::Edit(key));
@@ -509,7 +560,7 @@ impl TilesetPanel {
                 let id = Id::unique(("tile-rename", key));
                 let te = egui::TextEdit::singleline(&mut self.rename_text).id(id).font(font(sk.look, 400, sk.look.metrics().fs_small)).desired_width(name_r.width());
                 let rr = child.add(te);
-                rr.request_focus();
+                crate::app::controls::focus_when_opened(&child, &rr);
                 let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
                 let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
                 if esc {
@@ -837,6 +888,13 @@ impl TilesetPanel {
                 Act::Pick(k) => t.pick_tile(&mut st, k),
                 Act::Edit(k) => void(t.edit_tile(&mut st, k)),
                 Act::Rename(k, name) => void(t.rename_tile(&mut st, k, &name)),
+                Act::Duplicate(k) => void(t.duplicate_tile(&mut st, k)),
+                Act::Flip(k, across) => void(t.flip_tile(&mut st, k, across)),
+                Act::DuplicateFlipped(k, across) => void(t.duplicate_flipped(&mut st, k, across)),
+                Act::StartRename(k, name) => {
+                    self.renaming = k;
+                    self.rename_text = name;
+                }
                 Act::Move(k, to) => void(t.move_tile(&mut st, k, to)),
                 Act::Settings(w, h, x, y) => void(t.set_tile_settings(&mut st, w, h, x, y)),
                 Act::CloseSizeForm => t.ui.size_form = false,

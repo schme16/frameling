@@ -439,8 +439,9 @@ impl Dock {
     pub fn panel_body(&mut self, ui: &mut Ui, env: &mut Env, skin: &Skin, id: &str, rect: Rect) {
         // A ground under the whole panel: right-clicking anywhere that nothing in the panel answers gives the panel's menu.
         let ground = self.menu_ground(ui, rect, id, "body");
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).layout(egui::Layout::top_down(egui::Align::Min)));
-        child.set_clip_rect(super::right::scroll_clip(rect).intersect(ui.clip_rect()));
+        let body = body_rect(id, rect);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
+        child.set_clip_rect(super::right::scroll_clip(body).intersect(ui.clip_rect()));
         crate::app::quests::targets::note(ui.ctx(), &format!("panel:{id}"), rect);
         let mut cx = PanelCx { store: env.store, shell: env.shell, pal: skin.pal.clone(), look: skin.look };
         if let Some(p) = self.panels.get_mut(id) {
@@ -497,4 +498,40 @@ impl UiState {
 
 pub fn pos(x: f64, y: f64) -> Pos2 {
     pos2(x as f32, y as f32)
+}
+
+/// Panels that make good use of a wide, short dock (along the bottom or top) as they are: a row of frames, a list, a grid that wraps,
+/// a picture. The rest are built as one column, and get a column of readable width there rather than being stretched across.
+pub const FILLS_WIDTH: &[&str] = &["timeline", "help", "scripts", "preview", "quests", "notes", "clip-drawings", "quill-pet", "history", "tileset", "colors", "palette", "library", "lipsync"];
+
+/// The widest a one-column panel is drawn.
+pub const COLUMN_W: f32 = 460.0;
+
+/// Where a panel draws inside the room it has: all of it, unless the room is wide and short and the panel is one column.
+pub fn body_rect(id: &str, rect: Rect) -> Rect {
+    if FILLS_WIDTH.contains(&id) || !is_wide(rect) {
+        return rect;
+    }
+    Rect::from_min_size(rect.min, egui::vec2(COLUMN_W, rect.height()))
+}
+
+/// Wide and short: a dock along the bottom or the top, or a window dragged that shape.
+pub fn is_wide(rect: Rect) -> bool {
+    rect.width() > COLUMN_W * 1.5 && rect.width() > rect.height() * 2.0
+}
+
+#[cfg(test)]
+mod body_tests {
+    use super::*;
+    use egui::{pos2, vec2};
+
+    #[test]
+    fn one_column_panels_keep_a_readable_width_in_a_wide_dock() {
+        let wide = Rect::from_min_size(pos2(10.0, 600.0), vec2(1200.0, 260.0));
+        let side = Rect::from_min_size(pos2(1000.0, 40.0), vec2(280.0, 800.0));
+        assert_eq!(body_rect("convert", wide).width(), COLUMN_W);
+        assert_eq!(body_rect("convert", wide).min, wide.min);
+        assert_eq!(body_rect("timeline", wide), wide, "the timeline uses the whole width");
+        assert_eq!(body_rect("convert", side), side, "a side dock is left as it is");
+    }
 }

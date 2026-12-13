@@ -79,11 +79,13 @@ pub struct LayersPanel {
     menu_pair: bool,
     hub: Rc<Hub>,
     height: f32,
+    /// How tall the picked layer's settings came out last frame, so they always fit, whatever the look and the words.
+    foot_need: f32,
 }
 
 impl LayersPanel {
     pub fn new(hub: Rc<Hub>) -> LayersPanel {
-        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, hub, height: 300.0 }
+        LayersPanel { closed: HashSet::new(), editing: None, drag: None, menu: None, menu_pair: false, hub, height: 300.0, foot_need: FOOT_H }
     }
 }
 
@@ -111,7 +113,7 @@ impl Panel for LayersPanel {
             let active = fl_doc::doc::find_layer(doc, st.ui().active_layer_id.as_deref()).or_else(|| doc.get("layers").and_then(Value::as_array).and_then(|l| l.last())).and_then(|l| l.get("id")).and_then(Value::as_str).map(str::to_string);
             (rows, active, n)
         };
-        let natural = TOOLS_H + doc_rows.len() as f32 * ROW_H + FOOT_H + 12.0;
+        let natural = TOOLS_H + doc_rows.len() as f32 * ROW_H + self.foot_need + 12.0;
         let want = natural.min(SECTION_MAX);
         if (want - self.height).abs() > 0.5 {
             self.height = want;
@@ -121,7 +123,7 @@ impl Panel for LayersPanel {
         let full = ui.max_rect();
         // The buttons at the top, the list that scrolls, and the settings of the picked layer at the bottom.
         let tools = Rect::from_min_size(full.min, vec2(full.width(), TOOLS_H));
-        let foot_h = if active.is_some() { FOOT_H } else { 0.0 };
+        let foot_h = if active.is_some() { self.foot_need } else { 0.0 };
         let foot = Rect::from_min_max(pos2(full.left(), (full.bottom() - foot_h - 8.0).max(tools.bottom())), pos2(full.right(), (full.bottom() - 8.0).max(tools.bottom())));
         let list = Rect::from_min_max(pos2(full.left(), tools.bottom()), pos2(full.right(), foot.top()));
         self.tools(ui, cx, s, tools, count, &mut acts);
@@ -133,7 +135,11 @@ impl Panel for LayersPanel {
         });
         if let Some(id) = &active {
             let mut foot_ui = ui.new_child(egui::UiBuilder::new().max_rect(foot).layout(egui::Layout::top_down(egui::Align::Min)));
-            self.foot(&mut foot_ui, cx, s, foot, id, &mut acts);
+            let need = self.foot(&mut foot_ui, cx, s, foot, id, &mut acts).max(FOOT_H);
+            if (need - self.foot_need).abs() > 0.5 {
+                self.foot_need = need;
+                ui.ctx().request_repaint();
+            }
         }
         self.menu_ui(ui, cx, s, &mut acts);
         ui.allocate_rect(full, Sense::hover());
@@ -599,9 +605,7 @@ impl LayersPanel {
         let Some(e) = self.editing.as_mut() else { return };
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
         let resp = controls::text_box(&mut child, s, Id::unique("layers-rename"), &mut e.text, r.width(), false, false, true);
-        if !resp.has_focus() && !resp.lost_focus() {
-            resp.request_focus();
-        }
+        crate::app::controls::focus_when_opened(&child, &resp);
         let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         if esc {
             self.editing = None;
@@ -616,7 +620,7 @@ impl LayersPanel {
     }
 
     /// How see-through the picked layer is and how it blends with what is under it.
-    fn foot(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, id: &str, acts: &mut Vec<Act>) {
+    fn foot(&mut self, ui: &mut Ui, cx: &mut PanelCx<'_>, s: Skin, r: Rect, id: &str, acts: &mut Vec<Act>) -> f32 {
         let (opacity, blend) = {
             let st = cx.store.borrow();
             let l = fl_doc::doc::find_layer(st.doc(), Some(id));
@@ -641,6 +645,8 @@ impl LayersPanel {
         if let Some(i) = select(&mut child, s.look, s.pal, &Select { id: Id::unique("layer-blend"), labels: &labels, selected: at, enabled: true }, br) {
             acts.push(Act::Blend(id.to_string(), BLEND_MODES[i].0.to_string()));
         }
+        // What it all came to, with room under the last box.
+        child.min_rect().bottom() - r.top() + 10.0
     }
 
     /// The menu a right-click or the dots open.

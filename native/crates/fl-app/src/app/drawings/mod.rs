@@ -176,7 +176,7 @@ impl Panel for DrawingsPanel {
         ui.painter().rect_stroke(box_r, radius, Stroke::new(1.0, pal.line_soft), StrokeKind::Inside);
         {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(box_r.translate(vec2(0.0, -crate::app::shell::widgets::text_lift(small)))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-            let te = egui::TextEdit::singleline(&mut self.query).id(box_id).hint_text("Find a drawing by name").font(font(cx.look, 400, small)).text_color(pal.text).frame(egui::Frame::NONE).margin(egui::Margin::symmetric(8, 0)).desired_width(box_r.width());
+            let te = egui::TextEdit::singleline(&mut self.query).id(box_id).hint_text("Find a drawing by name").font(font(cx.look, 400, small)).text_color(pal.text).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(8, 0))).desired_width(box_r.width());
             let out = child.add(te);
             if self.find.replace(false) {
                 out.request_focus();

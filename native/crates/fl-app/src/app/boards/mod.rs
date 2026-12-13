@@ -65,6 +65,36 @@ impl Boards {
         f(&mut ops)
     }
 
+    /// A drawing press on an artboard that isn't open opens it first, so you can draw on any artboard straight away (the stroke then
+    /// stays on that one). The press's points are in the open board's own space, so they're moved to the new board's.
+    pub fn open_board_under_press(&self, store: &mut Store, outs: &mut [fl_pen::stream::Out]) {
+        use fl_pen::stream::Out;
+        let Some(at) = outs.iter().position(|o| matches!(o, Out::Down { tool, .. } if crate::app::draw::Tool::of(tool).is_some())) else { return };
+        let Out::Down { ptr, .. } = &outs[at] else { return };
+        let doc = store.doc();
+        if store.nested_tag().is_some() || !fl_doc::jv::list(doc, "editing").is_empty() || !fl_doc::boards::has_artboards(doc) {
+            return;
+        }
+        let a = fl_doc::boards::active_artboard(doc);
+        let (ax, ay) = (fl_doc::jv::f(&a, "x"), fl_doc::jv::f(&a, "y"));
+        let Some(id) = fl_doc::boards::artboard_at(doc, ptr.x + ax, ptr.y + ay) else { return };
+        if id == fl_doc::boards::active_id(doc) {
+            return;
+        }
+        BoardOps::new(store, &mut self.view.borrow_mut()).go_to(&id);
+        if fl_doc::boards::active_id(store.doc()) != id {
+            return;
+        }
+        let b = fl_doc::boards::active_artboard(store.doc());
+        let (dx, dy) = (fl_doc::jv::f(&b, "x") - ax, fl_doc::jv::f(&b, "y") - ay);
+        for o in &mut outs[at..] {
+            if let Out::Down { ptr, .. } | Out::Move { ptr, .. } | Out::Up { ptr, .. } = o {
+                ptr.x -= dx;
+                ptr.y -= dy;
+            }
+        }
+    }
+
     /// `goToArtboard(id, true)`: opens an artboard, and moves the view to show it when any of it is out of sight.
     pub fn go(&self, id: &str) {
         self.with(|o| o.go_to(id));
@@ -171,5 +201,47 @@ impl Boards {
                 _ => {}
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod press_tests {
+    use super::*;
+    use fl_pen::stream::{Out, ToolPointer};
+
+    fn at(x: f64, y: f64) -> ToolPointer {
+        ToolPointer { x, y, pressure: 0.5, has_pressure: false, shift: false, alt: false, modifier: false, button: 0, pointer_type: fl_pen::buttons::PointerType::Mouse, time: 0.0, tilt_x: None, tilt_y: None, twist: None }
+    }
+
+    fn down(x: f64, y: f64, tool: &str) -> Out {
+        Out::Down { ptr: at(x, y), tool: tool.into(), restore: None, pick: false, right_click: false, filtered: false, meaning: None }
+    }
+
+    #[test]
+    fn pressing_on_another_artboard_opens_it_and_the_press_lands_there() {
+        let mut blobs = fl_format::load::Blobs::new();
+        let doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+        let store = Rc::new(RefCell::new(Store::new(doc)));
+        let b = Boards::new(store.clone(), ShapeKinds::default());
+        let all = fl_doc::boards::boxes(store.borrow().doc());
+        assert_eq!(all.len(), 3, "Hero, Enemy and Item");
+        let (first, second) = (all[0].clone(), all[1].clone());
+        assert_eq!(fl_doc::boards::active_id(store.borrow().doc()), first.id);
+        // 10 pixels into the second board, in the first board's own space.
+        let (px, py) = (second.x - first.x + 10.0, second.y - first.y + 10.0);
+        let mut outs = vec![down(px, py, "pencil"), Out::Move { ptr: at(px + 5.0, py), catch_up: false }];
+        b.open_board_under_press(&mut store.borrow_mut(), &mut outs);
+        assert_eq!(fl_doc::boards::active_id(store.borrow().doc()), second.id, "the board pressed on is open");
+        let Out::Down { ptr, .. } = &outs[0] else { panic!() };
+        assert_eq!((ptr.x, ptr.y), (10.0, 10.0), "and the press is in its own space");
+        let Out::Move { ptr, .. } = &outs[1] else { panic!() };
+        assert_eq!(ptr.x, 15.0);
+        // A press on the open board, or with a tool that doesn't draw, changes nothing.
+        let mut outs = vec![down(3.0, 3.0, "pencil")];
+        b.open_board_under_press(&mut store.borrow_mut(), &mut outs);
+        assert_eq!(fl_doc::boards::active_id(store.borrow().doc()), second.id);
+        let mut outs = vec![down(first.x - second.x + 5.0, 5.0, "hand")];
+        b.open_board_under_press(&mut store.borrow_mut(), &mut outs);
+        assert_eq!(fl_doc::boards::active_id(store.borrow().doc()), second.id, "the Hand tool doesn't switch boards");
     }
 }

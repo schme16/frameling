@@ -845,6 +845,32 @@ impl Shell {
         }
     }
 
+    /// Menu rows for a list of command ids, as the menus would show them (their words, keys and why they are greyed): "-" is a line,
+    /// "heading:Words" a heading, and ids no one has registered are left out.
+    pub fn command_rows(&self, ids: &[&str]) -> Vec<menu_ui::Node> {
+        let mut rows: Vec<menu_ui::Node> = Vec::new();
+        for id in ids {
+            let row = match *id {
+                "-" => menu_ui::Node::Separator,
+                h if h.starts_with("heading:") => menu_ui::Node::Heading(h["heading:".len()..].to_string()),
+                id => {
+                    let Some(c) = self.registry.get_command(id).filter(|_| self.commands.has(id)) else { continue };
+                    let enabled = self.enabled(&c);
+                    menu_ui::Node::Command { id: c.id.clone(), label: self.label_of(&c), caps: self.caps(&c), enabled, checked: self.checked(&c), why: if enabled { None } else { self.why_not(&c) } }
+                }
+            };
+            // No line at the top, and never two in a row.
+            if matches!(row, menu_ui::Node::Separator) && rows.last().is_none_or(|r| matches!(r, menu_ui::Node::Separator)) {
+                continue;
+            }
+            rows.push(row);
+        }
+        if matches!(rows.last(), Some(menu_ui::Node::Separator)) {
+            rows.pop();
+        }
+        rows
+    }
+
     fn nodes(&self, items: &[MenuItem]) -> Vec<menu_ui::Node> {
         items
             .iter()

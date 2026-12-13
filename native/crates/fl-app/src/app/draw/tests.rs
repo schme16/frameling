@@ -1093,3 +1093,92 @@ fn a_rectangle_below_the_horizon_lies_on_the_floor() {
     drag(&mut chose, false);
     assert!(corners(&chose).iter().all(|p| p.0 == 100.0 || p.0 == 220.0));
 }
+
+/// The user's report: on a new sprite sheet, one pencil stroke held down from top left to top right to bottom right lost a part. Inside
+/// one sprite every part lands (what went missing was the part over the next artboard, see `open_board_under_press`).
+#[test]
+fn a_pencil_stroke_on_a_new_sprite_sheet_keeps_every_part() {
+    let mut blobs = fl_format::load::Blobs::new();
+    let doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+    let mut run = Run::new(&doc);
+    for (k, v) in blobs.iter() {
+        run.store.blobs.insert(k.clone(), v.clone());
+    }
+    let layer = list(run.store.doc(), "layers")[0].clone();
+    run.store.set_ui_with(|ui| ui.active_layer_id = Some(fl_doc::jv::s_or_empty(&layer, "id").to_string()));
+    let (w, h) = (run.store.doc()["width"].as_f64().unwrap(), run.store.doc()["height"].as_f64().unwrap());
+    let ps = layer["pixelSize"].as_f64().unwrap_or(1.0);
+    // Top left to top right to bottom right, a sample every few pixels as a held mouse gives.
+    let (a, b) = (ps * 1.5, w - ps * 1.5);
+    let mut pts = Vec::new();
+    let steps = 40;
+    for i in 0..=steps {
+        pts.push(mouse(a + (b - a) * i as f64 / steps as f64, a));
+    }
+    for i in 1..=steps {
+        pts.push(mouse(b, a + (h - ps * 1.5 - a) * i as f64 / steps as f64));
+    }
+    run.stroke("pencil", &pts, 1.0, false);
+    let doc = run.store.doc().clone();
+    let l = list(&doc, "layers")[0].clone();
+    let cel = list(&l, "cels").iter().find(|c| c["start"].as_f64() == Some(0.0)).cloned().unwrap();
+    let d = fl_format::packed::drawing(&doc, fl_doc::jv::s_or_empty(&cel, "drawingId")).unwrap().into_owned();
+    let (gw, gh) = crate::app::draw::dab::pixel_grid(&doc, &l);
+    let grid = fl_doc::tiles::edit::grid_pixels(&d, &run.store.blobs, gw, gh);
+    let on = |x: usize, y: usize| grid[(y * gw + x) * 4 + 3] > 0;
+    let (last_x, last_y) = (gw - 2, gh - 2);
+    assert!(on(1, 1), "top left");
+    assert!(on(gw / 2, 1), "the middle of the top");
+    // The corner itself is left out on purpose (pixel perfect: no doubled pixel where the line turns).
+    assert!(on(last_x - 1, 1) && on(last_x, 2) && !on(last_x, 1), "top right, round the corner");
+    assert!(on(last_x, gh / 2), "the middle of the right side");
+    assert!(on(last_x, last_y), "bottom right");
+}
+
+/// Undo (or Escape) in the middle of a stroke calls the stroke off: nothing lands, nothing is undone, and the rest of the press (its moves
+/// and its lift) is let go by.
+#[test]
+fn undo_or_escape_mid_stroke_calls_the_stroke_off() {
+    use fl_pen::stream::Out;
+    for cmd in [clip::ToolCmd::CancelPress, clip::ToolCmd::SelectNone] {
+        let mut blobs = fl_format::load::Blobs::new();
+        let doc = crate::app::files::new_doc::new_sprite_doc(crate::app::files::new_doc::Way::Sheet, 16.0, 16.0, &mut blobs).unwrap();
+        let mut run = Run::new(&doc);
+        for (k, v) in blobs.iter() {
+            run.store.blobs.insert(k.clone(), v.clone());
+        }
+        let layer = list(run.store.doc(), "layers")[0].clone();
+        run.store.set_ui_with(|ui| {
+            ui.active_layer_id = Some(fl_doc::jv::s_or_empty(&layer, "id").to_string());
+            ui.tool = "pencil".into();
+        });
+        let before = run.store.doc().clone();
+        let steps = run.store.history_list().0.len();
+        let pts: Vec<ToolPointer> = (0..10).map(|i| mouse(40.0 + i as f64 * 30.0, 40.0)).collect();
+        let t = Tool::of("pencil").unwrap();
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.down(t, &pts[0], &mut cx);
+            for p in &pts[1..5] {
+                draw.move_to(p, &mut cx);
+            }
+        }
+        run.settle();
+        assert!(run.draw.pressing.get(), "a press is in hand");
+        run.draw.cmds.borrow_mut().push(cmd.clone());
+        run.settle();
+        assert!(!run.draw.pressing.get(), "{cmd:?} called it off");
+        // The rest of the press comes in as it would from the pen.
+        let rest: Vec<Out> = pts[5..].iter().map(|p| Out::Move { ptr: *p, catch_up: false }).chain([Out::Up { ptr: pts[9], tool: "pencil".into(), restore: None }]).collect();
+        {
+            let (mut cx, draw) = run.cx(1.0);
+            draw.apply(&rest, &mut cx);
+        }
+        run.settle();
+        assert_eq!(run.store.history_list().0.len(), steps, "{cmd:?}: no step was made or taken back");
+        assert_eq!(run.store.doc()["drawings"], before["drawings"], "{cmd:?}: nothing was drawn");
+        // The next press draws as usual.
+        run.stroke("pencil", &pts, 1.0, false);
+        assert_eq!(run.store.history_list().0.len(), steps + 1);
+    }
+}

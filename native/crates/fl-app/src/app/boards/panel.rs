@@ -320,9 +320,7 @@ impl Panel for ArtboardsPanel {
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(er));
                     let te = egui::TextEdit::singleline(&mut text).font(font(cx.look, 600, cx.look.metrics().fs)).desired_width(er.width()).margin(egui::Margin::symmetric(4, 0));
                     let tr = child.add(te);
-                    if !tr.has_focus() && !tr.gained_focus() && !tr.lost_focus() {
-                        tr.request_focus();
-                    }
+                    crate::app::controls::focus_when_opened(&child, &tr);
                     self.renaming = Some((rid.clone(), text.clone()));
                     let (enter, esc) = ui.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
                     if enter || (tr.lost_focus() && !esc) {

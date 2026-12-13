@@ -175,6 +175,32 @@ impl Tiles {
         made
     }
 
+    /// Flips the tile's own picture (and its shapes and terrain edges), so it shows flipped everywhere it's used.
+    pub fn flip_tile(&mut self, store: &mut Store, key: u32, across: bool) -> bool {
+        self.leave_edit(store);
+        let mut made_blobs = Vec::new();
+        let mut done = false;
+        let blobs = store.blobs.clone();
+        let label = if across { "Flip tile across" } else { "Flip tile up and down" };
+        store.update(label, |d| done = model::flip_tile(d.root(), &blobs, &mut made_blobs, key, across), UpdateOpts::default());
+        apply_made(store, made_blobs);
+        done
+    }
+
+    /// A flipped copy just after the tile, picked as the brush. Returns the copy's key (0 when there was no tile).
+    pub fn duplicate_flipped(&mut self, store: &mut Store, key: u32, across: bool) -> u32 {
+        self.leave_edit(store);
+        let mut made_blobs = Vec::new();
+        let mut made = 0;
+        let blobs = store.blobs.clone();
+        store.update("Duplicate tile flipped", |d| made = model::duplicate_flipped(d.root(), &blobs, &mut made_blobs, key, across).unwrap_or(0), UpdateOpts::default());
+        apply_made(store, made_blobs);
+        if made != 0 {
+            self.ui.brush = made;
+        }
+        made
+    }
+
     pub fn delete_tile(&mut self, store: &mut Store, key: u32) -> bool {
         self.leave_edit(store);
         let Some(i) = tile_index(store.doc(), key) else { return false };

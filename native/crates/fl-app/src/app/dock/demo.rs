@@ -43,6 +43,18 @@ pub fn apply(dock: &mut Dock) {
                     m.move_panel("notes", Zone::Left, None);
                     m.move_panel("history", Zone::Left, None);
                 }
+                // Any panel docked along the bottom, brought to the front (`bottom-layers`), or just brought to the front (`show-layers`).
+                w if w.starts_with("bottom-") && !w.starts_with("bottomh-") => {
+                    m.move_panel(&w["bottom-".len()..], Zone::Bottom, None);
+                    m.show_panel(&w["bottom-".len()..]);
+                }
+                w if w.starts_with("show-") => m.show_panel(&w["show-".len()..]),
+                // The bottom's height (`bottomh-220`).
+                w if w.starts_with("bottomh-") => {
+                    if let Ok(n) = w["bottomh-".len()..].parse::<f64>() {
+                        m.resize_zone(Zone::Bottom, n, false);
+                    }
+                }
                 // The right side's width, for narrow and wide pictures (`right-200`).
                 w if w.starts_with("right-") => {
                     if let Ok(n) = w["right-".len()..].parse::<f64>() {

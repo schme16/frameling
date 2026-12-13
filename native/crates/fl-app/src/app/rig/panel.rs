@@ -281,9 +281,7 @@ impl RigPanel {
         let Some(n) = &mut self.naming else { return };
         let id = Id::unique(("rig-naming", &n.id));
         let r = controls::text_box(ui, s, id, &mut n.text, ui.available_width(), false, false, true);
-        if !r.has_focus() && !r.lost_focus() {
-            r.request_focus();
-        }
+        crate::app::controls::focus_when_opened(ui, &r);
         let escape = ui.input(|i| i.key_pressed(egui::Key::Escape));
         if escape || r.lost_focus() {
             let n = self.naming.take().unwrap();
