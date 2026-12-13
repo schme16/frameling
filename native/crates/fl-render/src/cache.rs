@@ -327,6 +327,26 @@ impl Caches {
     }
 }
 
+/// Adds outlines made elsewhere (a line's, worked out as it was drawn) as if a frame had made them. The views and the frame count are
+/// left alone.
+pub fn seed_outlines(outlines: Vec<(Key, Arc<BezPath>)>) {
+    let mut c = CACHES.write().unwrap_or_else(|e| e.into_inner());
+    let frame = c.frame;
+    let mut add = 0usize;
+    for (k, v) in outlines {
+        let bytes = path_bytes(&v);
+        if c.outlines.insert(k, Entry { value: v, bytes, used: AtomicU64::new(frame) }).is_none() {
+            add += bytes;
+        }
+    }
+    c.bytes += add;
+}
+
+/// The outline kept under this key, if any (for the tests).
+pub fn kept_outline(k: Key) -> Option<Arc<BezPath>> {
+    CACHES.read().unwrap_or_else(|e| e.into_inner()).outlines.get(&k).map(|e| e.value.clone())
+}
+
 /// Sets how many bytes the caches may keep (the paths and pictures; a small amount of bookkeeping is on top).
 pub fn set_budget(bytes: usize) {
     let mut c = CACHES.write().unwrap_or_else(|e| e.into_inner());

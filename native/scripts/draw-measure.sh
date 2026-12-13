@@ -5,6 +5,8 @@
 #   native/scripts/draw-measure.sh        (BIN=... for another build, DOC=... for the file drawn on, OUT=... for the picture)
 #   Longer strokes: SCRIBBLE_N=5000 (points), SCRIBBLE_GAP=0.004 (seconds between), WINDOW=1000x640, OX= and OY= (shift the strokes),
 #   SETTLE=2.5 (seconds after), KEEP_LOG=file (the app's whole log, with a livetrace line for each live picture: points, make/scene/draw ms).
+#   TOOLS_JSON=file (copied in as the app's tools.json, e.g. a remembered brush with a tip), PRE_KEYS="shift+m shift+m" (keys pressed once the
+#   window is up, e.g. Shift+M turns mirror drawing on: once is left and right, three times both ways).
 #
 # A slow circle (125 reports a second), then a fast scribble of 1,500 moves (250 a second). When each stroke is lifted the app (run with
 # `--stats`) prints: the time from a pen sample reaching the queue to the live picture of the line being on the card (average and
@@ -27,11 +29,18 @@ cleanup() { [ -n "${APID:-}" ] && kill "$APID" 2>/dev/null || true; rm -rf "$WOR
 trap cleanup EXIT
 
 mkdir -p "$WORK/config"; printf '{"showWelcome":false,"onboarded":true,"firstDrawn":true}' > "$WORK/config/shell.json"; printf '{"declined":true}' > "$WORK/config/pen-check.json"
+[ -n "${TOOLS_JSON:-}" ] && cp "$TOOLS_JSON" "$WORK/config/tools.json"
 FRAMELING_PEN_TEST_DEVICE=XTEST FRAMELING_CONFIG_DIR="$WORK/config" FRAMELING_WINDOW=${WINDOW:-1400x900} FRAMELING_LIVE_TRACE=1 "$BIN" --stats $DOC > "$WORK/app.log" 2>&1 &
 APID=$!
-sleep 6
+# Until the first frame is up (a busy machine takes longer than the 6 seconds it once did), then a moment more.
+for _ in $(seq 1 120); do grep -q "^first frame" "$WORK/app.log" && break; sleep 0.5; done
+sleep 1.5
 WIN=$(xdotool search --name Frameling | head -1)
 xdotool windowmove "$WIN" 0 0
+if [ -n "${PRE_KEYS:-}" ]; then
+    xdotool windowfocus "$WIN" 2>/dev/null || true
+    for k in $PRE_KEYS; do xdotool key "$k"; sleep 0.4; done
+fi
 
 SCRIBBLE_N=${SCRIBBLE_N:-1500}
 SCRIBBLE_GAP=${SCRIBBLE_GAP:-0.004}

@@ -131,3 +131,92 @@ fn a_growing_line_with_kept_pieces_is_the_whole_one() {
         }
     }
 }
+
+/// What a finished line hands the renderer's caches is the outline, and the straight pieces, the page would have made from the shape.
+#[test]
+fn a_line_handed_to_the_caches_is_what_the_page_would_make() {
+    use fl_render::cache::kept_outline;
+    use fl_render::{plain_stroke_op_grown, seed_plain_stroke, stroke_flat_key, stroke_local_key, LiveFlat};
+    let opts = RenderOptions { background: false, include_hidden: false, camera: false, dither: false, ..RenderOptions::default() };
+    // Scale 1, so the pieces are cut as finely as the options say.
+    let view = View { width: 500, height: 400, transform: [1.0, 0.0, 0.0, 1.0, 40.0, 30.0] };
+    for (k, (n, seed)) in [(5usize, 0.1), (30, 0.2), (850, 0.3), (1200, 2.5)].into_iter().enumerate() {
+        let pts = line(n, seed + 7.0 * k as f64);
+        let brush = json!({"size": 6.5 + k as f64, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 12.0 * (k % 2) as f64, "capStart": true, "capEnd": true});
+        let shape = json!({
+            "id": "sh_made", "type": "stroke", "points": pts.iter().map(|p| json!({"x": p[0], "y": p[1], "p": p[2]})).collect::<Vec<_>>(),
+            "brush": brush, "color": "#336699", "opacity": 1.0,
+        });
+        let stroke: fl_format::types::StrokeShape = serde_json::from_value(shape.clone()).unwrap();
+        let o = StrokeOptions::from_brush(&stroke.brush, stroke.real_pressure != Some(true) && pts.iter().all(|p| p[2] == 0.5));
+        let (mut grown, mut flat) = (LiveOutline::new(), LiveFlat::default());
+        let mut outline = Vec::new();
+        let mut layout = None;
+        for i in 1..=pts.len() {
+            outline = grown.outline(&pts[..i], &o);
+            layout = grown.layout();
+            let _ = plain_stroke_op_grown(&outline, layout.as_ref(), &mut flat, "#336699", 1.0, &view, opts.flatten);
+        }
+        // The pen lifts: the outline is asked for once more, as the same points.
+        outline = grown.outline(&pts, &o);
+        layout = grown.layout().or(layout);
+        let _ = plain_stroke_op_grown(&outline, layout.as_ref(), &mut flat, "#336699", 1.0, &view, opts.flatten);
+        seed_plain_stroke(&shape, &outline, grown.layout().as_ref(), &mut flat);
+        let local_key = stroke_local_key(&shape);
+        let want = fl_render::build::outline_path(&compute_outline(&stroke, false));
+        let got = kept_outline(local_key).unwrap_or_else(|| panic!("case {k}: the outline is kept"));
+        assert_eq!(got.elements(), want.elements(), "case {k}: outline");
+        let mut cut = kurbo::BezPath::new();
+        kurbo::flatten(want.iter(), opts.flatten, |el| cut.push(el));
+        match kept_outline(stroke_flat_key(local_key, opts.flatten)) {
+            Some(f) => assert_eq!(f.elements(), cut.elements(), "case {k}: pieces"),
+            None => assert!(n < 100, "case {k}: a long line leaves its pieces too"),
+        }
+    }
+}
+
+/// What handing a 5,000 point line to the caches costs, step by step (`cargo test --release -p fl-render --test live_stroke lift_costs -- --ignored --nocapture`).
+#[test]
+#[ignore]
+fn lift_costs() {
+    use fl_render::{plain_stroke_op_grown, seed_plain_stroke, stroke_local_key, LiveFlat};
+    use std::time::Instant;
+    let pts = line(5000, 0.7);
+    let brush = json!({"size": 8, "thinning": 0.5, "smoothing": 0.5, "streamline": 0.5, "taperStart": 0, "taperEnd": 0, "capStart": true, "capEnd": true});
+    let shape = json!({"id": "s", "type": "stroke", "points": pts.iter().map(|p| json!({"x": p[0], "y": p[1], "p": p[2]})).collect::<Vec<_>>(), "brush": brush, "color": "#336699", "opacity": 1.0});
+    let stroke: fl_format::types::StrokeShape = serde_json::from_value(shape.clone()).unwrap();
+    let o = StrokeOptions::from_brush(&stroke.brush, true);
+    let view = View { width: 768, height: 502, transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0] };
+    let flatten = RenderOptions::default().flatten;
+    let (mut grown, mut flat) = (LiveOutline::new(), LiveFlat::default());
+    for i in 1..=pts.len() {
+        let outline = grown.outline(&pts[..i], &o);
+        let _ = plain_stroke_op_grown(&outline, grown.layout().as_ref(), &mut flat, "#336699", 1.0, &view, flatten);
+    }
+    let ms = |t: Instant| t.elapsed().as_secs_f64() * 1000.0;
+    let t = Instant::now();
+    let outline = grown.outline(&pts, &o);
+    println!("last outline call {:.3} ms", ms(t));
+    let t = Instant::now();
+    let _ = stroke_local_key(&shape);
+    println!("hash of the shape {:.3} ms", ms(t));
+    let t = Instant::now();
+    let _ = fl_render::build::outline_path(&outline);
+    println!("outline_path {:.3} ms", ms(t));
+    let t = Instant::now();
+    seed_plain_stroke(&shape, &outline, grown.layout().as_ref(), &mut flat);
+    println!("seed in all {:.3} ms", ms(t));
+    let t = Instant::now();
+    let _ = compute_outline(&stroke, false);
+    println!("compute_outline from the shape {:.3} ms", ms(t));
+    let t = Instant::now();
+    let local = fl_render::build::outline_path(&outline);
+    let mut cut = kurbo::BezPath::new();
+    kurbo::flatten(local.iter(), flatten, |el| cut.push(el));
+    println!("outline_path + flatten whole {:.3} ms", ms(t));
+    let t = Instant::now();
+    let doc = doc_with(shape.clone());
+    let opts = RenderOptions { background: false, include_hidden: false, camera: false, dither: false, ..RenderOptions::default() };
+    let _ = build_scene_blobs(&doc, &Default::default(), 0.0, &opts, &view);
+    println!("page scene after seeding {:.3} ms", ms(t));
+}

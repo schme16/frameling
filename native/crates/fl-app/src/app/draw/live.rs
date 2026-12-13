@@ -29,14 +29,22 @@ pub struct LiveLine {
     /// Which parts of the outline are settled, and the pieces the canvas has cut them into, kept from frame to frame.
     pub layout: Option<fl_geom::outline::Layout>,
     pub flat: std::rc::Rc<std::cell::RefCell<fl_render::LiveFlat>>,
+    /// With mirror drawing on, the reflections, each a line of its own with its own kept work (and none of its own copies). The line's
+    /// `bounds` then take in all of them.
+    pub copies: Vec<LiveLine>,
 }
 
 impl LiveLine {
-    /// The stroke shape this stands for, points and all.
+    /// The stroke shape this stands for, points and all, and its reflections after it.
     pub fn shapes(&self) -> Vec<Value> {
         use fl_doc::jv::num;
         let mut shape = self.meta.clone();
         shape["points"] = Value::Array(self.input.iter().map(|p| json!({"x": num(p[0]), "y": num(p[1]), "p": num(p[2])})).collect());
-        vec![shape]
+        std::iter::once(shape).chain(self.copies.iter().flat_map(LiveLine::shapes)).collect()
+    }
+
+    /// This line and then its reflections, in the order they are drawn.
+    pub fn all(&self) -> impl Iterator<Item = &LiveLine> {
+        std::iter::once(self).chain(self.copies.iter())
     }
 }

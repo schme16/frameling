@@ -160,11 +160,7 @@ impl StrokeCtx<'_> {
             // next step of `flat_scale`), and kept: a pan or a small zoom only moves the pieces, it does not cut the curves again.
             Some((tol, s)) => {
                 let tol_local = tol / s;
-                let mut hf = Hasher::default();
-                hf.u64(local_key as u64);
-                hf.u64((local_key >> 64) as u64);
-                hf.f64(tol_local);
-                let flat_key = hf.key();
+                let flat_key = stroke_flat_key(local_key, tol_local);
                 let flat = match cache.outline(flat_key) {
                     Some(f) => f,
                     None => {
@@ -999,17 +995,53 @@ pub struct LiveFlat {
 pub fn plain_stroke_op_grown(outline: &[[f64; 2]], layout: Option<&fl_geom::outline::Layout>, cache: &mut LiveFlat, color: &str, opacity: f64, view: &View, flatten: f64) -> Option<Op> {
     use kurbo::PathEl;
     let m = Affine::new(view.transform);
-    let n = outline.len();
     let tol = Some(flatten).filter(|t| *t > 0.0).and_then(|tol| flat_scale(&m).map(|s| tol / s));
     let (Some(l), Some(tol_local)) = (layout, tol) else { return plain_stroke_op(outline, color, opacity, view, flatten) };
+    let c = colour(color, opacity);
+    if c.components[3] <= 0.0 {
+        return None;
+    }
+    let Some(mut els) = grown_flat(outline, l, cache, tol_local) else { return plain_stroke_op(outline, color, opacity, view, flatten) };
+    // Moved into the view in one pass that also finds the box the moved path really has, as `moved_in_view` does.
+    let (w, h) = (view.width as f64, view.height as f64);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+    let mut grow = |p: Point| {
+        x0 = x0.min(p.x);
+        y0 = y0.min(p.y);
+        x1 = x1.max(p.x);
+        y1 = y1.max(p.y);
+    };
+    for el in els.iter_mut() {
+        *el = m * *el;
+        match *el {
+            PathEl::MoveTo(p) | PathEl::LineTo(p) => grow(p),
+            PathEl::QuadTo(p, q) => {
+                grow(p);
+                grow(q);
+            }
+            PathEl::CurveTo(p, q, r) => {
+                grow(p);
+                grow(q);
+                grow(r);
+            }
+            PathEl::ClosePath => {}
+        }
+    }
+    if x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
+        return None;
+    }
+    Some(Op::Fill { path: SharedPath::from(BezPath::from_vec(els)), rule: Fill::NonZero, paint: Paint::Solid(c) })
+}
+
+/// The polygon cut into straight pieces in its own space, as `kurbo::flatten` of `outline_path(outline)` gives it, with the settled
+/// parts taken from (and added to) `cache`. None when there is too little settled for that to pay (cut the whole polygon instead).
+fn grown_flat(outline: &[[f64; 2]], l: &fl_geom::outline::Layout, cache: &mut LiveFlat, tol_local: f64) -> Option<Vec<kurbo::PathEl>> {
+    use kurbo::PathEl;
+    let n = outline.len();
     let (ls, rs) = (l.left_settled, l.right_settled);
     // Where the right side's vertex j is in the polygon.
     let pos = |j: usize| l.right_at + (l.right_len - 1 - j);
     if n < 8 || ls < 3 || rs < 3 || l.right_at + l.right_len > n || ls > l.right_at || pos(rs - 2) < ls {
-        return plain_stroke_op(outline, color, opacity, view, flatten);
-    }
-    let c = colour(color, opacity);
-    if c.components[3] <= 0.0 {
         return None;
     }
     if cache.epoch != l.epoch || cache.tol != tol_local.to_bits() {
@@ -1057,35 +1089,39 @@ pub fn plain_stroke_op_grown(outline: &[[f64; 2]], layout: Option<&fl_geom::outl
         cut(i, &mut els);
     }
     els.push(PathEl::ClosePath);
-    // Moved into the view in one pass that also finds the box the moved path really has, as `moved_in_view` does.
-    let (w, h) = (view.width as f64, view.height as f64);
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
-    let mut grow = |p: Point| {
-        x0 = x0.min(p.x);
-        y0 = y0.min(p.y);
-        x1 = x1.max(p.x);
-        y1 = y1.max(p.y);
-    };
-    for el in els.iter_mut() {
-        *el = m * *el;
-        match *el {
-            PathEl::MoveTo(p) | PathEl::LineTo(p) => grow(p),
-            PathEl::QuadTo(p, q) => {
-                grow(p);
-                grow(q);
-            }
-            PathEl::CurveTo(p, q, r) => {
-                grow(p);
-                grow(q);
-                grow(r);
-            }
-            PathEl::ClosePath => {}
+    Some(els)
+}
+
+/// Hands a finished plain brush line's outline to the renderer's caches under the shape's own key, so the page drawn again with the
+/// line in it finds the outline (and, for the fineness the live picture was cut at, the straight pieces) already made instead of
+/// working them out from the points. `shape` is the stroke as the document will keep it, `outline` and `layout` what
+/// `fl_geom::outline::LiveOutline` gave for its points, `flat` the pieces the live picture kept.
+pub fn seed_plain_stroke(shape: &Value, outline: &[[f64; 2]], layout: Option<&fl_geom::outline::Layout>, flat: &mut LiveFlat) {
+    let local_key = stroke_local_key(shape);
+    let mut seeds = vec![(local_key, Arc::new(outline_path(outline)))];
+    if let (Some(l), true) = (layout, flat.tol != 0) {
+        let tol_local = f64::from_bits(flat.tol);
+        if let Some(els) = grown_flat(outline, l, flat, tol_local) {
+            seeds.push((stroke_flat_key(local_key, tol_local), Arc::new(BezPath::from_vec(els))));
         }
     }
-    if x1 < -2.0 || y1 < -2.0 || x0 > w + 2.0 || y0 > h + 2.0 {
-        return None;
-    }
-    Some(Op::Fill { path: SharedPath::from(BezPath::from_vec(els)), rule: Fill::NonZero, paint: Paint::Solid(c) })
+    cache::seed_outlines(seeds);
+}
+
+/// The key a brush stroke's outline is kept under: all of the shape but its name and its paint.
+pub fn stroke_local_key(sh: &Value) -> cache::Key {
+    let mut h = Hasher::default();
+    h.value(sh, &["id", "color", "opacity", "effects"]);
+    h.key()
+}
+
+/// The key the stroke's outline cut into straight pieces at `tol_local` is kept under.
+pub fn stroke_flat_key(local_key: cache::Key, tol_local: f64) -> cache::Key {
+    let mut hf = Hasher::default();
+    hf.u64(local_key as u64);
+    hf.u64((local_key >> 64) as u64);
+    hf.f64(tol_local);
+    hf.key()
 }
 
 /// `outlinePath`: a smooth closed path through a brush stroke's outline points (quadratics through the midpoints, as
