@@ -103,6 +103,11 @@ fn basics(doc: &Value, l: &Value, acts: &Acts, thing: &str) -> Vec<Entry> {
         del = del.disabled("You need at least one layer");
     }
     out.push(Entry::Item(del));
+    // Another artboard to send it to: copy or move it there in one step.
+    if super::edit::to_board::can(doc, Some(&id)) {
+        out.push(Entry::Item(Item::command(format!("Copy {thing} to artboard..."), "layers.copyToArtboard", None)));
+        out.push(Entry::Item(Item::command(format!("Move {thing} to artboard..."), "layers.moveToArtboard", None)));
+    }
     out.push(Entry::Sep);
     out.extend(up_down(doc, l, &id));
     out

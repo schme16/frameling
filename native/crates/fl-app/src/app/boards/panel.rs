@@ -254,6 +254,8 @@ impl Panel for ArtboardsPanel {
             if released {
                 self.drag = None;
             }
+            let mut drop_rows: Vec<super::layer_drop::DropRow> = Vec::new();
+            let layer_over = super::layer_drop::over(ui.ctx());
             for (i, a) in shown.iter().enumerate() {
                 let r = Rect::from_min_size(area.min + vec2(0.0, i as f32 * ROW_H), vec2(w, ROW_H));
                 if !ui.is_rect_visible(r) {
@@ -272,6 +274,11 @@ impl Panel for ArtboardsPanel {
                 p.line_segment([pos2(r.left(), r.bottom() - 0.5), pos2(r.right(), r.bottom() - 0.5)], Stroke::new(1.0, pal.line_soft));
                 if is_open {
                     p.rect_filled(Rect::from_min_size(r.min, vec2(3.0, r.height())), 0.0, pal.chosen_bg);
+                }
+                // A layer dragged from the Layers list: this row takes it (a ring), or can't (nothing lights up).
+                drop_rows.push(super::layer_drop::DropRow { rect: r.intersect(ui.clip_rect()), board: id.clone(), takes: !is_open && !var });
+                if layer_over.as_ref().is_some_and(|(b, _)| *b == id) && !is_open && !var {
+                    p.rect_stroke(r.shrink(1.5), CornerRadius::same(4), Stroke::new(2.0, pal.accent), egui::StrokeKind::Inside);
                 }
                 let fg = pal.text;
                 // The picture: made when it first shows, and again when the board changed (the old one stays up meanwhile).
@@ -360,6 +367,7 @@ impl Panel for ArtboardsPanel {
                     self.menu = resp.interact_pointer_pos().map(|pp| (id.clone(), pp));
                 }
             }
+            super::layer_drop::publish(ui.ctx(), drop_rows);
             if let Some(i) = drop_at.filter(|i| *i >= shown.len() && !shown.is_empty()) {
                 let _ = i;
                 let y = area.bottom();

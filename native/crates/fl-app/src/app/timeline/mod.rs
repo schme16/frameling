@@ -625,6 +625,8 @@ impl TimelinePanel {
         }
 
         // ---- the picture
+        // A drop above may have changed the layers (moved one to another artboard): the rows are worked out again first.
+        self.refresh(store);
         let cache = self.cache.as_ref().unwrap();
         let (from, to) = geometry::visible_frames(self.scroll.0 as f64, grid_w as f64, cw as f64, 6.0);
         let win = row_window(&cache.layout, self.scroll.1 as f64 - ROW_SPARE, self.scroll.1 as f64 + view_h as f64 + ROW_SPARE);

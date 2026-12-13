@@ -403,6 +403,11 @@ pub fn register(table: &mut CommandTable, store: &Sto, panel: &Pan, hubp: &Rc<Hu
         add("layers.delete", Handler::new(move || rs(Box::new(|o| o.delete_layer(None)))).enabled(on(store, |s| fl_doc::doc::layers(s.doc()).len() > 1)));
         let rs = run_say.clone();
         add("layers.duplicate", Handler::new(move || rs(Box::new(|o| o.duplicate_layer(None)))));
+        for (id, moving) in [("layers.copyToArtboard", false), ("layers.moveToArtboard", true)] {
+            let (st, hub, st2) = (store.clone(), hubp.clone(), store.clone());
+            add(id, Handler::new(move || super::to_board::send(&st, &hub, moving))
+                .enabled(move || st2.try_borrow().map(|s| super::to_board::can(s.doc(), s.ui().active_layer_id.as_deref())).unwrap_or(true)));
+        }
         let rs = run_say.clone();
         add("layers.up", Handler::new(move || rs(Box::new(|o| o.step_layer(true, None)))));
         let rs = run_say.clone();

@@ -634,6 +634,24 @@ impl<'a> Ops<'a> {
         Outcome::ok(Some(copy))
     }
 
+    /// Copies or moves a layer (with its pair's other half) to another artboard, as one undo step. The layer picked stays the one on
+    /// this artboard after a copy; after a move the next one down is picked. Returns the new layer's id on that artboard.
+    pub fn layer_to_artboard(&mut self, layer_id: Option<&str>, board: &str, moving: bool) -> Outcome {
+        let Some(id) = layer_id.map(str::to_string).or_else(|| self.current_layer_id()) else { return Outcome::no(Reason::NoLayer) };
+        if edit::why_not_to_artboard(self.store.doc(), &id, board, moving).is_some() {
+            return Outcome::no(Reason::CannotMove);
+        }
+        let name = fl_doc_board_name(self.store.doc(), board);
+        let label = if moving { format!("Move layer to {name}") } else { format!("Copy layer to {name}") };
+        let made = self.plain(&label, None, |d, cx| edit::layer_to_artboard(d, cx, &id, board, moving));
+        let Some(made) = made else { return Outcome::no(Reason::CannotMove) };
+        if moving {
+            let next = crate::doc::layers(self.store.doc()).last().map(|l| id_of(l).to_string());
+            self.set_ui(UiPatch { active_layer_id: Some(next), ..Default::default() });
+        }
+        Outcome::ok(made.into_iter().next())
+    }
+
     pub fn rename_layer(&mut self, layer_id: &str, name: &str) -> Outcome {
         self.simple("Rename layer", None, |d, _| edit::rename_layer(d, layer_id, name))
     }
@@ -1467,4 +1485,8 @@ impl<'a> Ops<'a> {
         let name = self.store.doc()["symbols"].get(&m.symbol_id).and_then(|y| s(y, "name")).unwrap_or("symbol").to_string();
         Ok(SymbolMade { same_layer: m.layer_id == layer_id, symbol_id: m.symbol_id, instance_id: m.instance_id, layer_id: m.layer_id, name, frames: 1 })
     }
+}
+
+fn fl_doc_board_name(doc: &Value, board: &str) -> String {
+    crate::boards::find_artboard(doc, board).map(|a| crate::jv::s_or_empty(&a, "name").to_string()).unwrap_or_else(|| "another artboard".into())
 }

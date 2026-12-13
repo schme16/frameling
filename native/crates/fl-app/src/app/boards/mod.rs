@@ -4,6 +4,7 @@
 //! folder is the screen and the keys around it.
 
 pub mod commands;
+pub mod layer_drop;
 pub mod panel;
 pub mod tool;
 pub mod overlay;

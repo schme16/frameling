@@ -15,6 +15,7 @@ pub mod convert;
 pub mod menu;
 pub mod motions;
 pub mod symbols;
+pub mod to_board;
 
 use super::state::Editing;
 

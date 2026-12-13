@@ -8449,6 +8449,52 @@
   "hasChecked": false
  },
  {
+  "id": "layers.copyToArtboard",
+  "label": "Copy layer to artboard...",
+  "category": "Layers",
+  "description": "Put a copy of this layer, with its drawings, on top of another artboard's layers.",
+  "help": "layer-to-artboard",
+  "keywords": [
+   "artboard",
+   "another artboard",
+   "send layer",
+   "copy layer",
+   "move layer",
+   "other board",
+   "shot",
+   "sprite",
+   "between artboards",
+   "transfer",
+   "duplicate"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
+  "id": "layers.moveToArtboard",
+  "label": "Move layer to artboard...",
+  "category": "Layers",
+  "description": "Take this layer off this artboard and put it on top of another one's layers.",
+  "help": "layer-to-artboard",
+  "keywords": [
+   "artboard",
+   "another artboard",
+   "send layer",
+   "copy layer",
+   "move layer",
+   "other board",
+   "shot",
+   "sprite",
+   "between artboards",
+   "transfer",
+   "cut"
+  ],
+  "hasEnabled": true,
+  "hasReason": false,
+  "hasChecked": false
+ },
+ {
   "id": "layers.up",
   "label": "Move layer up",
   "category": "Layers",

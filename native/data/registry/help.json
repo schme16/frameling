@@ -4289,6 +4289,26 @@
   "media": "artboards.mp4"
  },
  {
+  "id": "layer-to-artboard",
+  "title": "Copy or move a layer to another artboard",
+  "summary": "Send a layer to another artboard in one step, from its menu or by dragging it onto the Artboards panel.",
+  "section": "Pixel art",
+  "keywords": [
+   "artboard",
+   "another artboard",
+   "copy layer",
+   "move layer",
+   "send layer",
+   "drag layer",
+   "transfer",
+   "between artboards",
+   "shot",
+   "sprite",
+   "Alt"
+  ],
+  "media": "layer-to-artboard.png"
+ },
+ {
   "id": "artboards-shots",
   "title": "Artboards for animation: shots",
   "summary": "Each artboard has its own timeline and length, like the shots of a film. Play them all in order, and export one, some or all.",

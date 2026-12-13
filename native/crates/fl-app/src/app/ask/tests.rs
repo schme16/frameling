@@ -92,6 +92,20 @@ fn the_first_sheet_is_the_only_one_that_carries_the_answer_all_button() {
 }
 
 #[test]
+fn a_one_off_pick_never_counts_as_the_first_sheet() {
+    use fl_doc::choices::{ChoiceDef, ChoiceOption};
+    let (c, q) = store();
+    let opts = vec![ChoiceOption { once: Some(true), ..ChoiceOption::new("a", "Run") }, ChoiceOption { once: Some(true), ..ChoiceOption::new("b", "Jump") }];
+    q.put_question(&ChoiceDef::new("layers.copyToArtboard", "Copy to artboard", "Which artboard?", opts, "a", "Layers"), Box::new(|_| {}));
+    assert!(!q.front().unwrap().3, "no answer-all button on a pick");
+    q.finish(None);
+    // The next real question is still the first one met.
+    let id = c.all_choices().iter().find(|d| d.silent != Some(true)).map(|d| d.id.clone()).unwrap();
+    c.with_choice(&id, |_| {}, &AskOpts::default()).unwrap();
+    assert!(q.front().unwrap().3);
+}
+
+#[test]
 fn a_gentle_choice_does_the_usual_thing_says_so_and_change_asks_after_the_fact() {
     let (c, q) = store();
     let def = c.all_choices().iter().map(|d| (**d).clone()).find(|d| d.silent != Some(true) && d.must_ask != Some(true) && d.options.len() > 1 && d.options.iter().any(|o| o.value != d.default && o.once != Some(true))).unwrap();

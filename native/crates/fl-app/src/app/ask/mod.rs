@@ -168,6 +168,13 @@ impl Queue {
         let met = i.met;
         let persist = i.persist;
         let s = i.sheets.front_mut()?;
+        // A one-off pick (every option is for this time only, like "which artboard?") has nothing to remember, so it isn't
+        // counted as a question met, and never carries "answer them all the usual way".
+        let pick_only = s.def.options.iter().all(|o| o.once == Some(true));
+        if !s.counted && pick_only {
+            s.counted = true;
+            s.first = false;
+        }
         if !s.counted {
             s.counted = true;
             s.first = met == 0;

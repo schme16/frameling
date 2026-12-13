@@ -17,3 +17,5 @@ Underneath the list, set the open one's **Name**, **Export as** (the file name i
 **Getting around:** **Alt+PageDown** and **Alt+PageUp** go to the next and previous artboard. **Ctrl+Alt+0** fits them all in the window. **Layers and artboards > Artboards > Zoom to artboard** fills the window with the open one. **Line up** puts them in a tidy row.
 
 To export them, see [exporting artboards](help:artboards-export). For animation, see [artboards as shots](help:artboards-shots). For copies that follow an original, see [variations](help:variations).
+
+To send a layer to another artboard, see [copy or move a layer to another artboard](help:layer-to-artboard).

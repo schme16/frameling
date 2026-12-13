@@ -371,6 +371,7 @@ impl TimelinePanel {
         // Escape lets go of a drag (and the drop with it).
         if esc && (self.side.drag.is_some() || self.side.press.is_some()) && self.side.menu.is_none() {
             self.side.cancel_drag();
+            crate::app::boards::layer_drop::set_over(ctx, None);
         }
         // A grab turns into a drag once the pointer has moved a little.
         if down && self.side.drag.is_none() {
@@ -386,6 +387,9 @@ impl TimelinePanel {
             if let (Some(d), Some(pt)) = (&self.side.drag, pos) {
                 let node = d.node.clone();
                 let over = self.cache.as_ref().and_then(|c| drop_target(store.doc(), &c.layout, geo, pt, &node));
+                // Off the list and over a row of the Artboards panel: that artboard lights up to take it.
+                let board = if over.is_none() { crate::app::boards::layer_drop::row_at(ctx, pt).filter(|r| r.takes && matches!(node, Node::Layer(_))) } else { None };
+                crate::app::boards::layer_drop::set_over(ctx, board.map(|r| (r.board, true)));
                 if let Some(d) = self.side.drag.as_mut() {
                     d.over = over;
                 }
@@ -402,8 +406,15 @@ impl TimelinePanel {
         }
         if released {
             if let Some(d) = self.side.drag.take() {
-                if let (Some((target, wh)), Some(hub)) = (d.over, self.hub.clone()) {
+                crate::app::boards::layer_drop::set_over(ctx, None);
+                let alt = ctx.input(|i| i.modifiers.alt);
+                if let (Some((target, wh)), Some(hub)) = (d.over.clone(), self.hub.clone()) {
                     hub.run(store, |ops| ops.move_node(&d.node, &target, wh));
+                } else if let (Node::Layer(layer), Some(hub), Some(pt)) = (&d.node, self.hub.clone(), pos) {
+                    // Dropped on an artboard in the Artboards panel: it moves there, or with Alt a copy goes.
+                    if let Some(row) = crate::app::boards::layer_drop::row_at(ctx, pt).filter(|r| r.takes) {
+                        super::edit::to_board::drop_on(store, &hub, layer, &row.board, !alt);
+                    }
                 }
                 self.side.press = None;
             } else if let Some(pr) = self.side.press.take() {
@@ -414,7 +425,9 @@ impl TimelinePanel {
         }
         if !down && !released {
             self.side.press = None;
-            self.side.drag = None;
+            if self.side.drag.take().is_some() {
+                crate::app::boards::layer_drop::set_over(ctx, None);
+            }
         }
         if secondary && self.side.menu.is_none() {
             if let Some(pt) = pos.filter(|p| geo.view.contains(*p)) {

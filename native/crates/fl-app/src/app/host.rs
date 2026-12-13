@@ -1119,7 +1119,9 @@ impl App {
             }
             self.store.borrow_mut().set_ui(UiPatch { playing: Some(false), ..Default::default() });
         }
-        if self.opening.is_some() || self.pending_args || self.canvas.stats.drawn == 0 || self.plugins.demo_busy() || self.brush_import.busy() {
+        // A command still waiting its frames (`--run id@N`) comes first: the picture is of what it shows.
+        if self.opening.is_some() || self.pending_args || !self.delayed_runs.is_empty() || self.canvas.stats.drawn == 0 || self.plugins.demo_busy() || self.brush_import.busy() {
+            shot.settled = 0;
             return;
         }
         if self.shell.fonts_pending() {
